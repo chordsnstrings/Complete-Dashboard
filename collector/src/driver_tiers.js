@@ -184,6 +184,8 @@ export const parseMonth = (v) => {
            Income Statement and the drivers' and cars' Net Revenue read it
            four times a page. A statement that does not name `own` or `cmo`
            now never builds jb (test/reads_at_size.test.mjs)
+           (MATERIALIZED, because only `own` names it now: folded into `own`
+           the tier pass went from 0.4 to 1.5 s)
      filed the person-days one of the two platforms filed a statement for. Read
            once and matched as a set: asked for each booking, it looked at 133
            statement rows of that day 10,925 times (0.75 s of the year)
@@ -208,7 +210,7 @@ const BOOKED = (more = '') => `
          AND n.requested_at >= (mm.m0::timestamp AT TIME ZONE 'Asia/Dubai')
          AND n.requested_at < ((mm.m1 + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`;
 export const COMMISSION_CTES = `
-    jb AS (${BOOKED()}),
+    jb AS MATERIALIZED (${BOOKED()}),
     jc AS (${BOOKED(`
          AND n.platform IN (${COMMISSION_IN})`)}),
     filed AS MATERIALIZED (

@@ -63,6 +63,7 @@ import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { dubaiToday } from '../src/card_notes.js';
 import { makeWhereStatement } from './where_money_routes.js';
 import { personNames } from './person_names.js';
+import { currentFleetScope } from '../src/fleet_scope.js';
 
 /* ── fils ───────────────────────────────────────────────────────────────── */
 export const fils = (aed) => Math.round((Number(aed) || 0) * 100);
@@ -388,15 +389,25 @@ export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
     same window that arrive together share one read (the car table, the driver
     table and the reconciliation panel of one page).
 
+    ONE READ FOR THE WHOLE API, NOT ONE FOR EACH FILE OF ROUTES. Five modules
+    make their own netSplit, and each kept its own list of reads in flight: a
+    page that asks for the Income Statement, Where the money is and the cars'
+    ledger at once read the year three times beside each other, 1.2 s of the
+    database and some 60 MB of rows each, in a process that may hold 512. The
+    list belongs to the database handle now, and says whose fleets it was read
+    under (src/fleet_scope.js), so nobody is handed an answer read under
+    another reader's scope.
+
     `top` is a fleet statement the caller is already reading, and `reads` that
     caller's own map (api/where_money_routes.js whereStatement), so a page that
     prints both never reads the fleet twice. The statement and the split's own
     rows are read beside each other, not one after the other: neither needs the
     other until the parts are put together. */
+const inFlight = new WeakMap();
 export function makeNetSplit({ q, F, W, whereStatement = makeWhereStatement({ q, F, W }) }) {
-  const open = new Map();
+  const open = inFlight.get(q) || inFlight.set(q, new Map()).get(q);
   return function netSplit(p, { reads, top } = {}) {
-    const k = JSON.stringify(p);
+    const k = JSON.stringify([p, currentFleetScope()?.fleets ?? null]);
     if (open.has(k)) return open.get(k);
     const run = readSplit(q, p, (top || whereStatement(p, { topOnly: true, reads })).then((w) => w.top));
     open.set(k, run);

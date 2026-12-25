@@ -12,6 +12,9 @@
         where_money_routes.js without `once`           -> "the fleet statement is read once…"
         net_split.js without seat()                    -> "in whatever order the rows come"
         net_split.js km rounded per row, 1 decimal     -> "kilometres are the bookings' own sum"
+        net_split.js with `open` made per module       -> "six pages asked…"
+        net_split.js without the scope in the key      -> "…but never between…"
+        net_split_routes.js reading the split again    -> "…once per request"
      2. segment_routes.js with the six facet reads     -> "one statement gives every list"
         occCountsOnce without the first-source test    -> "the first source is never looked up"
      3. capacity_routes.js with the second people read -> "the twelve weeks are read once"
@@ -32,9 +35,13 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const raw = new PGlite();
 await applySchema(raw);
-/* Every statement a request sends, so a test can count its reads. */
-let log = [];
-const db = new Proxy(raw, { get: (t, k) => (k === 'query' ? (s, p, o) => { log.push({ s: String(s), p }); return t.query(s, p, o); }
+/* Every statement a request sends, so a test can count its reads. A turn of
+   the event loop before each, as a database across a socket gives: without it
+   PGlite answers a whole request before the next one is even read. `hold`
+   makes the long read long, as it is at size. */
+let log = [], hold = 0;
+const turn = (s) => new Promise((done) => { if (hold && /AS no_fare/.test(s)) setTimeout(done, hold); else setImmediate(done); });
+const db = new Proxy(raw, { get: (t, k) => (k === 'query' ? async (s, p, o) => { log.push({ s: String(s), p }); await turn(s); return t.query(s, p, o); }
   : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
 const q = (t, p = []) => raw.query(t, p).then((r) => r.rows);
 const { get } = await mountAll(db);
@@ -81,13 +88,32 @@ console.log('\n1. Net Revenue: one read of each thing');
   check('all four answer', got.every(([, r]) => r.status === 200), JSON.stringify(got.map(([p, r]) => [p, r.status])));
   check('the bookings are cut by driver, car and day once per request',
     got.every(([, r]) => r.log.filter((x) => CELLS.test(x.s)).length === 1), JSON.stringify(got.map(([p, r]) => [p, r.log.filter((x) => CELLS.test(x.s)).length])));
+  log = []; hold = 400;
+  await Promise.all([...pages, '/api/economics/assets', '/api/economics/drivers'].map((p) => get(`${p}?${W}`)));
+  hold = 0;
+  const cuts = log.filter((x) => CELLS.test(x.s)).length;
+  check('six pages asked for the same dates at one moment cut them once between them', cuts === 1, `${cuts} times`);
+  const { withFleetScope } = await import('../src/fleet_scope.js');
+  const { makeNetSplit } = await import('../api/net_split.js');
+  let runs = 0;
+  const some = makeNetSplit({ q: (s, p) => { if (CELLS.test(s)) runs += 1; return q(s, p); }, F: '', W: () => '', whereStatement: async () => ({ top: { earned: null, by_platform: [] } }) });
+  await Promise.all([some([...D.slice(0, 2), null, 'ecosine']), withFleetScope(['ecosine'], () => some([...D.slice(0, 2), null, 'ecosine'])), some([...D.slice(0, 2), null, 'ecosine'])]);
+  check('…but never between a reader of one fleet and a reader of both', runs === 2, `${runs} reads for two readers of both and one of one fleet`);
   const twice = (list) => [...new Set(list.filter((x, i) => list.indexOf(x) !== i))];
   const two = got.map(([p, r]) => [p, twice(FLEET(r))]).filter(([, t]) => t.length);
   check('the fleet statement is read once per request, not once for the page and once for its investors', two.length === 0, JSON.stringify(two).slice(0, 400));
-  const commission = got.flatMap(([, r]) => r.log.filter((x) => /\bjb AS\b/.test(x.s) && /\bcpt\b/.test(x.s) && !/\bown AS\b.*FROM jb/s.test(x.s.split('cpt').pop())));
-  const plans = [];
-  for (const c of commission) plans.push(JSON.stringify(await q(`EXPLAIN ${c.s}`, c.p)));
-  check('no page builds every booking to find Bolt’s and Yango’s commission', plans.length > 0 && plans.every((x) => !/CTE jb\b/.test(x)), `${plans.length} statements, ${plans.filter((x) => /CTE jb\b/.test(x)).length} build it`);
+  const his = await asked(`/api/driver/money-statement?person=1&${W}`);
+  const commission = [...got.map(([, r]) => r), his].flatMap((r) => r.log.filter((x) => /\bjb AS\b/.test(x.s) && /\bcpt\b/.test(x.s) && !/\bown AS\b.*FROM jb/s.test(x.s.split('cpt').pop())));
+  const built = async ({ s, p }) => {            // planned is not built: a CTE nobody pulls from runs zero times
+    const [{ 'QUERY PLAN': plan }] = await q(`EXPLAIN (ANALYZE, FORMAT JSON) ${s}`, p);
+    let n = 0;
+    const walk = (x) => { if (x['Subplan Name'] === 'CTE jb') n += x['Actual Loops']; (x.Plans || []).forEach(walk); };
+    walk((typeof plan === 'string' ? JSON.parse(plan) : plan)[0].Plan);
+    return n;
+  };
+  const jb = [];
+  for (const c of commission) jb.push(await built(c));
+  check('no page builds every booking to find Bolt’s and Yango’s commission', jb.length > 0 && jb.every((x) => x === 0), `${jb.length} statements, ${jb.filter(Boolean).length} build it`);
 
   const base = await readSplit(q, [...D.slice(0, 2), null, null], Promise.resolve((await get(`/api/money/where?${W}`)).body.top));
   const back = await readSplit((s, p) => q(s, p).then((r) => r.reverse()), [...D.slice(0, 2), null, null], Promise.resolve((await get(`/api/money/where?${W}`)).body.top));
