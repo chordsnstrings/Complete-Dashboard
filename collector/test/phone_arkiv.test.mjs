@@ -789,10 +789,15 @@ console.log('\n4.5 · More: numbered sections, the masthead on This app, and a f
   await p.close();
 }
 
-console.log('\n4.6 · Live: 00 with the feed’s own clock, and each car marked with the feed that saw it');
+console.log('\n4.6 · Fleet right now: 00, the way to the map, and each car with how old its place is');
 {
+  /* Rewritten 2026-12-25 with the screen: its counts are the desktop's
+     (live_model.js). The fixture is an answer from before that day, one row a
+     car with no tracker/position beside it, which the model still reads. */
   const feed = ans('/api/live');
   const { timeStr } = await import('../api/public/ui.js');
+  const { carsOf, countsOf } = await import('../api/public/live_model.js');
+  const cars = carsOf(feed), k = countsOf(cars);
   const newest = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('live');
@@ -800,23 +805,24 @@ console.log('\n4.6 · Live: 00 with the feed’s own clock, and each car marked 
   const m = await p.page.evaluate(() => ({
     note: document.querySelector('.sechd .sechd-note')?.textContent,
     hero: document.querySelector('.m-stat.hero .l')?.textContent + '|' + document.querySelector('.m-stat.hero .n')?.textContent,
-    stale: (() => { const t = [...document.querySelectorAll('.m-stat')].find((s) => s.querySelector('.l').textContent === 'Stale fix');
-      return t ? `${t.className}|${getComputedStyle(t.querySelector('.l'), '::before').borderTopStyle}` : null; })(),
-    marks: [...document.querySelectorAll('.m-deck > .m-rows .m-row')].map((r) => ({ ch: r.dataset.ch || null,
-      src: r.querySelector('.k span').textContent.split(' · ')[0], mark: getComputedStyle(r).boxShadow,
-      ink: getComputedStyle(r.querySelector('.k b')).color })),
+    silent: (() => { const t = [...document.querySelectorAll('.m-stat')].find((s) => s.querySelector('.l').textContent === 'Tracker silent over 24 h');
+      return t ? `${t.className}|${t.querySelector('.n').textContent}|${getComputedStyle(t.querySelector('.l'), '::before').borderTopStyle}` : null; })(),
+    links: [...document.querySelectorAll('.m-deck a.m-row')].map((r) => r.getAttribute('href').split('?')[0]).filter((h) => /^#live/.test(h)),
+    marks: [...[...document.querySelectorAll('.m-deck > .m-rows')].at(-1).querySelectorAll('.m-row')].map((r) => ({ ch: r.dataset.ch || null, plate: r.querySelector('.k b').textContent,
+      sub: r.querySelector('.k span').textContent, mark: getComputedStyle(r).boxShadow, ink: getComputedStyle(r.querySelector('.k b')).color })),
   }));
-  check('00 · At a glance leads, then Every vehicle', o[0] === 'head:At a glance' && o[1] === 'glance' && o[2] === 'sec:Every vehicle',
-    o.join(' → '));
-  check(`…headed by the feed’s own clock: the newest fix, ${timeStr(newest)} Dubai`,
-    m.note === `newest fix ${timeStr(newest)} Dubai`, m.note);
-  check(`the hero is the cars reporting, ${feed.length} as /api/live answered`, m.hero === `Reporting|${f0(feed.length)}`, m.hero);
-  const staleN = feed.filter((v) => v.stale).length;
-  check('Stale fix keeps its tone as a dot: a hollow warning when there is one, green when none',
-    staleN ? /warn/.test(m.stale) && /solid$/.test(m.stale) : /good/.test(m.stale), `${staleN} ${m.stale}`);
-  check('each car carries the mark of the feed that saw it (its sub-line still names it), its plate in ink',
-    m.marks.length === feed.length && m.marks.every((r) => r.ch === r.src && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
+  check('00 · At a glance leads, then the ways to the map and one car’s day, then Every car', o[0] === 'head:At a glance' && o[1] === 'glance' && o.includes('sec:Every car')
+    && JSON.stringify(m.links) === JSON.stringify(['#live/map', '#live/day']), JSON.stringify([o, m.links]));
+  check(`…headed by when the feeds were last read, ${timeStr(newest)} Dubai`,
+    m.note === `last checked ${timeStr(newest)} Dubai`, m.note);
+  check(`the hero is the cars whose tracker reported in the last 30 minutes, of all ${feed.length}`, m.hero === `Reporting now|${f0(k.reporting)} of ${f0(feed.length)}`, m.hero);
+  check('a silent tracker keeps its tone as a dot: a hollow warning when there is one, green when none',
+    m.silent.split('|')[1] === f0(k.silent) && (k.silent ? /warn/.test(m.silent) && /solid$/.test(m.silent) : /good/.test(m.silent)), `${k.silent} ${m.silent}`);
+  const byPlate = new Map(cars.map((c) => [c.plate, c]));
+  check('each car carries the mark of the feed that saw it, its plate in ink',
+    m.marks.length === feed.length && m.marks.every((r) => r.ch === byPlate.get(r.plate).source && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
     JSON.stringify(m.marks.slice(0, 3)));
+  check('…and every row with a place begins with how old that place is', m.marks.every((r) => (byPlate.get(r.plate).position ? /^Position .+ old/.test(r.sub) : /no satellite lock|no position/i.test(r.sub))), JSON.stringify(m.marks.map((r) => r.sub).slice(0, 4)));
   const named = await p.page.evaluate(() => import('/m/ui.js').then(({ rowMark }) => [
     rowMark(document.createElement('div'), 'Uber').dataset.ch || null,
     rowMark(document.createElement('div'), 'FMS telematics').dataset.ch || null,
@@ -827,18 +833,21 @@ console.log('\n4.6 · Live: 00 with the feed’s own clock, and each car marked 
   await p.close();
 }
 
-console.log('\n4.7 · Safety: the statement as 00, ink bars by kind, and a failed fetch that is not a zero');
+console.log('\n4.7 · Safety: the fleet’s rate as the statement, who to coach, and a failed fetch that is not a zero');
 {
+  /* Rewritten 2026-12-25 with the screen (safety_model.js, the desktop's). */
+  const { safetyOf } = await import('../api/public/safety_model.js');
   const sum = ans('/api/alerts/summary?period=month&grain=auto');
-  const total = sum.reduce((a, r) => a + (Number(r.n) || 0), 0);
+  const S = safetyOf({ byType: sum });
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('safety');
   const o = await outline(p.page);
-  const claim = await p.page.evaluate(() => document.querySelector('.m-lede b')?.textContent);
-  check('00 heads the statement, then By kind, then By vehicle',
-    JSON.stringify(o.slice(0, 5)) === JSON.stringify(['head:At a glance', 'statement', 'card:By kind', 'sec:By vehicle', 'm-rows']),
+  const m = await p.page.evaluate(() => ({ claim: document.querySelector('.m-lede b')?.textContent, sub: document.querySelector('.m-lede')?.textContent.replace(/\s+/g, ' ') }));
+  check('00 heads the statement, then who to coach, then the alerts by type',
+    o[0] === 'head:At a glance' && o[1] === 'statement' && /^sec:Coach these drivers/.test(o[2]) && o.includes('card:Alerts by type'),
     o.join(' → '));
-  check(`…whose figure is the events /api/alerts/summary sums to (${f0(total)})`, claim === `${f0(total)} harsh-driving events`, claim);
+  check('…which is a rate per 100 km with the count under it, or the count and why there is no rate', (/^[\d.,]+ driving alerts per 100 km$/.test(m.claim) && m.sub.includes(`${f0(S.drivingN)} alerts across the fleet`))
+    || (m.claim === `${f0(S.drivingN)} driving alerts` && /No rate: /.test(m.sub)), JSON.stringify(m));
   await p.close();
   /* The summary refused: the old phone said there were no events. */
   const bad = { ...fixture, answers: { ...fixture.answers } };
@@ -846,8 +855,8 @@ console.log('\n4.7 · Safety: the statement as 00, ink bars by kind, and a faile
   const f = await phonePage(browser, { skin: 'arkiv', fixture: bad });
   await f.open('safety');
   const said = await f.page.evaluate(() => document.querySelector('.m-deck')?.textContent);
-  check('a summary that did not load says so — never "No harsh-driving event in this window"',
-    /Could not load this/.test(said) && !/No harsh-driving event/.test(said), said.slice(0, 120));
+  check('a summary that did not load says so — never "No driving alert in this window"',
+    /Could not load this/.test(said) && !/No driving alert/.test(said), said.slice(0, 120));
   /* failed() is critical: a 3px negative rule and a SOLID dot (m/arkiv-m.css
      §2). Measured before this check existed: the rule drew as the 1px
      hairline of an untitled card, because `.m-card:not(:has(>h2))` outranks

@@ -13,7 +13,9 @@
    so. The last week is not finished; it carries `partial` and the page says
    how many of its days are in it.
 
-   GET /api/alerts/weekly?weeks=12&fleet=   weeks 4 to 26, ending this week. */
+   GET /api/alerts/weekly?weeks=12&fleet=   weeks 4 to 26, ending this week,
+   and `limits`: the least km a rate is given over, and the rate above which a
+   driver is on the list to coach. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount, deviceCount,
   DRIVING_EVENT_SQL } from './alert_coverage_sql.js';
 import { first, dubaiDay } from './window.js';
@@ -26,6 +28,17 @@ const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 export function weekStarts(today, n) {
   const mon = at(today) - ((new Date(at(today)).getUTCDay() + 6) % 7) * DAY;
   return Array.from({ length: n }, (_, i) => iso(mon - (n - 1 - i) * 7 * DAY));
+}
+
+/* The two limits the page works by (sql/schema_v170.sql safety_setting): the
+   last row whose day has come. `starting` says nobody has confirmed it yet. */
+export async function safetyLimits(q, day) {
+  const rows = await q(
+    `SELECT DISTINCT ON (key) key, value::float8 AS value, to_char(effective_from, 'YYYY-MM-DD') AS from_day, set_by = 'starting value' AS starting
+       FROM safety_setting WHERE effective_from <= $1::date ORDER BY key, effective_from DESC, id DESC`, [day]);
+  const of = (k) => rows.find((r) => r.key === k);
+  return { rate_floor_km: of('rate_floor_km')?.value ?? null, coach_above: of('coach_above')?.value ?? null,
+    from: rows.map((r) => r.from_day).sort().pop() || null, starting: rows.some((r) => r.starting) };
 }
 
 export function safetyRoutes(app, { q, wrap }) {
@@ -77,7 +90,7 @@ export function safetyRoutes(app, { q, wrap }) {
         per_100km: alertRate(r.alerts ?? 0, r.alert_km, one, 1, { device: r.device ?? 0 }),
         per_100km_absent: alertRateReason(r.alert_km, one, { alerts: r.alerts ?? 0, device: r.device ?? 0 }) };
     });
-    res.json({ fleet, weeks, from, to: today,
+    res.json({ fleet, weeks, from, to: today, limits: await safetyLimits(q, today),
       basis: 'driving alerts per 100 booked km, in the cars the alert feed watched that week' });
   }));
 }

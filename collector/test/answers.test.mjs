@@ -341,17 +341,52 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…and keeps the fleet chip\'s scope', /\(Egari only\)/.test(jbf), jbf);
 }
 
-/* ── #live ── */
+/* ── #live ──
+   Rewritten 2026-12-25 with the page (S7B): the sentence is live_model.js's own
+   count, so the line and the tiles cannot differ (they read 26 and 27 cars
+   moving), and an Uber status is never a tracker that is silent.
+   REVERSION (run that day): lede() counting every speed above 3 km/h, not only
+   the fresh ones -> "3 are moving" and the first check fails; feedsDown left
+   out of the silent count -> the 21 cars of a feed that is down are 21 phone
+   calls, and the "not the cars" check fails. */
 {
-  const rows = [{ stale: false, speed: 40 }, { stale: false, speed: 0 }, { stale: true, fix_age_min: 2000 }, { stale: true, fix_age_min: 45 }];
-  const r = run('live', { rows, fixed: 3 });
-  check('#live: reported (and of those, moving), stale, silent',
-    r.text === '2 of 4 cars reported within 30 minutes, 1 of them moving; 2 are stale, 1 of them silent over a day.', r.text);
-  const quiet = run('live', { rows: [{ stale: true, fix_age_min: 9000, speed: 40 }], fixed: 1 });
-  check('…a silent car’s last speed is not "moving" now', quiet.text === '0 of 1 car reported within 30 minutes; 1 is stale and silent over a day.', quiet.text);
-  check('…acts: the silent, the stale, the cars with no usable fix', r.acts.length === 3 && /^1 car reports no usable fix/.test(r.acts[2].text), J(r.acts));
+  const { carsOf, countsOf, feedsDown } = await import('../api/public/live_model.js');
+  const car = (i, source, age, speed, seat = null, more = {}) => ({ plate: `T${i}`, position: { source, lat: 25.1, lng: 55.2, at: null, age_min: age },
+    tracker: { source, status: 'Active', at: null, age_min: age, checked_min: 2, lock: true, speed, seat_occupied: seat }, platform_status: null, ...more });
+  const say = (rows, c = ctx) => { const cars = carsOf(rows); return run('live', { k: countsOf(cars), down: feedsDown(cars) }, c); };
+  const uberOnly = { plate: 'T9', position: null, tracker: null, platform_status: { source: 'uber', status: 'ONTRIP', at: null, age_min: 1 } };
+  const rows = [car(1, 'fms', 2, 40, true), car(2, 'fms', 3, 0, false), car(3, 'fms', 45, 60), car(4, 'fms', 9000, 40), uberOnly];
+  const r = say(rows);
+  check('#live: who reported, who is moving now, and passengers of the cars with a seat reading',
+    r.text === '2 of 5 cars reported in the last 30 minutes: 1 is moving, and 1 of the 2 with a seat sensor has a passenger.', r.text);
+  check('…acts: the silent, the stale, the cars only Uber reports', r.acts.length === 3 && /^1 car whose tracker has been silent for over a day/.test(r.acts[0].text)
+    && /^1 car with a position over 30 minutes old/.test(r.acts[1].text) && /^1 car with Uber’s status only and no tracker/.test(r.acts[2].text), J(r.acts));
+  const d = say([car(1, 'fms', 2, 40), car(2, 'cabman', 20000, 0), car(3, 'cabman', 20500, 0)]);
+  check('…a feed silent in every car is one thing to do, and it is not the cars', d.acts.length === 1 && /^CABMAN sent nothing from any of its 2 cars for 14 days: ask the provider, not the cars$/.test(d.acts[0].text), J(d.acts));
+  check('#live: nobody reporting is said, with no "0 are moving"', say([car(1, 'fms', 9000, 40)]).text === '0 of 1 cars reported in the last 30 minutes.', say([car(1, 'fms', 9000, 40)]).text);
   check('#live: failed → absent with the page’s sentence', run('live', { err: new Error('HTTP 503') }).absent === 'The live feed could not be read: HTTP 503.');
-  check('#live: no car reports → absent', /No feed reports a position/.test(run('live', { rows: [] }).absent || ''));
+  check('#live: no car reports → absent', /No feed reports any car/.test(say([]).absent || ''));
+}
+
+/* ── #safety ── the page had no line until 2026-12-25: it opened on three
+   statements that had nothing to do with each other (audit, safety #1). */
+{
+  const { safetyOf } = await import('../api/public/safety_model.js');
+  const drv = (name, n, km, dev = 0) => ({ driver_name: name, driver_ext_id: name, alerts: n + dev, driving_alerts: n, device_alerts: dev, alert_km: km, booked_km: km * 2, per_100km: km ? (n * 100) / km : null });
+  const data = { byType: [{ alert_type: 'Sharp Turn', n: 700, device: false }, { alert_type: 'Harsh Brake', n: 300, device: false }, { alert_type: 'Main Power Lost', n: 50, device: true }],
+    byVeh: { rows: [], totals: { vehicles: 7 } }, byDrv: { rows: [drv('Test Driver One', 600, 400), drv('Test Driver Two', 300, 600, 50), drv('Test Driver Three', 90, 60), { driver_name: '(unattributed)', driving_alerts: 10 }], totals: { drivers: 3, unattributed: 10 } },
+    fleet: { alerts_per_100km: 61.2, alert_km: 1634, tracked_vehicles: 9 }, limits: { rate_floor_km: 200, coach_above: 100 } };
+  const S = safetyOf(data); const r = run('safety', { S });
+  check('#safety: the fleet’s rate, how many rated drivers are above the line, and the type that is most of it',
+    r.text === 'The fleet raised 61.2 driving alerts per 100 km this month. 1 rated driver runs above 100, and sharp turns make up 70% of all alerts.', r.text);
+  check('…a driver under the floor is not rated, so he is neither coached nor counted (90 alerts over 60 km)', S.rated.length === 2 && S.unrated === 1 && S.coach[0].driver_name === 'Test Driver One', J([S.rated.length, S.unrated]));
+  check('…acts: coach, ask FMS about the one type, and the alerts nobody is on record for', r.acts.length === 3 && /^Coach the 1 driver above 100/.test(r.acts[0].text)
+    && /^Ask FMS where it sets the line for sharp turns: 70%/.test(r.acts[1].text) && /^10 alerts have no driver on record/.test(r.acts[2].text), J(r.acts));
+  check('…the tracker’s own faults are in no share (700 of 1,000, not of 1,050)', Math.round(S.topShare) === 70 && S.faultN === 50);
+  const none = run('safety', { S: safetyOf({ ...data, fleet: { alerts_per_100km: null, alerts_per_100km_absent: 'the alert feed covered none of the days in this window' } }) });
+  check('#safety: no rate → the count, and the server’s own reason', /^The fleet raised 1,000 driving alerts this month, and no rate can be given: the alert feed covered none/.test(none.text || ''), J(none));
+  check('#safety: failed → absent; no alert → absent, not "0 per 100 km"', run('safety', { err: new Error('HTTP 503') }).absent === 'The driving alerts could not be read: HTTP 503.'
+    && /No driving alert is on record/.test(run('safety', { S: safetyOf({}) }).absent || ''));
 }
 
 /* ── #sources ──
@@ -673,7 +708,6 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   check('#compare: no collector list → no "every source collected in the last day"',
     run('compare', { p: { cut_minutes: 1440, totals: { a: { bookings: 5 }, b: { bookings: 5 } } }, a: '2026-11-12', b: '2026-11-11' }).none
       === 'Nothing to act on: nobody who drove the day before is missing.');
-  check('#live: one car "reports" no usable fix', /^1 car reports no usable fix/.test(run('live', { rows: [{ stale: false, speed: 0 }, { stale: false, speed: 0 }], fixed: 1 }).acts[0]?.text || ''));
   /* "every tracker is reporting" was said of 26 cars that have no tracker. */
   const fine = (fix) => run('vehicles', { rows: fix.map((f, i) => ({ vin: `V${i}`, trips: 3, last_fix: f, fix_age_min: f ? 5 : null })) }).none;
   check('#vehicles: a car with no tracker is not a tracker that is reporting', /every tracker is reporting/.test(fine(['x', 'x'])) && /no tracker is silent \(1 car has none\)/.test(fine(['x', null]))
@@ -708,13 +742,12 @@ console.log('\n2 · the guard: no NaN on screen, a throwing rule is said, three 
 console.log('\n3 · the wiring, read from the source');
 const PUB = new URL('../api/public/', import.meta.url);
 const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
-const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'unauthorized.js': ['unauthorized'], 'app.js': ['live'], 'drivers.js': ['drivers'],
+const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'unauthorized.js': ['unauthorized'], 'app.js': ['compliance'], 'rightnow.js': ['live'], 'safety.js': ['safety'], 'drivers.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'sources.js': ['sources'], 'settings.js': ['settings'], 'coverage.js': ['coverage'],
   'identity.js': ['identity'], 'sameperson.js': ['same-person'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
   'topearners.js': ['top-performers'], 'performance.js': ['performance'], 'drivercategory.js': ['driver-category'],
   'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'], 'messages.js': ['messages'] };
-HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);
   for (const k of keys) check(`${file} calls the hook for '${k}'`, s.includes(`answer(root, '${k}'`) || s.includes(`answer(outer, '${k}'`));
@@ -807,7 +840,7 @@ const READ = async () => {
   };
 };
 const ROUTES = Object.keys(RULES);
-const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver|identity|where|income|top-performers|performance|driver-category)\b/;
+const VIEWS = /^#(target|overview|month-target|drivers|vehicles|unauthorized|payouts|low-performers|compare|supply|optimise|live|safety|feeds|sources|providers|analyst|day|cohort|segments|coverage|compliance|hr-roster|same-person|platforms|settings|reconcile|roster|retention|revenue|cancellations|messages|driver|identity|where|income|top-performers|performance|driver-category)\b/;
 for (const r of ROUTES) {
   const o = await open(r);
   const x = await o.page.evaluate(READ);

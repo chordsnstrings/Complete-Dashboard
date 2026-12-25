@@ -599,7 +599,7 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      fleet emptied the page: no check is made for one fleet) and the range
      chose which nights' checks to list, not what they measured. */
   'analyst',
-  'compliance', 'forecast', 'retention', 'capacity', 'map', 'segment', 'trip',
+  'compliance', 'forecast', 'retention', 'capacity', 'segment', 'trip',
   /* #feeds is every car Uber lists as active NOW, judged on readings in the
      last day. /api/vehicles/feeds takes no window, no platform (it is Uber's
      list by construction) and no fleet — the table carries the fleet as a
@@ -680,7 +680,11 @@ export function parseHash(h = location.hash.slice(1)) {
   const qi = h.indexOf('?');
   const path = qi >= 0 ? h.slice(0, qi) : h;
   const search = new URLSearchParams(qi >= 0 ? h.slice(qi + 1) : '');
-  const [view, param, sub] = path.split('/').map((s) => (s ? decodeURIComponent(s) : null));
+  let [view, param, sub] = path.split('/').map((s) => (s ? decodeURIComponent(s) : null));
+  /* #map and #map/replay/<plate>?day= were their own page until 2026-12-25,
+     and the replay was the link people sent each other. They open the same
+     thing on Fleet right now (rightnow.js), on the desktop and the phone. */
+  if (view === 'map') [view, param, sub] = ['live', param === 'replay' ? 'day' : 'map', param === 'replay' ? sub : null];
   return {
     view: view || null, param: param || null, sub: sub || null,
     // Only values the app actually offers. A hand-edited `days=9999` would

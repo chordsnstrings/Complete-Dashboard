@@ -45,6 +45,13 @@ export const DRIVER_TABS = [
   { id: 'unauthorized', label: 'Unauthorized trips', ic: '◌' },
 ];
 
+/* Fleet right now's own tabs (rightnow.js). */
+export const RIGHT_NOW_TABS = [
+  { id: 'list', label: 'List', ic: '▤' },
+  { id: 'map', label: 'Map', ic: '◍' },
+  { id: 'day', label: 'One car\u2019s day', ic: '◷' },
+];
+
 /* The Garage page's own tabs (garage.js). */
 export const GARAGE_TABS = [
   { id: 'visits', label: 'Visits', ic: '⚒' },

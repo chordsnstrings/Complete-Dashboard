@@ -2751,6 +2751,11 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
      )
      SELECT j.plate,
             count(*)::int alerts,
+            /* The box losing its own power is not driving: the two are counted
+               apart here as they already were by driver, so a car with a failing
+               tracker is not first on a list of hard driving (S7B, 2026-12-25). */
+            ${drivingCount('j.alert_type')} AS driving_alerts,
+            ${deviceCount('j.alert_type')} AS device_alerts,
             sum((j.alert_type ILIKE '%brake%')::int)::int harsh_brake,
             sum((j.alert_type ILIKE '%accel%')::int)::int harsh_accel,
             sum((j.alert_type ILIKE '%turn%')::int)::int sharp_turn,
@@ -2768,7 +2773,7 @@ app.get('/api/alerts/by-vehicle', wrap(async (req, res) => {
             max(t.driver_ext_id) AS top_driver_id,
             max(t.n)::int AS top_driver_alerts
      FROM joined j LEFT JOIN top t ON t.plate = j.plate
-     GROUP BY j.plate ORDER BY alerts DESC LIMIT 100`, [from, to, fleet]);
+     GROUP BY j.plate ORDER BY driving_alerts DESC, alerts DESC LIMIT 100`, [from, to, fleet]);
   /* The page's "Vehicles involved" tile was the length of this list. The fleet
      runs about 130 vehicles against a cap of 100 — under the cap today, over it
      on any month where most of the fleet triggers something, and the tile would

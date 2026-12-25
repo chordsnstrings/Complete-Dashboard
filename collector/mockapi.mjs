@@ -125,7 +125,23 @@ const MOCK_DEDUPE_RULE = 'Combined figures count a ride once. Where segments fro
   + 'every segment it produced, so the providers’ figures can add up to more than the combined one.';
 const wob = (b, a, c) => a + (Math.abs(Math.sin((b + 1) * 12.9898) * 43758.5453) % 1) * (c - a);
 
-app.get('/api/live', (_, r) => r.json(plates.map((p, i) => ({
+/* One row a car, and beside the newest row of any feed the three facts the page
+   reads: the tracker's last word, the last place it gave, and Uber's status
+   (api/server.js /api/live, 2026-12-25). By row: 2 has an Uber status newer than
+   its tracker; 5 is only on Uber, no tracker and no place; 6 answers from 0,0,
+   its last real place 90 minutes old; 7 has been silent since long ago. */
+const liveFacts = (r, i) => {
+  const at = (min) => new Date(Date.now() - min * 6e4).toISOString();
+  const uberSays = { 2: 'ONTRIP', 0: 'ONTRIP', 1: 'ONLINE', 3: 'OFFLINE', 5: 'ONLINE' }[i];
+  const platform_status = uberSays ? { source: 'uber', status: uberSays, at: at(i + 1), age_min: i + 1 } : null;
+  if (i === 5) return { ...r, source: 'uber', status: uberSays, lat: null, lng: null, speed: null, odometer: null, ac_on: null, fuel_level: null, place: null, seat_occupied: null, seat_count: null, seat_source: null, position: null, tracker: null, platform_status };
+  const lock = i !== 6;
+  return { ...r, ...(lock ? {} : { lat: 0, lng: 0, place: null }),
+    tracker: { source: r.source, status: r.status, at: r.captured_at, age_min: r.fix_age_min, checked_min: 1, lock, speed: r.speed, odometer: r.odometer, ac_on: r.ac_on, seat_occupied: r.seat_occupied, seat_count: r.seat_count },
+    position: { source: r.source, lat: lock ? r.lat : 25.2532, lng: lock ? r.lng : 55.3657, at: lock ? r.captured_at : at(90), age_min: lock ? r.fix_age_min : 90, speed: r.speed, place: lock ? r.place : { area: 'Garhoud', votes: 40, seen: 44 } },
+    platform_status };
+};
+app.get('/api/live', (_, r) => r.json(plates.map((p, i) => liveFacts({
   /* Egari's rows are FMS: since 2026-09-23 FMS's live seat count is a seat
      reading too, sent as seat_occupied (1 or more is occupied) with the count
      and the provider beside it. */
@@ -146,7 +162,7 @@ app.get('/api/live', (_, r) => r.json(plates.map((p, i) => ({
      so adding it does not move the pinned random stream every other fixture
      draws from (test/arkiv_classic_frozen.test.mjs). */
   place: i % 5 === 4 ? null : { area: ['Deira', 'Al Barsha 1', 'Dubai Marina', 'Business Bay'][i % 4], votes: 120 + i, seen: 200 + i },
-}))));
+}, i))));
 
 /* The tracker roster's note (api/fleet_roster_routes.js, FIXLIST C18): the
    mock's fleet has nothing set aside, which is the answer that draws nothing
@@ -168,7 +184,7 @@ app.get('/api/map/days', (_, r) => {
   const rows = plates.map((p, i) => ({
     day: '2026-08-21', plate: p, fixes: 40 - i, driver_name: drivers[i], fleet_id: 'ecosine',
     first_fix: '2026-08-21T02:10:00Z', last_fix: '2026-08-21T19:40:00Z',
-    max_speed: 90 - i * 3, occupied_fixes: 20 - i,
+    max_speed: 90 - i * 3, speed_excluded: i === 0 ? 1 : 0, occupied_fixes: 20 - i,
     // The id, so the day list can open the person rather than only name them.
     driver_ext_id: `drv-${i}`, driver_trips: 12 - i, current_driver_name: drivers[i],
   }));
@@ -186,16 +202,21 @@ app.get('/api/map/journey', (req, res) => {
   const pts = []; let lat = 25.11, lng = 55.20;
   for (let i = 0; i < 44; i++) {
     lat += rnd(-0.006, 0.009); lng += rnd(-0.008, 0.010);
-    pts.push({ t: new Date(Date.parse('2026-08-21T06:00:00Z') + i * 3e5).toISOString(),
-      lat, lng, speed: Math.round(rnd(0, 80)), status: 'Active', occupied: i > 10 && i < 26 });
+    // Twenty-five silent minutes after report 22: a real gap, so the count and the picture agree.
+    pts.push({ t: new Date(Date.parse('2026-08-21T06:00:00Z') + i * 3e5 + (i >= 22 ? 15e5 : 0)).toISOString(),
+      lat, lng, speed: Math.round(rnd(0, 80)), status: 'Active', occupied: i > 10 && i < 26, source: 'cabman',
+      /* What the server joins to each report: a booking to report 17, then a
+         passenger nobody booked, and one report with no seat reading. */
+      job: i < 6 ? 'empty' : i < 11 ? 'to_pickup' : i < 18 ? 'booking' : i < 26 ? 'no_booking' : i === 30 ? 'unread' : 'empty' });
   }
   res.json({
     occupancy_reported: true, occupancy_measured_km: 78.4, occupancy_reported_fixes: 44, plate: req.query.plate, day: req.query.day, fixes: pts.length,
-    segments: [{ points: pts.slice(0, 22), occupied: false }, { points: pts.slice(24), occupied: true }],
+    segments: [{ points: pts.slice(0, 22), occupied: false }, { points: pts.slice(22), occupied: true }],
     driver: 'Ahmed Tarig Mohamed', driver_id: 'drv-0', driver_trips: 7,
     // Bounds of the track, so the page can say what window it is showing.
     first_fix: pts[0].t, last_fix: pts[pts.length - 1].t,
     distance_km: 83.4, moving_km: 78.1, occupied_km: 31.2,
+    gaps: 1, gap_min: 20, top_speed: Math.max(...pts.map((p) => p.speed)), speed_excluded: 1, max_plausible_kmh: 200,
     // Which provider measured the passenger kilometres; one here, so no note.
     occupancy_source: 'CABMAN DT',
     occupancy_by_source: [{ source: 'cabman', label: 'CABMAN DT', occupied_km: 31.2, measured_km: 78.4,
@@ -337,7 +358,7 @@ app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03,
      runs to the edge of the window and alert_km stops at the feed's covered
      days, so the two differ whenever the feed has a hole — which is the whole
      reason this figure is computed on the server instead of by dividing. */
-  alert_km: 17040, alert_window_trips: 1498,
+  alert_km: 17040, alert_km_unwatched: 2310, alert_cars_unwatched: 9, alert_cars_watched: 52, alert_window_trips: 1498,
   alerts_per_100km: +((8863 / 17040) * 100).toFixed(1),
   alerts_per_100km_absent: null,
   // The hardware half, beside the driving half it used to be folded into.
@@ -6272,9 +6293,22 @@ app.get('/api/alerts/summary', (_, r) => r.json([
   { alert_type: 'Sharp Turn', n: 9, device: false },
   { alert_type: 'Main Power Lost', n: 31, device: true },
 ]));
+/* The fleet's rate week by week: the last week unfinished, one week the feed was
+   dark for, and the two limits the page works by (api/safety_routes.js). */
+app.get('/api/alerts/weekly', (req, r) => {
+  const today = new Date(Date.now() + 4 * 36e5).toISOString().slice(0, 10); const at = Date.parse(`${today}T00:00:00Z`);
+  const mon = at - ((new Date(at).getUTCDay() + 6) % 7) * 864e5; const n = Math.min(26, Math.max(4, Number(req.query.weeks) || 12)); const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const weeks = Array.from({ length: n }, (_v, i) => {
+    const from = mon - (n - 1 - i) * 7 * 864e5; const to = Math.min(at, from + 6 * 864e5); const days = Math.round((to - from) / 864e5) + 1; const dark = i === 3;
+    const km = 3900 + ((i * 7) % 5) * 60; const alerts = Math.round(km * (0.56 - i * 0.004) * (days / 7));
+    return { from: iso(from), to: iso(to), partial: to < from + 6 * 864e5, covered_days: dark ? 0 : i === 5 ? 6 : days, days, alerts: dark ? null : alerts, device_alerts: dark ? null : 40 - i,
+      alert_km: dark ? null : Math.round(km * (days / 7)), cars: 52, per_100km: dark ? null : +((alerts * 100) / Math.round(km * (days / 7))).toFixed(1), per_100km_absent: dark ? 'the alert feed covered none of the days in this window' : null };
+  });
+  r.json({ fleet: req.query.fleet || null, weeks, from: weeks[0].from, to: today, limits: { rate_floor_km: 200, coach_above: 6, from: '2026-01-01', starting: true }, basis: 'driving alerts per 100 booked km, in the cars the alert feed watched that week' });
+});
 app.get('/api/alerts/by-vehicle', (_, r) => r.json({ totals: { vehicles: 118, alerts: 1904 }, shown: 8, truncated: true, rows: plates.map((p2, i) => {
   const brake = 30 - i * 3, accel = 18 - i * 2, turn = i % 3, over = i % 2, other = i % 4 === 0 ? 5 : 0;
-  return { plate: p2, alerts: brake + accel + turn + over + other,
+  return { plate: p2, alerts: brake + accel + turn + over + other, driving_alerts: brake + accel + turn + over, device_alerts: other,
     harsh_brake: brake, harsh_accel: accel, sharp_turn: turn, overspeed: over, other,
     /* drivers is PEOPLE that window; driver_accounts is the platform records
        behind them. The column beside this one is headed "Most often" and names

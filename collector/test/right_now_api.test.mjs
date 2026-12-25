@@ -22,7 +22,8 @@
      · WATCHED_PLATES_SQL out of /api/kpis        1 check of section 4
      · and out of /api/driver/quality             1 check of section 4
      · the week's own coverage out of the weekly  1 check of section 5
-     · the watched cars out of the weekly         1 check of section 5 */
+     · the watched cars out of the weekly         1 check of section 5
+     · the day out of safetyLimits' WHERE         1 check of section 5 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -154,6 +155,9 @@ console.log('\n5 · week by week');
   check('this week is marked unfinished while it is, and says how many days are in it', by[starts[3]]?.to === today && by[starts[3]]?.partial === (new Date(`${today}T00:00:00Z`).getUTCDay() !== 0), J(by[starts[3]]));
   const one = await get('/api/alerts/weekly?weeks=4&fleet=egari');
   check('one fleet asks for its own', one.fleet === 'egari' && one.weeks.every((x) => !(x.alerts > 0)), J(one.weeks?.map((x) => x.alerts)));
+  check('the two limits are dated entries, not numbers in the page', w.limits?.rate_floor_km === 200 && w.limits?.coach_above === 100 && w.limits?.starting === true, J(w.limits));
+  await q(`INSERT INTO safety_setting (key, value, effective_from, set_by, why) VALUES ('coach_above', 80, $1, 'Test Person', 'test'), ('coach_above', 60, ($1::date + 40), 'Test Person', 'not yet')`, [today]);
+  check('a later entry is in force from its day, and one whose day has not come is not', (await get('/api/alerts/weekly?weeks=5')).limits.coach_above === 80);
   check('the number of weeks is held between 4 and 26', (await get('/api/alerts/weekly?weeks=900')).weeks.length === 26 && (await get('/api/alerts/weekly')).weeks.length === 12);
 }
 

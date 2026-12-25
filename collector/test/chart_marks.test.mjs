@@ -570,16 +570,16 @@ const PINS = async () => {
   host.style.cssText = 'width:400px;height:300px;position:absolute;left:0;top:0';
   document.body.append(host);
   const map = await m.makeMap(host);
-  m.renderLive(map, [
-    { plate: 'SYN1', lat: 25.2, lng: 55.3, stale: true, speed: 0, seat_occupied: null, source: 'fms' },
-    { plate: 'SYN2', lat: 25.25, lng: 55.35, stale: false, speed: 30, seat_occupied: null, source: 'fms' },
-  ]);
+  const { carsOf } = await import('/live_model.js');
+  const car = (plate, lat, lng, age, speed) => ({ plate, position: { source: 'fms', lat, lng, at: null, age_min: age }, platform_status: null,
+    tracker: { source: 'fms', status: 'x', at: null, age_min: age, checked_min: 1, lock: true, speed, seat_occupied: null } });
+  m.renderLive(map, carsOf([car('SYN1', 25.2, 55.3, 900, 0), car('SYN2', 25.25, 55.35, 4, 30)]));
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim().toLowerCase();
   const p = [...host.querySelectorAll('path.leaflet-interactive')].map((x) => ({
     stroke: String(x.getAttribute('stroke')).toLowerCase(), fillOpacity: x.getAttribute('fill-opacity'),
-    fill: String(x.getAttribute('fill')).toLowerCase(), dash: x.getAttribute('stroke-dasharray') }));
+    fill: String(x.getAttribute('fill')).toLowerCase(), width: x.getAttribute('stroke-width') }));
   return { p, grey: css('--grey'), ring: css('--pin-ring'), b300: css('--b300'), outline: css('--abs-outline'),
-    fmsMoving: css('--c-fms-available'), ink: css('--ink') };
+    fms: css('--c-fms-engaged'), ink: css('--ink') };
 };
 /* "old skin: a stale pin keeps its faded fill and its white ring" —
    deleted: the Classic screen was removed (2026-12-25). */
@@ -587,21 +587,19 @@ const PINS = async () => {
   const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(PINS);
   const [stale, moving] = r.p;
-  /* The page contract's #map (P72, plan §4): a stale pin is the ABSENCE
-     outline, hollow; a moving pin with no seat reading is its feed's moving
-     step (FMS here), filled, with a dashed ink ring — no longer the graphite
-     --b300, which is what made a stale fill and it indistinguishable in the
-     first place. */
+  /* A stale pin is the ABSENCE outline, hollow. A moving one is a thick ring in
+     its feed's own color over the paper (2026-12-25, S7B: the states were three
+     steps of one hue, which half the readers could not tell apart). */
   check('Arkiv: a stale pin is a hollow ring in the absence outline',
     stale && stale.fillOpacity === '0' && stale.stroke === r.outline, JSON.stringify(r));
-  check('Arkiv: …while "moving, no seat reading" stays a filled pin — its feed\'s moving step, a dashed ink ring', moving && moving.fillOpacity === '0.95'
-    && moving.fill === r.fmsMoving && moving.stroke === r.ink && !!moving.dash, JSON.stringify([moving, r.fmsMoving]));
+  check('Arkiv: …while a moving one is a ring in its feed\'s color, filled with the paper', moving && moving.fillOpacity === '1'
+    && moving.stroke === r.fms && moving.fill === r.ring && moving.width === '3', JSON.stringify([moving, r.fms, r.ring]));
   await ctx.close();
 }
 {
-  const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
-  check('the #live legend draws the stale swatch the way the map draws the pin',
-    /box-shadow:inset 0 0 0 2px var\(--abs-outline\)"><\/i>Stale fix/.test(appSrc));
+  /* The legend is drawn by the function that draws the pins, so the two cannot part. */
+  const mapSrc = readFileSync(new URL('../api/public/map.js', import.meta.url), 'utf8');
+  check('the map\'s legend draws each swatch with the pin\'s own rule', /const dot = \(state\) => \{ const m = markOf\(\{ state, source: one \}\)/.test(mapSrc) && /circleMarker\(at, \{ \.\.\.markOf\(c\)/.test(mapSrc));
 }
 
 /* ── 6 · heatmap ───────────────────────────────────────────────────────── */

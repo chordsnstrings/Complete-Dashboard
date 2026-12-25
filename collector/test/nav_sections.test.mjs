@@ -113,7 +113,7 @@ const MENU = {
   Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Cost or supplier bill', 'Recovered trip', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
-  Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
+  Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
   'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
   Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],
@@ -129,8 +129,9 @@ check('Finance keeps its three groups together', JSON.stringify([...new Set(VIEW
 check('cash held by drivers and what hotels owe have places of their own',
   /settlement: \[\{ param: 'cash', label: 'Cash held by drivers' \}, \{ param: 'receivables', label: 'Hotels owed' \}\]/.test(src));
 const twins = VIEWS.filter((v) => v.twin);
-check('three pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))
-  === JSON.stringify([['insights', 'playbook'], ['map', 'live'], ['same-person', 'identity']])
+/* The third pair, map and live, became one page on 2026-12-25 (rightnow.js). */
+check('two pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))
+  === JSON.stringify([['insights', 'playbook'], ['same-person', 'identity']])
   && twins.every((v) => VIEWS.find((x) => x.id === v.twin)?.sec === v.sec), JSON.stringify(twins.map((v) => [v.id, v.twin])));
 check('no two pages share a name', new Set(VIEWS.map((v) => v.label)).size === VIEWS.length);
 

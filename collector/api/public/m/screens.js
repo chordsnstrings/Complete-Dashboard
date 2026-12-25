@@ -44,6 +44,8 @@ import { targetHoursLive, todayHtml, hoursNearHtml, REFRESH_MS } from '../target
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
+import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, FRESH_MIN } from '../live_model.js';
+import { safetyOf, timesFleet, typeMakes } from '../safety_model.js';
 import { T, OPS, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
@@ -69,7 +71,7 @@ export const TABS = [
     /* The garage's pages and Tesla health are Fleet pages; each has its screen below. */
     owns: ['fleet', 'vehicles', 'vehicle', 'off-road', 'garage', 'garage-visit', 'accidents', 'accident', 'car-health'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯',
-    owns: ['more', 'live', 'map', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
+    owns: ['more', 'live', 'safety', 'unauthorized', 'to-review', 'money-recovered', 'insights', 'compliance',
       'sources', 'settings', 'corporate', 'analyst', 'property', 'credentials',
       'optimise', 'trips', 'provenance', 'identity'] },
 ];
@@ -115,8 +117,8 @@ export function titleFor(view, param) {
     'recovered-trip': ['Recovered trip', 'Agreed, not received yet'],
     more: ['More', 'Everything else'],
     trips: ['Every booking', WINDOW_NOTE()],
-    live: ['Fleet right now', 'Positions now'],
-    safety: ['Driving safety', 'Harsh-driving events'],
+    live: ['Fleet right now', param === 'map' ? 'The map' : param === 'day' ? 'One car\u2019s day' : 'Positions and how old they are'],
+    safety: ['Driving safety', 'Braking, turns and speeding'],
     unauthorized: ['Unauthorized', 'Moved with no booking'],
     sources: ['Collection health', 'Collector health'],
     driver: [param || 'Driver', 'Everything on this person'],
@@ -1134,12 +1136,12 @@ async function fleet(deck, ctx) {
   }
   /* The redesign's section head over the list, as on People: how many cars
      the window holds, which the old screen said only in its cut line. Each
-     row's live state (moving, stopped, stale fix, not reporting) is the
-     /api/live answer, as before. */
+     row's live state is the /api/live answer, in Fleet right now's own words
+     (live_model.js): an Uber status in the feed is not a tracker reporting. */
   deck.insertBefore(secHead(null, 'Vehicles that worked',
     `${fmt(cars.total)} ${cars.total === 1 ? 'vehicle' : 'vehicles'} · ${WINDOW_NOTE()}`), list);
 
-  const pos = new Map((live || []).map((l) => [l.plate, l]));
+  const pos = new Map(carsOf(live).map((c) => [c.plate, c]));
   let sort = 'trips', term = '';
   const draw = () => {
     list.innerHTML = '';
@@ -1152,9 +1154,8 @@ async function fleet(deck, ctx) {
     if (!shown.length) { empty(list, 'No plate matches that', 'Try part of a plate.'); return; }
     rows(list, shown.map((c) => {
       const p = pos.get(c.plate);
-      const where = p ? (p.stale ? 'stale fix'
-        : (p.speed || 0) > 3 ? `moving ${Math.round(p.speed)} km/h` : 'stopped')
-        : 'not reporting';
+      const where = !p ? 'in no feed' : p.state === 'trip' ? 'passenger on board' : p.moving ? `moving ${Math.round(p.speed)} km/h`
+        : p.state === 'standing' ? 'standing' : p.state === 'none' ? 'no tracker' : `last seen ${ageText(p.age) || 'long'} ago`;
       return row({
         title: c.plate,
         sub: `${where}${c.current_driver ? ` \u00b7 ${c.current_driver}` : ''}`,
@@ -1185,7 +1186,7 @@ async function fleet(deck, ctx) {
     rows(host, shown.map((c) => {
       const p = pos.get(c.plate);
       const tracker = !c.last_fix ? 'no tracker' : c.stale ? 'tracker quiet' : (c.status || 'tracked');
-      const area = p?.place?.area;
+      const area = p?.position?.place?.area;
       const moved = n(c.days_moved) > 0 ? `moved on ${fmt(c.days_moved)} ${c.days_moved === 1 ? 'day' : 'days'}` : null;
       const days = c.last_trip_ever ? Math.max(0, Math.floor((Date.now() - Date.parse(c.last_trip_ever)) / 864e5)) : null;
       return row({
@@ -1203,96 +1204,107 @@ async function fleet(deck, ctx) {
   draw();
 }
 
-/* ── Live ───────────────────────────────────────────────────────────────── */
+/* ── Fleet right now ────────────────────────────────────────────────────
+   The desktop page's own counts and words (live_model.js), so the two cannot
+   disagree about a car: the old screen's "Moving" counted a speed four days
+   old, and "Reporting" counted 136 cars of which 57 had reported. The map and
+   one car's day are the desktop's module, at #live/map and #live/day. */
 async function live(deck, ctx) {
+  if (ctx.param === 'map' || ctx.param === 'day') { await rightNowMap(deck, ctx); return; }
   skeleton(deck, 4);
   const feed = await api('/api/live').catch(() => null);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
   if (!feed) { failed(deck, new Error('The live feed could not be fetched.')); return; }
-  if (!feed.length) { empty(deck, 'No vehicle is reporting', 'The telematics collector may be behind.'); return; }
+  if (!feed.length) { empty(deck, 'No car is reporting', 'The telematics collector may be behind.'); return; }
 
-  const moving = feed.filter((v) => (v.speed || 0) > 3).length;
-  const busy = feed.filter((v) => v.seat_occupied).length;
-  const stale = feed.filter((v) => v.stale).length;
-  const liveTiles = [
-    { label: 'Reporting', value: fmt(feed.length) },
-    { label: 'Moving', value: fmt(moving), sub: 'above 3 km/h' },
-    /* A seat reading is CABMAN DT's pad or FMS's live seat count (the API
-       reads 1 or more as occupied); a vehicle with neither is not counted. */
-    { label: 'Occupied', value: fmt(busy), sub: 'CABMAN DT or FMS seat reading' },
-    { label: 'Stale fix', value: fmt(stale), sub: 'no recent position', tone: stale ? 'warn' : 'good' },
-  ];
-  /* THE REDESIGN: the four counts as 00 AT A GLANCE, Reporting the hero,
-     under a head that says how current "now" is — the newest fix in the
-     feed, in Dubai time, which the old screen left the reader to find row by
-     row. #live takes no window, so the head names the feed's own clock. */
-  {
-    const newest = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
-    atGlance(deck, liveTiles, { note: newest ? `newest fix ${timeStr(newest)} Dubai` : 'no fix carries a time' });
+  const cars = carsOf(feed), k = countsOf(cars);
+  const checked = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
+  atGlance(deck, [
+    { label: 'Reporting now', value: `${fmt(k.reporting)} of ${fmt(k.cars)}`, sub: `the tracker reported in the last ${FRESH_MIN} minutes` },
+    { label: 'Passenger on board', value: `${fmt(k.passenger)} of ${fmt(k.seats)}`, sub: 'cars whose seat sensor reported' },
+    { label: 'Moving now', value: fmt(k.moving), sub: 'above 3 km/h' },
+    { label: 'Stale position', value: fmt(k.stale), sub: '30 minutes to 24 hours old', tone: k.stale ? 'warn' : 'good' },
+    { label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest ${ageText(k.longest.age)}` : 'none', tone: k.silent ? 'warn' : 'good' },
+  ], { note: checked ? `last checked ${timeStr(checked)} Dubai` : 'no reading carries a time' });
+  for (const f of feedsDown(cars)) {
+    const bar = el('div', 'm-stale', esc(`${sourceLabel(f.source)}: no position from any of its ${countOf(f.n, 'car')} for ${ageText(f.age)}. ${downWhy(f)}`));
+    bar.setAttribute('role', 'status'); deck.append(bar);
   }
+  rows(deck, [
+    row({ title: 'The map', sub: `${fmt(k.onMap)} of ${fmt(k.cars)} cars have a position`, to: href('live', 'map') }),
+    row({ title: 'One car\u2019s day', sub: 'where it went, with a passenger or empty', to: href('live', 'day') }),
+  ]);
 
-  deck.append(el('p', 'm-sec', 'Every vehicle'));
-  const bySpeed = [...feed].sort((a, b) => (b.speed || 0) - (a.speed || 0));
-  const vehRows = rows(deck, bySpeed
-    .map((v) => row({
-      title: v.plate,
-      sub: `${v.source || 'feed'} · ${v.seat_occupied == null ? 'no seat reading'
-        : v.seat_occupied ? 'occupied' : 'empty'}`
-        /* The fix time in Dubai. Left on the reader's clock this printed
-           L12615's 2026-09-02T13:00:01.603Z fix (production /api/live,
-           measured) as 09:00 in New York and 14:00 in London, against 17:00
-           in Dubai — beside a fleet whose every other hour comes from SQL
-           already converted. */
-        + (v.polled_at ? ` · ${timeStr(v.polled_at)}` : ''),
-      value: v.stale ? 'stale' : (v.speed || 0) > 3 ? `${Math.round(v.speed)}` : 'stopped',
-      note: v.stale ? '' : (v.speed || 0) > 3 ? 'km/h' : '',
-      tone: v.stale ? 'warn' : null,
-      to: href('vehicle', v.plate),
-    })));
+  deck.append(el('p', 'm-sec', 'Every car'));
+  const list = [...cars].sort(byState);
+  const vehRows = rows(deck, list.map((c) => row({
+    title: c.plate,
+    /* How old the position is, on every row: a place without its age reads as
+       where the car is. Uber's word stands beside the tracker's, never over it. */
+    sub: [c.position ? `position ${ageText(c.position.age) || 'of unknown age'}${c.position.age == null ? '' : ' old'}` : noPlaceWhy(c).toLowerCase(), c.position?.place?.area,
+      c.uberFresh && c.uberWord ? `Uber: ${c.uberWord.toLowerCase()}` : null, c.source ? sourceLabel(c.source) : 'Uber'].filter(Boolean).join(' \u00b7 ').replace(/^./, (x) => x.toUpperCase()),
+    value: c.moving ? fmt(Math.round(c.speed)) : c.state === 'silent' || c.state === 'stale' ? (ageText(c.age) || '\u2014') : c.state === 'none' ? '\u2014' : fmt(Math.round(c.speed || 0)),
+    note: { trip: 'km/h, passenger', moving: 'km/h', standing: 'km/h, standing', stale: 'since it reported', silent: 'silent', none: 'no tracker' }[c.state],
+    tone: c.state === 'silent' ? 'warn' : null,
+    to: href('vehicle', c.plate),
+  })));
   /* Which feed saw each car, as SPEC §4's row marker: a 3px rule in the
-     channel's identity in the gutter (CABMAN or FMS), never a tinted row and
-     never the plate in a colour. The feed's name stays in the sub-line. */
-  bySpeed.forEach((v, i) => rowMark(vehRows.children[i], v.source));
+     channel's identity in the gutter, never a tinted row and never the plate
+     in a colour. The feed's name stays in the sub-line. */
+  list.forEach((c, i) => rowMark(vehRows.children[i], c.source || 'uber'));
 }
 
 /* ── Safety and unauthorized ────────────────────────────────────────────── */
 async function safety(deck, ctx) {
   skeleton(deck, 3);
-  let summaryFailed = false;
-  const [sum, byVehRaw] = await Promise.all([
-    q('/api/alerts/summary').catch(() => { summaryFailed = true; return []; }),
-    q('/api/alerts/by-vehicle').catch(() => []),
+  /* The whole fleet, whatever platform chip is on: an alert comes from the box
+     in the car (safety.js asks the same way). */
+  const own = { fleet: state.fleet };
+  const lost = {};
+  const read = (what, call, none) => call.catch((e) => { lost[what] = e; return none; });
+  const [sum, byVeh, byDrv, fleet, weekly] = await Promise.all([
+    read('sum', qAll('/api/alerts/summary', own), []), read('veh', qAll('/api/alerts/by-vehicle', own), { rows: [] }),
+    read('drv', qAll('/api/alerts/by-driver', own), { rows: [], totals: {} }), read('rate', qAll('/api/kpis', own), {}),
+    read('weeks', api(`/api/alerts/weekly?weeks=12${state.fleet ? `&fleet=${encodeURIComponent(state.fleet)}` : ''}`), {}),
   ]);
-  const byVeh = unwrap(byVehRaw);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  /* A SUMMARY THAT DID NOT LOAD IS NOT A WINDOW WITH NO EVENTS. The old
-     screen caught the failure into an empty list and then said "No
-     harsh-driving event in this window — Nothing to review.": a claim of
-     zero, over a figure nobody measured. The redesign says the fetch failed;
-     the old phone keeps its words until the flip (FIX-STATUS names it). */
-  if (summaryFailed) { failed(deck, new Error('The harsh-driving summary could not be fetched.')); return; }
-  const total = (sum || []).reduce((a, r) => a + (n(r.n) || 0), 0);
-  if (!total) { empty(deck, 'No harsh-driving event in this window', 'Nothing to review.'); return; }
-  const statement = lede(deck, { claim: `${fmt(total)} harsh-driving events`,
-    sub: 'Recorded by the telematics layer. A count on its own says more about how far a car drove than how it was driven.' });
+  /* A SUMMARY THAT DID NOT LOAD IS NOT A WINDOW WITH NO EVENTS. */
+  if (lost.sum) { failed(deck, new Error('The driving alerts could not be fetched.')); return; }
+  const S = safetyOf({ byType: sum || [], byVeh, byDrv, fleet, limits: weekly.limits });
+  if (!S.drivingN && !S.faultN) { empty(deck, 'No driving alert in this window', 'Nothing to review.'); return; }
+  const w = S.worst;
+  const statement = lede(deck, { claim: S.rate != null ? `${fmt(S.rate, 1)} driving alerts per 100 km` : `${fmt(S.drivingN)} driving alerts`,
+    sub: S.rate != null ? `${fmt(S.drivingN)} alerts across the fleet${S.median != null ? `; the median rated driver is at ${fmt(S.median, 1)}` : ''}.${S.top ? ` ${typeMakes(S.top.type).replace(/^./, (c) => c.toUpperCase())} ${Math.round(S.topShare)}% of them.` : ''}`
+      : `No rate: ${S.rateWhy || (lost.rate ? 'the fleet\u2019s km could not be fetched' : 'the alert feed covered no day in these dates')}.` });
   /* The statement IS the glance here (ruling 7: its figure is not repeated
      as a tile), so 00 heads it directly. */
-  deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
-  const c = card('By kind', null);
-  bars(c.body, (sum || []).map((r) => ({ label: r.alert_type, n: n(r.n) })), { max: 8 });
+  deck.insertBefore(secHead('00', 'At a glance', windowLabel() + (state.fleet ? ` \u00b7 ${state.fleet}` : '')), statement);
+
+  deck.append(el('p', 'm-sec', `Coach these drivers: above ${fmt(S.coachAt)} per 100 km`));
+  if (lost.drv) deck.append(el('p', 'm-cap', 'The alerts by driver could not be fetched.'));
+  else if (!S.coach.length) deck.append(el('p', 'm-cap', S.rated.length ? `No rated driver is above it.${w ? ` The highest is ${esc(w.driver_name)}, ${fmt(w.rate, 1)}.` : ''}` : `No driver has ${fmt(S.floor)} booked km to rate.`));
+  else rows(deck, S.coach.map((r) => row({ title: r.driver_name, name: r.driver_name, sub: [`${fmt(r.n)} alerts over ${fmt(r.km)} km`, S.rate ? timesFleet(r.rate, S.rate) : null].filter(Boolean).join(' \u00b7 '),
+    value: fmt(r.rate, 1), note: 'per 100 km', to: r.driver_ext_id ? href('driver', r.driver_ext_id, 'quality') : null })));
+  if (weekly.limits) deck.append(el('p', 'm-cap', `Under ${fmt(S.floor)} booked km gets no rate.${weekly.limits.starting ? ' Both limits are starting values nobody has confirmed yet.' : ''}`));
+
+  const c = card('Alerts by type', null);
+  bars(c.body, S.driving.map((r) => ({ label: r.type, n: r.n })), { max: 8 });
+  if (S.faultN) c.body.append(el('p', 'm-cap', `${countOf(S.faultN, 'tracker fault')} on top: the box losing power, not driving.`));
   deck.append(c.card);
-  if (byVeh.rows.length) {
-    deck.append(el('p', 'm-sec', 'By vehicle'));
-    rows(deck, byVeh.rows.map((r) => row({
+  const vRows = S.vRows.map((r) => ({ ...r, n: n(r.driving_alerts ?? r.alerts) || 0 })).filter((r) => r.n).sort((a, b) => b.n - a.n);
+  if (vRows.length) {
+    deck.append(el('p', 'm-sec', 'By car'));
+    rows(deck, vRows.map((r) => row({
       title: r.plate,
-      sub: [r.harsh_brake && `${r.harsh_brake} brake`, r.harsh_accel && `${r.harsh_accel} accel`,
-        r.sharp_turn && `${r.sharp_turn} turn`].filter(Boolean).join(' \u00b7 ') || 'events recorded',
-      value: fmt(n(r.alerts ?? r.n)), note: 'events', to: href('vehicle', r.plate),
+      sub: [r.sharp_turn && `${fmt(r.sharp_turn)} sharp turns`, r.harsh_brake && `${fmt(r.harsh_brake)} harsh braking`, r.harsh_accel && `${fmt(r.harsh_accel)} harsh acceleration`,
+        r.overspeed && `${fmt(r.overspeed)} speeding`].filter(Boolean).join(' \u00b7 ') || 'alerts recorded',
+      value: fmt(r.n), note: 'driving alerts', to: href('vehicle', r.plate),
     })));
-    cut(deck, byVeh, 'vehicles with an event');
+    if (byVeh.truncated) deck.append(el('p', 'm-cap', `The ${fmt(vRows.length)} cars with the most, of ${fmt(S.cars)}.`));
   }
+  if (S.nobodyN) deck.append(el('p', 'm-cap', `${countOf(S.nobodyN, 'alert')} fell on a day nobody is on record with the car, so ${S.nobodyN === 1 ? 'it is' : 'they are'} given to no one.`));
 }
 
 async function unauthorized(deck, ctx) {
@@ -1551,7 +1563,7 @@ async function more(deck) {
   deck.append(el('p', 'm-sec', 'Operate'));
   rows(deck, [
     row({ title: 'Fleet right now', sub: 'positions now', value: '›', to: href('live') }),
-    row({ title: 'Driving safety', sub: 'harsh-driving events', value: '›', to: href('safety') }),
+    row({ title: 'Driving safety', sub: 'who to coach, and is it getting better', value: '›', to: href('safety') }),
     row({ title: 'Every booking', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
     row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
     row({ title: 'To review', sub: 'each of those trips, until it is decided', value: '›', to: href('to-review') }),
@@ -1566,9 +1578,9 @@ async function more(deck) {
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
   ]);
   deck.append(el('p', 'm-sec', 'On the desktop'));
-  rows(deck, ['provenance', 'insights', 'compliance', 'demand', 'map', 'settings'].map((v) => row({
+  rows(deck, ['provenance', 'insights', 'compliance', 'demand', 'settings'].map((v) => row({
     title: { provenance: 'Audit trail', insights: 'Findings',
-      compliance: 'Papers due', demand: 'When bookings come in', map: 'Map and replay', settings: 'Settings' }[v],
+      compliance: 'Papers due', demand: 'When bookings come in', settings: 'Settings' }[v],
     sub: 'built for a bigger screen', value: '›', to: href(v),
   })));
 
@@ -3237,6 +3249,8 @@ const ownPage = (load) => async (deck, ctx) => {
 };
 const offRoad = ownPage(async () => (await import('../offroad.js')).renderOffRoad);
 const garageVisit = ownPage(async () => (await import('../garagevisit.js')).renderGarageVisit);
+/* The map and one car's day of Fleet right now; the list has a screen here. */
+const rightNowMap = ownPage(async () => (await import('../rightnow.js')).renderRightNow);
 const accidentsPage = ownPage(async () => (await import('../accidents.js')).renderAccidents);
 const accidentPage = ownPage(async () => (await import('../accidents.js')).renderAccident);
 const garagePage = ownPage(async () => (await import('../garage.js')).renderGarage);

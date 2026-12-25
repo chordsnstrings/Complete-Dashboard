@@ -65,3 +65,28 @@ CREATE INDEX IF NOT EXISTS garage_visit_log_import_idx ON garage_visit (log_impo
 CREATE INDEX IF NOT EXISTS telemetry_uber_status_idx
   ON telemetry_snapshot (plate, captured_at DESC)
   WHERE source = 'uber';
+
+-- THE TWO LIMITS THE DRIVING SAFETY PAGE WORKS BY, each from the day it starts
+-- (UI audit S7B, 2026-12-25).
+-- rate_floor_km  under this many booked km a driver or a car gets no rate: a
+--                few alerts over a few km make a large number and mean nothing.
+--                200 was written into the page's code until now.
+-- coach_above    a driver above this many alerts per 100 km is on the list of
+--                drivers to coach. 100 is the audit's figure.
+-- Both are starting values until the operator confirms or changes them. The
+-- last row whose day has come is in force, and the page prints both.
+CREATE TABLE IF NOT EXISTS safety_setting (
+  id             bigserial PRIMARY KEY,
+  key            text NOT NULL CHECK (key IN ('rate_floor_km', 'coach_above')),
+  value          numeric(8,2) NOT NULL CHECK (value > 0),
+  effective_from date NOT NULL,
+  set_by         text NOT NULL,
+  set_at         timestamptz NOT NULL DEFAULT now(),
+  why            text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS safety_setting_idx ON safety_setting (key, effective_from DESC, id DESC);
+INSERT INTO safety_setting (key, value, effective_from, set_by, why)
+SELECT v.key, v.value, DATE '2026-01-01', 'starting value', v.why
+  FROM (VALUES ('rate_floor_km', 200::numeric, 'What the page has used since 2026. The operator has not confirmed it.'),
+               ('coach_above', 100::numeric, 'The UI audit''s figure of 2026-12-24. The operator has not confirmed it.')) AS v(key, value, why)
+ WHERE NOT EXISTS (SELECT 1 FROM safety_setting s WHERE s.key = v.key);

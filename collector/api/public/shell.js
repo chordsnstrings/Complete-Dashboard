@@ -249,7 +249,6 @@ export const APPLIES_WHY = {
   policy: 'each figure is in force from its own date, not over a window',
   forecast: 'it uses whole months since the last sharp change',
   capacity: 'it shares next month\u2019s forecast over the hours of its own last 84 days, on every platform',
-  map: 'it has its own car-and-day picker',
   segment: 'it is one occupancy segment, addressed by plate and time',
   analyst: 'each nightly check covers the whole fleet and every channel, over its own last 30 days',
   trip: 'it is one booking, addressed by the provider’s own id',

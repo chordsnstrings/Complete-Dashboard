@@ -352,7 +352,7 @@ function noBookings(root) {
     : `No booking${esc(scope())} in these dates, so there is nothing to draw. Check that the channel is still being collected before calling it a quiet month.`, 'warn'));
   const links = el('p', 'cap');
   links.innerHTML = fms
-    ? `<a class="lnk" href="${href('overview')}">Fleet activity</a> counts the journeys · <a class="lnk" href="${href('map')}">Map and replay</a> shows where they went.`
+    ? `<a class="lnk" href="${href('overview')}">Fleet activity</a> counts the journeys · <a class="lnk" href="${href('live', 'day')}">One car\u2019s day</a> shows where a car went.`
     : `<a class="lnk" href="${href('sources')}">Collection health</a> says which feed is failing and why · <a class="lnk" href="${href('revenue')}">Revenue by platform</a> shows what this channel does report.`;
   box.append(links);
   root.insertBefore(box, root.firstChild);

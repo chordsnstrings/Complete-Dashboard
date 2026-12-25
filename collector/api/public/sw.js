@@ -130,6 +130,9 @@ const SHELL_FILES = [
   /* …and ../unauthorized_words.js for the words an unauthorized trip is
      described in, shared with the desktop's pages (Stage 4, 2026-12-25). */
   '/unauthorized_words.js',
+  /* …and the counts and words of Fleet right now and Driving safety, one set
+     for both screens (2026-12-25). */
+  '/live_model.js', '/safety_model.js',
   /* …and ../moneytiles.js for the four driver money tiles, which left ui.js
      on 2026-12-18 to keep the desktop's first screen under its cap
      (FIX-STATUS LAZY10). */

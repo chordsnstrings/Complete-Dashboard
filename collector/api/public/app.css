@@ -3871,3 +3871,23 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
    link inside the table and not as a form button. */
 .fd-ph { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 24px; }
 .fd-at { font-variant-numeric: tabular-nums; }
+
+/* ── Fleet right now (rightnow.js, map.js): the map, its legend, one car's day ── */
+.lv-map{height:min(560px,68vh);width:100%}
+.panel.lv-wrap{padding:0;overflow:hidden}
+.lv-under{display:flex;flex-direction:column;gap:8px}
+.lv-under>.cap,.lv-under>.legend{margin:0}
+.lv-chips:empty{display:none}
+.legend.lg-map svg{flex:none}
+.lv-ctl{display:flex;flex-wrap:wrap;gap:12px 20px}
+.lv-f{display:flex;flex-direction:column;gap:4px;min-width:0;flex:0 1 240px}
+.lv-f[hidden]{display:none}
+.lv-f select{width:100%;min-height:40px;text-align:left}
+.lv-l{font-size:var(--t5);color:var(--grey-strong)}
+.stack .lv-strip svg,.panel .lv-strip svg{display:block;width:100%;height:32px}
+.lv-range{width:100%;height:32px;margin:0;accent-color:var(--ink)}
+.lv-say{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.lv-say .btn{min-height:40px;min-width:88px}
+.lv-now{margin:0;font-size:var(--t7);flex:1 1 220px;min-height:1.5em}
+.lv-st[data-s="silent"],.lv-st[data-s="none"],.lv-st[data-s="stale"]{color:var(--grey-strong)}
+.lv-st[data-s="trip"]{font-weight:600}
