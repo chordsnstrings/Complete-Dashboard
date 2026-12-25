@@ -233,7 +233,8 @@ correction is a new entry that names the one it replaces; nothing is overwritten
 - the Income Statement, Where the money is, Revenue by platform and Revenue per car and driver show "Net Revenue, all
   drivers", then what investors keep, then the company's Net Revenue. The old total stays on screen beside the new one;
 - Investor fees is an income line of its own on the Income Statement;
-- the split (drivers and cars) still covers every driver, so its rows add up to "Net Revenue, all drivers".
+- the split (drivers and cars) still covers every driver, so its rows add up to "Net Revenue, all drivers"; a row
+  an investor has a part in carries `investor_net_revenue`, and the answer carries `investors`.
 
 While nobody is an investor the answers have no such key and the pages no such line: `test/investor_fee.test.mjs` compares
 the answers whole.
