@@ -317,6 +317,7 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text FROM period_lock_event) AS l,
   (SELECT count(*)::text FROM cost_setting) AS t,
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_invoice) AS gi,
   (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p`;
 const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL]]);

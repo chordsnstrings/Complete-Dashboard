@@ -381,8 +381,11 @@ console.log('\n5. the routes, on the real tables');
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('yango', 'Y-88', 88, 'human')`);
   await q(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, requested_at, status, payment_type)
            VALUES ('yango', 'y-unpaid', 'egari', 'Y-88', 'Unpaid Sample', '2026-12-08T10:00:00+04', 'completed', 'card')`);
-  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note)
-     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
+  /* The pay is for that one day, written on it: a salary with no days of its
+     own is for its month, and a day of it is not a figure (cost_statement.js
+     payEntries, test/cost_book_review.test.mjs). */
+  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, period_start, period_end, entered_by, note)
+     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', '2026-12-08', '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
   await pay(1, 'Sample Driver', 300);
   const part = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=2')).body;
   const dp = L(part, 'driver_pay');

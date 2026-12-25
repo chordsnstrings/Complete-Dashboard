@@ -231,7 +231,9 @@ CREATE TABLE IF NOT EXISTS cost_entry (
   CHECK ((refused_by IS NULL) = (refused_why IS NULL)),
   CHECK (approved_by IS NULL OR lower(approved_by) <> lower(entered_by))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS cost_entry_reverses_uq ON cost_entry (reverses_id) WHERE reverses_id IS NOT NULL;
+-- A cost is undone once. An undoing a second person turned down undid nothing,
+-- so it does not stand in the way of the next one.
+CREATE UNIQUE INDEX IF NOT EXISTS cost_entry_reverses_uq ON cost_entry (reverses_id) WHERE reverses_id IS NOT NULL AND refused_by IS NULL;
 CREATE INDEX IF NOT EXISTS cost_entry_book_idx ON cost_entry (book_from, book_to);
 CREATE INDEX IF NOT EXISTS cost_entry_plate_idx ON cost_entry (plate, bill_date) WHERE plate IS NOT NULL;
 CREATE INDEX IF NOT EXISTS cost_entry_person_idx ON cost_entry (person_id) WHERE person_id IS NOT NULL;

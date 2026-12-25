@@ -12,7 +12,7 @@
    by line and Gross Profit. A line that cannot be measured reads — with its
    true reason beside it, never AED 0.00; "at least" and "at most" are words.
    Every label is from ./terms.js. */
-import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
+import { el, esc, panel, loading, note, tableFrom, statement, money, glance, glanceBand, bandTiles, pageFoot } from './ui.js';
 import { q, windowLabel, href, hrefFilter } from './data.js';
 import { T, DEF } from './terms.js';
 import { dubaiDay } from './tz.js';
@@ -115,11 +115,10 @@ export async function renderIncome(root) {
     { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`,
       why: gp.value == null ? gp.absent_reason : (d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : ''), kind: 'total' },
   ];
-  const costTable = (rows) => tableFrom(rows, [
-    { label: 'Line', key: 'line', render: (r) => (r.kind === 'line' ? esc(r.line) : `<b>${esc(r.line)}</b>`) },
-    { label: 'AED', key: 'value', num: true, render: (r) => (r.kind === 'line' ? esc(r.value) : `<b>${esc(r.value)}</b>`) },
-    { label: 'What it is, or why it is not measured', key: 'why', render: (r) => `<span class="dim">${esc(r.why || '')}</span>` },
-  ], { compact: true });
+  /* As a statement and not a table of three columns: at 390 px the reason had a
+     column 60 px wide and one line of it ran to a screen's height (the review
+     of 2026-12-25). The same drawing as Income and cash. */
+  const costTable = (rows) => statement(rows.map((r) => ({ label: r.line, value: r.value, note: r.why, kind: { total: 'total', subtotal: 'sub' }[r.kind] })));
   p2.body.append(costTable(crows));
   /* Where to go when a line is short. A month's total answers a whole month
      and nothing else, so a window that is not whole months says it. */

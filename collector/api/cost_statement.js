@@ -183,8 +183,6 @@ function line(key, { value = null, missing = [], absent = null, note = '', aside
 }
 const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: Number(w.id),
   month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
-/* The days of a slice that a named person has set aside for one type. */
-const slicesNotAside = (ctx, category, f = null) => ctx.slices.filter((s) => !ctx.setAside(category, s.month, f));
 
 /* ── charging ──────────────────────────────────────────────────────────── */
 async function chargingLine(ctx) {
@@ -203,7 +201,11 @@ async function chargingLine(ctx) {
    WHERE started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [from, to]);
   const [ever] = await q(`SELECT to_char((min(started_at) AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS first,
          to_char((max(fetched_at) AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS fetched FROM charging_session`);
-  if (!ever?.first) return line('charging', { absent: 'no charging session has been collected from PowerDrive' });
+  if (!ever?.first) {
+    const gone = ctx.slices.filter((s) => !ctx.setAside('charging', s.month));
+    return line('charging', { ...(gone.length || !ctx.slices.length ? { absent: 'no charging session has been collected from PowerDrive' } : { value: 0, note: `${ctx.slices.length} set aside with a reason` }),
+      aside: ctx.slices.length - gone.length, missing: gone.map((s) => ({ kind: 'days', category: 'charging', month: s.month, count: daysBetween(s.from, s.to), of: daysBetween(s.from, s.to), text: `no charging session of ${monthName(s.month)} has been collected from PowerDrive` })) });
+  }
   /* WHICH DAYS ARE IN. The collector keeps the last day it read to
      (sessions_through); that day itself is still filling, so the days before
      it are the finished ones. A finished day with no charge at all is a day
@@ -222,10 +224,14 @@ async function chargingLine(ctx) {
         WHERE kwh > 0 AND started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [s.from, upTo]) : [{ n: 0 }];
     const empty = upTo >= s.from ? daysBetween(s.from, upTo) - Number(held[0].n) : 0;
     if (!wait && !empty) continue;
-    if (ctx.setAside('charging', s.month)) { aside += 1; continue; }
     const of = daysBetween(s.from, s.to);
-    if (empty) missing.push({ kind: 'days', category: 'charging', month: s.month, count: empty, of, text: `${some(empty, 'day')} of ${monthName(s.month)} ${empty === 1 ? 'has' : 'have'} no charging session at all, so ${empty === 1 ? 'it was' : 'they were'} not collected` });
-    if (wait) missing.push({ kind: 'not_finished', category: 'charging', month: s.month, count: wait, of, text: `${some(wait, 'day')} of ${monthName(s.month)} ${wait === 1 ? 'is' : 'are'} not over or not read yet` });
+    /* A DAY NOBODY HAS READ IS NOT SET ASIDE WITH AN EMPTY ONE. The reason
+       given is about days with no session; the days still to come were dropped
+       with them, and Gross Profit was printed from 28 days of 30. */
+    const spare = empty && ctx.setAside('charging', s.month);
+    if (spare) aside += 1;
+    if (empty && !spare) missing.push({ kind: 'days', category: 'charging', month: s.month, count: empty, of, text: `${some(empty, 'day')} of ${monthName(s.month)} ${empty === 1 ? 'has' : 'have'} no charging session at all, so ${empty === 1 ? 'it was' : 'they were'} not collected` });
+    if (wait) missing.push({ kind: 'not_finished', category: 'charging', month: s.month, count: wait, of, text: `${some(wait, 'day')} of ${monthName(s.month)} ${wait === 1 ? 'is' : 'are'} not ${s.to < today ? '' : 'over or not '}read yet` });
   }
   if (Number(c?.no_cost)) missing.push({ kind: 'no_cost', category: 'charging', month: monthOf(from), count: Number(c.no_cost), text: `${some(Number(c.no_cost), 'session')} ${Number(c.no_cost) === 1 ? 'carries' : 'carry'} no cost with VAT yet` });
   /* INCLUDING VAT (the operator, 2026-12-25, decision RD1: "charging costs
@@ -250,59 +256,105 @@ const totalsOf = (ctx, category) => ctx.q(`SELECT e.id, to_char(e.service_from, 
 const SPAN_WORDS = (s) => (s.from === s.to ? `${s.from}` : `${s.from} to ${s.to}`);
 
 /* ── driver pay ────────────────────────────────────────────────────────── */
-async function payLine(ctx) {
-  const { q, from, to, platform, fleet } = ctx;
-  if (platform) return line('driver_pay', { absent: 'driver pay is recorded per fleet and per person, not per platform, so it is not split here' });
-  const totals = await totalsOf(ctx, 'payroll_total');
-  /* ONE ENTRY A DRIVER, on Monthly payroll (the lines that were here before
-     the totals). ONE SALARY IS NOT THE PAYROLL (2026-12-25, found by the
-     company-system audit): everybody who completed a booking in these dates is
-     a person payroll has to answer for, so until each has an entry the sum is
-     "at least". A driver on two platforms is one person; an account placed on
-     nobody counts as one it cannot tick off. */
-  let s = null; let w = null;
-  if (!fleet) {
-    [s] = await q(`SELECT count(*)::int AS n, coalesce(sum(abs(amount)), 0)::float AS amount,
-           (SELECT count(*)::int FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification') AS ever
-      FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
-       AND effective_on BETWEEN $1::date AND $2::date`, [from, to]);
-    if (Number(s?.n)) {
-      [w] = await q(`WITH drove AS (
+/* ONE ENTRY A DRIVER, on Monthly payroll (the lines that were here before the
+   totals), month by month. ONE SALARY IS NOT THE PAYROLL (2026-12-25, found by
+   the company-system audit): everybody who completed a booking in a month is a
+   person payroll has to answer for, so until each has an entry the sum is "at
+   least". A driver on two platforms is one person; an account placed on nobody
+   counts as one it cannot tick off.
+
+   EACH MONTH ANSWERS FOR ITSELF (the review of Stage 3, 2026-12-25). Asked of
+   the whole window, October and November with pay in for November alone read
+   "complete", because each driver had an entry somewhere in it, and Gross
+   Profit was printed from one month's pay of two; and the second half of
+   November carried the whole month's pay as its own. `split` counts, where a
+   month is not whole, the entries whose own days (or, with none written, whose
+   month) reach past the window: a month's salary cannot be cut at the 16th. */
+const PAY_ENTRIES = `l.type_code = 'salary' AND l.entry_source <> 'verification'`;
+async function payEntries(ctx) {
+  const rows = await ctx.q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(l.id)::int AS n, coalesce(sum(abs(l.amount)), 0)::float AS amount,
+         count(l.id) FILTER (WHERE least(l.effective_on, coalesce(l.period_start, date_trunc('month', l.effective_on)::date)) < $4::date
+           OR greatest(l.effective_on, coalesce(l.period_end, (date_trunc('month', l.effective_on) + interval '1 month - 1 day')::date)) > $5::date)::int AS split
+    FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b) LEFT JOIN driver_ledger l ON ${PAY_ENTRIES} AND l.effective_on BETWEEN m.a AND m.b
+   GROUP BY m.month ORDER BY m.month`, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), ctx.from, ctx.to]);
+  const months = [];
+  for (const r of rows) {
+    const s = ctx.slices.find((x) => x.month === r.month);
+    const e = { month: r.month, n: Number(r.n), amount: Number(r.amount), split: s.whole ? 0 : Number(r.split), drove: 0, paid: 0, short: 0 };
+    if (rows.some((x) => Number(x.n))) {
+      const [w] = await ctx.q(`WITH drove AS (
         SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
           FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
          WHERE t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
            AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
-      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
-          AND effective_on BETWEEN $1::date AND $2::date)
-      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]);
+      paid AS (SELECT DISTINCT l.person_id::text AS who FROM driver_ledger l WHERE ${PAY_ENTRIES} AND l.effective_on BETWEEN $1::date AND $2::date)
+      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [s.from, s.to]);
+      e.drove = Number(w.drove); e.paid = Number(w.in_payroll); e.short = Math.max(0, e.drove - e.paid);
     }
+    months.push(e);
   }
-  const n = Number(s?.n) || 0;
-  const drove = Number(w?.drove) || 0; const paid = Number(w?.in_payroll) || 0;
-  const short = Math.max(0, drove - paid);
-  const perDriver = () => line('driver_pay', { value: -(Number(s.amount) || 0), entries: n, drivers: drove, recorded_for: paid, basis: 'one entry a driver',
-    missing: short ? [{ kind: 'drivers', category: 'payroll_total', month: monthOf(from), count: short, of: drove, text: `pay is in for ${paid} of the ${drove} drivers who completed a booking in these dates` }] : [],
-    note: `${n} salary entr${n === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
-      + (short ? `: pay is in for ${paid} of the ${drove} drivers who completed a booking in these dates, so this is only part of it` : '')
-      + (totals.length ? `. The monthly total typed for the same dates is not added` : '') });
-  /* Entries for everybody say more than a total does, so they win. */
-  if (n && !short) return perDriver();
+  return months;
+}
+
+async function payLine(ctx) {
+  const { q, platform, fleet } = ctx;
+  if (platform) return line('driver_pay', { absent: 'driver pay is recorded per fleet and per person, not per platform, so it is not split here' });
+  const totals = await totalsOf(ctx, 'payroll_total');
+  const months = fleet ? [] : await payEntries(ctx);
+  const n = months.reduce((a, m) => a + m.n, 0);
+  const amount = r2(months.reduce((a, m) => a + m.amount, 0));
+  const wholeOnly = (list1) => line('driver_pay', { absent: `driver pay is recorded for whole months, so it is shown for whole months only. Choose ${list(list1.map((m) => `${m} to ${monthEnd(m)}`))}` });
+  const perDriver = () => {
+    const short = months.filter((m) => m.short);
+    const one = months.length === 1;
+    const drove = months.reduce((a, m) => a + m.drove, 0); const paid = months.reduce((a, m) => a + m.paid, 0);
+    const said = (m) => `pay is in for ${m.paid} of the ${m.drove} drivers who completed a booking in ${one ? 'these dates' : monthName(m.month)}`;
+    return line('driver_pay', { value: -amount, entries: n, drivers: drove, recorded_for: paid, basis: 'one entry a driver',
+      missing: short.map((m) => ({ kind: 'drivers', category: 'payroll_total', month: m.month, count: m.short, of: m.drove, text: said(m) })),
+      note: `${n} salary entr${n === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
+        + (short.length ? `: ${short.map(said).join('; ')}, so this is only part of it` : '')
+        + (totals.length ? `. The monthly total typed for the same dates is not added` : '') });
+  };
   const whole = ctx.slices.length > 0 && ctx.slices.every((x) => x.whole);
-  if (whole && totals.length) return totalsLine(ctx, 'driver_pay', 'payroll_total', 'Driver pay', totals, new Map(),
-    n ? `. The ${some(n, 'salary entry', 'salary entries')} on Monthly payroll for the same dates ${n === 1 ? 'is' : 'are'} not added` : '');
+  /* Entries for everybody say more than a total does, so they win. */
+  const full = months.filter((m) => m.n && !m.short && !m.split);
+  if (n && full.length === months.length) return perDriver();
+  if (whole && totals.length) {
+    const left = months.filter((m) => m.n && !full.includes(m)).reduce((a, m) => a + m.n, 0);
+    return totalsLine(ctx, 'driver_pay', 'payroll_total', 'Driver pay', totals, new Map(),
+      left ? `. The ${some(left, 'salary entry', 'salary entries')} on Monthly payroll for the same dates ${left === 1 ? 'is' : 'are'} not added` : '',
+      new Map(full.map((m) => [m.month, m])));
+  }
+  if (months.some((m) => m.split)) return wholeOnly([...new Set([...months.filter((m) => m.split).map((m) => m.month), ...totals.map((t) => t.month)])].sort());
   if (n) return perDriver();
-  if (totals.length) return line('driver_pay', { absent: `driver pay is recorded as one total a month, so it is shown for whole months only. Choose ${list([...new Set(totals.map((t) => t.month))].map((m) => `${m} to ${monthEnd(m)}`))}` });
-  return line('driver_pay', { absent: fleet ? 'no driver pay total is in for this fleet and these dates'
-    : !Number(s?.ever) ? 'no salary has ever been recorded on Monthly payroll and no monthly total is in, so what the drivers were paid is not known'
+  if (totals.length) return wholeOnly([...new Set(totals.map((t) => t.month))]);
+  /* NO PAY AT ALL IS THE LARGEST GAP THERE IS, and it was on nobody's list: the
+     line said "absent" and named nothing missing, so What is missing read
+     "Nothing is missing" and a month with not one dirham of pay in it could be
+     closed (the review of 2026-12-25). */
+  const missing = nothingIn(ctx, 'payroll_total', 'Driver pay');
+  if (whole && !missing.length && ctx.slices.some((s) => ctx.fleetsIn(s.month).length)) return totalsLine(ctx, 'driver_pay', 'payroll_total', 'Driver pay', totals, new Map());
+  const [ever] = fleet ? [] : await q(`SELECT EXISTS (SELECT 1 FROM driver_ledger l WHERE ${PAY_ENTRIES}) AS any`);
+  return line('driver_pay', { missing, absent: fleet ? 'no driver pay total is in for this fleet and these dates'
+    : !ever.any ? 'no salary has ever been recorded on Monthly payroll and no monthly total is in, so what the drivers were paid is not known'
       : 'no salary is recorded for these dates on Monthly payroll, and no monthly total is in' });
 }
 
+/* Every fleet-month nothing answers and nobody has set aside. */
+const nothingIn = (ctx, category, label, partly = new Map()) => ctx.slices.flatMap((s) => ctx.fleetsIn(s.month).filter((f) => !ctx.setAside(category, s.month, f))
+  .map((f) => ({ kind: 'none', category, month: s.month, fleet_id: f, text: notIn(`${label} for ${ctx.nameOf(f)}, ${monthName(s.month)}`, partly.get(`${s.month}|${f}`)) })));
+
 /* Whole months added up from one total a fleet, or what is missing. `better`
-   holds the fleet-months a statement answers instead: month|fleet → row. */
-function totalsLine(ctx, key, category, label, totals, better, more = '') {
+   holds the fleet-months a statement answers instead: month|fleet → row.
+   `entries` holds the months answered by one entry a driver instead, and
+   `partly` why a statement that is in does not answer a fleet-month yet. */
+const notIn = (name, why) => (why ? `${name} is not all in: ${why}` : `${name} is not in`);
+function totalsLine(ctx, key, category, label, totals, better, more = '', entries = new Map(), partly = new Map()) {
   let value = 0; let got = 0; let people = 0; let aside = 0;
   const missing = []; const parts = [];
   for (const s of ctx.slices) {
+    const e = entries.get(s.month);
+    if (e) { value += e.amount; got += 1; parts.push({ category, month: s.month, fleet_id: null, value: r2(-e.amount), basis: 'one entry a driver', entries: e.n }); continue; }
     const fleets = [...new Set([...ctx.fleetsIn(s.month), ...totals.filter((t) => t.month === s.month).map((t) => t.fleet_id),
       ...[...better.keys()].filter((k) => k.startsWith(`${s.month}|`)).map((k) => k.slice(11))])].sort();
     for (const f of fleets) {
@@ -319,13 +371,14 @@ function totalsLine(ctx, key, category, label, totals, better, more = '') {
       missing.push(t && !t.counted
         ? { kind: 'second_person', category, month: s.month, fleet_id: f, entry_id: Number(t.id), text: `${name}: AED ${f2(t.gross)}, entered by ${sayWho(t.entered_by)}, waits for a second person` }
         : t ? { kind: 'part_month', category, month: s.month, fleet_id: f, text: `${name} is one total for the whole month, and these dates hold only ${SPAN_WORDS(s)}` }
-          : { kind: 'none', category, month: s.month, fleet_id: f, text: `${name} is not in` });
+          : { kind: 'none', category, month: s.month, fleet_id: f, text: notIn(name, partly.get(`${s.month}|${f}`)) });
     }
   }
   const said = [];
   const st = parts.filter((p) => p.basis === 'statement'); const tt = parts.filter((p) => p.basis === 'one total');
   if (tt.length) said.push(`${some(tt.length, 'monthly total')} typed${people ? `, covering ${some(people, 'person', 'people')}` : ''}`);
   if (st.length) said.push(`${some(st.reduce((a, p) => a + p.crossings, 0), 'crossing')} from the Salik statement`);
+  if (entries.size) said.push(`${some([...entries.values()].reduce((a, e) => a + e.n, 0), 'salary entry', 'salary entries')} on Monthly payroll for ${list([...entries.keys()].map(monthName))}`);
   if (aside) said.push(`${aside} set aside with a reason`);
   return line(key, { value: got ? -value : null, missing, aside, parts, people: people || null, basis: 'one total a month',
     absent: got ? null : missing.map((m) => m.text).join('; ') || `no ${label.toLowerCase()} total is in`,
@@ -339,27 +392,45 @@ async function salikLine(ctx) {
   if (!ctx.slices.length) return line('salik_paid', { absent: 'the Salik the fleet pays is not recorded in FleetMirror for these dates' });
   const totals = await totalsOf(ctx, 'salik_total');
   /* A statement answers a fleet's days when, for as many Salik accounts as the
-     fleet has, the statements loaded cover every one of those days. */
+     fleet has, the statements loaded cover every one of those days. Only the
+     crossings of a statement in use: one that waits for its second person
+     keeps its crossings, so the same line is not loaded again, and it was
+     counted the moment another account's statement was in (AED 2,000 nobody
+     had approved, in the review of 2026-12-25).
+
+     AN ACCOUNT WE HOLD A STATEMENT OF IS AN ACCOUNT. The setting starts at one
+     a fleet, so a second account's statement for half the month was added to
+     the first one's whole and the line said "complete". Every account with a
+     statement touching these days must cover all of them, whatever the setting
+     says. */
   const covered = await q(`WITH m AS (SELECT * FROM unnest($1::date[], $2::date[], $3::date[]) AS x(month, a, b)),
-      acc AS (SELECT m.month, i.fleet_id, i.account, m.a, m.b,
-                range_agg(daterange(i.covers_from, i.covers_to, '[]')) @> daterange(m.a, m.b, '[]') AS all_days
-           FROM m JOIN statement_import i ON i.kind = 'salik' AND i.status = 'ok' AND i.covers_from <= m.b AND i.covers_to >= m.a
+      acc AS (SELECT m.month, i.fleet_id, i.account, m.a, m.b, count(*) FILTER (WHERE i.status = 'waiting')::int AS waiting,
+                coalesce(range_agg(daterange(i.covers_from, i.covers_to, '[]')) FILTER (WHERE i.status = 'ok') @> daterange(m.a, m.b, '[]'), false) AS all_days
+           FROM m JOIN statement_import i ON i.kind = 'salik' AND i.status IN ('ok', 'waiting') AND i.covers_from <= m.b AND i.covers_to >= m.a
           WHERE ($4::text IS NULL OR i.fleet_id = $4) GROUP BY 1, 2, 3, 4, 5)
-      SELECT to_char(acc.month, 'YYYY-MM-DD') AS month, acc.fleet_id, count(*) FILTER (WHERE acc.all_days)::int AS accounts, max(acc.a)::text AS a, max(acc.b)::text AS b,
-             (SELECT coalesce(sum(t.amount), 0)::float FROM toll_crossing t WHERE t.live AND t.fleet_id = acc.fleet_id AND t.crossed_day BETWEEN max(acc.a) AND max(acc.b)) AS amount,
-             (SELECT count(*)::int FROM toll_crossing t WHERE t.live AND t.fleet_id = acc.fleet_id AND t.crossed_day BETWEEN max(acc.a) AND max(acc.b)) AS crossings
-        FROM acc GROUP BY acc.month, acc.fleet_id`, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), fleet]);
-  const better = new Map();
+      SELECT to_char(acc.month, 'YYYY-MM-DD') AS month, acc.fleet_id, count(*)::int AS known, count(*) FILTER (WHERE acc.all_days)::int AS accounts, sum(acc.waiting)::int AS waiting, max(acc.b)::text AS b,
+             tc.amount, tc.crossings
+        FROM acc CROSS JOIN LATERAL (SELECT coalesce(sum(t.amount), 0)::float AS amount, count(*)::int AS crossings
+               FROM toll_crossing t JOIN statement_import i ON i.id = t.import_id AND i.status = 'ok'
+              WHERE t.live AND t.fleet_id = acc.fleet_id AND t.crossed_day BETWEEN acc.a AND acc.b) tc
+       GROUP BY acc.month, acc.fleet_id, tc.amount, tc.crossings ORDER BY 1, 2`, [ctx.slices.map((s) => s.month), ctx.slices.map((s) => s.from), ctx.slices.map((s) => s.to), fleet]);
+  const better = new Map(); const partly = new Map();
   for (const c of covered) {
-    const need = Number((await costSetting(q, 'salik_accounts', c.b, c.fleet_id))?.value) || 1;
-    if (Number(c.accounts) >= need) better.set(`${c.month}|${c.fleet_id}`, { amount: Number(c.amount), crossings: Number(c.crossings) });
+    const need = Math.max(Number((await costSetting(q, 'salik_accounts', c.b, c.fleet_id))?.value) || 1, Number(c.known));
+    const full = Number(c.accounts);
+    if (full >= need && !Number(c.waiting)) better.set(`${c.month}|${c.fleet_id}`, { amount: Number(c.amount), crossings: Number(c.crossings) });
+    else partly.set(`${c.month}|${c.fleet_id}`, Number(c.waiting) ? 'a statement waits for a second person'
+      : need > 1 ? `a statement covers these days for ${full} of ${need} Salik accounts` : 'the statement loaded does not cover every day of it');
   }
-  if (!totals.length && !better.size) {
-    const part = covered.length ? `: a statement is in, but it does not cover all of ${list([...new Set(covered.map((c) => `${ctx.nameOf(c.fleet_id)}'s ${monthName(c.month)}`))])}` : ': no statement and no monthly total is in';
-    return line('salik_paid', { absent: `the Salik the fleet pays is not recorded in FleetMirror for these dates${part}`,
-      missing: ctx.slices.flatMap((s) => ctx.fleetsIn(s.month).filter((f) => !ctx.setAside('salik_total', s.month, f)).map((f) => ({ kind: 'none', category: 'salik_total', month: s.month, fleet_id: f, text: `Salik for ${ctx.nameOf(f)}, ${monthName(s.month)} is not in` }))) });
+  /* With every fleet-month set aside there is nothing to wait for: the line is
+     complete at nothing, as a typed total set aside is. It stayed absent, so
+     Gross Profit could never be shown for that month. */
+  const missing = nothingIn(ctx, 'salik_total', 'Salik', partly);
+  if (!totals.length && !better.size && (missing.length || !ctx.slices.some((s) => ctx.fleetsIn(s.month).length))) {
+    const part = [...partly].map(([k, why]) => `${ctx.nameOf(k.slice(11))}, ${monthName(k.slice(0, 10))}: ${why}`);
+    return line('salik_paid', { missing, absent: `the Salik the fleet pays is not recorded in FleetMirror for these dates: ${part.length ? part.join('; ') : 'no statement and no monthly total is in'}` });
   }
-  return totalsLine(ctx, 'salik_paid', 'salik_total', 'Salik', totals, better);
+  return totalsLine(ctx, 'salik_paid', 'salik_total', 'Salik', totals, better, '', new Map(), partly);
 }
 
 /* ── the four lines below Gross Profit ─────────────────────────────────── */
@@ -396,7 +467,9 @@ const garageSql = `WITH car AS (${garageCarsSql})
      AND ($3::text IS NULL OR car.fleet_id = $3)
    GROUP BY 1`;
 
-/* The cars with no policy or card covering every day of a month. */
+/* The cars with no policy or card covering every day of a month. A car written
+   off before the month began is not asked for one: it would stand on the list,
+   and hold the month open, for ever. */
 const coverSql = `WITH car AS (${garageCarsSql}), m AS (SELECT * FROM unnest($1::date[], $2::date[], $3::date[]) AS x(month, a, b))
   SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(*)::int AS cars,
          array_agg(car.plate ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without,
@@ -404,7 +477,10 @@ const coverSql = `WITH car AS (${garageCarsSql}), m AS (SELECT * FROM unnest($1:
     FROM m CROSS JOIN car
     LEFT JOIN LATERAL (SELECT range_agg(daterange(e.service_from, e.service_to, '[]')) @> daterange(m.a, m.b, '[]') AS ok FROM cost_entry e
          WHERE e.plate = car.plate AND e.category = $5 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')}) h ON true
-   WHERE ($4::text IS NULL OR car.fleet_id = $4) GROUP BY m.month ORDER BY m.month`;
+   WHERE ($4::text IS NULL OR car.fleet_id = $4)
+     AND NOT EXISTS (SELECT 1 FROM garage_visit v WHERE v.plate = car.plate AND v.state = 'written_off' AND v.voided_at IS NULL
+           AND (SELECT max(${garageDay('x.at')}) FROM garage_visit_event x WHERE x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off') < m.month)
+   GROUP BY m.month ORDER BY m.month`;
 
 async function cardFees(ctx) {
   const { q, from, to, fleet, today } = ctx;
@@ -429,9 +505,12 @@ async function cardFees(ctx) {
       n = Number(d.n);
     }
     held += n;
-    const gone = of - n;
+    const ahead = s.to > last ? daysBetween(s.from > last ? s.from : addDays(last, 1), s.to) : 0;
+    if (ahead) missing.push({ kind: 'not_finished', category: 'card_fees', month: s.month, fleet_id: a.fleet_id, count: ahead, of, text: `${some(ahead, 'day')} of ${monthName(s.month)} ${ahead === 1 ? 'is' : 'are'} not over yet, so the bank's card report for ${ctx.nameOf(a.fleet_id)} is not in for ${ahead === 1 ? 'it' : 'them'}` });
+    const gone = of - ahead - n;
     if (!gone) continue;
     if (ctx.setAside('card_fees', s.month, a.fleet_id)) { aside += 1; continue; }
+    if (ctx.closed.has(s.month)) continue;
     missing.push({ kind: 'days', category: 'card_fees', month: s.month, fleet_id: a.fleet_id, count: gone, of,
       text: `the bank's card report for ${ctx.nameOf(a.fleet_id)} is not in for ${some(gone, 'day')} of ${monthName(s.month)}`
         + (a.first > s.from ? ` (the reports start on ${a.first})` : '') });
@@ -440,6 +519,12 @@ async function cardFees(ctx) {
   return { value: Number(f.fees), vat: Number(f.vat), payments: Number(f.payments), missing, aside, absent: null };
 }
 
+/* A CLOSED MONTH IS NOT ASKED AGAIN what was expected of it. It closed because
+   every item was in or set aside, by a named person. Asked again later, a
+   policy cancelled in December took November's Operating Profit away (its
+   undoing goes into the open month, api/cost_routes.js bookDays), and so did a
+   car or a card machine that joined after it was closed: a closed month whose
+   figures moved, found in the review of 2026-12-25. */
 const LINE_WORDS = { vehicle: 'car cost', employment: 'driver employment cost', fees: 'card or bank fee', office: 'office cost' };
 
 async function operatingLines(ctx) {
@@ -466,6 +551,7 @@ async function operatingLines(ctx) {
         for (const s of ctx.slices) {
           if (have.some((h) => h.month === s.month)) continue;
           if (ctx.setAside(t.code, s.month)) { aside += 1; continue; }
+          if (ctx.closed.has(s.month)) continue;
           if (ctx.waiting.some((x) => x.category === t.code && x.a <= s.to && x.b >= s.from)) continue;
           missing.push({ kind: 'none', category: t.code, month: s.month, text: `${t.label} for ${monthName(s.month)} is not in` });
         }
@@ -475,7 +561,7 @@ async function operatingLines(ctx) {
         for (const c of rowsC) {
           const out1 = (c.without || []).filter((p, i) => !ctx.setAside(t.code, c.month, c.without_fleet[i], p));
           aside += (c.without || []).length - out1.length;
-          if (out1.length) missing.push({ kind: 'cars', category: t.code, month: c.month, count: out1.length, of: Number(c.cars), plates: out1, text: `${out1.length} of ${some(Number(c.cars), 'car')} ${out1.length === 1 ? 'has' : 'have'} no ${t.label.toLowerCase()} covering ${monthName(c.month)}` });
+          if (out1.length && !ctx.closed.has(c.month)) missing.push({ kind: 'cars', category: t.code, month: c.month, count: out1.length, of: Number(c.cars), plates: out1, text: `${out1.length} of ${some(Number(c.cars), 'car')} ${out1.length === 1 ? 'has' : 'have'} no ${t.label.toLowerCase()} covering ${monthName(c.month)}` });
         }
       }
     }

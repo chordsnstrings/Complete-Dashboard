@@ -48,6 +48,7 @@ import {
 } from './garage_sql.js';
 import { teslaCar } from './tesla_fleet_routes.js';
 import { closedMonthRefusal } from './period_lock.js';
+import { UNDONE } from './cost_statement.js';
 import { TESLA_NOW_SQL, gatherSuggestions, buildSuggestions, openSuggestions, readKey } from './garage_suggest.js';
 
 const ID = /^\d{1,15}$/;
@@ -598,6 +599,10 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (r.voided_at) clash(`That ${what} was already voided.`);
     const reason = why(b.reason);
     await monthOpen(tq, v, table === 'garage_line' ? r.invoice_id : r.id);
+    /* An invoice taken off leaves its lines on the visit, dated by the day the
+       car went in: a line of December's invoice then fell into November, which
+       was closed (the review of 2026-12-25). Both months must be open. */
+    if (table === 'garage_invoice' && (await tq(`SELECT 1 AS x FROM garage_line WHERE invoice_id = $1 AND voided_at IS NULL LIMIT 1`, [r.id])).length) await monthOpen(tq, v, null);
     await tq(`UPDATE ${table} SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1`, [r.id, by, reason]);
     const more = gone ? await gone(tq, r) : null;
     await note(tq, v.id, by, 'voided', { field: what, was: r.work_type ? WORK_TYPE[r.work_type]?.label || r.work_type : null, say: [reason, more].filter(Boolean).join('. ') });
@@ -615,6 +620,11 @@ export function garageRoutes(app, { q, wrap, tx }) {
     const [same] = await tq(`SELECT i.visit_id, g.name FROM garage_invoice i JOIN garage g ON g.id = i.garage_id
        WHERE i.garage_id = $1 AND lower(i.number) = lower($2) AND i.voided_at IS NULL`, [v.garage_id, number]);
     if (same) clash(`${same.name}’s invoice ${number} is already on visit ${same.visit_id}.`, { visit_id: Number(same.visit_id) });
+    /* The other half of the check api/cost_routes.js makes: a bill typed into
+       the cost book first was taken here as well, and counted twice. */
+    const [book] = await tq(`SELECT e.id, s.name FROM cost_entry e JOIN supplier s ON s.id = e.supplier_id JOIN garage g ON g.id = $1 AND lower(btrim(g.name)) = lower(btrim(s.name))
+       WHERE lower(e.invoice_number) = lower($2) AND e.reverses_id IS NULL AND e.refused_by IS NULL AND NOT ${UNDONE('e')} LIMIT 1`, [v.garage_id, number]);
+    if (book) clash(`${book.name}’s invoice ${number} is already recorded as a cost (cost ${book.id} on Cost or supplier bill). It would count twice. Undo it there first if it belongs on this visit.`);
     const [i] = await tq(
       `INSERT INTO garage_invoice (visit_id, garage_id, number, invoice_date, total_incl, added_by) VALUES ($1,$2,$3,$4::date,$5::numeric,$6) RETURNING id`,
       [v.id, v.garage_id, number, on, blank(b.total_incl) ? null : money(b.total_incl, 'The invoice total'), by]);

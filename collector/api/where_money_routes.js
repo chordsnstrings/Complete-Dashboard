@@ -990,7 +990,10 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     tolls_absent_reason: b.tolls_absent_reason || null,
     basis: b.basis || null,
   }));
-  const sumOf = (f) => (by.length ? r2(by.reduce((a, b) => a + (Number(b[f]) || 0), 0)) : 0);
+  /* A line no platform reports is not a line at nothing: with Uber alone the
+     total of tolls read AED 0.00 beside "in refunds" (the review of
+     2026-12-25). Null, and the page has the reason. */
+  const sumOf = (f) => (!by.length ? 0 : by.every((b) => b[f] == null) ? null : r2(by.reduce((a, b) => a + (Number(b[f]) || 0), 0)));
   const net = top.earned ?? null;
   const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
   /* A line that is only part of its cost is no more a basis for a profit than

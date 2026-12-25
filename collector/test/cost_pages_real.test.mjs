@@ -48,6 +48,18 @@ const words = async (sel = '#view') => ((await page.locator(sel).first().innerTe
 const press = async (scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(700); };
 const inc = `income?from=${M}&to=${E}`;
 
+console.log('what is missing, before anything is typed');
+/* The made-up cost book listed driver pay; the server did not, and this page
+   said "everything it needs" beside a pay that was never recorded. REVERSION
+   (2026-12-25): `missing` out of the last line of payLine(), and
+   `&& !d.finished` out of missing.js, each fail their own check. */
+await q(`UPDATE source_state SET value = $1 WHERE source = 'yocharge'`, [JSON.stringify(plus(E, -1))]); await q(`DELETE FROM charging_session WHERE id = ANY($1)`, [[`c${E}`, `c${plus(E, -1)}`]]);
+await go(`missing?month=${M}`); { const g = await words(P('missing-gross'));
+  check('driver pay is on the list, once a fleet', (g.match(/Driver pay, /g) || []).length === 2, g);
+  check('charging not read yet in a finished month waits for PowerDrive, not for the days to be over', /not read yet/.test(g) && /when PowerDrive sends it/.test(g) && !/when the days are over/.test(g), g); }
+await q(`UPDATE source_state SET value = $1 WHERE source = 'yocharge'`, [JSON.stringify(today)]);
+for (const d of [plus(E, -1), E]) await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_excl_vat, cost_incl_vat) VALUES ($1,'y1',$2,10,1,1.05)`, [`c${d}`, at(d)]);
+
 console.log('the two totals');
 await go(inc); check('before: no Gross Profit', /Gross Profit — /.test(await words(P('income-cost'))), await words(P('income-cost')));
 await go('monthly-totals'); const F = P('monthly-totals');

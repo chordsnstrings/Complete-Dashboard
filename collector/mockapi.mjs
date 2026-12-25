@@ -4847,8 +4847,8 @@ app.get('/api/finance/income-statement', (req, r) => {
     charging: filtered ? { value: null, absent_reason: 'charging sessions are placed on a car, not yet on a fleet, so they are not split by fleet' }
       : { value: -19341.58, excl_vat: -18420.55, vat: -921.03, sessions: 612, kwh: 30120.4, at_most: true,
         note: '612 PowerDrive sessions, including VAT (AED 18,420.55 before VAT + AED 921.03 VAT, paid to the government); not split by who paid, so a session a driver paid from their own wallet is in it' },
-    driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Salary, so what the drivers were paid is not known' },
-    salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' },
+    driver_pay: { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll and no monthly total is in, so what the drivers were paid is not known' },
+    salik_paid: { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror for these dates: no statement and no monthly total is in' },
   }, { from, to, platform: req.query.platform || null, fleet: req.query.fleet || null, ops: book.ops }), ...windowed });
 });
 app.get('/api/money/where', (req, r) => {

@@ -84,6 +84,10 @@ console.log('\nthe classic skin, and a phone');
   await pp.waitForSelector('[data-panel="income-statement"]', { timeout: 20000 });
   const over = await pp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check('390 px: the page does not scroll sideways (the tables scroll in their box)', over <= 1, String(over));
+  /* REVERSION (2026-12-25): the three-column table put back in income.js fails
+     this at 96 px: a reason of 30 words ran down a column two words wide. */
+  const thin = await pp.$$eval('[data-panel="income-cost"] tr td:last-child', (t) => Math.min(...t.filter((x) => x.innerText.trim().length > 40).map((x) => x.getBoundingClientRect().width)));
+  check('390 px: the reason under a cost has the width of the page, not of a column', thin > 250, String(thin));
   await ph.close();
 }
 

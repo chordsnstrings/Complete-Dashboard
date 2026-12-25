@@ -51,8 +51,8 @@ export function incomeLines(inc, { fromNet = false } = {}) {
       : Number(b.platform_commission) === 0 ? 'our own channel: no commission'
         : b.commission_parts?.service_fee != null ? `service fee ${money(b.commission_parts.service_fee)}, VAT on it ${money(b.commission_parts.vat_on_fee)}` : b.basis, { kind: 'of' })),
     line(`Plus ${T.TIPS}`, inc.tips),
-    line(`Plus ${T.TOLLS}`, inc.tolls, inc.tolls == null ? 'not reported for these dates' : 'Bolt and Yango; Uber files its tolls inside refunds'),
-    line(`Plus ${T.REFUNDS}`, inc.refunds, inc.refunds == null ? 'Uber filed none for these dates' : 'Uber’s, tolls included'),
+    line(`Plus ${T.TOLLS}`, inc.tolls, inc.tolls == null ? (by.some((b) => b.platform === 'uber') ? 'Uber files its tolls inside refunds, and nothing else here reports any' : 'not reported for these dates') : 'Bolt and Yango; Uber files its tolls inside refunds'),
+    line(`Plus ${T.REFUNDS}`, inc.refunds, inc.refunds == null ? 'only Uber reports these, and it has nothing in these dates' : 'Uber’s, tolls included'),
     line(NAME, all, all == null ? why : 'what the fleet keeps from the trips', { kind: 'total' }),
     wait.amount ? line(`of it, Uber days awaiting a statement (estimate)`, wait.amount,
       `${wait.days.map((d) => dayStr(d.day)).join(', ')}: the fares less Uber’s commission on each trip. Uber has not filed these days, so its VAT, tips and refunds are not in yet`, { kind: 'of' }) : null,
