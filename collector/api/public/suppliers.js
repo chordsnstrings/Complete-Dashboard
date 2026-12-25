@@ -30,10 +30,13 @@ const OVER_STATE = { in: ['in', 'good'], waiting: ['waits for a second person', 
 const PAY_STATE = { paid: 'paid', waiting: 'waits for a second person', refused: 'turned down, paid nothing', undone: 'undone, paid nothing' };
 const dayN = (n) => countOf(n, 'day');
 
+/* A bill that waits for a second person is in no balance, so "nothing is owed"
+   alone would hide it. */
+const waitLine = (bills, amount) => (bills ? ` ${countOf(bills, 'bill')} of ${aed(amount)} ${plural(bills, 'waits', 'wait')} for a second person and ${plural(bills, 'is', 'are')} not in that.` : '');
 /** The page's first sentence. */
 export function oweLine(d) {
   if (!d.payees.length) return 'No supplier bill is recorded yet.';
-  if (!d.left) return d.ahead ? `Every bill recorded here is paid, and ${aed(d.ahead)} is paid ahead.` : 'Every supplier bill recorded here is paid.';
+  if (!d.left) return `${d.ahead ? `Every bill that counts is paid, and ${aed(d.ahead)} is paid ahead.` : d.waiting.bills ? 'Every supplier bill that counts is paid.' : 'Every supplier bill recorded here is paid.'}${waitLine(d.waiting.bills, d.waiting.amount)}`;
   return `The company owes suppliers ${aed(d.left)}. ${d.late.bills ? `${aed(d.late.amount)} of it is late.` : 'None of it is late.'}`;
 }
 const billWords = (b) => (b.key[0] === 'g' ? `Garage bill ${b.number || 'with no number'}` : b.number ? `Bill ${b.number}` : 'Bill with no number');
@@ -217,9 +220,9 @@ export async function renderSuppliers(root, param = null) {
 /* ── one supplier's account ───────────────────────────────────────────── */
 async function renderAccount(root, key) {
   root.innerHTML = ''; const { band, vHost, tilesHost } = glanceBand(root); loading(tilesHost); let a; let d;
-  try { [a, d] = await Promise.all([read(`/api/costs/supplier?payee=${encodeURIComponent(key)}`), read('/api/costs/suppliers')]); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(note(`The account could not be read: ${e.message}`, 'err')); return; }
+  try { [a, d] = await Promise.all([read(`/api/costs/supplier?payee=${encodeURIComponent(key)}`), read('/api/costs/suppliers')]); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(/\b404\b/.test(e.message) ? note('No supplier has this number. The link may be old.', 'warn') : note(`The account could not be read: ${e.message}`, 'err'), mustRead(`<a class="lnk" href="${esc(href('suppliers'))}">\u2190 Every supplier</a>`)); return; }
   if (!root.isConnected) return; const redraw = redrawer(root, (r) => renderAccount(r, key)); const me = a.account;
-  verdict(vHost, { claim: a.balance > 0 ? `The company owes ${a.name} ${aed(a.balance)}.` : a.balance < 0 ? `${a.name} holds ${aed(-a.balance)} that is paid ahead.` : `The company owes ${a.name} nothing.` }); tilesHost.innerHTML = '';
+  verdict(vHost, { claim: a.balance > 0 ? `The company owes ${a.name} ${aed(a.balance)}.` : a.balance < 0 ? `${a.name} holds ${aed(-a.balance)} that is paid ahead.` : `The company owes ${a.name} nothing.${waitLine(me?.waiting_bills, me?.waiting)}` }); tilesHost.innerHTML = '';
   glance(tilesHost, [{ key: 'sa-owed', label: 'Owed today', value: aed(a.balance), sub: me ? `${aed(me.billed)} billed less ${aed(me.paid)} paid` : 'no bill and no payment' }, { key: 'sa-late', label: 'Late', value: aed(me?.late || 0), sub: me?.late_bills ? countOf(me.late_bills, 'bill') : 'no bill is late' },
     { key: 'sa-days', label: 'Usual days to pay', value: me?.terms_days == null ? null : me.terms_days, na: me?.terms_days == null ? 'nobody typed them' : null }, { key: 'sa-paid', label: 'Last payment', value: me?.last_paid ? dayStr(me.last_paid) : null, na: me?.last_paid ? null : 'none is recorded' }]);
   const p0 = panel('Open bills', null, 'account-bills'); root.append(p0.panel); p0.body.append(mustRead(`<a class="lnk" href="${esc(href('suppliers'))}">\u2190 Every supplier</a>`)); const open = d.bills.filter((b) => b.payee === key);
@@ -227,7 +230,7 @@ async function renderAccount(root, key) {
   if (mayRecordCost()) opener(p0.body, 'Record a payment', (h, cancel) => payForm(h, d, { payee: key, done: redraw, cancel }));
   const p1 = panel('The account, line by line', 'Bills add to what we owe, payments take from it. The last line is what is owed today.', 'account-lines'); root.append(p1.panel);
   if (a.lines.length) p1.body.append(tableFrom(a.lines, [{ label: 'Day', key: 'on', render: (l) => `<span class="g-nw">${esc(dayStr(l.on))}</span>` }, { label: 'What', key: 'words', render: (l) => `<b>${esc(l.words)}</b>` }, { label: 'Billed', key: 'up', num: true, render: (l) => (l.up == null ? '' : esc(aed(l.up))) }, { label: 'Paid', key: 'down', num: true, render: (l) => (l.down == null ? '' : esc(aed(l.down))) }, { label: 'Owed after it', key: 'balance', num: true, render: (l) => `<b>${esc(aed(l.balance))}</b>` }],
-    { cards: true, cardLead: 'words', foot: { up: aed(a.lines.reduce((s, l) => s + (l.up || 0), 0)), down: aed(a.lines.reduce((s, l) => s + (l.down || 0), 0)), balance: aed(a.balance) } })); else p1.body.append(note('Nothing is recorded for this supplier yet.'));
+    { cards: true, cardLead: 'words', foot: { up: aed(a.lines.reduce((s, l) => s + (l.up || 0), 0)), down: aed(a.lines.reduce((s, l) => s + (l.down || 0), 0)), balance: aed(a.balance) } })); else p1.body.append(note(me?.waiting_bills ? 'No bill that counts and no payment is recorded for this supplier yet.' : 'Nothing is recorded for this supplier yet.'));
   if (a.payments.length) { const p2 = panel('Payments to this supplier', 'Also those that wait, were turned down or were undone.', 'account-payments'); root.append(p2.panel); p2.body.append(paymentsTable(a.payments, redraw, { supplier: false })); }
   pageFoot({ basis: 'The same bills and payments as the list of suppliers.', colophon: [a.name, `as of ${dayStr(a.today)}`, 'Dubai time'] }, root);
 }

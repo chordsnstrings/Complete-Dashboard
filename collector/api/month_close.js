@@ -30,8 +30,8 @@
    closed one is shown here and in the accountant's file. */
 import { makeIncomeStatement } from './where_money_routes.js';
 import { closedMonths, holdToClose, closedSentence, monthEnd, monthName } from './period_lock.js';
-import { sayWho } from './cost_statement.js';
-import { payeesOf } from './supplier_book.js';
+import { sayWho, COUNTED, UNDONE } from './cost_statement.js';
+import { payeesOf, PAY_WAITS } from './supplier_book.js';
 import { bankMonth } from './bank_book.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
 import { accountantFile } from './accountant_file.js';
@@ -66,8 +66,10 @@ const lastSnapshot = async (q, month) => (await q(`SELECT s.id, s.statement, s.c
      FROM period_snapshot s JOIN period_lock_event e ON e.id = s.event_id LEFT JOIN LATERAL (SELECT asked_by FROM period_close_ask k WHERE k.month = s.month AND k.ended_as = 'closed' AND k.ended_at <= s.taken_at ORDER BY k.id DESC LIMIT 1) a ON true
     WHERE s.month = $1::date ORDER BY s.id DESC LIMIT 1`, [month]))[0] || null;
 /* A bill for the month that came after it closed is in the next open month and
-   says which month it belongs to (bookDays in api/cost_routes.js). */
-const lateBills = async (q, month) => { const [r] = await q(`SELECT count(*)::int AS n, coalesce(sum(gross), 0)::float AS gross FROM cost_entry WHERE late_for = $1::date AND refused_by IS NULL`, [month]); return { bills: r.n, amount: r2(r.gross) }; };
+   says which month it belongs to (bookDays in api/cost_routes.js). Only one that
+   counts is "counted in a later month": a bill that still waited for a second
+   person, and one that was undone, were in this figure until the review. */
+const lateBills = async (q, month) => { const [r] = await q(`SELECT count(*)::int AS n, coalesce(sum(gross), 0)::float AS gross FROM cost_entry e WHERE e.late_for = $1::date AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')}`, [month]); return { bills: r.n, amount: r2(r.gross) }; };
 
 /** For the Income Statement of exactly one closed month; null for any other. */
 export async function closedMonthOf(q, from, to, live) {
@@ -80,7 +82,7 @@ export async function closedMonthOf(q, from, to, live) {
 /** The checklist. `m` is what What is missing says for the month. */
 export async function checksOf(q, month, { m, statement, today }) {
   const last = monthEnd(month); const out = [];
-  const add = (key, label, whose, href, open, says, { leave = true, count = null } = {}) => out.push({ key, label, whose, href, state: open ? 'open' : 'done', says, count, may_leave: open ? leave : false });
+  const add = (key, label, whose, href, open, says, { leave = true, count = null, must = null } = {}) => out.push({ key, label, whose, href, state: open ? 'open' : 'done', says, count, may_leave: open ? leave : false, ...(open && !leave && must ? { must } : {}) });
   /* Read by the app: every platform that carried a trip in the month must have
      been read again after its last day, or a trip of the 30th can be missing. */
   const seen = await q(`SELECT DISTINCT t.platform FROM trip t WHERE t.platform <> 'fms' AND t.status = 'completed' AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
@@ -98,11 +100,21 @@ export async function checksOf(q, month, { m, statement, today }) {
   add('unbooked', 'Unauthorized trips decided', 'Supervisors', 'to-review', u.open > 0, u.open ? `${u.open} of ${some(u.cases, 'case')} still ${u.open === 1 ? 'waits' : 'wait'} for a decision.` : u.cases ? `All ${some(u.cases, 'case')} are decided.` : 'No case was opened for this month.', { count: u.open || null });
   cost('pay', 'Driver pay is all in', 'Finance', of((i) => i.line === 'driver_pay'), amt('driver_pay'));
   cost('cars', 'Every working car has its costs', 'Fleet manager', of((i) => ['vehicle', 'employment'].includes(i.line)), amt('vehicle'));
-  const [g] = await q(`SELECT count(*)::int AS visits, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL))::int AS bare FROM garage_visit v WHERE v.voided_at IS NULL AND v.back_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND v.back_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
-  add('garage', 'Garage visits billed', 'Technician', 'garage', g.bare > 0, g.bare ? `${g.bare} of ${some(g.visits, 'finished visit')} ${g.bare === 1 ? 'has' : 'have'} no work line and no invoice, so its cost is not known.` : g.visits ? `All ${some(g.visits, 'finished visit')} have their work written down.` : 'No garage visit finished in this month.', { count: g.bare || null });
+  /* A visit with no work line is a cost nobody knows, and the car costs are read
+     from those lines: an invoice typed with its total alone is owed to the garage
+     and counts in no month. So this one cannot be left either, like any other
+     cost. A visit that cost nothing has a line of AED 0 (api/garage_routes.js). */
+  const [g] = await q(`WITH v AS (SELECT v.back_at, v.voided_at, NOT EXISTS (SELECT 1 FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL) AS bare, EXISTS (SELECT 1 FROM garage_invoice i WHERE i.visit_id = v.id AND i.voided_at IS NULL) AS billed FROM garage_visit v)
+      SELECT count(*)::int AS visits, count(*) FILTER (WHERE bare)::int AS bare, count(*) FILTER (WHERE bare AND billed)::int AS billed FROM v WHERE v.voided_at IS NULL AND v.back_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND v.back_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
+  add('garage', 'Garage visits billed', 'Technician', 'garage', g.bare > 0, g.bare ? `${g.bare} of ${some(g.visits, 'finished visit')} ${g.bare === 1 ? 'has' : 'have'} no work line, so ${g.bare === 1 ? 'its cost is' : 'their costs are'} in no month.${!g.billed ? '' : g.bare === 1 ? ' It has an invoice whose lines are not typed.' : ` ${g.billed} of them ${g.billed === 1 ? 'has' : 'have'} an invoice whose lines are not typed.`} Type AED 0 if nothing was charged.` : g.visits ? `All ${some(g.visits, 'finished visit')} have their work written down.` : 'No garage visit finished in this month.', { count: g.bare || null, leave: false, must: 'Write down what was done and what it cost, on the garage visit. Type 0 if nothing was charged.' });
   const bills = of((i) => i.kind === 'overhead' && i.supplier); const { payees } = await payeesOf(q, last, today);
   const off = payees.filter((p) => p.says && p.says.as_of >= month && Math.abs(p.says.balance - p.balance) >= 0.005 && p.says.as_of === last);
+  /* A payment dated in the month that still waits can be neither approved nor
+     turned down once the month is closed, and its bill could not be paid again
+     either: the review closed a month over one and it was stuck. */
+  const [w] = await q(`SELECT count(*)::int AS n, coalesce(sum(p.amount), 0)::float AS amount FROM supplier_payment p WHERE ${PAY_WAITS('p')} AND p.paid_on BETWEEN $1::date AND $2::date`, [month, last]);
   if (bills.length) cost('suppliers', 'Supplier bills entered', 'Finance', bills, '');
+  else if (w.n) add('suppliers', 'Supplier bills entered', 'Finance', 'suppliers', true, `${some(w.n, 'supplier payment')} of this month, AED ${f2(w.amount)}, ${w.n === 1 ? 'waits' : 'wait'} for a second person.`, { count: w.n, leave: false, must: 'A second person approves each payment or turns it down, on Suppliers. After the month closes nobody can.' });
   else add('suppliers', 'Supplier bills entered', 'Finance', 'suppliers', off.length > 0, off.length ? `${list(off.map((p) => p.name))} ${off.length === 1 ? 'says' : 'say'} another balance on ${last} than we have.` : 'Every bill expected from a supplier is in.', { count: off.length || null });
   cost('office', 'Office and bank costs entered', 'Finance', of((i) => ['office', 'fees'].includes(i.line) && !bills.includes(i)), amt('office'));
   const b = await bankMonth(q, month, today);
@@ -110,6 +122,9 @@ export async function checksOf(q, month, { m, statement, today }) {
     : b.not_covered.length ? `The statements loaded for ${list(b.not_covered)} do not cover every day of the month.${b.unmatched ? ` ${some(b.unmatched, 'line has', 'lines have')} no match.` : ''}` : b.unmatched ? `${b.unmatched} of ${some(b.lines, 'line')} ${b.unmatched === 1 ? 'has' : 'have'} no match.` : `All ${some(b.lines, 'line')} are matched.`, { count: b.unmatched || null });
   return out;
 }
+/** A check that was left open is not a check that is met, and the page said that
+    every one was. */
+export const readyWords = (checks) => { const l = checks.filter((c) => c.state === 'left').length; return l ? `${checks.length - l} of ${checks.length} checks are met and ${l} ${l === 1 ? 'is' : 'are'} left open with a reason.` : 'Every check is met.'; };
 /* Said, and not counted: the app has nothing to check it against. */
 export const NOT_CHECKED = Object.freeze([{ label: 'Office cash counted', whose: 'Cash desk', says: 'The app keeps no count of the office cash box, so it cannot say if the box was right on the last day.' }]);
 
@@ -135,10 +150,10 @@ export function monthClose(app, kit) {
         UNION ALL SELECT id, ended_as, ended_by, to_char(ended_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI'), ended_why FROM period_close_ask WHERE month = $1::date AND ended_as IN ('refused', 'withdrawn') ORDER BY 4 DESC, 2`, [month]);
     const months = []; for (let x = monthOf(now), k = 0; k < 14; k += 1) { months.push({ month: x, name: monthName(x), closed: shut.some((c) => c.month === x) }); x = monthOf(addDays(x, -1)); }
     const bankLater = closed && snap ? await q(`SELECT count(*)::int AS n FROM bank_match b JOIN bank_line l ON l.id = b.line_id WHERE l.booked_on BETWEEN $1::date AND $2::date AND (b.at AT TIME ZONE 'Asia/Dubai')::timestamp > $3::timestamp`, [month, s.m.last, snap.taken_at]) : [{ n: 0 }];
-    return { month, month_name: monthName(month), last: s.m.last, finished: s.m.finished, today: now, months, closed: closed ? { by: snap?.by_whom || closed.by, asked_by: snap?.asked_by || null, at: snap?.taken_at || closed.on || null } : null,
-      checks: closed && snap ? snap.checks : s.checks, not_checked: NOT_CHECKED, met: (closed && snap ? snap.checks : s.checks).filter((c) => c.state !== 'open').length, of: s.checks.length, left: s.left, set_aside: s.m.st.set_aside,
+    return { month, month_name: monthName(month), last: s.m.last, finished: s.m.finished, today: now, months, closed: closed ? { by: snap?.by_whom || closed.by, asked_by: snap?.asked_by || null, at: snap?.taken_at || closed.on || null, kept: Boolean(snap) } : null,
+      checks: closed && snap ? snap.checks : s.checks, not_checked: NOT_CHECKED, met: (closed && snap ? snap.checks : s.checks).filter((c) => c.state === 'done').length, left_open: (closed && snap ? snap.checks : s.checks).filter((c) => c.state === 'left').length, of: s.checks.length, left: s.left, set_aside: s.m.st.set_aside,
       statement: linesOf(closed && snap ? snap.statement : s.statement), frozen: Boolean(closed && snap), changes: closed && snap ? changesOf(snap.statement, s.statement) : [], late: closed ? await lateBills(q, month) : { bills: 0, amount: 0 }, bank_later: bankLater[0].n,
-      ask: s.ask ? { ...s.ask, id: Number(s.ask.id) } : null, can_ask: !closed && !s.ask && !why, can_close: !closed && Boolean(s.ask) && !why, close_why: closed ? `${monthName(month)} is closed.` : why || (s.ask ? `${sayWho(s.ask.asked_by)} asked for it to be closed. Another person closes it.` : 'Every check is met. One person asks for it to be closed, and another closes it.'),
+      ask: s.ask ? { ...s.ask, id: Number(s.ask.id) } : null, can_ask: !closed && !s.ask && !why, can_close: !closed && Boolean(s.ask) && !why, close_why: closed ? `${monthName(month)} is closed.` : why || (s.ask ? `${sayWho(s.ask.asked_by)} asked for it to be closed. Another person closes it.` : `${readyWords(s.checks)} One person asks for it to be closed, and another closes it.`),
       history: history.map((h) => ({ ...h, id: Number(h.id) })) };
   }));
 
@@ -183,6 +198,7 @@ export function monthClose(app, kit) {
     const who = text(b.who, 'The name', 80); if (!who) no('Type the name of the person whose job it stays.'); const why = reason(b.why, 'Say why the month can close without it. It is printed on the closed month.');
     const s = await standing(tq, month); const c = s.checks.find((x) => x.key === String(b.check || '')); if (!c) no('Choose the check from the list.');
     if (c.state === 'done') clash(`"${c.label}" is met, so there is nothing to leave.`); if (c.state === 'left') clash(`"${c.label}" is already left open, for ${c.left.who}.`);
+    if (!c.may_leave && c.must) clash(`"${c.label}" cannot be left. ${c.must}`);
     if (!c.may_leave) clash(`"${c.label}" is part of the profit, so it cannot be left. Record what is missing, or set each thing aside with a reason on What is missing.`);
     await tq(`INSERT INTO period_check_exception (month, check_key, who, why, found, set_by) VALUES ($1::date, $2, $3, $4, $5, $6)`, [month, c.key, who, why, c.says, by]);
     return { month, sentence: `"${c.label}" stays open for ${who}: ${why}. The closed month will print it.` };
@@ -195,7 +211,7 @@ export function monthClose(app, kit) {
       const month = aMonth(req.query.month); if (month > monthOf(today())) no('That month has not started.');
       const closed = (await closedMonths(q)).find((c) => c.month === month) || null; const snap = closed ? await lastSnapshot(q, month) : null; const s = await standing(q, month);
       const { payees } = snap ? { payees: snap.suppliers } : await payeesOf(q, s.m.last, today());
-      const wb = await accountantFile(q, { month, last: s.m.last, closed: closed && snap ? { by: snap.by_whom, asked_by: snap.asked_by, at: snap.taken_at } : null, statement: snap ? snap.statement : s.statement, lines: linesOf(snap ? snap.statement : s.statement), checks: snap ? snap.checks : s.checks, items: s.m.items, set_aside: s.m.st.set_aside,
+      const wb = await accountantFile(q, { month, last: s.m.last, closed: closed ? { by: snap?.by_whom || closed.by, asked_by: snap?.asked_by || null, at: snap?.taken_at || closed.on, kept: Boolean(snap) } : null, statement: snap ? snap.statement : s.statement, lines: linesOf(snap ? snap.statement : s.statement), checks: snap ? snap.checks : s.checks, items: s.m.items, set_aside: s.m.st.set_aside,
         payees, changes: snap ? changesOf(snap.statement, s.statement) : [], late: await lateBills(q, month) });
       stampWorkbook(wb, exportStamp(req), { what: `The accountant\u2019s file, ${monthName(month)}`, asked: req.query });
       const buf = wb.toBuffer();

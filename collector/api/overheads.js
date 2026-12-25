@@ -51,7 +51,9 @@ export async function overheadMonths(q, months) {
   for (const month of sorted) {
     const last = monthEnd(month);
     const here = items.filter((o) => o.starts_on <= month && (!o.ends_on || o.ends_on >= month));
-    const covers = entries.filter((e) => e.a <= last && e.b >= month);
+    /* A bill that counts before one that still waits: with two of them the line
+       said "waits for a second person" beside a bill that was in. */
+    const covers = entries.filter((e) => e.a <= last && e.b >= month).sort((x, y) => Number(x.waiting) - Number(y.waiting));
     const used = new Set(); const found = new Map();
     const take = (o, e) => { if (!e) return; used.add(e.id); found.set(o.id, e); };
     for (const o of here) take(o, covers.find((e) => tied.get(String(e.id)) === Number(o.id) && !used.has(e.id)));

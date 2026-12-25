@@ -10,8 +10,11 @@
      · bankHas() answering from a payout's amount and not from a match: "a
        suggestion is not enough" fails;
      · payoutMatches()' second look: "Bolt's own list" fails;
-     · the reason for a difference: "another amount" fails. */
+     · the reason for a difference: "another amount" fails.
+   SECTION 5 is the review of the same day. Against api/bank_book.js as it was,
+   every check in it fails but the first of the year: 4,000 lines took 10 seconds. */
 import { company, counter, close, why, plus, M, E } from './company_money_world.mjs';
+import { payoutMatches, propose } from '../api/bank_book.js';
 
 const { check, done } = counter();
 const w = await company(); const { get, save, post, file, q } = w;
@@ -94,5 +97,24 @@ console.log('\n4. taking a statement out');
   const s = (await get(`/api/costs/bank?month=${M}`)).statements.find((x) => x.file_name === 'nov.sta'); const r = await save('bank/statement/withdraw', { id: s.id, why: 'wrong account' }); const pay = await get(`/api/finance/payouts?from=${M}&to=${E}`);
   check('its matches are undone with it, and Settlements received takes its word back', r.status === 200 && r.body.matches > 0 && pay.payouts.every((p) => p.bank.has === false), [r, pay.payouts.map((p) => p.bank)]);
   const again = await file('bank/statement', mt(M, 100, 100 + total, LINES), { name: 'nov.sta', account_id: acc, dry_run: false }); check('…and the same file can be loaded again', again.body.step === 'done', again);
+}
+
+console.log('\n5. what the review found (2026-12-25)');
+{
+  const two = (await save('bank/account', { name: 'Second account', bank: 'Sample Bank', starts_on: M })).body.id; const at = (bytes, account_id) => file('bank/statement', bytes, { name: 'r.sta', account_id, dry_run: true, step: 'read' });
+  const mine = await at(mt(M, 0, 5, [[day(2), 5, 'X']]), two); check('a file that names another account on the list is refused, also where no number was typed', mine.status === 400 && /This file is for Main account/.test(why(mine)), mine);
+  const local = (await save('bank/account', { name: 'Third account', bank: 'Sample Bank', number: 'AE07 0331 2345 6789 0123 456', starts_on: M })).body.id;
+  const no = await at(mt(M, 0, 5, [[day(2), 5, 'X']], 'BANKAEAD/7890123456'), local); check('the IBAN was typed and the file writes a shorter number with the same end: it is read, and the page says to check it', no.status === 200 && no.body.reading.account_known === false && no.body.reading.account_by_last4 === true && no.body.reading.account_last4 === '3456', no);
+  const exact = await at(mt(M, 0, 5, [[day(2), 5, 'X']], 'AE070331234567890123456/AED'), local); check('\u2026and one that writes the IBAN names this account', exact.body.reading?.account_known === true && exact.body.reading.account_by_last4 === false, exact);
+  /* The bank dates its opening balance on the first day itself. */
+  const a = await file('bank/statement', mt(M, 0, 5, [[day(2), 5, 'X']], 'AE070331234567890123456').toString().replace(/:62F:C\d{6}/, `:62F:C${ym(day(9))}`), { name: 'one.sta', account_id: local, dry_run: false });
+  const bytes = buf(mt(M, 5, 6, [[day(12), 1, 'Y']], 'AE070331234567890123456').toString().replace(/:60F:C\d{6}/, `:60F:C${ym(day(10))}`)); const b = await at(bytes, local);
+  check('a statement whose opening balance is dated its first day leaves no day out after the one before it', a.body.step === 'done' && a.body.reading.to === day(9) && b.body.reading?.from === day(10), [a.body, b.body]);
+  const m = { kind: 'payout', target: 'uber:ecosine:GONE', said_amount: 500, said_on: day(2) }; const other = { target: 'uber:ecosine:U9', amount: 500, on: day(3) };
+  check('a withdrawn Uber payout does not hand its match to another of the same amount; Bolt\u2019s day still finds its settlement', payoutMatches([m], [other]).size === 0 && payoutMatches([{ ...m, target: `bolt:ecosine:ledger:${day(2)}` }], [{ ...other, target: 'bolt:ecosine:B9' }]).size === 1);
+  const N = 4000; const lines = Array.from({ length: N }, (_, i) => ({ id: i, account_id: 1, booked_on: plus(M, i % 365), amount: 100 + i + 0.5 })); const regs = Array.from({ length: N }, (_, i) => ({ kind: 'payout', target: `uber:ecosine:${i}`, on: plus(M, i % 365), fleet_id: 'ecosine', amount: 100 + i + (i % 3) * 0.5, words: 'x' }));
+  const t0 = Date.now(); const out = propose(lines, regs, new Map([['1', { fleet_id: null }]])); const ms = Date.now() - t0;
+  check('a year of lines: each finds its own row', out.filter((l) => l.suggestion).length === regs.filter((r) => r.amount % 1 === 0.5).length && out.every((l) => !l.suggestion || l.suggestion.target === `uber:ecosine:${l.id}`), out.filter((l) => l.suggestion).length);
+  check('\u2026in well under three seconds', ms < 3000, ms);
 }
 w.stop(); done();

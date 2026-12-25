@@ -13,7 +13,9 @@
      · the whole-month rule: "ten days with every cost in them" fails;
      · `asked_by === by`: "the person who asked cannot close it" fails;
      · the snapshot read live: "what it said when it closed" fails;
-     · withoutNames(): "no driver is named in the file" fails. */
+     · withoutNames(): "no driver is named in the file" fails.
+   SECTION 6 is the review of the same day. Against the files as they were,
+   14 of its 17 checks fail; the three that pass are the steps between them. */
 import { readWorkbook } from '../src/salary/xlsx.js';
 import { withoutNames } from '../api/accountant_file.js';
 import { incomeStatement } from '../api/where_money_routes.js';
@@ -120,7 +122,7 @@ console.log('\n4. the month close');
   const shut = await closeMonth(post, get, M); const s = await statement();
   check('closed by the second person, with its Operating Profit', shut.status === 200 && s.operating_profit.value != null && close(shut.body.operating_profit, s.operating_profit.value) && close(s.operating_profit.value, s.gross_profit.value + s.operating_costs.total), [shut, s.operating_profit]);
   check('every line of it adds up from Net Revenue', close(s.gross_profit.value, s.net_revenue + s.cost_of_revenue.total), s.gross_profit);
-  check('EBITDA is absent with its reason', s.ebitda.value === null && /accountant/.test(s.ebitda.absent_reason));
+  check('EBITDA is absent with its reason', s.ebitda.value === null && /Operating Profit is already before them/.test(s.ebitda.absent_reason) && !/needs/.test(s.ebitda.absent_reason));
   const ten = await get(`/api/finance/income-statement?from=${M}&to=${plus(M, 9)}`); check('ten days of a closed month have no Operating Profit', ten.operating_profit.value === null, ten.operating_profit);
   /* Pay and Salik already stop Gross Profit there. With each of them measured for the days, the rule itself has to answer. */
   const all = (whole) => incomeStatement({ earned: 100, by_platform: [] }, { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }, { from: M, to: plus(M, 9), ops: [{ key: 'office', value: -4 }], whole }).operating_profit;
@@ -155,5 +157,41 @@ console.log('\n5. the accountant\u2019s file');
   check('…and the reason a person typed is still there, without the name', /the card of a driver is not back/.test(all)); check('the text typed about a cost is not in it, and the file says so', !/Visa of/.test(all) && /text a person typed about a cost/.test(all));
   const S = sheet('Suppliers'); const sw = S.find((r) => r[0] === 'Sample Software'); check('each supplier\u2019s balance is his bills less his payments', close(sw[3] - sw[4], sw[7]) && close(sw[5] - sw[6], sw[7]), sw);
   check('names are taken out whole, longest first, in any case', withoutNames('for TEST driver one, and Test Driver Oneal', ['Test Driver', 'Test Driver One']) === 'for a driver, and a driver Oneal', withoutNames('for TEST driver one, and Test Driver Oneal', ['Test Driver', 'Test Driver One']));
+}
+
+console.log('\n6. what the review found (2026-12-25)');
+{
+  await save('month/reopen', { month: M, why: 'made up' }); const c0 = async () => get(`/api/costs/month?month=${M}`); const ck = (c, k) => c.checks.find((x) => x.key === k); const P = (await sup()).payees.find((p) => p.payee[0] === 's').payee;
+  /* A payment that waits, dated in the month. */
+  const pw = await save('payment', { payee: P, paid_on: E, amount: '3150', way: 'bank', ahead_ok: true }); let c = await c0();
+  check('a payment of the month that waits for a second person keeps the month open', pw.body.needs_second === true && ck(c, 'suppliers').state === 'open' && ck(c, 'suppliers').may_leave === false && /1 supplier payment of this month, AED 3,150\.00, waits for a second person/.test(ck(c, 'suppliers').says), ck(c, 'suppliers'));
+  const lv = await save('month/leave', { month: M, check: 'suppliers', who: 'Test Person', why: 'made up' }); check('\u2026it cannot be left: closed, nobody could answer it and its bill could not be paid', lv.status === 409 && /After the month closes nobody can/.test(why(lv)) && (await closeMonth(post, get, M)).status === 409, lv);
+  await save('payment/approve', { id: pw.body.id, answer: 'refuse', why: 'made up' }, 'haseeb'); check('\u2026and turned down it stands in nobody\u2019s way', ck(await c0(), 'suppliers').state === 'done');
+  /* A garage visit whose cost nobody typed. */
+  const any = async (path, body) => (await fetch(`${w.base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', dry_run: false, ...body }) })).json();
+  const g = await any('/api/garage/garage', { name: 'Garage of the review', kind: 'general' }); const v = await any('/api/garage/visit', { plate: 'T10002', kind: 'maintenance', work_type: 'ac', garage_id: g.id ?? g.garage?.id, in_at: `${plus(M, 3)}T10:00:00+04:00` });
+  await q(`UPDATE garage_visit SET back_at = $1::timestamptz, state = 'back' WHERE id = $2`, [`${plus(M, 5)}T10:00:00+04`, v.id]); c = await c0();
+  check('a finished garage visit with no work line is a cost nobody knows, so it cannot be left either', ck(c, 'garage').state === 'open' && ck(c, 'garage').may_leave === false && /1 of 1 finished visit has no work line, so its cost is in no month/.test(ck(c, 'garage').says) && !/invoice/.test(ck(c, 'garage').says), ck(c, 'garage'));
+  await any('/api/garage/invoice', { visit_id: v.id, number: 'G-1', invoice_date: plus(M, 4), total_incl: 500 }); c = await c0();
+  check('\u2026with an invoice it does not say that there is none: its lines are not typed', /It has an invoice whose lines are not typed/.test(ck(c, 'garage').says) && (await sup()).payees.some((p) => p.payee[0] === 'g' && close(p.balance, 500)), ck(c, 'garage')); const gl = await save('month/leave', { month: M, check: 'garage', who: 'Test Person', why: 'made up' }); check('\u2026and what to do is said', gl.status === 409 && /Type 0 if nothing was charged/.test(why(gl)), gl);
+  await q(`INSERT INTO garage_line (visit_id, invoice_id, work_type, parts, labour, vat, added_by) SELECT $1, id, 'ac', 0, 476.19, 23.81, 'ahsan' FROM garage_invoice WHERE visit_id = $1`, [v.id]); check('\u2026with its lines it is done', ck(await c0(), 'garage').state === 'done', ck(await c0(), 'garage'));
+  /* Left open is not met. */
+  const ready = await readyToClose(post, get, M); c = await c0(); const n = c.checks.filter((x) => x.state === 'left').length;
+  check('a check that is left open is not counted as met', ready.status === 200 && n > 0 && c.met === 11 - n && c.left_open === n && c.of === 11, [c.met, c.left_open]); await save('month/ask', { month: M, end: true, why: 'made up' }); c = await c0();
+  check('\u2026and the page does not say that every check is met', c.can_ask === true && c.close_why.startsWith(`${11 - n} of 11 checks are met and ${n} ${n === 1 ? 'is' : 'are'} left open with a reason.`), c.close_why);
+  /* Late bills. */
+  check('(the month closes)', (await closeMonth(post, get, M)).status === 200); const l0 = (await c0()).late;
+  const big = await save('entry', bill({ invoice_number: 'L-2', net: '4000', vat: '200', late: true })); check('a late bill that waits for a second person is not \u201ccounted in a later month\u201d', big.body.needs_second !== false && JSON.stringify((await c0()).late) === JSON.stringify(l0), [l0, (await c0()).late]);
+  await save('approve', { id: big.body.id, answer: 'approve' }, 'haseeb'); const l1 = (await c0()).late; const un = await save('reverse', { id: big.body.id, why: 'made up' }); if (un.body.id) await save('approve', { id: un.body.id, answer: 'approve' }, 'haseeb');
+  check('\u2026approved it is, and undone it is not', l1.bills === l0.bills + 1 && close(l1.amount, l0.amount + 4200) && JSON.stringify((await c0()).late) === JSON.stringify(l0), [l0, l1, (await c0()).late]);
+  const shut = await save('payment', { payee: P, paid_on: E, amount: '1', way: 'bank', ahead_ok: true }); check('the refusal names the page where a month is reopened', /reopen the month on Month close/.test(why(shut)), shut);
+  /* A month that was closed before any figures were kept. */
+  const M0 = first(plus(M, -1)); await q(`INSERT INTO period_lock_event (month, action, by_whom) VALUES ($1, 'closed', 'ahsan')`, [M0]); c = await get(`/api/costs/month?month=${M0}`); check('a month closed before figures were kept says so', c.closed?.kept === false && c.closed.by === 'ahsan' && c.frozen === false, c.closed);
+  const r = await fetch(`${w.base}/api/export/accountant.xlsx?month=${M0}`); const top = JSON.stringify(readWorkbook(Buffer.from(await r.arrayBuffer())).sheets[0].rows); check('\u2026and its file is not called an open month\u2019s', !/NOT CLOSED/.test(top) && /No figures were kept on that day/.test(top), top);
+  /* Two bills for one expected line: the one that waits was entered first. */
+  const T = first(today); const two = []; for (const [n, no] of [['4000', 'S-1'], ['300', 'S-2']]) two.push((await save('entry', bill({ category: 'office_telecom', bill_date: today, service_from: T, service_to: today, net: n, vat: '0', supplier: { name: 'Sample Telecom', kind: 'telecom' }, invoice_number: no }))).body);
+  const ol = await save('overhead', { category: 'office_telecom', label: 'Office lines', starts_on: T }); const line = (await get(`/api/costs/overheads?month=${T}`)).lines.find((x) => x.id === ol.body.id);
+  check('a bill that counts answers an expected line before one that waits', two[0].needs_second === true && two[1].needs_second === false && line.state === 'in' && line.entry_id === two[1].id, [two.map((t) => t?.needs_second ?? t), line]);
+  check('the reason on one platform is good English', /an office cost belongs to the company/.test(JSON.stringify((await statement('&platform=uber')).operating_costs)));
 }
 w.stop(); done();

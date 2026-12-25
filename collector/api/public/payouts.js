@@ -240,11 +240,12 @@ const platformCol = { label: 'Platform', key: 'platform', render: (r) => esc(sou
 const arrivedCol = { label: 'Paid on', key: 'paid_on', render: (r) => `<b>${esc(dateStr(r.paid_on))}</b><span class="dim"> · ${esc((weekdayOf(r.paid_on) || '').slice(0, 3))}</span>` };
 const periodCol = { label: 'Period settled', key: 'period_start', render: (r) => (r.period_start && r.period_end ? periodRange(r.period_start, r.period_end) : '<span class="dim">—</span>') };
 /* THE BANK HAS IT only when a person matched a line of a loaded statement to
-   this settlement (api/bank_book.js bankHas). "Not found" is said only where a
-   loaded statement reaches past the day; the rest nobody has looked for. */
+   this settlement (api/bank_book.js bankHas). Where a loaded statement reaches
+   past the day and no line is matched, it says that and not "not found": the
+   line can be there and wait on Bank match for a person to confirm it. */
 const bankCell = (r) => (!r.bank ? '<span class="dim">—</span>' : r.bank.has
   ? `${pill('has it', 'good', `The bank shows it on ${dateStr(r.bank.on)}`)} <span class="dim">${esc(dateStr(r.bank.on))}${Math.abs(r.bank.difference || 0) >= 0.005 ? `, ${esc(signedMoney(r.bank.difference))}` : ''}</span>`
-  : r.bank.looked ? pill('not found', 'warn', 'A bank statement for these days is loaded, and no line of it is matched to this settlement') : absent('—', 'no bank statement is loaded for these days'));
+  : r.bank.looked ? pill('not matched yet', 'warn', 'A bank statement for these days is loaded. Nobody has matched a line of it to this settlement yet: see Bank match') : absent('—', 'no bank statement is loaded for these days'));
 const bankCol = { label: 'The bank', key: 'bank', render: bankCell };
 const varianceCell = (r) => (checkable(r)
   ? `<b class="dl">${esc(signedMoney(r.delta))}</b>${r.delta_pct == null ? '' : `<span class="dim"> (${esc(signedPct(r.delta_pct))})</span>`}${Math.abs(r.delta_pct || 0) >= WIDE_PCT ? ` ${pill('check', 'warn', 'Far outside the other weeks')}` : ''}`

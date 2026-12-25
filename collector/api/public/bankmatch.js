@@ -70,7 +70,7 @@ function loader(host, d, { done }) {
   function last(h, o, more) {
     const R = o.reading; const box = el('div', 'depform'); h.append(box);
     box.append(heading('Does the statement add up?'), statement([{ label: 'Opening balance', value: aed(R.opening), note: dayStr(R.from) }, { label: 'Money in', value: aed(R.money_in), note: countOf(R.in_lines, 'line') }, { label: 'Money out', value: aed(-R.money_out), note: countOf(R.out_lines, 'line') }, { label: 'Closing balance', value: aed(R.closing), kind: 'total', note: `${dayStr(R.to)}. It is what the bank printed.` }]));
-    box.append(mustRead(esc([R.account_known ? 'The file names this account.' : R.account_last4 ? `The file is for an account that ends in ${R.account_last4}. Check that it is this one: no number was typed for it here.` : 'The file does not say which account it is for. Check that it is this one.', R.pending ? `${countOf(R.pending, 'line')} the bank has not booked yet ${plural(R.pending, 'is', 'are')} left out.` : null, R.skipped ? `${countOf(R.skipped, 'row')} with no amount ${plural(R.skipped, 'is', 'are')} left out.` : null].filter(Boolean).join(' '))));
+    box.append(mustRead(esc([R.account_known ? 'The file names this account.' : R.account_by_last4 ? `The file writes the account number in another way than it was typed here. Both end in ${R.account_last4}. Check that it is this one.` : R.account_last4 ? `The file is for an account that ends in ${R.account_last4}. Check that it is this one: no number was typed for it here.` : 'The file does not say which account it is for. Check that it is this one.', R.pending ? `${countOf(R.pending, 'line')} the bank has not booked yet ${plural(R.pending, 'is', 'are')} left out.` : null, R.skipped ? `${countOf(R.skipped, 'row')} with no amount ${plural(R.skipped, 'is', 'are')} left out.` : null].filter(Boolean).join(' '))));
     if (R.sample.length) box.append(tableFrom(R.sample, [{ label: 'Day', key: 'day', render: (l) => esc(dayStr(l.day)) }, { label: 'The bank says', key: 'words', render: (l) => esc(l.words) }, { label: 'Amount', key: 'amount', num: true, render: (l) => inOut(l.amount) }], { compact: true }));
     const g = el('div'); box.append(g); nameless(g, { save: 'Load the statement', send: () => sendFile('/api/costs/bank/statement', bytes, { ...base(), ...more, dry_run: false }), done: (x) => { if (x.refused) { h.append(note(plainDays(x.refused), 'err')); return undefined; } return done(x); } });
   }
@@ -100,7 +100,7 @@ async function matchForm(host, l, { done, cancel }) {
   checkLine(f, { check: 'Check it', save: 'Match it', cancel, missing: () => [s.value ? null : 'Choose what it is.', s.value && need() && why.value.trim().length < 3 ? 'Say why, in a few words.' : null].filter(Boolean),
     ask: (x) => { const r = s.value[0] === 'r' ? c.choices[Number(s.value.slice(1))] : null; const m = r ? { kind: r.kind, target: r.target } : s.value === 'cash' ? { kind: 'cash' } : { kind: 'named', named: s.value.slice(1) }; return sendCost('/api/costs/bank/match', { ...x, matches: [{ line_id: l.id, ...m, why: why.value.trim() || null }] }); },
     show: (b, x) => b.append(mustRead(esc(plainDays(x.sentence)), 'depsentence')), done });
-  if (l.amount < 0) f.append(mustRead(`Is it a cost nobody has recorded, like a bank charge? ${lnk('record-cost', null, 'Record the cost', { type: 'bank_charges', month: `${l.booked_on.slice(0, 7)}-01` })} first, then match the line to it.`));
+  if (l.amount < 0) f.append(mustRead(`Is it a cost nobody has recorded, like a bank charge? ${lnk('record-cost', null, 'Record the cost', { type: 'bank_charges', month: `${l.booked_on.slice(0, 7)}-01` })} first, then match the line to it. A cost recorded with a supplier is paid on ${lnk('suppliers', null, 'Suppliers')}: record the payment there, and match the line to that payment.`));
 }
 
 export async function renderBankMatch(root, param = null) {
@@ -136,10 +136,12 @@ export async function renderBankMatch(root, param = null) {
   ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-none' }), d.none, (l) => l.id, (_w, l, host, cancel) => matchForm(host, l, { done: redraw, cancel })));
 
   const p3 = panel('Suggested: the same amount, and the days fit', 'One such row of ours, one such line at the bank. Nothing is matched until you confirm it.', 'bank-suggested'); root.append(p3.panel);
+  /* The server takes 500 at once; a year loaded in one file can hold more. */
+  const batch = d.suggested.slice(0, 500);
   if (!d.suggested.length) p3.body.append(note('Nothing is suggested.'));
   else {
-    if (mayMatch()) { const u = el('div', 'g-under'); const b = el('button', 'btn primary g-add', esc(`Confirm the ${countOf(d.suggested.length, 'suggestion')}`)); b.type = 'button';
-      b.onclick = () => { if (u.childElementCount) { u.innerHTML = ''; return; } nameForm(u, { title: `Confirm ${countOf(d.suggested.length, 'match', 'matches')}? Each can be undone.`, save: 'Yes, they are right', done: redraw, cancel: () => { u.innerHTML = ''; }, send: (x) => sendCost('/api/costs/bank/match', { ...x, suggested: true, matches: d.suggested.map((l) => ({ line_id: l.id, kind: l.suggestion.kind, target: l.suggestion.target })) }) }); }; p3.body.append(b, u); }
+    if (mayMatch()) { const u = el('div', 'g-under'); const b = el('button', 'btn primary g-add', esc(`Confirm the ${batch.length < d.suggested.length ? 'first ' : ''}${countOf(batch.length, 'suggestion')}`)); b.type = 'button';
+      b.onclick = () => { if (u.childElementCount) { u.innerHTML = ''; return; } nameForm(u, { title: `Confirm ${countOf(batch.length, 'match', 'matches')}? Each can be undone.`, save: 'Yes, they are right', done: redraw, cancel: () => { u.innerHTML = ''; }, send: (x) => sendCost('/api/costs/bank/match', { ...x, suggested: true, matches: batch.map((l) => ({ line_id: l.id, kind: l.suggestion.kind, target: l.suggestion.target })) }) }); }; p3.body.append(b, u); }
     const t = onAct(tableFrom(d.suggested, [
       { label: 'Day', key: 'booked_on', render: (l) => `<b class="g-nw">${esc(dayStr(l.booked_on))}</b>` }, { label: 'The bank says', key: 'words', render: (l) => esc(l.words || 'nothing') }, { label: 'Amount', key: 'amount', num: true, render: (l) => inOut(l.amount) },
       { label: 'It looks like', key: 'suggestion', render: (l) => `${esc(plainDays(l.suggestion.words))}${small(esc(dayStr(l.suggestion.on)))}` }, { label: 'Action', render: (l) => acts(l.id, [mayMatch() ? ['yes', 'Confirm', true] : null, mayMatch() ? ['match', 'It is something else'] : null], 'view only') },
@@ -149,12 +151,13 @@ export async function renderBankMatch(root, param = null) {
 
   const p4 = panel('Platform settlements against the bank', `What each says it paid in ${d.month_name}, and what the bank shows for the matched ones.`, 'bank-platforms'); root.append(p4.panel);
   if (!d.platforms.length) p4.body.append(note(`No platform reports a settlement in ${d.month_name}.`));
-  else p4.body.append(tableFrom(d.platforms, [{ label: 'Platform', key: 'label', render: (g) => `<b>${esc(g.label)}</b>${small(esc(countOf(g.rows, 'settlement')))}` }, { label: 'It says it paid', key: 'said', num: true, render: (g) => esc(aed(g.said)) }, { label: 'The bank received', key: 'bank', num: true, render: (g) => (g.bank == null ? '<span class="g-none">nothing is matched</span>' : esc(aed(g.bank))) },
-    { label: 'Difference', key: 'difference', num: true, render: (g) => (g.difference == null ? '\u2014' : `${esc(aed(g.difference))}${small('on the matched ones')}`) }, { label: 'Not found at the bank', key: 'not_found', num: true, render: (g) => (g.not_found ? esc(`${g.not_found} of ${g.rows}`) : 'none') }], { cards: true, cardLead: 'label' }));
+  else if (!good.length) p4.body.append(note(`No bank statement is loaded for ${d.month_name}, so nobody can say what the bank received.`));
+  if (d.platforms.length) p4.body.append(tableFrom(d.platforms, [{ label: 'Platform', key: 'label', render: (g) => `<b>${esc(g.label)}</b>${small(esc(countOf(g.rows, 'settlement')))}` }, { label: 'It says it paid', key: 'said', num: true, render: (g) => esc(aed(g.said)) }, { label: 'The bank received', key: 'bank', num: true, render: (g) => (g.bank == null ? `<span class="g-none">${good.length ? 'nothing is matched' : 'no statement'}</span>` : esc(aed(g.bank))) },
+    { label: 'Difference', key: 'difference', num: true, render: (g) => (g.difference == null ? '\u2014' : `${esc(aed(g.difference))}${small('on the matched ones')}`) }, { label: 'Not matched yet', key: 'not_found', num: true, render: (g) => (!good.length && !g.found ? '\u2014' : g.not_found ? esc(`${g.not_found} of ${g.rows}`) : 'none') }], { cards: true, cardLead: 'label' }));
   p4.body.append(mustRead(`${lnk('payouts', null, 'Settlements received')} shows a settlement as at the bank only when its line is matched here. A payout of the last days of a month can be on the next month\u2019s statement.`));
 
   const p5 = panel('Cash handed in against cash put into the bank', null, 'bank-cash'); root.append(p5.panel);
-  p5.body.append(statement([{ label: 'Drivers handed in to the office', value: aed(d.cash.handed_in), note: d.month_name }, { label: 'Put into the bank', value: aed(d.cash.banked), note: 'the lines a person named as cash' }]));
+  p5.body.append(statement([{ label: 'Drivers handed in to the office', value: aed(d.cash.handed_in), note: d.month_name }, good.length || d.cash.banked ? { label: 'Put into the bank', value: aed(d.cash.banked), note: 'the lines a person named as cash' } : { label: 'Put into the bank', value: null, na: `no bank statement is loaded for ${d.month_name}` }]));
   p5.body.append(mustRead('The two need not be equal: cash can be spent or kept in the office. No page records a trip to the bank yet, so a cash line is named by a person.'));
 
   const p6 = panel('Matched', 'What each line is, who said so, and any difference.', 'bank-matched'); root.append(p6.panel);

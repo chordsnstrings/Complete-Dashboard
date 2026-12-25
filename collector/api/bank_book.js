@@ -33,7 +33,7 @@ import { COUNTED, UNDONE, sayWho, fleetNames } from './cost_statement.js';
 import { PAID } from './supplier_book.js';
 import { monthEnd, monthName } from './period_lock.js';
 import { fingerprint } from '../src/salik_statement.js';
-import { formatOf, readMt940, readCamt053, openTable, readTableStatement, amountOf, accountPrint, accountLast4, BANK_FIELDS, MAX_BANK_FILE } from '../src/bank_statement.js';
+import { formatOf, readMt940, readCamt053, openTable, readTableStatement, amountOf, accountPrint, accountLast4, sameAccount, BANK_FIELDS, MAX_BANK_FILE } from '../src/bank_statement.js';
 
 const FILES = ['text/csv', 'text/plain', 'text/xml', 'application/xml', 'application/vnd.ms-excel', 'application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 const body = express.raw({ type: FILES, limit: MAX_BANK_FILE });
@@ -88,11 +88,14 @@ const standingSql = `SELECT m.id, m.line_id, m.kind, m.target, m.said_amount::fl
 /* BOLT LISTS A SETTLEMENT TWICE IN ITS LIFE: first as the day its balance fell,
    and days later as a settlement with an id of its own (ALL_PAYOUTS in
    api/payout_routes.js). A match made on the first name must still hold under
-   the second, so it is found again by platform, fleet, amount and day. */
+   the second, so it is found again by platform, fleet, amount and day. ONLY
+   for a target that is such a day (":ledger:"): Uber's and Yango's ids do not
+   change, and a payout of theirs that was withdrawn must not hand its match to
+   another of the same amount. */
 export function payoutMatches(matches, payouts) {
   const by = new Map(); const left = [];
   const keys = new Set(payouts.map((p) => p.target));
-  for (const m of matches) if (m.kind === 'payout') { if (keys.has(m.target)) by.set(m.target, m); else left.push(m); }
+  for (const m of matches) if (m.kind === 'payout') { if (keys.has(m.target)) by.set(m.target, m); else if (m.target.includes(':ledger:')) left.push(m); }
   for (const m of left) {
     const head = m.target.split(':').slice(0, 2).join(':');
     const p = payouts.find((x) => !by.has(x.target) && x.target.startsWith(`${head}:`) && Math.abs(x.amount - (m.said_amount || 0)) < 0.005 && Math.abs(gap(m.said_on, x.on)) <= 2);
@@ -118,18 +121,25 @@ export async function bankHas(q, rows) {
 }
 
 /** Lines with no match, each with what it may be. */
-function propose(lines, regs, accounts) {
+export function propose(lines, regs, accounts) {
   const fits = (l, r) => {
     const f = accounts.get(String(l.account_id))?.fleet_id; if (f && r.fleet_id && r.fleet_id !== f) return false;
     const [a, b] = DAYS[r.kind]; const d = gap(r.on, l.booked_on); return Math.sign(l.amount) === Math.sign(r.amount) && d >= a && d <= b;
   };
-  const same = lines.map((l) => regs.filter((r) => fits(l, r) && Math.abs(l.amount - r.amount) < 0.005));
+  /* By amount first. Each line was compared with every row of ours, and each
+     comparison read two dates: a year of statements took the page minutes. */
+  const cents = (n) => Math.round(n * 100); const byAmount = new Map(); for (const r of regs) { const k = cents(r.amount); if (byAmount.has(k)) byAmount.get(k).push(r); else byAmount.set(k, [r]); }
+  const nears = regs.filter((r) => ['payout', 'card', 'hotel', 'supplier'].includes(r.kind)).sort((x, y) => x.amount - y.amount);
+  /* Rows of ours whose amount could be within the rule below: the first at or
+     above ±10 or 5% of theirs, found by halving. */
+  const around = (v) => { const room = Math.max(10, Math.abs(v) * 0.06) + 0.01; let lo = 0; let hi = nears.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (nears[mid].amount < v - room) lo = mid + 1; else hi = mid; } const out = []; for (; lo < nears.length && nears[lo].amount <= v + room; lo += 1) out.push(nears[lo]); return out; };
+  const same = lines.map((l) => (byAmount.get(cents(l.amount)) || []).filter((r) => fits(l, r)));
   const claims = new Map(); same.forEach((s) => s.forEach((r) => claims.set(r, (claims.get(r) || 0) + 1)));
   return lines.map((l, i) => {
     const s = same[i];
     if (s.length === 1 && claims.get(s[0]) === 1) return { ...l, suggestion: s[0], could_be: null };
     if (s.length) return { ...l, suggestion: null, could_be: { exact: s.length, words: s.length === 1 ? `${s[0].words}, but another line has the same amount` : `${s.length} rows on our side have this amount`, on: s[0].on, difference: 0 } };
-    const near = regs.filter((r) => ['payout', 'card', 'hotel', 'supplier'].includes(r.kind) && fits(l, r) && Math.abs(l.amount - r.amount) <= Math.max(10, Math.abs(r.amount) * 0.05)).sort((x, y) => Math.abs(l.amount - x.amount) - Math.abs(l.amount - y.amount))[0];
+    const near = around(l.amount).filter((r) => fits(l, r) && Math.abs(l.amount - r.amount) <= Math.max(10, Math.abs(r.amount) * 0.05)).sort((x, y) => Math.abs(l.amount - x.amount) - Math.abs(l.amount - y.amount))[0];
     return { ...l, suggestion: null, could_be: near ? { exact: 0, words: near.words, on: near.on, said: near.amount, difference: r2(Math.abs(l.amount) - Math.abs(near.amount)) } : null };
   });
 }
@@ -243,7 +253,7 @@ export function bankBook(app, kit) {
         if (!b.map) return { step: 'columns', file };
         map = { header: t.map.header, order: b.map.order || t.map.order }; for (const c of BANK_FIELDS) if (!blank(b.map[c.key])) map[c.key] = Number(b.map[c.key]);
         const paper = (v) => (blank(v) ? null : amountOf(String(v)));
-        got = readTableStatement(t.rows, map, { opening: paper(b.opening), closing: paper(b.closing), from: blank(b.covers_from) ? null : day(b.covers_from, 'The first day'), to: blank(b.covers_to) ? null : day(b.covers_to, 'The last day') });
+        got = readTableStatement(t.rows, map, { opening: paper(b.opening), closing: paper(b.closing), account: t.account, from: blank(b.covers_from) ? null : day(b.covers_from, 'The first day'), to: blank(b.covers_to) ? null : day(b.covers_to, 'The last day') });
       }
       const [a] = await tq(`SELECT id, name, number_print, last4, retired_at FROM bank_account WHERE id = $1::bigint`, [id(b.account_id, 'That account')]); if (!a) no('Choose the account the statement is for.');
       const m2 = (n) => r2(n / 100);
@@ -254,16 +264,28 @@ export function bankBook(app, kit) {
          and nothing in it is used. */
       const refuse = async (why, step = 'read') => { if (!dry) return { refused_id: await put('refused', why), refused: why }; return no(why, { file, step }); };
       if (got.refused) return refuse(got.refused, map ? 'columns' : 'read');
-      if (got.account && a.number_print && accountPrint(got.account) !== a.number_print) return refuse(`This file is for an account that ends in ${accountLast4(got.account) || got.account.slice(-4)}. ${a.name} ends in ${a.last4}. Nothing was kept.`);
+      /* The number in the file against the one typed for this account, and
+         against every other account's: an account with no number took any file,
+         also one that names another account on this same list. */
+      const is = got.account ? sameAccount(got.account, a.number_print, a.last4) : null; const ends = got.account ? accountLast4(got.account) || got.account.slice(-4) : null;
+      if (got.account && is !== 'number') {
+        const other = (await tq(`SELECT id, name, number_print, last4 FROM bank_account WHERE id <> $1 AND number_print IS NOT NULL`, [a.id])).find((o) => sameAccount(got.account, o.number_print, o.last4) === 'number');
+        if (other) return refuse(`This file is for ${other.name}: it names that account's number. Choose ${other.name} and load it again. Nothing was kept.`);
+        if (a.number_print && !is) return refuse(`This file is for an account that ends in ${ends}. ${a.name} ends in ${a.last4}. Nothing was kept.`);
+      }
       if (got.to >= today()) return refuse(`The statement runs to ${got.to}. A day that is not over can still move, so load it up to yesterday.`);
       const near = await tq(`SELECT id, file_name, to_char(covers_from, 'YYYY-MM-DD') AS a, to_char(covers_to, 'YYYY-MM-DD') AS b, opening::float AS opening, closing::float AS closing FROM bank_statement WHERE account_id = $1 AND status = 'ok' ORDER BY covers_from`, [a.id]);
+      /* An MT940 opening balance is dated the evening before, by the rule. A bank
+         that dates it the first day itself is seen from the statement before,
+         when that one ends the day before with the same balance. */
+      if (got.opens_on && near.some((s) => plus(s.b, 1) === got.opens_on && r2(s.closing) === m2(got.opening))) got.from = got.opens_on;
       const over = near.find((s) => s.a <= got.to && s.b >= got.from);
       if (over) return refuse(`${got.from} to ${got.to} overlaps "${over.file_name}", which covers ${over.a} to ${over.b}. A day is never read twice: load a statement for the days that are missing.`);
       const prev = near.find((s) => plus(s.b, 1) === got.from); const next = near.find((s) => plus(got.to, 1) === s.a);
       if (prev && r2(prev.closing) !== m2(got.opening)) return refuse(`It opens with ${aed(m2(got.opening))} and the statement before it closed with ${aed(prev.closing)}. They must be the same.`);
       if (next && r2(next.opening) !== m2(got.closing)) return refuse(`It closes with ${aed(m2(got.closing))} and the statement after it opens with ${aed(next.opening)}. They must be the same.`);
       const reading = { from: got.from, to: got.to, opening: m2(got.opening), closing: m2(got.closing), money_in: m2(got.in), money_out: m2(got.out), in_lines: got.lines.filter((l) => l.fils > 0).length, out_lines: got.lines.filter((l) => l.fils < 0).length, lines: got.lines.length, pending: got.pending || 0, skipped: got.skipped || 0,
-        account_last4: got.account ? accountLast4(got.account) : null, account_known: Boolean(got.account && a.number_print), sample: got.lines.slice(0, 5).map((l) => ({ day: l.day, amount: m2(l.fils), words: l.words })) };
+        account_last4: ends, account_known: is === 'number', account_by_last4: is === 'last4', sample: got.lines.slice(0, 5).map((l) => ({ day: l.day, amount: m2(l.fils), words: l.words })) };
       if (b.step === 'read') return { step: 'read', file, reading };
       const sid = await put('ok', null); const L = got.lines;
       await tq(`INSERT INTO bank_line (statement_id, account_id, line_no, booked_on, value_on, amount, balance, reference, words) SELECT $1, $2, x.n, x.d::date, x.v::date, x.a, x.b, x.r, x.w

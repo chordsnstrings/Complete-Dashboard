@@ -136,9 +136,11 @@ export function supplierBook(app, kit) {
   app.get('/api/costs/suppliers', read(async () => {
     const now = today(); const { bills, payees } = await payeesOf(q, now); const week = addDays(now, 7);
     /* What each supplier's own statement said, against what we had that day. */
-    const checked = [];
+    /* Statements come at a month's end, so many share one day: each day is
+       worked out once, not once for every supplier. */
+    const checked = []; const byDay = new Map([[now, payees]]); const onDay = async (d) => { if (!byDay.has(d)) byDay.set(d, (await payeesOf(q, d)).payees); return byDay.get(d); };
     for (const p of payees.filter((x) => x.says)) {
-      const then = p.says.as_of === now ? p : (await payeesOf(q, p.says.as_of)).payees.find((x) => x.payee === p.payee);
+      const then = (await onDay(p.says.as_of)).find((x) => x.payee === p.payee);
       const ours = then ? then.balance : 0;
       checked.push({ payee: p.payee, name: p.name, as_of: p.says.as_of, theirs: p.says.balance, ours, difference: round(p.says.balance - ours), entered_by: p.says.entered_by });
     }

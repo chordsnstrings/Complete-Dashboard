@@ -191,7 +191,7 @@ function line(key, { value = null, missing = [], absent = null, note = '', aside
     note, ...rest };
 }
 const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: Number(w.id),
-  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
+  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: w.gross < 0 ? `the undoing of ${w.label.toLowerCase()}, AED ${f2(-w.gross)}, asked for by ${sayWho(w.entered_by)}, waits for a second person` : `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
 
 /* ── charging ──────────────────────────────────────────────────────────── */
 async function chargingLine(ctx) {
@@ -550,7 +550,7 @@ const LINE_WORDS = { vehicle: 'car cost', employment: 'driver employment cost', 
 
 async function operatingLines(ctx) {
   const { q, from, to, platform, fleet } = ctx;
-  if (platform) return OPERATING.map((k) => line(k, { absent: `a ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
+  if (platform) return OPERATING.map((k) => line(k, { absent: `${/^[aeiou]/.test(LINE_WORDS[k]) ? 'an' : 'a'} ${LINE_WORDS[k]} belongs to the company, not to one platform, so it is not split by platform` }));
   const [book, garage, fees] = [await q(bookSql, [from, to, fleet]), await q(garageSql, [from, to, fleet]), await cardFees(ctx)];
   const bookOf = new Map(book.map((b) => [b.category, b])); const garageOf = new Map(garage.map((g) => [g.category, g]));
   const out = [];

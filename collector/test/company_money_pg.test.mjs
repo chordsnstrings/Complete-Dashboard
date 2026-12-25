@@ -82,9 +82,15 @@ try {
   await sleep(250); const late = await post('payment', { payee: b.payee, paid_on: plus(M, 9), amount: '40', way: 'bank', ahead: true, ...NP }); const shut = await closing;
   check('a payment that comes while its month is closing waits, and is refused', shut.status === 200 && late.status === 409 && /is closed/.test(late.body.detail || ''), [shut, late]);
 
+  /* Two people press the last button of the same month (the review, 2026-12-25). */
+  hold = 0; await post('month/reopen', { month: M, why: 'made up' }); const asks = await Promise.all(['haseeb', 'hossam'].map((by) => post('month/ask', { month: M }, by)));
+  check('a month is asked for once, when two people ask at the same moment', oks(asks) === 1 && (await q(`SELECT count(*)::int AS n FROM period_close_ask WHERE ended_as IS NULL`))[0].n === 1, asks.map((r) => [r.status, r.body.detail || r.body.sentence]));
+  hold = 300; const both = await Promise.all(['ahsan', 'shohaib'].map((by) => post('month/close', { month: M }, by))); hold = 0; const events = await q(`SELECT action, by_whom FROM period_lock_event WHERE month = $1::date ORDER BY id`, [M]);
+  check('\u2026and closed once, when two others close it at the same moment: one closing, one set of figures', oks(both) === 1 && both.some((r) => r.status === 409 && /is closed/.test(r.body.detail || '')) && events.map((e) => e.action).join() === 'closed,reopened,closed' && (await q(`SELECT count(*)::int AS n FROM period_snapshot`))[0].n === 2, [both.map((r) => [r.status, r.body.detail || r.body.sentence]), events]);
+
   const count = async () => (await q(`SELECT (SELECT count(*) FROM supplier_payment)::int AS p, (SELECT count(*) FROM bank_line)::int AS l, (SELECT count(*) FROM bank_match)::int AS m, (SELECT count(*) FROM period_snapshot)::int AS s`))[0];
   const was = await count(); let again = null; try { await pool.query(readFileSync(new URL('../sql/schema_v171.sql', import.meta.url), 'utf8')); } catch (e) { again = String(e.message); }
-  check('the schema runs a second time over its rows and changes none', again === null && JSON.stringify(was) === JSON.stringify(await count()) && was.p === 1 && was.l === 3 && was.s === 1, [again, was]);
+  check('the schema runs a second time over its rows and changes none', again === null && JSON.stringify(was) === JSON.stringify(await count()) && was.p === 1 && was.l === 3 && was.s === 2, [again, was]);
   srv.close();
 } catch (e) { check('ran to the end', false, String(e.stack || e)); } finally {
   await pool.end(); await admin.query(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`).catch(() => {}); await admin.end();

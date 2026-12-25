@@ -62,4 +62,4 @@ export async function closedMonthRefusal(tq, days) {
    which imports this file. */
 const who = (w) => (/^[a-z]+$/.test(w || '') ? `${w[0].toUpperCase()}${w.slice(1)}` : w);
 export const closedSentence = (c) => `${monthName(c.month)} is closed, so nothing dated in it can be added. ${who(c.by)} closed it on ${c.on}. `
-  + 'Use a date in an open month, or reopen the month on What is missing.';
+  + 'Use a date in an open month, or reopen the month on Month close.';

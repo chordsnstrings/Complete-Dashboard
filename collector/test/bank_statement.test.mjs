@@ -9,8 +9,11 @@
      · the year of a line taken from its value date only as written, with no look
        at the years beside it: "31 December" fails;
      · pending camt lines read as booked: "a pending line is left out" fails;
-     · the DOCTYPE refusal: "a file with its own rules" fails. */
-import { formatOf, readMt940, readCamt053, openTable, readTableStatement, amountOf, accountPrint, accountLast4 } from '../src/bank_statement.js';
+     · the DOCTYPE refusal: "a file with its own rules" fails.
+   SECTION 5 is the review of the same day. Against the reader as it was, 14 of
+   its 17 checks fail: the three that pass say what must stay as it was. */
+import { formatOf, readMt940, readCamt053, openTable, readTableStatement, amountOf, accountPrint, accountLast4, sameAccount } from '../src/bank_statement.js';
+import { Workbook } from '../src/xlsx_write.js';
 
 let pass = 0; let fail = 0;
 const check = (name, ok, got) => { if (ok) { pass += 1; console.log(`  ✓ ${name}`); } else { fail += 1; console.log(`  ✗ ${name}  got: ${JSON.stringify(got)?.slice(0, 400)}`); } };
@@ -84,6 +87,33 @@ console.log('\n3. CSV and Excel');
 
 console.log('\n4. the account');
 check('an account is known by a one-way print and its last four', accountPrint('AE00 0000 0000 0000 0001 234') === accountPrint('ae000000000000000001234') && accountLast4('AE00 0000 0000 0000 0001 234') === '1234' && accountPrint('123') === null);
+
+console.log('\n5. what the review found (2026-12-25)');
+{
+  const table = (rows) => openTable(buf(rows)); const read = (t, more, opening, closing) => readTableStatement(t.rows, { ...t.map, ...more }, { opening: F(opening), closing: F(closing) });
+  const odd = table('Txn Dt,Memo,Money\n03/04/2026,A,10.00\n05/04/2026,B,20.00\n'); const cols = { date: 0, words: 1, amount: 2 };
+  check('a date column with a name of its own: the order of the day and the month is asked, not taken as day first', odd.order_known === false && odd.map.order === null && /day first or month first/.test(read(odd, cols, 0, 30).refused || ''), odd.map);
+  const known = table('Txn Dt,Memo,Money\n03/04/2026,A,10.00\n04/25/2026,B,20.00\n'); check('\u2026and is known when a date in it can be only one of the two', known.order_known === true && known.map.order === 'mdy' && read(known, cols, 0, 30).lines?.[0].day === '2026-03-04', known.map);
+  check('a comma that parts no thousands is not dropped: 1234,50 is refused and not read as 123,450.00', ['1234,50', '1,23', '12,3456', '1.234,50'].every((v) => amountOf(v) === null) && amountOf('1,23,456.00') === 12345600 && amountOf('1,234,567.80') === 123456780, ['1234,50', '1,23'].map(amountOf));
+  check('Arabic digits, with their own point and comma', amountOf('\u0661\u066c\u0662\u0663\u0664\u066b\u0665\u0660') === 123450 && amountOf('(\u06f5\u06f0\u06f0)') === -50000, amountOf('\u0661\u066c\u0662\u0663\u0664\u066b\u0665\u0660'));
+  check('the true minus sign, a mark for the writing direction, a sign before the currency', amountOf('\u2212500.00') === -50000 && amountOf('\u200e-500.00') === -50000 && amountOf('-AED 500.00') === -50000 && amountOf('AED -500.00') === -50000, [amountOf('\u2212500.00'), amountOf('-AED 500.00')]);
+  const ar = table('Date,Description,Amount\n\u0661\u0665/\u0661\u0661/\u0662\u0660\u0662\u0666,A,\u0661\u0660\u066b\u0660\u0660\n'); check('\u2026and a date in Arabic digits', ar.map.order === 'dmy' && ar.order_known && read(ar, {}, 0, 10).lines?.[0].day === '2026-11-15', read(ar, {}, 0, 10));
+  const back = read(table('Date,Description,Debit,Credit\n13/11/2026,UBER,,500.00\n14/11/2026,UBER TAKEN BACK,,-500.00\n15/11/2026,FEE,20.00,\n16/11/2026,FEE GIVEN BACK,-20.00,\n'), {}, 100, 100);
+  check('a minus in the money-in column took money out, and one in the money-out column gave it back', !back.refused && back.lines.map((l) => l.fils).join() === '50000,-50000,-2000,2000', back.refused || back.lines);
+  const neg = read(table('Date,Description,Debit,Credit\n13/11/2026,RENT,-500.00,\n14/11/2026,UBER,,100.00\n'), {}, 500, 100); check('a bank that prints every withdrawal with a minus means money out', !neg.refused && neg.lines[0].fils === -50000, neg.refused || neg.lines);
+  const book = (rows) => { const wb = new Workbook(); const s = wb.sheet('Statement', { widths: [20, 20, 20] }); s.header(['Date', 'Description', 'Amount'], ['text', 'text', 'money']); for (const [d, kind, w, a] of rows) s.push([[d, kind], [w, 'text'], [a, 'money']]); return openTable(wb.toBuffer()); };
+  const half = book([['2026-03-11', 'date', 'A', 10], ['13/11/2026', 'text', 'B', 20]]); check('a workbook where Excel changed some of the dates and left others as text is refused', /real dates and some are text/.test(read(half, { ...cols, order: 'dmy' }, 0, 30).refused || ''), read(half, { ...cols, order: 'dmy' }, 0, 30));
+  const whole = book([['2026-11-03', 'date', 'A', 10], ['2026-11-13', 'date', 'B', 20]]); check('\u2026and one with real dates only is read, and asks nothing', whole.order_known === true && read(whole, {}, 0, 30).lines?.[0].day === '2026-11-03', whole.map);
+  const nil = readMt940(buf(':20:X\n:25:1234567890\n:60F:C261031AED100,00\n:61:261101C30,00NTRFA\n:86:UBER\n:61:261101C0,00NMSC\n:86:RATE NOTICE\n:62F:C261101AED130,00\n'));
+  check('an MT940 line of nought is left out, and its text does not go to the line above', !nil.refused && nil.lines.length === 1 && nil.lines[0].words === 'UBER', nil.refused || nil.lines);
+  const span = (a, b) => readCamt053(buf(camt(ntry('500.50', 'CRDT', '2026-11-03') + ntry('200.00', 'DBIT', '2026-11-04')).replace(/<FrDtTm>[^<]*<\/FrDtTm><ToDtTm>[^<]*<\/ToDtTm>/, `<FrDtTm>${a}</FrDtTm><ToDtTm>${b}</ToDtTm>`)));
+  const mid = span('2026-11-01T00:00:00', '2026-12-01T00:00:00'); check('a camt.053 period that ends at midnight ends the day before', mid.from === '2026-11-01' && mid.to === '2026-11-30', [mid.from, mid.to]);
+  const utc = span('2026-10-31T20:00:00Z', '2026-11-30T19:59:59Z'); const lazy = span('2026-11-01T00:00:00Z', '2026-11-30T23:59:59Z'); check('\u2026a time in another zone is Dubai\u2019s day, and the edge of a day is the day it says', utc.from === '2026-11-01' && utc.to === '2026-11-30' && lazy.from === '2026-11-01' && lazy.to === '2026-11-30', [utc.from, utc.to, lazy.from, lazy.to]);
+  const iban = 'AE000000000000000001234'; const same = (v, typed = iban) => sameAccount(v, accountPrint(typed), accountLast4(typed));
+  check('the account number inside an IBAN, with the bank\u2019s code or the currency round it, is the same account', same(iban) === 'number' && same(`BANKAEAD/${iban}`) === 'number' && same(`${iban}AED`) === 'number' && same('AE000331011234567801000', '1011234567801000') === 'number', [same(`BANKAEAD/${iban}`), same(`${iban}AED`)]);
+  check('\u2026written in a way that cannot be compared, only the last four agree, and a person looks', same('777701234') === 'last4', same('777701234')); check('another account is another account', same('AE999999999999999999999') === null && same('777709999') === null);
+  const top = table(`Statement for,${iban.slice(0, 4)} ${iban.slice(4)}\nDate,Description,Amount\n13/11/2026,A,10.00\n`); check('an IBAN printed above the columns of a CSV is read', top.account === iban && table('Date,Description,Amount\n13/11/2026,A,10.00\n').account === null, top.account);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

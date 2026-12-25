@@ -86,6 +86,7 @@ import { closedMonthOf } from './month_close.js';
 import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
+import { EBITDA_WHY } from './public/terms.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { recoveredReceived, recoveredToCome } from './unbooked_sql.js';
 
@@ -1020,7 +1021,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     /* The figure a bank or a buyer asks for, and the one this product cannot
        make: a car's lease is a cost above and its loan is not in the books at
        all, and nothing here says what the cars lost in value. */
-    ebitda: { value: null, absent_reason: 'not measured: it needs loan interest, tax and the wear of the cars, and those are in the accountant\u2019s legal books, not here. Operating Profit is the last line' },
+    ebitda: { value: null, absent_reason: EBITDA_WHY },
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed: settled, with drivers, owed or unreconciled.'
       /* The places hold everybody's money, an investor's too, so while somebody

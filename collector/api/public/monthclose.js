@@ -28,13 +28,16 @@ import { nameForm, monthPick, redrawer, acts, onAct, linkBtn, small, asMonth } f
 const STATE = { done: ['done', 'good'], left: ['left open, with a reason', 'warn'], open: ['not done', 'warn'] };
 const EVENT = { closed: 'Closed', reopened: 'Reopened', asked: 'Asked for it to be closed', refused: 'Turned the closing down', withdrawn: 'Took the request back' };
 const stamp = (s) => `${dayStr(String(s).slice(0, 10))}${String(s).length > 10 ? ` at ${String(s).slice(11, 16)}` : ''}`;
+/* A check left open with a reason is not a check that is met. */
+const readyLine = (d) => (d.left_open ? `${d.met} of ${d.of} checks are met and ${d.left_open} ${plural(d.left_open, 'is', 'are')} left open with a reason.` : 'Every check is met.');
 /** The page's first sentence. */
 export function closeLine(d) {
   const open = d.checks.filter((c) => c.state === 'open').length;
+  if (d.closed && !d.frozen) return `${d.month_name} is closed. No figures were kept when it closed, so what has moved since cannot be said.`;
   if (d.closed) return `${d.month_name} is closed. ${d.changes.length ? `${countOf(d.changes.length, 'line')} of it ${plural(d.changes.length, 'has', 'have')} moved since.` : 'Nothing in it has moved since.'}`;
   if (!d.finished) return `${d.month_name} is not over yet. ${d.met} of ${d.of} checks are met so far.`;
   if (open) return `${d.met} of ${d.of} checks are met. ${d.month_name} can close when the last ${open === 1 ? 'one is' : `${open} are`}.`;
-  return d.ask ? `${d.month_name} is ready, and ${whoName(d.ask.asked_by)} asked for it to be closed. Another person closes it.` : `Every check is met. ${d.month_name} can be closed.`;
+  return d.ask ? `${d.month_name} is ready, and ${whoName(d.ask.asked_by)} asked for it to be closed. Another person closes it.` : `${readyLine(d)} ${d.month_name} can be closed.`;
 }
 const lineKind = { total: 'total', sub: 'sub', line: 'line' };
 
@@ -44,13 +47,13 @@ export async function renderMonthClose(root, param = null) {
   if (!root.isConnected) return; const redraw = redrawer(root, (r) => renderMonthClose(r, d.month)); const L = (k) => d.statement.find((l) => l.key === k); const op = L('operating_profit'); const open = d.checks.filter((c) => c.state === 'open');
   verdict(vHost, { claim: closeLine(d) }); tilesHost.innerHTML = '';
   glance(tilesHost, [
-    { key: 'mc-met', label: 'Checks met', value: `${d.met} of ${d.of}`, sub: d.closed ? 'when it closed' : open.length ? `${open[0].label}${open.length > 1 ? ` and ${open.length - 1} more` : ''}: not done` : 'nothing stands in the way' },
+    { key: 'mc-met', label: 'Checks met', value: `${d.met} of ${d.of}`, sub: d.closed ? (d.frozen ? `when it closed${d.left_open ? `; ${d.left_open} left open with a reason` : ''}` : 'today: nothing was kept when it closed') : open.length ? `${open[0].label}${open.length > 1 ? ` and ${open.length - 1} more` : ''}: not done` : d.left_open ? `${d.left_open} left open with a reason` : 'nothing stands in the way' },
     { key: 'mc-op', label: T.OPERATING_PROFIT, value: op?.value == null ? null : aed(op.value), na: op?.value == null ? op?.why || 'a part of it is missing' : null, sub: d.frozen ? 'as it stood when the month closed' : null },
     { key: 'mc-ask', label: 'Two people', value: d.closed ? whoName(d.closed.by) : d.ask ? whoName(d.ask.asked_by) : null, na: d.closed || d.ask ? null : 'nobody has asked for it to be closed', sub: d.closed ? `closed it${d.closed.asked_by ? `; ${whoName(d.closed.asked_by)} asked` : ''}` : d.ask ? 'asked; somebody else closes it' : null },
-    d.closed ? { key: 'mc-move', label: 'Moved since it closed', value: d.changes.length, sub: d.changes.length ? 'lines, listed below' : 'every line is the same today' } : null,
+    d.closed ? { key: 'mc-move', label: 'Moved since it closed', value: d.frozen ? d.changes.length : null, na: d.frozen ? null : 'no figures were kept when it closed', sub: !d.frozen ? null : d.changes.length ? 'lines, listed below' : 'every line is the same today' } : null,
   ]);
 
-  const p1 = panel(`The checks for ${d.month_name}`, d.closed ? 'As they stood on the day it closed.' : 'Each one is read from the records. Nobody ticks a box.', 'close-checks'); root.append(p1.panel);
+  const p1 = panel(`The checks for ${d.month_name}`, d.closed ? (d.frozen ? 'As they stood on the day it closed.' : 'As they are today: none were kept on the day it closed.') : 'Each one is read from the records. Nobody ticks a box.', 'close-checks'); root.append(p1.panel);
   monthPick(p1.body, d.months.map((m) => ({ code: m.month, label: `${m.name}${m.closed ? ', closed' : ''}` })), d.month, (m) => href('month-close', m.slice(0, 7)));
   const t = tableFrom(d.checks, [
     { label: 'Check', key: 'label', render: (c) => `<b>${esc(c.label)}</b>${small(esc(plainDays(c.says)))}${c.left ? small(`<b>Left for ${esc(c.left.who)}</b>: ${esc(c.left.why)} (${esc(whoName(c.left.set_by))}, ${esc(dayStr(c.left.set_on))})`) : ''}` },
@@ -68,15 +71,15 @@ export async function renderMonthClose(root, param = null) {
 
   const p2 = panel(d.closed ? `${d.month_name} is closed` : `Close ${d.month_name}`, null, 'close-do'); root.append(p2.panel);
   p2.body.append(note(plainDays(d.closed ? `${whoName(d.closed.by)} closed it on ${stamp(d.closed.at)}${d.closed.asked_by ? `, after ${whoName(d.closed.asked_by)} asked for it` : ''}.` : d.close_why), d.closed || d.can_ask || d.can_close ? 'ok' : 'warn'));
-  const ul = el('ul', 'c-checks'); ul.innerHTML = ['No cost, hand-in, pay, supplier payment, hotel payment or garage line with a date in that month can be added or changed.', 'The Income Statement and every supplier\u2019s balance are kept as they stand that minute.', 'A bill that comes late goes into the next open month, marked as late.', 'Reopening needs a reason, and the reason stays on this page.'].map((x) => `<li data-fx="keep">${esc(x)}</li>`).join(''); p2.body.append(heading('When it closes'), ul);
+  const ul = el('ul', 'c-checks'); ul.innerHTML = ['No cost, hand-in, pay, supplier payment, hotel payment or garage line with a date in that month can be added or changed.', 'The Income Statement and every supplier\u2019s balance are kept as they stand that minute.', 'A bill that comes late goes into the next open month, marked as late.', 'Reopening needs a reason, and the reason stays on this page.'].map((x) => `<li data-fx="keep">${esc(x)}</li>`).join(''); p2.body.append(heading(d.closed ? 'What that means' : 'When it closes'), ul);
   const u = el('div', 'g-under'); const shut = () => { u.innerHTML = ''; }; const row = el('div', 'depactions'); const button = (label, first, draw) => { const b = el('button', `btn${first ? ' primary' : ''}`, esc(label)); b.type = 'button'; b.onclick = () => { shut(); draw(); u.querySelector('button,input')?.focus({ preventScroll: true }); }; row.append(b); };
-  if (d.can_ask && mayRecordCost()) button(`${d.month_name} is ready to close`, true, () => nameForm(u, { title: `Every check is met. Ask for ${d.month_name} to be closed?`, save: 'Yes, ask for it', done: redraw, cancel: shut, send: (x) => sendCost('/api/costs/month/ask', { ...x, month: d.month }) }));
+  if (d.can_ask && mayRecordCost()) button(`${d.month_name} is ready to close`, true, () => nameForm(u, { title: `${readyLine(d)} Ask for ${d.month_name} to be closed?`, save: 'Yes, ask for it', done: redraw, cancel: shut, send: (x) => sendCost('/api/costs/month/ask', { ...x, month: d.month }) }));
   if (d.can_close && canDo('period.close')) button(`Close ${d.month_name}`, true, () => nameForm(u, { title: `Close ${d.month_name}? ${whoName(d.ask.asked_by)} asked for it, so it must be somebody else who closes it.`, save: 'Yes, close it', done: redraw, cancel: shut, send: (x) => sendCost('/api/costs/month/close', { ...x, month: d.month }) }));
   if (d.ask && !d.closed && (canDo('period.close') || mayRecordCost())) button('Not yet', false, () => { const R = reasonForm(u, { title: `${d.month_name} stays open`, save: 'Keep it open', done: redraw, cancel: shut, send: (x) => sendCost('/api/costs/month/ask', { ...x, month: d.month, end: true }) }); whoField(R.who); });
   if (d.closed && canDo('period.reopen')) button(`Reopen ${d.month_name}`, false, () => { const R = reasonForm(u, { title: `Reopen ${d.month_name}`, hint: 'The figures kept at the close stay. A new set is kept when it closes again.', save: 'Reopen it', done: redraw, cancel: shut, send: (x) => sendCost('/api/costs/month/reopen', { ...x, month: d.month }) }); whoField(R.who); });
   if (row.childElementCount) p2.body.append(row, u);
 
-  const p3 = panel(d.frozen ? `${d.month_name} as it was closed` : `${d.month_name} as it stands now`, d.frozen ? 'The figures kept on the day it closed.' : 'It can still change. A line that is not all in has its reason.', 'close-statement'); root.append(p3.panel);
+  const p3 = panel(d.frozen ? `${d.month_name} as it was closed` : `${d.month_name} as it stands now`, d.frozen ? 'The figures kept on the day it closed.' : d.closed ? 'As the figures are today: none were kept on the day it closed.' : 'It can still change. A line that is not all in has its reason.', 'close-statement'); root.append(p3.panel);
   p3.body.append(statement(d.statement.map((l) => ({ label: l.label, value: l.value == null ? null : `${l.incomplete ? 'at least ' : ''}${aed(l.value)}`, na: l.value == null ? l.why || 'not measured' : null, note: l.value == null ? '' : l.why || '', kind: lineKind[l.kind] || 'line' }))));
   p3.body.append(mustRead(`<a class="btn g-act" href="/api/export/accountant.xlsx?month=${esc(d.month)}" download>The accountant\u2019s file (Excel)</a>`));
   p3.body.append(mustRead(`It holds this statement, every cost with its VAT, the garage\u2019s work, what is owed to each supplier and what is missing. No driver is named in it.${d.closed ? '' : ' The month is not closed, and the file says so on its first page.'}`));
@@ -92,5 +95,5 @@ export async function renderMonthClose(root, param = null) {
   const p5 = panel('What was done, newest first', null, 'close-history'); root.append(p5.panel);
   if (!d.history.length) p5.body.append(note('Nobody has asked for this month to be closed yet.'));
   else { const h = el('ul', 'c-checks'); h.innerHTML = d.history.map((x) => `<li data-fx="keep"><b>${esc(EVENT[x.action] || x.action)}</b>: ${esc(whoName(x.by))}, ${esc(stamp(x.at))}${x.why ? `. ${esc(x.why)}` : ''}</li>`).join(''); p5.body.append(h); }
-  pageFoot({ basis: 'The checks are worked out from the records each time the page is opened. A cost that is missing keeps the month open; any other check can be left to a named person.', colophon: [d.month_name, `${d.met} of ${d.of} checks met`, 'Dubai time'] }, root);
+  pageFoot({ basis: 'The checks are worked out from the records each time the page is opened. A cost that is missing keeps the month open, and so does a payment that waits for a second person. Any other check can be left to a named person.', colophon: [d.month_name, `${d.met} of ${d.of} checks met`, 'Dubai time'] }, root);
 }

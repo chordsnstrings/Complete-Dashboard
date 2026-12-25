@@ -18,6 +18,7 @@
 import { Workbook } from '../src/xlsx_write.js';
 import { COUNTED, WAITING, OWN_PART, UNDONE, sayWho, fleetNames } from './cost_statement.js';
 import { monthName } from './period_lock.js';
+import { EBITDA_WHY } from './public/terms.js';
 
 /** `text` with every name in `names` replaced. A name is matched whole, in any
     case and with any spacing, the longest first, so "Test Driver One" does not
@@ -41,9 +42,9 @@ export async function accountantFile(q, d) {
 
   const s0 = wb.sheet('Read this first', { widths: [34, 90] });
   s0.push([[`${m}: the monthly file for the accountant`, 'title']]).blank();
-  s0.pair('State', d.closed ? `Closed on ${d.closed.at} (Dubai time) by ${sayWho(d.closed.by)}${d.closed.asked_by ? `, asked for by ${sayWho(d.closed.asked_by)}` : ''}. The statement and the balances are as they stood then.` : 'NOT CLOSED. Every figure here can still change. Use the file of the closed month for the books.');
+  s0.pair('State', d.closed ? `Closed on ${d.closed.at}${d.closed.kept ? ' (Dubai time)' : ''} by ${sayWho(d.closed.by)}${d.closed.asked_by ? `, asked for by ${sayWho(d.closed.asked_by)}` : ''}. ${d.closed.kept ? 'The statement and the balances are as they stood then.' : 'No figures were kept on that day, so the statement and the balances are as they stand today.'}` : 'NOT CLOSED. Every figure here can still change. Use the file of the closed month for the books.');
   s0.pair('Operating Profit', op?.value == null ? `Not measured: ${op?.why || 'a part is missing'}.` : op.value, op?.value == null ? 'wrap' : 'money');
-  s0.pair('EBITDA', 'Not measured: it needs loan interest, tax and the wear of the cars, which are in the legal books and not here.');
+  s0.pair('EBITDA', `${EBITDA_WHY[0].toUpperCase()}${EBITDA_WHY.slice(1)}.`);
   s0.pair('Currency', 'AED. Every amount is in dirhams.');
   s0.pair('VAT', 'The statement counts each cost with its VAT, because nobody has said that the company claims it back. The Costs sheet has the amount before VAT, the VAT and the total of every bill. Where they are empty, nobody has said how much VAT is in the total.');
   s0.pair('Not in the file', 'Drivers\u2019 names, and the text a person typed about a cost, where a name could be. Each cost has its number: the company can look it up.');
