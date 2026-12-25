@@ -26,7 +26,7 @@ export const MONTH = /^\d{4}-\d{2}-01$/;
 export const askedMonth = () => { const m = asked().get('month') || ''; return MONTH.test(m) ? m : /^\d{4}-\d{2}$/.test(m) ? `${m}-01` : null; };
 export const none = (t) => `<span class="g-none">${esc(t)}</span>`;
 /* A driver on these pages opens his pay; his own page is one press further. */
-export const payLink = (r, month) => `<a class="lnk" href="${esc(href('driver-pay', r.person_id, null, month ? { month } : {}))}">${esc(r.name || `Record ${r.person_id}`)}</a>`;
+export const payLink = (r, month) => (r.person_id == null ? esc(r.name || 'no name') : `<a class="lnk" href="${esc(href('driver-pay', r.person_id, null, month ? { month } : {}))}">${esc(r.name || `Record ${r.person_id}`)}</a>`);
 export const hisPage = (ext, text = 'His page') => (ext ? `<a class="lnk" href="${esc(href('driver', ext))}">${esc(text)}</a>` : '');
 
 /** The month a page is about, as links to the ones it can show. */
