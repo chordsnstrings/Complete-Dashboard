@@ -183,7 +183,7 @@ for (const skin of ['arkiv', 'classic']) {
     const t = await txt(page, '[data-panel="veh-charging"]');
     const a = answer('/api/charging/vehicle');
     check('a car\'s charges in the window, with the window the route answered', /Charges\s*11/.test(t) && a && t.includes(`${a.from} to ${a.to}`), t.slice(0, 300));
-    check('…how they reached the car, in the tile and on every row', /By its own plate\s*2 of 11\s*8 the only car driven within 12 h, 1 nearest booking/.test(t)
+    check('…how they reached the car, in a line and on every row', /Matched to this car: by the nearest booking 1, by the only car its driver drove within 12 hours 8, by its own plate 2\./.test(t)
       && /its own plate/.test(t) && /the only car driven within 12 hours/.test(t), t.slice(0, 500));
     /* The recent charges' table (the first); the day-by-day table below it
        links its drivers the same way (CCD). */

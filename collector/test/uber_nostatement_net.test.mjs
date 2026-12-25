@@ -215,13 +215,14 @@ check('every Net earnings / Accounted sub-line takes the word from inFaresWord, 
   /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
-  [daySrc, carSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc) && !bare.test(revSrc)
-    && /* one car page since the Classic twin went, 2026-12-25 */ (carSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
+  [daySrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc) && !bare.test(revSrc)
+    /* vehicle.js left it on 2026-12-25 (Stage 7): the car's money is Net Revenue
+       from its own statement, and neither half of the mixture is on the page. */
+    && !/accounted/.test(carSrc.replace(/\/\*[^]*?\*\//g, ''))
     /* Two clauses here read #finance's mixed-basis headline and its Fares tile
        ("… is metered fares from Uber …"). That headline went on 2026-12-25:
        #finance leads with Net Revenue and prints neither half of the mixture. */
-    && !/accounted_(fares|payouts)/.test(src('finance.js').replace(/\/\*[^]*?\*\//g, ''))
-    && (carSrc.match(/k\.accounted_fares_uber_fee != null \? 'Uber\\u2019s less/g) || []).length === 1);
+    && !/accounted_(fares|payouts)/.test(src('finance.js').replace(/\/\*[^]*?\*\//g, '')));
 const [rw] = await q(`SELECT uber_fees::float f, uber_fee_bookings n FROM rollup_week
                        WHERE week = '2025-10-06' AND platform = 'uber' AND fleet_id = '*'`);
 check('the week grain sums the day grain\u2019s fee (−75 on 3 trips)', near(rw?.f, -75) && rw?.n === 3, j(rw));

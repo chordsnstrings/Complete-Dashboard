@@ -310,7 +310,7 @@ async function tabOverview(root, plate, prof, tab) {
   };
   const [st, mv, sf] = await Promise.all([drawFile(false), movP, safP]);
   if (!on()) return;
-  vovVerdicts(verdP.body, mv, prof);
+  vovVerdicts(verdP.body, mv, k);
   vovSafety(kindP.body, personP.body, sf, plate);
   vovAbsence(root, k, mv, dd);
 }
@@ -499,7 +499,7 @@ function vovHours(host, mix) {
    panel counted 71 (audit, vehicle 3): FMS files journeys of its own, and the
    app works out journeys from the seat sensor of either tracker. Said here in
    one line, with both counts. */
-function vovVerdicts(host, mv, prof) {
+function vovVerdicts(host, mv, k) {
   host.innerHTML = '';
   const bv = mv?.by_verdict || [];
   if (!mv) { host.append(note('The movement record could not be read.')); return; }
@@ -509,7 +509,7 @@ function vovVerdicts(host, mv, prof) {
     signed: false, color: '--mk-fill', shareOf: (x) => `${fmt(x.km)} km \u00b7 ${fmt(x.min)} min`,
     onClick: (x) => { location.hash = href('segments', 'verdict', x.v); } });
   const sum = (f) => bv.reduce((a, r) => a + (+f(r) || 0), 0);
-  const filed = prof?.span?.telematics_journeys;
+  const filed = k?.telematics_journeys;
   host.append(el('p', 'cap', esc(`${countOf(sum((r) => r.n), 'journey')}, ${fmt(sum((r) => r.km))} km in all. They are worked out from the seat sensor, and a ride two trackers saw is counted once.`
     + (filed != null ? ` FMS files journeys of its own as well: ${fmt(filed)} on this car in these dates. The two are separate records.` : ''))));
 }
@@ -948,7 +948,7 @@ async function drawMoney(root, plate) {
      counted twice. "AED 0.00" is no measurement when nothing was there to
      measure, so those tiles say why instead. */
   const from = (t.attributed_platforms || e.attributed_platforms || []).map(sourceLabel).join(', ');
-  kpiHost.append(kpiRow([
+  kpiHost.append(tileRow([
     e.attributed.length ? { label: SHARE, value: money(t.attributed), sub: `${from ? `from ${from}, ` : ''}after the platform\u2019s commission` }
       : { label: SHARE, na: 'no driver payout overlaps this car in these dates: its platforms price each trip, or the payouts are not collected yet' },
     t.priced_bookings ? { label: 'Fares', value: money(t.fares), sub: `on ${fmt(t.priced_bookings)} of ${countOf(t.bookings, 'booking')}` }
@@ -1452,13 +1452,16 @@ async function targetLine(host, plate) {
    always crowns one, and a page carries one hero, so the row is built from
    the same tiles without it. It sits BESIDE the tile grid, not in it — a
    child of the grid would be one more cell (docs/COVERAGE.md). */
-function bandSecondRow(AKB, tiles, cls, caption) {
-  const host = el('div', cls);
-  if (caption) host.append(el('p', 'cap', caption));
+function tileRow(tiles) {
   const row = el('div', 'kpis glance');
   row.innerHTML = kpiTiles(tiles.map((t) => ({ ...t, glance: true, hero: false })));
   row.style.setProperty('--kpi-n', String(kpiCols(row.children.length)));
-  host.append(row);
+  return row;
+}
+function bandSecondRow(AKB, tiles, cls, caption) {
+  const host = el('div', cls);
+  if (caption) host.append(el('p', 'cap', caption));
+  host.append(tileRow(tiles));
   AKB.tilesHost.after(host);
   return host;
 }
