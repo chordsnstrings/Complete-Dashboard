@@ -762,71 +762,77 @@ if (want('cancellations')) {
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
+  /* Rebuilt 2026-12-25 (side stage, audit issues 1–10). Revert proofs: the
+     hero back to the count → "the driver cancellation rate leads" fails; the
+     denominators back to the listed drivers → the same check and the group
+     table fail (the mock holds two drivers who cancelled nothing); Yango's
+     part back in the bar → "only what drivers did" fails; Phone back in the
+     list → the table check fails. */
   {
     const { ctx, page, answer } = await open('arkiv', 'cancellations');
     const s = await shape(page);
     const d = answer('/api/cancellations');
-    const t = d.totals || {};
+    const t = d.totals || {}, A = d.all || {};
     const R = d.rows || [];
     const n = (v) => (+v || 0).toLocaleString('en-US');
-    check('00: five tiles off the totals, Dropped a job the hero', s.glance === 5 && s.hero === 'Dropped a job'
-      && s.values.Cancellations === n(t.cancelled) && s.values['Dropped a job'] === n(t.dropped)
-      && s.values['Offers not taken'] === n(t.declined) && s.values['By the rider'] === n(t.by_rider)
-      && s.values['Nobody said who'] === n(t.unattributed), JSON.stringify([s.hero, s.values, t]));
-    const bk = R.reduce((a, r) => a + (+r.bookings || 0), 0);
-    const pc = ((+t.cancelled / bk) * 100).toFixed(1);
-    check('the plan\'s sub-lines: the share of the bookings these drivers took, and who called none off',
-      s.subs.Cancellations === `${pc}% of the ${n(bk)} bookings these ${R.length} driver${R.length === 1 ? '' : 's'} took`
-      && /called none off themselves|every driver here called at least one off/.test(s.subs['Dropped a job']), JSON.stringify(s.subs));
+    const p1 = (v) => `${Number(v).toFixed(1)}%`;
+    const T = { rate: 'Driver cancellation rate', all: 'Cancelled bookings', rider: 'Rider cancelled', drop: 'Driver cancelled after accepting', off: 'Offers declined or missed (Bolt only)', un: 'Party not reported (Yango)' };
+    check('00: the driver cancellation rate leads, over every driver\'s accepted bookings; then the five counts',
+      s.glance === 6 && s.hero === T.rate && s.values[T.rate] === p1(A.rate_pct) && s.values[T.all] === n(t.cancelled)
+      && s.values[T.rider] === n(t.by_rider) && s.values[T.drop] === n(t.dropped)
+      && s.values[T.off] === n(t.declined) && s.values[T.un] === n(t.unattributed), JSON.stringify([s.hero, s.values, A]));
+    check('the sub-lines: the rate split Bolt and others, and the share of ALL the bookings in the window',
+      s.subs[T.rate] === `Bolt drivers ${p1(d.on_offer_channel.rate_pct)} · others ${p1(d.off_offer_channel.rate_pct)}`
+      && s.subs[T.all] === `${p1(A.cancel_pct)} of ${n(A.with_outcome)} bookings`, JSON.stringify(s.subs));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const H = s.heads;
-    check('order: 00 → who called it off | what a driver cancellation was → the table → by rank → by group → †',
-      H[0] === 'At a glance' && H[1] === 'Who called it off' && H[2] === 'What a driver cancellation was'
-      && H[3] === 'Cancellations by driver' && H[4] === 'Cancellations per driver, by rank'
-      && H[5] === 'Dropped after accepting, by who works Bolt' && /^† /.test(H[6]), JSON.stringify(H));
-    const who = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-who"] .hb')].map((h) => ({
-      k: h.querySelector('.k').textContent.trim(), v: h.querySelector('.v').textContent.trim(),
-      c: h.querySelector('.fill').getAttribute('style') })));
-    const up = [...new Set(R.flatMap((r) => r.unattributed_platforms || []))];
-    const nb = who.find((w) => /^Nobody said who/.test(w.k));
-    check('who called it off: four bars off the totals; the rider ink, the driver grey, nobody-said-who in its one channel\'s colour',
-      who.length === 4 && who[0].v === n(t.by_rider) && who[1].v === n(t.dropped) && who[2].v === n(t.declined)
-      && nb?.v === n(t.unattributed) && /--ink\)/.test(who[0].c) && /--grey\)/.test(who[1].c)
-      && (up.length === 1 ? nb.c.includes(`--c-${up[0]})`) : /--ink\)/.test(nb.c)), JSON.stringify([who, up]));
-    const comp = await page.evaluate(() => ({ fills: [...document.querySelectorAll('[data-panel="canc-what"] svg rect[data-fade]')].map((r) => r.getAttribute('fill')),
-      cap: [...document.querySelectorAll('[data-panel="canc-what"] p.cap')].pop()?.textContent || '' }));
+    check('order: 00 → who cancelled | what the drivers did → the drivers → the rate by driver → Bolt and others → not measured',
+      JSON.stringify(H.slice(0, 7)) === JSON.stringify(['At a glance', 'Who cancelled', 'What the drivers did', 'Drivers with a cancelled booking',
+        'Driver cancellation rate by driver', 'Driver cancellation rate: Bolt and non-Bolt drivers', 'Not measured']), JSON.stringify(H));
+    const ans = await txtOf(page, '#pageAnswer .ans-line');
+    check('the first line answers it: how many were cancelled, by riders, by drivers',
+      ans.startsWith(`${n(t.cancelled)} of ${n(A.with_outcome)} bookings (${p1(A.cancel_pct)}) were cancelled`) && ans.includes(`Drivers cancelled ${n(t.dropped)} after accepting, ${p1(A.rate_pct)}`), ans);
+    const tableOf = (key) => page.evaluate((k) => {
+      const x = document.querySelector(`[data-panel="${k}"] table`);
+      const cells = (tr) => [...tr.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+      return x ? { head: cells(x.tHead.rows[0]).map((h) => h.replace(/[↑↓]/g, '').trim()), body: [...x.tBodies[0].rows].map(cells), foot: x.tFoot ? [...x.tFoot.rows].map(cells) : [] } : null;
+    }, key);
+    const who = await tableOf('canc-who');
+    check('who cancelled: four lines that add up to the total under them',
+      who.body.length === 4 && who.body.reduce((a, r) => a + Number(r[1].replace(/,/g, '')), 0) === Number(t.cancelled)
+      && who.foot[0].join('|') === `Total cancelled|${n(t.cancelled)}|100%`, JSON.stringify(who));
+    const comp = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-what"] .legend span')].map((x) => x.textContent));
     const sum = (k) => R.reduce((a, r) => a + (+r[k] || 0), 0);
-    check('what a driver cancellation was: one bar cut by the channel whose status word it is, the counts beneath',
-      comp.fills.includes('var(--c-bolt)') && comp.cap.includes(`Bolt offers declined or unanswered ${n(t.declined)}`)
-      && (sum('driver_cancelled_uber') ? comp.cap.includes(`Uber jobs cancelled after accepting ${n(sum('driver_cancelled_uber'))}`) : true),
-      JSON.stringify(comp));
-    const tbl = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent === 'Cancellations by driver');
-      const th = p ? [...p.querySelectorAll('thead th')].length : 0;
-      const col = p ? [...p.querySelectorAll('thead th')].findIndex((x) => /Dropped a job/.test(x.textContent)) : -1;
-      return { th, tel: p ? p.querySelectorAll('a[href^="tel:"]').length : 0, pills: p ? p.querySelectorAll('td .pill.err, td .pill.warn').length : -1,
-        first: p && col >= 0 ? p.querySelector(`tbody tr td:nth-child(${col + 1})`)?.textContent.trim() : null };
-    });
-    const maxDrop = Math.max(0, ...R.map((r) => +r.dropped || 0));
-    check('the table: ten columns, tel: links, dropped descending, and the counts ink — no red or amber fill',
-      tbl.th === 10 && tbl.tel > 0 && tbl.pills === 0 && tbl.first === (maxDrop ? n(maxDrop) : '—'), JSON.stringify([tbl, maxDrop]));
-    const rank = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-rank"] p.cap')].pop()?.textContent || '');
-    const cs = R.map((r) => +r.cancelled || 0).sort((a, b) => b - a);
-    check('by rank: the most and the median named', rank.includes(`the most cancelled ${n(cs[0])}`), rank);
-    const grp = await page.evaluate(() => [...document.querySelectorAll('[data-panel="canc-group"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.trim()]));
-    const g = (on) => { const x = R.filter((r) => !!r.on_offer_channel === on); const acc = x.reduce((a, r) => a + (+r.accepted || 0), 0);
-      return acc ? `${((x.reduce((a, r) => a + (+r.dropped || 0), 0) / acc) * 100).toFixed(1)}%` : null; };
-    check('by group: dropped over accepted, the one basis both groups share', (g(true) == null || grp.some(([k, v]) => /^Work Bolt/.test(k) && v === g(true)))
-      && (g(false) == null || grp.some(([k, v]) => /^Do not/.test(k) && v === g(false))), JSON.stringify([grp, g(true), g(false)]));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const noRating = R.filter((r) => r.rating == null).length;
-    check('†: the API\'s unattributed sentence, the offers note, and the unrated drivers counted — the notes moved, text unchanged',
-      s.abs.length === 3 && (!d.unattributed_why || ab['Who cancelled, on some channels']?.why === d.unattributed_why)
-      && (!t.declined || /are shown apart from dropped jobs rather than added to them/.test(ab['Offers on the other channels']?.why || ''))
-      && (noRating ? ab['A rating']?.fig === `${noRating} of ${R.length}` : ab['A rating']?.none), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
-    const loose = await page.evaluate(() => [...document.querySelectorAll('#view .panel .note')].map((x) => x.textContent.slice(0, 60)));
-    check('the notes are not also printed under the table', !loose.some((x) => /are offers a driver declined/.test(x)), JSON.stringify(loose));
-    check('the colophon names the window and the count', new RegExp(`${n(t.cancelled)} cancellations`).test(s.colophon), s.colophon);
+    check('what the drivers did: only what drivers did, each part named with its count',
+      comp.some((x) => x.startsWith(`Offers declined or missed on Bolt: ${n(t.declined)}`)) && comp.some((x) => x.startsWith(`Cancelled after accepting, Uber: ${n(sum('driver_cancelled_uber'))}`))
+      && !comp.some((x) => /Yango|not reported|Nobody/i.test(x)), JSON.stringify(comp));
+    const list = await tableOf('canc-drivers');
+    const col = (h) => list.head.indexOf(h);
+    check('the drivers: the rate beside the count, no rating and no phone in the list, the fewest own cancellations last',
+      ['Driver', 'Bookings', T.drop, T.rate, T.off, T.rider, 'All cancellations, rider included', 'Main car'].every((h) => col(h) >= 0)
+      && col('Phone') < 0 && col('Rating') < 0 && list.body[0][col(T.drop)] === n(Math.max(...R.map((r) => r.dropped))), JSON.stringify([list.head, list.body[0]]));
+    const noBolt = R.find((r) => !r.on_offer_channel), two = R.find((r) => (r.plates || []).length === 2);
+    const rowOf = (r) => list.body.find((b) => b[0] === r.driver_name);
+    check('a driver with no Bolt booking reads "n/a: no Bolt", never 0; two cars read "the main one (+1)"',
+      rowOf(noBolt)[col(T.off)] === 'n/a: no Bolt' && rowOf(two)[col('Main car')] === `${two.main_plate} (+1)`, JSON.stringify([rowOf(noBolt), rowOf(two)]));
+    check('two total rows: the drivers listed, then every driver with a booking',
+      list.foot.length === 2 && list.foot[0][0] === `These ${R.length} drivers` && list.foot[1][0] === `All ${A.drivers} drivers with a booking`
+      && list.foot[1][col('Bookings')] === n(A.bookings) && list.foot[1][col(T.rate)] === p1(A.rate_pct), JSON.stringify(list.foot));
+    await page.click('[data-panel="canc-drivers"] .btnrow button:nth-child(2)');
+    const call = await tableOf('canc-drivers');
+    const tel = await page.evaluate(() => document.querySelectorAll('[data-panel="canc-drivers"] a[href^="tel:"]').length);
+    check('the phone list is its own view, with tel: links', call.head.includes('Phone') && !call.head.includes(T.rider) && tel > 0, JSON.stringify([call.head, tel]));
+    const bars = await page.evaluate(() => ({ k: [...document.querySelectorAll('[data-panel="canc-rate"] .hb')].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.replace(/\s+/g, ' ').trim()]),
+      key: [...document.querySelectorAll('[data-panel="canc-rate"] .lg-i')].map((x) => x.textContent), marks: document.querySelectorAll('[data-panel="canc-rate"] .fleetmark').length }));
+    const want2 = R.filter((r) => r.dropped >= 2).sort((a, b) => b.dropped / b.accepted - a.dropped / a.accepted);
+    check('the rate by driver: named, highest rate first, with the fleet\'s line labelled',
+      bars.k.length === want2.length && bars.k[0][0] === want2[0].driver_name && bars.k[0][1] === `${p1((want2[0].dropped / want2[0].accepted) * 100)} ${want2[0].dropped} of ${want2[0].accepted}`
+      && bars.marks === want2.length && bars.key.includes(`The whole fleet: ${p1(A.rate_pct)}`), JSON.stringify(bars));
+    const grp = await tableOf('canc-group');
+    check('Bolt and others: each over its own accepted bookings, the fleet under them',
+      grp.body[0].slice(-1)[0] === p1(d.on_offer_channel.rate_pct) && grp.body[1].slice(-1)[0] === p1(d.off_offer_channel.rate_pct) && grp.foot[0].slice(-1)[0] === p1(A.rate_pct), JSON.stringify(grp));
+    check('not measured: one sentence each', s.abs.length === 2 && s.abs.every((a) => (a.why.match(/\./g) || []).length === 1), JSON.stringify(s.abs));
+    check('the colophon names the window and the count', new RegExp(`${n(t.cancelled)} cancelled bookings`).test(s.colophon), s.colophon);
     await ctx.close();
   }
   {

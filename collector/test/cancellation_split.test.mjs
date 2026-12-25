@@ -71,6 +71,12 @@ await trip('yango', 'yannisYango', 'cancelled', 5);
 await trip('yango', 'yannisYango', 'complete', 20);
 await trip('hotel', 'yannisYango', 'completed', 8);
 
+/* A driver nobody cancelled on and who cancelled nothing: 30 completed Uber
+   trips. Off the list, but his bookings belong under the fleet's rate — the
+   page printed 11.5% of 22,107 over the listed drivers alone where the fleet's
+   rate was 11.1% of 22,906 (2026-12-25). */
+await trip('uber', 'quietQuiet', 'completed', 30);
+
 const { server, get } = await mountAll(db);
 const body = (await get('/api/cancellations?from=2026-08-01&to=2026-08-31')).body;
 const row = (id) => body.rows.find((r) => r.driver_ext_id === id);
@@ -121,6 +127,33 @@ check('and names which channels file an offer at all, rather than the page guess
     && body.offer_channel_drivers === 1,
   JSON.stringify([body.offer_channels, body.offer_channel_drivers]));
 
+/* ── the whole fleet under the rate, and the chips ────────────────────────
+   Revert proofs (2026-12-25): `WHERE b.cancelled > 0` back in the SQL → the
+   three checks on `all` and the group rate fail; the two chip clauses out of
+   the route's `where` → both chip checks fail. */
+{
+  const A = body.all || {};
+  const every = 40 + 2 + 40 + 9 + 4 + 60 + 5 + 20 + 8 + 30;
+  check('`all` counts every driver with a booking, the one with no cancellation included',
+    A.drivers === 4 && A.bookings === every && A.cancelled === body.totals.cancelled, JSON.stringify(A));
+  check('…who is not on the list', !body.rows.some((r) => r.driver_ext_id === 'quietQuiet'));
+  check('the driver cancellation rate: cancelled after accepting over accepted, one decimal',
+    A.accepted === every - 40 && A.dropped === 11 && A.rate_pct === Math.round((11 / (every - 40)) * 1000) / 10, JSON.stringify(A));
+  const kp = (await get('/api/kpis?from=2026-08-01&to=2026-08-31')).body;
+  const k = kp.kpis || kp;
+  check('the cancellation rate is the one /api/kpis prints', Number(k.cancel_pct) === A.cancel_pct, `${k.cancel_pct} vs ${A.cancel_pct}`);
+  const off = body.off_offer_channel || {}, on = body.on_offer_channel || {};
+  check('the two groups divide by every driver in them, and add up to the fleet',
+    off.accepted === 9 + 4 + 60 + 5 + 20 + 8 + 30 && on.accepted === 42 && off.accepted + on.accepted === A.accepted
+      && off.rate_pct === Math.round((9 / off.accepted) * 1000) / 10, JSON.stringify([on, off]));
+  const y = (await get('/api/cancellations?from=2026-08-01&to=2026-08-31&platform=yango')).body;
+  check('the platform chip narrows the rows, the totals and the fleet figures',
+    y.totals.cancelled === 5 && y.rows.length === 1 && y.all.bookings === 25 && y.platform === 'yango', JSON.stringify([y.totals, y.all]));
+  const e = (await get('/api/cancellations?from=2026-08-01&to=2026-08-31&fleet=egari')).body;
+  check('and so does the fleet chip: no booking in that fleet is nothing to divide by, not 0%',
+    e.rows.length === 0 && e.all.bookings === 0 && e.all.rate_pct === null && e.all.cancel_pct === null, JSON.stringify(e.all));
+}
+
 /* ── the page must not put them back together ───────────────────────────── */
 {
   const page = readFileSync('api/public/cancellations.js', 'utf8')
@@ -129,14 +162,14 @@ check('and names which channels file an offer at all, rather than the page guess
     /key: 'dropped'/.test(page) && /key: 'declined'/.test(page)
       && !/key: 'by_driver'/.test(page));
   check('the headline tiles are split the same way',
-    /Dropped a job/.test(page) && /Offers not taken/.test(page)
+    /label: NAME\.dropped, value: fmt\(t\.dropped\)/.test(page) && /label: NAME\.declined, value: fmt\(t\.declined\)/.test(page)
       && !/label: 'By the driver'/.test(page));
   /* The tile and the column must carry the SAME words. They did not for one
      render — the header was shortened to fit a 1440px table and the tile above
      it still read "Turned down an offer", so the page named one quantity two
      ways a few centimetres apart. */
-  const tile = (page.match(/\{ label: '([^']+)', value: fmt\(t\.declined\)/) || [])[1];
-  const col = (page.match(/\{ label: '([^']+)', key: 'declined'/) || [])[1];
+  const tile = (page.match(/\{ label: ([\w.]+), value: fmt\(t\.declined\)/) || [])[1];
+  const col = (page.match(/\{ label: ([\w.]+), key: 'declined'/) || [])[1];
   check('and the tile and the column call it the same thing', tile === col && !!tile,
     `tile "${tile}" vs column "${col}"`);
   /* The cell text is deliberately terse — it is in every row of a ten-column
@@ -145,8 +178,8 @@ check('and names which channels file an offer at all, rather than the page guess
      one particular sentence. An em-dash here would let a reader conclude that a
      named Uber driver refused nothing, which is a claim the data cannot make. */
   check('an absent offer count renders a reason rather than an em-dash',
-    /on_offer_channel/.test(page) && /not reported</.test(page)
-      && /title="Only Bolt files the offers/.test(page));
+    /on_offer_channel/.test(page) && /n\/a: no Bolt</.test(page)
+      && /title="Only Bolt reports the offers/.test(page));
   /* A client-side defaultSort RE-SORTS the rows the server ordered, so the two
      have to name the same column or the SQL ORDER BY does nothing to what a
      reader sees. This shipped mismatched for one render: the endpoint ordered
@@ -197,7 +230,7 @@ check('and names which channels file an offer at all, rather than the page guess
   const page = readFileSync('api/public/cancellations.js', 'utf8');
   const sentences = [...page.matchAll(/absent: '([^']+)'/g)].map((m) => m[1]);
   check('this page declares an absent sentence for every column that can be blank',
-    sentences.length === 4, String(sentences.length));
+    sentences.length === 3, String(sentences.length));
   const universal = sentences.filter((x) => !/^A blank here is/.test(x));
   check('and each says what a blank MEANS, not that there are none',
     universal.length === 0, universal.join(' | '));

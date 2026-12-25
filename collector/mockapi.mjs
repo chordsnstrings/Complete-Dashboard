@@ -3777,14 +3777,14 @@ app.get('/api/cancellations', (req, r) => {
      or not the split works. */
   const rows = [
     { person_key: 'p1', driver_name: 'Raja Aliyan Khalil', driver_ext_ids: ['d-1'],
-      driver_ext_id: 'd-1', plates: ['L36397', 'L40561'],
+      driver_ext_id: 'd-1', plates: ['L36397', 'L40561'], main_plate: 'L40561', with_outcome: 212,
       platforms: ['uber', 'yango'], bookings: 212, completed: 168, accepted: 212,
       cancelled: 44, by_driver: 9, dropped: 9, declined: 0, by_rider: 29, unattributed: 6,
       unattributed_platforms: ['yango'], on_offer_channel: false,
       driver_after_accept: 2, driver_declined_offer: 0, driver_cancelled_uber: 7,
       rating: 4.99, rating_platform: 'uber', phone: '971501234567' },
     { person_key: 'p2', driver_name: 'Ahmed Hassan', driver_ext_ids: ['d-2'],
-      driver_ext_id: 'd-2', plates: ['L40759'],
+      driver_ext_id: 'd-2', plates: ['L40759'], main_plate: 'L40759', with_outcome: 190,
       platforms: ['uber', 'bolt'], bookings: 190, completed: 171, accepted: 189,
       cancelled: 19, by_driver: 2, dropped: 1, declined: 1, by_rider: 17, unattributed: 0,
       unattributed_platforms: [], on_offer_channel: true,
@@ -3795,7 +3795,7 @@ app.get('/api/cancellations', (req, r) => {
        by_driver is the largest on the page while his dropped count is the
        smallest — the ranking this split exists to stop. */
     { person_key: 'p3', driver_name: 'Muhammad Sameer', driver_ext_ids: ['d-3'],
-      driver_ext_id: 'd-3', plates: [],
+      driver_ext_id: 'd-3', plates: [], main_plate: null, with_outcome: 61,
       platforms: ['bolt'], bookings: 61, completed: 54, accepted: 33,
       cancelled: 35, by_driver: 34, dropped: 6, declined: 28, by_rider: 1, unattributed: 0,
       unattributed_platforms: [], on_offer_channel: true,
@@ -3804,19 +3804,31 @@ app.get('/api/cancellations', (req, r) => {
   ];
   const sum = (k) => rows.reduce((a, x) => a + (x[k] || 0), 0);
   const unattr = sum('unattributed');
+  /* The whole fleet, drivers with no cancellation included: the real route's
+     all / on_offer_channel / off_offer_channel. Two drivers here cancelled
+     nothing (one on Bolt, one not), so a rate divided by `rows` alone differs
+     from the true one and a page that did so is caught. */
+  const group = (list, quiet) => {
+    const s = (k) => list.reduce((a, x) => a + (x[k] || 0), 0);
+    const g = { drivers: list.length + 1, bookings: s('bookings') + quiet, with_outcome: s('with_outcome') + quiet,
+      completed: s('completed') + quiet, accepted: s('accepted') + quiet, cancelled: s('cancelled'), dropped: s('dropped') };
+    return { ...g, rate_pct: Math.round((g.dropped / g.accepted) * 1000) / 10, cancel_pct: Math.round((g.cancelled / g.with_outcome) * 1000) / 10 };
+  };
+  const onB = group(rows.filter((x) => x.on_offer_channel), 78), offB = group(rows.filter((x) => !x.on_offer_channel), 119);
+  const all = {};
+  for (const k of ['drivers', 'bookings', 'with_outcome', 'completed', 'accepted', 'cancelled', 'dropped']) all[k] = onB[k] + offB[k];
+  all.rate_pct = Math.round((all.dropped / all.accepted) * 1000) / 10;
+  all.cancel_pct = Math.round((all.cancelled / all.with_outcome) * 1000) / 10;
   r.json({
-    from: dayISO(30), to: dayISO(0), rows,
+    from: dayISO(30), to: dayISO(0), platform: req.query.platform || null, fleet: req.query.fleet || null, rows,
+    all, on_offer_channel: onB, off_offer_channel: offB,
     totals: { drivers: rows.length, cancelled: sum('cancelled'), by_driver: sum('by_driver'),
       dropped: sum('dropped'), declined: sum('declined'),
       by_rider: sum('by_rider'), unattributed: unattr },
     offer_channel_drivers: rows.filter((r) => r.on_offer_channel).length,
     offer_channels: ['bolt'],
     unattributed_why: unattr
-      ? `${unattr} cancellations in this window came from Yango, which files the bare word `
-        + '"cancelled" and never says who did it. They are counted and kept separate rather '
-        + 'than being shared out — putting them on the rider would flatter every driver who '
-        + 'works that channel, and putting them on the driver would accuse people on the '
-        + 'strength of a word that does not say so.'
+      ? 'Yango does not say who cancelled, so these are counted and kept apart.'
       : null,
   });
 });

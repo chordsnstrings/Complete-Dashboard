@@ -765,6 +765,30 @@ export const RULES = {
 
   /* ── Beyond the main pages ─────────────────────────────────────────────── */
 
+  /* #cancellations — "Who is cancelling: the riders or our drivers?"
+     data: { d: /api/cancellations } — or { err } where the call failed */
+  cancellations({ d, err } = {}, ctx) {
+    if (err) return absent(failed('The cancellation list', err));
+    if (!d?.totals) return absent('The cancellation list did not load.');
+    const t = d.totals, A = d.all || {};
+    if (!num(t.cancelled)) {
+      return num(A.bookings) ? { text: `No booking was cancelled ${winPhrase(ctx.win)}, out of ${F(A.bookings)}.`,
+        basis: `Basis: ${scopeWords(ctx)}.`, acts: [], none: 'Nothing to act on: nobody cancelled.' }
+        : absent('No booking is on record for these dates.');
+    }
+    const lead = num(A.cancel_pct) != null
+      ? `${F(t.cancelled)} of ${F(A.with_outcome)} bookings (${P(A.cancel_pct, 1)}) were cancelled ${winPhrase(ctx.win)}.`
+      : `${C(t.cancelled, 'booking')} ${num(t.cancelled) === 1 ? 'was' : 'were'} cancelled ${winPhrase(ctx.win)}.`;
+    const text = `${lead} Riders cancelled ${P((num(t.by_rider) / num(t.cancelled)) * 100, 0)} of them. `
+      + `Drivers cancelled ${F(t.dropped)} after accepting`
+      + (num(A.rate_pct) != null ? `, ${P(A.rate_pct, 1)} of the bookings they accepted.` : '.');
+    const five = (d.rows || []).filter((r) => num(r.dropped) >= 5).length;
+    const acts = [];
+    if (five) acts.push(act(`${C(five, 'driver')} each cancelled 5 or more bookings after accepting: call them`, ctx.href('cancellations'), 'canc-drivers'));
+    return { text, basis: `Basis: every booking on ${scopeWords(ctx)}. A Bolt offer the driver never took is not an accepted booking.`,
+      acts, none: 'Nothing to act on: no driver cancelled 5 or more bookings after accepting.' };
+  },
+
   /* #roster — "Who on the books is not earning, and why?"
      data: /api/roster — totals, and people (for who holds a car while
      stopped); the acts open the cohort lists the page's tiles open. */

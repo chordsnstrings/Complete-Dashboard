@@ -8,7 +8,7 @@
    measurements, why Yango cancellations are counted into a THIRD bucket
    rather than assigned. This file adds the two things the page needs around
    it: the window, and the sentence that says what the numbers do not cover. */
-import { winDays } from './window.js';
+import { winDays, first } from './window.js';
 import { cancellationsSql, OFFER_CHANNELS } from './cancellation_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
 
@@ -57,11 +57,36 @@ export function cancellationRoutes(app, { q, wrap }) {
        fleet's cancellations folded in. Null for everyone else: the statement
        is the one it always was. */
     const only = onlyFleet(req);
-    const rows = await q(cancellationsSql({
-      where: only
-        ? 'n.local_day BETWEEN $1::date AND $2::date AND n.is_booking AND n.fleet_id = $3'
-        : 'n.local_day BETWEEN $1::date AND $2::date AND n.is_booking',
-    }), only ? [from, to, only] : [from, to]);
+    /* THE PLATFORM AND FLEET CHIPS. The page showed both and sent both, and
+       this route read the window alone: with "Yango" chosen, every figure on
+       the page was still the whole fleet's under a control that said Yango
+       (docs/COVERAGE.md recorded it). A narrowed reader's own fleet wins over
+       whatever the address says. */
+    const chip = (v) => { const x = first(v); return typeof x === 'string' && x ? x : null; };
+    const platform = chip(req.query.platform);
+    const fleet = only || chip(req.query.fleet);
+    const people = await q(cancellationsSql({
+      where: 'n.local_day BETWEEN $1::date AND $2::date AND n.is_booking'
+        + ' AND ($3::text IS NULL OR n.platform = $3) AND ($4::text IS NULL OR n.fleet_id = $4)',
+    }), [from, to, platform, fleet]);
+    const rows = people.filter((r) => r.cancelled > 0);
+
+    /* THE WHOLE FLEET, beside the drivers with a cancellation.
+       A rate needs everybody's bookings under it, including the drivers who
+       cancelled nothing. `rate_pct` is the one definition of the driver
+       cancellation rate (terms.js): cancelled by the driver after accepting,
+       over the bookings that reached them (bookings less Bolt's declined or
+       missed offers). `cancel_pct` is /api/kpis cancel_pct: not completed over
+       bookings with an outcome. Null, never 0, where there is nothing to
+       divide by. */
+    const pct1 = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+    const group = (list) => {
+      const sum = (k) => list.reduce((a, r) => a + (r[k] || 0), 0);
+      const g = { drivers: list.filter((r) => r.person_key).length, bookings: sum('bookings'),
+        with_outcome: sum('with_outcome'), completed: sum('completed'),
+        accepted: sum('accepted'), cancelled: sum('cancelled'), dropped: sum('dropped') };
+      return { ...g, rate_pct: pct1(g.dropped, g.accepted), cancel_pct: pct1(g.cancelled, g.with_outcome) };
+    };
 
     /* WHAT THIS PAGE CANNOT TELL YOU, computed rather than asserted.
        If no Yango cancellation fell in the window the caveat is not printed —
@@ -71,8 +96,11 @@ export function cancellationRoutes(app, { q, wrap }) {
     const channels = [...new Set(rows.flatMap((r) => r.unattributed_platforms || []))].sort();
 
     res.json({
-      from, to,
+      from, to, platform, fleet,
       rows,
+      all: group(people),
+      on_offer_channel: group(people.filter((r) => r.on_offer_channel)),
+      off_offer_channel: group(people.filter((r) => !r.on_offer_channel)),
       totals: {
         drivers: rows.length,
         cancelled: rows.reduce((a, r) => a + (r.cancelled || 0), 0),
@@ -96,13 +124,8 @@ export function cancellationRoutes(app, { q, wrap }) {
       /* One sentence, written here so the desktop and the phone cannot word
          the same limitation differently. */
       unattributed_why: unattr
-        ? `${unattr} cancellation${unattr === 1 ? '' : 's'} in this window `
-          + `${unattr === 1 ? 'came' : 'came'} from ${channels.join(' and ')}, which `
-          + `file${channels.length === 1 ? 's' : ''} the bare word "cancelled" and never says `
-          + 'who did it. They are counted and kept separate rather than being shared out — '
-          + 'putting them on the rider would flatter every driver who works that channel, and '
-          + 'putting them on the driver would accuse people on the strength of a word that does '
-          + 'not say so.'
+        ? `${channels.map((c) => c[0].toUpperCase() + c.slice(1)).join(' and ')} `
+          + `${channels.length === 1 ? 'does' : 'do'} not say who cancelled, so ${unattr === 1 ? 'this one is' : 'these are'} counted and kept apart.`
         : null,
     });
   }));

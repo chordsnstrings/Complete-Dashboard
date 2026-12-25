@@ -12031,12 +12031,12 @@ rollup pass: `driver_first_online` (each Uber account's first ONLINE event per D
 * **A running total from a part-built table is wrong at every point, not just the early ones.**
   The ceiling and carrier lines are drawn only once `history_rollup_build.built_from` is
   1900-01-01 — after the first full pass (boot, or 22:40).
-* **`/api/cancellations` ignores `platform` and `fleet`.** The #cancellations page shows the
-  channel chips and sends them, and the route reads the window alone (`api/cancellation_routes.js:16`),
-  so the page's figures do not move with the chips. The page's sparkline therefore asks
-  `/api/history` for the same scope as its tile (the window, no chips) so the two agree; the
-  endpoint itself honours both chips for any caller that sends them. Not fixed here — it is the
-  route's defect, and a fix changes every figure on the page.
+* **`/api/cancellations` ignored `platform` and `fleet` until 2026-12-25.** The page showed the
+  chips and sent them, and the route read the window alone. It now narrows by both, and the page's
+  sparkline asks `/api/history` with the same chips, so the line and its figure cover the same
+  bookings. The same answer carries `all`, the counts over every driver with a booking: a rate
+  divided by the listed drivers' bookings alone (only drivers with a cancellation are listed) read
+  11.5% where the fleet's was 11.1%.
 * **A glance tile whose value is a bare dash keeps nothing but its label and reason.**
   `bandTiles()` (`api/public/ui.js`) rebuilds such a tile as `{label, na}` (plus key and hero), so a
   `spark`, a `delta` or a `sub` attached to it is dropped without a word. That is what keeps a line

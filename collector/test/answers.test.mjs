@@ -318,6 +318,19 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#analyst: never run → that reason', /No analyst pass has run yet/.test(run('analyst', {}).absent || ''));
 }
 
+/* ── #cancellations (2026-12-25): the rate is the drivers' own, and a call
+   that failed is not "nobody cancelled" ── */
+{
+  const d = { totals: { cancelled: 2552, by_rider: 2103, dropped: 211, declined: 212, unattributed: 26 },
+    all: { bookings: 22906, with_outcome: 22906, accepted: 22694, cancel_pct: 11.1, rate_pct: 0.9 }, rows: [{ dropped: 9 }, { dropped: 5 }, { dropped: 4 }] };
+  const r = run('cancellations', { d });
+  check('#cancellations: how many of all bookings, how much of it the riders, and the drivers\' own rate',
+    r.text === '2,552 of 22,906 bookings (11.1%) were cancelled this month. Riders cancelled 82% of them. Drivers cancelled 211 after accepting, 0.9% of the bookings they accepted.', r.text);
+  check('…acts: only the drivers with five or more of their own', r.acts.length === 1 && /^2 drivers each cancelled 5 or more/.test(r.acts[0].text), J(r.acts));
+  check('#cancellations: a failed call is absent with its reason, never "nobody cancelled"', /could not be read: timeout/.test(run('cancellations', { err: new Error('timeout') }).absent || ''));
+  check('#cancellations: no booking on record is absent, not a clean fleet', /No booking is on record/.test(run('cancellations', { d: { totals: { cancelled: 0 }, all: { bookings: 0 } } }).absent || ''));
+}
+
 /* ── beyond the main pages: #roster, #retention, #revenue, #compliance ── */
 {
   const roster = { totals: { people: 280, working: 115, idle_this_window: 60, never_started: 76, blocked: 24 },
@@ -492,7 +505,7 @@ const src = (f) => readFileSync(new URL(f, PUB), 'utf8');
 const HOOKS = { 'overview.js': ['overview'], 'app.js': ['vehicles', 'unauthorized', 'live', 'sources'], 'driver.js': ['drivers'],
   'targetmonth.js': ['month-target'], 'payouts.js': ['payouts'], 'compare.js': ['compare'], 'supply.js': ['supply'],
   'providers.js': ['providers'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
-  'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
+  'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'] };
 HOOKS['app.js'].push('compliance');
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);
