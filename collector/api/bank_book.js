@@ -231,6 +231,9 @@ export function bankBook(app, kit) {
     return run(req, res, b, async (tq, _b, by, { dry, ip }) => {
       const bytes = Buffer.isBuffer(req.body) ? req.body : null; if (!bytes?.length) no('The file arrived empty. Choose the statement again.');
       const name = text(String(b.name || '').split(/[\\/]/).pop(), 'The file name', 200) || 'statement'; const f = formatOf(bytes); if (f.refused) no(f.refused);
+      /* The lock comes before the look for the same file: with it after, a file
+         sent twice at once was told that it overlaps itself (company_money_pg). */
+      await oneAtATime(tq);
       const sha = fingerprint(bytes); const [held] = await tq(`SELECT id, file_name, loaded_by, to_char(loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM bank_statement WHERE file_sha256 = $1 AND status = 'ok'`, [sha]);
       if (held) clash(`This same file was loaded before: "${held.file_name}", by ${sayWho(held.loaded_by)} on ${held.on}.`, { duplicate_of: Number(held.id) });
       const file = { name, format: f.format, format_label: FORMAT[f.format] }; let got; let map = null;
@@ -242,7 +245,6 @@ export function bankBook(app, kit) {
         const paper = (v) => (blank(v) ? null : amountOf(String(v)));
         got = readTableStatement(t.rows, map, { opening: paper(b.opening), closing: paper(b.closing), from: blank(b.covers_from) ? null : day(b.covers_from, 'The first day'), to: blank(b.covers_to) ? null : day(b.covers_to, 'The last day') });
       }
-      await oneAtATime(tq);
       const [a] = await tq(`SELECT id, name, number_print, last4, retired_at FROM bank_account WHERE id = $1::bigint`, [id(b.account_id, 'That account')]); if (!a) no('Choose the account the statement is for.');
       const m2 = (n) => r2(n / 100);
       const put = async (status, why) => Number((await tq(`INSERT INTO bank_statement (account_id, format, file_name, file_sha256, file_bytes, column_map, covers_from, covers_to, opening, closing, money_in, money_out, lines, status, why, loaded_by, loaded_ip)
