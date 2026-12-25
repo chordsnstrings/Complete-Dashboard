@@ -79,12 +79,17 @@ const round = (v, d = 2) => (v == null || !Number.isFinite(Number(v))
 const rate = (num, den, d = 2) => (den > 0 && num != null ? round(num / den, d) : null);
 
 export function economicsRoutes(app, { q, wrap, range, F, W }) {
-  /* ?net=1 answers the same rows on Net Revenue, from the one split of the
-     fleet's figure (api/net_split.js, api/net_ledgers.js). Without it the
-     answer is the mixed-basis one the pages not yet moved still read. */
+  /* The two ledgers answer on Net Revenue, from the one split of the fleet's
+     figure (api/net_split.js, api/net_ledgers.js). Until 2026-12-25 that was
+     asked for with ?net=1, and a caller that forgot it got another figure
+     under the same name `money`: Uber's payout after its fee beside Bolt's
+     and Yango's fares before theirs. The assistant was the last such caller.
+     Now nobody has to ask, and net=1 is still understood.
+     ?basis=mixed gives that older answer. No screen asks for it: it is how
+     the suites on the payout matching below read what the matching did. */
   const netSplit = makeNetSplit({ q, F, W });
   const onNet = (req, p) => {
-    if (req.query.net !== '1') return null;
+    if (req.query.basis === 'mixed') return null;
     const run = netSplit(p);
     run.catch(() => {});              // awaited at the end; a rejection meanwhile is not unhandled
     return run;

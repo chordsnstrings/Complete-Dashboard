@@ -55,7 +55,7 @@
    HOW TO READ IT. makeNetSplit({ q, F, W }) gives netSplit(p), p = range(req).
    split.drivers and split.cars are { rows, not_placed, by }. The API serves them
    at /api/money/split/drivers and /api/money/split/cars (?daily=1 adds each
-   row's days), and ?net=1 on /api/economics/drivers and /api/economics/assets
+   row's days), and /api/economics/drivers and /api/economics/assets
    puts the same money on the richer rows of those two ledgers
    (api/net_ledgers.js). */
 import { HAS_FARE_SQL, UBER_FEE_SQL, COMPLETED_SQL } from './income_sql.js';

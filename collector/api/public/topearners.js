@@ -10,7 +10,7 @@
    gross stood above Uber drivers who had earned more, and the page's own first
    rule was that it does not rank a blended total. It ranks each driver's share
    of the fleet's Net Revenue now, the figure the Drivers page shows for the same
-   person and the same days (/api/economics/drivers?net=1, api/net_ledgers.js).
+   person and the same days (/api/economics/drivers, api/net_ledgers.js).
 
    WHAT IT STILL REFUSES.
    1. A part-finished week. The week is the last whole Monday to Sunday.
@@ -90,7 +90,7 @@ export function twoEnds({ ranked, basis }) {
 
 const weekEnd = (mon) => shiftDay(mon, 6);
 /** One week's ledger on Net Revenue. */
-const ledger = (mon) => q('/api/economics/drivers', { net: 1, from: mon, to: weekEnd(mon) });
+const ledger = (mon) => q('/api/economics/drivers', { from: mon, to: weekEnd(mon) });
 
 /** Which days of the week have not settled, or null when nobody can say. */
 async function openDays(mon) {

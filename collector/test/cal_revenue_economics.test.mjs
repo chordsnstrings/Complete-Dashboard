@@ -202,7 +202,7 @@ check('…so Yango is counted on its fares, as the asset ledger and driver_day c
 
 /* ── R2/K3: one person, one row ──────────────────────────────────────────── */
 console.log('R2/K3 — who is one person');
-const D = await get(`/api/economics/drivers?${NOV}`);
+const D = await get(`/api/economics/drivers?${NOV}&basis=mixed`);
 const rows = D.rows || [];
 const gam = rows.filter((r) => (r.ids || []).some((id) => id === 'u-s1' || id === 'b-s1'));
 check('two accounts the spine holds as one person are one row, however their names are spelled',
@@ -221,7 +221,7 @@ console.log('K4 — set-aside fares on the people ledger');
 const y1 = rows.find((r) => (r.ids || []).includes('y-1'));
 check('a Yango driver whose summary reported no money is counted on his fares and is earning',
   y1 && Number(y1.money) === 100 && y1.band === 'earning', JSON.stringify(y1 && { m: y1.money, b: y1.band }));
-const DO = await get('/api/economics/drivers?from=2026-10-01&to=2026-10-31&fleet=ecosine');
+const DO = await get('/api/economics/drivers?from=2026-10-01&to=2026-10-31&fleet=ecosine&basis=mixed');
 const y2r = (DO.rows || []).find((r) => (r.ids || []).includes('y-2'));
 check('a genuine zero payout beside a priced booking returns the fares it set aside',
   y2r && Number(y2r.set_aside_fares) === 80 && y2r.money == null,
@@ -338,7 +338,7 @@ check('R10: a priced ride with outcome other is a priced booking but not a cance
 /* R1's sibling on #unit: the people ledger carries everyone with a payout
    ROW, and a zero row is not a payment — the caption must not call them paid
    (u-p2 filed only zero rows and never drove). */
-const ED = await get(`/api/economics/drivers?${NOV}`);
+const ED = await get(`/api/economics/drivers?${NOV}&basis=mixed`);
 const p2 = (ED.rows || []).find((r) => (r.ids || []).includes('u-p2')) || {};
 check('a person with only zero payout rows is on the people ledger under No trip, not earning',
   p2.band === 'idle', String(p2.band));

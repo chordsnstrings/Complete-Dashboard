@@ -34,9 +34,9 @@ const keys = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s
   .map((t) => t.getAttribute('data-kpi')).filter(Boolean), sel);
 
 /* ══ #unit — Revenue per car and driver ═══════════════════════════════════
-   docs/MASTER-PLAN.md stage 2. The page reads the ledgers on Net Revenue
-   (net=1). PROVED BY REVERTING, 2026-12-25: with the page asking without
-   net=1, "the cars plus the line that names no car are the fleet's figure"
+   docs/MASTER-PLAN.md stage 2. The page reads the ledgers on Net Revenue.
+   PROVED BY REVERTING, 2026-12-25: with the page asking for the older mixed
+   basis, "the cars plus the line that names no car are the fleet's figure"
    and the platform table's total fail. */
 console.log('\n#unit');
 const UNIT_HEADS = ['At a glance', 'From the cars to the fleet’s Net Revenue', 'Revenue per Car-Day, less running cost',

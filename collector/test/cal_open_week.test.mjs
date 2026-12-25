@@ -183,13 +183,13 @@ check('/api/trend/monthly moves the running week onto the fill in the month(s) i
 
 /* ── (b) person money: the running week from the person's own trips ──────── */
 console.log('(b) person money values the running week from the trips');
-const E = await get(`/api/economics/drivers?${OPEN}`);
+const E = await get(`/api/economics/drivers?${OPEN}&basis=mixed`);
 const er = (E.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(ID)) || {};
 check('the people ledger: his trips\u2019 fare less fee, 3 × 75 + 30 = 255, not the tail 25.71',
   near(er.money, 255) && near(er.open_week_from_trips, 255), JSON.stringify({ m: er.money, o: er.open_week_from_trips }));
 check('…and says why no statement stands for those days', /has not filed a statement for this week/.test(E.totals?.open_week_why || ''),
   String(E.totals?.open_week_why));
-const EC = await get(`/api/economics/drivers?${CLOSED}`);
+const EC = await get(`/api/economics/drivers?${CLOSED}&basis=mixed`);
 const ec = (EC.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(ID)) || {};
 check('…a closed week does not move (525, nothing from trips)', near(ec.money, 525) && ec.open_week_from_trips == null,
   JSON.stringify({ m: ec.money, o: ec.open_week_from_trips }));

@@ -136,13 +136,13 @@ const own = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=
 const d8 = (await get('/api/money/split/drivers?from=2026-12-08&to=2026-12-08')).body.rows.find((r) => r.person_id === 1);
 check('one driver: net − his share of the VAT = his own statement’s figure', Math.abs(F100(d8.net_revenue) - F100(d8.vat_on_commission) - F100(own.earned)) <= 1, `${JSON.stringify(d8)} vs ${JSON.stringify(own.top)}`);
 
-console.log('\n3. the car and driver ledgers, asked with net=1');
+console.log('\n3. the car and driver ledgers');
 {
   const W3 = 'from=2026-12-08&to=2026-12-10';
   for (const w of [W3, `${W3}&fleet=ecosine`, `${W3}&platform=uber`]) {
     const top = (await get(`/api/money/where?${w}`)).body.top;
     for (const [route, who] of [['assets', 'cars'], ['drivers', 'drivers']]) {
-      const a = (await get(`/api/economics/${route}?${w}&net=1`)).body, s = (await get(`/api/money/split/${who}?${w}`)).body;
+      const a = (await get(`/api/economics/${route}?${w}`)).body, s = (await get(`/api/money/split/${who}?${w}`)).body;
       const rows = a.rows.reduce((x, r) => x + F100(r.money || 0), 0);
       check(`${route} ${w}: the rows, their total and not placed are the fleet’s ${top.earned}`, rows === F100(a.totals.money)
         && rows + F100(a.totals.not_placed.net_revenue) === F100(top.earned) && F100(a.totals.fleet_net_revenue) === F100(top.earned)
@@ -150,7 +150,7 @@ console.log('\n3. the car and driver ledgers, asked with net=1');
       check('…and so are the platforms under it', F100(a.by_platform.reduce((x, b) => x + b.net_revenue, 0)) === rows, JSON.stringify(a.by_platform));
     }
   }
-  const a = (await get(`/api/economics/assets?${W3}&net=1`)).body, d = (await get(`/api/economics/drivers?${W3}&net=1`)).body;
+  const a = (await get(`/api/economics/assets?${W3}`)).body, d = (await get(`/api/economics/drivers?${W3}`)).body;
   const car = a.rows.find((r) => r.plate === 'A11111');
   check('an earning day is a day with a fare on it, and the rates divide by what they say', car.days_earning === 2 && car.trips === 4
     && F100(car.aed_per_earning_day) === Math.round(F100(car.money) / 2) && F100(car.aed_per_trip) === Math.round(F100(car.money) / 4), JSON.stringify(car));
@@ -158,7 +158,7 @@ console.log('\n3. the car and driver ledgers, asked with net=1');
     /* A completed trip with no fare on it: counted as a trip, named, worth nothing. */
     const n0 = a.totals.no_fare_trips;
     await q(`UPDATE trip SET price = NULL WHERE external_id = (SELECT external_id FROM trip WHERE plate = 'A11111' AND platform = 'uber' AND status = 'completed' ORDER BY external_id LIMIT 1)`);
-    const b = (await get(`/api/economics/assets?${W3}&net=1&_=2`)).body;
+    const b = (await get(`/api/economics/assets?${W3}&_=2`)).body;
     check('a completed trip with no fare is counted and named', b.totals.no_fare_trips === n0 + 1 && b.totals.trips === a.totals.trips
       && b.rows.find((r) => r.plate === 'A11111').no_fare_trips === 1, `${n0} ${b.totals.no_fare_trips}`);
   }
@@ -174,8 +174,19 @@ console.log('\n3. the car and driver ledgers, asked with net=1');
       extra?.money === 30 && extra.not_on_this_fleet === true && led.rows.reduce((x, r) => x + r.money, 0) === 90 && led.totals.money === 90, JSON.stringify(led.rows));
   }
   check('no mixed-basis column rides under a net answer', !('payouts' in car) && !('fares' in car) && !('payouts' in a.totals) && a.basis === 'net_revenue');
-  const plain = (await get(`/api/economics/assets?${W3}`)).body;
-  check('without net=1 the answer is the one the other pages read, unchanged', 'payouts' in plain.rows[0] && !('basis' in plain));
+  /* Nobody has to ask for Net Revenue any more: a caller that says nothing
+     gets the same answer as one that says net=1. PROVED BY REVERTING: with
+     the old test on net=1 back in economics_routes.js the suite stops at the
+     first line of this section: there is no net figure to read. */
+  const asked = (await get(`/api/economics/assets?${W3}&net=1&_=3`)).body, said = (await get(`/api/economics/assets?${W3}&_=3`)).body;
+  check('an address with net=1 still answers, and the same', JSON.stringify(asked.rows) === JSON.stringify(said.rows) && said.basis === 'net_revenue');
+  const mixed = (await get(`/api/economics/assets?${W3}&basis=mixed`)).body;
+  check('the older mixed answer is there only for whoever names it', 'payouts' in mixed.rows[0] && !('basis' in mixed));
+  const fs = await import('node:fs');
+  const dir = new URL('../api/', import.meta.url);
+  const askers = [...fs.readdirSync(dir), ...fs.readdirSync(new URL('public/', dir)).map((f) => `public/${f}`), ...fs.readdirSync(new URL('public/m/', dir)).map((f) => `public/m/${f}`)]
+    .filter((f) => f.endsWith('.js') && /basis=mixed|basis: 'mixed'/.test(fs.readFileSync(new URL(f, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')));
+  check('…and no screen and no part of the server asks for it', askers.length === 0, askers.join(', '));
   check('one person on two accounts is one row with his Uber and Bolt together', d.rows.filter((r) => r.key === 'p:1').length === 1
     && F100(d.rows.find((r) => r.key === 'p:1').money) === F100(one.net_revenue), JSON.stringify(d.rows.map((r) => [r.key, r.money])));
 }

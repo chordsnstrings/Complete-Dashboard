@@ -237,7 +237,7 @@ console.log('\na driver who has a record');
   check('and the balance tile says it is a position rather than a total over those dates',
     /as it stands now, not over the window/.test(stand), stand.slice(0, 400));
   check('the cash term is shown as its PARTS, not as a total to be trusted',
-    /counted on 2026-01-01, plus/.test(stand) && /less .* handed in over/.test(stand),
+    /counted on 1 Jan 2026, plus/.test(stand) && /less .* handed in over/.test(stand),
     stand.slice(0, 600));
 
   /* ONE PERSON'S ENTRIES, NOT THE FLEET'S. */
@@ -251,6 +251,10 @@ console.log('\na driver who has a record');
   check('the register carries only this driver\'s entries, and nobody else\'s',
     names.length > 0 && !names.some((t) => /Selim|Siyad|Nadia|Rashid/.test(t)),
     `${names.length}: ${JSON.stringify(names.map((t) => t.slice(0, 40)))}`);
+  /* 2026-12-25: the app writes a day one way. PROVED BY REVERTING: with the
+     raw date back in the When column this fails. */
+  check('each entry\u2019s day is written as the rest of the app writes a day',
+    names.every((t) => /\d{1,2} [A-Z][a-z]{2} 20\d\d/.test(t) && !/20\d\d-\d\d-\d\d/.test(t)), JSON.stringify(names.map((t) => t.slice(0, 30))));
   check('and every one of them is an entry, not an empty row',
     names.every((t) => /AED/.test(t)), JSON.stringify(names.map((t) => t.slice(0, 30))));
   /* Changed deliberately on 2026-09-23: deposit_core's aed() is now money(),

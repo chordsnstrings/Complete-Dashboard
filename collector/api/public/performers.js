@@ -230,11 +230,11 @@ const meanOf = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : 
 async function performerGlance(AKB, tiles, p, id) {
   const wk = (p.week || [])[0];
   let d = null;
-  /* The same answer the ranking reads (Net Revenue, ?net=1), so the figure at
+  /* The same answer the ranking reads (Net Revenue), so the figure at
      the head of this page is the one the reader clicked. A twelve-week line
      stood on this tile, drawn from driver_day.money: a payout where a platform
      files one and a fare where it does not. It came off with that basis. */
-  try { d = await q('/api/economics/drivers', wk ? { net: 1, from: String(wk).slice(0, 10), to: weekEnd(wk) } : { net: 1 }); } catch { d = null; }
+  try { d = await q('/api/economics/drivers', wk ? { from: String(wk).slice(0, 10), to: weekEnd(wk) } : {}); } catch { d = null; }
   const rows = (d?.rows || []);
   const me = rows.find((r) => r.driver_ext_id === id || (r.ids || []).includes(id)) || null;
   const earners = rows.filter((r) => Number(r.money) > 0);

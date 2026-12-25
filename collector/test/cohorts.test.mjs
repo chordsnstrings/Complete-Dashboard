@@ -84,7 +84,7 @@ const assets = { rows: [
   { plate: 'P5', band: 'still', money: null, doc_days_left: -6 },
 ] };
 check('the unit lists are read on Net Revenue, as the page that links to them reads them',
-  Object.entries(COHORTS).filter(([k]) => k.startsWith('unit-')).every(([, c]) => c.query?.net === 1));
+  Object.entries(COHORTS).filter(([k]) => k.startsWith('unit-')).every(([, c]) => /^\/api\/economics\/(assets|drivers)$/.test(c.source) && !c.query));
 check('insured-and-idle needs a document that has NOT expired',
   JSON.stringify(m('unit-idle-documented', assets)) === '["P2","P3"]',
   JSON.stringify(m('unit-idle-documented', assets)));

@@ -1,11 +1,11 @@
-/* THE CAR AND DRIVER LEDGERS ON NET REVENUE (?net=1).
+/* THE CAR AND DRIVER LEDGERS ON NET REVENUE.
    ─────────────────────────────────────────────────────────────────────────
    docs/MASTER-PLAN.md stage 2; docs/REVAMP-PLAN.md, last section.
 
    /api/economics/assets, /api/economics/drivers and /api/vehicles/directory
    each worked out "money" for a car or a person on their own basis: Uber's
    weekly payout or statement (after its fee) beside Bolt's, Yango's and the
-   hotel's fares (before theirs). Asked with net=1 they answer the same rows
+   hotel's fares (before theirs). They now answer the same rows
    with the money taken from the one split (api/net_split.js), so a car here,
    a car on Vehicles and the fleet on the Income Statement are parts of one
    figure. Everything that is not money (days moved, documents, alerts, online

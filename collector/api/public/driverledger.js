@@ -34,7 +34,7 @@
    that never has one because it records a decision or a period figure.
    Retention is twelve months and the entry is permanent, so collapsing those
    makes an expired photograph read as an entry nobody ever documented. */
-import { el, esc, panel, note, loading, tableFrom, countOf, glance, bandTiles, pageFoot, dtStr, fmt, chanChip } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, countOf, glance, bandTiles, pageFoot, dtStr, dateStr, fmt, chanChip } from './ui.js';
 import { api, qAll, windowLabel } from './data.js';
 import { aed } from './deposit_core.js';
 import { cardMachineDriver } from './card_panel.js';
@@ -475,8 +475,8 @@ export async function renderDriverLedger(root, id, prof) {
   const cb = p.owes?.cash_basis;
   if (cb) {
     head.body.append(el('p', 'cap', `Cash in hand is ${esc(aed(cb.opening))} counted on `
-      + `${esc(cb.opening_on)}, plus ${esc(aed(cb.collected_since))} of fares on `
-      + `${esc(String(cb.collected_trips))} cash-marked trips since, less `
+      + `${esc(dateStr(cb.opening_on))}, plus ${esc(aed(cb.collected_since))} from `
+      + `${esc(String(cb.collected_trips))} cash trips since, less `
       + `${esc(aed(cb.handed_in_since))} handed in over ${esc(String(cb.handed_in_entries))} `
       + 'deposits.'));
     if (cb.is_a_floor) head.body.append(note(cb.floor_reason, 'warn'));
@@ -598,7 +598,7 @@ export async function renderDriverLedger(root, id, prof) {
 
       const mayCorrect = canOpenView('deposits') && st.lines.some(canCorrect);
       const table = tableFrom(st.lines, [
-        { label: 'When', key: 'on', render: (l) => esc(String(l.on || '').slice(0, 10)) },
+        { label: 'When', key: 'on', render: (l) => esc(dateStr(l.on)) },
         { label: 'What', key: 'detail',
           render: (l) => (l.kind === 'trip'
             ? `${chanChip(l.platform, { label: l.platform || '' })} ${esc(l.plate || '')}`

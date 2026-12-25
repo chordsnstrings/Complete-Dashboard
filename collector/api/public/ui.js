@@ -913,30 +913,12 @@ export const custodyAsOf = (ref) => (ref && ref.name
 export const pill = (text, tone, title = null) => `<span class="pill${tone ? ` ${tone}` : ''}"${
   title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
 
-/* THE WORD FOR MONEY COUNTED ON FARES, NOW THAT UBER'S IS NOT GROSS
-   (FIX-STATUS UNS, review of 2026-12-18).
-   ─────────────────────────────────────────────────────────────────────────
-   api/income_sql.js chooseBasis counts an Uber channel on its fares only
-   where Uber filed no statement — every window before 9 February 2026 — and
-   since UNS at those fares LESS Uber's own fee on each trip (faresMoney):
-   October 2025's Uber row is AED 1,279,080 on production, not the riders'
-   1,705,648. The API rows say so (basis_note); four places on the pages did
-   not, because they named a fare-basis figure from its basis alone: the
-   Revenue page's Per km ("gross fare"), the Economics channel pill ("gross
-   fare"), and the Vehicles page's money tile and fare-only scatter ("a
-   rider's charge, not what the fleet kept", "a rider's fare before
-   commission") — on every window of that era, over a figure that is no
-   longer what the riders were charged.
-
-   A channel row (/api/revenue, /api/economics/assets by_platform) carries
-   Uber's fee as `uber_fees`, set only where it was taken off; a car row
-   (/api/vehicles/directory) carries `fares_uber_fee`, the fee taken off its
-   Fares figure. Any other channel's fare is still the gross a rider paid. */
-export const uberNetOnFares = (r) => r?.platform === 'uber' && r?.uber_fees != null;
-export const fareMoneyWord = (r) => (uberNetOnFares(r) ? 'fares less Uber\u2019s fee' : 'gross fare');
-export const carFaresNetOfUberFee = (rows) => (rows || [])
-  .some((r) => Number(r?.revenue) > 0 && r?.fares_uber_fee != null);
-/* And the fares half of a Money in / Net earnings / Accounted tile
+/* THE WORD FOR MONEY COUNTED ON FARES (FIX-STATUS UNS, 2026-12-18).
+   Since UNS an Uber figure counted on fares is those fares LESS Uber's own fee
+   on each trip, so "in fares" alone reads as what riders were charged. Two
+   helpers beside this one said the same for the per-km and per-car figures;
+   those pages show Net Revenue since 2026-12-25 and need no such word.
+   This one is for the fares half of an Accounted tile
    (api/income_sql.js fleetIncome accounted_fares), whose Uber part is its
    fares less Uber's fee wherever accounted_fares_uber_fee is set. */
 export const inFaresWord = (k) => (k?.accounted_fares_uber_fee != null

@@ -16,7 +16,7 @@
    PROVED BY TAKING IT OUT, 2026-12-25: with the ledger's driver_name taken from
    the row again (api/economics_routes.js), or Category's from its own read,
    the names stop agreeing and sections 2 and 3 fail; with rankWeek's
-   ledger asked without net=1 "the same figure" fails (643.37 against 633.81); with
+   ledger asked for basis=mixed "the same figure" fails (643.37 against 633.81); with
    joinSplit dropping the people the directory does not list, "still a row"
    fails. */
 import { PGlite } from '@electric-sql/pglite';
@@ -68,7 +68,7 @@ const { get } = await mountAll(db);
 const W = 'from=2026-12-14&to=2026-12-20';
 const dir = (await get(`/api/drivers/directory?${W}`)).body;
 const split = (await get(`/api/money/split/drivers?${W}`)).body;
-const led = (await get(`/api/economics/drivers?${W}&net=1`)).body;
+const led = (await get(`/api/economics/drivers?${W}`)).body;
 const page = joinSplit(dir.map((r) => ({ ...r })), split);
 const rank = rankWeek(structuredClone(led));
 const byName = new Map(page.map((r) => [r.driver_name, r]));

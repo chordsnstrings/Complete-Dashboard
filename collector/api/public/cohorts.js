@@ -17,12 +17,13 @@
    test/cohorts.test.mjs checks every predicate against real payload shapes. */
 
 /* Rows of the endpoint named by `source`, asked with `query` where the page
-   asks that way too. `pick` says where in the response they are — a bare
+   asks that way too (the two ledgers need none: they answer in Net Revenue).
+   `pick` says where in the response they are — a bare
    array for the directories, `.rows` for the ledgers. */
 export const COHORTS = {
   /* ── Revenue per car and driver · the driver ledger ──────────────────────────────── */
   'unit-drove-unpaid': {
-    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Drove, no fare',
     question: 'Who completed trips in these dates with no fare on any of them?',
@@ -31,7 +32,7 @@ export const COHORTS = {
     test: (r) => r.band === 'drove_unpaid',
   },
   'unit-earned-nothing': {
-    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'No completed trip',
     question: 'Who is on the books and completed no trip in these dates?',
@@ -40,7 +41,7 @@ export const COHORTS = {
     test: (r) => r.band === 'idle',
   },
   'unit-no-hours': {
-    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Earning, with no measured hours',
     question: 'Who earned money in a window where nothing measured how long they were online?',
@@ -49,7 +50,7 @@ export const COHORTS = {
     test: (r) => r.band === 'earning' && !(Number(r.measured_hours_online) > 0),
   },
   'unit-licence-due': {
-    kind: 'driver', source: '/api/economics/drivers', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Licence expiring',
     question: 'Whose licence runs out within 30 days?',
@@ -60,7 +61,7 @@ export const COHORTS = {
 
   /* ── Revenue per car and driver · the car ledger ───────────────────────────────── */
   'unit-idle-documented': {
-    kind: 'vehicle', source: '/api/economics/assets', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Insured cars with no revenue',
     question: 'Which cars had no paid trip while their documents were still in date?',
@@ -68,7 +69,7 @@ export const COHORTS = {
     test: (r) => r.band !== 'earning' && r.doc_days_left != null && r.doc_days_left >= 0,
   },
   'unit-moved-unpaid': {
-    kind: 'vehicle', source: '/api/economics/assets', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Moved, no revenue',
     question: 'Which cars drove in these dates with no paid trip?',
@@ -76,7 +77,7 @@ export const COHORTS = {
     test: (r) => r.band === 'moved_unpaid',
   },
   'unit-still': {
-    kind: 'vehicle', source: '/api/economics/assets', query: { net: 1 }, pick: 'rows', chips: true,
+    kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
     from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Never moved',
     question: 'Which cars did not move at all in this window?',

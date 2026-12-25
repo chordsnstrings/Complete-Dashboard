@@ -99,7 +99,7 @@ export const TOOL_SPECS = [
     { driver_id: { type: 'string', description: 'from find_driver' }, ...DATES }, ['driver_id', 'from', 'to']),
   fn('driver_shift', 'One driver on one day: every log-in session (went online, went offline, where they went online), the breaks between sessions, the first and last trip, and totals — time logged in, shift span from first log-in to last log-out, number and length of breaks, longest break.',
     { driver_id: { type: 'string', description: 'from find_driver' }, day: { type: 'string', description: 'YYYY-MM-DD, from resolve_period' } }, ['driver_id', 'day']),
-  fn('fleet_hours', 'Every driver\'s online hours for a period, one row each: hours online, hours on a job, hours waiting, days with hours, trips, money and money per online hour. For "who was online the most/least" or hours across the fleet.',
+  fn('fleet_hours', 'Every driver\'s online hours for a period, one row each: hours online, hours on a job, hours waiting, days with hours, completed trips, Net Revenue and Net Revenue per online hour. For "who was online the most/least" or hours across the fleet.',
     { ...DATES, fleet: FLEET,
       sort_by: { type: 'string', enum: ['online_h', 'waiting_online_h', 'on_job_h', 'days_with_hours', 'aed_per_online_h', 'money_aed', 'trips'] },
       order: { type: 'string', enum: ['desc', 'asc'] } }, ['from', 'to']),
@@ -867,14 +867,18 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         return { driver: r.driver_name, driver_id: String(r.driver_ext_id || ''), fleet: r.fleet_id || null,
           platforms: (r.platforms || []).join(', '), online_h: online, on_job_h: online != null && idle != null ? r2(online - idle) : null,
           waiting_online_h: idle, days_with_hours: num(r.availability_days), days_worked: num(r.days_worked),
-          trips: num(r.bookings), money_aed: num(r.money), aed_per_online_h: num(r.aed_per_measured_hour) };
-      }).filter((r) => (r.online_h || 0) > 0 || (r.trips || 0) > 0);
+          /* Bookings and trips are two counts, and the money is the driver's
+             part of the fleet's Net Revenue: the figure on the Drivers page
+             (api/net_ledgers.js). Until 2026-12-25 this read bookings under
+             the word "Trips" and a sum of payouts and fares under "Money". */
+          bookings: num(r.bookings), completed: num(r.trips), money_aed: num(r.money), aed_per_online_h: num(r.aed_per_measured_hour) };
+      }).filter((r) => (r.online_h || 0) > 0 || (r.bookings || 0) > 0);
       sortRows(rows, a.sort_by || 'online_h', a.order);
       return { kind: 'table', definition, period: p, filters: { fleet }, source: '/api/economics/drivers',
         columns: [col('driver', 'Driver', 'text'), col('online_h', 'Online', 'hours'), col('on_job_h', 'On a job', 'hours'),
           col('waiting_online_h', 'Waiting online', 'hours'), col('days_with_hours', 'Days with hours', 'int'),
-          col('days_worked', 'Days worked', 'int'), col('trips', 'Trips', 'int'), col('money_aed', 'Money', 'aed'),
-          col('aed_per_online_h', 'Per online hour', 'aed'), col('platforms', 'Platforms', 'text'), col('driver_id', 'Driver id', 'text')],
+          col('days_worked', 'Days worked', 'int'), col('bookings', 'Bookings', 'int'), col('completed', 'Completed trips', 'int'), col('money_aed', 'Net Revenue', 'aed'),
+          col('aed_per_online_h', 'Net Revenue per online hour', 'aed'), col('platforms', 'Platforms', 'text'), col('driver_id', 'Driver id', 'text')],
         rows,
         values: { drivers: rows.length, drivers_with_online_hours: num(t.people_with_availability),
           online_hours: num(t.measured_hours_online), waiting_online_hours: num(t.measured_idle_h),
@@ -886,7 +890,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
            So "Uber" is true beside an hours figure and not beside the rest. */
         figure_platform: UBER_FIGURES(['online_h', 'on_job_h', 'waiting_online_h', 'days_with_hours',
           'drivers_with_online_hours', 'online_hours', 'waiting_online_hours']),
-        note: [HOURS_NOTE, 'the money per online hour is over the drivers who have hours only, both halves over the same people',
+        note: [HOURS_NOTE, 'money is Net Revenue; the money per online hour is over the drivers who have hours only, both halves over the same people',
           blankedNote(g, ['BK', 'EARN'])].filter(Boolean).join(' — ') };
     },
 

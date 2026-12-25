@@ -655,8 +655,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
         /* Uber's own fee taken off `revenue` (negative): an Uber channel
            counted on its fares is worth them less that fee on the days Uber
            filed no statement for (FIX-STATUS UNS). Null where none was taken,
-           so the page can say which fares are still a rider's charge
-           (ui.js carFaresNetOfUberFee). */
+           so a reader can tell which fares are still a rider's charge. */
         fares_uber_fee: chosenFare.find((c) => c.platform === 'uber')?.uber_fees ?? null,
         payout_platforms: chosenPay.map((c) => c.platform).sort(),
         alert_km: ak,

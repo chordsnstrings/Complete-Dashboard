@@ -56,6 +56,6 @@ export function mountSplitMocks(app, { plates, drivers, windowDays, dayISO }) {
   };
   app.get('/api/money/split/drivers', answer('driver'));
   app.get('/api/money/split/cars', answer('car'));
-  /** The ledgers' ?net=1: the old sample answer, on Net Revenue. */
-  return { onNet: (req, body, which) => (req.query.net !== '1' ? body : (which === 'assets' ? assetsOnNet : driversOnNet)(body, splitFor(req.query))) };
+  /** The ledgers: the old sample answer, on Net Revenue. */
+  return { onNet: (req, body, which) => (req.query.basis === 'mixed' ? body : (which === 'assets' ? assetsOnNet : driversOnNet)(body, splitFor(req.query))) };
 }

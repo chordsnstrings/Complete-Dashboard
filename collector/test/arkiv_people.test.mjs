@@ -80,7 +80,7 @@ if (want('drivers')) {
     check('† the licence-date gap is counted from the rows', s.abs.length === 3
       && (noDate ? ab['Licence date']?.fig === `${n(noDate)} of ${n(R.length)}` : ab['Licence date']?.none), JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
     /* THE SAME DRIVERS AND THE SAME FIGURE as the ranking, for one window. */
-    const ledger = await (await fetch(`${new URL(page.url()).origin}/api/economics/drivers?net=1`)).json();
+    const ledger = await (await fetch(`${new URL(page.url()).origin}/api/economics/drivers`)).json();
     const by = new Map((ledger.rows || []).map((r) => [r.driver_name, r.money]));
     check('each driver\'s Net Revenue here is the figure the ranking ranks on, under the same name',
       t.rows.filter((r) => r.net !== '—').every((r) => by.has(r.name) && Math.round(by.get(r.name) * 100) === fils(r.net)), JSON.stringify(t.rows.slice(0, 3)));
@@ -963,7 +963,7 @@ if (want('performers')) {
     await page.waitForFunction(() => document.querySelector('#view .cband .dlt-of'), null, { timeout: 15000 }).catch(() => {});
     const s = await shape(page);
     const asked = answers.filter((a) => a.path === '/api/economics/drivers');
-    check('#top: every read of the ledger asks for Net Revenue', asked.length > 0 && asked.every((a) => a.query.net === '1'), JSON.stringify(asked.map((a) => a.query)));
+    check('#top: every read of the ledger is answered in Net Revenue', asked.length > 0 && asked.every((a) => a.body.basis === 'net_revenue'), JSON.stringify(asked.map((a) => a.query)));
     const d = asked[0].body;
     const rows = (d.rows || []).filter((r) => (r.days_worked || 0) > 0);
     const ranked = rows.filter((r) => r.days_worked >= 4 && r.bookings >= 15 && r.aed_per_day_worked != null).sort((x, y) => y.aed_per_day_worked - x.aed_per_day_worked);

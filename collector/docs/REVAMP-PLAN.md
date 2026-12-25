@@ -206,7 +206,7 @@ Do not compute a driver's or a car's money anywhere else. `test/net_split.test.m
 | address | what it gives |
 |---|---|
 | `/api/money/split/drivers`, `/api/money/split/cars` | one row each: Gross Revenue, Platform Commission, tips, tolls, refunds, Net Revenue; `not_placed` with each part and its reason; `fleet` with the figure they add up to. `?daily=1` adds each row's days. |
-| `/api/economics/drivers?net=1`, `/api/economics/assets?net=1` | the two ledgers with days, km, hours and rates, all on Net Revenue (`api/net_ledgers.js`). The same money as the split. |
+| `/api/economics/drivers`, `/api/economics/assets` | the two ledgers with days, km, hours and rates, all on Net Revenue (`api/net_ledgers.js`). The same money as the split. |
 | `/api/money/where` → `platform_places` | what became of each platform's Net Revenue: settled, cash, owed, other. Revenue by platform reads it. |
 
 **What to know before using it.**
@@ -220,11 +220,19 @@ Do not compute a driver's or a car's money anywhere else. `test/net_split.test.m
 - `net_revenue` is null, with `net_revenue_absent_reason`, where a platform's commission is not measured. Never print
   the gross in its place.
 
-**For the next builder (Drivers, Top performers, Low performers, Performance).** Ask the ledger with `net=1`. Without it
-the two addresses answer as before, on the mixed basis (`money`, `payouts`, `fares`), only because those pages still read
-it. When the last of them has moved: remove the mixed fields, make `net=1` the only answer, and take
-`/api/money/split/drivers` off the exception lists in `test/endpoint_coverage.test.mjs` and `test/completeness.test.mjs`
-if a page reads it by then. `carFaresNetOfUberFee` and `fareMoneyWord` in `ui.js` have no page left that uses them.
+**Done in the second half (2026-12-25).** Drivers, Top earners, one driver's ranking page and the assistant read the
+ledgers, so all of them show the same drivers and the same figure for the same dates. Below target
+judges Gross Revenue, because the operator's targets are set on it; Week on week compares trips and Gross Revenue of
+whole weeks. Both name that basis on the page. The two ledgers answer in Net
+Revenue without being asked: `net=1` is no longer needed (it is still understood).
+
+`?basis=mixed` gives the older answer, with `payouts` and `fares` added up as `money`. No screen and no part of the
+server asks for it, and `test/net_split.test.mjs` holds that. It stays because nine suites use it to check how a payout
+finds its driver and its car, and the net answer still takes its days, hours and documents from the same queries.
+To remove it: move those suites onto `/api/revenue` and the split, then take the money columns out of the two big
+queries in `api/economics_routes.js`. That is also the faster answer: the queries still work out money nobody reads.
+
+One driver has one name (`api/person_names.js`): the fullest name on any of their accounts. Drivers, Top earners, Category, Below target and Week on week all take it from there.
 
 **Investor drivers (`api/investor.js`, `sql/schema_v151.sql`).** A driver whose category is Investor keeps his fares and
 pays the company one fixed amount a month. The amount is entered on Driver category, with a start and an end date. A

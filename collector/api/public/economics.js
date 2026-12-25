@@ -10,7 +10,7 @@
    fares (before theirs) and called the sum "Net earnings". It was neither
    Gross nor Net Revenue, and it matched no finance page: AED 910,416.26 here,
    AED 1,063,226.48 and AED 1,031,946.29 on two others over the same thirty
-   days. The ledgers are now asked with net=1 (api/net_ledgers.js): every
+   days. The ledgers now answer in Net Revenue (api/net_ledgers.js): every
    dirham is the fleet's own Net Revenue, placed on the trip it came from, and
    the cars plus "Revenue not linked to a car" ARE the Income Statement's
    figure. The page prints that sum, so it can be checked on the spot.
@@ -33,7 +33,6 @@ import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
 import { UNIT_TABS } from './pagemeta.js';
 
-const NET = { net: 1 };
 /* A row's band is read from money; a role that is not shown that money gets
    the band withheld too, and the cell says so. */
 const WITHHELD_CELL = '<span class="dim" title="Not shown to your role">—</span>';
@@ -394,7 +393,7 @@ async function overviewTab(root) {
   const absHost = el('div'); root.append(absHost);
   [sums, cost, hist, conc, chan, best, worst, pbest, pworst, phist, sc, cars, ppl, hrs, dead].forEach((p) => loading(p.body));
 
-  const [A, D, inc, ch] = await Promise.all([q('/api/economics/assets', NET), q('/api/economics/drivers', NET),
+  const [A, D, inc, ch] = await Promise.all([q('/api/economics/assets'), q('/api/economics/drivers'),
     q('/api/finance/income-statement').catch(() => null), q('/api/charging/sessions').catch(() => null)]);
   if (!alive(gen)) return;
   const t = A.totals, dt = D.totals, np = t.not_placed || {};
@@ -543,7 +542,7 @@ async function assetsTab(root) {
   const tblP = panel('Every car', 'Click a column to rank by it. Click a row to open the car.');
   root.append(tblP.panel);
   [sc.body, tblP.body].forEach((b) => loading(b));
-  const A = await q('/api/economics/assets', NET);
+  const A = await q('/api/economics/assets');
   if (!alive(gen)) return;
   const t = A.totals;
   noFareNote(cov, t);
@@ -600,7 +599,7 @@ async function driversTab(root) {
   const tblP = panel('Every driver', 'Click a column to rank by it. Click a row to open the driver.');
   root.append(tblP.panel);
   loading(tblP.body);
-  const D = await q('/api/economics/drivers', NET);
+  const D = await q('/api/economics/drivers');
   if (!alive(gen)) return;
   const t = D.totals, np = t.not_placed || {};
   noFareNote(cov, t);

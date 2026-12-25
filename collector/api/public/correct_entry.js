@@ -9,7 +9,7 @@
 
    The same two steps as every money form: Check first, which writes nothing
    and says what would happen, then Record. */
-import { el, esc, note, loading } from './ui.js';
+import { el, esc, note, loading, dateStr } from './ui.js';
 import { submitEntry, recorders, defaultRecorder, recorderLabel, aed } from './deposit_core.js';
 
 /** May this register line be corrected? An entry that counts, that nobody has
@@ -35,7 +35,7 @@ export function correctForm(host, line, { onSaved, onClose } = {}) {
     return w;
   };
   form.append(el('p', 'cap', `Entry ${esc(String(line.entry_id))}: ${esc(line.detail || 'entry')} of `
-    + `${esc(aed(Math.abs(Number(line.amount))) || '')} on ${esc(String(line.on || '').slice(0, 10))}. `
+    + `${esc(aed(Math.abs(Number(line.amount))) || '')} on ${esc(dateStr(line.on))}. `
     + 'Both entries stay on record.'));
   let by = defaultRecorder();
   const whoW = field('Recorded by');

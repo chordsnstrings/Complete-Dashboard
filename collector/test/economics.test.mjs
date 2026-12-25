@@ -65,8 +65,8 @@ await db.query(
   [IDLE_PLATE]);
 
 const WIN = 'from=2026-08-01&to=2026-08-31';
-const A = await get(`/api/economics/assets?${WIN}`);
-const D = await get(`/api/economics/drivers?${WIN}`);
+const A = await get(`/api/economics/assets?${WIN}&basis=mixed`);
+const D = await get(`/api/economics/drivers?${WIN}&basis=mixed`);
 
 /* ── shape ─────────────────────────────────────────────────────────────── */
 check('the asset ledger answers an object with rows', A && Array.isArray(A.rows), typeof A);
@@ -145,7 +145,7 @@ check('the chosen payout figure never exceeds what was attributed',
   Number(A.totals.payouts || 0) <= placed + 0.05,
   `${A.totals.payouts} vs ${placed}`);
 check('a fleet filter withholds the unplaced figure with its reason', await (async () => {
-  const f = await get(`/api/economics/assets?${WIN}&fleet=ecosine`);
+  const f = await get(`/api/economics/assets?${WIN}&fleet=ecosine&basis=mixed`);
   return f.totals.unplaced_payouts === null && !!f.totals.unplaced_note;
 })());
 
@@ -196,13 +196,13 @@ check('the people ledger states how many hourly rates it could compute',
 check('the coverage block names the first day money exists',
   A.coverage.first_payout_day === null || /^\d{4}-\d{2}-\d{2}$/.test(A.coverage.first_payout_day),
   String(A.coverage.first_payout_day));
-const wide = await get('/api/economics/assets?from=2025-01-01&to=2026-08-31');
+const wide = await get('/api/economics/assets?from=2025-01-01&to=2026-08-31&basis=mixed');
 check('and counts the bookings inside a wide window that no money can reach',
   typeof wide.coverage.unpayable_bookings === 'number');
 check('a wide window still returns rows', wide.rows.length > 0);
 
 /* ── filters reach both endpoints ───────────────────────────────────────── */
-const uberOnly = await get(`/api/economics/assets?${WIN}&platform=uber`);
+const uberOnly = await get(`/api/economics/assets?${WIN}&platform=uber&basis=mixed`);
 check('a platform filter narrows the asset ledger',
   uberOnly.rows.every((r) => !r.money_platforms.length
     || r.money_platforms.every((p) => p === 'uber')),
@@ -231,7 +231,7 @@ check('a platform filter narrows the asset ledger',
   check('under a platform chip no CABMAN movement is added',
     uberOnly.rows.every((r) => !r.cab_days_moved), uberOnly.rows.filter((r) => r.cab_days_moved).map((r) => r.plate).join(', '));
 }
-const oneFleet = await get(`/api/economics/drivers?${WIN}&fleet=ecosine`);
+const oneFleet = await get(`/api/economics/drivers?${WIN}&fleet=ecosine&basis=mixed`);
 check('a fleet filter narrows the people ledger', Array.isArray(oneFleet.rows));
 
 /* ── rows are ranked, because the page is a ranking ─────────────────────── */
@@ -255,7 +255,7 @@ check('people arrive ranked by money',
    The union is the fix, and this is the assertion that catches the sum. */
 {
   const w = { from: '2026-08-19', to: '2026-08-25' };
-  const r = await get(`/api/economics/drivers?from=${w.from}&to=${w.to}`);
+  const r = await get(`/api/economics/drivers?from=${w.from}&to=${w.to}&basis=mixed`);
   const rows = r.rows || [];
   const over = rows.filter((x) => (x.days_worked || 0) > (x.window_days || 7));
   check('nobody works more days than the window holds',
@@ -356,8 +356,8 @@ check('people arrive ranked by money',
 
   /* And the fold must not resurrect plates the window, the fleet filter and
      the vehicle register have all excluded. */
-  const egari = await get(`/api/economics/assets?${WIN}&fleet=egari`);
-  const both = await get(`/api/economics/assets?${WIN}`);
+  const egari = await get(`/api/economics/assets?${WIN}&fleet=egari&basis=mixed`);
+  const both = await get(`/api/economics/assets?${WIN}&basis=mixed`);
   check('the all-time fold does not add plates the filter excluded',
     egari.rows.length <= both.rows.length,
     `${egari.rows.length} filtered vs ${both.rows.length} unfiltered`);
@@ -421,8 +421,8 @@ await rebuildCustody({ from: '2026-08-01', to: '2026-08-31', db: part });
 
 const partApi = await mountAll(part);
 const pget = async (u) => (await partApi.get(u)).body;
-const pA = await pget(`/api/economics/assets?${WIN}`);
-const pD = await pget(`/api/economics/drivers?${WIN}`);
+const pA = await pget(`/api/economics/assets?${WIN}&basis=mixed`);
+const pD = await pget(`/api/economics/drivers?${WIN}&basis=mixed`);
 const uber = (pA.by_platform || []).find((c) => c.platform === 'uber');
 
 /* The denominator itself, named on the row: seven days worked, not thirty-one.
@@ -526,8 +526,8 @@ for (const day of ['05', '06', '07']) {
 await rebuildCustody({ from: '2026-08-01', to: '2026-08-31', db: fl });
 const flApi = await mountAll(fl);
 const fget = async (u) => (await flApi.get(u)).body;
-const allF = await fget(`/api/economics/assets?${WIN}`);
-const egF = await fget(`/api/economics/assets?${WIN}&fleet=egari`);
+const allF = await fget(`/api/economics/assets?${WIN}&basis=mixed`);
+const egF = await fget(`/api/economics/assets?${WIN}&fleet=egari&basis=mixed`);
 const plates = (r) => (r.rows || []).map((x) => x.plate).sort();
 
 /* A precondition rather than an assertion about the fix — it passes either
