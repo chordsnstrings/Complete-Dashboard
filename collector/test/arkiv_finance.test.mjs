@@ -226,7 +226,8 @@ if (want('payouts')) {
     check('one chart, with every payout date', await page.evaluate(() => document.querySelectorAll('#view .chartscroll svg').length) === 1);
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const missing = (R.unchecked || []).reduce((a, u) => a + (+u.count || 0), 0);
-    check('† the bank statement, what cannot be checked, and the statement days not collected', ab['Bank statement']?.fig === 'Not read' && / of /.test(ab['Settlements that cannot be checked']?.fig || '')
+    /* Since Stage 9 a statement can be loaded (mockapi.mjs has one): the line says how many settlements the bank has, and "Not read" only where none is. */
+    check('† what the bank has, what cannot be checked, and the statement days not collected', /^\d+ of \d+$/.test(ab['Settlements the bank has']?.fig || '') && !ab['Bank statement'] && / of /.test(ab['Settlements that cannot be checked']?.fig || '')
       && ab['Uber statement days not collected']?.fig === String(missing), JSON.stringify(ab));
     await ctx.close();
   }
