@@ -7342,8 +7342,8 @@ app.get('/api/finance/payouts/reconcile', (_, r) => {
         + 'where every row carries its own date — so within these dates no transfer can have '
         + 'been missed, on any weekday.',
     },
-    note: 'Each row is one transfer that reached the bank, beside our own figure for the week '
-      + 'that transfer settles. delta is the wire MINUS our figure.',
+    note: 'Each row is one settlement a platform reports, beside Uber’s payout report for the week '
+      + 'it settles. No bank statement is read. delta is the settlement MINUS the payout report.',
   });
 });
 

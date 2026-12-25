@@ -1218,13 +1218,16 @@ export function payoutRoutes(app, { q, wrap, range, uber = LIVE_UBER }) {
             + 'date found so far is a Monday, which is why the walk asks Mondays first — and '
             + 'why the walk cannot itself be the thing that proves a Thursday was clear.',
       },
-      note: 'Each row is one transfer that reached the bank, beside our own figure for the '
-        + 'week that transfer settles — sum(driver_payout_day.earnings), which is what Bank '
-        + 'reconciliation calls "bank payout". delta is the wire MINUS our figure, so a '
-        + 'positive delta means more money arrived than our register accounts for. On the one '
-        + 'week where both sides are known, Ecosine 7–13 Sep 2026: ours 110,962.09, wire '
+      /* This note was the last sentence to say a transfer "reached the bank":
+         no bank statement is read. And the figure beside it is Uber's own
+         payout report added up by driver, not a figure of ours (2026-12-25). */
+      note: 'Each row is one settlement a platform reports, beside Uber’s payout report for '
+        + 'the week it settles, added up by driver. No bank statement is read, so this is not '
+        + 'a check that the money arrived. delta is the settlement MINUS the payout report, so a '
+        + 'positive delta means Uber settled more than its report accounts for. For '
+        + 'Ecosine, 7–13 Sep 2026: report 110,962.09, settlement '
         + '111,179.66 paid on Monday 14 Sep, delta +217.57 — 0.20%. balance_delta puts the '
-        + 'wire against the opening balance of the day it left on; over three measured Ecosine '
+        + 'settlement against the opening balance of the day it left on; over three measured Ecosine '
         + 'Mondays that was +18.68, 0.00 and -100.26, so it is a difference to look at and not '
         + 'a check that should come out at zero. Where a provider states no period there is no '
         + 'comparison and the row says so instead of showing a zero. unchecked names the days '

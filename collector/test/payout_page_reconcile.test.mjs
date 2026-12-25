@@ -89,7 +89,7 @@ const REC = {
       why: 'Uber publishes a one-day organisation statement for egari and no statement row is '
         + 'stored for these 3 days, so nobody has asked.' },
   ],
-  note: 'Each row is one transfer that reached the bank, beside our own figure for the week '
+  note: 'Each row is one settlement a platform reports, beside Uber’s payout report for the week '
     + 'that transfer settles. On the one week where both sides are known, Ecosine 7–13 Sep '
     + '2026: ours 110,962.09, wire 111,179.66 paid on Monday 14 Sep, delta +217.57 — 0.20%.',
 };
