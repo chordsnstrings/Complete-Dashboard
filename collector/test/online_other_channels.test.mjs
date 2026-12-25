@@ -171,7 +171,8 @@ check('and "drove" counts every channel, not only Uber',
    people on the strength of a hotel job. A subtitle is a claim like any other
    figure on the screen. */
 {
-  const app = readFileSync('api/public/app.js', 'utf8');
+  /* The menu has a file of its own since 2026-12-25, read by both shells. */
+  const app = readFileSync('api/public/menu.js', 'utf8');
   const sub = (app.match(/id: 'online-time'[^}]*?sub: '([^']+)'/) || [])[1] || '';
   check('the view description says the page reads more than Uber',
     /Where Uber has no online time, a booking before it counts/.test(sub), sub);

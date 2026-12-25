@@ -389,8 +389,10 @@ export async function getJson(path) {
 /* ── sending a change ─────────────────────────────────────────────────── */
 export async function post(path, body = {}, { method = 'POST', retry = true } = {}) {
   /* sendOnce: a dropped connection is said in words, and the same change sent
-     again is never written twice (./data.js). */
-  const r = await sendOnce(path, {
+     again is never written twice (./data.js). Signing in is not a record: it
+     goes as it always did, with its own words for a server out of reach, and
+     no answer of it is kept for a second send. */
+  const r = await (path.startsWith('/api/auth/') ? fetch : sendOnce)(path, {
     method, credentials: 'same-origin', cache: 'no-store',
     headers: { 'content-type': 'application/json', ...csrfHeaders() },
     body: JSON.stringify(body ?? {}),

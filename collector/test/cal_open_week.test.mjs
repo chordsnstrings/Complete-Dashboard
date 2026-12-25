@@ -160,8 +160,10 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
   const daySrc = readFileSync(new URL('../api/public/day.js', import.meta.url), 'utf8');
   const revSrc = readFileSync(new URL('../api/public/revenue.js', import.meta.url), 'utf8');
   check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
-  check('the phone overview\u2019s Net earnings parts name accounted_derived (the desktop has since CAL-R4)',
-    /n\(k\.accounted_derived\)\s*\?/.test(readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8')));
+  /* The phone left it the same day (Stage 6): its screens read Net Revenue from
+     the Income Statement and have no accounted parts to name. */
+  const phoneSrc = readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+  check('the phone has no accounted parts to name: it reads Net Revenue', !/k\.accounted/.test(phoneSrc) && /\/api\/finance\/income-statement/.test(phoneSrc));
   /* The Revenue page left the mixed basis on 2026-12-25: it reads Net Revenue
      from the Income Statement, so it has no accounted parts to name. */
   check('the revenue page has no accounted parts to name: it reads Net Revenue', !/accounted/.test(revSrc.replace(/\/\*[^]*?\*\//g, '')) && /\/api\/finance\/income-statement/.test(revSrc));

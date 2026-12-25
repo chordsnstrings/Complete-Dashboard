@@ -13510,6 +13510,16 @@ These belong with "Traps that have cost time more than once".
 - **A correlated subquery over a CTE is run once a row.** `/api/economics/drivers` took 24.9 s on a year of made-up trips
   (324,870 trips, 1,429 accounts) because its platform list was one; grouped once and joined it takes 4.7 s.
 
+### Traps found while building the phone (2026-12-25)
+
+- **A page can fit the screen and still be crushed.** Two parts of the phone shared the class `.m-day`; Today's tiles stood
+  30 px wide, one letter a line, while the checks of width, text size and tap size all passed. A picture showed it.
+  `test/phone_menu.test.mjs` now measures how wide a figure is, not only how wide the page is.
+- **A first visit to the phone reloads itself once**, when its service worker takes control (`m/app.js`). A browser test that
+  reads the page during it fails with "Execution context was destroyed": open the context with `serviceWorkers: 'block'`.
+- **A second tap is a second record unless the server knows it is the same one.** A form sends through `sendOnce()`
+  (`api/public/data.js`), which gives each press one id; `api/once_only.js` answers a repeat with the first answer.
+
 ### Traps found while joining stages 2 to 4 (2026-12-25)
 
 - **A suite that CI allows to fail hides real defects.** `access_pages` had 6 to 8 failures for days, put down to the

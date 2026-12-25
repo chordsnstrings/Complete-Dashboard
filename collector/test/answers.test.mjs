@@ -714,7 +714,7 @@ const HOOKS = { 'overview.js': ['overview'], 'vehicles.js': ['vehicles'], 'unaut
   'identity.js': ['identity'], 'sameperson.js': ['same-person'], 'analyst.js': ['analyst'], 'targetpage.js': ['target'], 'lowperf.js': ['low-performers'],
   'topearners.js': ['top-performers'], 'performance.js': ['performance'], 'drivercategory.js': ['driver-category'],
   'cancellations.js': ['cancellations'], 'roster.js': ['roster'], 'retention.js': ['retention'], 'revenue.js': ['revenue'], 'hrroster.js': ['hr-roster'], 'messages.js': ['messages'] };
-HOOKS['app.js'].push('compliance');
+HOOKS['papersdue.js'] = ['compliance'];   // Papers due left app.js on 2026-12-25, so the phone's frame can draw it
 for (const [file, keys] of Object.entries(HOOKS)) {
   const s = src(file);
   for (const k of keys) check(`${file} calls the hook for '${k}'`, s.includes(`answer(root, '${k}'`) || s.includes(`answer(outer, '${k}'`));
@@ -751,10 +751,10 @@ const driverJs = src('drivers.js');
 check('drivers.js hands the rule the pair backlog only as a COUNTED number (null until /api/same-person answers one), and redraws on any count',
   /let pairs = null;/.test(driverJs) && /pendingPairs: pairs,/.test(driverJs)
     && /c\.pending == null \|\| !Number\.isFinite\(Number\(c\.pending\)\)\) return;\s*pairs = Number\(c\.pending\); say\(\);/.test(driverJs));
-check('V.compliance keeps each call’s failure and hands it to the rule (vErr, dErr)',
-  /api\('\/api\/compliance\/vehicles'\)\.catch\(\(e\) => \(\{ rows: \[\], totals: \{\}, _err: e \}\)\)/.test(appjs)
-    && /api\('\/api\/compliance\/drivers'\)\.catch\(\(e\) => \(\{ drivers: \[\], totals: \{\}, _err: e \}\)\)/.test(appjs)
-    && /vErr: vehPage\._err \|\| null, dErr: drvPage\._err \|\| null/.test(appjs));
+check('papersdue.js keeps each call’s failure and hands it to the rule (vErr, dErr)',
+  /api\('\/api\/compliance\/vehicles'\)\.catch\(\(e\) => \(\{ rows: \[\], totals: \{\}, _err: e \}\)\)/.test(src('papersdue.js'))
+    && /api\('\/api\/compliance\/drivers'\)\.catch\(\(e\) => \(\{ drivers: \[\], totals: \{\}, _err: e \}\)\)/.test(src('papersdue.js'))
+    && /vErr: vehPage\._err \|\| null, dErr: drvPage\._err \|\| null/.test(src('papersdue.js')));
 const ark = src('arkiv.css');
 check('arkiv.css styles the box under the skin only', /:root\[data-skin="arkiv"\] #pageAnswer\{/.test(ark) && !/^#pageAnswer|^\.ans-/m.test(ark));
 

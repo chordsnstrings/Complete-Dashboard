@@ -80,7 +80,8 @@ const days = handlers.find((h) => h.route === '/api/map/days');
 check('/api/map/days still reports total, shown and truncated on every row',
   days && /total: t\?\.n/.test(days.body) && /truncated:/.test(days.body));
 
-const app = readFileSync('api/public/app.js', 'utf8');
+/* The map page and its day picker left app.js for fleetmap.js on 2026-12-25. */
+const app = readFileSync('api/public/app.js', 'utf8') + readFileSync('api/public/fleetmap.js', 'utf8');
 check('and the day picker now READS them — the API disclosed this all along '
   + 'and the page that renders it did not',
   /rows\[0\]\?\.truncated/.test(app),

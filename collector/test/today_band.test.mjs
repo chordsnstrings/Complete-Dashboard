@@ -96,11 +96,16 @@ check('…and an estimate can never be printed as a measurement',
   /export const tripValue/.test(mod) && /estimated: true/.test(mod)
   && /estimated \\u00b7/.test(mod),
   'the word estimated stays with it (the rounding went on 2026-12-25: the same estimate read AED 32,040 in the strip and AED 32,038.75 on the page)');
-check('…and both shells mark it from that one flag: the phone with ≈, the strip with the word',
-  /tv\.estimated \? `\\u2248/.test(phone) && /tv\.estimated \? 'Gross Revenue \(est\.\)' : 'Gross Revenue'/.test(app));
+/* The phone's Today was rebuilt on 2026-12-25 (Stage 6): the day's Gross and
+   Net Revenue against the target, in the desktop strip's own words, in place of
+   the "Today so far" card and its mixed "Net earnings". test/phone_figures
+   holds the figures of the two equal; what is read here is that the rules this
+   file was written for still stand in the new code. */
+check('…and both shells mark it from that one flag, with the same word',
+  /const est = R \? R\.estimate : tv\.estimated;/.test(phone) && /est \? `\$\{T\.GROSS_REVENUE\} \(est\.\)` : T\.GROSS_REVENUE/.test(phone) && /tv\.estimated \? 'Gross Revenue \(est\.\)' : 'Gross Revenue'/.test(app));
 check('a channel with no settled day behind it is named, not valued at another channel\u2019s price',
   /unrated: num\(h\.unrated_bookings\)/.test(mod)
-  && /not in the estimate at all/.test(phone),
+  && /now\?\.unrated \?/.test(phone) && /not in the estimate\./.test(phone),
   'absent with a reason, and the reason has to be the true one');
 /* A stale module is a real state, not a hypothetical: on 2026-09-06 a phone
    rendered a new m/screens.js against a cached today.js with no `money` field
@@ -109,8 +114,8 @@ check('a channel with no settled day behind it is named, not valued at another c
 check('the module reports whether the server answered at all, not just the value',
   /moneyAnswered: h\.accounted !== undefined/.test(mod),
   'a missing field and a nil figure are different facts');
-check('…and the phone says the true one for each',
-  /moneyAnswered/.test(phone) && /did not load/.test(phone));
+check('…and the phone never says nothing was booked when nothing answered',
+  /if \(!R && !P && now\?\.bookings == null\) \{[\s\S]{0,90}Today could not be read just now/.test(phone));
 /* And the header that made it possible. A module served
    stale-while-revalidate is USED stale, so two modules of one program drift
    apart for as long as the window allows — seven days, as shipped. */
@@ -120,26 +125,25 @@ check('code revalidates before use, so the module graph cannot run mixed version
 
 /* The strip's money is Gross and Net Revenue since 2026-12-25 (MASTER-PLAN
    stage 1): Net is the Gross beside it times the share the Income Statement says the
-   fleet kept over 14 settled days (keptShare; proved in arkiv_today). The phone's Today keeps the platform payouts
-   figure, under its own name, until its own stage (RD6). */
+   fleet kept over 14 settled days (keptShare; proved in arkiv_today). The phone's Today does the same sum with the same
+   function since its own stage. */
 check('the strip prints Net Revenue from the Income Statement, marked as an estimate',
   /finance\/income-statement/.test(mod) && /netEstimate\(tv\.amount, kept\)/.test(app) && /fact\('Net Revenue \(est\.\)'/.test(app) && !/net earnings/.test(app.slice(app.indexOf('async function todayNow('), app.indexOf('async function freshness('))));
-check('…and the phone its payouts figure, from the shared module', /label: 'Net earnings'/.test(phone));
+check('…and the phone the same figure, from the same function', /net: netEstimate\(gross, kept\)/.test(phone) && !/label: 'Net earnings'/.test(phone));
 /* The builder no longer takes the caller's fmt (2026-09-23): the halves are
    money, printed to the fils through ui.js fils(), and fmt() drops decimals. */
-check('and it names the halves rather than printing a bare total',
-  /moneyHalves\(now\)/.test(phone)
-  && /export const moneyHalves = \(t\) =>/.test(mod) && /\$\{fils\(t\.moneyStatements\)\}/.test(mod),
+check('and the words of its halves have one builder',
+  /export const moneyHalves = \(t\) =>/.test(mod) && /\$\{fils\(t\.moneyStatements\)\}/.test(mod),
   'one builder, so a second caller cannot compose the caption differently');
 /* Absent, never zero — the same rule the rest of this card is built on. Before
    any channel has been credited today the tile is a sentence, not AED 0. */
-check('an uncredited day says so rather than printing nought',
-  /no channel has been credited yet today/.test(phone));
+check('a day with no Net Revenue says why rather than printing nought',
+  /na: x\.net == null \? \(x\.gross == null \? 'needs Gross Revenue first' : kept\?\.why/.test(phone));
 check('and it carries the count those fares cover',
   /priced: num\(h\.priced\)/.test(mod),
   'a fare total over an unstated number of bookings is the figure this product spent a month removing');
 check('the fleet-wide caveat is stated, because /api/day takes no filters',
-  /both fleets, every channel/.test(phone) && /does not follow the filters above it/.test(app),
+  /, both fleets\./.test(phone) && /does not follow the filters above it/.test(app),
   'a band that claimed to honour the channel chips would be lying about a figure it cannot filter');
 
 console.log('\nabsent, never zero');
@@ -151,9 +155,9 @@ check('and the lede says so, with the minute it is speaking at',
   /Nothing collected yet today, as of \$\{t\.asOf\} Dubai/.test(mod),
   'a row of noughts at 06:00 reads as a dead fleet');
 check('both shells branch on it rather than printing the figures anyway',
-  /if \(t\.started\)/.test(app) && /if \(now\.started\)/.test(phone));
+  /if \(t\.started\)/.test(app) && /&& !now\?\.started\) \{/.test(phone));
 check('…and the phone still names the cars, which are reporting either way',
-  /tracked vehicles are reporting a position/.test(phone),
+  /with a tracker\} are reporting\.|with a tracker are reporting\./.test(phone),
   'a fleet with no trips yet at 06:00 still has vehicles on the road');
 
 console.log('\none module, both shells');
@@ -161,7 +165,7 @@ console.log('\none module, both shells');
 check('the desktop imports the shared shape rather than building its own',
   /import \{ todayLive,.*\} from '\.\/today\.js'/.test(app));
 check('and so does the phone',
-  /import \{ todayLive, todayLede.*\} from '\.\.\/today\.js'/.test(phone),
+  /import \{[^}]*\btodayLive\b[^}]*\} from '\.\.\/today\.js'/.test(phone),
   'a rule kept in one shell is a rule the other shell will contradict');
 check('the clock is Dubai’s on both, from tz.js',
   /dubaiClock\(\)\.hhmm/.test(mod) && /import \{ dubaiDay, dubaiClock \}/.test(mod));
@@ -177,11 +181,11 @@ check('and is painted on every render, beside freshness and the auth banner',
 check('it starts hidden, so a failed fetch shows nothing rather than an empty box',
   /id="todayNow" class="todaynow" hidden/.test(html) && /host\.hidden = true/.test(app));
 check('the phone puts it FIRST on the tab that is named after it',
-  phone.indexOf("card('Today so far'") > 0
-  && phone.indexOf("card('Today so far'") < phone.indexOf("lede(deck, {"),
+  phone.indexOf('deck.append(dayHost)') > 0
+  && phone.indexOf('deck.append(dayHost)') < phone.indexOf('await thisMonth('),
   'a Today tab that leads with the month is answering a question nobody opened it to ask');
 check('and the tab’s subtitle no longer says only THIS MONTH',
-  /today: \['Today', `now, then \$\{WINDOW_NOTE\(\)\}`\]/.test(phone));
+  /today: \['Today', \(\) => `Now, then \$\{windowLabel\(\)/.test(phone));
 
 console.log('\nit is live, and there is one today per screen');
 
@@ -211,9 +215,8 @@ check('the reason lives in one place',
   && /separate payments report that Uber publishes hours after the ride/.test(mod) && /read every hour/.test(mod));
 check('the desktop hangs it off the band when the ratio is short',
   /lag \? `[^`]*are priced so far\. \$\{FARES_LAG\}` : null/.test(app));
-check('and the phone prints it, having no hover to put it in',
-  /if \(now\.priced != null && now\.bookings != null && now\.priced < now\.bookings\)/.test(phone)
-  && /FARES_LAG/.test(phone));
+check('and the phone prints it in one line, having no hover to put it in',
+  /x\.est \? 'Uber’s fares arrive hours after each ride, so today is part estimated\.'/.test(phone));
 
 console.log('\nand the window keeps its own rule');
 

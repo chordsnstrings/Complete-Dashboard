@@ -591,6 +591,25 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
   check('the phone’s reason for an unpriced booking is the desktop’s, from the one constant',
     /\$\{UBER_FARE_WHY\}, so the newest Uber bookings are priced only after it/.test(ovJs) && /\$\{UBER_FARE_WHY\}, so the newest Uber bookings are priced only after it/.test(scr));
   await p.close();
+  /* 06:00, and nothing booked yet: the target and no row of noughts. And no
+     answer at all is not "nothing booked". REVERSION: with the old one-line
+     test (no target AND nothing started) the first prints AED 0.00 of today's
+     target, and the second says no booking has landed. */
+  const dayText = async (fx) => { const q = await phonePage(browser, { skin: 'arkiv', fixture: fx }); await q.open('today');
+    const x = await q.page.evaluate(() => document.querySelector('.m-day').innerText.replace(/\s+/g, ' ')); await q.close(); return x; };
+  const hk = Object.keys(fixture.answers).find((x) => x.startsWith('/api/target/hours?'));
+  const put = (key, body) => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
+  const H0 = ans(hk), D0 = ans(dayKey);
+  const early = { ...fixture, answers: { ...fixture.answers,
+    [hk]: put(hk, { ...H0, revenue: { ...H0.revenue, done: 0 }, trips: { ...H0.trips, done: 0 } }),
+    [dayKey]: put(dayKey, { ...D0, headline: { ...D0.headline, trips: 0, bookings: 0, completed: 0, last_at: null } }) } };
+  const six = await dayText(early);
+  check('before the first booking the day says so, with its target, and no row of noughts',
+    /^No booking has landed yet today/.test(six) && six.includes(`Today’s target is ${aed(H0.revenue.target)} and ${f0(H0.trips.target)} trips.`) && !/AED 0\.00/.test(six), six.slice(0, 240));
+  const gone = { ...fixture, answers: { ...fixture.answers } };
+  delete gone.answers[hk]; delete gone.answers[dayKey];
+  const none = await dayText(gone);
+  check('and when nothing answered it says that, never that nothing was booked', /^Today could not be read just now/.test(none) && !/No booking/.test(none), none.slice(0, 200));
 }
 
 /* The deck's children as a list of names, for an order check: a section's

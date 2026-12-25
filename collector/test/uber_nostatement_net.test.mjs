@@ -215,7 +215,8 @@ check('every Net earnings / Accounted sub-line takes the word from inFaresWord, 
   /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
-  [daySrc, carSrc, mSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(appSrc) && !bare.test(revSrc)
+  /* The phone left it on 2026-12-25 the same way: Net Revenue, no halves. */
+  [daySrc, carSrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(mSrc) && !bare.test(appSrc) && !bare.test(revSrc)
     && /* one car page since the Classic twin went, 2026-12-25 */ (carSrc.match(/\$\{inFaresWord\(k\)\}/g) || []).length === 1
     /* Two clauses here read #finance's mixed-basis headline and its Fares tile
        ("… is metered fares from Uber …"). That headline went on 2026-12-25:

@@ -276,13 +276,13 @@ export async function renderReconcile(root, month) {
 
   /* ── 03 the picture of it: only months with both sides ───────────── */
   const drawn = d.rows.filter((r) => r.bank_covered != null && r.expected_covered != null);
-  const p3 = panel(`Expected and paid, ${unit} by ${unit}`, `Bars are the ${T.PAYOUT_REPORT}; the line is the ${T.EXPECTED_PAYOUT} for the same driver-days.`, 'recon-pair');
+  const p3 = panel(`Expected and paid, ${unit} by ${unit}`, `Bars are the ${T.PAYOUT_REPORT}; the line is the ${T.EXPECTED_PAYOUT} for the same driver-days. In AED.`, 'recon-pair');
   host.append(p3.panel);
   if (!drawn.length) empty(p3.body, `No ${unit} here has both sides.`);
   else {
     gapBars(p3.body, drawn.map((r) => ({ x: `${labelOf(r, month)}${statusOf(r).checked ? '' : ' †'}`, bank: r.bank_covered, expected: r.expected_covered, open: !statusOf(r).checked })),
       { x: 'x', y: 'bank', label: 'paid', color: one ? `--c-${String(one).toLowerCase()}` : '--ink', bucketNoun: `${unit}s`, inProgress: false, secondary: 'expected', secondaryLabel: 'expected',
-        hatchIf: (r) => r.open, secondaryLine: { color: '--grey', label: 'expected' }, valueFmt: (x) => money(x), axisFmt: (x) => `AED ${fmt(x)}` });
+        hatchIf: (r) => r.open, secondaryLine: { color: '--grey', label: 'expected' }, valueFmt: (x) => money(x), axisFmt: (x) => fmt(x) });
     const marked = drawn.filter((r) => !statusOf(r).checked);
     p3.body.append(el('div', 'legend', legendHtml([['lg-ink', T.PAYOUT_REPORT], ['lg-grey', T.EXPECTED_PAYOUT],
       ...(marked.length ? [['lg-hatch', `† not checkable: ${[...new Set(marked.map((r) => (statusOf(r).key === 'open' ? 'still open' : 'part of the statement is missing')))].join(', or ')}`]] : [])])));

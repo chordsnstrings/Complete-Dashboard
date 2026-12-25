@@ -88,7 +88,7 @@ const OWN_TITLE = {
   credentials: ['Paste a credential', () => 'Tested before it is stored'],
 };
 const OWN_SUB = {
-  deposits: 'One driver, one amount', 'online-time': 'Who to call', payouts: 'As the platforms report them',
+  deposits: 'One driver, one amount', 'online-time': 'Who to call', payouts: 'Platform reports',
   charging: 'Yesterday and today', 'low-performers': 'Each driver against their own target',
   live: 'Positions now', sources: 'Is each source still collecting',
 };
@@ -237,9 +237,18 @@ function drawDay(host, { h, now, kept, why }) {
   const x = dayHead(h, now, kept);
   const { R, P } = x;
   const today = dayMonth(new Date(), { weekday: true });
-  if (!R && !P && !now?.started) {
+  /* Nothing answered is not nothing booked (the live strip still answers with
+     its cars when its bookings did not come). */
+  if (!R && !P && now?.bookings == null) {
+    lede(host, { claim: 'Today could not be read just now', sub: `${today}, ${x.clock} Dubai. It is asked again every minute.${why ? ` ${why}` : ''}`, tone: 'warn' });
+    return;
+  }
+  /* Before the first booking there is no figure to show, only the target: a
+     row of noughts at 06:00 reads as a dead fleet. */
+  if (!(R?.done > 0) && !(P?.done > 0) && !now?.started) {
+    const aim = [R ? money(R.target) : null, P ? countOf(P.target, 'trip') : null].filter(Boolean).join(' and ');
     lede(host, { claim: 'No booking has landed yet today',
-      sub: `${today}, ${x.clock} Dubai, on any channel.${now?.tracked ? ` ${fmt(now.fresh ?? 0)} of ${countOf(now.tracked, 'car')} with a tracker are reporting.` : ''}` });
+      sub: `${today}, ${x.clock} Dubai, on any channel.${aim ? ` Today’s target is ${aim}.` : ''}${now?.tracked ? ` ${fmt(now.fresh ?? 0)} of ${countOf(now.tracked, 'car')} with a tracker are reporting.` : ''}` });
     if (why) host.append(el('p', 'tg-absent', esc(`Today’s target could not be read: ${why}`)));
     return;
   }
@@ -1120,7 +1129,7 @@ async function unauthorized(deck, ctx) {
       /* With its provider: a ride two providers saw is two rows here. */
       sub: `${custodyText(r)}${r.started_at ? ` · ${dayStr(r.started_at)}` : ''} · ${seenBy(r).text}`,
       value: r.distance_km != null ? `${n(r.distance_km)}` : '',
-      note: r.distance_km != null ? 'km' : '',
+      note: r.distance_km != null ? 'km' : '', wrap: true,
       to: href('vehicle', r.plate),
     })));
     /* The provider's mark: CABMAN DT, or FMS (its live seat count and its
