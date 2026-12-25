@@ -18,7 +18,9 @@
      salik_routes.js and cost_routes.js, `paid` and `taken` out → tolls that
        move under an approved run
      salik_routes.js, the doubtful let back into `by` → a crossing on two rows
-     pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody */
+     pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody
+     engine.js, `ran` set to null                     → AED 806 to come off a
+       man whose run took 100 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -190,6 +192,10 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
   const st = await get(`/api/finance/income-statement?from=${M}&to=${E}`); const sl = st.cost_of_revenue.lines.find((l) => l.key === 'salik_paid');
   check('the Income Statement\u2019s Salik is the cost less what drivers were charged', close(sl.value, -(130 - 32 - 6)) && close(sl.charged_to_drivers, 38) && close(sl.before_charge, -130), sl);
   const pl = st.cost_of_revenue.lines.find((l) => l.key === 'driver_pay'); check('and its Driver pay is the salary lines', close(pl.value, -(5656.08 + x2.pay + 3500 + 500)), pl);
+  /* Worked out again until the 15th, now that his run is approved. */
+  await writeEstimate({ q, netSplit: makeNetSplit({ q, F, W }), month: M, today }); const two2 = of(await run(), 2);
+  const own = (await get(`/api/pay/driver?person=2&month=${M}`)).result; const mine = (await get(`/api/pay/driver?person=1&month=${M}`)).result;
+  check('Driver pay says what the run transferred, and a limit that was answered is not asked again', close(own.transfer, two2.transfer) && close(own.transfer, own.pay - 100) && !own.breaches.length && close(mine.transfer, 4824.08), [own.transfer, two2.transfer, own.breaches, mine.transfer]);
   const s = await get(`/api/salik?month=${M}`); check('the Salik page says the same after the run as before it', close(s.charged, 38) && close(s.cost, s.refunded + s.charged + s.left), s);
   check('a crossing of a man already charged is not moved', /already charged/.test((await save('/api/salik/decide', { ids: [two], bearer: 'company', why: 'No, ours' })).body.detail));
   check('nor is the statement taken away under it', /pay run took tolls/.test((await save('/api/costs/salik/withdraw', { id: Number(imp.id), why: 'wrong file' })).body.detail));

@@ -50,11 +50,15 @@ export async function renderPayRun(root) {
   ]);
   monthPick(root, d, 'pay-run');
   const s = panel('Where the run is', null, 'run-steps'); root.append(s.panel); s.body.append(steps(d, run, stop.length));
-  if (run.state === 'waiting') approve(s.body, d, run, d.trial ? 0 : by('ready').length, redraw);
+  /* One stopped by a limit holds the approval of everybody: the server refuses
+     it. The panel said "They hold nobody else up" and the button was offered. */
+  if (run.state === 'waiting') approve(s.body, d, run, d.trial || stop.length ? 0 : by('ready').length, redraw);
+  if (run.state === 'waiting' && !d.trial && stop.length) { const n = note(`Decide the ${countOf(stop.length, 'driver')} stopped by a limit first: say how much comes off, or leave ${stop.length === 1 ? 'him' : 'them'} out. Then the ready ones can be approved.`); n.dataset.fx = 'keep'; s.body.append(n); }
+
   if (run.state === 'approved') payAll(s.body, run, redraw);
 
   if (wait.length || stop.length) {
-    const p = panel('Waiting or stopped', 'They hold nobody else up. A driver left here comes in the next run of the month.', 'run-waiting'); root.append(p.panel);
+    const p = panel('Waiting or stopped', [stop.length ? 'Nobody can be approved until the stopped ones are decided.' : null, wait.length ? 'The ones who wait hold nobody up: they come in the next run of the month.' : null].filter(Boolean).join(' '), 'run-waiting'); root.append(p.panel);
     const rows = [...stop, ...wait]; const tb = tableFrom(rows, [
       { label: 'Driver', key: 'name', render: (x) => payLink(x, d.month) },
       { label: 'Why', key: 'why', render: (x) => `<span data-fx="keep">${(x.state === 'stopped' ? x.breaches : x.waits).map((w) => esc(cap1(w.text))).join('<br>')}</span>` },

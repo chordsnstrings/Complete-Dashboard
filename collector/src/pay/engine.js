@@ -246,14 +246,21 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   const owed = (f.deductions || []).filter((d) => d.left > 0);
   const adv = f.advance && f.advance.left > 0 && f.advance.a_month != null ? Math.min(f.advance.left, f.advance.a_month) : 0;
   const asked = takeOff({ tolls: charged, advance: adv, deductions: owed });
-  out.take_off = take == null ? asked : takeOff({ tolls: charged, advance: adv, deductions: owed, take });
+  /* His run of this month is approved: what it took is what came off, and a
+     limit a named person has answered is not asked again. Driver pay said
+     "AED 2,600 would come off, the limit is 50%" and AED −600.00 to transfer
+     beside a run that had taken 500 and paid him 1,500 (2026-12-26). */
+  const ran = f.ran || null; let room = ran?.deductions || 0;
+  out.take_off = ran ? takeOff({ tolls: ran.decided ? Math.min(charged, ran.tolls) : charged, advance: Math.min(adv, ran.advance), deductions: owed.map((d) => { const left = Math.min(d.left, room); room -= left; return { ...d, left }; }) })
+    : take == null ? asked : takeOff({ tolls: charged, advance: adv, deductions: owed, take });
+  if (out.take_off.tolls !== charged) { const l = lines.find((x) => x.key === 'tolls'); if (l) l.amount = -out.take_off.tolls; }
   for (const d of out.take_off.deductions) line('deduction', `Less ${d.label.toLowerCase()}`, -d.take, 'final', d.note || null, { entry: d.id });
   if (f.advance?.left > 0) {
     line('advance', 'Less advance he agreed to pay back', out.take_off.advance ? -out.take_off.advance : 0, 'final',
       f.advance.a_month == null ? `He was advanced ${aed(f.advance.left)}. Nothing is agreed, so nothing comes off` : `${aed(f.advance.left)} was still to pay back`);
   }
   if (out.pay != null) {
-    out.breaches = overLimits(limits, { pay: out.pay, month, tolls: out.take_off.tolls, advance: out.take_off.advance, deductions: out.take_off.deductions });
+    out.breaches = ran ? [] : overLimits(limits, { pay: out.pay, month, tolls: out.take_off.tolls, advance: out.take_off.advance, deductions: out.take_off.deductions });
     /* What an earlier run took for a fine or damage that was undone since. It
        is his money, so it goes back whole and no limit applies to it. */
     out.given_back = f.given_back || 0; out.given_back_trips = f.given_back_trips || 0;

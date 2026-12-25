@@ -192,7 +192,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
      approved its fine stood as already taken, by the very run being looked at:
      Driver pay then showed AED 832 more to transfer than the run had paid. */
   const OWN = `EXISTS (SELECT 1 FROM pay_run_person o JOIN pay_run ro ON ro.id = o.run_id WHERE ro.month = $2::date AND l.source_ref = 'pay_run:' || o.run_id || ':' || o.id)`;
-  const [split, cats, names, sessions, unlinked, linked, ledger, takes, terms, absences, rec, recBy, found, carry, fees, walletDays, cover, fromPay, makes, filed, spine, links] = await Promise.all([
+  const [split, cats, names, sessions, unlinked, linked, ledger, takes, terms, absences, rec, recBy, found, carry, fees, walletDays, cover, fromPay, makes, filed, ran, spine, links] = await Promise.all([
     netSplit([month, to, null, null]),
     q(`SELECT person_id::text AS person_id, category, subcategory, ${D('effective_from')} AS effective_from, ${D('new_since')} AS new_since, ${D('last_working_day')} AS last_working_day,
          row_number() OVER (ORDER BY set_at, id)::int AS set_order FROM driver_category_change WHERE effective_from <= $1::date`, [to]),
@@ -231,6 +231,10 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     q(`SELECT a.fleet_id || '|' || ${D('a.day')} AS k FROM platform_account_day a WHERE a.platform = 'uber' AND a.basis = 'statement' AND a.day BETWEEN $1::date AND $2::date
           AND (coalesce(a.tips, 0) = 0 OR EXISTS (SELECT 1 FROM driver_statement_day s WHERE s.platform = 'uber' AND s.fleet_id = a.fleet_id AND s.day = a.day AND s.source <> 'ledger'))
        UNION SELECT fleet_id || '|' || ${D('day')} FROM payout_ask WHERE platform = 'uber' AND outcome = 'empty' AND day BETWEEN $1::date AND $2::date`, span),
+    /* This month's own approved run: what it took of him is settled, so his sum
+       shows that, not what the limit once asked (engine.js, `ran`). */
+    q(`SELECT rp.person_id::text AS person_id, rp.tolls::text AS tolls, rp.advance::text AS advance, rp.deductions::text AS deductions, rp.take IS NOT NULL AS decided FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
+         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE r.month = $1::date ORDER BY rp.id`, [month]),
     q(`SELECT external_id, driver_id::text AS person FROM driver_platform_id WHERE detached_at IS NULL`), identityLinks(q),
   ]);
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
@@ -254,6 +258,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   const catBy = group(cats); const sesBy = group(sessions); const ledBy = group(ledger); const absBy = group(absences); const payBy = group(fromPay);
   const walletsOf = new Map(linked.map((l) => [l.person_id, l.wallets]));
   const walletBy = new Map(walletDays.map((w) => [`${w.yc_user_id}|${w.day}`, w]));
+  const ranOf = new Map(ran.map((r) => [r.person_id, { tolls: toFils(r.tolls), advance: toFils(r.advance), deductions: toFils(r.deductions), decided: r.decided === true }]));
   const takenOf = new Map(takes.map((t) => [t.id, toFils(t.amount)]));
   const takenBy = new Map(); for (const t of takes) takenBy.set(t.person_id, [...(takenBy.get(t.person_id) || []), { id: t.id, amount: toFils(t.amount), of: toFils(t.of), trip: t.trip === true }]);
   const termOf = new Map(terms.map((t) => [`${t.person_id}|${t.kind}`, toFils(t.amount)]));
@@ -335,7 +340,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
       kwh, charges: now.reduce((a, r) => a + r.n, 0), charging_cost: now.reduce((a, r) => a + toFils(r.cost), 0), charging_known: wallets.length > 0, days_electric: x?.electric.size || 0, should_charge: (x?.electric.size || 0) >= CHARGE_EXPECTED_DAYS,
       usual_charge: usual,
       wallet: wallets.length ? { fleet_wallet: endW.length > 0 && endW.every((w) => w.using_fleet_wallet), start: startW.length === wallets.length ? startW.reduce((a, w) => a + toFils(w.first), 0) : null, end: endW.length === wallets.length ? endW.reduce((a, w) => a + toFils(w.last), 0) : null } : null,
-      tolls: toll, typed_tolls: typed ? toFils(typed.amount) : null, deductions, given_back: back, given_back_trips: backTrips, advance: { left: Math.max(0, advance), a_month: termOf.get(`${id}|advance_a_month`) ?? null }, salary: termOf.get(`${id}|basic_salary`) ?? null,
+      tolls: toll, typed_tolls: typed ? toFils(typed.amount) : null, deductions, given_back: back, given_back_trips: backTrips, ran: ranOf.get(id) || null, advance: { left: Math.max(0, advance), a_month: termOf.get(`${id}|advance_a_month`) ?? null }, salary: termOf.get(`${id}|basic_salary`) ?? null,
       investor_fee: plan === 'investor' ? feeOf(id, end) : null, investor_fee_so_far: plan === 'investor' ? feeOf(id, to) : null,
       employed: from > month || until < end ? { from, to: until, days: Math.max(0, daysOf(from, until)), of: daysOf(month, end) } : null,
       absences: abs,

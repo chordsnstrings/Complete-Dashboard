@@ -21,6 +21,7 @@
    payrules.js, the plans as a statement of amounts    → 5 px wide at 390
    payrun.js, `d.trial ? 0 :` out of the approval      → a button the server refuses
    payrun.js, the line "Plus taken before"             → a sum that does not add up
+   payrun.js, `|| stop.length ? 0` out of the approval → a button the server refuses
    salik.js, the three tiles with no statement loaded  → "0 are doubtful"
    pay_routes.js, an investor's whole month in a part  → AED 677 on nobody
    SHOTS=<dir> writes screenshots there. */
@@ -103,6 +104,7 @@ console.log('Pay run: worked out, decided, approved, paid, undone');
   const W = P('run-waiting'); const stop = by('stopped')[0];
   check('a run, with who waits and who is stopped, each with its reason', (await words(page, W)).includes(stop.name) && by('waiting').every((x) => x.waits.length) && /The limit is 50%/.test(await words(page, W)), await words(page, W));
   check('the total does not hold them', (await words(page, P('run-total'))).includes(`To transfer ${aed(by('ready').reduce((a, x) => a + x.transfer, 0))}`), await words(page, P('run-total')));
+  check('nobody is offered the approval while a limit stops somebody, and it says so', !(await has(page, P('run-steps'), 'Approve the ready ones')) && /stopped by a limit first/.test(await words(page, P('run-steps'))) && !/They hold nobody/.test(await words(page, W)), await words(page, P('run-steps')));
   await press(page, W, 'Decide'); await page.fill(box('take'), '5000'); await page.fill(box('why'), 'As agreed with him'); await page.locator(R).getByRole('button', { name: 'Hossam', exact: true }).click(); await press(page, R, 'See what he would get');
   check('more than there is, or over the limit, is asked about first', !(await has(page, R, 'Save the decision')), await words(page, R)); await shot(page, 'run-over');
   await page.fill(box('take'), '500'); await press(page, R, 'See what he would get'); const dec = await words(page, `${R} .c-check`); await press(page, R, 'Save the decision');
