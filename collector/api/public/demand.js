@@ -19,7 +19,7 @@
       every weekday was "no whole collected day behind it", and the weather
       panel set a WEEK of bookings against the temperature of its Monday. The
       page asks for the days themselves whenever the series is bucketed. */
-import { el, esc, panel, loading, tableFrom, note, pill, money, pct, countOf, hourStr, dayStr,
+import { el, esc, sentence, sourceLabel, panel, loading, tableFrom, note, pill, money, pct, countOf, hourStr, dayStr,
   verdict, andList, glance, glanceBand, bandTiles, kpiRow, absenceBand, pageFoot, exportRow, foldRows } from './ui.js';
 import { gapBars, hbars, heatmap, fmt, empty } from './charts.js';
 import { api, q, params, href, state, windowLabel, currentGen, alive } from './data.js';
@@ -152,7 +152,7 @@ export function hourProfile(hours, { days = 0, runsIntoToday = false, hour = 0 }
 /* Per-occurrence rates off the heatmap: each (weekday, hour) cell over the
    collected whole days of that weekday in the daily series, plus today for
    the hours it has already had — hourProfile's rule, cell by cell. */
-function weekdayCells(grid, w, clock) {
+export function weekdayCells(grid, w, clock) {
   const occ = Array(7).fill(0);
   const dowOf = (day) => new Date(`${key(day)}T12:00:00Z`).getUTCDay();
   for (const r of w.done) {
@@ -166,8 +166,17 @@ function weekdayCells(grid, w, clock) {
   }
   const todayDow = w.runsIntoToday ? dowOf(dubaiDay()) : null;
   const reached = (dow, h) => occ[dow] + (todayDow === dow && h < clock.hour ? 1 : 0);
-  const cells = (grid || []).map((c) => ({ dow: +c.dow, h: +c.h, trips: +c.trips || 0,
-    days: reached(+c.dow, +c.h), running: todayDow === +c.dow && +c.h === clock.hour }));
+  /* EVERY hour of the week, not only the ones in the answer (review of
+     2026-12-25). /api/trips/heatmap sends an hour only when it held a booking,
+     so an hour with none left its days out of the average along with its
+     nought: over 551 bookings in 24 whole days "Average weekend day" was 24
+     where the Saturdays were 23 and the Sundays 22. A busy fleet hides it; one
+     channel, or one fleet, does not. */
+  const got = new Map((grid || []).map((c) => [`${+c.dow}:${+c.h}`, +c.trips || 0]));
+  const cells = !grid ? [] : Array.from({ length: 168 }, (_, i) => {
+    const dow = Math.floor(i / 24), h = i % 24;
+    return { dow, h, trips: got.get(`${dow}:${h}`) || 0, days: reached(dow, h), running: todayDow === dow && h === clock.hour };
+  });
   return { occ, cells, todayDow };
 }
 
@@ -208,7 +217,7 @@ export async function renderDemand(root) {
     q('/api/trips/hourly').catch((e) => fail(shapeP.body, e)),
     q('/api/trips/daily').catch((e) => fail(dailyP.body, e)),
     q('/api/trips/heatmap').catch((e) => fail(heatP.body, e)),
-    q('/api/context').catch(() => []),
+    q('/api/context').catch(() => null),
   ]);
   if (!alive(gen)) return;
   if (!d) {
@@ -232,8 +241,15 @@ export async function renderDemand(root) {
 
   if (state.platform && !bookings) noBookings(root);
   demandGlance({ vHost, tilesHost }, { days: days.length ? days : d, w, prof, wk, clock, bookings, h, grid });
-  heatBlock(heatP.body, grid, w, clock);
-  hourBlock(shapeP.body, h, prof, w);
+  /* No booking at all: the two hour charts said "No data for this range yet"
+     over days that were collected and quiet, with a line under each about the
+     hours today has not reached. */
+  if (!bookings && w.days) {
+    [heatP.body, shapeP.body].forEach((b) => { b.innerHTML = ''; empty(b, `No booking in these dates${scope()}.`); });
+  } else {
+    heatBlock(heatP.body, grid, w, clock);
+    hourBlock(shapeP.body, h, prof, w);
+  }
   dailyBlock(dailyP.body, d, bookings);
   tableP.body.innerHTML = ''; dayTable(tableP.body, days, ctx, w);
   weekBlock(weekP.body, grid, wk);
@@ -260,8 +276,12 @@ function byDayGrain() {
   return api(`/api/trips/daily?${p}`);
 }
 
+/* What the page's own filters narrow it to, in words, for a sentence that
+   would otherwise say it of the whole business. */
+const scope = () => `${state.platform ? ` on ${sourceLabel(state.platform)}` : ''}${state.fleet ? ` in ${sentence(state.fleet)}` : ''}`;
+
 /* Each weekday, and the two kinds of day, per occurrence. */
-function weekShape(grid, w, clock) {
+export function weekShape(grid, w, clock) {
   const { occ, cells, todayDow } = weekdayCells(grid, w, clock);
   const perDow = DOW_NAME.map((name, dow) => {
     const mine = cells.filter((c) => c.dow === dow && c.days > 0);
@@ -301,15 +321,17 @@ function demandGlance({ vHost, tilesHost }, { days, w, prof, wk, clock, bookings
     const v = verdict(vHost, { claim, sub: says.join(' ') || null });
     const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   }
-  const noDay = 'no whole day in these dates yet';
+  /* A quiet day is a whole day. With none booked, "no whole day in these dates
+     yet" stood beside "0 a day, over 24 whole days". */
+  const noDay = w.days ? 'no booking in these dates' : 'no whole day in these dates yet';
   const { tiles } = bandTiles([
     { label: 'Busiest hour', value: peak ? hh(peak.h) : null, hero: true,
       sub: peak ? `${fmt(peak.rate, 1)} bookings on an average day, ${prof.share}% of the day` : null,
       spark: prof.rows.map((r) => (r.rate == null ? null : r.rate)) },
     perDay != null ? { label: 'Average bookings per day', value: fmt(perDay), sub: `over ${countOf(w.days, 'whole day')}${w.liveIsToday ? ', today excluded' : ''}` }
       : w.liveIsToday ? { label: 'Bookings so far today', value: fmt(soFar), sub: `to ${clock.hhmm} in Dubai` } : { label: 'Average bookings per day', value: null },
-    { label: 'Busiest weekday', value: top ? top.name : null,
-      sub: top ? `${fmt(Math.round(top.rate))} a day${ranked.length > 1 ? `; quietest ${low.name}, ${fmt(Math.round(low.rate))}` : ''}` : null },
+    { label: 'Busiest weekday', value: top?.rate ? top.name : null,
+      sub: top?.rate ? `${fmt(Math.round(top.rate))} a day${ranked.length > 1 ? `; quietest ${low.name}, ${fmt(Math.round(low.rate))}` : ''}` : null },
     { label: 'Average weekend day', value: we != null && wd != null ? fmt(Math.round(we)) : null,
       sub: we != null && wd != null ? `Monday to Friday: ${fmt(Math.round(wd))}` : null },
     { label: 'Unserved requests', na: 'no feed reports a request that no car took' },
@@ -324,7 +346,7 @@ function noBookings(root) {
   const box = el('div', 'panel');
   box.append(note(fms
     ? 'The GPS tracker follows the cars, not the bookings, so it has no bookings to draw. Its journeys are the same trips the booking channels already count.'
-    : `No booking on ${esc(state.platform)} in these dates, so there is nothing to draw. Check that the channel is still being collected before calling it a quiet month.`, 'warn'));
+    : `No booking${esc(scope())} in these dates, so there is nothing to draw. Check that the channel is still being collected before calling it a quiet month.`, 'warn'));
   const links = el('p', 'cap');
   links.innerHTML = fms
     ? `<a class="lnk" href="${href('overview')}">Fleet activity</a> counts the journeys · <a class="lnk" href="${href('map')}">Map and replay</a> shows where they went.`
@@ -417,7 +439,7 @@ function dayTable(host, days, ctx, w) {
      fleet did nothing on a day nobody asked about. */
   const GONE = 'this day was not collected';
   const lost = (r) => (r.uncollected ? GONE : 'no platform says how the bookings of this day ended');
-  const noFare = (r) => (+r.priced_trips > 0 ? 'amounts are not shown to your role' : r.uncollected ? GONE : 'no booking of this day has a fare');
+  const noFare = (r) => (+r.priced_trips > 0 ? 'amounts are not shown to your role' : r.uncollected ? GONE : !num(r.trips) ? 'no booking on this day' : 'no booking of this day has a fare');
   const f0 = (v) => (v == null ? DASH : fmt(Math.round(v)));
   const line = (label, list, over) => {
     const t = add(list, 'trips'), rev = add(list, 'revenue'), priced = add(list, 'priced_trips'), gone = add(list, 'cancelled');
@@ -441,7 +463,7 @@ function dayTable(host, days, ctx, w) {
        up reads as an error in the data. */
     { label: 'Under way or other', key: 'other', num: true,
       render: (r) => (r.other == null || r.uncollected ? off(lost(r)) : r.other ? `<span title="still under way, a split fare, or no outcome filed">${fmt(r.other)}</span>` : '0') },
-    { label: 'Cancellation Rate', key: 'rate', num: true, render: (r) => (r.rate == null ? off(lost(r))
+    { label: 'Cancellation Rate', key: 'rate', num: true, render: (r) => (r.rate == null ? off(!r.uncollected && !num(r.trips) ? 'no booking on this day' : lost(r))
       : r.rate > 15 ? `<span class="dlt dlt-negative" aria-hidden="true">▼</span> ${pct(r.rate, 1)}<span class="sr"> above 15%</span>` : pct(r.rate, 1)) },
     { label: 'Drivers', key: 'drivers', num: true, render: (r) => (r.drivers == null || r.uncollected ? off(r.uncollected ? GONE : 'no booking of this day names its driver') : fmt(r.drivers)) },
     { label: 'Km', key: 'km', num: true, render: (r) => (r.uncollected ? off(GONE) : fmt(r.km)) },
@@ -470,6 +492,7 @@ function weekBlock(host, grid, { ranked, perDow, todayDow }) {
   host.innerHTML = '';
   if (!grid) { empty(host, 'The bookings by weekday did not load.'); return; }
   if (!ranked.length) { empty(host, 'No weekday in these dates has a whole collected day behind it yet.'); return; }
+  if (!ranked[0].rate) { empty(host, `No booking in these dates${scope()}.`); return; }
   hbars(host, ranked.map((x) => ({ label: `${x.name} · ${countOf(x.days, 'day')}`, n: Math.round(x.rate) })), { signed: false, color: '--mk-fill' });
   const some = ranked.map((x) => x.days), lo = Math.min(...some), hi = Math.max(...some);
   host.append(cap(`Average bookings per day. Each weekday comes ${lo === hi ? countOf(lo, 'time') : `${fmt(lo)} to ${fmt(hi)} times`} in these dates.`));
@@ -481,6 +504,7 @@ function weekBlock(host, grid, { ranked, perDow, todayDow }) {
 function splitBlock(host, grid, { wkend, wkday, we, wd }) {
   host.innerHTML = '';
   if (!grid || we == null || wd == null) { empty(host, grid ? 'These dates hold no whole weekend day and weekday to set side by side.' : 'The bookings by weekday did not load.'); return; }
+  if (!we && !wd) { empty(host, `No booking in these dates${scope()}.`); return; }
   const top = Math.max(...wkend.concat(wkday).map((r) => r.rate || 0));
   const pair = el('div', 'grid g2'); host.append(pair);
   /* The UAE weekend has been Saturday and Sunday since January 2022, and each
@@ -509,7 +533,11 @@ function weatherBlock(host, days, ctx, w) {
   const settled = days.map((r) => ({ ...r, ...(byDay.get(key(r.d)) || {}) })).filter((r) => key(r.d) !== live && !r.uncollected);
   const seen = settled.filter((r) => r.temp_max != null && !r.sources_silent);
   if (!seen.length) {
-    host.append(note('No weather is held for the whole days of these dates.'));
+    /* Three different nothings: the answer never came, there is no weather in
+       it, or there is weather and no day it can fairly be set against. */
+    host.append(note(!ctx ? 'The weather and the calendar did not load.'
+      : settled.some((r) => r.temp_max != null) ? 'A feed was silent on every whole day of these dates, so their bookings are short and are not set against the weather.'
+        : 'No weather is held for the whole days of these dates.'));
     return;
   }
   const avg = (a) => a.reduce((s, r) => s + (+r.trips || 0), 0) / a.length;

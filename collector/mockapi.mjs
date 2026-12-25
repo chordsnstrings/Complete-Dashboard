@@ -5049,6 +5049,10 @@ app.get('/api/corporate/stranding', (_, r) => {
     }));
   r.json({ rows, total: rows.length + 5, shown: rows.length, truncated: true });
 });
+/* The highest car of each model IS one of the cars below. It was typed in, and
+   a car at 12.5% stood under a "highest of this model" of 10.1%. */
+const tierOf = (i) => { const trips = 400 - i * 40, black = i % 3 === 0 ? 0 : 30 - i * 3, comfort = i % 4 === 0 ? 2 : 20 - i * 2; return ((black + comfort) / trips) * 100; };
+const TIER_BEST = [0, 1].map((odd) => Math.round(Math.max(...plates.map((_, i) => (i % 2 === odd ? tierOf(i) : 0))) * 10) / 10);
 app.get('/api/tiers/by-vehicle', (_, r) => r.json({
   window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
   fleet_premium_pct: 12.1,
@@ -5066,7 +5070,7 @@ app.get('/api/tiers/by-vehicle', (_, r) => r.json({
       year: 2024, colour: i % 2 ? 'black' : 'white',
       premium_pct: Math.round((premium / trips) * 1000) / 10,
       model_key: i % 2 ? 'Lexus ES' : 'BYD Han EV', model_premium_pct: i % 2 ? 11.2 : 8.4,
-      model_best_pct: i % 2 ? 14.2 : 10.1,
+      model_best_pct: TIER_BEST[i % 2],
       driver_refs: [{ name: drivers[i % drivers.length], id: `drv-${i % drivers.length}`, days: 24 },
         { name: drivers[(i + 1) % drivers.length], id: `drv-${(i + 1) % drivers.length}`, days: 4 }],
       driver_n: 2 + (i % 2),
@@ -5074,7 +5078,7 @@ app.get('/api/tiers/by-vehicle', (_, r) => r.json({
       // The shortfall is against the same MODEL's best, never the fleet's — a
       // BYD compared against a Lexus is a spec sheet, not a finding.
       premium_gap_pct: (() => {
-        const best = i % 2 ? 14.2 : 10.1, mine = (premium / trips) * 100;
+        const best = TIER_BEST[i % 2], mine = (premium / trips) * 100;
         return best - mine > 5 ? Math.round((best - mine) * 10) / 10 : null;
       })() };
   }),
@@ -5324,7 +5328,7 @@ app.get('/api/analyst/findings', (req, r) => {
       claimed_value: 180, why: 'Tier pricing would be the clearest lever on revenue per kilometre.', action: null },
   ].map((f, i) => ({ ...f, id: i + 1, run_id: 'an-20260821',
     dimension: f.dimension || { 'Palm Grand': 'property', night: 'daypart', Friday: 'weekday', Black: 'tier' }[f.segment] || 'settlement',
-    unit: f.metric === 'avg_deadhead_km' ? 'km' : f.metric === 'avg_fare' ? 'AED' : '%',
+    unit: { avg_deadhead_km: 'km', avg_km: 'km', avg_minutes: 'min', avg_fare: 'AED' }[f.metric] || '%',
     metric_label: f.metric,
     /* What was CLAIMED: a rejected claim is one whose figures point the other way. */
     direction: (f.effect != null && f.effect < 0) !== (f.verdict === 'refuted') ? 'lower' : 'higher', check_kind: 'rate_gap',

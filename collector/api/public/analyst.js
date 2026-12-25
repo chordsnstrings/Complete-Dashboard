@@ -96,7 +96,8 @@ function emptyStates(host, d, tab) {
   }
   const NONE = { confirmed: 'No finding is confirmed at its latest check.', refuted: 'The data rejected none of the model\u2019s claims in the last 30 nights.',
     immaterial: 'No finding was true but too small in the last 30 nights.', unsupported: 'Every claim the model made in the last 30 nights could be checked.' };
-  host.append(note(d.runs ? NONE[tab] : 'No check has run in the last 30 nights.'));
+  /* Kept open: a plain note is folded behind "1 note", and this one IS the tab. */
+  host.append(keep(note(d.runs ? NONE[tab] : 'No check has run in the last 30 nights.')));
   if (d.last_pass) {
     host.append(cap(`Last check ${dtStr(d.last_pass.finished_at)}: ${countOf(d.last_pass.proposed, 'claim')} made, ${fmt(d.last_pass.confirmed)} confirmed`
       + `${d.last_pass.dropped ? `, ${fmt(d.last_pass.dropped)} not usable` : ''}.`));
@@ -264,7 +265,7 @@ export async function renderAnalyst(root) {
   absenceBand(absHost, [
     { label: 'Whether a suggestion is right', fig: null, none: 'Not checked', why: 'The data confirms the number, never the model\u2019s advice.' },
     { label: 'Why a group differs', fig: null, none: 'Not measured', why: 'A check compares two groups. It does not look for the reason.' },
-    { label: 'Whether acting on one helped', fig: null, none: 'Not recorded', why: 'Who took a finding is recorded for signed-in people. What changed because of it is not.' },
+    { label: 'Whether acting on one helped', fig: null, none: 'Not recorded', why: 'Who took a finding is recorded. What changed because of it is not.' },
     { label: 'One fleet on its own', fig: null, none: 'Not checked', why: 'Each check covers Ecosine and Egari together.' },
   ]);
   pageFoot({ colophon: [countOf(all.length, 'finding'), countOf(d.nights ?? d.runs, 'nightly check'), d.last_run ? `last check ${dtStr(d.last_run)}` : null] }, root);

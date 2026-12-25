@@ -162,7 +162,8 @@ if (want('trips')) {
     check('drivers and cars are two figures, each with what "active" means', s.values['Active Drivers'] === f0(K.drivers) && s.values['Active Cars'] === f0(K.vehicles)
       && /in these dates/.test(s.subs['Active Drivers']), JSON.stringify(s.subs));
     check('the count of fares is still here, from the list\'s own answer', s.values['Bookings with a fare'] === f0(L.priced), s.values['Bookings with a fare']);
-    check('how long a ride took is ABSENT with the true reason', /no channel sends it/.test(s.na['Ride duration'] || ''), JSON.stringify(s.na));
+    /* "no channel sends it" was not so: Bolt's order feed files it (review, 2026-12-25). */
+    check('how long a ride took is ABSENT with the true reason', /only Bolt files it/.test(s.na['Ride duration'] || ''), JSON.stringify(s.na));
     const t = await page.evaluate(() => { const rows = (k) => [...document.querySelectorAll(`[data-panel="${k}"] tbody tr`)].map((r) => [...r.cells].map((c) => c.innerText.trim()));
       return { th: [...document.querySelectorAll('[data-panel="trips-list"] thead th')].map((x) => x.textContent.trim()),
         links: [...document.querySelectorAll('[data-panel="trips-list"] tbody a[href^="#trip/"]')].length,
@@ -181,7 +182,7 @@ if (want('trips')) {
     check('the fare status adds up to the bookings, and a part of a part is indented and left out of the sum',
       t.fare.filter((r) => !/^of which/.test(r[0])).reduce((a, r) => a + n(r[1]), 0) === +L.total && t.fare.some((r) => /^of which taken from the driver statement/.test(r[0]) && r[2] === ''), JSON.stringify(t.fare));
     const ab = s.abs.find((a) => a.label === 'Ride duration');
-    check('† ride time says why it is missing, with no database word in it', ab?.none && /No channel sends it/.test(ab.why) && !/duration_s/.test(ab.why), JSON.stringify(ab));
+    check('† ride time says why it is missing, with no database word in it', ab?.none && /^Only Bolt files it/.test(ab.why) && !/duration_s/.test(ab.why), JSON.stringify(ab));
     /* The search still narrows the table and says so beside it. */
     await page.fill('[data-panel="trips-list"] input[type=search]', 'zzzz-no-such-thing');
     await page.waitForTimeout(1500);

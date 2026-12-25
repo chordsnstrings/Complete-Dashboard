@@ -269,8 +269,10 @@ export const COHORTS = {
   'tiers-behind': {
     kind: 'vehicle', source: '/api/tiers/by-vehicle', pick: 'vehicles', chips: true,
     from: 'platforms', fromLabel: 'Car types',
-    label: 'Cars below their model\u2019s highest share of premium trips',
-    question: 'Which cars carry a smaller share of Black and Comfort trips than the highest car of the same model?',
+    /* Five points is the endpoint's own line (analytics_routes.js
+       premium_gap_pct): a car nearer than that has no gap and is not here. */
+    label: 'Cars more than 5 points below their model\u2019s highest share of premium trips',
+    question: 'Which cars carry a share of Black and Comfort trips more than 5 points under the highest car of the same model?',
     why: 'One car sets the mark for each model, so most of the others stand below it and that is no failing. '
       + 'What matters is how many points below, and who has been driving the lowest ones.',
     /* Not `> 0`: the page's own tile counts every car that HAS a gap, and a

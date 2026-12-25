@@ -239,6 +239,9 @@ console.log('\n5 · whose bookings, how strong, and reasons as written');
      put the prefix back → this fails. */
   check('…and says “no hour of this day has a landing figure” once, not twice',
     (y.chartText.match(/no hour of this day has a landing figure/gi) || []).length === 1, y.chartText.slice(0, 240));
+  /* REVERSION 2026-12-25 (review): the foot without `finals.length ?` prints
+     "0 (0 complete days)" under 28 days nobody measured. */
+  check('a table with no complete day totals no landings, and never 0', /—\s*\(no complete day\)/.test(y.dayFoot) && !/\b0 \(0 complete/.test(y.dayFoot), y.dayFoot);
   await b.c.close();
 }
 
@@ -260,7 +263,9 @@ console.log('\n7 · the answer first, one day one count, the money and the wait'
   check('a day whose list looks incomplete is marked with the reason, and named as left out',
     x.marks.some((m) => /^incomplete\|/.test(m) && /usual day/.test(m) && /left out of the comparison/.test(m)) && /Landings incomplete:/.test(x.daysText), J(x.marks));
   check('the days carry a total row and the pickups’ Gross Revenue', /28 days/.test(x.dayFoot) && /complete days/.test(x.dayFoot) && /AED/.test(x.dayFoot), x.dayFoot);
-  check('what an airport trip is worth, against the fleet’s', /Revenue per airport trip: AED [\d.]+ over these 28 days, against AED [\d.]+/.test(x.daysText), x.daysText.slice(0, 200));
+  /* REVERSION 2026-12-25 (review): "per airport trip" put back fails this one.
+     The figure is over pickups, and drop-offs are airport trips as well. */
+  check('what an airport pickup is worth, against the fleet’s', /Revenue per airport pickup: AED [\d.]+ over these 28 days, against AED [\d.]+/.test(x.daysText), x.daysText.slice(0, 200));
   check('no statistics notation on the page', !/Correlation \(r\)|\br 0\.\d|Hours compared/.test(x.view), '');
   await o.c.close();
 

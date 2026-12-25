@@ -39,6 +39,7 @@ import { fleetLabel } from './access.js';
 import { shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { carType, carTypeOf } from './cartypes.js';
+import { PART } from './findingwords.js';
 import { T } from './terms.js';
 
 const TABS = [
@@ -71,6 +72,12 @@ const keep = (node) => { node.dataset.fx = 'keep'; return node; };
 const link = (to, words) => `<a class="lnk" href="${to}">${esc(words)}</a>`;
 const chan = (p) => `<span class="chn">${swatch(p)}${esc(sourceLabel(p))}</span>`;
 const NO_LOAD = 'the figures for these dates did not load';
+/* Who a sentence is about while the page's filters are on. "No channel took a
+   booking in these dates" stood on a page narrowed to Bolt, over a day on which
+   Uber took twelve (review of 2026-12-25). */
+const inFleet = () => (state.fleet ? ` in ${fleetLabel(state.fleet)}` : '');
+const nobodyTook = () => `${state.platform ? Said(state.platform) : 'No channel'} took ${state.platform ? 'no' : 'a'} booking in these dates${inFleet()}.`;
+const everyChannel = () => (state.platform ? said(state.platform) : 'all channels');
 
 export async function renderPlatforms(root) {
   const tab = TABS.some((t) => t.id === state.param) ? state.param : 'share';
@@ -172,7 +179,7 @@ async function shareTab(root) {
   fleets(fleetP.body, byFleet);
   held(heldP.body, plats);
   shareAbsent(absHost, { plats, K });
-  pageFoot({ colophon: [windowLabel(), 'every channel'] }, root);
+  pageFoot({ colophon: [windowLabel(), state.platform ? sourceLabel(state.platform) : 'every channel'] }, root);
 }
 
 /* The first line answers the question: who brings the work and the money, and
@@ -181,14 +188,14 @@ function shareGlance({ vHost, tilesHost }, { rows, all, K, silent }) {
   const lead = rows[0];
   const rated = rows.filter((r) => r.rate != null && r.of > 0).sort((a, b) => a.rate - b.rate);
   const low = rated.length > 1 ? rated[0] : null;
-  const claim = !lead ? 'No channel took a booking in these dates.'
+  const claim = !lead ? nobodyTook()
     : rows.length === 1 ? `${Said(lead.p)} brought ${countOf(lead.n, 'booking')}${lead.revenue != null ? ` and ${money(lead.revenue)} of ${T.GROSS_REVENUE}` : ''}.`
       : `${Said(lead.p)} brought ${share(lead.n, all.n)} of bookings${lead.revenue != null ? ` and ${money(lead.revenue)} of ${T.GROSS_REVENUE}` : ''}.`;
   const says = [];
   if (low && all.rate != null && low.rate < all.rate) {
     says.push(`${Said(low.p)} completed ${low.rate < 50 ? 'fewer than half' : pct(low.rate, 1)} of its bookings; all channels together completed ${pct(all.rate, 1)}.`);
   }
-  if (silent.length) says.push(`No booking came from ${andList(silent.map(said))} in these dates.`);
+  if (silent.length && !(state.platform && !lead)) says.push(`No booking came from ${andList(silent.map(said))} in these dates.`);
   const v = verdict(vHost, { claim, sub: says.join(' ') || null });
   const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   if (!lead) return;
@@ -209,7 +216,7 @@ function shareGlance({ vHost, tilesHost }, { rows, all, K, silent }) {
     'Trips Completed': K ? 'no channel files how its bookings ended' : NO_LOAD,
     [T.GROSS_REVENUE]: all.hidden ? 'amounts are not shown to your role' : 'no booking in these dates carries a fare',
     'Completion rate': 'this channel files no outcome in these dates',
-    'Offers not taken by drivers': rows.some((r) => FILES_REFUSALS.has(r.p)) ? NO_LOAD : 'only Bolt files these, and it has no booking here',
+    'Offers not taken by drivers': rows.some((r) => FILES_REFUSALS.has(r.p)) ? NO_LOAD : 'only Bolt files these, and no Bolt booking is shown here',
   } });
   glance(tilesHost, tiles);
 }
@@ -217,7 +224,7 @@ function shareGlance({ vHost, tilesHost }, { rows, all, K, silent }) {
 /* One row per channel, nine columns, and a total that ties. */
 function sideBySide(host, { rows, all, silent }) {
   host.innerHTML = '';
-  if (!rows.length) { empty(host, 'No channel took a booking in these dates.'); return; }
+  if (!rows.length) { empty(host, nobodyTook()); return; }
   const noFare = all.hidden ? 'amounts are not shown to your role' : 'no booking of this channel carries a fare';
   const quiet = silent.map((p) => ({ p, n: 0, quiet: true }));
   const none = (r, why) => (r.quiet ? 'no booking in these dates' : why);
@@ -235,7 +242,7 @@ function sideBySide(host, { rows, all, silent }) {
   ], { sortable: true, sortId: 'plat-table', cards: true, cardLead: 'p', foot: { n: fmt(all.n), share: '100%',
     done: count(all.done, NO_LOAD), rate: all.rate == null ? DASH : pct(all.rate, 1), revenue: aed(all.revenue, noFare), perTrip: aed(all.perTrip, noFare),
     km: all.km == null ? DASH : one(all.km), perKm: aed(all.perKm, noFare) } }));
-  if (all.priced != null) {
+  if (all.priced > 0) {
     host.append(el('p', 'cap', `Money is over the ${fmt(all.priced)} of ${countOf(all.n, 'booking')} that carry a fare.`));
     host.append(el('p', 'cap', `${T.PLATFORM_COMMISSION} and ${T.NET_REVENUE}: ${link(href('revenue'), 'Revenue by platform')}.`));
   }
@@ -289,18 +296,23 @@ function whyLow(r) {
 function ended(host, rows, all) {
   host.innerHTML = '';
   const cols = rows.filter((r) => r.k);
-  if (!cols.length) { empty(host, 'The outcomes of these dates did not load.'); return; }
+  if (!cols.length) { empty(host, rows.length ? 'The outcomes of these dates did not load.' : 'No booking in these dates, so none has an outcome.'); return; }
   const lines = OUTCOMES.map(([label, key]) => ({ label, key, all: cols.reduce((a, r) => a + (num(r.k[key]) || 0), 0),
     ...Object.fromEntries(cols.map((r) => [r.p, num(r.k[key])])) })).filter((l) => l.all > 0);
-  const cell = (n, of) => `${fmt(n)}${of > 0 && n > 0 ? ` <span class="dim">${share(n, of)}</span>` : ''}`;
+  /* Each column's total and shares are the outcomes' OWN bookings (/api/kpis
+     bookable_trips), the count the completion rate beside it divides by. They
+     were the bookings of /api/mix, a second request: Yango read 97.0% completed
+     here and 96.0% in the table above, and a column did not add up to its foot. */
+  const of = cols.reduce((a, r) => a + (r.of || 0), 0);
+  const cell = (n, base) => `${fmt(n)}${base > 0 && n > 0 ? ` <span class="dim">${share(n, base)}</span>` : ''}`;
   host.append(tableFrom(lines, [
     { label: 'Outcome', key: 'label', render: (l) => esc(l.label) },
     ...cols.map((r) => ({ label: sourceLabel(r.p), key: r.p, num: true, render: (l) => {
       const why = !l[r.p] ? notFiled(r.p, l.key, r.k) : null;
-      return why ? dash(why) : cell(l[r.p] || 0, r.n);
+      return why ? dash(why) : cell(l[r.p] || 0, r.of);
     } })),
-    ...(cols.length > 1 ? [{ label: 'All', key: 'all', num: true, render: (l) => cell(l.all, all.n) }] : []),
-  ], { compact: true, cards: true, cardLead: 'label', foot: { ...Object.fromEntries(cols.map((r) => [r.p, fmt(r.n)])), all: fmt(all.n) } }));
+    ...(cols.length > 1 ? [{ label: 'All', key: 'all', num: true, render: (l) => cell(l.all, of) }] : []),
+  ], { compact: true, cards: true, cardLead: 'label', foot: { ...Object.fromEntries(cols.map((r) => [r.p, fmt(r.of)])), all: fmt(of) } }));
   const gaps = [...new Set(cols.flatMap((r) => OUTCOMES.filter(([, key]) => lines.some((l) => l.key === key) && !num(r.k[key]))
     .map(([, key]) => notFiled(r.p, key, r.k)).filter(Boolean)))];
   if (gaps.length) host.append(el('p', 'cap', esc(`${DASH} means the channel never files it: ${gaps.join('; ')}.`)));
@@ -361,9 +373,11 @@ function shareAbsent(host, { plats, K }) {
   const dark = CHANNELS.filter((p) => !seen.has(p));
   const state$ = (p) => { const rs = plats.filter((r) => r.platform === p && r.collection_at); return rs.some((r) => r.collection_status === 'error') ? 'failed' : rs.some((r) => r.collection_status === 'partial') ? 'part' : 'ok'; };
   const failed = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'failed'), part = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'part');
-  const bad = [...dark, ...failed];
+  /* "Not collecting" is what a failed run proves. A channel we hold nothing
+     from may be collected every hour and simply have sent nothing. */
+  const figs = [failed.length ? `${andList(failed.map(sourceLabel))} not collecting` : null, dark.length ? `Nothing held from ${andList(dark.map(sourceLabel))}` : null].filter(Boolean);
   absenceBand(host, [
-    { label: 'Booking channels', fig: bad.length ? `${andList(bad.map(sourceLabel))} not collecting` : 'All collecting',
+    { label: 'Booking channels', fig: figs.length ? figs.join('; ') : 'All collecting',
       html: true, why: `${dark.length ? `No booking on record: ${esc(andList(dark.map(sourceLabel)))}. ` : ''}${failed.length ? `Last run failed: ${esc(andList(failed.map(sourceLabel)))}. ` : ''}`
         + `${part.length ? `${esc(andList(part.map(sourceLabel)))} in part. ` : ''}Every other source: ${link(href('sources'), 'Collection health')}.` },
     { label: 'Offers from Uber and the hotel', fig: null, none: 'Not filed', why: 'They send the booking, and nothing about the offers before it.' },
@@ -385,6 +399,7 @@ async function carTypesTab(root) {
   /* The registry's own test, so a tile and the list it opens cannot disagree. */
   const under = membersOf('tiers-behind', t).sort((a, b) => b.premium_gap_pct - a.premium_gap_pct);
   const models = modelSpread(t.vehicles, min);
+  const rated = num(t.premium_rated_vehicles) ?? t.vehicles.filter((r) => num(r.trips) >= min).length;
   const kinds = (Array.isArray(types) ? types : []).filter((r) => num(r.n) > 0).map((r) => ({ ...r, ...carTypeOf(r.label) })).sort((a, b) => b.n - a.n);
   const named = kinds.reduce((a, r) => a + num(r.n), 0);
 
@@ -396,23 +411,33 @@ async function carTypesTab(root) {
   glance(B.tilesHost, bandTiles([
     { label: 'Premium trips', value: pct(t.fleet_premium_pct, 1), sub: 'Black and Comfort, of Uber trips', hero: true },
     { label: 'Cars that took Uber trips', value: fmt(t.vehicles.length), sub: 'in these dates' },
-    { label: 'Cars below their model\u2019s highest', value: fmt(under.length), sub: `of ${countOf(t.vehicles.length, 'car')}; one car sets each`, cohort: under.length ? 'tiers-behind' : null },
+    /* More than five points: a car 3 points under the highest of 34 is not on
+       this tile, and it said "below their model's highest" of all of them. */
+    { label: `More than ${GAP_POINTS} points below their model\u2019s highest`, value: rated ? fmt(under.length) : null,
+      sub: `of ${countOf(rated, 'car')} with ${fmt(min)} Uber trips; one car sets each`, cohort: under.length ? 'tiers-behind' : null },
     { label: 'Widest spread in one model', value: wide ? `${fmt(wide.spread, 1)} points` : null, sub: wide ? wide.model : null },
     { label: 'Bookings with a car type', value: kinds.length ? fmt(named) : null, sub: Array.isArray(chans) ? `of ${countOf(chans.reduce((a, r) => a + shareOf(r), 0), 'booking')}` : null },
-  ], { reasons: { 'Widest spread in one model': `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
+  ], { reasons: { [`More than ${GAP_POINTS} points below their model\u2019s highest`]: `no car has ${fmt(min)} Uber trips in these dates`,
+    'Widest spread in one model': `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
 
-  const typeP = panel('Car types the riders asked for', 'Uber, Bolt and Yango file a class of car; the hotel files how the car was booked', 'tiers-asked');
+  const typeP = panel('Car types the riders asked for', 'The class of car; for the hotel, how the car was booked', 'tiers-asked');
   root.append(typeP.panel);
   askedFor(typeP.body, kinds, types, named);
 
   const dayP = panel('Uber car types by time of day', 'Trips, and each type\u2019s part of that time of day', 'tiers-daypart');
-  const spreadP = panel('Premium trips %, spread within each car model', `From the lowest car to the highest, in points; cars with ${fmt(min)} Uber trips or more`, 'tiers-spread');
+  const spreadP = panel('Premium trips %, spread within each car model', `Lowest car to highest, in points; cars with ${fmt(min)} Uber trips or more`, 'tiers-spread');
   root.append(dayP.panel, spreadP.panel);
   byTimeOfDay(dayP.body, mix);
   if (!models.length) empty(spreadP.body, `No model has two cars with ${fmt(min)} Uber trips each in these dates.`);
   else {
-    hbars(spreadP.body, models.slice(0, 12).map((m) => ({ label: `${m.model}, ${countOf(m.cars, 'car')}: ${pct(m.low, 1)} to ${pct(m.high, 1)}`, n: m.spread })),
+    /* The range is a table of its own. Inside the bar's label it was cut at
+       phone width to "Tesla Model Y, 34 car…", which is the range gone. */
+    hbars(spreadP.body, models.slice(0, 12).map((m) => ({ label: m.model, n: m.spread })),
       { signed: false, color: '--mk-fill', valueFmt: (x) => `${fmt(x, 1)} points` });
+    spreadP.body.append(tableFrom(models.slice(0, 12), [
+      { label: 'Model', key: 'model' }, { label: 'Cars', key: 'cars', num: true, render: (m) => fmt(m.cars) },
+      { label: 'Lowest', key: 'low', num: true, render: (m) => pct(m.low, 1) }, { label: 'Highest', key: 'high', num: true, render: (m) => pct(m.high, 1) },
+    ], { compact: true }));
     if (models.length > 12) spreadP.body.append(el('p', 'cap', esc(`The 12 widest of ${countOf(models.length, 'model')}.`)));
     spreadP.body.append(keep(el('p', 'cap', 'One car of each model is always the highest, so a car under it has not failed at anything. A wide spread says the same car can carry more premium work than some of them do.')));
   }
@@ -420,12 +445,19 @@ async function carTypesTab(root) {
   pageFoot({ colophon: [windowLabel(), countOf(t.vehicles.length, 'car')] }, root);
 }
 
+/* The register names no make or model for some plates, and the endpoint puts
+   those under "(unknown)": fourteen different cars, compared as one model. */
+const modelOf = (r) => { const k = r.model_key || [r.make, r.model].filter(Boolean).join(' '); return k && k !== '(unknown)' ? k : null; };
+/* The endpoint flags a car once it is this many points under (premium_gap_pct,
+   api/analytics_routes.js). */
+const GAP_POINTS = 5;
+
 /* Per model, over the cars with enough trips for a share to mean something
    (the endpoint's own floor). */
 function modelSpread(vehicles, min) {
   const by = new Map();
   vehicles.filter((r) => num(r.trips) >= min && num(r.premium_pct) != null).forEach((r) => {
-    const key = r.model_key || [r.make, r.model].filter(Boolean).join(' ');
+    const key = modelOf(r);
     if (!key) return;
     by.set(key, [...(by.get(key) || []), num(r.premium_pct)]);
   });
@@ -453,7 +485,7 @@ function askedFor(host, kinds, types, named) {
   ], { sortable: true, sortId: 'tiers-asked', cards: true, cardLead: 'name',
     foot: { n: fmt(named), share: '100%', revenue: money$ ? money(rev) : DASH, revenue_per_trip: money$ && priced > 0 ? money(rev / priced) : DASH } }),
   { shown: 12, total: kinds.length, noun: 'car type', key: 'tiers-asked' });
-  if (money$) host.append(el('p', 'cap', esc(`${T.GROSS_REVENUE} is over the ${fmt(priced)} of ${countOf(named, 'booking')} that carry a fare.`)));
+  if (money$ && priced > 0) host.append(el('p', 'cap', esc(`${T.GROSS_REVENUE} is over the ${fmt(priced)} of ${countOf(named, 'booking')} that carry a fare.`)));
 }
 
 function byTimeOfDay(host, mix) {
@@ -468,7 +500,8 @@ function byTimeOfDay(host, mix) {
   }).sort((a, b) => b.total - a.total);
   const n = rows.reduce((a, r) => a + r.total, 0);
   host.append(tableFrom(rows, [
-    { label: 'Time of day', key: 'label', render: (r) => esc(sentence(r.label)) },
+    /* The hours of each part, or "Late" beside "Evening" is a guess. */
+    { label: 'Time of day', key: 'label', render: (r) => `${esc(sentence(r.label))}${PART[r.label] ? ` <span class="dim" style="white-space:nowrap">${esc(PART[r.label])}</span>` : ''}` },
     ...tiers.map((x) => ({ label: carType('uber', x), key: x, num: true,
       render: (r) => (r[x] ? `${fmt(r[x])} <span class="dim">${share(r[x], r.total)}</span>` : dash('no trip of this type at this time of day')) })),
     { label: 'Trips', key: 'total', num: true, render: (r) => fmt(r.total) },
@@ -476,9 +509,12 @@ function byTimeOfDay(host, mix) {
   ], { compact: true, sortable: true, sortId: 'tiermix', defaultSort: { key: 'total', dir: 'desc' }, cards: true, cardLead: 'label',
     foot: { ...Object.fromEntries(tiers.map((x) => [x, fmt(rows.reduce((a, r) => a + r[x], 0))])), total: fmt(n) } }));
   const prem = {};
-  mix.filter((r) => /black|comfort|lux|premier/i.test(r.tier)).forEach((r) => { prem[r.label] = (prem[r.label] || 0) + r.n; });
+  /* Black and Comfort exactly, the endpoint's is_premium_tier (schema_v62.sql).
+     A pattern that also matched "Comfort EV" printed 1,551 evening trips under
+     the words "Black and Comfort" where the two make 1,441. */
+  mix.filter((r) => /^(black|comfort)$/i.test(String(r.tier).trim())).forEach((r) => { prem[r.label] = (prem[r.label] || 0) + r.n; });
   const top = Object.entries(prem).sort((a, b) => b[1] - a[1])[0];
-  host.append(el('p', 'cap', esc(top ? `Most Black and Comfort trips run in the ${top[0]}: ${fmt(top[1])}.` : 'No Black or Comfort trip ran in these dates.')));
+  host.append(el('p', 'cap', esc(top ? `Most Black and Comfort trips run ${PART[top[0]] ? `from ${PART[top[0]]}` : `in the ${top[0]}`}: ${fmt(top[1])}.` : 'No Black or Comfort trip ran in these dates.')));
 }
 
 function carTable(root, t, min) {
@@ -487,7 +523,21 @@ function carTable(root, t, min) {
   /* Both comparisons rest on a floor of trips. On the first days of a month no
      car has twenty Uber trips, both columns are empty throughout, and the
      sentence says why with the endpoint's own number. */
-  foldRows(p.body, tableFrom(t.vehicles, [
+  /* Every car with enough trips gets its own distance. The endpoint sends
+     premium_gap_pct only past five points, and a car at 24.8% under a highest
+     of 28.0% read "—, fewer than 20 trips, or no other car of this model". */
+  const peers = new Map();
+  t.vehicles.forEach((r) => { const m = modelOf(r); if (m && num(r.trips) >= min && num(r.premium_pct) != null) peers.set(m, (peers.get(m) || 0) + 1); });
+  const cars = t.vehicles.map((r) => {
+    const m = modelOf(r), few = num(r.trips) < min;
+    /* The endpoint leaves the highest out where it is nought: a model whose
+       cars have the trips and carried no premium one. */
+    const best = !m ? null : num(r.model_best_pct) ?? (peers.get(m) ? 0 : null);
+    const whyNot = !m ? 'the model of this car is not on record' : best == null ? `no car of this model has ${fmt(min)} Uber trips in these dates`
+      : few ? `fewer than ${fmt(min)} Uber trips in these dates` : 'no other car of this model has enough trips to compare with';
+    return { ...r, best, whyNot, under: best == null || few || num(r.premium_pct) == null || !(peers.get(m) > 1) ? null : Math.max(0, best - num(r.premium_pct)) };
+  });
+  foldRows(p.body, tableFrom(cars, [
     { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Driven by', key: 'driver_refs', render: (r) => custody(r) + (r.driver_n > (r.driver_refs || []).length ? ` <span class="dim">+${fmt(r.driver_n - (r.driver_refs || []).length)} more</span>` : '') },
     { label: 'Model', key: 'model_key', render: (r) => esc([r.year, r.make, r.model].filter(Boolean).join(' ') || DASH) },
@@ -495,12 +545,12 @@ function carTable(root, t, min) {
     { label: 'Black', key: 'black', num: true }, { label: 'Comfort', key: 'comfort', num: true },
     { label: 'Electric', key: 'electric', num: true }, { label: 'UberX', key: 'uberx', num: true },
     { label: 'Premium trips', key: 'premium_pct', num: true, render: (r) => pct(r.premium_pct, 1) },
-    { label: 'Highest of this model', key: 'model_best_pct', num: true,
+    { label: 'Highest of this model', key: 'best', num: true,
       absent: `no car has the ${fmt(min)} Uber trips this comparison needs in these dates`,
-      render: (r) => (r.model_best_pct == null ? dash(`no car of this model has ${fmt(min)} trips in these dates`) : pct(r.model_best_pct, 1)) },
-    { label: 'Points under it', key: 'premium_gap_pct', num: true,
+      render: (r) => (r.best == null ? dash(r.whyNot) : pct(r.best, 1)) },
+    { label: 'Points under it', key: 'under', num: true,
       absent: `no car has both ${fmt(min)} Uber trips and another car of its model to compare with`,
-      render: (r) => (r.premium_gap_pct == null ? dash(`fewer than ${fmt(min)} trips, or no other car of this model`) : one(r.premium_gap_pct)) },
+      render: (r) => (r.under == null ? dash(r.whyNot) : one(r.under)) },
     { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
     { label: 'Average km', key: 'avg_km', num: true, render: (r) => one(r.avg_km) },
   ], { sortable: true, sortId: 'tiers', defaultSort: { key: 'trips', dir: 'desc' } }), { shown: 20, total: t.vehicles.length, noun: 'car', key: 'tiers-cars' });
@@ -541,6 +591,15 @@ async function offersTab(root) {
   const offers = sum(report, 'offers'), taken = sum(report, 'taken'), done = sum(report, 'done');
   const names = (list) => andList(list.map((r) => said(r.p)));
 
+  /* The tile counts what the channel itself files as not taken: Bolt's, from
+     its bookings or from its driver report, or a report's own refusals where
+     Bolt files none. "Only Bolt files these, and it has none here" stood over a
+     table whose Bolt row read 176. */
+  const own = table.filter((r) => FILES_REFUSALS.has(r.p) && r.refused != null), missed = own.length ? own : report;
+  /* A channel that writes "cancelled" and never by whom has no count here. */
+  const unsaid = state.platform ? notFiled(state.platform, 'cancelled_by_rider', K) : null;
+  const by = (key) => (K && !unsaid && num(K[key]) != null ? fmt(K[key]) : null);
+
   const B = glanceBand(root, windowNote(res?.window?.from, res?.window?.to));
   const claim = report.length && offers > 0 ? `Drivers accepted ${fmt(taken)} of the ${countOf(offers, 'offer')} ${names(report)} reports.`
     : bolt.length ? `Drivers did not take ${countOf(sum(bolt, 'refused'), 'offer')} from ${names(bolt)}.` : 'No channel reports its offers for these dates.';
@@ -551,13 +610,13 @@ async function offersTab(root) {
   const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   glance(B.tilesHost, bandTiles([
     { label: 'Offers accepted', value: offers > 0 ? pct((taken / offers) * 100, 1) : null, sub: `${fmt(taken)} of ${fmt(offers)}, ${names(report)}`, hero: true },
-    { label: 'Offers not taken', value: bolt.length ? fmt(sum(bolt, 'refused')) : null, sub: bolt.length ? names(bolt) : null },
+    { label: 'Offers not taken', value: missed.length ? fmt(sum(missed, 'refused')) : null, sub: missed.length ? names(missed) : null },
     { label: 'Accepted offers completed', value: taken > 0 ? pct((done / taken) * 100, 1) : null, sub: `${fmt(done)} of ${fmt(taken)}, ${names(report)}` },
-    { label: 'Cancelled by driver', value: K && num(K.cancelled_by_driver) != null ? fmt(K.cancelled_by_driver) : null, sub: 'after accepting, all channels' },
-    { label: 'Cancelled by rider', value: K && num(K.cancelled_by_rider) != null ? fmt(K.cancelled_by_rider) : null, sub: 'all channels that say who' },
+    { label: 'Cancelled by driver', value: by('cancelled_by_driver'), sub: `after accepting, ${everyChannel()}` },
+    { label: 'Cancelled by rider', value: by('cancelled_by_rider'), sub: state.platform ? said(state.platform) : 'all channels that say who' },
   ], { reasons: { 'Offers accepted': report.length ? 'no offer was made in these periods' : 'no channel reports offers for these dates',
-    'Offers not taken': 'only Bolt files these, and it has none here', 'Accepted offers completed': 'no accepted offer is reported here',
-    'Cancelled by driver': NO_LOAD, 'Cancelled by rider': NO_LOAD } }).tiles);
+    'Offers not taken': 'no channel shown here reports offers for these dates', 'Accepted offers completed': 'no accepted offer is reported here',
+    'Cancelled by driver': unsaid || NO_LOAD, 'Cancelled by rider': unsaid || NO_LOAD } }).tiles);
 
   const tp = panel('Offers and acceptance, by channel', 'What each channel files, and where the count comes from', 'funnel-channels');
   root.append(tp.panel);
@@ -604,7 +663,7 @@ function driverReport(root, { live, rows, total }) {
     ...(oneState ? [] : [{ label: 'State', key: 'state', render: (r) => (r.state ? pill(r.state, r.state === 'active' ? 'ok' : 'warn')
       : '<span class="ent-off" title="this channel publishes no standing for its drivers, so neither this report nor the roster holds one">no standing published</span>') }]),
   ], { sortable: true, sortId: 'funnel', defaultSort: { key: 'offered', dir: 'desc' }, cards: true, cardLead: 'driver_name',
-    foot: { offered: fmt(f('offered')), accepted: fmt(f('accepted')), completed: fmt(f('completed')), cancelled_driver: fmt(f('cancelled_driver')), cancelled_client: fmt(f('cancelled_client')), hours: fmt(+f('hours').toFixed(1), 1) },
+    foot: { ...Object.fromEntries(['gross', 'commission_cost'].filter((k) => live.some((r) => num(r[k]) != null)).map((k) => [k, money(f(k))])), offered: fmt(f('offered')), accepted: fmt(f('accepted')), completed: fmt(f('completed')), cancelled_driver: fmt(f('cancelled_driver')), cancelled_client: fmt(f('cancelled_client')), hours: fmt(+f('hours').toFixed(1), 1) },
     capped: total && total > rows.length ? `all ${fmt(total)} rows` : null }));
   if (oneState) p.body.append(el('p', 'cap', esc(states[0] ? `All ${countOf(live.length, 'driver')} are ${states[0]} on ${who} today.` : `${who} publishes no standing for its drivers.`)));
   /* Hours beside no offers is not a missing measurement, it is the measurement:

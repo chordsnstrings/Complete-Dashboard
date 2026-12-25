@@ -171,7 +171,7 @@ export async function renderAirport(root, param, sub) {
     const Im = d.impact || {};
     const where = d.label || pick[2];
     if (headCap) {
-      headCap.textContent = `Landings are the same for every reader. The airport trips are ${d.fleet
+      headCap.textContent = `Landings are all airlines\u2019. The trips are ${d.fleet
         ? `${fleetLabel(d.fleet)}’s bookings only, the fleet your access covers` : `the bookings of ${allFleetsLabel().toLowerCase()}`}.`;
     }
     /* A total the page can stand behind: every past hour measured, or the
@@ -290,7 +290,10 @@ export async function renderAirport(root, param, sub) {
     const sumOf = (k) => dly.reduce((s, x) => s + (Number(x[k]) || 0), 0);
     const finals = dly.filter((x) => x.landings != null && !x.incomplete);
     if (Im.revenue_per_pickup != null) {
-      const worth = el('p', 'ap-worth', `Revenue per airport trip: <b>${money(Im.revenue_per_pickup)}</b> over these ${fmt(Im.days)} days`
+      /* Over PICKUPS with a fare (airport_routes.js), and the page counts a
+         drop-off as an airport trip too: "per airport trip" named a figure
+         nobody had worked out. */
+      const worth = el('p', 'ap-worth', `Revenue per airport pickup: <b>${money(Im.revenue_per_pickup)}</b> over these ${fmt(Im.days)} days`
         + `${Im.fleet_revenue_per_trip != null ? `, against ${money(Im.fleet_revenue_per_trip)} for all the fleet’s trips` : ''}.`);
       worth.dataset.fx = 'keep';
       daysP.body.append(worth);
@@ -308,7 +311,10 @@ export async function renderAirport(root, param, sub) {
           render: (x) => (x.revenue != null ? money(x.revenue)
             : `<span class="ent-off" title="${x.priced ? 'not shown to your role' : x.pickups ? 'no airport pickup of this day carries a fare yet' : 'no airport pickup on this day'}">—</span>`) },
       ], { compact: true, foot: { day: `${fmt(dly.length)} days`,
-        landings: `${fmt(finals.reduce((s, x) => s + x.landings, 0))} <span class="dim">(${countOf(finals.length, 'complete day')})</span>`,
+        /* No complete day is no total. It read "0 (0 complete days)" under 28
+           rows of "—": nought landings at Dubai International. */
+        landings: finals.length ? `${fmt(finals.reduce((s, x) => s + x.landings, 0))} <span class="dim">(${countOf(finals.length, 'complete day')})</span>`
+          : '<span class="ent-off" title="no day here has a complete count of landings">—</span> <span class="dim">(no complete day)</span>',
         pickups: fmt(sumOf('pickups')), dropoffs: fmt(sumOf('dropoffs')), share_pct: pct(Im.share_pickups_pct),
         ...(Im.revenue != null ? { revenue: money(Im.revenue) } : {}) } }),
       { shown: 7, total: dly.length, noun: 'day', key: 'airport-days' });

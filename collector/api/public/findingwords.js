@@ -18,7 +18,7 @@ const DAY = 864e5;
 export const findingsWindow = (now = new Date()) => ({ from: dubaiDay(new Date(now.getTime() - (NIGHTS - 1) * DAY)), to: dubaiDay(now) });
 
 /* `daypart` as sql/schema_v62.sql cuts the Dubai day. */
-const PART = { night: '00:00 to 05:00', morning: '05:00 to 10:00', midday: '10:00 to 15:00', evening: '15:00 to 20:00', late: '20:00 to 24:00' };
+export const PART = { night: '00:00 to 05:00', morning: '05:00 to 10:00', midday: '10:00 to 15:00', evening: '15:00 to 20:00', late: '20:00 to 24:00' };
 const PAID = { cash: 'Bookings paid in cash', card: 'Bookings paid by card', wallet: 'Bookings paid in an app or wallet',
   on_account: 'Bookings billed to an account', salary: 'Bookings posted for salary', off_platform: 'Bookings paid outside the Uber app',
   complimentary: 'Complimentary bookings', adjustment: 'Uber adjustments (split fares and credits)' };

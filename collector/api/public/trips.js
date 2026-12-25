@@ -32,6 +32,7 @@ import { el, esc, panel, loading, tableFrom, sourceLabel, tripTime, money, pct, 
 import { fmt, empty, gapBars } from './charts.js';
 import { q, href, state, windowLabel, windowNote } from './data.js';
 import { fleetLabel } from './access.js';
+import { dubaiDay } from './tz.js';
 import { carType } from './cartypes.js';
 import { T } from './terms.js';
 import { outcomeWord, underWay, paidBy, isFree, payLines } from './bookingwords.js';
@@ -56,6 +57,13 @@ const area = (addr) => {
 
 const KINDS = [['bookings', 'Bookings'], ['telematics', 'Tracker journeys (GPS, not bookings)'], ['all', 'Both']];
 const KIND_TITLE = { bookings: 'Bookings, newest first', telematics: 'Tracker journeys, newest first', all: 'Bookings and tracker journeys' };
+/* What a list of this kind has none of. "No booking in these dates" answered a
+   reader who had asked for the tracker's journeys. */
+const NONE_OF = { bookings: 'No booking in these dates', telematics: 'No tracker journey in these dates', all: 'No booking and no tracker journey in these dates' };
+/* Who can answer "how long was the ride". Bolt files when the rider got in and
+   out (src/sources/bolt_orders.js), and nobody else does; "no channel sends it"
+   stood under rows that carry it. */
+const RIDE_TIME = () => (state.platform && state.platform !== 'bolt' ? `${sourceLabel(state.platform)} does not file it` : 'only Bolt files it, on its own trips');
 const nounOf = (kind, n) => (kind === 'telematics' ? countOf(n, 'tracker journey')
   : kind === 'all' ? `${fmt(n)} bookings and tracker journeys` : countOf(n, 'booking'));
 
@@ -141,7 +149,7 @@ export async function renderTrips(root) {
     said.textContent = `${narrowed ? 'Matching this search' : 'In these dates'}: ${nounOf(kind, d.total)}`
       + `${d.total > d.shown ? `. Rows ${fmt(d.offset + 1)}\u2013${fmt(d.offset + d.shown)} are on this page` : ''}.`;
     if (!d.rows.length) {
-      empty(host, narrowed ? 'Nothing matches that' : 'No booking in these dates');
+      empty(host, narrowed ? 'Nothing matches that' : NONE_OF[kind]);
       return;
     }
     host.append(bookingTable(d, kind, narrowed));
@@ -289,7 +297,7 @@ function tripsGlance(root, K, d) {
   const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   if (!n) return;
   const { tiles } = bandTiles([
-    { label: 'Bookings', value: fmt(n), sub: 'every channel, however it ended', hero: true },
+    { label: 'Bookings', value: fmt(n), sub: `${state.platform ? sourceLabel(state.platform) : 'every channel'}, however it ended`, hero: true },
     { label: 'Trips Completed', value: done == null ? null : fmt(done), sub: K?.completion_pct != null ? `${pct(+K.completion_pct, 1)} of bookings` : null },
     { label: 'Cancellation Rate', value: K?.cancel_pct == null ? null : pct(+K.cancel_pct, 1), sub: K ? `${fmt(K.cancelled_trips)} bookings` : null,
       to: href('cancellations'), who: false },
@@ -303,7 +311,7 @@ function tripsGlance(root, K, d) {
     { label: 'Average trip distance', value: num(K?.avg_km) == null ? null : `${Number(K.avg_km).toFixed(1)} km`,
       sub: K?.trips_with_distance != null ? `over ${fmt(K.trips_with_distance)} bookings` : null },
     { label: 'Tracker journeys', value: K?.telematics_journeys == null ? null : fmt(K.telematics_journeys), sub: 'seen by GPS, not bookings' },
-    { label: 'Ride duration', na: 'no channel sends it' },
+    { label: 'Ride duration', na: RIDE_TIME() },
   ], { reasons: { 'Trips Completed': failed, 'Cancellation Rate': K ? 'no channel says how these ended' : failed,
     [T.GROSS_REVENUE]: noFare, [REV_PER_TRIP]: noFare, 'Active Drivers': failed, 'Active Cars': failed,
     'Average trip distance': K ? 'no booking carries a distance' : failed, 'Tracker journeys': K ? 'the tracker sent none in these dates' : failed } });
@@ -328,6 +336,13 @@ function tripsBlocks(root, d, K, daily, pay) {
   const p4 = panel('Cancellation Rate % by day', 'Cancelled bookings ÷ bookings, per Dubai day', 'trips-cancel');
   g2.append(p3.panel, p4.panel);
   const D = Array.isArray(daily) ? daily : [];
+  /* Past three months the bars are weeks, then months; and a range that ended
+     last month has no unfinished day in it. Both captions said otherwise. */
+  const per = D.find((r) => +r.of_days > 1)?.grain;
+  const says = (p, name, words) => { p.panel.querySelector('h3').textContent = name; const c = p.panel.querySelector('p.cap'); if (c) c.textContent = words; };
+  const live = D.length && String(D[D.length - 1].last_day || D[D.length - 1].d).slice(0, 10) >= dubaiDay();
+  says(p3, `Bookings by ${per || 'day'}`, live ? `${per ? `This ${per}` : 'Today'} is unfinished and drawn so` : `Every booking, on the ${per || 'day'} it was made`);
+  says(p4, `Cancellation Rate % by ${per || 'day'}`, `Cancelled bookings ÷ bookings, per ${per || 'Dubai day'}`);
   if (!D.length) { empty(p3.body, 'The daily figures did not load.'); empty(p4.body, 'The daily figures did not load.'); }
   else {
     gapBars(p3.body, D, { x: 'd', y: 'trips', label: 'bookings', color: '--ink', gapKey: 'uncollected',
@@ -344,10 +359,14 @@ function tripsBlocks(root, d, K, daily, pay) {
      words with the rest behind a button. */
   const onPage = (d.rows || []).length, timed = (d.rows || []).filter((r) => r.duration_s != null).length;
   absenceBand(absHost, [
-    { label: 'Ride duration', hl: true, fig: null, none: 'Not sent',
-      why: timed ? `Only ${fmt(timed)} of the ${fmt(onPage)} bookings on this page carry one.`
-        : 'No channel sends it. Request to drop-off also counts the wait and the drive over.' },
-    { label: 'Fares on their way', fig: fmt(Math.max(0, (num(d.unpriced_completed) || 0) - (num(d.unpriced_complimentary) || 0))),
+    { label: 'Ride duration', hl: true, fig: null, none: 'Not totalled',
+      why: timed ? `Only Bolt files it: ${fmt(timed)} of the ${fmt(onPage)} bookings on this page carry one.`
+        : 'Only Bolt files it. Request to drop-off also counts the wait and the drive over.' },
+    /* Late fares are Uber's. On another channel a completed trip with no fare
+       is one nobody has promised. */
+    state.platform && state.platform !== 'uber' ? { label: 'Completed trips with no fare', fig: fmt(Math.max(0, (num(d.unpriced_completed) || 0) - (num(d.unpriced_complimentary) || 0))),
+      why: `${sourceLabel(state.platform)} filed the trip and no amount. Complimentary rides are not counted here.` }
+    : { label: 'Fares on their way', fig: fmt(Math.max(0, (num(d.unpriced_completed) || 0) - (num(d.unpriced_complimentary) || 0))),
       why: 'Completed trips with no fare yet. Uber sends its fares hours after the trip.' },
     { label: `${T.NET_REVENUE} per booking`, fig: null, none: 'On its own page', html: true,
       why: `A fare here is before ${esc(T.PLATFORM_COMMISSION)}. What is left after it: <a class="lnk" href="${href('revenue')}">Revenue by platform</a>.` },
@@ -396,7 +415,7 @@ function fareStatus(host, d) {
     { label: 'Fare', key: 'label', render: (r) => (r.sub ? `<span class="dim" style="padding-left:18px">${esc(r.label)}</span>` : esc(r.label)) },
     { label: 'Bookings', key: 'n', num: true, render: (r) => (r.sub ? dim(fmt(r.n)) : fmt(r.n)) },
     { label: 'Share', key: 'share', num: true, render: (r) => (r.sub ? '' : share(num(r.n), d.total)) },
-  ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'All bookings', n: fmt(d.total), share: '100%' } }));
+  ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'All bookings', n: fmt(d.total), share: d.total > 0 ? '100%' : DASH } }));
 }
 
 function byPayment(host, pay) {

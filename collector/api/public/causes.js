@@ -25,9 +25,9 @@
    · tracker journeys name no driver, so they are never split;
    · an event at the time is a candidate. Nothing here says it was the cause. */
 import { empty, gapBars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, note, fmt, money, dtStr, dayStr, sourceLabel, countOf, plural, signed, andList,
+import { el, esc, sentence, panel, loading, tableFrom, note, fmt, money, dtStr, dayStr, sourceLabel, countOf, plural, signed, andList,
   verdict, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows } from './ui.js';
-import { api, qChan, href, hrefFilter } from './data.js';
+import { api, qChan, href, hrefFilter, state } from './data.js';
 import { dayMonth, dubaiDay, monthYear } from './tz.js';
 
 const DASH = '\u2014', ARROW = '\u2192';
@@ -157,11 +157,10 @@ export async function renderCauses(root) {
   ]);
   bodies.forEach((b) => { b.innerHTML = ''; });
   const byMonth = new Map(months.map((m) => [m.m, m]));
-  if (!months.length) { empty(brk.body, 'No booking and no journey is in the record yet.'); }
 
   const rows = [...breaks].reverse().map((b) => ({ ...b, sp: splitBreak(b), not: notBusiness(b, byMonth), at: eventsAt(b, events) }));
   causesGlance({ vHost, tilesHost }, { t, months, rows, byMonth });
-  breakTable(brk.body, rows, events);
+  breakTable(brk.body, rows, events, held.length);
   trendChart(trend.body, months, breaks);
   driverCharts(drvP.body, perP.body, months);
   thenAndNow(thenP, months, breaks);
@@ -170,6 +169,10 @@ export async function renderCauses(root) {
   channelTables(moreP.body, stored);
   causesAbsence(root, { months, breaks, rows });
 }
+
+/* What the page's filters narrow it to: "no booking is in the record" is not
+   true of a business that has thousands on another channel. */
+const scope = () => `${state.platform ? ` on ${sourceLabel(state.platform)}` : ''}${state.fleet ? ` in ${sentence(state.fleet)}` : ''}`;
 
 /* ── the first line and the figures ────────────────────────────────────── */
 function causesGlance({ vHost, tilesHost }, { t, months, rows, byMonth }) {
@@ -184,7 +187,10 @@ function causesGlance({ vHost, tilesHost }, { t, months, rows, byMonth }) {
   const fell = (p) => (p < 0 ? `${fmt(Math.abs(p))}% below` : p > 0 ? `${fmt(p)}% above` : 'level with');
   const claim = yes ? `Bookings in ${now} were ${fell(pct(y.ratio))} ${then}.`
     : top ? `The largest change was ${pair(top.from, top.to)}: bookings ${top.change_pct < 0 ? 'fell' : 'rose'} ${fmt(Math.abs(top.change_pct))}%.`
-      : months.length ? `No month in ${countOf(months.length, 'month')} changed by more than 30% on the same channels.` : null;
+      : months.length > 1 ? `No month in ${countOf(months.length, 'month')} changed by more than 30% on the same channels.`
+        /* One month has nothing before it: "No month in 1 month changed" was a
+           finding about a comparison nobody could make. */
+        : months.length ? `The record holds one month, ${MONTH(months[0].m)}, so there is no change to show yet.` : null;
   const says = [];
   if (yes) {
     says.push(`${fmt(y.trips)} against ${fmt(y.ly_trips)}.`);
@@ -221,15 +227,19 @@ function causesGlance({ vHost, tilesHost }, { t, months, rows, byMonth }) {
       sub: ly(per(y?.ly_trips, y?.ly_drivers)) },
     { label: 'Cause of a change', na: 'no feed says why a month moved' },
   ], { reasons: { [y ? `${now} against ${then}` : 'Against a year earlier']: whyNot,
-    'Largest change, same channels': 'no step of more than 30% on the same channels',
+    'Largest change, same channels': months.length > 1 ? 'no step of more than 30% on the same channels' : 'needs two months in the record',
     [`Drivers working, ${lm}`]: 'no whole month names its drivers', [`Bookings per driver, ${lm}`]: 'no whole month names its drivers' } });
   glance(tilesHost, tiles);
 }
 
 /* ── one table of changes ──────────────────────────────────────────────── */
-function breakTable(host, rows, events) {
+function breakTable(host, rows, events, held) {
   if (!rows.length) {
-    host.append(note('No month in the record is more than 30% above or below the month before it.'));
+    /* As the panel's own empty state: a note is folded behind a "1 note" link
+       (focus.js), and the panel then showed nothing at all. */
+    empty(host, !held ? `No booking${scope()} is in the record yet.`
+      : held === 1 ? 'The record holds one month, so there is no month before it to compare with.'
+        : 'No month in the record is more than 30% above or below the month before it.');
     return;
   }
   const n = (v) => esc(signed(Math.round(v)));
@@ -379,7 +389,7 @@ function comingUp(host, w) {
       { label: 'Last found', key: 'found_on', render: (r) => (r.found_on ? D(r.found_on) : DASH) },
     ], { compact: true, cards: true, cardLead: 'title' }), { shown: 10, total: evs.length, noun: 'event', key: 'causes-web' });
     if (+w.total > evs.length) host.append(cap(`The first ${fmt(evs.length)} of ${fmt(w.total)} events, soonest first.`));
-  } else host.append(note('No event that has still to start was found.'));
+  } else host.append(cap('No event that has still to start was found.'));
   /* What is on already is not "coming up". It is one line, with what is known
      of its end. */
   if (on.length) {
@@ -448,15 +458,16 @@ function causesAbsence(root, { months, breaks, rows }) {
   const seen = months.filter((m) => !m.no_data), named = seen.filter((m) => m.drivers_known).length;
   const gone = months.filter((m) => m.no_data || m.outside_booking_record);
   const data = rows.filter((r) => r.not);
+  const NONE = 'No month is in the record yet.';
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
-    { label: 'What caused a change', fig: null, none: 'Not measured', why: 'No feed says why a month moved. The events beside a change are candidates, not proof.' },
+    { label: 'What caused a change', fig: null, none: 'Not measured', why: 'No feed says why. An event beside a change is a candidate, not proof.' },
     { label: 'Months with no booking held', hl: !!gone.length, fig: `${fmt(gone.length)} of ${fmt(months.length)}`,
-      why: gone.length ? `${andList(gone.slice(0, 4).map((m) => MONTH(m.m)))}${gone.length > 4 ? ' and more' : ''}. Not quiet months: we hold nothing.` : 'Every month of the record holds bookings.' },
+      why: gone.length ? `${andList(gone.slice(0, 4).map((m) => MONTH(m.m)))}${gone.length > 4 ? ' and more' : ''}. Not quiet months: we hold nothing.` : months.length ? 'Every month of the record holds bookings.' : NONE },
     { label: 'Changes that are only about the data', fig: `${fmt(data.length)} of ${fmt(breaks.length)}`,
-      why: data.length ? 'A month we hold in part, or the month a channel\u2019s data starts. Left out of the first line.' : 'None of the changes touches the start or end of a channel\u2019s data.' },
+      why: data.length ? 'A month we hold in part, or the month a channel\u2019s data starts. Left out of the first line.' : breaks.length ? 'None of the changes touches the start or end of a channel\u2019s data.' : 'No change of more than 30% is on record.' },
     { label: 'Months that name their drivers', fig: `${fmt(named)} of ${fmt(seen.length)}`,
-      why: named === seen.length ? 'Every month can be split into drivers and work per driver.' : 'The others hold tracker journeys only, and those name no driver.' },
+      why: !seen.length ? NONE : named === seen.length ? 'Every month can be split into drivers and work per driver.' : 'The others hold tracker journeys only, and those name no driver.' },
   ]);
   pageFoot({ colophon: ['Whole history', countOf(months.length, 'month'), countOf(seen.reduce((a, m) => a + (+m.trips || 0), 0), 'booking')] }, root);
 }

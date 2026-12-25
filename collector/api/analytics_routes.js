@@ -1372,7 +1372,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       truncated: (vt?.vehicles ?? 0) > rows.length,
       vehicles: rows.map((r) => {
         const k = [r.make, r.model].filter(Boolean).join(' ') || '(unknown)';
-        const m = byModel.get(k);
+        /* Plates the register names no model for are not one model: they were
+           compared with one another, and a van stood "38 points below" a sedan. */
+        const m = k === '(unknown)' ? null : byModel.get(k);
         const pctv = share(r.premium, r.trips);
         return {
           ...r, premium_pct: pctv,
