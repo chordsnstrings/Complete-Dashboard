@@ -289,7 +289,7 @@ function bookingsTable(host, d, live, rows, S) {
       priced_bookings: `${fmt(sum('priced_bookings'))} of ${fmt(sum('chargeable_bookings'))} eligible${sum('uncharged_bookings') ? ` <span class="dim">(${fmt(sum('uncharged_bookings'))} not eligible)</span>` : ''}`,
       km: fmt(sum('km')), per_km: perKm == null ? '' : amt(perKm) } }));
   p.body.append(el('p', 'cap', 'Drivers and Cars have no total: one driver or one car can work on two platforms. '
-    + 'Unit economics divides by the trips placed on a car, so its figure per km can differ a little.'));
+    + 'Revenue per car and driver divides by the trips placed on a car, so its figure per km can differ a little.'));
 }
 
 /* ── Uber: the same money, step by step ────────────────────────────────── */

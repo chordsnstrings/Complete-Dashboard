@@ -740,7 +740,7 @@ if (want('cohort')) {
     const ans = await page.evaluate(() => [...document.querySelectorAll('[data-panel="cohort-answered"] .hb')].map((h) => h.querySelector('.v')?.textContent.trim()));
     check('what every other system could answer: N of M per system, off the cards\' own join', ans.length === 8 && ans.every((v) => new RegExp(`of ${rows.length}$`).test(v)), JSON.stringify(ans));
     check('the full list and the member cards kept; † and colophon', s.heads.includes('The full list') && s.heads.includes('What each system holds')
-      && s.abs.length >= 1 && /from Unit economics/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
+      && s.abs.length >= 1 && /from Revenue per car and driver/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
     await ctx.close();
   }
   {
