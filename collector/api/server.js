@@ -140,6 +140,7 @@ import { earningsBreakdownRoutes } from './earnings_breakdown_routes.js';
 /* Where the money is: the fleet's and one driver's statement (docs/WHERE-THE-MONEY-PLAN.md). */
 import { whereMoneyRoutes } from './where_money_routes.js';
 import { netSplitRoutes } from './net_split_routes.js';
+import { investorRoutes } from './investor_routes.js';
 /* The garage: visits, costs and the cars off the road (docs/GARAGE-PLAN.md). */
 import { garageRoutes } from './garage_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
@@ -7677,6 +7678,8 @@ teslaKeeperRoutes(app, { q, wrap });
 /* Driver category: the list with its flags, one person's history, and the set
    (FIX-STATUS DCT, docs/DRIVER-CATEGORY-PLAN.md). */
 driverCategoryRoutes(app, { q, wrap });
+/* What an Investor pays the company a month (api/investor.js). */
+investorRoutes(app, { q, wrap });
 /* Where a driver's money went, per platform, reconciled (FIX-STATUS EBD). */
 earningsBreakdownRoutes(app, { q, wrap });
 whereMoneyRoutes(app, { q, wrap, range, F, W, tx: pgTx(pool) });

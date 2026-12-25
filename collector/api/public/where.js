@@ -158,12 +158,18 @@ export async function renderWhere(root) {
   const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
   const top = d.top || {};
 
-  /* ── 00 ─────────────────────────────────────────────────────────── */
+  /* Investors' money sits in the same places as everybody's, so this page is
+     about every driver; while somebody is an investor the figure is named so
+     and the company's part stands beside it (api/investor.js). */
+  const inv = top.investors || null;
+  const NAME = inv ? T.NET_REVENUE_ALL : T.NET_REVENUE;
   const TILES = [
     top.earned == null
-      ? { label: T.NET_REVENUE, value: null, na: top.earned_absent_reason || 'not measured for these dates', hero: true, who: false }
-      : { label: T.NET_REVENUE, value: money(top.earned), hero: true, who: false, key: 'where-earned',
+      ? { label: NAME, value: null, na: top.earned_absent_reason || 'not measured for these dates', hero: true, who: false }
+      : { label: NAME, value: money(top.earned), hero: true, who: false, key: 'where-earned',
         sub: `${T.GROSS_REVENUE} ${money(top.riders_paid)}, less ${T.PLATFORM_COMMISSION} ${money(Math.abs(top.fees || 0))}, plus tips, tolls and refunds ${money(top.adjustments || 0)}` },
+    ...(inv ? [inv.company_net_revenue == null ? { label: T.NET_REVENUE, value: null, na: inv.absent_reason, who: false }
+      : { label: T.NET_REVENUE, value: money(inv.company_net_revenue), who: false, key: 'where-company', sub: `the company’s part: ${money(inv.net_revenue)} is kept by ${inv.people} investor driver${inv.people === 1 ? '' : 's'}` }] : []),
     ...['bank', 'office', 'drivers', 'owed_platforms', 'owed_hotels', 'unexplained'].map((k) => placeTile(P[k])).filter(Boolean),
   ];
   const reasons = Object.fromEntries(TILES.filter((t) => t.na).map((t) => [t.label, t.na]));
@@ -173,7 +179,7 @@ export async function renderWhere(root) {
   if (d.check?.unexplained != null) {
     const parts = (d.places || []).filter((p) => p.key !== 'unexplained').map((p) => `<b class="num">${esc(p.value == null ? '—' : money(p.value))}</b>`);
     checkLine.innerHTML = `Check: ${parts.join(' + ')} + unexplained <b class="num">${esc(money(d.check.unexplained))}</b>`
-      + ` = <b class="num">${esc(money(d.check.earned))}</b> ${T.NET_REVENUE}`
+      + ` = <b class="num">${esc(money(d.check.earned))}</b> ${NAME}`
       + (d.check.cash_advanced ? ` + <b class="num">${esc(money(d.check.cash_advanced))}</b> cash advanced` : '');
   } else {
     checkLine.textContent = `No check line: ${top.earned_absent_reason || 'what was earned is not measured for these dates'}.`;

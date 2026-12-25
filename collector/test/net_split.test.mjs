@@ -97,7 +97,7 @@ for (const w of windows) {
   const top = (await get(`/api/money/where?${w}`)).body.top;
   const is = (await get(`/api/finance/income-statement?${w}`)).body;
   for (const by of ['driver', 'car']) {
-    const s = (await get(`/api/money/split?${w}&by=${by}`)).body;
+    const s = (await get(`/api/money/split/${by}s?${w}`)).body;
     const got = rowsSum(s) + F100(s.not_placed.net_revenue);
     check(`${w} by ${by}: every row + not placed = the fleet’s ${top.earned}`,
       top.earned != null && got === F100(top.earned) && F100(s.fleet.net_revenue) === F100(top.earned) && F100(is.net_revenue ?? is.total?.net_revenue ?? top.earned) === F100(top.earned),
@@ -106,8 +106,14 @@ for (const w of windows) {
     if (s.not_placed.parts.some((x) => !x.why || /undefined|null/.test(x.why))) check(`${w} ${by}: every part says why`, false, JSON.stringify(s.not_placed));
   }
 }
-const D = (await get('/api/money/split?from=2026-12-08&to=2026-12-10&by=driver&daily=1')).body;
-const C = (await get('/api/money/split?from=2026-12-08&to=2026-12-10&by=car&daily=1')).body;
+/* One driver, a Bolt trip in each fleet on one day: each fleet carries its own
+   trip's commission. REVERSION, 2026-12-25: with readCommission placing a
+   person-day on one fleet (as it did) Ecosine carries Egari's 11.27 too. */
+const boltOf = async (fleet) => (await get(`/api/money/where?from=2026-12-08&to=2026-12-08&fleet=${fleet}`)).body.top.by_platform.find((b) => b.platform === 'bolt');
+check('each fleet carries its own Bolt trips’ commission', F100((await boltOf('egari')).fee) === -1127 && F100((await boltOf('ecosine')).fee) === -875,
+  JSON.stringify([(await boltOf('egari')).fee, (await boltOf('ecosine')).fee]));
+const D = (await get('/api/money/split/drivers?from=2026-12-08&to=2026-12-10&daily=1')).body;
+const C = (await get('/api/money/split/cars?from=2026-12-08&to=2026-12-10&daily=1')).body;
 const one = D.rows.find((r) => r.person_id === 1), two = D.rows.find((r) => r.person_id === 2);
 check('two accounts of one person are one row: Uber and Bolt together', D.rows.filter((r) => r.person_id === 1).length === 1
   && one.platforms.map((x) => x.platform).sort().join() === 'bolt,uber', JSON.stringify(D.rows.map((r) => r.key)));
@@ -124,8 +130,33 @@ check('the days worked are days with a booking, not a day with only a tip', one.
 /* Against the one-driver statement: the same money, before his share of the
    VAT Uber files for the fleet. */
 const own = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
-const d8 = (await get('/api/money/split?from=2026-12-08&to=2026-12-08&by=driver')).body.rows.find((r) => r.person_id === 1);
+const d8 = (await get('/api/money/split/drivers?from=2026-12-08&to=2026-12-08')).body.rows.find((r) => r.person_id === 1);
 check('one driver: net − his share of the VAT = his own statement’s figure', Math.abs(F100(d8.net_revenue) - F100(d8.vat_on_commission) - F100(own.earned)) <= 1, `${JSON.stringify(d8)} vs ${JSON.stringify(own.top)}`);
+
+console.log('\n3. the car and driver ledgers, asked with net=1');
+{
+  const W3 = 'from=2026-12-08&to=2026-12-10';
+  for (const w of [W3, `${W3}&fleet=ecosine`, `${W3}&platform=uber`]) {
+    const top = (await get(`/api/money/where?${w}`)).body.top;
+    for (const [route, who] of [['assets', 'cars'], ['drivers', 'drivers']]) {
+      const a = (await get(`/api/economics/${route}?${w}&net=1`)).body, s = (await get(`/api/money/split/${who}?${w}`)).body;
+      const rows = a.rows.reduce((x, r) => x + F100(r.money || 0), 0);
+      check(`${route} ${w}: the rows, their total and not placed are the fleet’s ${top.earned}`, rows === F100(a.totals.money)
+        && rows + F100(a.totals.not_placed.net_revenue) === F100(top.earned) && F100(a.totals.fleet_net_revenue) === F100(top.earned)
+        && rows === F100(s.placed), `${rows} ${JSON.stringify(a.totals)}`);
+      check('…and so are the platforms under it', F100(a.by_platform.reduce((x, b) => x + b.net_revenue, 0)) === rows, JSON.stringify(a.by_platform));
+    }
+  }
+  const a = (await get(`/api/economics/assets?${W3}&net=1`)).body, d = (await get(`/api/economics/drivers?${W3}&net=1`)).body;
+  const car = a.rows.find((r) => r.plate === 'A11111');
+  check('an earning day is a day with a fare on it, and the rates divide by what they say', car.days_earning === 2 && car.trips === 4
+    && F100(car.aed_per_earning_day) === Math.round(F100(car.money) / 2) && F100(car.aed_per_trip) === Math.round(F100(car.money) / 4), JSON.stringify(car));
+  check('no mixed-basis column rides under a net answer', !('payouts' in car) && !('fares' in car) && !('payouts' in a.totals) && a.basis === 'net_revenue');
+  const plain = (await get(`/api/economics/assets?${W3}`)).body;
+  check('without net=1 the answer is the one the other pages read, unchanged', 'payouts' in plain.rows[0] && !('basis' in plain));
+  check('one person on two accounts is one row with his Uber and Bolt together', d.rows.filter((r) => r.key === 'p:1').length === 1
+    && F100(d.rows.find((r) => r.key === 'p:1').money) === F100(one.net_revenue), JSON.stringify(d.rows.map((r) => [r.key, r.money])));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

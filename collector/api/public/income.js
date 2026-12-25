@@ -35,6 +35,12 @@ export async function renderIncome(root) {
   const lines = d.cost_of_revenue?.lines || [];
   const line = (k) => lines.find((l) => l.key === k) || {};
   const gp = d.gross_profit || {};
+  /* Only while somebody is an investor (api/investor.js): the total for every
+     driver, what investors keep of it, and what they owe the company. With
+     none the answer has no such key and the page has no such line. */
+  const inv = d.investors || null;
+  const invOf = (b) => { const x = (inv?.by_platform || []).find((y) => y.platform === b.platform); return x ? x.net_revenue : 0; };
+  const minus = (v) => (v == null ? null : v === 0 ? 0 : -v);
 
   /* ── 00 the answer: what came in, what the fleet kept, what it made ── */
   const tiles = [
@@ -43,7 +49,9 @@ export async function renderIncome(root) {
       na: d.platform_commission == null ? (d.net_revenue_absent_reason || 'not measured for these dates') : null, sub: DEF[T.PLATFORM_COMMISSION] },
     d.net_revenue == null
       ? { label: T.NET_REVENUE, value: null, na: d.net_revenue_absent_reason, hero: true, who: false, key: 'inc-net' }
-      : { label: T.NET_REVENUE, value: aed(d.net_revenue), hero: true, who: false, key: 'inc-net', sub: DEF[T.NET_REVENUE] },
+      : { label: T.NET_REVENUE, value: aed(d.net_revenue), hero: true, who: false, key: 'inc-net', sub: inv ? `${T.NET_REVENUE_ALL} ${aed(inv.net_revenue_all_drivers)}, less ${aed(inv.net_revenue)} that ${inv.people} investor driver${inv.people === 1 ? ' keeps' : 's keep'}` : DEF[T.NET_REVENUE] },
+    ...(inv ? [inv.fees?.value == null ? { label: T.INVESTOR_FEES, value: null, na: inv.fees?.absent_reason, who: false, key: 'inc-investor-fees' }
+      : { label: T.INVESTOR_FEES, value: `${inv.fees.at_least ? 'at least ' : ''}${aed(inv.fees.value)}`, who: false, key: 'inc-investor-fees', sub: inv.fees.note }] : []),
     line('charging').value == null
       ? { label: T.CHARGING_COST, value: null, na: line('charging').absent_reason, who: false, key: 'inc-charging' }
       : { label: T.CHARGING_COST, value: `${line('charging').at_most ? 'at most ' : ''}${aed(line('charging').value)}`, who: false, key: 'inc-charging',
@@ -74,7 +82,12 @@ export async function renderIncome(root) {
     row(`Plus ${T.TIPS}`, (b) => b.tips, d.tips),
     row(`Plus ${T.TOLLS}`, (b) => b.tolls, d.tolls),
     row(`Plus ${T.REFUNDS}`, (b) => (b.refunds == null ? undefined : b.refunds), d.refunds),
-    row(T.NET_REVENUE, (b) => b.net_revenue, d.net_revenue, 'total'),
+    ...(inv ? [
+      row(T.NET_REVENUE_ALL, (b) => b.net_revenue, inv.net_revenue_all_drivers, 'total'),
+      row(`Less ${T.INVESTOR_REVENUE}`, (b) => minus(invOf(b)), minus(inv.net_revenue)),
+      row(T.NET_REVENUE, (b) => (b.net_revenue == null || invOf(b) == null ? null : Math.round((b.net_revenue - invOf(b)) * 100) / 100), d.net_revenue, 'total'),
+      row(`Plus ${T.INVESTOR_FEES}`, () => undefined, inv.fees?.value ?? null),
+    ] : [row(T.NET_REVENUE, (b) => b.net_revenue, d.net_revenue, 'total')]),
   ];
   for (const r of stmt) for (const b of by) {
     const al = (r.line === `Plus ${T.TIPS}` && atLeast(b, b.tips)) || (r.line === `Plus ${T.TOLLS}` && atLeast(b, b.tolls));
@@ -94,6 +107,10 @@ export async function renderIncome(root) {
     if (tt) why.append(el('li', 'dim', `${esc(name)} ${esc(T.TIPS.toLowerCase())} and tolls: ${esc(tt)}`));
     if (b.basis) why.append(el('li', 'dim', `${esc(name)}: ${esc(b.basis)}`));
   }
+  if (inv) {
+    why.append(el('li', 'dim', `${esc(T.INVESTOR_REVENUE)}: ${esc(inv.people)} ${inv.people === 1 ? 'driver' : 'drivers'} on the days their category is Investor. ${esc(DEF[T.INVESTOR_REVENUE])}`));
+    why.append(el('li', 'dim', `${esc(T.INVESTOR_FEES)}: ${esc(inv.fees?.value == null ? inv.fees?.absent_reason || '' : inv.fees.note || '')}`));
+  }
   if (why.children.length) p1.body.append(why);
   root.append(p1.panel);
 
@@ -102,6 +119,8 @@ export async function renderIncome(root) {
     `${DEF[T.COST_OF_REVENUE]} A cost FleetMirror does not hold reads — with the reason, never AED 0.00.`, 'income-cost');
   const crows = [
     { line: T.NET_REVENUE, value: aed(d.net_revenue), why: d.net_revenue_absent_reason || '', kind: 'total' },
+    ...(inv ? [{ line: `Plus ${T.INVESTOR_FEES}`, value: inv.fees?.value == null ? '—' : `${inv.fees.at_least ? 'at least ' : ''}${aed(inv.fees.value)}`,
+      why: inv.fees?.value == null ? inv.fees?.absent_reason : inv.fees.note, kind: 'line' }] : []),
     ...lines.map((l) => ({ line: `Less ${COST[l.key] || l.key}`, value: l.value == null ? '—' : `${l.at_most ? 'at most ' : l.at_least ? 'at least ' : ''}${aed(l.value)}`,
       why: l.value == null ? l.absent_reason : (l.note || ''), kind: 'line' })),
     ...(d.after_charging ? [{ line: T.AFTER_CHARGING, value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,

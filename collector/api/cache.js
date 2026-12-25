@@ -76,7 +76,14 @@ export const VERSION_SQL =
           /* d: a salary entry moves Driver pay on the Income Statement
              (REV1), and no collection run or rollup does — count and newest
              id, so a reversal moves it too. */
-          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d`;
+          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d,
+          /* i: an investor marked, moved on or given a fee moves Net Revenue
+             and Investor fees on the Income Statement (api/investor.js).
+             Only people who were ever an Investor count, so setting any other
+             category moves nothing. */
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM investor_fee) || ',' ||
+                  (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_category_change
+                    WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i`;
 
 /* Bounded by bytes, not by entry count.
    400 entries was the first guess and it was wrong in both directions: the
@@ -389,7 +396,10 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
     try {
       const { rows } = await pool.query(VERSION_SQL);
       const iso = (v) => (v?.toISOString ? v.toISOString() : String(v ?? '-'));
-      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}`;
+      /* Every input, d and i included: d was read and never used until
+         2026-12-25, so a salary typed on Monthly payroll left the Income
+         Statement on its old answer until the next collection run. */
+      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}|${rows[0]?.d ?? '-'}|${rows[0]?.i ?? '-'}`;
     } catch {
       /* If we cannot tell whether the data moved, assume it did. Serving a
          known-good answer would be faster and might be wrong, and no cache is

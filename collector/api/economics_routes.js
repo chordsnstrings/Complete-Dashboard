@@ -61,6 +61,8 @@ import { alertCoverage, alertRate, alertRateReason, drivingCount,
    reaches only src/db.js and src/log.js, and api/server.js and test/mount.mjs
    already import it. */
 import { isoDay } from '../src/sources/ledger.js';
+import { personKeyer, makeNetSplit } from './net_split.js';
+import { assetsOnNet, driversOnNet } from './net_ledgers.js';
 
 /* A day as this product writes days everywhere else. */
 const dayLabel = (v) => (v == null ? '—'
@@ -75,7 +77,17 @@ const round = (v, d = 2) => (v == null || !Number.isFinite(Number(v))
    a reason, so it has to arrive as null rather than as 0. */
 const rate = (num, den, d = 2) => (den > 0 && num != null ? round(num / den, d) : null);
 
-export function economicsRoutes(app, { q, wrap, range }) {
+export function economicsRoutes(app, { q, wrap, range, F, W }) {
+  /* ?net=1 answers the same rows on Net Revenue, from the one split of the
+     fleet's figure (api/net_split.js, api/net_ledgers.js). Without it the
+     answer is the mixed-basis one the pages not yet moved still read. */
+  const netSplit = makeNetSplit({ q, F, W });
+  const onNet = (req, p) => {
+    if (req.query.net !== '1') return null;
+    const run = netSplit(p);
+    run.catch(() => {});              // awaited at the end; a rejection meanwhile is not unhandled
+    return run;
+  };
   /* The window as whole Dubai days, for the per-day denominators and for the
      idle-day arithmetic. `range` already validated it. */
   const spanDays = (from, to) => Math.max(1, Math.round(
@@ -151,6 +163,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
      instead of once per trip. See api/vehicle_routes.js. */
   app.get('/api/economics/assets', wrap(async (req, res) => {
     const p = range(req);
+    const net = onNet(req, p);
     const [from, to] = p;
     const windowDays = spanDays(from, to);
     /* Which days the ALERT FEED covered, asked before anything else because
@@ -823,7 +836,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
       : round((unatt || []).reduce((a, r) => a + Number(r.earnings || 0), 0), 2);
     const earningDays = rows.reduce((a, r) => a + r.days_earning, 0);
 
-    res.json({
+    const answer = {
       window: [from, to],
       window_days: windowDays,
       /* Which days the safety column was measured over, and the assumption
@@ -892,7 +905,8 @@ export function economicsRoutes(app, { q, wrap, range }) {
           : null,
       },
       coverage,
-    });
+    };
+    res.json(net ? assetsOnNet(answer, await net) : answer);
   }));
 
   /* ── the people ledger ─────────────────────────────────────────────────
@@ -907,6 +921,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
      "WHO IS ONE PERSON" below (CAL-R2, CAL-K3). */
   app.get('/api/economics/drivers', wrap(async (req, res) => {
     const p = range(req);
+    const net = onNet(req, p);
     const [from, to] = p;
     const windowDays = spanDays(from, to);
     /* The days the alert feed covered, and therefore the only days this page's
@@ -1292,19 +1307,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
        on its own id. The name is never consulted. An id filed against two
        persons (none on production: 886 ids, 886 persons-of-id) is treated
        as unheld rather than guessed. */
-    const spineOf = new Map();
-    for (const x of spine) {
-      if (!x.external_id) continue;
-      spineOf.set(x.external_id, spineOf.has(x.external_id) && spineOf.get(x.external_id) !== x.person
-        ? null : x.person);
-    }
-    const keyOf = (id, personKey) => {
-      const sp = id ? spineOf.get(id) : null;
-      if (sp) return `p:${sp}`;
-      const pk = String(personKey || '').trim();
-      if (pk) return `k:${pk}`;
-      return id ? `id:${id}` : null;
-    };
+    const keyOf = personKeyer(spine);
     /* Each account's key, as the money and work rows resolved it — so the
        standing rows below land on the same person without a name. */
     const accountKey = new Map();
@@ -1330,7 +1333,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
          for an account the register does not hold IS canon() — the same key
          keyOf falls back to through the stored person_key. */
       const k = (s.driver_ext_id && accountKey.get(s.driver_ext_id))
-        || (s.driver_ext_id && spineOf.get(s.driver_ext_id) ? `p:${spineOf.get(s.driver_ext_id)}` : null)
+        || (s.driver_ext_id && keyOf(s.driver_ext_id, null).startsWith('p:') ? keyOf(s.driver_ext_id, null) : null)
         || (canon(s.full_name) ? `k:${canon(s.full_name)}` : null);
       if (!k) continue;
       const cur = standing.get(k);
@@ -1574,6 +1577,8 @@ export function economicsRoutes(app, { q, wrap, range }) {
     const idleDays = Math.max(0, windowDays - r.days_worked);
       return {
         driver_ext_id: r.ids[0] || r.driver_ext_id || null,
+        /* The person this row is, as /api/money/split/drivers keys it. */
+        key: r.key,
         driver_name: r.driver_name,
         ids: r.ids,
         accounts: r.ids.length,
@@ -1689,7 +1694,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
     const withAvail = rows.filter((r) => r.measured_hours_online > 0);
     const msum = (f) => round(withAvail.reduce((a, r) => a + (Number(f(r)) || 0), 0), 2);
 
-    res.json({
+    const answer = {
       window: [from, to],
       window_days: windowDays,
       /* Which days the Alerts /100km column was measured over, and the
@@ -1746,6 +1751,7 @@ export function economicsRoutes(app, { q, wrap, range }) {
           : 'No platform on this fleet reports online hours, so there is no hourly rate to compute.',
       },
       coverage,
-    });
+    };
+    res.json(net ? driversOnNet(answer, await net) : answer);
   }));
 }

@@ -53,8 +53,9 @@
    driver: net_revenue − vat_on_commission = the statement's Earned.
 
    HOW TO READ IT. makeNetSplit({ q, F, W }) gives netSplit(p), p = range(req).
-   split.drivers and split.cars are { rows, not_placed, by }; /api/money/split
-   serves them (?by=driver | car, ?daily=1 for each row's days). */
+   split.drivers and split.cars are { rows, not_placed, by }. The API serves them
+   at /api/money/split/drivers and /api/money/split/cars (?daily=1 adds each
+   row's days); a page reads them through api/public/net_split.js. */
 import { HAS_FARE_SQL, UBER_FEE_SQL, COMPLETED_SQL } from './income_sql.js';
 import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { dubaiToday } from '../src/card_notes.js';
@@ -112,7 +113,7 @@ export function personKeyer(spine) {
 /* ── the arithmetic ─────────────────────────────────────────────────────── */
 export const LINES = Object.freeze(['gross', 'fee', 'vat', 'tips', 'tolls', 'refunds']);
 const blank = () => ({ gross: 0, fee: 0, vat: 0, tips: 0, tolls: 0, refunds: 0 });
-const netOf = (c) => LINES.reduce((a, k) => a + c[k], 0);
+export const netOf = (c) => LINES.reduce((a, k) => a + c[k], 0);
 
 /* Why a line of the fleet's figure is on no driver and no car. */
 const REST_WHY = {
@@ -223,8 +224,14 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
   const fold = (keyFor, label) => {
     const out = new Map();
     const loose = { ...blank(), bookings: 0, trips: 0, tipsOnly: 0 };
+    const placedOn = new Map();
     for (const a of atoms) {
       const key = keyFor(a);
+      if (key != null) {
+        const x = placedOn.get(a.platform) || { ...blank(), bookings: 0, trips: 0, km: 0 };
+        for (const k of [...LINES, 'bookings', 'trips', 'km']) x[k] += a[k];
+        placedOn.set(a.platform, x);
+      }
       if (key == null) {
         for (const k of LINES) if (!unmeasured.has(a.platform)) loose[k] += a[k];
         loose.bookings += a.bookings; loose.trips += a.trips;
@@ -237,8 +244,8 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
       if (a.acct) r.accts.set(a.acct, (r.accts.get(a.acct) || 0) + a.bookings);
       if (a.plate) r.plates.set(a.plate, (r.plates.get(a.plate) || 0) + a.bookings);
       if (a.name && String(a.name).length > String(r.name || '').length) r.name = a.name;
-      const d = r.days.get(a.day) || { net: 0, bookings: 0 };
-      d.bookings += a.bookings;
+      const d = r.days.get(a.day) || { net: 0, bookings: 0, gross: 0 };
+      d.bookings += a.bookings; d.gross += a.gross;
       if (unmeasured.has(a.platform)) { if (a.gross) r.absent = unmeasured.get(a.platform); } else {
         for (const k of LINES) r[k] += a[k];
         d.net += netOf(a);
@@ -254,7 +261,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
         { platform: null, line: 'no_car_that_day', fils: loose.tipsOnly, why: 'tips and tolls of drivers with no trip on that platform that day, so no car to place them on' }];
     if (label === 'driver' && loose.tipsOnly) what.push({ platform: null, line: 'no_driver_line', fils: loose.tipsOnly, why: 'tips and tolls that name no driver' });
     const parts = [...what.filter((x) => x.fils), ...rest];
-    return { by: label,
+    return { by: label, placedOn,
       rows: [...out.values()].sort((a, b) => netOf(b) - netOf(a) || (a.key < b.key ? -1 : 1)),
       not_placed: { fils: looseNet + restFils, bookings: loose.bookings, parts } };
   };
@@ -265,7 +272,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     if (pid && names.get(pid)) r.name = names.get(pid).length >= String(r.name || '').length ? names.get(pid) : r.name;
   }
   return { fleet: { fils: top.earned == null ? null : fils(top.earned), absent_reason: top.earned == null ? (top.earned_absent_reason || 'not measured for these dates') : null, top },
-    drivers, cars, atoms, unmeasured };
+    drivers, cars, atoms, unmeasured, keyOf };
 }
 
 /* ── the read ───────────────────────────────────────────────────────────── */
@@ -374,11 +381,13 @@ export function splitRow(r, { by, daily = false } = {}) {
   const id = by === 'driver' ? (top(r.accts).find(([a]) => !a.startsWith('name:')) || top(r.accts)[0])?.[0] ?? null : null;
   const net = r.absent ? null : netOf(r);
   const out = {
-    ...(by === 'driver' ? { key: r.key, person_id: r.key.startsWith('p:') ? Number(r.key.slice(2)) : null, driver_ext_id: id, driver_name: r.name || null }
+    ...(by === 'driver' ? { key: r.key, person_id: r.key.startsWith('p:') ? Number(r.key.slice(2)) : null, driver_ext_id: id, ids: [...r.accts.keys()].filter((a) => !a.startsWith('name:')), driver_name: r.name || null }
       : { plate: r.key }),
     gross_revenue: aedOf(r.gross), platform_commission: aedOf(r.fee + r.vat), vat_on_commission: aedOf(r.vat),
     tips: aedOf(r.tips), tolls: aedOf(r.tolls), net_revenue: aedOf(net), net_revenue_absent_reason: r.absent || null,
-    bookings: r.bookings, trips: r.trips, days: [...r.days.values()].filter((d) => d.bookings).length, km: Math.round(r.km),
+    bookings: r.bookings, trips: r.trips, days: [...r.days.values()].filter((d) => d.bookings).length,
+    /* A day it earned: a day with a fare on it. */
+    days_earning: [...r.days.values()].filter((d) => d.gross > 0).length, km: Math.round(r.km),
     platforms: top(new Map([...r.platforms].map(([k, v]) => [k, v ?? 0]))).map(([k]) => ({ platform: k, net_revenue: aedOf(r.platforms.get(k)) })),
   };
   if (daily) out.by_day = [...r.days.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([day, d]) => ({ day, net_revenue: r.absent ? null : aedOf(d.net), bookings: d.bookings }));
@@ -388,3 +397,10 @@ export function splitRow(r, { by, daily = false } = {}) {
 /** The "Not placed" line, AED, itemised. */
 export const notPlaced = (s) => ({ net_revenue: aedOf(s.not_placed.fils), bookings: s.not_placed.bookings,
   parts: s.not_placed.parts.map((x) => ({ platform: x.platform, line: x.line, amount: aedOf(x.fils), why: x.why })) });
+
+/** What is placed, by platform, AED: the rows' own lines added up. */
+export const placedByPlatform = (s, side) => [...side.placedOn.entries()].map(([platform, x]) => ({ platform,
+  gross_revenue: aedOf(x.gross), platform_commission: s.unmeasured.has(platform) ? null : aedOf(x.fee + x.vat), tips: aedOf(x.tips), tolls: aedOf(x.tolls),
+  net_revenue: s.unmeasured.has(platform) ? null : aedOf(netOf(x)), absent_reason: s.unmeasured.get(platform) || null,
+  bookings: x.bookings, trips: x.trips, km: Math.round(x.km) }))
+  .sort((a, b) => (b.gross_revenue || 0) - (a.gross_revenue || 0));

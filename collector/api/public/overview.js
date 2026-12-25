@@ -117,6 +117,9 @@ function revenueLines(inc) {
     line(T.TIPS, inc.tips),
     line(T.TOLLS, inc.tolls, inc.tolls == null ? null : 'Bolt and Yango; Uber files its tolls inside refunds'),
     line(T.REFUNDS, inc.refunds),
+    /* Only while somebody is an investor (api/investor.js). */
+    ...(inc.investors ? [{ ...line(T.NET_REVENUE_ALL, inc.investors.net_revenue_all_drivers), kind: 'sub' },
+      line(T.INVESTOR_REVENUE, inc.investors.net_revenue == null ? null : -inc.investors.net_revenue, 'they keep it')] : []),
     { ...(inc.net_revenue == null ? { label: T.NET_REVENUE, na: inc.net_revenue_absent_reason || 'not measured for these dates' }
       : { label: T.NET_REVENUE, value: money(inc.net_revenue), note: 'what the fleet keeps from the trips' }), kind: 'total' },
   ];
@@ -325,7 +328,7 @@ export async function renderOverview(root) {
       { label: `${T.PLATFORM_COMMISSION} (AED)`, key: 'platform_commission', num: true, render: (r) => amt(r.platform_commission, r.absent_reason) },
       { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: (r) => amt(r.net_revenue, r.absent_reason) },
     ], { sortable: true, sortId: 'ov-platforms', cards: true, cardLead: 'label', foot: { n: fmt(charted), share: '100%',
-      gross: amt(num(inc?.gross_revenue) ?? num(k.revenue)), platform_commission: amt(inc?.platform_commission), net_revenue: amt(inc?.net_revenue, inc?.net_revenue_absent_reason) } }));
+      gross: amt(num(inc?.gross_revenue) ?? num(k.revenue)), platform_commission: amt(inc?.platform_commission), net_revenue: inc?.investors ? amt(inc.investors.net_revenue_all_drivers) : amt(inc?.net_revenue, inc?.net_revenue_absent_reason) } }));
   }
 
   /* ── 04 · how every booking ended ────────────────────────────────────── */

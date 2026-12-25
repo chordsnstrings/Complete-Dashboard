@@ -79,6 +79,8 @@ import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
+import { makeNetSplit } from './net_split.js';
+import { investorBlock } from './investor.js';
 
 /* "1 day", "2 days": the sentences below said "2 day(s)" on the page. */
 const cnt = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`;
@@ -952,7 +954,7 @@ export function flagsNote(from, today, staleDays) {
    or fleet filter leaves it absent with that reason.
    Driver pay: driver_ledger salary entries over the window's months (RD3);
    absent while none is recorded. Salik paid: no feed. */
-export async function readCostOfRevenue(q, { from, to, platform = null, fleet = null }) {
+export async function readCostOfRevenue(q, { from, to, platform = null, fleet = null, investors = null }) {
   const out = {};
   if (platform || fleet) {
     out.charging = { value: null, absent_reason: platform
@@ -998,11 +1000,13 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
     const [w] = Number(s?.n) ? await q(`WITH drove AS (
         SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
           FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-         WHERE t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+         WHERE NOT (coalesce(p.driver_id::text, '') = ANY($3::text[])) AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
            AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
       paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger_standing WHERE type_code = 'salary'
           AND effective_on BETWEEN $1::date AND $2::date)
-      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
+      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`,
+    /* An investor pays the company; payroll owes him no entry. */
+    [from, to, investors?.ids || []]) : [];
     const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
     out.driver_pay = !Number(s?.ever)
       ? { value: null, absent_reason: 'no salary has ever been recorded on Monthly payroll, so what the drivers were paid is not known' }
@@ -1012,6 +1016,10 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
           note: `${s.n} salary entr${Number(s.n) === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
             + (short ? `: pay is in for ${w.in_payroll} of the ${w.drove} drivers who completed a booking in these dates, so this is only part of it` : '') };
   }
+  /* An investor bears his running costs, and a charging session says a car,
+     not whether an investor drove it, so his part is still inside the line:
+     said, not guessed (api/investor.js). */
+  if (investors && out.charging.value != null) out.charging.note += '; charging by investor drivers, which they bear, is still in this figure';
   out.salik_paid = { value: null, absent_reason: 'the Salik the fleet pays is not recorded in FleetMirror (no Salik feed)' };
   return out;
 }
@@ -1019,7 +1027,10 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
 /* The statement itself, from the fleet statement's top and the costs. A
    line that cannot be measured is null with its reason; Gross Profit is
    absent while any cost line is, and "at least" while charging is "at most". */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null }) {
+/** `investors` is api/investor.js investorBlock: null while nobody is marked
+    Investor, and then this answer is, key for key, what it was before
+    investors existed. */
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, investors = null }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -1036,30 +1047,37 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     basis: b.basis || null,
   }));
   const sumOf = (f) => (by.length ? r2(by.reduce((a, b) => a + (Number(b[f]) || 0), 0)) : 0);
-  const net = top.earned ?? null;
+  const all = top.earned ?? null;
+  /* The company's Net Revenue: every driver's, less what investors keep. */
+  const net = !investors || all == null ? all : investors.net_revenue == null ? null : r2(all - investors.net_revenue);
+  const why = all != null && net == null ? investors.net_revenue_absent_reason : top.earned_absent_reason;
+  const fees = Number(investors?.fees?.value) || 0;
+  const income = net == null ? null : r2(net + fees);
   const lines = ['charging', 'driver_pay', 'salik_paid'].map((k) => ({ key: k, ...(cogs[k] || { value: null, absent_reason: 'not read' }) }));
   /* A line that is only part of its cost is no more a basis for a profit than
      one that is absent, and is named as such. */
   const missing = lines.filter((l) => l.value == null || l.incomplete);
   const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
-  const gp = net == null ? { value: null, absent_reason: top.earned_absent_reason || 'Net Revenue is not measured for these dates' }
+  const gp = net == null ? { value: null, absent_reason: why || 'Net Revenue is not measured for these dates' }
     : missing.length ? { value: null, absent_reason: `${missing.map((l) => ({ charging: 'charging cost', driver_pay: 'driver pay', salik_paid: 'the Salik the fleet pays' })[l.key]).join(', ')} ${missing.length === 1 ? 'is' : 'are'} not ${missing.some((l) => l.incomplete) ? 'fully ' : ''}measured, so Gross Profit is not either` }
-      : { value: r2(net + cost), at_least: lines.some((l) => l.at_most) };
+      : { value: r2(income + cost), at_least: lines.some((l) => l.at_most) || Boolean(investors && (investors.fees.value == null || investors.fees.at_least)) };
   return {
     from, to, platform, fleet,
     by_platform: by,
     gross_revenue: top.riders_paid ?? sumOf('gross_revenue'),
     platform_commission: top.fees ?? null,
     tips: sumOf('tips'), tolls: sumOf('tolls'), refunds: sumOf('refunds'),
-    net_revenue: net, net_revenue_absent_reason: net == null ? (top.earned_absent_reason || 'not measured for these dates') : null,
+    net_revenue: net, net_revenue_absent_reason: net == null ? (why || 'not measured for these dates') : null,
+    ...(investors ? { investors: { people: investors.people, net_revenue_all_drivers: all, net_revenue: investors.net_revenue,
+      by_platform: investors.by_platform, fees: investors.fees, net_revenue_and_fees: income } } : {}),
     cost_of_revenue: { lines, total: cost, partial: cost != null && missing.length > 0 },
     /* What CAN be measured below Net Revenue today: Net Revenue less the
        charging cost. Salik paid has no feed, so Gross Profit itself waits on
        it and on driver pay (RD3); this subtotal is named for what it is. */
     after_charging: net != null && cogs.charging?.value != null
-      ? { value: r2(net + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
+      ? { value: r2(income + cogs.charging.value), at_least: Boolean(cogs.charging.at_most) } : null,
     gross_profit: gp,
-    gross_margin_pct: gp.value != null && net ? r2((100 * gp.value) / net) : null,
+    gross_margin_pct: gp.value != null && income ? r2((100 * gp.value) / income) : null,
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed — settled, with drivers, owed or unreconciled.' },
   };
@@ -1235,9 +1253,20 @@ export function makeWhereStatement({ q, F, W }) {
 
 export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   const whereStatement = makeWhereStatement({ q, F, W });
+  const netSplit = makeNetSplit({ q, F, W, whereStatement });
   /* GET /api/money/where?from&to[&fleet][&platform] — the fleet statement. */
   app.get('/api/money/where', wrap(async (req, res) => {
-    res.json(await whereStatement(range(req), { staleDays: req.query.stale_days }));
+    const p = range(req);
+    const [w, investors] = await Promise.all([whereStatement(p, { staleDays: req.query.stale_days }), investorBlock(q, netSplit, p)]);
+    /* Investors' money is in every place below — with drivers, owed by a
+       platform, in the bank — so the check stays on every driver's Net
+       Revenue, and the company's part is named beside it. */
+    if (investors) {
+      w.top.investors = { people: investors.people, net_revenue: investors.net_revenue,
+        company_net_revenue: w.top.earned == null || investors.net_revenue == null ? null : r2(w.top.earned - investors.net_revenue),
+        absent_reason: w.top.earned == null ? w.top.earned_absent_reason : investors.net_revenue_absent_reason };
+    }
+    res.json(w);
   }));
 
   /* GET /api/finance/income-statement — THE INCOME STATEMENT (REV1).
@@ -1248,8 +1277,9 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   app.get('/api/finance/income-statement', wrap(async (req, res) => {
     const p = range(req);
     const [from, to, platform, fleet] = p;
-    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet })]);
-    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet }));
+    const investors = await investorBlock(q, netSplit, p);
+    const [w, cogs] = await Promise.all([whereStatement(p, { topOnly: true }), readCostOfRevenue(q, { from, to, platform, fleet, investors })]);
+    res.json(incomeStatement(w.top, cogs, { from, to, platform, fleet, investors }));
   }));
 
   /* POST /api/money/hotel-payment — a hotel paid; the bookings it settles.
