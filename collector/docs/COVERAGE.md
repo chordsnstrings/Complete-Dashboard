@@ -1137,6 +1137,10 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **An audit can take production down** (2026-12-25, XLS). Asking for every file over a year in the working day
+  coincided with an API restart. Sweep production one or two pages at a time, with something watching
+  `/api/health` `started_at` that stops the run when it changes; keep the long windows and the downloads for outside
+  Dubai's working day.
 * **"Pre-existing" means failing on the commit BEFORE the change, not before the last one** (2026-12-25, CLS). The
   Classic removal's baseline was the R1 commit, so three suites that failed there (page_numbers, driver_fares,
   earnings_breakdown_ui, still asking for "Net earnings" / "Riders paid") were called pre-existing — they were R1's.

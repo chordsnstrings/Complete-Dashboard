@@ -29,9 +29,30 @@
    "repair": more rows than a sheet holds, a sheet name Excel forbids, two
    sheets with one name. A workbook Excel opens with a repair prompt reads as
    corrupt to the person holding it, whatever it contains. */
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, constants } from 'node:zlib';
 
 const MAX_ROWS = 1048576;
+/* ROWS ARE PACKED AS THEY ARE WRITTEN, never held as text to the end.
+   ───────────────────────────────────────────────────────────
+   On 2026-12-25 `GET /api/export/money.xlsx` over a year killed the API: the
+   process restarted at 05:42:14 UTC and every page was down with it for about
+   a minute. Each row was kept as an XML string, the strings were joined into
+   one, the join was copied into a Buffer, and only then deflated — three
+   copies of a sheet alive at once. Reproduced under production's own
+   --max-old-space-size=320: 80,000 rows reached 274 MB of heap in a process
+   doing nothing else, 120,000 died "JavaScript heap out of memory". A year of
+   this fleet is about 40,000 cash trips plus every driver's every day, on
+   top of what the API already holds, and heap exhaustion is not an error a
+   route can catch: one download took the whole dashboard down.
+
+   So a sheet keeps at most this many rows as text. A full batch is deflated
+   on its own with Z_SYNC_FLUSH, which ends it on a byte boundary with no
+   final block, and pieces made that way are one valid deflate stream when
+   laid end to end (what pigz does). The sheet's opening XML names its size
+   (<dimension>), which is known last and written first; it is its own piece
+   too, and crc32Combine joins the checksums without the bytes. */
+const BATCH_ROWS = 1000;
+const packPiece = (buf) => deflateRawSync(buf, { level: 6, finishFlush: constants.Z_SYNC_FLUSH });
 const MAX_CELL_TEXT = 32767;
 
 /* ── the ZIP envelope ───────────────────────────────────────────────────── */
@@ -44,10 +65,28 @@ const CRC_TABLE = (() => {
   }
   return t;
 })();
-export function crc32(buf) {
-  let c = 0xffffffff;
+export function crc32(buf, before = 0) {
+  let c = (before ^ 0xffffffff) >>> 0;
   for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
+}
+
+/* The CRC of A followed by B, from crc(A), crc(B) and B's length alone —
+   zlib's own crc32_combine: append `len` zero bytes to A by squaring the
+   one-bit shift operator, then add B's. */
+const gfTimes = (mat, vec) => { let sum = 0; for (let i = 0, v = vec >>> 0; v; v >>>= 1, i += 1) if (v & 1) sum ^= mat[i]; return sum >>> 0; };
+const gfSquare = (mat) => mat.map((v) => gfTimes(mat, v));
+export function crc32Combine(crcA, crcB, lenB) {
+  if (!lenB) return crcA >>> 0;
+  let op = [0xedb88320];
+  for (let n = 1; n < 32; n += 1) op.push((1 << (n - 1)) >>> 0);
+  op = gfSquare(gfSquare(gfSquare(op)));        // one zero BYTE: 8 bits
+  let c = crcA >>> 0;
+  for (let len = lenB; len > 0; len = Math.floor(len / 2)) {
+    if (len % 2) c = gfTimes(op, c);
+    op = gfSquare(op);
+  }
+  return (c ^ crcB) >>> 0;
 }
 
 /* DOS date and time, which is what a ZIP header carries. */
@@ -63,9 +102,14 @@ export function zip(files, when = new Date()) {
   const central = [];
   let offset = 0;
   for (const [name, content] of files) {
-    const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
-    const packed = deflateRawSync(data, { level: 6 });
-    const crc = crc32(data);
+    /* A sheet arrives already packed ({ pieces, crc, size }); everything
+       else is small and is packed here. */
+    const ready = content && Array.isArray(content.pieces) ? content : null;
+    const data = ready ? null : Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const pieces = ready ? ready.pieces : [deflateRawSync(data, { level: 6 })];
+    const crc = ready ? ready.crc : crc32(data);
+    const size = ready ? ready.size : data.length;
+    const packedSize = pieces.reduce((a, b) => a + b.length, 0);
     const nameBuf = Buffer.from(name, 'utf8');
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
@@ -75,11 +119,11 @@ export function zip(files, when = new Date()) {
     local.writeUInt16LE(time, 10);
     local.writeUInt16LE(date, 12);
     local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(packed.length, 18);
-    local.writeUInt32LE(data.length, 22);
+    local.writeUInt32LE(packedSize, 18);
+    local.writeUInt32LE(size, 22);
     local.writeUInt16LE(nameBuf.length, 26);
     local.writeUInt16LE(0, 28);
-    chunks.push(local, nameBuf, packed);
+    chunks.push(local, nameBuf, ...pieces);
     const cen = Buffer.alloc(46);
     cen.writeUInt32LE(0x02014b50, 0);
     cen.writeUInt16LE(20, 4);              // made by
@@ -89,12 +133,12 @@ export function zip(files, when = new Date()) {
     cen.writeUInt16LE(time, 12);
     cen.writeUInt16LE(date, 14);
     cen.writeUInt32LE(crc, 16);
-    cen.writeUInt32LE(packed.length, 20);
-    cen.writeUInt32LE(data.length, 24);
+    cen.writeUInt32LE(packedSize, 20);
+    cen.writeUInt32LE(size, 24);
     cen.writeUInt16LE(nameBuf.length, 28);
     cen.writeUInt32LE(offset, 42);
     central.push(cen, nameBuf);
-    offset += local.length + nameBuf.length + packed.length;
+    offset += local.length + nameBuf.length + packedSize;
   }
   const cenSize = central.reduce((a, b) => a + b.length, 0);
   const end = Buffer.alloc(22);
@@ -181,18 +225,34 @@ class Sheet {
   constructor(name, { widths = [] } = {}) {
     this.name = name;
     this.widths = widths;
-    this.rows = [];          // row XML strings
+    this.count = 0;          // rows written
+    this.batch = [];         // row XML not packed yet, at most BATCH_ROWS
+    this.pieces = [];        // every full batch, deflated
+    this.crc = 0;            // …and the checksum and length of their XML
+    this.size = 0;
     this.headerAt = null;    // 1-based row of the table header
     this.cols = null;        // kinds of the table's columns
     this.lastCol = 0;
   }
-  get rowCount() { return this.rows.length; }
+  get rowCount() { return this.count; }
+  add(xml) {
+    this.count += 1;
+    if (this.batch.push(xml) >= BATCH_ROWS) this.pack();
+  }
+  pack() {
+    if (!this.batch.length) return;
+    const data = Buffer.from(this.batch.join(''), 'utf8');
+    this.batch = [];
+    this.pieces.push(packPiece(data));
+    this.crc = crc32(data, this.crc);
+    this.size += data.length;
+  }
   push(cells) {
-    if (this.rows.length >= MAX_ROWS) throw new Error(`sheet "${this.name}" is over Excel's ${MAX_ROWS.toLocaleString('en')}-row limit`);
-    const r = this.rows.length + 1;
+    if (this.count >= MAX_ROWS) throw new Error(`sheet "${this.name}" is over Excel's ${MAX_ROWS.toLocaleString('en')}-row limit`);
+    const r = this.count + 1;
     let xml = '';
     cells.forEach(([v, kind], i) => { xml += cellXml(`${colName(i)}${r}`, v, kind); });
-    this.rows.push(`<row r="${r}">${xml}</row>`);
+    this.add(`<row r="${r}">${xml}</row>`);
     this.lastCol = Math.max(this.lastCol, cells.length);
     return this;
   }
@@ -200,12 +260,12 @@ class Sheet {
   text(s, kind = 'wrap') { return this.push([[s, kind]]); }
   /** Two columns: a label in bold, then its value in the given kind. */
   pair(label, value, kind = 'wrap') { return this.push([[label, 'bold'], [value, kind]]); }
-  blank() { this.rows.push(`<row r="${this.rows.length + 1}"/>`); return this; }
+  blank() { this.add(`<row r="${this.count + 1}"/>`); return this; }
   /** The table header: bold, frozen, and where the filter arrows go. */
   header(labels, kinds) {
     if (this.headerAt != null) throw new Error(`sheet "${this.name}" already has a header`);
     this.push(labels.map((l) => [l, 'header']));
-    this.headerAt = this.rows.length;
+    this.headerAt = this.count;
     this.cols = kinds;
     return this;
   }
@@ -213,7 +273,9 @@ class Sheet {
   row(values, kinds = this.cols) {
     return this.push(values.map((v, i) => [v, (kinds && kinds[i]) || 'text']));
   }
-  xml(first, footer = null) {
+  /* The sheet's file, packed: its opening XML, the batches of rows, its
+     closing XML, laid end to end as one deflate stream. */
+  part(first, footer = null) {
     const views = this.headerAt != null
       ? `<sheetViews><sheetView workbookViewId="0"${first ? ' tabSelected="1"' : ''}><pane ySplit="${this.headerAt}" topLeftCell="A${this.headerAt + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
       : `<sheetViews><sheetView workbookViewId="0"${first ? ' tabSelected="1"' : ''}/></sheetViews>`;
@@ -224,18 +286,25 @@ class Sheet {
        mode (openpyxl's, and pandas on top of it) takes the sheet's size from
        it and reports none without it — measured on the first production
        download, 2026-09-28. */
-    const dim = `<dimension ref="A1${this.rows.length > 1 || this.lastCol > 1 ? `:${colName(Math.max(this.lastCol, 1) - 1)}${Math.max(this.rows.length, 1)}` : ''}"/>`;
+    const dim = `<dimension ref="A1${this.count > 1 || this.lastCol > 1 ? `:${colName(Math.max(this.lastCol, 1) - 1)}${Math.max(this.count, 1)}` : ''}"/>`;
     /* The print footer, on every page of every sheet, when the workbook has
        one: who exported it and when (api/access/watermark.js). In a header
        or footer '&' starts a code, so a literal one is doubled; Excel holds
        at most 255 characters there, so the text is cut at 120 first.
        headerFooter follows autoFilter in the worksheet's schema order. */
     const hf = footer ? `<headerFooter><oddFooter>${xmlText(`&L${String(footer).slice(0, 120).replace(/&/g, '&&')}`)}</oddFooter></headerFooter>` : '';
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${dim}${views}<sheetFormatPr defaultRowHeight="15"/>${cols}<sheetData>${this.rows.join('')}</sheetData>${filter}${hf}</worksheet>`;
+    this.pack();
+    const head = Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${dim}${views}<sheetFormatPr defaultRowHeight="15"/>${cols}<sheetData>`, 'utf8');
+    const tail = Buffer.from(`</sheetData>${filter}${hf}</worksheet>`, 'utf8');
+    return {
+      pieces: [packPiece(head), ...this.pieces, deflateRawSync(tail, { level: 6 })],
+      crc: crc32(tail, crc32Combine(crc32(head), this.crc, this.size)),
+      size: head.length + this.size + tail.length,
+    };
   }
   filterRef() {
     if (this.headerAt == null || !this.cols) return null;
-    const last = Math.max(this.rows.length, this.headerAt);
+    const last = Math.max(this.count, this.headerAt);
     return `A${this.headerAt}:${colName(this.cols.length - 1)}${last}`;
   }
 }
@@ -292,7 +361,7 @@ export class Workbook {
       ['xl/workbook.xml', workbook],
       ['xl/_rels/workbook.xml.rels', wbRels],
       ['xl/styles.xml', STYLES_XML],
-      ...this.sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, s.xml(i === 0, this.footer)]),
+      ...this.sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, s.part(i === 0, this.footer)]),
     ], this.created);
   }
 }

@@ -373,6 +373,33 @@ console.log('\n5. the routes, on the real tables');
     && /AED 1\.00 VAT, paid to the government/.test(L(is1, 'charging').note), JSON.stringify(L(is1, 'charging')));
   check('…and the measured subtotal: Net Revenue after charging cost (with its VAT), "at least"', close(is1.after_charging?.value, is1.net_revenue - 21) && is1.after_charging.at_least,
     JSON.stringify(is1.after_charging));
+  /* ONE SALARY IS NOT THE PAYROLL (2026-12-25). A second driver completes a
+     booking the same day; only the first is paid. REVERSION: drop
+     `incomplete` from readCostOfRevenue and the first two checks fail — the
+     one salary reads as the day's whole driver pay. */
+  await q(`INSERT INTO driver (id, full_name) VALUES (88, 'Unpaid Sample')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('yango', 'Y-88', 88, 'human')`);
+  await q(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, requested_at, status, payment_type)
+           VALUES ('yango', 'y-unpaid', 'egari', 'Y-88', 'Unpaid Sample', '2026-12-08T10:00:00+04', 'completed', 'card')`);
+  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note)
+     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
+  await pay(1, 'Sample Driver', 300);
+  const part = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=2')).body;
+  const dp = L(part, 'driver_pay');
+  check('driver pay with one salary in and another driver unpaid: "at least", saying whose is missing by count',
+    close(dp.value, -300) && dp.incomplete === true && dp.at_least === true && dp.recorded_for >= 1 && dp.drivers > dp.recorded_for
+      && dp.note.includes(`pay is in for ${dp.recorded_for} of the ${dp.drivers} drivers who completed a booking`), JSON.stringify(dp));
+  check('…and it still counts as missing for Gross Profit', part.gross_profit.value === null && part.cost_of_revenue.partial === true
+    && /driver pay, the Salik the fleet pays are not fully measured/.test(part.gross_profit.absent_reason), JSON.stringify(part.gross_profit));
+  const unpaid = await q(`SELECT DISTINCT p.driver_id AS id, d.full_name AS name FROM trip t JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
+     JOIN driver d ON d.id = p.driver_id WHERE t.status = 'completed' AND p.driver_id <> 1
+       AND t.requested_at >= '2026-12-08T00:00:00+04' AND t.requested_at < '2026-12-09T00:00:00+04'`);
+  for (const u of unpaid) await pay(u.id, u.name, 100);
+  const full = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=3')).body;
+  const fp = L(full, 'driver_pay');
+  check('…every placed driver paid: only accounts placed on nobody are left to tick off',
+    close(fp.value, -300 - 100 * unpaid.length) && fp.recorded_for === 1 + unpaid.length, JSON.stringify(fp));
+  await q(`DELETE FROM trip WHERE external_id = 'y-unpaid'`);
   const isF = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&fleet=ecosine')).body;
   check('a fleet filter: charging absent with the reason (sessions are placed on cars, not fleets)', L(isF, 'charging').value === null && /not yet on a fleet/.test(L(isF, 'charging').absent_reason));
   await q(`DELETE FROM charging_session`);

@@ -9166,3 +9166,26 @@ PR 101 squash-merged as `f039b83` and deployed at about 05:10 UTC on the operato
 - **#feeds.** "receiving" is --sem-pos and "not receiving" --sem-neg, in light and dark (screenshots of the row).
 - **Driver page.** Earnings runs Gross Revenue, Platform Commission, Tips, Tolls (Salik), Net Revenue; no retired
   label on either tab; nothing thrown.
+
+## XLS, PAY1 and the sweep's first findings (2026-12-25)
+
+**Found by** the whole-product sweep after PR 101 and by the company-system audit.
+
+- **XLS – a large Excel file could exhaust the API's memory.** `GET /api/export/money.xlsx` over a year coincided
+  with the API restarting at 05:42:14 UTC (about a minute). The platform keeps no crash log to read back, so the
+  cause is from a reproduction: src/xlsx_write.js held every row as text until the end, and under production's own
+  `--max-old-space-size=320` 120,000 rows died "heap out of memory". A synthetic year at this fleet's size (41,000
+  cash trips, 110 drivers) through the real builder peaked at **212 MB of heap before, 61 MB after**, same rows, same
+  2.6 MB file. Now each 1,000 rows are deflated as they are written, and api/money_workbook.js hands the event loop
+  back between batches. Proved: test/xlsx_write 40/0 (the seam at 999/1,000/1,001/2,500 rows, an independent ZIP
+  reader and openpyxl, 120,000 rows inside 96 MB), money_workbook 61/0, export_watermark 23/0, wage_sheet_preview
+  33/0, class_targets 55/0, lowperf 107/0, target_month 60/0.
+- **PAY1 – one salary read as the whole month's driver pay** on the Income Statement. The line now counts the
+  drivers who completed a booking in the dates against those with a salary entry: until all are in it is "at least",
+  says how many are, and Gross Profit stays absent. Proved: where_money 145/0 (three new checks).
+- **bin/page-audit.mjs** asks for a file download only over 31 days or less, and stops the moment the API restarts.
+- **#driver, Time by area** listed 15 areas and did not say it had cut the rest; it does now (bin/slice-audit.mjs).
+  Its other finding, #where's 200 drivers, is a false alarm: the page says so under the table.
+
+**Written on branch, NOT DEPLOYED.**
+

@@ -14,11 +14,11 @@
    days early); crc32 off by one bit (the CRC check fails and the reader
    refuses the zip); drop the <dimension> tag (2 fail — openpyxl in read-only
    mode, as pandas uses it, reports no rows at all). */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Workbook, serialOf, colName, crc32 } from '../src/xlsx_write.js';
+import { Workbook, serialOf, colName, crc32, crc32Combine } from '../src/xlsx_write.js';
 import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
 
 let pass = 0, fail = 0;
@@ -106,6 +106,55 @@ print(json.dumps({
   check('…reads the "=" cell as text, not a formula', o.a4 === '=HYPERLINK("http://example.test")' && o.a4type === 's', o.a4type);
   check('…sees the frozen header and the filter', o.freeze === 'A3' && o.filter === 'A2:D6', `${o.freeze} ${o.filter}`);
   check('…and in read-only mode knows how many rows there are', o.ro_rows === 6, String(o.ro_rows));
+}
+
+/* ── A LARGE FILE MUST NOT TAKE THE SERVER WITH IT (2026-12-25) ─────────────
+   The year's money workbook ran production out of heap and restarted the API,
+   so rows are packed in batches of 1,000 as they are written. REVERSION: hold
+   the rows as text until toBuffer (push only appends, pack never called from
+   add) and the 96 MB child below dies of "heap out of memory"; drop
+   crc32Combine's last XOR, or pack a batch without Z_SYNC_FLUSH, and the
+   checks before it fail. */
+console.log('\n5. a sheet of many batches');
+{
+  const raw = Buffer.from(Array.from({ length: 5000 }, (_, i) => (i * 7919 + (i >> 3)) & 0xff));
+  const whole = crc32(raw);
+  check('two checksums join into the whole’s, wherever the cut falls',
+    [0, 1, 2, 255, 1024, 4095, 4999, 5000].every((k) => crc32Combine(crc32(raw.subarray(0, k)), crc32(raw.subarray(k)), 5000 - k) === whole));
+  check('…and a checksum can be carried on from another', crc32(raw.subarray(1234), crc32(raw.subarray(0, 1234))) === whole);
+  for (const n of [999, 1000, 1001, 2500]) {
+    const w = new Workbook({ created: new Date('2026-12-25T10:00:00Z') });
+    const sh = w.sheet('Many', { widths: [10, 30, 14] });
+    sh.header(['No', 'Driver', 'Cash (AED)'], ['int', 'text', 'money']);
+    for (let i = 1; i <= n; i += 1) sh.row([i, `Test Driver ${i} — ü`, i + 0.25]);
+    const few = w.sheet('Few', {});
+    few.text('one line');
+    const file = w.toBuffer();
+    const b = readWorkbook(file);
+    const got = sheetNamed(b, 'Many').rows;
+    check(`${n} rows: every row in order, both sheets, nothing lost at a batch's edge`,
+      got.length === n + 1 && got.slice(1).every((x, i) => x[0] === i + 1 && x[1] === `Test Driver ${i + 1} — ü` && x[2] === i + 1.25)
+        && sheetNamed(b, 'Few').rows[0][0] === 'one line', `${got.length}`);
+    if (n === 2500 && py) {
+      const f2 = join(mkdtempSync(join(tmpdir(), 'xlsx-many-')), 'many.xlsx');
+      writeFileSync(f2, file);
+      const o = JSON.parse(execFileSync(py, ['-c', `
+import sys, json, zipfile, openpyxl
+bad = zipfile.ZipFile(sys.argv[1]).testzip()
+ws = openpyxl.load_workbook(sys.argv[1])['Many']
+print(json.dumps({'bad': bad, 'rows': ws.max_row, 'dim': ws.dimensions, 'a1001': ws['A1001'].value, 'c2501': ws['C2501'].value, 'filter': ws.auto_filter.ref}))`, f2], { encoding: 'utf8' }));
+      check('…an independent ZIP reader finds every checksum right, and openpyxl every row',
+        o.bad === null && o.rows === 2501 && o.a1001 === 1000 && o.c2501 === 2500.25 && o.filter === 'A1:C2501', JSON.stringify(o));
+    }
+  }
+  const src = `import { Workbook } from ${JSON.stringify(new URL('../src/xlsx_write.js', import.meta.url).href)};
+    const w = new Workbook();
+    for (const n of ['a', 'b', 'c']) { const s = w.sheet(n, {}); s.header(Array.from({ length: 11 }, (_, i) => 'c' + i));
+      for (let i = 0; i < 40000; i += 1) s.row([i, 'Test Driver ' + (i % 130), 'Ecosine', i, i * 1.37, i / 3, 'what the figure is made of', i * 2, 'a note', i, 1.5]); }
+    console.log(w.toBuffer().length);`;
+  const child = spawnSync(process.execPath, ['--max-old-space-size=96', '--input-type=module', '-e', src], { encoding: 'utf8', timeout: 60000 });
+  check('a year of rows (120,000 over three sheets) is written inside 96 MB of heap', child.status === 0 && Number(child.stdout) > 1e6,
+    `${child.status ?? child.signal} ${(child.stderr.match(/FATAL ERROR[^\n]*/) || [''])[0]}`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

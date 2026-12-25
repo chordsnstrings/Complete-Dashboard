@@ -45,8 +45,10 @@ const files = readdirSync(PUB).filter((f) => f.endsWith('.js'));
 /* `the worst` earns its place the same way `busiest first` did: the idle-time
    table in optimise.js counts its own rows against opt.totals.waits and ends
    "…had a measurable wait; these are the worst", which is a disclosure in
-   every sense except the words this list happened to know. */
-const DISCLOSES = /capped\s*:|truncated|\bshowing\b|\bof \$\{|busiest first|highest of|largest of|\bthe worst\b/i;
+   every sense except the words this list happened to know. So are "15 of
+   the ${n} areas" and "the first 200 are shown" (2026-12-25): the second was
+   reported as a silent cut on #where while the page said it in full. */
+const DISCLOSES = /capped\s*:|truncated|\bshowing\b|\bof (the )?\$\{|busiest first|highest of|largest of|\bthe worst\b|\bfirst \d+ are shown\b/i;
 /* How far to look for the disclosure. The caption is appended right after the
    table it explains — but "right after" is on the far side of the column list,
    and a column list is as long as the table is wide: nine columns with

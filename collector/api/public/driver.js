@@ -2252,6 +2252,9 @@ async function tabTerritory(root, id) {
       { label: 'With passenger', key: 'with_passenger_min', num: true, render: (r) => durWords(r.with_passenger_min) },
       { label: 'km', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
     ], { compact: true, sortable: true, sortId: 'move-areas', defaultSort: { key: 'wait_min', dir: 'desc' } }));
+    /* The 15 shown are a cut list and must say so (bin/slice-audit.mjs,
+       2026-12-25): "Time by area" read as every area the driver was in. */
+    if (mv.areas.length > 15) byArea.body.append(el('p', 'cap', `15 of the ${fmt(mv.areas.length)} areas this driver was in; the rest are not listed.`));
   }
 
   /* Day by day. A day the tracker never saw is said with the day page's own
