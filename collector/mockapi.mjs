@@ -5027,7 +5027,11 @@ app.get('/api/driver/money-statement', (req, r) => {
     cashDays: days.map((day, i) => ({ day, trips: 3, cash: 120 + (i % 3 === 0 ? 60 : 0) })),
     /* Bolt's tips and tolls off its orders, every trip in the feed. */
     tipsTolls: { rows: days.filter((_, i) => i % 3 === 0).map((day) => ({ platform: 'bolt', fleet: 'egari', day, tips: 2, tolls: 4 })),
-      bolt: { priced: Math.ceil(days.length / 3), in_feed: Math.ceil(days.length / 3) }, yango: { held: true } } });
+      bolt: { priced: Math.ceil(days.length / 3), in_feed: Math.ceil(days.length / 3) }, yango: { held: true } },
+    /* His share of the VAT on Uber's fee (5% of the 140 a day), from the
+       fleet's own split, as the real route passes it (S5): the statement's
+       commission is the fee and its VAT, itemised in fee_parts. */
+    split: { uber: { vat: -7 * days.length } } });
   r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...out });
 });
 /* /api/settlement/receivables and /api/money/cash-held are in mock_cash_books.mjs. */

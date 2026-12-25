@@ -189,8 +189,7 @@ export function earnGlance(S, prof, ctx = {}) {
       sub: 'each platform\u2019s fee is taken off the fares, and no booking of theirs in this window reports one' }
       : fees == null ? { label: T.PLATFORM_COMMISSION, key: 'earn-fees', value: '\u2014', sub: feeNull.absent_reason || `what ${PL[feeNull.platform] || feeNull.platform} kept is not measured for these dates` }
         : { label: T.PLATFORM_COMMISSION, key: 'earn-fees', value: money(fees),
-          sub: `Uber\u2019s service fee on each trip, Bolt\u2019s and Yango\u2019s commission${each((r) => r.fee) ? `: ${each((r) => r.fee)}` : ''}`
-            + ' \u2014 the VAT on Uber\u2019s fee is not itemised for one driver, so it sits in the payout difference on the Money tab' },
+          sub: `Uber\u2019s service fee and the VAT on it, Bolt\u2019s and Yango\u2019s commission${each((r) => r.fee) ? `: ${each((r) => r.fee)}` : ''}` },
     partTile('tips', T.TIPS, 'earn-tips', 'what riders added for the driver, as each platform files it'),
     partTile('tolls', T.TOLLS, 'earn-tolls', 'Salik and toll roads the riders paid back, as each platform files them'),
     noFare ? { label: T.NET_REVENUE, key: 'earn-earned', hero: true, value: '\u2014',
@@ -198,9 +197,7 @@ export function earnGlance(S, prof, ctx = {}) {
       : S.earned == null ? { label: T.NET_REVENUE, key: 'earn-earned', hero: true, value: '\u2014',
         sub: S.earned_absent_reason || 'not measured for these dates' }
         : { label: T.NET_REVENUE, key: 'earn-earned', hero: true, value: money(S.earned),
-          sub: `${T.GROSS_REVENUE}, less every platform\u2019s ${T.PLATFORM_COMMISSION}, plus tips and tolls \u2014 the Money tab\u2019s ${T.NET_REVENUE}. `
-            + 'The money tile on this driver\u2019s Overview tab leaves Bolt and Yango before their commission where no statement was filed, '
-            + 'so the two differ by that commission' },
+          sub: `${T.GROSS_REVENUE}, less every platform\u2019s ${T.PLATFORM_COMMISSION}, plus tips and tolls \u2014 the same figure on every tab of this driver and on the Drivers page` },
   ];
 
   /* ── how the earnings reached the fleet ─────────────────────────────── */

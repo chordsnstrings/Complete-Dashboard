@@ -513,7 +513,12 @@ console.log('\n5. the routes, on the real tables');
   check('the driver statement: cash collected + advanced − handed in = with the driver (the operator’s cash-taken rule)',
     close(withLedger.places?.driver?.value, 50 + 500 - 150) && close(withLedger.places?.office?.handed_in, 150)
     && close(withLedger.cash_advanced, 500), JSON.stringify(withLedger.places?.driver));
-  check('and it still balances, the advance added to what was earned', close(withLedger.check?.unexplained, 0), JSON.stringify(withLedger.check));
+  /* This made-up payout is the fares less the fee and the cash, with no VAT in
+     it; his share of the VAT Uber filed for the fleet that day is 1.17, and it
+     is the whole of what is left. */
+  const VAT = 1.17;
+  check('and it still balances, the advance added to what was earned: only the VAT this payout leaves out is over', close(withLedger.check?.unexplained, -VAT)
+    && close(withLedger.places.unexplained.reasons.reduce((a, r) => a + r.amount, 0), -VAT), JSON.stringify(withLedger.check));
   check('cash day by day carries the advance and the hand-in on their day',
     close(withLedger.days?.[0]?.advanced, 500) && close(withLedger.days?.[0]?.handed_in, 150) && close(withLedger.days?.[0]?.with_driver, 400),
     JSON.stringify(withLedger.days));
@@ -534,7 +539,7 @@ console.log('\n5. the routes, on the real tables');
   check('a repayment comes off what the driver holds, on the Money tab, the fleet page and the cash list',
     close(rp.places?.driver?.value, 50 + 500 - 150 - 200) && close(rpW.places.find((x) => x.key === 'drivers').value, 50 + 500 - 150 - 200)
     && close(rpC?.with_driver, 200), JSON.stringify([rp.places?.driver?.value, rpC]));
-  check('…and both still balance', close(rp.check?.unexplained, 0) && close(rpW.check?.unexplained, wl0.check?.unexplained));
+  check('…and both still balance', close(rp.check?.unexplained, -VAT) && close(rpW.check?.unexplained, wl0.check?.unexplained));
   /* A person holding ONLY an advance is on the cash list, from its day. */
   await q(`INSERT INTO driver (id, full_name) VALUES (77, 'Advance Only')`);
   await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, receipt_sha)
@@ -586,13 +591,16 @@ console.log('\n5. the routes, on the real tables');
 
   const d = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
   check('the driver route answers over the person’s accounts', d.person_id === 1 && d.accounts?.length === 1, JSON.stringify(d).slice(0, 300));
-  check('their earned: fares less Uber’s fee', close(d.earned, 112.5), d.earned);
+  /* 2026-12-25: 112.50 until then, the fares less the fee alone. The Drivers
+     page took his share of the VAT off and said 111.33 (test/net_split.test.mjs). */
+  check('their Net Revenue: fares less Uber’s fee and his share of the VAT on it', close(d.earned, 112.5 - VAT)
+    && close(d.by_platform[0].fee_parts.vat_on_fee, -VAT) && close(d.by_platform[0].fee_parts.service_fee, -37.5), JSON.stringify(d.by_platform));
   check('their share of the wire: Uber’s daily payout for them', close(d.places?.bank?.parts?.uber, 62.5), JSON.stringify(d.places?.bank));
-  check('and balanced', close(d.check?.unexplained, 0), JSON.stringify(d.check));
+  check('and balanced, but for that VAT', close(d.check?.unexplained, -VAT), JSON.stringify(d.check));
   const none = (await get('/api/driver/money-statement?person=99&from=2026-12-08&to=2026-12-08')).body;
   check('a person with no account: absent with the reason, not an empty statement', /no account is held/.test(none.absent_reason || ''));
   const byAcct = (await get('/api/driver/money-statement?id=U-1&from=2026-12-08&to=2026-12-08')).body;
-  check('addressed by an account, like every driver route', byAcct.person_id === 1 && close(byAcct.earned, 112.5), JSON.stringify(byAcct).slice(0, 160));
+  check('addressed by an account, like every driver route', byAcct.person_id === 1 && close(byAcct.earned, 112.5 - VAT), JSON.stringify(byAcct).slice(0, 160));
   check('or by a person address', (await get('/api/driver/money-statement?id=p1&from=2026-12-08&to=2026-12-08')).body.person_id === 1);
   await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
            VALUES ('uber', 'ecosine', 'u-loose', 'U-LOOSE', 'Loose Account', 'L2', '2026-12-08T11:00:00+04', '2026-12-08T11:20:00+04', 'completed', 40, 'card', 'AED')`);

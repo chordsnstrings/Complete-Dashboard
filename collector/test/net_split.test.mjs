@@ -130,18 +130,35 @@ check('a tip on a day he drove no Uber trip is on him and on no car', C.not_plac
 check('his own line: gross − commission + tips + tolls = net', F100(two.gross_revenue) + F100(two.platform_commission) + F100(two.tips) + F100(two.tolls) === F100(two.net_revenue), JSON.stringify(two));
 check('each row’s days add up to the row', D.rows.every((r) => r.by_day.reduce((a, d) => a + F100(d.net_revenue), 0) === F100(r.net_revenue)));
 check('the days worked are days with a booking, not a day with only a tip', one.days === 2 && one.by_day.length === 3, JSON.stringify(one.by_day));
-/* Against the one-driver statement: the same money, before his share of the
-   VAT Uber files for the fleet. */
-const own = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
-const d8 = (await get('/api/money/split/drivers?from=2026-12-08&to=2026-12-08')).body.rows.find((r) => r.person_id === 1);
-check('one driver: net − his share of the VAT = his own statement’s figure', Math.abs(F100(d8.net_revenue) - F100(d8.vat_on_commission) - F100(own.earned)) <= 1, `${JSON.stringify(d8)} vs ${JSON.stringify(own.top)}`);
-
-/* The same over the whole window, with a tip on a day of no trip in it
-   (U-1 on the 9th). PROVED BY REVERTING, 2026-12-25 (review): with the
-   statement's tip days taken out of keysOf in where_money_routes.js his own
-   statement is 3.00 short of his row, and this fails. */
-const own3 = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-10')).body;
-check('…and over a window with a tip on a day he took no trip', Math.abs(F100(one.net_revenue) - F100(one.vat_on_commission) - F100(own3.earned)) <= 1, `${one.net_revenue} ${one.vat_on_commission} ${own3.earned}`);
+/* AGAINST THE ONE-DRIVER STATEMENT: the same figure, to the fils, line by
+   line, and platform by platform. Until 2026-12-25 the statement took no VAT
+   off Uber's commission (Uber files it per fleet), so a driver's Earnings and
+   Money tabs carried a larger Net Revenue than the Drivers page, by his share
+   of it. PROVED BY REVERTING: with `split` no longer handed to assembleDriver
+   all three windows fail (tried 2026-12-25); with the statement's tip
+   days taken out of keysOf the third is 3.00 short; with the join to the
+   fleet's statement days taken out, "a tip Uber has not filed" fails. */
+const agree = async (person, w) => {
+  const st = (await get(`/api/driver/money-statement?person=${person}&${w}`)).body;
+  const row = (await get(`/api/money/split/drivers?${w}`)).body.rows.find((r) => r.person_id === person);
+  const add = (k) => F100(st.by_platform.reduce((a, x) => a + (x[k] || 0), 0));
+  const plat = (x) => F100(row.platforms.find((y) => y.platform === x.platform)?.net_revenue);
+  return { st, row, ok: F100(st.earned) === F100(row.net_revenue) && add('riders_paid') === F100(row.gross_revenue) && add('fee') === F100(row.platform_commission)
+    && add('tips') === F100(row.tips) && add('tolls') === F100(row.tolls) && st.by_platform.every((x) => F100(x.earned) === plat(x)) };
+};
+for (const [person, w] of [[1, 'from=2026-12-08&to=2026-12-08'], [2, 'from=2026-12-08&to=2026-12-10'], [1, 'from=2026-12-08&to=2026-12-10']]) {
+  const a = await agree(person, w);
+  check(`driver ${person}, ${w}: his own statement is his row of the fleet’s figure, line by line`, a.ok && a.row.vat_on_commission < 0, JSON.stringify([a.st.by_platform, a.row]));
+  const c = a.st.check, traced = a.st.places.unexplained.reasons.reduce((x, r) => x + F100(r.amount), 0);
+  check('…and it still adds up: earned + carried + advanced = what is placed + what is not', F100(c.earned) + F100(c.carried_in) + F100(c.cash_advanced || 0) === F100(c.placed) + F100(c.unexplained) && traced === F100(c.unexplained), JSON.stringify([c, a.st.places.unexplained]));
+}
+{
+  /* A tip on his own statement for a day Uber has not filed the fleet's. */
+  await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, tips, salik, source) VALUES ('uber','ecosine','Test Driver One','U-1','2026-12-10',6.5,2,'statement')`);
+  const a = await agree(1, 'from=2026-12-08&to=2026-12-10&_=7');
+  check('a tip Uber has not filed for the fleet is in neither figure, and the statement says so', a.ok && /AED 8\.50 of tips and tolls is on the driver’s own statement for 1 day /.test(a.st.by_platform.find((x) => x.platform === 'uber').tips_tolls_at_least_reason || ''), JSON.stringify(a.st.by_platform));
+  await q(`DELETE FROM driver_statement_day WHERE day = '2026-12-10'`);
+}
 /* One account the person spine does not hold, his name spelled two ways on two
    days: one row, and the same key as /api/economics/drivers gives him.
    PROVED BY REVERTING: with acctKey out of assembleSplit and the plain
