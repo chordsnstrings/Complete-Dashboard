@@ -198,7 +198,7 @@ export async function renderRecordCost(root) {
     { key: 'c-in', label: `Bills in ${monthName(month)}`, value: live.filter((e) => e.state === 'counts').length, sub: live.length ? `${aed(sum)} with VAT, the whole of each bill` : 'nothing is recorded yet' },
     { key: 'c-wait', label: 'Waiting for a second person', value: waits.length, sub: waits.length ? 'counted in nothing until then' : 'nothing waits' },
     { key: 'c-decide', label: 'Drivers\u2019 parts to decide', value: book.to_decide, sub: book.to_decide ? 'the company pays until then' : 'nothing to decide' },
-    { key: 'c-limit', label: 'Second person above', value: d.settings.second_person_above ? aed(d.settings.second_person_above.value) : null, na: d.settings.second_person_above ? null : 'no limit is set', sub: d.settings.second_person_above ? `since ${dayStr(d.settings.second_person_above.since)}; change it on What is missing` : null },
+    { key: 'c-limit', label: 'Second person above', value: d.settings.second_person_above ? aed(d.settings.second_person_above.value) : null, na: d.settings.second_person_above ? null : 'no limit is set', sub: d.settings.second_person_above ? `since ${dayStr(d.settings.second_person_above.since)}` : null },
   ]);
   if (mayRecordCost()) {
     const p = panel('The cost', 'Nothing is saved until you have seen what it will do.', 'record-cost'); root.append(p.panel);

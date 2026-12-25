@@ -221,6 +221,14 @@ console.log('\n6. closing a month');
   check('…nor one that is not over', (await save('month/close', { month: first(today) })).status === 400);
   const noWhy = await post('set-aside', { category: 'office_staff', month: M, why: '' });
   check('a gap is set aside only with a reason', noWhy.status === 400, noWhy);
+  /* One car's reason carries that car's fleet, so the other fleet's reader is
+     not shown it. REVERSION (run 2026-12-25): the look-up taken out of the
+     route - the first and the last of these three fail. */
+  const one = await save('set-aside', { category: 'car_registration', month: M, plate: 'T10001', why: 'Sold, made up' });
+  const kept = (await get(`/api/costs/missing?month=${M}`)).set_aside.find((x) => x.plate === 'T10001');
+  check('one car set aside: its fleet is kept with it', one.status === 200 && kept?.fleet_id === 'ecosine', kept);
+  check('...a car that is not ours is not', (await save('set-aside', { category: 'car_registration', month: M, plate: 'T99999', why: 'Sold, made up' })).status === 404);
+  check('...and the other fleet is not told of it', (await get(`/api/costs/missing?month=${M}&fleet=ecosine`)).set_aside.length === 1 && (await get(`/api/costs/missing?month=${M}&fleet=egari`)).set_aside.length === 0);
   for (const i of miss.operating) if (i.may_set_aside) await save('set-aside', { category: i.category, month: M, fleet_id: i.fleet_id, why: 'Not paid by us, made up' });
   miss = await get(`/api/costs/missing?month=${M}`);
   check('every gap answered: it can be closed', miss.can_close === true && miss.set_aside.length >= 4 && miss.set_aside.every((a) => a.why && a.by), [miss.close_why, miss.operating, miss.gross]);

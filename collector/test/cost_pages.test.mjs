@@ -71,7 +71,7 @@ console.log('a cost, one at a time');
   check('who had the car is suggested, from its bookings', /Only one driver took bookings/.test(await words(page, F)) && await page.inputValue(box('part-person')) === '1', await page.inputValue(box('part-person')));
   await page.fill(box('part-driver'), '600'); await page.fill(box('part-why'), 'He parked there');
   await page.locator(F).getByRole('button', { name: 'Haseeb', exact: true }).click(); await press(page, F, 'See what it will do');
-  const ask = await words(page, `${F} .c-check`); check('the same amount for the same car that day is asked about, naming the other one', /already recorded once: Traffic fine, entered by ahsan/.test(ask) && await has(page, F, 'Yes, it is a second bill'), ask);
+  const ask = await words(page, `${F} .c-check`); check('the same amount for the same car that day is asked about, naming the other one', /already recorded once: Traffic fine, entered by Ahsan/.test(ask) && await has(page, F, 'Yes, it is a second bill'), ask);
   await press(page, F, 'Yes, it is a second bill');
   const seen = await words(page, `${F} .c-check`); check('the check says what saving will do, before and after', /What saving this will do/.test(seen) && /before AED 600\.00/.test(seen) && /after AED 1,200\.00/.test(seen) && /You said it is a real one/.test(seen), seen);
   await shot(page, 'cost-checked');

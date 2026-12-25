@@ -64,6 +64,7 @@
 import { dubaiToday } from '../src/card_notes.js';
 import { garageCarsSql, garageDay } from './garage_sql.js';
 import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
+import { outsideFleetScope } from '../src/fleet_scope.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -87,11 +88,19 @@ export const UNDONE = (e) => `EXISTS (SELECT 1 FROM cost_entry rv WHERE rv.rever
 export const OWN_PART = (e) => `(SELECT coalesce(sum(s.amount), 0) FROM cost_share s WHERE s.entry_id = ${e}.id
     AND (s.bearer = 'company' OR (s.bearer = 'driver' AND s.decision IS DISTINCT FROM 'charge')))`;
 
-/** A setting as it stood on a day. */
+/** A recorder's short name as a reader sees it: "haseeb" is stored, "Haseeb" is
+    said. An address or a full name is left as it is. */
+export const sayWho = (w) => (w && /^[a-z]+$/.test(w) ? `${w[0].toUpperCase()}${w.slice(1)}` : w || 'somebody');
+
+/** A setting as it stood on a day. Read outside a one-fleet reader's scope
+    (src/fleet_scope.js): the company's own settings carry no fleet, and inside
+    the scope they were not there, so the page said "no limit is set" to a
+    reader of one fleet while the limit held (test/rls_routes.test.mjs found it,
+    2026-12-25). It is a rule of the company, not one fleet's figure. */
 export async function costSetting(q, key, day, fleet = null) {
-  const [r] = await q(`SELECT value::float AS value, to_char(effective_from, 'YYYY-MM-DD') AS since, set_by, why FROM cost_setting
+  const [r] = await outsideFleetScope(() => q(`SELECT value::float AS value, to_char(effective_from, 'YYYY-MM-DD') AS since, set_by, why FROM cost_setting
       WHERE key = $1 AND effective_from <= $2::date AND (fleet_id IS NULL OR fleet_id = $3)
-      ORDER BY (fleet_id IS NOT NULL) DESC, effective_from DESC, id DESC LIMIT 1`, [key, day, fleet]);
+      ORDER BY (fleet_id IS NOT NULL) DESC, effective_from DESC, id DESC LIMIT 1`, [key, day, fleet]));
   return r || null;
 }
 
@@ -139,8 +148,11 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
        WHERE EXISTS (SELECT 1 FROM trip t WHERE t.fleet_id = f.fleet AND t.status = 'completed'
                AND t.requested_at >= (m.a::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < ((m.b + 1)::timestamp AT TIME ZONE 'Asia/Dubai'))`,
     [months, slices.map((s) => s.from), slices.map((s) => s.to), known.map((k) => k.fleet_id)]) : [],
-    q(`SELECT id, category, to_char(month, 'YYYY-MM-DD') AS month, fleet_id, plate, why, set_by, to_char(set_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS set_on
-         FROM expected_exception WHERE undone_at IS NULL AND month = ANY($1::date[]) ORDER BY month, id`, [months]),
+    /* Outside a one-fleet reader's scope for the same reason: "it does not
+       apply to anybody this month" carries no fleet. One about the other
+       fleet is left out here instead; one about a car carries its fleet. */
+    outsideFleetScope(() => q(`SELECT id, category, to_char(month, 'YYYY-MM-DD') AS month, fleet_id, plate, why, set_by, to_char(set_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS set_on
+         FROM expected_exception WHERE undone_at IS NULL AND month = ANY($1::date[]) AND ($2::text IS NULL OR fleet_id = $2 OR (fleet_id IS NULL AND plate IS NULL)) ORDER BY month, id`, [months, fleet])),
     closedMonths(q),
     q(`SELECT e.id, e.category, c.line, c.label, e.fleet_id, e.plate, e.gross::float AS gross, e.entered_by, to_char(e.book_from, 'YYYY-MM-DD') AS a, to_char(e.book_to, 'YYYY-MM-DD') AS b
          FROM cost_entry e JOIN cost_category c ON c.code = e.category
@@ -170,7 +182,7 @@ function line(key, { value = null, missing = [], absent = null, note = '', aside
     note, ...rest };
 }
 const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: Number(w.id),
-  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${w.entered_by}, waits for a second person` }));
+  month: monthOf(w.a), fleet_id: w.fleet_id, plate: w.plate, text: `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
 /* The days of a slice that a named person has set aside for one type. */
 const slicesNotAside = (ctx, category, f = null) => ctx.slices.filter((s) => !ctx.setAside(category, s.month, f));
 
@@ -305,7 +317,7 @@ function totalsLine(ctx, key, category, label, totals, better, more = '') {
       if (ctx.setAside(category, s.month, f)) { aside += 1; got += 1; continue; }
       const name = `${label} for ${ctx.nameOf(f)}, ${monthName(s.month)}`;
       missing.push(t && !t.counted
-        ? { kind: 'second_person', category, month: s.month, fleet_id: f, entry_id: Number(t.id), text: `${name}: AED ${f2(t.gross)}, entered by ${t.entered_by}, waits for a second person` }
+        ? { kind: 'second_person', category, month: s.month, fleet_id: f, entry_id: Number(t.id), text: `${name}: AED ${f2(t.gross)}, entered by ${sayWho(t.entered_by)}, waits for a second person` }
         : t ? { kind: 'part_month', category, month: s.month, fleet_id: f, text: `${name} is one total for the whole month, and these dates hold only ${SPAN_WORDS(s)}` }
           : { kind: 'none', category, month: s.month, fleet_id: f, text: `${name} is not in` });
     }

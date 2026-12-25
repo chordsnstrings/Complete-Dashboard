@@ -1522,6 +1522,10 @@ async function more(deck) {
     row({ title: 'Every booking', sub: 'one card per booking, searchable', value: '›', to: href('trips') }),
     row({ title: 'Unauthorized trips', sub: 'moved with no booking', value: '›', to: href('unauthorized') }),
     row({ title: 'Charging', sub: 'every car, yesterday and today', value: '›', to: href('charging') }),
+    /* A bill is photographed with the phone in the hand, and What is missing
+       links to the other Record pages (Stage 3, 2026-12-25). */
+    row({ title: 'Cost or supplier bill', sub: 'record what we spent, with its picture', value: '›', to: href('record-cost') }),
+    row({ title: 'What is missing', sub: 'what has not arrived this month', value: '›', to: href('missing') }),
     row({ title: 'Collection health', sub: 'collector health', value: '›', to: href('sources') }),
     row({ title: 'Paste a credential', sub: 'read, tested, then stored', value: '›', to: href('credentials') }),
   ]);

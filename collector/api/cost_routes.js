@@ -39,7 +39,7 @@ import { normPlate } from '../src/config.js';
 import { garageCarsSql } from './garage_sql.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { closedMonths, closedMonthRefusal, holdOpen, holdToClose, closedSentence, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
-import { costStatement, costSetting, fleetNames, COUNTED, WAITING, UNDONE, OWN_PART } from './cost_statement.js';
+import { costStatement, costSetting, sayWho, fleetNames, COUNTED, WAITING, UNDONE, OWN_PART } from './cost_statement.js';
 import { readTable, proposeMap, readCrossings, fingerprint, MAX_STATEMENT, FIELDS } from '../src/salik_statement.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
@@ -339,7 +339,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     if (supplier && invoice) {
       const [same] = await tq(`SELECT e.id, e.gross::float AS gross, e.entered_by, to_char(e.entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM cost_entry e
           WHERE e.supplier_id = $1 AND lower(e.invoice_number) = lower($2) AND e.reverses_id IS NULL AND e.refused_by IS NULL AND NOT ${UNDONE('e')} LIMIT 1`, [supplier.id, invoice]);
-      if (same) clash(`Bill ${invoice} from ${supplier.name} is already recorded: ${aed(same.gross)}, entered by ${same.entered_by} on ${same.on} (cost ${same.id}).`, { duplicate_of: Number(same.id) });
+      if (same) clash(`Bill ${invoice} from ${supplier.name} is already recorded: ${aed(same.gross)}, entered by ${sayWho(same.entered_by)} on ${same.on} (cost ${same.id}).`, { duplicate_of: Number(same.id) });
       const [g] = await tq(`SELECT i.visit_id FROM garage_invoice i JOIN garage g ON g.id = i.garage_id WHERE lower(i.number) = lower($1) AND lower(g.name) = lower($2) AND i.voided_at IS NULL LIMIT 1`, [invoice, supplier.name]);
       if (g) clash(`Bill ${invoice} from ${supplier.name} is already on garage visit ${g.visit_id}. It would count twice.`);
       checks.push({ ok: true, text: `No other bill has number ${invoice} from ${supplier.name}.` });
@@ -350,7 +350,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     [gross, billed, who.to, who.plate, who.person, who.fleet]);
     if (twins.length && b.allow_duplicate !== true) {
       const t = twins[0];
-      clash(`${aed(gross)} for ${who.name} on ${billed} is already recorded once: ${t.label}, entered by ${t.entered_by} (cost ${t.id}). Is this a second, real bill?`, { duplicate_of: Number(t.id), ask_duplicate: true });
+      clash(`${aed(gross)} for ${who.name} on ${billed} is already recorded once: ${t.label}, entered by ${sayWho(t.entered_by)} (cost ${t.id}). Is this a second, real bill?`, { duplicate_of: Number(t.id), ask_duplicate: true });
     }
     checks.push(twins.length ? { ok: false, text: `A second cost of ${aed(gross)} for ${who.name} on ${billed}. You said it is a real one.` }
       : { ok: true, text: `No other cost of this amount for ${who.name} that day.` });
@@ -360,6 +360,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     const pic = await proof(tq, type, b, dry);
     if (pic.used) checks.push({ ok: false, text: `The same picture is already on ${pic.used} other ${pic.used === 1 ? 'entry' : 'entries'}.` });
     if (!pic.sha && type.needs_proof) checks.push({ ok: false, text: `No picture of the bill: ${pic.why}` });
+    if (!pic.sha && shares.some((s) => s.bearer === 'driver')) checks.push({ ok: false, text: 'A driver can be charged only with a picture of the bill. Without one the company pays that part.' });
     const book = await bookDays(tq, from, to, b.late === true, 'This bill');
     if (book.late) checks.push({ ok: false, text: `${monthName(book.late)} is closed, so it goes into ${monthName(monthOf(book.from))}, marked as belonging to ${monthName(book.late)}.` });
 
@@ -402,7 +403,7 @@ export function costRoutes(app, { q, wrap, tx }) {
       const gross = money(x.amount, label);
       const [same] = await tq(`SELECT e.id, e.gross::float AS gross, e.entered_by, ${WAITING('e')} AS waiting FROM cost_entry e WHERE e.category = $1 AND e.fleet_id = $2 AND e.service_from = $3::date
           AND e.reverses_id IS NULL AND e.refused_by IS NULL AND NOT ${UNDONE('e')} LIMIT 1`, [type.code, who.fleet, month]);
-      if (same) clash(`${label} is already in: ${aed(same.gross)}, entered by ${same.entered_by}${same.waiting ? ', waiting for a second person' : ''}. Undo that one first if it is wrong.`, { duplicate_of: Number(same.id) });
+      if (same) clash(`${label} is already in: ${aed(same.gross)}, entered by ${sayWho(same.entered_by)}${same.waiting ? ', waiting for a second person' : ''}. Undo that one first if it is wrong.`, { duplicate_of: Number(same.id) });
       const checks = [{ ok: true, text: `No other total is in for ${who.name} and ${monthName(month)}.` }];
       let people = null; let vat = null; let net = null;
       if (type.code === 'payroll_total') {
@@ -483,7 +484,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     }
     const e = await rowFor(tq, b.id, fleet);
     if (e.refused_by) clash('That cost was already turned down.');
-    if (e.approved_by) clash(`That cost was already approved by ${e.approved_by}.`);
+    if (e.approved_by) clash(`That cost was already approved by ${sayWho(e.approved_by)}.`);
     if (!e.needs_second) clash('That cost needs no second person. Undo it if it is wrong.');
     await openFor(tq, e);
     if (!yes) {
@@ -493,7 +494,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('A second person must approve it: you entered it yourself.');
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
     if (e.reverses_id) await giveBack(tq, e, by, ip);
-    return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${e.entered_by}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
+    return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
   }));
 
   /* ── undoing a cost: a second entry, below zero ────────────────────── */
@@ -547,7 +548,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     }
     if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('Someone other than the person who entered the cost decides that a driver pays.');
     const [t] = await tq(`SELECT needs_proof FROM ledger_type WHERE code = $1`, [e.ledger_type]);
-    if (t?.needs_proof && !e.receipt_sha) no('A charge to a driver needs the picture of the bill, and this cost has none.');
+    if (t?.needs_proof && !e.receipt_sha) no('A charge to a driver needs the picture of the bill, and this cost has none. Undo it and enter it again with the picture, or let the company pay.');
     const today = dubaiIso();
     const [bal] = await tq(`SELECT coalesce(sum(amount), 0)::float AS b FROM driver_ledger WHERE person_id = $1 AND book = 'deduction' AND entry_source <> 'verification'`, [s.person_id]);
     const l = await chargeDriver(tq, { person: s.person_id, amount: s.amount, type: e.ledger_type, on: today, by, ip, note: `${e.label}${e.plate ? ` on ${e.plate}` : ''}, bill of ${e.bd}: ${why}`, ref: `cost:${e.id}`, sha: e.receipt_sha });
@@ -729,7 +730,7 @@ export function costRoutes(app, { q, wrap, tx }) {
         FROM cost_share s JOIN cost_entry e ON e.id = s.entry_id JOIN cost_category c ON c.code = e.category JOIN driver d ON d.id = s.person_id
        WHERE s.bearer = 'driver' AND s.decision IS NULL AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND ($1::text IS NULL OR e.fleet_id = $1) AND e.book_from <= $3::date AND e.book_to >= $2::date ORDER BY e.id`, [fleet, month, m.last]);
     const nameOf = await fleetNames(q);
-    const settings = await q(`SELECT DISTINCT ON (key, coalesce(fleet_id, '')) key, fleet_id, value::float AS value, to_char(effective_from, 'YYYY-MM-DD') AS since, set_by, why FROM cost_setting WHERE effective_from <= $1::date ORDER BY key, coalesce(fleet_id, ''), effective_from DESC, id DESC`, [today]);
+    const settings = await outsideFleetScope(() => q(`SELECT DISTINCT ON (key, coalesce(fleet_id, '')) key, fleet_id, value::float AS value, to_char(effective_from, 'YYYY-MM-DD') AS since, set_by, why FROM cost_setting WHERE effective_from <= $1::date ORDER BY key, coalesce(fleet_id, ''), effective_from DESC, id DESC`, [today])); // the company's rules, as costSetting()
     const gross = m.items.filter((i) => i.profit === 'gross'); const operating = m.items.filter((i) => i.profit === 'operating');
     const blocking = m.items.filter((i) => i.kind !== 'not_finished');
     const months = []; for (let x = monthOf(today), k = 0; k < 14; k += 1) { months.push(x); x = monthOf(addDays(x, -1)); }
@@ -757,7 +758,14 @@ export function costRoutes(app, { q, wrap, tx }) {
     const type = await typeOf(tq, b.category); const month = aMonth(b.month);
     const why = reason(b.why, 'Say why it does not apply, in a few words. It is kept with your name.');
     const shut = await closedMonthRefusal(tq, [month]); if (shut) clash(shut);
-    const f = fleet || (blank(b.fleet_id) ? null : String(b.fleet_id)); const plate = blank(b.plate) ? null : normPlate(String(b.plate));
+    let f = fleet || (blank(b.fleet_id) ? null : String(b.fleet_id)); const plate = blank(b.plate) ? null : normPlate(String(b.plate));
+    /* A reason about one car carries that car's fleet, so a reader of the other
+       fleet is not shown it. */
+    if (plate) {
+      const [c] = await tq(`SELECT fleet_id FROM (${garageCarsSql}) c WHERE plate = $1 AND ($2::text IS NULL OR fleet_id = $2)`, [plate, fleet]);
+      if (!c) missing(`${plate} is not on our car list${fleet ? ' for your fleet' : ''}. Check the plate.`);
+      f = c.fleet_id;
+    }
     if (type.expected_for === 'fleet' && !f) no('Choose the fleet.');
     if (type.expected_for === 'none') no(`${type.label} is not expected every month, so there is nothing to set aside.`);
     const [row] = await tq(`INSERT INTO expected_exception (category, month, fleet_id, plate, why, set_by) VALUES ($1, $2::date, $3, $4, $5, $6) RETURNING id`, [type.code, month, f, plate, why, by]);

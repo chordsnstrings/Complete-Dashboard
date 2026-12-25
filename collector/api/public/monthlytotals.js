@@ -95,4 +95,4 @@ export async function renderMonthlyTotals(root) {
   pageFoot({ basis: 'A total is used for whole months only. When every driver has an entry on Monthly payroll, or a Salik statement covers the month, that is used instead and the two are never added.',
     colophon: [monthName(month), countOf(totals.length, 'total'), 'Dubai time'] }, root);
 }
-const kept = (name, e) => mustRead(`${esc(name)}: ${esc(aed(e.gross))} is in${e.people ? ` for ${esc(countOf(e.people, 'person', 'people'))}` : ''}, by ${esc(whoName(e.entered_by))}${e.state === 'waiting' ? '. It waits for a second person' : ''}. Undo it below if it is wrong.`, 'depnote');
+const kept = (name, e) => mustRead(`${esc(name)}: ${esc(aed(e.gross))} is in${e.people ? ` for ${esc(countOf(e.people, 'person', 'people'))}` : ''}, by ${esc(whoName(e.entered_by))}${e.state === 'waiting' ? '. It waits for a second person. Turn it down below' : '. Undo it below'} if it is wrong.`, 'depnote');

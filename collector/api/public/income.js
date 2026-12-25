@@ -127,7 +127,7 @@ export async function renderIncome(root) {
   const months = d.months || []; const short = [...lines, ...(d.operating_costs?.lines || [])].some((l) => (l.missing || []).length);
   if (months.length && !d.whole_months) {
     const m = months.find((x) => !x.whole)?.month; const [y, k] = m.split('-').map(Number);
-    const last = new Date(Date.UTC(y, k, 0, 12)).toISOString().slice(0, 10);
+    const last = `${m.slice(0, 8)}${String(new Date(Date.UTC(y, k, 0, 12)).getUTCDate()).padStart(2, '0')}`;
     keep(`These dates are not whole months, and a total typed for a month is used for whole months only.${last <= d.to || last < dubaiDay() ? ` <a href="${esc(hrefFilter('income', { period: null, from: m, to: last }))}">Show the whole month</a>` : ''}`);
   }
   if (short) keep(`<a href="${esc(href('missing', null, null, { month: months.at(-1)?.month }))}">What is missing, and whose job it is \u2192</a>`);

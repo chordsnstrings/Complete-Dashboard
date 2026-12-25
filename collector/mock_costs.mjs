@@ -19,6 +19,7 @@ import { dubaiDay } from './api/public/tz.js';
 import { readTable, proposeMap, readCrossings, fingerprint, FIELDS } from './src/salik_statement.js';
 import { monthOf, monthName, nextMonth, monthEnd } from './api/period_lock.js';
 import { SUPPLIER_KINDS } from './api/cost_routes.js';
+import { sayWho } from './api/cost_statement.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -88,10 +89,10 @@ export function mountCostMocks(app) {
       else if (e.state === 'waiting') add(c, { kind: 'second_person', fleet_id: f.id, entry_id: e.id, text: `${word} for ${f.name}, ${monthName(m)}, ${aed(e.gross)}, waits for a second person` });
     }
     for (const c of ['car_insurance', 'car_registration']) {
-      const gone = cars.map((x) => x.plate).filter((p) => !covered[c].has(p) && !setAside(c, m, null, p) && !entries.some((e) => e.category === c && e.plate === p && e.state === 'counts'));
+      const gone = cars.map((x) => x.plate).filter((p) => !covered[c].has(p) && !setAside(c, m, cars.find((x) => x.plate === p).fleet_id, p) && !entries.some((e) => e.category === c && e.plate === p && e.state === 'counts'));
       if (gone.length) add(c, { kind: 'cars', count: gone.length, of: cars.length, plates: gone, have: `${cars.length - gone.length} of ${cars.length} cars`, text: `${gone.length} of ${cars.length} cars ${gone.length === 1 ? 'has' : 'have'} no ${T(c).label.toLowerCase()} covering ${monthName(m)}` });
     }
-    for (const e of entries) if (e.state === 'waiting' && e.line !== 'driver_pay' && e.line !== 'salik_paid' && e.service_from <= monthEnd(m) && e.service_to >= m) add(e.category, { kind: 'second_person', entry_id: e.id, fleet_id: e.fleet_id, plate: e.plate, text: `${e.label} of ${aed(e.gross)}, entered by ${e.entered_by}, waits for a second person` });
+    for (const e of entries) if (e.state === 'waiting' && e.line !== 'driver_pay' && e.line !== 'salik_paid' && e.service_from <= monthEnd(m) && e.service_to >= m) add(e.category, { kind: 'second_person', entry_id: e.id, fleet_id: e.fleet_id, plate: e.plate, text: `${e.label} of ${aed(e.gross)}, entered by ${sayWho(e.entered_by)}, waits for a second person` });
     for (const c of ['office_rent', 'office_staff', 'office_telecom']) if (!setAside(c, m) && !has(c, m)) add(c, { kind: 'none', text: `${T(c).label} for ${monthName(m)} is not in` });
     for (const s of statements) if (s.status === 'waiting' && s.covers_from <= monthEnd(m) && s.covers_to >= m) add('salik_total', { kind: 'statement_second', label: 'Salik statement', fleet_id: s.fleet_id, statement_id: s.id, have: 'Loaded, not approved', owner: 'A second person', record: 'salik-statement', may_set_aside: false, text: `Salik statement "${s.file_name}" of ${aed(s.read_total)}, loaded by ${s.loaded_by}, waits for a second person` });
     return items;
@@ -128,7 +129,7 @@ export function mountCostMocks(app) {
       to_decide: list.filter((e) => e.state === 'counts' && e.shares.some((x) => x.bearer === 'driver' && !x.decision)).length, statements: s });
   });
   app.get('/api/costs/missing', (req, r) => {
-    const month = req.query.month || M; if (month > THIS) return r.status(422).json({ error: 'refused', detail: 'That month has not started.' });
+    const month = req.query.month || M; if (month > THIS) return r.status(400).json({ error: 'refused', detail: 'That month has not started.' });
     const items = missingOf(month); const shut = closedNow().find((c) => c.month === month) || null; const blocking = items.filter((i) => i.kind !== 'not_finished'); const finished = monthEnd(month) < now;
     const months = []; for (let x = THIS, k = 0; k < 14; k += 1) { months.push(x); x = monthOf(plus(x, -1)); }
     return r.json({ month, month_name: monthName(month), finished, today: now, months: months.map((x) => ({ month: x, name: monthName(x), closed: closedNow().some((c) => c.month === x) })), gross: items.filter((i) => i.profit === 'gross'), operating: items.filter((i) => i.profit === 'operating'),
@@ -140,7 +141,7 @@ export function mountCostMocks(app) {
   });
 
   /* ── writes ────────────────────────────────────────────────────────── */
-  const no = (r, detail, more = {}) => r.status(more.status || 422).json({ ok: false, error: 'refused', detail, ...more });
+  const no = (r, detail, more = {}) => r.status(more.status || 400).json({ ok: false, error: 'refused', detail, ...more });
   const J = express.json(); const say = (r, dry, o) => r.json({ ok: true, dry_run: dry, ...o });
   const post = (path, fn) => app.post(`/api/costs/${path}`, J, (req, r) => { const b = req.body || {}; const by = String(b.by || '').toLowerCase(); if (!RECORDERS.includes(by)) return no(r, 'Say who is recording this.'); return fn(r, b, by, b.dry_run !== false); });
   const num = (v) => { const s = String(v ?? '').replace(/,/g, '').trim(); return /^\d+(\.\d{1,2})?$/.test(s) ? Number(s) : null; };
@@ -150,9 +151,9 @@ export function mountCostMocks(app) {
     const net = num(b.net); const vat = t.has_vat ? num(b.vat) : 0; if (!net) return no(r, 'Type the amount.'); if (vat == null) return no(r, 'Type the VAT printed on the bill. Type 0 if it shows none.');
     const gross = r2(net + vat); const car = b.belongs_to === 'car' ? cars.find((c) => c.plate === String(b.plate || '').toUpperCase()) : null; if (b.belongs_to === 'car' && !car) return no(r, `${b.plate || 'That plate'} is not on our car list. Check the plate.`);
     const sup = b.supplier_id ? suppliers.find((s) => s.id === Number(b.supplier_id)) : b.supplier?.name ? { id: next(), ...b.supplier } : null; const inv = b.invoice_number || null;
-    const same = sup && inv && entries.find((e) => e.supplier === sup.name && e.invoice_number === inv && live(e)); if (same) return no(r, `Bill ${inv} from ${sup.name} is already recorded: ${aed(same.gross)}, entered by ${same.entered_by} on ${same.entered_on} (cost ${same.id}).`, { status: 409, duplicate_of: same.id });
+    const same = sup && inv && entries.find((e) => e.supplier === sup.name && e.invoice_number === inv && live(e)); if (same) return no(r, `Bill ${inv} from ${sup.name} is already recorded: ${aed(same.gross)}, entered by ${sayWho(same.entered_by)} on ${same.entered_on} (cost ${same.id}).`, { status: 409, duplicate_of: same.id });
     const fleet = car?.fleet_id || b.fleet_id || null; const who = car?.plate || people.get(Number(b.person_id)) || (fleet ? nameOf(fleet) : 'the office');
-    const twin = entries.find((e) => e.gross === gross && e.bill_date === b.bill_date && e.plate === (car?.plate || null) && live(e)); if (twin && !b.allow_duplicate) return no(r, `${aed(gross)} for ${who} on ${b.bill_date} is already recorded once: ${twin.label}, entered by ${twin.entered_by} (cost ${twin.id}). Is this a second, real bill?`, { status: 409, duplicate_of: twin.id, ask_duplicate: true });
+    const twin = entries.find((e) => e.gross === gross && e.bill_date === b.bill_date && e.plate === (car?.plate || null) && live(e)); if (twin && !b.allow_duplicate) return no(r, `${aed(gross)} for ${who} on ${b.bill_date} is already recorded once: ${twin.label}, entered by ${sayWho(twin.entered_by)} (cost ${twin.id}). Is this a second, real bill?`, { status: 409, duplicate_of: twin.id, ask_duplicate: true });
     const parts = (b.shares || []).map((s) => ({ ...s, amount: num(s.amount), person_id: s.person_id ? Number(s.person_id) : null, name: s.person_id ? people.get(Number(s.person_id)) || 'Driver' : null })); const total = r2(parts.reduce((a, s) => a + (s.amount || 0), 0));
     if (parts.length && total !== gross) return no(r, `The parts come to ${aed(total)} and the bill is ${aed(gross)}. They must be the same.`);
     const from = b.service_from || b.bill_date; const to = b.service_to || from; const shut = closedNow().find((c) => c.month >= monthOf(from) && c.month <= monthOf(to));
@@ -169,7 +170,7 @@ export function mountCostMocks(app) {
     const month = b.month; if (monthEnd(month) >= now) return no(r, `${monthName(month)} is not over yet, so its total is not known.`); if (closedNow().some((c) => c.month === month)) return no(r, `${monthName(month)} is closed.`, { status: 409 });
     const saved = [];
     for (const x of b.items || []) { const t = T(x.category); const gross = num(x.amount); const pay = t.code === 'payroll_total'; const label = `${pay ? 'Driver pay' : 'Salik'} for ${nameOf(x.fleet_id)}, ${monthName(month)}`; const same = has(t.code, month, x.fleet_id);
-      if (same) return no(r, `${label} is already in: ${aed(same.gross)}, entered by ${same.entered_by}. Undo that one first if it is wrong.`, { status: 409, duplicate_of: same.id });
+      if (same) return no(r, `${label} is already in: ${aed(same.gross)}, entered by ${sayWho(same.entered_by)}. Undo that one first if it is wrong.`, { status: 409, duplicate_of: same.id });
       if (!gross) return no(r, `${label}: that is not an amount.`); if (pay && !Number(x.people)) return no(r, `${label}: type how many people the total covers.`);
       const need = pay || gross > limit(); saved.push({ id: dry ? null : next(), category: t.code, fleet_id: x.fleet_id, for: nameOf(x.fleet_id), amount: gross, people: pay ? Number(x.people) : null, needs_second: need, checks: [{ ok: true, text: `No other total is in for ${nameOf(x.fleet_id)} and ${monthName(month)}.` }, { ok: !need, text: need ? (pay ? 'Driver pay always needs a second person.' : `Above ${aed(limit())}: a second person must approve it before it counts.`) : 'No second person is needed.' }],
         sentence: `${label}: ${aed(gross)}${pay ? ` for ${x.people} people` : ''}${need ? '. It counts once a second person approves it.' : '.'}` }); }
@@ -189,7 +190,7 @@ export function mountCostMocks(app) {
     if (!dry) Object.assign(s, { decision: b.decision, decided_by: by, decision_why: b.why }); return say(r, dry, { id: s.id, sentence: b.decision === 'charge' ? `${s.name} pays ${aed(s.amount)}. One line is on his account.` : `The company pays the ${aed(s.amount)}. Nothing is on his account.` }); });
   post('supplier/retire', (r, b, by) => { const s = suppliers.find((x) => x.id === Number(b.id)); if (!s) return no(r, 'That supplier is not on the list.', { status: 404 }); s.retired = by; return say(r, false, { id: s.id, sentence: `${s.name} is off the list. Its bills stay as they are.` }); });
   post('set-aside', (r, b, by) => { if (String(b.why || '').trim().length < 3) return no(r, 'Say why, in a few words.'); if (b.undo) { const i = aside.findIndex((a) => a.id === Number(b.undo)); if (i < 0) return no(r, 'There is no such line.', { status: 404 }); aside.splice(i, 1); return say(r, false, { sentence: 'It is on the list of what is missing again.' }); }
-    const t = T(b.category); aside.push({ id: next(), category: t.code, month: b.month, fleet_id: b.fleet_id || null, plate: b.plate || null, why: b.why, by, on: now }); return say(r, false, { id: ids, sentence: `${t.label} for ${monthName(b.month)}${b.plate ? `, car ${b.plate},` : ''} is set aside: ${b.why}` }); });
+    const t = T(b.category); aside.push({ id: next(), category: t.code, month: b.month, fleet_id: b.fleet_id || cars.find((x) => x.plate === b.plate)?.fleet_id || null, plate: b.plate || null, why: b.why, by, on: now }); return say(r, false, { id: ids, sentence: `${t.label} for ${monthName(b.month)}${b.plate ? `, car ${b.plate},` : ''} is set aside: ${b.why}` }); });
   const stamp = () => `${now} 10:00`;
   post('month/close', (r, b, by) => { const gaps = missingOf(b.month).filter((i) => i.kind !== 'not_finished'); if (gaps.length) return no(r, `${gaps.length} things are still missing for ${monthName(b.month)}.`, { status: 409, missing: gaps.length }); locks.push({ id: next(), month: b.month, action: 'closed', by, at: stamp(), why: null, set_aside: aside.filter((a) => a.month === b.month).length }); return say(r, false, { month: b.month, sentence: `${monthName(b.month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason.` }); });
   post('month/reopen', (r, b, by) => { if (String(b.why || '').trim().length < 3) return no(r, 'Say why the month is reopened. It is kept with your name.'); locks.push({ id: next(), month: b.month, action: 'reopened', by, at: stamp(), why: b.why, set_aside: null }); return say(r, false, { month: b.month, sentence: `${monthName(b.month)} is open again: ${b.why}` }); });
