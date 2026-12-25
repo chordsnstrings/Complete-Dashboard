@@ -74,7 +74,7 @@ async function renderOne(root, param) {
   if (!root.isConnected) return;
   const owes = !row ? null : row.plan !== 'company' ? `He is on the ${row.plan_label.replace(/^[A-Z]/, (c) => c.toLowerCase())}, so nothing is charged to him.` : row.pays ? `The platforms refunded ${aed(row.refund)}, so he owes ${aed(row.pays)}.`
     : `The platforms refunded ${aed(row.refund)}, so he owes nothing.${row.kept_over ? ` ${aed(row.kept_over)} is kept for his next month.` : ''}`;
-  lead(vHost, { claim: d.rows.length ? `${d.name} crossed ${countOf(d.rows.length, 'toll gate')} in ${d.month_name}: ${aed(d.total)}.` : `No crossing in ${d.month_name} is ${d.name}\u2019s.`,
+  lead(vHost, { claim: d.rows.length ? `${d.name} crossed ${countOf(d.rows.length, 'toll gate')} in ${d.month_name}: ${aed(d.total)}.` : split?.crossings ? `No crossing in ${d.month_name} is ${d.name}\u2019s.` : `What ${d.name} crossed in ${d.month_name} is not known yet.`,
     sub: owes || (split && !split.complete ? 'What he owes is not worked out: the statement of the whole month is not in.' : null) }); tilesHost.remove();
   monthPick(root, { ...d, months: split?.months }, 'salik', String(d.person_id));
   const p = panel('Each crossing', null, 'salik-crossings'); root.append(p.panel);

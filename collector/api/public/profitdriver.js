@@ -25,12 +25,12 @@ export async function renderProfitDriver(root) {
   const full = d.rows.filter((r) => r.profit != null && !r.investor).sort((a, b) => b.profit - a.profit); const lose = full.filter((r) => r.profit < 0); const gaps = d.rows.filter((r) => r.profit == null);
   lead(vHost, { claim: !d.rows.length ? `Nobody has a trip or a cost in ${d.month_name}.` : !full.length ? `Nobody we pay has a complete profit for ${d.month_name} yet.` : `${full[0].name} made the company the most in ${d.month_name}: ${near(full[0].profit)}.`,
     sub: !d.rows.length ? null : !full.length ? `${cap1(topReason(gaps))}. The lines that are known stand below.` : lose.length ? `${countOf(lose.length, 'driver')} cost more than ${lose.length === 1 ? 'he' : 'they'} brought in.` : `Nobody with every line in cost more than he brought in${gaps.length ? `. ${countOf(gaps.length, 'driver')} ${gaps.length === 1 ? 'has' : 'have'} a line missing` : ''}.` });
-  const gp = d.gross_profit; const mid = full.length ? full[Math.floor(full.length / 2)].profit : null;
+  const gp = d.gross_profit; const h = (full.length - 1) / 2; const mid = full.length ? (full[Math.floor(h)].profit + full[Math.ceil(h)].profit) / 2 : null;
   glance(tilesHost, [
     { key: 'pd-gp', label: `${T.GROSS_PROFIT}, the company`, value: gp?.value == null ? null : near(gp.value), na: gp?.value == null ? cap1(gp?.absent_reason || 'a line is missing') : null, sub: gp?.value == null ? null : 'the Income Statement\u2019s', href: href('income') },
     { key: 'pd-mid', label: `The middle driver\u2019s ${T.GROSS_PROFIT}`, value: mid == null ? null : near(mid), na: mid == null ? 'nobody has every line in' : null, sub: mid == null ? null : `of ${countOf(full.length, 'driver')} with every line in` },
     { key: 'pd-lose', label: 'Cost more than they brought in', value: full.length ? lose.length : null, na: full.length ? null : 'nobody has every line in', sub: full.length ? 'drivers' : null },
-    { key: 'pd-gap', label: 'A line is missing', value: gaps.length, sub: gaps.length ? topReason(gaps) : 'every line is in' },
+    { key: 'pd-gap', label: 'A line is missing', value: d.rows.length ? gaps.length : null, na: d.rows.length ? null : 'nobody is on the list', sub: gaps.length ? topReason(gaps) : d.rows.length ? 'every line is in' : null },
   ]);
   monthPick(root, d, 'profit-driver');
   const p = panel(`Every driver, ${d.month_name}`, d.over ? null : 'The month is not over: these are the days so far.', 'profit-drivers'); root.append(p.panel);

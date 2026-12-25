@@ -21,6 +21,7 @@
    payrules.js, the plans as a statement of amounts    → 5 px wide at 390
    payrun.js, `d.trial ? 0 :` out of the approval      → a button the server refuses
    payrun.js, the line "Plus taken before"             → a sum that does not add up
+   driverpay.js, `ends` set to true                    → a month end from one day
    payrun.js, `|| stop.length ? 0` out of the approval → a button the server refuses
    salik.js, the three tiles with no statement loaded  → "0 are doubtful"
    pay_routes.js, an investor's whole month in a part  → AED 677 on nobody
@@ -139,6 +140,11 @@ console.log('A trial month, and money given back');
   check('a trial month says so in its first lines, and nobody is offered to approve it', t.includes('is a trial month') && /to transfer if it were paid/.test(t) && /Not approved and not paid this is a trial month/.test(t) && !(await has(page, P('run-steps'), 'Approve the ready ones')) && await has(page, P('run-steps'), 'Put it aside'), t.slice(0, 600));
   const g = await at((d) => { const r = wait(d).runs[0]; const x = r.people.find((y) => y.state === 'ready'); x.given_back = 300; x.transfer += 300; r.totals.given_back = 300; r.totals.transfer += 300; return d; });
   check('what an earlier run took and was undone is a line of its own, in the sum and in the table', /Plus taken before and undone since AED 300\.00/.test(await words(page, P('run-total'))) && /Given back/i.test(await words(page, P('run-people'))) && /AED 300\.00 of it is given back/.test(g), g.slice(0, 500));
+  await page.route('**/api/pay/drivers*', async (r) => { const a = await r.fetch(); const d = await a.json(); for (const x of d.people) x.range = null; await r.fulfill({ response: a, json: d }); });
+  await page.goto(`${base}/#today`); await settle(page); await page.goto(`${base}/#driver-pay`); await settle(page); const dp = await words(page);
+  check('with nobody to draw a range for, no month end is named', /Where the month will end is not known yet: too few days to go by/.test(dp) && !/By month end it is likely/.test(dp) && /nothing to go by/.test(await words(page, P('pay-plans'))), dp.slice(0, 500));
+  await page.route('**/api/pay/profit*', async (r) => { const a = await r.fetch(); const d = await a.json(); await r.fulfill({ response: a, json: { ...d, rows: [] } }); });
+  await page.goto(`${base}/#profit-driver`); await settle(page); const pn = await words(page); check('and with nobody on the list, no line is called in', /Nobody has a trip or a cost/.test(pn) && !/every line is in\b/.test(pn), pn.slice(0, 500));
   const z = await at((d) => { const x = d.runs[0].people.find((y) => y.state === 'approved'); Object.assign(x, { state: 'paid', transfer: 0, paid_on: null, paid_amount: null }); return d; });
   check('nothing to transfer is not called paid', /Approved, nothing to transfer/.test(z), await words(page, P('run-people')));
   await close();
@@ -169,7 +175,7 @@ console.log('Salik, crossing by crossing');
   const c1 = (await api(`/api/salik/doubtful?month=${M}`)).counts; check('decided by a named person, and off the list', c1.ask === c0 - 2 && c1.decided >= 2 && /The car was at the garage/.test(await words(page)), JSON.stringify([c0, c1]));
   await page.goto(`${base}/#salik/doubtful?month=${THIS}`); await settle(page); const none = await words(page);
   check('no statement: nothing is counted as doubtful, and it is said why', /No Salik statement for .* is loaded/.test(none) && await page.locator('[data-tile="sd-ask"], .kpi').count() === 0 && !/AED 0\.00/.test(none), none.slice(0, 300));
-  await page.goto(`${base}/#salik/2?month=${THIS}`); await settle(page); check('and one driver\u2019s page says which of the two it is', /No Salik statement for .* is loaded, so his crossings are not known/.test(await words(page)), (await words(page)).slice(0, 300));
+  await page.goto(`${base}/#salik/2?month=${THIS}`); await settle(page); check('and one driver\u2019s page says which of the two it is', /No Salik statement for .* is loaded, so his crossings are not known/.test(await words(page)) && !/No crossing in/.test(await words(page)), (await words(page)).slice(0, 300));
   const one = d.by_driver.find((x) => x.pays); await page.goto(`${base}/#salik/${one.person_id}?month=${M}`); await settle(page); await shot(page, 'salik-one');
   check('one driver: every crossing, the car and how we know', (await words(page, '#viewTitle')) === one.name && /booking was running, \d\d:\d\d to \d\d:\d\d/.test(await words(page, P('salik-crossings'))), (await words(page, P('salik-crossings'))).slice(0, 300));
   await close();

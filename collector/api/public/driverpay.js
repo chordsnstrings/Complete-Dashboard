@@ -31,12 +31,16 @@ export async function renderDriverPay(root, param = null) {
   if (d.shown === false) { await closedPage(root, at, d, { title: 'Driver pay', shows: SHOWS, still: `Until then, ${T.DRIVER_PAY} on the Income Statement comes from <a class="lnk" href="${href('monthly-totals')}">Payroll and Salik totals</a>, one figure a fleet with no names.` }); return; }
   if (d.absent_reason) { lead(vHost, { claim: `Pay for ${d.month_name} is not worked out.`, sub: d.absent_reason }); tilesHost.remove(); monthPick(root, d, 'driver-pay'); root.append(mustRead(`<a class="lnk" href="${href('pay-rules')}">Pay rules</a> · <a class="lnk" href="${href('salary')}">What was typed on Monthly payroll</a>`)); return; }
   const c = d.company; const n = lastWord(d.month_name); const gap = d.people.filter((x) => x.pay == null && x.plan !== 'investor').length;
+  /* A driver with too few days to go by is in the month end at what he has so
+     far. With one such driver and nobody else the page said "by month end it is
+     likely to be AED 12.20", which is no forecast: it says so now. */
+  const on = d.people.filter((x) => x.plan === 'company' && x.pay != null); const flat = d.over ? 0 : on.filter((x) => !x.range).length; const ends = c.usual != null && !(flat && flat === on.length);
   lead(vHost, d.over ? { claim: `Driver pay for ${d.month_name} comes to ${near(c.pay)}.`, sub: `For ${countOf(c.known, 'driver')}. ${gap ? `${countOf(gap, 'driver')} ${gap === 1 ? 'is' : 'are'} left out because something is missing. ` : ''}${d.trial || 'It is paid through a pay run.'}` }
-    : { claim: c.pay == null ? `Nobody\u2019s pay for ${d.month_name} can be worked out yet.` : `If ${n} ended today, driver pay would be ${near(c.pay)}.`, sub: c.pay == null ? null : `By month end it is likely to be ${span(c.low, c.high)}. ${gap ? `${countOf(gap, 'driver')} ${gap === 1 ? 'is' : 'are'} in neither figure because something is missing.` : ''}` });
+    : { claim: c.pay == null ? `Nobody\u2019s pay for ${d.month_name} can be worked out yet.` : `If ${n} ended today, driver pay would be ${near(c.pay)}.`, sub: c.pay == null ? null : `${ends ? `By month end it is likely to be ${span(c.low, c.high)}. ${flat ? `${countOf(flat, 'driver')} ${flat === 1 ? 'is' : 'are'} in it only with what ${flat === 1 ? 'he has' : 'they have'} so far: too few days to go by. ` : ''}` : 'Where the month will end is not known yet: too few days to go by. '}${gap ? `${countOf(gap, 'driver')} ${gap === 1 ? 'is' : 'are'} ${ends ? 'in neither figure' : 'not in it'} because something is missing.` : ''}` });
   glance(tilesHost, [
     { key: 'dp-now', label: d.over ? `${T.DRIVER_PAY}, ${d.month_name}` : `${T.DRIVER_PAY} so far, est.`, value: c.pay == null ? null : near(c.pay), na: c.pay == null ? 'nothing can be worked out yet' : null, sub: `${fmt(c.known)} of ${countOf(c.of, 'driver')}, tips included` },
     d.over ? { key: 'dp-rec', label: 'Recorded as paid', value: c.recorded == null ? null : near(c.recorded), na: c.recorded == null ? 'no pay run is approved and nothing is typed' : null, sub: 'pay runs and Monthly payroll', href: href('pay-run', null, null, { month: d.month }) }
-      : { key: 'dp-end', label: 'Likely at month end, est.', value: c.usual == null ? null : near(c.usual), na: c.usual == null ? 'nothing to draw a range from' : null, sub: `${span(c.low, c.high)}` },
+      : { key: 'dp-end', label: 'Likely at month end, est.', value: ends ? near(c.usual) : null, na: ends ? null : 'too few days to go by', sub: ends ? span(c.low, c.high) : null },
     { key: 'dp-near', label: d.over ? 'Ended close to a higher share' : 'Close to a step', value: c.near_step, sub: 'drivers, where a small charge or trip can move the share' },
     { key: 'dp-wait', label: 'Something is missing', value: d.people.filter((x) => x.waits.length).length, sub: d.waits.length ? `drivers. ${gap ? `${fmt(gap)} of them ${gap === 1 ? 'is' : 'are'} not in the figure` : 'All are in the figure'}` : 'nothing is' },
   ]);
@@ -46,8 +50,8 @@ export async function renderDriverPay(root, param = null) {
   p.body.append(tableFrom(plans, [
     { label: 'Plan', key: 'label', render: (x) => esc(x.label) }, { label: 'Drivers', key: 'people', num: true, render: (x) => fmt(x.people) },
     { label: d.over ? 'Pay' : 'So far, est.', key: 'pay', num: true, render: (x) => (x.k === 'investor' ? none('not paid by the company') : x.k === 'none' ? none('no plan, so no pay') : x.known ? `${near(x.pay)}${x.known < x.people ? `<div class="dim" data-fx="keep">${fmt(x.known)} of ${fmt(x.people)} drivers</div>` : ''}` : none('missing')) },
-    ...(d.over ? [] : [{ label: 'Month end, est.', key: 'usual', num: true, render: (x) => (['investor', 'none'].includes(x.k) || !x.known ? none('\u2014') : esc(span(x.low, x.high))) }]),
-  ], { cards: true, cardLead: 'label', foot: { people: fmt(plans.reduce((a, x) => a + x.people, 0)), pay: near(c.pay), usual: esc(span(c.low, c.high) || '') } }));
+    ...(d.over ? [] : [{ label: 'Month end, est.', key: 'usual', num: true, render: (x) => (['investor', 'none'].includes(x.k) || !x.known ? none('\u2014') : x.k === 'company' && !ends ? none('nothing to go by') : esc(span(x.low, x.high))) }]),
+  ], { cards: true, cardLead: 'label', foot: { people: fmt(plans.reduce((a, x) => a + x.people, 0)), pay: near(c.pay), usual: ends ? esc(span(c.low, c.high) || '') : '' } }));
   p.body.append(mustRead(`The company plan pays by <a class="lnk" href="${href('pay-rules')}">the steps in Pay rules</a>. Tips are the driver\u2019s and are in the figure. Tolls and advances come off afterwards and are not in it.`, 'depnote'));
 
   const co = d.people.filter((x) => x.plan === 'company');
@@ -62,7 +66,7 @@ export async function renderDriverPay(root, param = null) {
     { label: d.over ? 'Pay' : 'Pay so far, est.', key: 'pay', num: true, render: (x) => (x.pay == null ? none(x.waits[0] ? 'missing' : '\u2014') : near(x.pay)) },
     ...(d.over ? [] : [{ label: 'Next step', key: 'next', sortValue: (x) => x.next?.more ?? 9e9, render: (x) => (x.next ? `<div class="pay-why">${near(x.next.more)} more reaches ${pct(x.next.pct)}<div class="dim" data-fx="keep">${x.next.trips ? `${countOf(x.next.trips, 'trip')} like his usual ones. ` : ''}Worth ${near(x.next.worth)} more</div></div>` : x.base == null ? none('\u2014') : esc('At the highest share')) },
       { label: 'Likely at month end', key: 'end', num: true, sortValue: (x) => x.range?.usual.pay ?? -1, render: (x) => (x.range ? esc(span(x.range.low.pay, x.range.high.pay)) : none('nothing to go by')) }]),
-  ], { cards: true, cardLead: 'name', sortable: true, sortId: 'driver-pay', defaultSort: { key: 'pay', dir: 'desc' }, foot: { trips: fmt(co.reduce((a, x) => a + x.trips, 0)), pay: near(c.plans.company?.pay), ...(d.over ? {} : { end: esc(span(c.plans.company?.low, c.plans.company?.high) || '') }) } }));
+  ], { cards: true, cardLead: 'name', sortable: true, sortId: 'driver-pay', defaultSort: { key: 'pay', dir: 'desc' }, foot: { trips: fmt(co.reduce((a, x) => a + x.trips, 0)), pay: near(c.plans.company?.pay), ...(d.over ? {} : { end: ends ? esc(span(c.plans.company?.low, c.plans.company?.high) || '') : '' }) } }));
 
   const ho = d.people.filter((x) => x.plan === 'hotel'); const inv = d.people.filter((x) => x.plan === 'investor');
   if (ho.length) { const h = panel('Drivers on the hotel plan', 'A basic salary, whatever he earned.', 'pay-hotel'); root.append(h.panel);
