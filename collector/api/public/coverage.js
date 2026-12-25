@@ -250,7 +250,7 @@ function monthTable(body, months) {
     { label: 'Month', key: 'window_from', render: (r) => `${esc(monthOf(r))}${r.rs.length === 1 ? ` <span class="dim">${esc(r.fleets[0])} only</span>` : ''}` },
     { label: 'Uber says', key: 'uber_rows', num: true, render: cell('uber_rows') },
     { label: 'We hold', key: 'our_rows', num: true, render: cell('our_rows') },
-    { label: 'Missing from our data', key: 'uber_only', num: true, render: (r) => (r.uber_only ? `<span class="cov-miss cov-miss-bad"${split(r, 'uber_only')}>${fmt(r.uber_only)}</span>` : '0') },
+    { label: 'Missing from our data', key: 'uber_only', num: true, render: (r) => (r.uber_only ? `<span class="cov-miss cov-miss-bad"${split(r, 'uber_only')}>▼ ${fmt(r.uber_only)} short</span>` : '0') },
     { label: 'Extra trips we hold', key: 'ours_only', num: true, render: cell('ours_only') },
     { label: 'Filed under the other fleet', key: 'misfiled', num: true, render: cell('misfiled') },
     { label: 'Checked', key: 'checked', render: (r) => dateStr(r.checked) },
