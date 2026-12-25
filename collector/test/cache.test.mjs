@@ -545,6 +545,14 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
        left out of the salt's hash — this check fails, answered 'hit' with
        the body from before the save. */
     ['the Owner\u2019s class rates', `INSERT INTO class_target (set_day, other_rate) VALUES ('2026-10-20', 500)`],
+    /* A car off the road is not one of the day's cars (api/off_road.js).
+       REVERSION (run 2026-12-25): the two lines out of TARGET_SALT_SQL - all
+       four fail, answered 'hit' from before the car went in. */
+    ['a car put in a garage', `WITH v AS (INSERT INTO garage_visit (plate, kind, work_type, state, in_at, opened_by) VALUES ('T10001', 'maintenance', 'tyres', 'repair', now(), 'ahsan') RETURNING id)
+      INSERT INTO garage_visit_event (visit_id, by_whom, what, field, now_is) SELECT id, 'ahsan', 'opened', 'state', 'repair' FROM v`],
+    ['the car marked back', `INSERT INTO garage_visit_event (visit_id, by_whom, what, field, was, now_is) SELECT id, 'ahsan', 'state', 'state', 'repair', 'back' FROM garage_visit`],
+    ['a car put out of service', `INSERT INTO car_out_of_service (plate, from_day, reason, set_by) VALUES ('T10002', '2026-10-20', 'papers', 'ahsan')`],
+    ['the car back in service', `UPDATE car_out_of_service SET to_day = '2026-10-20', ended_by = 'ahsan', ended_at = now()`],
   ];
   for (const [what, sql] of saves) {
     const before = (await get3(L)).body.n;
@@ -601,7 +609,7 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
    taken off NEVER - the last check fails. */
 {
   let n = 0; const app4 = express(); const c4 = responseCache({ pool: db, ttlMs: 0, dayOf: () => '2026-10-21' });
-  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/costs/missing'], (_q, res) => { n += 1; res.json({ n }); });
+  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/costs/missing', '/api/accidents', '/api/accidents/one'], (_q, res) => { n += 1; res.json({ n }); });
   const s4 = app4.listen(0); c4.setPort(s4.address().port);
   const get4 = async (p) => { const r = await fetch(`http://127.0.0.1:${s4.address().port}${p}`); return { cache: r.headers.get('x-cache'), body: await r.json() }; };
   const I = '/api/finance/income-statement?from=2026-11-01&to=2026-11-30';
@@ -626,6 +634,8 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
   }
   const m1 = await get4('/api/costs/missing'); const m2 = await get4('/api/costs/missing');
   check('nothing under /api/costs/ is kept', m2.body.n === m1.body.n + 1 && m2.cache !== 'hit', JSON.stringify([m1, m2]));
+  /* REVERSION (run 2026-12-25): '/api/accidents' taken off NEVER - both fail. */
+  for (const p of ['/api/accidents', '/api/accidents/one']) { const a = await get4(p); const b = await get4(p); check(`${p} is read again after every save`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
   s4.close();
 }
 
