@@ -314,8 +314,15 @@ async function startScope(scope) {
   } catch (err) { lastScope = undefined; throw err; }
 }
 
+/* THE DRIVERS' OWN PAGE IS NOT THIS APP (api/driver_door.js). It lives on the same
+   address, so a phone that once opened the dashboard has this worker in front of it
+   too. Left alone, the worker would keep his pay in a cache that outlives his
+   session, answer a closed page from a copy, and empty the staff cache on every
+   answer of his, because none of them carries x-fm-scope. */
+const DRIVERS_PAGE = /^\/(api\/)?me(\/|$)/;
 self.addEventListener('fetch', (e) => {
   const { request } = e;
+  if (DRIVERS_PAGE.test(new URL(request.url).pathname)) return;
   /* A HEAD for a piece of the shell is answered with the headers of the copy
      this worker would serve for it.
      ─────────────────────────────────────────────────────────────────────

@@ -25,7 +25,7 @@ import { HOLD_WHY, cashDepositRun, tripRegisterRun, dubaiDay, addDays } from '..
 import { targetNudgeRun } from '../src/target_sms.js';
 import { onlyFleet } from './access/one_fleet.js';
 
-const DRIVER_TEXTS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge'];
+const DRIVER_TEXTS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge', 'driver_code'];
 const STAFF_CODES = ['reset_code', 'phone_code'];
 const RUNS = ['cash_run', 'target_run'];
 const isDay = (v) => {
@@ -57,7 +57,7 @@ export function smsRoutes(app, { q, wrap, access }) {
   app.get('/api/sms/log', wrap(async (req, res) => {
     if (!signedIn(req, res)) return undefined;
     res.set('Cache-Control', 'private, no-store');
-    const kind = ['cash_deposit', 'cash_receipt', 'trip_register', 'reset_code', 'phone_code', 'cash_run', 'target_nudge', 'target_run'].includes(String(req.query.kind))
+    const kind = ['cash_deposit', 'cash_receipt', 'trip_register', 'reset_code', 'phone_code', 'cash_run', 'target_nudge', 'target_run', 'driver_code'].includes(String(req.query.kind))
       ? String(req.query.kind) : null;
     const status = ['sent', 'queued', 'held', 'failed'].includes(String(req.query.status)) ? String(req.query.status) : null;
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));

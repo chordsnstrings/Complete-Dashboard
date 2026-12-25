@@ -82,7 +82,11 @@ export const PARTS = {
       kwh: res.kwh, per_kwh: byWallet ? null : rules?.charging_per_kwh ?? null, next: res.next, safety: res.safety, tolls: res.tolls ? { known: res.tolls.known, cost: res.tolls.cost, refund: res.tolls.refund, charged: res.tolls.charged, kept: res.tolls.kept, waiting: res.tolls.waiting } : null,
       range: res.range ? { low: res.range.low, high: res.range.high, usual: res.range.usual, days_left: res.range.days_left, work_days: res.range.work_days, shared: res.range.shared } : null,
       waits: [...new Set(res.waits.map((w) => w.code))],
-      lines: res.lines.map((l) => ({ id: l.entry ? `${l.key}:${l.entry}` : l.key, label: l.label, day: null, amount: l.amount, key: l.key, kind: l.entry ? kinds.get(l.entry) || 'other' : null, state: l.state })) };
+      /* Said beside his pay and part of no sum, so not among the lines. He can
+         say that one of them is wrong all the same. */
+      also: [res.next && { id: 'next_step', label: 'The next step', day: null, amount: res.next.worth ?? null }, res.range && { id: 'month_end', label: 'Possible by the end of the month', day: null, amount: res.range.usual?.pay ?? null },
+        res.safety && { id: 'late', label: 'What a late charge can change', day: null, amount: res.safety.drop ?? null }].filter(Boolean),
+      lines: res.lines.map((l) => ({ id: l.entry ? `${l.key}:${l.entry}` : l.key, label: l.label, day: null, amount: l.state === 'missing' ? null : l.amount, key: l.key, kind: l.entry ? kinds.get(l.entry) || 'other' : null, state: l.state })) };
   },
   async trip(q, me, month, { to }) {
     const rows = await tripsOf(q, { person: me, from: month, to });
@@ -178,7 +182,7 @@ export function meRoutes(app, { q, wrap, tx }) {
     const monthly = MONTHLY.has(about); const month = monthly ? monthOfReq(req) : null;
     const [part, open] = [await partOf(me, about, month), new Set((await q(`SELECT line_key FROM driver_question WHERE person_id = $1 AND about = $2 AND month IS NOT DISTINCT FROM $3::date AND answered_at IS NULL`, [me, about, month])).map((r) => r.line_key))];
     const show = ({ id, label, ...pub }) => ({ ref: refOf(me, about, month, id), asked: open.has(id), ...pub });
-    return res.json({ today: today(), ...(monthly ? { month, months: await monthsOf(me) } : {}), ...part, lines: part.lines.map(show), list: { ref: refOf(me, about, month, LIST), asked: open.has(LIST) } });
+    return res.json({ today: today(), ...(monthly ? { month, months: await monthsOf(me) } : {}), ...part, ...(part.also ? { also: part.also.map((l) => ({ key: l.id, ...show(l) })) } : {}), lines: part.lines.map(show), list: { ref: refOf(me, about, month, LIST), asked: open.has(LIST) } });
   });
   app.get('/api/me/pay', out('pay'));
   app.get('/api/me/trips', out('trip'));
@@ -210,7 +214,7 @@ export function meRoutes(app, { q, wrap, tx }) {
     /* Only his own lines are looked through, so a reference that is not one of
        them is not found, whoever's it is. */
     const part = await partOf(me, b.about, month); const ref = String(b.ref || '');
-    const line = part.lines.find((l) => refOf(me, b.about, month, l.id) === ref) || (refOf(me, b.about, month, LIST) === ref ? { id: LIST, label: 'Something is missing from the list', day: null, amount: null } : null);
+    const line = [...part.lines, ...(part.also || [])].find((l) => refOf(me, b.about, month, l.id) === ref) || (refOf(me, b.about, month, LIST) === ref ? { id: LIST, label: 'Something is missing from the list', day: null, amount: null } : null);
     if (!line) return answer(res, 404, 'no_line', 'That line is not on your page any more. Go back and look again.');
     const setting = req.driverDoor.page.setting; const by = plus(today(), setting.answer_days);
     const got = await tx(async (t) => {

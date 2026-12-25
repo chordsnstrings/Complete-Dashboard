@@ -35,7 +35,7 @@ export async function seedDriverPage(q, P, { today }) {
   const co = P.filter((p) => p.plan === 'company');
   await ask(co[1], 'pay', 'charging', 'Less charging', -512.5, 'not_mine', 'I was on leave for two days and there is a charge on one of them.', -2);
   await ask(co[2], 'account', 'practice', 'Damage / excess', 2600, 'amount', 'We agreed on half of the damage with my supervisor.', 2);
-  const [d] = await ask(co[0], 'pay', 'recovered', 'Plus recovered trips', 0, 'missing', 'I handed in one airport trip and it is not here.', 1);
+  const [d] = await ask(co[0], 'pay', 'recovered', 'Plus recovered trips', null, 'missing', 'I handed in one airport trip and it is not here.', 1);
   await q(`UPDATE driver_question SET outcome = 'will_correct', answer = 'You are right. The money for that trip was received and is entered this week.', answered_by = 'ahsan', answered_at = now() WHERE id = $1`, [d.id]);
 }
 

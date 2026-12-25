@@ -4,7 +4,17 @@
    practice fleet (mock_pay.mjs): 26 made-up drivers on every pay plan, with the
    real routes, estimates, tolls and pay run. Each of them signs in, one after
    the other, and every figure on his page is held against the staff page's
-   answer for the same man, to the fils. */
+   answer for the same man, to the fils.
+
+   REVERSIONS (each run 2026-12-25, failed as named, then put back):
+     me_routes.js, ?person_id= taken before the session → another man's pay
+     me_routes.js, the driver taken out of a line's reference → another man's line
+     me_routes.js, the pay run's own lines left in a payslip → tolls taken twice
+     me_routes.js, a fine's reason always shown → another driver's name
+     driver_page_routes.js, an answer that names another driver let through
+     me_routes.js, `in_english` always empty → a changed word nobody has read
+   NOT proved here: with a list running to the month's end instead of the day the
+   pay stops nothing fails, because these made-up trips stop on that day too. */
 import { fromPeople } from './driver_page_people.mjs';
 import { buildPractice } from '../mock_pay.mjs';
 import { phoneOf, CODE } from '../mock_me.mjs';
@@ -60,7 +70,7 @@ for (const p of P) {
     for (const k of ['low', 'usual', 'high']) same(`range ${k}`, a.range?.[k].pay, r.range?.[k].pay);
     for (const k of ['usual_charge', 'drop', 'pct_after']) same(`late ${k}`, a.safety?.[k], r.safety?.[k]);
     if (a.lines.length !== r.lines.length || a.worked_at !== b.worked_at || a.waits.length !== new Set(r.waits.map((w) => w.code)).size) off.pay.push([p.i, month, 'lines']);
-    a.lines.forEach((l, i) => { same(`line ${l.key}`, l.amount, r.lines[i].amount); if (l.key !== r.lines[i].key || l.state !== r.lines[i].state) off.pay.push([p.i, month, l.key]); });
+    a.lines.forEach((l, i) => { same(`line ${l.key}`, l.amount, r.lines[i].state === 'missing' ? null : r.lines[i].amount); if (l.key !== r.lines[i].key || l.state !== r.lines[i].state) off.pay.push([p.i, month, l.key]); });
     const trips = await my(`trips?month=${month}`); figures += 1; if (trips.lines.length !== r.trips) off.trips.push([p.i, month, trips.lines.length, r.trips]);
     const ch = await my(`charging?month=${month}`); figures += 1; if (Math.abs(ch.kwh - (r.kwh || 0)) > 0.0005 && r.kwh != null) off.charging.push([p.i, month, ch.kwh, r.kwh]);
     const kept = r.lines.find((l) => l.key === 'charging'); if (kept && a.per_kwh && fils(ch.kwh * a.per_kwh) !== -fils(kept.amount)) off.charging.push([p.i, month, 'amount', ch.kwh, kept.amount]);
@@ -101,8 +111,9 @@ console.log('\n2. only his own');
   check('nor another man\u2019s line', steal.status === 404 && steal.body.error === 'no_line', steal.body);
   const his = seen.get(a.id).me; const [e1, e2] = [await call('GET', `/api/pay/driver?person=${b.id}`, null, his), await call('GET', '/api/driver-questions', null, his)]; check('and the office\u2019s pages are shut to him', e1.status === 403 && e2.status === 403);
   const acc = (await call('GET', '/api/me/account', null, his)).body; const un = acc.lines.find((l) => l.undone_on); check('a corrected line is shown as corrected, without the office\u2019s note', un?.amount === 900 && un.undone_on === today && acc.advance_left === 0 && !JSON.stringify(acc).includes('First5'), acc);
-  await q(`UPDATE fine_notice SET reason = 'Speeding. First7 Last7 was in the car' WHERE id = $1`, [fine.id]).catch((e) => e);
-  const owner = P.find((p) => p.id === fine.person_id); const f = (await call('GET', '/api/me/fines', null, seen.get(owner.id).me)).body; check('a fine whose reason names somebody else is shown without the reason', f.lines[0].amount === 600 && (f.lines[0].reason === null || !/First7/.test(f.lines[0].reason)), f);
+  /* The notice is append-only, so the made-up reason goes in past its trigger. */
+  await q('ALTER TABLE fine_notice DISABLE TRIGGER USER'); const [t] = await q(`UPDATE fine_notice SET reason = 'Speeding. First7 Last7 was in the car' WHERE id = $1 RETURNING reason`, [fine.id]); await q('ALTER TABLE fine_notice ENABLE TRIGGER USER');
+  const owner = P.find((p) => p.id === fine.person_id); const f = (await call('GET', '/api/me/fines', null, seen.get(owner.id).me)).body; check('a fine whose reason names somebody else is shown without the reason', /First7/.test(t.reason) && f.lines[0].amount === 600 && f.lines[0].reason === null, f);
 }
 
 console.log('\n3. "this is wrong"');

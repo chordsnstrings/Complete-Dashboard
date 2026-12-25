@@ -46,10 +46,10 @@ const TABS = [
 ];
 const KIND = {
   cash_deposit: 'Cash hand-in reminder', cash_receipt: 'Cash hand-in receipt',
-  trip_register: 'Unbooked trip: register request', target_nudge: 'Trip-target nudge',
+  trip_register: 'Unbooked trip: register request', target_nudge: 'Trip-target nudge', driver_code: 'Driver sign-in code',
   reset_code: 'Staff password code', phone_code: 'Staff mobile check',
 };
-const DRIVER_KINDS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge'];
+const DRIVER_KINDS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge', 'driver_code'];
 const STAFF_KINDS = ['reset_code', 'phone_code'];
 
 const LOG_LIMIT = 300;
@@ -152,7 +152,7 @@ function leftOutLine(detail) {
 const heldCash = (person, amount, when) => `Cash held by driver${when ? ` (${esc(when)})` : ''}, to hand in: <b>${esc(money(amount))}</b>${person != null
   ? ` · <a href="${href('driver', `p${person}`, 'money')}">all the cash they hold →</a>` : ''}`;
 function messageCell(r) {
-  if (STAFF_KINDS.includes(r.kind)) return '<span class="dim">a six-digit code, never kept</span>';
+  if (STAFF_KINDS.includes(r.kind) || r.kind === 'driver_code') return '<span class="dim">a six-digit code, never kept</span>';
   const trip = r.kind === 'trip_register' && r.plate
     ? `<div class="dim">${entity('vehicle', r.plate, r.plate)} · ${esc(dtStr(r.trip_start))}</div>` : '';
   const cash = r.kind === 'cash_deposit'
