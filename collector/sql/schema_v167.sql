@@ -79,7 +79,13 @@ CREATE TABLE IF NOT EXISTS car_holding (
   sheet_id    bigint,
   entered_by  text NOT NULL,
   entered_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- A price above the limit in cost_setting is used in no figure until a
+  -- second person approves it: every month's loss of value comes out of it.
+  needs_second boolean NOT NULL DEFAULT false,
+  second_why  text,
+  approved_by text, approved_at timestamptz,
   undone_by   text, undone_at timestamptz, undone_why text,
+  CHECK (approved_by IS NULL OR lower(approved_by) <> lower(entered_by)),
   CHECK (held_as IN ('owned', 'financed') OR (price IS NULL AND life_years IS NULL AND resale IS NULL)),
   CHECK (resale IS NULL OR price IS NULL OR resale <= price)
 );
@@ -195,6 +201,8 @@ CREATE TABLE IF NOT EXISTS car_sheet (
   rows_same  int NOT NULL,
   rows_refused int NOT NULL,
   refused    jsonb NOT NULL DEFAULT '[]'::jsonb,
+  -- The entries it made in the cost book, so one answer covers the list.
+  cost_ids   jsonb NOT NULL DEFAULT '[]'::jsonb,
   loaded_by  text NOT NULL,
   loaded_at  timestamptz NOT NULL DEFAULT now()
 );
@@ -240,7 +248,7 @@ BEGIN
   /* A plate's last day may be written once: that is what changing plates is.
      A person merged into another takes his rows with him. */
   may := ARRAY['undone_by', 'undone_at', 'undone_why']
-    || CASE TG_TABLE_NAME WHEN 'car_plate' THEN ARRAY['to_day'] WHEN 'paper_exception' THEN ARRAY['person_id']
+    || CASE TG_TABLE_NAME WHEN 'car_plate' THEN ARRAY['to_day'] WHEN 'car_holding' THEN ARRAY['approved_by', 'approved_at'] WHEN 'paper_exception' THEN ARRAY['person_id']
          WHEN 'car_handover' THEN ARRAY['from_person', 'to_person'] WHEN 'car_handover_mark' THEN ARRAY['bears', 'decided_by', 'decided_at', 'decision_why'] ELSE ARRAY[]::text[] END;
   a := to_jsonb(OLD) - may; b := to_jsonb(NEW) - may;
   IF a IS DISTINCT FROM b THEN
@@ -251,6 +259,9 @@ BEGIN
   END IF;
   IF TG_TABLE_NAME = 'car_plate' AND (to_jsonb(OLD) ->> 'to_day') IS NOT NULL AND (to_jsonb(NEW) ->> 'to_day') IS DISTINCT FROM (to_jsonb(OLD) ->> 'to_day') THEN
     RAISE EXCEPTION 'the last day on that plate is already recorded: take the row back and enter it again' USING ERRCODE = 'P0001';
+  END IF;
+  IF TG_TABLE_NAME = 'car_holding' AND (to_jsonb(OLD) ->> 'approved_at') IS NOT NULL AND (to_jsonb(NEW) ->> 'approved_at') IS DISTINCT FROM (to_jsonb(OLD) ->> 'approved_at') THEN
+    RAISE EXCEPTION 'that price was already approved' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;
 END $f$;

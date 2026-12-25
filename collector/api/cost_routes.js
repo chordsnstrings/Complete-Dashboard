@@ -510,7 +510,7 @@ export function costRoutes(app, { q, wrap, tx }) {
     }
   };
 
-  app.post('/api/costs/approve', write(async (tq, b, by, { fleet, ip }) => {
+  const answerCost = async (tq, b, by, { fleet, ip }) => {
     await oneAtATime(tq);
     const yes = b.answer === 'approve';
     if (!yes && b.answer !== 'refuse') no('Say whether you approve it or not.');
@@ -538,7 +538,8 @@ export function costRoutes(app, { q, wrap, tx }) {
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
     if (e.reverses_id) await giveBack(tq, e, by, ip);
     return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
-  }));
+  };
+  app.post('/api/costs/approve', write(answerCost));
 
   /* ── undoing a cost: a second entry, below zero ────────────────────── */
   const undo = async (tq, e, why, by, ip, { force = null } = {}) => {
@@ -903,11 +904,14 @@ export function costRoutes(app, { q, wrap, tx }) {
     const say = (v) => (key === 'second_person_above' ? aed(v) : String(v));
     return { key, value, sentence: `${NAMES[key]} goes from ${was ? say(was.value) : 'nothing'} to ${say(value)} from ${from}.` };
   }));
-  return { recordCost };
+  return { recordCost, answerCost, actor, read, run, write, proof, second, supplierOf, oneAtATime };
 }
 
-/** recordCost on its own, for a caller that records many costs inside one
-    transaction of its own (the list of all cars, api/car_routes.js). The routes
-    are declared on an app that keeps none of them: what comes back is the very
-    function POST /api/costs/entry runs. */
-export const costRecorder = () => costRoutes({ get() {}, post() {} }, { wrap: (f) => f }).recordCost;
+/** The rules every write of the cost book keeps, for the car file, which is
+    typed by the same people with the same checks (api/car_routes.js): one name,
+    a check by default, one transaction, refusals in sentences, a picture or the
+    reason there is none, the second person above the limit. The routes are
+    declared on an app that keeps none of them; what comes back are the very
+    functions the cost book's own routes run. */
+export const costHands = ({ q, wrap, tx }) => costRoutes({ get() {}, post() {} }, { q, wrap, tx });
+export { no, missing, clash, text, reason, isDay, day, money, id, blank, aed, addDays, r2 };

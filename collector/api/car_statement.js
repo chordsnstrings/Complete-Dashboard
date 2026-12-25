@@ -113,6 +113,7 @@ const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce
 const OWN_TEXT = {
   not_said: () => 'how the car is held is not recorded',
   no_price: () => 'its price is not recorded, so the value it lost is not known',
+  price_waits: () => 'its price waits for a second person',
   no_rule: () => 'no rule is set for how long a car lasts and what it sells for',
   no_contract: (m) => `it is leased, and no contract covers ${m}`,
   lease_due: (m) => `a lease payment for ${m} is not in the cost book`,
@@ -225,7 +226,9 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
         if (!m.plate && m.kind === 'second_person' && ['vehicle', 'fees'].includes(lineKey)) continue;
         out.push({ month: m.month, category: m.category, kind: m.kind, text: m.text });
       }
-      return out;
+      /* A bill that is in and waits is one thing missing, not two. */
+      const waits = new Set(out.filter((m) => m.kind === 'second_person').map((m) => `${m.category}|${m.month}`));
+      return out.filter((m) => !(['car_insurance', 'car_registration', 'lease_due'].includes(m.kind === 'cars' ? m.category : m.kind) && waits.has(`${m.category}|${m.month}`)));
     };
     const open = slices.filter((s) => !costs.months.find((m) => m.month === s.month)?.closed).map((s) => monthName(s.month));
     const openText = `${list(open)} ${open.length === 1 ? 'is' : 'are'} not closed, so a bill can still be missing`;

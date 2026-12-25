@@ -33,13 +33,22 @@ import { dubaiIso } from './util.js';
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 
-/** A car that is no longer ours in a month that starts on `m`: sold, returned
-    or written off before it (car_end), or, for one bought later, not ours yet.
-    SQL over a plate and a month's first and last day. */
-export const notOursIn = (plate, from, to) => `EXISTS (SELECT 1 FROM car_plate cpx WHERE cpx.plate = ${plate} AND cpx.undone_at IS NULL AND (
+/** A plate that stands for no car of ours in the days from..to: its car was
+    sold, returned or written off before them; it was bought after them; or the
+    car carries another plate by their end, and is counted under that one. The
+    car a plate means is the last one that took it by the end of the days. SQL
+    over a plate and two days. */
+export const notOursIn = (plate, from, to) => `EXISTS (SELECT 1 FROM (SELECT y.car_id, y.to_day FROM car_plate y WHERE y.plate = ${plate} AND y.undone_at IS NULL AND (y.from_day IS NULL OR y.from_day <= ${to})
+         ORDER BY y.from_day DESC NULLS LAST, y.id DESC LIMIT 1) cpx WHERE
        EXISTS (SELECT 1 FROM car_end ex WHERE ex.car_id = cpx.car_id AND ex.undone_at IS NULL AND ex.on_day < ${from})
+       OR EXISTS (SELECT 1 FROM car_plate nx WHERE nx.car_id = cpx.car_id AND nx.undone_at IS NULL AND nx.from_day > cpx.to_day AND nx.from_day <= ${to})
        OR (EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL)
-           AND NOT EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL AND hx.from_day <= ${to}))))`;
+           AND NOT EXISTS (SELECT 1 FROM car_holding hx WHERE hx.car_id = cpx.car_id AND hx.undone_at IS NULL AND hx.from_day <= ${to})))`;
+
+/** A cost entry `e` written on this plate, or on another plate the same car
+    carried on the days the entry is for. */
+export const onSameCar = (plate, e = 'e') => `(${e}.plate = ${plate} OR EXISTS (SELECT 1 FROM car_plate sx JOIN car_plate ox ON ox.car_id = sx.car_id AND ox.undone_at IS NULL WHERE sx.plate = ${plate} AND sx.undone_at IS NULL AND ox.plate = ${e}.plate
+       AND (ox.from_day IS NULL OR ox.from_day <= ${e}.service_to) AND (ox.to_day IS NULL OR ox.to_day >= ${e}.service_from)))`;
 
 /** Bring `car` and `car_plate` in step with the vehicle records. `tq` runs
     inside the caller's transaction. Returns { added, plates, questions }. */

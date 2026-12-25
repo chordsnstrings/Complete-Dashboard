@@ -37,7 +37,7 @@
    Reopening a month and closing it again is what brings the new rows in.
 
    WHAT IS MISSING IS NAMED, car by car: nobody has said how the car is held;
-   it is ours and has no price; there is no rule for how long a car lasts; a
+   it is ours and has no price; its price waits for a second person; there is no rule for how long a car lasts; a
    lease payment fell due and is not in the cost book. None of them is nought. */
 import { garageCarsSql } from './garage_sql.js';
 import { notOursIn, readCars } from '../src/car_file.js';
@@ -74,7 +74,7 @@ function settingsAt(rows, at) {
     answers for a moment in the past. */
 export async function holdings(q) {
   const rows = await q(`SELECT id::int AS id, car_id::int AS car_id, held_as, owner, ${ymd('from_day')} AS from, price::float AS price, life_years::float AS life_years, resale::float AS resale,
-        receipt_sha, no_proof_why, note, entered_by, ${ymd(`entered_at AT TIME ZONE 'Asia/Dubai'`)} AS entered_on, ${MS('entered_at')} AS entered, ${MS('undone_at')} AS undone FROM car_holding ORDER BY car_id, from_day, id`);
+        receipt_sha, no_proof_why, note, sheet_id::int AS sheet_id, needs_second, second_why, approved_by, ${MS('approved_at')} AS approved, entered_by, ${ymd(`entered_at AT TIME ZONE 'Asia/Dubai'`)} AS entered_on, ${MS('entered_at')} AS entered, ${MS('undone_at')} AS undone FROM car_holding ORDER BY car_id, from_day, id`);
   const at = (t) => {
     const out = new Map();
     for (const r of rows) {
@@ -82,7 +82,7 @@ export async function holdings(q) {
       const l = out.get(r.car_id) || [];
       /* Two rows from the same day: the later one is the correction. */
       if (l.length && l.at(-1).from === r.from) l.pop();
-      l.push({ ...r, name: HELD[r.held_as] }); out.set(r.car_id, l);
+      l.push({ ...r, name: HELD[r.held_as], waiting: r.needs_second && (r.approved == null || (t != null && r.approved > t)) }); out.set(r.car_id, l);
     }
     for (const l of out.values()) l.forEach((h, i) => { h.to = l[i + 1] ? plus(l[i + 1].from, -1) : null; });
     return out;
@@ -101,6 +101,7 @@ async function endsOf(q) {
 export function lossOf(h, rules, end = null) {
   if (!['owned', 'financed'].includes(h.held_as)) return null;
   if (h.price == null) return { missing: 'no_price' };
+  if (h.waiting) return { missing: 'price_waits' };
   const years = h.life_years ?? rules.on('depreciation_years', h.from, { first: true })?.value ?? null;
   const pct = h.resale == null ? rules.on('depreciation_resale_pct', h.from, { first: true })?.value ?? null : null;
   if (years == null || (h.resale == null && pct == null)) return { missing: 'no_rule' };
@@ -134,12 +135,14 @@ const closedAt = async (q) => new Map((await q(`SELECT to_char(month, 'YYYY-MM-D
     it is a car_lease of that car (on whatever plate it had) that counts and
     whose days take in the payment's own. */
 export const leaseSql = `SELECT i.id::int AS id, c.id::int AS contract_id, c.car_id::int AS car_id, i.n, ${ymd('i.due_on')} AS due_on, ${ymd('i.covers_from')} AS a, ${ymd('i.covers_to')} AS b, i.amount::float AS amount,
-        e.id::int AS cost_id, e.waiting
+        e.id::int AS cost_id, e.waiting, e.gross AS cost_gross, e.whole AS cost_whole
      FROM car_instalment i JOIN car_contract c ON c.id = i.contract_id AND c.undone_at IS NULL AND c.kind = 'lease'
-     LEFT JOIN LATERAL (SELECT e.id, (e.needs_second AND e.approved_by IS NULL) AS waiting FROM cost_entry e JOIN car_plate p ON p.plate = e.plate AND p.car_id = c.car_id AND p.undone_at IS NULL
+     LEFT JOIN LATERAL (SELECT e.id, (e.needs_second AND e.approved_by IS NULL) AS waiting, e.gross::float AS gross, (e.service_from = i.covers_from AND e.service_to = i.covers_to) AS whole FROM cost_entry e JOIN car_plate p ON p.plate = e.plate AND p.car_id = c.car_id AND p.undone_at IS NULL
            WHERE e.category = 'car_lease' AND e.reverses_id IS NULL AND e.refused_by IS NULL
              AND NOT EXISTS (SELECT 1 FROM cost_entry rv WHERE rv.reverses_id = e.id AND rv.refused_by IS NULL AND (NOT rv.needs_second OR rv.approved_by IS NOT NULL))
-             AND e.service_from <= i.covers_from AND e.service_to >= i.covers_to ORDER BY 2, e.id LIMIT 1) e ON true
+             AND e.service_from <= i.covers_from AND e.service_to >= i.covers_to
+             /* What was paid at signing covers the whole contract, so its days take in every month's: it answers itself only. */
+             AND (i.n = 0) = EXISTS (SELECT 1 FROM car_instalment d WHERE d.contract_id = i.contract_id AND d.n = 0 AND d.covers_from = e.service_from AND d.covers_to = e.service_to) ORDER BY 2, e.id LIMIT 1) e ON true
     WHERE i.covers_from <= $2::date AND i.covers_to >= $1::date
       AND NOT EXISTS (SELECT 1 FROM car_end x WHERE x.car_id = c.car_id AND x.undone_at IS NULL AND x.on_day < i.covers_from)`;
 
@@ -159,13 +162,13 @@ export async function carOwnCosts(q, { from, to, slices, fleet = null, today }) 
     const l = spans.at(-1);
     if (l && l.at == null && at == null) l.to = b; else spans.push({ from: s.from, to: b, at });
   }
+  for (const s of spans) Object.assign(s, { ends: endAt(s.at), rules: s.at == null ? rules : rules.asOf(s.at), held: s.at == null ? held : held.asOf(s.at) });
   for (const c of cars) {
     if (c.id == null || (fleet && c.fleet_id !== fleet)) continue;
     let sum = 0;
     for (const s of spans) {
-      const end = endAt(s.at).get(c.id) || null; const r = s.at == null ? rules : rules.asOf(s.at);
-      for (const h of (s.at == null ? held : held.asOf(s.at)).get(c.id) || []) {
-        const x = lossOf(h, r, end);
+      for (const h of s.held.get(c.id) || []) {
+        const x = lossOf(h, s.rules, s.ends.get(c.id) || null);
         if (x && !x.missing && x.to >= x.from) sum += lostIn(x, s.from, s.to);
       }
     }
@@ -184,6 +187,7 @@ export async function carOwnCosts(q, { from, to, slices, fleet = null, today }) 
   const heldIn = (c, s) => (c.id == null ? [] : (held.get(c.id) || []).filter((h) => h.from <= s.to && (!h.to || h.to >= s.from)));
   group('not_said', 'car_depreciation', { test: (c, s) => !heldIn(c, s).length, words: 'no word on how the car is held (owned, leased, financed or an investor\u2019s)' });
   group('no_price', 'car_depreciation', { test: (c, s) => heldIn(c, s).some((h) => lossOf(h, rules)?.missing === 'no_price'), words: 'no price, so the value it lost cannot be worked out' });
+  group('price_waits', 'car_depreciation', { test: (c, s) => heldIn(c, s).some((h) => lossOf(h, rules)?.missing === 'price_waits'), words: 'a price that waits for a second person' });
   group('no_rule', 'car_depreciation', { test: (c, s) => heldIn(c, s).some((h) => lossOf(h, rules)?.missing === 'no_rule'), words: 'no rule for how long a car lasts and what it sells for' });
   const due = (c, s) => leases.filter((l) => l.car_id === c.id && l.a <= s.to && l.b >= s.from);
   group('no_contract', 'car_lease', { test: (c, s) => heldIn(c, s).some((h) => h.held_as === 'leased') && !due(c, s).length, words: 'no lease contract that covers the month' });

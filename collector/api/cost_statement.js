@@ -67,7 +67,7 @@ import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_
 import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { carOwnCosts, OWN_KINDS } from './car_cost.js';
-import { notOursIn } from '../src/car_file.js';
+import { notOursIn, onSameCar } from '../src/car_file.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -503,7 +503,7 @@ const coverSql = `WITH car AS (${garageCarsSql}), m AS (SELECT * FROM unnest($1:
          array_agg(car.fleet_id ORDER BY car.plate) FILTER (WHERE NOT coalesce(h.ok, false)) AS without_fleet
     FROM m CROSS JOIN car
     LEFT JOIN LATERAL (SELECT range_agg(daterange(e.service_from, e.service_to, '[]')) @> daterange(m.a, m.b, '[]') AS ok FROM cost_entry e
-         WHERE e.plate = car.plate AND e.category = $5 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')}) h ON true
+         WHERE ${onSameCar('car.plate')} AND e.category = $5 AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')}) h ON true
    WHERE ($4::text IS NULL OR car.fleet_id = $4) AND NOT ${notOursIn('car.plate', 'm.month', '(m.month + interval \'1 month - 1 day\')')}
      AND NOT EXISTS (SELECT 1 FROM garage_visit v WHERE v.plate = car.plate AND v.state = 'written_off' AND v.voided_at IS NULL
            AND (SELECT max(${garageDay('x.at')}) FROM garage_visit_event x WHERE x.visit_id = v.id AND x.field = 'state' AND x.now_is = 'written_off') < m.month)
