@@ -219,7 +219,13 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     if (cur.to && from <= cur.to) no(`${c.plate} was on the car until ${cur.to}. The new plate must start after that.`);
     if (!cur.to) await tq(`UPDATE car_plate SET to_day = $2::date WHERE id = $1`, [cur.id, addDays(from, -1)]);
     await tq(`INSERT INTO car_plate (car_id, plate, fleet_id, from_day, source, why, entered_by) VALUES ($1,$2,$3,$4::date,'typed',$5,$6)`, [c.id, now, c.fleet_id, from, why, by]);
-    return { plate: now, sentence: `The car carries ${now} from ${from}. Before that it was ${c.plate}. Its history, costs and papers are one car\u2019s.` };
+    /* The company's figures of a closed month stay. Which car a booking or a
+       bill of that month sits on is read from the plates, so it does move, and
+       shutNote's "keeps its figures" would have been half true (review,
+       2026-12-25). */
+    const shut = (await closedMonths(tq)).filter((m) => monthEnd(m.month) >= from).map((m) => monthName(m.month));
+    const checks = shut.length ? [{ ok: false, text: `${shut.length === 1 ? `${shut[0]} is closed` : `${shut.length} closed months are after that day`}. The company\u2019s figures do not change, but what is on ${now} and on ${c.plate} in ${shut.length === 1 ? 'it' : 'them'} is put on this car.` }] : [];
+    return { plate: now, checks, sentence: `The car carries ${now} from ${from}. Before that it was ${c.plate}. Its history, costs and papers are one car\u2019s.` };
   }));
 
   /* ── the car leaves us ── */

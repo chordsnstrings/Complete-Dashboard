@@ -303,10 +303,22 @@ export function costRoutes(app, { q, wrap, tx }) {
        WHERE t.plate = $1 AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
          AND t.status = 'completed' AND t.platform <> 'fms' GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY count(*) DESC, 2`, [plate, on]));
     const placed = rows.filter((r) => r.person_id);
+    /* A HANDOVER WRITTEN DOWN THAT DAY IS ASKED TOO (api/car_handover.js). A car
+       given on at 14:05 to a man who took no booking said "only one driver took
+       bookings on this car that day" and filled in the one before him, for a
+       bill he is asked to pay (review, 2026-12-25). Two names, one from each
+       record, is a question for a person. */
+    const given = await q(`SELECT to_char(h.at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS time, h.from_person::text AS a, f.full_name AS a_name, h.to_person::text AS z, t.full_name AS z_name
+        FROM car_handover h LEFT JOIN driver f ON f.id = h.from_person LEFT JOIN driver t ON t.id = h.to_person
+       WHERE h.car_id = ${carOnSql('$1', '$2::date')} AND h.undone_at IS NULL AND (h.at AT TIME ZONE 'Asia/Dubai')::date = $2::date ORDER BY h.at`, [plate, on]);
+    const names = new Set([...rows.map((r) => r.person_id || r.name), ...given.flatMap((h) => [h.a, h.z]).filter(Boolean)]);
+    const whose = (id, name) => (id ? name || `driver ${id}` : 'the office');
+    const said = given.map((h) => `A handover at ${h.time} gave it from ${whose(h.a, h.a_name)} to ${whose(h.z, h.z_name)}.`).join(' ');
+    const why = !rows.length ? `No booking on this car that day, so the bookings do not say who had it.`
+      : rows.length === 1 ? 'Only one driver took bookings on this car that day.' : `${rows.length} drivers took bookings on this car that day, so a person must choose.`;
     return { plate, day: on, drivers: rows.map((r) => ({ person_id: r.person_id ? Number(r.person_id) : null, name: r.name, bookings: r.bookings, first: r.first, last: r.last })),
-      suggestion: rows.length === 1 && placed.length === 1 ? Number(placed[0].person_id) : null,
-      why: !rows.length ? 'No booking on this car that day, so the bookings do not say who had it.'
-        : rows.length === 1 ? 'Only one driver took bookings on this car that day.' : `${rows.length} drivers took bookings on this car that day, so a person must choose.` };
+      suggestion: names.size === 1 && rows.length === 1 && placed.length === 1 ? Number(placed[0].person_id) : null,
+      why: [why, said, given.length && names.size > 1 && rows.length < 2 ? 'Choose by the time of the damage.' : ''].filter(Boolean).join(' ') };
   }));
 
   /* ── one cost ──────────────────────────────────────────────────────── */

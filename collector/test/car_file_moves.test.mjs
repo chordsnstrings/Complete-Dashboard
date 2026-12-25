@@ -21,7 +21,9 @@
      car_routes.js, plateOn(c, i.covers_from) made c.plate → "the payment of a
        month before the change is written on the plate of that month";
      cost_routes.js, the then_car check out → "typing a cost on the moved plate
-       says which car it goes to". */
+       says which car it goes to";
+     car_routes.js, the closed months out of the plate change's checks → "a new
+       plate typed back into the closed month says what moves there". */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -108,6 +110,8 @@ console.log('\n4. a closed month that never knew the car');
   await w.save('cars/holding', { plate: 'T10001', held_as: 'owned', from_day: Y0, price: '900', ...no });
   const p0 = await w.profit(M0, E0); const d0 = L(carOf(p0, 'T10001'), 'depreciation'); const d1 = L(carOf(await w.profit(), 'T10001'), 'depreciation');
   check('its loss of value there is absent with the true reason, never nought', d0.value == null && /was closed before how this car is held and its price were recorded/.test(d0.absent_reason || ''), d0);
+  const pl = await w.send('cars/plate', { plate: 'T10001', new_plate: 'T20001', from_day: plus(M0, 5), why: 'the plate was changed' });
+  check('a new plate typed back into the closed month says what moves there and what does not', pl.body.checks?.length === 1 && /is closed\. The company\u2019s figures do not change, but what is on T20001 and on T10001 in it is put on this car/.test(pl.body.checks[0].text), pl.body);
   check('the open month after it has one, and the closed month still adds up', d1.value < 0 && adds(p0), d1);
   w.m.close?.();
 }

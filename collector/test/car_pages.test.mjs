@@ -17,6 +17,8 @@
        count";
      handover.js, `unsigned_why` out of the body → the server asks for it
        again and "the check says what changes from then" fails;
+     handover.js, the code words left in the error → "a handover that is not
+       there says so in words";
      recordcar.js, `order` out of the sheet's map → a month-first list is read
        as day first: "with the date read the way it was confirmed";
      profitcar.js, the not-placed column out → "a cost on no car is a line";
@@ -132,6 +134,7 @@ console.log('a handover');
   check('its picture is in the one store of proofs', (await q('SELECT 1 FROM car_handover WHERE photos::text LIKE \'%front%\'')).length === 1);
   await press(P('handover-marks'), 'Decide').catch(() => {}); if (await page.locator(R).count()) { await page.locator(R).getByRole('button', { name: /driver/i }).first().click(); await page.fill(`${R} ${box('why')}`, 'He said so'); await press(R, 'Haseeb'); await press(R, 'See what it means'); await press(R, 'Save the decision'); }
   check('who bears the new mark is written, with a name', (await q(`SELECT 1 FROM car_handover_mark WHERE decided_by = 'haseeb'`)).length === 1, await words(P('handover-marks')));
+  await go('handover/99999'); check('a handover that is not there says so in words, with a way on', /There is no such handover\. All handovers/.test(await words()) && !/404|not_found/.test(await words()), await words());
   await go(`handover?from=${plus(today, -7)}&to=${today}`); check('and the list holds it', /T10001/.test(await words(P('handover-list'))) && /Test Driver Two/.test(await words(P('handover-list'))), await words(P('handover-list')));
 }
 console.log('profit per car');

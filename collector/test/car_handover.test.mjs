@@ -18,6 +18,8 @@
      unauthorized_sql.js, `car_id = hcar.id` made `plate = o.plate` again →
        "the car keeps the man who took it" and "the car that got its old plate"
        (section 6);
+     cost_routes.js, the handovers out of `names` → "a cost of that day does not
+       fill in the one driver with a booking";
      car_handover.js, `h.car_id = ANY` made the car's plates again → "each car's
        page lists its own handovers". */
 import { PGlite } from '@electric-sql/pglite';
@@ -106,6 +108,13 @@ console.log('\n4. where a handover cannot settle it');
   await save('cars/handover', { plate: 'T10002', day: plus(D, 1), time: '09:00', from_person: 3, unsigned_why: 'test' }); await q(`UPDATE occupancy_segment SET verdict_reason = NULL`); await seen('T10002', plus(D, 1), '12:00', '12:20');
   const o = await who('T10002', plus(D, 1), '12:00');
   check('given back to the office, nobody is named', o.attribution_tier === 'handover' && o.attribution_candidate_count === 0 && /back at the office/.test(o.attribution_responsible), o);
+  /* T10003 on D: one booking by the second driver, then given to the third. */
+  await save('cars/handover', { plate: 'T10003', day: D, time: '14:05', from_person: 2, to_person: 3, unsigned_why: 'test' });
+  const had = await get(`/api/costs/who-had?plate=T10003&day=${D}`);
+  check('a cost of that day does not fill in the one driver with a booking when the car was given on', had.suggestion === null && /A handover at 14:05 gave it from Test Driver Two to Test Driver Three/.test(had.why), had);
+  const calm = await get(`/api/costs/who-had?plate=T10001&day=${plus(D, 3)}`);
+  check('a day with no handover is answered as before', calm.suggestion === 3 && calm.why === 'Only one driver took bookings on this car that day.', calm);
+  await save('cars/undo', { what: 'handover', id: (await get('/api/cars/handovers')).rows.find((x) => x.plate === 'T10003').id, why: 'only for this test' });
   const list = await get('/api/cars/handovers'); const wrong = list.rows.find((x) => x.plate === 'T10001');
   const u = await save('cars/undo', { what: 'handover', id: wrong.id, why: 'written on the wrong car' });
   check('taken back, the bookings answer again', u.status === 200 && (await who('T10001', D, '13:00')).attribution_tier !== 'handover' && (await who('T10001', D, '16:00')).attribution_tier !== 'handover', u);

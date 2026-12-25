@@ -202,6 +202,12 @@ export const NEVER = ['/api/costs/', '/api/auth/', '/api/access/', '/api/fleets'
      cached list would redraw the driver as Not yet set straight after the
      save. One read over 323 person records; live. Covers the history too. */
   '/api/driver-category',
+  /* EACH CAR'S FILE (api/car_routes.js, api/car_handover.js): a plate, a
+     contract, a paper or a handover saved on the page moves no version, so the
+     page's own redraw came back as it stood before the save (the review of
+     2026-12-25; the routes answer no-store, which this middleware does not
+     read). */
+  '/api/cars/',
   /* THE CREDENTIAL BANNER, which a Settings save changes.
      ───────────────────────────────────────────────────────────────────────
      A save tests the value it stored and rewrites the banner rows
@@ -334,7 +340,15 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_invoice) AS gi,
   (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
-  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p`;
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,
+  /* The car file: a price and how a car is held make its loss of value, a
+     contract and a sale say which months ask for a bill, a plate says whose
+     car a bill is. */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_plate) AS cp,
+  (SELECT count(*)::text || '/' || count(undone_at)::text || '/' || count(approved_by)::text FROM car_holding) AS ch,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_contract) AS cc,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_end) AS ce,
+  (SELECT count(*)::text FROM car_setting) AS cs`;
 const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
