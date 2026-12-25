@@ -721,8 +721,7 @@ async function readWires(q, fleet) {
 async function readCommission(q, from, to, accounts = null) {
   const [row] = await q(`WITH mm AS (SELECT $1::date AS m0, $2::date AS m1),
     ${COMMISSION_CTES},
-    mine AS (SELECT DISTINCT person FROM jb WHERE $3::text[] IS NOT NULL AND driver_ext_id = ANY($3::text[])
-              AND platform IN ('bolt', 'yango'))
+    mine AS (SELECT DISTINCT person FROM jc WHERE $3::text[] IS NOT NULL AND driver_ext_id = ANY($3::text[]))
     SELECT (SELECT json_agg(x) FROM (
               SELECT c.platform, coalesce(c.fleet_id, '') AS fleet_id, to_char(c.day, 'YYYY-MM-DD') AS day,
                      sum(coalesce(c.price - c.after, c.price * k.kept)) AS off,
@@ -1071,11 +1070,18 @@ export function makeWhereStatement({ q, F, W }) {
      disagree — the only way "Net Revenue" can be one number on every page is
      for every page to read it from here. `topOnly` skips the cash places
      (the card sheet, the collect list), which the income statement does not
-     show and which cost most of the time. */
-  async function whereStatement(p, { staleDays = null, topOnly = false } = {}) {
+     show and which cost most of the time.
+
+     `reads` is one request's own map. Where the money is asks for the whole
+     statement and for its top (the drivers' parts, api/net_split.js), and
+     both read the same bookings, fees and cash with the same eight queries.
+     Given the same map they read them once. Never kept between requests: an
+     entry saved a moment ago must be in the next answer. */
+  async function whereStatement(p, { staleDays = null, topOnly = false, reads = new Map() } = {}) {
     const [from, to, platform, fleet] = p;
     const today = dubaiToday();
-    const r = await readFleet(q, p, F, W, today);
+    const once = (k, run) => reads.get(k) || reads.set(k, run()).get(k);
+    const r = await once('fleet', () => readFleet(q, p, F, W, today));
 
     /* Card payments are placed on a person, never on a fleet or a
        platform, so a filtered answer cannot take them off (the same rule
@@ -1180,7 +1186,7 @@ export function makeWhereStatement({ q, F, W }) {
         off: off.get(k) || 0, cash: cash.get(k) || 0 };
     }).filter((d) => d.day >= from && d.day <= to && (fleet == null || d.fleet === fleet));
     const held = topOnly ? null : await readCashHeld(q, { from, to, platform, fleet, card });
-    const tipsTolls = await readTipsTolls(q, { from, to: [to, today].sort()[0], fleet, platform });
+    const tipsTolls = await once('tips', () => readTipsTolls(q, { from, to: [to, today].sort()[0], fleet, platform }));
     const out = assembleWhere({
       from, to, today, fleet, platform, uberDays, others, tipsTolls,
       commission: { bolt: { measured: !boltUnmeasured, ...(kept.bolt || {}) }, yango: { measured: !yangoUnmeasured, ...(kept.yango || {}) } },
@@ -1218,7 +1224,8 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
   app.get('/api/money/where', wrap(async (req, res) => {
     const p = range(req);
     const [from, to, platform, fleet] = p;
-    const [w, investors, recovered] = await Promise.all([whereStatement(p, { staleDays: req.query.stale_days }), investorBlock(q, netSplit, p),
+    const reads = new Map();
+    const [w, investors, recovered] = await Promise.all([whereStatement(p, { staleDays: req.query.stale_days, reads }), investorBlock(q, (x) => netSplit(x, { reads }), p),
       recoveredLine(q, { from, to, platform, fleet })]);
     /* Beside the statement and in none of its sums: money for unauthorized
        trips is its own line on the Income Statement (recoveredLine). */
@@ -1306,9 +1313,12 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     const p = range(req);
     const [from, to, platform, fleet] = p;
     const by = ['month', 'fleet'].includes(String(req.query.by)) ? String(req.query.by) : null;
-    const investors = await investorBlock(q, netSplit, p);
-    const [w, costs, recovered] = await Promise.all([whereStatement(p, { topOnly: true }), costStatement(q, { from, to, platform, fleet, by }),
-      recoveredLine(q, { from, to, platform, fleet })]);
+    /* One statement for the page and for the investors' part of it, and all
+       of it at once: read one after the other and twice over, the year took
+       twice as long as the drivers' own page (2026-12-25). */
+    const top = whereStatement(p, { topOnly: true });
+    const [w, investors, costs, recovered] = await Promise.all([top, investorBlock(q, (x) => netSplit(x, { top }), p),
+      costStatement(q, { from, to, platform, fleet, by }), recoveredLine(q, { from, to, platform, fleet })]);
     /* What is missing is named here by type, fleet and month. The cars and the
        entries behind it are on What is missing, which has its own class. */
     const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });

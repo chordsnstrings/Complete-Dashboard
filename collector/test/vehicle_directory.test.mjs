@@ -118,8 +118,8 @@ NEW = NEW.replace('${attributedEarnings()}', attributedEarnings());
 /* The alert halves come from the shared classifier too — substituted from the
    same module the route imports, never re-spelled here, because two copies of
    the definition of "device fault" is the drift the module exists to stop. */
-NEW = NEW.replace('${drivingCount()}', drivingCount())
-  .replace('${deviceCount()}', deviceCount());
+NEW = NEW.replace("${drivingCount('alert_type', 'n')}", drivingCount('alert_type', 'n'))
+  .replace("${deviceCount('alert_type', 'n')}", deviceCount('alert_type', 'n'));
 /* The row cap, read out of the route rather than spelled here. It is asked for
    as DIR_LIMIT + 1 so the route can tell "all of them" from "the first N of
    them" — api/public/vehicle.js prints "this is the whole fleet" over the

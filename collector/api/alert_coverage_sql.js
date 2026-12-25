@@ -163,13 +163,20 @@ export async function alertCoverage(q, from, to, { fleet = null } = {}) {
   /* to_char rather than a bare date column: node-postgres hands a `date` back
      as a JS Date in the server's zone, and formatting one of those later is
      how a Dubai day becomes the day before. The string is the value. */
+  /* EACH DAY IS ASKED FOR ITS FIRST EVENT, not every event for its day. This
+     grouped the whole window to list its dates: 1.0 to 1.1 s on a year at
+     production's size (1.15 million events, 2026-12-25), before the first
+     figure of seven different pages was even begun. One look into
+     alert_occurred_idx per day of the window answers the same list in
+     milliseconds (test/reads_at_size.test.mjs holds the two together). */
   const rows = await q(
-    `SELECT to_char((occurred_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day
-       FROM alert
-      WHERE occurred_at IS NOT NULL
-        AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
-        AND ($3::text IS NULL OR fleet_id = $3)
-      GROUP BY 1 ORDER BY 1`,
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS day
+       FROM generate_series($1::date::timestamp, $2::date::timestamp, interval '1 day') AS d(day)
+      WHERE EXISTS (SELECT 1 FROM alert
+                     WHERE occurred_at >= (d.day AT TIME ZONE 'Asia/Dubai')
+                       AND occurred_at < ((d.day + interval '1 day') AT TIME ZONE 'Asia/Dubai')
+                       AND ($3::text IS NULL OR fleet_id = $3))
+      ORDER BY 1`,
     [from, to, fleet]);
   /* Read through the same cached horizon the page notes use, so the basis and
      the banner can never disagree about where retention stopped. */
@@ -223,12 +230,18 @@ export const DRIVING_EVENT_SQL = (col = 'alert_type') =>
 /** The same test in JS, for rows already fetched. */
 export const isDeviceFault = (t) => RE.test(String(t == null ? '' : t));
 
-/** A count expression for the driving half, for a SELECT list. */
-export const drivingCount = (col = 'alert_type') =>
-  `count(*) FILTER (WHERE ${DRIVING_EVENT_SQL(col)})::int`;
+/** A count expression for the driving half, for a SELECT list. `n` is for a
+    query whose rows are already counted per type (`sum(n)` in place of
+    `count(*)`): the pattern is then matched once per kind of event and not once
+    per event, and the feed has five kinds in over a million events — 2.2 s of
+    the year's KPIs were this one regular expression. */
+export const drivingCount = (col = 'alert_type', n = null) => (n
+  ? `coalesce(sum(${n}) FILTER (WHERE ${DRIVING_EVENT_SQL(col)}), 0)::int`
+  : `count(*) FILTER (WHERE ${DRIVING_EVENT_SQL(col)})::int`);
 /** And for the hardware half, so a page can say why a rate is absent. */
-export const deviceCount = (col = 'alert_type') =>
-  `count(*) FILTER (WHERE ${DEVICE_FAULT_SQL(col)})::int`;
+export const deviceCount = (col = 'alert_type', n = null) => (n
+  ? `coalesce(sum(${n}) FILTER (WHERE ${DEVICE_FAULT_SQL(col)}), 0)::int`
+  : `count(*) FILTER (WHERE ${DEVICE_FAULT_SQL(col)})::int`);
 
 /**
  * alerts per 100 km, over the covered days only.

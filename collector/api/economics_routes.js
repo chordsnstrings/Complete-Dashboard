@@ -441,10 +441,11 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
               there are no alerts on a day with no alerts — and is written out
               anyway so the numerator and the denominator name the same set of
               days rather than agreeing by accident. */
-           SELECT plate, ${drivingCount()} alerts, ${deviceCount()} device_alerts
-           FROM alert
+           SELECT plate, ${drivingCount('alert_type', 'n')} alerts, ${deviceCount('alert_type', 'n')} device_alerts
+           FROM (SELECT plate, alert_type, count(*) AS n FROM alert
            WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
              AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY($3::date[])
+           GROUP BY 1, 2) a
            GROUP BY plate
          )
          SELECT p.plate,
@@ -1224,13 +1225,16 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
             day with no alerts contributes none — but keeps the numerator and
             the denominator naming the same set of days explicitly rather than
             by coincidence. */
-         SELECT h.driver_ext_id, ${drivingCount('a.alert_type')} alerts,
-                ${deviceCount('a.alert_type')} device_alerts
+         /* Counted per car, day and kind before the join: the join then meets
+            some tens of thousands of rows and not every event of the window. */
+         SELECT h.driver_ext_id, ${drivingCount('a.alert_type', 'a.n')} alerts,
+                ${deviceCount('a.alert_type', 'a.n')} device_alerts
+         FROM (SELECT a.plate, a.alert_type, (a.occurred_at AT TIME ZONE 'Asia/Dubai')::date AS day, count(*) AS n
          FROM alert a
-         JOIN held h ON h.plate = a.plate
-          AND (a.occurred_at AT TIME ZONE 'Asia/Dubai')::date = h.day
          WHERE (a.occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND a.occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND a.occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
            AND (a.occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY($3::date[])
+         GROUP BY 1, 2, 3) a
+         JOIN held h ON h.plate = a.plate AND h.day = a.day
          GROUP BY 1`, [from, to, cov.days]),
 
       /* Whether the telematics feed saw this person's cars at all.
@@ -1260,10 +1264,9 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
            SELECT DISTINCT driver_ext_id, plate, day FROM vehicle_driver_day
            WHERE day BETWEEN $1::date AND $2::date
          )
-         SELECT h.driver_ext_id, count(*)::int telematics_journeys
+         SELECT h.driver_ext_id, sum(t.n)::int telematics_journeys
+         FROM (SELECT t.plate, (t.requested_at AT TIME ZONE 'Asia/Dubai')::date AS day, count(*) AS n
          FROM trip t
-         JOIN held h ON h.plate = t.plate
-          AND (t.requested_at AT TIME ZONE 'Asia/Dubai')::date = h.day
          WHERE t.platform = 'fms'
            AND (t.requested_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date
            /* The same window on the raw column, so trip_platform_requested_idx
@@ -1271,6 +1274,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
               every FMS journey ever stored (SPD, 2026-10-05). */
            AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
            AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+         GROUP BY 1, 2) t
+         JOIN held h ON h.plate = t.plate AND h.day = t.day
          GROUP BY 1`, [from, to]),
 
       /* Which cars each person actually held, busiest first and capped at

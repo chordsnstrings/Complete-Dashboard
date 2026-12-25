@@ -298,12 +298,13 @@ const SPAN = (col, f = '$1', t = '$2') => `${col} >= (${f}::date::timestamp AT T
 const PRICE_OF = (k) => `(CASE WHEN o.raw->'order_price'->>'${k}' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (o.raw->'order_price'->>'${k}')::numeric END)`;
 const num = (v) => (v == null ? 0 : Number(v));
 
-export async function readSplit(q, p, top, today = dubaiToday()) {
+export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
   const [from, to, platform, fleet] = p;
   const tripTo = to < today ? to : today;
   const want = (x) => platform == null || platform === x;
   const none = Promise.resolve([]);
-  const [trips, off, vat, uberLines, boltLines, yangoLines, spine, people] = await Promise.all([
+  const [top, trips, off, vat, uberLines, boltLines, yangoLines, spine, people] = await Promise.all([
+    fleetTop,
     /* One row per account, car and day. Uber's fee is read off each trip's
        raw, as the roll-up reads it, in a subquery held apart by OFFSET 0 so
        the grouping sorts a number and not raw (src/rollup.js uberFeeSql: the
@@ -312,7 +313,7 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
               max(max(x.person_key)) OVER (PARTITION BY x.acct) AS person_key, max(x.driver_name) AS name,
               count(*)::int AS bookings, count(*) FILTER (WHERE x.done)::int AS trips,
               count(*) FILTER (WHERE x.done AND x.price IS NULL)::int AS no_fare,
-              round(coalesce(sum(x.distance_km) FILTER (WHERE x.distance_km > 0 AND x.distance_km < 500), 0)::numeric, 1)::float AS km,
+              round(coalesce(sum(x.distance_km) FILTER (WHERE x.distance_km > 0 AND x.distance_km < 500), 0)::numeric, 3)::float AS km,
               sum(x.price) FILTER (WHERE x.has_fare) AS fares, sum(x.fee) FILTER (WHERE x.has_fare) AS fee
          FROM (SELECT t.platform, t.fleet_id, (t.requested_at AT TIME ZONE 'Asia/Dubai')::date AS day, ${ACCT()} AS acct, ${PLATE()} AS plate,
                       t.person_key, t.driver_name, ${COMPLETED_SQL('t.status')} AS done, t.distance_km, t.price,
@@ -368,23 +369,36 @@ export async function readSplit(q, p, top, today = dubaiToday()) {
     person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
   const line = (pl) => (x) => ({ platform: pl, fleet: x.fleet_id, day: x.day, acct: x.acct, plate: x.plate || null,
     person_key: x.person_key, name: x.name, tips: num(x.tips), tolls: num(x.tolls) });
-  return assembleSplit({ top, cells, keyOf: personKeyer(spine), names: people.byId,
-    lines: [...uberLines.map(line('uber')), ...boltLines.map(line('bolt')), ...yangoLines.map(line('yango'))],
-    vatDays: vat.map((v) => ({ fleet: v.fleet_id, day: v.day, taxes: num(v.taxes) })) });
+  /* IN ONE ORDER, WHATEVER ORDER POSTGRES SENT THEM IN. A line's spare fils go
+     to the rows with the largest remainder and, on a tie, to the first of
+     them; none of these statements has an ORDER BY, so which row came first
+     was the plan's choice. On a year of made-up bookings at production's size
+     two readings of the same table put 3 fils on an investor's trip or on the
+     company's: the same page printed Net Revenue as 7,796,423.25 and then
+     7,796,423.28 (2026-12-25, test/reads_at_size.test.mjs). Sorted here
+     and not in SQL, so the database's own alphabet has no say either. */
+  const seat = (list) => list.map((x) => [[x.platform, x.fleet, x.day, x.acct || '', x.plate || ''].join('|'), x])
+    .sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)).map((x) => x[1]);
+  return assembleSplit({ top, cells: seat(cells), keyOf: personKeyer(spine), names: people.byId,
+    lines: seat([...uberLines.map(line('uber')), ...boltLines.map(line('bolt')), ...yangoLines.map(line('yango'))]),
+    vatDays: seat(vat.map((v) => ({ fleet: v.fleet_id, day: v.day, taxes: num(v.taxes) }))) });
 }
 
 /** netSplit(p): the split for [from, to, platform, fleet]. Requests for the
     same window that arrive together share one read (the car table, the driver
-    table and the reconciliation panel of one page). */
+    table and the reconciliation panel of one page).
+
+    `top` is a fleet statement the caller is already reading, and `reads` that
+    caller's own map (api/where_money_routes.js whereStatement), so a page that
+    prints both never reads the fleet twice. The statement and the split's own
+    rows are read beside each other, not one after the other: neither needs the
+    other until the parts are put together. */
 export function makeNetSplit({ q, F, W, whereStatement = makeWhereStatement({ q, F, W }) }) {
   const open = new Map();
-  return function netSplit(p) {
+  return function netSplit(p, { reads, top } = {}) {
     const k = JSON.stringify(p);
     if (open.has(k)) return open.get(k);
-    const run = (async () => {
-      const w = await whereStatement(p, { topOnly: true });
-      return readSplit(q, p, w.top);
-    })();
+    const run = readSplit(q, p, (top || whereStatement(p, { topOnly: true, reads })).then((w) => w.top));
     open.set(k, run);
     run.finally(() => open.delete(k)).catch(() => {});
     return run;

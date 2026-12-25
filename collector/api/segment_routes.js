@@ -148,62 +148,77 @@ export function segmentRoutes(app, { q, wrap, range, DAYWIN }) {
        through occCountsOnce(); `segments` is every row behind them, and the
        `source` facet is each provider's own count. The list's own `total` is
        a count of ROWS, because it is the size of the list. */
-    const ONCE_WIN = `(SELECT o.*, ${occCountsOnce('o')} AS once FROM occupancy_segment o
-       WHERE ${WIN}) o`;
-    const [rows, byVerdict, byPlate, byDay, byReason, [tot], [facetN], bySource] = await Promise.all([
+    /* ONE READ OF THE WINDOW FOR EVERY FACET. They were six statements side by
+       side, each reading the window again, four of them asking of every
+       segment whether another provider's outranks it and two of them folding
+       its reason. At production's size, 45,000 segments in 30 days, that was
+       2.5 s for thirty days and 6.6 s for ninety, on most of the pool; this
+       is one statement (test/reads_at_size.test.mjs holds every facet to
+       what the six gave). Rows come back tagged with the facet they belong
+       to, and are dealt out below. Ties are settled by the key and kilometres
+       are added as decimals: the six left both to the order rows came in, so
+       one window said 44,314.8 km and then 44,314.9. */
+    const FACETS = `WITH w AS MATERIALIZED (
+         SELECT o.verdict, o.plate, o.source, o.distance_km::numeric AS distance_km, to_char((o.started_at AT TIME ZONE 'Asia/Dubai')::date,'YYYY-MM-DD') AS day,
+                ${REASON_SHAPE('o.verdict_reason')} AS reason, ${SKEW('o.verdict_reason')} AS skew, ${occCountsOnce('o')} AS once
+           FROM occupancy_segment o WHERE ${WIN}),
+       v AS (SELECT verdict AS key, count(*) FILTER (WHERE once)::int n,
+                    round(sum(distance_km) FILTER (WHERE once),1) km, count(*)::int segments,
+                    jsonb_build_object('cabman', count(*) FILTER (WHERE source='cabman'),
+                      'fms_live', count(*) FILTER (WHERE source='fms_live'),
+                      'fms_trip', count(*) FILTER (WHERE source='fms_trip')) AS by_source
+               FROM w GROUP BY 1),
+       p AS (SELECT plate AS key, count(*) FILTER (WHERE once)::int n,
+                    count(*) FILTER (WHERE verdict='unauthorized' AND once)::int unauthorized,
+                    round(sum(distance_km) FILTER (WHERE verdict='unauthorized' AND once),1) unauth_km,
+                    count(*)::int segments
+               FROM w GROUP BY 1),
+       d AS (SELECT day AS key, count(*) FILTER (WHERE once)::int n,
+                    count(*) FILTER (WHERE verdict='unauthorized' AND once)::int unauthorized
+               FROM w GROUP BY 1),
+       r AS (SELECT reason AS key, count(*) FILTER (WHERE once)::int n, count(*)::int segments, min(verdict) AS verdict,
+                    max(skew)::int AS max_skew_min, count(*) FILTER (WHERE skew IS NOT NULL)::int skewed
+               FROM w GROUP BY 1),
+       s AS (SELECT source AS key, count(*)::int segments,
+                    count(*) FILTER (WHERE verdict='unauthorized')::int unauthorized,
+                    round(sum(distance_km) FILTER (WHERE verdict='unauthorized'),1) unauth_km
+               FROM w GROUP BY 1)
+       (SELECT 'verdict' AS facet, key, n, km, segments, by_source, NULL::int AS unauthorized, NULL::numeric AS unauth_km,
+               NULL::text AS verdict, NULL::int AS max_skew_min, NULL::int AS skewed, row_number() OVER (ORDER BY n DESC, key) AS seat FROM v)
+       UNION ALL (SELECT 'plate', key, n, NULL, segments, NULL, unauthorized, unauth_km, NULL, NULL, NULL,
+               row_number() OVER (ORDER BY unauthorized DESC, n DESC, key) AS seat FROM p ORDER BY seat LIMIT 40)
+       UNION ALL (SELECT 'day', key, n, NULL, NULL, NULL, unauthorized, NULL, NULL, NULL, NULL, row_number() OVER (ORDER BY key) FROM d)
+       UNION ALL (SELECT 'reason', key, n, NULL, segments, NULL, NULL, NULL, verdict, max_skew_min, skewed,
+               row_number() OVER (ORDER BY n DESC, key) AS seat FROM r ORDER BY seat LIMIT 60)
+       UNION ALL (SELECT 'source', key, NULL, NULL, segments, NULL, unauthorized, unauth_km, NULL, NULL, NULL, 1 FROM s)
+       UNION ALL (SELECT 'plates', NULL, count(*)::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1 FROM p WHERE key IS NOT NULL)
+       UNION ALL (SELECT 'reasons', NULL, count(*)::int, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1 FROM r WHERE key IS NOT NULL)`;
+    const [rows, facetRows, [tot]] = await Promise.all([
       q(`SELECT ${SEG_COLS}, ${occSeenBy('o')} AS seen_by, ${CUSTODY_1} AS drivers, ${CUSTODY_IDS_1} AS driver_refs
           FROM occupancy_segment o WHERE ${WHERE}
           ORDER BY o.started_at DESC, o.source LIMIT ${limit}`, p),
       // Facets are computed over the WINDOW, not over the current filter —
       // a verdict count that changes when you pick a verdict tells you nothing
-      // about what else is there.
-      q(`SELECT o.verdict AS key, count(*) FILTER (WHERE o.once)::int n,
-                round(sum(o.distance_km) FILTER (WHERE o.once)::numeric,1) km,
-                count(*)::int segments,
-                jsonb_build_object(
-                  'cabman', count(*) FILTER (WHERE o.source='cabman'),
-                  'fms_live', count(*) FILTER (WHERE o.source='fms_live'),
-                  'fms_trip', count(*) FILTER (WHERE o.source='fms_trip')) AS by_source
-          FROM ${ONCE_WIN}
-          GROUP BY 1 ORDER BY n DESC`, pw),
-      // Plate-level, so the per-segment custody subquery cannot ride along —
-      // grouping by it would return one row per segment wearing a plate label.
-      q(`SELECT plate AS key, count(*) FILTER (WHERE once)::int n,
-                count(*) FILTER (WHERE verdict='unauthorized' AND once)::int unauthorized,
-                round(sum(distance_km) FILTER (WHERE verdict='unauthorized' AND once)::numeric,1) unauth_km,
-                count(*)::int segments
-          FROM ${ONCE_WIN}
-          GROUP BY 1 ORDER BY unauthorized DESC, n DESC LIMIT 40`, pw),
-      q(`SELECT to_char((o.started_at AT TIME ZONE 'Asia/Dubai')::date,'YYYY-MM-DD') AS key,
-                count(*) FILTER (WHERE o.once)::int n,
-                count(*) FILTER (WHERE o.verdict='unauthorized' AND o.once)::int unauthorized
-          FROM ${ONCE_WIN}
-          GROUP BY 1 ORDER BY 1`, pw),
-      // What the reconciler actually said. This is the honest version of the
-      // hardcoded sentence: a reason with no rows is a reason we never give.
-      // Counted per ride like every other facet; it counted records, so the
-      // menu read "matched uber trip 15,898" over 11,532 matched journeys.
-      q(`SELECT ${REASON_SHAPE('o.verdict_reason')} AS key, count(*) FILTER (WHERE o.once)::int n, count(*)::int segments,
-                min(o.verdict) AS verdict,
-                max(${SKEW('o.verdict_reason')})::int AS max_skew_min,
-                count(*) FILTER (WHERE ${SKEW('o.verdict_reason')} IS NOT NULL)::int skewed
-          FROM ${ONCE_WIN}
-          GROUP BY 1 ORDER BY n DESC LIMIT 60`, pw),
+      // about what else is there. Counted per ride (`once`), the reasons too:
+      // counted as records, the menu read "matched uber trip 15,898" over
+      // 11,532 matched journeys.
+      q(FACETS, pw),
       q(`SELECT count(*)::int n,
                 count(*) FILTER (WHERE o.low_confidence)::int low_confidence,
                 count(*) FILTER (WHERE o.verdict_reason IS NULL)::int unreasoned
           FROM occupancy_segment o WHERE ${WHERE}`, p),
-      // How many facet values exist, against how many the lists above show.
-      q(`SELECT count(DISTINCT o.plate)::int plates,
-                count(DISTINCT ${REASON_SHAPE('o.verdict_reason')})::int reasons
-          FROM occupancy_segment o WHERE ${WIN}`, pw),
-      // Each provider's own figures over the window: every segment it produced.
-      q(`SELECT source, count(*)::int segments,
-                count(*) FILTER (WHERE verdict='unauthorized')::int unauthorized,
-                round(sum(distance_km) FILTER (WHERE verdict='unauthorized')::numeric,1) unauth_km
-          FROM occupancy_segment o WHERE ${WIN}
-          GROUP BY source`, pw),
     ]);
+    const facet = (name, cols) => facetRows.filter((x) => x.facet === name).sort((x, y) => x.seat - y.seat)
+      .map((x) => Object.fromEntries(cols.map((c) => [c, x[c]])));
+    const byVerdict = facet('verdict', ['key', 'n', 'km', 'segments', 'by_source']);
+    const byPlate = facet('plate', ['key', 'n', 'unauthorized', 'unauth_km', 'segments']);
+    const byDay = facet('day', ['key', 'n', 'unauthorized']);
+    // What the reconciler actually said: a reason with no rows is one we never give.
+    const byReason = facet('reason', ['key', 'n', 'segments', 'verdict', 'max_skew_min', 'skewed']);
+    // Each provider's own figures over the window: every segment it produced.
+    const bySource = facet('source', ['key', 'segments', 'unauthorized', 'unauth_km']).map(({ key, ...x }) => ({ source: key, ...x }));
+    // How many facet values exist, against how many the lists above show.
+    const facetN = { plates: facet('plates', ['n'])[0]?.n, reasons: facet('reasons', ['n'])[0]?.n };
 
     res.json({
       rows,
