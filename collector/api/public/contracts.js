@@ -13,7 +13,7 @@ import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, 
 import { href } from './data.js';
 import { canDo } from './access.js';
 import { whoField, input, select, digits, today } from './garage_ui.js';
-import { aed, sendCost, checkLine, checksList, reasonForm, personField, whoName, mayApprove, mayRecordCost, mustRead, plainDays, asked } from './cost_ui.js';
+import { aed, sendCost, checkLine, checksList, reasonForm, whoName, mayApprove, mayRecordCost, mustRead, plainDays, asked } from './cost_ui.js';
 import { openUnder, nameForm } from './recordcost.js';
 import { again, begin, closedPage, lead, none } from './pay_ui.js';
 
@@ -70,7 +70,10 @@ function form(root, d, who, redraw) {
   const p = panel('Type what his papers say', 'One fact at a time. It counts once a second person has approved it.', 'contracts-form'); root.append(p.panel);
   if (!mayType()) { p.body.append(note('You can read this page. Typing a fact needs another permission.')); return; }
   const f = el('div', 'depform g-form'); p.body.append(f); const g0 = el('div', 'g-grid'); f.append(g0);
-  const person = personField(g0, 'Driver', { key: 'person' }); person.fill(who); const kinds = d.kinds.filter((k) => d.bank_shown || !k.number); const kind = select(g0, 'What you are typing', kinds, { value: 'joined', key: 'kind' });
+  /* The drivers of the list below, and not every record on file: a link from a line
+     of it must always open the form with him in it. */
+  const two = new Map(); for (const x of d.people) two.set(x.name, (two.get(x.name) || 0) + 1);
+  const person = select(g0, 'Driver', [{ code: '', label: 'Choose a driver' }, ...d.people.map((x) => ({ code: x.person_id, label: two.get(x.name) > 1 ? `${x.name} (record ${x.person_id})` : x.name }))], { value: who || '', key: 'person' }); const kinds = d.kinds.filter((k) => d.bank_shown || !k.number); const kind = select(g0, 'What you are typing', kinds, { value: 'joined', key: 'kind' });
   const g = el('div', 'g-grid'); f.append(g); let part = null; const draw = () => { g.innerHTML = ''; part = ASKS[kind.value](g); }; kind.addEventListener('change', draw); draw();
   const n = input(f, 'Where it is written', { key: 'note', hint: 'Such as his contract, or the letter of his bank. Never a number here: a note is shown whole.' }); whoField(f);
   checkLine(f, { check: 'Check it', save: 'Send it for approval', asks: { same_account: ['Both are paid into that account', { same_account: true }] },

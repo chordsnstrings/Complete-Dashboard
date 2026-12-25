@@ -81,10 +81,10 @@ async function renderDays(root) {
     { key: 'ld-miss', label: 'Drivers not counted', value: lack.length, sub: lack.length ? 'something is not on file' : 'everybody is counted', href: href('contracts') },
   ]);
   const p = panel('Each driver', `Days earned from the day he joined to today, ${dayStr(d.today)}.`, 'leave-days'); root.append(p.panel);
-  const miss = (r) => `${none('missing')}<div class="dim" data-fx="keep">${esc(r.missing_words)}</div>`;
+  const miss = () => none('missing');
   if (!d.rows.length) p.body.append(note('A driver comes on this list when HR sets his category.'));
   else p.body.append(tableFrom(d.rows, [
-    { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.joined ? `joined ${dayStr(r.joined)}` : '')}</div>` },
+    { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.joined ? `joined ${dayStr(r.joined)}` : '')}</div>${r.missing_words ? `<div class="dim" data-fx="keep">missing: ${esc(r.missing_words)}</div>` : ''}` },
     { label: 'Left today', key: 'left', num: true, render: (r) => (r.left == null ? miss(r) : `<b>${d1(r.left)}</b>${r.first_on ? `<div class="dim" data-fx="keep">earns from ${esc(dayStr(r.first_on))}</div>` : r.over_carry ? '<div class="dim" data-fx="keep">more than may be carried over</div>' : ''}`) },
     { label: 'Had left before', key: 'opening', num: true, sortValue: (r) => r.opening?.days ?? -1, render: (r) => (r.opening ? `${d1(r.opening.days)}<div class="dim" data-fx="keep">${esc(dayStr(r.opening.day))}</div>` : none(r.missing.length ? 'missing' : 'none')) },
     { label: 'Earned', key: 'earned', num: true, render: (r) => (r.earned == null ? none('missing') : d1(r.earned)) }, { label: 'Taken', key: 'taken', num: true, render: (r) => (r.taken == null ? none('missing') : fmt(r.taken)) },

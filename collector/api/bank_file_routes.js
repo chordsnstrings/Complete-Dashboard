@@ -159,8 +159,12 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
       rows = read.rows.map((r) => ({ id: r.who, answer: r.answer, why: r.why }));
     } else {
       const given = Array.isArray(b.rows) ? b.rows : []; const mine = new Set(lines.map((l) => l.id));
-      rows = b.all_accepted === true ? lines.filter((l) => l.answer !== 'accepted').map((l) => ({ id: l.id, answer: 'accepted', why: null })) : given.map((r) => ({ id: Number(r?.id), answer: r?.answer, why: text(r?.why, 'The reason', 300) }));
-      if (!rows.length) no(b.all_accepted === true ? 'Every driver in it is recorded as accepted already.' : 'Say what the bank answered for at least one driver.');
+      /* "Everybody" is everybody nobody has answered for. It took the rejected ones
+         too, so "one was rejected" and then "the rest went through" wiped the
+         rejection, and a driver the bank did not pay read as paid (seen in the
+         browser test, 2026-12-25). To change one of those, name him. */
+      rows = b.all_accepted === true ? lines.filter((l) => !l.answer).map((l) => ({ id: l.id, answer: 'accepted', why: null })) : given.map((r) => ({ id: Number(r?.id), answer: r?.answer, why: text(r?.why, 'The reason', 300) }));
+      if (!rows.length) no(b.all_accepted === true ? 'Every driver in it has an answer already. To change one, choose him.' : 'Say what the bank answered for at least one driver.');
       if (rows.some((r) => !mine.has(r.id))) no('One of those drivers is not in that file.'); if (new Set(rows.map((r) => r.id)).size !== rows.length) no('The same driver is there twice.');
       for (const r of rows) { if (!['accepted', 'rejected'].includes(r.answer)) no('Say accepted or rejected for each driver.'); if (r.answer === 'rejected' && (!r.why || r.why.length < 3)) no('Say why the bank rejected him, as the bank wrote it.'); if (r.answer === 'accepted') r.why = null; }
     }

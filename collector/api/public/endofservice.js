@@ -23,6 +23,9 @@ import { again, begin, closedPage, lead, near, none, monthWords } from './pay_ui
 
 const TABS = [['build', 'What builds up'], ['left', 'Who left'], ['rules', 'The rules']];
 const btn = (d, id, label, prime) => `<button type="button" class="btn g-act${prime ? ' primary' : ''}" data-do="${d}" data-id="${id}">${label}</button>`;
+/* Under his name and not under the number: a number's cell does not wrap, and the
+   words ran past the edge at 390. */
+const lacks = (r) => (r.missing_words ? `<div class="dim" data-fx="keep">missing: ${esc(r.missing_words)}</div>` : '');
 const adviser = (c) => (c?.whole ? `Rules confirmed by ${esc(c.adviser)} on ${esc(dayStr(c.confirmed_on))}.` : `<b>To be confirmed by the company\u2019s adviser.</b> ${c ? 'A rule changed after he confirmed them.' : 'The rules were read from the text of the law, not from advice.'} <a class="lnk" href="${href('end-of-service', 'rules')}">The rules, and where each was read</a>.`);
 const opener = (host, words, draw, prime = true) => { const w = el('div'); const b = el('button', `btn${prime ? ' primary' : ''}`, esc(words)); b.type = 'button'; w.append(b); host.append(w); b.onclick = () => { w.innerHTML = ''; const f = el('div', 'depform g-form'); w.append(f); draw(f, () => { w.innerHTML = ''; w.append(b); }); }; };
 
@@ -50,8 +53,8 @@ function build(root, { vHost, tilesHost, d }, tabs, redraw) {
   const p = panel('Each driver', `What he would be owed if ${dayStr(d.today)} were his last day.`, 'service-people'); root.append(p.panel);
   if (!d.people.length) p.body.append(note('A driver comes on this list when HR sets his category.'));
   else p.body.append(tableFrom(d.people, [
-    { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.joined ? `joined ${dayStr(r.joined)}` : '')}</div>` },
-    { label: 'Owed today', key: 'amount', num: true, render: (r) => (r.amount == null ? `${none('missing')}<div class="dim" data-fx="keep">${esc(r.missing_words)}</div>` : r.under ? `${none('nothing yet')}<div class="dim" data-fx="keep">a whole year on ${esc(dayStr(r.year_on))}</div>` : `<b>${esc(aed(r.amount))}</b>${r.capped ? '<div class="dim" data-fx="keep">at the most the law allows</div>' : ''}`) },
+    { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.joined ? `joined ${dayStr(r.joined)}` : '')}</div>${lacks(r)}` },
+    { label: 'Owed today', key: 'amount', num: true, render: (r) => (r.amount == null ? none('missing') : r.under ? `${none('nothing yet')}<div class="dim" data-fx="keep">a whole year on ${esc(dayStr(r.year_on))}</div>` : `<b>${esc(aed(r.amount))}</b>${r.capped ? '<div class="dim" data-fx="keep">at the most the law allows</div>' : ''}`) },
     { label: 'Days served', key: 'days', num: true, render: (r) => (r.days == null ? none('missing') : `${fmt(r.days)}${r.unpaid ? `<div class="dim" data-fx="keep">after ${esc(countOf(r.unpaid, 'day'))} without pay</div>` : ''}`) },
     { label: 'Days of wage', key: 'wage_days', num: true, render: (r) => (r.wage_days == null ? none('missing') : fmt(r.wage_days, 2)) }, { label: 'Basic wage', key: 'basic_wage', num: true, render: (r) => (r.basic_wage == null ? none('missing') : aed(r.basic_wage)) },
     { label: 'This month', key: 'this_month', num: true, render: (r) => (r.this_month == null ? none('missing') : r.this_month ? aed(r.this_month) : none('nothing')) },
@@ -69,7 +72,7 @@ function month(root, d, redraw) {
   const f = el('div', 'depform g-form'); p.body.append(f);
   const pick = d.choices ? select(f, 'Which month is the first', d.choices.map((c) => ({ code: c.month, label: c.name })), { value: n.month, key: 'month', hint: 'What had built up before it is shown, and is in no month\u2019s cost. After it, the months are recorded in order.' }) : null; whoField(f);
   checkLine(f, { check: 'See what it costs', save: 'Record it', ask: (m) => sendCost('/api/pay/service/month', { ...m, month: pick ? pick.value : n.month }), done: redraw,
-    show: (box, o) => { box.append(note(plainDays(o.sentence)), statement([{ label: 'Had built up at the end of the month before', value: aed(o.opening) }, o.found ? { label: 'Had built up before, for drivers not counted until now', value: aed(o.found), note: 'In no month\u2019s cost' } : null, { label: 'Built up in this month', value: aed(o.cost), kind: 'total', note: 'The month\u2019s cost' }, o.settled ? { label: 'Less what was paid to those who left', value: aed(-o.settled) } : null, { label: 'Built up at the end of the month', value: aed(o.closing), kind: 'total' }]));
+    show: (box, o) => { box.append(note(plainDays(o.sentence)), statement([...(d.months.length ? [{ label: 'Had built up at the end of the month before', value: aed(o.opening) }, o.found ? { label: 'Had built up before, for drivers not counted until now', value: aed(o.found), note: 'In no month\u2019s cost' } : null] : [{ label: 'Had built up before it', value: aed(o.opening + o.found), note: 'In no month\u2019s cost' }]), { label: 'Built up in this month', value: aed(o.cost), kind: 'total', note: 'The month\u2019s cost' }, o.settled ? { label: 'Less what was paid to those who left', value: aed(-o.settled) } : null, { label: 'Built up at the end of the month', value: aed(o.closing), kind: 'total' }]));
       if (o.lacks?.length) { const ul = el('ul', 'c-checks'); ul.innerHTML = o.lacks.slice(0, 12).map((x) => `<li class="look" data-fx="keep">${esc(x.name)}: ${esc(x.words)} not on file</li>`).join('') + (o.without > 12 ? `<li class="look" data-fx="keep">and ${fmt(o.without - 12)} more</li>` : ''); box.append(el('p', 'cap', 'Not in this month:'), ul); } } });
 }
 function months(root, d, redraw) {
@@ -99,8 +102,8 @@ function left(root, { vHost, tilesHost, d }, tabs, redraw) {
   if (!L.length) p.body.append(note('Nobody is on this list.'));
   else {
     const t = tableFrom(L, [
-      { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">last day ${esc(dayStr(r.last_day))}</div>` },
-      { label: 'End of service', key: 'service_amount', num: true, render: (r) => (r.service_amount == null ? `${none('missing')}<div class="dim" data-fx="keep">${esc(r.missing_words)}</div>` : r.under ? `${aed(0)}<div class="dim" data-fx="keep">he had not served a whole year</div>` : aed(r.service_amount)) },
+      { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">last day ${esc(dayStr(r.last_day))}</div>${lacks(r)}` },
+      { label: 'End of service', key: 'service_amount', num: true, render: (r) => (r.service_amount == null ? none('missing') : r.under ? `${aed(0)}<div class="dim" data-fx="keep">he had not served a whole year</div>` : aed(r.service_amount)) },
       { label: 'Leave he did not use', key: 'leave_amount', num: true, render: (r) => (r.leave_amount == null ? none('missing') : `${aed(r.leave_amount)}<div class="dim" data-fx="keep">${esc(countOf(r.leave_days, 'day'))}</div>`) }, { label: 'Owed in all', key: 'total', num: true, render: (r) => (r.total == null ? none('missing') : `<b>${esc(aed(r.total))}</b>`) },
       { label: 'To be paid by', key: 'pay_by', render: (r) => (r.payment ? esc({ agreed: 'Paid', waiting: 'Recorded, waits for a second person' }[r.payment.state]) : `${esc(dayStr(r.pay_by))}${r.late ? '<div class="dim" data-fx="keep">that day has passed</div>' : ''}`) },
       { label: 'Action', render: (r) => (r.payment ? none('see below') : !mayRecordCost() ? none('needs another permission') : r.total == null ? `<a class="lnk" href="${href('contracts', null, null, { person: r.person_id })}">Type what is missing</a>` : `<div class="g-acts">${btn('paid', r.person_id, 'Record what he was paid', true)}</div>`) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'service-left' });

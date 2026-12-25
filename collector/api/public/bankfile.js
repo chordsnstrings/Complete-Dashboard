@@ -66,8 +66,9 @@ function file(host, d, f, redraw) {
   opener(row, 'Type or load the bank\u2019s answer', (g, back) => answer(g, back, f, redraw), !yes.length && !no.length);
 }
 function answer(f, back, file, redraw) {
+  const quiet = file.lines.filter((l) => !l.answer).length;
   const g = el('div', 'g-grid'); f.append(g); const on = input(g, 'Day the bank answered', { type: 'date', value: today(), max: today(), key: 'answered_on' });
-  const how = select(g, 'How it answered', [{ code: 'all', label: 'It accepted everybody' }, { code: 'one', label: 'One driver at a time' }, { code: 'list', label: 'With a list or a file' }], { value: 'all', key: 'how' }); const h = el('div'); f.append(h); let part = null;
+  const how = select(g, 'How it answered', [...(quiet ? [{ code: 'all', label: quiet === file.lines.length ? 'It accepted everybody' : `It accepted the other ${fmt(quiet)}` }] : []), { code: 'one', label: 'One driver at a time' }, { code: 'list', label: 'With a list or a file' }], { value: quiet ? 'all' : 'one', key: 'how' }); const h = el('div'); f.append(h); let part = null;
   const draw = () => { h.innerHTML = '';
     if (how.value === 'all') { part = { miss: () => null, body: () => ({ all_accepted: true }) }; return; }
     if (how.value === 'one') { const k = el('div', 'g-grid'); h.append(k); const p = select(k, 'Driver', file.lines.map((l) => ({ code: l.id, label: `${l.name}, ${aed(l.amount)}` })), { value: file.lines[0].id, key: 'line' }); const a = select(k, 'The answer', [{ code: 'rejected', label: 'Rejected' }, { code: 'accepted', label: 'Accepted' }], { value: 'rejected', key: 'answer' }); const w = input(k, 'What the bank said', { key: 'why', hint: 'Needed when he is rejected. No account number in it.' });
