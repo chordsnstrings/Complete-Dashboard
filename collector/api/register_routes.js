@@ -195,8 +195,8 @@ export function registerRoutes(app, { q, wrap, winDays }) {
               sum(amount)       FILTER (WHERE type_code = 'cash_opening')    AS cash_amount,
               max(effective_on) FILTER (WHERE type_code = 'opening_balance') AS owed_on,
               sum(amount)       FILTER (WHERE type_code = 'opening_balance') AS owed_amount
-         FROM driver_ledger
-        WHERE person_id = $1 AND entry_source <> 'verification'`, [pid]);
+         FROM driver_ledger_standing
+        WHERE person_id = $1`, [pid]);
 
     const cashOpen = opening?.cash_on != null;
     const owedOpen = opening?.owed_on != null;
@@ -417,6 +417,12 @@ export function registerRoutes(app, { q, wrap, winDays }) {
                         reason until an opening exists, which is honest,
                         because without it the figure would silently mean the
                         first thing while being labelled the second. */
+    /* Which entries were undone, and which undo one (sql/schema_v151.sql):
+       both halves stay on the register, each naming the other. */
+    const fixes = await q(`SELECT id::text AS id, reverses_id::text AS of FROM driver_ledger
+        WHERE person_id = $1 AND reverses_id IS NOT NULL`, [pid]);
+    const correctsOf = new Map(fixes.map((x) => [x.id, Number(x.of)]));
+    const correctedBy = new Map(fixes.map((x) => [x.of, Number(x.id)]));
     let taken = Number(carry.cash_trips_before);
     let cash = Number(carry.cash_trips_before) + Number(carry.cash_led_before);
     let owed = Number(carry.owed_before);
@@ -478,6 +484,9 @@ export function registerRoutes(app, { q, wrap, winDays }) {
                 : 'no photograph is attached to this entry' }),
         receipt_sha: r.receipt_sha,
         entry_source: r.entry_source,
+        entry_id: isLedger ? Number(r.ref) : null,
+        reverses_id: isLedger ? correctsOf.get(String(r.ref)) ?? null : null,
+        corrected_by: isLedger ? correctedBy.get(String(r.ref)) ?? null : null,
         verification,
         /* A card trip moved no balance and the row says so rather than
            leaving two empty cells to read as nought. */

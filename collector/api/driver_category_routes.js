@@ -163,7 +163,7 @@ const LIST_SQL = `
     SELECT k.person_id,
            sum(l.amount) FILTER (WHERE l.book IN ('advance', 'deduction')) AS amount,
            count(l.id) FILTER (WHERE l.book IN ('advance', 'deduction'))::int AS n
-      FROM canc k LEFT JOIN driver_ledger l ON l.person_id = k.person_id AND l.entry_source <> 'verification'
+      FROM canc k LEFT JOIN driver_ledger_standing l ON l.person_id = k.person_id
      GROUP BY k.person_id)
   SELECT d.id AS person_id, d.full_name AS name,
          coalesce(act.fleet_id, stfleet.fleet_id) AS fleet_id,

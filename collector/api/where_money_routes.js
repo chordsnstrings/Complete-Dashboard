@@ -794,7 +794,7 @@ async function readFleet(q, p, F, W, today) {
                  advance given back is no longer company money with the
                  driver, and must not be asked for again. */
               coalesce(sum(amount) FILTER (WHERE type_code IN ('cash_advance', 'repayment') AND effective_on BETWEEN $1::date AND $2::date), 0) AS adv_amount
-         FROM driver_ledger WHERE type_code IN ('cash_deposit', 'cash_advance', 'repayment') AND entry_source <> 'verification'`, [from, to]),
+         FROM driver_ledger_standing WHERE type_code IN ('cash_deposit', 'cash_advance', 'repayment')`, [from, to]),
     readWires(q, fleet),
   ]);
   return { fareRows, feeRows, cashRows, stRows, commission, hotelRows, handRow: handRow[0], wires };
@@ -844,8 +844,8 @@ async function readCollect(q, p, card) {
          max(d.full_name) AS name,
          -coalesce(sum(l.amount) FILTER (WHERE l.type_code = 'cash_deposit'), 0) AS amount,
          coalesce(sum(l.amount) FILTER (WHERE l.type_code IN ('cash_advance', 'repayment')), 0) AS advanced
-      FROM driver_ledger l LEFT JOIN driver d ON d.id = l.person_id
-     WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment') AND l.entry_source <> 'verification'
+      FROM driver_ledger_standing l LEFT JOIN driver d ON d.id = l.person_id
+     WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment')
        AND l.effective_on BETWEEN $1::date AND $2::date GROUP BY 1, 2`, [from, to]);
   const handBy = new Map();
   const advBy = new Map();
@@ -987,8 +987,8 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
     out.driver_pay = { value: null, absent_reason: 'driver pay is recorded per person, not per platform or fleet, so it is not split here' };
   } else {
     const [s] = await q(`SELECT count(*)::int AS n, coalesce(sum(abs(amount)), 0)::float AS amount,
-           (SELECT count(*)::int FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification') AS ever
-      FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
+           (SELECT count(*)::int FROM driver_ledger_standing WHERE type_code = 'salary') AS ever
+      FROM driver_ledger_standing WHERE type_code = 'salary'
        AND effective_on BETWEEN $1::date AND $2::date`, [from, to]);
     /* ONE SALARY IS NOT THE PAYROLL (2026-12-25, found by the company-system
        audit). This line was whatever entries existed, so the first salary
@@ -1003,7 +1003,7 @@ export async function readCostOfRevenue(q, { from, to, platform = null, fleet = 
           FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
          WHERE t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
            AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
-      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger WHERE type_code = 'salary' AND entry_source <> 'verification'
+      paid AS (SELECT DISTINCT person_id::text AS who FROM driver_ledger_standing WHERE type_code = 'salary'
           AND effective_on BETWEEN $1::date AND $2::date)
       SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [from, to]) : [];
     const short = Math.max(0, (Number(w?.drove) || 0) - (Number(w?.in_payroll) || 0));
@@ -1373,20 +1373,19 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
             AND t.driver_ext_id = ANY($3::text[]) GROUP BY 1, 2`, [from, to, accts.filter((a) => a.platform === 'hotel').map((a) => a.external_id)]),
       accts.some((a) => ['bolt', 'yango'].includes(a.platform)) ? readCommission(q, from, tripTo, ids) : { rows: [], kept: {} },
       q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, -sum(amount) AS amount,
-                (SELECT count(*)::int FROM driver_ledger WHERE person_id = $1 AND book = 'cash' AND type_code = 'cash_deposit'
-                  AND entry_source <> 'verification') AS ever
-           FROM driver_ledger WHERE person_id = $1 AND book = 'cash' AND type_code = 'cash_deposit'
-            AND entry_source <> 'verification' AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
+                (SELECT count(*)::int FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_deposit') AS ever
+           FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_deposit'
+            AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
       readWires(q, null),
       q(`SELECT to_char(effective_on, 'YYYY-MM-DD') AS day, sum(amount) FILTER (WHERE effective_on BETWEEN $2::date AND $3::date) AS amount,
-                (SELECT count(*)::int FROM driver_ledger WHERE person_id = $1 AND type_code = 'cash_advance' AND entry_source <> 'verification') AS ever
-           FROM driver_ledger WHERE person_id = $1 AND type_code IN ('cash_advance', 'repayment') AND entry_source <> 'verification'
+                (SELECT count(*)::int FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'cash_advance') AS ever
+           FROM driver_ledger_standing WHERE person_id = $1 AND type_code IN ('cash_advance', 'repayment')
             AND effective_on BETWEEN $2::date AND $3::date GROUP BY 1`, [pid, from, to]),
     ]);
-    const [advEver] = advRows.length ? advRows : await q(`SELECT count(*)::int AS ever FROM driver_ledger
-        WHERE person_id = $1 AND type_code = 'cash_advance' AND entry_source <> 'verification'`, [pid]);
-    const [everRow] = hand.length ? hand : await q(`SELECT count(*)::int AS ever FROM driver_ledger
-        WHERE person_id = $1 AND book = 'cash' AND type_code = 'cash_deposit' AND entry_source <> 'verification'`, [pid]);
+    const [advEver] = advRows.length ? advRows : await q(`SELECT count(*)::int AS ever FROM driver_ledger_standing
+        WHERE person_id = $1 AND type_code = 'cash_advance'`, [pid]);
+    const [everRow] = hand.length ? hand : await q(`SELECT count(*)::int AS ever FROM driver_ledger_standing
+        WHERE person_id = $1 AND type_code = 'cash_deposit'`, [pid]);
     const card = await cardNet(q, [pid], { from, to: [to, today].sort()[0], today, withDays: true })
       .then((n) => (n.absent ? { absent: n.absent } : n.noId.has(String(pid))
         ? { absent: 'no Emirates ID is known for this driver, so no card payment can be placed on them' }

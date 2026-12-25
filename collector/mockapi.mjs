@@ -9052,7 +9052,7 @@ const REGISTER_LINES = [
     note: 'handed to the office', entered_by: 'ahsan', receipt_sha: 'd'.repeat(64),
     receipt: { sha256: 'd'.repeat(64), held: true, expired: false,
       expires_on: '2027-08-28', absent_reason: null },
-    entry_source: 'manual', verification: false, no_movement_reason: null,
+    entry_source: 'manual', entry_id: 9001, reverses_id: null, corrected_by: null, verification: false, no_movement_reason: null,
     running_taken: 317, running_cash: 117.13, running_owed: 1000 },
   { kind: 'ledger', on: '2026-08-29', at: '2026-08-29T00:00:00Z', platform: 'uber',
     ref: '9002', plate: null, detail: 'Cash advance', fare: null, cash_in: null,
@@ -9065,7 +9065,7 @@ const REGISTER_LINES = [
       absent_reason: 'a photograph was held until 2025-01-31, which is past its twelve-month '
         + 'retention, so this system no longer serves it. The entry is permanent and still '
         + 'records that one was taken.' },
-    entry_source: 'manual', verification: false, no_movement_reason: null,
+    entry_source: 'manual', entry_id: 9002, reverses_id: null, corrected_by: null, verification: false, no_movement_reason: null,
     running_taken: 367, running_cash: 117.13, running_owed: 1500 },
   /* A REPAYMENT, so the sign column has something to prove. Money coming back
      moves the owed balance the other way and must be distinguishable at a
@@ -9077,7 +9077,7 @@ const REGISTER_LINES = [
     note: 'paid back by transfer', entered_by: 'ahsan', receipt_sha: null,
     receipt: { sha256: null, held: false, expired: false, expires_on: null,
       absent_reason: 'no photograph is attached to this entry' },
-    entry_source: 'manual', verification: false, no_movement_reason: null,
+    entry_source: 'manual', entry_id: 9003, reverses_id: null, corrected_by: null, verification: false, no_movement_reason: null,
     running_taken: 417, running_cash: 117.13, running_owed: 500 },
 ];
 
@@ -9422,7 +9422,7 @@ app.get('/api/ledger/entries', (req, r) => {
      entry in the fleet under their own name, on their own page. */
   if (ext && !LEDGER_ACCOUNTS[ext]) {
     return r.json({ from: null, to: null, person_id: null, book: book || null,
-      totals: { rows: 0, verification_rows: 0, advance: null, cash: null,
+      totals: { rows: 0, verification_rows: 0, corrections: 0, advance: null, cash: null,
         deduction: null, pay: null, excludes_verification: true },
       shown: 0, listed_why: null, entries: [], absent_reason: ledgerAbsent });
   }
@@ -9505,7 +9505,7 @@ app.get('/api/ledger/entries', (req, r) => {
     resolved_from: ext ? `account:uber:${ext}` : null,
     absent_reason: null,
     by_person: [...by.values()].sort((a, b) => b.net - a.net),
-    totals: { rows: rows.length, verification_rows: 0,
+    totals: { rows: rows.length, verification_rows: 0, corrections: 0,
       advance: sum('advance'), cash: sum('cash'), deduction: sum('deduction'), pay: sum('pay'),
       excludes_verification: true },
     shown: rows.length, listed_why: null, entries: rows,
@@ -9521,6 +9521,17 @@ app.post('/api/ledger/receipt', (_, r) => r.json({
 app.post('/api/ledger/entry', (req, r) => {
   const b = req.body || {};
   const dry = b.dry_run !== false;
+  if (b.reverses_id != null) {
+    const line = REGISTER_LINES.find((l) => l.entry_id === Number(b.reverses_id));
+    if (!line) return r.status(400).json({ ok: false, dry_run: dry, refused: [`there is no entry ${b.reverses_id}`] });
+    const size = Math.abs(line.amount);
+    return r.json({ ok: true, dry_run: dry, wrote: !dry, note: dry ? 'Nothing was written: this is what saving would do.' : null,
+      entry: { id: dry ? null : 92, reverses_id: line.entry_id, person_id: 1, person_name: 'Tariq Mahmood', type: 'correction_cash_up',
+        label: 'Correction of a wrong entry', book: line.book, amount: -line.amount, magnitude: size, direction: line.amount < 0 ? 1 : -1,
+        settles_via: 'none', effective_on: line.on, entered_by: b.entered_by, note: `Corrects entry ${line.entry_id}: ${b.note}` },
+      balances: { before: { cash: 1000 }, after: { cash: 1000 - line.amount } },
+      sentence: `${b.entered_by} is correcting entry ${line.entry_id}: ${line.detail.toLowerCase()} of AED ${size.toFixed(2)} for Tariq Mahmood, dated ${line.on}. Both entries stay on record.` });
+  }
   const amt = Number(b.amount) || 0;
   return r.json({
     ok: true, dry_run: dry, wrote: !dry,

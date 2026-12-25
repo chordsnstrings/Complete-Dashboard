@@ -91,6 +91,8 @@ import { isPeriod, periodWindow } from './window.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
+/* A DATE column arrives as a JS Date at local midnight; its calendar day. */
+const isoOf = (v) => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : String(v).slice(0, 10));
 
 /* WHO MAY RECORD MONEY, until ULM exists.
    A fixed list and not free text, because `requested_by` elsewhere in this
@@ -601,7 +603,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
     if (who.absent_reason) {
       return res.json({
         from, to, person_id: null, book, type_code: null,
-        totals: { rows: 0, verification_rows: 0, advance: null, cash: null,
+        totals: { rows: 0, verification_rows: 0, corrections: 0, advance: null, cash: null,
           deduction: null, pay: null, excludes_verification: true },
         shown: 0, listed_why: null, entries: [], by_person: [],
         absent_reason: who.absent_reason,
@@ -611,7 +613,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
     if (typeCode) {
       const [known] = await q(`SELECT code FROM ledger_type WHERE code = $1`, [typeCode]);
       if (!known) {
-        const all = (await q(`SELECT code FROM ledger_type ORDER BY sort, code`)).map((r) => r.code);
+        const all = (await q(`SELECT code FROM ledger_type WHERE code NOT LIKE 'correction%' ORDER BY sort, code`)).map((r) => r.code);
         return res.status(400).json({
           error: `"${typeCode}" is not a type this ledger holds`,
           detail: 'Refused rather than answered with an empty register, which would look '
@@ -625,21 +627,26 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
            AND ($2::date IS NULL OR e.effective_on <= $2::date)
            AND ($3::bigint IS NULL OR e.person_id = $3::bigint)
            AND ($4::text IS NULL OR e.book = $4::text)
-           AND ($5::text IS NULL OR e.type_code = $5::text)`;
+           AND ($5::text IS NULL OR e.type_code = $5::text
+             OR EXISTS (SELECT 1 FROM driver_ledger o WHERE o.id = e.reverses_id AND o.type_code = $5::text))`;
+    /* The corrections of a type are listed with it, so a register of one type
+       shows both halves of an entry that was undone. The sums read
+       driver_ledger_standing (sql/schema_v151.sql): neither half counts. */
     const p = [from, to, personId, book, typeCode];
 
     const [tot] = await q(
       `SELECT count(*)::int AS rows,
               count(*) FILTER (WHERE e.entry_source = 'verification')::int AS verification_rows,
-              round(sum(e.amount) FILTER (WHERE e.entry_source <> 'verification'
+              count(*) FILTER (WHERE e.reverses_id IS NOT NULL)::int AS corrections,
+              round(sum(e.amount) FILTER (WHERE s.id IS NOT NULL
                 AND e.book = 'advance')::numeric, 2) AS advance,
-              round(sum(e.amount) FILTER (WHERE e.entry_source <> 'verification'
+              round(sum(e.amount) FILTER (WHERE s.id IS NOT NULL
                 AND e.book = 'cash')::numeric, 2) AS cash,
-              round(sum(e.amount) FILTER (WHERE e.entry_source <> 'verification'
+              round(sum(e.amount) FILTER (WHERE s.id IS NOT NULL
                 AND e.book = 'deduction')::numeric, 2) AS deduction,
-              round(sum(e.amount) FILTER (WHERE e.entry_source <> 'verification'
+              round(sum(e.amount) FILTER (WHERE s.id IS NOT NULL
                 AND e.book = 'pay')::numeric, 2) AS pay
-         FROM driver_ledger e WHERE ${W}`, p);
+         FROM driver_ledger e LEFT JOIN driver_ledger_standing s ON s.id = e.id WHERE ${W}`, p);
 
     const rows = await q(
       `SELECT e.id, e.person_id, e.person_name, e.type_code, t.label, e.book, e.amount,
@@ -654,6 +661,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
               to_char(e.period_end,'YYYY-MM-DD') AS period_end,
               e.entered_by, to_char(e.entered_at,'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at,
               e.note, e.source_ref, e.entry_source, e.reverses_id, e.receipt_sha,
+              (SELECT c.id FROM driver_ledger c WHERE c.reverses_id = e.id) AS corrected_by,
               /* Whether the PROOF is still there. The entry is permanent and
                  the image is not — twelve months — so a reader must be able to
                  tell "no photograph was ever taken" from "it was held until a
@@ -692,8 +700,8 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
               round(sum(e.amount) FILTER (WHERE e.direction > 0)::numeric, 2) AS out,
               round(sum(-e.amount) FILTER (WHERE e.direction < 0)::numeric, 2) AS back,
               to_char(max(e.effective_on),'YYYY-MM-DD') AS last_on
-         FROM driver_ledger e
-        WHERE ${W} AND e.entry_source <> 'verification'
+         FROM driver_ledger_standing e
+        WHERE ${W}
         GROUP BY e.person_id
         ORDER BY sum(e.amount) DESC NULLS LAST`, p);
 
@@ -714,6 +722,7 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
       totals: {
         rows: tot.rows,
         verification_rows: tot.verification_rows,
+        corrections: tot.corrections || 0,
         advance: tot.advance == null ? null : Number(tot.advance),
         cash: tot.cash == null ? null : Number(tot.cash),
         deduction: tot.deduction == null ? null : Number(tot.deduction),
@@ -778,6 +787,100 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
 }
 
 export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
+  /* A WRONG ENTRY IS UNDONE BY A SECOND ENTRY THAT NAMES IT
+     (docs/MASTER-PLAN.md stage 2; sql/schema_v151.sql).
+     ─────────────────────────────────────────────────────────────────────
+     `reverses_id` has been a column of driver_ledger since schema_v78, and
+     this route wrote it down when it was sent. It could never undo anything:
+     the sign comes from the type, and every type has one direction, so an
+     entry "reversing" a cash advance of 5,000 was either refused by the
+     database or was a second advance of 5,000 with the first one's number on
+     it. The only way out of a mistake was to record a repayment nobody made.
+
+     What is taken from the caller is the entry's number, why, and — when
+     saving — the amount the check showed. Everything else comes from the entry
+     being undone: the person, the book, the opposite amount and THE SAME DATE,
+     so the balance is right on every day and not only from the day the mistake
+     was noticed. Both entries stay on record. The date it was corrected is
+     entered_at, which the register shows.
+
+     THE AMOUNT IS ASKED FOR ON PURPOSE. A large cash entry makes a signed-in
+     person confirm it is them (api/access/middleware.js, cash_stepup_aed), and
+     that check reads the amount in the request. A correction of 50,000 sent
+     without one would have walked past it. */
+  async function correctEntry(req, res, b) {
+    const dryRun = b.dry_run !== false;
+    const refused = [];
+    const signed = signedInActor(req);
+    const by = signed || String(b.entered_by || '').trim().toLowerCase();
+    if (!signed && !SUPERVISORS.includes(by)) {
+      refused.push(`"${b.entered_by || '(none)'}" is not one of the people who may record money. `
+        + `They are ${SUPERVISORS.join(', ')}, or anyone signed in.`);
+    }
+    const id = Number(b.reverses_id);
+    if (!Number.isSafeInteger(id) || id <= 0) refused.push('the entry to correct is named by its number');
+    const why = String(b.note || '').trim();
+    if (why.length < 3) refused.push('say what was wrong with the entry: the reason is kept beside it');
+    const amount = b.amount == null || b.amount === '' ? null : Number(b.amount);
+    if (!dryRun && !(Number.isFinite(amount) && amount > 0)) refused.push('saving needs the amount the check showed; run the check first');
+    if (refused.length) return res.status(400).json({ ok: false, dry_run: dryRun, refused });
+    try {
+      const out = await tx(async (tq) => {
+        /* One correction at a time for one entry: two people correcting it
+           together would otherwise meet the unique index as a database error. */
+        await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger_correct'), $1::int)`, [id % 2147483647]);
+        const [e] = await tq(`SELECT e.*, to_char(e.effective_on, 'YYYY-MM-DD') AS day, t.label,
+               (SELECT c.id FROM driver_ledger c WHERE c.reverses_id = e.id) AS corrected_by
+            FROM driver_ledger e LEFT JOIN ledger_type t ON t.code = e.type_code WHERE e.id = $1`, [id]);
+        if (!e) return { refused: [`there is no entry ${id}`] };
+        if (e.reverses_id != null) {
+          return { refused: [`entry ${id} is itself a correction, of entry ${e.reverses_id}. If the first entry was right after all, enter it again.`] };
+        }
+        if (e.corrected_by != null) return { refused: [`entry ${id} was already corrected, by entry ${e.corrected_by}`] };
+        if (e.entry_source === 'verification') return { refused: [`entry ${id} was written to test the form and counts in no balance, so there is nothing to correct`] };
+        const size = Math.abs(Number(e.amount));
+        if (amount != null && Math.abs(amount - size) >= 0.005) {
+          return { refused: [`entry ${id} is for ${aedText(size)}, not ${aedText(amount)}`] };
+        }
+        const code = `correction_${e.book}_${Number(e.direction) > 0 ? 'down' : 'up'}`;
+        const [type] = await tq(`SELECT code, book, label, direction FROM ledger_type WHERE code = $1`, [code]);
+        const balance = async () => Object.fromEntries((await tq(`SELECT book, round(sum(amount)::numeric, 2) AS bal
+            FROM driver_ledger WHERE person_id = $1 AND entry_source <> 'verification' GROUP BY book`, [e.person_id]))
+          .map((r) => [r.book, Number(r.bal)]));
+        const before = await balance();
+        const [row] = await tq(`INSERT INTO driver_ledger
+             (person_id, person_name, resolved_from, acct_platform, acct_ext_id, type_code, direction, book, amount,
+              settles_via, effective_on, period_start, period_end, entered_by, entered_ip, note, source_ref, entry_source, reverses_id)
+           SELECT person_id, person_name, 'entry:' || id, acct_platform, acct_ext_id, $2, $3, book, -amount,
+                  'none', effective_on, period_start, period_end, $4, $5, $6, source_ref, 'manual', id
+             FROM driver_ledger WHERE id = $1
+           RETURNING id, to_char(entered_at, 'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at`,
+        [id, type.code, type.direction, by, req.ip || null, `Corrects entry ${id} (${e.label || e.type_code}): ${why}`]);
+        const after = await balance();
+        await tq(`INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, entry_id, person_id, payload)
+           VALUES ($1,$2,$3,'accepted',$4,$5,$6,$7::jsonb)`,
+        [by, req.ip || null, dryRun ? 'dry_run' : 'insert', dryRun ? 'previewed and rolled back' : null,
+          dryRun ? null : row.id, e.person_id, JSON.stringify({ type: type.code, amount: size, reverses_id: id, effective_on: e.day })]);
+        return {
+          entry: { id: dryRun ? null : Number(row.id), reverses_id: id, person_id: Number(e.person_id), person_name: e.person_name,
+            resolved_from: `entry:${id}`, type: type.code, label: type.label, book: e.book, amount: round2(-Number(e.amount)),
+            magnitude: size, direction: Number(type.direction), settles_via: 'none', effective_on: e.day,
+            period_start: e.period_start ? String(isoOf(e.period_start)) : null, period_end: e.period_end ? String(isoOf(e.period_end)) : null,
+            entered_by: by, entered_at: dryRun ? null : row.entered_at, note: `Corrects entry ${id} (${e.label || e.type_code}): ${why}`, entry_source: 'manual' },
+          balances: { before, after },
+          sentence: `${by} is correcting entry ${id}: ${String(e.label || e.type_code).toLowerCase()} of ${aedText(size)} for ${e.person_name}, `
+            + `dated ${e.day}. Their ${e.book} book moves from ${aedText(before[e.book] || 0)} to ${aedText(after[e.book] || 0)}, `
+            + 'on that date and every date after it. Both entries stay on record.',
+        };
+      }, { rollback: dryRun });
+      if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });
+      return res.json({ ok: true, dry_run: dryRun, wrote: !dryRun,
+        note: dryRun ? 'Nothing was written: this is what saving would do.' : null, ...out });
+    } catch (e) {
+      return res.status(400).json({ ok: false, dry_run: dryRun, refused: [String(e?.message || e)] });
+    }
+  }
+
   /* POST /api/ledger/entry
      ─────────────────────────────────────────────────────────────────────
      DRY RUN IS THE DEFAULT. A caller must send `dry_run: false` to write. The
@@ -798,6 +901,8 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
   app.post('/api/ledger/entry', wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const b = (req.body && typeof req.body === 'object') ? req.body : {};
+    /* An entry that names another undoes it: its own path, below. */
+    if (b.reverses_id != null && b.reverses_id !== '') return correctEntry(req, res, b);
     const dryRun = b.dry_run !== false;
     const refusals = [];
     const refuse = (why) => refusals.push(why);
@@ -851,6 +956,9 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
           const all = await tq(`SELECT code FROM ledger_type WHERE active ORDER BY sort`);
           return { refused: [`"${typeCode || '(none)'}" is not a type this ledger holds. `
             + `The active ones are ${all.map((t) => t.code).join(', ')}.`] };
+        }
+        if (type.code.startsWith('correction_')) {
+          return { refused: ['a correction names the entry it undoes: send that entry\u2019s number as reverses_id'] };
         }
         if (!type.active) {
           return { refused: [`"${typeCode}" is no longer in use. It is kept so the entries `
@@ -923,7 +1031,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
           [personId, personName, resolvedFrom, b.platform || null, b.ext_id || null,
             type.code, type.direction, type.book, signed, b.settles_via || null, day,
             ps, pe, by, req.ip || null, note, b.source_ref || null,
-            b.entry_source || 'manual', b.reverses_id || null, b.receipt_sha || null]);
+            b.entry_source || 'manual', null, b.receipt_sha || null]);
 
         const afterRows = await tq(
           `SELECT book, round(sum(amount)::numeric, 2) AS bal
@@ -1323,9 +1431,9 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
                 sum(amount) FILTER (WHERE book = 'pay')       AS pay,
                 count(*) FILTER (WHERE book = 'cash')::int    AS cash_rows,
                 max(effective_on)                             AS last_entry
-           FROM driver_ledger
-          WHERE entry_source <> 'verification'
-            AND ($2::date IS NULL OR effective_on <= $2::date)
+           /* the entries still standing: a corrected one was never owed */
+           FROM driver_ledger_standing
+          WHERE ($2::date IS NULL OR effective_on <= $2::date)
           GROUP BY person_id
        ),
        /* ── THE CASH TERM, AS THE OPERATOR DESCRIBED IT ──────────────────
@@ -1355,8 +1463,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
           figures never agree and must never be summed. */
        opening AS (
          SELECT DISTINCT ON (person_id) person_id, amount, effective_on
-           FROM driver_ledger
-          WHERE type_code = 'cash_opening' AND entry_source <> 'verification'
+           FROM driver_ledger_standing
+          WHERE type_code = 'cash_opening'
           ORDER BY person_id, effective_on DESC, id DESC
        ),
        /* ONE DEFINITION OF A CASH FARE, AND IT IS NOT THIS QUERY'S.
@@ -1433,9 +1541,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
           anything else that settles cash — on or after the day it was stated. */
        handed AS (
          SELECT e.person_id, sum(e.amount) AS amount, count(*)::int AS n
-           FROM driver_ledger e JOIN opening o ON o.person_id = e.person_id
+           FROM driver_ledger_standing e JOIN opening o ON o.person_id = e.person_id
           WHERE e.book = 'cash' AND e.type_code <> 'cash_opening'
-            AND e.entry_source <> 'verification'
             AND e.effective_on > o.effective_on
             AND ($2::date IS NULL OR e.effective_on <= $2::date)
           GROUP BY e.person_id
@@ -1925,8 +2032,8 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx }) {
       const [moved] = await tq(
         `WITH acct AS (SELECT driver_id, external_id FROM driver_platform_id
                         WHERE detached_at IS NULL),
-             book AS (SELECT person_id, sum(amount) AS owed FROM driver_ledger
-                       WHERE entry_source <> 'verification' AND book IN ('advance','deduction')
+             book AS (SELECT person_id, sum(amount) AS owed FROM driver_ledger_standing
+                       WHERE book IN ('advance','deduction')
                        GROUP BY person_id),
              /* The same denominator as the exposure list (CAL-C3). */
              rev AS (SELECT a.driver_id AS person_id, sum(dd.money) AS earned

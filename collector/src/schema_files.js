@@ -503,4 +503,8 @@ export const SCHEMA_FILES = [
   /* The garage: visits, lines, invoices, who is responsible for each car, and
      what each car did each day (docs/GARAGE-PLAN.md). */
   'schema_v150.sql',
+  /* A wrong entry in a driver's account undone by a second entry that names it
+     (the correction types and the driver_ledger_standing view), and the fixed
+     monthly amount an investor driver pays (investor_fee). */
+  'schema_v151.sql',
 ];

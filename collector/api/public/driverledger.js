@@ -39,6 +39,7 @@ import { api, qAll, windowLabel } from './data.js';
 import { aed } from './deposit_core.js';
 import { cardMachineDriver } from './card_panel.js';
 import { entryForm } from './entry_form.js';
+import { canCorrect, correctionMark, correctForm } from './correct_entry.js';
 import { loadPeople } from './deposit_core.js';
 import { canOpenView } from './access.js';
 import { statementState } from './earnglance.js';
@@ -595,14 +596,16 @@ export async function renderDriverLedger(root, id, prof) {
           + 'over all of them, not over this page.', 'warn'));
       }
 
-      regPanel.body.append(tableFrom(st.lines, [
+      const mayCorrect = canOpenView('deposits') && st.lines.some(canCorrect);
+      const table = tableFrom(st.lines, [
         { label: 'When', key: 'on', render: (l) => esc(String(l.on || '').slice(0, 10)) },
         { label: 'What', key: 'detail',
           render: (l) => (l.kind === 'trip'
             ? `${chanChip(l.platform, { label: l.platform || '' })} ${esc(l.plate || '')}`
               + ` <span class="dim">${esc(l.detail || '')}</span>`
             : esc(l.detail || ''))
-            + (l.verification ? ' <span class="pill warn">verification</span>' : '') },
+            + (l.verification ? ' <span class="pill warn">verification</span>' : '')
+            + correctionMark(l) },
         { label: 'Fare', key: 'fare', num: true,
           render: (l) => (l.fare == null ? '<span class="dim">—</span>' : esc(aed(l.fare))) },
         { label: 'Cash in', key: 'cash_in', num: true,
@@ -633,7 +636,20 @@ export async function renderDriverLedger(root, id, prof) {
             : esc(aed(l.running_owed))) },
         { label: 'Proof', key: 'proof',
           render: (l) => (l.ledger ? proofCell(l) : '<span class="dim"></span>') },
-      ], { cards: true, cardLead: 'detail' }));
+        ...(mayCorrect ? [{ label: 'Wrong?', key: 'correct', sort: false,
+          render: (l) => (canCorrect(l)
+            ? `<button type="button" class="btn sm" data-correct="${esc(String(l.entry_id))}">Correct</button>` : '') }] : []),
+      ], { cards: true, cardLead: 'detail' });
+      regPanel.body.append(table);
+      if (mayCorrect) {
+        const slot = el('div');
+        regPanel.body.append(slot);
+        table.addEventListener('click', (e) => {
+          const b = e.target.closest?.('[data-correct]');
+          const line = b && st.lines.find((l) => String(l.entry_id) === b.dataset.correct);
+          if (line) { correctForm(slot, line, { onSaved: () => renderDriverLedger(root, id, prof) }); slot.scrollIntoView?.({ block: 'nearest' }); }
+        });
+      }
 
       /* A BOOK THAT HAS NO LINES IS NOT A BOOK THAT SUMS TO NOUGHT.
          ─────────────────────────────────────────────────────────────────
@@ -679,8 +695,8 @@ export async function renderDriverLedger(root, id, prof) {
       ? `, of which ${t.verification_rows} ${t.verification_rows === 1 ? 'is' : 'are'} a `
         + 'verification row — listed and flagged, and in none of these totals.'
       : '.')
-    + ' Entries are permanent and are never edited — a correction is a reversing entry, which '
-    + 'is why a mistake stays visible above the thing that fixed it. Photographs are held for '
+    + ' An entry is never edited. A wrong one is corrected by a second entry that names it, on '
+    + 'the same date, and both stay here. Photographs are held for '
     + 'twelve months; one past that says it was held until a date rather than reading as an '
     + 'entry nobody documented.'));
 }
