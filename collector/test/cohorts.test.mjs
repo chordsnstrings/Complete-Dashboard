@@ -236,8 +236,9 @@ check('a person with no ids array still yields their one account',
     && /membersOf\('vehicles-docs-due', rows\)/.test(veh));
   check('and no longer re-derive the same filter inline',
     !/rows\.filter\(\(r\) => !r\.trips && r\.telematics_journeys > 0\)/.test(veh));
-  const app = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
-  check('the tier tile counts through the registry', /membersOf\('tiers-behind'/.test(app));
+  /* The page moved out of app.js on 2026-12-25 (platforms.js). */
+  const plat = readFileSync(new URL('../api/public/platforms.js', import.meta.url), 'utf8');
+  check('the car-type tile counts through the registry', /membersOf\('tiers-behind'/.test(plat));
 }
 /* The three vehicle buckets must still partition the fleet after that change:
    earning is a subtraction, so a predicate that widened would show up here as

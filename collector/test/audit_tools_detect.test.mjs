@@ -339,11 +339,16 @@ fetch('/api/drivers/directory?from=2026-01-01&to=2026-01-31').then((r) => r.json
   check(`the last view (#${last}) does not inherit the file's trailing helpers`,
     !windowed(sliceOf(last)).has('/api/platforms'),
     'stampSource sits after it and mentions q(\'/api/platforms\')');
-  /* And the other half: a view that DOES delegate downward keeps its reach. */
+  /* And the other half: a view that DOES delegate downward keeps its reach.
+     Found by its shape and not by its name: this named #platforms until that
+     page moved to a file of its own (2026-12-25), and pages go on moving. The
+     shape is a declaration of one line whose slice still reaches an endpoint;
+     a page in its own file (`await page('x')`) is read there instead. */
+  const oneLine = (v) => { const l = app.slice(declOf(v)).split('\n', 1)[0]; return /;\s*$/.test(l) && !/await page\(/.test(l); };
+  const dispatching = names.slice(0, -1).filter(oneLine);
   check('a view that dispatches to helpers below it still finds their endpoints',
-    windowed(sliceOf('platforms')).has('/api/platforms')
-    && windowed(sliceOf('platforms')).has('/api/mix'),
-    'V.platforms is five lines dispatching to platformShare and two siblings');
+    dispatching.length > 0 && dispatching.some((v) => windowed(sliceOf(v)).size > 1),
+    `one-line views: ${dispatching.join(', ')}`);
 }
 
 /* ── render-audit: the colour law and the highlight budget (reskin STEP 3) ──

@@ -261,18 +261,18 @@ export const COHORTS = {
     test: (r) => (Number(r.cash_trips) || 0) > 0,
   },
 
-  /* ── Product tiers · which cars carry the premium work ───────────────────
+  /* ── Car types · which cars carry the premium work ───────────────────
      The benchmark here is one car per model — the best of them — so almost
      every other car is behind it by construction. That is a distance, not a
      failing, and the set is worth opening precisely to see WHICH cars and by
      how much, beside what else is true of them. */
   'tiers-behind': {
     kind: 'vehicle', source: '/api/tiers/by-vehicle', pick: 'vehicles', chips: true,
-    from: 'platforms', fromLabel: 'Product tiers',
-    label: 'Behind the best car of their own model',
-    question: 'Which cars carry a smaller share of premium work than the best car of the same model?',
-    why: 'The benchmark is one car per model, so most are behind it by construction — what matters '
-      + 'is the size of the gap and who has been driving the ones at the bottom of it.',
+    from: 'platforms', fromLabel: 'Car types',
+    label: 'Cars below their model\u2019s highest share of premium trips',
+    question: 'Which cars carry a smaller share of Black and Comfort trips than the highest car of the same model?',
+    why: 'One car sets the mark for each model, so most of the others stand below it and that is no failing. '
+      + 'What matters is how many points below, and who has been driving the lowest ones.',
     /* Not `> 0`: the page's own tile counts every car that HAS a gap, and a
        car level with the benchmark is still behind none. Matching the tile is
        the contract; a stricter test here is a second definition. */

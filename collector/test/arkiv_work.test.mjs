@@ -243,28 +243,26 @@ if (want('platforms')) {
   console.log('\n#platforms');
   /* "old skin: <tab> has no 00 band", for the three tabs — deleted: the Classic screen was removed (2026-12-25), and
      ?skin=classic draws the Arkiv page checked below. */
+  /* The page was rebuilt on 2026-12-25 (api/public/platforms.js, the audit's
+     13 issues); its own suite is test/platforms_page.test.mjs, with every
+     figure. What stays here is the contract every page of this file is held
+     to: the heads in order, the first line inside 00, no tone on a tile, no
+     bare dash, each figure against the answer the page itself received. */
   {
     const { ctx, page, answer } = await open('arkiv', 'platforms');
     const s = await shape(page);
-    const M = answer('/api/mix', (q) => q.by === 'platform'), K = answer('/api/kpis', (q) => !q.platform);
-    const total = M.reduce((a, r) => a + (+r.n || 0), 0);
-    check('share: 00, the dominance bar, completion and km by channel, the fleets, coverage, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Every booking, by channel', 'Completion by channel, against the fleet',
-        'How far a booking goes, by channel', 'Trips by fleet', 'Coverage & history depth', '† What this page does not know']), JSON.stringify(s.heads));
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('…no tile repeats the verdict\'s figure (the leading channel\'s share is the verdict\'s)', !Object.values(s.values).includes(vfig), `${vfig} ${JSON.stringify(s.values)}`);
-    check('…bookings across every channel leads, from the mix answer', s.hero === 'Bookings across every channel' && s.values['Bookings across every channel'] === total.toLocaleString('en-US'), JSON.stringify(s.values));
-    check('…work turned down is the kpis answer\'s declined offers', s.values['Work turned down'] === (+K.declined_offers).toLocaleString('en-US') || /offer/.test(s.na['Work turned down'] || ''), JSON.stringify([s.values, s.na]));
-    const sub = await txtOf(page, '#view .cband .vdct');
-    const fmsDead = !M.some((r) => r.label === 'fms');
-    check('the verdict\'s sub no longer says the tracker "delivered nothing": it files journeys, not bookings (the plan\'s fix)',
-      !/FMS telematics[^.]*delivered nothing/.test(sub) && (!fmsDead || /files journeys, not bookings/.test(sub)), sub.slice(0, 400));
+    const M = answer('/api/mix', (q) => q.by === 'platform');
+    const total = M.reduce((a, r) => a + (+r.n || 0), 0), lead = [...M].sort((a, b) => b.n - a.n)[0];
+    check('share: 00, the channels in one table, the bar, completion and outcomes, km and fleets, what is held, †',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Channels side by side', 'Share of bookings', 'Completion rate by channel',
+        'How each channel’s bookings ended', 'Average trip distance by channel', 'Bookings by fleet', 'Data held per channel', '† What this page does not know']), JSON.stringify(s.heads));
+    const hero = `${((lead.n / total) * 100).toFixed(1)}%`;
+    check('…the leading channel\'s share leads, from the mix answer', s.values[s.hero] === hero && s.subs[s.hero].includes(total.toLocaleString('en-US')), JSON.stringify([s.hero, s.values, s.subs]));
     const ctl = await page.evaluate(() => [...document.querySelectorAll('[data-panel="plat-share"] button, [data-panel="plat-share"] [role="button"]')].length);
     check('the dominance bar is still the channel filter — its segments are buttons', ctl > 0, String(ctl));
-    const fleet = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent.trim() === 'Trips by fleet');
-      return p ? { ring: !!p.querySelector('svg.donut') } : null; });
-    check('the fleets are a two-part bar, not a ring', fleet && !fleet.ring, JSON.stringify(fleet));
-    check('† four cells, the tracker among them', s.abs.length === 4 && s.abs.some((a) => a.label === 'The tracker as a channel'), JSON.stringify(s.abs.map((a) => a.label)));
+    const fleet = await page.evaluate(() => !!document.querySelector('[data-panel="plat-fleet"] svg.donut'));
+    check('the fleets are a two-part bar, not a ring', !fleet);
+    check('† three cells, the tracker among them, as journeys and not as a channel', s.abs.length === 3 && s.abs.some((a) => a.label === 'Tracker journeys (not bookings)'), JSON.stringify(s.abs.map((a) => a.label)));
     check('no tile wears a tone', (await toned(page)).length === 0);
     await ctx.close();
   }
@@ -272,28 +270,26 @@ if (want('platforms')) {
     const { ctx, page, answer } = await open('arkiv', 'platforms/tiers');
     const s = await shape(page);
     const P = answer('/api/mix', (q) => q.by === 'product');
-    check('tiers: the four tiles as a band, premium share the hero', s.hero === 'Premium share' && s.glance === 4, JSON.stringify(s.labels));
-    const asked = await bars(page, '[data-panel="tiers-asked"]');
-    check('01: one bar per tier the riders asked for, from the product mix', asked.length === P.filter((r) => +r.n > 0).length, `${asked.length}`);
+    check('car types: five tiles as a band, premium trips the hero', s.hero === 'Premium trips' && s.glance === 5, JSON.stringify(s.labels));
+    const asked = await page.evaluate(() => document.querySelectorAll('[data-panel="tiers-asked"] tbody tr').length);
+    check('01: one row per car type the riders asked for, from the product mix', asked === P.filter((r) => +r.n > 0).length, `${asked}`);
     /* The bars name the job token --mk-fill (the lead's ruling, main 9a96fe8:
        default bars are asked for by job); under Arkiv it resolves to ink. So
        compare the PAINTED colour to ink's, not the token's spelling. */
-    const ink = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /Gap to the best car/.test(x.querySelector('h3')?.textContent || ''));
+    const ink = await page.evaluate(() => { const p = document.querySelector('[data-panel="tiers-spread"]');
       const probe = document.createElement('i'); probe.style.color = 'var(--ink)'; document.body.append(probe);
       const want = getComputedStyle(probe).color; probe.remove();
-      return { want, got: p ? [...p.querySelectorAll('.hb .fill')].map((f) => getComputedStyle(f).backgroundColor) : [] }; });
-    check('the gap bars are ink — a shortfall against a peer is not a channel colour', ink.got.length === 0 || ink.got.every((b) => b === ink.want), JSON.stringify(ink));
+      return { want, got: p ? [...p.querySelectorAll('.hb .fill')].map((f) => getComputedStyle(f).backgroundColor) : null }; });
+    check('the spread bars are ink — a spread within a model is not a channel colour', ink.got && ink.got.every((b) => b === ink.want), JSON.stringify(ink));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     await ctx.close();
   }
   {
-    const { ctx, page, answer } = await open('arkiv', 'platforms/funnel');
+    const { ctx, page } = await open('arkiv', 'platforms/funnel');
     const s = await shape(page);
-    const K = answer('/api/kpis');
-    check('funnel: the five tiles as a band, untoned, none a bare dash', s.glance === 5 && (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.labels));
-    const down = await bars(page, '[data-panel="funnel-down"]');
-    const n = [K.cancelled_by_rider, K.declined_offers, K.cancelled_by_driver, K.cancelled_unsaid].filter((x) => x != null).length;
-    check('01: what any channel says about work turned down, each bar naming who files it', down.length === n && down.every(([k]) => / · /.test(k)), JSON.stringify(down));
+    check('offers: the five tiles as a band, untoned, none a bare dash', s.glance === 5 && (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.labels));
+    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="funnel-channels"] tbody tr')].map((r) => r.cells[0].textContent.trim()));
+    check('01: a row per channel of the fleet, whether or not it files an offer', JSON.stringify(rows) === JSON.stringify(['Uber', 'Bolt', 'Hotel', 'Yango']), JSON.stringify(rows));
     await ctx.close();
   }
   for (const tab of ['platforms', 'platforms/tiers', 'platforms/funnel']) {

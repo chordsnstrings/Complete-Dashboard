@@ -246,7 +246,7 @@ export const RULES = {
     }
     const cancel = num(k.cancel_pct);
     if (cancel != null && cancel >= 15) {
-      acts.push(act(`${F(cancel, 1)}% of bookings did not complete — the acceptance funnel says whose failure each was`, ctx.href('platforms')));
+      acts.push(act(`${F(cancel, 1)}% of bookings did not complete — Platforms says how each one ended`, ctx.href('platforms')));
     }
     return { text,
       basis: `Basis: every booking taken, cancelled ones included — ${scopeWords(ctx)}.${ch != null && prev ? ' The change is against the same number of days just before.' : ''}`,
