@@ -214,7 +214,7 @@ export async function renderOnlineHours(root, param) {
   /* ── what is not in it ────────────────────────────────────────────────── */
   const absenceOf = (d) => {
     const anyLive = d.hours.some((h) => h.live_h > 0);
-    const sameDay = d.timeline_to && String(new Date(Date.parse(d.timeline_to) + 4 * 3600e3).toISOString()).slice(0, 10) === day;
+    const sameDay = d.timeline_to && dubaiDay(new Date(d.timeline_to)) === day;
     absHost.innerHTML = '';
     absenceBand(absHost, [
       { label: 'Confirmed up to', fig: d.timeline_to ? (sameDay ? timeStr(d.timeline_to) : `${dayStr(d.timeline_to)}, ${timeStr(d.timeline_to)}`) : null, none: 'Not yet run',
@@ -254,7 +254,7 @@ export async function renderOnlineHours(root, param) {
     rangeHost.innerHTML = '';
     const max = Math.max(1, ...r.days.flatMap((x) => x.drivers || [0]));
     /* A day not finished is confirmed to a time, and its figures stop there. */
-    const recDay = r.recorded_to ? new Date(Date.parse(r.recorded_to) + 4 * 3600e3).toISOString().slice(0, 10) : null;
+    const recDay = r.recorded_to ? dubaiDay(new Date(r.recorded_to)) : null;
     const upTo = (x) => (x.day === recDay ? `confirmed to ${timeStr(r.recorded_to)}` : 'not finished');
     const whole = r.days.filter((x) => x.drivers && x.complete);
     const week = whole.slice(-7);
