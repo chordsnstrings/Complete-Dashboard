@@ -3885,7 +3885,7 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .lv-f select{width:100%;min-height:40px;text-align:left}
 .lv-l{font-size:var(--t5);color:var(--grey-strong)}
 .stack .lv-strip svg,.panel .lv-strip svg{display:block;width:100%;height:32px}
-.lv-range{width:100%;height:32px;margin:0;accent-color:var(--ink)}
+.lv-range{background:transparent;width:100%;height:32px;margin:0;accent-color:var(--ink)}
 .lv-say{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .lv-say .btn{min-height:40px;min-width:88px}
 .lv-now{margin:0;font-size:var(--t7);flex:1 1 220px;min-height:1.5em}

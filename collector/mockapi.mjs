@@ -182,7 +182,7 @@ app.get('/api/fleet/roster', (req, r) => r.json({
    looking for is simply not in the menu. */
 app.get('/api/map/days', (_, r) => {
   const rows = plates.map((p, i) => ({
-    day: '2026-08-21', plate: p, fixes: 40 - i, driver_name: drivers[i], fleet_id: 'ecosine',
+    day: '2026-08-21', plate: p, fixes: 44 - i, driver_name: drivers[i], fleet_id: 'ecosine',
     first_fix: '2026-08-21T02:10:00Z', last_fix: '2026-08-21T19:40:00Z',
     max_speed: 90 - i * 3, speed_excluded: i === 0 ? 1 : 0, occupied_fixes: 20 - i,
     // The id, so the day list can open the person rather than only name them.

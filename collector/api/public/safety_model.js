@@ -49,6 +49,9 @@ export function safetyOf({ byType = [], byVeh = {}, byDrv = {}, fleet = {}, limi
     /* One type that is most of everything points at the box's own threshold
        before it points at the driving. */
     caution: top && drivingN && top.n / drivingN > 0.5 ? top.type : null,
+    /* The two phrases the line above the page needs, so that line's file does
+       not load this one on every page's first screen. */
+    topMakes: top ? typeMakes(top.type) : null, topSaid: top ? typeSaid(top.type) : null,
     rate: N(fleet.alerts_per_100km), rateWhy: fleet.alerts_per_100km_absent || null, km,
     perType: (x) => (km ? (x * 100) / km : null),
     /* "118 of 61 tracked cars" would be two lists: a car retired since the

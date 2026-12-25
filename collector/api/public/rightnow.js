@@ -159,7 +159,7 @@ function carsTable(host, cars) {
        named stays unnamed, with the reason, rather than borrow a neighbor. */
     { label: 'Area', key: '_area', sortValue: (c) => c.position?.place?.area || '', render: (c) => (!c.position ? none('\u2014', noPlaceWhy(c)) : c.position.place?.area ? esc(c.position.place.area)
       : none('not named', 'no trip in the fleet\u2019s history has named this half-kilometre cell')) },
-    { label: 'Passenger', key: 'seat', sortValue: (c) => (c.seat == null ? -1 : +c.seat), render: (c) => (c.seat == null ? none('not read', `this report carries no reading from ${SEAT}`)
+    { label: 'Passenger on board', key: 'seat', sortValue: (c) => (c.seat == null ? -1 : +c.seat), render: (c) => (c.seat == null ? none('not read', `this report carries no reading from ${SEAT}`)
       : `<span title="${esc(`${sourceLabel(c.source)}${c.seatCount != null ? `: ${c.seatCount}` : ''}`)}">${c.seat ? '<b>Yes</b>' : 'No'}</span>`) },
     /* When WE last asked, beside when the tracker last saw it. An old position
        with a recent check means the feed still lists the car and says nothing

@@ -100,7 +100,7 @@ export function countsOf(cars) {
   const seats = cars.filter((c) => c.fresh && c.seat != null);
   const withTracker = cars.filter((c) => c.tracker);
   const u = cars.filter((c) => c.uberFresh);
-  return {
+  const k = {
     cars: cars.length, tracked: withTracker.length, noTracker: cars.length - withTracker.length,
     reporting: n((c) => c.fresh), stale: n((c) => c.state === 'stale'), silent: n((c) => c.state === 'silent'),
     behind: n((c) => c.state === 'stale' || c.state === 'silent'),
@@ -116,6 +116,11 @@ export function countsOf(cars) {
         .concat([...new Set(u.map((c) => c.uberWord))].filter((w) => w && !Object.values(UBER_STATUS).includes(w)).map((w) => ({ label: w, n: u.filter((c) => c.uberWord === w).length }))),
       old: n((c) => c.uber && !c.uberFresh) },
   };
+  /* The sentence travels with its counts: the line above the page
+     (answers.js, which the first screen loads) reads it from here and does not
+     load this file to make it again. */
+  k.say = lede(k);
+  return k;
 }
 
 /** One row a feed, and their total: how old what it says is. */
@@ -138,7 +143,7 @@ export function feedsDown(cars) {
     if (!of.every((c) => c.state === 'silent')) return null;
     const newest = of.reduce((a, c) => (c.age < a.age ? c : a), of[0]);
     const checks = of.map((c) => c.checked).filter((x) => x != null);
-    return { source, n: of.length, age: newest.age, at: newest.tracker?.at || null, checked: checks.length ? Math.min(...checks) : null };
+    return { source, n: of.length, age: newest.age, ageSaid: ageText(newest.age), at: newest.tracker?.at || null, checked: checks.length ? Math.min(...checks) : null };
   }).filter(Boolean);
 }
 /** What to do about a silent feed, from which side stopped: ours or theirs. */

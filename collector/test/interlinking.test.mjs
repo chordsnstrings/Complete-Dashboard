@@ -48,7 +48,10 @@ for (const f of UI) {
        both come out openable. driverLink() (money_parts.js) links by a
        person's number, for the pages that list people and not accounts. */
     const linked = /entity\(|driverLink\(|custody\(|custodyAsOf\(|href\(\s*'(driver|vehicle|property|segment|slot|day)'/.test(rest);
-    if (linked) continue;
+    /* …or by a helper of the same file, when that helper's own line builds the
+       link (accidents.js driverHtml: a link, or why there is no driver). */
+    const own = /render: \(\w+\) => (\w+)\(\w+\)/.exec(m[0])?.[1];
+    if (linked || (own && new RegExp(`const ${own} = [^\\n]*\\bentity\\(`).test(src))) continue;
     const line = src.slice(0, m.index).split('\n').length;
     findings.push(`api/public/${f}:${line}  "${label}" (key ${key})`);
   }

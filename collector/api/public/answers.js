@@ -67,8 +67,6 @@ import { fleetVerdict, revenueVerdict, shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { mountAnswer, ACTS_MAX } from './answerline.js';
 import { dayVsPlan, daysVsPlan } from './target.js';
-import { lede, ageText } from './live_model.js';
-import { typeSaid, typeMakes } from './safety_model.js';
 /* What this render's answers withheld from the reader (x-fm-withheld,
    gathered by data.js api()). answerline.js already loads access.js, so this
    adds no module to the page. */
@@ -760,17 +758,17 @@ export const RULES = {
   /* #live — "Where is every car, and which ones have gone quiet?"
      data: { k: live_model.js countsOf(), down: feedsDown() } — or { err } when
      the call failed, worded as the page words it. The sentence is the model's
-     own (lede), so the line above the page and the figures in it are one
+     own (k.say), so the line above the page and the figures in it are one
      count: they read 26 and 27 cars moving until 2026-12-25. */
   live({ k, down = [], err = null } = {}, ctx) {
     if (err || !k) return absent(failed('The live feed', err));
     if (!k.cars) return absent('No feed reports any car right now.');
     const quiet = Math.max(0, k.silent - down.reduce((s, f) => s + f.n, 0));
-    const acts = down.map((f) => act(`${sourceLabel(f.source)} sent nothing from any of its ${C(f.n, 'car')} for ${ageText(f.age)}: ${f.checked != null && f.checked < 120 ? 'ask the provider' : 'check the connection'}, not the cars`, ctx.href('sources')));
+    const acts = down.map((f) => act(`${sourceLabel(f.source)} sent nothing from any of its ${C(f.n, 'car')} for ${f.ageSaid}: ${f.checked != null && f.checked < 120 ? 'ask the provider' : 'check the connection'}, not the cars`, ctx.href('sources')));
     if (quiet) acts.push(act(`${C(quiet, 'car')} whose tracker has been silent for over a day: ring the drivers`, ctx.href('feeds')));
     if (k.stale) acts.push(act(`${C(k.stale, 'car')} with a position over 30 minutes old`, ctx.href('live'), 'live-cars'));
     if (k.noTracker) acts.push(act(`${C(k.noTracker, 'car')} with Uber\u2019s status only and no tracker, so no place on the map`, ctx.href('feeds')));
-    return { text: lede(k),
+    return { text: k.say,
       basis: 'Basis: each car\u2019s own tracker, FMS or CABMAN. Moving means above 3 km/h in a report under 30 minutes old.',
       acts, none: 'Nothing to act on: every tracker reported in the last 30 minutes.' };
   },
@@ -781,13 +779,13 @@ export const RULES = {
     if (err || !S) return absent(failed('The driving alerts', err));
     if (!S.drivingN) return absent('No driving alert is on record in these dates.');
     const above = S.rated.length ? ` ${S.coach.length ? `${C(S.coach.length, 'rated driver')} ${S.coach.length === 1 ? 'runs' : 'run'} above ${F(S.coachAt)}` : `No rated driver runs above ${F(S.coachAt)}`}` : '';
-const makes = S.top ? typeMakes(S.top.type) : '';
+    const makes = S.topMakes || '';
     const top = S.top ? `${above ? ', and ' : ' '}${above ? makes : cap1(makes)} ${Math.round(S.topShare)}% of all alerts` : '';
     const text = S.rate != null ? `The fleet raised ${F(S.rate, 1)} driving alerts per 100 km ${winPhrase(ctx.win)}.${above}${top}.`
       : `The fleet raised ${F(S.drivingN)} driving alerts ${winPhrase(ctx.win)}, and no rate can be given: ${S.rateWhy || 'the alert feed covered no day'}.`;
     const acts = [];
     if (S.coach.length) acts.push(act(`Coach the ${C(S.coach.length, 'driver')} above ${F(S.coachAt)} alerts per 100 km`, ctx.href('safety'), 'saf-coach'));
-    if (S.caution) acts.push(act(`Ask FMS where it sets the line for ${typeSaid(S.caution)}: ${Math.round(S.topShare)}% of all alerts`, ctx.href('safety', 'events')));
+    if (S.caution) acts.push(act(`Ask FMS where it sets the line for ${S.topSaid}: ${Math.round(S.topShare)}% of all alerts`, ctx.href('safety', 'events')));
     if (S.nobodyN) acts.push(act(`${C(S.nobodyN, 'alert')} ${S.nobodyN === 1 ? 'has' : 'have'} no driver on record: see which cars, and write down who had them`, ctx.href('safety', 'vehicles')));
     return { text, basis: `Basis: driving alerts per 100 booked km, in cars the alert feed watched, on days it covered (${ctx.fleet ? `${sourceLabel(ctx.fleet)} only` : 'both fleets'}). Tracker faults are not in it.`,
       acts, none: 'Nothing to act on: no rated driver is above the line, and every alert has a driver.' };
