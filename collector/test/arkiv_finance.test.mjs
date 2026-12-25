@@ -80,7 +80,7 @@ if (want('finance')) {
     check('01 holds the Net Revenue line at the same figure, and Gross Profit with its value or its reason',
       nr?.[1] === aed(I.net_revenue) && (I.gross_profit?.value == null ? gp?.[1] === '—' && /not measured/.test(gp?.[2] || '') : gp?.[1] === aed(I.gross_profit.value)), JSON.stringify([nr, gp]));
     const bank = await rowOf(page, 'fin-cash', 'Bank statement');
-    check('02 says no bank statement is read', bank?.[1] === '—' && /not read by FleetMirror/.test(bank?.[2] || ''), JSON.stringify(bank));
+    check('02 says no bank statement is read', bank?.[1] === '—' && /not read on this page/.test(bank?.[2] || ''), JSON.stringify(bank));
     const places = await Promise.all((W?.places || []).map(async (p) => [p, await rowOf(page, 'fin-cash', p.label)]));
     const ex = (v) => (v == null ? null : aed(v));
     check('…and every place of Where the money is, at that answer’s figures', places.length === 6
@@ -295,7 +295,7 @@ if (want('reconcile')) {
     check('the statement goes from fares to Expected Payout to the variance', num(L('Expected payout')[1]) === last.expected_payout && num(L('Payout variance')[1]) === last.delta, JSON.stringify(st));
     const items = ['Refunds and adjustments Uber paid back', 'VAT on Uber’s fee', 'Not explained'].map((l) => num(L(l)[1]));
     check('…and what the variance is made of adds up to it', Math.abs(items.reduce((a, b) => a + b, 0) - last.delta) < 0.01, JSON.stringify(items));
-    check('…and it says no bank statement is read', L('Bank statement')[1] === '—' && /not read by FleetMirror/.test(L('Bank statement')[2]), JSON.stringify(L('Bank statement')));
+    check('…and it says no bank statement is read', L('Bank statement')[1] === '—' && /not read on this page/.test(L('Bank statement')[2]), JSON.stringify(L('Bank statement')));
     const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-pair"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
     const both = D.rows.filter((r) => r.bank_covered != null && r.expected_covered != null);
     check('the chart draws only months with both sides, and hatches those that cannot be checked', marks.length === both.length && marks.every((f, i) => /^url\(/.test(f) === !comparable(both[i])), JSON.stringify([marks.length, both.length]));

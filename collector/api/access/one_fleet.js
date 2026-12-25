@@ -128,6 +128,11 @@ const WHY = {
      cost book works by are one set. */
   month: 'A month is closed or reopened for the whole company, both fleets together, and the approval limit is one figure '
     + 'for both. Somebody whose access covers every fleet does this.' + ASK,
+  /* api/supplier_book.js, overheads.js, bank_book.js, month_close.js: one
+     supplier bills both fleets, one bank account can hold both fleets' money,
+     and a month has one Operating Profit. */
+  company: 'This is the company\'s own money: suppliers, office costs, the bank and the month close are kept for both '
+    + 'fleets together. Somebody whose access covers every fleet can open it.' + ASK,
   day: 'This page reads one Dubai day of both fleets\' records together; filtering every part of it '
     + 'by fleet is not built for this page yet.' + ASK,
   compare: 'This compares the drivers or cars you choose across their whole records in both fleets; '
@@ -194,6 +199,13 @@ const BY_ROUTE = {
   watch: ['POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
   month: ['POST /api/costs/month/close', 'POST /api/costs/month/reopen', 'POST /api/costs/setting'],
+  company: [
+    'GET /api/costs/suppliers', 'GET /api/costs/supplier', 'POST /api/costs/payment', 'POST /api/costs/payment/approve',
+    'POST /api/costs/payment/undo', 'POST /api/costs/bill/due', 'POST /api/costs/supplier/terms', 'POST /api/costs/supplier/statement',
+    'GET /api/costs/overheads', 'POST /api/costs/overhead', 'POST /api/costs/overhead/end', 'POST /api/costs/overhead/bill',
+    'GET /api/costs/bank', 'GET /api/costs/bank/line', 'POST /api/costs/bank/account', 'POST /api/costs/bank/statement',
+    'POST /api/costs/bank/statement/withdraw', 'POST /api/costs/bank/match', 'POST /api/costs/bank/unmatch', 'GET /api/costs/month',
+    'POST /api/costs/month/ask', 'POST /api/costs/month/leave', 'GET /api/export/accountant.xlsx'],
   day: ['GET /api/day', 'GET /api/slot', 'GET /api/online-time'],
   trip: ['GET /api/trip'],
   segment: ['GET /api/segment'],

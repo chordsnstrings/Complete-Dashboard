@@ -1705,6 +1705,8 @@ async function payouts(deck, ctx) {
     : r.calculated_absent === 'uber_period_not_derived' ? 'the week this payout covers is not known' : 'Uber’s payout report is not held for that week');
   let statement = null;
   if (last) {
+    const mine = list.find((r) => r.platform === last.platform && r.fleet_id === last.fleet_id && String(r.paid_on).slice(0, 10) === String(last.paid_on).slice(0, 10) && Math.abs(Math.abs(n(r.amount)) - Math.abs(n(last.wire))) < 0.005);
+    if (mine?.bank?.has) last.bank_line = `The bank has it, on ${dayStr(mine.bank.on)}.`;
     const delta = n(last.delta);
     const matched = delta != null;
     /* TWO DECIMALS ON EVERY FIGURE IN THIS COMPARISON, exactly as the desktop
@@ -1720,7 +1722,7 @@ async function payouts(deck, ctx) {
           ? `Uber’s payout report for the week it settles says ${money(n(last.calculated), 'AED', 2)}, `
             + `a variance of ${delta >= 0 ? '+' : '−'}${money(Math.abs(delta), 'AED', 2)}`
             + (last.delta_pct != null ? ` (${last.delta_pct >= 0 ? '+' : '−'}${Math.abs(last.delta_pct)}%)` : '')
-            + '. The bank statement is not read.'
+            + `. ${last.bank_line || (d.bank_statements ? 'No bank line is matched to it.' : 'No bank statement is loaded.')}`
           /* NEVER "no difference" and never a zero: the reason travels from the
              route, which is the one place the three absences are told apart. */
           : `It cannot be checked: ${whyNot(last)}.`),
@@ -1750,14 +1752,14 @@ async function payouts(deck, ctx) {
      so reads as a register that stops at twenty-five. */
   {
     const c = card('Every transfer, newest first',
-      'One row per payout a platform reports, on the date it reports. The bank statement is not read.');
+      d.bank_statements ? 'One row per payout a platform reports, on the date it reports. “The bank has it” is said only for a matched bank line.' : 'One row per payout a platform reports, on the date it reports. No bank statement is loaded.');
     const SHOWN = 25;
     const wires = rows(c.body, list.slice(0, SHOWN).map((r) => row({
       title: dayStr(r.paid_on),
       sub: `${sourceLabel(r.platform)} · ${sourceLabel(r.fleet_id) || r.fleet_id}`
         + (r.period_start && r.period_end
           ? ` · settles ${dayStr(r.period_start)}–${dayStr(r.period_end)}`
-          : ' · no period stated'),
+          : ' · no period stated') + (r.bank?.has ? ' · the bank has it' : ''),
       value: money(n(r.amount)),
     })));
     list.slice(0, SHOWN).forEach((r, i) => rowMark(wires.children[i], r.platform));

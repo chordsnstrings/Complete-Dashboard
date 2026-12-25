@@ -15,7 +15,7 @@
    leave a day with no measurement, and neither is a nought. */
 import { el, esc, panel, loading, tableFrom, note, sourceLabel, money, countOf, dateStr, pill, foldChildren, absenceBand, pageFoot } from './ui.js';
 import { qChan, currentGen, alive, href } from './data.js';
-import { T, DEF } from './terms.js';
+import { T, NO_BANK_FEED } from './terms.js';
 import { weekdayOf, absent, signedMoney, signedPct, periodRange, REPORT_COL } from './payouts.js';
 
 export const MAX_ASK = 5;      // must equal MAX_DAYS in api/payout_routes.js
@@ -40,7 +40,7 @@ export async function renderPayoutAsk(root) {
   askSection(host, rec, gen);
   const abs = el('div');
   root.append(abs);
-  absenceBand(abs, [{ label: T.BANK_STATEMENT, none: 'Not read', why: DEF[T.BANK_STATEMENT] }]);
+  absenceBand(abs, [{ label: T.BANK_STATEMENT, none: 'Not read', why: `${NO_BANK_FEED[0].toUpperCase()}${NO_BANK_FEED.slice(1)}.` }]);
   pageFoot({ basis: 'Asked live, one day at a time. Uber’s answer is stored; nothing here is typed by a person.', colophon: ['The whole record'] }, root);
 }
 
