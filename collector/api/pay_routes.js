@@ -55,7 +55,7 @@ export function shownPay(res, { whole = false } = {}) {
   return {
     category: res.category, subcategory: res.subcategory, trips: res.trips, days_worked: res.days_worked,
     base: A(res.base), pct: res.pct, step: res.step, share: A(res.share), salary: A(res.salary), tips: A(res.tips), pay: A(res.pay), transfer: A(res.transfer),
-    take_off: res.take_off ? { tolls: A(res.take_off.tolls), advance: A(res.take_off.advance), deductions: A(res.take_off.deductions.reduce((a, d) => a + d.take, 0)), total: A(res.take_off.total) } : null,
+    take_off: res.take_off ? { tolls: A(res.take_off.tolls), advance: A(res.take_off.advance), deductions: A(res.take_off.deductions.reduce((a, d) => a + d.take, 0)), total: A(res.take_off.total) } : null, given_back: A(res.given_back || 0),
     tolls: res.tolls ? { known: res.tolls.known, why: res.tolls.why || null, cost: A(res.tolls.cost ?? null), refund: A(res.tolls.refund), charged: A(res.tolls.charged ?? null), kept: A(res.tolls.carry_out ?? null), waiting: res.tolls.waiting || 0 } : null,
     next: res.next ? { pct: res.next.pct, at: A(res.next.at), more: A(res.next.more), trips: res.next.trips, worth: A(res.next.worth) } : null,
     safety: res.safety ? { above: A(res.safety.above), usual_charge: A(res.safety.usual_charge), safe: res.safety.safe, drop: A(res.safety.drop), pct_after: res.safety.pct_after } : null,

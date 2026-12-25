@@ -85,7 +85,7 @@ check('every seeded type carries a note a human can read',
 const noProof = (await db.query(
   `SELECT code FROM ledger_type WHERE NOT needs_proof AND code NOT LIKE 'correction%' ORDER BY code`)).rows.map((r) => r.code);
 check('only the types that CANNOT have a receipt are exempt from one',
-  noProof.join(',') === 'cash_opening,commission,deduction_taken,deduction_waived,incentive,kept_from_pay,opening_balance,salary,salik,unbooked_fare_undo,writeoff',
+  noProof.join(',') === 'cash_opening,commission,deduction_given_back,deduction_taken,deduction_waived,given_back_in_pay,incentive,kept_from_pay,opening_balance,salary,salik,unbooked_fare_undo,writeoff',
   noProof.join(','));
 
 /* ── THE SIGN CONVENTION, ASSERTED OVER THE WHOLE REGISTRY ───────────────
@@ -103,9 +103,9 @@ check('only the types that CANNOT have a receipt are exempt from one',
    boot. A rule stated in prose and applied by hand eighteen times is a rule
    that will be wrong once. */
 const owed = ['cash_advance', 'salary_advance', 'charging_advance', 'opening_balance',
-  'cash_opening', 'salik', 'traffic_fine', 'damage', 'pay_out', 'unbooked_fare_undo', 'kept_from_pay'];
+  'cash_opening', 'salik', 'traffic_fine', 'damage', 'pay_out', 'unbooked_fare_undo', 'kept_from_pay', 'deduction_given_back'];
 const owing = ['repayment', 'writeoff', 'refund', 'cash_deposit', 'deduction_waived',
-  'salary', 'commission', 'incentive', 'reimbursement', 'unbooked_fare', 'deduction_taken'];
+  'salary', 'commission', 'incentive', 'reimbursement', 'unbooked_fare', 'deduction_taken', 'given_back_in_pay'];
 const dir = Object.fromEntries((await db.query(
   `SELECT code, direction FROM ledger_type`)).rows.map((r) => [r.code, r.direction]));
 check('every type that INCREASES what the driver owes is +1',

@@ -874,6 +874,10 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
            RETURNING id, to_char(entered_at, 'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at`,
         [id, type.code, type.direction, by, req.ip || null, `Corrects entry ${id} (${e.label || e.type_code}): ${why}`]);
         const after = await balance();
+        /* A pay run may have taken it already: his next run gives it back
+           (src/pay/facts.js backOf), and the person correcting it is told. */
+        const [took] = await tq(`SELECT coalesce(sum(k.amount), 0)::float AS a FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id
+            JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE k.ledger_entry_id = $1`, [id]);
         await tq(`INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, entry_id, person_id, payload)
            VALUES ($1,$2,$3,'accepted',$4,$5,$6,$7::jsonb)`,
         [by, req.ip || null, dryRun ? 'dry_run' : 'insert', dryRun ? 'previewed and rolled back' : null,
@@ -887,7 +891,8 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
           balances: { before, after },
           sentence: `${by} is correcting entry ${id}: ${String(e.label || e.type_code).toLowerCase()} of ${aedText(size)} for ${e.person_name}, `
             + `dated ${e.day}. Their ${e.book} book moves from ${aedText(before[e.book] || 0)} to ${aedText(after[e.book] || 0)}, `
-            + 'on that date and every date after it. Both entries stay on record.',
+            + 'on that date and every date after it. Both entries stay on record.'
+            + (Number(took.a) ? ` A pay run already took ${aedText(Number(took.a))} of it from his pay. His next pay run gives that back.` : ''),
         };
       }, { rollback: dryRun });
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });

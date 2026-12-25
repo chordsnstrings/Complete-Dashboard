@@ -465,11 +465,12 @@ async function salikLine(ctx) {
    Revenue already. The charge is the standing `salik` lines of the driver
    accounts, which the pay run writes on the last day of its month
    (api/pay_run_routes.js), so only whole months are lessened by it: ten days of
-   a month hold ten days of crossings and none of the charge. */
+   a month hold ten days of crossings and none of the charge. A line a person
+   typed on an account counts too, for the whole company: it names no fleet. */
 async function lessCharged(ctx, l) {
   const whole = ctx.slices.filter((s) => s.whole);
   if (l.value == null || !whole.length) return l;
-  const [c] = await ctx.q(`SELECT coalesce(sum(s.amount), 0)::float AS amount, count(*)::int AS n FROM driver_ledger_standing s
+  const [c] = await ctx.q(`SELECT coalesce(sum(s.amount), 0)::float AS amount, count(DISTINCT s.person_id)::int AS n FROM driver_ledger_standing s
         LEFT JOIN pay_run_person rp ON s.source_ref = 'pay_run:' || rp.run_id || ':' || rp.id
        WHERE s.type_code = 'salik' AND to_char(s.effective_on, 'YYYY-MM') = ANY($1::text[]) AND ($2::text IS NULL OR rp.fleet_id = $2)`, [whole.map((s) => s.month.slice(0, 7)), ctx.fleet]);
   if (!r2(c.amount)) return l;

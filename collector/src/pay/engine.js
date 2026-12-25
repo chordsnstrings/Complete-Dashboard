@@ -28,7 +28,8 @@
    TWO WORDS, USED THE SAME WAY ON EVERY PAGE.
      Driver pay    his share, or his basic salary, and his tips. What the
                    Income Statement counts.
-     To transfer   driver pay less what comes off it.
+     To transfer   driver pay less what comes off it, and plus what an earlier
+                   run took for a deduction that was undone since.
 
    NOTHING IS GUESSED. What is not known is a line that says "not in yet", and
    what stops a payslip is in `waits`, with whose job it is. */
@@ -58,7 +59,7 @@ export function shareOf(steps, base) {
 }
 
 /** Tolls for one driver and month: what the crossings cost, what the platforms
-    paid back, what was kept over from last month. Charged: the cost less those,
+    paid back, what was kept over from the months before. Charged: the cost less those,
     never below zero; what is over is kept for next month, never paid out. */
 export function tollsOf({ cost = 0, refund = 0, carry_in = 0 }) {
   const back = refund + carry_in;
@@ -126,7 +127,10 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   const line = (key, label, amount, state, note = null, extra = {}) => { const l = { key, label, amount, state, ...(note ? { note } : {}), ...extra }; lines.push(l); return l; };
   const wait = (code, text, whose) => waits.push({ code, text, whose });
   const over = f.over === true;
-  const out = { plan, lines, waits, base: null, pct: null, step: null, share: null, salary: null, tips: null, pay: null, tolls: null, take_off: null, transfer: null, breaches: [], next: null, safety: null };
+  const out = { plan, lines, waits, base: null, pct: null, step: null, share: null, salary: null, tips: null, pay: null, tolls: null, take_off: null, given_back: 0, transfer: null, breaches: [], next: null, safety: null };
+  /* A month before the first one paid by the rules: worked out beside what
+     payroll pays, approved by nobody, so nothing of it is kept for later. */
+  const trial = !!rules?.first_paid_month && month < rules.first_paid_month;
   const net = f.net;
   const absent = (f.unmeasured || [])[0] || null;
   const netState = !over || f.no_fare ? 'estimate' : 'final';
@@ -137,6 +141,9 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
     return out;
   }
   if (f.changed_on) wait('plan_changed', `His plan changed on ${f.changed_on}, inside the month. The app does not split a month between two plans`, 'Finance');
+  /* Two records of one man, each on a step of its own, pay him less than one.
+     No name in it: a wait is counted by its words in the company's totals. */
+  if (f.other_records) wait('two_records', 'He has a second record that was ruled the same person, and each half of his month would be paid on its own step', 'Whoever looks after this app: the two records have to be joined');
   if (plan === 'investor') {
     line('net_revenue', 'Net Revenue he keeps', absent ? null : net?.net ?? 0, absent ? 'missing' : netState, absent);
     line('fee', 'His fixed amount for the month', f.investor_fee ?? null, f.investor_fee == null ? 'missing' : 'final', f.investor_fee == null ? 'No monthly amount has been typed for him on Category' : null);
@@ -145,9 +152,18 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   }
 
   if (plan === 'hotel') {
-    const basic = f.salary ?? (rules.hotel?.basic_salary == null ? null : toFils(rules.hotel.basic_salary));
-    line('salary', 'Basic salary for the month', basic, basic == null ? 'missing' : 'final', basic == null ? 'No basic salary has been typed for him or for the hotel plan' : null);
+    const whole = f.salary ?? (rules.hotel?.basic_salary == null ? null : toFils(rules.hotel.basic_salary));
+    /* A PART MONTH IS NOT A WHOLE SALARY. A man on the hotel plan from the 20th
+       was given the salary of the whole month, marked final, with nothing to
+       stop it: only the company plan asked the question. It is the owner's
+       question for both, and until he answers it nobody it touches is paid. */
+    const e = f.employed;
+    const basic = whole != null && e && rules.part_month === 'calendar_days' ? Math.round((whole * e.days) / e.of) : whole;
+    const some = e ? `He was with us ${e.days} of ${e.of} days` : null;
+    line('salary', 'Basic salary for the month', basic, basic == null ? 'missing' : e && rules.part_month === 'not_decided' ? 'estimate' : 'final',
+      basic == null ? 'No basic salary has been typed for him or for the hotel plan' : !e ? null : rules.part_month === 'calendar_days' ? `${some}, so ${e.days} of ${e.of} parts of ${aed(whole)}` : `${some}. This is the salary of a whole month`);
     if (basic == null) wait('no_salary', 'His basic salary has not been typed', 'Finance, on Pay rules');
+    if (e && rules.part_month === 'not_decided') wait('part_month', `${some}, and nobody has decided what a basic salary is for a part month`, 'The owner, on Pay rules');
     out.salary = basic;
   } else {
     /* ── the base ── */
@@ -169,10 +185,12 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
     /* Credit is counted in dirhams, so when it comes off as it is put in, the
        sessions come off at what PowerDrive took from the wallet, or one of the
        two would be counted in a different price. */
-    const charging = topped && f.wallet && !f.wallet.fleet_wallet ? f.charging_cost || 0 : Math.round(kwh * rules.charging_per_kwh * 100);
+    const atCost = topped && f.wallet && !f.wallet.fleet_wallet;
+    const charging = atCost ? f.charging_cost || 0 : Math.round(kwh * rules.charging_per_kwh * 100);
+    const kwhWords = `${kwh.toLocaleString('en-US', { maximumFractionDigits: 1 })} kWh`;
     line('charging', 'Less charging', -charging, f.charging_known === false ? 'missing' : over ? 'final' : 'estimate',
-      f.charging_known === false ? 'No PowerDrive wallet is matched to him, so his charging is not known' : kwh ? `${kwh.toLocaleString('en-US', { maximumFractionDigits: 1 })} kWh at AED ${rules.charging_per_kwh}` : 'No charge in this month');
-    if (f.charging_known === false && f.should_charge) wait('no_wallet', `He worked ${cnt(f.days_worked, 'day')} and no charging is matched to him, so his base is too high`, 'Operations, on Charging');
+      f.charging_known === false ? 'No PowerDrive wallet is matched to him, so his charging is not known' : kwh ? (atCost ? `${kwhWords}, at what PowerDrive took from his wallet` : `${kwhWords} at AED ${rules.charging_per_kwh}`) : 'No charge in this month');
+    if (f.charging_known === false && f.should_charge) wait('no_wallet', `He worked ${cnt(f.days_electric ?? f.days_worked, 'day')} in an electric car and no charging is matched to him, so his base is too high`, 'Operations, on Charging');
     let credit = 0;
     if (topped) {
       if (f.wallet?.fleet_wallet) line('credit', 'Less credit not used yet', 0, 'final', 'He charges against the company\u2019s limit, so he has no credit of his own');
@@ -215,7 +233,7 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   } else {
     out.tolls = { known: true, ...tollsOf(t), crossings: t.crossings || 0, waiting: t.waiting || 0 };
     charged = out.tolls.charged;
-    line('tolls', 'Less tolls not refunded', -charged, over ? 'final' : 'estimate', `Cost ${f2(out.tolls.cost)}, refunded ${f2(out.tolls.refund)}${out.tolls.carry_in ? `, kept over from last month ${f2(out.tolls.carry_in)}` : ''}${out.tolls.carry_out ? `. ${aed(out.tolls.carry_out)} is kept for next month` : ''}`);
+    line('tolls', 'Less tolls not refunded', -charged, over ? 'final' : 'estimate', `Cost ${f2(out.tolls.cost)}, refunded ${f2(out.tolls.refund)}${out.tolls.carry_in ? `, kept over from an earlier month ${f2(out.tolls.carry_in)}` : ''}${out.tolls.carry_out ? `. ${aed(out.tolls.carry_out)} ${trial ? 'more was refunded than spent. In a trial month nothing is kept' : 'is kept for next month'}` : ''}`);
     if (over && out.tolls.waiting) wait('doubtful_tolls', `${cnt(out.tolls.waiting, 'crossing')} may be his and nobody has said yet`, 'Finance, on Salik');
   }
   if (f.typed_tolls != null && plan !== 'hotel') wait('typed_tolls', `A Salik deduction of ${aed(f.typed_tolls)} was typed on his account for this month by hand, and the statement\u2019s tolls would come on top of it. Correct that line on his account, or let the company bear his crossings on Salik`, 'Finance');
@@ -230,7 +248,11 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   }
   if (out.pay != null) {
     out.breaches = overLimits(limits, { pay: out.pay, month, tolls: out.take_off.tolls, advance: out.take_off.advance, deductions: out.take_off.deductions });
-    out.transfer = out.pay - out.take_off.total;
+    /* What an earlier run took for a fine or damage that was undone since. It
+       is his money, so it goes back whole and no limit applies to it. */
+    out.given_back = f.given_back || 0; out.given_back_trips = f.given_back_trips || 0;
+    if (out.given_back) line('given_back', 'Plus taken before and undone since', out.given_back, 'final', 'An earlier pay run took it for a deduction that was corrected or waived after');
+    out.transfer = out.pay - out.take_off.total + out.given_back;
     line('transfer', 'To transfer', out.transfer, 'sum');
   }
   return out;

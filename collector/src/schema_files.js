@@ -527,4 +527,7 @@ export const SCHEMA_FILES = [
      each Salik crossing was, leave, and traffic fines
      (docs/COMPANY-SYSTEM-PLAN.md section 5). */
   'schema_v164.sql',
+  /* A month of no pay, and a deduction given back: what a pay run could not
+     write on a driver's account. */
+  'schema_v165.sql',
 ];

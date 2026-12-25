@@ -110,8 +110,8 @@ export async function advanceBook(q, netSplit, { today = dubaiToday(), person = 
     peopleOnBooks(q, { today }),
     q(`SELECT l.person_id::text AS person_id, count(*)::int AS entries, to_char(max(l.effective_on), 'YYYY-MM-DD') AS last_on,
               coalesce(sum(l.amount) FILTER (WHERE l.book = 'advance' AND l.direction > 0), 0)::float AS advances,
-              coalesce(sum(l.amount) FILTER (WHERE l.book = 'deduction' AND l.direction > 0), 0)::float AS deductions,
-              coalesce(sum(-l.amount) FILTER (WHERE l.type_code IN ('repayment', 'refund', 'deduction_taken')), 0)::float AS repayments,
+              coalesce(sum(l.amount) FILTER (WHERE l.book = 'deduction' AND l.direction > 0 AND l.type_code <> 'deduction_given_back'), 0)::float AS deductions,
+              coalesce(sum(-l.amount) FILTER (WHERE l.type_code IN ('repayment', 'refund', 'deduction_taken', 'deduction_given_back')), 0)::float AS repayments,
               coalesce(sum(-l.amount) FILTER (WHERE l.direction < 0 AND l.type_code NOT IN ('repayment', 'refund', 'deduction_taken')), 0)::float AS written_off,
               sum(l.amount)::float AS net_owed
          FROM driver_ledger l WHERE l.book IN ('advance', 'deduction') AND ${STANDING('l')} AND l.effective_on <= $1::date
