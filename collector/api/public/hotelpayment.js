@@ -47,21 +47,25 @@ export async function renderHotelPayment(root) {
     if (!alive(gen)) return;
     top.innerHTML = ''; done.body.innerHTML = '';
     if (r.failed) { top.append(note(`What is owed could not be read: ${r.failed}`, 'bad')); return; }
-    const b = pageBand(top, `As of ${dateStr(r.as_of)}`);
+    const b = pageBand(top, `As of ${dateStr(r.as_of || dubaiDay())}`);
     const figure = r.total == null ? null : money(r.total);
     verdict(b, { claim: figure ? `Hotels, companies and staff owe ${figure}` : 'Nothing is owed', figure, unit: 'owed today',
       meta: countOf(r.total_trips, 'booking'), sub: 'A payment recorded here takes its bookings off this balance.' });
     const g = (k) => (r.groups || []).find((x) => x.key === k) || {};
+    /* An answer that is not split by who owes it is said so. "AED 0.00, nothing
+       owed" stood under "owe AED 8,250.00" (the review of 2026-12-25). */
     pageTiles(b, [
-      ...KINDS.map(([k, label], i) => ({ label, value: money(g(k).balance || 0), hero: i === 0,
-        sub: g(k).oldest_on ? `oldest ride ${dateStr(g(k).oldest_on)}` : 'nothing owed' })),
+      ...KINDS.map(([k, label], i) => (!Array.isArray(r.groups) ? { label, hero: i === 0, na: 'the amount owed is not split by who owes it' }
+        : { label, value: money(g(k).balance || 0), hero: i === 0,
+          sub: g(k).oldest_on ? `oldest ride ${dateStr(g(k).oldest_on)}` : 'nothing owed' })),
       r.received?.payments ? { label: 'Payments recorded', value: money(r.received.total), sub: `last on ${dateStr(r.received.last_on)}` }
-        : { label: 'Payments recorded', na: 'no payment has been recorded yet' },
+        : { label: 'Payments recorded', na: r.received ? 'no payment has been recorded yet' : 'the payments already recorded are not in this answer' },
     ], figure);
     const to = formLink('settlement', 'See who owes it, and how old it is', 'receivables');
     if (to) top.append(formLine(to));
     const rows = r.received?.list || [];
-    if (!rows.length) done.body.append(note('No payment has been recorded yet. The form above records the first.'));
+    if (!r.received) done.body.append(note('The payments already recorded are not in this answer.'));
+    else if (!rows.length) done.body.append(note('No payment has been recorded yet. The form above records the first.'));
     else {
       done.body.append(tableFrom(rows, [
         { label: 'Paid on', key: 'paid_on', render: (x) => esc(dateStr(x.paid_on)) },

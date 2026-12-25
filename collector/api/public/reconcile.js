@@ -109,7 +109,10 @@ export function statusOf(r) {
    the band once added back two months the endpoint had left out and read
    AED 400,594 over a tile of 117,564 (production, 2026-09-05). What the rows
    are read for is WHY the rest cannot be checked, by statusOf above. */
-const REASON = { none: (n, u) => `${countOf(n, u)} with no Uber statement (Uber shows the last 192 days only)`, partial: (n, u) => `${countOf(n, u)} with part of one`,
+/* Two causes, counted apart (the review of 2026-12-25): 13 months read "no Uber
+   statement (Uber shows the last 192 days only)" when six of them were inside
+   those 192 days and simply not held. */
+const REASON = { old: (n, u) => `${countOf(n, u)} with no Uber statement (Uber shows the last 192 days only)`, none: (n, u) => `${countOf(n, u)} with no statement held`, partial: (n, u) => `${countOf(n, u)} with part of one`,
   open: (n, u) => `${countOf(n, u)} still open`, nopayout: (n, u) => `${countOf(n, u)} with no payout reported`,
   nopair: (n, u) => `${countOf(n, u)} with no driver-day on both sides`, future: (n, u) => `${countOf(n, u)} not happened yet` };
 export function headlineVerdict(d, month = null) {
@@ -123,7 +126,7 @@ export function headlineVerdict(d, month = null) {
   const accrued = Number(t.accrual_rows) || 0;
   const left = periods - comparable;
   const counts = {};
-  for (const r of rows) { const s = statusOf(r); if (!s.checked) counts[s.key] = (counts[s.key] || 0) + 1; }
+  for (const r of rows) { const s = statusOf(r); const k = s.key === 'none' && r.statement_partial ? 'old' : s.key; if (!s.checked) counts[k] = (counts[k] || 0) + 1; }
   const why = Object.keys(REASON).filter((k) => counts[k]).map((k) => REASON[k](counts[k], unit));
   const cmp = rows.filter((r) => statusOf(r).checked);
   const span = cmp.length ? (cmp.length === 1 ? labelOf(cmp[0], month) : `${labelOf(cmp[0], month)} to ${labelOf(cmp[cmp.length - 1], month)}`) : null;

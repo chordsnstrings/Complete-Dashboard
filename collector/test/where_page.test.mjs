@@ -113,7 +113,12 @@ console.log('\nthe page');
   await page.goto('about:blank'); await page.goto(`${base}/?ui=desktop#where?${W}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel="where-owed"] a[href^="#hotel-payment"]');
   await page.click('[data-panel="where-owed"] a[href^="#hotel-payment"]');
   await page.waitForFunction(() => /^#hotel-payment/.test(location.hash) && document.querySelector('#view form, #view input'), null, { timeout: 15000 });
-  const hp = await page.evaluate(() => document.querySelector('#view').innerText);
+  await page.waitForFunction(() => /Payments recorded/.test(document.querySelector('#view .kpis')?.innerText || ''), null, { timeout: 15000 });
+  const hp = await page.evaluate(() => document.querySelector('#view').innerText.replace(/\s+/g, ' '));
+  /* The practice answer carries no split. REVERSION (2026-12-25): `|| 0` alone
+     put back in hotelpayment.js reads "AED 0.00 nothing owed" and fails. */
+  const split = await page.evaluate(async () => { const j = await (await fetch('/api/settlement/receivables')).json(); return Array.isArray(j.groups); });
+  check('it never says nothing is owed beside an amount that is', split || !/nothing owed/.test(hp), hp.slice(0, 300));
   check('the hotel payment form opens there', /hotel/i.test(hp) && errors.length === 0, `${hp.slice(0, 200)} ${errors.join(' | ')}`);
   await ctx.close();
 }

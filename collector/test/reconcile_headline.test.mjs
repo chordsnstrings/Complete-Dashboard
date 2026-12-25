@@ -157,6 +157,10 @@ console.log('\nthe banner is the endpoint’s arithmetic, not its own');
   const left = ROWS.length - TOTALS.reconciled_rows;
   check('the months that cannot be checked are the rest of the months, counted once',
     v.left === left && v.sub.includes(`The other ${left} cannot be checked`), `${v.left} · ${v.sub}`);
+  /* Seen failing with both causes under `none` (2026-12-25): a month inside
+     Uber's reach with no statement held was explained by the 192 days. */
+  const two = headlineVerdict({ totals: {}, rows: [row('2025-10', { expected_payout: null, delta: null, statement_partial: true }), row('2026-08', { expected_payout: null, delta: null })] });
+  check('a month Uber no longer shows and a month simply not held are two reasons', /1 month with no Uber statement \(Uber shows the last 192 days only\), 1 month with no statement held/.test(two.sub), two.sub);
   check('…and the reasons add up to that count', Object.values(v.counts).reduce((a, n) => a + n, 0) === left, JSON.stringify(v.counts));
   check('…the two the endpoint left out among them', v.excluded === TOTALS.not_comparable_rows
     && (v.counts.partial || 0) + (v.counts.open || 0) >= TOTALS.not_comparable_rows, JSON.stringify([v.excluded, v.counts]));
