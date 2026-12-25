@@ -219,10 +219,12 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     })).sort((a, b) => METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method));
     const pricedAll = methods.reduce((a, m) => a + m.priced_trips, 0);
 
+    const faresIn = labelled.reduce((a, r) => a + (NUM(r.revenue) || 0), 0);
+
     res.json({
       methods,
       methods_total: { trips: labelled.reduce((a, r) => a + r.trips, 0), priced_trips: pricedAll,
-        revenue: pricedAll ? round(labelled.reduce((a, r) => a + (NUM(r.revenue) || 0), 0), 2) : null },
+        revenue: pricedAll ? round(faresIn, 2) : null },
       total_trips: total,
       unlabelled_trips: rows.filter((r) => !r.settlement_class).reduce((a, r) => a + r.trips, 0),
       unlabelled_platforms: [...new Set(rows.filter((r) => !r.settlement_class).map((r) => r.platform))],

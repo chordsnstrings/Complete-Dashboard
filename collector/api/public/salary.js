@@ -21,7 +21,7 @@
 import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
 import { api, currentGen, alive } from './data.js';
-import { submitEntry, aed, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
+import { submitEntry, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
 import { catText, catKey, CAT_KEY_LABEL } from './category.js';
 import { driverLink, formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
@@ -202,7 +202,7 @@ export async function renderSalary(root) {
     ui.clear();
     const no = out.map((o, k) => (o.error ? { name: rows[k].p.name, why: o.error } : null)).filter(Boolean);
     const ok = rows.filter((_, k) => !out[k].error);
-    ui.sentence(`${ok.length} of ${rows.length} salaries can be saved for ${monthName(ym)}: ${aed(ok.reduce((a, r) => a + r.v, 0)) || 'AED 0.00'}.`);
+    ui.sentence(`${ok.length} of ${rows.length} salaries can be saved for ${monthName(ym)}: ${money(ok.reduce((a, r) => a + r.v, 0))}.`);
     no.forEach((r) => ui.say(`${r.name}: ${r.why}`, 'bad'));
     ui.say('Nothing is saved yet.', 'ok');
     ui.commit.disabled = !ok.length;

@@ -20,7 +20,7 @@ import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdic
 import { fmt } from './charts.js';
 import { api, currentGen, alive } from './data.js';
 import { ceiling, daysSince } from './ledger_ak.js';
-import { submitEntry, aed, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
+import { submitEntry, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
 import { driverLink, heldText, formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
 import { T } from './terms.js';
@@ -79,7 +79,7 @@ export async function renderOpening(root) {
       { label: 'Driver', key: 'name', render: (p) => driverLink(p.person_id, p.name)
         + (p.same ? ` <span class="dim">same name as ${p.same} other ${plural(p.same, 'record', 'records')}</span>` : '') },
       { label: 'Last count', key: 'count', render: (p) => (counted(p)
-        ? `${esc(aed(p.owes.cash_basis.opening) || 'AED 0.00')} <span class="dim">${esc(dateStr(counted(p)))}</span>` : '<span class="dim">not counted</span>') },
+        ? `${esc(money(p.owes.cash_basis.opening))} <span class="dim">${esc(dateStr(counted(p)))}</span>` : '<span class="dim">not counted</span>') },
       { label: 'Cash held, last 30 days', key: 'held', num: true, render: (p) => esc(money(p.held)) },
       { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (p) => (p.limit == null ? '<span class="dim">no cash fare</span>'
         : `${esc(money(p.limit))}${p.owes.cash_taken_card == null && p.owes.cash_taken_card_absent_reason
