@@ -7,7 +7,7 @@
    answered. What is shared: who is recording, a field, the two buttons, and
    the table of what has been recorded. */
 import { el, esc, money, signedMoney, tableFrom, entity, dateStr, note, glance, notRepeated, secHead } from './ui.js';
-import { recorders, defaultRecorder, recorderLabel, aed } from './deposit_core.js';
+import { recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
 import { correctionMark } from './correct_entry.js';
 
 /** The band a page opens with: heading, then the tiles without the verdict's own figure. */

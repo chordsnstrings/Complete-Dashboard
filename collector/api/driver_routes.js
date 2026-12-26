@@ -18,7 +18,6 @@ import { cardNet, cardPartFor, dubaiToday, NET_FROM } from '../src/card_notes.js
    drifted into the same defect at once; see the module header for the
    measurement. */
 import { onlineSpansSql } from './online_span_sql.js';
-import { SPANS_SQL, STALE_AFTER_MIN } from './status_routes.js';
 import { seatOf } from './where_routes.js';
 import { REAL_FIX } from './telemetry_sql.js';
 import { routePieces, parkingSpots, wholeDays, TRACK_FIX_CAP } from './movement_track.js';
@@ -77,7 +76,7 @@ import { personNames } from './person_names.js';
 /* The links a roster proved rather than a person checked: two records, two
    channels, one phone number. Consulted AFTER the register, so a human's
    decision always wins — see api/identity_links.js. */
-import { identityLinks, linkedKey, linkedName, linkedIds, linkedByName } from './identity_links.js';
+import { identityLinks, linkedKey, linkedName, linkedIds } from './identity_links.js';
 import { canonAreaSql } from '../src/area_alias.js';
 
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();

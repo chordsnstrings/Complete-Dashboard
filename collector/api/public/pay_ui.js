@@ -13,7 +13,7 @@
    thing people act on. */
 import { el, esc, panel, note, money, signedMoney, tableFrom, verdict, glanceBand, loading, pageFoot, dayStr, fmt } from './ui.js';
 import { href } from './data.js';
-import { read, aed, asked, mustRead, plainDays } from './cost_ui.js';
+import { read, asked, mustRead, plainDays } from './cost_ui.js';
 
 /* The day of a Dubai time the server wrote as "2026-12-25 20:16". Handed to
    dayStr whole it was read as London time and shown as the 26th. */

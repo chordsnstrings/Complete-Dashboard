@@ -11,7 +11,7 @@
    end on a field census; the five sentences a manager needs were spread over
    nine panels. */
 import { hbars, barChart, fmt } from './charts.js';
-import { el, esc, panel, loading, tableFrom, foldRows, note, money, pct, dateStr, dtStr, dayStr, sourceLabel, countOf, plural,
+import { el, esc, panel, loading, tableFrom, foldRows, note, money, pct, dateStr, dtStr, dayStr, sourceLabel, countOf,
   verdict, pill, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, andList } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { api, href, currentGen, alive, MONTH_SHORT } from './data.js';

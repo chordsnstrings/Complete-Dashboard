@@ -2,19 +2,16 @@
 // Views live in this file; the per-driver detail pages live in driver.js, and
 // everything shared between them (panels, tables, modals, routing, fetching)
 // lives in ui.js and data.js so the two cannot drift apart.
-import { donut, hbars, fmt, empty } from './charts.js';
-import { CHANNEL_ORDER } from './tokens.js';
-import { $, el, esc, panel, loading, tableFrom, tabBar, note, entity,
-  dayStr, timeStr, hourStr, money, pct, custodyAsOf,
-  sourceLabel, sourceToken, plural, countOf,
-  verdict, foldRows, sourceLine, andList,
-  markTallTables, fitKpis, glance, absenceBand, pageFoot, clearPageFoot, swatch,
-  glanceBand, bandTiles, FEED_BRINGS } from './ui.js';
+import { fmt, empty } from './charts.js';
+import { $, el, esc, loading, note,
+  dayStr, timeStr, hourStr, money, pct,
+  sourceLabel, plural, countOf, sourceLine, andList,
+  markTallTables, fitKpis, pageFoot, clearPageFoot, swatch, FEED_BRINGS } from './ui.js';
 import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel,
-  applyWindow, MONTH_SHORT, resetRetention, retentionNow, rosterSentence, rosterRead } from './data.js';
+  applyWindow, MONTH_SHORT, resetRetention, retentionNow } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
    first screen under 20 modules and 1.3 MB, and the batch of 2026-11-12 had
@@ -53,8 +50,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard,
-  unlessWithheld, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
+  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the

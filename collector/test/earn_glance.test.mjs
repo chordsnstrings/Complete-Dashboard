@@ -227,13 +227,13 @@ console.log('\n6 · every tab that shows this driver’s money reads it here');
 {
   /* The browser half is test/driver_tabs_agree.test.mjs. This holds the
      wiring, so a tab that quietly went back to its own tiles fails here
-     first. REVERSION: import moneytiles.js in driver.js again. */
+     first. */
   const src = readFileSync(new URL('../api/public/driver.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const led = readFileSync(new URL('../api/public/driverledger.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const bodyOf = (n) => { const a = src.indexOf(`async function ${n}(`); return src.slice(a, src.indexOf('\nasync function ', a + 10)); };
   for (const n of ['tabOverview', 'tabEarnings']) check(`${n} draws driverMoney’s figures`, /readDriverMoney\(/.test(bodyOf(n)), n);
   check('the Money tab draws them too', /readDriverMoney\(/.test(led));
-  check('no tab builds the old tiles', !/moneytiles\.js/.test(src) && !/actualEarningsTile\(|bankDepositTile\(|faresTile\(/.test(src));
+  check('no tab builds a money tile of its own', !/moneytiles\.js|actualearnings\.js/.test(src));
   check('the "no money figure" banner counts the statement too', /statementCarriesMoney\(/.test(src));
 }
 

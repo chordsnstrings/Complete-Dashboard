@@ -21,7 +21,7 @@
       a zero-kilometre one. */
 import { dubaiDay, winDays } from './window.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
-import { custodyOverWindow, custodyCountOverWindow, peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
+import { peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
 import { spanGaps, lastWholeDay, dayAnswer } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';

@@ -46,7 +46,7 @@ import { SETTING_DEFS, envOnlyReason } from '../src/settings.js';
 /* The one definition of a cancellation and of who caused it — see
    api/cancellation_sql.js, which carries the measurements. */
 import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from './cancellation_sql.js';
-import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS, PERIODS,
+import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain,
   isPeriod, periodPartial } from './window.js';
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
 import { yearOnYear, sameChannels } from '../src/seasonal.js';
@@ -476,7 +476,7 @@ function logPlan(text, params, ms) {
    quote. The real fix for this class of bug is test/route_smoke.test.mjs,
    which executes every route rather than grepping for it. */
 import { moneyGrainSql } from './money_grain_sql.js';
-import { custodyOverWindow, custodyCountOverWindow, vehicleLatest, peopleCount, peopleCountStored, personKeyStored, NAMED, JOIN_TRIP, personFold, custodyRefs, custodyNames } from './custody_sql.js';
+import { vehicleLatest, peopleCountStored, personKeyStored, NAMED, JOIN_TRIP, personFold, custodyRefs, custodyNames } from './custody_sql.js';
 import { TELEMETRY_PLATES, LATEST_FIX, REAL_FIX, ROSTER_KEEP, NEWEST_TRACKER, NEWEST_POSITION, NEWEST_PLATFORM_STATUS,
   MAX_PLAUSIBLE_KMH } from './telemetry_sql.js';
 /* The tracker roster's read side (FIXLIST C18): which CABMAN plates the
@@ -488,8 +488,7 @@ import { spanGaps, lastWholeDay } from './coverage_gaps.js';
 /* The one place the alerts-per-distance rule lives. Every page that prints a
    safety rate reads it from here, so the fleet headline and the per-vehicle
    and per-driver tables cannot disagree about which days they measured. */
-import { alertCoverage, alertRate, alertRateReason, drivingCount, deviceCount,
-  DRIVING_EVENT_SQL, DEVICE_FAULT_SQL, WATCHED_PLATES_SQL } from './alert_coverage_sql.js';
+import { alertCoverage, alertRate, alertRateReason, drivingCount, deviceCount, DEVICE_FAULT_SQL, WATCHED_PLATES_SQL } from './alert_coverage_sql.js';
 import { makeWrap } from './wrap.js';
 /* Moved to api/wrap.js so the late-failure branch can be exercised by a test
    rather than reasoned about — see the comment there. */

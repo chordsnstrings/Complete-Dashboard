@@ -26,7 +26,7 @@
    only by the bookings of drivers who had a cancellation (11.5% of 22,107 was
    printed where the fleet's rate was 11.1% of 22,906). */
 import { el, esc, panel, loading, note, tableFrom, pill, fmt, entity, legendHtml,
-  dialable, sourceLabel, sourceToken, pct, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, andList, foldRows, dateStr } from './ui.js';
+  dialable, sourceLabel, pct, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, andList, foldRows, dateStr } from './ui.js';
 import { hbars, stackedBar } from './charts.js';
 import { answer } from './answers.js';
 /* q(), NOT api() + filterQuery(). filterQuery builds the query string for a

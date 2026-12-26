@@ -31,7 +31,7 @@
    Moved out of app.js as it was rebuilt: a page's code loads when it is
    opened, and app.js loads with the first screen. */
 import { el, esc, panel, loading, tableFrom, tabBar, entity, dayStr, dateStr, dtStr, money, pct, custody, sourceLabel, sourceToken,
-  countOf, sentence, verdict, dominantBar, andList, glance, glanceBand, bandTiles, absenceBand, pageFoot, note, pill, swatch,
+  countOf, sentence, verdict, dominantBar, andList, glance, glanceBand, bandTiles, absenceBand, pageFoot, pill, swatch,
   foldRows } from './ui.js';
 import { hbars, donut, fmt, empty } from './charts.js';
 import { state, q, qAll, href, hrefFilter, setFilter, windowLabel, windowNote, currentGen, alive } from './data.js';

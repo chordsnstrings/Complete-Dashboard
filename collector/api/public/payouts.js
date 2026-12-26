@@ -52,7 +52,7 @@
    figure nobody measured, so it is a sentence with the reason instead; and
    "publishes, and none is held" (a gap to fix) is never written as "does not
    publish" (a fact about the platform). */
-import { el, esc, panel, loading, tableFrom, note, sourceLabel, money, fmt, countOf, plural, dateStr, dayStr, dtStr, pill, pct,
+import { el, esc, panel, loading, tableFrom, note, sourceLabel, money, fmt, countOf, plural, dateStr, dtStr, pill, pct,
   signedMoney as signedMoneyOf, signedPct as signedPctOf, foldRows, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { empty, gapBars } from './charts.js';
 import { qChan, currentGen, alive, href } from './data.js';

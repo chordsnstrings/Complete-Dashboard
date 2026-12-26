@@ -34,7 +34,7 @@ import { empty, fmt, areaChart, hbars, gapBars } from './charts.js';
 import { el, esc, panel, loading, tableFrom, note, entity, pill, timeStr, dayStr, dateStr, money, custody, verdict, foldRows,
          sourceLabel, countOf, plural, asList, noneChosen,
          trackerState, trackerSpeed, stillNote, UBER_FARE_WHY,
-         segSourceLabel, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_SHORT, TIER_STRENGTH } from './ui.js';
+         segSourceLabel, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_STRENGTH } from './ui.js';
 import { q, qAll, api, href, state, windowLabel, alive, currentGen } from './data.js';
 import { VERDICT, VERDICT_ORDER, verdictLabel, reasonOf, reasonCounts, whyLine, evidenceLine, seenBy, placeText,
          LEVELS, LEVEL_MEANS, ONE_NAME, lostRevenue, blindLine, stuckCars, inDoubt, platformsOf } from './unauthorized_words.js';

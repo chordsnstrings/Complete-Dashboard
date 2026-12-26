@@ -10,7 +10,7 @@
    The report — who owes what, and how that stands against the limit — is
    Finance › Advances (./advances.js). It links here; it has no form.
    Address: #advance/p<person>/<amount> opens on a driver. */
-import { el, panel, note, loading, money, dateStr } from './ui.js';
+import { panel, note, loading, money, dateStr } from './ui.js';
 import { api, state, personIdOf, currentGen, alive } from './data.js';
 import { entryForm } from './entry_form.js';
 import { loadPeople } from './deposit_core.js';

@@ -12,7 +12,7 @@
        WIDTH=412 node bin/prod-shot.mjs drivers
 */
 import { launchChromium } from '../test/browser.mjs';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8200';
 const WIDTH = Number(process.env.WIDTH || 1440);

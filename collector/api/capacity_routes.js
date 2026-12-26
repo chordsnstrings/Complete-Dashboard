@@ -18,7 +18,7 @@
    ACTUALLY worked in this cell, how many would it take to serve the projected
    demand. That is a rostering arithmetic, not a claim about anybody's limit. */
 
-import { forecastMonths, weekdayShares } from '../src/forecast.js';
+import { forecastMonths } from '../src/forecast.js';
 import { JOIN_TRIP, personKeyStored } from './custody_sql.js';
 import { rollupGrainSql } from '../src/rollup.js';
 

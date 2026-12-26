@@ -26,7 +26,7 @@
    table of journeys is ./segments.js's, so there is one of it. */
 import { empty, fmt, hbars, gapBars, barChart, scatter } from './charts.js';
 import { el, esc, panel, loading, tableFrom, note, entity, money, verdict, foldRows, statement, countOf, plural, sourceLabel, sourceToken,
-  timeStr, dayStr, dateStr, TZ, SEG_SOURCES, SEG_SOURCE_LABEL, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
+  timeStr, dayStr, dateStr, TZ, SEG_SOURCES, SEG_SOURCE_LABEL, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { q, qAll, href, alive, currentGen, windowLabel } from './data.js';
 import { answer } from './answers.js';
 import { segmentTable, withAttribution } from './segments.js';

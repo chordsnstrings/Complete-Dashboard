@@ -31,7 +31,7 @@
    the API refuses anyone who is not signed in whatever the sign-in mode
    (api/sms_routes.js), and the manifest makes it a contact-details page: a
    role without contact details never opens it. */
-import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, dtStr, dayStr, dateStr, countOf, plural, andList,
+import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, dtStr, dayStr, dateStr, countOf, andList,
   sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows } from './ui.js';
 import { fmt } from './charts.js';
 import { api, href } from './data.js';

@@ -23,7 +23,7 @@
    health and Settings print. */
 import { empty, fmt, gapBars, hbars, scatter } from './charts.js';
 import { el, esc, panel, loading, tableFrom, foldRows, note, entity, dateStr, dtStr,
-  sourceLabel, countOf, plural, pill, pct, glance, glanceBand, bandTiles,
+  sourceLabel, countOf, pill, pct, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, kpiTiles, sourceToken, andList } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { q, api, href, currentGen, alive, qChan, MONTH_SHORT, windowLabel } from './data.js';

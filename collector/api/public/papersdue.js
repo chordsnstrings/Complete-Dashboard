@@ -28,7 +28,7 @@
 
    SET ASIDE. A named person may say why a car or a driver works all the same,
    until a day. It leaves the count and stays on the page, with the reason. */
-import { el, esc, fmt, plural, countOf, panel, note, tableFrom, foldRows, entity, custodyAsOf, dayStr, dateStr, sentence, pill,
+import { el, esc, fmt, countOf, panel, note, tableFrom, foldRows, entity, custodyAsOf, dateStr, sentence, pill,
   verdict, glance, glanceBand, absenceBand, pageFoot, sourceLabel, swatch } from './ui.js';
 import { api, href } from './data.js';
 import { monthYear, dubaiDay } from './tz.js';

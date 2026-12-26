@@ -14,7 +14,7 @@
    platforms know the trips, the telematics box knows the movement, the fleet
    portal knows the papers. These pages put the three next to each other. */
 
-import { barChart, gapBars, areaChart, donut, hbars, empty } from './charts.js';
+import { barChart, gapBars, areaChart, hbars, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   dayStr, dateStr, dtStr, timeStr, money, pct, fmt, tripTime,
   custodyAsOf, sourceLabel, plural, countOf, asList, UBER_FARE, UBER_FARE_WHY,
@@ -28,7 +28,7 @@ import { makeMap, fitTo, renderJourney, dayLegend } from './map.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
    has loaded (app.js PAGE_OF). */
 import { VEHICLE_TABS } from './pagemeta.js';
-import { T, DEF, OPS } from './terms.js';
+import { T, OPS } from './terms.js';
 import { verdictLabel } from './unauthorized_words.js';
 import { paidBy } from './bookingwords.js';
 import { carType } from './cartypes.js';

@@ -20,7 +20,7 @@ import {
 } from './crypto.js';
 import { SID, CSRF, DEV, setCookie, clearCookies, issueCsrf } from './middleware.js';
 import {
-  ROLES, ROLE, CLASSES, CLASS_CODES, CAPS, CAP_CODES, roleIsSensitive, rank,
+  ROLES, ROLE, CLASSES, CLASS_CODES, CAPS, CAP_CODES, roleIsSensitive,
 } from '../public/access_model.js';
 import { sendSms, uaeMobile, maskPhone } from '../../src/smsala.js';
 /* Passkeys and single sign-on (api/access/signin_methods.js): their switches

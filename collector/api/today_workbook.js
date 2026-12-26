@@ -25,7 +25,7 @@
    layer shapes JSON and never sees the inside of a file. Driver names make the
    Action list an identity list as a whole, so without ID it is withheld whole. */
 import { Workbook } from '../src/xlsx_write.js';
-import { monthTarget, addDays, carsOn, loadFacts, shortDay, monthName, DRIVER_DAYS } from './revenue_target.js';
+import { monthTarget, addDays, carsOn, loadFacts, shortDay, DRIVER_DAYS } from './revenue_target.js';
 import { classSheet } from './target_month.js';
 import { personKeyStored } from './custody_sql.js';
 import { insightListSql } from './insights_sql.js';

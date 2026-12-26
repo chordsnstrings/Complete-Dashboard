@@ -33,7 +33,7 @@
      · a month outside Uber's 192-day window, or still open, is not a
        discrepancy: it is named as not checkable, with the reason. */
 import { empty, gapBars, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, note, money, fmt, pct, countOf, plural, verdict, sourceLabel, dateStr, dayStr,
+import { el, esc, panel, loading, tableFrom, money, fmt, pct, countOf, plural, verdict, sourceLabel, dateStr, dayStr,
   glance, glanceBand, bandTiles, absenceBand, pageFoot, statement, legendHtml, foldRows, signedMoney as signed, signedPct } from './ui.js';
 import { qChan, href, state } from './data.js';
 import { T, NO_BANK_FEED } from './terms.js';

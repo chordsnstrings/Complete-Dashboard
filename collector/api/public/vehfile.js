@@ -12,7 +12,7 @@
    there is a Car Profit only when every line is there. Until then the page says
    what is known so far and what it still leaves out, under its own name, never
    as a profit. */
-import { el, esc, panel, note, tableFrom, foldRows, countOf, statement, entity, fmt } from './ui.js';
+import { el, esc, panel, note, tableFrom, foldRows, countOf, statement, fmt } from './ui.js';
 import { href } from './data.js';
 import { dubaiDay } from './tz.js';
 import { gapBars } from './charts.js';

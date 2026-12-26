@@ -2015,14 +2015,6 @@ export function avatar(name, pictureUrl, cls = '', absentReason = null) {
     + '></div>';
 }
 
-/* ── what a driver earned, and which record says so ───────────────────────
-   moneyParts, grainClause and the four driver money tiles (Net earnings,
-   Cash in hand, Bank collection, Fares) live in ./moneytiles.js since
-   2026-12-18: only the driver page, its Net earnings tile and the phone's
-   screens use them, and here they were 31 KB on every page's first screen
-   (test/lazy_pages caps it at 1.3 MB; FIX-STATUS LAZY10). */
-
-
 /* ── the distance a distance was averaged over ────────────────────────────
    avg_km is kilometres per booking THAT REPORTS A DISTANCE, and the tile it
    sits under counts every booking. Measured on production 2026-09-04:

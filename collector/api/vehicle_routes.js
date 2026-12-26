@@ -17,7 +17,7 @@ import { CABMAN_MOVE_DAYS, PARKED_SPOTS_SQL, TRACKER_SOURCES_SQL, QUIET_SQL, TRA
 import { placeAt, placeAtArea } from './place_sql.js';
 import { fleetRoster, excludedPlates, setAsidePlates } from './fleet_roster.js';
 import { winDays, dubaiSpanSql } from './window.js';
-import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
+import { attributedEarnings } from './attribution_sql.js';
 import { fleetIncome, COMPLETED_SQL, unfiledUberDaysSql,
   uberFeesOnDaysSql, feeFields } from './income_sql.js';
 import { occCountsOnce, occSourceLabel, OCC_DEDUPE_RULE } from './occupancy_sql.js';

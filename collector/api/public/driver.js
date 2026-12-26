@@ -40,11 +40,6 @@ import { renderDriverRecord } from './driverrecord.js';
    profile page". Its own module, like record and day, because this file is
    already the longest view in the product. */
 import { renderDriverLedger } from './driverledger.js';
-/* The Earnings tab's Actual earnings tile (the operator, 2026-11-16) was
-   imported here from ./actualearnings.js. It left the tab's At a glance in
-   WTM1b, when Earned became the money statement's (./earnglance.js): its
-   figure, driver_day.money, is still the Overview's Net earnings tile
-   (moneyInTile), and the module keeps its tests. */
 
 /* Why a whole column is empty, in the words the page prints under it.
    ─────────────────────────────────────────────────────────────────────────
@@ -141,7 +136,7 @@ function startScatter(host, days) {
 
      That is worse than a zero in a money column: a zero is one wrong figure,
      and this is a fabricated shift pattern for a man who did not work. It is
-     the same Number(null) === 0 trap ui.js:moneyParts already documents by
+     the same Number(null) === 0 trap the old money tiles documented by
      name; this is that trap landed.
 
      Null-tested BEFORE the coercion, and the two absences are told apart

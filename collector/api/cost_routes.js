@@ -38,7 +38,7 @@ import { dubaiIso } from '../src/util.js';
 import { normPlate } from '../src/config.js';
 import { carListSql, carOnSql } from '../src/car_file.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
-import { closedMonths, closedMonthRefusal, holdOpen, holdToClose, closedSentence, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
+import { closedMonths, closedMonthRefusal, holdOpen, holdToClose, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { costStatement, costSetting, sayWho, fleetNames, COUNTED, WAITING, UNDONE, OWN_PART } from './cost_statement.js';
 import { readTable, proposeMap, readCrossings, fingerprint, MAX_STATEMENT, FIELDS } from '../src/salik_statement.js';
 /* Company money (docs/MASTER-PLAN.md Stage 9): four books that read this one
