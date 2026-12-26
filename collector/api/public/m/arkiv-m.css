@@ -339,6 +339,8 @@
   font-family:var(--mono);font-size:var(--t2);font-weight:600;letter-spacing:.12em;text-transform:uppercase;
   color:var(--ink)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button+button{border-left:1px solid var(--ink)}
+/* "Tracker journeys" is two lines in a third of 390 px, not "Tracker jou…". */
+:root[data-skin="arkiv"][data-ui="phone"] .m-seg button{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button.on{background:var(--ink);color:var(--paper);box-shadow:none}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button:disabled{color:var(--grey);cursor:default}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -712,8 +714,9 @@
 :root[data-skin="arkiv"][data-ui="phone"] :is(.m-page,.m-form) :is(.depinput,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:var(--t9)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page .dep-camera{width:100%;min-height:48px;margin-bottom:8px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page .depcheck{display:flex;align-items:center;min-height:44px;gap:10px}
-:root[data-skin="arkiv"][data-ui="phone"] .m-datefield{position:relative;display:flex;align-items:center;flex:1 1 auto}
-:root[data-skin="arkiv"][data-ui="phone"] .m-datefield+.m-noteinput{margin-top:10px}
-:root[data-skin="arkiv"][data-ui="phone"] .m-datefield>input{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);min-height:0;margin:0;opacity:0}
-:root[data-skin="arkiv"][data-ui="phone"] .m-datefield:focus-within{outline:2px solid var(--ink);outline-offset:2px}
-:root[data-skin="arkiv"][data-ui="phone"] .m-datefield-t{white-space:nowrap}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield{position:relative;display:flex;align-items:center;flex:1 1 auto}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield+.m-noteinput{margin-top:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield>input{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);min-height:0;margin:0;opacity:0}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield-t{white-space:nowrap}
+:root[data-skin="arkiv"][data-ui="phone"] :is(.pick,label) .datefield{min-height:44px}

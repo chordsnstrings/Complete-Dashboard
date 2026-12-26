@@ -43,7 +43,7 @@ import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
 /* The three words the desktop page uses for the three states it refuses to
    colour. Imported rather than retyped — see the comment on GREY there. */
-import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups } from '../onlinetime.js';
+import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups, beforeStart } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
 import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
@@ -62,7 +62,7 @@ import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
    the phone's own addresses, which the menu does not know. */
 export const TABS = [
   { id: 'today', route: 'today', label: 'Today', ic: '◱', secs: ['Today'], screens: ['today'] },
-  { id: 'money', route: 'money', label: 'Money', ic: '◈', secs: ['Finance', 'Record'], screens: ['money'] },
+  { id: 'money', route: 'money', label: 'Finance', ic: '◈', secs: ['Finance', 'Record'], screens: ['money'] },
   { id: 'people', route: 'people', label: 'Drivers', ic: '◧', secs: ['Drivers'], screens: ['people'] },
   { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤', secs: ['Fleet'], screens: ['fleet'] },
   { id: 'more', route: 'more', label: 'More', ic: '⋯', secs: ['Unauthorized trips', 'Operations', 'Records and set-up'], screens: ['more', 'credentials', 'account'] },
@@ -84,7 +84,7 @@ const WINDOW_NOTE = () => windowLabel()
 const OWN_TITLE = {
   today: ['Today', () => `Now, then ${windowLabel().replace(/^(This|Last)/, (w) => w.toLowerCase())}`],
   target: ['Today', () => OWN_TITLE.today[1]()],
-  money: ['Money', () => WINDOW_NOTE()],
+  money: ['Finance', () => WINDOW_NOTE()],
   people: ['Drivers', () => WINDOW_NOTE()],
   fleet: ['Cars', () => WINDOW_NOTE()],
   more: ['More', () => 'Every page, as in the menu'],
@@ -92,7 +92,7 @@ const OWN_TITLE = {
 };
 const OWN_SUB = {
   deposits: 'One driver, one amount', 'online-time': 'Who to call', payouts: 'Platform reports',
-  charging: 'Yesterday and today', 'low-performers': 'Each driver against their own target',
+  charging: 'Yesterday and today', 'low-performers': 'Against their own target',
   live: 'Positions now', sources: 'Is each source still collecting',
 };
 export function titleFor(view, param) {
@@ -251,7 +251,7 @@ function drawDay(host, { h, now, kept, why }) {
   if (!(R?.done > 0) && !(P?.done > 0) && !now?.started) {
     const aim = [R ? money(R.target) : null, P ? countOf(P.target, 'trip') : null].filter(Boolean).join(' and ');
     lede(host, { claim: 'No booking has landed yet today',
-      sub: `${today}, ${x.clock} Dubai, on any channel.${aim ? ` Today’s target is ${aim}.` : ''}${now?.tracked ? ` ${fmt(now.fresh ?? 0)} of ${countOf(now.tracked, 'car')} with a tracker are reporting.` : ''}` });
+      sub: `${today}, ${x.clock} Dubai, on any platform.${aim ? ` Today’s target is ${aim}.` : ''}${now?.tracked ? ` ${fmt(now.fresh ?? 0)} of ${countOf(now.tracked, 'car')} with a tracker are reporting.` : ''}` });
     if (why) host.append(el('p', 'tg-absent', esc(`Today’s target could not be read: ${why}`)));
     return;
   }
@@ -260,7 +260,7 @@ function drawDay(host, { h, now, kept, why }) {
     claim: x.gross == null ? (trips || `${fmt(now?.bookings)} bookings so far today`)
       : R ? `${money(x.gross)} of today’s ${money(R.target)}` : `${money(x.gross)} ${T.GROSS_REVENUE} so far today`,
     sub: `${today}, to ${x.clock}, both fleets.${x.gross != null && trips ? ` ${trips}.` : ''}`
-      + (R ? ` ${T.GROSS_REVENUE} is ${R.ahead >= 0 ? `▲ ${money(R.ahead)} above` : `▼ ${money(-R.ahead)} below`} the pace of a usual day.` : ''),
+      + (R ? ` ${T.GROSS_REVENUE} is ${R.ahead >= 0 ? `▲ ${money(R.ahead)} above` : `▼ ${money(-R.ahead)} below`} today’s target pace.` : ''),
     tone: R && R.ahead < 0 ? 'warn' : null,
   });
   if (why) host.append(el('p', 'tg-absent', esc(`Today’s target could not be read: ${why}`)));
@@ -272,7 +272,7 @@ function drawDay(host, { h, now, kept, why }) {
       sub: R ? `${share(R.done, R.target)} of ${money(R.target)}` : x.tv.sub },
     R ? { label: R.ahead >= 0 ? 'Above target pace by' : 'Below target pace by', key: 'pace', value: `${R.ahead >= 0 ? '▲' : '▼'} ${money(Math.abs(R.ahead))}`,
       sub: `${money(R.need_by_now)} was due by now`, href: href('target', 'hours') } : null,
-    P ? { label: 'Trips Completed', key: 'trips', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: `${P.ahead >= 0 ? '▲' : '▼'} ${countOf(Math.abs(Math.round(P.ahead)), 'trip')} ${P.ahead >= 0 ? 'above' : 'below'} pace`, href: href('target', 'hours') }
+    P ? { label: 'Trips Completed', key: 'trips', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: Math.round(P.ahead) ? `${P.ahead >= 0 ? '▲' : '▼'} ${countOf(Math.abs(Math.round(P.ahead)), 'trip')} ${P.ahead >= 0 ? 'above' : 'below'} pace` : 'on the pace', href: href('target', 'hours') }
       : now?.completed != null ? { label: 'Trips Completed', key: 'trips', value: fmt(now.completed), sub: 'so far today', href: day } : null,
     now?.bookings != null ? { label: 'Bookings', key: 'bookings', value: fmt(now.bookings),
       sub: cancelled == null ? null : `${fmt(cancelled)} cancelled, ${fmt((cancelled / now.bookings) * 100, 1)}%`, href: day } : null,
@@ -282,13 +282,13 @@ function drawDay(host, { h, now, kept, why }) {
     now?.expected != null && now.fares != null ? { label: 'Fares on record', key: 'priced', value: money(now.fares), sub: `${fmt(now.priced)} of ${fmt(now.bookings)} bookings priced`, href: day } : null,
     now?.fresh != null ? { label: 'Cars reporting (tracker)', key: 'reporting', value: fmt(now.fresh), sub: now.tracked ? `of ${fmt(now.tracked)} with a tracker` : null, href: href('live') } : null,
     now?.km != null ? { label: 'Distance', key: 'km', value: `${fmt(now.km)} km`, sub: now.drivers != null ? `${countOf(now.drivers, 'driver')} in ${countOf(now.vehicles, 'car')}` : null } : null,
-    now?.lastAt ? { label: 'Latest booking', key: 'latest', value: timeStr(now.lastAt), sub: 'on any channel', href: day } : null,
+    now?.lastAt ? { label: 'Latest booking', key: 'latest', value: timeStr(now.lastAt), sub: 'on any platform', href: day } : null,
   ], false, { hero: true });
   /* What the reader needs to trust the figures above, a line each. */
   const notes = [
     x.est ? 'Uber’s fares arrive hours after each ride, so today is part estimated.' : null,
     x.net != null ? `${T.NET_REVENUE} is today’s ${T.GROSS_REVENUE} at the share the fleet kept from ${dayStr(kept.from)} to ${dayStr(kept.to)}.` : null,
-    now?.unrated ? `${countOf(now.unrated, 'booking')} on ${(now.unratedPlatforms || []).map(sourceLabel).join(', ') || 'a channel with no priced day yet'} ${now.unrated === 1 ? 'is' : 'are'} not in the estimate.` : null,
+    now?.unrated ? `${countOf(now.unrated, 'booking')} on ${(now.unratedPlatforms || []).map(sourceLabel).join(', ') || 'a platform with no priced day yet'} ${now.unrated === 1 ? 'is' : 'are'} not in the estimate.` : null,
   ].filter(Boolean);
   notes.forEach((t) => host.append(el('p', 'm-cap', esc(t))));
 }
@@ -587,7 +587,7 @@ function windowHalf(deck, { k, daily, inc, now }) {
         : null,
       n(k.cancelled_unsaid)
         ? row({ title: 'Nobody said who',
-          sub: `the channel does not report it${pct(k.cancelled_unsaid)}`,
+          sub: `the platform does not report it${pct(k.cancelled_unsaid)}`,
           value: fmt(k.cancelled_unsaid) })
         : null,
     ]);
@@ -615,7 +615,7 @@ function windowHalf(deck, { k, daily, inc, now }) {
             + 'without a fee has no price to carry.' },
       { label: 'Bookings carrying no distance', fig: noKm == null ? null : fmt(noKm), none: 'Not counted',
         why: noKm == null ? 'The kpis answer carries no count of bookings with a distance.'
-          : `The channel filed these bookings with no distance on them. The Distance tile's mean is over the `
+          : `The platform filed these bookings with no distance on them. The Distance tile's mean is over the `
             + `${fmt(k.trips_with_distance)} that carry one, never over all ${fmt(k.trips)}.`
             + (n(k.trips_without_vehicle) ? ` A further ${fmt(k.trips_without_vehicle)} name no plate, so they `
               + 'can appear on no per-car page.' : '') },
@@ -1008,7 +1008,7 @@ async function live(deck, ctx) {
     title: c.plate,
     /* How old the position is, on every row: a place without its age reads as
        where the car is. Uber's word stands beside the tracker's, never over it. */
-    sub: [c.position ? `position ${ageText(c.position.age) || 'of unknown age'}${c.position.age == null ? '' : ' old'}` : noPlaceWhy(c).toLowerCase(), c.position?.place?.area,
+    sub: [c.position ? [c.position.age == null ? 'position of unknown age' : `${ageText(c.position.age)} old`, c.position.place?.area].filter(Boolean).join(', ') : noPlaceWhy(c).toLowerCase(),
       c.uberFresh && c.uberWord ? `Uber: ${c.uberWord.toLowerCase()}` : null, c.source ? sourceLabel(c.source) : 'Uber'].filter(Boolean).join(' \u00b7 ').replace(/^./, (x) => x.toUpperCase()),
     value: c.moving ? fmt(Math.round(c.speed)) : c.state === 'silent' || c.state === 'stale' ? (ageText(c.age) || '\u2014') : c.state === 'none' ? '\u2014' : fmt(Math.round(c.speed || 0)),
     note: { trip: 'km/h, passenger', moving: 'km/h', standing: 'km/h, standing', stale: 'since it reported', silent: 'silent', none: 'no tracker' }[c.state],
@@ -1018,7 +1018,7 @@ async function live(deck, ctx) {
   /* Which feed saw each car, as SPEC §4's row marker: a 3px rule in the
      channel's identity in the gutter, never a tinted row and never the plate
      in a colour. The feed's name stays in the sub-line. */
-  list.forEach((c, i) => rowMark(vehRows.children[i], c.source || 'uber'));
+  list.forEach((c, i) => { rowMark(vehRows.children[i], c.source || 'uber'); vehRows.children[i].classList.add('wrapsub'); });
 }
 
 /* ── Safety and unauthorized ────────────────────────────────────────────── */
@@ -1197,10 +1197,12 @@ async function sources(deck, ctx) {
   const srcRows = rows(deck, states.map((s) => row({
     title: s.label,
     sub: s.issues.length ? s.issues.map(said).join('. ')
-      : s.state === 'hand' ? `written by hand; covers up to ${s.covers ? dayStr(s.covers) : 'a day not recorded'}`
+      : s.state === 'hand' ? `imported by hand; covers up to ${s.covers ? dayStr(s.covers) : 'a day not recorded'}`
         : s.lastData ? `${s.dataIs === 'last run that stored something' ? 'last stored something' : `newest ${s.dataIs}`} ${dtStr(s.lastData)}` : 'nothing has arrived yet',
     value: health.STATE_WORD[s.state],
-    note: s.lastTry ? `last run ${timeStr(s.lastTry)}` : null,
+    /* The day too, when it is not today: "last run 01:11" nine days later read
+       as this morning's. */
+    note: s.lastTry ? `last run ${dubaiDay(new Date(s.lastTry)) === dubaiDay() ? timeStr(s.lastTry) : dtStr(s.lastTry)}` : null,
     tone: { down: 'critical', part: 'warn', ok: 'good' }[s.state],
   })));
   states.forEach((s, i) => { rowMark(srcRows.children[i], s.source); srcRows.children[i].classList.add('wrapsub'); });
@@ -1231,7 +1233,7 @@ async function tripsScreen(deck, ctx) {
   let term = '', kind = 'bookings', offset = 0;
 
   search(deck, 'Plate, driver or place', (v) => { term = v; offset = 0; draw(); });
-  seg(deck, [{ id: 'bookings', label: 'Bookings' }, { id: 'telematics', label: 'Journeys' },
+  seg(deck, [{ id: 'bookings', label: 'Bookings' }, { id: 'telematics', label: 'Tracker journeys' },
     { id: 'all', label: 'Both' }], kind, (v) => { kind = v; offset = 0; draw(); });
   deck.append(host);
 
@@ -1320,7 +1322,7 @@ export function menuList() {
   const may = (v) => canOpenView(v.id, '', '', { phone: Boolean(screenFor(v.id)) });
   return SECTIONS.map((sec) => ({ id: sec.id, pages: VIEWS.filter((v) => v.sec === sec.id && may(v)).flatMap((v) => [
     { id: v.id, label: v.label, sub: v.sub, grp: v.grp || null, to: href(v.id) },
-    ...(SUB_PAGES[v.id] || []).map((x) => ({ id: `${v.id}/${x.param}`, label: x.label, sub: null, grp: v.grp || null, to: href(v.id, x.param) }))]) }))
+    ...(SUB_PAGES[v.id] || []).map((x) => ({ id: `${v.id}/${x.param}`, label: x.label, sub: x.sub || null, grp: v.grp || null, to: href(v.id, x.param) }))]) }))
     .filter((x) => x.pages.length);
 }
 async function more(deck) {
@@ -1520,7 +1522,7 @@ async function payouts(deck, ctx) {
     for (const r of rec ? list.filter((x) => !checkable(x)) : []) (kinds.get(whyNot(r)) || kinds.set(whyNot(r), []).get(whyNot(r))).push(r);
     for (const [why, rs] of kinds) {
       unknown.push({ label: `Cannot be checked \u2014 ${[...new Set(rs.map((x) => sourceLabel(x.platform)))].join(', ')}`, fig: fmt(rs.length),
-        why: `${countOf(rs.length, 'settlement')}, ${M2(sum(rs))}: ${why}. That is not a difference of zero.` });
+        why: `${countOf(rs.length, 'settlement')}, ${M2(sum(rs))}: ${why}.` });
     }
     const all = checkedTotals(list);
     if (rec && all.n) {
@@ -1678,7 +1680,7 @@ async function driver(deck, ctx) {
   ], 'For this driver');
 
   if (!id) {
-    empty(deck, 'No platform account', 'This person has no account on Uber, Bolt, Yango or the hotel channel, so there is no trip to show.');
+    empty(deck, 'No platform account', 'This person has no account on Uber, Bolt, Yango or the hotel platform, so there is no trip to show.');
   } else if (lost.has('kpis')) {
     failed(deck, new Error('This driver\u2019s figures could not be fetched, so none of them is shown.'));
   } else stats(deck, [
@@ -1707,11 +1709,10 @@ async function driver(deck, ctx) {
   const { complete: fullTripDays, today: partialTripDay } = splitToday(daily || []);
   const series = (fullTripDays || []).map((d) => n(d.trips) || 0);
   if (series.length > 1) {
-    const c2 = card('Bookings a day',
-      `${countOfDays(series.length)}`
+    const c2 = card('Bookings a day', perDayWords(fullTripDays)
       + (partialTripDay
         ? ` \u00b7 today excluded, it is still filling: ${countOf(n(partialTripDay.trips) || 0, 'booking')} so far`
-        : ' in this window'));
+        : ''));
     c2.body.append(spark(series, { h: 44 }));
     deck.append(c2.card);
   }
@@ -1775,7 +1776,7 @@ async function driver(deck, ctx) {
          has split with the word "driving". */
       { label: 'Events', value: fmt(ev.drivingN),
         sub: !ev.classified && ev.total
-          ? 'not split from tracker faults - this channel does not mark them'
+          ? 'not split from tracker faults - this tracker feed does not mark them'
           : (qy.alert_km ? `over ${fmt(qy.alert_km)} km the feed covered`
             : 'no matched distance') },
       /* Named, not hidden. A car whose every alert is its own power loss has a
@@ -1874,7 +1875,7 @@ async function vehicle(deck, ctx) {
     people2 ? { label: 'Drivers', key: 'v-drivers', value: fmt(people2.length), sub: people2.length ? 'drove it in these dates' : 'nobody drove it in these dates' }
       : { label: 'Drivers', key: 'v-drivers', value: '\u2014', na: 'who drove it could not be fetched' },
     { label: T.CHARGING_COST, key: 'v-charging', value: cost == null ? '\u2014' : `${ct.cost_unknown ? 'at least ' : ''}${money(cost)}`, na: cost == null ? chgWhy : null, long: true,
-      sub: cost == null ? null : ct.charges ? `${chCount(ct.charges, 'charge')}, ${fmt(ct.kwh)} kWh, VAT included` : 'no PowerDrive charge in these dates' },
+      sub: cost == null ? null : ct.charges ? `${chCount(ct.charges, 'session')}, ${fmt(ct.kwh)} kWh, VAT included` : 'no PowerDrive session in these dates' },
     net == null || cost == null || !sameDates
       ? { label: T.AFTER_CHARGING, key: 'v-after', value: '\u2014', na: net == null ? moneyWhy : cost == null ? chgWhy : `the charging record covers ${dayStr(`${cd.from}T12:00:00`)} to ${dayStr(`${cd.to}T12:00:00`)} only` }
       : { label: T.AFTER_CHARGING, key: 'v-after', value: `${ct.cost_unknown ? 'at most ' : ''}${money(after)}`, sub: 'the two figures above, one less the other', long: true },
@@ -1896,7 +1897,7 @@ async function vehicle(deck, ctx) {
       sub: `${at(w.at)} \u00b7 ${ago(w.at)}${w.place?.area ? '' : ' \u00b7 no trip has named this spot'}` }
       : { title: 'Last seen', value: '\u2014', sub: 'no fix from its tracker has ever carried a position' },
     b ? { title: 'Last booking', value: ago(b), sub: dayStr(b) }
-      : { title: 'Last booking', value: '\u2014', sub: 'no channel has ever filed a booking in this car' },
+      : { title: 'Last booking', value: '\u2014', sub: 'no platform has ever filed a booking in this car' },
   ]);
 
   /* ── who drove it: one row for one person ── */
@@ -1919,11 +1920,10 @@ async function vehicle(deck, ctx) {
   const { complete: fullTripDays, today: partialTripDay } = splitToday(daily);
   const series = (fullTripDays || []).map((d) => n(d.trips) || 0);
   if (series.length > 1) {
-    const c = card('Bookings a day',
-      `${countOfDays(series.length)}`
+    const c = card('Bookings a day', perDayWords(fullTripDays)
       + (partialTripDay
         ? ` \u00b7 today excluded, it is still filling: ${countOf(n(partialTripDay.trips) || 0, 'booking')} so far`
-        : ' in this window'));
+        : ''));
     c.body.append(spark(series, { h: 44 }));
     deck.append(c.card);
   }
@@ -1935,13 +1935,15 @@ async function vehicle(deck, ctx) {
   }
   if (safe?.by_type?.length) {
     const c = card('Harsh-driving events', 'A count says more about how far this car drove than how it was driven.');
-    bars(c.body, safe.by_type.map((r) => ({
-      label: r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: n(r.n) })), { max: 6 });
+    /* The shares are of DRIVING events. "Main Power Lost (tracker fault) 12 · 8%"
+       stood in this list, so a loose cable was 8% of the harsh driving; the
+       driver's page and Driving safety leave the faults out. */
     const ev = splitAlerts(safe.by_type);
+    if (ev.drivingN) bars(c.body, ev.driving.map((r) => ({ label: r.alert_type, n: n(r.n) })), { max: 6 });
+    else c.body.append(el('p', 'm-cap', 'No driving event is on record for this car in these dates.'));
     if (ev.deviceN) {
-      c.body.append(el('p', 'm-cap',
-        `${fmt(ev.deviceN)} of these ${fmt(ev.total)} events are the tracker reporting its own `
-        + 'power loss rather than anything done at the wheel. They are a wiring job.'));
+      c.body.append(el('p', 'm-cap', esc(`${countOf(ev.deviceN, 'tracker fault')} ${ev.deviceN === 1 ? 'is' : 'are'} not counted (${ev.device.map((r) => r.alert_type).join(', ')}): `
+        + 'the tracker reported them about itself, not about the driving.')));
     }
     deck.append(c.card);
   }
@@ -2008,28 +2010,28 @@ async function charging(deck, ctx) {
     const when = chPick === 'today' ? 'today so far' : 'yesterday';
     const read = d.synced_at ? ` Last read ${dtStr(d.synced_at)}.` : '';
     lede(body, cost != null ? { claim: `Charging cost ${when}: ${money(cost)}`,
-      sub: `${chDay(day)}. VAT included, PowerDrive only: ${chCount(t.charges, 'charge')}, ${fmt(Math.round(t.kwh))} kWh${t.cost_unknown ? `, and ${fmt(t.cost_unknown)} more that state no amount` : ''}.${read}` }
+      sub: `${chDay(day)}. VAT included, PowerDrive only: ${chCount(t.charges, 'session')}, ${fmt(Math.round(t.kwh))} kWh${t.cost_unknown ? `, and ${fmt(t.cost_unknown)} more that state no amount` : ''}.${read}` }
       : { claim: `${chCount(cars.length, 'car')} charged at PowerDrive ${chCount(charges, 'time')}`,
         sub: `${chDay(day)}${chPick === 'today' ? ', so far' : ''}. Charging cost: ${noCost}.${read}` });
     /* Every reason with its count, so they add up to the figure. */
     stats(body, [
-      { label: 'Charges put on a car', value: fmt(charges), sub: `${fmt(Math.round(kwh))} kWh` },
+      { label: 'Sessions linked to a car', value: fmt(charges), sub: `${fmt(Math.round(kwh))} kWh` },
       { label: 'Cars charged', value: fmt(cars.length), sub: cars.some((r) => r.soc_low) ? `${fmt(cars.filter((r) => r.soc_low).length)} plugged in under 20%` : null },
-      { label: 'Worked, no PowerDrive charge', value: chCount(idle.length, 'car'), sub: 'may have charged elsewhere' },
-      off ? { label: 'Charges not matched to a car', value: fmt(off.charges), sub: offReasons(off) || null }
-        : { label: 'Charges not matched to a car', value: '0', sub: 'every charge was put on a car' },
+      { label: 'Worked, no PowerDrive session', value: chCount(idle.length, 'car'), sub: 'may have charged elsewhere' },
+      off ? { label: 'Sessions not linked to a car', value: fmt(off.charges), sub: offReasons(off) || null }
+        : { label: 'Sessions not linked to a car', value: '0', sub: 'every session is linked to a car' },
     ]);
     if (cars.length) {
       body.append(el('p', 'm-sec', 'Cars charged'));
       rows(body, cars.map((r) => row({ title: r.plate,
-        sub: [chCount(r.charges, 'charge'), `${fmt(r.kwh)} kWh`, plugIn(r),
+        sub: [chCount(r.charges, 'session'), `${fmt(r.kwh)} kWh`, plugIn(r),
           hid('ID') ? null : (r.drivers || []).join(', ') || null].filter(Boolean).join(' · '),
         value: r.cost == null ? '—' : money(r.cost), note: r.cost != null ? (r.cost_unknown ? `and ${fmt(r.cost_unknown)} not stated` : null) : hid('CASH') ? 'not shown to you' : 'no amount stated',
         tone: r.soc_low ? 'warn' : null, wrap: true, to: href('vehicle', r.plate) })));
     }
     if (idle.length) {
-      body.append(el('p', 'm-sec', 'Worked, no PowerDrive charge'));
-      const cap = el('p', 'm-cap', esc('These cars took a booking and have no PowerDrive charge. They may have charged elsewhere, or a driver used a wallet that is not linked to him.'));
+      body.append(el('p', 'm-sec', 'Worked, no PowerDrive session'));
+      const cap = el('p', 'm-cap', esc('These cars took a booking and have no PowerDrive session. They may have charged elsewhere, or a driver used a wallet that is not linked to him.'));
       body.append(cap);
       rows(body, idle.map((w) => row({ title: w.plate, sub: hid('ID') ? null : (w.drivers || []).join(', ') || null,
         value: fmt(w.trips), note: w.trips === 1 ? 'booking' : 'bookings', to: href('vehicle', w.plate) })));
@@ -2043,6 +2045,12 @@ async function charging(deck, ctx) {
   }
   draw();
 }
+/* A line has no scale of its own, so its dates and its two ends are in words. */
+const perDayWords = (days) => {
+  const v = days.map((d) => n(d.trips) || 0), at = (d) => dayStr(d.d ?? d.day);
+  const lo = Math.min(...v), hi = Math.max(...v);
+  return `${countOfDays(days.length)}, ${at(days[0])} to ${at(days[days.length - 1])}, ${lo === hi ? countOf(hi, 'booking') : `from ${fmt(lo)} to ${countOf(hi, 'booking')}`} a day`;
+};
 /* Why charges are on no car, every reason with its count. */
 const offReasons = (o) => [
   o.no_link ? `${fmt(o.no_link)}: the wallet belongs to none of our drivers` : null,
@@ -2054,7 +2062,7 @@ const offReasons = (o) => [
 function chargingShortcut(d) {
   const ok = d && !d.why && d.totals;
   return row({ title: 'Charging',
-    sub: ok ? `yesterday: ${chCount(d.totals.cars_charged, 'car')} charged, ${fmt(d.totals.cars_worked_never_charged)} worked with no PowerDrive charge`
+    sub: ok ? `yesterday: ${chCount(d.totals.cars_charged, 'car')} charged, ${fmt(d.totals.cars_worked_never_charged)} worked with no PowerDrive session`
       : 'every car, yesterday and today',
     value: '›', to: href('charging') });
 }
@@ -2079,7 +2087,7 @@ function carCharging(deck, cd) {
     return;
   }
   rows(deck, days.slice(0, 10).map((r) => (r.worked_only
-    ? row({ title: chDay(r.day), sub: `${chCount(r.trips, 'booking')} · no PowerDrive charge on record`, value: '—' })
+    ? row({ title: chDay(r.day), sub: `${chCount(r.trips, 'booking')} · no PowerDrive session on record`, value: '—' })
     : row({ title: chDay(r.day),
       sub: [`${fmt(r.kwh)} kWh`, r.cost == null ? (hid('CASH') ? null : 'no amount stated') : money(r.cost),
         plugIn(r)].filter(Boolean).join(' · '),
@@ -2344,7 +2352,7 @@ function callListGlance(body, statement, d, judged) {
     { label: `Took a booking ${when}`, value: fmt(worked),
       /* The bookings are of every channel and the people have an Uber account,
          so the ones who worked elsewhere only are named (phone-online-time 61). */
-      sub: `of ${fmt(t.people - (t.cannot_earn || 0))} who could work${worked > t.drove ? ` · ${fmt(worked - t.drove)} on other channels only` : ''}` },
+      sub: `of ${fmt(t.people - (t.cannot_earn || 0))} who could work${worked > t.drove ? ` · ${fmt(worked - t.drove)} on other platforms only` : ''}` },
   ]);
   const unread = notCheckedLine(d);
   if (unread) body.append(el('div', 'm-stale', esc(unread)));
@@ -2445,8 +2453,10 @@ async function onlineTime(deck, ctx) {
        phone is the shell where that matters most — this lede is often the only
        line read. */
     const judged = d.expected_start != null;
+    const early = beforeStart(d);
     const statement = lede(body, {
       claim: !d.rows.length ? 'No driver with an Uber account on this day' : !judged ? 'Nobody can be judged yet'
+        : early ? `It is not ${d.expected_start} yet, so nobody can be late`
         : (t.late
           ? `${t.late} ${t.late === 1 ? 'driver' : 'drivers'} came online after ${d.expected_start}`
           : `Nobody came online after ${d.expected_start}`),
@@ -2458,7 +2468,7 @@ async function onlineTime(deck, ctx) {
         : `${fmt(t.on_time || 0)} started on time`
           + (t.unjudged ? ` · ${fmt(t.unjudged)} not judged` : '')
           + ` · ${fmt(t.people || 0)} drivers with an Uber account`,
-      tone: !judged || !d.rows.length ? null : (t.late ? 'bad' : 'good'),
+      tone: !judged || early || !d.rows.length ? null : (t.late ? 'bad' : 'good'),
     });
     callListGlance(body, statement, d, judged);
     /* The same groups as the full page's table, one line each: every driver
@@ -2468,7 +2478,7 @@ async function onlineTime(deck, ctx) {
       rows(gb, startGroups(d).map((g) => row({ title: g.g, sub: g.m, value: fmt(g.n), wrap: true })));
       body.append(gc);
       const notes = [
-        (t.worked ?? t.drove) > t.drove ? `${fmt((t.worked ?? t.drove) - t.drove)} took bookings on another channel only.` : '',
+        (t.worked ?? t.drove) > t.drove ? `${fmt((t.worked ?? t.drove) - t.drove)} took bookings on another platform only.` : '',
         judged && t.unjudged_but_worked ? `${fmt(t.unjudged_but_worked)} not judged did take a booking, but after ${d.expected_start}. That does not make them late.` : '',
       ].filter(Boolean).join(' ');
       if (notes) gb.append(el('p', 'm-cap', esc(notes)));
@@ -2490,10 +2500,11 @@ async function onlineTime(deck, ctx) {
          "Everyone measured on 2026-09-09 was online by null" — a claim that
          nobody was late, on a day nothing had been judged, with the missing
          time printed as the word null. */
-      empty(body, only === 'late' ? (judged ? 'Nobody to call' : 'Nobody to call yet')
+      empty(body, only === 'late' ? (judged && !early ? 'Nobody to call' : 'Nobody to call yet')
         : 'Nothing here',
         only !== 'late' ? 'No driver is in this state on this day.'
           : (!d.rows.length ? 'No driver with an Uber account is on record for this day.'
+            : early ? `The call list fills after ${d.expected_start}.`
             : judged ? `Everyone measured on ${dayStr(`${d.day}T12:00:00`)} was online by ${d.expected_start}.`
             /* The lede two inches above already carries start_why in full.
                Repeating it here is the same sentence twice on a 402px screen. */
@@ -2768,7 +2779,7 @@ async function lowPerformers(deck, ctx) {
       value: x.gross_short ? `▼ ${money(x.gross_short)}` : '—', tone: 'critical', to: x.driver_ext_id ? href('driver', x.driver_ext_id) : undefined })));
     list.append(c.card);
   }
-  if (v.left_out?.length) list.append(el('p', 'm-cap', `Not counted: ${v.left_out.map((d) => d.label).join(', ')} — a day is judged once every channel has delivered it and its fares are in.`));
+  if (v.left_out?.length) list.append(el('p', 'm-cap', `Not counted: ${v.left_out.map((d) => d.label).join(', ')} — a day is judged once every platform has delivered it and its fares are in.`));
   const ls = (lists?.lists || []);
   if (ls.length) {
     const c = card('Watch lists', 'saved on a day, followed from then on');

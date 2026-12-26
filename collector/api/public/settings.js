@@ -704,9 +704,9 @@ async function outstanding(host, gen) {
   const debt = collectionDebt(status);
   if (debt.coreDays) {
     const g = debt.groups.filter((x) => x.coreDays);
-    host.append(line(`${countOf(debt.coreDays, 'day')} of trips or money refused, still to fetch: ${
+    host.append(line(`${countOf(debt.coreDays, 'day')} of trips or money refused when asked for (some may already be held from another run): ${
       andList(g.slice(0, 3).map((x) => `${feedLabel(x.source, x.fleet)} ${fmt(x.coreDays)}`))}.`, 'sources', 'Collection health'));
-  } else if (!debt.days) host.append(el('p', 'cap', 'No refused date range is left to fetch.'));
+  } else if (!debt.days) host.append(el('p', 'cap', 'No refused date range is left to ask for again.'));
 }
 const line = (text, to, name) => { const p = el('p', 'cap'); p.innerHTML = `${esc(text)} <a class="lnk" href="${href(to)}">${esc(name)}</a>`; return p; };
 

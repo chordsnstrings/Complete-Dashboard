@@ -149,7 +149,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   check('…yesterday first: how many cars charged, and each charged car a row that opens the car',
     new RegExp(`Cars charged ?${cars.length}(?!\\d)`).test(text)
     && (await page.$$eval('.m-row[href^="#vehicle/"]', (x) => x.length)) >= cars.length, text.slice(0, 400));
-  check('…the cars that worked with no PowerDrive charge, and why one may be missing', /Worked, no PowerDrive charge/.test(text)
+  check('…the cars that worked with no PowerDrive charge, and why one may be missing', /Worked, no PowerDrive session/.test(text)
     && /may have charged elsewhere, or a driver used a wallet that is not linked to him/.test(text), text.slice(0, 600));
   await page.click('.m-seg button[data-id="today"]');
   await page.waitForTimeout(400);
@@ -167,7 +167,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const { ctx, text } = await phone('charging', 'arkiv', (real) => ({ ...real,
     off_car: real.off_car.map((o, i) => (i === 0 ? { ...o, charges: 15, no_link: 6, no_trip: 1, not_yet: 8 } : o)) }));
   check('phone: the charges on no car give every reason with its count, so they add up',
-    /Charges not matched to a car\s*15\s*6: the wallet belongs to none of our drivers, 1: the driver was in no car within 12 hours, 8: /.test(text), text.slice(0, 700));
+    /Sessions not linked to a car\s*15\s*6: the wallet belongs to none of our drivers, 1: the driver was in no car within 12 hours, 8: /.test(text), text.slice(0, 700));
   await ctx.close();
 }
 /* REVERSION (run 2026-12-14): the reasons without not_yet -> both "add
@@ -180,7 +180,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const { ctx, text, answers } = await phone('vehicle/L45235');
   const a = [...answers].reverse().find((x) => x.path === '/api/charging/car-days' && x.query.plate === 'L45235')?.body;
   check('the car screen asks for this car\'s days and lists them under Charging', a && /Charging/.test(text)
-    && (!a.rows.length || /charges?/.test(text)) && (!a.worked_only.length || /no PowerDrive charge on record/.test(text)), text.slice(-600));
+    && (!a.rows.length || /sessions?/.test(text)) && (!a.worked_only.length || /no PowerDrive session on record/.test(text)), text.slice(-600));
   await ctx.close();
 }
 
@@ -189,7 +189,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const t = await phone('today');
   const a = [...t.answers].reverse().find((x) => x.path === '/api/charging/car-days')?.body;
   check('Today: a Charging row with yesterday\'s figures, opening the screen',
-    a && new RegExp(`yesterday: ${a.totals.cars_charged} cars? charged, ${a.totals.cars_worked_never_charged} worked with no PowerDrive charge`).test(t.text)
+    a && new RegExp(`yesterday: ${a.totals.cars_charged} cars? charged, ${a.totals.cars_worked_never_charged} worked with no PowerDrive session`).test(t.text)
     && (await t.page.$$eval('a.m-row[href^="#charging"]', (x) => x.length)) === 1, t.text.slice(-500));
   await t.ctx.close();
   const m = await phone('more');

@@ -293,9 +293,15 @@ export async function renderOverview(root) {
   const incOf = Object.fromEntries((inc?.by_platform || []).map((p) => [p.platform, p]));
   const charted = byPlat.reduce((a, r) => a + (num(r.n) || 0), 0);
   const amt = (v0, reason) => (v0 == null ? `<span class="ent-off" title="${esc(reason || 'not measured for these dates')}">\u2014</span>` : money(v0));
-  if (!byPlat.length) empty(mix.body, 'No booking in this range.');
+  /* A platform with money and no booking in these dates has a row too. The total
+     is the whole statement, so with Bolt's AED 27,540.00 in it and no row for
+     Bolt the rows came to less than the total under them (2026-12-26). */
+  const has = new Set(byPlat.map((r) => r.label));
+  const mixRows = [...byPlat, ...(inc?.by_platform || []).filter((p) => !has.has(p.platform)
+    && [p.gross_revenue, p.platform_commission, p.net_revenue].some((x) => num(x))).map((p) => ({ label: p.platform, n: 0 }))];
+  if (!mixRows.length) empty(mix.body, 'No booking in this range.');
   else {
-    mix.body.append(tableFrom(byPlat.map((r) => ({ ...r, ...(incOf[r.label] || {}), label: r.label, gross: incOf[r.label]?.gross_revenue ?? r.revenue })), [
+    mix.body.append(tableFrom(mixRows.map((r) => ({ ...r, ...(incOf[r.label] || {}), label: r.label, gross: incOf[r.label]?.gross_revenue ?? r.revenue })), [
       { label: 'Platform', key: 'label', render: (r) => `<a class="lnk" href="${hrefFilter('platforms', { platform: r.label })}"><span class="chn">${swatch(r.label)}${esc(sourceLabel(r.label))}</span></a>` },
       { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
       { label: 'Share', key: 'share', num: true, sortValue: (r) => num(r.n), render: (r) => share(num(r.n), charted) },

@@ -700,7 +700,7 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   check('…the cars\' half failed and no licence is expired: says so of licences only',
     /^No driver licence has expired\. The cars\u2019 papers could not be read \(HTTP 500\), so no car is counted here\.$/.test(
       run('compliance', { carsStopped: 0, drove: 0, dExpired: 0, byPerson: true, vErr: new Error('HTTP 500') }).text || ''));
-  check('…one record "carries", one car "has"', /^1 record carries no licence date/.test(run('compliance', { carsStopped: 0, drove: 0, dExpired: 0, dNoDate: 1 }).acts[0]?.text || '')
+  check('…one record "has", one car "has"', /^1 licence record has no licence date we can check/.test(run('compliance', { carsStopped: 0, drove: 0, dExpired: 0, dNoDate: 1 }).acts[0]?.text || '')
     && /1 car has a paper that runs out soon\.$/.test(run('compliance', { carsStopped: 1, carsSoon: 1, drove: 0, dExpired: 0 }).text || ''));
 
   /* #revenue for the wall screen: bookings as totals only → null here. */

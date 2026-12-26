@@ -42,7 +42,7 @@ const NEWS = 'For information';
 const urgencyOf = (r) => URGENCY[r.severity] || NEWS;
 const isNews = (level) => !(level in URGENCY);
 const RANK = { critical: 0, warning: 1 };
-const AREA = { compliance: 'Compliance', data: 'Data feeds', utilisation: 'Utilisation', safety: 'Safety',
+const AREA = { compliance: 'Compliance', data: 'Data feeds', utilisation: 'Utilization', safety: 'Safety',
   revenue: 'Revenue', demand: 'Demand', cost: 'Cost' };
 const areaOf = (c) => AREA[c] || sentence(String(c || ''));
 
@@ -179,7 +179,7 @@ export async function renderInsights(root) {
   const gen = currentGen();
   const band = el('section', 'cband');
   const vHost = el('div'), tiles = el('div');
-  band.append(secHead('00', 'At a glance', 'Right now: the date range does not apply'), vHost, tiles);
+  band.append(secHead('00', 'At a glance', 'Right now'), vHost, tiles);
   root.append(band);
   loading(tiles);
   const [sum, page] = await Promise.all([
@@ -224,11 +224,11 @@ export async function renderInsights(root) {
   const span = spans.length !== 1 ? null : (([a, b]) => ({ from: a, to: b, days: Math.max(1, Math.round((Date.parse(b) - Date.parse(a)) / 864e5)) }))(spans[0].split('|'));
 
   verdict(vHost, {
-    claim: `${countOf(total, 'open action')}: ${fmt(today)} to act on today, ${fmt(week)} this week${rest ? `, ${fmt(rest)} for information` : ''}`,
+    claim: `${countOf(total, 'open finding')}: ${fmt(today)} to act on today, ${fmt(week)} this week${rest ? `, ${fmt(rest)} for information` : ''}`,
     figure: fmt(today), unit: 'to act on today', tone: null, sub: null,
   });
   glance(tiles, [
-    { label: 'Open actions', key: 'open', hero: true, value: fmt(total), sub: `${fmt(week)} this week${rest ? `, ${fmt(rest)} for information` : ''}` },
+    { label: 'Open findings', key: 'open', hero: true, value: fmt(total), sub: `${fmt(week)} this week${rest ? `, ${fmt(rest)} for information` : ''}` },
     { label: 'Holding cost of idle cars (est.)', key: 'idle', value: idle ? money(idle.impact) : null,
       na: idle ? undefined : has('idle_vehicle') ? 'not priced' : 'no idle car on the list', sub: idle ? `${countOf(idle.n, 'car')}, 14 days, AED 120 a day` : null },
     { label: 'Lost to cancellations (est.)', key: 'cancel', value: canc ? money(canc.impact) : null,
@@ -263,12 +263,12 @@ export async function renderInsights(root) {
       { label: 'Do this', key: 'action', render: (r) => `<span class="fnd-do">${esc(r.action || '')}</span>` },
       /* Only while a finding carries one: an empty column says nothing. */
       ...(rows.some((r) => figureOf(r)) ? [{ label: 'Figure', key: 'metric', num: true, render: (r) => `<span class="fnd-fig">${esc(figureOf(r))}</span>` }] : []),
-    ], { cards: true, cardLead: 'code' }), { shown: 12, total: rows.length, noun: 'action', key: 'insights' });
+    ], { cards: true, cardLead: 'code' }), { shown: 12, total: rows.length, noun: 'finding', key: 'insights' });
     if (page.truncated) list.body.append(el('p', 'cap', `Showing ${fmt(rows.length)} of ${fmt(total)}: pick an area above to see the rest.`));
   }
 
   /* ── by kind, with its total ─────────────────────────────────────────── */
-  const kinds = panel('Open actions, by kind', null, 'ins-kind');
+  const kinds = panel('Open findings, by kind', null, 'ins-kind');
   root.append(kinds.panel);
   const kindRows = byCode.map((r) => ({ ...r, n: Number(r.n), name: kindOf(r.code) })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   const counted = kindRows.reduce((a, r) => a + r.n, 0);
@@ -307,11 +307,21 @@ export async function renderInsights(root) {
   /* A working car whose tracker died two years ago is 23,592 hours silent, and
      beside it every other bar is a hairline. Those are counted in words. */
   const recent = silent.filter((r) => Number(r.metric) <= 720), older = silent.length - recent.length;
-  if (!silent.length) empty(dark.body, 'Every tracked car has reported in the last day.');
+  /* The all-clear needs BOTH findings closed. Five or more trackers that stop
+     together are filed as one `tracker_feed_dark` and their cars get no
+     `stale_tracker` row (src/insights.js), so with a whole feed down this panel
+     said "Every tracked car has reported in the last day" under a list whose
+     second line was that feed (2026-12-26). */
+  const quiet = all.filter((r) => r.code === 'stale_tracker').length || Number(byCode.find((r) => r.code === 'stale_tracker')?.n || 0);
+  if (!silent.length && has('tracker_feed_dark')) empty(dark.body, 'A whole tracker feed is silent, so its cars are not listed one by one. It is in the list above.'
+    + (quiet ? ` ${countOf(quiet, 'more car')} ${plural(quiet, 'has', 'have')} a silent tracker; the hours were not recorded.` : ''));
+  else if (!silent.length && quiet) empty(dark.body, `${countOf(quiet, 'car')} ${plural(quiet, 'has', 'have')} a silent tracker; the hours were not recorded.`);
+  else if (!silent.length) empty(dark.body, 'Every tracked car has reported in the last day.');
   else {
     if (recent.length) hbars(dark.body, recent.map((r) => ({ label: r.entity_id, n: Number(r.metric), plate: r.entity_id })),
       { signed: false, valueFmt: (v) => `${fmt(v, 0)} h`, onClick: (d) => { location.hash = href('vehicle', d.plate); } });
     if (older) dark.body.append(el('p', 'cap', `${fmt(older)} ${recent.length ? 'more ' : ''}working ${plural(older, 'car has', 'cars have')} been silent for over 30 days.`));
+    if (has('tracker_feed_dark')) dark.body.append(el('p', 'cap', 'A whole tracker feed is silent too. Its cars are not in this chart: it is in the list above.'));
   }
 
   const [recRes, cv] = await Promise.all([
@@ -344,7 +354,7 @@ export async function renderInsights(root) {
   /* ── how to read it ──────────────────────────────────────────────────── */
   const how = panel('How to read this page', null, 'ins-how'); root.append(how.panel);
   how.body.append(statement([
-    { label: 'Which dates', note: 'None. This is the fleet right now; the date range above does not change it.' , value: '' },
+    { label: 'Which dates', note: 'None. This page always shows the fleet as it is now.' , value: '' },
     { label: 'Costs', note: 'Estimates on the assumption printed under each. What a car really costs to hold is not recorded in FleetMirror.', value: '' },
     canc && span ? { label: 'Cancellations', note: `Each cancelled booking is taken as 30% of the average fare lost, ${dayStr(span.from)} to ${dayStr(span.to)}.`, value: '' } : null,
     { label: 'For information', note: 'News with no date to act by, such as bookings rising or rain ahead.', value: '' },

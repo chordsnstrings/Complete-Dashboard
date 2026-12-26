@@ -96,6 +96,10 @@ export const spanWords = (m) => {
   return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`;
 };
 /** What a driver's own row says about the start time. */
+/* Today, before the start time: nobody can be late yet, so an empty call list is
+   no praise. At 01:11 with a start of 06:00 both screens said that nobody came
+   online after 06:00 (the second reading of the audit, 2026-12-26). */
+export const beforeStart = (d, at = new Date()) => d.expected_start != null && d.day === dubaiDay(at) && !(d.totals?.late > 0) && timeStr(at) < d.expected_start;
 export const startWords = (r) => (r.late == null ? 'not judged' : r.late ? spanWords(r.minutes_late) : 'on time');
 /** The chip where Uber has no online time: what the first booking proves, or the reason. */
 export const onlineWords = (r) => (r.online_local ? r.online_local
@@ -299,6 +303,7 @@ export async function renderOnlineTime(root) {
       /* "No driver came online after 06:00" over an empty list is praise for
          nobody. */
       verdict(AKB.vHost, { claim: !(d.rows || []).length ? 'No driver with an Uber account is on record for this day' : !judged ? `Nobody is judged ${when}: there is no start time to judge against`
+        : beforeStart(d) ? `It is not ${d.expected_start} yet, so nobody can be late`
         : `${t.late ? countOf(t.late, 'driver') : 'No driver'} came online after ${d.expected_start} ${when}, ${fmt(t.on_time ?? 0)} started on time `
           + `and ${fmt(t.unjudged ?? 0)} cannot be judged${waited}` });
       /* Awaited with the day's own answer, the way #performer awaits its

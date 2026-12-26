@@ -120,8 +120,8 @@ export function classesHtml(t) {
   const hasT = rows.some((c) => c.plan_today != null);
   const body = rows.map((c) => {
     const name = c.key == null
-      ? `${esc(c.label)}<br><span class="hp-dim">${esc(`${(c.plates || []).join(', ')} — asked the figure for every other car`)}</span>`
-      : `${esc(c.label)}${c.uses_other ? `<br><span class="hp-dim">${esc('no figure of its own — the figure for every other car')}</span>` : ''}`;
+      ? `${esc(c.label)}<br><span class="hp-dim">${esc(`${(c.plates || []).join(', ')}: uses the target for cars that have no target of their own`)}</span>`
+      : `${esc(c.label)}${c.uses_other ? `<br><span class="hp-dim">${esc('no target of its own: uses the general one')}</span>` : ''}`;
     return `<tr><th scope="row">${name}</th><td>${esc(fmt(c.cars_now))}</td><td>${c.rate == null ? dash : esc(money(c.rate))}</td>`
       + (hasT ? `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>` : '')
       + (hasY ? `<td>${of(c.yday_earned, c.yday_plan)}</td>` : '')

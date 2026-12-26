@@ -312,7 +312,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
      than one per row — the desktop printed fifty identical notes before the
      route learned to name the kind. */
   check('…and says why a transfer could not be compared, without a zero',
-    /cannot be checked: /.test(m.text) && /That is not a difference of zero\./.test(m.text),
+    /cannot be checked: /.test(m.text) && !/difference of zero/.test(m.text),
     'the absence sentence is missing');
   check('no JS errors', errs.length === 0, errs.join(' ; '));
 

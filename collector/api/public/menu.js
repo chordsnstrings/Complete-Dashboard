@@ -94,24 +94,27 @@ export const VIEWS = [
   { id: 'bank-match', label: 'Bank match', ic: '⇋', sec: 'Finance', grp: 'Checks', sub: 'Every line on the bank statement, and what it is', at: ['bankmatch.js', 'renderBankMatch'] },
   { id: 'month-close', label: 'Month close', ic: '⊠', sec: 'Finance', grp: 'Checks', sub: 'What still has to be done before a month is final, and the accountant’s file', at: ['monthclose.js', 'renderMonthClose'] },
   /* ── Record ──────────────────────────────────────────────────────────── */
-  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds', at: ['deposits.js', 'renderDeposits'] },
-  { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', sub: 'Record money a driver now owes the fleet, or has paid back', at: ['advance.js', 'renderAdvance'] },
-  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', sub: 'One salary per driver per month, as the payroll decided it', at: ['salary.js', 'renderSalary'] },
-  { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for', at: ['monthlytotals.js', 'renderMonthlyTotals'] },
-  { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total', at: ['salikstatement.js', 'renderSalikStatement'] },
+  /* Two groups, so the line wraps as Finance's does: in one scrolling line the
+     last page, What is missing, was off the edge at 1500 px with no sign that it
+     was there, and it is the page that says what to record. */
+  { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds', at: ['deposits.js', 'renderDeposits'] },
+  { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record money a driver now owes the fleet, or has paid back', at: ['advance.js', 'renderAdvance'] },
+  { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', grp: 'Drivers and hotels', sub: 'One salary per driver per month, as the payroll decided it', at: ['salary.js', 'renderSalary'] },
+  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', grp: 'Drivers and hotels', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
+  { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
+  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', grp: 'Drivers and hotels', sub: 'Count the cash each driver holds on one day. His cash held starts from there', at: ['opening.js', 'renderOpening'] },
+  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', grp: 'Drivers and hotels', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue', at: ['policy.js', 'renderPolicy'] },
+  { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', grp: 'Costs, cars and files', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for', at: ['monthlytotals.js', 'renderMonthlyTotals'] },
+  { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', grp: 'Costs, cars and files', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total', at: ['salikstatement.js', 'renderSalikStatement'] },
   /* How a car is held, its price, its contracts, papers, plates and the day it
      left (docs/MASTER-PLAN.md Stage 7), one car or one spreadsheet of all. */
-  { id: 'record-car', label: 'Car file', ic: '▣', sec: 'Record', sub: 'Who owns each car, what it cost, its lease or loan and its papers, one car or all from a spreadsheet', at: ['recordcar.js', 'renderRecordCar'] },
-  { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof', at: ['recordcost.js', 'renderRecordCost'] },
-  { id: 'fine', label: 'Fine', ic: '⚑', sec: 'Record', sub: 'A traffic fine: who had the car at that minute, and who pays', at: ['fine.js', 'renderFine'] },
-  { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
-  { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
-  { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there', at: ['opening.js', 'renderOpening'] },
-  { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue', at: ['policy.js', 'renderPolicy'] },
+  { id: 'record-car', label: 'Car file', ic: '▣', sec: 'Record', grp: 'Costs, cars and files', sub: 'Who owns each car, what it cost, its lease or loan and its papers, one car or all from a spreadsheet', at: ['recordcar.js', 'renderRecordCar'] },
+  { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', grp: 'Costs, cars and files', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof', at: ['recordcost.js', 'renderRecordCost'] },
+  { id: 'fine', label: 'Fine', ic: '⚑', sec: 'Record', grp: 'Costs, cars and files', sub: 'A traffic fine: who had the car at that minute, and who pays', at: ['fine.js', 'renderFine'] },
   /* Beside it, because it is the other half of the same subject: that page
      shows what a rule PROVED, this one asks about what it cannot. */
-  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet', at: ['importsheet.js', 'renderImport'] },
-  { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', sub: 'What each month still needs, and whose job it is', at: ['missing.js', 'renderMissing'] },
+  { id: 'import-sheet', label: 'Import a sheet', ic: '⇪', sec: 'Record', grp: 'Costs, cars and files', sub: 'Bring in opening balances, salaries and tolls from a spreadsheet', at: ['importsheet.js', 'renderImport'] },
+  { id: 'missing', label: 'What is missing', ic: '⌀', sec: 'Record', grp: 'Costs, cars and files', sub: 'What each month still needs, and whose job it is', at: ['missing.js', 'renderMissing'] },
   /* ── Drivers ─────────────────────────────────────────────────────────── */
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Who drove, and what each one brought in', at: ['drivers.js', 'renderDriverDirectory'] },
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books, who is working, and who is idle, new or blocked', at: ['roster.js', 'renderRoster'] },
@@ -234,8 +237,8 @@ export const SECTIONS = [
    place of their own in the menu: how much cash drivers hold, and what hotels
    owe, are two of the first questions Finance is asked. */
 export const SUB_PAGES = {
-  settlement: [{ param: 'cash', label: 'Cash held by drivers' }, { param: 'receivables', label: 'Hotels owed' }],
-  salik: [{ param: 'doubtful', label: 'Crossings to decide' }],
+  settlement: [{ param: 'cash', label: 'Cash held by drivers', sub: 'How much cash each driver has not handed in yet' }, { param: 'receivables', label: 'Hotels owed', sub: 'Rides hotels and companies have not paid for yet' }],
+  salik: [{ param: 'doubtful', label: 'Crossings to decide', sub: 'Toll crossings where it is not certain who drove' }],
 };
 
 /* Which section a view belongs to — EVERY view, including the ones with no

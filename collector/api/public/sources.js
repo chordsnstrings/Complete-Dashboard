@@ -300,7 +300,7 @@ function refused(root, status, debt) {
     const parts = [debt.coreDays ? `${countOf(debt.coreDays, 'day')} of trips or money` : 'none of them trips or money',
       debt.otherDays ? `${countOf(debt.otherDays, 'day')} of other data` : null].filter(Boolean).join(', ');
     const t = el('p', 'note');
-    t.innerHTML = `Still to fetch: ${esc(parts)}. ${debt.coreDays
+    t.innerHTML = `Refused when asked for: ${esc(parts)}. Some may already be held from another run. ${debt.coreDays
       ? `<a class="lnk" href="${href('settings')}">Re-collect from Settings</a>` : 'No figure on a money page depends on them'}.`;
     p.body.append(t);
   }

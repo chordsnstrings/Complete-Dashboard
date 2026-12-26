@@ -32,7 +32,7 @@
    (api/sms_routes.js), and the manifest makes it a contact-details page: a
    role without contact details never opens it. */
 import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, dtStr, dayStr, dateStr, countOf, andList,
-  sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows } from './ui.js';
+  sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows, dayField } from './ui.js';
 import { fmt } from './charts.js';
 import { api, href } from './data.js';
 import { who, closedBlock, toSignIn } from './access.js';
@@ -82,7 +82,7 @@ function rangeBar(redraw) {
     const w = el('label', null, `${label} `);
     const i = el('input'); i.type = 'date'; i.className = 'inp'; i.value = RANGE[k] || ''; i.setAttribute('aria-label', `${label} this day`);
     i.onchange = () => put({ from: RANGE.from, to: RANGE.to, [k]: i.value || undefined });
-    w.append(i); bar.append(w);
+    w.append(dayField(i)); bar.append(w);
   }
   return bar;
 }
@@ -418,7 +418,7 @@ export async function renderMessages(root, param, sub) {
   if (!who.signedIn || who.kind !== 'user') {
     const box = el('section', 'access-closed');
     box.innerHTML = `<p class="ac-eyebrow">Sign in to see this page</p><h2>SMS log</h2>
-      <p class="ac-why">This page lists drivers’ mobile numbers and what was texted to each of them, so it opens only for someone signed in, whatever the sign-in setting.</p>
+      <p class="ac-why">This page lists drivers’ mobile numbers and what was texted to each of them, so it opens only for someone signed in.</p>
       <p><button type="button" class="chip on">Sign in</button></p>`;
     box.querySelector('button').addEventListener('click', () => toSignIn());
     root.append(box);

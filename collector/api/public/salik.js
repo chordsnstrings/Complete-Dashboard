@@ -100,6 +100,7 @@ async function renderDoubtful(root) {
       { label: 'Choose', render: (x) => `<label class="pay-tick"><input type="checkbox" data-id="${x.id}" aria-label="Choose the crossing of ${esc(x.plate || '')} at ${esc(String(x.at).slice(11))} on ${esc(dayOf(x.at))}"></label>` },
       { label: 'When', key: 'at', render: (x) => at2(x.at) }, { label: 'Car', key: 'plate', render: (x) => (x.plate ? entity('vehicle', x.plate, x.plate) : none('no plate on the line')) }, { label: 'Toll', key: 'amount', num: true, render: (x) => aed(x.amount) },
       { label: 'Who it may be', key: 'who', render: (x) => (x.candidates.length ? x.candidates.map((k) => `<b>${esc(k.name)}</b>`).join(' or ') : none('nobody found')) }, { label: 'What we know', key: 'how', render: (x) => `<span class="seg-why" data-fx="keep">${esc(x.how || '')}</span>` }], { cards: true, cardLead: 'at', sortable: true, sortId: 'salik-doubt' });
+    p.body.append(t);
     const f = el('div', 'depform g-form'); const says = el('p', 'g-formhead');
     if (mayCharge()) {
       p.body.append(f); f.append(says); const row = el('div', 'depactions'); const all = el('button', 'btn', 'Choose all'); all.type = 'button'; const nil = el('button', 'btn', 'Choose none'); nil.type = 'button'; row.append(all, nil); f.append(row);
@@ -112,7 +113,6 @@ async function renderDoubtful(root) {
       const boxes = () => [...t.querySelectorAll('input[data-id]')]; t.addEventListener('change', (e) => { const b = e.target.closest('input[data-id]'); if (!b) return; if (b.checked) on.add(Number(b.dataset.id)); else on.delete(Number(b.dataset.id)); sum(); });
       all.onclick = () => { for (const r of d.rows) on.add(r.id); for (const b of boxes()) b.checked = true; sum(); }; nil.onclick = () => { on.clear(); for (const b of boxes()) b.checked = false; sum(); }; sum(); line.clear();
     } else p.body.append(note('You can read these. Deciding one needs another permission.'));
-    p.body.append(t);
   }
   if (c.decided) { let z = null; try { z = await read(`/api/salik/doubtful?decided=1&month=${d.month}`); } catch (e) { if (e?.name === 'WithheldError') throw e; root.append(note(`The decided ones could not be read: ${e.message}`, 'warn')); }
     if (!root.isConnected) return; if (z) { const q = panel('Decided by a person', 'A decision is changed by deciding again. The last one counts, and every one is kept.', 'salik-decided'); root.append(q.panel);

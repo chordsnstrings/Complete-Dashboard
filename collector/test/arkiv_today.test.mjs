@@ -24,11 +24,11 @@ const cells = (page, key, part = 'tbody') => page.evaluate(([k, p]) => [...docum
   const s = await shape(page);
   const sum = answer('/api/insights/summary');
   check('the order: At a glance, the list, the counts, Uber\'s targets, licences, documents, trackers, how to read it',
-    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Most urgent first', 'Open actions, by kind', 'What Uber asks the fleet to meet',
+    JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Most urgent first', 'Open findings, by kind', 'What Uber asks the fleet to meet',
       'How old the expired licences are', 'Vehicle documents expiring', 'Cars with a silent tracker', 'How to read this page']), JSON.stringify(s.heads));
   check('the verdict leads and grades the open count', s.first === 'cband' && s.vdctIn00);
-  check('five tiles, Open actions the hero and the summary\'s own total', s.glance === 5 && s.hero === 'Open actions'
-    && s.values['Open actions'] === String(sum.total.n), JSON.stringify(s.values));
+  check('five tiles, Open findings the hero and the summary\'s own total', s.glance === 5 && s.hero === 'Open findings'
+    && s.values['Open findings'] === String(sum.total.n), JSON.stringify(s.values));
   check('a cost nobody worked out is ABSENT with a reason, never 0', s.na['Holding cost of idle cars (est.)'] === 'not priced'
     && s.na['Lost to cancellations (est.)'] === 'not priced' && s.bare.length === 0, JSON.stringify(s.na));
   const chips = await page.evaluate(() => [...document.querySelectorAll('#view .fnd-chips a')].map((a) => [a.getAttribute('href'), a.textContent]));
@@ -110,7 +110,7 @@ const PRICED = {
   const { ctx, page } = await open('arkiv', 'insights', { fixtures });
   const s = await shape(page);
   const claim = await page.evaluate(() => document.querySelector('.vdct-claim').textContent);
-  const [, all, today, week, info] = /^(\d+) open actions: (\d+) to act on today, (\d+) this week, (\d+) for information$/.exec(claim) || [];
+  const [, all, today, week, info] = /^(\d+) open findings: (\d+) to act on today, (\d+) this week, (\d+) for information$/.exec(claim) || [];
   check('the urgencies add up to the open count, and the third one has a name', Number(all) === list.length
     && Number(today) + Number(week) + Number(info) === Number(all) && Number(info) === 1, claim);
   const urg = await page.evaluate(() => [...document.querySelectorAll('#view .fnd-chips .btnrow:last-child a')].map((a) => a.textContent));
@@ -128,7 +128,7 @@ const PRICED = {
   check('604 is every finding ever cleared, and is not put on one check', s.values['Resolved so far'] === '604' && s.values['Resolved since the last check'] == null, JSON.stringify(s.values));
   const kinds = await cells(page, 'ins-kind');
   const kind = (re) => kinds.find((r) => re.test(r[0]));
-  check('a car with neither signal nor booking is counted under Utilisation', kind(/no signal or booking/)?.[2] === 'Utilisation', JSON.stringify(kinds));
+  check('a car with neither signal nor booking is counted under Utilization', kind(/no signal or booking/)?.[2] === 'Utilization', JSON.stringify(kinds));
   check('a target finding names its channel, and says it is drivers and not the fleet', !!kind(/^Drivers under Uber’s acceptance target$/), JSON.stringify(kinds.map((r) => r[0])));
   const dark = await page.evaluate(() => document.querySelector('[data-panel="ins-dark"] .pbody').textContent);
   check('a tracker silent for years is told in words, not drawn beside the rest', /522 h/.test(dark) && !/23,592/.test(dark)
@@ -176,7 +176,7 @@ console.log('\n#playbook');
   const s = await shape(page);
   const d = answer('/api/playbook');
   check('the page leads with what is earned and not in hand, then the list, then how it was worked out',
-    JSON.stringify(s.heads) === JSON.stringify(['Earned, not yet received', 'What to do', 'Estimate the upside', 'Car utilisation, last 31 days',
+    JSON.stringify(s.heads) === JSON.stringify(['Earned, not yet received', 'What to do', 'Estimate the upside', 'Car utilization, last 31 days',
       'Documents to renew', 'How each action was worked out', 'What is not known, and why']), JSON.stringify(s.heads));
   const rows = await cells(page, 'pb-list');
   check('every action the server filed is on the list, once', rows.length === d.actions.length, `${rows.length} ${d.actions.length}`);

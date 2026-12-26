@@ -1911,6 +1911,10 @@ a.kpi:hover .kpi-who,a.kpi:focus-visible .kpi-who{opacity:1;transform:translateX
 /* A table inside a half-width panel: let it shrink rather than scroll. */
 table.compact{min-width:0}
 table.compact th,table.compact td{padding:8px 10px;font-size:var(--t5)}
+/* A heading that sorts is a button with its own padding: the same as the cell
+   under it, or the heading stands out of line with its figures. */
+table.compact thead th.sortable{padding:0}
+table.compact thead th.sortable button{padding:8px 10px}
 
 /* A licence plate is wider than it is tall, so it gets its own badge rather
    than being squeezed into the square avatar the driver pages use. */
@@ -2253,6 +2257,11 @@ a.insight-row:hover{border-color:var(--accent)}
 /* A date picker that reads as a label with a control in it, so the two day
    choices on #compare look like one sentence rather than two form fields. */
 .pick{display:inline-flex;align-items:center;gap:6px;font-size:var(--t5);color:var(--grey-strong)}
+.datefield{position:relative;display:inline-flex;align-items:center}
+.datefield>input[type=date]{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+.datefield:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.datefield-t{white-space:nowrap}
+.pick .datefield,label>.datefield{min-height:36px;padding:0 12px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font-size:var(--t6)}
 .pick input[type=date]{
   font:inherit;font-size:var(--t6);color:var(--ink);background:var(--surface);
   border:1px solid var(--rule);border-radius:7px;padding:5px 8px}

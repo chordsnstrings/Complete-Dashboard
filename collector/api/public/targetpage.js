@@ -42,7 +42,7 @@
    the label of a tile, in the head of a column, after the amount in a
    sentence — one mark for an estimate, never a sign to decode. */
 import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, countOf, sourceLabel, panel, secHead, loading, glance, statement, legendHtml } from './ui.js';
+import { el, esc, money, countOf, sourceLabel, panel, secHead, loading, glance, statement, legendHtml, dayStr } from './ui.js';
 import { fmt } from './charts.js';
 import { targetLive, targetView, classesHtml, daysVsPlan } from './target.js';
 import { todayLive } from './today.js';
@@ -57,6 +57,10 @@ export async function targetHoursLive() {
 }
 
 const sign = (v, f) => (v >= 0 ? `▲ ${f(v)} ahead` : `▼ ${f(-v)} behind`);
+/* A difference that rounds to no trip is no difference: "▼ 0 trips behind" was a
+   down mark over nothing. */
+const pace = (v) => (Math.round(v) ? sign(v, trips) : 'on the pace');
+const paceTone = (v) => (v == null || Math.round(v) ? tone(v) : null);
 const tone = (v) => (v == null ? null : v >= 0 ? 'over' : 'under');
 const trips = (v) => { if (v == null) return '—'; const n = Math.round(v) || 0; return `${fmt(n)} ${n === 1 ? 'trip' : 'trips'}`; };
 const aed = (v) => (v == null ? '—' : money(v));
@@ -168,9 +172,9 @@ export function todayHtml(h) {
       rOk && pOk ? trips(P.done) : null, cut,
       est ? 'Revenue is an estimate until Uber publishes the day’s fares (fetched every hour)' : null]),
     cell('Left for today', rOk ? approx(R.left, est) : trips(P.left), [rOk && pOk ? trips(P.left) : null]),
-    cell(`Right now, ${h.clock}`, rOk ? sign(R.ahead, (v) => approx(v, est)) : sign(P.ahead, trips), [
+    cell(`Right now, ${h.clock}`, rOk ? sign(R.ahead, (v) => approx(v, est)) : pace(P.ahead), [
       rOk ? { text: `today’s target pace is ${money(R.need_by_now)} by now` } : null,
-      pOk ? { text: `${sign(P.ahead, trips)} — ${trips(P.need_by_now)} due by now`, tone: tone(P.ahead) } : null],
+      pOk ? { text: `${pace(P.ahead)} — ${trips(P.need_by_now)} due by now`, tone: paceTone(P.ahead) } : null],
     tone(rOk ? R.ahead : P.ahead)),
     (() => {
       const th = (rOk ? R : P).this_hour || {};
@@ -250,7 +254,7 @@ function ledeHtml(x, h, { isMoney }) {
   const est = isMoney && x.estimate;
   const f = isMoney ? (v) => approx(v, est) : (v) => trips(v);
   const plain = isMoney ? (v) => money(v) : (v) => trips(v);
-  return `<p class="hp-lede"><b class="tg-${tone(x.ahead)}">${esc(sign(x.ahead, f))}</b> `
+  return `<p class="hp-lede"><b class="tg-${tone(x.ahead)}">${esc(isMoney ? sign(x.ahead, f) : pace(x.ahead))}</b> `
     + `${esc(`at ${h.clock} — ${f(x.done)} done, ${plain(x.need_by_now)} due by now to stay on today’s target.`)} `
     + `${esc(`Left for today: ${f(x.left)}.`)}`
     + (x.arriving ? ` ${esc(`${x.arriving === 1 ? 'The hour just gone is' : `${x.arriving} hours just gone are`} still arriving — a trip reaches us about half an hour after it is requested, so an hour is called under only once it has settled.`)}` : '')
@@ -321,7 +325,7 @@ export function hoursHtml(x, h, { isMoney, W = 1300 }) {
   }).join('');
   const timing = x.timing?.why ? ` ${x.timing.why}`
     : x.timing?.days ? ` “Due by now” is what the usual day had reported by this time of day — a trip reaches us after it is over — over the ${countOf(x.timing.days, 'day')} collected live; an hour gone is still arriving while the usual day would add more of it within the hour.` : '';
-  const basis = `<p class="cap hp-basis">${esc(`Each hour’s target is today’s ${plain(x.target)} × the share of a day’s ${isMoney ? 'fares' : 'completed trips'} that hour carried ${x.basis?.text || `over the last ${countOf(x.basis?.days, 'day')} (${x.basis?.from} to ${x.basis?.to})`}.${x.basis?.why ? ` ${x.basis.why}` : ''} “To stay on today’s target” shares what is still to do over the hours left in the same proportions.${timing}`)}`
+  const basis = `<p class="cap hp-basis">${esc(`Each hour’s target is today’s ${plain(x.target)} × the share of a day’s ${isMoney ? 'fares' : 'completed trips'} that hour carried ${x.basis?.text || `over the last ${countOf(x.basis?.days, 'day')} (${dayStr(x.basis?.from)} to ${dayStr(x.basis?.to)})`}.${x.basis?.why ? ` ${x.basis.why}` : ''} “To stay on today’s target” shares what is still to do over the hours left in the same proportions.${timing}`)}`
     + (est ? ` ${esc('Today’s revenue is the live strip’s estimate — fares on record plus each channel’s unpriced bookings at its settled per-booking rate — until Uber publishes the day’s fares, which are fetched every hour.')}` : '')
     + (ppl ? ` ${esc(`Drivers are the people who took a booking requested in that hour, on any channel, each counted once however many accounts they drive; the usual is their average over the same days the hour’s share is learned from, and the gross per driver is the hour’s fares over them${est ? ' — today’s carries the same estimate as the hour’s revenue' : ''}. A driver on a long trip counts in the hour it was requested. While some of an hour’s completed trips have no fare yet (Uber prices a trip hours after it) and no estimate stands in for them, the hour has its drivers and only part of its money, so it says how many fares are still to come instead of a figure each.`)}` : '')
     + '</p>';
@@ -383,7 +387,7 @@ export function todayTiles(h, t) {
       sub: `the pace is ${money(R.need_by_now)} by now`, key: 'tp-pace' } : null,
     rOk ? { label: `Needed by ${end || 'the hour'}`, value: aed(R.this_hour?.catch_up ?? R.this_hour?.need),
       sub: `usually ${money(R.this_hour?.usual)}; its own target ${money(R.this_hour?.need)}`, key: 'tp-hour' } : null,
-    pOk ? { label: 'Trips today', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: `${sign(P.ahead, trips)} the pace`, key: 'tp-trips' }
+    pOk ? { label: 'Trips today', value: `${fmt(P.done)} of ${fmt(P.target)}`, sub: Math.round(P.ahead) ? `${pace(P.ahead)} the pace` : pace(P.ahead), key: 'tp-trips' }
       : { label: 'Trips today', na: P.absent, key: 'tp-trips' },
   ].filter(Boolean);
 }
