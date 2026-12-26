@@ -603,7 +603,7 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
    taken off NEVER - the last check fails. */
 {
   let n = 0; const app4 = express(); const c4 = responseCache({ pool: db, ttlMs: 0, dayOf: () => '2026-10-21' });
-  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/finance/payouts', '/api/costs/missing'], (_q, res) => { n += 1; res.json({ n }); });
+  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/finance/payouts', '/api/costs/missing', '/api/settlement/receivables', '/api/hotel-invoices', '/api/hotel-invoices/one', '/api/cars/sales'], (_q, res) => { n += 1; res.json({ n }); });
   const s4 = app4.listen(0); c4.setPort(s4.address().port);
   const get4 = async (p) => { const r = await fetch(`http://127.0.0.1:${s4.address().port}${p}`); return { cache: r.headers.get('x-cache'), body: await r.json() }; };
   const I = '/api/finance/income-statement?from=2026-11-01&to=2026-11-30';
@@ -624,6 +624,9 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
     ['a monthly office line', `INSERT INTO overhead (category, label, starts_on, entered_by) VALUES ('office_rent', 'Test rent', '2026-11-01', 'haseeb')`],
     ['a line set aside for a month', `INSERT INTO overhead_skip (overhead_id, month, why, set_by) SELECT id, '2026-11-01', 'Free month', 'haseeb' FROM overhead`],
     ['a line that ended', `UPDATE overhead SET ends_on = '2026-11-01', ended_by = 'haseeb', ended_at = now(), ended_why = 'Moved out'`],
+    ['a car sold', `WITH c AS (INSERT INTO car (vin) VALUES ('MADEUPVIN1') RETURNING id) INSERT INTO car_end (car_id, kind, on_day, price, to_whom, needs_second, no_proof_why, entered_by) SELECT id, 'sold', '2026-11-09', 1000, 'Test Buyer', true, 'made up', 'haseeb' FROM c`],
+    ['the sale approved', `UPDATE car_end SET approved_by = 'ahsan', approved_at = now()`],
+    ['a sale taken back', `UPDATE car_end SET undone_by = 'ahsan', undone_at = now(), undone_why = 'made up'`],
   ];
   for (const [what, sql] of changes) {
     const was = (await get4(I)).body.n; await db.query(sql); const r = await get4(I);
@@ -637,6 +640,15 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
     ['a line matched', `INSERT INTO bank_match (line_id, kind, target, said_amount, said_on, words, how, by_whom) SELECT id, 'payout', 'uber:egari:1', 5, '2026-11-02', 'made up', 'person', 'haseeb' FROM bank_line`]]) {
     const was = (await get4(P)).body.n; await db.query(sql); const r = await get4(P); check(`${what} is on Settlements received on the very next read`, r.cache === 'miss' && r.body.n > was, JSON.stringify(r));
   }
+  /* One balance on two pages (Stage 10): Hotels owed is kept, and a payment
+     moves it; Hotel invoices and the cars sold are never kept. REVERSION (run
+     2026-12-27): receivables out of SALTED - the payment's check fails;
+     '/api/hotel-invoices' and '/api/cars/' off NEVER - their checks fail;
+     car_end out of COST_SALT_SQL - the three changes of a sale above fail. */
+  const R = '/api/settlement/receivables'; const o1 = await get4(R); const o2 = await get4(R); check('Hotels owed is cached', o1.cache === 'miss' && o2.cache === 'hit', JSON.stringify([o1, o2]));
+  await db.query(`INSERT INTO hotel_payment (settlement_class, covers_from, covers_to, paid_on, amount, bookings, entered_by) VALUES ('on_account', '2026-11-01', '2026-11-01', '2026-11-02', 100, 1, 'ahsan')`); const o3 = await get4(R);
+  check('a hotel payment is on Hotels owed on the very next read', o3.cache === 'miss' && o3.body.n > o2.body.n, JSON.stringify(o3));
+  for (const U of ['/api/hotel-invoices', '/api/hotel-invoices/one?id=1', '/api/cars/sales?from=2026-11-01&to=2026-11-30']) { const a = await get4(U); const b = await get4(U); check(`${U.split('?')[0]} is never kept`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
   const m1 = await get4('/api/costs/missing'); const m2 = await get4('/api/costs/missing');
   check('nothing under /api/costs/ is kept', m2.body.n === m1.body.n + 1 && m2.cache !== 'hit', JSON.stringify([m1, m2]));
   s4.close();
