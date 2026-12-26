@@ -30,7 +30,7 @@ import { COUNTED, WAITING, OWN_PART, UNDONE, companyLine, monthSlices } from './
 import { hotelBook, NOT_COVERED } from './hotel_invoices.js';
 import { receivables } from './receivables.js';
 import { carOwnCosts, lossOf, lostIn, worthOn, HELD } from './car_cost.js';
-import { SALE_GAIN, soldIn } from './car_sales.js';
+import { SALE_GAIN, SALE_COST, soldIn } from './car_sales.js';
 import { payeesOf } from './supplier_book.js';
 import { T } from './public/terms.js';
 
@@ -208,7 +208,7 @@ export function openPoints({ month_name: name, closed, lines, checks, items, not
 export async function packOf(q, d) {
   const w = { month: d.month, last: d.last, today: d.today, statement: d.statement };
   const costs = await costRows(q, w); const garage = await garageRows(q, w); const hotels = d.hotels || await hotelsOn(q, w); const cars = await carRows(q, w); const bank = await bankRows(q, w); const sold = await soldIn(q, { from: d.month, to: d.last }); const { payees } = await payeesOf(q, d.today); const owed = await receivables(q, { today: d.today });
-  const sales = sold.map((s) => ({ plate: s.plate, fleet_id: s.fleet_id, on: s.on, month: s.month, price: s.price / 100, worth: s.worth == null ? null : s.worth / 100, gain: s.gain == null ? null : s.gain / 100, why: s.missing_text }));
+  const sales = sold.map((s) => ({ plate: s.plate, fleet_id: s.fleet_id, on: s.on, month: s.month, price: s.price / 100, worth: s.worth == null ? null : s.worth / 100, gain: s.gain == null ? null : s.gain / 100, why: s.missing_text, plates: s.plates, worth_day: s.worth_day }));
   return assemblePack(d, { costs, garage, hotels, cars, bank, sales, vat: await vatRows(q, { ...w, hotels, garage }), now: { suppliers: r2(sumOf(payees, (p) => p.balance)), hotels: owed.total } });
 }
 /** The two files from their parts, with nothing read. */
@@ -225,6 +225,13 @@ export function assemblePack(d, { costs, garage, hotels, cars, bank, sales, vat,
   /* `total` is added up from the rows of the sheet; `page_total` is the page's
      own answer. No total: the reason. A sheet with no row has no total either:
      nothing recorded is not AED 0.00. */
+  /* CARS SOLD, ON THE FILE AS ON ITS PAGE: each sale after the bills it took.
+     The sheet stopped before those bills and said "the same as its page" over
+     AED 4,185.65 while the page said AED 4,710.65 (the review, 2026-12-27).
+     The bills are on the Costs sheet too, so `costsTie` goes on taking the part
+     before them, and nothing is counted twice. */
+  const bills = costs.filter((r) => r.category === SALE_COST && r.here); const sold = sales.map((s) => { const mine = bills.filter((r) => (s.plates || [s.plate]).includes(r.plate)); const c = sumOf(mine, (r) => r.here); return { ...s, costs: c, after: s.gain == null ? null : r2(s.gain - c), bills: mine }; });
+  const sold_rest = r2(sumOf(bills, (r) => r.here) - sumOf(sold, (s) => s.costs)); const sold_all = known(sales, 'gain') || bills.length ? r2(sumOf(sales, (s) => s.gain) - sumOf(bills, (r) => r.here)) : null;
   const sheet = (key, name, what, total, page_total, o) => { const x = { key, name, what, total: total == null ? null : r2(total), page_total: page_total == null ? null : r2(page_total), rows: 0, absent: null, note: '', only: null, on_page: null, page: null, href: null, ...o }; if (!x.rows) Object.assign(x, { total: null, absent: x.absent || 'Nothing is recorded for the month' });
     x.apart = x.page_total == null || (x.total == null && !x.page_total) ? null : r2((x.total || 0) - x.page_total); sheets.push(x); };
   sheet('income', 'Income Statement', T.OPERATING_PROFIT, op?.value ?? null, op?.value ?? null, { rows: d.lines.length, page: d.closed?.kept ? 'Month close' : 'Income Statement', href: d.closed?.kept ? 'month-close' : 'income', ask: d.closed?.kept ? month : span, absent: op?.value == null ? `Not measured: ${op?.why || 'a part is missing'}` : null });
@@ -234,11 +241,11 @@ export function assemblePack(d, { costs, garage, hotels, cars, bank, sales, vat,
   sheet('hotels', 'Hotels', `Owed on ${on}`, hotels.owed == null ? null : sumOf(hotels.rows, (r) => r.owed), hotels.owed, { rows: hotels.rows.length, page: 'Hotels owed', href: 'receivables', on_page: now.hotels, absent: hotels.owed_why });
   sheet('invoices', 'Hotel invoices', 'Invoiced in the month', sumOf(inv, (i) => i.gross), null, { rows: hotels.invoices.length, page: 'Hotel invoices', href: 'hotel-invoices' });
   sheet('cars', 'Cars', 'Value lost in the month', known(cars.rows, 'lost') ? sumOf(cars.rows, (r) => r.lost) : null, said.cars, { rows: cars.rows.length, absent: (cars.rows.length || cars.missing.length) && !known(cars.rows, 'lost') ? 'Not known: no car of ours has a price and a rule yet' : null, page: 'Profit per car', href: 'profit-car', ask: span, note: cars.missing.length ? cars.missing.map((m) => `${m.count} of ${some(m.of, 'car')}: ${m.text}`).join('; ') : '' });
-  if (sales.length) sheet('sold', 'Cars sold', 'Gain or loss', known(sales, 'gain') ? sumOf(sales, (s) => s.gain) : null, said.sold, { rows: sales.length, absent: known(sales, 'gain') ? null : 'Not known: the last column says why', page: 'Cars sold', href: 'cars-sold', ask: span, note: 'Before the bills it took to sell them, which are on the Costs sheet.' });
+  if (sales.length) sheet('sold', 'Cars sold', 'Gain or loss', sold_all, line('car_sales')?.value ?? null, { rows: sales.length, absent: sold_all == null ? 'Not known: the last column says why' : null, page: 'Cars sold', href: 'cars-sold', ask: span, note: 'After the bills it took to sell them, which are on the Costs sheet too.' });
   sheet('bank', 'Bank', 'Lines with no match', null, null, { rows: bank.length, page: 'Bank match', href: 'bank-match', param: d.month, count: bank.reduce((a, b) => a + b.lines - b.matched, 0), of: bank.reduce((a, b) => a + b.lines, 0), absent: bank.length ? null : 'No bank account is on the list for this month' });
   sheet('vat', 'VAT', 'VAT on bills of the month', vat.paid, null, { rows: vat.rows.length, absent: vat.paid_why, only: 'tax', page: null, href: null, note: `${vat.rows.some((r) => r.side === 'charged') ? `VAT on hotel invoices less credit notes: AED ${f2(vat.charged)}.` : 'No hotel invoice is dated in the month.'}${vat.not_said ? ` Bills of AED ${f2(vat.not_said)} do not say how much of it is VAT.` : ''}` });
   sheet('checks', 'Checks and what is missing', 'Not met', null, null, { rows: d.checks.length + (d.closed ? 0 : d.items.length), page: 'Month close', href: 'month-close', ask: month, count: d.checks.filter((c) => c.state !== 'done').length, of: d.checks.length });
-  const pack = { month: d.month, month_name: d.month_name, last: d.last, closed: d.closed, costs, garage, payees: d.payees, hotels, cars, sales, bank, vat, tie, sheets, driver_pay: line('driver_pay') };
+  const pack = { month: d.month, month_name: d.month_name, last: d.last, closed: d.closed, costs, garage, payees: d.payees, hotels, cars, sales: sold, sold_rest, sold_all, bank, vat, tie, sheets, driver_pay: line('driver_pay') };
   pack.open = openPoints({ ...d, items: d.items.length, hotels, sheets, late: d.late });
   pack.apart = [...sheets.filter((s) => s.apart).map((s) => s.name), ...tie.filter((t) => t.apart).map((t) => t.key)];
   return pack;

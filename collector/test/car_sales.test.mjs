@@ -14,7 +14,9 @@
      economics_routes.js, heldDays → windowDays          → 10
      where_money_routes.js, lostValue → 0                → 7 (EBITDA)
      off_road.js leftOn, without `until`                 → 12
-     cost_routes.js month/reopen, without saleInLater    → 13 */
+     cost_routes.js month/reopen, without saleInLater    → 13
+     insights.js, the sold cars left in each rule: no
+       signal, the tracker stopped, the paper, idle      → 14, one check each */
 import { company, counter, today, plus, first, M, E, close, why } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { linesOf } from '../api/month_close.js';
@@ -69,6 +71,7 @@ let sale;
   sale = (await cars('end', { plate: 'T10001', kind: 'sold', on_day: SOLD, price: '45000', to_whom: 'Test Buyer' })).body;
   const d = await month(); const l = op(d, 'car_sales');
   check('until then the line is there and has no figure, with the reason', l && l.value === null && /waits for a second person/.test(l.absent_reason), l);
+  check('\u2026and its note is a sentence', /^The price T\d+/.test(l?.note || ''), l?.note);
   const miss = await get(`/api/costs/missing?month=${M}`); const i = miss.operating.find((x) => x.kind === 'sale_waits');
   check('it is on What is missing, for a second person, and cannot be set aside', i && i.owner === 'A second person' && i.may_set_aside === false && i.record === 'record-car', i);
   check('not by the one who typed it', (await cars('approve', { end_id: sale.id }, 'Ahsan')).status === 400);
@@ -190,6 +193,22 @@ console.log('13. a late sale, and the month it was made in opened again');
   await q(`INSERT INTO period_lock_event (month, action, by_whom, set_aside) VALUES ($1::date, 'closed', 'test', 0)`, [NOW]);
   const no1 = await reopen(M); check('not while the month that holds the sale is closed: two closed months would have it', no1.status === 409 && /T10002/.test(why(no1)) && /first/.test(why(no1)) && !m0.includes('T10002') && n0.includes('T10002'), [no1, m0, n0]);
   const a = await reopen(NOW); const b = await reopen(M); const [m1, n1] = [await plates(M, E), await plates(NOW, today)]; check('that one first, and then the sale is back in its own month, once', a.status === 200 && b.status === 200 && m1.includes('T10002') && !n1.includes('T10002'), [a, b, m1, n1]);
+}
+console.log('14. nobody is sent to look for a sold car');
+{
+  /* The three other rules that name a car: no signal, a quiet tracker, a paper
+     to renew. Each has a sold car and a car of ours in the same state. */
+  const { pool } = await import('../src/db.js'); pool.query = async (t, p) => ({ rows: await q(t, p) }); const { computeInsights } = await import('../src/insights.js');
+  await q(`DELETE FROM telemetry_snapshot WHERE plate = ANY($1)`, [['T10001', 'T10002', 'T10004', 'T10005']]);
+  const fix = (plate, ago) => q(`INSERT INTO telemetry_snapshot (source, plate, fleet_id, captured_at, polled_at, lat, lng) VALUES ('fms', $1, 'ecosine', now() - ($2 || ' days')::interval, now() - ($2 || ' days')::interval, 25.1, 55.2)`, [plate, String(ago)]);
+  await fix('T10001', 40); await fix('T10004', 40); await fix('T10002', 3); await fix('T10005', 6);
+  for (const p of ['T10001', 'T10004']) await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, doc_type, plate, fleet_id, status, expires_at) VALUES ('uber', $1, 'registration', $1, 'ecosine', 'ACTIVE', now() + interval '10 days')`, [p]);
+  for (const p of ['T10001', 'T10004']) await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, vin, fleet_id) VALUES ('uber', $1, $1, 'MADEUP' || $1, 'ecosine') ON CONFLICT DO NOTHING`, [`${p}`]);
+  const gone = await leftPlates(q, today); check('two of the four cars left, and two are ours', gone.has('T10001') && gone.has('T10002') && !gone.has('T10004') && !gone.has('T10005'), [...gone.keys()]);
+  await computeInsights({ from: M, to: today }); const named = async (code) => (await q(`SELECT entity_id FROM insight WHERE code = $1 ORDER BY 1`, [code])).map((r) => r.entity_id);
+  const [dormant, stale, papers, idle] = [await named('vehicle_dormant'), await named('stale_tracker'), await named('vehicle_doc_expiring'), await named('idle_vehicle')];
+  check('"no signal or booking" names our car only', dormant.includes('T10004') && !dormant.includes('T10001'), dormant); check('"the tracker stopped" names our car only', stale.includes('T10005') && !stale.includes('T10002'), stale);
+  check('"renew this paper" names our car only', papers.includes('T10004') && !papers.includes('T10001'), papers); check('"neither earned nor moved" names our car only', idle.includes('T10004') && !idle.includes('T10001'), idle);
 }
 await w.stop();
 done();

@@ -137,11 +137,12 @@ export async function accountantFile(q, d) {
   if (!C.length) s7.push(NOTHING); else totals(s7, ['Total', null, null, null, null, null, ...['lost', 'so_far', 'worth', 'lease_due', 'lease_left', 'loan_due', 'loan_left'].map((k) => sum(C, (c) => c[k]))]);
 
   if (pack.sales.length) {
-    const s8 = wb.sheet('Cars sold', { widths: [12, 12, 14, 16, 22, 18, 80] });
-    s8.header(['Car', 'Fleet', 'Sold on', 'Price', 'Worth in the books that day', 'Gain or loss', 'Why there is no figure'], ['text', 'text', 'text', 'money', 'money', 'money', 'wrap']);
-    for (const s of pack.sales) s8.row([s.plate, nameOf(s.fleet_id), s.on, s.price, s.worth, s.gain, s.gain == null ? s.why : '']);
-    totals(s8, ['Total', null, null, null, null, sum(pack.sales, (s) => s.gain)]);
-    s8.blank().push([['The bills it took to sell a car are on the Costs sheet. The line on the statement is this total less those bills.', 'wrap']]);
+    const s8 = wb.sheet('Cars sold', { widths: [12, 12, 14, 16, 18, 14, 18, 18, 18, 80] });
+    s8.header(['Car', 'Fleet', 'Sold on', 'Price', 'Worth in the books', 'On', 'Price less worth', 'Cost of selling', 'Gain or loss', 'Why there is no figure'], ['text', 'text', 'text', 'money', 'money', 'text', 'money', 'money', 'money', 'wrap']);
+    for (const s of pack.sales) s8.row([s.plate, nameOf(s.fleet_id), s.on, s.price, s.worth, s.worth == null ? '' : s.worth_day || s.on, s.gain, s.costs || null, s.after, s.gain == null ? s.why : '']);
+    if (pack.sold_rest) s8.row(['Others', '', '', null, null, '', null, pack.sold_rest, r2(-pack.sold_rest), 'Bills for selling a car that is not in the list above.']);
+    totals(s8, ['Total', null, null, null, null, null, sum(pack.sales, (s) => s.gain), r2((sum(pack.sales, (s) => s.costs) ?? 0) + pack.sold_rest) || null, pack.sold_all]);
+    s8.blank().push([['The total is the line of the Income Statement. The cost of selling is on the Costs sheet too: it is one cost, shown twice. A bill for a car whose sale has no figure yet is taken off the total already.', 'wrap']]);
   }
 
   const s9 = wb.sheet('Bank', { widths: [34, 16, 16, 12, 12, 14, 18, 18, 20] });

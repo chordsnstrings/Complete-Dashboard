@@ -46,7 +46,7 @@ export async function renderCarsSold(root) {
     { key: 'cs-line', label: T.CAR_SALES, ...(line?.value != null ? { value: signedMoney(line.value) } : { na: line ? cap1(plainDays(line.absent_reason || 'not known yet')) : 'no car was sold in these dates' }), sub: 'the line on the Income Statement', hero: true },
     { key: 'cs-n', label: 'Cars sold', value: String(S.length), sub: `${d.ever} since the start` },
     { key: 'cs-price', label: 'Sold for', ...(S.length ? { value: aed(add(S, 'price')) } : { na: 'no car was sold in these dates' }), sub: 'without VAT' },
-    { key: 'cs-worth', label: 'Worth in our books', ...(known.length ? { value: aed(add(known, 'worth')) } : { na: S.length ? 'not known for any of them' : 'no car was sold in these dates' }), sub: known.length < S.length ? `for ${known.length} of the ${S.length}` : 'on the day each was sold' }]);
+    { key: 'cs-worth', label: 'Worth in our books', ...(known.length ? { value: aed(add(known, 'worth')) } : { na: S.length ? 'not known for any of them' : 'no car was sold in these dates' }), sub: known.length < S.length ? `for ${known.length} of the ${S.length}` : S.some((s) => s.late) ? 'on the day beside each' : 'on the day each was sold' }]);
 
   if (d.waiting.length) band.append(mustRead(`${countOf(d.waiting.length, 'sale')} ${d.waiting.length === 1 ? 'waits' : 'wait'} for a second person: ${d.waiting.map((w) => `${esc(w.plate)} for ${esc(aed(w.price))}`).join(', ')}.${mayApproveCar() && canOpenView('record-car') ? ` <a class="lnk" href="${href('record-car')}">Open the list to approve</a>.` : ''}`, 'c-says'));
 
@@ -71,8 +71,12 @@ export async function renderCarsSold(root) {
 
   if (line) {
     const B = panel('How it reaches the Income Statement', 'The same dates and the same figure', 'cs-join'); root.append(B.panel); const other = add(d.other_costs, 'value');
+    /* A bill for selling a car counts when it comes, and the gain when the price
+       is approved. Between the two these lines did not add up to the total. */
+    const early = S.filter((s) => s.gain == null && s.costs);
     B.body.append(statement([
       { kind: 'line', label: 'Gain or loss on the sales above', ...(judged ? { value: signedMoney(add(S, 'gain')), note: judged < S.length ? `${judged} of the ${S.length}; the others are not known yet` : '' } : { na: S.length ? 'not known yet' : 'no car was sold in these dates' }) },
+      ...(early.length ? [{ kind: 'line', label: `Less the cost of selling ${countOf(early.length, 'car')} with no gain or loss yet`, value: aed(-add(early, 'costs')), note: early.map((s) => s.plate).join(', ') }] : []),
       ...(other ? [{ kind: 'line', label: `Less the cost of selling ${countOf(d.other_costs.length, 'car')} not sold in these dates`, value: aed(-other), note: d.other_costs.map((c) => c.plate).join(', ') }] : []),
       { kind: 'total', label: T.CAR_SALES, ...(line.value == null ? { na: cap1(plainDays(line.absent_reason || 'not known yet')) } : { value: signedMoney(line.value), note: line.aside ? `${countOf(line.aside, 'sale')} set aside with a reason` : '' }) }]));
     if (canOpenView('income')) B.body.append(mustRead(`On the ${lnk('income', null, T.INCOME_STATEMENT)} it is the last line before ${esc(T.OPERATING_PROFIT)}, after the office.`, 'cap'));
