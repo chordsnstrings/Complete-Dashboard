@@ -21,6 +21,10 @@
    payrun.js, the panel on a run nobody approved    → a bank file before approval
    pay_gate.js made to answer shown                 → names on six pages
    endofservice.js, the days rounded to a whole one → 13 days beside the money of 12.64 (2026-12-27)
+   and these four taken out together (2026-12-27), each failing its own check:
+   endofservice.js, no Undo on a month of nothing; endofservice.js, the leave paid
+   to those who left not named; payrun.js, "Paid" alone on a man the bank sent
+   back; bankfile.js, the same man only "Not paid".
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
@@ -107,6 +111,18 @@ console.log('End of service: a month of it is a cost, as one total');
   await close();
 }
 
+console.log('A month with a leaver in it, and a month that came to nothing');
+{
+  /* The two states the made-up fleet does not reach, in the shape the routes
+     answer them (proved in stage10_review). */
+  const { page, close } = await open('end-of-service'); const F = P('service-month'); const T = P('service-months');
+  await page.route(/\/api\/pay\/service(\?|$)/, async (r) => { const x = await (await r.fetch()).json(); x.next = { ...x.next, why_not: null }; x.months = x.months.map((m, i) => (i ? m : { ...m, cost: 0, cost_entry_id: null, counted: true })); await r.fulfill({ json: x }); });
+  await page.reload({ waitUntil: 'networkidle' }); await settle(page); check('a month that came to nothing can be undone', await has(page, T, 'Undo'), await words(page, T));
+  await page.route(/\/api\/pay\/service\/month/, (r) => r.fulfill({ json: { ok: true, dry_run: true, id: null, sentence: 'Made up.', people: 2, without: 0, opening: 1000, found: 0, settled: 700, closing: 800, cost: 500, leave_paid: 200, lacks: [], checks: [] } }));
+  await who(page, F, 'Haseeb'); await press(page, F, 'See what it costs'); const seen = await words(page, `${F} .c-check`); await shot(page, 'service-with-leaver');
+  check('the leave paid to those who left is named, and the parts come to the month\u2019s cost', /Built up in this month AED 300\.00/.test(seen) && /Leave not used, paid to those who left AED 200\.00/.test(seen) && /The month\u2019s cost AED 500\.00/.test(seen), seen); await close();
+}
+
 console.log('Who left: what is owed, and what he was paid');
 {
   const g = (await api('/api/pay/service')).leavers[0]; const { page, close } = await open('end-of-service/left'); const L = P('service-left');
@@ -162,6 +178,13 @@ console.log('The salary bank file: all or nobody');
   await press(page, B, 'Make another file'); await who(page, B, 'Haseeb'); await press(page, B, 'See what it holds'); check('a second file asks why', /Say why another file is needed/.test(await words(page, B)), await words(page, B));
   await page.fill(`${B} ${box('why')}`, 'His new account'); await press(page, B, 'See what it holds'); await press(page, B, 'Make it'); d = await api(`/api/pay/bank-file?run=${run.id}`); t = await words(page, `${B} [data-file="2"]`);
   check('and holds the one the bank rejected, with the reason', d.files.length === 2 && d.files[1].lines.length === 1 && d.files[1].lines[0].name === bad.name && /Reason: His new account/.test(t), t); await shot(page, 'bank-second');
+  /* The run is recorded as paid, and then the bank sends him back. The run said
+     only "Paid" and the file only "Not paid" (the review of 2026-12-27). */
+  const day = dubaiDay(); const paid = await send('/api/pay/run/paid', { run_id: run.id, all: true, paid_on: day, ref: 'TT-0009' }); const back = await send('/api/pay/bank-file/answers', { file_id: d.files[1].id, answered_on: day, rows: [{ id: d.files[1].lines[0].id, answer: 'rejected', why: 'The name differs' }] });
+  await page.reload({ waitUntil: 'networkidle' }); await settle(page); const at2 = await words(page, `${B} [data-file="2"]`); const his = await words(page, `tr:has-text("the bank rejected it: The name differs")`); await shot(page, 'bank-back-after-paid');
+  check('paid, and then sent back: the file box says he is recorded as paid', paid.ok && back.ok && /recorded as paid on .*: undo his line/.test(at2), [JSON.stringify(paid), JSON.stringify(back), at2].join(' '));
+  const at1 = await words(page, `${B} [data-file="1"]`); check('one instruction, and only where he was last: not in file 1, and no other file is asked for', !/undo|another file for them/i.test(at1) && !/another file for them/.test(at2) && /can be in no other file/.test(at2), [at1, at2].join(' // '));
+  check('and his line in the run says what the bank said and what to do', his.includes(bad.name) && his.includes('If the money came back, undo his line and he comes in the next run'), his || await words(page));
   await close();
 }
 
