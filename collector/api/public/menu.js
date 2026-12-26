@@ -127,6 +127,7 @@ export const VIEWS = [
   { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month', at: ['drivercategory.js', 'renderDriverCategory'] },
   { id: 'pay-rules', label: 'Pay rules', ic: '⊟', sec: 'Drivers', sub: 'How pay is worked out, every version of the rules, and how one is changed', at: ['payrules.js', 'renderPayRules'] },
   { id: 'leave', label: 'Leave', ic: '☂', sec: 'Drivers', sub: 'Who is away, on which days, and why', at: ['leave.js', 'renderLeave'] },
+  { id: 'driver-questions', label: 'Drivers’ questions', ic: '⍰', sec: 'Drivers', sub: 'What drivers say is wrong with their pay, who answers, and the page they ask it on', at: ['driverquestions.js', 'renderDriverQuestions'] },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off', at: ['cancellations.js', 'renderCancellations'] },

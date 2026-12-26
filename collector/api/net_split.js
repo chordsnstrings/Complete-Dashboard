@@ -302,6 +302,20 @@ const SPAN = (col, f = '$1', t = '$2') => `${col} >= (${f}::date::timestamp AT T
 const PRICE_OF = (k) => `(CASE WHEN o.raw->'order_price'->>'${k}' ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (o.raw->'order_price'->>'${k}')::numeric END)`;
 const num = (v) => (v == null ? 0 : Number(v));
 
+/* One person's own completed trips in [from, to], newest first: the trips the
+   split above counts for him, by the same account rule, so the list on his own
+   page (api/me_routes.js) has as many lines as his pay has trips. Accounts of
+   his only: an account filed under two people is nobody's here, as in
+   personKeyer, and a name is never enough. */
+export async function tripsOf(q, { person, from, to }) {
+  return q(`WITH mine AS (SELECT p.external_id AS acct FROM driver_platform_id p WHERE p.driver_id = $1::bigint AND p.detached_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM driver_platform_id o WHERE o.external_id = p.external_id AND o.detached_at IS NULL AND o.driver_id <> p.driver_id))
+    SELECT t.platform, t.external_id, t.plate, to_char((t.requested_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day, to_char(t.requested_at AT TIME ZONE 'Asia/Dubai', 'HH24:MI') AS time,
+           t.distance_km::float AS km, CASE WHEN ${HAS_FARE_SQL('t.')} THEN t.price::float END AS fare, t.price IS NULL AS waits, lower(t.payment_type) AS paid_by
+      FROM trip t WHERE t.platform <> 'fms' AND ${SPAN('t.requested_at', '$2', '$3')} AND ${COMPLETED_SQL('t.status')} AND ${ACCT()} IN (SELECT acct FROM mine)
+     ORDER BY t.requested_at DESC, t.external_id`, [person, from, to]);
+}
+
 export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
   const [from, to, platform, fleet] = p;
   const tripTo = to < today ? to : today;

@@ -548,4 +548,8 @@ export const SCHEMA_FILES = [
   'schema_v171.sql',
   /* The kinds of cost, set by a person, with every change kept. */
   'schema_v172.sql',
+  /* The driver's own page: its one setting, who may use it, the languages a
+     person has confirmed, sign-in codes, driver sessions, and the questions
+     drivers ask about a line of their pay (docs/MASTER-PLAN.md Stage 6). */
+  'schema_v174.sql',
 ];

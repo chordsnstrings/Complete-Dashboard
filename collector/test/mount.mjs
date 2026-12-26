@@ -129,6 +129,13 @@ import { teslaFleetRoutes } from '../api/tesla_fleet_routes.js';
 /* The seat-sensor table reads the "in doubt" threshold from the rules kept on
    To review → Places and rules (sql/schema_v161.sql). */
 import { loadRules } from '../src/unbooked_cases.js';
+/* The drivers' own page: server.js imports these for the lines above and below
+   the slice. The sender is a stand-in here and never the real one: no test may
+   hold a function that sends a text. */
+import { driverDoor } from '../api/driver_door.js';
+import { meRoutes } from '../api/me_routes.js';
+import { driverPageRoutes } from '../api/driver_page_routes.js';
+import { practice as payPractice } from '../api/pay_gate.js';
 
 export const START = "/* ───────────────────────── overview ───────────────────────── */";
 export const END = '/* ───────────────── per-driver detail pages ───────────────── */';
@@ -223,6 +230,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
        ReferenceError the first time it is called is a route no test can
        reach, and /api/settings/paste was in exactly that state. */
     recognise, unrecognised, checkAll, proposeKeys, SETTING_DEFS, envOnlyReason, recordSaved, historyRoutes, teslaFleetRoutes, loadRules,
+    driverDoor, meRoutes, driverPageRoutes, payPractice, sendSms: stub,
     normaliseFiles, crossFile, silentFiles, fileReport, boltFollowUp,
     makeHealth, makeRateLimiter,
     /* LAST, so a test can replace any of the above.

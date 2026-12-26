@@ -68,6 +68,12 @@ export function shownPay(res, { whole = false } = {}) {
   };
 }
 
+/* The month's last pass, and one driver's row in it. The staff page of a driver
+   and his own page (api/me_routes.js) read them here and show them with
+   shownPay above, so the two cannot say different amounts. */
+export const estimatePass = async (q, month) => (await q(`SELECT to_char(day, 'YYYY-MM-DD') AS day, to_char(worked_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS at, people, company FROM pay_estimate_pass WHERE month = $1::date ORDER BY day DESC LIMIT 1`, [month]))[0] || null;
+export const estimateRow = async (q, person, month, day) => (await q(`SELECT fleet_id, plan, result, version_id::int AS version_id FROM pay_estimate_day WHERE person_id = $1 AND month = $2::date AND day = $3::date`, [person, month, day]))[0] || null;
+
 export function payRoutes(app, { q, wrap, tx, F, W }) {
   if (practice()) log.warn('pay', 'PAY_BY_DRIVER=practice: pay by driver is shown to anybody who can open this server');
   const { read, gated, write } = payForms({ q, wrap, tx });
@@ -165,7 +171,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── a month so far, driver by driver ──────────────────────────────── */
-  const passOf = async (month) => (await q(`SELECT to_char(day, 'YYYY-MM-DD') AS day, to_char(worked_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS at, people, company FROM pay_estimate_pass WHERE month = $1::date ORDER BY day DESC LIMIT 1`, [month]))[0] || null;
+  const passOf = (month) => estimatePass(q, month);
   const whyNone = async (month) => { const v = versionFor(await ruleVersions(q), month);
     if (!v) return `No approved pay rules cover ${monthName(month)}.`;
     return month === monthOf(today()) || (month === prevMonth(monthOf(today())) && Number(today().slice(8)) <= LAST_MONTH_UNTIL) ? `Pay for ${monthName(month)} has not been worked out yet. The app does it after each round of collecting, about once an hour.`
@@ -199,7 +205,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
   app.get('/api/pay/driver', gated(async (req) => {
     const p = await who(req); const month = monthOfReq(req); const pass = await passOf(month);
     const base = { month, month_name: monthName(month), today: today(), person_id: p.id, name: p.name, months: await months() };
-    const [row] = pass ? await q(`SELECT fleet_id, plan, result, version_id::int AS version_id FROM pay_estimate_day WHERE person_id = $1 AND month = $2::date AND day = $3::date`, [p.id, month, pass.day]) : [];
+    const row = pass ? await estimateRow(q, p.id, month, pass.day) : null;
     if (!row) return { ...base, result: null, absent_reason: pass ? `${p.name} has no trip in ${monthName(month)} and no pay plan, so there is nothing to work out.` : await whyNone(month) };
     const [hist, rec, run, terms, v] = [await q(`SELECT to_char(day, 'YYYY-MM-DD') AS day, base::float AS base, pct::float AS pct, pay::float AS pay, pay_low::float AS low, pay_usual::float AS usual, pay_high::float AS high FROM pay_estimate_day WHERE person_id = $1 AND month = $2::date ORDER BY day`, [p.id, month]),
       (await recordedFor(month)).get(p.id), (await q(`SELECT p.id, p.run_id, p.state, r.approved_by, to_char(r.approved_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS approved_on, p.paid_amount::float AS paid_amount, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on FROM pay_run_person p JOIN pay_run r ON r.id = p.run_id

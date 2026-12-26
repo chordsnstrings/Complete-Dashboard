@@ -3914,6 +3914,10 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .ho-mark{border-left:2px solid var(--rule);padding:4px 0 10px 14px;margin-bottom:12px}
 /* ── pay by driver (pay_ui.js and the pages that use it) ─────────────────── */
 .pay-month{max-width:320px;margin:4px 0 0}
+/* What a driver wrote, and the words of his page in two languages (driverquestions.js). */
+.dq-note{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:46ch}
+.dq-word{text-align:start;font-size:15px;line-height:1.7;overflow-wrap:anywhere}
+.dq-words summary{min-height:44px;display:flex;align-items:center;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 /* Where his base can end: a thin line for the month so far, a taller block for
    where it is likely to end, a stroke where a higher share starts. Told apart
    by height as well as by shade. */
