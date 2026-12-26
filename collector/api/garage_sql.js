@@ -112,6 +112,12 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
       SELECT ${ymd('min(s.day)')} AS first_seen FROM car_day_state s
        WHERE s.plate = c.plate AND b.requested_at IS NULL) s ON true
    WHERE ($1::text IS NULL OR c.fleet_id = $1) AND ($3::text IS NULL OR c.plate = $3)
+     /* A plate the car file says the car has given up is not a second car: the
+        register keeps the old plate with the same VIN for as long as the feed
+        does, and the fleet stood one car too large. Asked for by name it still
+        answers, because its visits were written under it. */
+     AND ($3::text IS NOT NULL OR NOT EXISTS (SELECT 1 FROM car_plate z WHERE z.plate = c.plate AND z.undone_at IS NULL)
+          OR EXISTS (SELECT 1 FROM car_plate z WHERE z.plate = c.plate AND z.undone_at IS NULL AND (z.to_day IS NULL OR z.to_day >= $2::date)))
    ORDER BY c.plate`;
 
 /** Garage visits with everything a VISIT carries but `repeat_of`, which

@@ -25,6 +25,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { syncCars, readCars } from '../src/car_file.js';
+import { garageBoardSql } from '../api/garage_sql.js';
 import { SHEET_FIELDS } from '../src/car_sheet.js';
 import { readWorkbook } from '../src/salary/xlsx.js';
 
@@ -169,6 +170,12 @@ console.log('\n4. one car, two plates');
   const r = await syncCars(q); const { cars } = await readCars(q); const c1 = cars.find((x) => x.vin === 'MADEUPVIN1');
   check('a second plate on the same car starts on its first booking, and the old one ends the day before', r.plates === 1 && c1.plates.length === 2 && c1.plates[0].to === plus(M, 19) && c1.plates[1].from === plus(M, 20), c1);
   check('running it again changes nothing', (await syncCars(q)).plates === 0);
+  /* The vehicle records keep the old plate with the same VIN, so the garage
+     board stood one car too large. REVERSION: the car_plate clause out of
+     garageBoardSql -> both plates are on it. */
+  const on = async (one) => (await q(garageBoardSql, [null, plus(M, 40), one])).map((x) => x.plate);
+  const all = await on(null); check('the garage board counts it once, on the plate it carries now', all.includes('T20001') && !all.includes('T10001'), all);
+  check('and still answers for the old plate by name, for the visits written under it', (await on('T10001')).length === 1);
 }
 
 console.log('\n5. insurance and registration come from the cost book, once');
