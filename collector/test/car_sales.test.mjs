@@ -13,7 +13,8 @@
      off_road.js leftOn, an empty set                    → 11
      economics_routes.js, heldDays → windowDays          → 10
      where_money_routes.js, lostValue → 0                → 7 (EBITDA)
-     off_road.js leftOn, without `until`                 → 12 */
+     off_road.js leftOn, without `until`                 → 12
+     cost_routes.js month/reopen, without saleInLater    → 13 */
 import { company, counter, today, plus, first, M, E, close, why } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { linesOf } from '../api/month_close.js';
@@ -180,6 +181,15 @@ console.log('12. a plate that moved to a working car before its old car was sold
   const c = await cars('end', { plate: 'T10016', kind: 'sold', on_day: plus(M, 20), price: '1000', to_whom: 'Test Buyer' }); check('the plate moved, and the old car left under its new one', a.status === 200 && b.status === 200 && c.status === 200, [a, b, c]);
   const off = await loadOffRoad(q, M); const left = leftOn(off, today, Infinity); const list = await leftPlates(q, today);
   check('a day\u2019s target goes on asking the working car', !left.has('T10006') && left.has('T10016'), [...left]); check('…and every list of cars says the same', !list.has('T10006') && list.has('T10016'), [...list.keys()]);
+}
+console.log('13. a late sale, and the month it was made in opened again');
+{
+  /* T10002 left in M and was typed after M closed, so it counts in NOW. NOW is
+     closed here by hand: a month that is not over cannot be closed on the page. */
+  const reopen = (m) => w.save('month/reopen', { month: m, why: 'made up' }); const plates = async (a, z) => (await page(a, z)).sales.map((s) => s.plate); const [m0, n0] = [await plates(M, E), await plates(NOW, today)];
+  await q(`INSERT INTO period_lock_event (month, action, by_whom, set_aside) VALUES ($1::date, 'closed', 'test', 0)`, [NOW]);
+  const no1 = await reopen(M); check('not while the month that holds the sale is closed: two closed months would have it', no1.status === 409 && /T10002/.test(why(no1)) && /first/.test(why(no1)) && !m0.includes('T10002') && n0.includes('T10002'), [no1, m0, n0]);
+  const a = await reopen(NOW); const b = await reopen(M); const [m1, n1] = [await plates(M, E), await plates(NOW, today)]; check('that one first, and then the sale is back in its own month, once', a.status === 200 && b.status === 200 && m1.includes('T10002') && !n1.includes('T10002'), [a, b, m1, n1]);
 }
 await w.stop();
 done();

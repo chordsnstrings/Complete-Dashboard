@@ -106,3 +106,19 @@ export async function saleLocked(q, end) {
   const shut = await closedAt(q); const m = bookedIn(end, shut).month;
   return shut.has(m) ? `${monthName(m)} is closed and the gain or loss of this sale is in it. Reopen the month first, on Month close.` : null;
 }
+
+/** Why a month cannot be opened again now, or null. A sale typed after its month
+    closed counts in the next open month. Opened again, its own month takes it
+    back, and when the month that held it is closed too, that month's kept
+    figures would hold a loss its own statement no longer has, and the two
+    closed months would count it twice (the review, 2026-12-27). So the later
+    month is opened first. */
+export async function saleInLater(q, month) {
+  const shut = await closedAt(q); const open = new Map([...shut].filter(([m]) => m !== month)); const { cars } = await readCars(q);
+  for (const c of cars) {
+    if (c.end?.kind !== 'sold') continue;
+    const m = bookedIn(c.end, shut).month;
+    if (shut.has(m) && bookedIn(c.end, open).month !== m) return `The sale of ${c.plate} on ${c.end.on} was typed after ${monthName(monthOf(c.end.on))} closed, so it counts in ${monthName(m)}, and that month is closed too. Reopen ${monthName(m)} first: the sale then comes back to ${monthName(monthOf(c.end.on))}.`;
+  }
+  return null;
+}

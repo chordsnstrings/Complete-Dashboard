@@ -49,6 +49,7 @@ import { overheadBook, tieOverhead } from './overheads.js';
 import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
 import { hotelInvoices } from './hotel_invoices.js';
+import { saleInLater } from './car_sales.js';
 import { matchTolls } from '../src/toll_match.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
@@ -941,6 +942,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const month = aMonth(b.month);
     if (!(await closedMonths(tq)).some((c) => c.month === month)) clash(`${monthName(month)} is not closed.`);
     const why = reason(b.why, 'Say why the month is reopened. It is kept with your name.');
+    const held = await saleInLater(tq, month); if (held) clash(held);
     await tq(`INSERT INTO period_lock_event (month, action, by_whom, why) VALUES ($1::date, 'reopened', $2, $3)`, [month, by, why]);
     return { month, sentence: `${monthName(month)} is open again: ${why}` };
   }));
