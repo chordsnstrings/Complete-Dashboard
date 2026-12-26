@@ -175,6 +175,18 @@ BEGIN
   END IF;
   RETURN NEW;
 END $f$;
+-- And no booking is put on it after its number, or on a draft that was dropped:
+-- the trigger above sees a change to a line and never a new one, so a line
+-- written straight into a numbered invoice was taken (the review, 2026-12-27).
+CREATE OR REPLACE FUNCTION hotel_invoice_line_add() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  IF EXISTS (SELECT 1 FROM hotel_invoice WHERE id = NEW.invoice_id AND (number IS NOT NULL OR dropped_at IS NOT NULL)) THEN
+    RAISE EXCEPTION 'no booking is added to an invoice that has its number, or to a draft that was dropped' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $f$;
+DROP TRIGGER IF EXISTS hotel_invoice_line_add ON hotel_invoice_line;
+CREATE TRIGGER hotel_invoice_line_add BEFORE INSERT ON hotel_invoice_line FOR EACH ROW EXECUTE FUNCTION hotel_invoice_line_add();
 -- The next number is one more than the last, and no invoice is older than the
 -- one before it. A number nobody can skip is one nobody has to explain.
 CREATE OR REPLACE FUNCTION hotel_invoice_number_next() RETURNS trigger LANGUAGE plpgsql AS $f$

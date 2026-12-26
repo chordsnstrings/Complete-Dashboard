@@ -13,11 +13,23 @@
      · the running total in vatInside(): "the lines add up to the whole" fails;
      · changeOf() not asked: "a booking that changed is named" fails;
      · the lock on a closed month: "an invoice cannot be dated in a closed
-       month" fails. */
+       month" fails.
+   And from the review (run 2026-12-27):
+     · standOf() counting a line its credit note took back as paid: both checks
+       of 5b fail;
+     · the VAT asked of the first and the last booking only: both VAT checks of
+       5c fail;
+     · the credit note let before the last payment: "a credit note is not dated
+       before what the hotel paid on it" fails;
+     · the trigger hotel_invoice_line_add: "no booking is written into it
+       afterwards" fails;
+     · owedLine() without the bookings with no price: "nobody says that nothing
+       is owed" fails. */
 import { company, counter, close, why, today, plus, first, M, E, at } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { vatInside, invoiceNo } from '../api/hotel_invoices.js';
 import { receivables } from '../api/receivables.js';
+import { owedLine } from '../api/public/hotelinvoices.js';
 import { readWorkbook } from '../src/salary/xlsx.js';
 
 const { check, done } = counter();
@@ -71,6 +83,7 @@ console.log('\n3. its number');
   const b = await book(); check('the balance has not moved, and stands on the invoice now', same(b) && close(b.split.invoiced.amount, 183.89) && close(b.owed.hotels, 307.39), b.split);
   check('nothing on a numbered invoice can be changed', /never edited/.test(await refusedBy(`UPDATE hotel_invoice SET gross = 1, net = 1, vat = 0 WHERE id = $1`, [D])) && /never deleted|ever deleted/.test(await refusedBy(`DELETE FROM hotel_invoice WHERE id = $1`, [D])));
   check('a line of it cannot either', /never edited/.test(await refusedBy(`UPDATE hotel_invoice_line SET gross = 1, net = 1, vat = 0 WHERE invoice_id = $1`, [D])));
+  check('…and no booking is written into it afterwards', /no booking is added/.test(await refusedBy(`INSERT INTO hotel_invoice_line (invoice_id, platform, external_id, ride_at, ride_day, gross) VALUES ($1, 'hotel', 'b8', now(), $2, 12)`, [D, M])));
   const d2 = await hi('draft', { account_id: A, month: M, rides: ['b8'], second_ok: true });
   check('a number cannot be skipped', /without a gap/.test(await refusedBy(`UPDATE hotel_invoice SET number = 3, invoice_day = $2, seller = '{}', buyer = '{}', vat_pct = 0, bookings = 1, net = 12, vat = 0, gross = 12, numbered_by = 'x' WHERE id = $1`, [d2.body.id, today])));
   if (day1 > plus(E, 0)) check('the next one is not dated before it', day1 === today || (await step(d2.body.id, 'number', { invoice_day: E })).status === 400);
@@ -92,6 +105,7 @@ console.log('\n4. sent, changed afterwards, and paid');
   const part = await send('/api/money/hotel-payment', { ...P, amount: 150.56, leave_out: ['b3'] }); const i2 = (await book()).invoices.find((x) => x.id === D);
   check('the hotel leaves one out: part paid, and the rest is named', part.status === 200 && i2.state === 'part_paid' && close(i2.settled, 150.56) && close(i2.left, 33.33), i2);
   const rec = await get('/api/settlement/receivables'); check('…on the one list of payments', rec.received.list.some((x) => close(x.amount, 150.56) && x.bookings === 2), rec.received); check('the balance still agrees', same(await book()));
+  const early = await step(D, 'credit', { why: 'made up', noted_on: plus(today, -1) }); check('a credit note is not dated before what the hotel paid on it', early.status === 400 && (await one(D)).state === 'part_paid', early);
   const ch = await step(D, 'credit', { why: 'the hotel did not take it' }); const i3 = await one(D); check('a credit note takes back what is not paid, and nothing that is', ch.status === 200 && ch.body.no === 'ECO-CN-0001' && close(ch.body.gross, 33.33) && i3.state === 'part_credited' && close(i3.settled, 150.56) && i3.left === 0 && close(i3.gross, 183.89), [ch, i3.state]);
   const h = (await book()).hotels.find((x) => x.account_id === A); check('the hotel\u2019s row adds up: invoiced less credit notes less paid is what is left', close(h.invoiced - h.credit - h.settled, h.left), h);
 }
@@ -103,6 +117,24 @@ console.log('\n5. cancelled, and made again');
   const d2 = await hi('draft', { account_id: A, month: M, rides: ['b7'], second_ok: true }); const n = await step(d2.body.id, 'number'); check('…and the next number follows', n.body.no === 'ECO-0003', n);
   await send('/api/money/hotel-payment', { settlement_class: 'on_account', covers_from: plus(M, 7), covers_to: plus(M, 7), paid_on: today, amount: 41.5 }); check('a payment recorded by its dates pays an invoice too', (await one(d2.body.id)).state === 'paid');
   const x = await fetch(`${base}/api/export/hotel-invoice.xlsx?id=${D}`); const wb = readWorkbook(Buffer.from(await x.arrayBuffer())); const text = JSON.stringify([...(wb.sheets || wb)].map((s) => s.rows || s)); check('the Excel file is the invoice: its number, both TRNs and its total', x.status === 200 && /ECO-0001/.test(text) && /100000000000001/.test(text) && /100000000000003/.test(text) && /183\.89/.test(text), text.slice(0, 400));
+}
+console.log('\n5b. one payment is on one invoice');
+{
+  /* b8 was on ECO-0002, which was cancelled whole; the hotel pays for it on the next one. */
+  const d = await hi('draft', { account_id: A, month: M, rides: ['b8'], second_ok: true }); const n = await step(d.body.id, 'number'); const paid = await send('/api/money/hotel-payment', { settlement_class: 'on_account', paid_on: today, invoice_id: d.body.id, amount: 12 }); const b = await book();
+  const was = b.invoices.find((x) => x.no === 'ECO-0002'); check('the cancelled one stays cancelled, with nothing paid on it', paid.status === 200 && was.state === 'cancelled' && was.settled === 0 && was.payments.length === 0, [n.body.no, was.state, was.settled, was.payments]);
+  const h = b.hotels.find((x) => x.account_id === A); const all = (await q(`SELECT sum(b.amount)::float AS a FROM hotel_payment_booking b WHERE b.external_id IN (SELECT external_id FROM hotel_invoice_line)`))[0].a;
+  check('the hotel\u2019s row says it paid what it paid, and still adds up', close(h.settled, all) && close(h.invoiced - h.credit - h.settled, h.left), [h, all]);
+}
+console.log('\n5c. the VAT of every booking, and bookings with no price');
+{
+  const w2 = await company(); const go = async (p, b) => { const r = await fetch(`${w2.base}/api/hotel-invoices/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', dry_run: false, ...b }) }); return { status: r.status, body: await r.json() }; };
+  const add = (id, d, price) => w2.q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, requested_at, ended_at, status, price, payment_type, currency, raw) VALUES ('hotel', 'ecosine', $1, 'H-1', 'Test Driver', $2, $2, 'completed', $3, 'room-charge', 'AED', '{}')`, [id, at(d), price]);
+  await add('n1', M, null); const b = await w2.get('/api/hotel-invoices'); check('with no price on any booking nobody says that nothing is owed', /Nobody can say what hotels owe: 1 booking has no price/.test(owedLine(b)) && (await w2.get('/api/settlement/receivables')).total === null, owedLine(b));
+  await add('v1', M, 100); await add('v2', plus(M, 10), 100); await add('v3', plus(M, 20), 100); const a = (await go('account', { fleet_id: 'ecosine', name: 'Test Hotel' })).body.id; await go('setting', { what: 'seller', fleet_id: 'ecosine', legal_name: 'Test LLC', trn: '100000000000001', effective_from: M });
+  for (const [pct, d] of [['5', M], ['0', plus(M, 9)], ['5', plus(M, 15)]]) await go('setting', { what: 'vat', pct, why: 'made up', effective_from: d });
+  const d = await go('draft', { account_id: a, month: M, rides: ['v1', 'v2', 'v3'] }); const n = await go('step', { id: d.body.id, step: 'number' }); check('5%, then 0% for a week, then 5% again: not one invoice', n.status === 409 && why(n).includes(`changed on ${plus(M, 9)}`), n); await go('step', { id: d.body.id, step: 'drop', why: 'made up' });
+  const two = await go('draft', { account_id: a, month: M, rides: ['v2'] }); const z = await go('step', { id: two.body.id, step: 'number' }); check('…and the week of 0% carries none', z.status === 200 && z.body.vat === 0, z); await w2.stop();
 }
 console.log('\n6. another day, and a closed month');
 {

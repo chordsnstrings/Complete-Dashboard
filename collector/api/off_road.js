@@ -50,9 +50,14 @@ const VISITS_SQL = `SELECT v.id::int AS id, btrim(v.plate) AS plate, v.state, v.
        OR EXISTS (SELECT 1 FROM garage_visit_event e WHERE e.visit_id = v.id AND e.field IN ('state', 'back_at') AND e.at >= $1::date - 1))`;
 const OUT_SQL = `SELECT o.id::int AS id, btrim(o.plate) AS plate, to_char(o.from_day, 'YYYY-MM-DD') AS a, to_char(o.to_day, 'YYYY-MM-DD') AS z,
        o.set_at, o.ended_at FROM car_out_of_service o WHERE o.to_day IS NULL OR o.to_day >= $1::date - 1 OR o.ended_at >= $1::date - 1`;
-const LEFT_SQL = `SELECT btrim(p.plate) AS plate, to_char(e.on_day, 'YYYY-MM-DD') AS day, e.entered_at, e.undone_at FROM car_end e JOIN car_plate p ON p.car_id = e.car_id AND p.undone_at IS NULL
-    /* A plate that went on another car of ours is that car's from then on. */
-    WHERE NOT EXISTS (SELECT 1 FROM car_plate n WHERE n.plate = p.plate AND n.car_id <> p.car_id AND n.undone_at IS NULL AND n.from_day >= e.on_day)`;
+/* `until` is the day the plate went on another car of ours, and it is that car's
+   from then on. It is asked from the plate's own first day and not from the day
+   of the sale: a plate moved to a working car on the 6th, whose old car was sold
+   under its new plate on the 20th, took the working car out of every day's plan
+   from the 20th (the review, 2026-12-27). */
+const LEFT_SQL = `SELECT btrim(p.plate) AS plate, to_char(e.on_day, 'YYYY-MM-DD') AS day, e.entered_at, e.undone_at,
+       (SELECT to_char(min(n.from_day), 'YYYY-MM-DD') FROM car_plate n WHERE n.plate = p.plate AND n.car_id <> p.car_id AND n.undone_at IS NULL AND n.from_day > coalesce(p.from_day, '-infinity'::date)) AS until
+  FROM car_end e JOIN car_plate p ON p.car_id = e.car_id AND p.undone_at IS NULL`;
 const RULE_SQL = `SELECT to_char(counts_from, 'YYYY-MM-DD') AS day, applies FROM target_rule WHERE rule = 'off_road' ORDER BY counts_from, id`;
 
 /** Everything the days from `from` on are judged by. */
@@ -106,7 +111,7 @@ export function offRoadOn(off, day, { today = day, cut = monthShut(day) } = {}) 
     not a car we ask anything of (src/car_left.js). */
 export function leftOn(off, day, cut = monthShut(day)) {
   const out = new Set();
-  for (const x of off?.left || []) if (x.day <= day && ms(x.entered_at) < cut && (x.undone_at == null || ms(x.undone_at) >= cut)) out.add(x.plate);
+  for (const x of off?.left || []) if (x.day <= day && (x.until == null || day < x.until) && ms(x.entered_at) < cut && (x.undone_at == null || ms(x.undone_at) >= cut)) out.add(x.plate);
   return out;
 }
 

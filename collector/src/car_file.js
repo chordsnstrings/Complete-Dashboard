@@ -49,7 +49,7 @@ export const notOursIn = (plate, from, to) => `EXISTS (SELECT 1 FROM (SELECT y.c
 /** The same as a list: plate → { kind, on }, for a page that already has its rows. */
 export async function leftPlates(q, day) {
   const rows = await q(`SELECT p.plate, e.kind, ${ymd('e.on_day')} AS on FROM car_end e JOIN car_plate p ON p.car_id = e.car_id AND p.undone_at IS NULL
-      WHERE e.undone_at IS NULL AND e.on_day <= $1::date AND ${leftBy('p.plate', '$1::date')}`, [day]);
+      WHERE e.undone_at IS NULL AND e.on_day <= $1::date AND ${leftBy('p.plate', '$1::date')} ORDER BY p.from_day NULLS FIRST, p.id`, [day]);
   return new Map(rows.map((r) => [r.plate, { kind: r.kind, on: r.on }]));
 }
 

@@ -22,9 +22,13 @@ import { redrawer, lnk, linkBtn, small } from './company_ui.js';
 const TONE = { draft: null, to_send: 'warn', sent: 'warn', part_paid: 'warn', paid: 'good', cancelled: null, part_credited: 'good', dropped: null };
 const bookings = (n) => countOf(n, 'booking');
 
+/* Bookings on account with no price are owed something nobody can say. With
+   nothing but those, the page said "No hotel owes the company anything today",
+   over a balance Hotels owed itself shows as not known (the review, 2026-12-27). */
+const unpriced = (d) => { const n = d.owed.no_fare; return n ? `${bookings(n)} ${plural(n, 'has', 'have')} no price` : ''; };
 /** The page's first sentence. */
 export function owedLine(d) {
-  if (!d.owed.hotels) return 'No hotel owes the company anything today.';
+  if (!d.owed.hotels) return d.owed.no_fare ? `Nobody can say what hotels owe: ${unpriced(d)}.` : 'No hotel owes the company anything today.';
   const s = d.split; const all = s.invoiced.amount >= d.owed.hotels;
   if (!s.invoiced.amount) return `Hotels owe ${aed(d.owed.hotels)}, and none of it is on an invoice.`;
   return `Hotels owe ${aed(d.owed.hotels)}. ${all ? 'All of it is on an invoice.' : `${aed(s.invoiced.amount)} of it is on an invoice.`}${d.late.invoices ? ` ${countOf(d.late.invoices, 'invoice')} ${plural(d.late.invoices, 'is', 'are')} late.` : ''}`;
@@ -37,7 +41,7 @@ export async function renderHotelInvoices(root) {
   if (!root.isConnected) return; tilesHost.innerHTML = ''; const open = d.invoices.filter((i) => i.open); const drafts = d.invoices.filter((i) => i.state === 'draft');
   verdict(vHost, { claim: owedLine(d) });
   glance(tilesHost, [
-    { key: 'hi-owed', label: 'Hotels owe', value: aed(d.owed.hotels), sub: `${bookings(d.owed.bookings)} not paid, as of today` },
+    { key: 'hi-owed', label: 'Hotels owe', value: d.owed.hotels || !d.owed.no_fare ? aed(d.owed.hotels) : null, na: d.owed.hotels || !d.owed.no_fare ? null : unpriced(d), sub: `${bookings(d.owed.bookings)} not paid, as of today${d.owed.no_fare ? `. ${unpriced(d)}, so ${plural(d.owed.no_fare, 'it is', 'they are')} not in it` : ''}` },
     { key: 'hi-on', label: 'On an invoice', value: aed(d.split.invoiced.amount), sub: open.length ? `${countOf(open.length, 'invoice')} not paid` : 'no invoice is waiting for money' },
     { key: 'hi-none', label: 'On no invoice yet', value: aed(d.split.none.amount), sub: `${bookings(d.split.none.bookings)}${d.split.draft.amount ? `; ${aed(d.split.draft.amount)} more on a draft` : ''}` },
     { key: 'hi-late', label: 'Late', value: open.some((i) => i.due_on) ? aed(d.late.amount) : null, na: open.some((i) => i.due_on) ? null : open.length ? 'no invoice has a day it must be paid by' : 'no invoice is waiting for money', sub: d.late.invoices ? countOf(d.late.invoices, 'invoice') : 'nothing is past its day' },

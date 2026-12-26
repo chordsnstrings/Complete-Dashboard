@@ -95,10 +95,16 @@ export function changeOf(l) {
   return Math.abs(l.price_now - l.gross) >= 0.005 ? { now: r2(l.price_now), why: `its price is now ${aed(l.price_now)}` } : null;
 }
 
-/** One invoice as it stood on a day, from its row and its lines. */
+/** One invoice as it stood on a day, from its row and its lines.
+
+    A ride a credit note took back is not paid HERE when the hotel pays for it on
+    the next invoice. Until 2026-12-27 it was: ECO-0002 cancelled whole and its
+    two rides paid on ECO-0003 made both say "paid AED 53.50", and the hotel's own
+    row said it had paid AED 107.00 of one payment. The lines the note took back
+    are not live, and only the live ones can be paid. */
 export function standOf(i, mine, day) {
   const credited = i.credited_on != null && i.credited_on <= day; const numbered = i.number != null && i.invoice_day <= day;
-  const paid = mine.filter((l) => l.payment_id != null); const settled = !numbered ? 0 : total(paid, (l) => l.gross);
+  const paid = mine.filter((l) => l.payment_id != null && (!credited || l.live)); const settled = !numbered ? 0 : total(paid, (l) => l.gross);
   const gross = i.number != null ? i.gross : total(mine, (l) => l.gross);
   const left = credited || !numbered ? 0 : r2(gross - settled); const credit = credited ? i.credit_gross : 0;
   const state = i.dropped_by ? 'dropped' : !numbered ? 'draft' : credited ? (settled > 0 ? 'part_credited' : 'cancelled') : left <= 0 ? 'paid' : settled > 0 ? 'part_paid' : i.sent_on && i.sent_on <= day ? 'sent' : 'to_send';
@@ -330,8 +336,10 @@ export function hotelInvoices(app, kit) {
       const gone = i.lines.filter((l) => l.payment_id != null || !l.billed_now || !l.priced_now || !(l.price_now > 0));
       if (gone.length) clash(`${some(gone.length, 'booking on this draft is', 'bookings on this draft are')} no longer owed: ${list(gone.slice(0, 3).map((l) => `${l.external_id} of ${l.day} (${l.payment_id != null ? 'paid' : changeOf(l)?.why || 'not billed'})`))}. Drop the draft and make a new one.`, { gone: gone.map((l) => l.external_id) });
       const nameOf = await fleetNames(tq); const seller = inForce((await tq(SELLERS)).filter((s) => s.fleet_id === i.fleet_id), on); if (!seller) clash(`Nobody has typed who the invoices of ${nameOf(i.fleet_id)} are from. Set it once, under Set-up.`, { set: 'seller' });
-      const vats = await tq(VATS); const v = inForce(vats, last); const v0 = inForce(vats, i.lines[0].day); if (!v) clash(`Nobody has said if a hotel booking of ${monthName(i.month)} carries VAT. Set the rate once, under Set-up: 0 is an answer too.`, { set: 'vat' });
-      if (v0?.id !== v.id && (v0?.pct ?? null) !== v.pct) clash(`The VAT changed on ${v.since}, inside these bookings. Make two invoices: one for the bookings before that day and one from it.`);
+      /* The rate of every booking, and not of the first and the last alone: 5%,
+         then 0% for a week, then 5% again put VAT on the bookings of that week. */
+      const vats = await tq(VATS); const v = inForce(vats, last); const turn = i.lines.map((l) => inForce(vats, l.day)).find((x, k, all) => k > 0 && (x?.pct ?? null) !== (all[k - 1]?.pct ?? null)); if (!v) clash(`Nobody has said if a hotel booking of ${monthName(i.month)} carries VAT. Set the rate once, under Set-up: 0 is an answer too.`, { set: 'vat' });
+      if (turn) clash(`The VAT changed on ${turn.since}, inside these bookings. Make two invoices: one for the bookings before that day and one from it.`);
       if (v.pct > 0 && !seller.trn) clash(`${seller.legal_name} has no TRN on record, and an invoice with VAT must show it. Type it under Set-up.`, { set: 'seller' });
       const buyer = await accountOf(tq, i.account_id); const parts = vatInside(i.lines.map((l) => l.price_now), v.pct); const moved = i.lines.filter((l) => Math.abs(l.price_now - l.gross) >= 0.005);
       await tq(`UPDATE hotel_invoice_line l SET gross = x.g, net = x.n, vat = x.v FROM unnest($1::bigint[], $2::numeric[], $3::numeric[], $4::numeric[]) AS x(id, g, n, v) WHERE l.id = x.id`, [i.lines.map((l) => l.id), parts.map((p) => p.gross), parts.map((p) => p.net), parts.map((p) => p.vat)]);
@@ -353,7 +361,7 @@ export function hotelInvoices(app, kit) {
       /* What the hotel paid stays paid: the note takes back the bookings it did
          not pay for, which is the whole invoice when it paid for none. */
       const rest = i.lines.filter((l) => l.payment_id == null); const all = rest.length === i.lines.length; const sum = (f) => total(rest, (l) => l[f]);
-      const on = blank(b.noted_on) ? now : day(b.noted_on, 'The date of the credit note'); if (on > now) no('The date of the credit note is in the future.'); if (on < i.invoice_day) no(`${name} is dated ${i.invoice_day}. Its credit note cannot be earlier.`); await openMonth(tq, on); const why = reason(b.why, 'Say why it is cancelled. It is printed on the credit note.');
+      const on = blank(b.noted_on) ? now : day(b.noted_on, 'The date of the credit note'); if (on > now) no('The date of the credit note is in the future.'); if (on < i.invoice_day) no(`${name} is dated ${i.invoice_day}. Its credit note cannot be earlier.`); const paidOn = i.payments.map((p) => p.paid_on).sort().at(-1); if (paidOn && on < paidOn) no(`The hotel paid for a part of it on ${paidOn}. The credit note takes back the rest, so it cannot be earlier than that.`); await openMonth(tq, on); const why = reason(b.why, 'Say why it is cancelled. It is printed on the credit note.');
       const [prev] = await tq(`SELECT number, ${ymd('noted_on')} AS on FROM hotel_credit_note WHERE fleet_id = $1 ORDER BY number DESC LIMIT 1`, [i.fleet_id]); if (prev && on < prev.on) no(`${creditNo(i.fleet_id, prev.number)} is dated ${prev.on}. The next one cannot be dated before it.`);
       const n = (prev?.number || 0) + 1;
       await tq(`INSERT INTO hotel_credit_note (invoice_id, fleet_id, number, noted_on, net, vat, gross, why, by_whom) VALUES ($1, $2, $3, $4::date, $5::numeric, $6::numeric, $7::numeric, $8, $9)`, [i.id, i.fleet_id, n, on, sum('net'), sum('vat'), sum('gross'), why, by]); await tq(`UPDATE hotel_invoice_line SET live = false WHERE id = ANY($1::bigint[]) AND live`, [rest.map((l) => l.id)]);

@@ -12,13 +12,15 @@
      vehicle_routes.js, the filter by leftPlates         → 10
      off_road.js leftOn, an empty set                    → 11
      economics_routes.js, heldDays → windowDays          → 10
-     where_money_routes.js, lostValue → 0                → 7 (EBITDA) */
+     where_money_routes.js, lostValue → 0                → 7 (EBITDA)
+     off_road.js leftOn, without `until`                 → 12 */
 import { company, counter, today, plus, first, M, E, close, why } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { linesOf } from '../api/month_close.js';
 import { carDayStateTick } from '../src/car_day_state.js';
 import { carsOn } from '../api/revenue_target.js';
 import { loadOffRoad, leftOn } from '../api/off_road.js';
+import { leftPlates } from '../src/car_file.js';
 
 const { check, done } = counter();
 const w = await company(); const { q, get, base } = w;
@@ -169,6 +171,15 @@ console.log('11. a day\u2019s target is not shared over it');
   const now = carsOn(facts(plus(today, -1)), today).cars; check('a car that left today is asked for nothing today, though it earned yesterday', !now.has('T10003') && now.has('T10004'), [...now]);
   check('nor is one that left before', !now.has('T10001'));
   check('a finished month\u2019s plan does not move for a sale typed after it', carsOn(facts(plus(SOLD, -1)), SOLD).cars.has('T10001') && leftOn(off, SOLD, Infinity).has('T10001') && !leftOn(off, plus(SOLD, -1), Infinity).has('T10001'));
+}
+console.log('12. a plate that moved to a working car before its old car was sold');
+{
+  await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) VALUES ('T10006','ecosine','Make','Model',2023,'MADEUPVIN6'), ('T10007','ecosine','Make','Model',2023,'MADEUPVIN7')`); await w.settle();
+  for (const p of ['T10006', 'T10007']) await hold(p, { price: '', life_years: '', resale: '' });
+  const a = await cars('plate', { plate: 'T10006', new_plate: 'T10016', from_day: plus(M, 5), why: 'made up' }); const b = await cars('plate', { plate: 'T10007', new_plate: 'T10006', from_day: plus(M, 6), why: 'made up' });
+  const c = await cars('end', { plate: 'T10016', kind: 'sold', on_day: plus(M, 20), price: '1000', to_whom: 'Test Buyer' }); check('the plate moved, and the old car left under its new one', a.status === 200 && b.status === 200 && c.status === 200, [a, b, c]);
+  const off = await loadOffRoad(q, M); const left = leftOn(off, today, Infinity); const list = await leftPlates(q, today);
+  check('a day\u2019s target goes on asking the working car', !left.has('T10006') && left.has('T10016'), [...left]); check('…and every list of cars says the same', !list.has('T10006') && list.has('T10016'), [...list.keys()]);
 }
 await w.stop();
 done();
