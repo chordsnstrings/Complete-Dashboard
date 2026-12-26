@@ -90,6 +90,10 @@ export function planOver(changes, from, to) {
   return { category: cur.category, subcategory: cur.subcategory, plan, left, joined, changed_on: changed?.effective_from || null };
 }
 
+/* The month's leave, with the paid days still to come kept apart from the ones
+   that have been (`paid` is up to `now`, `ahead` the rest). */
+const leaveSoFar = (o, now) => { const all = leaveInMonth(o); if (o.to <= now) return { ...all, ahead: 0 }; const paid = now < o.from ? 0 : leaveInMonth({ ...o, to: now }).paid; return { ...all, paid, ahead: all.paid - paid }; };
+
 /** Everybody's facts for `month` (YYYY-MM-01) as they stand on `today`.
     `history` also reads the 8 weeks the projection draws from. */
 export async function readFacts({ q, netSplit, month, today, history = false }) {
@@ -218,7 +222,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
       investor_fee: plan === 'investor' ? ((v) => (v == null ? null : toFils(v)))(feesDue({ people: [id], on: investors.on }, fees.filter((f) => f.person_id === id), month, end).value) : null,
       employed: from > month || until < end ? { from, to: until, days: Math.max(0, daysOf(from, until)), of: daysOf(month, end) } : null,
       absences: abs,
-      leave: away.has(id) ? { ...leaveInMonth({ joined: w?.joined || null, absences: w?.absences || abs, from, to: until, rules: work.rules }), of: daysOf(month, end), basic: w?.basic?.fils ?? null, average: averages.get(Number(id))?.a_day ?? null, month_days: work.rules.month_days } : null,
+      leave: away.has(id) ? { ...leaveSoFar({ joined: w?.joined || null, absences: w?.absences || abs, from, to: until, rules: work.rules }, to), of: daysOf(month, end), basic: w?.basic?.fils ?? null, average: averages.get(Number(id))?.a_day ?? null, month_days: work.rules.month_days } : null,
       ...(history ? { history: { fares: past.get(id) || new Map(), kwh: new Map(s.map((r) => [r.day, r.kwh])) } } : {}) });
   }
   people.sort((a, b) => (a.name || '').localeCompare(b.name || '') || a.person_id - b.person_id);

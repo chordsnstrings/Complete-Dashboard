@@ -58,13 +58,14 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
   const standing = async (tq, month) => new Map((await tq(`SELECT person_id::text AS p, bool_or(source_ref LIKE 'pay_run:%') AS by_run, sum(-amount)::float AS amount FROM driver_ledger_standing
       WHERE type_code = 'salary' AND effective_on BETWEEN $1::date AND $2::date GROUP BY 1`, [month, monthEnd(month)])).map((r) => [Number(r.p), r]));
 
-  /* WHAT THE BANK SAID of each line of a run: the last file he is in, and the
-     last answer in it (Stage 10, api/bank_file_routes.js). A run paid by a bank
+  /* WHAT THE BANK SAID of each line of a run: the file that took it, or else the
+     last file he is in, and the last answer in it (Stage 10,
+     api/bank_file_routes.js). A run paid by a bank
      file is not paid as a whole any more: recording "the payment" for everybody
      wrote a payment to a driver whose line the bank had sent back. */
   const bankSays = async (rq, runId) => new Map((await rq(`SELECT DISTINCT ON (fp.run_person_id) fp.run_person_id::text AS p, f.file_no, a.answer, a.why, to_char(a.answered_on, 'YYYY-MM-DD') AS on
       FROM bank_file_person fp JOIN bank_file f ON f.id = fp.file_id LEFT JOIN LATERAL (SELECT answer, why, answered_on FROM bank_answer WHERE file_person_id = fp.id ORDER BY id DESC LIMIT 1) a ON true
-      WHERE f.run_id = $1::bigint ORDER BY fp.run_person_id, f.file_no DESC`, [runId])).map((r) => [Number(r.p), { file_no: r.file_no, answer: r.answer || null, why: r.why || null, on: r.on || null }]));
+      WHERE f.run_id = $1::bigint ORDER BY fp.run_person_id, (a.answer IS NOT DISTINCT FROM 'accepted') DESC, f.file_no DESC`, [runId])).map((r) => [Number(r.p), { file_no: r.file_no, answer: r.answer || null, why: r.why || null, on: r.on || null }]));
 
   /* ── what the page reads ───────────────────────────────────────────── */
   app.get('/api/pay/run', gated(async (req) => {

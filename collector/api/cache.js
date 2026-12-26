@@ -337,7 +337,10 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,
   (SELECT count(*)::text || '/' || count(ends_on)::text || '/' || coalesce(max(ends_on)::text, '-') FROM overhead) AS o,
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_bill) AS ob,
-  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os`;
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os,
+  /* A month of end of service that came to nothing writes no cost, and still
+     answers "End of service for November is not in". */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM service_month) AS sm`;
 /* SETTLEMENTS RECEIVED says "the bank has it" for a matched bank line
    (api/bank_book.js). Whoever matches a line looks there next. */
 export const BANK_SALT_SQL = `SELECT

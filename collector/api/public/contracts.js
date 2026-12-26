@@ -87,7 +87,7 @@ function onFile(root, d) {
   if (!d.people.length) { p.body.append(note('No driver is on the company\u2019s plans yet.')); return; }
   p.body.append(tableFrom(d.people, [
     { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.left ? `left on ${dayStr(r.left)}` : r.fleet_name || '')}</div>` },
-    { label: 'Joined', key: 'joined', render: (r) => (r.joined ? esc(dayStr(r.joined)) : none('missing')) },
+    { label: 'Joined', key: 'joined', render: (r) => (r.joined ? esc(dayStr(r.joined)) : `${none('missing')}${r.paid_to ? `<div class="dim" data-fx="keep">he was paid for his service up to ${esc(dayStr(r.paid_to))} and came back</div>` : ''}`) },
     { label: 'Basic wage', key: 'basic_wage', num: true, render: (r) => (r.basic_wage == null ? none('missing') : `${esc(aed(r.basic_wage))}${r.basic_from === 'pay_rules' ? '<div class="dim" data-fx="keep">his salary on Pay rules</div>' : ''}`) },
     { label: 'Leave he had left', key: 'leave_left', render: (r) => (r.leave_left ? `${esc(countOf(r.leave_left.days, 'day'))}<div class="dim" data-fx="keep">${esc(dayStr(r.leave_left.day))}</div>` : r.needs_leave_left ? none('missing') : r.joined ? none('not needed') : none('missing')) },
     ...(d.bank_shown ? [{ label: 'Worker number', key: 'worker_no', render: (r) => ends(r.worker_no) }, { label: 'Bank account', key: 'bank_account', render: (r) => (r.bank_account ? `${ends(r.bank_account.last4)}<div class="dim" data-fx="keep">bank code ${esc(r.bank_account.route_code)}</div>` : none('missing')) }] : []),

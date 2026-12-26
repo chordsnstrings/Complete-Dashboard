@@ -207,17 +207,24 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
      Paid leave adds something for a driver paid by share, who earns none of it
      while he is away; a salary goes on through it. Days without pay take
      something off a salary; a share has no day in it to take. What either is
-     worth is the owner's to say, and until he does the driver waits. */
+     worth is the owner's to say, and until he does the driver waits.
+     DAYS STILL TO COME (`ahead`) are not in pay "so far": five days booked for
+     the end of the month stood in it on the 2nd. They are in where the month is
+     likely to end (src/pay/estimate.js). A salary is the whole month's from the
+     first day, so all its days without pay come off it. */
   const lv = f.leave;
   const each = (n, what) => `${dayWords(n)} of ${what}`;
-  if (plan === 'company' && lv?.paid > 0) {
+  if ((plan === 'company' || plan === 'hotel') && lv?.unsure) {
+    line('leave_pay', 'Sick days', null, 'missing', 'The day he joined is not on file, so which of his sick days are paid is not known');
+    wait('leave_joined', 'He has more sick days than are paid in full, and the day he joined is not on file, so which of them are paid is not known', 'HR, on Contracts');
+  } else if (plan === 'company' && lv?.paid + (lv?.ahead || 0) > 0) {
     const rule = rules.leave_pay ?? 'not_decided';
     const rate = rule === 'basic_wage' ? (lv.basic == null ? null : lv.basic / lv.month_days) : rule === 'average_day' ? lv.average : null;
-    out.leave = rate == null ? null : Math.round(rate * lv.paid);
+    out.leave = rate == null ? null : Math.round(rate * lv.paid); out.leave_ahead = rate == null ? 0 : Math.round(rate * (lv.ahead || 0));
     const note = rule === 'not_decided' ? 'Not decided: what a day of paid leave is worth to a driver paid by share' : rate == null ? (rule === 'basic_wage' ? 'His basic wage has not been typed' : 'He is in no approved pay run of the six months before, so there is no average')
       : rule === 'basic_wage' ? `A thirtieth of his basic wage of ${aed(lv.basic)} for each day` : `${aed(Math.round(lv.average))} a day, his average over his last pay runs`;
-    line('leave_pay', `Plus ${each(lv.paid, 'paid leave')}`, out.leave, out.leave == null ? 'missing' : over ? 'final' : 'estimate', note);
-    if (rule === 'not_decided') wait('leave_pay', `He was on paid leave for ${dayWords(lv.paid)}, and nobody has decided what such a day pays a driver on a share`, 'The owner, on Pay rules');
+    if (lv.paid) line('leave_pay', `Plus ${each(lv.paid, 'paid leave')}`, out.leave, out.leave == null ? 'missing' : over ? 'final' : 'estimate', note);
+    if (rule === 'not_decided') wait('leave_pay', `He ${lv.paid ? 'was' : 'is'} on paid leave for ${dayWords(lv.paid + (lv.ahead || 0))}, and nobody has decided what such a day pays a driver on a share`, 'The owner, on Pay rules');
     else if (rate == null) wait('leave_rate', note, rule === 'basic_wage' ? 'HR, on Contracts' : 'Finance, on Pay run');
   } else if (plan === 'hotel' && lv?.unpaid > 0 && out.salary != null) {
     const by = (rules.unpaid_day ?? 'not_decided') === 'by_the_day';

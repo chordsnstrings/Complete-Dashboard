@@ -23,7 +23,9 @@ export function ibanProblem(v) {
   if (s.slice(0, 2) !== 'AE') return 'the account is not in the UAE: its IBAN does not start with AE';
   if (!/^AE\d+$/.test(s)) return 'the account has a letter where a digit belongs';
   if (s.length !== 23) return `the account has ${s.length} characters and a UAE IBAN has 23`;
-  if (mod97(s.slice(4) + s.slice(0, 4)) !== 1) return 'the account fails its check digits, so a digit is wrong or two are swapped';
+  /* The bank works them out as 98 less a remainder, so they are 02 to 98. 00, 01
+     and 99 leave the same remainder as 97, 98 and 02, and are never right. */
+  if (mod97(s.slice(4) + s.slice(0, 4)) !== 1 || /^AE(00|01|99)/.test(s)) return 'the account fails its check digits, so a digit is wrong or two are swapped';
   return null;
 }
 export function routeProblem(v) {

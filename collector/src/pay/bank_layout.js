@@ -119,6 +119,9 @@ export function readAnswers(text, find) {
     if (!said) { wrong.push(`Line ${r.n}: it does not say accepted or rejected`); continue; }
     if (seen.has(who)) { wrong.push(`Line ${r.n}: the same driver is on line ${seen.get(who)}`); continue; }
     seen.set(who, r.n); const yes = YES.test(said);
+    /* "Processed" in one column and "Rejected" in the next: the first word won,
+       and a driver the bank sent back read as paid (2026-12-27). */
+    if (YES.test(said) ? r.cells.some((c) => NO.test(c)) : r.cells.some((c) => YES.test(c))) { wrong.push(`Line ${r.n}: it says both accepted and rejected`); continue; }
     const why = r.cells.filter((c) => c !== said && !find(c.replace(/[\s-]/g, '').toUpperCase()) && /[A-Za-z]{3}/.test(c) && !/^AE\d/i.test(c)).join(', ').slice(0, 300) || null;
     if (!yes && !why) { wrong.push(`Line ${r.n}: rejected, with no reason`); continue; }
     out.push({ who, answer: yes ? 'accepted' : 'rejected', why: yes ? null : why });
