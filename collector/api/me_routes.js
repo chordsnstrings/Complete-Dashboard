@@ -77,7 +77,10 @@ export const PARTS = {
     const kinds = new Map((row.result.take_off?.deductions || []).map((d) => [d.id, d.type]));
     /* With this rule his charging comes off at what the wallet paid, not by kWh. */
     const byWallet = rules?.extra_charging === 'when_topped_up';
-    return { absent: null, plan: row.plan, day: pass.day, worked_at: pass.at, over: row.result.over === true,
+    /* The pass of a month that is over still runs today: its figures stop on the
+       last day of the month, and "up to" today would be a day it does not hold. */
+    const end = monthEnd(month);
+    return { absent: null, plan: row.plan, day: pass.day < end ? pass.day : end, worked_at: pass.at, over: row.result.over === true,
       pay: res.pay, share: res.share, salary: res.salary, tips: res.tips, base: res.base, pct: res.pct, transfer: res.transfer, trips: res.trips, days_worked: res.days_worked,
       kwh: res.kwh, per_kwh: byWallet ? null : rules?.charging_per_kwh ?? null, next: res.next, safety: res.safety, tolls: res.tolls ? { known: res.tolls.known, cost: res.tolls.cost, refund: res.tolls.refund, charged: res.tolls.charged, kept: res.tolls.kept, waiting: res.tolls.waiting } : null,
       range: res.range ? { low: res.range.low, high: res.range.high, usual: res.range.usual, days_left: res.range.days_left, work_days: res.range.work_days, shared: res.range.shared } : null,
@@ -117,7 +120,12 @@ export const PARTS = {
     /* The reason is a text somebody typed. */
     const out = [];
     for (const r of rows) out.push({ id: r.id, label: `Fine ${r.number}, ${r.authority}`, day: r.day, amount: r.amount, time: r.time, authority: r.authority, number: r.number, plate: r.plate, decided_on: r.decided_on, reason: (await othersNamed(q, me, r.reason)).length ? null : r.reason });
-    return { total: r2(rows.reduce((a, r) => a + r.amount, 0)), lines: out };
+    /* A fine typed straight on his account has no notice here, and it comes off
+       his pay all the same. With none of the above he would read that no fine
+       was decided against him, beside a pay page that takes one off. */
+    const [typed] = await q(`SELECT count(*)::int AS n FROM driver_ledger_standing l WHERE l.person_id = $1 AND l.type_code = 'traffic_fine'
+        AND NOT EXISTS (SELECT 1 FROM cost_share c JOIN fine_notice f ON f.cost_entry_id = c.entry_id WHERE c.ledger_entry_id = l.id)`, [me]);
+    return { total: r2(rows.reduce((a, r) => a + r.amount, 0)), on_account: typed.n, lines: out };
   },
   async payslip(q, me) {
     const runs = await q(`SELECT p.id::text AS id, ${D('r.month')} AS month, p.plan, p.base::float AS base, p.pct::float AS pct, p.pay::float AS pay, p.tolls::float AS tolls, p.advance::float AS advance, p.transfer::float AS transfer, p.result, p.paid_amount::float AS paid, ${D('p.paid_on')} AS paid_on, ${DXB('r.approved_at')} AS approved_on,

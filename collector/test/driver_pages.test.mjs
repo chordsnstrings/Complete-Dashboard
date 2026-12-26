@@ -17,11 +17,14 @@
    sw.js, the early return for the drivers' page  → /me/ and its files in the cache
    me.js, a question to an address of the staff's → named with its address
    me.js, "tolls are not in yet" beside the total → unsaid
+   And 2026-12-26, me.js and me_routes.js put back together to what they were
+   before "a sentence is true for the man who reads it" → its seven checks failed.
    Not proved: me.js `busy` taken out still sends one question from two presses.
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { WORDS } from '../api/public/driver_words.js';
+import { dubaiDay } from '../api/public/tz.js';
 import { phoneOf, CODE } from '../mock_me.mjs';
 
 let pass = 0, fail = 0;
@@ -53,7 +56,7 @@ console.log('his pay');
 {
   const r = (await api(`/api/pay/driver?person=${me.person_id}`)).result; const t = await text(p);
   check('the first figure is the staff page\u2019s Driver pay', (await text(p, '[data-pay]')) === aed(r.pay), [await text(p, '[data-pay]'), r.pay]);
-  check('his share now, the next step, and the range to the end of the month', t.includes(`Your share now ${r.pct}%`) && t.includes(`reaches ${r.next.pct}%`) && t.includes(`${aed(r.range.low.pay)} to ${aed(r.range.high.pay)}`), t);
+  check('his share now, the next step, and the range to the end of the month', t.includes(`Your share now ${r.pct}%`) && new RegExp(`reach(es)? ${r.next.pct}%`).test(t) && t.includes(`${aed(r.range.low.pay)} to ${aed(r.range.high.pay)}`), t);
   check('what a late charge can change', t.includes(`One more usual charge takes ${aed(r.safety.usual_charge)} off your base`), t);
   check('the estimate says when, that it can go down, and that it is no promise', /This is an estimate, worked out on \d+ \w{3} \d{4} at \d\d:\d\d/.test(t) && /can go down as well as up/.test(t) && /not a promise of pay/.test(t), t.slice(-900));
   check('tolls that are not known yet are said to be missing from what is left', r.tolls.known || t.includes(WORDS.en.w_no_tolls), t); await shot(p, 'me-pay');
@@ -80,10 +83,28 @@ console.log('this is wrong, and the answer');
 
 console.log('a payslip');
 {
-  const last = (await api('/api/pay/drivers')).months.find((m) => m.month < `${new Date().toISOString().slice(0, 7)}-01`).month; const run = await post('/api/pay/run/prepare', { month: last });
+  const last = (await api('/api/pay/drivers')).months.find((m) => m.month < `${dubaiDay().slice(0, 7)}-01`).month; const run = await post('/api/pay/run/prepare', { month: last });
   const all = async () => (await api(`/api/pay/run?month=${last}`)).runs.find((r) => r.id === run.id).people; for (const x of (await all()).filter((r) => r.state === 'stopped')) await post('/api/pay/run/decide', { id: x.id, leave_out: true, why: 'Later' }); await post('/api/pay/run/approve', { id: run.id }, 'haseeb'); const got = (await all()).find((x) => x.person_id === me.person_id);
   await to(p, '#/payslips'); await p.locator('.menu a').first().click(); await p.waitForSelector('#print'); const t = await text(p); check('the approved month, line by line as the pay run has it', got.state === 'approved' && [got.base, got.share, got.pay, got.transfer].every((v) => t.includes(aed(v).slice(4))) && /Final, approved on/.test(t) && /Not paid yet/.test(t), [got, t]); await shot(p, 'me-payslip');
   await p.emulateMedia({ media: 'print' }); check('on paper: the payslip without the buttons', !(await p.locator('#print').isVisible()) && (await p.locator('h1').isVisible())); await p.emulateMedia({ media: 'screen' });
+}
+
+console.log('a sentence is true for the man who reads it');
+{
+  /* The last finished month: its Salik statement is loaded, and the pass that
+     worked it out ran today. */
+  const now = `${dubaiDay().slice(0, 7)}-01`; const last = (await api('/api/pay/drivers')).months.find((m) => m.month < now).month; const pick = (page) => page.selectOption('#month', last).then(() => page.waitForFunction(() => !document.querySelector('#page').hasAttribute('aria-busy')));
+  const end = new Date(Date.parse(now) - 864e5).toISOString().slice(0, 10); const endWords = `${Number(end.slice(8))} ${new Date(`${end}T12:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${end.slice(0, 4)}`;
+  const F = await fresh(); await signIn(F.page, 0); await to(F.page, '#/account'); const acc = await text(F.page); await to(F.page, '#/fines'); const f = await text(F.page);
+  check('a fine typed on his account is not denied on the page of his fines', /Traffic fine/.test(acc) && !f.includes(WORDS.en.fines_none) && /without their notice here: 1\. See Advances and deductions/.test(f), f);
+  await to(F.page, '#/'); await pick(F.page); const past = await text(F.page); check('the pay of a finished month is up to its last day, not up to today', past.includes(`Up to ${endWords}`) && !past.includes(`Up to ${Number(dubaiDay().slice(8))} `), past.slice(0, 400));
+  await to(F.page, '#/tolls'); const tl = await text(F.page); check('the toll figures of a month that is not closed are called an estimate', /estimate/.test(tl) && /not a promise of pay/.test(tl) && /The difference, which comes off your pay/.test(tl), tl.slice(-500)); await F.ctx.close();
+
+  const N = await fresh(); await signIn(N.page, 9); const none = await text(N.page); check('no pay plan: nothing is worked out, and nothing is called an estimate', none.includes(WORDS.en.w_no_plan) && !/estimate/.test(none), none.slice(0, 500));
+  await to(N.page, '#/how'); const nh = await text(N.page); check('nor on how it is worked out', nh.includes(WORDS.en.w_no_plan) && !/estimate/.test(nh), nh);
+  await to(N.page, '#/tolls'); await pick(N.page); const nt = await text(N.page); check('his crossings are listed, and the statement they are on is not called missing', /AED 4\.00/.test(nt) && !nt.includes(WORDS.en.toll_not_in) && nt.includes(WORDS.en.toll_no_pay), nt.slice(0, 300)); await N.ctx.close();
+
+  const H = await fresh(); await signIn(H.page, 6); const ho = await text(H.page); check('the company pays his tolls, so they are not among what comes off', /Your basic salary/.test(ho) && !/Tolls not refunded/.test(ho) && ho.includes(WORDS.en.after_note_hotel), ho); await H.ctx.close();
 }
 
 console.log('it fits, and can be read and pressed');

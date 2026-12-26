@@ -72,7 +72,10 @@ const practice = () => (st.start?.practice ? `<p class="practice">${T('practice'
 const waits = (list) => (list.length ? `<h2>${T('waits')}</h2><ul class="waits">${list.map((w) => `<li>${T(`w_${w}`)}</li>`).join('')}</ul>` : '');
 const [Q, SPAN] = [() => (st.month ? `?month=${st.month}` : ''), (d) => ({ from: day(d.month), to: day(d.upto) })];
 const isNow = (d) => d.month === `${d.today.slice(0, 7)}-01`;
-const estimate = (p) => (p.worked_at ? `<p class="soft" data-estimate>${T('est_note', { date: day(p.worked_at), time: ltr(p.worked_at.slice(11, 16)) })}</p>` : '');
+/* Nothing worked out is not an estimate, and does not say that it is one. */
+const worked = (p) => p.pay != null || (p.lines || []).some((l) => l.amount != null);
+const upTo = (p) => (worked(p) ? `<p class="soft">${T('up_to', { date: day(p.day) })} <span class="tag">${T('estimate')}</span></p>` : '');
+const estimate = (p) => (p.worked_at && worked(p) ? `<p class="soft" data-estimate>${T('est_note', { date: day(p.worked_at), time: ltr(p.worked_at.slice(11, 16)) })}</p>` : '');
 
 /* ── signing in ───────────────────────────────────────────────────────── */
 function signIn(message = '') {
@@ -107,7 +110,7 @@ const menu = () => `<ul class="menu">${MENU.map(([to, key]) => `<li><a href="#/$
 /* Until the Salik statement is in, his tolls are not in the figure, and a figure
    he may plan by has to say what is still missing from it. */
 const tollsOut = (p) => p.tolls?.known === false && p.lines.some((l) => l.key === 'tolls');
-const afterNote = (p) => `${T('after_note')}${tollsOut(p) && !p.waits.includes('no_tolls') ? ` ${T('w_no_tolls')}` : ''}`;
+const afterNote = (p) => `${T(p.plan === 'hotel' ? 'after_note_hotel' : 'after_note')}${tollsOut(p) && !p.waits.includes('no_tolls') ? ` ${T('w_no_tolls')}` : ''}`;
 /* Company, on steps: his share now, the next step, the range, a late charge. */
 function ahead(p) {
   const out = []; const m = { month: p.month };
@@ -152,7 +155,7 @@ function payRow(p, l) {
 }
 async function how() {
   const p = await get(`/api/me/pay${Q()}`); st.month = p.month;
-  page.innerHTML = `${head('how')}${months(p)}${p.absent ? `<p>${T(p.absent)}</p>` : `<p class="soft">${T('up_to', { date: day(p.day) })} <span class="tag">${T('estimate')}</span></p>${p.plan === 'investor' ? `<p>${T('investor')}</p>` : ''}
+  page.innerHTML = `${head('how')}${months(p)}${p.absent ? `<p>${T(p.absent)}</p>` : `${upTo(p)}${p.plan === 'investor' ? `<p>${T('investor')}</p>` : ''}
     ${rows(p.lines.map((l) => payRow(p, l)))}${waits(p.waits)}${estimate(p)}${missing('pay', p)}`}`;
 }
 
@@ -175,10 +178,12 @@ async function charging() {
 }
 async function tolls() {
   const [d, p] = await Promise.all([get(`/api/me/tolls${Q()}`), get(`/api/me/pay${Q()}`)]); st.month = d.month; const t = p.tolls; const l = p.lines.find((x) => x.key === 'tolls'); const m = { month: d.month };
-  const sums = p.plan === 'hotel' ? `<p>${T('toll_hotel')}</p>` : !t || !t.known ? `<p>${T('toll_not_in')}</p>${t?.refund != null ? rows([row('pay', null, { name: T('toll_refund'), amt: aed(t.refund) })]) : ''}`
+  /* With no pay sheet there is no toll sum either, and that is the reason: the
+     statement may well be in, with his crossings listed below. */
+  const sums = p.absent ? `<p>${T(p.absent)}</p>` : p.plan === 'hotel' ? `<p>${T('toll_hotel')}</p>` : !t ? `<p>${T('toll_no_pay')}</p>` : !t.known ? `<p>${T('toll_not_in')}</p>${t?.refund != null ? rows([row('pay', null, { name: T('toll_refund'), amt: aed(t.refund) })]) : ''}`
     : rows([row('pay', null, { name: T('toll_cost'), amt: aed(t.cost) }), row('pay', null, { name: T('toll_refund'), amt: aed(t.refund) }), row('pay', l, { ...m, name: T('toll_diff'), amt: aed(t.charged), cls: 'sum' }), ...(t.kept ? [row('pay', null, { name: T('toll_kept'), amt: aed(t.kept) })] : [])]);
-  page.innerHTML = `${head('tolls')}${months(d)}${sums}${t?.waiting ? `<p class="soft">${T('toll_waiting', { n: num(t.waiting) })}</p>` : ''}
-    ${d.lines.length ? rows(d.lines.map((c) => row('toll', c, { ...m, name: `${day(c.day)} ${ltr(c.time)}`, amt: aed(c.amount), sub: c.plate ? `${T('car')} ${ltr(c.plate)}` : '' }))) : t?.known ? `<p>${T('toll_none')}</p>` : ''}${missing('toll', d)}`;
+  page.innerHTML = `${head('tolls')}${months(d)}${t ? upTo(p) : ''}${sums}${t?.waiting ? `<p class="soft">${T('toll_waiting', { n: num(t.waiting) })}</p>` : ''}
+    ${d.lines.length ? rows(d.lines.map((c) => row('toll', c, { ...m, name: `${day(c.day)} ${ltr(c.time)}`, amt: aed(c.amount), sub: c.plate ? `${T('car')} ${ltr(c.plate)}` : '' }))) : t?.known ? `<p>${T('toll_none')}</p>` : ''}${t ? estimate(p) : ''}${missing('toll', d)}`;
 }
 async function account() {
   const d = await get('/api/me/account');
@@ -187,7 +192,7 @@ async function account() {
 }
 async function fines() {
   const d = await get('/api/me/fines');
-  page.innerHTML = `${head('fines')}${d.lines.length ? `<p class="soft">${T('fines_lead')}</p>${rows(d.lines.map((f) => row('fine', f, { name: `${typed(f.authority)} ${ltr(f.number)}`, amt: aed(f.amount), sub: `${day(f.day)} ${ltr(f.time)}${f.plate ? ` · ${T('car')} ${ltr(f.plate)}` : ''}${f.reason ? `<br>${typed(f.reason)}` : ''}<br>${T('fine_decided', { date: day(f.decided_on) })}` })))}` : `<p>${T('fines_none')}</p>`}${missing('fine', d)}`;
+  page.innerHTML = `${head('fines')}${d.lines.length ? `<p class="soft">${T('fines_lead')}</p>${rows(d.lines.map((f) => row('fine', f, { name: `${typed(f.authority)} ${ltr(f.number)}`, amt: aed(f.amount), sub: `${day(f.day)} ${ltr(f.time)}${f.plate ? ` · ${T('car')} ${ltr(f.plate)}` : ''}${f.reason ? `<br>${typed(f.reason)}` : ''}<br>${T('fine_decided', { date: day(f.decided_on) })}` })))}` : d.on_account ? '' : `<p>${T('fines_none')}</p>`}${d.on_account ? `<p>${T('fines_typed', { n: num(d.on_account) })} <a href="#/account">${T('account')}</a></p>` : ''}${missing('fine', d)}`;
 }
 async function payslips(at) {
   const d = await get('/api/me/payslips'); const s = at ? d.lines.find((l) => l.ref === at) : null;

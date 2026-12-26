@@ -53,7 +53,7 @@ console.log('\n3. every code the server can send');
 }
 
 console.log('\n4. a sentence');
-check('its places are filled', sentence('en', 'next_reach', { n: 11, pct: '30%' }) === '11 more trips reaches 30%');
+check('its places are filled', sentence('en', 'next_reach', { n: 11, pct: '30%' }) === '11 more trips reach 30%');
 check('one that changed since it was read is said in English', sentence('ar', 'signin', {}, new Set(['signin'])) === 'Sign in' && sentence('ar', 'signin') === WORDS.ar.signin);
 let threw = false; try { sentence('en', 'not_there'); } catch { threw = true; } check('one that does not exist is a fault, not an empty line', threw);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
