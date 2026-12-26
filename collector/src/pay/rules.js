@@ -14,7 +14,7 @@ export const CHOICES = Object.freeze({
   extra_charging: { label: 'Credit he has not used yet', of: { when_used: 'comes off only when he uses it', when_topped_up: 'comes off when it is put in his wallet' } },
   tips: { label: 'Tips', of: { driver_keeps: 'the driver keeps them, on top of his share', company_keeps: 'the company keeps them' } },
   hotel_jobs: { label: 'Hotel jobs', of: { count: 'count, after any commission', leave_out: 'do not count' } },
-  part_month: { label: 'A month he did not work whole', of: { not_decided: 'not decided', whole: 'the steps stay as they are', calendar_days: 'the steps shrink by the days he was with us, for joiners and leavers only' } },
+  part_month: { label: 'A month he did not work whole', of: { not_decided: 'not decided', whole: 'the steps and a basic salary stay whole', calendar_days: 'the steps and a basic salary shrink by the days he was with us, for joiners and leavers only' } },
   tolls_no_refund: { label: 'Tolls on jobs whose platform states no refund', of: { company: 'the company pays them', driver: 'the driver pays them' } },
 });
 const isMonth = (s) => /^\d{4}-(0[1-9]|1[0-2])-01$/.test(String(s || ''));
@@ -69,6 +69,10 @@ export function versionFor(rows, month) {
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export const monthWords = (m) => `${MONTHS[Number(String(m).slice(5, 7)) - 1]} ${String(m).slice(0, 4)}`;
+/** What is said of a month before the first one the rules pay, or null. One
+    sentence for the pay run, Driver pay and a driver's Pay tab. */
+export const trialOf = (month, rules) => (rules?.first_paid_month && month < rules.first_paid_month
+  ? `${monthWords(month)} is a trial month: it is worked out, and nothing of it is approved or paid from here. The first month paid by the rules is ${monthWords(rules.first_paid_month)}.` : null);
 const ordinal = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
 /** Each step in words: "AED 7,000.01 to 12,499.99". Amounts as pay reads them. */
 export function bandWords(bands) {

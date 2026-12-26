@@ -18,7 +18,9 @@
      salik_routes.js and cost_routes.js, `paid` and `taken` out → tolls that
        move under an approved run
      salik_routes.js, the doubtful let back into `by` → a crossing on two rows
-     pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody */
+     pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody
+     engine.js, `ran` set to null                     → AED 806 to come off a
+       man whose run took 100 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -51,9 +53,12 @@ await q(`INSERT INTO driver (id, full_name) SELECT i, n FROM unnest($1::text[]) 
 await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) SELECT 'T1000' || i, 'ecosine', 'Make', 'Model', 2023, 'MADEUP' || i FROM generate_series(1, 6) i`);
 await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber','U-1',1,'human'),('uber','U-2',2,'human'),('hotel','H-3',3,'human'),('uber','U-4',4,'human'),('uber','U-5',5,'human'),('uber','U-6',6,'human')`);
 await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by) VALUES (1,'company','commissioned','2026-01-01','t'),(2,'company','commissioned','2026-01-01','t'),(3,'company','fixed_salary','2026-01-01','t'),(5,'investor',NULL,'2026-01-01','t'),(6,'company','commissioned','2026-01-01','t')`);
-/* The first version starts in December 2026, so an earlier month needs one. */
+/* The first version starts in December 2026 and pays from January 2027: a month
+   before that is a trial and nobody can approve it (test/pay_by_hand.test.mjs).
+   So these months have a version of their own that pays from the start. */
+const SEEDED = M >= '2027-01-01';
 const [seed] = await q(`SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1`);
-if (M < '2026-12-01') await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ('2026-01-01', $1, 'made up for the test', 'one', 'two', now())`, [JSON.stringify(seed.rules)]);
+if (!SEEDED) await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($2::date, $1, 'made up for the test', 'one', 'two', now())`, [JSON.stringify({ ...seed.rules, first_paid_month: '2026-01-01' }), M < '2026-12-01' ? '2026-01-01' : '2026-12-01']);
 let n = 0;
 const trip = (pf, acct, plate, at, price, fee = null) => q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km, raw)
     VALUES ($1,'ecosine',$2,$3,'Test Driver',$4,$5::timestamptz,$5::timestamptz + interval '30 minutes','completed',$6,'card','AED',10,$7)`, [pf, `t${++n}`, acct, plate, at, price, JSON.stringify(fee == null ? {} : { uber_payments: { service_fee: fee } })]);
@@ -104,7 +109,7 @@ console.log('\n2. the rules are dated versions');
   const free = (await get('/api/pay/rules')).versions[0]; const rules = structuredClone(free.rules); rules.charging_per_kwh = 1.4;
   const dry = await post('/api/pay/rules/propose', { effective_month: NOW, rules, what_changed: 'Dearer charging' });
   check('a check says what last month would have cost', dry.status === 200 && dry.body.id === null && dry.body.would_have.then > 0 && dry.body.changes.length === 1, dry);
-  check('and saves nothing', (await get('/api/pay/rules')).versions.length === (M < '2026-12-01' ? 2 : 1));
+  check('and saves nothing', (await get('/api/pay/rules')).versions.length === (SEEDED ? 1 : 2));
   check('a past month keeps its rules', (await post('/api/pay/rules/propose', { effective_month: M, rules, what_changed: 'Dearer charging' })).status === 400);
   check('the same rules are not a change', /same as/.test((await post('/api/pay/rules/propose', { effective_month: NOW, rules: free.rules, what_changed: 'Nothing' })).body.detail));
   const v = await save('/api/pay/rules/propose', { effective_month: NOW, rules, what_changed: 'Dearer charging' });
@@ -158,7 +163,7 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
   check('an investor is not in it, nor the man whose salary was typed', !of(r, 5) && !of(r, 6) && r.typed.drivers === 1);
   check('one run waits at a time', (await save('/api/pay/run/prepare', { month: M })).status === 409);
   const dec = await save('/api/salik/decide', { ids: [two], bearer: 'driver', person_id: 2, why: 'The handover book says so' }); check('a person settles it', dec.status === 200, dec);
-  const old = await save('/api/pay/run/approve', { id: p1.body.id }, 'haseeb'); check('Three alone could still be approved: nothing of his moved', old.status === 200 || /changed/.test(old.body.detail), old);
+  const old = await save('/api/pay/run/approve', { id: p1.body.id }, 'haseeb'); check('Three alone is approved: the crossing was not his, so nothing of his moved', old.status === 200 && old.body.drivers === 1 && /3 drivers are not in it/.test(old.body.sentence), old);
 }
 {
   /* Three was approved in run 1; the others come in with run 2. */
@@ -187,6 +192,10 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
   const st = await get(`/api/finance/income-statement?from=${M}&to=${E}`); const sl = st.cost_of_revenue.lines.find((l) => l.key === 'salik_paid');
   check('the Income Statement\u2019s Salik is the cost less what drivers were charged', close(sl.value, -(130 - 32 - 6)) && close(sl.charged_to_drivers, 38) && close(sl.before_charge, -130), sl);
   const pl = st.cost_of_revenue.lines.find((l) => l.key === 'driver_pay'); check('and its Driver pay is the salary lines', close(pl.value, -(5656.08 + x2.pay + 3500 + 500)), pl);
+  /* Worked out again until the 15th, now that his run is approved. */
+  await writeEstimate({ q, netSplit: makeNetSplit({ q, F, W }), month: M, today }); const two2 = of(await run(), 2);
+  const own = (await get(`/api/pay/driver?person=2&month=${M}`)).result; const mine = (await get(`/api/pay/driver?person=1&month=${M}`)).result;
+  check('Driver pay says what the run transferred, and a limit that was answered is not asked again', close(own.transfer, two2.transfer) && close(own.transfer, own.pay - 100) && !own.breaches.length && close(mine.transfer, 4824.08), [own.transfer, two2.transfer, own.breaches, mine.transfer]);
   const s = await get(`/api/salik?month=${M}`); check('the Salik page says the same after the run as before it', close(s.charged, 38) && close(s.cost, s.refunded + s.charged + s.left), s);
   check('a crossing of a man already charged is not moved', /already charged/.test((await save('/api/salik/decide', { ids: [two], bearer: 'company', why: 'No, ours' })).body.detail));
   check('nor is the statement taken away under it', /pay run took tolls/.test((await save('/api/costs/salik/withdraw', { id: Number(imp.id), why: 'wrong file' })).body.detail));
@@ -257,6 +266,10 @@ console.log('\n8. fines');
   const h = await save('/api/fines/decide', { id: g.body.id, decision: 'company', why: 'Ours' }, 'haseeb'); const end = await get(`/api/finance/income-statement?from=${M}&to=${E}`);
   check('the company pays: a cost of the car in its own month', h.status === 200 && close(veh(end).value, (veh(before).value || 0) - 1500), [h, veh(end).value]);
   const l = await get('/api/fines'); check('the list says who pays each', l.rows.length === 2 && l.totals.open === 0 && close(l.totals.driver, 600) && close(l.totals.company, 1500), l.totals);
+}
+{
+  const c = await save('/api/pay/switch', { shown: false, why: 'Paid for now' }, 'x', 'owner@example.test'); const [n] = await q(`SELECT count(*)::int AS n FROM driver_ledger_standing WHERE type_code = 'salary'`);
+  check('closing the switch says that salary lines already written can still be read', n.n > 0 && c.body.sentence.includes(`${n.n} salary line`) && /still be read there/.test(c.body.sentence), c);
 }
 console.log(`\n${fail ? '✗' : '✓'} pay_run: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -54,7 +54,7 @@ export async function workMonth({ q, netSplit, month, today, history = false }) 
 /* What a row keeps, still in fils: the pages turn it into dirhams once
    (api/pay_routes.js). */
 const keep = ({ f, r, p }, changed) => ({ category: f.category, subcategory: f.subcategory, ext_id: f.ext_id, trips: f.trips, days_worked: f.days_worked, kwh: f.kwh, over: f.over,
-  lines: r.lines, waits: r.waits, base: r.base, pct: r.pct, step: r.step, steps: r.steps || null, share: r.share, salary: r.salary, tips: r.tips, pay: r.pay, tolls: r.tolls, take_off: r.take_off, transfer: r.transfer,
+  lines: r.lines, waits: r.waits, base: r.base, pct: r.pct, step: r.step, steps: r.steps || null, share: r.share, salary: r.salary, tips: r.tips, pay: r.pay, tolls: r.tolls, take_off: r.take_off, given_back: r.given_back || 0, transfer: r.transfer,
   breaches: r.breaches, next: r.next, safety: r.safety, per_trip: r.per_trip ?? null, not_paid: r.not_paid || null, fee: f.investor_fee, net: f.unmeasured.length ? null : f.net.net,
   employed: f.employed, absences: f.absences, near_step: nearStep(r), range: p, changed });
 /** How far the base is from the nearest step, when that is close enough for a
@@ -65,15 +65,36 @@ export function nearStep(r) {
   return d != null && Math.abs(d) <= NEAR_STEP ? d : null;
 }
 
+/* A REASON THAT HOLDS FOR EVERYBODY IT COUNTS. The list said "2 crossings may
+   be his: 2 drivers" when one of the two had three, and "He worked 21 days"
+   for men who worked other numbers of days: the first man's words over
+   everybody. Where the words differ, these say what is true of all of them. */
+const ALL = {
+  no_plan: 'He has no category, or is marked Cancelled and has trips after his last day, so no pay plan applies',
+  plan_changed: 'His plan changed inside the month. The app does not split a month between two plans',
+  part_month: 'He was with us for a part of the month, and nobody has decided what a part month pays',
+  unmeasured: 'Net Revenue cannot be worked out for a platform he drove on',
+  no_fare: 'Some of his trips have no fare yet', no_fee: 'Uber has not filed its commission on some of his trips, so his base is too high',
+  not_filed: 'Uber\u2019s statement is not in for some days he drove, so his tips and the tax on its commission are missing',
+  no_wallet: 'He worked in an electric car and no charging is matched to him, so his base is too high',
+  no_tolls: 'A Salik statement for the month is not in, or not all in',
+  doubtful_tolls: 'Some crossings may be his and nobody has said yet',
+  typed_tolls: 'A Salik deduction was typed on his account for this month by hand, and the statement\u2019s tolls would come on top of it',
+};
+/** Everything results wait for: [{ code, people, text, whose }], most first. */
+export function waitsOf(results) {
+  const m = new Map();
+  for (const r of results) for (const w of r.waits) { const x = m.get(w.code) || { code: w.code, people: 0, text: w.text, whose: w.whose }; x.people += 1; if (x.text !== w.text) x.text = ALL[w.code] || x.text; m.set(w.code, x); }
+  return [...m.values()].sort((a, b) => b.people - a.people);
+}
+
 /** Totals of the company for one pass, with no name in them. */
 export function companyOf({ facts, rows }) {
   const by = {};
   for (const { r } of rows) { const b = by[r.plan] || { people: 0, pay: 0, known: 0, low: 0, usual: 0, high: 0 }; by[r.plan] = b; b.people += 1; if (r.pay != null) { b.pay += r.pay; b.known += 1; } }
   for (const { r, p } of rows) if (r.pay != null) { const b = by[r.plan]; b.low += p ? p.low.pay : r.pay; b.usual += p ? p.usual.pay : r.pay; b.high += p ? p.high.pay : r.pay; }
-  const waits = new Map();
-  for (const { r } of rows) for (const w of r.waits) { const x = waits.get(w.code) || { code: w.code, people: 0, text: w.text, whose: w.whose }; x.people += 1; waits.set(w.code, x); }
   const steps = rows.filter((x) => x.r.plan === 'company' && x.r.pct != null).reduce((m, x) => m.set(x.r.pct, (m.get(x.r.pct) || 0) + 1), new Map());
-  return { ...facts.company, plans: by, waits: [...waits.values()].sort((a, b) => b.people - a.people), steps: [...steps].map(([pct, people]) => ({ pct, people })).sort((a, b) => a.pct - b.pct),
+  return { ...facts.company, plans: by, waits: waitsOf(rows.map((x) => x.r)), steps: [...steps].map(([pct, people]) => ({ pct, people })).sort((a, b) => a.pct - b.pct),
     tolls_known: rows.filter((x) => x.r.plan === 'company' && x.r.tolls?.known).length, near_step: rows.filter((x) => nearStep(x.r) != null).length, version_id: facts.version.id, to: facts.to, over: facts.over };
 }
 

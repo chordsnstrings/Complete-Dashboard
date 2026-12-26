@@ -10,7 +10,11 @@
    WHERE THIS LEAVES THE MOCKUP. The last step reads "Compared with what was
    paid": the bank statement is not read yet (Stage 9), so what a person records
    as paid is what is compared. And a driver who waits does not hold the others:
-   the ready ones are approved, and he comes in the next run of the month. */
+   the ready ones are approved, and he comes in the next run of the month.
+
+   A TRIAL MONTH (a month before the first one the rules pay) is worked out and
+   checked here and never approved: the server refuses it, so no button offers
+   it and the first line says so. */
 import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, dayStr, fmt } from './ui.js';
 import { href } from './data.js';
 import { T } from './terms.js';
@@ -31,26 +35,30 @@ export async function renderPayRun(root) {
   const live = d.runs.filter((r) => r.state !== 'put aside'); const want = asked().get('run');
   const run = d.runs.find((r) => String(r.id) === want) || live.find((r) => r.state === 'waiting') || live[0] || null;
   if (!run) {
-    lead(vHost, { claim: d.over ? `The pay run for ${d.month_name} has not been worked out.` : `${d.month_name} is not over, so there is no pay run yet.`, sub: `A pay run is the list of what each driver is paid for one month. One person works it out and a second approves it.${d.typed.drivers ? ` ${countOf(d.typed.drivers, 'driver')} already ${d.typed.drivers === 1 ? 'has' : 'have'} a salary typed on Monthly payroll: ${aed(d.typed.amount)}. The run leaves them out.` : ''}` });
+    lead(vHost, { claim: d.over && d.trial ? `${d.month_name} is a trial month, and its pay has not been worked out.` : d.over ? `The pay run for ${d.month_name} has not been worked out.` : `${d.month_name} is not over, so there is no pay run yet.`, sub: `A pay run is the list of what each driver is paid for one month. ${d.trial && d.over ? `In a trial month it is worked out and checked, and nothing is paid from it. ${d.trial.split('. ').pop()}` : 'One person works it out and a second approves it.'}${d.typed.drivers ? ` ${countOf(d.typed.drivers, 'driver')} already ${d.typed.drivers === 1 ? 'has' : 'have'} a salary typed on Monthly payroll: ${aed(d.typed.amount)}. The run leaves them out.` : ''}` });
     tilesHost.remove(); monthPick(root, d, 'pay-run'); prepare(root, d, redraw); runs(root, d, null); foot(root, d); return;
   }
   const t = run.totals; const P = run.people; const by = (s) => P.filter((x) => x.state === s); const wait = by('waiting'); const stop = by('stopped'); const out = run.state === 'waiting' ? [] : [...by('left out'), ...by('undone')]; const inRun = P.filter((x) => ['ready', 'approved', 'paid'].includes(x.state));
-  lead(vHost, { claim: run.state === 'waiting' ? `${countOf(P.length, 'driver')}, ${near(t.transfer)} to transfer. ${fmt(by('ready').length)} ${by('ready').length === 1 ? 'is' : 'are'} ready${wait.length ? `, ${fmt(wait.length)} ${wait.length === 1 ? 'is' : 'are'} waiting` : ''}${stop.length ? `, ${fmt(stop.length)} stopped by a limit` : ''}.`
+  lead(vHost, { sub: d.trial && run.state === 'waiting' ? d.trial : null, claim: run.state === 'waiting' ? `${countOf(P.length, 'driver')}, ${near(t.transfer)} to transfer${d.trial ? ' if it were paid' : ''}. ${fmt(by('ready').length)} ${by('ready').length === 1 ? 'is' : 'are'} ready${wait.length ? `, ${fmt(wait.length)} ${wait.length === 1 ? 'is' : 'are'} waiting` : ''}${stop.length ? `, ${fmt(stop.length)} stopped by a limit` : ''}.`
     : run.state === 'approved' ? `Approved: ${countOf(inRun.length, 'driver')}, ${near(t.transfer)} to transfer. ${run.paid.drivers ? `${fmt(run.paid.drivers)} recorded as paid.` : 'Nobody is recorded as paid yet.'}`
-      : run.state === 'paid' ? `${countOf(run.paid.drivers, 'driver')} paid ${near(run.paid.amount)} for ${d.month_name}. ${run.paid.differ ? `${countOf(run.paid.differ, 'payment')} ${run.paid.differ === 1 ? 'differs' : 'differ'} from the run.` : 'Every payment is what the run said.'}` : `This run was put aside: ${run.dropped_why}` });
+      : run.state === 'paid' ? (!run.paid.drivers) ? `Approved for ${d.month_name}: nobody in it has anything to be paid.` : `${countOf(run.paid.drivers, 'driver')} paid ${near(run.paid.amount)} for ${d.month_name}. ${run.paid.differ ? `${countOf(run.paid.differ, 'payment')} ${run.paid.differ === 1 ? 'differs' : 'differ'} from the run.` : 'Every payment is what the run said.'}` : `This run was put aside: ${run.dropped_why}` });
   glance(tilesHost, [
-    { key: 'run-out', label: 'To transfer', value: near(t.transfer), sub: countOf(t.drivers, 'driver') },
+    { key: 'run-out', label: 'To transfer', value: near(t.transfer), sub: t.given_back ? `${countOf(t.drivers, 'driver')}. ${near(t.given_back)} of it is given back` : countOf(t.drivers, 'driver') },
     { key: 'run-pay', label: T.DRIVER_PAY, value: near(t.pay), sub: `tips of ${near(t.tips)} in it` },
     { key: 'run-off', label: 'Comes off it', value: near(t.tolls + t.deductions + t.advance), sub: 'tolls, advances, fines and damage' },
     { key: 'run-wait', label: 'Not in the total', value: wait.length + stop.length + out.length, sub: wait.length + stop.length + out.length ? 'each with its reason below' : 'everybody is in' },
   ]);
   monthPick(root, d, 'pay-run');
   const s = panel('Where the run is', null, 'run-steps'); root.append(s.panel); s.body.append(steps(d, run, stop.length));
-  if (run.state === 'waiting') approve(s.body, d, run, by('ready').length, redraw);
+  /* One stopped by a limit holds the approval of everybody: the server refuses
+     it. The panel said "They hold nobody else up" and the button was offered. */
+  if (run.state === 'waiting') approve(s.body, d, run, d.trial || stop.length ? 0 : by('ready').length, redraw);
+  if (run.state === 'waiting' && !d.trial && stop.length) { const n = note(`Decide the ${countOf(stop.length, 'driver')} stopped by a limit first: say how much comes off, or leave ${stop.length === 1 ? 'him' : 'them'} out. Then the ready ones can be approved.`); n.dataset.fx = 'keep'; s.body.append(n); }
+
   if (run.state === 'approved') payAll(s.body, run, redraw);
 
   if (wait.length || stop.length) {
-    const p = panel('Waiting or stopped', 'They hold nobody else up. A driver left here comes in the next run of the month.', 'run-waiting'); root.append(p.panel);
+    const p = panel('Waiting or stopped', [stop.length ? 'Nobody can be approved until the stopped ones are decided.' : null, wait.length ? 'The ones who wait hold nobody up: they come in the next run of the month.' : null].filter(Boolean).join(' '), 'run-waiting'); root.append(p.panel);
     const rows = [...stop, ...wait]; const tb = tableFrom(rows, [
       { label: 'Driver', key: 'name', render: (x) => payLink(x, d.month) },
       { label: 'Why', key: 'why', render: (x) => `<span data-fx="keep">${(x.state === 'stopped' ? x.breaches : x.waits).map((w) => esc(cap1(w.text))).join('<br>')}</span>` },
@@ -70,7 +78,7 @@ export async function renderPayRun(root) {
   }
   const f = panel('From pay to the bank', `${countOf(t.drivers, 'driver')} in the total.`, 'run-total'); root.append(f.panel);
   f.body.append(statement([{ label: 'Company plan, their shares', value: aed(t.company), note: countOf(t.company_drivers, 'driver') }, { label: 'Hotel plan, basic salaries', value: aed(t.hotel), note: countOf(t.hotel_drivers, 'driver') }, { label: 'Tips, paid out whole', value: aed(t.tips), note: 'The drivers\u2019 own' }, { label: T.DRIVER_PAY, value: aed(t.pay), kind: 'total', note: `The ${T.DRIVER_PAY} line of the Income Statement, once approved` },
-    { label: 'Less tolls not refunded', value: aed(-t.tolls), note: 'Cost less refund, a driver at a time. It lowers the Salik the company bears' }, { label: 'Less advances paid back', value: aed(-t.advance), note: 'As each driver agreed' }, { label: 'Less fines, damage and other deductions', value: aed(-t.deductions), note: 'Only what a named person decided he pays' }, { label: 'To transfer', value: aed(t.transfer), kind: 'total' }]));
+    { label: 'Less tolls not refunded', value: aed(-t.tolls), note: 'Cost less refund, a driver at a time. It lowers the Salik the company bears' }, { label: 'Less advances paid back', value: aed(-t.advance), note: 'As each driver agreed' }, { label: 'Less fines, damage and other deductions', value: aed(-t.deductions), note: 'Only what a named person decided he pays' }, t.given_back ? { label: 'Plus taken before and undone since', value: aed(t.given_back), note: 'An earlier run took it for a deduction that was corrected or waived after' } : null, { label: 'To transfer', value: aed(t.transfer), kind: 'total' }]));
   const shares = [...new Set(inRun.filter((x) => x.pct != null).map((x) => x.pct))].sort((a, b) => a - b).map((k) => { const g = inRun.filter((x) => x.pct === k); return { k, n: g.length, base: g.reduce((a, x) => a + x.base, 0), share: g.reduce((a, x) => a + x.share, 0) }; });
   if (shares.length) { const p = panel('Company plan, by share', null, 'run-shares'); root.append(p.panel);
     p.body.append(tableFrom(shares, [{ label: 'Share', key: 'k', render: (x) => pct(x.k) }, { label: 'Drivers', key: 'n', num: true, render: (x) => fmt(x.n) }, { label: 'Their bases', key: 'base', num: true, render: (x) => near(x.base) }, { label: 'Their shares', key: 'share', num: true, render: (x) => near(x.share) }], { cards: true, cardLead: 'k', foot: { n: fmt(shares.reduce((a, x) => a + x.n, 0)), base: near(shares.reduce((a, x) => a + x.base, 0)), share: near(shares.reduce((a, x) => a + x.share, 0)) } }));
@@ -79,19 +87,19 @@ export async function renderPayRun(root) {
   if (run.state !== 'waiting' && out.length && !live.some((r) => r.state === 'waiting')) prepare(root, d, redraw);
   runs(root, d, run); foot(root, d, run);
 }
-const foot = (root, d, run) => pageFoot({ basis: 'A run is worked out by the same rules and the same sum as Driver pay. Approving it writes one salary line a driver; nothing it wrote is ever edited, only undone by a second line.', colophon: [d.month_name, run ? `worked out by ${whoName(run.prepared_by)}, ${dayOf(run.prepared_at)}` : 'no run', d.tested ? 'the range was tried on finished months' : 'the range has not been tried on a finished month', 'Dubai time'] }, root);
+const foot = (root, d, run) => pageFoot({ basis: 'A run is worked out by the same rules and the same sum as Driver pay. Approving it writes one salary line a driver; nothing it wrote is ever edited, only undone by a second line.', colophon: [d.month_name, run ? `worked out by ${whoName(run.prepared_by)}, ${dayOf(run.prepared_at)}` : 'no run', 'Dubai time'] }, root);
 
 function steps(d, run, stopped) {
   const done = { waiting: 1, approved: 3, paid: 5, 'put aside': 1 }[run.state] + (run.state === 'approved' && run.paid.drivers ? 0.5 : 0);
-  const L = [['Worked out', `by ${whoName(run.prepared_by)}, ${dayOf(run.prepared_at)}`], ['Checked', run.state === 'waiting' ? (stopped ? `${countOf(stopped, 'driver')} to decide` : 'look through the list below') : 'before it was approved'], ['Approved', run.approved_by ? `by ${whoName(run.approved_by)}, ${dayOf(run.approved_at)}` : 'by a second person'],
-    ['Paid', run.paid.drivers ? `${countOf(run.paid.drivers, 'driver')}, ${near(run.paid.amount)}` : 'recorded here, with the bank\u2019s reference'], ['Compared with what was paid', run.paid.drivers ? (run.paid.differ ? `${countOf(run.paid.differ, 'payment')} apart, ${aed(Math.abs(run.paid.difference))} in all` : 'the same to the fils') : 'after it is paid']];
+  const L = [['Worked out', `by ${whoName(run.prepared_by)}, ${dayOf(run.prepared_at)}`], ['Checked', run.state === 'waiting' ? (stopped ? `${countOf(stopped, 'driver')} to decide` : 'look through the list below') : 'before it was approved'], ...(d.trial && run.state === 'waiting' ? [['Not approved and not paid', 'this is a trial month']] : [['Approved', run.approved_by ? `by ${whoName(run.approved_by)}, ${dayOf(run.approved_at)}` : 'by a second person'],
+    ['Paid', run.paid.drivers ? `${countOf(run.paid.drivers, 'driver')}, ${near(run.paid.amount)}` : 'recorded here, with the bank\u2019s reference'], ['Compared with what was paid', run.paid.drivers ? (run.paid.differ ? `${countOf(run.paid.differ, 'payment')} apart, ${aed(Math.abs(run.paid.difference))} in all` : 'the same to the fils') : 'after it is paid']])];
   const ol = el('ol', 'g-steps'); ol.innerHTML = L.map(([a, b], i) => `<li class="${i < Math.floor(done) ? 'done' : i === Math.floor(done) ? 'now' : 'todo'}"><b>${esc(a)}</b><span class="dim" data-fx="keep">${esc(b)}</span></li>`).join(''); return ol;
 }
 /* ── the buttons, each with its check ───────────────────────────────────── */
 function opener(host, words, draw, prime = true) { const w = el('div'); const b = el('button', `btn${prime ? ' primary' : ''}`, esc(words)); b.type = 'button'; w.append(b); host.append(w); const back = () => { w.innerHTML = ''; w.append(b); }; b.onclick = () => { w.innerHTML = ''; const f = el('div', 'depform g-form'); w.append(f); draw(f, back); f.querySelector('input,button')?.focus({ preventScroll: true }); }; }
 const say = (box, o) => box.append(note(plainDays(o.sentence)));
 function prepare(root, d, redraw) {
-  const p = panel(d.runs.some((r) => r.state !== 'put aside') ? 'Another run for the drivers who were not in it' : `Work out the run for ${d.month_name}`, 'The app works out every driver. Nothing is paid and nothing is written on any account until a second person approves.', 'run-prepare'); root.append(p.panel);
+  const p = panel(d.runs.some((r) => r.state !== 'put aside') ? 'Another run for the drivers who were not in it' : `Work out the run for ${d.month_name}`, d.trial ? 'The app works out every driver. It is a trial: nothing is paid and nothing is written on any account.' : 'The app works out every driver. Nothing is paid and nothing is written on any account until a second person approves.', 'run-prepare'); root.append(p.panel);
   if (!d.can_prepare) { p.body.append(note(plainDays(d.why_not || 'It cannot be worked out now.'))); return; }
   if (!mayRecordCost()) { p.body.append(note('You can read pay runs. Working one out needs another permission.')); return; }
   const f = el('div', 'depform g-form'); p.body.append(f); whoField(f);
@@ -122,17 +130,18 @@ const leave = (host, x, redraw, cancel) => whoField(reasonForm(host, { title: `L
 /* ── every driver in it ─────────────────────────────────────────────────── */
 function everybody(root, d, run, rows, redraw) {
   const p = panel('Every driver in the run', null, 'run-people'); root.append(p.panel); if (!rows.length) { p.body.append(note('Nobody is in the total yet.')); return; }
-  const paidCols = run.paid.drivers ? [{ label: 'Paid', key: 'paid_amount', num: true, render: (x) => (x.paid_amount == null ? none('not yet') : `${aed(x.paid_amount)}${x.difference ? `<div class="dim" data-fx="keep">${esc(aed(Math.abs(x.difference)))} ${x.difference > 0 ? 'over' : 'under'}: ${esc(x.difference_why || '')}</div>` : ''}`) }] : [];
+  const paidCols = run.paid.drivers ? [{ label: 'Paid', key: 'paid_amount', num: true, render: (x) => (x.paid_amount == null ? none(x.transfer ? 'not yet' : 'nothing to pay') : `${aed(x.paid_amount)}${x.difference ? `<div class="dim" data-fx="keep">${esc(aed(Math.abs(x.difference)))} ${x.difference > 0 ? 'over' : 'under'}: ${esc(x.difference_why || '')}</div>` : ''}`) }] : [];
   const sum = (k) => rows.filter((x) => ['ready', 'approved', 'paid'].includes(x.state)).reduce((a, x) => a + (x[k] || 0), 0);
   const acts = (x) => (x.state === 'approved' ? `<div class="g-acts">${mayRecordCost() ? btn('pay', x.id, 'Record his payment') : ''}${mayApprove() ? btn('undo', x.id, 'Undo') : ''}</div>` : mayApprove() ? `<div class="g-acts">${btn('undo', x.id, 'Undo')}</div>` : none('needs another permission'));
   const t = tableFrom(rows, [
     { label: 'Driver', key: 'name', render: (x) => `${payLink(x, d.month)}<div class="dim" data-fx="keep">${esc([x.plan_label, x.fleet_name].filter(Boolean).join(', '))}</div>` },
     { label: 'Share', key: 'pct', num: true, render: (x) => (x.pct == null ? none('salary') : pct(x.pct)) }, { label: 'Pay', key: 'pay', num: true, render: (x) => aed(x.pay) },
     { label: 'Tolls', key: 'tolls', num: true, render: (x) => (x.tolls ? aed(-x.tolls) : none('none')) }, { label: 'Fines, damage, advance', key: 'off', num: true, sortValue: (x) => x.deductions + x.advance, render: (x) => (x.deductions + x.advance ? aed(-(x.deductions + x.advance)) : none('none')) },
+    ...(rows.some((x) => x.given_back) ? [{ label: 'Given back', key: 'given_back', num: true, render: (x) => (x.given_back ? aed(x.given_back) : none('none')) }] : []),
     { label: 'To transfer', key: 'transfer', num: true, render: (x) => aed(x.transfer) }, ...paidCols,
-    { label: 'Where it stands', key: 'state', render: (x) => `${esc(STATE[x.state])}${x.decided_by ? `<div class="dim" data-fx="keep">${esc(whoName(x.decided_by))}: ${esc(x.decided_why)}</div>` : ''}${x.paid_on ? `<div class="dim" data-fx="keep">${esc(dayStr(x.paid_on))}, ${esc(x.paid_ref)}</div>` : ''}` },
+    { label: 'Where it stands', key: 'state', render: (x) => `${esc(x.state === 'paid' && !x.paid_on ? 'Approved, nothing to transfer' : STATE[x.state])}${x.decided_by ? `<div class="dim" data-fx="keep">${esc(whoName(x.decided_by))}: ${esc(x.decided_why)}</div>` : ''}${x.paid_on ? `<div class="dim" data-fx="keep">${esc(dayStr(x.paid_on))}, ${esc(x.paid_ref)}</div>` : ''}` },
     ...(run.state === 'waiting' ? [] : [{ label: 'Action', render: acts }]),
-  ], { cards: true, cardLead: 'name', sortable: true, sortId: 'pay-run', foot: { pay: aed(sum('pay')), tolls: aed(-sum('tolls')), off: aed(-(sum('deductions') + sum('advance'))), transfer: aed(sum('transfer')) } });
+  ], { cards: true, cardLead: 'name', sortable: true, sortId: 'pay-run', foot: { pay: aed(sum('pay')), tolls: aed(-sum('tolls')), off: aed(-(sum('deductions') + sum('advance'))), given_back: aed(sum('given_back')), transfer: aed(sum('transfer')) } });
   t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const x = rows.find((y) => String(y.id) === b.dataset.id);
     openUnder(t, b, (host, cancel) => {
       if (b.dataset.do === 'undo') { whoField(reasonForm(host, { title: `Undo ${x.name}\u2019s pay for ${d.month_name}`, hint: 'Every line the run wrote on his account gets a second line that cancels it. Both stay. He can be in the next run.', save: 'Undo it', send: (y) => sendCost('/api/pay/run/undo', { ...y, id: x.id }), done: redraw, cancel }).who); return; }

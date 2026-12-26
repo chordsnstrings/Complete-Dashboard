@@ -68,7 +68,7 @@ function drawRules(root, { vHost, tilesHost, d }, tabs, redraw) {
     o.body.append(tableFrom([
       { label: 'Hotel plan', value: v.rules.hotel?.basic_salary == null ? 'one salary a driver' : aed(v.rules.hotel.basic_salary), note: 'A basic salary each month. Typed a driver at a time under Hotel salaries and advances; missing until then, never a guess' },
       { label: 'Investor plan', value: 'no pay', note: 'He keeps his fares and owes the company a fixed amount a month' },
-      { label: 'Payday', value: val('payday') }, { label: 'Which plan a driver is on', value: 'his category', note: 'Set on Category by HR. A change of category in the middle of a month splits that month by day' }],
+      { label: 'Payday', value: val('payday') }, { label: 'Which plan a driver is on', value: 'his category', note: 'Set on Category by HR. When it changes inside a month, that month waits: the app does not split it between two plans' }],
     [{ label: 'What', key: 'label' }, { label: 'The rule', key: 'value', render: (x) => esc(x.value) }, { label: 'What it means', key: 'note', render: (x) => (x.note ? `<span data-fx="keep">${esc(x.note)}</span>` : none('\u2014')) }], { cards: true, cardLead: 'label' }));
     o.body.append(el('p', 'cap', `<a class="lnk" href="${href('driver-category')}">Category of every driver</a> · <a class="lnk" href="${href('driver-pay')}">Driver pay so far</a>`));
   }

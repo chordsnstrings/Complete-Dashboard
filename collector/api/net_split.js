@@ -140,7 +140,8 @@ const REST_WHY = {
 /** The split, from what was read. Pure.
     top      whereStatement().top — the fleet figure, by platform
     cells    [{platform, fleet, day, acct, person_key, name, plate, bookings,
-              trips, km, fares, fee, off}] one per account, car and day
+              trips, no_fare, no_fee (priced by Uber, its commission not filed),
+              km, fares, fee, off}] one per account, car and day
     lines    [{platform, fleet, day, acct, plate?, tips, tolls}] a driver's own
     vatDays  [{fleet, day, taxes}] Uber's, for the days its statement covers
     keyOf    personKeyer(spine) */
@@ -153,7 +154,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     let a = at.get(k);
     if (!a) {
       a = { platform: c.platform, fleet: c.fleet, day: c.day, acct: c.acct || null, plate: c.plate || null,
-        person_key: acctKey.get(c.acct) || null, name: c.name || null, bookings: 0, trips: 0, no_fare: 0, km: 0, ...blank() };
+        person_key: acctKey.get(c.acct) || null, name: c.name || null, bookings: 0, trips: 0, no_fare: 0, no_fee: 0, km: 0, ...blank() };
       at.set(k, a); atoms.push(a);
     }
     if (!a.name && c.name) a.name = c.name;
@@ -172,7 +173,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     for (const [k, v] of here) acctKey.set(k, v);
   }
   const rows = cells.map((c) => ({ c, a: atom(c) }));
-  for (const { c, a } of rows) { a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.no_fare += c.no_fare || 0; a.km += Number(c.km) || 0; }
+  for (const { c, a } of rows) { a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.no_fare += c.no_fare || 0; a.no_fee += c.no_fee || 0; a.km += Number(c.km) || 0; }
   /* fares, Uber's fee, Bolt's and Yango's commission: each a column rounded
      as a whole per platform, so the column adds up to its own total. */
   const platforms = [...new Set([...cells.map((c) => c.platform), ...(top.by_platform || []).map((b) => b.platform)])];
@@ -316,6 +317,7 @@ export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
               max(max(x.person_key)) OVER (PARTITION BY x.acct) AS person_key, max(x.driver_name) AS name,
               count(*)::int AS bookings, count(*) FILTER (WHERE x.done)::int AS trips,
               count(*) FILTER (WHERE x.done AND x.price IS NULL)::int AS no_fare,
+              count(*) FILTER (WHERE x.platform = 'uber' AND x.has_fare AND x.price <> 0 AND x.fee IS NULL)::int AS no_fee,
               round(coalesce(sum(x.distance_km) FILTER (WHERE x.distance_km > 0 AND x.distance_km < 500), 0)::numeric, 3)::float AS km,
               sum(x.price) FILTER (WHERE x.has_fare) AS fares, sum(x.fee) FILTER (WHERE x.has_fare) AS fee
          FROM (SELECT t.platform, t.fleet_id, (t.requested_at AT TIME ZONE 'Asia/Dubai')::date AS day, ${ACCT()} AS acct, ${PLATE()} AS plate,
@@ -369,7 +371,7 @@ export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
   const K = (x) => [x.platform, x.fleet_id, x.day, x.acct || '', x.plate || ''].join('|');
   const offBy = new Map(off.map((x) => [K(x), num(x.off)]));
   const cells = trips.map((t) => ({ platform: t.platform, fleet: t.fleet_id, day: t.day, acct: t.acct, plate: t.plate,
-    person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
+    person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, no_fee: t.no_fee, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
   const line = (pl) => (x) => ({ platform: pl, fleet: x.fleet_id, day: x.day, acct: x.acct, plate: x.plate || null,
     person_key: x.person_key, name: x.name, tips: num(x.tips), tolls: num(x.tolls) });
   /* IN ONE ORDER, WHATEVER ORDER POSTGRES SENT THEM IN. A line's spare fils go
