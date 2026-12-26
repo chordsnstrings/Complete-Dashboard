@@ -1624,7 +1624,7 @@ console.log('\nthe driver endpoint keeps "you were named" and "you are one of tw
   check('the driver page states coverage over the cars THIS person held, not the fleet',
     w.body.coverage.plates_held === 2
     && w.body.coverage.days_with_data < all.body.coverage.days_with_data
-    && /car\(s\) this person held/.test(w.body.coverage.note || ''),
+    && /(one car|\d+ cars) this person held/.test(w.body.coverage.note || ''),
     JSON.stringify(w.body.coverage));
   check('…and it says whose cars it is a count over, rather than leaving it to the page',
     /this person held/.test(w.body.coverage.scope || ''), w.body.coverage.scope);

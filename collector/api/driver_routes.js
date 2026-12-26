@@ -1513,7 +1513,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       person_absent_reason: personAbsent,
       /* The days this answer is over, so the page can print them beside
          "This month": the client never works out a calendar period. */
-      window: { from: String(p[0]).slice(0, 10), to: String(p[1]).slice(0, 10) },
+      window: { from: isoDay(p[0]), to: isoDay(p[1]) },
       span, compliance, standing, vehicles, accounts,
       /* Named, so the page captions the gap instead of implying the provider
          sent nothing. Empty for an administrator. */

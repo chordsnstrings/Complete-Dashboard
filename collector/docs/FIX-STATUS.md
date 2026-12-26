@@ -9403,3 +9403,67 @@ figure marked "expected" below must be read again then.
 | Phone screens | Stage 6 |
 | A year on Drivers (5 to 7 s) and Cars (4.2 s) | needs a stored daily table of the split |
 | Leases expected each month | no list of leased cars |
+
+## AUTO-C – Stages 5, 7, 8 and 9, the staff phone, the speed pass (2026-12-25)
+
+Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **Written and tested on
+made-up data; not deployed; nothing here has read a real driver's pay, a real bank file or the old garage workbook.**
+
+**What is new**
+
+- **Driver pay** (Stage 5; `api/pay_*.js`, `src/pay_*.js`): one engine for the share bands, tips, tolls, advances and limits; a
+  daily estimate with its reasons, the next step and the likely month end; Pay rules, Driver pay, Pay run, Leave, Salik, Fine,
+  Profit per driver. All of it by driver sits behind one gate (`api/pay_gate.js`), closed on production.
+- **The driver page's eight tabs**: one reader (`drivermoney.js`) and one calculation, so Net Revenue, Gross Revenue, Platform
+  Commission and Cash held by driver are the same on every tab, on the phone and on the fleet pages.
+- **The car file** (Stage 7; v164, v167 to v171): each car's plates by date, papers, purchase, lease, loan, insurance, handovers
+  with a signature, and Car Profit. Costs follow the car, not the plate.
+- **Fleet right now, Driving safety, Accidents, Garage** (Stage 8): one count of cars for the list, the map and the phone;
+  alerts per 100 km over the cars the feed watches; an accident's cost and recovery; old garage invoices can be loaded and undone.
+- **Company money** (Stage 9): Suppliers, monthly overheads, Bank match (MT940, camt.053, CSV, Excel), Month close with its
+  checks, Operating Profit. A month cannot close while a cost of it is unknown.
+- **Vehicle costs and Cost types** (v172): every cost of a car in one table, and the list of cost types the Owner can extend.
+- **The staff phone** (Stage 6, first half): one menu for both shells; the phone draws any desktop page in its own frame.
+- **The speed pass**: at the size of production (made-up rows) no address fails, none takes over 3 s for 30 days or 8 s for a
+  year; the API's memory peaked at 434 of 512 MB.
+
+**Figures that will move on the day of the deploy**
+
+| Page | Figure | Was | Will be, and why |
+|---|---|---|---|
+| Driving safety | fleet alerts per 100 km | 47.9 | about 61.2: 36 cars the alert feed never watched drove 63,080 km that was in the divisor |
+| Driver page, Drivers | a driver's alerts per 100 km | over his km in every car | over his km in cars the feed watched: higher for some |
+| Fleet right now | Engaged | every car's last seat reading, however old | Passenger on board: only seat readings of the last 30 minutes |
+| Fleet right now | reporting, moving, stale | three rules on three screens | one rule; a car with no tracker is said to have none |
+| One car's day | distance of a car with two trackers | the line jumped between them | each tracker's own distance, the longer one shown |
+| Papers due | one count of 70 | drivers and cars together | those who drove this week, those who did not, and cars, apart |
+| Low performers | the day's target | cars in a garage counted | cars in a garage leave it |
+| Driver page | Net earnings, on two bases | two figures | one Net Revenue, after the VAT on Uber's fee |
+| Driver page | Trips | bookings | Trips Completed, with bookings beside them |
+| Driver page | Cash on hand | "Not reported" on one tab, an amount on another | Cash held by driver, one balance |
+| Income Statement | Salik paid | the whole statement | less the tolls an approved pay run charged to drivers |
+| Income Statement | EBITDA | "not measured" | the reason is now the true one: it is the profit before interest, tax and wear |
+| Papers and licences | days left | from the server's UTC date | from Dubai's date: right between midnight and 04:00 |
+
+**Found while joining and fixed** (each with a check that fails without it)
+
+- Days left on a paper or licence, "expired", and the age of the oldest hotel debt were counted from the UTC date
+  (`now()::date`), one day out for the first four hours of every Dubai day.
+- One VIN on two plates stopped the car sync; an old garage load could not be undone on a real Postgres; a repair the insurer
+  paid took the company's cost off twice; bank suggestions for 9,000 lines took 77.5 s and take 3.4 s.
+- Nine house-rule guards that only CI ran.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| Pay compared with real payroll; months replayed | the command is `node src/index.js pay-backtest [months]`; it has not been run on real figures |
+| A real bank file | none was available; tested on made-up MT940, camt.053, CSV and Excel. One unsigned amount column with a separate Dr/Cr column is refused |
+| The 239 old garage invoices | the workbook is not in the repository nor on this machine; the loader is ready |
+| A garage invoice dated in a closed month | it is accepted and owed, but its work lines wait until the month is reopened |
+| English street names on the map | the tiles carry local names; another tile provider is the operator's choice |
+| Operations recording a fine | needs `cost.record`, which that role does not have |
+| Ask the driver, from a doubtful crossing | texts to drivers were outside the task |
+| The rebuilt driver tabs against real drivers | to be done on production after the deploy |
+| Fleet median of an even number | the upper of the two middle ones everywhere (`position()` in `performance_sql.js`) |
+| Loan instalments' paid state; the sale difference on a statement line; a trip-to-bank record; a count of the office cash box | not kept anywhere yet |

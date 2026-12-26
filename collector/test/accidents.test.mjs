@@ -276,7 +276,7 @@ console.log('\n11. the repair counts once, whichever way round it is entered');
   /* The page and the Income Statement, one rule: every way to pay, with and
      without an excess, summed both ways. */
   await q(`DELETE FROM garage_line`);
-  const P = await acc('T10005', ago(0), { allow_duplicate: true }); const base = (await visit('T10005', ago(0), { accident_id: P, back_at: undefined, in_at: at(ago(0), '00:01') })).body.id;
+  const P = await acc('T10005', ago(0), { allow_duplicate: true, happened_at: at(ago(0), '00:00') }); const base = (await visit('T10005', ago(0), { accident_id: P, back_at: undefined, in_at: at(ago(0), '00:01') })).body.id;
   const seen = [];
   for (const w of [null, 'company', 'insurer', 'driver', 'warranty']) for (const type of ['body', 'excess']) {
     await q(`DELETE FROM garage_line`); await q(`UPDATE garage_visit SET who_pays = $2 WHERE id = $1`, [base, w]); await line(base, 100, type);
