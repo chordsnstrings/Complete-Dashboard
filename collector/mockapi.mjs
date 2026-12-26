@@ -9,6 +9,7 @@ import { mountTeslaMocks } from './mock_tesla.mjs';
 import { mountGarageMocks } from './mock_garage.mjs';
 import { mountSplitMocks } from './mock_split.mjs';
 import { mountCompanyMocks } from './mock_company.mjs';
+import { mountHotelInvoiceMocks } from './mock_hotel_invoices.mjs';
 import { mountCostMocks } from './mock_costs.mjs';
 import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
@@ -5052,7 +5053,8 @@ const costBook = mountCostMocks(app);
 /* Unauthorized trips as cases and money (mock_unbooked.mjs); the Income
    Statement and Where the money is read its received money, as on production. */
 const unbooked = mountUnbookedMocks(app);
-const companyMoney = mountCompanyMocks(app, costBook.book, { incomeOf: (m) => incomeNow({ from: m, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10) }) });
+const hotelBook = mountHotelInvoiceMocks(app, costBook.book);
+const companyMoney = mountCompanyMocks(app, costBook.book, { hotelsOn: (...a) => hotelBook.packOn(...a), carsOf: (...a) => carBook.packOf(...a), incomeOf: (m) => incomeNow({ from: m, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10) }) });
 function incomeNow(query) {
   const today = dubaiDay(Date.now());
   const to = query.to || today;
@@ -5066,7 +5068,7 @@ function incomeNow(query) {
      window that is not whole months has. */
   const lastDay = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10);
   const month = `${to.slice(0, 7)}-01`; const whole = from === month && to === lastDay(month) && to < today;
-  const book = costBook.lines(month);
+  const costs = costBook.lines(month); const sales = query.platform ? null : carBook.saleLine(from, to, query.fleet || null, whole && costBook.book.closedNow().some((c) => c.month === month)); const book = sales ? { ...costs, ops: [...costs.ops, sales] } : costs;
   const windowed = { by_day, whole_months: whole, months: [{ month, whole, closed: false }] };
   if (whole && !filtered) return { ...wmIncome(top, Object.fromEntries(book.cor.map((l) => [l.key, l])), { from, to, platform: null, fleet: null, ops: book.ops }), ...windowed };
   return { ...wmIncome(top, {
@@ -10494,7 +10496,7 @@ app.post('/api/driver-category', express.json(), (req, r) => {
 /* The garage (mock_garage.mjs), before the catch-all below answers for it. */
 const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
 /* The car file (mock_cars.mjs): on the same plates as every page above. */
-mountCarMocks(app, { plates, drivers });
+const carBook = mountCarMocks(app, { plates, drivers });
 /* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */
 mountTeslaMocks(app, { plates: [plates[0], plates[2]] });
 app.get(/^\/api\//, (_, r) => r.json([]));

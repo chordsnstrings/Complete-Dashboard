@@ -84,6 +84,7 @@ const SMALL = {
   'accountant_file.js': ['in_at'],              // garage_visit
   'cost_routes.js': ['at'],                     // car_handover, one car
   'cost_statement.js': ['at'],                  // fine_notice
+  'monthly_pack.js': ['in_at'],                 // garage_visit
   'papers.js': ['expires_at', 'updated_at'],    // vehicle_document, projected
   'supplier_book.js': ['added_at'],             // garage_invoice
   'unauthorized_sql.js': ['at', 'entered_at'],  // car_handover, recorded by hand

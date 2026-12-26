@@ -37,11 +37,13 @@ export const VIEWS = [
   { id: 'salik', label: 'Salik', ic: '⊘', sec: 'Finance', grp: 'Statements', sub: 'What the tolls cost, what the platforms refunded, what drivers owe and what the company bears', at: ['salik.js', 'renderSalik'] },
   { id: 'vehicle-costs', label: 'Vehicle costs', ic: '◧', sec: 'Finance', grp: 'Statements', sub: 'What the cars cost besides charging and tolls: by type, by month and by car', at: ['vehiclecosts.js', 'renderVehicleCosts'] },
   { id: 'profit-car', label: 'Profit per car', ic: '◪', sec: 'Finance', grp: 'Statements', sub: 'What each car brought in, what it cost, and what was left before office costs', at: ['profitcar.js', 'renderProfitCar'] },
+  { id: 'cars-sold', label: 'Cars sold', ic: '⊳', sec: 'Finance', grp: 'Statements', sub: 'Each car sold: the price, what it was worth in our books, and the gain or loss', at: ['carssold.js', 'renderCarsSold'] },
   { id: 'profit-driver', label: 'Profit per driver', ic: '◭', sec: 'Finance', grp: 'Statements', sub: 'What each driver brought in, less his charging, his pay and the Salik the company bore', at: ['profitdriver.js', 'renderProfitDriver'] },
   { id: 'finance', label: 'Income and cash', ic: '◈', sec: 'Finance', grp: 'Statements', sub: 'What came in, what the platforms kept, what the fleet made, and where the money is now', at: ['finance.js', 'renderFinance'] },
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled', at: ['where.js', 'renderWhere'] },
   { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe', at: ['settlement.js', 'renderSettlement'] },
   { id: 'corporate', label: 'Hotel and corporate accounts', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'What hotel and company rides earn, who pays for them, and what is still owed', at: ['corporate.js', 'renderCorporate'] },
+  { id: 'hotel-invoices', label: 'Hotel invoices', ic: '⊟', sec: 'Finance', grp: 'Cash and balances', sub: 'Every invoice to a hotel, who has not paid, and what is on no invoice yet', at: ['hotelinvoices.js', 'renderHotelInvoices'] },
   /* Stage 10: what is owed to a driver when he leaves, and each month's cost of it. */
   { id: 'end-of-service', label: 'End of service', ic: '◮', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver would be owed if he left, what a month of it costs, and what those who left were paid', at: ['endofservice.js', 'renderEndOfService'] },
   { id: 'advances', label: 'Advances', ic: '⊖', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver owes the fleet, and how that stands against the advance limit', at: ['advances.js', 'renderAdvances'] },
@@ -105,6 +107,7 @@ export const VIEWS = [
   { id: 'record-cost', label: 'Cost or supplier bill', ic: '⊡', sec: 'Record', sub: 'What we spent, on which car, person or office, and who pays for it, with the bill as proof', at: ['recordcost.js', 'renderRecordCost'] },
   { id: 'fine', label: 'Fine', ic: '⚑', sec: 'Record', sub: 'A traffic fine: who had the car at that minute, and who pays', at: ['fine.js', 'renderFine'] },
   { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
+  { id: 'make-invoice', label: 'Hotel invoice', ic: '⊟', sec: 'Record', sub: 'Put a month of one hotel’s rides on an invoice, and set who it is from and its VAT', at: ['makeinvoice.js', 'renderMakeInvoice'] },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', sub: 'Count the cash each driver holds on one day. His cash held starts from there', at: ['opening.js', 'renderOpening'] },
   { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue', at: ['policy.js', 'renderPolicy'] },
@@ -254,7 +257,7 @@ export const SUB_PAGES = {
 export const DRILL_SECTION = {
   driver: 'Drivers', performer: 'Drivers', cohort: 'Drivers', watchlist: 'Drivers',
   vehicle: 'Fleet', 'garage-visit': 'Fleet', accident: 'Fleet', segment: 'Unauthorized trips',
-  property: 'Finance',
+  property: 'Finance', 'hotel-invoice': 'Finance',
   day: 'Operations', slot: 'Operations', trip: 'Operations',
   action: 'Today',
   access: 'Records and set-up', approvals: 'Records and set-up', 'fleet-names': 'Records and set-up',
@@ -272,7 +275,7 @@ export const sectionOf = (view, param) => {
 /* Which page inside the section a drill-down belongs to. Only for lighting the
    strip — the section itself comes from sectionOf, which covers more keys. */
 export const DRILL_PAGE = { driver: 'drivers', performer: 'top-performers', watchlist: 'low-performers', vehicle: 'vehicles',
-  property: 'corporate', day: 'demand', slot: 'demand', trip: 'trips',
+  property: 'corporate', 'hotel-invoice': 'hotel-invoices', day: 'demand', slot: 'demand', trip: 'trips',
   segment: 'segments', action: 'playbook',
   access: 'settings', approvals: 'settings', 'fleet-names': 'settings' };
 /* A crumb names a page by the name the menu gives it, never a second one. */
@@ -286,14 +289,14 @@ export const DRILL_AT = {
   cohort: ['cohort.js', 'renderCohort'], property: ['corporate.js', 'renderProperty'],
   day: ['day.js', 'renderDay'], slot: ['slot.js', 'renderSlot'], trip: ['trip.js', 'renderTrip'],
   segment: ['segments.js', 'renderSegment'], action: ['action.js', 'renderAction'],
-  'garage-visit': ['garagevisit.js', 'renderGarageVisit'], accident: ['accidents.js', 'renderAccident'],
+  'garage-visit': ['garagevisit.js', 'renderGarageVisit'], accident: ['accidents.js', 'renderAccident'], 'hotel-invoice': ['hotelinvoices.js', 'renderHotelInvoice'],
   account: ['account.js', 'accountPage'], access: ['accessadmin.js', 'accessPage'],
   approvals: ['approvals.js', 'approvalsPage'], 'fleet-names': ['fleetsadmin.js', 'fleetsPage'],
 };
 /* What a page reached from a link is called where nothing better is known. */
 export const DRILL_LABEL = { driver: 'Driver', vehicle: 'Car', performer: 'One driver’s week', watchlist: 'Watch list',
   cohort: 'The list behind the figure', property: 'Hotel or company', day: 'One day', slot: 'One hour of the week',
-  trip: 'One booking', segment: 'One unauthorized trip', action: 'One finding', 'garage-visit': 'Garage visit', accident: 'Accident',
+  trip: 'One booking', segment: 'One unauthorized trip', action: 'One finding', 'garage-visit': 'Garage visit', accident: 'Accident', 'hotel-invoice': 'Hotel invoice',
   account: 'My account', access: 'Access', approvals: 'Approvals', 'fleet-names': 'Fleet names' };
 export const rowOf = (id) => VIEWS.find((v) => v.id === id) || null;
 /** The module and function that draw a page, or null where none is named. */

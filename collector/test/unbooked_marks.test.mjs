@@ -101,10 +101,10 @@ console.log('\nActivity: the rides on their days, named solid and one-of-several
     && /named by one sensor reading, one of several by the other/.test(b.title), JSON.stringify(b));
   check('a candidate-only ride is hollow', c && c.cls === 'xc' && /one of several people who held the car/.test(c.title), JSON.stringify(c));
   check('three rides, three marks — the second reading of a ride is not drawn again', got.d1.length + got.d2.length === 3, JSON.stringify([got.d1.length, got.d2.length]));
-  check('the legend names both forms', /this person named beside it/.test(got.legend) && /one of several who held the car/.test(got.legend), got.legend);
+  check('the legend names both forms', /unauthorized trip, this person named/.test(got.legend) && /unauthorized trip, several people held the car/.test(got.legend), got.legend);
   check('the sentence counts by rung, says the disagreement, and that none of it is who drove',
-    /2 rides where they are named beside it \(1 by time, 1 by the last trip on the car\), one of them named by one sensor reading and one of several by the other/.test(got.cap)
-      && /1 ride where they are one of several/.test(got.cap) && /never a record of who drove/.test(got.cap), got.cap);
+    /2 where they are named/.test(got.cap) && /1 trip named by one sensor reading and one of several by the other/.test(got.cap)
+      && /1 where several people held the car/.test(got.cap) && /None is a record of who drove/.test(got.cap), got.cap);
   check('…what the seat sensor watched', /The seat sensor watched 14 of 14 days/.test(got.cap), got.cap);
   check('…and the way to the working', /#driver\/.+\/unauthorized/.test(got.link), got.link);
   check('nothing on the page threw', !p.errs.length, p.errs.join(' | '));
@@ -122,8 +122,8 @@ console.log('\nActivity: a ride on a day with no bar is counted in words, and th
     cap: document.querySelector('.unbooked-note')?.textContent || '',
     marks: document.querySelectorAll('.sh-track > i.x, .sh-track > i.xc').length }));
   check('no mark drawn, so no key entry for one', t.marks === 0 && !/unbooked journey/.test(t.legend), JSON.stringify(t).slice(0, 300));
-  check('…and the ride is still counted, with why it is not on the chart', /1 ride where they are named beside it/.test(t.cap)
-    && /1 day with one has no bar above/.test(t.cap), t.cap);
+  check('…and the ride is still counted, with why it is not on the chart', /: 1 where they are named/.test(t.cap)
+    && /1 day with one has no row above/.test(t.cap), t.cap);
   await p.close();
 }
 
@@ -154,7 +154,7 @@ console.log('\nActivity: a failed answer claims nothing; a refused one names the
   const t = await p.page.evaluate(() => ({ cap: document.querySelector('.unbooked-note')?.textContent || '',
     marks: document.querySelectorAll('.sh-track > i.x, .sh-track > i.xc').length }));
   check('a failed request says so, marks nothing, and says it is not a finding', t.marks === 0
-    && /could not be loaded/.test(t.cap) && /says nothing about whether there are any/.test(t.cap), t.cap);
+    && /could not be loaded/.test(t.cap) && /does not mean there are none/.test(t.cap), t.cap);
   await p.close();
   const q2 = await open('driver/drv-0/activity', json({ error: 'withheld', detail: 'Your role does not see accusations.' }, 403));
   await q2.page.waitForFunction(() => !/Looking for/.test(document.querySelector('.unbooked-note')?.textContent || 'x'), null, { timeout: 15000 }).catch(() => {});

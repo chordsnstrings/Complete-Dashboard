@@ -70,6 +70,7 @@ import { overheadMonths, overheadMissing } from './overheads.js';
 import { carOwnCosts, OWN_KINDS } from './car_cost.js';
 import { serviceGaps, SERVICE } from './service_cost.js';
 import { carOnSql, carsInMonthsSql } from '../src/car_file.js';
+import { soldIn, SALE_GAIN, SALE_COST } from './car_sales.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -687,6 +688,7 @@ async function operatingLines(ctx, only = OPERATING) {
     out.push(line(key, { value: rows || complete ? -value : null, absent: rows || complete ? null : absent, missing, aside, parts,
       others: r2(others), undecided: r2(undecided), note: `${say.join('. ')}` }));
   }
+  const sales = await carSalesLine(ctx, bookOf, own); if (sales) out.push(sales);
   return out;
 }
 
@@ -696,6 +698,34 @@ export async function operatingLine(q, key, { from, to, fleet = null, today = du
   const ctx = await contextOf(q, { from, to, platform: null, fleet, today });
   const [line] = await operatingLines(ctx, [key]);
   return { line, from: ctx.from, to: ctx.to, slices: ctx.slices, closed: ctx.closed };
+}
+
+/* THE LINE UNDER THE COSTS: what selling cars won or lost, less the bills it
+   took to sell them (api/car_sales.js; docs/MASTER-PLAN.md Stage 10). It stands
+   after the last cost and inside Operating Profit, because the loss of value it
+   settles is itself a car cost above. A window in which no car was sold and no
+   such bill came has no such line at all: "AED 0.00" on every month of the year
+   would be a line about nothing. It is the one line here that can be above
+   zero, so it is never "at least". */
+async function carSalesLine(ctx, bookOf, own) {
+  const sold = await soldIn(ctx.q, { from: ctx.from, to: ctx.to, fleet: ctx.fleet, known: own });
+  const bills = bookOf.get(SALE_COST); const waiting = waitingFor(ctx, (w) => w.line === 'car_sales');
+  if (!sold.length && !bills && !waiting.length) return null;
+  const missing = []; let aside = 0; let gain = 0; let known = 0;
+  for (const s of sold) {
+    if (s.gain != null) { gain += s.gain; known += 1; continue; }
+    if (s.missing !== 'sale_waits' && ctx.setAside(SALE_GAIN, s.month, s.fleet_id, s.plate)) { aside += 1; continue; }
+    if (!ctx.closed.has(s.month)) missing.push({ kind: s.missing === 'sale_waits' ? 'sale_waits' : 'car_sale', why: s.missing, category: SALE_GAIN, month: s.month, fleet_id: s.fleet_id, plate: s.plate, plates: [s.plate], text: s.missing_text });
+  }
+  missing.push(...waiting);
+  for (const s of ctx.slices) if (!ctx.closed.has(s.month)) missing.push({ kind: 'not_closed', category: null, month: s.month, text: `${monthName(s.month)} is not closed, so a bill can still be missing` });
+  const cost = r2(bills?.value); const parts = [];
+  if (known) parts.push({ category: SALE_GAIN, label: `${gain < 0 ? 'Loss' : 'Gain'} on ${some(known, 'car')} sold`, value: r2(gain / 100), entries: known, source: 'feed' });
+  if (bills) parts.push({ category: SALE_COST, label: 'Cost of selling', value: -cost, entries: Number(bills.entries) || 0, source: 'manual' });
+  const say = parts.map((p) => `${p.label} AED ${f2(Math.abs(p.value))}`); if (aside) say.push(`${aside} set aside with a reason`);
+  const gaps = missing.filter((m) => m.kind !== 'not_closed'); if (gaps.length) { const t = gaps.map((m) => m.text).join('; '); say.push(t[0].toUpperCase() + t.slice(1)); }
+  const has = known > 0 || Boolean(bills) || (!gaps.length && aside > 0);
+  return line('car_sales', { value: has ? r2(gain / 100 - cost) : null, absent: has ? null : gaps.map((m) => m.text).join('; '), missing, aside, parts, note: say.join('. '), at_least: false, sold: sold.length });
 }
 
 /** The costs of a window, line by line.

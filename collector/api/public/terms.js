@@ -39,6 +39,8 @@ export const T = Object.freeze({
   EMPLOYMENT_COSTS: 'Driver employment costs',
   FEE_COSTS: 'Card and bank fees',
   OFFICE_COSTS: 'Office costs',
+  // the one line below the costs that can be above zero (Stage 10)
+  CAR_SALES: 'Gain or loss on cars sold',
   OPERATING_PROFIT: 'Operating Profit',
   OPERATING_MARGIN: 'Operating Margin',
   // one car (docs/MASTER-PLAN.md Stage 7)
@@ -95,7 +97,8 @@ export const DEF = Object.freeze({
   [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue and Recovered trips.',
   [T.DRIVER_GROSS_PROFIT]: 'Net Revenue and Recovered trips of one driver, less his charging, his pay and the Salik the company bore on his trips.',
   [T.OPERATING_COSTS]: 'What the company spends beyond running the trips: cars, drivers’ papers, card and bank fees, the office. Every cost with its VAT.',
-  [T.CAR_COSTS]: 'Insurance, registration, garage work, fines and the other costs of a car, except its charging and Salik.',
+  [T.CAR_COSTS]: 'Lease, lost value, insurance, registration, garage work, fines and the other costs of a car, except its charging and Salik.',
+  [T.CAR_SALES]: 'What a car was sold for, less what it was worth in our books that day and what it cost to sell.',
   [T.EMPLOYMENT_COSTS]: 'Visas, permits, medical insurance, housing and training: what a driver costs besides pay.',
   [T.FEE_COSTS]: 'What the bank keeps on card payments, from its own daily report, and its other charges.',
   [T.CAR_GROSS_PROFIT]: 'What one car brought in, less charging it, the Salik it paid and the pay of its drivers for its days.',
@@ -116,7 +119,7 @@ export const DEF = Object.freeze({
   [T.CASH_FARES]: 'Fares riders paid the driver in cash, as each platform files them.',
   [T.UNRECONCILED]: 'Net Revenue less everything the places on this page account for. Every cause we can name has its own line.',
   [T.BANK_STATEMENT]: 'The bank’s own list of what came in and what went out. A person loads it on Bank match and says what each line is.',
-  [T.EBITDA]: 'Profit before loan interest, tax and what the cars lose in value. None of the three is recorded here, so Operating Profit is already before them and EBITDA is not a second figure.',
+  [T.EBITDA]: 'Operating Profit before what the cars lose in value and the gain or loss on cars sold. Loan interest and corporate tax are not recorded here, so nothing was taken off for them.',
   [T.EXPECTED_PAYOUT]: 'Uber’s net earnings plus tips and Salik refunds, less the cash its drivers took: what the payout should be.',
   [T.PAYOUT_REPORT]: 'What Uber’s daily report, driver by driver, says it paid out: after its commission and the cash the drivers kept.',
   [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',
@@ -125,12 +128,14 @@ export const DEF = Object.freeze({
   [T.LOST_REVENUE]: 'What the distance would have earned at the fleet’s own fares for each km. An estimate: nobody owes it.',
 });
 
-/* WHY THERE IS NO EBITDA FIGURE. The first sentence said that it needs loan
-   interest, tax and the wear of the cars. It is the other way round: EBITDA is
-   the profit BEFORE those three, and none of them is taken off here, so
-   Operating Profit is that figure already (Stage 9 review, 2026-12-25). One
-   sentence for the Income Statement and the accountant's file. */
-export const EBITDA_WHY = 'not a second figure: it is the profit before loan interest, tax and what the cars lose in value. None of the three is recorded here, so Operating Profit is already before them';
+/* EBITDA. Until Stage 7 nothing here said what a car lost in value, so
+   Operating Profit was this figure already and one sentence said so. Stage 7
+   put the loss of value into Car costs and left that sentence standing, on the
+   Income Statement and in the accountant's file: from the first car with a
+   price it was false (Stage 10, 2026-12-25). Now the loss of value, and what a
+   car was sold for above or below its books, are put back into Operating
+   Profit. Without an Operating Profit there is none of it either. */
+export const EBITDA_WHY = 'it is Operating Profit with what the cars lost in value put back, so it waits for Operating Profit';
 
 /* THE ONE SENTENCE ABOUT THE BANK. FleetMirror has no bank feed. Since Stage 9
    a person can load a bank statement and match its lines (Bank match), so "not

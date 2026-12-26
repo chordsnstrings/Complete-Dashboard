@@ -29,8 +29,13 @@
 import { dubaiToday } from '../src/card_notes.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const OPEN = `NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb
+/* A ride no hotel payment had settled by the day asked about ($1). The payment's
+   own day is read (Stage 10): asked about the last day of a month, a payment of
+   the month after was taken off as well, so a balance "on 30 November" moved in
+   December. For today nothing changes: no payment is dated later. */
+export const UNPAID_SQL = `NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb JOIN hotel_payment hp ON hp.id = hb.payment_id AND hp.paid_on <= $1::date
    WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)`;
+const OPEN = UNPAID_SQL;
 export const RECEIVABLE_GROUPS = {
   on_account: { label: 'Hotel and company accounts', billed_to: 'Hotel or company account' },
   salary: { label: 'Staff salary deductions', billed_to: 'The employee’s salary' },

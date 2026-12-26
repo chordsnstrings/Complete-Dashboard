@@ -18,7 +18,7 @@ import { read, recorder, asked, aed, monthName, lastDay, spanWords, sendCost, pr
 
 const BELONGS = { car: 'A car', person: 'A driver', fleet: 'A fleet', office: 'The office' };
 const BEARER = { company: 'The company', driver: 'The driver', insurer: 'An insurer', customer: 'A customer', warranty: 'A warranty' };
-const GROUPS = [['office', 'Office'], ['vehicle', 'Cars'], ['employment', 'Drivers'], ['fees', 'Bank']];
+const GROUPS = [['office', 'Office'], ['vehicle', 'Cars'], ['employment', 'Drivers'], ['fees', 'Bank'], ['car_sales', 'Sale of a car']];
 const STATE = { counts: 'counts', waiting: 'waits for a second person', 'turned down': 'turned down, counts in nothing', undone: 'undone', 'undoes another': 'undoes another' };
 
 function costForm(host, d, { start, done }) {

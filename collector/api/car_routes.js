@@ -34,6 +34,8 @@ import { normPlate } from '../src/config.js';
 import { dubaiIso } from '../src/util.js';
 import { holdOpen, closedMonths, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { HELD, carSettings, holdings, lossOf, worthOn, lostIn, leaseSql } from './car_cost.js';
+import { soldIn, bookWorth, saleLocked, SALE_COST } from './car_sales.js';
+import { costStatement, bookByPlateSql } from './cost_statement.js';
 import { makeCarStatement } from './car_statement.js';
 import { payGate } from './pay_gate.js';
 import { papersDue, licenceExceptions, PAPERS } from './papers.js';
@@ -113,7 +115,16 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
   };
   app.post('/api/cars/holding', write(async (tq, b, by, { dry, fleet }) => {
     await start(tq);
-    const c = await carFor(tq, b.plate, fleet); const r = await addHolding(tq, c, b, by, { dry });
+    /* A car can be sold before anybody typed what it cost, and then the sale
+       waits for that. So a car that was SOLD still takes its price while it has
+       none; every other car that left takes nothing. */
+    const c = await carFor(tq, b.plate, fleet, { left: true });
+    if (c.end) {
+      const h = ((await holdings(tq)).get(c.id) || []).filter((x) => x.from <= c.end.on).at(-1);
+      if (c.end.kind !== 'sold' || (h && (h.price != null || !['owned', 'financed'].includes(h.held_as)))) await carFor(tq, b.plate, fleet);
+      if (day(b.from_day, 'The first day') > c.end.on) no(`${c.plate} was sold on ${c.end.on}, before that day. Check the date.`);
+    }
+    const r = await addHolding(tq, c, b, by, { dry });
     if (r.same) clash(r.text);
     return { ...r, id: dry ? null : r.id, sentence: `${c.plate} is ${HELD[r.held_as].toLowerCase()} since ${b.from_day}${r.price ? `, price ${aed(r.price)}` : ''}.${r.loss ? ` It loses about ${aed(r.loss.a_month)} a month until ${r.loss.until}, down to ${aed(r.loss.resale)}${r.needs_second ? ', once a second person approves the price' : ''}.` : ''}` };
   }));
@@ -229,31 +240,54 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     return { plate: now, checks, sentence: `The car carries ${now} from ${from}. Before that it was ${c.plate}. Its history, costs and papers are one car\u2019s.` };
   }));
 
-  /* ── the car leaves us ── */
+  /* ── the car leaves us ──
+     A SALE (docs/MASTER-PLAN.md Stage 10) says who bought it, and its price
+     above the limit waits for a second person: until then the car is gone and
+     what the sale won or lost is not known. A mistake is corrected, never
+     deleted: `corrects` names the row that is wrong, which is taken back with
+     the reason in the same moment the right one is written. */
   app.post('/api/cars/end', write(async (tq, b, by, { dry, fleet }) => {
     await start(tq);
-    const c = await carFor(tq, b.plate, fleet); const kind = String(b.kind || ''); if (!ENDS[kind]) no('Say whether it was sold, given back or written off.');
+    const fixes = blank(b.corrects) ? null : Number(id(b.corrects, 'That row'));
+    const c = await carFor(tq, b.plate, fleet, { left: fixes != null }); const was = fixes == null ? null : c.end;
+    if (fixes != null && was?.id !== fixes) missing(`That is not how ${c.plate} left us any more. Open the page again.`);
+    const kind = String(b.kind || ''); if (!ENDS[kind]) no('Say whether it was sold, given back or written off.');
     const on = day(b.on_day, 'The day it left'); if (on > dubaiIso()) no('The day it left is in the future.');
     const price = kind === 'sold' ? money(b.price, 'What it sold for') : null; if (kind !== 'sold' && !blank(b.price)) no('Only a sale has a price.');
+    const whom = text(b.to_whom, 'Who has it now', 120); if (kind === 'sold' && !whom) no('Type who bought it.');
     const why = kind === 'sold' ? text(b.why, 'The note') : reason(b.why);
+    if (was) {
+      const fix = reason(b.fix_why, 'Say what was wrong. It is kept with your name.');
+      const shut = was.kind === 'sold' ? await saleLocked(tq, was) : null; if (shut) clash(shut);
+      if (was.kind === kind && was.on === on && was.price === price && (was.to_whom || null) === whom && (was.why || null) === (why || null)) clash('Nothing is different from what is recorded.');
+      await tq(`UPDATE car_end SET undone_by = $2, undone_at = clock_timestamp(), undone_why = $3 WHERE id = $1`, [was.id, by, `Corrected: ${fix}`]);
+    }
     const held = (await holdings(tq)).get(c.id) || []; const h = held.filter((x) => x.from <= on).at(-1) || null;
-    if (h && h.held_as === 'leased' && kind === 'sold') no(`${c.plate} is leased, so it is given back and not sold.`);
+    if (h && kind === 'sold' && ['leased', 'investor'].includes(h.held_as)) no(`${c.plate} is ${h.held_as === 'leased' ? 'leased' : 'an investor\u2019s'}, so it is given back and not sold.`);
     if (held.some((x) => x.from > on)) no('It is recorded as ours from a later day than that. Check the dates.');
     const [t] = await tq(`SELECT count(*)::int AS n, ${ymd(`(max(requested_at) AT TIME ZONE 'Asia/Dubai')::date`)} AS last FROM trip_norm WHERE plate = ANY($1::text[]) AND is_booking AND requested_at >= (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [c.plates.map((p) => p.plate), on]);
-    const pic = await proof(tq, { needs_proof: kind === 'sold', label: 'A sale' }, b, dry);
-    const [row] = await tq(`INSERT INTO car_end (car_id, fleet_id, kind, on_day, price, to_whom, receipt_sha, no_proof_why, why, entered_by) VALUES ($1,$2,$3,$4::date,$5::numeric,$6,$7,$8,$9,$10) RETURNING id::int AS id`,
-      [c.id, c.fleet_id, kind, on, price, text(b.to_whom, 'Who has it now', 120), pic.sha, pic.why, why, by]);
+    const need = price == null ? { needs: false, why: null } : await second(tq, { second_person: 'above_limit' }, price, dubaiIso());
+    const pic = was && blank(b.receipt_sha) && blank(b.no_proof_why) && kind === 'sold' && was.kind === 'sold' ? { sha: was.receipt_sha, why: was.no_proof_why } : await proof(tq, { needs_proof: kind === 'sold', label: 'A sale' }, b, dry);
+    const [row] = await tq(`INSERT INTO car_end (car_id, fleet_id, kind, on_day, price, to_whom, receipt_sha, no_proof_why, why, needs_second, second_why, corrects_id, entered_by) VALUES ($1,$2,$3,$4::date,$5::numeric,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id::int AS id`,
+      [c.id, c.fleet_id, kind, on, price, whom, pic.sha, pic.why, why, need.needs, need.needs ? need.why : null, was?.id ?? null, by]);
+    const s = kind === 'sold' ? (await soldIn(tq, { from: '2000-01-01', to: '2100-01-01' })).find((x) => x.id === row.id) : null;
+    const w = s ? { worth: s.worth, missing: s.worth == null } : bookWorth(c, held, await carSettings(tq), on, on); const worth = w.worth == null ? null : w.worth / 100;
+    const [bills] = await tq(`SELECT coalesce(sum(value), 0)::float AS v FROM (${bookByPlateSql}) x WHERE x.category = '${SALE_COST}' AND x.plate = ANY($4::text[])`, ['2000-01-01', '2100-01-01', null, c.plates.map((p) => p.plate)]);
+    const gain = worth == null || price == null ? null : r2(price - worth); const month = s ? monthName(s.month) : null;
     /* A year's premium does not stop with the car. "It costs nothing after that
        day" was printed over a car whose insurance went on being spread, day by
        day, on the months after the sale (review, 2026-12-25). */
     const past = await tq(`SELECT k.label, e.gross::float AS gross, ${ymd('e.service_to')} AS to FROM cost_entry e JOIN cost_category k ON k.code = e.category
         WHERE e.plate = ANY($1::text[]) AND e.service_to > $2::date AND e.service_from <= $2::date AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} ORDER BY e.service_to DESC, e.id LIMIT 6`, [c.plates.map((p) => p.plate), on]);
-    const x = h ? lossOf(h, await carSettings(tq), on) : null; const worth = x && !x.missing ? worthOn(x, on) / 100 : null;
     const checks = [t.n ? { ok: false, text: `${some(t.n, 'booking is', 'bookings are')} on this plate after ${on}, the last on ${t.last}. Check the day.` } : { ok: true, text: 'No booking is on its plate after that day.' },
-      ...(worth == null ? [] : [{ ok: true, text: `In the books it is worth ${aed(worth)} on ${on}${price == null ? '.' : `, so the sale is ${aed(Math.abs(price - worth))} ${price >= worth ? 'above' : 'below'} it. That difference is on no line of the Income Statement yet.`}` }]),
+      ...(s && worth == null ? [{ ok: false, text: `What it was worth in the books is not known: ${s.missing === 'sale_waits' ? 'record how it was held and what it cost' : s.missing_text}. Without that, what the sale won or lost is not known either.` }] : []),
+      ...(!s && worth ? [{ ok: false, text: `In the books it is still worth ${aed(worth)}. ${kind === 'written_off' ? 'What an insurer pays for it is recorded nowhere yet, so that amount is on no line of the Income Statement.' : 'That amount is on no line of the Income Statement.'}` }] : []),
       ...past.map((x) => ({ ok: false, text: `${x.label} of ${aed(x.gross)} covers days until ${x.to}, and those after ${on} still count as a cost. If money comes back, undo that bill and record what was kept.` })),
-      ...(pic.why ? [{ ok: false, text: `No picture: ${pic.why}` }] : []), ...await shutNote(tq, on)];
-    return { id: dry ? null : row.id, worth, price, checks, sentence: `${c.plate}: ${ENDS[kind].toLowerCase()} on ${on}${price == null ? '' : ` for ${aed(price)}`}. From the day after it loses no value and is asked for no bill.${past.length ? ` ${past.length === 1 ? 'One bill' : `${past.length} bills`} already recorded ${past.length === 1 ? 'runs' : 'run'} past that day and still ${past.length === 1 ? 'counts' : 'count'}.` : ''}` };
+      ...(need.why ? [{ ok: !need.needs, text: need.why }] : []),
+      ...(pic.why ? [{ ok: false, text: `No picture: ${pic.why}` }] : []), ...(s?.late ? [{ ok: false, text: `${monthName(on.slice(0, 7) + '-01')} is closed and keeps its figures, so this counts in ${month}. ${monthName(on.slice(0, 7) + '-01')} already holds what the car lost in value to its end.` }] : s ? [] : await shutNote(tq, on))];
+    const said = gain == null ? '' : ` That is a ${gain < 0 ? 'loss' : 'gain'} of ${aed(Math.abs(gain))} against the ${aed(worth)} it was worth in the books on ${s.worth_day}, before what it cost to sell.`;
+    return { id: dry ? null : row.id, worth, worth_day: s?.worth_day ?? on, price, gain, costs: r2(bills?.v), month: s?.month ?? null, needs_second: need.needs, checks,
+      sentence: `${was ? 'Corrected. ' : ''}${c.plate}: ${ENDS[kind].toLowerCase()} on ${on}${price == null ? '' : ` to ${whom} for ${aed(price)}`}.${said}${need.needs ? ' It counts when a second person approves the price.' : ''} From the day after it loses no value, is asked for no bill and is on no list of cars to use.${past.length ? ` ${past.length === 1 ? 'One bill' : `${past.length} bills`} already recorded ${past.length === 1 ? 'runs' : 'run'} past that day and still ${past.length === 1 ? 'counts' : 'count'}.` : ''}` };
   }));
 
   /* ── the rules the page works by ── */
@@ -286,6 +320,13 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       if (!rows.length && !costs) clash('Nothing on that list waits any more.');
       return { sentence: `Approved: ${some(rows.length, 'car price')} and ${some(costs, 'premium')} from "${s.file_name}".` };
     }
+    if (!blank(b.end_id)) {
+      const [e] = await tq(`SELECT e.id::int AS id, e.price::float AS price, e.entered_by, e.needs_second, e.approved_by, e.undone_at FROM car_end e WHERE e.id = $1::bigint AND ($2::text IS NULL OR e.fleet_id = $2) FOR UPDATE`, [id(b.end_id, 'That sale'), fleet]);
+      if (!e || e.undone_at) missing('There is no such sale.'); if (!e.needs_second || e.approved_by) clash('That sale does not wait for anybody.');
+      if (e.entered_by.toLowerCase() === by.toLowerCase()) no('A second person must approve it: you entered it yourself.');
+      await tq(`UPDATE car_end SET approved_by = $2, approved_at = clock_timestamp() WHERE id = $1`, [e.id, by]);
+      return { sentence: `Approved: the sale for ${aed(e.price)}. What it won or lost counts from now.` };
+    }
     const [h] = await tq(`SELECT h.id::int AS id, h.car_id::int AS car_id, h.price::float AS price, h.entered_by, h.needs_second, h.approved_by, h.undone_at FROM car_holding h WHERE h.id = $1::bigint AND ($2::text IS NULL OR h.fleet_id = $2) FOR UPDATE`, [id(b.id, 'That price'), fleet]);
     if (!h || h.undone_at) missing('There is no such price.'); if (!h.needs_second || h.approved_by) clash('That price does not wait for anybody.');
     if (h.entered_by.toLowerCase() === by.toLowerCase()) no('A second person must approve it: you entered it yourself.');
@@ -298,6 +339,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     const U = UNDO[String(b.what || '')]; if (!U) no('Say what is taken back.'); const why = reason(b.why, 'Say why it is taken back. It is kept with your name.');
     const [r] = await tq(`SELECT * FROM ${U[0]} WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2) FOR UPDATE`, [id(b.id, 'That row'), fleet]);
     if (!r) missing('There is no such row.'); if (r.undone_at) clash(`It was already taken back by ${r.undone_by}.`);
+    if (b.what === 'end' && r.kind === 'sold') { const e = (await readCars(tq)).cars.find((x) => x.end?.id === Number(r.id))?.end; const shut = e ? await saleLocked(tq, e) : null; if (shut) clash(shut); }
     if (b.what === 'plate') {
       if (r.source !== 'typed') no('That plate came from the vehicle records. Type the right plate and day instead.');
       const [before] = await tq(`SELECT id::int AS id FROM car_plate WHERE car_id = $1 AND undone_at IS NULL AND to_day = $2::date - 1`, [r.car_id, r.from_day]);
@@ -396,10 +438,32 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       q(`SELECT car_id::int AS car_id, count(*)::int AS n FROM car_paper WHERE undone_at IS NULL GROUP BY 1`), q(`SELECT car_id::int AS car_id, count(*)::int AS n FROM car_contract WHERE undone_at IS NULL GROUP BY 1`)]);
     const np = new Map(papers.map((x) => [x.car_id, x.n])); const nc = new Map(contracts.map((x) => [x.car_id, x.n]));
     const rows = cars.map((c) => { const h = (held.get(c.id) || []).at(-1) || null; const x = h ? lossOf(h, rules) : null;
-      return { plate: c.plate, fleet_id: c.fleet_id, name: c.name, left: c.end ? c.end.on : null, held_as: h?.held_as ?? null, held_name: h?.name ?? null, since: h?.from ?? null, price: h?.price ?? null, holding_id: h?.id ?? null, waiting: !!h?.waiting, entered_by: h?.entered_by ?? null, second_why: h?.waiting ? h.second_why : null, sheet_id: h?.sheet_id ?? null, papers: np.get(c.id) || 0, contracts: nc.get(c.id) || 0, missing: !h ? 'not_said' : h.held_as === 'leased' && !nc.get(c.id) ? 'no_contract' : x?.missing || null }; });
+      return { plate: c.plate, fleet_id: c.fleet_id, name: c.name, left: c.end ? c.end.on : null, end: c.end ? { id: c.end.id, kind: c.end.kind, on: c.end.on, price: c.end.price, to_whom: c.end.to_whom, why: c.end.why, waiting: c.end.waiting, second_why: c.end.second_why, by: c.end.by } : null, held_as: h?.held_as ?? null, held_name: h?.name ?? null, since: h?.from ?? null, price: h?.price ?? null, holding_id: h?.id ?? null, waiting: !!h?.waiting, entered_by: h?.entered_by ?? null, second_why: h?.waiting ? h.second_why : null, sheet_id: h?.sheet_id ?? null, papers: np.get(c.id) || 0, contracts: nc.get(c.id) || 0, missing: !h ? 'not_said' : h.held_as === 'leased' && !nc.get(c.id) ? 'no_contract' : x?.missing || null }; });
     const set = Object.entries(SETTINGS).map(([key, S]) => ({ key, label: S.label, min: S.min, max: S.max, unit: key === 'depreciation_resale_pct' ? '%' : key === 'paper_warn_days' ? 'days' : 'years', now: rules.on(key, today, { first: true }), all: rules.of(key).map((r) => ({ value: r.value, since: r.since, set_by: r.set_by, why: r.why })) }));
     return { today, cars: rows, suppliers, settings: set, held: Object.entries(HELD).map(([code, label]) => ({ code, label })), papers: [...Object.entries(PAPERS).map(([code, label]) => ({ code, label })), { code: 'other', label: 'Another paper' }], ends: Object.entries(ENDS).map(([code, label]) => ({ code, label })),
       columns: SHEET_FIELDS.map(({ key, label, note }) => ({ key, label, note, need: key === 'plate' })), sheets };
+  }));
+
+  /* ── the cars sold, and what each won or lost ──
+     The rows are api/car_sales.js's and the total is the Income Statement's own
+     line for the same dates (api/cost_statement.js), so the page and the
+     statement cannot give two answers. */
+  app.get('/api/cars/sales', read(async (req) => {
+    const fleet = fleetOf(req); const [a, z] = range(req); const st = await costStatement(q, { from: a, to: z, fleet }); const { from, to } = st;
+    const line = st.operating_costs.find((l) => l.key === 'car_sales') || null; const all = { from: '2000-01-01', to: '2100-01-01', fleet };
+    const [{ cars }, ever, bills, held, rules, back] = await Promise.all([readCars(q, { fleet }), soldIn(q, all), q(`SELECT x.plate, sum(x.value)::float AS value, sum(x.entries)::int AS n FROM (${bookByPlateSql}) x WHERE x.category = '${SALE_COST}' GROUP BY 1 ORDER BY 1`, [from, to, fleet]), holdings(q), carSettings(q),
+      q(`SELECT e.id::int AS id, e.car_id::int AS car_id, e.kind, ${ymd('e.on_day')} AS on, e.price::float AS price, e.to_whom AS buyer, e.entered_by, ${ymd(`(e.undone_at AT TIME ZONE 'Asia/Dubai')`)} AS taken_on, e.undone_by AS taken_by, e.undone_why AS why, EXISTS (SELECT 1 FROM car_end n WHERE n.corrects_id = e.id) AS corrected
+           FROM car_end e WHERE e.undone_at IS NOT NULL AND ($1::text IS NULL OR e.fleet_id = $1) ORDER BY e.undone_at DESC, e.id DESC LIMIT 200`, [fleet])]);
+    const inIt = new Set((await soldIn(q, { from, to, fleet })).map((s) => s.id)); const billed = new Map(bills.map((b) => [b.plate, Number(b.value)]));
+    const rows = ever.filter((s) => inIt.has(s.id)).map((s) => { let costs = 0; for (const p of s.plates) { costs += Math.round((billed.get(p) || 0) * 100); billed.delete(p); }
+      const { plates: _p, car_id: _c, worth, gain, price, ...x } = s; return { ...x, month_name: monthName(s.month), price: price / 100, worth: worth == null ? null : worth / 100, costs: costs / 100, gain: gain == null ? null : (gain - costs) / 100 }; });
+    const nameOf = new Map(cars.map((c) => [c.id, c.plate]));
+    return { today: dubaiIso(), from, to, fleet, whole_months: st.whole_months, sales: rows,
+      other_costs: [...billed].filter(([, v]) => v).map(([plate, value]) => ({ plate, value: r2(value) })),
+      line: line ? { value: line.value, state: line.state, state_text: line.state_text, absent_reason: line.absent_reason ?? null, note: line.note, aside: line.set_aside } : null,
+      waiting: ever.filter((s) => s.waiting).map((s) => ({ id: s.id, plate: s.plate, on: s.on, price: s.price / 100, by: s.by, why: s.second_why })), ever: ever.length,
+      left: cars.filter((c) => c.end && c.end.kind !== 'sold' && c.end.on >= from && c.end.on <= to).map((c) => { const w = bookWorth(c, held.get(c.id), rules, c.end.on, c.end.on); return { id: c.end.id, plate: c.plate, name: c.name, fleet_id: c.fleet_id, kind: c.end.kind, label: ENDS[c.end.kind], on: c.end.on, why: c.end.why, to_whom: c.end.to_whom, by: c.end.by, worth: w.worth == null ? null : w.worth / 100, not_ours: !!w.none }; }),
+      taken_back: back.map(({ car_id, ...r }) => ({ ...r, label: ENDS[r.kind], plate: nameOf.get(car_id) || null })) };
   }));
 
   app.get('/api/cars/papers', read(async (req) => {

@@ -244,7 +244,11 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      payment moves none of VERSION_SQL's inputs, so a cached statement redrew
      the driver still holding the cash after "Received" — and invited the desk
      to record it again (review of 2026-12-24). Read fresh every time. */
-  '/api/money/', '/api/driver/money-statement'];
+  '/api/money/', '/api/driver/money-statement',
+  /* HOTEL INVOICES (api/hotel_invoices.js): the page opens the draft, the number
+     or the payment a person saved a moment ago, and none of them moves the
+     version. */
+  '/api/hotel-invoices'];
 
 /* ONE DAY OF ONE DRIVER, WHEN THE DAY IS TODAY (2026-10-13).
    /api/driver/day for a past day only changes when a collection lands, which
@@ -338,6 +342,9 @@ export const TARGET_SALT_SQL = `SELECT
    month closed, a garage line. The collected figures move with the version, as
    everywhere. */
 export const COST_SALT_SQL = `SELECT
+  /* A car sold, corrected, or approved by the second person: the gain or the
+     loss is a line of the statement (api/car_sales.js). */
+  (SELECT count(*)::text || '/' || count(undone_at)::text || '/' || count(approved_by)::text FROM car_end) AS se,
   (SELECT count(*)::text || '/' || count(approved_by)::text || '/' || count(refused_by)::text FROM cost_entry) AS e,
   (SELECT count(decided_by)::text FROM cost_share) AS s,
   (SELECT string_agg(status || n, ',' ORDER BY status) FROM (SELECT status, count(*)::text AS n FROM statement_import GROUP BY 1) x) AS i,
@@ -373,7 +380,11 @@ export const COST_SALT_SQL = `SELECT
 export const BANK_SALT_SQL = `SELECT
   (SELECT string_agg(status || n, ',' ORDER BY status) FROM (SELECT status, count(*)::text AS n FROM bank_statement GROUP BY 1) x) AS s,
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM bank_match) AS m`;
-const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL]]);
+/* HOTELS OWED is the balance Hotel invoices opens with. A payment kept there and
+   not here made the two pages of one balance say two sums until the next
+   collection. */
+export const OWED_SALT_SQL = `SELECT count(*)::text || '/' || coalesce(max(id), 0)::text AS p FROM hotel_payment`;
+const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL], ['/api/settlement/receivables', OWED_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
   maxBytes = MAX_BYTES, dayOf = dubaiIso } = {}) {

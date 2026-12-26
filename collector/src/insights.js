@@ -5,6 +5,7 @@
 import { pool } from './db.js';
 import { log } from './log.js';
 import { dubaiIso } from './util.js';
+import { leftBy } from './car_left.js';
 import { isoDay } from './sources/ledger.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
 import { aedText } from './util.js';
@@ -204,7 +205,7 @@ async function idleVehicles() {
      for days, or never tracked at all. */
   const rows = await q(
     `WITH cars AS (
-       SELECT plate, fleet_id FROM vehicle_plate WHERE vin IS NOT NULL),
+       SELECT plate, fleet_id FROM vehicle_plate WHERE vin IS NOT NULL AND NOT ${leftBy('vehicle_plate.plate', `(now() AT TIME ZONE 'Asia/Dubai')::date`)}),
      earned AS (
        SELECT plate, count(*)::int trips
        FROM trip_norm WHERE requested_at > now() - ($1 || ' days')::interval

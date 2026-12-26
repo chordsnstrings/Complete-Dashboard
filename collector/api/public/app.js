@@ -389,6 +389,12 @@ function setHeader(detail) {
       : 'What is being done, what it costs, and when the car is back';
     crumb.innerHTML = `<a href="${href('garage')}">${esc(viewLabel('garage'))}</a><span>/</span><b>${esc(name)}</b>`;
     crumb.style.display = 'flex';
+  } else if (state.view === 'hotel-invoice') {
+    const name = detail?.title || 'Hotel invoice';
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = 'What the hotel is asked for, what it has paid, and what is done with it';
+    crumb.innerHTML = `<a href="${href('hotel-invoices')}">${esc(viewLabel('hotel-invoices'))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'accident') {
     const name = detail?.title || 'Accident';
     $('#viewTitle').textContent = name;
@@ -520,6 +526,7 @@ const PAGE_OF = {
   'profit-car': './profitcar.js',
   'vehicle-costs': './vehiclecosts.js',
   'cost-types': './costtypes.js',
+  'cars-sold': './carssold.js',
   'record-car': './recordcar.js',
   'driver-category': './drivercategory.js',
   'car-health': './carhealth.js',
@@ -592,6 +599,9 @@ const PAGE_OF = {
   suppliers: './suppliers.js',
   'bank-match': './bankmatch.js',
   'month-close': './monthclose.js',
+  'hotel-invoices': './hotelinvoices.js',
+  'hotel-invoice': './hotelinvoices.js',
+  'make-invoice': './makeinvoice.js',
   'driver-pay': './driverpay.js',
   'pay-run': './payrun.js',
   'pay-rules': './payrules.js',
@@ -808,6 +818,7 @@ V.handover = async (root) => (await page('handover')).renderHandover(root, state
 V['profit-car'] = async (root) => (await page('profit-car')).renderProfitCar(root);
 V['vehicle-costs'] = async (root) => (await page('vehicle-costs')).renderVehicleCosts(root);
 V['cost-types'] = async (root) => (await page('cost-types')).renderCostTypes(root);
+V['cars-sold'] = async (root) => (await page('cars-sold')).renderCarsSold(root);
 V['record-car'] = async (root) => (await page('record-car')).renderRecordCar(root, state.param);
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
@@ -864,6 +875,10 @@ V.missing = async (root) => (await page('missing')).renderMissing(root);
 V.suppliers = async (root) => (await page('suppliers')).renderSuppliers(root, state.param);
 V['bank-match'] = async (root) => (await page('bank-match')).renderBankMatch(root, state.param);
 V['month-close'] = async (root) => (await page('month-close')).renderMonthClose(root, state.param);
+/* Hotel invoices (Stage 10): the list, one invoice, and the form that makes one. */
+V['hotel-invoices'] = async (root) => (await page('hotel-invoices')).renderHotelInvoices(root);
+V['hotel-invoice'] = async (root) => (await page('hotel-invoice')).renderHotelInvoice(root, state.param);
+V['make-invoice'] = async (root) => (await page('make-invoice')).renderMakeInvoice(root);
 V.opening = async (root) => (await page('opening')).renderOpening(root);
 V['import-sheet'] = async (root) => (await page('import-sheet')).renderImport(root);
 V.policy = async (root) => (await page('policy')).renderPolicy(root);

@@ -122,7 +122,8 @@ console.log('\n4. the month close');
   const shut = await closeMonth(post, get, M); const s = await statement();
   check('closed by the second person, with its Operating Profit', shut.status === 200 && s.operating_profit.value != null && close(shut.body.operating_profit, s.operating_profit.value) && close(s.operating_profit.value, s.gross_profit.value + s.operating_costs.total), [shut, s.operating_profit]);
   check('every line of it adds up from Net Revenue', close(s.gross_profit.value, s.net_revenue + s.cost_of_revenue.total), s.gross_profit);
-  check('EBITDA is absent with its reason', s.ebitda.value === null && /Operating Profit is already before them/.test(s.ebitda.absent_reason) && !/needs/.test(s.ebitda.absent_reason));
+  /* No car has a price in this company, so nothing was lost in value: EBITDA is Operating Profit here. test/car_sales.test.mjs has the other case. */
+  check('EBITDA is Operating Profit with the lost value put back, and waits for it while there is none', close(s.ebitda.value, s.operating_profit.value) && /waits for Operating Profit/.test((await statement('&fleet=ecosine')).ebitda.absent_reason || '') === ((await statement('&fleet=ecosine')).operating_profit.value == null), s.ebitda);
   const ten = await get(`/api/finance/income-statement?from=${M}&to=${plus(M, 9)}`); check('ten days of a closed month have no Operating Profit', ten.operating_profit.value === null, ten.operating_profit);
   /* Pay and Salik already stop Gross Profit there. With each of them measured for the days, the rule itself has to answer. */
   const all = (whole) => incomeStatement({ earned: 100, by_platform: [] }, { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }, { from: M, to: plus(M, 9), ops: [{ key: 'office', value: -4 }], whole }).operating_profit;
@@ -146,13 +147,13 @@ console.log('\n5. the accountant\u2019s file');
   let f = await read(); check('an open month is called open in its name and on its first sheet', /not-closed/.test(f.r.headers.get('content-disposition')) && /NOT CLOSED/.test(JSON.stringify(f.wb.sheets[0].rows)), f.r.headers.get('content-disposition'));
   const again = await closeMonth(post, get, M); f = await read(); const sheet = (n) => f.wb.sheets.find((x) => x.name === n).rows; const cell = (n, a, i = 1) => sheet(n).find((r) => r[0] === a)?.[i];
   const s = await statement(); check('the statement in it is the closed one, to the fils', again.status === 200 && close(cell('Income Statement', 'Operating Profit'), s.operating_profit.value) && close(cell('Income Statement', 'Net Revenue'), s.net_revenue), [again, sheet('Income Statement')]);
-  const costs = sheet('Costs'); const h = costs[0]; const col = (n) => h.indexOf(n); const shut_name = s.closed_month.name; const L = costs.slice(1);
-  check('every cost has its VAT, and before VAT and VAT make the total', L.length > 5 && L.some((r) => r[col('VAT')] > 0) && L.filter((r) => r[col('VAT')] == null).every((r) => r[1] === 'Salik, one total') && L.every((r) => r[col('VAT')] == null || close(r[col('Before VAT')] + r[col('VAT')], r[col('With VAT')])), [L.length, L]);
-  /* The app reads charging and the garage's own work itself; the rest of the
-     costs on the statement are the entries on this sheet, and nothing else. */
-  const read_by_app = [...s.cost_of_revenue.lines.filter((l) => l.key === 'charging').map((l) => l.value), ...s.operating_costs.lines.flatMap((l) => (l.parts || []).filter((p) => p.source === 'garage').map((p) => p.value))].reduce((a, v) => a + v, 0);
+  const costs = sheet('Costs'); const h = costs[0]; const col = (n) => h.indexOf(n); const shut_name = s.closed_month.name; const L = costs.slice(1, -1);
+  check('every cost has its VAT, and before VAT and VAT make the total', L.length > 5 && L.some((r) => r[col('VAT')] > 0) && L.filter((r) => r[col('VAT')] == null).every((r) => ['Salik, one total', 'Charging'].includes(r[1])) && L.every((r) => r[col('VAT')] == null || close(r[col('Before VAT')] + r[col('VAT')], r[col('With VAT')])), [L.length, L]);
+  /* The garage's work has its own sheet. Every other cost on the statement is on
+     this one, those the app reads itself too (api/monthly_pack.js). */
+  const garage = s.operating_costs.lines.flatMap((l) => (l.parts || []).filter((p) => p.source === 'garage').map((p) => p.value)).reduce((a, v) => a + v, 0);
   const sum = L.reduce((a, r) => a + (r[col(`In ${shut_name}`)] || 0), 0);
-  check('the counted parts add up to the costs on the statement, less the two the app reads itself', close(sum, -(s.cost_of_revenue.total + s.operating_costs.total - read_by_app)), [sum, s.cost_of_revenue.total, s.operating_costs.total, read_by_app, s.operating_costs.lines.map((l) => [l.key, l.parts])]);
+  check('the counted parts add up to the costs on the statement, less the garage\u2019s own', close(sum, -(s.cost_of_revenue.total + s.operating_costs.total - garage)) && close(costs.at(-1)[col(`In ${shut_name}`)], sum), [sum, costs.at(-1), s.cost_of_revenue.total, s.operating_costs.total, garage]);
   const all = JSON.stringify(f.wb.sheets.map((x) => x.rows)); check('the visa is recorded for him', visa.status === 200, visa); check('no driver is named in the file', /A driver/.test(all) && !/test\s+driver\s+(one|two|three)/i.test(all), all.match(/.{40}test\s+driver.{20}/i)?.[0]);
   check('…and the reason a person typed is still there, without the name', /the card of a driver is not back/.test(all)); check('the text typed about a cost is not in it, and the file says so', !/Visa of/.test(all) && /text a person typed about a cost/.test(all));
   const S = sheet('Suppliers'); const sw = S.find((r) => r[0] === 'Sample Software'); check('each supplier\u2019s balance is his bills less his payments', close(sw[3] - sw[4], sw[7]) && close(sw[5] - sw[6], sw[7]), sw);

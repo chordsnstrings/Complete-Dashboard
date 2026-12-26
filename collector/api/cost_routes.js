@@ -49,6 +49,8 @@ import { overheadBook, tieOverhead } from './overheads.js';
 import { costTypes } from './cost_types.js';
 import { bankBook, costAtBank } from './bank_book.js';
 import { monthClose } from './month_close.js';
+import { hotelInvoices } from './hotel_invoices.js';
+import { saleInLater } from './car_sales.js';
 import { matchTolls } from '../src/toll_match.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
@@ -101,6 +103,11 @@ const UNIQUE = {
   bank_match_target_uq: 'That is already matched to another bank line. One line, one match.',
   period_close_ask_uq: 'Somebody already asked for this month to be closed.',
   period_check_exception_uq: 'That check is already left open with a reason.',
+  hotel_account_name_uq: 'That hotel is already on the list for this fleet.',
+  hotel_invoice_line_live_uq: 'One of these rides is on another invoice already. A ride is on one invoice only.',
+  hotel_invoice_number_uq: 'Somebody numbered another invoice a moment ago. Try again.',
+  hotel_credit_note_invoice_uq: 'That invoice is already cancelled by a credit note.',
+  hotel_credit_note_number_uq: 'Somebody made another credit note a moment ago. Try again.',
 };
 /* Two invoice numbers that differ only in spaces, dashes and strokes. */
 export const SAME_NUMBER = (a, b) => `(regexp_replace(lower(${a}), '[^a-z0-9]', '', 'g') = regexp_replace(lower(${b}), '[^a-z0-9]', '', 'g') AND regexp_replace(${a}, '[^A-Za-z0-9]', '', 'g') <> '')`;
@@ -840,7 +847,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', traffic_fine: 'fine', end_of_service: 'end-of-service' };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', car_sale_gain: 'record-car', traffic_fine: 'fine', end_of_service: 'end-of-service' };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -851,11 +858,11 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     for (const [profit, lines] of [['gross', st.cost_of_revenue], ['operating', st.operating_costs]]) for (const l of lines) for (const m of l.missing) {
       if (m.kind === 'not_closed') continue;
       const t = types.get(m.category);
-      const second1 = m.kind === 'second_person';
+      const saleWaits = m.kind === 'sale_waits'; const second1 = m.kind === 'second_person' || saleWaits;
       items.push({ profit, line: l.key, kind: m.kind, why: m.why ?? null, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
         plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, name: m.name ?? null, supplier: m.supplier ?? null, supplier_id: m.supplier_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : ['drivers', 'service'].includes(m.kind) ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
-        by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
+        by_app: ['charging', 'card_fees'].includes(m.category), record: saleWaits ? 'record-car' : second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
         may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers', 'fines'].includes(m.kind) });
     }
     /* A statement waiting for a second person is what stands behind "Salik is
@@ -959,6 +966,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const month = aMonth(b.month);
     if (!(await closedMonths(tq)).some((c) => c.month === month)) clash(`${monthName(month)} is not closed.`);
     const why = reason(b.why, 'Say why the month is reopened. It is kept with your name.');
+    const held = await saleInLater(tq, month); if (held) clash(held);
     await tq(`INSERT INTO period_lock_event (month, action, by_whom, why) VALUES ($1::date, 'reopened', $2, $3)`, [month, by, why]);
     return { month, sentence: `${monthName(month)} is open again: ${why}` };
   }));
@@ -986,7 +994,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     return { key, value, sentence: `${NAMES[key]} goes from ${was ? say(was.value) : 'nothing'} to ${say(value)} from ${from}.` };
   }));
 
-  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit); costTypes(app, kit);
+  supplierBook(app, kit); overheadBook(app, kit); bankBook(app, kit); monthClose(app, kit); costTypes(app, kit); hotelInvoices(app, kit);
   return { recordCost, answerCost, actor, read, run, write, proof, second, supplierOf, oneAtATime };
 }
 

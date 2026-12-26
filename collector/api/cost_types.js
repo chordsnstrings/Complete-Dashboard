@@ -24,12 +24,12 @@ import { readCars } from '../src/car_file.js';
 import { monthEnd, monthName } from './period_lock.js';
 import { T } from './public/terms.js';
 
-export const TYPE_LINES = Object.freeze({ charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS });
+export const TYPE_LINES = Object.freeze({ charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES });
 /* What each line's costs can belong to; the first is the usual one. */
 export const BELONGS = Object.freeze({ vehicle: '{car,fleet}', employment: '{person,fleet}', fees: '{fleet,office}', office: '{office}' });
 export const COMES = Object.freeze({ as_it_happens: 'as it happens', monthly: 'every month', cover: 'for a period, like a policy' });
 /* Kinds another page writes by name (car file, fines, accidents, Suppliers). */
-const BUILT_ON = Object.freeze(['car_lease', 'car_insurance', 'car_registration', 'traffic_fine', 'car_other', 'office_staff']);
+const BUILT_ON = Object.freeze(['car_lease', 'car_insurance', 'car_registration', 'traffic_fine', 'car_other', 'office_staff', 'car_sale_cost']);
 export const isFixed = (t) => t.source !== 'manual' || BUILT_ON.includes(t.code);
 const yes = (v) => v === true || v === 'true' || v === 1;
 const fils = (v) => Math.round((Number(v) || 0) * 100);

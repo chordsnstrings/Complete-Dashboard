@@ -30,7 +30,7 @@ const nameOf = (f) => FLEETS.find((x) => x.id === f)?.name || f;
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 /* The registry's rows, out of the migrations that make them. */
-export const costTypes = () => [...typesIn('schema_v157.sql'), ...typesIn('schema_v167.sql')];
+export const costTypes = () => [...typesIn('schema_v157.sql'), ...typesIn('schema_v167.sql'), ...typesIn('schema_v177.sql')];
 function typesIn(file) {
   const sql = readFileSync(join(HERE, 'sql', file), 'utf8');
   const block = /INSERT INTO cost_category \(([^)]+)\) VALUES([\s\S]*?)ON CONFLICT/.exec(sql);

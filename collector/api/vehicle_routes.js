@@ -16,6 +16,7 @@ import { peopleCount, personKey, custodyNames } from './custody_sql.js';
 import { CABMAN_MOVE_DAYS, PARKED_SPOTS_SQL, TRACKER_SOURCES_SQL, QUIET_SQL, TRACKER_STATE_SQL, REAL_FIX } from './telemetry_sql.js';
 import { placeAt, placeAtArea } from './place_sql.js';
 import { fleetRoster, excludedPlates, setAsidePlates } from './fleet_roster.js';
+import { leftPlates } from '../src/car_file.js';
 import { winDays, dubaiSpanSql } from './window.js';
 import { attributedEarnings } from './attribution_sql.js';
 import { fleetIncome, COMPLETED_SQL, unfiledUberDaysSql,
@@ -616,10 +617,15 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        manifest shapes and filters by '[]', and four other files read as one. */
     const roster = await fleetRoster(q);
     const setAside = await setAsidePlates(q, roster);
+    /* A CAR THAT LEFT US (Stage 10). By the end of these dates it was sold,
+       given back or written off: with no booking in them it is not a car that
+       stood still, and it is not on this list. With one it worked for us, and
+       its row stays, whatever happened to it later. They are all on Cars sold. */
+    const left = await leftPlates(q, to);
     /* The list, and whether it is all of it. An array was the shape before,
        and a caller that reads `.rows` gets the same array with the one fact it
        could not otherwise have. */
-    res.json(rows.map((row) => {
+    res.json(rows.filter((r) => !left.has(r.plate) || Number(r.trips) > 0).map((row) => {
       /* The nested channel rows are the working, not the answer. Dropped here
          rather than shipped: 500 plates carrying every channel's coverage
          fields is a page of JSON nobody reads, and the two figures they decide

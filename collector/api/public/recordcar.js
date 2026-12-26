@@ -25,7 +25,7 @@ import { holdingForm, contractForm, paperForm, plateForm, endForm, approveCar, o
 import { recorder } from './garage_ui.js';
 
 const TABS = [{ id: 'one', label: 'One car' }, { id: 'sheet', label: 'All cars from a spreadsheet' }, { id: 'settings', label: 'Rules' }];
-const JOBS = [{ code: 'holding', label: 'How it is held and its price' }, { code: 'contract', label: 'A lease or a loan' }, { code: 'paper', label: 'A paper and when it runs out' }, { code: 'plate', label: 'A new plate' }, { code: 'end', label: 'It left us' }];
+const JOBS = [{ code: 'holding', label: 'How it is held and its price' }, { code: 'contract', label: 'A lease or a loan' }, { code: 'paper', label: 'A paper and when it runs out' }, { code: 'plate', label: 'A new plate' }, { code: 'end', label: 'It was sold, or left us another way' }];
 const MISSING = { not_said: 'nobody has said how it is held', no_price: 'its price is not recorded', no_contract: 'its lease contract is not recorded', price_waits: 'its price waits for a second person', no_rule: 'no rule says how long we keep a car' };
 
 export async function renderRecordCar(root, param) {
@@ -40,22 +40,22 @@ export async function renderRecordCar(root, param) {
   if (!root.isConnected) return;
   const redraw = async (out) => { await renderRecordCar(root, param); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'nearest' }); } };
   const live = d.cars.filter((c) => !c.left); const said = live.filter((c) => c.held_as); const loses = live.filter((c) => ['owned', 'financed'].includes(c.held_as)); const priced = loses.filter((c) => c.price != null);
-  const waits = d.cars.filter((c) => c.waiting); const sheets = d.sheets.filter((s) => s.waiting);
+  const waits = d.cars.filter((c) => c.waiting); const sales = d.cars.filter((c) => c.end?.waiting); const sheets = d.sheets.filter((s) => s.waiting);
   verdict(vHost, { claim: `${countOf(said.length, 'car')} of ${fmt(live.length)} ${said.length === 1 ? 'has' : 'have'} a file that says how ${said.length === 1 ? 'it is' : 'they are'} held.${live.length - said.length ? ` ${countOf(live.length - said.length, 'car')} still ${live.length - said.length === 1 ? 'needs' : 'need'} one.` : ''}` });
   tilesHost.innerHTML = '';
   glance(tilesHost, [
     { key: 'rc-said', label: 'Cars with a file', value: fmt(said.length), sub: `of ${countOf(live.length, 'car')}`, hero: true },
     { key: 'rc-price', label: 'Prices we hold', value: fmt(priced.length), sub: loses.length ? `of ${countOf(loses.length, 'car')} we own or finance` : 'no car is recorded as ours yet' },
     { key: 'rc-contract', label: 'Leases and loans', value: fmt(live.filter((c) => c.contracts).length), sub: 'cars with a contract' },
-    { key: 'rc-wait', label: 'Waiting for a second person', value: fmt(waits.length), sub: waits.length ? 'counted in nothing until then' : 'nothing waits' }]);
+    { key: 'rc-wait', label: 'Waiting for a second person', value: fmt(waits.length + sales.length), sub: waits.length + sales.length ? 'counted in nothing until then' : 'nothing waits' }]);
   root.append(tabBar(TABS, tab, (id) => href('record-car', id === 'one' ? null : id)));
-  if (tab === 'one') one(root, d, redraw, { waits, sheets });
+  if (tab === 'one') one(root, d, redraw, { waits, sheets, sales });
   else if (tab === 'sheet') sheet(root, d, redraw);
   else settings(root, d, redraw);
   pageFoot({ basis: 'The list of cars is the vehicle records\u2019 own, with each car\u2019s plates over time. Nothing here is edited or deleted: a wrong row is taken back with a reason, and stays.' }, root);
 }
 
-function one(root, d, redraw, { waits, sheets }) {
+function one(root, d, redraw, { waits, sheets, sales }) {
   const A = asked(); const P = panel('Record something about a car', null, 'record-car'); root.append(P.panel);
   if (!mayHold() && !mayPaper()) P.body.append(note('Your role can read a car\u2019s file and not write to it.', 'warn'));
   else {
@@ -64,14 +64,16 @@ function one(root, d, redraw, { waits, sheets }) {
     const pick = select(bar, 'What do you want to record?', jobs, { key: 'job', value: start });
     const plate = A.get('plate') || ''; const car = d.cars.find((c) => c.plate === plate) || null;
     const draw = () => { host.innerHTML = ''; const o = { plate, pick: true, cars: d.cars, held: d.held, suppliers: d.suppliers, ends: d.ends, kind: null, done: redraw, start: pick.value === 'holding' && car?.held_as ? { held_as: car.held_as, from: car.since, price: car.price } : pick.value === 'contract' && car ? { kind: { leased: 'lease', financed: 'loan' }[car.held_as] || null } : null };
+      if (pick.value === 'end' && car?.end) { host.append(mustRead(`${esc(car.plate)} already left us on ${esc(dayY(car.end.on))}. Correct that entry here, or take it back on ${entity('vehicle', car.plate, 'the car\u2019s page')}.`, 'c-says')); o.was = car.end; o.title = `Correct: ${car.plate} left us`; }
       ({ holding: holdingForm, contract: contractForm, paper: paperForm, plate: plateForm, end: endForm })[pick.value](host, o); };
     pick.addEventListener('change', draw); draw();
   }
-  if (waits.length || sheets.length) {
+  if (waits.length || sheets.length || sales.length) {
     const W = panel('Waiting for a second person', 'A price above the limit counts in nothing until somebody else approves it', 'record-car-waiting'); root.append(W.panel);
     const list = [...sheets.map((s) => ({ key: s.file_name, what: `The list "${s.file_name}"`, more: `${countOf(s.waiting, 'amount')} above the limit`, by: s.loaded_by, body: { sheet_id: s.id }, id: `s${s.id}` })),
-      ...waits.filter((c) => !sheets.some((s) => s.id === c.sheet_id)).map((c) => ({ key: c.plate, plate: c.plate, what: `Price of ${c.plate}`, more: aed(c.price), by: c.entered_by, body: { id: c.holding_id }, id: `h${c.holding_id}` }))];
-    const t = tableFrom(list, [{ label: 'What', key: 'key', render: (r) => (r.plate ? `Price of ${entity('vehicle', r.plate, r.plate)}` : esc(r.what)) }, { label: 'How much', key: 'more' }, { label: 'Entered by', key: 'by', render: (r) => esc(whoName(r.by)) },
+      ...waits.filter((c) => !sheets.some((s) => s.id === c.sheet_id)).map((c) => ({ key: c.plate, plate: c.plate, what: `Price of ${c.plate}`, more: aed(c.price), by: c.entered_by, body: { id: c.holding_id }, id: `h${c.holding_id}` })),
+      ...sales.map((c) => ({ key: c.plate, plate: c.plate, sale: true, what: `Sale of ${c.plate}`, more: `${aed(c.end.price)}${c.end.to_whom ? `, to ${c.end.to_whom}` : ''}`, by: c.end.by, body: { end_id: c.end.id }, id: `e${c.end.id}` }))];
+    const t = tableFrom(list, [{ label: 'What', key: 'key', render: (r) => (r.plate ? `${r.sale ? 'Sale' : 'Price'} of ${entity('vehicle', r.plate, r.plate)}` : esc(r.what)) }, { label: 'How much', key: 'more' }, { label: 'Entered by', key: 'by', render: (r) => esc(whoName(r.by)) },
       { label: 'Action', render: (r) => (mayApproveCar() ? `<button type="button" class="btn g-act primary" data-do="ok" data-id="${r.id}">Approve</button>` : '<span class="g-none">somebody who approves costs</span>') }], { cards: true, cardLead: 'key' });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = list.find((x) => x.id === b.dataset.id); openUnder(t, b, (host, cancel) => approveCar(host, { title: `Approve: ${r.what.toLowerCase()}, ${r.more}`, body: r.body, done: redraw, cancel })); });
     W.body.append(t);

@@ -35,6 +35,7 @@
    not thirty. A day older than 30 is never rewritten. */
 import { garageCarsSql, garageDay } from '../api/garage_sql.js';
 import { CABMAN_MOVING_KMH, REAL_FIX, TRACKER_SOURCES_SQL } from '../api/telemetry_sql.js';
+import { leftBy } from './car_left.js';
 import { dubaiIso } from './util.js';
 import { log } from './log.js';
 
@@ -89,7 +90,9 @@ const WRITE_SQL = `WITH span AS (
          /* An odometer that jumped 2,000 km in a day was reset or swapped. */
          round(coalesce(d.fms_km, CASE WHEN d.odo_km BETWEEN 0 AND 2000 THEN d.odo_km END)::numeric, 1),
          d.visit_id, d.last_fix_at, now()
-    FROM d
+    /* A car that was sold or left us has no more days here, but a booking on
+       the day it left is still what it did that day (src/car_left.js). */
+    FROM d WHERE d.bookings > 0 OR NOT ${leftBy('d.plate', '$1::date')}
   ON CONFLICT (day, plate) DO UPDATE SET state = EXCLUDED.state, bookings = EXCLUDED.bookings, km = EXCLUDED.km,
          visit_id = EXCLUDED.visit_id, last_fix_at = EXCLUDED.last_fix_at, written_at = EXCLUDED.written_at
   RETURNING k.plate`;

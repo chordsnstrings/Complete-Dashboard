@@ -10,7 +10,10 @@
      · the `not_checked` lines left out of monthclose.js: "what the app cannot
        check is said";
      · section 3 is the review of the same day: against bankmatch.js, payouts.js
-       and monthclose.js as they were, every check in it fails. */
+       and monthclose.js as they were, every check in it fails;
+     · section 4 (2026-12-26): `apart` not said in drawPacks() of monthclose.js:
+       "two totals that differ are said first"; `on_page` left out of the last
+       column: "the page's own figure of today". */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { counter, M, E } from './company_money_world.mjs';
@@ -53,6 +56,21 @@ console.log('\n3. what the review found (2026-12-25)');
   check('a month closed with no figures kept does not say that nothing has moved', /No figures were kept when it closed, so what has moved since cannot be said/.test(bare) && !/Nothing in it has moved|every line is the same|As they stood on the day it closed|It can still change/.test(bare), bare.slice(0, 900));
   const left = await page((d) => ({ checks: d.checks.map((c, i) => ({ ...c, state: i < 2 ? 'left' : 'done', left: i < 2 ? { id: i, who: 'Test Person', why: 'made up', set_by: 'ahsan', set_on: E } : null })), met: 9, left_open: 2, can_ask: true, close_why: '9 of 11 checks are met and 2 are left open with a reason. One person asks for it to be closed, and another closes it.' }));
   check('checks that are left open are not called met', /9 of 11 checks are met and 2 are left open with a reason\. \w+ \d{4} can be closed/.test(left) && !/Every check is met/.test(left) && /Checks met 9 of 11 2 left open with a reason/i.test(left), left.slice(0, 600));
+}
+
+console.log('\n4. the files for the accountant and the tax adviser (MASTER-PLAN Stage 10)');
+{
+  const p0 = P('close-packs'); const ready = (p) => p.locator(`${p0} table`).waitFor();
+  const a = await open(`month-close/${M.slice(0, 7)}`); await ready(a.p); const t = await words(p0, a.p); const links = await a.p.locator(`${p0} a[download]`).evaluateAll((l) => l.map((x) => x.getAttribute('href')));
+  check('one file for each, both of this month', links.length === 2 && links[0] === `/api/export/accountant.xlsx?month=${M}` && links[1] === `/api/export/accountant.xlsx?month=${M}&for=tax`, links);
+  check('the app says that it sends them to nobody', /The app sends them to nobody/.test(t), t.slice(0, 300));
+  check('what is not complete is said above the sheets', t.indexOf('What is not complete in them') > 0 && t.indexOf('What is not complete in them') < t.indexOf('Every sheet and its page') && /Gross Profit: Not measured: driver pay/.test(t) && /Office cash counted: The app keeps no count/.test(t), t);
+  check('each sheet has its page beside it', /Costs Counted in the month AED [\d,.]+ Income Statement THE SAME/i.test(t) && /Bank Lines with no match 8 of 12 Bank match/.test(t) && /only in the tax adviser\u2019s/.test(t), t);
+  const files = []; for (const u of links) { const r = await fetch(`${base}${u}`); files.push([r.status, r.headers.get('content-disposition')]); } check('both can be saved', files.every(([s]) => s === 200) && /accountant-/.test(files[0][1]) && /tax-adviser-/.test(files[1][1]), files);
+  await a.p.locator(`${p0} table a`, { hasText: 'Bank match' }).click(); await a.p.waitForTimeout(300); check('its page opens at the month', /#bank-match\/\d{4}-\d\d/.test(a.p.url()) && a.p.url().includes(M.slice(0, 7)), a.p.url()); await a.shut();
+  const real = await (await fetch(`${base}/api/costs/month/packs?month=${M}`)).json(); const c = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' }); const p = await c.newPage(); p.on('pageerror', (e) => errs.push(`packs: ${String(e).slice(0, 200)}`));
+  await p.route('**/api/costs/month/packs?*', (r) => r.fulfill({ json: { ...real, apart: ['Costs'], sheets: real.sheets.map((s) => (s.key === 'costs' ? { ...s, apart: -12.5 } : s.key === 'suppliers' ? { ...s, total: 8170, on_page: 9000 } : s)) } })); await p.goto(`${base}/#month-close/${M.slice(0, 7)}`); await ready(p); const x = await words(p0, p);
+  check('two totals that differ are said first, and on their row', x.indexOf('The totals do not agree: Costs. Do not send the file') > 0 && x.indexOf('The totals do not agree') < x.indexOf('What is not complete in them') && /AED 12\.50 apart/i.test(x), x.slice(0, 700)); check('the page\u2019s own figure of today is beside the month\u2019s', /The page shows today: AED 9,000\.00/.test(x), x); await c.close();
 }
 check('nothing threw', errs.length === 0, errs);
 await browser.close(); srv.close(); done();

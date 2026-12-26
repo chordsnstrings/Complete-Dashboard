@@ -120,7 +120,7 @@ console.log('\n5. a car sold in the middle of a month');
 {
   const w = await world(); await w.ride('ecosine', 'U-1', 'T10003', M);
   await w.cost({ category: 'car_insurance', plate: 'T10003', bill_date: M, service_from: M, service_to: plus(M, 364), net: '365' });
-  const s = await w.save('cars/end', { plate: 'T10003', kind: 'sold', on_day: plus(M, 9), price: '1000', ...no });
+  const s = await w.save('cars/end', { plate: 'T10003', kind: 'sold', on_day: plus(M, 9), price: '1000', to_whom: 'Test Buyer', ...no });
   check('the sale says that a bill already recorded runs past it, and claims nothing about costs that is not so', s.status === 200 && !/costs nothing/.test(JSON.stringify(s.body)) && (s.body.checks || []).some((x) => x.ok === false && /after/.test(x.text) && /(insurance|bill)/i.test(x.text)), s.body);
   const p = await w.profit(); check('the car is asked for cover for its own days only', L(carOf(p, 'T10003'), 'insurance').state === 'complete', L(carOf(p, 'T10003'), 'insurance'));
   check('and the columns add up', adds(p), p.columns);

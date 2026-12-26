@@ -22,7 +22,8 @@
    database refuses the same name twice (period_close_ask).
 
    THE FIGURES AS THEY STOOD. Closing keeps the whole Income Statement of the
-   month, its checks and what was owed to every supplier, in the same
+   month, its checks, what was owed to every supplier and what every hotel owed
+   us, in the same
    transaction that locks the month. Afterwards the month is worked out again
    from what is recorded, as every page does, and set beside what was kept:
    changesOf() lists every line that differs and what arrived late. Every page
@@ -34,7 +35,8 @@ import { sayWho, COUNTED, UNDONE } from './cost_statement.js';
 import { payeesOf, PAY_WAITS } from './supplier_book.js';
 import { bankMonth } from './bank_book.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
-import { accountantFile } from './accountant_file.js';
+import { accountantFile, READERS } from './accountant_file.js';
+import { packOf, hotelsOn } from './monthly_pack.js';
 import { exportStamp, stampWorkbook } from './access/watermark.js';
 import { T } from './public/terms.js';
 
@@ -53,7 +55,9 @@ export function linesOf(d) {
     V('tolls', T.TOLLS, d.tolls, d.tolls == null ? 'the platforms put it inside refunds for this month' : null), V('refunds', T.REFUNDS, d.refunds), V('net_revenue', T.NET_REVENUE, d.net_revenue, d.net_revenue_absent_reason, 'total'),
     ...(d.investors ? [L('investor_fees', T.INVESTOR_FEES, d.investors.fees)] : []), ...(d.recovered_trips ? [L('recovered_trips', T.RECOVERED_TRIPS, d.recovered_trips)] : []),
     L('charging', T.CHARGING_COST, c.charging), L('driver_pay', T.DRIVER_PAY, c.driver_pay), L('salik_paid', T.SALIK_PAID, c.salik_paid), L('gross_profit', T.GROSS_PROFIT, d.gross_profit, 'total'),
-    L('vehicle', T.CAR_COSTS, o.vehicle), L('employment', T.EMPLOYMENT_COSTS, o.employment), L('fees', T.FEE_COSTS, o.fees), L('office', T.OFFICE_COSTS, o.office), L('operating_profit', T.OPERATING_PROFIT, d.operating_profit, 'total')];
+    L('vehicle', T.CAR_COSTS, o.vehicle), L('employment', T.EMPLOYMENT_COSTS, o.employment), L('fees', T.FEE_COSTS, o.fees), L('office', T.OFFICE_COSTS, o.office),
+    /* Only a month in which a car was sold has this line (api/car_sales.js). */
+    ...(o.car_sales ? [L('car_sales', T.CAR_SALES, o.car_sales)] : []), L('operating_profit', T.OPERATING_PROFIT, d.operating_profit, 'total')];
 }
 /** What differs between the month as it was closed and the month today. */
 export function changesOf(was, now) {
@@ -62,7 +66,7 @@ export function changesOf(was, now) {
   for (const n of b.values()) if (n.value != null) out.push({ key: n.key, label: n.label, was: null, now: n.value, by: null });
   return out;
 }
-const lastSnapshot = async (q, month) => (await q(`SELECT s.id, s.statement, s.checks, s.suppliers, to_char(s.taken_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS taken_at, e.by_whom, a.asked_by
+const lastSnapshot = async (q, month) => (await q(`SELECT s.id, s.statement, s.checks, s.suppliers, s.hotels, to_char(s.taken_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS taken_at, e.by_whom, a.asked_by
      FROM period_snapshot s JOIN period_lock_event e ON e.id = s.event_id LEFT JOIN LATERAL (SELECT asked_by FROM period_close_ask k WHERE k.month = s.month AND k.ended_as = 'closed' AND k.ended_at <= s.taken_at ORDER BY k.id DESC LIMIT 1) a ON true
     WHERE s.month = $1::date ORDER BY s.id DESC LIMIT 1`, [month]))[0] || null;
 /* A bill for the month that came after it closed is in the next open month and
@@ -99,7 +103,9 @@ export async function checksOf(q, month, { m, statement, today }) {
   const [u] = await q(`SELECT count(*)::int AS cases, count(*) FILTER (WHERE status IN ('found', 'reviewed', 'asked', 'answered') OR choose_one)::int AS open FROM unbooked_case WHERE started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
   add('unbooked', 'Unauthorized trips decided', 'Supervisors', 'to-review', u.open > 0, u.open ? `${u.open} of ${some(u.cases, 'case')} still ${u.open === 1 ? 'waits' : 'wait'} for a decision.` : u.cases ? `All ${some(u.cases, 'case')} are decided.` : 'No case was opened for this month.', { count: u.open || null });
   cost('pay', 'Driver pay is all in', 'Finance', of((i) => i.line === 'driver_pay'), amt('driver_pay'));
-  cost('cars', 'Every working car has its costs', 'Fleet manager', of((i) => ['vehicle', 'employment'].includes(i.line)), amt('vehicle'));
+  /* The sale of a car stands under the car costs. Until this was here a month
+     closed over a sale whose price still waited, and kept a profit without it. */
+  cost('cars', 'Every working car has its costs', 'Fleet manager', of((i) => ['vehicle', 'employment', 'car_sales'].includes(i.line)), amt('vehicle'));
   /* A visit with no work line is a cost nobody knows, and the car costs are read
      from those lines: an invoice typed with its total alone is owed to the garage
      and counts in no month. So this one cannot be left either, like any other
@@ -189,8 +195,8 @@ export function monthClose(app, kit) {
     await tq(`UPDATE period_close_ask SET ended_as = 'closed', ended_by = $2, ended_at = now() WHERE id = $1`, [s.ask.id, by]);
     /* Read once more with the month closed: only now is every cost line
        complete, and only now is there an Operating Profit to keep. */
-    const kept = await makeIncomeStatement({ q: tq, F, W })({ from: month, to: s.m.last }); const { payees } = await payeesOf(tq, s.m.last, s.m.last);
-    await tq(`INSERT INTO period_snapshot (month, event_id, statement, checks, suppliers) VALUES ($1::date, $2, $3::jsonb, $4::jsonb, $5::jsonb)`, [month, e.id, JSON.stringify({ ...kept, by_day: undefined }), JSON.stringify(s.checks), JSON.stringify(payees)]);
+    const kept = await makeIncomeStatement({ q: tq, F, W })({ from: month, to: s.m.last }); const { payees } = await payeesOf(tq, s.m.last, s.m.last); const hotels = await hotelsOn(tq, { month, last: s.m.last });
+    await tq(`INSERT INTO period_snapshot (month, event_id, statement, checks, suppliers, hotels) VALUES ($1::date, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb)`, [month, e.id, JSON.stringify({ ...kept, by_day: undefined }), JSON.stringify(s.checks), JSON.stringify(payees), JSON.stringify(hotels)]);
     const op = kept.operating_profit;
     return { month, operating_profit: op.value ?? null, sentence: `${monthName(month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason. ${op.value == null ? `${T.OPERATING_PROFIT} is not measured: ${op.absent_reason}.` : `${T.OPERATING_PROFIT} is AED ${f2(op.value)}, kept as it stands now.`}` };
   }));
@@ -212,18 +218,34 @@ export function monthClose(app, kit) {
     return { month, sentence: `"${c.label}" stays open for ${who}: ${why}. The closed month will print it.` };
   }));
 
-  /* GET /api/export/accountant.xlsx?month=: the file for the accountant. */
+  /* What goes to the accountant and to the tax adviser, read once for the page
+     and for the file (api/monthly_pack.js). */
+  const packFor = async (month) => {
+    if (month > monthOf(today())) no('That month has not started.');
+    const closed = (await closedMonths(q)).find((c) => c.month === month) || null; const snap = closed ? await lastSnapshot(q, month) : null; const s = await standing(q, month); const now = today();
+    const { payees } = snap ? { payees: snap.suppliers } : await payeesOf(q, s.m.last, now); const statement = snap ? snap.statement : s.statement;
+    const d = { month, month_name: monthName(month), last: s.m.last, today: now, closed: closed ? { by: snap?.by_whom || closed.by, asked_by: snap?.asked_by || null, at: snap?.taken_at || closed.on, kept: Boolean(snap) } : null, statement, lines: linesOf(statement), checks: snap ? snap.checks : s.checks, not_checked: NOT_CHECKED, items: s.m.items, set_aside: s.m.st.set_aside,
+      payees, hotels: snap?.hotels || null, changes: snap ? changesOf(snap.statement, s.statement) : [], late: closed ? await lateBills(q, month) : { bills: 0, amount: 0 } };
+    return { ...d, pack: await packOf(q, d) };
+  };
+
+  /* GET /api/costs/month/packs?month=: what is in the two files, every sheet's
+     total beside its page's, and what is not complete. */
+  app.get('/api/costs/month/packs', read(async (req) => {
+    const d = await packFor(aMonth(req.query.month)); const p = d.pack;
+    return { month: d.month, month_name: d.month_name, last: d.last, today: d.today, closed: d.closed, open: p.open, sheets: p.sheets, tie: p.tie.map((t) => ({ ...t, label: d.lines.find((l) => l.key === t.key)?.label || t.key })), apart: p.apart, driver_pay: p.driver_pay ? { value: p.driver_pay.value, why: p.driver_pay.why ?? null } : null };
+  }));
+
+  /* GET /api/export/accountant.xlsx?month=&for=: the file for the accountant,
+     or with `for=tax` the tax adviser's: the same sheets and one more. */
   app.get('/api/export/accountant.xlsx', wrap(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     try {
-      const month = aMonth(req.query.month); if (month > monthOf(today())) no('That month has not started.');
-      const closed = (await closedMonths(q)).find((c) => c.month === month) || null; const snap = closed ? await lastSnapshot(q, month) : null; const s = await standing(q, month);
-      const { payees } = snap ? { payees: snap.suppliers } : await payeesOf(q, s.m.last, today());
-      const wb = await accountantFile(q, { month, last: s.m.last, closed: closed ? { by: snap?.by_whom || closed.by, asked_by: snap?.asked_by || null, at: snap?.taken_at || closed.on, kept: Boolean(snap) } : null, statement: snap ? snap.statement : s.statement, lines: linesOf(snap ? snap.statement : s.statement), checks: snap ? snap.checks : s.checks, items: s.m.items, set_aside: s.m.st.set_aside,
-        payees, changes: snap ? changesOf(snap.statement, s.statement) : [], late: await lateBills(q, month) });
-      stampWorkbook(wb, exportStamp(req), { what: `The accountant\u2019s file, ${monthName(month)}`, asked: req.query });
+      const who = blank(req.query.for) ? 'accountant' : String(req.query.for); if (!Object.hasOwn(READERS, who)) no('The file is for the accountant or for the tax adviser.');
+      const month = aMonth(req.query.month); const d = await packFor(month); const wb = await accountantFile(q, { ...d, who });
+      stampWorkbook(wb, exportStamp(req), { what: `The monthly file for ${READERS[who]}, ${monthName(month)}`, asked: req.query });
       const buf = wb.toBuffer();
-      res.setHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('content-disposition', `attachment; filename="accountant-${month.slice(0, 7)}${closed ? '' : '-not-closed'}.xlsx"`); res.setHeader('content-length', String(buf.length));
+      res.setHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); res.setHeader('content-disposition', `attachment; filename="${who === 'tax' ? 'tax-adviser' : 'accountant'}-${month.slice(0, 7)}${d.closed ? '' : '-not-closed'}.xlsx"`); res.setHeader('content-length', String(buf.length));
       return res.end(buf);
     } catch (e) { return answer(res, e); }
   }));

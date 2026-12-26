@@ -41,6 +41,40 @@ export function closeLine(d) {
 }
 const lineKind = { total: 'total', sub: 'sub', line: 'line' };
 
+/* THE FILES THAT LEAVE THE COMPANY (docs/MASTER-PLAN.md Stage 10). One file for
+   the accountant and the same one with a VAT list for the tax adviser. Before a
+   person sends it he sees what is not complete in it, and that each sheet's
+   total is its page's: both come from the function that makes the file
+   (api/monthly_pack.js). It is read after the page, because it asks every page
+   for its total. */
+function packsPanel(root, d) {
+  const p = panel(`Files for the accountant and the tax adviser, ${d.month_name}`, 'The app sends them to nobody: save the file and send it yourself.', 'close-packs'); root.append(p.panel);
+  p.body.append(mustRead(`<a class="btn g-act" href="/api/export/accountant.xlsx?month=${esc(d.month)}" download>The accountant\u2019s file (Excel)</a> <a class="btn g-act" href="/api/export/accountant.xlsx?month=${esc(d.month)}&for=tax" download>The tax adviser\u2019s file (Excel)</a>`));
+  p.body.append(mustRead('Both hold the same sheets, so they cannot give two figures. The tax adviser\u2019s has one more: the VAT on the month\u2019s bills and hotel invoices, as a list and not a VAT return. Drivers\u2019 names and what each one was paid are in neither.'));
+  const host = el('div'); p.body.append(host); loading(host);
+  read(`/api/costs/month/packs?month=${encodeURIComponent(d.month)}`).then((k) => drawPacks(host, k)).catch((e) => { host.innerHTML = ''; if (e?.name === 'WithheldError') return; host.append(note(`What is in the files could not be read: ${e.message}`, 'err')); });
+}
+const go = (s) => href(s.href, s.param ? s.param.slice(0, 7) : null, null, s.ask || null);
+export function drawPacks(host, k) {
+  host.innerHTML = '';
+  /* Good news is a line of text and not a note: on a wide screen a calm note is
+     folded behind "1 note", and then nothing said that the totals agree. */
+  host.append(k.apart.length ? note(`The totals do not agree: ${k.apart.join(', ')}. Do not send the file before somebody has looked at it.`, 'err') : mustRead('Every total below that its page also gives is the same there, and the costs add up to the Income Statement.'));
+  host.append(el('h4', 'c-h', 'What is not complete in them')); const ul = el('ul', 'c-checks');
+  ul.innerHTML = k.open.map((o) => { const [v, q] = String(o.href || '').split('?'); const [view, ...rest] = v.split('/'); return `<li data-fx="keep"><b>${view && view !== 'month-close' ? `<a class="lnk" href="${esc(href(view, rest.join('/') || null, null, q ? Object.fromEntries(new URLSearchParams(q)) : null))}">${esc(o.what)}</a>` : esc(o.what)}</b>: ${esc(plainDays(o.says))}</li>`; }).join('');
+  host.append(k.open.length ? ul : note('Nothing is known to be missing.', 'ok'));
+  host.append(el('h4', 'c-h', 'Every sheet and its page'));
+  const say = (s) => [s.total == null ? s.absent || '' : '', s.on_page != null && s.total != null && Math.abs(s.on_page - s.total) >= 0.005 ? `The page shows today: ${aed(s.on_page)}` : '', s.note].filter(Boolean).map((x) => x.replace(/\.$/, '')).join('. ');
+  host.append(tableFrom(k.sheets, [
+    { label: 'Sheet', key: 'name', render: (s) => `<b>${esc(s.name)}</b>${s.only === 'tax' ? '<br>only in the tax adviser\u2019s' : ''}` },
+    { label: 'What its total is', key: 'what', render: (s) => esc(plainDays(s.what)) },
+    { label: 'Total', key: 'total', num: true, render: (s) => (s.count != null && s.rows ? `<b>${esc(`${s.count} of ${s.of}`)}</b>` : s.total == null ? '\u2014' : `<b>${esc(aed(s.total))}</b>`) },
+    { label: 'Its page', key: 'page', render: (s) => (s.page ? `<a class="lnk" href="${esc(go(s))}">${esc(s.page)}</a>` : 'on no page') },
+    { label: 'The same as its page', key: 'apart', render: (s) => (s.apart == null ? '\u2014' : s.apart === 0 ? pill('the same', 'good') : pill(`${aed(Math.abs(s.apart))} apart`, 'warn')) },
+    { label: 'To know', key: 'note', render: (s) => esc(plainDays(say(s))) || '\u2014' },
+  ], { cards: true, cardLead: 'name' }));
+}
+
 export async function renderMonthClose(root, param = null) {
   root.innerHTML = ''; const { band, vHost, tilesHost } = glanceBand(root); loading(tilesHost); const m0 = asMonth(param) || asMonth(asked().get('month')); let d;
   try { d = await read(`/api/costs/month${m0 ? `?month=${m0}` : ''}`); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(note(`The month could not be read: ${e.message}`, 'err')); return; }
@@ -80,9 +114,8 @@ export async function renderMonthClose(root, param = null) {
   if (row.childElementCount) p2.body.append(row, u);
 
   const p3 = panel(d.frozen ? `${d.month_name} as it was closed` : `${d.month_name} as it stands now`, d.frozen ? 'The figures kept on the day it closed.' : d.closed ? 'As the figures are today: none were kept on the day it closed.' : 'It can still change. A line that is not all in has its reason.', 'close-statement'); root.append(p3.panel);
-  p3.body.append(statement(d.statement.map((l) => ({ label: l.label, value: l.value == null ? null : `${l.incomplete ? 'at least ' : ''}${aed(l.value)}`, na: l.value == null ? l.why || 'not measured' : null, note: l.value == null ? '' : l.why || '', kind: lineKind[l.kind] || 'line' }))));
-  p3.body.append(mustRead(`<a class="btn g-act" href="/api/export/accountant.xlsx?month=${esc(d.month)}" download>The accountant\u2019s file (Excel)</a>`));
-  p3.body.append(mustRead(`It holds this statement, every cost with its VAT, the garage\u2019s work, what is owed to each supplier and what is missing. No driver is named in it.${d.closed ? '' : ' The month is not closed, and the file says so on its first page.'}`));
+  p3.body.append(statement(d.statement.map((l) => ({ label: l.label, value: l.value == null ? null : `${!l.incomplete ? '' : l.key === 'car_sales' ? 'so far ' : 'at least '}${aed(l.value)}`, na: l.value == null ? l.why || 'not measured' : null, note: l.value == null ? '' : l.why || '', kind: lineKind[l.kind] || 'line' }))));
+  packsPanel(root, d);
 
   if (d.closed) {
     const p4 = panel('What has moved since it closed', 'A platform can correct its own figures after a month is closed. Every other page shows today\u2019s figure.', 'close-changes'); root.append(p4.panel);
