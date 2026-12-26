@@ -587,6 +587,14 @@ function scrollCue(box, wrap) {
   let cue = null;
   const name = () => {
     if (!wrap.isConnected) return;
+    /* Drawn as cards (app.css, 560px): the heading row is lifted out of the page
+       and every column is a line in the card, so there is nothing to scroll. The
+       hidden headings still had positions, and the phone named three of them. */
+    const head = wrap.querySelector('thead');
+    if (head && box.parentElement?.classList.contains('tcards') && getComputedStyle(head).position === 'absolute') {
+      if (cue) { cue.remove(); cue = null; }
+      return;
+    }
     const over = wrap.scrollWidth - wrap.clientWidth;
     /* Which columns are CUT, not which start off screen.
        ─────────────────────────────────────────────────────────────────────
@@ -1005,6 +1013,24 @@ export const dateStr = (v) => (asDate(v) ? dayMonth(asDate(v), { year: true }) :
    added only when the date falls outside the current Dubai year, so the
    common case — a date inside the window you are looking at — stays short. */
 export const dayStr = (v) => (asDate(v) ? dayMonth(asDate(v)) : '—');
+/* A DAY, IN THE PRODUCT'S OWN DATE FORMAT. A browser draws its date box in the
+   device's language, so one set to US English said "12/24/2026" where every
+   other line of the screen says "24 Dec 2026" (phone-online-time 60). The words
+   are ours and the picker is the device's: the box lies over the words, seen
+   through, so a tap opens it and a screen reader still finds a date field. */
+export function dayField(input) {
+  const host = el('span', `${input.className} datefield`.trim());
+  const words = el('span', 'datefield-t');
+  const say = () => {
+    const d = input.value ? new Date(`${input.value}T12:00:00Z`) : null;
+    words.textContent = d ? dayMonth(d, { weekday: true, year: true }) : 'Choose a day';
+  };
+  input.addEventListener('input', say); input.addEventListener('change', say);
+  input.addEventListener('click', () => { try { input.showPicker?.(); } catch { /* the browser opens its own */ } });
+  say();
+  host.append(words, input);
+  return host;
+}
 /* 24-hour, explicitly.
    ─────────────────────────────────────────────────────────────────────────
    Left to the viewer's locale this rendered "12:00 AM" on an en-US browser —
@@ -1460,8 +1486,7 @@ export const UBER_FARE = 'Uber\'s trip export carries no fare column at all. The
    one. Fifteen cells said "Uber's export has no fare column" and stopped
    there, which reads as "and therefore never will".
    test/fare_reason_shared.test.mjs keeps a sixteenth from being written. */
-export const UBER_FARE_WHY = 'Uber\u2019s trip export carries no fare column, and the fares on Uber '
-  + 'rows come from its separate payments report, which is collected a week at a time';
+export const UBER_FARE_WHY = 'Uber sends the trip first and its fare later, in a payments report for one week at a time';
 /* Rewritten, because the old sentence outlived the thing it described.
    ─────────────────────────────────────────────────────────────────────────
    It read "no channel reports hours to this fleet", and that was true when it

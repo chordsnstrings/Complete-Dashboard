@@ -37,7 +37,7 @@ import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanne
    desktop beside it would be another pair of pages disagreeing. shell.js
    builds nothing on import — its moves run only when the desktop calls
    buildShell() — so the phone takes the words and not the shell. */
-import { windowWords, appliesSentence } from '../shell.js';
+import { NO_DATES, windowWords, appliesSentence } from '../shell.js';
 /* FOCUS and MOTION, the Arkiv skin's two desktop layers, on the phone's own
    shell (m/focus-m.js, m/motion-m.js): both inert under the old skin, motion
    inert unless index.html stamped data-motion. Static imports, because the
@@ -72,7 +72,7 @@ const titleEl = el('h1', null, 'Today');
 const subEl = el('span', 'm-sub', '');
 titleWrap.append(titleEl, subEl);
 const filterBtn = el('button', 'm-ico');
-filterBtn.type = 'button'; filterBtn.innerHTML = '⋮'; filterBtn.title = 'Window and channels';
+filterBtn.type = 'button'; filterBtn.innerHTML = '⋮'; filterBtn.title = 'Dates, platform and fleet';
 const refreshBtn = el('button', 'm-ico');
 refreshBtn.type = 'button'; refreshBtn.innerHTML = '⟳'; refreshBtn.title = 'Refresh';
 /* Where the assistant's button stands (agentchat.js `dock`): in the header,
@@ -116,7 +116,7 @@ head.insertBefore(word, titleWrap);
    flee…" was the first draft at 390px, a default that could not be read. */
 ctl = el('button', 'ak-ctl');
 ctl.type = 'button';
-ctl.title = 'Window, channel and fleet';
+ctl.title = 'Dates, platform and fleet';
 ctl.setAttribute('aria-haspopup', 'dialog');
 ctlParts = el('span', 'ak-ctl-parts');
 ctl.append(ctlParts, el('span', 'ak-ctl-caret', '▾'));
@@ -159,7 +159,7 @@ const currentTab = () => {
 
    Prefixed `p:` so a period and a day-count cannot be confused for one
    another, matching the desktop's control. */
-const PLATFORMS = [['', 'All channels'], ['uber', 'Uber'], ['yango', 'Yango'],
+const PLATFORMS = [['', 'All platforms'], ['uber', 'Uber'], ['yango', 'Yango'],
   ['bolt', 'Bolt'], ['hotel', 'Hotel'], ['fms', 'FMS telematics']];
 /* The fleets by the names the platforms give them (access.js fleetList). */
 const FLEETS = () => [['', allFleetsLabel()], ...fleetList().map((f) => [f.id, f.name])];
@@ -174,8 +174,8 @@ function openSheet() {
      Egari chosen on #live read as an Egari #live. */
   {
     sheet.setAttribute('role', 'dialog');
-    sheet.setAttribute('aria-label', 'Window, channel and fleet');
-    sheet.append(el('h2', 'ak-sheet-h', 'Window, channel and fleet'));
+    sheet.setAttribute('aria-label', 'Dates, platform and fleet');
+    sheet.append(el('h2', 'ak-sheet-h', 'Dates, platform and fleet'));
     const why = appliesSentence(state.view);
     if (why) sheet.append(el('p', 'ak-applies', esc(why)));
   }
@@ -202,7 +202,7 @@ function openSheet() {
      because where a control appears is a placement decision and not a
      different control — and a phone that answers "how did August go"
      differently from the desktop is another pair of pages disagreeing. */
-  sheet.append(el('h3', null, 'Window'));
+  sheet.append(el('h3', null, 'Dates'));
   sheet.append(rangePanel({
     onPick: (pick) => {
       /* Exactly one kind survives a pick. A screen headed "August 2026" while
@@ -222,7 +222,7 @@ function openSheet() {
     },
     close: () => { close(); render(); },
   }));
-  group('Channel', PLATFORMS, state.platform, (v) => setFilter({ platform: v }));
+  group('Platform', PLATFORMS, state.platform, (v) => setFilter({ platform: v }));
   group('Fleet', FLEETS(), state.fleet, (v) => setFilter({ fleet: v }));
   scrim.onclick = close;
   document.body.append(scrim, sheet);
@@ -385,7 +385,7 @@ const NO_SOURCE = new Set(['more', 'sources', 'credentials', 'settings']);
    masthead's words (shell.js windowWords): a rolling window's two Dubai
    days, a calendar period by its name alone (the server's calendar resolves
    it, so dates worked out here could disagree with the ones the screen was
-   built over), and "No window applies here" where none does. A channel or
+   built over), and "The dates do not change this page" where none does. A channel or
    fleet the screen ignores is said to be ignored — never claimed as covered:
    #online-time ignores the platform chip because only Uber reports time
    online, so "every channel" there would be false. */
@@ -397,7 +397,7 @@ const fleetWord = (k) => Object.fromEntries(FLEETS())[k];
    so the bar is told here rather than naming a window neither is read over. */
 const PHONE_ONLY_UNWINDOWED = new Set(['more', 'credentials']);
 /* One answer for the bar AND the footer's colophon. The first draft asked
-   windowWords() in the footer, so More read "No window applies here" in the
+   windowWords() in the footer, so More named no window in the
    bar and "This month · Dubai time" at its foot — two claims about one
    screen. */
 /* A phone screen that reads a FIXED window of its own, whatever the bar is
@@ -405,8 +405,11 @@ const PHONE_ONLY_UNWINDOWED = new Set(['more', 'credentials']);
    so the bar and the footer name that — never "This month" over a screen
    that is not reading the month. */
 const PHONE_FIXED_WINDOW = { charging: { main: 'Yesterday and today', sub: '' } };
+/* A menu and the forms that record one thing have no dates to speak of, so their
+   foot says only which clock the product keeps. */
+const NO_DATE_WORDS = new Set(['more', 'credentials', 'deposits', 'advance']);
 const windowOf = (id) => (PHONE_ONLY_UNWINDOWED.has(id)
-  ? { main: 'No window applies here', sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
+  ? { main: NO_DATES, sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
 function akFrame(id, deep) {
   const none = PHONE_ONLY_UNWINDOWED.has(id) || oneRecord(id);
   const w = windowOf(id);
@@ -417,7 +420,7 @@ function akFrame(id, deep) {
        figures standing above it. */
     part(id === 'today' ? `Today, then ${w.main.replace(/^(This|Last)/, (x) => x.toLowerCase())}` : w.sub ? `${w.main} · ${w.sub}` : w.main, ' ak-ctl-win'),
     ...(none || hidesChannel(id)
-      ? [part('Channel and fleet not applied', ' ak-ctl-off')]
+      ? [part('Platform and fleet not applied', ' ak-ctl-off')]
       : [part(PLATFORM_WORD[state.platform || ''] || state.platform),
         part(fleetWord(state.fleet || '') || state.fleet)]));
   /* A bar that only says it does not apply is a line of noise above a form
@@ -449,7 +452,7 @@ async function akFoot(g, id) {
   if (g !== gen) return;
   if (deck.querySelector('.pf-inline, .pagefoot')) return;
   const w = windowOf(id);
-  const colophon = [`${w.main} · Dubai time`, fleetNames()];
+  const colophon = [NO_DATE_WORDS.has(id) ? 'Dubai time' : `${w.main} · Dubai time`, fleetNames()];
   let line = null;
   if (!NO_SOURCE.has(id) && !deck.querySelector('.srcline')
     && deck.querySelector('.m-card, .m-stat, .m-row, .m-lede')) {

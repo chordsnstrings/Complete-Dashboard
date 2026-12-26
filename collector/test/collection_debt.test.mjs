@@ -243,13 +243,13 @@ check('…and how many of the days are trips or money: not the two vehicle lists
 /* ── Settings: what a full re-collection would bring back ──────────────── */
 console.log('\nSettings says how much is owed, and from whom');
 await open('settings');
-const setTxt = flat(await settle('refused, still to fetch|No refused date range'));
+const setTxt = flat(await settle('refused when asked for|No refused date range'));
 check('the sentence no longer calls 111 retries 111 outstanding windows',
   !/111 windows did not land/.test(setTxt), setTxt.slice(0, 200));
-check('it states the debt in days of trips or money', /300 days of trips or money refused, still to fetch/.test(setTxt),
-  (setTxt.match(/[^.]*still to fetch[^.]*/) || [''])[0].slice(0, 220));
+check('it states the debt in days of trips or money', /300 days of trips or money refused when asked for \(some may already be held from another run\)/.test(setTxt),
+  (setTxt.match(/[^.]*refused when asked for[^.]*/) || [''])[0].slice(0, 220));
 check('the fleet is printed, so the two FMS entries are distinguishable',
-  /FMS telematics · Ecosine 113/.test(setTxt) && /FMS telematics · Egari 113/.test(setTxt), (setTxt.match(/still to fetch[^.]*/) || [''])[0]);
+  /FMS telematics · Ecosine 113/.test(setTxt) && /FMS telematics · Egari 113/.test(setTxt), (setTxt.match(/refused when asked for[^.]*/) || [''])[0]);
 check('no collector is named at the reader by its database key',
   !/uber_fleet/.test(setTxt), (setTxt.match(/[^:]*uber_fleet[^,]*/) || [''])[0]);
 check('the missing trip days are the same count Missing days gives', /13 trip days are missing from the whole record/.test(setTxt),

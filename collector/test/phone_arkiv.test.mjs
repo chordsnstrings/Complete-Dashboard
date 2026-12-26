@@ -228,7 +228,7 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
   check('…and it leads to Today, keeping the window in the address', /^#today\?/.test(s.wordHref || ''), s.wordHref);
   check('the ⋮ is gone: the control bar replaces it', !s.dots);
   check('the control bar names the window, the channel and the fleet',
-    s.ctl.join(' | ') === 'Today, then this month | All channels | Both fleets', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'Today, then this month | All platforms | Both fleets', s.ctl.join(' | '));
   check('…and is a target a thumb can hit', s.ctlBox && s.ctlBox.h >= 44, JSON.stringify(s.ctlBox));
   check('the deck ends with the footer', s.last);
   check('…which prints the house principle verbatim', s.principle === PRINCIPLE, s.principle);
@@ -243,26 +243,26 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
   await p.open('driver/drv-0');
   s = await shell();
   check('deeper, the back arrow comes back and the wordmark steps aside', s.back && !s.word);
-  check('…and a person’s screen says the channel and fleet are not applied',
-    s.ctl.join(' | ') === 'This month | Channel and fleet not applied', s.ctl.join(' | '));
+  check('…and a person’s screen says the platform and fleet are not applied',
+    s.ctl.join(' | ') === 'This month | Platform and fleet not applied', s.ctl.join(' | '));
   check('…with the desktop’s own reason first in the deck',
     s.first === 'ak-applies' && s.firstText === appliesSentence('driver'), `${s.first}: ${s.firstText}`);
 
   await p.open('live');
   s = await shell();
   check('#live: no window, and the channel and fleet not applied',
-    s.ctl.join(' | ') === 'No window applies here | Channel and fleet not applied', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The dates do not change this page | Platform and fleet not applied', s.ctl.join(' | '));
   check('…and the sentence says why, in the desktop’s words',
     s.firstText === appliesSentence('live'), s.firstText);
   await p.open('payouts');
   s = await shell();
   check('#payouts: no window, but the channel chips still govern it',
-    s.ctl.join(' | ') === 'No window applies here | All channels | Both fleets', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'This page has its own dates | All platforms | Both fleets', s.ctl.join(' | '));
   check('…and it says the window does not apply, and why', s.firstText === appliesSentence('payouts'), s.firstText);
   await p.open('more');
   s = await shell();
   check('More reads no window and no channel, and the bar says so rather than naming one',
-    s.ctl.join(' | ') === 'No window applies here | Channel and fleet not applied', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The dates do not change this page | Platform and fleet not applied', s.ctl.join(' | '));
   check('…and still closes on the principle, with no basis line (it describes no feed)',
     s.principle === PRINCIPLE && !s.basis);
 
@@ -290,9 +290,9 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
       radius: sheet ? getComputedStyle(sheet).borderTopLeftRadius : null,
     };
   });
-  check('the bar opens the window sheet', sh.open && sh.head === 'Window, channel and fleet', JSON.stringify(sh.head));
+  check('the bar opens the window sheet', sh.open && sh.head === 'Dates, platform and fleet', JSON.stringify(sh.head));
   check('…which says first which of its choices this screen ignores', sh.applies === appliesSentence('payouts'), sh.applies);
-  check('…with the same three groups', sh.groups.join(' | ') === 'Window | Channel | Fleet', sh.groups.join(' | '));
+  check('…with the same three groups', sh.groups.join(' | ') === 'Dates | Platform | Fleet', sh.groups.join(' | '));
   check('…squared off', sh.radius === '0px', sh.radius);
   check('…and every choice in it at least 44px tall', !sh.small.length, sh.small.slice(0, 6).join(' · '));
   await p.page.click('.m-sheet .m-opt:has-text("Uber")');
@@ -803,8 +803,8 @@ console.log('\n4.5 · More: numbered sections, the masthead on This app, and a f
     m.word === 'FleetMirror' && /Fraunces/.test(m.face) && m.org === 'Ecosine & Egari · Dubai', JSON.stringify(m));
   check('…and the way to the desktop is a full-width button, not a chip',
     m.btn && m.btn.cls === 'm-btn' && m.btn.h >= 44 && m.btn.w > 300 && m.btn.text === 'Open the desktop version', JSON.stringify(m.btn));
-  check('the footer’s colophon agrees with the bar: no window applies here',
-    m.bar === 'No window applies here' && m.colophon[0] === 'No window applies here · Dubai time', JSON.stringify(m));
+  check('the bar names no dates, and the foot of a menu says only the clock',
+    m.bar === 'The dates do not change this page' && m.colophon[0] === 'Dubai time', JSON.stringify(m));
   await p.close();
 }
 
@@ -841,7 +841,7 @@ console.log('\n4.6 · Fleet right now: 00, the way to the map, and each car with
   check('each car carries the mark of the feed that saw it, its plate in ink',
     m.marks.length === feed.length && m.marks.every((r) => r.ch === byPlate.get(r.plate).source && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
     JSON.stringify(m.marks.slice(0, 3)));
-  check('…and every row with a place begins with how old that place is', m.marks.every((r) => (byPlate.get(r.plate).position ? /^Position .+ old/.test(r.sub) : /no satellite lock|no position/i.test(r.sub))), JSON.stringify(m.marks.map((r) => r.sub).slice(0, 4)));
+  check('…and every row with a place begins with how old that place is', m.marks.every((r) => (byPlate.get(r.plate).position ? /^(.+ old|Position of unknown age)/.test(r.sub) : /no satellite lock|no position/i.test(r.sub))), JSON.stringify(m.marks.map((r) => r.sub).slice(0, 4)));
   const named = await p.page.evaluate(() => import('/m/ui.js').then(({ rowMark }) => [
     rowMark(document.createElement('div'), 'Uber').dataset.ch || null,
     rowMark(document.createElement('div'), 'FMS telematics').dataset.ch || null,
@@ -1300,9 +1300,9 @@ console.log('\n4.16 · To the bank: 00, marks and swatches, and what the registe
   const uncompared = rec.rows.filter((r) => r.calculated == null).length;
   const unasked = rec.unchecked.filter((u) => u.count).reduce((a, u) => a + u.count, 0);
   const notCompared = m.cells.filter((c) => /^Cannot be checked/.test(c.label));
-  check(`† the transfers with nothing to compare against (${uncompared}), each reason once, and never as a zero`,
+  check(`† the transfers with nothing to compare against (${uncompared}), each reason once, and never as a zero, said once in the label`,
     notCompared.reduce((a, c) => a + Number(c.fig), 0) === uncompared
-      && notCompared.every((c) => /That is not a difference of zero\.$/.test(c.why)), JSON.stringify(notCompared.map((c) => [c.label, c.fig])));
+      && notCompared.every((c) => /\.$/.test(c.why) && !/difference of zero/.test(c.why)), JSON.stringify(notCompared.map((c) => [c.label, c.fig])));
   check('…each kind labelled with its platform, so no two cells read as one figure printed twice',
     notCompared.every((c) => / \u2014 \S/.test(c.label)) && new Set(notCompared.map((c) => c.label)).size === notCompared.length,
     notCompared.map((c) => c.label).join(' | '));
@@ -1612,9 +1612,10 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   check('…and Trips Completed names the bookings it is out of', done.n === f0(k.completed) && (done.s || '').startsWith(`of ${f0(k.trips)} bookings`), JSON.stringify(done));
   const ev = H.splitAlerts(sf.by_type);
   const faultNames = sf.by_type.filter((r) => r.device === true).map((r) => r.alert_type);
-  check(`the tracker’s own power loss is named as a fault, and counted (${f0(ev.deviceN)} of ${f0(ev.total)})`,
-    faultNames.length > 0 && faultNames.every((a) => m.bars.includes(`${a} (tracker fault)`))
-      && m.bars.includes(`${f0(ev.deviceN)} of these ${f0(ev.total)} events are the tracker reporting its own power loss`),
+  check(`the tracker’s own faults have no bar and no share of the driving; one line counts them (${f0(ev.deviceN)})`,
+    /* REVERSION: draw safe.by_type again and the fault's name comes before the line. */
+    faultNames.length > 0 && faultNames.every((a) => m.bars.indexOf(a) > m.bars.indexOf(`${f0(ev.deviceN)} tracker fault`))
+      && m.bars.includes(`${f0(ev.deviceN)} tracker fault${ev.deviceN === 1 ? ' is' : 's are'} not counted (`),
     m.bars.slice(0, 200));
   await p.close();
 
@@ -1675,7 +1676,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   const gn = await nowRows(nn.page);
   check('a car with no position and no booking ever says why, never a blank',
     gn['Last seen']?.v === '\u2014' && /has ever carried a position/.test(gn['Last seen']?.sub || '')
-      && gn['Last booking']?.v === '\u2014' && /no channel has ever filed a booking/.test(gn['Last booking']?.sub || ''), JSON.stringify(gn));
+      && gn['Last booking']?.v === '\u2014' && /no platform has ever filed a booking/.test(gn['Last booking']?.sub || ''), JSON.stringify(gn));
   await nn.close();
 }
 

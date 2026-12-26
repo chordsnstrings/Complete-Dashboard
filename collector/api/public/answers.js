@@ -182,7 +182,7 @@ export const RULES = {
     const trips = (v) => C(Math.round(v), 'trip');
     if (R && !R.absent && num(R.ahead) != null && R.ahead < 0 && !s.met) {
       acts.push(act(`Right now ${M(-R.ahead)}${R.estimate ? ' (est.)' : ''}`
-        + (P && !P.absent && num(P.ahead) != null && P.ahead < 0 ? ` and ${trips(-P.ahead)}` : '')
+        + (P && !P.absent && num(P.ahead) != null && Math.round(P.ahead) < 0 ? ` and ${trips(-P.ahead)}` : '')
         + ` behind today’s target pace at ${h.clock}`, ctx.href('target'), 'tp-today'));
     }
     const th = R && !R.absent ? R.this_hour || null : null;
@@ -400,7 +400,7 @@ export const RULES = {
       : `${d.top.name} ${d.money ? 'brought in the most' : 'took the most bookings'} in ${when}: ${d.top.rate} ${unit}.`
         + (d.perDay ? ` The fleet average was ${d.perDay}${move}.` : '');
     if (d.open?.length) act$.push(act(`${C(d.open.length, 'day')} of this week ${d.open.length === 1 ? 'has' : 'have'} not settled, so these figures can still change`, ctx.href('coverage')));
-    if (num(d.rest)) act$.push(act(`${C(d.rest, 'driver')} worked too little of the week to be ranked: see why`, ctx.href('top-performers', d.week.monday), 'perf-out'));
+    if (num(d.rest)) act$.push(act(`${C(d.rest, 'driver')} ${d.rest === 1 ? 'is' : 'are'} not ranked: see why`, ctx.href('top-performers', d.week.monday), 'perf-out'));
     act$.push(act('See who is below target', ctx.href('low-performers')));
     return { text,
       basis: d.money ? 'Basis: each driver’s Net Revenue from Monday to Sunday over the days they worked, the same figure as on Drivers. Ranking needs 4 days and 15 bookings.'
@@ -807,7 +807,7 @@ export const RULES = {
       + `${gap ? `. ${gap}` : miss ? '. No trip day is missing' : ''}.`;
     const acts = down.slice(0, 2).map((s) => act(`${s.label}: ${s.issues[0]?.text ? s.issues[0].text[0].toLowerCase() + s.issues[0].text.slice(1) : since(s)}`,
       ctx.href('sources'), 'src-runs'));
-    if (debt && num(debt.coreDays)) acts.push(act(`${C(debt.coreDays, 'day')} of trips or money still to fetch: re-collect full history`, ctx.href('settings')));
+    if (debt && num(debt.coreDays)) acts.push(act(`${C(debt.coreDays, 'day')} of trips or money refused when asked for (some may already be held from another run): re-collect full history`, ctx.href('settings')));
     if (gap) acts.push(act(`${C(miss.days, 'missing trip day')}: see which`, ctx.href('coverage')));
     if (!down.length && part.length) acts.push(act(`${C(part.length, 'source')} partly collected: open the row for the reason`, ctx.href('sources'), 'src-runs'));
     return { text,
@@ -883,11 +883,11 @@ export const RULES = {
       ok == null ? 'the server did not say how many the totals join' : !apart ? 'every one counts as one driver in the money and trip totals'
         : `${F(ok)} ${plural(ok, 'counts', 'count')} as one driver in every money and trip total, and ${F(apart)} only on the driver pages`}.`;
     const acts = [];
-    if (apart) acts.push(act(`${C(apart, 'merge')} not in the totals yet: ask an admin to add ${plural(apart, 'it', 'them')} to the merge register`, ctx.href('identity'), 'id-links'));
+    if (apart) acts.push(act(`${C(apart, 'merge')} not in the totals yet: ask an admin to add ${plural(apart, 'it', 'them')}`, ctx.href('identity'), 'id-links'));
     if (hr) acts.push(act(`HR’s list disagrees with ${C(hr, 'merge')}: settle ${plural(hr, 'it', 'them')}`, ctx.href('same-person')));
     if (rec.automatic_unseen) acts.push(act(`${C(rec.automatic_unseen, 'automatic merge')} nobody has looked at`, ctx.href('identity'), 'id-links'));
     return { text,
-      basis: 'Basis: a pair is one driver in the totals when both its records carry the same driver key, which every money and trip total groups by.',
+      basis: 'Basis: the driver pages join a pair at once. The money and trip totals join it only after an admin adds it.',
       acts, none: `Nothing to act on: ${ok == null ? 'no merge waits for a person' : 'every merge counts in every total'}${
         hr == null ? '. HR’s list was not there to check them against.' : ', and HR’s list disagrees with none.'}` };
   },
@@ -1079,6 +1079,17 @@ export const RULES = {
     if (v.dark.length) {
       acts.push(act(`${names(v.dark)}: ${C(v.darkBookings, 'booking')} with no fare and no statement, so ${v.dark.length === 1 ? 'its' : 'their'} money is not in Net Revenue. See why`, ctx.href('sources')));
     }
+    /* A platform with a statement for part of its work is not `dark`, and it was
+       named nowhere here: the box listed only the hotels while the table under it
+       showed 4,746 eligible bookings with no fare (revenue 9, 2026-12-26). The
+       count is that table's own: eligible less priced, on the platforms the page
+       lists as not collected. */
+    const gaps = v.live.filter((x) => !v.dark.includes(x) && ['none', 'partial_fares'].includes(x.basis))
+      .map((x) => ({ platform: x.platform, n: (num(x.chargeable_bookings) || 0) - (num(x.priced_bookings) || 0) })).filter((x) => x.n > 0);
+    if (gaps.length) {
+      const n = gaps.reduce((a, x) => a + x.n, 0);
+      acts.push(act(`${names(gaps)}: ${C(n, 'booking')} that should carry a fare ${n === 1 ? 'has' : 'have'} none. See which`, ctx.href('revenue'), 'rev-fares'));
+    }
     const noFee = by.filter((b) => b.net_revenue == null);
     if (noFee.length) acts.push(act(`${names(noFee)}: the commission is not measured for these dates`, ctx.href('sources')));
     for (const f of (d.where?.flags || []).filter((x) => x.key === 'overdue')) acts.push(act(f.text, ctx.href('where')));
@@ -1126,11 +1137,11 @@ export const RULES = {
     if (drove) acts.push(act(`Stand down ${C(drove, who)} who drove this week with an expired licence`, ctx.href('compliance'), 'Drivers with an expired licence'));
     if (cars) acts.push(act(`Take ${C(cars, 'car')} off the road until the paper is renewed`, ctx.href('compliance'), 'Cars past their date'));
     if (num(c.pConflict)) acts.push(act(`${C(c.pConflict, 'driver')} ${c.pConflict === 1 ? 'has' : 'have'} records that disagree about a paper`, ctx.href('compliance'), 'Driver licences'));
-    if (num(c.dNoDate)) acts.push(act(`${C(c.dNoDate, 'record')} ${c.dNoDate === 1 ? 'carries' : 'carry'} no licence date: nobody can say if they may drive`, ctx.href('hr-roster')));
+    if (num(c.dNoDate)) acts.push(act(`${C(c.dNoDate, who)} ${c.dNoDate === 1 ? 'has' : 'have'} no licence date we can check`, ctx.href('hr-roster')));
     return { text,
       basis: c.byPerson ? 'Basis: one row per driver, with the documents of every record they hold. A date a source fills in for an empty field is not a date.'
         : 'Basis: licence records, not drivers: these records could not be joined to a driver.',
-      acts, none: unread ? null : 'Nothing to act on: no paper is past its date, and every record carries a licence date.' };
+      acts, none: unread ? null : `Nothing to act on: no paper is past its date, and every ${who} has a licence date.` };
   },
 
   /* #hr-roster — v is /api/hr-roster with the page's own `counts` and `age`

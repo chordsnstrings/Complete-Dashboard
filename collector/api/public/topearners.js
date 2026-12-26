@@ -149,7 +149,7 @@ export async function renderTopEarners(root, param) {
   const endsP = panel('What the best did differently', 'Averages of the best and the lowest of the ranked drivers.', 'perf-ends');
   g.append(heroP.panel, endsP.panel);
   const listP = panel('Every ranked driver', `At least ${MIN_DAYS} days and ${MIN_BOOKINGS} bookings. Click a row to open that week.`, 'perf-list');
-  const outP = panel('Not ranked', `Under ${MIN_DAYS} days or ${MIN_BOOKINGS} bookings: too little of the week to compare.`, 'perf-out');
+  const outP = panel('Not ranked', `Under ${MIN_DAYS} days, under ${MIN_BOOKINGS} bookings, or no fare on record.`, 'perf-out');
   root.append(listP.panel, outP.panel);
   const absHost = el('div'); root.append(absHost);
   [heroP, endsP, listP, outP].forEach((p) => loading(p.body));

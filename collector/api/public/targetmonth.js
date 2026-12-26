@@ -394,9 +394,11 @@ export function pathChart(v, { W = 1300 } = {}) {
   }
   const ti = sr.findIndex((p) => p.state === 'today');
   if (ti >= 0) {
-    const tx = pl + (iw * ti) / n;
+    /* Over today's own number: every point and every day number sits at the END of
+       its day, and this line stood at the start, over yesterday's. */
+    const tx = x(ti), late = tx > W - pr - 48;
     parts.push(`<line class="mp-today" x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${pt}" y2="${pt + ih}"/>`
-      + `<text class="mp-tl" x="${(tx + 4).toFixed(1)}" y="${pt + ih - 6}">today</text>`);
+      + `<text class="mp-tl" x="${(late ? tx - 4 : tx + 4).toFixed(1)}" y="${pt + ih - 6}"${late ? ' text-anchor="end"' : ''}>today</text>`);
   }
   parts.push(line('mp-plan', plan));
   if (from >= 0) {

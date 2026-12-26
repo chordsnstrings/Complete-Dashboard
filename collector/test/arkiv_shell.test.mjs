@@ -109,8 +109,8 @@ check('a calendar period prints its name and NO dates (the server resolves them)
 Object.assign(D.state, { period: '', from: '2026-08-03', to: '2026-08-19' });
 check('two dates off the calendar are the label', S.windowWords().main === '3 Aug 2026 – 19 Aug 2026'
   && S.windowWords().sub === '', JSON.stringify(S.windowWords()));
-check('a page that takes no window says so', S.windowWords('settings').main === 'No window applies here'
-  && S.windowWords('payouts').main === 'No window applies here' && S.windowWords('notfound').main === 'No window applies here');
+check('a page that takes no window says so', S.windowWords('settings').main === 'The dates do not change this page'
+  && S.windowWords('payouts').main === 'This page has its own dates' && S.windowWords('notfound').main === 'The dates do not change this page');
 
 /* ══ the browser half ═════════════════════════════════════════════════════ */
 const srv = mock.listen(0);
@@ -240,7 +240,7 @@ console.log('\n3 · the sheet, under the skin');
     pay.grain === 'none' && pay.platform !== 'none' && !pay.hidden
     && pay.applies === 'The date range and grouping do not apply here — it leads with the last 30 days '
       + 'and lists every settlement on record.', JSON.stringify(pay));
-  check('…and the masthead does not name a window the page is not using', pay.win === 'No window applies here · Dubai time'
+  check('…and the masthead does not name a window the page is not using', pay.win === 'This page has its own dates · Dubai time'
     && pay.subHidden, JSON.stringify(pay));
   const set = await on('#settings');
   check('#settings: all four named, and its section lit', /^The date range, grouping, platform and fleet do not apply/.test(set.applies)

@@ -178,8 +178,12 @@ export function spanLabel(from, to) {
        here could disagree with the ones the page was actually built over.
    A page that takes no window says so rather than naming the one the
    controls happen to hold. */
+export const NO_DATES = 'The dates do not change this page';
+/* Pages that choose their own days or week: "do not change" is true of them too,
+   but the reader is looking at two date boxes. */
+const OWN_DATES = new Set(['compare', 'payouts', 'online-time', 'online-hours', 'top-performers', 'performer', 'performance', 'low-performers', 'watchlist']);
 export function windowWords(view = state.view) {
-  if (view === 'notfound' || hidesRange(view) || oneRecord(view)) return { main: 'No window applies here', sub: '' };
+  if (view === 'notfound' || hidesRange(view) || oneRecord(view)) return { main: OWN_DATES.has(view) ? 'This page has its own dates' : NO_DATES, sub: '' };
   if (state.from && state.to) return { main: windowLabel(), sub: '' };
   if (state.period) return { main: windowLabel(), sub: '' };
   const [from, to] = windowDates();

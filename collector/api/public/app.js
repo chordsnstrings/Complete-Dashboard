@@ -193,7 +193,7 @@ function renderSectionTabs() {
   const draw = (v) => {
     const subs = SUB_PAGES[v.id] || [];
     const onSub = subs.find((x) => state.view === v.id && state.param === x.param);
-    return link(v, v.id === lit && !onSub, href(v.id)) + subs.map((x) => link({ ...v, label: x.label }, x === onSub, href(v.id, x.param))).join('');
+    return link(v, v.id === lit && !onSub, href(v.id)) + subs.map((x) => link({ ...v, label: x.label, sub: x.sub || v.sub }, x === onSub, href(v.id, x.param))).join('');
   };
   const shown = open.filter((v) => !twinOf(v));
   const groups = [...new Set(shown.map((v) => v.grp).filter(Boolean))];
@@ -422,7 +422,7 @@ function setHeader(detail) {
     const v = VIEWS.find((x) => x.id === state.view) || VIEWS[0];
     /* A tab with a menu entry of its own (#settlement/cash) is titled by it. */
     const tab = (SUB_PAGES[v.id] || []).find((x) => x.param === state.param);
-    $('#viewTitle').textContent = tab?.label || v.label; $('#viewSub').textContent = v.sub;
+    $('#viewTitle').textContent = tab?.label || v.label; $('#viewSub').textContent = tab?.sub || v.sub;
     crumb.style.display = 'none';
   }
   /* Which controls this view actually offers.
@@ -1706,8 +1706,13 @@ async function authBanner() {
     if (r.last_ok_age_h != null) f.age = f.age == null ? r.last_ok_age_h : Math.min(f.age, r.last_ok_age_h);
     byFeed.set(r.provider, f);
   });
-  const sinceWhen = (h) => (h == null ? 'nothing received yet'
-    : `no data since ${h < 24 ? timeStr(new Date(Date.now() - h * 3600e3)) : dayStr(new Date(Date.now() - h * 3600e3))}`);
+  /* The clock alone only for a time of TODAY: at 01:09 "no data since 05:39" was
+     yesterday's 05:39, and read as a time still to come. */
+  const sinceWhen = (h) => {
+    if (h == null) return 'nothing received yet';
+    const at = new Date(Date.now() - h * 3600e3);
+    return `no data since ${h >= 24 ? dayStr(at) : dubaiDay(at) === dubaiDay() ? timeStr(at) : `${timeStr(at)} yesterday`}`;
+  };
   const downWords = [...byFeed.values()].map((f) => `${sourceLabel(f.provider)}${f.fleets.size === 1 ? ` (${sourceLabel([...f.fleets][0])})` : ''}: ${sinceWhen(f.age)}`);
   const missing = [...byFeed.values()].map((f) => FEED_BRINGS[f.provider]).filter(Boolean);
   const line = show.length ? `${downWords.join('; ')}.${missing.length ? ` Out of date: ${andList(missing)}.` : ''}` : head;

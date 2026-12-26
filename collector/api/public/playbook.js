@@ -226,7 +226,7 @@ function draw(root, d, where) {
   /* ── the cars ────────────────────────────────────────────────────────── */
   const cars = el('section', 'cband');
   const cHost = el('div');
-  cars.append(secHead(null, `Car utilisation, last ${countOf(d.window_days, 'day')}`, null), cHost);
+  cars.append(secHead(null, `Car utilization, last ${countOf(d.window_days, 'day')}`, null), cHost);
   root.append(cars);
   const onList = f.on_list ?? f.vehicles_seen;
   const idleOn = f.idle_on_list ?? (f.vehicles_seen - f.earning);

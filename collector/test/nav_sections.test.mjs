@@ -113,7 +113,7 @@ const MENU = {
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Vehicle costs', 'Profit per car', 'Cars sold', 'Profit per driver', 'Income and cash',
     'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Hotel invoices', 'End of service', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Import a sheet', 'What is missing'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category', 'Pay rules', 'Leave', 'Contracts', 'Drivers\u2019 questions',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
   Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],
@@ -130,7 +130,7 @@ for (const [sec, want] of Object.entries(MENU)) {
 check('Finance keeps its three groups together', JSON.stringify([...new Set(VIEWS.filter((v) => v.sec === 'Finance').map((v) => v.grp))])
   === JSON.stringify(['Statements', 'Cash and balances', 'Checks']));
 check('cash held by drivers and what hotels owe have places of their own',
-  /settlement: \[\{ param: 'cash', label: 'Cash held by drivers' \}, \{ param: 'receivables', label: 'Hotels owed' \}\]/.test(src));
+  /settlement: \[\{ param: 'cash', label: 'Cash held by drivers', sub: '[^']+' \}, \{ param: 'receivables', label: 'Hotels owed', sub: '[^']+' \}\]/.test(src));
 const twins = VIEWS.filter((v) => v.twin);
 /* The third pair, map and live, became one page on 2026-12-25 (rightnow.js). */
 check('two pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))

@@ -82,6 +82,8 @@ const money = (n) => (n == null ? null : Math.round(Number(n) * 100) / 100);
    DUBAI_OFFSET_MS. Arithmetic rather than Intl because Dubai is UTC+4 all year
    and has observed no daylight saving since 1990. */
 const DUBAI_OFFSET_MS = 4 * 36e5;
+/* A day as the screens write it, "23 Aug": these titles are printed as stored. */
+const dayWords = (v) => { const [, m, d] = isoDay(v).split('-'); return `${Number(d)} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}`; };
 const dubaiMinute = (v) => (v == null ? null
   : `${dubaiIso(v)} ${new Date(new Date(v).getTime() + DUBAI_OFFSET_MS).toISOString().slice(11, 16)}`);
 
@@ -273,7 +275,7 @@ async function idleVehicles() {
       entity_type: 'vehicle', entity_id: r.plate, fleet_id: r.fleet_id,
       title: `${r.plate} has neither earned nor moved in ${IDLE_LOOKBACK_DAYS} days`,
       detail: `${tracker} — and no booking on any platform and no movement in the last ${IDLE_LOOKBACK_DAYS} days. ${lastTrip}`,
-      action: `Confirm it is not in workshop or reserve. If roadworthy, assign a driver — otherwise take it off the active cost base.`,
+      action: 'Check that it is not in the garage or kept as a spare. If it can drive, give it to a driver. If not, mark it off the road.',
       impact_aed: money(IDLE_LOOKBACK_DAYS * VEHICLE_DAY_COST_AED), metric: 0,
       window_start: null, window_end: null,
     });
@@ -419,13 +421,13 @@ async function lowUtilisation(from, to) {
       await put({
         code: 'utilisation_not_measured', severity: 'warning', category: 'data',
         entity_type: 'fleet', entity_id: 'fleet',
-        title: 'No platform reports per-vehicle online hours, so utilisation cannot be measured',
-        detail: 'Utilisation is on-trip hours over online hours, per vehicle. Nothing this '
+        title: 'No platform reports per-vehicle online hours, so utilization cannot be measured',
+        detail: 'Utilization is on-trip hours over online hours, per vehicle. Nothing this '
           + 'collector reads publishes the online half: the trip feeds say when a car moved, '
           + 'not when it was available and waiting. So no vehicle can be called under-used, and '
           + 'an empty list here is a gap in what is collected rather than a fleet with nothing '
           + 'to fix.',
-        action: 'Treat idle-vehicle findings as the closest available signal. A real utilisation '
+        action: 'Treat idle-vehicle findings as the closest available signal. A real utilization '
           + 'figure needs a per-vehicle online-hours feed — the driver timeline carries the '
           + 'equivalent per PERSON, which is not the same question.',
         impact_aed: null, metric: null, window_start: null, window_end: null,
@@ -750,7 +752,7 @@ async function volumeTrend() {
     action: down
       ? `Separate the two causes before reacting: fewer drivers supplying, or less demand per driver. `
         + `The fix is different for each.`
-      : `Check the supply side can hold this — utilisation and driver hours are the constraint.`,
+      : `Check the supply side can hold this — utilization and driver hours are the constraint.`,
     impact_aed: null, metric: change,
     // NULL window, so the partial unique index in schema_v15 lets this verdict
     // REPLACE the previous one instead of accumulating beside it.
@@ -891,7 +893,7 @@ async function staleTelemetry() {
          both. So the true statement is about THIS provider's reading, not the
          car: while its feed is dark, nothing it would have reported reaches
          detection, and a car the other provider also tracks is still watched. */
-      action: `Check the ${sourceName(source)} integration — the account, its credential and its vehicle list — before checking any of the vehicles. While it is dark, nothing ${sourceName(source)} reports about these cars reaches unauthorised-use detection.`,
+      action: `Check the ${sourceName(source)} integration — the account, its credential and its vehicle list — before checking any of the vehicles. While it is dark, nothing ${sourceName(source)} reports about these cars reaches the check for unauthorized trips.`,
       impact_aed: null, metric: plates.length, window_start: null, window_end: null,
     });
     n++;
@@ -934,7 +936,7 @@ async function staleTelemetry() {
         + feedEvidence(r),
       action: fromApp(r) ? 'Find out whether this car has a working tracker, and have one fitted or reconnected if not.'
         : live(r) > 0
-        ? `Check the device. While it is dead, nothing ${sourceName(r.source)} reports about this vehicle reaches unauthorised-use detection.`
+        ? `Check the device. While it is dead, nothing ${sourceName(r.source)} reports about this vehicle reaches the check for unauthorized trips.`
         : `Check the ${sourceName(r.source)} integration first — the account, its credential and its vehicle list. Only if the feed is healthy is this the device.`,
       impact_aed: null, metric: r.ageH, window_start: null, window_end: null,
     });
@@ -1008,8 +1010,8 @@ async function weatherOutlook() {
       code: rain >= 1 ? 'weather_rain' : 'weather_heat',
       severity: 'info', category: 'demand', entity_type: 'fleet', entity_id: 'all',
       title: rain >= 1
-        ? `Rain forecast ${isoDay(r.day)} (${rain}mm) — demand spikes, so do collisions`
-        : `Extreme heat ${isoDay(r.day)} (${heat}°C) — EV range and AC load both suffer`,
+        ? `Rain on ${dayWords(r.day)} (${rain} mm): more people ask for rides, and more cars crash`
+        : `Extreme heat on ${dayWords(r.day)} (${heat}°C): electric cars go less far on a charge`,
       detail: rain >= 1
         ? `Dubai rain reliably lifts ride demand while cutting road grip. Both effects land in the same hours.`
         : `Sustained ${heat}°C drives continuous AC use, which cuts usable EV range and raises mid-shift charging stops.`,
@@ -1195,7 +1197,7 @@ async function platformFlags() {
             : ' Paid-for supply that produced nothing.'),
         action: openPeriod
           ? 'Worth a look rather than a call — the day is still running. If the same names are here this evening, ask what stopped them.'
-          : 'Check whether they were genuinely available, sitting in a dead zone, or logged in without intending to work.',
+          : 'Ask each driver whether he was ready to work, or waiting where there are few riders.',
         impact_aed: null, metric: idle.length,
         /* WHO. This is the most severe finding on the list and it rendered with
            no anchors: seven people named in a sentence and identified nowhere,

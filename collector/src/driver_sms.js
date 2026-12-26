@@ -92,7 +92,7 @@ export const HOLD_WHY = Object.freeze({
   no_account: 'This driver has no platform account on the register.',
   amount_not_final: 'Every cash trip this driver took yesterday is on a channel with no amount yet, so there is nothing certain to ask for.',
   hotel_account_by_name: 'The only cash yesterday is on a hotel account keyed by a name rather than an id, which a spelling change can move to someone else.',
-  channel_not_collected: 'Every channel this driver took cash on yesterday failed to collect, so there is no certain amount to ask for. Cash on a channel that did collect is always sent.',
+  channel_not_collected: 'The bookings of every platform this driver took cash on yesterday could not be read, so there is no certain amount to ask for. Cash on a platform that was read is always asked for.',
   driver_not_certain: 'The trip does not name exactly one driver with evidence the strict rule accepts.',
   /* No longer applied (the operator, 2026-09-29: "We send to the last driver
      of the vehicle"); kept so a message held under it before then still

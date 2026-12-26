@@ -458,7 +458,7 @@ console.log('\nthe two shells cannot drift apart on the words');
 check('the grey states are exported from one place',
   /export const GREY = \{/.test(desk));
 check('…and the phone imports them rather than retyping them',
-  /import \{ GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups \} from '\.\.\/onlinetime\.js';/.test(phone));
+  /import \{ GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups, beforeStart \} from '\.\.\/onlinetime\.js';/.test(phone));
 
 console.log('\nno reason is printed over a row it is not about');
 check('the phone prints one line per DISTINCT state, keyed on the state itself',

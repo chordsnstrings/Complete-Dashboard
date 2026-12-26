@@ -79,7 +79,7 @@ export async function renderPapersDue(root) {
     ...people.filter((p) => p.excused).map((p) => ({ id: p.excused.id, person: p, paper: 'Licence', until: p.excused.until, why: p.excused.why, by: p.excused.by }))];
 
   answer(root, 'compliance', { carsStopped: stopped.length, carsWorked: workedC.length, carsSoon: soonC.length, drove: drove.length, dExpired: expired.length, dSoon: soonD.length, warn, byPerson,
-    dNoDate: drv.totals?.no_date_at_all || 0, pConflict: conflict.length, vErr: due._err || null, dErr: drv._err || null });
+    dNoDate: unknown.length, pConflict: conflict.length, vErr: due._err || null, dErr: drv._err || null });
 
   /* ── the answer, and a headline for each of the two ─────────────────── */
   const bits = [due._err ? null : `${countOf(stopped.length, 'car')} cannot legally work today`,
