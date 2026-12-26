@@ -1137,6 +1137,13 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **From 20:00 to 24:00 UTC, Dubai is already on tomorrow** (2026-12-26, AUTO-C). Whatever takes "today" from the
+  UTC clock is a day behind for those four hours: `now()::date` in SQL, `toISOString().slice(0, 10)` in a test or in
+  the practice server. Days left on licences and papers, "expired", and the age of a hotel's debt were counted from
+  the UTC date in five route files, so each was a day wrong every night. In SQL use
+  `(now() AT TIME ZONE 'Asia/Dubai')::date`, in JS `dubaiToday()`. A suite that is green in the daytime and red at
+  night, or the other way round, is this until proved otherwise. The first hours of a Dubai day have a second form
+  of it: nothing has been earned yet, so "what changed today" is truly empty (`pay_pages`, `online_hours`).
 * **An audit can take production down** (2026-12-25, XLS). Asking for every file over a year in the working day
   coincided with an API restart. Sweep production one or two pages at a time, with something watching
   `/api/health` `started_at` that stops the run when it changes; keep the long windows and the downloads for outside
