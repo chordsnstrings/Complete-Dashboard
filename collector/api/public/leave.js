@@ -78,7 +78,7 @@ async function renderDays(root) {
     { key: 'ld-left', label: 'Days left', value: t.known ? d1(t.left) : null, na: t.known ? null : 'nobody can be counted yet', sub: countOf(t.known, 'driver') },
     { key: 'ld-took', label: 'Days taken', value: t.known ? t.taken : null, na: t.known ? null : 'nobody can be counted yet', sub: `since ${dayStr(d.record_from)}, or since he joined` },
     { key: 'ld-none', label: 'Days without pay', value: t.known ? t.unpaid : null, na: t.known ? null : 'nobody can be counted yet', sub: 'they earn no leave' },
-    { key: 'ld-miss', label: 'Drivers not counted', value: lack.length, sub: lack.length ? 'something is not on file' : 'everybody is counted', href: href('contracts') },
+    { key: 'ld-miss', label: 'Drivers not counted', value: lack.length, sub: lack.length ? 'something is not on file' : t.people ? 'everybody is counted' : 'there is nobody to count', href: href('contracts') },
   ]);
   const p = panel('Each driver', `Days earned from the day he joined to today, ${dayStr(d.today)}.`, 'leave-days'); root.append(p.panel);
   const miss = () => none('missing');

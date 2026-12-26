@@ -8,9 +8,10 @@
      · a driver who left, was paid and came back was owed his old years again;
      · his last day corrected after the payment did the same, and let a second
        payment through;
-     · sixty sick days over two months were paid as 45 and not as 31 for a man
+     · sixty sick days over two months were paid as 45 and not as 30 for a man
        without a joining date;
-     · leave booked for the 28th stood in "pay so far" on the 2nd;
+     · of leave from the 8th to the 12th, all five days stood in "pay so far" on
+       the 10th;
      · an account with 00, 01 or 99 as its check digits was accepted;
      · "Processed ; Rejected" on one line of the bank's list read as accepted;
      · a third bank file took a driver of the first who had no answer yet, with
@@ -31,7 +32,7 @@
      service_cost.js, the first-month sentence out      → "no month recorded" untrue
      cache.js, service_month out of the salt            → an old answer kept
      work_routes.js, a joining date inside a paid service
-     service.js, the sick year starting each month      → 45 days paid for 31
+     service.js, the sick year starting each month      → the 15 paid days given again
      engine.js, `unsure` ignored                        → a guess in his pay
      facts.js, days ahead counted as been               → leave earned in advance
      estimate.js, leave_ahead out                       → missing where the month ends

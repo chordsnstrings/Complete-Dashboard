@@ -208,8 +208,8 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
      while he is away; a salary goes on through it. Days without pay take
      something off a salary; a share has no day in it to take. What either is
      worth is the owner's to say, and until he does the driver waits.
-     DAYS STILL TO COME (`ahead`) are not in pay "so far": five days booked for
-     the end of the month stood in it on the 2nd. They are in where the month is
+     DAYS STILL TO COME (`ahead`) are not in pay "so far": of leave from the 8th
+     to the 12th all five stood in it on the 10th. They are in where the month is
      likely to end (src/pay/estimate.js). A salary is the whole month's from the
      first day, so all its days without pay come off it. */
   const lv = f.leave;

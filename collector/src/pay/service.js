@@ -128,8 +128,8 @@ export function monthOfService(lines) {
     sick days with pay (a half day for one at half pay); `unpaid` the rest.
     WHICH SICK DAYS ARE PAID IS COUNTED FROM HIS JOINING, a year at a time. For
     a man whose joining date nobody typed the count used to start again on the
-    first of each month, so sixty sick days over two months were paid as 45 and
-    not as 31 (found 2026-12-27). While his sick days on record are no more than
+    first of each month, so sixty sick days, 2 November to 31 December, were paid
+    as 45 and not as 30 (found 2026-12-27). While his sick days on record are no more than
     the days at full pay it makes no difference where his year starts; past
     that, `unsure` says it cannot be known. */
 export function leaveInMonth({ joined, absences, from, to, rules }) {
