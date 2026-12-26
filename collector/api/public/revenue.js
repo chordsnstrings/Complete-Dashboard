@@ -269,7 +269,7 @@ function bookingsChart(g, live, t) {
    over the bookings that COULD carry a fare, and nothing said so. The words
    are now the arithmetic. */
 function bookingsTable(host, d, live, rows, S) {
-  const p = panel('Bookings and fares by platform', 'A booking canceled without a charge cannot carry a fare, so it is not eligible for one.', 'rev-fares');
+  const p = panel('Bookings and fares by platform', 'A booking cancelled without a charge cannot carry a fare, so it is not eligible for one.', 'rev-fares');
   host.append(p.panel);
   const net = new Map(rows.map((r) => [r.platform, r.net]));
   const sum = (k) => live.reduce((a, r) => a + (Number(r[k]) || 0), 0);
@@ -306,7 +306,7 @@ function uberPanels(host, d, inc, where, u, f) {
     const w = u.cash == null ? null : (where.platform_places || []).find((x) => x.platform === 'uber');
     const why = (((where.places || []).find((x) => x.key === 'unexplained') || {}).reasons || []).find((x) => x.key === 'uber_statement');
     a.body.append(statement([
-      { label: T.GROSS_REVENUE, value: aed(u.gross), note: u.trips != null ? `the fares of ${countOf(u.trips, 'completed trip')}, and of bookings canceled with a charge` : '' },
+      { label: T.GROSS_REVENUE, value: aed(u.gross), note: u.trips != null ? `the fares of ${countOf(u.trips, 'completed trip')}, and of bookings cancelled with a charge` : '' },
       { label: `Less ${T.PLATFORM_COMMISSION}`, value: aed(u.commission), note: u.commission_pct != null ? `${pct(u.commission_pct, 1)} of ${T.GROSS_REVENUE}` : '' },
       ...(u.parts ? [{ kind: 'of', label: 'Uber’s service fee', value: aed(u.parts.service_fee) }, { kind: 'of', label: 'VAT on commission', value: aed(u.parts.vat_on_fee) }] : []),
       { label: `Plus ${T.TIPS}`, value: aed(u.tips) },
