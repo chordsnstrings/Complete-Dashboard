@@ -8,6 +8,7 @@
    A payment here is not taken off How riders paid, whose figures are fixed. */
 import express from 'express';
 import { standOf, assembleBook, byHotel, vatInside, invoiceNo, creditNo, NOT_SENT, NOT_COVERED } from './api/hotel_invoices.js';
+import { hotelsFrom } from './api/monthly_pack.js';
 import { monthOf, monthName, monthEnd } from './api/period_lock.js';
 import { sayWho } from './api/cost_statement.js';
 import { Workbook } from './src/xlsx_write.js';
@@ -68,5 +69,10 @@ export function mountHotelInvoiceMocks(app, { now, M, RECORDERS, FLEETS }) {
   app.post('/api/money/hotel-payment', express.json(), (req, r) => { const b = req.body || {}; const refuse = (...x) => r.status(422).json({ ok: false, refused: x }); const i = book.find((x) => String(x.id) === String(b.invoice_id)); if (!i) return refuse('The unpaid bookings in those dates come to nothing on the practice server. Choose an invoice'); if (!RECORDERS.includes(b.entered_by)) return refuse('Say who is recording this'); const out = new Set(b.leave_out || []); const open = i.rows.filter((l) => l.live && !paid.has(l.external_id)); const mine = open.filter((l) => !out.has(l.external_id)); const total = sum(mine, (l) => l.gross); const no = invoiceNo(i.fleet_id, i.number); const dry = b.dry_run !== false;
     if (b.amount != null && Math.abs(Number(b.amount) - total) >= 0.005) return refuse(`The bookings this pays on ${no} (${mine.length}) come to ${aed(total)}, and the payment says ${aed(b.amount)}. Leave out the bookings the hotel did not pay for, so that the two agree`); if (!dry) { for (const l of mine) paid.set(l.external_id, { id: pay, on: b.paid_on, ref: b.reference || null }); pay += 1; } const left = r2(sum(open, (l) => l.gross) - total);
     return r.json({ ok: true, dry_run: dry, id: dry ? null : pay - 1, total, bookings: mine.length, invoice: { id: i.id, no, account: i.account, left, left_bookings: open.length - mine.length }, sentence: `${dry ? 'Would record' : 'Recorded'} a hotel payment of ${aed(total)} on ${b.paid_on} for invoice ${no} to ${i.account}, ${some(mine.length, 'booking')}. ${left > 0 ? `${aed(left)} is left on it.` : 'The invoice is paid in full.'}` }); });
-  return { answer };
+  /* What each owed at the end of a month, and its invoices: for the monthly file. */
+  const packOn = (month, last) => { const f = free().filter((x) => x.day <= last); const hotels = sum(f, (x) => x.price); const names = [...new Set(f.map((x) => x.hotel || ''))];
+    const rows = names.map((n) => { const mine = f.filter((x) => (x.hotel || '') === n); return { settlement_class: 'on_account', counterparty: n || 'Hotel not named on the booking', named: Boolean(n), owing_trips: mine.length, billed: sum(mine, (x) => x.price), received: 0, amount: sum(mine, (x) => x.price), oldest_on: mine.map((x) => x.day).sort()[0], trips: mine.length + (n ? 0 : 2), priced_trips: mine.length }; });
+    const owed = { rows, nothing_owed: [], total: r2(hotels + 2280.25), total_absent_reason: null, no_fare_trips: 2, groups: [{ key: 'on_account', balance: hotels, bookings: f.length, no_fare_bookings: 2 }, { key: 'salary', balance: 2280.25, received: 0, bookings: 12, oldest_on: plus(M, 1), no_fare_bookings: 0 }] };
+    return hotelsFrom(owed, assembleBook({ owed, rides: f, invoices: [...book].reverse().map(({ rows: x, ...i }) => standOf(i, x.map(lineOf), last)), nameOf }, last), { month, last }); };
+  return { answer, packOn };
 }

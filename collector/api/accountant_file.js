@@ -24,7 +24,7 @@
 import { Workbook } from '../src/xlsx_write.js';
 import { sayWho, fleetNames } from './cost_statement.js';
 import { monthName } from './period_lock.js';
-import { VAT_NOTES } from './monthly_pack.js';
+import { vatNotes } from './monthly_pack.js';
 import { EBITDA_WHY, DEF, T } from './public/terms.js';
 
 /** `text` with every name in `names` replaced. A name is matched whole, in any
@@ -46,7 +46,8 @@ const BOLD = (v) => [v, 'bold'];
 /* Every table ends with its total, so nobody has to add a column up to compare
    it with a page. A cell that is not added up says nothing. */
 const totals = (sheet, cells) => sheet.push(cells.map((c) => (c == null ? ['', 'text'] : typeof c === 'number' ? [c, 'money'] : BOLD(c))));
-const sum = (l, f) => l.reduce((a, r) => a + Math.round((Number(f(r)) || 0) * 100), 0) / 100;
+/* A column in which nothing is known adds up to nothing, and not to AED 0.00. */
+const sum = (l, f) => (l.length && l.every((r) => f(r) == null) ? null : l.reduce((a, r) => a + Math.round((Number(f(r)) || 0) * 100), 0) / 100);
 
 export async function accountantFile(q, d) {
   const names = (await q(`SELECT DISTINCT full_name AS n FROM driver WHERE full_name IS NOT NULL UNION SELECT DISTINCT driver_name FROM driver_payout_day WHERE driver_name IS NOT NULL`)).map((r) => r.n);
@@ -64,7 +65,7 @@ export async function accountantFile(q, d) {
   const eb = d.statement?.ebitda; s0.pair('EBITDA', eb?.value == null ? `Not measured: ${EBITDA_WHY}.` : eb.value, eb?.value == null ? 'wrap' : 'money');
   s0.pair('What EBITDA is', DEF[T.EBITDA]);
   const dp = pack.driver_pay; s0.pair('Driver pay, in total', dp?.value == null ? `Not measured: ${clean(dp?.why || 'nothing is recorded')}.` : Math.abs(dp.value), dp?.value == null ? 'wrap' : 'money');
-  s0.pair('Do the sheets add up', pack.apart.length ? `No: ${pack.apart.join(', ')}. The next sheet has each difference.` : 'Yes. Each sheet that has a total equals its page of the app, and the costs add up to the Income Statement. The next sheet shows it.');
+  s0.pair('Do the sheets add up', pack.apart.length ? `No: ${pack.apart.join(', ')}. The next sheet has each difference.` : 'Yes. Every total that a page of the app also gives is the same there, and the costs add up to the Income Statement. The next sheet shows it.');
   s0.pair('Currency', 'AED. Every amount is in dirhams.');
   s0.pair('VAT', 'The statement counts each cost with its VAT, because nobody has said that the company claims it back. The Costs sheet has the amount before VAT, the VAT and the total of every bill. Where they are empty, nobody has said how much VAT is in the total.');
   s0.pair('Not in the file', 'Drivers\u2019 names and what each one was paid; who bought a car; the words on a bank line; and the text a person typed about a cost, where a name could be. Each cost has its number: the company can look it up.');
@@ -73,7 +74,7 @@ export async function accountantFile(q, d) {
   /* Each sheet is added up from its own rows, beside what its page says. */
   const sA = wb.sheet('Does it add up', { widths: [34, 34, 18, 18, 14, 90] });
   sA.push([['Each sheet, and the page of the app it comes from', 'title']]).blank().push([BOLD('Sheet'), BOLD('What its total is'), BOLD('Total, AED'), BOLD('Its page says'), BOLD('Difference'), BOLD('The page, and what to know')]);
-  for (const s of sheets) sA.push([[s.name, 'text'], [s.count != null ? `${s.what}: ${s.count} of ${s.of}` : s.what, 'text'], [s.total, 'money'], [s.page_total, 'money'], [s.apart, 'money'], [[s.page ? `Page: ${s.page}.` : '', s.total == null && s.absent ? `${clean(s.absent)}.`.replace(/\.\.$/, '.') : '', s.note, s.on_page != null && s.total != null && Math.abs(s.on_page - s.total) >= 0.005 ? `The page shows today: AED ${s.on_page.toFixed(2)}.` : ''].filter(Boolean).join(' '), 'wrap']]);
+  for (const s of sheets) sA.push([[s.name, 'text'], [s.count != null ? `${s.what}: ${s.count} of ${s.of}` : s.what, 'text'], [s.total, 'money'], [s.page_total, 'money'], [s.apart, 'money'], [[s.page ? `Page: ${s.page}.` : '', s.total == null && s.absent ? `${clean(s.absent)}.`.replace(/\.\.$/, '.') : '', s.note, s.on_page != null && s.total != null && Math.abs(s.on_page - s.total) >= 0.005 ? `The page shows today: AED ${s.on_page.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.` : ''].filter(Boolean).join(' '), 'wrap']]);
   sA.blank().push([BOLD('Where each cost of the Income Statement is')]).push([BOLD('Line'), BOLD('On Costs'), BOLD('On Garage work'), BOLD('On Cars'), BOLD('Difference'), BOLD('On the statement')]);
   for (const t of pack.tie) sA.push([[d.lines.find((l) => l.key === t.key)?.label || t.key, 'text'], [t.costs, 'money'], [t.garage, 'money'], [r2(t.cars + t.sold), 'money'], [t.apart, 'money'], [t.statement, 'money']]);
 
@@ -156,7 +157,7 @@ export async function accountantFile(q, d) {
       for (const r of l) sv.row([r.name, r.bills, r.net, r.vat, r.gross, r.not_said || null, r.no_trn || null]);
       totals(sv, ['Total', null, sum(l, (r) => r.net), total, sum(l, (r) => r.gross), sum(l, (r) => r.not_said), sum(l, (r) => r.no_trn)]); sv.blank();
     }
-    for (const [k, v] of VAT_NOTES) sv.push([BOLD(k), [v, 'wrap']]);
+    for (const [k, v] of vatNotes()) sv.push([BOLD(k), [v, 'wrap']]);
   }
 
   const s10 = wb.sheet('Checks and what is missing', { widths: [36, 26, 90, 22] });

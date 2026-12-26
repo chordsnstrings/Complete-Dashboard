@@ -5001,7 +5001,7 @@ const costBook = mountCostMocks(app);
    Statement and Where the money is read its received money, as on production. */
 const unbooked = mountUnbookedMocks(app);
 const hotelBook = mountHotelInvoiceMocks(app, costBook.book);
-const companyMoney = mountCompanyMocks(app, costBook.book, { incomeOf: (m) => incomeNow({ from: m, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10) }) });
+const companyMoney = mountCompanyMocks(app, costBook.book, { hotelsOn: (...a) => hotelBook.packOn(...a), carsOf: (...a) => carBook.packOf(...a), incomeOf: (m) => incomeNow({ from: m, to: new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0, 12)).toISOString().slice(0, 10) }) });
 function incomeNow(query) {
   const today = dubaiDay(Date.now());
   const to = query.to || today;

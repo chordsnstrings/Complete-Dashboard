@@ -4346,7 +4346,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": true,
-  "notes": "api/accountant_file.js + api/month_close.js. Body is an .xlsx file. The monthly file for the accountant: the Income Statement, every cost with its VAT, garage work, supplier balances, what is missing. No driver's name is in it, and no text typed about a cost."
+  "notes": "api/accountant_file.js + api/month_close.js. Body is an .xlsx file. The monthly file for the accountant, or with ?for=tax for the tax adviser (one sheet more, VAT): what is not complete, the Income Statement, every cost with its VAT, garage work, supplier and hotel balances, hotel invoices, the cars' loss of value and lease and loan payments, cars sold, how far the bank is matched. No driver's name is in it, driver pay is one total, and no text typed about a cost and no words of a bank line are in it."
  },
  {
   "method": "GET",
@@ -13068,6 +13068,24 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/month_close.js. The checklist of a month, who asked to close it, what it stood at when it closed and what has changed since."
+ },
+ {
+  "method": "GET",
+  "path": "/api/costs/month/packs",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "REV",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/month_close.js + api/monthly_pack.js. What is in the monthly file for the accountant and the tax adviser: each sheet's total beside its page's, where each cost of the Income Statement is, and what is not complete. Totals only: no driver, no bill."
  },
  {
   "method": "POST",
