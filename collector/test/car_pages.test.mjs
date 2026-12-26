@@ -78,7 +78,7 @@ const D = await open(); const { page, go, words, press, has } = D;
 console.log('how a car is held');
 {
   const F = P('record-car');
-  await go('record-car'); check('the first line counts the cars with no file', /0 cars of 3 have a file/.test(await words()) && /3 cars still need one/.test(await words()), (await words()).slice(0, 500));
+  await go('record-car'); check('the first line counts the cars with no file', /0 of 3 cars have their ownership recorded/.test(await words()) && /3 cars still need it/.test(await words()), (await words()).slice(0, 500));
   await go('record-car?plate=T10001&do=holding'); check('the address opens the form on that car', await page.inputValue(`${F} ${box('plate')}`) === 'T10001', await words(F));
   await page.locator(F).getByRole('button', { name: 'Owned', exact: true }).click(); await page.fill(box('from_day'), Y0); await page.fill(box('owner'), 'Test Company LLC'); await page.fill(box('price'), '120000'); await page.fill(box('life_years'), '4'); await page.fill(box('resale'), '60000');
   await page.fill(box('no-proof'), 'Made up for a test'); await press(F, 'Ahsan'); await press(F, 'See what it will do');

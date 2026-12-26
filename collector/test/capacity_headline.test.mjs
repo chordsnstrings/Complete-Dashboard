@@ -183,7 +183,7 @@ check('…and NOT bookings-expected minus drivers-present',
   hrs.value !== `${Math.ceil(mixedUnits)} h`, `${hrs.value} vs the mixed-unit ${mixedUnits}`);
 /* 11 driver-hours at 10 hours each is 1.1 drivers: two people. */
 check('…and are translated into people, with the hours each stated',
-  /about 2 more drivers at 10\.?0? h each/.test(hrs.sub), hrs.sub);
+  /the hours of 2 drivers \(10 h each\)/.test(hrs.sub), hrs.sub);
 
 /* ── 2. nobody is told to move people who cannot exist ──────────────────── */
 check('with no spare hour the table says nobody can be moved',

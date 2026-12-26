@@ -33,7 +33,7 @@
 import { el, esc, note, tableFrom, foldRows, plural } from './ui.js';
 import { fmt } from './charts.js';
 import { qAll } from './data.js';
-import { post } from './access.js';
+import { post, who, toSignIn } from './access.js';
 
 /** The queue's one read, as both pages ask for it. A failure comes back as
     { _err } for drawReview to say in words — never a rejection that leaves
@@ -86,13 +86,14 @@ export function drawReview(host, w, again) {
         + `${r.yc_phone || r.yc_fleet_group ? `<br><span class="dim">${esc([r.yc_phone, r.yc_fleet_group && `group ${r.yc_fleet_group}`].filter(Boolean).join(' · '))}</span>` : ''}` },
       { label: 'Our driver', key: 'our_name', render: (r) => esc(r.our_name || `Driver record ${r.person_id}`) },
       { label: 'Why suggested', key: 'reason', render: (r) => `${r.tier === 'held' ? '<b>On hold</b>: ' : ''}${esc(whySuggested(r.reason))}` },
-      { label: 'Answer', key: 'person_id', cls: 'pd-ans', render: (r) => `<button type="button" class="btn sm" data-i="${at.get(r)}" data-d="confirm">Same driver</button> `
-        + `<button type="button" class="btn sm ghost" data-i="${at.get(r)}" data-d="refuse">Not this driver</button> <span class="cap" role="status"></span>` },
+      { label: 'Answer', key: 'person_id', cls: 'pd-ans', render: (r) => (!who.signedIn ? '<button type="button" class="btn sm" data-signin>Sign in to answer</button>' : `<button type="button" class="btn sm" data-i="${at.get(r)}" data-d="confirm">Same driver</button> `
+        + `<button type="button" class="btn sm ghost" data-i="${at.get(r)}" data-d="refuse">Not this driver</button> <span class="cap" role="status"></span>`) },
     ], { cards: true, cardLead: 'yc_name' });
     foldRows(box, tbl, { shown: 10, total: w.review.length, noun: 'suggestion', key: 'pd-review' });
     /* One listener on the box: a fold or a card layout moves the rows about,
        and a button wired by itself would be left behind. */
     box.addEventListener('click', async (e) => {
+      if (e.target.closest('button[data-signin]')) { toSignIn(); return; }
       const b = e.target.closest('button[data-d]');
       if (!b) return;
       const r = w.review[Number(b.dataset.i)];

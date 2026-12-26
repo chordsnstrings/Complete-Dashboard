@@ -321,15 +321,17 @@ function refused(root, status, debt) {
   w.append(el('h4', 'sub', 'By the month the range starts in'));
   const months = [...new Set(holes.map((h) => String(h.from).slice(0, 7)))].sort();
   const at = provs.map(([src]) => months.map((m) => holes.filter((h) => h.source === src && String(h.from).slice(0, 7) === m).length));
-  /* A whole multiple of four, because the axis has four steps: over a largest
-     count of one it read 0, 0, 1, 1. */
-  const top = 4 * Math.ceil(Math.max(1, ...at.flat()) / 4);
+  /* A whole multiple of THREE: the axis is four marks with three steps between
+     them (charts.js yTicks). A multiple of four put the marks at 0, 1.33, 2.67
+     and 4 and printed them as 0, 1, 3 and 4, so one refused request ended below
+     the line marked 1. */
+  const top = 3 * Math.ceil(Math.max(1, ...at.flat()) / 3);
   const gg = el('div', 'grid g3'); w.append(gg);
   provs.forEach(([src, n], i) => {
     const box = el('div'); gg.append(box);
     box.append(el('p', 'cap', `<b>${esc(sourceLabel(src))}</b> · ${fmt(n)}`));
     const c = el('div'); box.append(c);
-    barChart(c, months.map((m, j) => ({ m: `${MONTH_SHORT[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}`, n: at[i][j] })),
+    barChart(c, months.map((m, j) => ({ m: `${MONTH_SHORT[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`, n: at[i][j] })),
       { x: 'm', y: 'n', label: 'refused requests', color: sourceToken(src) || '--mk-fill', max: top });
   });
   const t = el('div'); p.body.append(t);

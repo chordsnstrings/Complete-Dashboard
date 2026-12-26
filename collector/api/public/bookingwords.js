@@ -44,7 +44,7 @@ const PAID = {
   digital: 'Digital wallet', cash: 'Cash', 'cash-driver': 'Cash', 'cash-supervisor': 'Cash to a supervisor',
   'pos-driver': 'Card machine', 'pos-supervisor': 'Card machine (supervisor)',
   'room-charge': 'Charged to the room', 'hotel-charge': 'Charged to the hotel', 'posted-for-salary': 'Set against salary',
-  'foc-complimentary': 'Complimentary', foc: 'Complimentary', complimentary: 'Complimentary',
+  'foc-complimentary': 'Free of charge', foc: 'Free of charge', complimentary: 'Free of charge',
   offline: 'Outside the Uber app', derivative: 'Uber adjustment', business: 'Company account',
 };
 export function paidBy(platform, code) {
@@ -53,7 +53,7 @@ export function paidBy(platform, code) {
   if (c === 'in_app' || c === 'cashless') return platform ? `In the ${sourceLabel(platform)} app` : 'In the app';
   return PAID[c] || plain(c);
 }
-export const isFree = (code) => PAID[String(code || '').trim().toLowerCase()] === 'Complimentary';
+export const isFree = (code) => PAID[String(code || '').trim().toLowerCase()] === 'Free of charge';
 
 /* The names are those of How riders paid (api/analytics_routes.js METHOD), so
    one way of paying has one name on every page.
@@ -69,9 +69,9 @@ export const PAY_LINES = [
   { key: 'company', label: 'Company account in the Bolt app', where: `${T.AR_PLATFORMS}, until it pays us` },
   { key: 'cash', label: 'Cash to the driver', where: `${T.CASH_DRIVERS}, until it is handed in` },
   { key: 'supervisor', label: 'Cash to a supervisor', where: T.CASH_OFFICE },
-  { key: 'machine', label: 'Card machine in the car', where: 'Cash at Bank, once the bank pays the card machine out' },
+  { key: 'machine', label: 'Card machine in the car', where: `${T.CARD_SETTLEMENTS}, until the card company pays us` },
   { key: 'hotel', label: 'Billed to a hotel or company', where: T.AR_HOTELS },
-  { key: 'salary', label: 'Taken from a salary', where: 'Taken from driver pay' },
+  { key: 'salary', label: 'Taken from a staff salary', where: T.AR_HOTELS },
   { key: 'free', label: 'Free of charge', where: 'Nobody pays: no fare' },
   { key: 'other', label: 'Other codes', where: 'To be confirmed: the platform does not explain the code' },
   { key: 'none', label: 'Payment not recorded', where: 'Not known: the booking says nothing about payment' },

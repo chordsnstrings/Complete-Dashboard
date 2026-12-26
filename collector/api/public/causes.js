@@ -137,7 +137,7 @@ export async function renderCauses(root) {
   const thenP = panel('Then and now: fewer drivers, or less work each?', null, 'causes-then');
   const webP = panel('Coming up in Dubai', 'Public events in the next three weeks, found by web search', 'causes-web');
   const evP = panel('What was on in Dubai', 'Holidays, seasons and events over the months of this record', 'causes-events');
-  const moreP = panel('The same changes, one channel at a time', 'Shut by default: the table at the top counts every channel together', 'causes-channels');
+  const moreP = panel('The same changes, one channel at a time', 'Press a line to see one channel. The table at the top counts them all together', 'causes-channels');
   root.append(brk.panel, trend.panel, g0, thenP.panel, webP.panel, evP.panel, moreP.panel);
   const bodies = [tilesHost, brk.body, trend.body, drvP.body, perP.body, thenP.body, webP.body, evP.body, moreP.body];
   bodies.forEach(loading);

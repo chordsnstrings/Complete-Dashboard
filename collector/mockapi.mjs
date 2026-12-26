@@ -348,7 +348,7 @@ const alertCoverage = (windowDays = 30) => {
 };
 
 app.get('/api/kpis', (req, r) => r.json({ trips: 2043, km: 23120, avg_km: 12.03, completion_pct: 89,
-  cancel_pct: 10.7, drivers: 56, drivers_seen: 58, vehicles: 52, vehicles_seen: 55,
+  cancel_pct: 11, drivers: 56, drivers_seen: 58, vehicles: 52, vehicles_seen: 55,
   revenue: 41188, live_vehicles: 48, fresh: 44,
   /* Liveness is measured on the FIX, so a fleet always has trackers listed
      that have stopped answering — the mock carries some, or a page that
@@ -4943,18 +4943,22 @@ const ALL_MIX_METHODS = [
   mixMethod('cash_supervisor', 'cash', 'Cash to a supervisor', 'The office has it already.', 'cash_office', 12, 12, 840, 150, ['hotel']),
   mixMethod('pos', 'card', 'Card machine in the car', 'Paid on the fleet’s own card machine; it goes to the bank.', 'bank', 190, 190, 21400, 1900, ['hotel']),
   mixMethod('on_account', 'on_account', 'Billed to a hotel or company', 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.', 'receivable', 84, 84, 9200, 1500, ['hotel']),
-  mixMethod('salary', 'salary', 'Taken from a salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.', 'receivable', 22, 22, 1900, 380, ['hotel']),
-  mixMethod('complimentary', 'complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.', 'nothing', 8, 0, null, 120, ['hotel'], 8),
+  mixMethod('salary', 'salary', 'Taken from a staff salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.', 'receivable', 22, 22, 1900, 380, ['hotel']),
+  mixMethod('complimentary', 'complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.', 'nothing', 10, 0, null, 120, ['hotel'], 10),
 ];
 const MIX_CLASSES = [['card', 'Card', 'Charged to the rider’s card.'], ['wallet', 'Phone wallet or in the app', 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.'],
   ['off_platform', 'Paid outside the Uber app', 'Uber collected the fare outside its app and pays it out like any other fare.'], ['cash', 'Cash', 'The driver was handed money and is holding it until it is banked.'],
   ['on_account', 'Billed to a hotel or company', 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.'],
-  ['salary', 'Taken from a salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.'], ['complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.']];
+  ['salary', 'Taken from a staff salary', 'Taken from an employee’s salary. Owed until the payroll pays it over.'], ['complimentary', 'Free of charge', 'Given free on purpose. No fare is charged.']];
 /* ?platform=hotel answers the ways of paying a hotel booking has. */
 const HOTEL_METHODS = ['cash_driver', 'cash_supervisor', 'pos', 'on_account', 'salary', 'complimentary'];
 app.get('/api/settlement/mix', (req, r) => { const MIX_METHODS = req.query.platform === 'hotel' ? ALL_MIX_METHODS.filter((m) => HOTEL_METHODS.includes(m.method)) : ALL_MIX_METHODS;
   r.json({
-  total_trips: 2140, unlabelled_trips: 96, unlabelled_platforms: ['bolt'],
+  /* A hotel booking with no way of paying on it: the rest of the 1,253 the
+     hotel summary counts, so the page's headline and its table can be set
+     against each other. */
+  ...(req.query.platform === 'hotel' ? (() => { const n = MIX_METHODS.reduce((a, m) => a + m.trips, 0); return { total_trips: 1253, unlabelled_trips: 1253 - n, unlabelled_platforms: ['hotel'] }; })()
+    : { total_trips: 2140, unlabelled_trips: 96, unlabelled_platforms: ['bolt'] }),
   pos_driver: { trips: 190, priced_trips: 190, revenue: 21400 },
   pos_card: { on_cash: 1200, from: '2026-08-01', to: '2026-11-21', absent: null },
   cash_in_hand: { trips: 400, unvalued: 12, cash: 30800, card: 1200, card_from: '2026-08-01', card_to: '2026-11-21', absent: null, value: 29600,
@@ -5172,7 +5176,7 @@ app.get('/api/corporate/property', (req, res) => {
     payments: [{ label: 'cash-driver', settlement_class: 'cash', label_class: 'Cash', n: 220, revenue: 23000 },
       { label: 'room-charge', settlement_class: 'on_account', label_class: 'Billed to a hotel or company', n: 166, revenue: 19200 },
       { label: 'pos-driver', settlement_class: 'card', label_class: 'Card', n: 190, revenue: 21400 },
-      { label: 'posted-for-salary', settlement_class: 'salary', label_class: 'Taken from a salary', n: 120, revenue: 12960 }],
+      { label: 'posted-for-salary', settlement_class: 'salary', label_class: 'Taken from a staff salary', n: 120, revenue: 12960 }],
     guests: Array.from({ length: 18 }, (_, i) => ({ guest_id: `guest-${1000 + i}`, bookings: 9 - (i % 8),
       revenue: (9 - (i % 8)) * 112, room_no: String(1200 + i), first_at: dayISO(60 - i), last_at: dayISO(i) })),
     /* 40 of a property's 478 passengers were listed with nothing saying so. */
@@ -5202,7 +5206,7 @@ app.get('/api/corporate/guests', (_, r) => r.json({
 }));
 app.get('/api/corporate/leakage', (req, r) => {
   const kinds = [
-    { kind: 'complimentary', label: 'Complimentary rides (given free)', why: 'Given free on purpose. Nothing was charged; the fare shown is what the ride would have cost.', n: 10 },
+    { kind: 'complimentary', label: 'Rides free of charge', why: 'Given free on purpose. Nothing was charged; the fare shown is what the ride would have cost.', n: 10 },
     { kind: 'overrun', label: 'Ran past the booked hours', why: 'An hourly charter that ran over its booked hours.', n: 7 },
     { kind: 'unpriced', label: 'Unpriced bookings (no fare at all)', why: 'The booking has no fare. Either it was never billed or the price never reached FleetMirror.', n: 3 },
     { kind: 'zero_priced', label: 'Zero-fare bookings (AED 0.00, not marked free)', why: 'The fare is AED 0.00 and the ride is not marked as free. Ask the hotel desk why.', n: 3 },
@@ -8513,8 +8517,10 @@ app.get('/api/settings', (_, r) => r.json([
   { key: 'UBER_WEB_COOKIE', group: 'Uber', label: 'Supplier portal cookie', hint: 'Paste from a logged-in supplier.uber.com session',
     secret: true, source: 'unset', configured: false, value: '', updated_at: null,
     seen_by: [{ component: 'collector', source: 'environment', observed_at: new Date().toISOString() }] },
-  // And one genuinely missing everywhere, so the two render differently.
+  // And one missing everywhere, so the two render differently. Optional, as on
+  // the real server (src/settings.js MAY_BE_EMPTY).
   { key: 'YANGO_COOKIE', group: 'Yango', label: 'Yandex session cookie', hint: 'Used only for the weekly per-driver summary (online hours); trips, drivers, cars and payments come from the API key. Yandex\u2019s edge refuses this server\u2019s address before it reads the session, so re-pasting cannot help until that changes. The console is asked once a day.',
+    optional: 'only the weekly driver summary needs it, and Yango refuses this server\u2019s address, so a new cookie does not help today',
     secret: true, source: 'unset', configured: false, value: '', updated_at: null, seen_by: [] },
   { key: 'CABMAN_PASS', group: 'CABMAN', label: 'Password', hint: null,
     secret: true, source: 'environment', configured: true, value: '••••••••7f2a', updated_at: null },

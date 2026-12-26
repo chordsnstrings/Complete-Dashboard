@@ -268,7 +268,7 @@ if (want('vehicle-overview')) {
     const chanTxt = await txtOf(page, '[data-panel="veh-chan"]'); const paidTxt = await txtOf(page, '[data-panel="veh-paid"]');
     const ch = await bars(page, 'veh-chan');
     check('the tracker\'s 263 journeys are named in words, never a platform, a kind or a payment', !/\bunknown\b|263/i.test(paidTxt) && /263 journeys the tracker filed are not bookings/.test(chanTxt) && !ch.some((b) => /FMS/i.test(b.k)), JSON.stringify([ch.map((b) => b.k), chanTxt.slice(0, 200)]));
-    check('the hotel\'s codes are plain names, with the money beside the share', /Drop-off/.test(chanTxt) && /Pick-up and drop-off/.test(chanTxt) && /Card machine/.test(paidTxt) && /Charged to the room/.test(paidTxt) && /Complimentary/.test(paidTxt)
+    check('the hotel\'s codes are plain names, with the money beside the share', /Drop-off/.test(chanTxt) && /Pick-up and drop-off/.test(chanTxt) && /Card machine/.test(paidTxt) && /Charged to the room/.test(paidTxt) && /Free of charge/.test(paidTxt)
       && !/drop_off|pick_and_drop|pos-driver|room-charge|foc-/.test(chanTxt + paidTxt) && paidTxt.includes(aedOf(700)), paidTxt.slice(0, 300));
     const pp = await bars(page, 'veh-persons'); const ppTxt = await txtOf(page, '[data-panel="veh-persons"]');
     check('a rate over 57 km is never drawn; the people under the floor are counted in words', !pp.some((b) => b.k === 'Short Distance Driver')

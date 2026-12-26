@@ -284,7 +284,7 @@ const checkTable = (rows, id) => tableFrom(rows, [
 function readAs(ver) {
   const h = ver.horizons || {};
   const t = tableFrom([
-    { k: 'Trips', v: 'Every trip Uber lists for the month is a row in ours. The rest of the row is not checked.' },
+    { k: 'Trips', v: 'Whether each trip Uber lists for the month is also in our data. The fare, times and car of the trip are not checked.' },
     { k: 'Money', v: h.money?.from_day ? `Held from ${dateStr(h.money.from_day)}. Uber serves about 192 days, so nothing earlier can be fetched.` : 'No Uber money is on record.' },
     { k: 'Ratings', v: h.rating?.from_day ? `Held from ${dateStr(h.rating.from_day)}, the day we first asked. Uber keeps no history of them.` : 'No rating is on record yet. Uber keeps no history of them.' },
   ], [{ label: 'What the check covers', key: 'k' }, { label: 'How far', key: 'v', render: (r) => `<span class="wrap">${esc(r.v)}</span>` }], { compact: true });

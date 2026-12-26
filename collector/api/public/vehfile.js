@@ -66,7 +66,7 @@ export function revenueByDay(host, d) {
 const STATE = { recorded: 'In the cost book', waiting: 'Waits for a second person', due: 'Due, not recorded', fell_due: 'Fell due', to_come: 'To come' };
 /** How it is held, the price and what it lost, and its contracts. */
 export function ownershipPanel(host, f, redraw) {
-  const P = panel('Ownership and finance', 'How the car is held, what it cost and what is paid for it', 'veh-owner'); host.append(P.panel);
+  const P = panel('Ownership and finance', 'Whose the car is, what it cost and what is paid for it', 'veh-owner'); host.append(P.panel);
   if (f?._err) { P.body.append(note(`The car\u2019s file could not be read: ${f._err.message}`, 'warn')); return; }
   if (!f.known) { P.body.append(note('This plate is not on our list of cars, so it has no file.', 'warn')); return; }
   const forms = el('div'); const bar = el('div', 'depactions'); let from = null;
@@ -98,7 +98,7 @@ export function ownershipPanel(host, f, redraw) {
     foldRows(P.body, t, { shown: 6, total: c.instalments.length, noun: 'payment', key: `veh-pay-${c.id}` });
   }
   if (!f.end) {
-    if (mayHold()) { act(n ? 'Change how it is held' : 'Record how it is held', (h, o) => holdingForm(h, { ...o, title: `How ${f.plate} is held` })); act('Add a lease or a loan', (h, o) => contractForm(h, { ...o, title: `A contract for ${f.plate}`, start: { kind: { leased: 'lease', financed: 'loan' }[n?.held_as] || null } })); }
+    if (mayHold()) { act(n ? 'Change the ownership' : 'Record the ownership', (h, o) => holdingForm(h, { ...o, title: `Ownership of ${f.plate}` })); act('Add a lease or a loan', (h, o) => contractForm(h, { ...o, title: `A contract for ${f.plate}`, start: { kind: { leased: 'lease', financed: 'loan' }[n?.held_as] || null } })); }
     if (mayPaper()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
     if (mayHold()) act('It was sold or left us', (h, o) => endForm(h, { ...o, title: `${f.plate} left us` }));
   }
@@ -106,7 +106,7 @@ export function ownershipPanel(host, f, redraw) {
     act('Correct how it left', (h, o) => endForm(h, { ...o, was: f.end, title: `Correct: ${f.plate} left us` }));
     act('It did not leave us', (h, o) => undoForm(h, { ...o, title: `Take back: ${f.end.label.toLowerCase()} on ${dayY(f.end.on)}`, what: 'end', id: f.end.id }));
   }
-  if (n && mayHold()) { const b = el('button', 'btn', 'Take back how it is held'); b.type = 'button'; bar.append(b); b.onclick = () => { forms.innerHTML = ''; undoForm(forms, { title: `Take back: ${n.name.toLowerCase()} since ${dayY(n.from)}`, what: 'holding', id: n.id, done: redraw, cancel: () => { forms.innerHTML = ''; } }); }; }
+  if (n && mayHold()) { const b = el('button', 'btn', 'Take back the ownership'); b.type = 'button'; bar.append(b); b.onclick = () => { forms.innerHTML = ''; undoForm(forms, { title: `Take back: ${n.name.toLowerCase()} since ${dayY(n.from)}`, what: 'holding', id: n.id, done: redraw, cancel: () => { forms.innerHTML = ''; } }); }; }
   if (bar.children.length) P.body.append(bar, forms);
 }
 

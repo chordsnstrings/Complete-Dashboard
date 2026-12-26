@@ -10,7 +10,7 @@ import { whoField, input, select, choice, digits, today, addDays } from './garag
 import { read, recorder, asked, aed, monthName, lastDay, spanWords, sendCost, sendFile, cap1, mustRead, whoName, plainDays, checkLine, checksList, heading, reasonForm, mayRecordCost, mayApprove } from './cost_ui.js';
 import { approveForm } from './recordcost.js';
 
-const STATUS = { ok: 'counts', waiting: 'waits for a second person', refused: 'refused, counts in nothing', withdrawn: 'taken out, counts in nothing' };
+const STATUS = { ok: 'counts', waiting: 'waits for a second person', refused: 'refused, in no total', withdrawn: 'taken out, in no total' };
 
 function statementTable(rows, redraw) {
   const t = tableFrom(rows, [
@@ -108,8 +108,8 @@ export async function renderSalikStatement(root) {
   tilesHost.innerHTML = '';
   glance(tilesHost, [
     { key: 's-month', label: `Salik paid, ${monthName(month)}`, value: line.value == null ? null : aed(-line.value), na: line.value == null ? cap1(line.state_text) : null, sub: line.value == null ? null : line.state_text },
-    { key: 's-wait', label: 'Waiting for a second person', value: wait.length, sub: wait.length ? 'counted in nothing until then' : 'nothing waits' },
-    { key: 's-acc', label: 'Salik accounts a fleet', value: form.settings.salik_accounts?.value ?? null, na: form.settings.salik_accounts ? null : 'not set', sub: 'a starting value' },
+    { key: 's-wait', label: 'Waiting for a second person', value: wait.length, sub: wait.length ? 'not in any total until approved' : 'nothing waits' },
+    { key: 's-acc', label: 'Salik accounts for each fleet', value: form.settings.salik_accounts?.value ?? null, na: form.settings.salik_accounts ? null : 'not set', sub: form.settings.salik_accounts?.set_by === 'starting value' ? 'assumed until somebody sets it' : null },
   ]);
   if (mayRecordCost()) { const p = panel('Load a statement', 'You confirm the columns, then the total. Nothing is kept until the last step.', 'salik-load'); root.append(p.panel); p.body.append(mustRead('This page has not read a real Salik file yet. Check the first one line by line against the statement.')); loader(p.body, form, { redraw }); }
   const l = panel('Loaded in the last twelve months', null, 'salik-list'); root.append(l.panel);

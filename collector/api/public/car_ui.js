@@ -62,7 +62,7 @@ const said = (box, o) => box.append(heading('What saving this will do'), mustRea
 /** How the car is held, since when, and what it cost. */
 export function holdingForm(host, o) {
   const f = shell(host, o.title); const p = plateBox(f, o);
-  const held = choice(f, 'How the car is held', o.held, { key: 'held_as', value: o.start?.held_as || null, onPick: () => sync() });
+  const held = choice(f, 'Ownership', o.held, { key: 'held_as', value: o.start?.held_as || null, onPick: () => sync() });
   const from = input(f, 'The day we got it', { type: 'date', max: today(), key: 'from_day', value: o.start?.from || '' });
   const owner = input(f, 'Whose name is on the registration card', { key: 'owner', value: o.start?.owner || '' });
   const price = input(f, 'Price without VAT (AED)', { mode: 'decimal', key: 'price', value: o.start?.price ?? '' });

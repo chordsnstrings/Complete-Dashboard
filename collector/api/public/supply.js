@@ -61,7 +61,7 @@ const bandOf = (r) => (r === 0 ? 0 : 1 + BANDS.findIndex(([top]) => r < top));
 function balanceGrid(host, cells) {
   const by = new Map(cells.map((c) => [`${c.dow}|${c.h}`, c]));
   if (!cells.some((c) => c.jobs_per_online_h != null && c.online_h >= 1)) {
-    return empty(host, 'No hour of the week has an online hour on a typical day in this window.');
+    return empty(host, 'No hour of the week has an online hour on a typical day in these dates.');
   }
   const wrap = el('div', 'sup-grid');
   const head = el('div', 'sup-row sup-head');
@@ -120,7 +120,7 @@ export async function renderSupply(root) {
     'The stronger the shade, the more bookings an online hour brought.', 'supply-grid');
   root.append(gridP.panel);
   const weekP = panel('Online hours and hours on a trip, by hour of day', 'The space above the line is idle time.', 'supply-week');
-  const buyP = panel('Bookings per 100 online hours, by hour of day', 'Each hour against the average of the whole window.', 'supply-buys');
+  const buyP = panel('Bookings per 100 online hours, by hour of day', 'Each hour against the average of all these dates.', 'supply-buys');
   const g = el('div', 'grid g2'); g.append(weekP.panel, buyP.panel); root.append(g);
   const areaP = panel('Where drivers wait after a drop-off',
     /* The wait follows the chips like everything else; "all platforms" was
@@ -184,14 +184,14 @@ export async function renderSupply(root) {
         + 'The jobs on the other pages are real; the online hours they would be divided by were '
         + 'never recorded.')
     : why?.reason === 'not-yet'
-      ? 'This window is in the future, so there is nothing collected for it yet — not a gap in '
+      ? 'These dates are in the future, so there is nothing collected for it yet — not a gap in '
         + 'the record, just days that have not happened.'
       : why?.reason === 'no-span'
-        ? 'Availability events were recorded in this window but none of them close a shift — a '
+        ? 'Availability events were recorded in these dates but none of them close a shift — a '
           + 'driver who went online and has not gone offline, or a single event with nothing to '
           + 'pair it with. There is no online-hours figure to divide the bookings by, and widening '
           + 'the range is what usually resolves it.'
-        : 'Driver availability has not been collected for this window. Uber serves the last 31 '
+        : 'Driver availability has not been collected for these dates. Uber serves the last 31 '
           + 'days and nothing older, so this page fills in from the day collection '
           + 'started and cannot reach further back.';
   if (!bal.covered) vHost.append(note(uncoveredWhy, 'warn'));
@@ -211,9 +211,10 @@ export async function renderSupply(root) {
      operator to cut his peak is the wrong instruction. */
   const { best, worst } = hourEnds(bal.cells);
   if (best && worst && best !== worst) {
-    gridP.body.append(el('p', 'cap', esc(`Best: ${DOW[best.dow]} ${hh(best.h)}, ${Number(best.jobs_per_online_h).toFixed(2)} bookings per online hour. `
+    const ends = el('p', 'cap', esc(`Best, of hours with 3 or more online hours on a typical day: ${DOW[best.dow]} ${hh(best.h)}, ${Number(best.jobs_per_online_h).toFixed(2)} bookings per online hour. `
       + `Weakest: ${DOW[worst.dow]} ${hh(worst.h)}, ${Number(worst.jobs_per_online_h).toFixed(2)}. `
-      + 'Hours with fewer than three online hours on a typical day are not ranked. Click an hour to see who worked it.')));
+      + 'Click an hour to see who worked it.'));
+    ends.dataset.fx = 'keep'; gridP.body.append(ends);
   }
   supplyBlocks({ bal, areas, tilesHost, weekP, buyP });
 
@@ -318,10 +319,10 @@ function supplyBlocks({ bal, areas, tilesHost, weekP, buyP }) {
   gapBars(buyP.body, byHour.map((r) => ({ ...r, per100: r.per100 == null ? null : +r.per100.toFixed(1), mean, gone: r.per100 == null })),
     { x: 'x', y: 'per100', label: 'bookings per 100 online hours', color: '--ink', gapKey: 'gone',
       gapLabel: 'fewer than one online hour, so no rate', bucketNoun: 'hours', inProgress: false,
-      secondary: mean != null ? 'mean' : null, secondaryLabel: 'average of the window', secondaryLine: mean != null ? { color: '--grey', label: 'average' } : null,
+      secondary: mean != null ? 'mean' : null, secondaryLabel: 'average of these dates', secondaryLine: mean != null ? { color: '--grey', label: 'average' } : null,
       valueFmt: (v) => fmt(v, 1) });
   if (mean != null) {
-    buyP.body.insertAdjacentHTML('beforeend', legendHtml([['lg-ink', 'bookings per 100 online hours'], ['lg-grey', `average of the window, ${fmt(mean, 1)}`]]));
+    buyP.body.insertAdjacentHTML('beforeend', legendHtml([['lg-ink', 'bookings per 100 online hours'], ['lg-grey', `average of these dates, ${fmt(mean, 1)}`]]));
   }
 }
 function supplyAbsence(root, bal, areas) {
@@ -337,6 +338,6 @@ function supplyAbsence(root, bal, areas) {
       why: 'No platform says whether a trip was offered and refused.' },
     { label: 'Waits with no area', fig: unnamed ? `${fmt(+unnamed.waiting_h, 1)} h` : (areas.areas || []).length ? 'None' : null, none: 'No wait to count',
       why: unnamed ? `${countOf(unnamed.waits, 'wait')}. The drop-off address names no area. Counted in the table.`
-        : (areas.areas || []).length ? 'Every wait counted in this window has an area.' : NO_WAITS(areas) },
+        : (areas.areas || []).length ? 'Every wait counted in these dates has an area.' : NO_WAITS(areas) },
   ]);
 }

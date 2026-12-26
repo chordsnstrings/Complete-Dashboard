@@ -54,7 +54,7 @@ export async function renderAdvances(root) {
   pageTiles(b, [
     { label: 'Drivers with an advance', value: fmt(s.recorded), hero: true, sub: some ? countOf(s.entries, 'entry', 'entries') : 'nothing recorded yet' },
     { label: T.CASH_DRIVERS, value: heldText(d.cash), to: href('settlement', 'cash'), who: false, sub: `${countOf(d.cash.holders, 'driver')}, last 30 days or since a count` },
-    d.limit ? { label: 'Advance limit', value: `${d.limit.pct}%`, to: href('policy'), who: false, sub: `since ${dateStr(d.limit.effective_from)}, set by ${d.limit.set_by}` }
+    d.limit ? { label: 'Advance limit', value: `${d.limit.pct}%`, to: href('policy'), who: false, sub: `since ${dateStr(d.limit.effective_from)}, recorded by ${d.limit.set_by}` }
       : { label: 'Advance limit', value: 'Not set', to: href('policy'), who: false, sub: PROPOSED },
     d.limit ? { label: 'Drivers over the limit', value: fmt(s.over), sub: `of ${fmt(s.measured)} that can be checked` }
       : { label: 'Drivers over the limit', na: 'no limit is set, so nobody is over one' },

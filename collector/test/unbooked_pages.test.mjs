@@ -114,7 +114,7 @@ check('nothing threw', !v.errs.length, v.errs); await v.ctx.close();
 
 console.log('\n§3 the money');
 v = await open('recovered-trip/411', { until: '[data-panel="rt-form"]' }); t = await v.text();
-check('the form opens on the case in its address, with what is still to come', /still to come for December|still to come for/.test(t) && (await v.page.$eval('[data-panel="rt-form"] input[inputmode="decimal"]', (i) => i.value)) === '55.00', t.slice(0, 200));
+check('the form opens on the case in its address, with what is still to come', /still has to hand in AED 55\.00 for the trip of/.test(t) && (await v.page.$eval('[data-panel="rt-form"] input[inputmode="decimal"]', (i) => i.value)) === '55.00', t.slice(0, 200));
 const btns = '[data-panel="rt-form"] .depactions .btn'; const state = async () => v.page.$eval(`${btns}.primary`, (b) => b.disabled);
 check('Save is off until it is checked', await state());
 check('a Save that cannot be pressed looks like it, beside the word every form uses', await v.page.$eval(`${btns}.primary`, (b) => Number(getComputedStyle(b).opacity) < 0.6) && (await v.page.$eval(`${btns}:not(.primary)`, (b) => b.textContent)) === 'Preview');
@@ -132,7 +132,8 @@ check('nothing threw', !v.errs.length, v.errs); await v.ctx.close();
 console.log('\n§4 the month');
 v = await open('money-recovered', { until: '[data-panel="mr-watched"]' }); t = await v.text(); const m = await api('/api/unbooked/month');
 const lines = await v.page.$$eval('[data-panel="mr-where"] .stmt tr', (r) => r.map((x) => Number((x.children[1]?.innerText || '').replace('−', '-').replace(/[^\d.-]/g, ''))));
-check('found, less set aside, is the cases opened', lines[0] + lines[1] === lines[2], lines); check('and the cases, less every ending, are those still open', lines[2] + lines[3] + lines[4] + lines[5] === lines[6] && lines[6] === m.journeys.open, lines);
+/* Set aside and matched-to-a-booking are two lines since 2026-12-26. */
+check('found, less set aside, less matched, is the cases opened', lines[0] + lines[1] + lines[2] === lines[3] && lines[1] === -m.journeys.set_aside, lines); check('and the cases, less every ending, are those still open', lines[3] + lines[4] + lines[5] + lines[6] === lines[7] && lines[7] === m.journeys.open, lines);
 check('the first line is received of agreed', t.includes(`${aed(m.money.received)} recovered of ${aed(m.money.agreed)} agreed`), t.slice(0, 200));
 const all = (await api('/api/unbooked/cases?show=agreed')).rows; const free = all.filter((x) => !x.choose_one && x.started_at.slice(0, 7) === m.month);
 check('a trip that also has a booking is in no total here', m.money.agreed === free.reduce((a, x) => a + x.agreed, 0) && m.money.waiting_for_a_choice.trips === 1, m.money); check('and the page says it is left out', /left out until somebody chooses/.test(t));

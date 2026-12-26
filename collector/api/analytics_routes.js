@@ -256,7 +256,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
      (public/bookingwords.js PAY_LINES), so one way of paying has one name. */
   const LABEL = {
     cash: 'Cash', card: 'Card', wallet: 'Phone wallet or in the app', on_account: 'Billed to a hotel or company',
-    salary: 'Taken from a salary', complimentary: 'Free of charge',
+    salary: 'Taken from a staff salary', complimentary: 'Free of charge',
     off_platform: 'Paid outside the Uber app', adjustment: 'Uber adjustment (split fare or credit)', other: 'Other',
   };
   const MEANING = {
@@ -925,9 +925,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       // The single most important field in this response.
       id_is_per_booking: idIsPerBooking,
       caveat: idIsPerBooking
-        ? `This channel issues a new passenger record per booking — ${all.guests} ids across `
-          + `${all.bookings} bookings, none of them repeated. Repeat travel cannot be measured from it, `
-          + 'and a repeat rate of 0% here is a fact about the identifier, not about the customers.'
+        ? 'Each booking gets a new passenger number, so we cannot tell when a guest comes back.'
         : null,
       rooms: byRoom.map((r) => ({ ...r, revenue: round(r.revenue, 2) })),
       repeat_rooms: roomTot?.repeat_rooms || 0,
@@ -1030,7 +1028,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
      on purpose), an unpriced booking (no fare at all) and a zero-fare booking
      (a fare of AED 0.00 that nobody marked as free). */
   const LEAK_LABEL = {
-    complimentary: 'Complimentary rides (given free)', overrun: 'Ran past the booked hours',
+    complimentary: 'Rides free of charge', overrun: 'Ran past the booked hours',
     unpriced: 'Unpriced bookings (no fare at all)', zero_priced: 'Zero-fare bookings (AED 0.00, not marked free)',
     unauthorized: 'Charged without an approval',
     deadhead_exceeds_fare: 'Longer drive to the pickup than the ride itself',

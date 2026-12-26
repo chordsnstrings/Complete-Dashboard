@@ -136,9 +136,9 @@ console.log('\n1 · yesterday at 1280, Arkiv light');
   check('…four lags and the days of the window', x.impactRows === 4 && x.dayRows === 28, `${x.impactRows}/${x.dayRows}`);
   check('the origins, named, with the unknown counted apart', x.origins >= 5 && /have no origin/.test(x.originsText), x.originsText.slice(0, 120));
   check('the platforms, with the address rule printed', /Airport Rd/.test(x.platforms) && /uber/i.test(x.platforms));
-  check('† names coverage, passengers, today’s estimates and the address rule', x.absence.length === 4
+  check('† names coverage, passengers, the final landings and the address rule', x.absence.length === 4
     && x.absence.some((a) => /did not see/i.test(a)) && x.absence.some((a) => /passengers/i.test(a))
-    && x.absence.some((a) => /today/i.test(a)) && x.absence.some((a) => /airport trips/i.test(a)), J(x.absence));
+    && x.absence.some((a) => /final landings/i.test(a)) && x.absence.some((a) => /airport trips/i.test(a)), J(x.absence));
   check('no horizontal overflow at 1280', x.overflow <= 0, String(x.overflow));
   check('nothing thrown, nothing failed to load', !o.errs.length && !/Could not load/.test(x.view), o.errs.join(' | '));
   await o.page.screenshot({ path: `${process.env.SHOT_DIR || '/tmp'}/airport-1280-light.png`, fullPage: true }).catch(() => {});
@@ -277,10 +277,10 @@ console.log('\n7 · the answer first, one day one count, the money and the wait'
 {
   const o = await open(`airport/${dubaiToday}`);
   const x = await o.page.evaluate(READ);
-  check('the first line answers the page: pickups, their share, and the landings', /airport pickups?, [\d.]+% of [\d,]+ bookings, against about [\d,]+ landings at DXB/.test(x.claim), x.claim);
+  check('the first line answers the page: pickups, their share, and the landings', /airport pickups?, [\d.]+% of [\d,]+ bookings, against (about )?[\d,]+ landings at DXB/.test(x.claim), x.claim);
   check('…and what it means is on the face, not under ⓘ', x.meaningShown && x.meaning.length > 30, x.meaning);
-  const tile = (x.glance.find((g) => /landings at/i.test(g)) || '').match(/([\d,]+) \(est\.\)/)?.[1];
-  check('today’s row prints the estimate the tile prints, never a dash', !!tile && x.firstDay.includes(`${tile} (est.)`), `${tile} | ${x.firstDay}`);
+  const tile = (x.glance.find((g) => /landings at/i.test(g)) || '').match(/([\d,]+) \(est\.\)|\(seen\)\D*([\d,]+)/)?.slice(1).find(Boolean);
+  check('today’s row prints the figure the tile prints, never a dash: "so far" before any hour is estimated', !!tile && (x.firstDay.includes(`${tile} (est.)`) || x.firstDay.includes(`${tile} (so far)`)), `${tile} | ${x.firstDay}`);
   check('a day whose list looks incomplete is marked with the reason, and named as left out',
     x.marks.some((m) => /^incomplete\|/.test(m) && /usual day/.test(m) && /left out of the comparison/.test(m)) && /Landings incomplete:/.test(x.daysText), J(x.marks));
   check('the days carry a total row and the pickups’ Gross Revenue', /28 days/.test(x.dayFoot) && /complete days/.test(x.dayFoot) && /AED/.test(x.dayFoot), x.dayFoot);

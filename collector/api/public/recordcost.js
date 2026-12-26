@@ -19,7 +19,7 @@ import { read, recorder, asked, aed, monthName, lastDay, spanWords, sendCost, pr
 const BELONGS = { car: 'A car', person: 'A driver', fleet: 'A fleet', office: 'The office' };
 const BEARER = { company: 'The company', driver: 'The driver', insurer: 'An insurer', customer: 'A customer', warranty: 'A warranty' };
 const GROUPS = [['office', 'Office'], ['vehicle', 'Cars'], ['employment', 'Drivers'], ['fees', 'Bank'], ['car_sales', 'Sale of a car']];
-const STATE = { counts: 'counts', waiting: 'waits for a second person', 'turned down': 'turned down, counts in nothing', undone: 'undone', 'undoes another': 'undoes another' };
+const STATE = { counts: 'counts', waiting: 'waits for a second person', 'turned down': 'turned down, in no total', undone: 'undone', 'undoes another': 'undoes another' };
 
 function costForm(host, d, { start, done }) {
   const f = el('div', 'depform g-form g-grid'); host.append(f);
@@ -200,9 +200,9 @@ export async function renderRecordCost(root) {
   const sum = live.reduce((a, e) => a + e.gross, 0);
   glance(tilesHost, [
     { key: 'c-in', label: `Bills in ${monthName(month)}`, value: live.filter((e) => e.state === 'counts').length, sub: live.length ? `${aed(sum)} with VAT, the whole of each bill` : 'nothing is recorded yet' },
-    { key: 'c-wait', label: 'Waiting for a second person', value: waits.length, sub: waits.length ? 'counted in nothing until then' : 'nothing waits' },
-    { key: 'c-decide', label: 'Drivers\u2019 parts to decide', value: book.to_decide, sub: book.to_decide ? 'the company pays until then' : 'nothing to decide' },
-    { key: 'c-limit', label: 'Second person above', value: d.settings.second_person_above ? aed(d.settings.second_person_above.value) : null, na: d.settings.second_person_above ? null : 'no limit is set', sub: d.settings.second_person_above ? `since ${dayStr(d.settings.second_person_above.since)}` : null },
+    { key: 'c-wait', label: 'Waiting for a second person', value: waits.length, sub: waits.length ? 'not in any total until approved' : 'nothing waits' },
+    { key: 'c-decide', label: 'Costs a driver may have to pay', value: book.to_decide, sub: book.to_decide ? 'the company pays until then' : 'nothing to decide' },
+    { key: 'c-limit', label: 'Approval needed above', value: d.settings.second_person_above ? aed(d.settings.second_person_above.value) : null, na: d.settings.second_person_above ? null : 'no limit is set', sub: d.settings.second_person_above ? `since ${dayStr(d.settings.second_person_above.since)}` : null },
   ]);
   if (mayRecordCost()) {
     const p = panel('The cost', 'Nothing is saved until you have seen what it will do.', 'record-cost'); root.append(p.panel);
@@ -211,7 +211,7 @@ export async function renderRecordCost(root) {
     costForm(p.body, d, { start: { type: A.get('type'), fleet: A.get('f'), plate: A.get('plate'), month: m1, last: m1 ? lastDay(month) : null, supplier: A.get('supplier'), overhead: A.get('line') }, done: redraw });
     if (A.get('line') && A.get('name')) p.body.prepend(note(`This is the bill for “${A.get('name')}”, ${monthName(month)}. Saving it answers that line.`));
   } else root.append(note('You can read the costs. Recording one needs another permission.'));
-  const w = panel('Waiting for a second person', 'Counted in nothing until somebody else approves it.', 'cost-waiting'); root.append(w.panel);
+  const w = panel('Waiting for a second person', 'In no total until somebody else approves it.', 'cost-waiting'); root.append(w.panel);
   if (waits.length) w.body.append(costTable(waits, redraw)); else w.body.append(note('Nothing waits.', 'ok'));
   const l = panel(`Recorded in ${monthName(month)}`, null, 'cost-list'); root.append(l.panel);
   const pick = el('div', 'depform g-form'); const mi = input(pick, 'Month', { type: 'month', value: month.slice(0, 7), max: now.slice(0, 7), key: 'list-month' }); l.body.append(pick);
@@ -228,5 +228,5 @@ export async function renderRecordCost(root) {
     s.body.append(t);
   }
   pageFoot({ basis: 'Costs are typed by people, once. Charging and card fees are collected by the app, garage work is on the garage visit.',
-    colophon: [monthName(month), countOf(book.entries.length, 'entry', 'entries'), 'Dubai time'] }, root);
+    colophon: [monthName(month), countOf(rest.length, 'entry', 'entries'), waits.length ? `${waits.length} waiting for approval` : null, 'Dubai time'].filter(Boolean) }, root);
 }

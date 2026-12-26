@@ -2132,7 +2132,7 @@ async function corporate(deck, ctx) {
     tile('Gross Revenue per km', sum.revenue_per_km ? money(n(sum.revenue_per_km)) : null, sum.priced ? 'no booking here has a fare and a distance' : 'no booking here has a fare'),
     tile('Empty km to pickup', sum.deadhead_km == null ? null : `${fmt(sum.deadhead_km)} km`, 'no booking here says where the driver set off',
       sum.deadhead_ratio_pct != null ? `unpaid, ${n(sum.deadhead_ratio_pct)}% of the paid km` : 'unpaid', { tone: n(sum.deadhead_ratio_pct) > 20 ? 'warn' : null }),
-    { label: 'Complimentary rides', value: fmt(sum.foc_trips ?? 0), sub: 'given free on purpose' },
+    { label: 'Rides free of charge', value: fmt(sum.foc_trips ?? 0), sub: 'given free on purpose' },
   ], false, { hero: true });
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
   const rowsIn = unwrap(props);

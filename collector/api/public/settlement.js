@@ -34,7 +34,7 @@ export const SETTLE_TABS = [
 export async function renderSettlement(root, tab = 'mix') {
   root.innerHTML = '';
   root.append(tabBar(SETTLE_TABS, tab, (id) => href('settlement', id === 'mix' ? null : id)));
-  const host = el('div', 'stack'); root.append(host);
+  const host = el('div', 'stack chat-gutter'); root.append(host);
   await ({ mix: settleMix, cash: settleCash, receivables: settleReceivables }[tab] || settleMix)(host);
 }
 

@@ -294,7 +294,7 @@ export async function renderAirport(root, param, sub) {
     const dly = (Im.daily || []).slice().reverse();
     const landCell = (x) => (x.landings != null
       ? (x.incomplete ? `${fmt(x.landings)} ${pill('incomplete', 'warn', x.incomplete_why)}` : fmt(x.landings))
-      : x.landings_est ? `<span title="${esc(`${x.landings_est.hours} of ${x.landings_est.hours_past} hours measured. ${x.landings_why || ''}`)}">${fmt(x.landings_est.n)} <span class="dim">(est.)</span></span>`
+      : x.landings_est ? `<span title="${esc(`${x.landings_est.hours} of ${x.landings_est.hours_past} hours measured. ${x.landings_why || ''}`)}">${fmt(x.landings_est.n)} <span class="dim">${d.is_today && x.day === day && !Lg.live_hours ? '(so far)' : '(est.)'}</span></span>`
         : `<span class="ent-off" title="${esc(x.landings_why || 'not measured')}">—</span>`);
     const sumOf = (k) => dly.reduce((s, x) => s + (Number(x[k]) || 0), 0);
     const finals = dly.filter((x) => x.landings != null && !x.incomplete);
@@ -363,7 +363,7 @@ export async function renderAirport(root, param, sub) {
     const og = d.origins?.day || d.origins?.window;
     const ogWhat = d.origins?.day ? dayWord.toLowerCase() === 'today' ? 'today' : `on ${dayWord}` : `in the ${Im.days} days to ${dayStr(`${day}T12:00:00`)}`;
     if (!og || !og.top?.length) {
-      empty(originP.body, d.origins?.day_why ? `No origin to show: ${d.origins.day_why}.` : 'No final landing with an origin in this window.');
+      empty(originP.body, d.origins?.day_why ? `No origin to show: ${d.origins.day_why}.` : 'No final landing with an origin in these dates.');
     } else {
       const known = og.total - og.unknown;
       /* Of what: the count the shares are of, and the day's own total, which
@@ -411,7 +411,8 @@ export async function renderAirport(root, param, sub) {
         why: pick[0] === 'dwc' ? 'Its count was checked against traffic figures at DXB only.' : 'Checked once: on 15 Nov 2026 it saw 438 of roughly 550–600 at DXB.' },
       { label: 'Passengers on each flight', fig: null, none: 'Not sent',
         why: 'OpenSky sends no aircraft type and no seat count.' },
-      { label: 'Today’s final landings', fig: d.is_today && Lg.live_hours ? `${countOf(Lg.live_hours, 'hour')} estimated` : null, none: 'Estimated until tomorrow',
+      { label: d.is_today ? 'Today’s final landings' : 'Final landings', fig: Lg.live_hours ? `${countOf(Lg.live_hours, 'hour')} estimated` : null,
+        none: Lg.total == null && !tableRows.some((h) => h.basis !== 'absent') ? 'Not measured' : tableRows.some((h) => h.basis === 'absent') ? 'Every hour measured is final' : 'All hours are final',
         why: 'OpenSky’s nightly list arrives after its day ends, at 04:00 in Dubai.' },
       { label: 'Airport trips with no address', fig: noAddr ? countOf(noAddr, 'booking') : null, none: 'None on this day',
         why: noAddr ? `With no pickup address ${noAddr === 1 ? 'it' : 'they'} cannot be placed.` : Bt.bookings ? 'Every booking of this day names its pickup address.' : 'No booking on this day.' },

@@ -93,8 +93,8 @@ export const AGGREGATES = [
     label: 'February to July 2026, together',
     note: 'Not published as such. It is the published January-to-August total of 6.97 million '
       + 'less the two months inside it that were published individually (January 1.995m, '
-      + 'August 869k). It is therefore a measured aggregate of six months and says nothing '
-      + 'about any one of them.' },
+      + 'August 869k). So it is one total for six months, not a figure '
+      + 'for each month.' },
 ];
 
 /* ── the reconciliation, which is what makes the table trustworthy ──────── */

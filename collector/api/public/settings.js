@@ -23,7 +23,7 @@ import { el, esc, panel, loading, tableFrom, note, pill, dateStr, dtStr, sourceL
   glance, glanceBand, bandTiles, absenceBand, pageFoot, andList } from './ui.js';
 import { state, api, href, store, currentGen, alive } from './data.js';
 import { answer } from './answers.js';
-import { collectionDebt, feedLabel, missingTrips, runName } from './source_health.js';
+import { collectionDebt, feedLabel, missingTrips, runName, plainError } from './source_health.js';
 import { dubaiDay } from './tz.js';
 
 /* The per-file upload, and the browser's half of the bound the route enforces.
@@ -755,8 +755,7 @@ async function jobsTable(host, gen) {
     { label: 'Times restarted', key: 'attempts', num: true, sortValue: (r) => Math.max(0, (+r.attempts || 0) - 1),
       render: (r) => (r.attempts > 1 ? `<b>${fmt(r.attempts - 1)}</b>` : '<span class="dim">0</span>') },
     { label: 'What went wrong', key: 'error', absent: 'these runs finished without an error, so nothing is listed under what went wrong',
-      render: (r) => (r.error ? `<span class="note err" title="${esc(String(r.error))}">${esc(String(r.error).slice(0, 110))}${
-        String(r.error).length > 110 ? '…' : ''}</span>` : '—') },
+      render: (r) => (r.error ? `<span class="note err" title="${esc(String(r.error))}">${esc(plainError(r.error).text)}</span>` : '—') },
   ], { sortable: true, sortId: 'jobs', cards: true, defaultSort: { key: 'id', dir: 'desc' },
     /* The server sends the 40 newest. Sorting re-orders those and does not
        reach the rest, and the table says so. */
