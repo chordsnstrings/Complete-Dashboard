@@ -59,7 +59,7 @@
        time it was worked out; and a wait that is still long says what it is
        doing. */
 import { el, esc, panel, tableFrom, pill, dayStr, timeStr, glance, glanceBand, bandTiles, verdict,
-  absenceBand, pageFoot, countOf, sourceLabel, money, legendHtml, foldRows } from './ui.js';
+  absenceBand, pageFoot, countOf, sourceLabel, money, legendHtml, foldRows, dayField } from './ui.js';
 import { dubaiDay, dayMonth } from './tz.js';
 import { barChart, empty, fmt } from './charts.js';
 import { api, href } from './data.js';
@@ -117,7 +117,7 @@ export async function renderAirport(root, param, sub) {
   apIn.innerHTML = AIRPORTS.map(([k, , label]) => `<option value="${k}"${k === pick[0] ? ' selected' : ''}>${esc(label)}</option>`).join('');
   const winIn = el('select', 'inp'); winIn.setAttribute('aria-label', 'Compare landings and pickups over');
   winIn.innerHTML = WINDOWS.map((n) => `<option value="${n}"${n === days ? ' selected' : ''}>Compare over the last ${n} days</option>`).join('');
-  controls.append(prev, dayIn, next, apIn, winIn);
+  controls.append(prev, dayField(dayIn), next, apIn, winIn);
   head.body.append(controls);
   const status = el('p', 'cap'); status.dataset.fx = 'keep'; status.setAttribute('role', 'status');
   head.body.append(status);

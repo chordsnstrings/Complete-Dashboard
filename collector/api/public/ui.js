@@ -1018,6 +1018,10 @@ export const dayStr = (v) => (asDate(v) ? dayMonth(asDate(v)) : '—');
    other line of the screen says "24 Dec 2026" (phone-online-time 60). The words
    are ours and the picker is the device's: the box lies over the words, seen
    through, so a tap opens it and a screen reader still finds a date field. */
+/* …and for a form written as one piece of HTML: every date box in it. */
+export function dayFields(form) {
+  for (const i of form.querySelectorAll('input[type="date"]')) { const at = document.createComment('day'); i.replaceWith(at); at.replaceWith(dayField(i)); }
+}
 export function dayField(input) {
   const host = el('span', `${input.className} datefield`.trim());
   const words = el('span', 'datefield-t');
@@ -1027,8 +1031,15 @@ export function dayField(input) {
   };
   input.addEventListener('input', say); input.addEventListener('change', say);
   input.addEventListener('click', () => { try { input.showPicker?.(); } catch { /* the browser opens its own */ } });
+  /* A form that sets the day itself (a second entry, a date read off a photo)
+     fires no event, and the words would go on naming the old day while the box
+     sent the new one. The box is watched where it is written. */
+  const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input) || {}, 'value');
+  if (own?.set) Object.defineProperty(input, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, v); say(); } });
   say();
   host.append(words, input);
+  /* A note put after the box belongs after the whole field, not inside it. */
+  input.after = (...n) => host.after(...n);
   return host;
 }
 /* 24-hour, explicitly.

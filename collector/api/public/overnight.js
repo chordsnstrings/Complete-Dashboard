@@ -29,7 +29,7 @@
    (from/to) would ride along on every call (COVERAGE trap "params() puts the
    shell's window on EVERY call"), and the route reads from/to as a range of
    nights. */
-import { el, esc, note, pill, tableFrom, foldRows, sourceLabel } from './ui.js';
+import { el, esc, note, pill, tableFrom, foldRows, sourceLabel, dayFields } from './ui.js';
 import { api, href } from './data.js';
 import { dubaiDay } from './tz.js';
 import { OPS } from './terms.js';
@@ -117,6 +117,7 @@ export async function fleetOvernight(host) {
       <input type="date" id="ovnNight" class="btn" value="${esc(night)}" max="${esc(max)}">
       ${next <= max ? `<button type="button" class="btn" data-go="${esc(next)}">${esc(wdm(next))} →</button>` : ''}
       <span class="cap ovn-when">${esc(`${wdm(night)} into ${wdm(next)}: where each car stood 00:00–05:00`)}</span>`;
+    dayFields(nav);
     nav.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { night = b.dataset.go; draw(); }; });
     nav.querySelector('#ovnNight').onchange = (e) => {
       const v = String(e.target.value || '');

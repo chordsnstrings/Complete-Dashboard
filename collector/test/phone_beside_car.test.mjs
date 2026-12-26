@@ -59,7 +59,7 @@ const open = async (hash, width = 390, theme = 'light') => {
   await page.waitForSelector('.m-deck .depform', { timeout: 15000 });
   return page;
 };
-const F = (p, key) => p.locator(`.m-deck [data-field="${key}"] .depinput:visible`).first();
+const F = (p, key) => p.locator(`.m-deck [data-field="${key}"] :is(input,select,textarea).depinput:visible`).first();
 const set = async (p, key, v) => { await F(p, key).fill(v); await F(p, key).dispatchEvent('change'); };
 const pick = async (p, key, i = 1) => { await p.waitForFunction(([k, n]) => document.querySelector(`.m-deck [data-field="${k}"] select`)?.options.length > n, [key, i]); await F(p, key).selectOption({ index: i }); };
 const chip = (p, key, words) => p.locator(`.m-deck [data-field="${key}"] .depchip:visible`, { hasText: words }).first().click();
@@ -68,7 +68,7 @@ const shot = async (p, key) => { await F(p, key).setInputFiles(photo); await p.w
 const sign = async (p, key) => { const c = p.locator(`.m-deck [data-field="${key}"] canvas`); await c.scrollIntoViewIfNeeded(); const b = await c.boundingBox(); await p.mouse.move(b.x + 30, b.y + 30); await p.mouse.down(); await p.mouse.move(b.x + 120, b.y + 70, { steps: 4 }); await p.mouse.up(); };
 const tap = (p, words, n = 1) => p.locator('.m-deck .depactions .btn:visible', { hasText: words }).first().evaluate((b, k) => { for (let i = 0; i < k; i += 1) b.click(); }, n);
 const deck = (p) => p.evaluate(() => document.querySelector('.m-deck').innerText);
-const every = (p) => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.m-deck .depform [data-field] .depinput')].filter((i) => i.type !== 'file').map((i) => [i.closest('[data-field]').dataset.field + i.id, i.value])));
+const every = (p) => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.m-deck .depform [data-field] :is(input,select,textarea).depinput')].filter((i) => i.type !== 'file').map((i) => [i.closest('[data-field]').dataset.field + i.id, i.value])));
 
 /* What each form is filled with, what its two buttons say, where it goes, and
    how many records there are of it. `n` separates one run from the next. */

@@ -287,8 +287,8 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
       { label: 'First document to expire', key: 'doc_days_left', num: true, sortValue: (r) => (r.doc_expired_undated ? -1e6 : r.doc_days_left),
         render: (r) => (r.doc_expired_undated || (r.doc_days_left != null && r.doc_days_left < 0) ? pill('Expired', 'bad') : r.doc_days_left == null ? absent('no document with an expiry date on file')
           : pill(countOf(r.doc_days_left, 'day'), r.doc_days_left < 30 ? 'warn' : 'ok')) },
-      { label: 'Safety alerts', key: 'alerts', num: true, render: (r) => fmt(r.alerts || 0) },
-      { label: 'Safety alerts per 100 km', key: 'alerts_per_100km', num: true, sortValue: (r) => alertRateFigure(r).value,
+      { label: 'Driving alerts', key: 'alerts', num: true, render: (r) => fmt(r.alerts || 0) },
+      { label: 'Driving alerts per 100 km', key: 'alerts_per_100km', num: true, sortValue: (r) => alertRateFigure(r).value,
         render: (r) => { const a = alertRateFigure(r); return a.measured ? `<span title="${esc(`${a.title ? `${a.title}. ` : ''}Alerts were collected on ${r.alert_days} of ${r.alert_window_days} days`)}">${a.text}</span>` : absent(a.title); } },
       { label: 'Tracker', key: '_t', sortValue: (r) => ['none', 'silent', 'late', 'live'].indexOf(trackerAge(r)), render: (r) => pill(...TRACKER[trackerAge(r)], r.last_fix ? `${(r.tracker_source || 'tracker').toUpperCase()} last said ${r.device_status || 'nothing'}` : 'no tracker has reported this car') },
       { label: 'Last position', key: 'fix_age_min', num: true, render: (r) => (r.last_fix ? esc(ago(r.fix_age_min)) : absent('no tracker has reported this car')) },

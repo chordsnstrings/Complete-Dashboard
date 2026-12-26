@@ -102,7 +102,7 @@ function memberCard(host, kind, row, detail) {
     } else silent.push('no document with an expiry date');
     if ((d.alerts || []).length) {
       said.push('driving events');
-      facts.push({ label: 'Harsh events', value: fmt(sumOf(d.alerts, (r) => r.n)),
+      facts.push({ label: 'Driving alerts', value: fmt(sumOf(d.alerts, (r) => r.n)),
         sub: `worst: ${d.alerts[0].alert_type}`, tone: 'warn' });
     }
     /* ONE FIGURE, A RIDE ONCE, AND EACH PROVIDER BESIDE IT. The segment rows
@@ -197,7 +197,7 @@ function memberCard(host, kind, row, detail) {
     } else silent.push('they held no car in this window');
     if ((d.alerts || []).length) {
       said.push('driving events');
-      facts.push({ label: 'Harsh events', value: fmt(sumOf(d.alerts, (r) => r.n)),
+      facts.push({ label: 'Driving alerts', value: fmt(sumOf(d.alerts, (r) => r.n)),
         sub: `worst: ${d.alerts[0].alert_type}`, tone: 'warn' });
     }
     if ((d.performance || []).length) {
@@ -348,7 +348,7 @@ export async function renderCohort(root, key) {
       ? { label: 'No tracker fix', value: fmt(rows.filter((r) => !r.last_fix).length),
           sub: 'nothing can say where they are' } : null,
     has('alerts')
-      ? { label: 'Harsh events', value: fmt(sumOf(rows, (r) => r.alerts)), tone: 'warn',
+      ? { label: 'Driving alerts', value: fmt(sumOf(rows, (r) => r.alerts)), tone: 'warn',
           sub: 'across the whole set' } : null,
     has('cash_trips')
       ? { label: 'Cash bookings', value: fmt(sumOf(rows, (r) => r.cash_trips)),
@@ -442,7 +442,7 @@ export async function renderCohort(root, key) {
          eight names and a column of zeroes, because every generic column
          describes a window this source does not measure in. Each of these
          prunes itself on the sets that do not carry it. */
-      { label: 'Harsh events', key: 'alerts', num: true,
+      { label: 'Driving alerts', key: 'alerts', num: true,
         absent: 'No driving event is counted on this list.' },
       { label: 'Drivers', key: 'drivers', num: true,
         absent: 'No driver count reaches this list.' },
@@ -478,7 +478,7 @@ export async function renderCohort(root, key) {
         absent: 'No lifetime total reaches this list.' },
       { label: 'Last month worked', key: 'last_month',
         absent: 'No last-active month reaches this list.' },
-      { label: 'Harsh events', key: 'alerts', num: true,
+      { label: 'Driving alerts', key: 'alerts', num: true,
         absent: 'No driving event is counted on this list.' },
       { label: 'Per 100 km', key: 'per_100km', num: true,
         absent: 'No per-distance rate reaches this list.' },

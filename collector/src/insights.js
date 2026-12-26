@@ -12,6 +12,7 @@ import { isoDay } from './sources/ledger.js';
 import { aedText } from './util.js';
 import { CABMAN_MOVING_KMH, TRACKER_SOURCES_SQL, REAL_FIX, TELEMETRY_PLATES } from '../api/telemetry_sql.js';
 import { HAS_FARE_SQL } from '../api/income_sql.js';
+import { DRIVING_EVENT_SQL } from '../api/alert_coverage_sql.js';
 
 const SRC = 'insights';
 const q = (t, p) => pool.query(t, p).then((r) => r.rows);
@@ -582,7 +583,9 @@ async function unsafeDriving(from, to) {
        SELECT plate, count(*)::int events,
               sum((alert_type ILIKE '%speed%')::int)::int overspeed,
               sum((alert_type ILIKE '%brake%')::int)::int harsh_brake
-       FROM alert WHERE occurred_at BETWEEN $1 AND $2 AND plate IS NOT NULL GROUP BY plate),
+       /* Driving only: the tracker's own faults (power lost, battery) are not
+          something a driver did, and this finding sends a manager to one. */
+       FROM alert WHERE occurred_at BETWEEN $1 AND $2 AND plate IS NOT NULL AND ${DRIVING_EVENT_SQL('alert_type')} GROUP BY plate),
      /* The denominator is TELEMATICS distance, one population, guarded.
         It used to sum the raw trip table, which put a plate's bookings AND its FMS
         twins in the same figure — roughly doubling the distance and therefore
@@ -627,14 +630,14 @@ async function unsafeDriving(from, to) {
 
          Naming the window makes each row true on its own terms, and
          /api/insights can now filter to one window so a list is comparable. */
-      title: `${r.plate}: ${r.per100.toFixed(1)} harsh events per 100km — `
+      title: `${r.plate}: ${r.per100.toFixed(1)} driving alerts per 100 km, `
         + `${(r.per100 / (med || 1)).toFixed(1)}x the median of ${med.toFixed(1)} `
-        + `over ${from} → ${to}`,
-      detail: `${r.events} events over ${Math.round(r.km)}km of tracked movement `
+        + `from ${dayYear(from)} to ${dayYear(to)}`,
+      detail: `${n_(r.events, 'driving alert')} over ${Math.round(r.km)}km of tracked movement `
         + `(${r.overspeed} overspeed, ${r.harsh_brake} harsh braking, `
         + `${Math.max(0, r.events - r.overspeed - r.harsh_brake)} other). `
         + `The median across all ${n_(r.population, 'vehicle')} with enough distance to judge over `
-        + `${from} → ${to} is ${med.toFixed(1)} per 100km. Sustained harsh driving predicts `
+        + `these dates is ${med.toFixed(1)} per 100 km. Sustained harsh driving predicts `
         + `both collisions and tyre and brake spend.`,
       action: `Pull the dashcam clips for the worst events and run a coaching conversation with whoever drove this plate.`,
       impact_aed: null, metric: r.per100, window_start: from, window_end: to,

@@ -11,7 +11,7 @@
    entry that names it, and both stay on this list.
 
    WHILE NOBODY IS OR WAS AN INVESTOR THERE IS NO PANEL AT ALL. */
-import { el, esc, panel, note, tableFrom, entity, pill, money, countOf } from './ui.js';
+import { el, esc, panel, note, tableFrom, entity, pill, money, countOf, dayFields } from './ui.js';
 import { api, personAddr } from './data.js';
 import { post } from './access.js';
 
@@ -61,6 +61,7 @@ export async function investorFees(anchor, { editable, live, redraw }) {
       <div class="dcf-act"><button type="submit" class="btn primary">${fixing ? 'Save the correction' : 'Save the fee'}</button>
         ${fixing ? '<button type="button" class="btn" id="inf-drop">It should not be here at all</button> <button type="button" class="btn" id="inf-close">Cancel</button>' : ''}</div>
       <div id="inf-out"></div>`;
+    dayFields(form);
     const f = (n) => form.elements.namedItem(n);
     const send = async (body) => {
       const out = form.querySelector('#inf-out');

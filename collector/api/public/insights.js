@@ -58,7 +58,7 @@ const KIND = {
   licence_expired: ['Driving licence expired', 'HR', (v) => `${day(v)} ago`],
   licence_expiring: ['Driving licence expiring', 'HR', (v) => (Number(v) <= 0 ? 'expires today' : `${day(v)} left`)],
   drivers_online_no_trips: ['Online, nothing completed', 'Operations supervisor', (v) => countOf(v, 'driver')],
-  unsafe_driving: ['Harsh driving', 'Operations supervisor', (v) => `${fmt(v, 1)} per 100 km`],
+  unsafe_driving: ['Driving alerts', 'Operations supervisor', (v) => `${fmt(v, 1)} per 100 km`],
   idle_vehicle: ['Car not earning and not moving', 'Operations supervisor', () => 'no booking in 14 days'],
   vehicle_dormant: ['Car with no signal or booking', 'Fleet manager', (v) => `${day(v)} silent`],
   low_utilisation: ['Car earning in few of its online hours', 'Operations supervisor', (v) => `${pct(0)(v)} of online hours`],

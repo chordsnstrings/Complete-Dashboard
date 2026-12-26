@@ -71,6 +71,8 @@ await q(`INSERT INTO driver_performance (platform,fleet_id,driver_ext_id,driver_
 await q(`INSERT INTO alert (platform,external_id,fleet_id,plate,alert_type,occurred_at,location)
          VALUES ('fms','al1','ecosine','C1','Overspeed',$1,'E11'),
                 ('fms','al2','ecosine','C1','Harsh Braking',$1,'SZR'),
+                -- The tracker's own fault, on the same day: never a driving alert (2026-12-27).
+                ('fms','al4','ecosine','C1','Main Power Lost',$1,'E11'),
                 ('fms','al3','ecosine','C1','Overspeed',$2,'E11')`,
   [`${D}T09:30:00+04:00`, `${OUT}T09:30:00+04:00`]);
 await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, fuel_type)

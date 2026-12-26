@@ -18,6 +18,7 @@
    column over that list, so this costs what one entity page costs, once. */
 import { winDays, dubaiSpanSql } from './window.js';
 import { PAYOUT_MONEY_DAY } from './income_sql.js';
+import { DRIVING_EVENT_SQL } from './alert_coverage_sql.js';
 import { occSourceLabel, occCountsOnce, OCC_DEDUPE_RULE } from './occupancy_sql.js';
 
 const MAX_IDS = 400;
@@ -123,7 +124,7 @@ export function cohortRoutes(app, { q, wrap }) {
              ON v.plate = a.plate
             AND v.day = (a.occurred_at AT TIME ZONE 'Asia/Dubai')::date
           WHERE v.driver_ext_id = ANY($1)
-            AND ${dubaiSpanSql('a.occurred_at', '$2', '$3')}
+            AND ${dubaiSpanSql('a.occurred_at', '$2', '$3')} AND ${DRIVING_EVENT_SQL('a.alert_type')}
           GROUP BY 1, 2
           ORDER BY 3 DESC`, P),
       /* The platform's own scorecard, where it publishes one. */
@@ -236,7 +237,7 @@ export function cohortRoutes(app, { q, wrap }) {
           ORDER BY p.plate`, [plates]),
       q(`SELECT plate, alert_type, count(*)::int AS n, max(occurred_at) AS last_at
            FROM alert
-          WHERE plate = ANY($1) AND ${dubaiSpanSql('occurred_at', '$2', '$3')}
+          WHERE plate = ANY($1) AND ${dubaiSpanSql('occurred_at', '$2', '$3')} AND ${DRIVING_EVENT_SQL('alert_type')}
           GROUP BY 1, 2
           ORDER BY 3 DESC`, P),
       /* What the seat sensors saw. "partial" is the largest bucket on this

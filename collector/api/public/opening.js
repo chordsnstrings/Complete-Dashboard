@@ -16,7 +16,7 @@
 
    EACH ROW HAS ITS OWN DATE, filled from the top. A driver counted a day later
    is ordinary, and a day out moves which trips are counted since. */
-import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
+import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr, dayField, dayFields } from './ui.js';
 import { fmt } from './charts.js';
 import { api, currentGen, alive } from './data.js';
 import { ceiling, daysSince } from './ledger_ak.js';
@@ -94,6 +94,7 @@ export async function renderOpening(root) {
       i.value = when.value; dates.set(Number(i.dataset.row), i);
       i.addEventListener('input', () => { i.dataset.touched = '1'; ui.clear(); });
     });
+    dayFields(t);
     return t;
   }
   /* Only the rows nobody has touched: a date typed for one driver stays. */

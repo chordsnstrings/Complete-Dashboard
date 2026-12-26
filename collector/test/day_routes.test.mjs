@@ -65,6 +65,8 @@ await q(`INSERT INTO alert (platform, external_id, plate, fleet_id, alert_type, 
          VALUES ('fms','a1','L100','ecosine','Harsh Brake', $1),
                 ('fms','a2','L100','ecosine','Harsh Brake', $2),
                 ('fms','a3','L101','ecosine','Harsh Acceleration', $3),
+                -- the tracker's own faults, inside the day: not driving alerts, and L102 has nothing else (2026-12-27)
+                ('fms','a5','L100','ecosine','Main Power Lost', $1), ('fms','a6','L102','ecosine','Low Battery', $1),
                 ('fms','a4','L101','ecosine','Harsh Brake', '2026-08-13T12:00:00+04:00')`,
   [`${DAY}T08:00:00+04:00`, `${DAY}T09:00:00+04:00`, `${DAY}T23:50:00+04:00`]);
 
@@ -173,6 +175,7 @@ check('vehicles show bookings and telematics side by side, never summed',
 check('only alerts inside the Dubai day are counted',
   d.alerts.reduce((a, x) => a + x.n, 0) === 3,
   String(d.alerts.reduce((a, x) => a + x.n, 0)));
+check('a car whose tracker only lost power is not on the list of driving alerts', d.alertsByVehicle.every((r) => r.plate !== 'L102') && d.alertsByVehicle.find((r) => r.plate === 'L100')?.n === 2, JSON.stringify(d.alertsByVehicle));
 check('a 23:50 alert is inside the day, not the next one',
   d.alerts.some((a) => a.alert_type === 'Harsh Acceleration'));
 check('unexplained occupancy is shown with the reason, accusation first',

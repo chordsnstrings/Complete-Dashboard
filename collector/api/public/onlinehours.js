@@ -24,7 +24,7 @@
    The per-hour "online at once" column went: for a whole hour it IS the hours
    online, so it printed one figure twice; the day's own average is a tile. */
 import { el, esc, panel, tableFrom, entity, timeStr, dayStr, glance, glanceBand, bandTiles, absenceBand, pageFoot, countOf,
-  verdict, legendHtml, foldRows, plural } from './ui.js';
+  verdict, legendHtml, foldRows, plural, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { barChart, empty, fmt, SEQ } from './charts.js';
 import { api, href } from './data.js';
@@ -78,7 +78,7 @@ export async function renderOnlineHours(root, param) {
   const fleetIn = el('select', 'inp');
   fleetIn.setAttribute('aria-label', 'Fleet');
   fleetIn.innerHTML = '<option value="">Both fleets</option><option value="ecosine">Ecosine</option><option value="egari">Egari</option>';
-  controls.append(prev, dayIn, next, fleetIn);
+  controls.append(prev, dayField(dayIn), next, fleetIn);
   AKB.band.insertBefore(controls, AKB.vHost);
 
   const chartP = panel('Uber accounts online by hour', 'Online at any point in each hour.', 'oh-chart');

@@ -195,7 +195,7 @@ export function serviceRoutes(app, { q, wrap, tx }) {
   app.post('/api/pay/service/answer', write(async (tq, b, by, o) => {
     if (!blank(b.month_id)) { const m = await monthRow(tq, b.month_id); if (!m.cost_entry_id) clash('That month came to nothing, so there is no cost to answer.'); return costTools.answer(tq, { id: String(m.cost_entry_id), answer: b.answer, why: b.why }, by, o); }
     const p = await payRow(tq, b.payment_id); if (p.approved_by || p.refused_by) clash('That was already answered.');
-    if (b.answer === 'refuse') { await tq(`UPDATE service_payment SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [p.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(p.id), sentence: 'Turned down. It counts in nothing.' }; }
+    if (b.answer === 'refuse') { await tq(`UPDATE service_payment SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [p.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(p.id), sentence: 'Turned down. It is in no total.' }; }
     if (b.answer !== 'approve') no('Say whether you approve it or not.'); if (same(by, p.entered_by)) no('A second person must approve it: you entered it yourself.');
     await openFor(tq, p); await tq(`UPDATE service_payment SET approved_by = $2, approved_at = now() WHERE id = $1`, [p.id, by]);
     await audit(tq, { by, ip: o.ip, action: 'end_of_service', person: Number(p.person_id), why: p.bank_ref, payload: { payment: Number(p.id), answer: 'approved' } });
@@ -210,7 +210,7 @@ export function serviceRoutes(app, { q, wrap, tx }) {
       await audit(tq, { by, ip: o.ip, action: 'end_of_service', why: nil, payload: { month: m.m, undone: true } });
       return { id: Number(m.id), sentence: `${monthName(m.m)} is undone. It had come to nothing, so no cost changes. It can be recorded again.` };
     }
-    const p = await payRow(tq, b.payment_id); if (p.refused_by) clash('That was turned down, so it counts in nothing already.'); if (p.undone_by) clash('That was already undone.');
+    const p = await payRow(tq, b.payment_id); if (p.refused_by) clash('That was turned down, so it is in no total already.'); if (p.undone_by) clash('That was already undone.');
     const why = reason(b.why, 'Say why it is undone.'); if (p.approved_by) await openFor(tq, p);
     await tq(`UPDATE service_payment SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = $1`, [p.id, by, why]);
     await audit(tq, { by, ip: o.ip, action: 'end_of_service', person: Number(p.person_id), why, payload: { payment: Number(p.id), undone: true } });

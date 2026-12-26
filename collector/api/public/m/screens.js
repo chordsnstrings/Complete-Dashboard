@@ -2644,8 +2644,8 @@ async function optimise(deck, ctx) {
     { label: OPS.MEDIAN_WAIT, value: med != null ? `${med} min` : '\u2014', sub: `${fmt(opt.handovers)} waits, per car` },
     { label: OPS.CAR_WAIT, value: opt.handovers ? `${fmt(opt.idle_h_between_jobs)} h` : '\u2014', sub: 'gaps up to 4 hours' },
     { label: 'Bookings gained', value: gain.bookings >= 1 ? `+${fmt(Math.round(gain.bookings))}` : '\u2014',
-      sub: gain.bookings >= 1 ? 'if weaker hours reached the median rate'
-        : gain.median != null ? 'no hour is below the median rate' : !bal ? 'the online time did not load' : !T ? 'no online time was collected' : 'no hour has more than five online hours each time' },
+      sub: gain.bookings >= 1 ? 'if weaker hours reached the usual rate'
+        : gain.median != null ? 'no hour is below the usual rate' : !bal ? 'the online time did not load' : !T ? 'no online time was collected' : 'no hour has more than five online hours each time' },
   ], false, { hero: true });
   deck.insertBefore(secHead('00', 'At a glance', WINDOW_NOTE()), statement);
 
@@ -3041,7 +3041,7 @@ async function deposits(deck, ctx) {
   picCard.body.append(pic, picNote, prev);
 
   /* ── the day, the note, and the save ────────────────────────────────── */
-  const endCard = card('Day and note', null);
+  const endCard = card('Date and note', null);
   const day = el('input', 'm-noteinput');
   day.type = 'date'; day.value = dubaiDay(); day.max = day.value; day.setAttribute('aria-label', 'Day the cash was handed over');
   const noteIn = el('input', 'm-noteinput');

@@ -234,8 +234,8 @@ export async function renderOverview(root) {
        one of them: 75 cars sent the month's 106,418 events (2026-12-25), and
        events per car are on Driving safety, where that count is. */
     k.alerts_per_100km == null
-      ? { label: 'Harsh driving per 100 km', key: 'harsh', na: k.alerts_per_100km_absent || 'not measured for these dates', channel: null }
-      : { label: 'Harsh driving per 100 km', key: 'harsh', value: fmt(k.alerts_per_100km, 1), channel: null, to: href('safety'),
+      ? { label: 'Driving alerts per 100 km', key: 'harsh', na: k.alerts_per_100km_absent || 'not measured for these dates', channel: null }
+      : { label: 'Driving alerts per 100 km', key: 'harsh', value: fmt(k.alerts_per_100km, 1), channel: null, to: href('safety'),
         sub: `${fmt(k.alerts)} events${k.alert_km == null ? '' : ` over ${fmt(k.alert_km)} km booked`}` },
   ].map((t) => ({ channel: ch, who: false, ...t })));
   gcap.innerHTML = can ? `Each change is against ${esc(against)}, the same number of days just before.`

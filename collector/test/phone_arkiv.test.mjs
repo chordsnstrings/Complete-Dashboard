@@ -1411,7 +1411,7 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
      form nobody can start without knowing them. The five steps after them keep
      the order of the handover, under the desktop form's names. */
   check('the cash to collect, then the five steps in the order of the handover, each a ruled section numbered from the deck’s counter',
-    a.heads.map((h) => h.t).join('|') === 'Cash to collect|Taken by|Driver|Amount (AED)|Receipt photo|Day and note'
+    a.heads.map((h) => h.t).join('|') === 'Cash to collect|Taken by|Driver|Amount (AED)|Receipt photo|Date and note'
       && a.heads.every((h) => /counter\(arkiv-sec/.test(h.idx)), JSON.stringify(a.heads));
   {
     const person = ans('/api/ledger/people').people.find((x) => x.name);

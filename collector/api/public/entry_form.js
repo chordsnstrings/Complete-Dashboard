@@ -21,7 +21,7 @@
    sentence: api/ledger_routes.js assembles that server-side so two shells
    cannot describe one entry differently. And it never saves without a dry run
    first — the button is disabled until the server has said what would happen. */
-import { el, esc, note, loading, dateStr } from './ui.js';
+import { el, esc, note, loading, dateStr, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   personRef } from './deposit_core.js';
@@ -156,7 +156,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   const dayW = field('Date');
   const day = el('input', 'depinput');
   day.type = 'date'; day.value = dubaiDay();
-  dayW.append(day);
+  dayW.append(dayField(day));
 
   /* ── the proof, shown only when the type needs one ───────────────────── */
   const picW = field('Receipt photo');

@@ -30,7 +30,7 @@
    drivers with an Uber account, because "77 cannot be judged" was three groups
    in one figure and the four tiles counted three different sets of people. */
 import { el, esc, panel, loading, tableFrom, entity, sourceLabel, timeStr, verdict, foldRows, countOf, plural,
-  dialable, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, dayStr } from './ui.js';
+  dialable, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, dayStr, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { empty, fmt, hbars } from './charts.js';
 import { CHANNEL_ORDER } from './tokens.js';
@@ -146,7 +146,7 @@ export async function renderOnlineTime(root) {
     const w = el('label'); w.style.cssText = 'display:flex;gap:6px;align-items:center';
     w.append(el('span', 'note', t), node); return w;
   };
-  controls.append(lab('Day', dayIn), lab('Expected start', startIn));
+  controls.append(lab('Day', dayField(dayIn)), lab('Expected start', startIn));
   head.body.append(controls);
 
   /* WHO IS ONLINE AT THIS MOMENT, which is a different question from every

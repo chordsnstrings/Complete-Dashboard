@@ -99,7 +99,7 @@ const about = { name: 'made-up.csv', map: {}, fleet_id: 'ecosine', account: '900
   const off = await load(FILE, { ...about, stated_total: '25.00' });
   check('a file that does not add up is refused, saying how far apart', off.status === 400 && /AED 24\.00 and the statement says AED 25\.00: AED 1\.00 apart/.test(off.body.detail), off);
   const kept = await load(FILE, { ...about, stated_total: '25.00', dry_run: false });
-  check('…sent for real it is kept with its reason and counts in nothing', !!kept.body.refused && (await q(`SELECT 1 FROM toll_crossing`)).length === 0 && (await q(`SELECT status FROM statement_import`))[0].status === 'refused' && (await salik('&fleet=ecosine')).value === -30, kept);
+  check('…sent for real it is kept with its reason and is in no total', !!kept.body.refused && (await q(`SELECT 1 FROM toll_crossing`)).length === 0 && (await q(`SELECT status FROM statement_import`))[0].status === 'refused' && (await salik('&fleet=ecosine')).value === -30, kept);
   const w = await load(FILE, { ...about, covers_to: plus(E, -1) });
   check('a crossing outside the days it covers refuses it', w.status === 400 && /outside/.test(w.body.detail), w);
   const ok = await load(FILE, { ...about, dry_run: false });
@@ -120,7 +120,7 @@ const about = { name: 'made-up.csv', map: {}, fleet_id: 'ecosine', account: '900
   const big = csv([HEAD, X(M, '09:00', 'Gate A', 'T10002', '1500.00')]);
   const b = { ...about, name: 'big.csv', fleet_id: 'egari', account: '900002', stated_total: '1500', dry_run: false };
   const r = await load(big, b);
-  check('above the limit it waits for a second person, and counts in nothing', r.status === 200 && r.body.needs_second === true && (await salik('&fleet=egari')).value === null, r);
+  check('above the limit it waits for a second person, and is in no total', r.status === 200 && r.body.needs_second === true && (await salik('&fleet=egari')).value === null, r);
   const miss = (await m.get(`/api/costs/missing?month=${M}&_=2`)).body;
   check('…and What is missing says so', miss.gross.some((i) => i.statement_id === r.body.id && /waits for a second person/.test(i.text)), miss.gross);
   check('not by the one who loaded it', (await post('approve', { statement_id: r.body.id, answer: 'approve' })).status === 400);
@@ -130,7 +130,7 @@ const about = { name: 'made-up.csv', map: {}, fleet_id: 'ecosine', account: '900
   const w1 = await post('salik/withdraw', { id: Number(f.id), why: 'Wrong file' });
   check('a statement a later one leans on is not taken out first', w1.status === 409 && /two\.csv/.test(w1.body.detail), w1);
   const w2 = await post('salik/withdraw', { id: r.body.id, why: 'Wrong file' });
-  check('taken out: it counts in nothing, and can be loaded again', w2.status === 200 && (await salik('&fleet=egari')).value === null && (await load(big, b)).status === 200, w2);
+  check('taken out: it is in no total, and can be loaded again', w2.status === 200 && (await salik('&fleet=egari')).value === null && (await load(big, b)).status === 200, w2);
 }
 
 m.close?.();

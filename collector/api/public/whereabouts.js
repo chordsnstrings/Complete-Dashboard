@@ -26,7 +26,7 @@
    quiet stretches are left as the tracker left them, never handed fewer
    minutes as if that were the whole answer. */
 import { el, esc, panel, loading, tableFrom, note, glanceBand, glance, verdict,
-  absenceBand, pageFoot, sourceLabel, dayStr } from './ui.js';
+  absenceBand, pageFoot, sourceLabel, dayStr, dayFields } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive } from './data.js';
 import { dubaiDay } from './tz.js';
 import { OPS } from './terms.js';
@@ -76,7 +76,7 @@ export async function tabWhereabouts(root, plate) {
     <input type="date" id="whrDay" class="btn" value="${esc(day)}" max="${esc(today)}">
     ${next <= today ? `<a class="btn" href="${esc(to(next))}">${esc(dayStr(`${next}T12:00:00`))} →</a>` : ''}
     ${day !== today ? `<a class="btn" href="${esc(to(today))}">today</a>` : '<span class="cap">today</span>'}`;
-  root.append(bar);
+  dayFields(bar); root.append(bar);
   bar.querySelector('#whrDay').onchange = (e) => {
     const v = String(e.target.value || '');
     if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v <= today) location.hash = to(v);

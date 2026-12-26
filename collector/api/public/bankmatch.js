@@ -21,7 +21,7 @@ import { whoField, input, select, choice, today } from './garage_ui.js';
 import { read, recorder, aed, monthName, sendCost, sendFile, mustRead, whoName, plainDays, checkLine, heading, reasonForm, spanWords, asked } from './cost_ui.js';
 import { nameForm, monthPick, redrawer, acts, onAct, lnk, small, asMonth, mayLoadBank, mayMatch } from './company_ui.js';
 
-const ST = { ok: 'in use', refused: 'refused, counts in nothing', withdrawn: 'taken out, counts in nothing' };
+const ST = { ok: 'in use', refused: 'refused, in no total', withdrawn: 'taken out, in no total' };
 const inOut = (v) => `<span class="g-nw">${esc(aed(Math.abs(v)))}</span>${small(v > 0 ? 'in' : 'out')}`;
 /** The page's first sentence. */
 export function bankLine(d) {

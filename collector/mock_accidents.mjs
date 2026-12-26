@@ -156,7 +156,7 @@ export function mountAccidentMocks(app) {
   app.post('/api/costs/reverse', json, (req, r, on) => {
     const m = cash.find((x) => x.id === Number(req.body?.id)); if (!m) return on();
     if (String(req.body.why || '').trim().length < 3) return no(r, 'Say why it is undone.');
-    if (m.state !== 'counts') return no(r, m.state === 'waiting' ? 'It still waits for a second person, so it counts in nothing. Turn it down instead.' : 'It is already undone, or waiting for a second person to undo it.', 409);
+    if (m.state !== 'counts') return no(r, m.state === 'waiting' ? 'It still waits for a second person, so it is in no total. Turn it down instead.' : 'It is already undone, or waiting for a second person to undo it.', 409);
     const dry = req.body.dry_run !== false; if (!dry) { m.state = 'undone'; const s = shares.find((x) => x.id === m.share_id); if (s) s.given_back_id = next(); }
     return r.json({ ok: true, dry_run: dry, id: dry ? null : next(), needs_second: false, sentence: `It is undone by a second line of ${aed(m.amount)}. Both stay on the list.` });
   });

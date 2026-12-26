@@ -31,7 +31,7 @@
    roster, and every figure is absent with that reason, not zero. A document
    with no date sorts last; it is never "valid" and never "expired". */
 import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, sourceLabel,
-  dateStr, fmt, foldRows, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip } from './ui.js';
+  dateStr, fmt, foldRows, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip, dayField } from './ui.js';
 import { api, state, href } from './data.js';
 import { fleetLabel, fleetList, allFleetsLabel, closedBlock, who } from './access.js';
 /* The page's answer line and Act-on strip (answers.js). */
@@ -321,7 +321,7 @@ export async function renderHrRoster(root, only = null) {
   const dateIn = el('input', 'depinput');
   dateIn.type = 'date';
   const dateNote = el('div', 'depnote', 'The file name does not say. Enter the day HR exported it.');
-  dateW.append(dateIn, dateNote);
+  dateW.append(dayField(dateIn), dateNote);
   dateW.hidden = true;
   /* Signed in, the uploader is the account: the server records that whatever
      the form sends (api/access/actor.js), so a box asking for a name asked for

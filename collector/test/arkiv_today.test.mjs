@@ -516,7 +516,7 @@ for (const [tab, hero, key, words] of [
   const n = (x) => Number(String(x).replace(/,/g, ''));
   const c = s.subs['Cancellation Rate'].match(/^([\d,]+): ([\d,]+) rider, ([\d,]+) driver, ([\d,]+) neither$/);
   check('the parts under the Cancellation Rate add up to it', !!c && n(c[1]) === k.cancelled_trips && n(c[2]) + n(c[3]) + n(c[4]) === n(c[1]), s.subs['Cancellation Rate']);
-  check('the harsh-driving rate stands over its own two halves', s.subs['Harsh driving per 100 km'] === `${Number(k.alerts).toLocaleString('en-US')} events over ${Number(k.alert_km).toLocaleString('en-US')} km booked`, s.subs['Harsh driving per 100 km']);
+  check('the harsh-driving rate stands over its own two halves', s.subs['Driving alerts per 100 km'] === `${Number(k.alerts).toLocaleString('en-US')} events over ${Number(k.alert_km).toLocaleString('en-US')} km booked`, s.subs['Harsh driving per 100 km']);
   check('one booking "says" nothing about payment', await page.evaluate(() => /1 booking of [\d,]+ says nothing about payment/.test(document.querySelector('[data-panel="ov-settle"]').textContent)));
   await ctx.close();
 }

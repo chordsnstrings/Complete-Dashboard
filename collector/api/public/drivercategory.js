@@ -48,7 +48,7 @@
    driver "still live" on the hotel channel's word, nor on a platform row
    the latest roster read did not see. And a change dated behind a later one
    is SAVED but not in force; the page says which change still applies. */
-import { el, esc, panel, note, loading, kpiRow, tableFrom, foldRows, statement, entity, pill, fmt, money, countOf, dateStr, sourceLabel, tabBar } from './ui.js';
+import { el, esc, panel, note, loading, kpiRow, tableFrom, foldRows, statement, entity, pill, fmt, money, countOf, dateStr, sourceLabel, tabBar, dayFields } from './ui.js';
 import { api, href, currentGen, alive, personAddr } from './data.js';
 import { who, canDo, post, fleetLabel, levelOf } from './access.js';
 import { dubaiDay } from './tz.js';
@@ -360,7 +360,7 @@ export async function renderDriverCategory(root, param = null, sub = null) {
       <p class="cap" id="dcf-hint"></p>
       <div class="dcf-act"><button type="submit" class="btn primary">Save</button> <button type="button" class="btn" id="dcf-clear">Clear the selection</button></div>
       <div id="dcf-out"></div>`;
-    editP.body.append(f);
+    dayFields(f); editP.body.append(f);
     const $f = (n) => f.elements.namedItem(n);
     const sync = () => {
       const c = $f('category').value;

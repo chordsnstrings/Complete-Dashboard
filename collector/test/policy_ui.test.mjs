@@ -81,8 +81,8 @@ const FORM = '[data-panel="policy-form"]';
   /* ══ THE FORM ══════════════════════════════════════════════════════════ */
   check('the save starts disabled: nothing is set before it has been previewed', await page.$eval(`${FORM} .btn.primary`, (b) => b.disabled));
   check('the formula is beside the box, with an example in dirhams',
-    /Exposure = \(Net owed \+ Cash held\) ÷ Net Revenue/.test(body) && /Example: 20% of AED 10,000\.00 Net Revenue = at most AED 2,000\.00/.test(body));
-  const inputs = await page.$$(`${FORM} .depinput`);
+    /Exposure = \(Net owed \+ cash fares held\) ÷ Net Revenue/.test(body) && /Example: 20% of AED 10,000\.00 Net Revenue = at most AED 2,000\.00/.test(body));
+  const inputs = await page.$$(`${FORM} :is(input,select,textarea).depinput`);
   await inputs[0].fill('15');
   const eg = await page.$eval('.pol-eg', (e) => e.textContent);
   check('the example follows the limit being typed', /15% of AED 10,000\.00 Net Revenue = at most AED 1,500\.00/.test(eg), eg);

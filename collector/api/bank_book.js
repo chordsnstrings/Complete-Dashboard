@@ -300,7 +300,7 @@ export function bankBook(app, kit) {
     const why = reason(b.why, 'Say why it is taken out.');
     const gone = await tq(`UPDATE bank_match m SET undone_by = $2, undone_at = now(), undone_why = $3 FROM bank_line l WHERE l.id = m.line_id AND l.statement_id = $1 AND m.undone_at IS NULL RETURNING m.id`, [s.id, by, `The statement was taken out: ${why}`]);
     await tq(`UPDATE bank_statement SET status = 'withdrawn', withdrawn_by = $2, withdrawn_at = now(), withdrawn_why = $3 WHERE id = $1`, [s.id, by, why]);
-    return { id: Number(s.id), matches: gone.length, sentence: `"${s.file_name}" is taken out, and its lines count in nothing.${gone.length ? ` ${gone.length} ${gone.length === 1 ? 'match is' : 'matches are'} undone with it.` : ''}` };
+    return { id: Number(s.id), matches: gone.length, sentence: `"${s.file_name}" is taken out, and its lines are in no total.${gone.length ? ` ${gone.length} ${gone.length === 1 ? 'match is' : 'matches are'} undone with it.` : ''}` };
   }));
 
   /* ── matching ──────────────────────────────────────────────────────── */

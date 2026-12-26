@@ -26,7 +26,7 @@
    Shared with the phone rather than reimplemented there. The phone's version
    of a popover is a bottom sheet, which is a placement decision and not a
    different control. */
-import { el, esc } from './ui.js';
+import { el, esc, dayField } from './ui.js';
 import { TZ } from './tz.js';
 import { state, PERIODS, PERIOD_LABEL, periodLabel, dayLabel, MONTH_SHORT, api } from './data.js';
 
@@ -190,7 +190,7 @@ export function rangePanel({ onPick, close }) {
     onPick({ from: a, to: b });
     close();
   };
-  wrap.append(from, el('span', 'rp-to', 'to'), to);
+  wrap.append(dayField(from), el('span', 'rp-to', 'to'), dayField(to));
   p.append(wrap, apply, err);
 
   sec('Rolling window');

@@ -585,7 +585,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       const [i] = await tq(`SELECT *, to_char(covers_from, 'YYYY-MM-DD') AS a, to_char(covers_to, 'YYYY-MM-DD') AS z, read_total::float AS total FROM statement_import WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2) FOR UPDATE`, [id(b.statement_id, 'That statement'), fleet]);
       if (!i) missing('There is no such statement.');
       if (i.status !== 'waiting') clash('That statement was already answered.');
-      if (!yes) { await endImport(tq, i, 'refused', by, reason(b.why, 'Say why it is turned down.')); return { id: Number(i.id), sentence: `"${i.file_name}" is turned down and counts in nothing.` }; }
+      if (!yes) { await endImport(tq, i, 'refused', by, reason(b.why, 'Say why it is turned down.')); return { id: Number(i.id), sentence: `"${i.file_name}" is turned down and is in no total.` }; }
       if (by.toLowerCase() === String(i.loaded_by).toLowerCase()) no('A second person must approve it: you loaded it yourself.');
       const shut = await closedMonthRefusal(tq, [[i.a, i.z]]); if (shut) clash(shut);
       await tq(`UPDATE statement_import SET status = 'ok', approved_by = $2, approved_at = now() WHERE id = $1`, [i.id, by]);
@@ -600,7 +600,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     await openFor(tq, e);
     if (!yes) {
       await tq(`UPDATE cost_entry SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [e.id, by, reason(b.why, 'Say why it is turned down.')]);
-      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and counts in nothing.` };
+      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.` };
     }
     if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('A second person must approve it: you entered it yourself.');
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
@@ -630,13 +630,13 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const e = await rowFor(tq, b.id, fleet);
     const why = reason(b.why, 'Say why it is undone.');
     if (e.reverses_id) clash('That line already undoes another. Record the cost again instead.');
-    if (e.refused_by) clash('That cost was turned down, so it counts in nothing already.');
+    if (e.refused_by) clash('That cost was turned down, so it is in no total already.');
     /* An undoing that was turned down undid nothing, and may be asked again: a
        pay total whose undoing was refused once could be neither undone nor
        typed again, so its month was wrong for good (review of 2026-12-25). */
     const [r] = await tq(`SELECT id FROM cost_entry WHERE reverses_id = $1 AND refused_by IS NULL`, [e.id]);
     if (r) clash('It is already undone, or waiting for a second person to undo it.');
-    if (e.needs_second && !e.approved_by) clash('It still waits for a second person, so it counts in nothing. Turn it down instead.', { waiting: true });
+    if (e.needs_second && !e.approved_by) clash('It still waits for a second person, so it is in no total. Turn it down instead.', { waiting: true });
     /* A bill the supplier was paid for cannot vanish from under the payment. */
     const paid = await paidOn(tq, e.id);
     if (paid) clash(`${aed(paid.amount)} was paid against it on ${paid.paid_on} (payment ${paid.id}). Undo that payment first, on Suppliers.`);
@@ -843,7 +843,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        back by itself: Salik was then missing and nothing said so. */
     const st = await costStatement(tq, { from: `${i.a.slice(0, 7)}-01`, to: monthEnd(`${i.z.slice(0, 7)}-01`), fleet: i.fleet_id });
     const less = i.status === 'ok' && st.cost_of_revenue.find((l) => l.key === 'salik_paid').state !== 'complete';
-    return { id: Number(i.id), sentence: `"${i.file_name}" is taken out. Its crossings count in nothing, and it can be loaded again.${less ? ' Salik for those dates is not complete without it: load the right statement, or type the month\u2019s total.' : ''}` };
+    return { id: Number(i.id), sentence: `"${i.file_name}" is taken out. Its crossings are in no total, and it can be loaded again.${less ? ' Salik for those dates is not complete without it: load the right statement, or type the month\u2019s total.' : ''}` };
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */

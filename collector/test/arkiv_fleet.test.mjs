@@ -88,7 +88,7 @@ if (want('vehicles')) {
     await page.click('[data-panel="veh-list"] .chip[data-v="use"]'); const use = await table();
     await page.click('[data-panel="veh-list"] .chip[data-v="compliance"]'); const comp = await table();
     check('three views of at most ten columns, in the place of one table of twenty', [rev, use, comp].every((t) => t.heads.length <= 10 && t.rows.length === cars.length)
-      && use.heads.includes('Days in use') && use.heads.includes('Tracked km') && comp.heads.includes('Safety alerts per 100 km') && comp.heads.includes('VIN'), JSON.stringify([use.heads, comp.heads]));
+      && use.heads.includes('Days in use') && use.heads.includes('Tracked km') && comp.heads.includes('Driving alerts per 100 km') && comp.heads.includes('VIN'), JSON.stringify([use.heads, comp.heads]));
     check('one value in a cell: no cell in the Use view holds two numbers', use.rows.every((r) => r.slice(1).every((c) => /^(—|-?[\d,.]+%?)$/.test(c))), JSON.stringify(use.rows[0]));
     const chosen = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-list"] .chip')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]));
     check('the view that is open is marked for a screen reader, not by colour alone', JSON.stringify(chosen) === JSON.stringify([['Revenue', 'false'], ['Use', 'false'], ['Compliance', 'true']]), JSON.stringify(chosen));

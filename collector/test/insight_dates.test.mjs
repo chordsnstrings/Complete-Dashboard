@@ -177,6 +177,25 @@ console.log(`\nthe CLOCK arm — process clock ${process.env.TZ}, rules driven o
     !row.detail.includes(`Last position ${words(utcDay(dormantAt))}`), row.detail.slice(0, 60));
 }
 
+/* ── 2b. a tracker fault is not bad driving ──────────────────────────────────
+   The finding counted every row of the alert table, so a car whose tracker lost
+   power forty times headed the list a manager coaches drivers from (found on
+   2026-12-27, when the pages were given one name for it). Four cars, 100 km
+   each: three with two driving alerts, one of them with forty more faults, and
+   one that really drives badly. */
+{
+  const at = utcAt(3, 9, 0).toISOString();
+  const cars = [['W-CALM', 2, 0], ['W-FAULT', 2, 40], ['W-OTHER', 2, 0], ['W-BAD', 20, 0]];
+  for (const [plate, drives, faults] of cars) {
+    await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, requested_at, distance_km, status) VALUES ('fms', $1, 'ecosine', $2, $3, 100, 'completed')`, [`w-${plate}`, plate, at]);
+    for (let i = 0; i < drives + faults; i++) await q(`INSERT INTO alert (platform, external_id, fleet_id, plate, alert_type, occurred_at) VALUES ('fms', $1, 'ecosine', $2, $3, $4)`, [`w-${plate}-${i}`, plate, i < drives ? 'Harsh Brake' : 'Main Power Lost', at]);
+  }
+  await computeInsights({});
+  const got = await q(`SELECT DISTINCT entity_id, title, detail FROM insight WHERE code = 'unsafe_driving'`);
+  check('forty power faults do not make a car an unsafe one; twenty driving alerts do', got.length === 1 && got[0].entity_id === 'W-BAD', JSON.stringify(got.map((r) => r.title)));
+  check('…and the sentence calls them driving alerts, with its dates in words', /^W-BAD: 20\.0 driving alerts per 100 km, 10\.0x the median of 2\.0 from \d{1,2} [A-Z][a-z]{2} \d{4} to \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(got[0]?.title || ''), got[0]?.title);
+}
+
 /* ── 3. and the shape that shipped cannot come back ──────────────────────
    A comment explaining a trap is not a guard. Comments are blanked first,
    length-preserving so line numbers survive, because this module's header now

@@ -124,4 +124,20 @@ const text = (page, sel) => page.evaluate((s) => (document.querySelector(s)?.tex
   check('#compare: the two days read as days, over the browser\u2019s picker', t.length === 2 && t.every((x) => /^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(x)), JSON.stringify(t));
   await ctx.close();
 }
+
+/* Every form's date box says its day in words, and goes on saying the right
+   one when the page writes it: "Counted on" fills every row, and a field that
+   is set by the program fires no event. REVERSIONS: the bare input put back in
+   record_parts.js field() -> the first fails; the watched value taken out of
+   ui.js dayField() -> the second fails. */
+{
+  const { ctx, page } = await open('arkiv', 'opening');
+  await page.locator('.opendate').first().waitFor({ state: 'attached' });
+  const bare = await page.evaluate(() => [...document.querySelectorAll('#view input[type=date]')].filter((i) => !i.closest('.datefield')).length);
+  check('Opening cash balances: no date box in the browser\u2019s own format', bare === 0 && (await page.locator('#view .datefield').count()) > 1, bare);
+  await page.locator('#view .depform input[type=date]').first().fill('2026-12-03');
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.opendate')].filter((i) => i.tagName === 'INPUT').map((i) => `${i.value} ${i.closest('.datefield').querySelector('.datefield-t').textContent}`));
+  check('\u2026and a row filled by the page names the day it will send', rows.length > 0 && rows.every((x) => x === '2026-12-03 Thu 3 Dec 2026'), JSON.stringify(rows.slice(0, 3)));
+  await ctx.close();
+}
 await done();

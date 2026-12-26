@@ -6,7 +6,7 @@
    would do (the real save, rolled back), and Save stays off until it has
    answered. What is shared: who is recording, a field, the two buttons, and
    the table of what has been recorded. */
-import { el, esc, money, signedMoney, tableFrom, entity, dateStr, note, glance, notRepeated, secHead } from './ui.js';
+import { el, esc, money, signedMoney, tableFrom, entity, dateStr, note, glance, notRepeated, secHead, dayField } from './ui.js';
 import { recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
 import { correctionMark } from './correct_entry.js';
 
@@ -24,7 +24,7 @@ export const pageTiles = (b, list, figure = null) => {
 
 export const field = (form, label, input, hint = null) => {
   const w = el('div', 'depfield');
-  w.append(el('label', 'deplabel', esc(label)), input);
+  w.append(el('label', 'deplabel', esc(label)), input.type === 'date' ? dayField(input) : input);
   if (hint) w.append(el('div', 'depnote', esc(hint)));
   form.append(w);
   return input;

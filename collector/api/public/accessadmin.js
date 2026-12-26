@@ -33,7 +33,7 @@
    ── EMPTY IS A SENTENCE ──────────────────────────────────────────────────
    Every list that can be empty says what would appear in it and how it gets
    there. "No requests" alone reads the same as "requests are broken". */
-import { el, esc, panel, note, tableFrom, tabBar, dtStr, dateStr, money, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, dayField, tableFrom, tabBar, dtStr, dateStr, money, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { who, loadWho, getJson, post, closedBlock, toSignIn } from './access.js';
 import { dubaiDay } from './tz.js';
 import { CLASSES, CAPS, CAP, LEVEL_NAME, rank, roleIsSensitive } from './access_model.js';
@@ -262,7 +262,7 @@ function grantFields(ctx, { selected = '', mark = null } = {}) {
   explainRole();
   const node = h('div', { class: 'acx-grant' },
     field('Role', role, about), fleets.node,
-    field('Ends (optional)', ends, 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.'));
+    field('Ends (optional)', dayField(ends), 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.'));
   return {
     node, role,
     value() {

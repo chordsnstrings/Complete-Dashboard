@@ -72,6 +72,9 @@ for (const [k, km] of [['a', 6], ['b', 8]]) {
 for (let i = 0; i < 3; i++) {
   await q(`INSERT INTO alert (platform, external_id, fleet_id, plate, alert_type, occurred_at) VALUES ('fms', $1, 'ecosine', 'PX', 'harsh_braking', $2)`,
     [`al${i}`, at(D, `13:1${i}`)]);
+  /* …and three power faults on another: the tracker's trouble, not the driver's. */
+  await q(`INSERT INTO alert (platform, external_id, fleet_id, plate, alert_type, occurred_at) VALUES ('fms', $1, 'ecosine', 'PFAULT', 'Main Power Lost', $2)`,
+    [`pf${i}`, at(D, `13:2${i}`)]);
 }
 
 console.log('\n1. what is found');
@@ -126,6 +129,7 @@ check('cash to hand in is cash taken less the hand-in recorded, the workbook’s
   && kind('cash')?.numbers.hand_ins_recorded === 1, j(kind('cash')));
 check('unregistered journeys, per driver', kind('unregistered')?.items.some((i) => i.name === 'Test Driver T' && i.journeys === 2 && i.km === 14),
   j(kind('unregistered')));
+check('a car whose tracker lost power three times is not one to review for driving', !kind('safety')?.items.some((i) => i.plate === 'PFAULT') && /driving alerts/.test(kind('safety')?.title || ''), j(kind('safety')));
 check('a car with three alerts', kind('safety')?.items.some((i) => i.plate === 'PX' && i.alerts === 3), j(kind('safety')));
 check('a channel that did not deliver is a finding for the admin', kind('data')?.owner === 'Admin');
 check('the most severe come first', r.findings.every((f, i, a) => i === 0 || a[i - 1].severity >= f.severity));

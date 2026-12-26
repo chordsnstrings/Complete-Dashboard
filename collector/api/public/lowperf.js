@@ -54,7 +54,7 @@
    the first PDF was the shell's header and the credentials banner stretched
    over a whole page, the list starting on the second. */
 import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, dateStr, statement } from './ui.js';
+import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, dateStr, statement, dayFields } from './ui.js';
 import { fmt } from './charts.js';
 import { T } from './terms.js';
 import { withheldSentence } from './access_model.js';
@@ -744,7 +744,7 @@ export async function lowPerformersPage(outer, param = null, sub = null) {
   saved.panel.classList.add('lp-noprint');
   root.append(why.panel, list.panel, grid.panel, when.panel, weeks.panel, saved.panel);
   [head, why.body, list.body, grid.body, when.body, weeks.body, saved.body].forEach((b) => loading(b));
-  ctl.innerHTML = controlsHtml(r, null);
+  ctl.innerHTML = controlsHtml(r, null); dayFields(ctl);
 
   const [v, lists] = await Promise.all([
     api(listUrl(r)).catch((e) => ({ _err: e })),
@@ -763,7 +763,7 @@ export async function lowPerformersPage(outer, param = null, sub = null) {
     return null;
   }
   note.textContent = `${periodWords(v)} · read on ${dateStr(`${v.today}T12:00:00`)}`;
-  ctl.innerHTML = controlsHtml(r, v) + (v.notes || []).map((x) => `<p class="mt-note">${esc(x)}</p>`).join('');
+  ctl.innerHTML = controlsHtml(r, v) + (v.notes || []).map((x) => `<p class="mt-note">${esc(x)}</p>`).join(''); dayFields(ctl);
   head.innerHTML = headHtml(v);
   const st = statementOf(v);
   if (st) head.prepend(st);
@@ -958,7 +958,7 @@ export async function watchListPage(outer, param = null, sub = null) {
   const editor = canEditWatch() && !w.watch.archived;
   note.textContent = `${w.watch.name} · saved ${shortDay(w.watch.saved_day)} · ${HOTEL_WORD[w.watch.hotel] || ''} · `
     + `${w.watch.fleet ? sourceLabel(w.watch.fleet) : 'both fleets'}${w.watch.archived ? ' · archived' : ''}`;
-  ctl.innerHTML = spanControls(param, w);
+  ctl.innerHTML = spanControls(param, w); dayFields(ctl);
   head.innerHTML = watchHeadHtml(w);
   mem.body.innerHTML = membersHtml(w, { editor });
   grid.body.innerHTML = gridHtml(w, { saved: w.watch.saved_day });
