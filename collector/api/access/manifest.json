@@ -13908,6 +13908,385 @@
  },
  {
   "method": "GET",
+  "path": "/api/pay/contracts",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "people[].ext_id",
+     "waiting[].person_id",
+     "waiting[].name",
+     "history[].person_id",
+     "history[].name"
+    ]
+   },
+   {
+    "class": "PAY",
+    "paths": [
+     "people[].basic_wage",
+     "people[].bank_account",
+     "waiting[].value",
+     "history[].value"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/work_routes.js. ?person= adds his history. What is on file for each driver: the day he joined, his basic wage, his leave when it was first recorded, and the last four of his worker number and account, with what is missing. Never a whole number of his. The numbers are behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/contract",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/work_routes.js. Records one fact of one driver's contract. An account and a worker number are sealed (api/access/crypto.js) and never repeated in an answer, a refusal or the audit trail. Counts once a second person approves it. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/contract/company",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/work_routes.js. The company's own line of the salary bank file: employer number, bank code, reference. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/contract/answer",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/work-rules",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/work_routes.js. The numbers of the law for leave and end of service, dated, each with its source and the day it was read, and whether the company's adviser confirmed them. Names no driver."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/work-rules/propose",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/work_routes.js. Proposes another number for one rule from a day. Counts once a second person approves it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/work-rules/answer",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/work_routes.js. A second person approves a proposed rule or turns it down with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/work-rules/confirm",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.policy",
+  "notes": "api/work_routes.js. Records that the company's adviser confirmed the rules as they stand, on a day. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/leave/days",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/work_routes.js. Days of leave earned, taken, booked and left for each driver, from his joining date and the leave record, with what is missing by name. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/service",
+  "subject": "PAY",
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "people[].ext_id",
+     "leavers[].person_id",
+     "leavers[].name",
+     "leavers[].ext_id",
+     "payments[].person_id",
+     "payments[].name"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "people[].joined",
+     "leavers[].joined",
+     "leavers[].last_day",
+     "payments[].last_day"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/service_routes.js. End of service: what each driver would be owed today, what is missing for whom, the months recorded in the cost book, who left, and what they were paid. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/service/month",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/service_routes.js. Records one finished month of end of service in the cost book as one total for the whole company. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/service/paid",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/service_routes.js. Records what a driver who left was paid, with what was taken off and why. Moves no money. Counts once a second person approves it. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/service/answer",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/service_routes.js. A second person approves a month's cost or a payment, or turns it down with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/service/undo",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/service_routes.js. Undoes a recorded month or a payment with a reason. Nothing is deleted. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/bank-file",
+  "subject": "PAY",
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "stops[].name",
+     "files[].lines[].person_id",
+     "files[].lines[].name"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "people[].worker_no"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/bank_file_routes.js. ?run=. The salary bank file of one approved pay run: who is in it, what stops it, every file made with who and when, and what the bank answered. Accounts as their last four. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/bank-file/text",
+  "subject": "PAY",
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "auditRead": true,
+  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/bank-file",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/bank_file_routes.js. Makes a bank file from an approved pay run, or refuses the whole of it with every driver and reason. A second file asks for a reason. The answer holds no account. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/bank-file/answers",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/bank_file_routes.js. What the bank answered for each driver in a file, typed or loaded as a list. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
   "path": "/api/salik",
   "subject": "COST",
   "carries": [

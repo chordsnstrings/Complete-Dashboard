@@ -69,10 +69,10 @@ console.log('Driver pay');
   check('every line of the sum is there, and a line not in yet says why', /Net Revenue AED/.test(sum) && /Less charging/.test(sum) && /Base AED/.test(sum) && /Less tolls not refunded — Not in yet\. The Salik statement/.test(sum), sum);
   check('where the base can end: the picture says it in words too', /So far AED .* Likely to end between AED/.test(await page.locator(`${P('pay-range')} svg`).getAttribute('aria-label')));
   check('the next step: what is missing, how many trips, what it is worth', /To reach \d+% AED/.test(await words(page, P('pay-next'))) && /trips? like his usual ones/.test(await words(page, P('pay-next'))) && /What reaching it is worth AED/.test(await words(page, P('pay-next'))), await words(page, P('pay-next')));
-  /* The made-up cars start at eight. Run at half past midnight, today had
-     nothing in it yet and this failed on a page that was right (2026-12-26). */
-  const early = Number(new Date(Date.now() + 4 * 3600e3).toISOString().slice(11, 13)) < 12;
-  check('and what changed since the last sum', (early ? /then, AED .* now|Nothing changed/ : /then, AED .* now/).test(await words(page, P('pay-changed'))), await words(page, P('pay-changed')));
+  /* In the first hours of a Dubai day nothing of it has been earned yet, and the
+     page says so: this failed every night from midnight (found 2026-12-26). */
+  const ch = (await api(`/api/pay/driver?person=${one.person_id}`)).result.changed; const said = await words(page, P('pay-changed'));
+  check('and what changed since the last sum, or that nothing has', ch.lines.length ? /then, AED .* now/.test(said) : /Nothing changed\./.test(said), said);
   await close();
 }
 

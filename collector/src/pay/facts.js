@@ -36,6 +36,8 @@
      given back     what an earlier run took for a line that was corrected or
                     waived after, less what a run already gave back (backOf)
      advances       his advance book, and what he agreed to pay back a month
+     leave          the dated leave record, split into days with and without pay
+                    (src/pay/service.js), with his basic wage and his average day
      category       the row in force on the last day of the month so far; for a
                     man who left in it, the one before he was cancelled
 
@@ -52,6 +54,8 @@ import { tollsByPerson } from '../../api/salik_sql.js';
 import { loadRules as unbookedRules } from '../unbooked_cases.js';
 import { planOf, toFils } from './engine.js';
 import { versionFor, monthWords } from './rules.js';
+import { readWork, averageDay } from './work.js';
+import { leaveInMonth } from './service.js';
 
 const DAY_MS = 864e5;
 export const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -239,6 +243,12 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   ]);
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
 
+  /* Leave in this month, and what the rules need to price it (src/pay/work.js).
+     Most months ask nobody, and then nothing more is read. */
+  const away = new Set(absences.filter((a) => a.b >= month && a.a <= end).map((a) => a.person_id));
+  const work = away.size ? await readWork(q, { on: end, also: [...away] }) : null; const contract = new Map((work?.people || []).map((p) => [String(p.person_id), p]));
+  const averages = away.size ? await averageDay(q, month) : new Map();
+
   /* ── the history the projection draws from ── */
   const past = new Map(); let fleetDays = [];
   if (history) {
@@ -329,7 +339,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const abs = (absBy.get(id) || []).map((a) => ({ kind: a.kind, a: a.a, b: a.b }));
     const from = p.joined || month; const until = p.left && p.left < end ? p.left : end;
     const wd = (d) => wallets.map((w) => walletBy.get(`${w}|${d}`)).filter(Boolean);
-    const startW = wd(month); const endW = wd(to);
+    const startW = wd(month); const endW = wd(to); const w = contract.get(id);
     const plan = p.plan === 'gone' ? 'none' : p.plan;
     const unmeasured = x ? [...x.platforms].filter((f) => split.unmeasured.has(f)).map((f) => split.unmeasured.get(f)) : [];
     people.push({ person_id: Number(id), name: byId.get(id) || null, ext_id: x ? top(x.acct) : null, fleet_id: x ? top(x.fleets) : null, category: p.category, subcategory: p.subcategory, plan, gone_on: p.plan === 'gone' ? p.left : null, changed_on: p.changed_on || null,
@@ -344,6 +354,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
       investor_fee: plan === 'investor' ? feeOf(id, end) : null, investor_fee_so_far: plan === 'investor' ? feeOf(id, to) : null,
       employed: from > month || until < end ? { from, to: until, days: Math.max(0, daysOf(from, until)), of: daysOf(month, end) } : null,
       absences: abs,
+      leave: away.has(id) ? { ...leaveInMonth({ joined: w?.joined || null, absences: w?.absences || abs, from, to: until, rules: work.rules }), of: daysOf(month, end), basic: w?.basic?.fils ?? null, average: averages.get(Number(id))?.a_day ?? null, month_days: work.rules.month_days } : null,
       ...(history ? { history: { fares: past.get(id) || new Map(), kwh: new Map(s.map((r) => [r.day, r.kwh])) } } : {}) });
   }
   people.sort((a, b) => (a.name || '').localeCompare(b.name || '') || a.person_id - b.person_id);

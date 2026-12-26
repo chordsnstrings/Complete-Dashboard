@@ -47,7 +47,9 @@ export function payForms({ q, wrap, tx, unique = {} }) {
     return name;
   };
   const answer = (res, e) => {
-    if (e instanceof Refusal) return res.status(e.status).json({ ok: false, error: CODE[e.status], detail: e.message, ...e.extra });
+    /* The cost book's refusals too: a month of end of service is saved through
+       its functions (costTools), and they carry their own class. */
+    if (e instanceof Refusal || (e?.status && e?.extra)) return res.status(e.status).json({ ok: false, error: CODE[e.status], detail: e.message, ...e.extra });
     if (e?.code === '23505') return res.status(409).json({ ok: false, error: 'conflict', detail: unique[e.constraint] || 'That is already recorded.' });
     if (e?.code === 'P0001') return res.status(409).json({ ok: false, error: 'conflict', detail: `${e.message}.` });
     throw e;
@@ -57,9 +59,10 @@ export function payForms({ q, wrap, tx, unique = {} }) {
     try { return res.json(await fn(req, res)); } catch (e) { return answer(res, e); }
   });
   /* A read that names drivers beside their pay: closed, the reason and nothing
-     else (api/pay_gate.js). */
-  const gated = (fn) => read(async (req, res) => {
-    const g = await payGate(q, req);
+     else (api/pay_gate.js). `gate` is for what stays closed longer than pay
+     does: accounts (bankGate). */
+  const gated = (fn, gate = payGate) => read(async (req, res) => {
+    const g = await gate(q, req);
     return g.shown ? { shown: true, ...(await fn(req, res)) } : { shown: false, why: g.why, opens_when: g.opens_when };
   });
   const write = (fn, { gate = false } = {}) => wrap(async (req, res) => {
@@ -67,7 +70,7 @@ export function payForms({ q, wrap, tx, unique = {} }) {
     const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const dry = b.dry_run !== false;
     try {
-      if (gate) { const g = await payGate(q, req); if (!g.shown) shut(`${g.why} ${g.opens_when}`); }
+      if (gate) { const g = await (gate === true ? payGate : gate)(q, req); if (!g.shown) shut(`${g.why} ${g.opens_when}`); }
       const by = actor(req, b.by);
       const out = await tx(async (tq) => {
         const r = await fn(tq, b, by, { dry, fleet: fleetOf(req), ip: req.ip || null, req });

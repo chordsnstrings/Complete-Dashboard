@@ -552,4 +552,9 @@ export const SCHEMA_FILES = [
      person has confirmed, sign-in codes, driver sessions, and the questions
      drivers ask about a line of their pay (docs/MASTER-PLAN.md Stage 6). */
   'schema_v174.sql',
+  /* Leave days earned, end of service, and the salary bank file: the law's
+     numbers dated with their source, each driver's contract facts, a month of
+     end of service in the cost book, and every file made for the bank with what
+     the bank answered (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v179.sql',
 ];

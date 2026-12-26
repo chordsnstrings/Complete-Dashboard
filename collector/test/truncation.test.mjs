@@ -76,6 +76,9 @@ const NOT_A_TRUNCATION = new Set([
   /* The columns the car sheet can hold (api/car_sheet SHEET_FIELDS), a list in
      the source beside some other query's LIMIT 24. Guarded below. */
   '/api/cars/form.columns',
+  /* Every line of a set of pay rules, written out in src/pay/rules.js
+     ruleLines(). No query is behind it. Guarded below. */
+  '/api/pay/rules.versions[].lines',
   /* The month being read and the eleven before it, made by generate_series
      and cut by nothing. Guarded below. */
   '/api/salik.months',
@@ -166,6 +169,11 @@ for (const route of declaredRoutes()) {
     n === CALENDAR.size, `route returned ${n} of ${CALENDAR.size}`);
 }
 
+{
+  const { ruleLines } = await import('../src/pay/rules.js');
+  const { body } = await get('/api/pay/rules');
+  check('every line of a set of pay rules is returned, not a page of them', body.versions.length > 0 && body.versions.every((v) => v.lines.length === ruleLines(v.rules).length), body.versions.map((v) => v.lines.length));
+}
 {
   const src = readFileSync('api/server.js', 'utf8');
   const at = src.indexOf("app.get('/api/trips/hourly'"), route = src.slice(at, src.indexOf("\napp.get('", at + 10));

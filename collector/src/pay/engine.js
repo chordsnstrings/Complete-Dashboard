@@ -26,10 +26,10 @@
    tolls costs him 100; AED 100 of charging costs him 20 to 35.
 
    TWO WORDS, USED THE SAME WAY ON EVERY PAGE.
-     Driver pay    his share, or his basic salary, and his tips. What the
-                   Income Statement counts.
-     To transfer   driver pay less what comes off it, and plus what an earlier
-                   run took for a deduction that was undone since.
+      Driver pay    his share, or his basic salary, his tips and what his leave
+                    adds or takes. What the Income Statement counts.
+      To transfer   driver pay less what comes off it, and plus what an earlier
+                    run took for a deduction that was undone since.
 
    NOTHING IS GUESSED. What is not known is a line that says "not in yet", and
    what stops a payslip is in `waits`, with whose job it is. */
@@ -37,6 +37,7 @@ export const toFils = (aed) => Math.round((Number(aed) || 0) * 100);
 export const toAed = (f) => (f == null ? null : Math.round(f) / 100);
 const f2 = (f) => toAed(f).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const aed = (f) => `AED ${f2(f)}`;
+const dayWords = (n) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${Number(n) === 1 ? 'day' : 'days'}`;
 const cnt = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en-US')} ${Number(n) === 1 ? one : many}`;
 const daysIn = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 
@@ -127,7 +128,7 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   const line = (key, label, amount, state, note = null, extra = {}) => { const l = { key, label, amount, state, ...(note ? { note } : {}), ...extra }; lines.push(l); return l; };
   const wait = (code, text, whose) => waits.push({ code, text, whose });
   const over = f.over === true;
-  const out = { plan, lines, waits, base: null, pct: null, step: null, share: null, salary: null, tips: null, pay: null, tolls: null, take_off: null, given_back: 0, transfer: null, breaches: [], next: null, safety: null };
+  const out = { plan, lines, waits, base: null, pct: null, step: null, share: null, salary: null, tips: null, leave: null, pay: null, tolls: null, take_off: null, given_back: 0, transfer: null, breaches: [], next: null, safety: null };
   /* A month before the first one paid by the rules: worked out beside what
      payroll pays, approved by nobody, so nothing of it is kept for later. */
   const trial = !!rules?.first_paid_month && month < rules.first_paid_month;
@@ -226,7 +227,29 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   const keeps = rules.tips === 'driver_keeps';
   out.tips = absent ? null : keeps ? tips : 0;
   if (keeps && !absent) line('tips', 'Plus his tips', tips, netState, 'His own, on top');
-  if (main != null && out.tips != null) { out.pay = main + out.tips; line('pay', 'Driver pay', out.pay, 'sum'); }
+  /* ── leave (Stage 10) ──
+     Paid leave adds something for a driver paid by share, who earns none of it
+     while he is away; a salary goes on through it. Days without pay take
+     something off a salary; a share has no day in it to take. What either is
+     worth is the owner's to say, and until he does the driver waits. */
+  const lv = f.leave;
+  const each = (n, what) => `${dayWords(n)} of ${what}`;
+  if (plan === 'company' && lv?.paid > 0) {
+    const rule = rules.leave_pay ?? 'not_decided';
+    const rate = rule === 'basic_wage' ? (lv.basic == null ? null : lv.basic / lv.month_days) : rule === 'average_day' ? lv.average : null;
+    out.leave = rate == null ? null : Math.round(rate * lv.paid);
+    const note = rule === 'not_decided' ? 'Not decided: what a day of paid leave is worth to a driver paid by share' : rate == null ? (rule === 'basic_wage' ? 'His basic wage has not been typed' : 'He is in no approved pay run of the six months before, so there is no average')
+      : rule === 'basic_wage' ? `A thirtieth of his basic wage of ${aed(lv.basic)} for each day` : `${aed(Math.round(lv.average))} a day, his average over his last pay runs`;
+    line('leave_pay', `Plus ${each(lv.paid, 'paid leave')}`, out.leave, out.leave == null ? 'missing' : over ? 'final' : 'estimate', note);
+    if (rule === 'not_decided') wait('leave_pay', `He was on paid leave for ${dayWords(lv.paid)}, and nobody has decided what such a day pays a driver on a share`, 'The owner, on Pay rules');
+    else if (rate == null) wait('leave_rate', note, rule === 'basic_wage' ? 'HR, on Contracts' : 'Finance, on Pay run');
+  } else if (plan === 'hotel' && lv?.unpaid > 0 && out.salary != null) {
+    const by = (rules.unpaid_day ?? 'not_decided') === 'by_the_day';
+    out.leave = !by ? null : lv.unpaid >= lv.of ? -out.salary : -Math.min(out.salary, Math.round((out.salary * lv.unpaid) / lv.month_days));
+    line('leave_pay', `Less ${each(lv.unpaid, 'leave without pay')}`, out.leave, by ? (over ? 'final' : 'estimate') : 'missing', by ? 'A thirtieth of his salary for each day' : 'Not decided: what a day without pay takes off a salary');
+    if (!by) wait('unpaid_day', `He was away without pay for ${dayWords(lv.unpaid)}, and nobody has decided what a day takes off a salary`, 'The owner, on Pay rules');
+  }
+  if (main != null && out.tips != null) { out.pay = main + out.tips + (out.leave || 0); line('pay', 'Driver pay', out.pay, 'sum'); }
 
   /* ── what comes off after ── */
   const t = f.tolls;

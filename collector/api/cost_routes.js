@@ -601,6 +601,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
   };
   app.post('/api/costs/approve', write(answerCost));
+  costTools.answer = answerCost; // End of service answers its own month's line (api/service_routes.js)
 
   /* ── undoing a cost: a second entry, below zero ────────────────────── */
   const undo = async (tq, e, why, by, ip, { force = null } = {}) => {
@@ -617,7 +618,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (!need.needs) await giveBack(tq, { id: rid, reverses_id: e.id, reversal_why: why }, by, ip);
     return { id: rid, need, book };
   };
-  app.post('/api/costs/reverse', write(async (tq, b, by, { dry, fleet, ip }) => {
+  const reverse = async (tq, b, by, { dry, fleet, ip }) => {
     await oneAtATime(tq);
     const e = await rowFor(tq, b.id, fleet);
     const why = reason(b.why, 'Say why it is undone.');
@@ -637,7 +638,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
       sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
-  }));
+  };
+  app.post('/api/costs/reverse', write(reverse));
+  costTools.reverse = reverse;
 
   /* ── a driver's part: a named person decides ───────────────────────── */
   app.post('/api/costs/decide', write(async (tq, b, by, { dry, fleet, ip }) => {
@@ -837,7 +840,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   }));
 
   /* ── what is missing ───────────────────────────────────────────────── */
-  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', traffic_fine: 'fine' };
+  const RECORD = { payroll_total: 'monthly-totals', salik_total: 'monthly-totals', charging: null, card_fees: null, car_depreciation: 'record-car', car_lease: 'record-car', traffic_fine: 'fine', end_of_service: 'end-of-service' };
   const missingOf = async (rq, month, fleet) => {
     const last = monthEnd(month); const today = dubaiIso();
     const st = await costStatement(rq, { from: month, to: last, fleet });
@@ -850,7 +853,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       const t = types.get(m.category);
       const second1 = m.kind === 'second_person';
       items.push({ profit, line: l.key, kind: m.kind, why: m.why ?? null, category: m.category, label: t?.label || null, month: m.month, fleet_id: m.fleet_id ?? null, fleet_name: m.fleet_id ? nameOf(m.fleet_id) : null, plate: m.plate ?? null, count: m.count ?? 1, of: m.of ?? null,
-        plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, name: m.name ?? null, supplier: m.supplier ?? null, supplier_id: m.supplier_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : m.kind === 'drivers' ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
+        plates: m.plates || null, entry_id: m.entry_id ?? null, overhead_id: m.overhead_id ?? null, name: m.name ?? null, supplier: m.supplier ?? null, supplier_id: m.supplier_id ?? null, text: m.text, have: m.of ? `${m.of - (m.count ?? 1)} of ${m.of} ${m.kind === 'cars' ? 'cars' : ['drivers', 'service'].includes(m.kind) ? 'drivers' : 'days'}` : second1 ? 'Entered, not approved' : 'Nothing recorded',
         owner: second1 ? 'A second person' : t?.owner || 'Finance', due: m.kind === 'not_finished' || m.kind === 'no_cost' ? null : due(m.category),
         by_app: ['charging', 'card_fees'].includes(m.category), record: second1 ? 'record-cost' : m.kind === 'drivers' ? 'salary' : m.category in RECORD ? RECORD[m.category] : 'record-cost',
         may_set_aside: !second1 && !['not_finished', 'no_cost', 'drivers', 'fines'].includes(m.kind) });

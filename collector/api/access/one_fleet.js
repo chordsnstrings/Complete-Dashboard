@@ -176,7 +176,11 @@ const BY_ROUTE = {
   pay: ['GET /api/pay/drivers', 'GET /api/pay/driver', 'GET /api/pay/terms', 'POST /api/pay/term', 'POST /api/pay/term/answer',
     'GET /api/pay/leave', 'POST /api/pay/leave', 'GET /api/pay/profit', 'GET /api/pay/run', 'POST /api/pay/run/prepare',
     'POST /api/pay/run/decide', 'POST /api/pay/run/approve', 'POST /api/pay/run/drop', 'POST /api/pay/run/paid',
-    'POST /api/pay/run/undo'],
+    'POST /api/pay/run/undo',
+    /* Stage 10: contracts and leave days, end of service, the salary bank file. */
+    'GET /api/pay/contracts', 'POST /api/pay/contract', 'POST /api/pay/contract/company', 'POST /api/pay/contract/answer', 'GET /api/pay/leave/days',
+    'GET /api/pay/service', 'POST /api/pay/service/month', 'POST /api/pay/service/paid', 'POST /api/pay/service/answer', 'POST /api/pay/service/undo',
+    'GET /api/pay/bank-file', 'GET /api/pay/bank-file/text', 'POST /api/pay/bank-file', 'POST /api/pay/bank-file/answers'],
   driverspage: ['GET /api/driver-page/people', 'POST /api/driver-page/person', 'GET /api/driver-questions',
     'POST /api/driver-questions/answer', 'POST /api/driver-questions/pass'],
   salik: ['GET /api/salik', 'GET /api/salik/crossings'],

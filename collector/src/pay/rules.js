@@ -16,7 +16,17 @@ export const CHOICES = Object.freeze({
   hotel_jobs: { label: 'Hotel jobs', of: { count: 'count, after any commission', leave_out: 'do not count' } },
   part_month: { label: 'A month he did not work whole', of: { not_decided: 'not decided', whole: 'the steps and a basic salary stay whole', calendar_days: 'the steps and a basic salary shrink by the days he was with us, for joiners and leavers only' } },
   tolls_no_refund: { label: 'Tolls on jobs whose platform states no refund', of: { company: 'the company pays them', driver: 'the driver pays them' } },
+  /* Stage 10. A version written before these two existed says neither, which is
+     what `unset` answers: not decided. The law pays annual leave at the "full
+     wage" (Federal Decree-Law 33 of 2021, Article 29), and nobody has said what
+     that is for a man paid by share. */
+  leave_pay: { label: 'A day of paid leave, for a driver paid by share', unset: 'not_decided', ask: 'What is the full wage of a driver paid by share?',
+    of: { not_decided: 'not decided', basic_wage: 'pays a thirtieth of his basic wage', average_day: 'pays what he was paid a day on average over his last six pay runs' } },
+  unpaid_day: { label: 'A day of unpaid leave, for a driver on a salary', unset: 'not_decided', ask: 'What does a day without pay take off a monthly salary?',
+    of: { not_decided: 'not decided', by_the_day: 'takes a thirtieth of the salary off' } },
 });
+/** What a set of rules answers to one choice, one it was written before too. */
+export const choiceOf = (rules, k) => rules?.[k] ?? CHOICES[k].unset;
 const isMonth = (s) => /^\d{4}-(0[1-9]|1[0-2])-01$/.test(String(s || ''));
 const two = (n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 const f2 = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -47,8 +57,9 @@ export function checkRules(input) {
   if (Math.abs(rate * 1e4 - Math.round(rate * 1e4)) > 1e-6) return bad('The charging rate has at most four decimals.');
   const picked = {};
   for (const [k, c] of Object.entries(CHOICES)) {
-    if (!Object.hasOwn(c.of, r[k])) return bad(`${c.label}: choose one of the answers.`);
-    picked[k] = r[k];
+    const v = r[k] == null ? c.unset : r[k];
+    if (v == null || !Object.hasOwn(c.of, v)) return bad(`${c.label}: choose one of the answers.`);
+    picked[k] = v;
   }
   const basic = r.hotel?.basic_salary;
   const salary = basic == null || basic === '' ? null : Number(basic);
@@ -93,7 +104,7 @@ export function ruleLines(r) {
   return [
     ...bandWords(r.company.bands).map((b, i) => ({ key: `step${i + 1}`, label: `Company plan, step ${i + 1}`, value: `${b.words}: ${b.pct}%` })),
     { key: 'charging_per_kwh', label: 'Charging taken off the base', value: `AED ${r.charging_per_kwh} a kWh` },
-    ...Object.entries(CHOICES).map(([k, c]) => ({ key: k, label: c.label, value: c.of[r[k]] })),
+    ...Object.entries(CHOICES).map(([k, c]) => ({ key: k, label: c.label, value: c.of[choiceOf(r, k)] })),
     { key: 'basic_salary', label: 'Hotel plan, basic salary', value: r.hotel.basic_salary == null ? 'not typed yet' : `AED ${f2(r.hotel.basic_salary)} a month` },
     { key: 'payday', label: 'Payday', value: `what is final on the ${ordinal(r.payday.first)}, the rest on the ${ordinal(r.payday.rest)}` },
     { key: 'first_paid_month', label: 'First month paid by these rules', value: monthWords(r.first_paid_month) },

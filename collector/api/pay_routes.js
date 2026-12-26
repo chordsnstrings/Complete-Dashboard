@@ -54,7 +54,7 @@ export function shownPay(res, { whole = false } = {}) {
   const at = (x) => (x ? { base: A(x.base), pct: x.pct, pay: A(x.pay) } : null);
   return {
     category: res.category, subcategory: res.subcategory, trips: res.trips, days_worked: res.days_worked,
-    base: A(res.base), pct: res.pct, step: res.step, share: A(res.share), salary: A(res.salary), tips: A(res.tips), pay: A(res.pay), transfer: A(res.transfer),
+    base: A(res.base), pct: res.pct, step: res.step, share: A(res.share), salary: A(res.salary), tips: A(res.tips), leave: A(res.leave ?? null), pay: A(res.pay), transfer: A(res.transfer),
     take_off: res.take_off ? { tolls: A(res.take_off.tolls), advance: A(res.take_off.advance), deductions: A(res.take_off.deductions.reduce((a, d) => a + d.take, 0)), total: A(res.take_off.total) } : null, given_back: A(res.given_back || 0),
     tolls: res.tolls ? { known: res.tolls.known, why: res.tolls.why || null, cost: A(res.tolls.cost ?? null), refund: A(res.tolls.refund), charged: A(res.tolls.charged ?? null), kept: A(res.tolls.carry_out ?? null), waiting: res.tolls.waiting || 0 } : null,
     next: res.next ? { pct: res.next.pct, at: A(res.next.at), more: A(res.next.more), trips: res.next.trips, worth: A(res.next.worth) } : null,
@@ -96,7 +96,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     return { today: now, in_force: force?.id ?? null, starts: rows.filter((v) => v.approved_by && !v.refused_by).map((v) => v.effective_month).sort()[0] || null,
       versions: rows.map((v) => ({ id: v.id, effective_month: v.effective_month, state: stateOf(v, force), what_changed: v.what_changed, prepared_by: v.prepared_by, prepared_on: v.prepared_on, approved_by: v.approved_by, approved_on: v.approved_on,
         refused_by: v.refused_by, refused_why: v.refused_why, would_have: v.would_have, rules: v.rules, lines: ruleLines(v.rules), steps: steps(v.rules) })),
-      choices: Object.entries(CHOICES).map(([key, c]) => ({ key, label: c.label, of: Object.entries(c.of).map(([code, label]) => ({ code, label })) })),
+      choices: Object.entries(CHOICES).map(([key, c]) => ({ key, label: c.label, unset: c.unset ?? null, of: Object.entries(c.of).map(([code, label]) => ({ code, label })) })),
       limits: limits.rows, tested: tests, last_estimate: passes[0] || null, paid_months: runs.map((r) => r.month), people_with_category: cats.n,
       gate: { shown: gate.shown, by: gate.by || null, why: gate.why || null, opens_when: gate.opens_when || null, set_by: gate.set_by || null, on: gate.on || null, may_switch: !!signed && !!req.fm?.access?.caps?.includes('cost.policy') } };
   }));

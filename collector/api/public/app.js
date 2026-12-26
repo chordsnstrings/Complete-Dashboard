@@ -601,6 +601,8 @@ const PAGE_OF = {
   'pay-rules': './payrules.js',
   leave: './leave.js',
   'driver-questions': './driverquestions.js',
+  contracts: './contracts.js',
+  'end-of-service': './endofservice.js',
   salik: './salik.js',
   fine: './fine.js',
   'profit-driver': './profitdriver.js',
@@ -853,8 +855,10 @@ V['salik-statement'] = async (root) => (await page('salik-statement')).renderSal
 V['driver-pay'] = async (root) => (await page('driver-pay')).renderDriverPay(root, state.param);
 V['pay-run'] = async (root) => (await page('pay-run')).renderPayRun(root);
 V['pay-rules'] = async (root) => (await page('pay-rules')).renderPayRules(root, state.param);
-V.leave = async (root) => (await page('leave')).renderLeave(root);
 V['driver-questions'] = async (root) => (await page('driver-questions')).renderDriverQuestions(root, state.param);
+V.leave = async (root) => (await page('leave')).renderLeave(root, state.param);
+V.contracts = async (root) => (await page('contracts')).renderContracts(root);
+V['end-of-service'] = async (root) => (await page('end-of-service')).renderEndOfService(root, state.param);
 V.salik = async (root) => (await page('salik')).renderSalik(root, state.param);
 V.fine = async (root) => (await page('fine')).renderFine(root);
 V['profit-driver'] = async (root) => (await page('profit-driver')).renderProfitDriver(root);

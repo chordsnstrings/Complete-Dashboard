@@ -65,6 +65,25 @@ export async function buildPractice(people, { access = null } = {}) {
   for (const h of hotel.slice(0, -1)) await q(`INSERT INTO pay_person_term (person_id, kind, amount, from_month, note, entered_by, approved_by, approved_at) VALUES ($1, 'basic_salary', 3800, $2, 'His contract', 'ahsan', 'haseeb', now())`, [h.id, M]);
   await q(`INSERT INTO person_absence (person_id, kind, from_day, to_day, note, entered_by) VALUES ($1, 'annual_leave', $3, $4, NULL, 'ahsan'), ($2, 'sick', $5, $5, 'Clinic note kept by HR', 'haseeb')`, [co[3].id, co[4].id, plus(today, 2), plus(today, 6), plus(THIS, 2)]);
   const [inv] = P.filter((p) => p.plan === 'investor'); if (inv) await q(`INSERT INTO investor_fee (person_id, monthly_aed, starts_on, set_by) VALUES ($1, 3500, '2026-01-01', 'ahsan')`, [inv.id]);
+  /* STAGE 10. What the papers of each say, but for a few whose papers nobody
+     typed, so a page shows both. One left this month. The numbers are made up
+     and the accounts are of banks that do not exist (999 and 998). */
+  const [{ seal }, { ibanProblem }] = await Promise.all([import('./api/access/crypto.js'), import('./src/pay/iban.js')]);
+  const iban = (bank, n) => { const b = `${bank}${String(n).padStart(16, '0')}`; for (let k = 2; k < 99; k += 1) { const v = `AE${String(k).padStart(2, '0')}${b}`; if (!ibanProblem(v)) return v; } return null; };
+  const facts10 = []; const put = (p, kind, o) => facts10.push({ p: p.id, kind, from_day: o.day, amount: o.amount ?? null, sealed: o.number ? seal(o.number) : null, last4: o.number ? o.number.slice(-4) : null, print: o.number ? `practice-${kind}-${p.id}` : null, route: o.route ?? null, note: o.note });
+  const paidBy = [...co, ...hotel]; const START = plus(first(today), -1) < '2026-11-30' ? plus(first(today), -1) : '2026-11-30';
+  paidBy.forEach((p, i) => {
+    if (i % 9 === 8) return; const since = plus(today, -(120 + ((i * 397) % 2700)));
+    put(p, 'joined', { day: since, note: 'His contract' }); if (p.plan === 'company') put(p, 'basic_wage', { day: since, amount: 1200 + (i % 5) * 150, note: 'His contract' });
+    if (i % 9 !== 7 && since < '2026-12-01') put(p, 'leave_left', { day: START, amount: (i * 7) % 24, note: 'The HR sheet' });
+    if (i % 6 !== 5) { put(p, 'worker_no', { day: today, number: String(10000000000000 + p.id), note: 'His labor card' }); put(p, 'bank_account', { day: today, number: iban(i % 2 ? '999' : '998', 70000 + p.id), route: i % 2 ? '899910101' : '899810101', note: 'The letter of his bank' }); }
+  });
+  await q(`INSERT INTO driver (id, full_name) VALUES (190, 'Driver 40')`); await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by) VALUES (190, 'company', 'commissioned', '2023-01-01', 'ahsan')`);
+  const gone = { id: 190 }; const lastDay = plus(today, -4); await q(`INSERT INTO driver_category_change (person_id, category, effective_from, last_working_day, cancelled_on, cancel_reason, set_by) VALUES (190, 'cancelled', $1, $2, $1, 'resigned', 'ahsan')`, [plus(lastDay, 1), lastDay]);
+  put(gone, 'joined', { day: plus(lastDay, -1100), note: 'His contract' }); put(gone, 'basic_wage', { day: plus(lastDay, -1100), amount: 1500, note: 'His contract' }); put(gone, 'leave_left', { day: plus(lastDay, -20), amount: 11, note: 'The HR sheet' });
+  await q(`INSERT INTO work_fact (person_id, kind, from_day, amount, sealed, last4, print, route_code, note, entered_by, approved_by, approved_at) SELECT x.p, x.kind, x.from_day, x.amount, x.sealed, x.last4, x.print, x.route, x.note, 'ahsan', 'haseeb', now() FROM jsonb_to_recordset($1::jsonb) AS x(p bigint, kind text, from_day date, amount numeric, sealed text, last4 text, print text, route text, note text)`, [JSON.stringify(facts10)]);
+  await q(`INSERT INTO work_fact (person_id, kind, from_day, amount, note, entered_by) VALUES ($1, 'basic_wage', $2, 2100, 'His new contract', 'ahsan')`, [co[0].id, THIS]);
+  await q(`INSERT INTO bank_file_company (employer_no, route_code, reference, note, entered_by, approved_by, approved_at) VALUES ('0000000099999', '899910101', 'made up company', 'The establishment card', 'ahsan', 'haseeb', now())`);
   /* The second is the picture mockapi's POST /api/ledger/receipt says it kept. */
   for (const k of ['a', 'c']) await q(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, uploaded_by, expires_on) VALUES ($1, 'x', 'image/png', 1, 'practice', $2::date + 365)`, [k.repeat(64), today]);
   const F1 = co[5]; await q(`INSERT INTO fine_notice (authority, number, fleet_id, plate, at, reason, amount, pay_before, receipt_sha, person_id, step, strength, how, entered_by) VALUES ('Dubai Police', 'DP-1001', $1, $2, ($3::date + time '10:20')::timestamp AT TIME ZONE 'Asia/Dubai', 'Speeding, 21 to 30 km/h over', 600, $4, $5, $6, 1, 'strong', 'An Uber booking was running, 10:10 to 10:50', 'ahsan')`, [F1.fleet, F1.plate, plus(THIS, 3), plus(THIS, 33), 'a'.repeat(64), F1.id]);
@@ -78,7 +97,7 @@ export async function buildPractice(people, { access = null } = {}) {
   /* The drivers' own page, before the staff's routes: its door stands in front. */
   await seedDriverPage(q, P, { today });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
-  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
   return { app, pg, q, P, today, THIS, M, ...me };
 }
 
@@ -92,6 +111,7 @@ export function mountPayMocks(app, { people = [] } = {}) {
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);
+  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
   app.get('/api/salik', real); app.get('/api/salik/crossings', real); app.get('/api/salik/doubtful', real); app.get('/api/fines', real); app.get('/api/fines/who', real);
   app.get('/api/me/start', real); app.get('/api/me/pay', real); app.get('/api/me/trips', real); app.get('/api/me/charging', real); app.get('/api/me/tolls', real); app.get('/api/me/account', real); app.get('/api/me/fines', real); app.get('/api/me/payslips', real); app.get('/api/me/papers', real); app.get('/api/me/questions', real);
   app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);

@@ -68,6 +68,8 @@ function drawRules(root, { vHost, tilesHost, d }, tabs, redraw) {
     o.body.append(tableFrom([
       { label: 'Hotel plan', value: v.rules.hotel?.basic_salary == null ? 'one salary a driver' : aed(v.rules.hotel.basic_salary), note: 'A basic salary each month. Typed a driver at a time under Hotel salaries and advances; missing until then, never a guess' },
       { label: 'Investor plan', value: 'no pay', note: 'He keeps his fares and owes the company a fixed amount a month' },
+      { label: 'Paid leave, on a share', value: val('leave_pay'), note: 'Open question for the owner while it is not decided: what is the full wage of a driver paid by share? The law pays annual leave at the full wage' },
+      { label: 'Leave without pay, on a salary', value: val('unpaid_day'), note: 'What a day without pay takes off. While it is not decided, a driver it touches waits in the pay run' },
       { label: 'Payday', value: val('payday') }, { label: 'Which plan a driver is on', value: 'his category', note: 'Set on Category by HR. When it changes inside a month, that month waits: the app does not split it between two plans' }],
     [{ label: 'What', key: 'label' }, { label: 'The rule', key: 'value', render: (x) => esc(x.value) }, { label: 'What it means', key: 'note', render: (x) => (x.note ? `<span data-fx="keep">${esc(x.note)}</span>` : none('\u2014')) }], { cards: true, cardLead: 'label' }));
     o.body.append(el('p', 'cap', `<a class="lnk" href="${href('driver-category')}">Category of every driver</a> · <a class="lnk" href="${href('driver-pay')}">Driver pay so far</a>`));
@@ -138,7 +140,7 @@ function proposePanel(root, d, cur, redraw) {
   less.onclick = () => { keepTyped(); if (bands.length < 2) return; bands = bands.slice(0, -1); draw(); touch(); };
   f.append(heading('The base and the other plans')); const h = el('div', 'g-grid'); f.append(h);
   const kwh = input(h, 'Charging taken off the base (AED a kWh)', { value: String(R.charging_per_kwh), mode: 'decimal', key: 'kwh' });
-  const picks = Object.fromEntries(d.choices.map((c) => [c.key, select(h, c.label, c.of, { value: R[c.key], key: c.key })]));
+  const picks = Object.fromEntries(d.choices.map((c) => [c.key, select(h, c.label, c.of, { value: R[c.key] ?? c.unset ?? null, key: c.key })]));
   const first = input(h, 'Payday: what is final goes out on day', { value: String(R.payday.first), mode: 'numeric', key: 'pay-first' }); const rest = input(h, 'Payday: the rest goes out on day', { value: String(R.payday.rest), mode: 'numeric', key: 'pay-rest' });
   const why = area(f, 'What changes, and why', { key: 'what_changed' }); whoField(f);
   const num = (x) => (x == null || String(x).trim() === '' ? null : digits(x));

@@ -77,6 +77,14 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
   const standing = async (tq, month) => new Map((await tq(`SELECT person_id::text AS p, bool_or(source_ref LIKE 'pay_run:%') AS by_run, sum(-amount)::float AS amount FROM driver_ledger_standing
       WHERE type_code = 'salary' AND effective_on BETWEEN $1::date AND $2::date GROUP BY 1`, [month, monthEnd(month)])).map((r) => [Number(r.p), r]));
 
+  /* WHAT THE BANK SAID of each line of a run: the last file he is in, and the
+     last answer in it (Stage 10, api/bank_file_routes.js). A run paid by a bank
+     file is not paid as a whole any more: recording "the payment" for everybody
+     wrote a payment to a driver whose line the bank had sent back. */
+  const bankSays = async (rq, runId) => new Map((await rq(`SELECT DISTINCT ON (fp.run_person_id) fp.run_person_id::text AS p, f.file_no, a.answer, a.why, to_char(a.answered_on, 'YYYY-MM-DD') AS on
+      FROM bank_file_person fp JOIN bank_file f ON f.id = fp.file_id LEFT JOIN LATERAL (SELECT answer, why, answered_on FROM bank_answer WHERE file_person_id = fp.id ORDER BY id DESC LIMIT 1) a ON true
+      WHERE f.run_id = $1::bigint ORDER BY fp.run_person_id, f.file_no DESC`, [runId])).map((r) => [Number(r.p), { file_no: r.file_no, answer: r.answer || null, why: r.why || null, on: r.on || null }]));
+
   /* ── what the page reads ───────────────────────────────────────────── */
   app.get('/api/pay/run', gated(async (req) => {
     const now = today(); const month = blank(req.query.month) ? prevMonth(monthOf(now)) : aMonth(req.query.month);
@@ -85,13 +93,13 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const rows = await q(`SELECT p.*, p.id::int AS id, p.run_id::int AS run_id, p.person_id::int AS person_id, p.pay::float AS pay, p.base::float AS base, p.pct::float AS pct, p.tolls::float AS tolls, p.deductions::float AS deductions, p.advance::float AS advance, p.transfer::float AS transfer, p.take::float AS take, p.toll_carry_out::float AS kept_over,
         p.paid_amount::float AS paid_amount, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, (s.id IS NOT NULL) AS stands, (SELECT note FROM driver_ledger c WHERE c.reverses_id = p.salary_entry_id) AS undone FROM pay_run_person p JOIN pay_run r ON r.id = p.run_id
         LEFT JOIN driver_ledger_standing s ON s.id = p.salary_entry_id WHERE r.month = $1::date ORDER BY p.name, p.id`, [month]);
-    const nameOf = await fleetNames(q);
+    const nameOf = await fleetNames(q); const bank = new Map(); for (const r of runs) for (const [k, v] of await bankSays(q, r.id)) bank.set(k, v);
     const shape = (p, r) => {
       const res = shownPay(p.result, { whole: true });
       const state = p.left_out ? 'left out' : p.salary_entry_id ? (p.stands ? (p.paid_on || p.transfer === 0 ? 'paid' : 'approved') : 'undone') : r.approved_by ? 'left out' : p.state;
       return { id: p.id, run_id: p.run_id, person_id: p.person_id, name: p.name, ext_id: p.result.ext_id ?? null, fleet_id: p.fleet_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, plan: p.plan, plan_label: PLAN_WORDS[p.plan], state,
-        base: p.base, pct: p.pct, share: res.share, salary: res.salary, tips: res.tips, pay: p.pay, tolls: p.tolls, deductions: p.deductions, advance: p.advance, given_back: res.given_back || 0, transfer: p.transfer, kept_over: p.kept_over, take: p.take,
-        waits: res.waits, breaches: res.breaches, lines: res.lines, near_step: res.near_step, decided_by: p.decided_by, decided_why: p.decided_why, undone: p.undone || null,
+        base: p.base, pct: p.pct, share: res.share, salary: res.salary, tips: res.tips, leave: res.leave, pay: p.pay, tolls: p.tolls, deductions: p.deductions, advance: p.advance, given_back: res.given_back || 0, transfer: p.transfer, kept_over: p.kept_over, take: p.take,
+        waits: res.waits, breaches: res.breaches, lines: res.lines, near_step: res.near_step, decided_by: p.decided_by, decided_why: p.decided_why, undone: p.undone || null, bank: bank.get(p.id) || null,
         paid_amount: p.paid_amount, paid_on: p.paid_on, paid_ref: p.paid_ref, paid_by: p.paid_by, difference: p.paid_amount == null || p.transfer == null ? null : r2(p.paid_amount - p.transfer), difference_why: p.difference_why };
     };
     const out = runs.map((r) => {
@@ -99,7 +107,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
       const pays = mine.filter((p) => ['ready', 'approved', 'paid'].includes(p.state)); const sum = (k, of = pays) => r2(of.reduce((a, p) => a + (p[k] || 0), 0));
       const paid = pays.filter((p) => p.paid_on);
       return { ...r, state: r.dropped_by ? 'put aside' : !r.approved_by ? 'waiting' : pays.length && pays.every((p) => p.state === 'paid') ? 'paid' : 'approved', people: mine,
-        totals: { drivers: pays.length, company: sum('share'), hotel: sum('salary'), tips: sum('tips'), pay: sum('pay'), tolls: sum('tolls'), deductions: sum('deductions'), advance: sum('advance'), given_back: sum('given_back'), transfer: sum('transfer'), company_drivers: pays.filter((p) => p.plan === 'company').length, hotel_drivers: pays.filter((p) => p.plan === 'hotel').length },
+        totals: { drivers: pays.length, company: sum('share'), hotel: sum('salary'), tips: sum('tips'), leave: sum('leave'), pay: sum('pay'), tolls: sum('tolls'), deductions: sum('deductions'), advance: sum('advance'), given_back: sum('given_back'), transfer: sum('transfer'), company_drivers: pays.filter((p) => p.plan === 'company').length, hotel_drivers: pays.filter((p) => p.plan === 'hotel').length },
         paid: { drivers: paid.length, amount: sum('paid_amount', paid), difference: sum('difference', paid), differ: paid.filter((p) => p.difference).length } };
     });
     const have = await standing(q, month); const typed = [...have.values()].filter((x) => !x.by_run);
@@ -234,8 +242,9 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const ref = text(b.ref, 'The bank reference', 120); if (!ref) no('Type the bank\u2019s reference, so the payment can be found again.');
     await holdOpen(tq); const shut = await closedMonthRefusal(tq, [on]); if (shut) clash(shut);
     const open = await tq(`SELECT p.*, p.transfer::float AS transfer FROM pay_run_person p JOIN driver_ledger_standing s ON s.id = p.salary_entry_id WHERE p.run_id = $1 AND p.paid_on IS NULL AND p.transfer > 0 ORDER BY p.person_id FOR UPDATE OF p`, [r.id]);
+    const said = await bankSays(tq, r.id); const back = open.filter((p) => said.get(Number(p.id))?.answer === 'rejected');
     let lines;
-    if (b.all === true) lines = open.map((p) => ({ p, amount: r2(p.transfer), why: null }));
+    if (b.all === true) { lines = open.filter((p) => !back.includes(p)).map((p) => ({ p, amount: r2(p.transfer), why: null })); if (!lines.length && back.length) clash(`The bank rejected everybody who is left: ${back.map((p) => p.name).join(', ')}. Make another file for them, or record on his line how each was paid.`); }
     else {
       const p = open.find((x) => String(x.id) === String(b.id)); if (!p) clash('He is not waiting to be paid in this run.');
       const amount = money(b.amount, 'What was paid'); const why = text(b.why, 'The reason');
@@ -250,13 +259,17 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     }
     const total = r2(lines.reduce((a, l) => a + l.amount, 0));
     await audit(tq, { by, ip, action: 'pay_run_paid', why: ref, payload: { id: Number(r.id), drivers: lines.length, total, on } });
-    return { drivers: lines.length, amount: total, left: open.length - lines.length, sentence: `${lines.length === 1 ? lines[0].p.name : people(lines.length)}: ${aed(total)} paid on ${on}, reference ${ref}.${open.length - lines.length ? ` ${people(open.length - lines.length)} still to pay.` : ' Nobody in this run is left to pay.'}` };
+    return { drivers: lines.length, amount: total, left: open.length - lines.length, sentence: `${lines.length === 1 ? lines[0].p.name : people(lines.length)}: ${aed(total)} paid on ${on}, reference ${ref}.${open.length - lines.length ? ` ${people(open.length - lines.length)} still to pay${b.all === true ? `, because the bank rejected ${back.length === 1 ? 'him' : 'them'}: ${back.map((p) => p.name).join(', ')}` : ''}.` : ' Nobody in this run is left to pay.'}` };
   }));
 
   /* ── one line undone, all of it ────────────────────────────────────── */
   app.post('/api/pay/run/undo', write(async (tq, b, by, { ip }) => {
     const [p] = await tq(`SELECT p.*, to_char(r.month, 'YYYY-MM-DD') AS m, r.prepared_by FROM pay_run_person p JOIN pay_run r ON r.id = p.run_id WHERE p.id = $1::bigint FOR UPDATE OF p`, [id(b.id, 'That line')]); if (!p?.salary_entry_id) missing('He has no approved line there.');
     const why = reason(b.why, 'Say what was wrong. It is kept beside the line.');
+    /* Undone, he can be in the next run and in its bank file. So a line the bank
+       has, or may have, taken cannot be undone: he would be paid twice. */
+    const sent = (await bankSays(tq, p.run_id)).get(Number(p.id));
+    if (sent && sent.answer !== 'rejected') clash(sent.answer ? `The bank accepted ${aed(p.transfer)} for him in file ${sent.file_no}, so undoing his line would pay him twice. If the money came back, record that the bank rejected him first.` : `He is in file ${sent.file_no} and the bank\u2019s answer is not recorded. Record it first: if that file was never sent, record him as rejected and say so.`);
     await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [p.person_id]);
     const lines = await tq(`SELECT id, book, direction, to_char(effective_on, 'YYYY-MM-DD') AS on, type_code FROM driver_ledger_standing WHERE person_id = $1 AND source_ref = $2 ORDER BY id`, [p.person_id, refOf(p)]);
     if (!lines.length) clash('That line was already undone.');

@@ -29,3 +29,15 @@ export async function payGate(q, req) {
   if (r?.shown) return { shown: true, by: 'owner', set_by: r.set_by, on: r.on, reason: r.why };
   return { shown: false, why: CLOSED_WHY, opens_when: OPENS_WHEN };
 }
+
+/* ACCOUNTS AND WORKER NUMBERS WAIT FOR MORE. docs/MASTER-PLAN.md 9.3: real bank
+   details stay switched off until signing in is required for everybody. So the
+   Owner's switch, which shows pay, does not open these: with it on and no
+   sign-in, anybody with the address could take the salary file and every
+   driver's account in it. */
+export const BANK_WHY = 'Bank details and the salary bank file are not open: signing in is not required, so anybody with this address could read every driver\u2019s account.';
+export const BANK_WHEN = 'They open when signing in is required for everybody. Turning pay on in Pay rules does not open them.';
+export async function bankGate(q, req) {
+  if (req?.fm?.mode === 'enforced' && !req.fm.broken) return { shown: true, by: 'sign-in' };
+  return practice() ? { shown: true, by: 'practice' } : { shown: false, why: BANK_WHY, opens_when: BANK_WHEN };
+}

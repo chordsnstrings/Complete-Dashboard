@@ -42,6 +42,8 @@ export const VIEWS = [
   { id: 'where', label: 'Where the money is', ic: '⊜', sec: 'Finance', grp: 'Cash and balances', sub: 'Net Revenue, and where every dirham of it is now: settled, in cash, still owed, or not reconciled', at: ['where.js', 'renderWhere'] },
   { id: 'settlement', label: 'How riders paid', ic: '◫', sec: 'Finance', grp: 'Cash and balances', sub: 'What riders paid with, the cash drivers hold, and what hotels and staff still owe', at: ['settlement.js', 'renderSettlement'] },
   { id: 'corporate', label: 'Hotel and corporate accounts', ic: '❖', sec: 'Finance', grp: 'Cash and balances', sub: 'What hotel and company rides earn, who pays for them, and what is still owed', at: ['corporate.js', 'renderCorporate'] },
+  /* Stage 10: what is owed to a driver when he leaves, and each month's cost of it. */
+  { id: 'end-of-service', label: 'End of service', ic: '◮', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver would be owed if he left, what a month of it costs, and what those who left were paid', at: ['endofservice.js', 'renderEndOfService'] },
   { id: 'advances', label: 'Advances', ic: '⊖', sec: 'Finance', grp: 'Cash and balances', sub: 'What each driver owes the fleet, and how that stands against the advance limit', at: ['advances.js', 'renderAdvances'] },
   /* ABOVE Bank reconciliation, deliberately, and this is not a cosmetic
      ordering. Reconciliation's "bank payout" is the sum of what drivers earned
@@ -126,7 +128,8 @@ export const VIEWS = [
      Emirates ID, visa and RTA-permit expiry, and HR's licence date leads. */
   { id: 'driver-category', label: 'Category', ic: '⌸', sec: 'Drivers', sub: 'What each driver’s contract with the company is, and the tier (A, B or C) they reached last month', at: ['drivercategory.js', 'renderDriverCategory'] },
   { id: 'pay-rules', label: 'Pay rules', ic: '⊟', sec: 'Drivers', sub: 'How pay is worked out, every version of the rules, and how one is changed', at: ['payrules.js', 'renderPayRules'] },
-  { id: 'leave', label: 'Leave', ic: '☂', sec: 'Drivers', sub: 'Who is away, on which days, and why', at: ['leave.js', 'renderLeave'] },
+  { id: 'leave', label: 'Leave', ic: '☂', sec: 'Drivers', sub: 'Who is away, on which days, and why, and the days each driver has left', at: ['leave.js', 'renderLeave'] },
+  { id: 'contracts', label: 'Contracts', ic: '⊡', sec: 'Drivers', sub: 'When each driver joined, his basic wage, where his pay goes, and what is missing', at: ['contracts.js', 'renderContracts'] },
   { id: 'driver-questions', label: 'Drivers’ questions', ic: '⍰', sec: 'Drivers', sub: 'What drivers say is wrong with their pay, who answers, and the page they ask it on', at: ['driverquestions.js', 'renderDriverQuestions'] },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
