@@ -118,9 +118,14 @@ async function renderOne(root, param, { tab = null } = {}) {
   const r = d.result; const n = lastWord(d.month_name);
   if (!r) { lead(vHost, { claim: `No pay is worked out for ${d.name} in ${d.month_name}.`, sub: d.absent_reason }); tilesHost.remove(); months(); return title; }
   const g = r.range; const nx = r.next;
+  /* His pay only falls when his charging or his tolls arrive, so until they do
+     the figure is a ceiling and says so (second screen check, 2026-12-26: "would
+     get AED 3,059.36" stood over two lines that read "Not in yet"). */
+  const owing = r.lines.filter((l) => l.state === 'missing' && ['charging', 'tolls'].includes(l.key)).map((l) => l.key);
+  const owingWords = owing.length ? `${owing.length > 1 ? 'his charging and his tolls are' : owing[0] === 'tolls' ? 'his tolls are' : 'his charging is'} not in yet` : null;
   lead(vHost, r.not_paid ? { claim: `${d.name} is an investor, so the company pays him nothing.`, sub: 'He keeps his fares and owes a fixed amount a month.' } : r.pay == null ? { claim: `His pay for ${d.month_name} is missing.`, sub: r.waits.map((w) => `${w.text.replace(/[.]$/, '')}.`).join(' ') || null }
-    : { claim: d.over ? `${d.name} earned ${near(r.pay)} in ${d.month_name}.` : `If ${n} ended today, ${d.name} would get ${near(r.pay)}.`,
-      sub: d.over ? (d.recorded == null ? d.trial || 'Not paid yet: no pay run holds it.' : `Recorded as paid: ${aed(d.recorded)}.`) : [g ? `By month end it is likely to be ${span(g.low.pay, g.high.pay)}.` : null, nx?.trips ? `${countOf(nx.trips, 'more trip', 'more trips')} ${nx.trips === 1 ? 'reaches' : 'reach'} ${pct(nx.pct)}, worth ${near(nx.worth)} more.` : null].filter(Boolean).join(' ') || null });
+    : { claim: d.over ? `${d.name} earned ${owing.length ? 'at most ' : ''}${near(r.pay)} in ${d.month_name}.` : `If ${n} ended today, ${d.name} would get ${owing.length ? 'at most ' : ''}${near(r.pay)}.`,
+      sub: [owingWords ? `${cap1(owingWords)}.` : null, d.over ? (d.recorded == null ? d.trial || 'Not paid yet: no pay run holds it.' : `Recorded as paid: ${aed(d.recorded)}.`) : [g ? `By month end it is likely to be ${span(g.low.pay, g.high.pay)}.` : null, nx?.trips ? `${countOf(nx.trips, 'more trip', 'more trips')} ${nx.trips === 1 ? 'reaches' : 'reach'} ${pct(nx.pct)}, worth ${near(nx.worth)} more.` : null].filter(Boolean).join(' ')].filter(Boolean).join(' ') || null });
   /* A driver with no category has no plan, so he has no salary and owes no
      monthly amount either: he used to be shown an investor's tile, "What he
      owes a month: not typed yet". */
@@ -136,11 +141,11 @@ async function renderOne(root, param, { tab = null } = {}) {
   ]);
   months();
   const s = panel(d.over ? `How ${d.month_name} adds up` : `How ${n} adds up so far`, asOf(d), 'pay-sum'); root.append(s.panel);
-  s.body.append(statement(r.lines.map((l) => ({ label: l.label, value: l.state === 'missing' ? null : aed(l.amount), na: l.state === 'missing' ? `Not in yet. ${l.note || ''}`.trim() : null, kind: l.state === 'sum' ? 'total' : 'line', note: [STATE[l.state], l.note].filter(Boolean).join('. ') }))));
+  s.body.append(statement(r.lines.map((l) => ({ label: l.label, value: l.state === 'missing' ? null : aed(l.amount), na: l.state === 'missing' ? `Not in yet. ${l.note || ''}`.trim() : null, kind: l.state === 'sum' ? 'total' : 'line', note: [STATE[l.state], l.note, l.key === 'transfer' && owingWords ? `At most: ${owingWords}` : null].filter(Boolean).join('. ') }))));
   /* Kept whole: a warning cut to "He worked 21 days and no charging is matched
      to him, so…" says that something is wrong and hides what. */
   const warn = (text) => { const w = note(text, 'warn'); w.dataset.fx = 'keep'; s.body.append(w); };
-  for (const x of r.waits) warn(`${cap1(x.text)}. ${x.whose}.`);
+  for (const x of r.waits) warn(`${cap1(x.text)}. Who puts it right: ${x.whose}.`);
   for (const x of r.breaches || []) warn(cap1(x.text));
   if (d.recorded != null && r.pay != null) s.body.append(mustRead(`Recorded as paid: ${esc(aed(d.recorded))}${d.difference ? `, ${esc(aed(Math.abs(d.difference)))} ${d.difference > 0 ? 'more' : 'less'} than this sum` : ', the same as this sum'}. ${d.recorded_by_run ? `Written by a pay run${d.run ? `, approved by ${esc(whoName(d.run.approved_by))}` : ''}.` : 'Typed on Monthly payroll.'}`, 'depnote'));
   if (d.plan === 'company' && r.base != null && !d.over) {

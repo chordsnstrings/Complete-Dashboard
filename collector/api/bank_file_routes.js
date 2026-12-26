@@ -59,8 +59,16 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
     const files = await rq(`SELECT f.id::int AS id, f.file_no, f.who, f.why, f.layout, f.people, f.total::float AS total, f.made_by, to_char(f.made_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS made_at FROM bank_file f WHERE f.run_id = $1 ORDER BY f.file_no`, [run]);
     const people = await rq(`SELECT x.id::int AS id, x.file_id::int AS file_id, x.run_person_id::int AS run_person_id, x.person_id::int AS person_id, p.name, x.fixed::float AS fixed, x.variable::float AS variable, x.unpaid_days, x.last4, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, a.answer, a.why AS answer_why, to_char(a.answered_on, 'YYYY-MM-DD') AS answered_on, a.how, a.entered_by
         FROM bank_file_person x JOIN bank_file f ON f.id = x.file_id JOIN pay_run_person p ON p.id = x.run_person_id LEFT JOIN LATERAL (SELECT * FROM bank_answer b WHERE b.file_person_id = x.id ORDER BY b.id DESC LIMIT 1) a ON true WHERE f.run_id = $1 ORDER BY p.name, x.id`, [run]);
-    return files.map((f) => ({ ...f, lines: people.filter((p) => p.file_id === f.id).map(({ file_id, ...p }) => ({ ...p, amount: A(toFils(p.fixed) + toFils(p.variable)) })) }));
+    return nextStep(files.map((f) => ({ ...f, lines: people.filter((p) => p.file_id === f.id).map(({ file_id, ...p }) => ({ ...p, amount: A(toFils(p.fixed) + toFils(p.variable)) })) })));
   };
+  /* WHAT IS LEFT TO DO about a line the bank sent back, read by the page and by
+     the sentence that answers. One rule, because two gave two instructions: the
+     box said "undo his line" and under it "make another file", and it said both
+     of a man rejected in file 1 whom file 2 had paid (2026-12-27). A man some
+     file paid, or who is in a later file, needs nothing for this one. Recorded as
+     paid, no other file can hold him: his line is undone. Else, another file. */
+  const nextStep = (files) => { const word = bankSaid(files); const last = new Map(files.flatMap((f) => f.lines.map((l) => [l.run_person_id, f.file_no])));
+    for (const f of files) for (const l of f.lines) l.next = l.answer !== 'rejected' || word.get(l.run_person_id).answer === 'accepted' || last.get(l.run_person_id) !== f.file_no ? null : l.paid_on ? 'undo' : 'another_file'; return files; };
   /* The last word of the bank on each driver of a run, over every file. A line it
      accepted is money he has, so no later file takes that back; a line without an
      answer may have been. */
@@ -180,9 +188,9 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
     const nameOf = new Map(lines.map((l) => [l.id, l])); const bad = rows.filter((r) => r.answer === 'rejected'); const good = rows.length - bad.length; const now = new Map(lines.map((l) => [l.id, l.answer])); for (const r of rows) now.set(r.id, r.answer); const quiet = [...now.values()].filter((v) => !v).length;
     /* Recorded as paid before the bank answered, and then sent back: he has no
        money and no other file can hold him, so the answer says what to do. */
-    const again = bad.filter((r) => nameOf.get(r.id).paid_on).map((r) => nameOf.get(r.id).name);
+    const after = new Map((await filesOf(tq, f.run_id)).find((x) => x.id === f.id).lines.map((l) => [l.id, l.next])); const again = bad.filter((r) => after.get(r.id) === 'undo').map((r) => nameOf.get(r.id).name); const retry = bad.some((r) => after.get(r.id) === 'another_file');
     await audit(tq, { by, ip, action: 'bank_file', why: `the bank answered file ${f.file_no} of ${monthName(f.month)}`, payload: { file: f.id, accepted: good, rejected: bad.length, how: loaded ? 'loaded' : 'typed' } });
     return { file_no: f.file_no, accepted: good, rejected: bad.length, not_answered: quiet, rejects: bad.map((r) => ({ name: nameOf.get(r.id).name, amount: nameOf.get(r.id).amount, why: r.why })),
-      sentence: `File ${f.file_no} of ${monthName(f.month)}: the bank accepted ${drivers(good)}${bad.length ? ` and rejected ${drivers(bad.length)}` : ''}.${quiet ? ` ${drivers(quiet)} in it ${quiet === 1 ? 'has' : 'have'} no answer yet.` : ''}${again.length < bad.length ? ' Put right what the bank said on Contracts, then make another file for them.' : ''}${again.length ? ` ${again.join(', ')} ${again.length === 1 ? 'is' : 'are'} recorded as paid on Pay run. Undo ${again.length === 1 ? 'his line' : 'their lines'} there, and ${again.length === 1 ? 'he comes' : 'they come'} in the next run of the month.` : ''}` };
+      sentence: `File ${f.file_no} of ${monthName(f.month)}: the bank accepted ${drivers(good)}${bad.length ? ` and rejected ${drivers(bad.length)}` : ''}.${quiet ? ` ${drivers(quiet)} in it ${quiet === 1 ? 'has' : 'have'} no answer yet.` : ''}${retry ? ' Put right what the bank said on Contracts, then make another file for them.' : ''}${again.length ? ` ${again.join(', ')} ${again.length === 1 ? 'is' : 'are'} recorded as paid on Pay run. Undo ${again.length === 1 ? 'his line' : 'their lines'} there, and ${again.length === 1 ? 'he comes' : 'they come'} in the next run of the month.` : ''}` };
   }));
 }

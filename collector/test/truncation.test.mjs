@@ -112,6 +112,11 @@ const NOT_A_TRUNCATION = new Set([
      (?weeks=), beside some other query's LIMIT 12. Guarded below: it returns
      the number of weeks asked for (2026-12-25). */
   '/api/alerts/weekly.weeks',
+  /* The rules of one version of driver pay, put in words by ruleLines()
+     (src/pay/rules.js): a list written in the source, fifteen since what leave
+     pays and what an unpaid day takes off joined it, beside some other query's
+     LIMIT 15. Guarded below: the route returns every line (2026-12-27). */
+  '/api/pay/rules.versions[].lines',
 ]);
 
 const silent = [];
@@ -190,6 +195,9 @@ for (const route of declaredRoutes()) {
   check('the months of the Salik page run back one by one, a year of them', ms.length === 12 && ms.every((m, i) => !i || new Date(`${m}T12:00:00Z`).getUTCMonth() === (new Date(`${ms[i - 1]}T12:00:00Z`).getUTCMonth() + 11) % 12), ms.join(' '));
   check('the rules of the unauthorized-trip cases are all returned, not a page of them',
     Object.isFrozen(RULES) && (setup?.rules || []).length === RULES.length, `${setup?.rules?.length} of ${RULES.length}`);
+  const { ruleLines } = await import('../src/pay/rules.js'); const { versions = [] } = (await get('/api/pay/rules')).body || {};
+  check('every line of a version of the pay rules is returned, not a page of them',
+    versions.length > 0 && versions.every((v) => v.lines.length === ruleLines(v.rules).length), versions.map((v) => `${v.lines.length} of ${ruleLines(v.rules).length}`).join());
 }
 
 check('no list comes back at its cap without saying how many there really are',

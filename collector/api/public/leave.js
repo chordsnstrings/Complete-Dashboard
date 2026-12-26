@@ -60,7 +60,7 @@ export async function renderLeave(root, param = null) {
       openUnder(t, b, (host, cancel) => whoField(reasonForm(host, { title: `Undo ${r.label.toLowerCase()} of ${r.name}, ${spanWords(r.from_day, r.to_day)}`, hint: 'The line stays on the list as undone. The estimate counts these days as working days again.', save: 'Undo it', send: (x) => sendCost('/api/pay/leave', { ...x, undo: r.id }), done: redraw, cancel }).who)); });
     l.body.append(t);
   }
-  root.append(mustRead(`The month-end range of his pay counts no work on these days. What a day of paid leave pays a driver on a share, and what a day without pay takes off a salary, are rules on <a class="lnk" href="${href('pay-rules')}">Pay rules</a>. While one is not decided, a driver it touches waits in the pay run.`, 'depnote'));
+  root.append(mustRead(`His expected pay for the month counts no work on these days. Two rules on <a class="lnk" href="${href('pay-rules')}">Pay rules</a> decide the money: what a day of paid leave pays a driver on a share, and what a day without pay takes off a salary. Until they are decided, a driver with such a day cannot be paid in the pay run.`, 'depnote'));
   pageFoot({ basis: 'Typed by a person. The platforms do not tell us who is on leave.', colophon: [d.month_name, countOf(d.rows.length, 'line'), 'Dubai time'] }, root);
 }
 /* The days of a line that fall in the month shown. */

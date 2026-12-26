@@ -48,7 +48,7 @@ function drawRules(root, { vHost, tilesHost, d }, tabs, redraw) {
     { key: 'pr-from', label: 'Rules in force since', value: v ? monthWords(v.effective_month) : null, na: v ? null : 'none is approved', sub: v ? `approved by ${whoName(v.approved_by)}` : null },
     { key: 'pr-people', label: 'Drivers with a category', value: d.people_with_category, sub: 'the category decides the plan', href: href('driver-category') },
     { key: 'pr-wait', label: 'Changes waiting for approval', value: wait.length, sub: wait.length ? `from ${monthWords(wait[0].effective_month)}` : 'nothing waits', href: href('pay-rules', 'change') },
-    { key: 'pr-test', label: 'Month end guessed right', value: t ? `${fmt(t.in_range)} of ${fmt(t.drivers)}` : null, na: t ? null : 'no finished month has been tried yet', sub: t ? `drivers whose base ended inside the range shown on day 15 of ${monthWords(t.month)}` : null },
+    { key: 'pr-test', label: 'Month end guessed right', value: t ? `${fmt(t.in_range)} of ${fmt(t.drivers)}` : null, na: t ? null : 'no finished month has been tried yet', sub: t ? `drivers inside the range shown on 15 ${monthWords(t.month)}` : null },
   ]);
   root.append(tabs); gatePanel(root, d.gate, redraw);
   if (v) {

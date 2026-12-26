@@ -42,6 +42,7 @@
      bank_file_routes.js, accepted overridden later     → the same
      bank_file_routes.js, a reason holding an account
      bank_file_routes.js, paid and then sent back not said
+     bank_file_routes.js, the step of every rejected line, paid since or not
      pay_run_routes.js, the last file only              → an accepted man undone
      pay_routes.js, leave after the approval not said */
 import { PGlite } from '@electric-sql/pglite';
@@ -203,6 +204,7 @@ console.log('\n7. what the bank is given and what it answers');
   const at = async (no, p) => (await page()).files.find((f) => f.file_no === no).lines.find((l) => l.person_id === p).id;
   const f1 = await make(); check('file 1: the three, to the fils', f1.status === 200 && close(f1.body.total, 6000.06), f1.body);
   await answer(f1.body.id, [{ id: await at(1, 6), answer: 'rejected', why: 'Account closed' }]);
+  check('before there is another file, the step is to make one', (await page()).files[0].lines.find((l) => l.person_id === 6).next === 'another_file');
   const f2 = await make({ who: 'rejected', why: 'His account was closed' }); check('file 2: only the one it rejected', f2.status === 200 && f2.body.people === 1, f2.body);
   await answer(f2.body.id, [{ id: await at(2, 6), answer: 'accepted' }]);
   const f3 = await make({ why: 'The rest' }); check('file 3 would hold two whom file 1 may have paid: it asks, though file 2 is answered', f3.status === 409 && f3.body.ask_not_sent === true && /2 drivers in file 1 /.test(f3.body.detail), f3.body);
@@ -214,6 +216,10 @@ console.log('\n7. what the bank is given and what it answers');
   const paid = await save('/api/pay/run/paid', { run_id: run.id, all: true, paid_on: today, ref: 'MADE-UP' }); check('all three are recorded as paid', paid.status === 200 && paid.body.drivers === 3, paid.body);
   const late = await answer(f3b.body.id, [{ id: await at(3, 8), answer: 'rejected', why: 'Name differs' }]); check('one comes back after that: the answer says what to do, because no other file can hold him', late.status === 200 && /Test Driver 8 is recorded as paid on Pay run. Undo his line there/.test(late.body.sentence) && !/make another file/.test(late.body.sentence), late.body);
   const shown = (await page()).files.find((f) => f.file_no === 3).lines.find((l) => l.person_id === 8); check('and the page can say he is recorded as paid', shown.answer === 'rejected' && shown.paid_on === today, shown);
+  /* Rejected in file 1, taken in file 2, then paid: told "undo his line" for file
+     1, staff would take back the pay of a man who has his money. */
+  const six = async () => (await page()).files.map((f) => f.lines.find((l) => l.person_id === 6)).filter(Boolean); const s6 = await six(); check('who was rejected once and paid by a later file has nothing left to do', s6.length === 2 && s6[0].answer === 'rejected' && s6[0].paid_on === today && s6.every((l) => l.next === null) && shown.next === 'undo', [s6, shown.next]);
+  const again6 = await post('/api/pay/bank-file/answers', { file_id: f1.body.id, answered_on: today, rows: [{ id: await at(1, 6), answer: 'rejected', why: 'Account closed' }] }); check('and the answer does not say to undo him, or to make another file', again6.status === 200 && !/Undo|another file/.test(again6.body.sentence), again6.body);
   const lv = await post('/api/pay/leave', { person_id: 8, kind: 'annual_leave', from_day: plus(M, 27), to_day: plus(E, 2) }); check('leave typed after the month was approved is said to change nothing in it', lv.status === 200 && lv.body.checks.some((c) => !c.ok && /approved already/.test(c.text)), lv.body);
   const [half] = await q(`INSERT INTO pay_run_person (run_id, person_id, name, plan, state, pay, transfer, result) VALUES ($1, 9, 'Test Driver 9', 'company', 'ready', 1500, 1500, '{"waits":[],"employed":{"days":15}}') RETURNING id::int AS id`, [run.id]);
   await q(`WITH e AS (INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by, period_start, period_end, source_ref) SELECT 9, 'x', 'test', $1::date, t.code, t.direction, t.book, 1500 * t.direction, 'made up', 'none', 't', $2::date, $1::date, $4 FROM ledger_type t WHERE t.code = 'salary' RETURNING id) UPDATE pay_run_person SET salary_entry_id = (SELECT id FROM e) WHERE id = $3`, [E, M, half.id, `pay_run:${run.id}:${half.id}`]);

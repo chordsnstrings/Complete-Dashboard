@@ -9,7 +9,7 @@
    A NUMBER OF HIS IS TYPED AND NEVER SHOWN AGAIN. The page gets the last four and
    nothing more, whoever is reading. Accounts stay closed until signing in is
    required for everybody, whatever is switched on in Pay rules. */
-import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, dayStr, entity, fmt } from './ui.js';
+import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, dayStr, entity, fmt, andList } from './ui.js';
 import { href } from './data.js';
 import { canDo } from './access.js';
 import { whoField, input, select, digits, today } from './garage_ui.js';
@@ -27,9 +27,9 @@ export async function renderContracts(root) {
   const { vHost, tilesHost, d } = at;
   if (d.shown === false) { await closedPage(root, at, d, { title: 'Contracts', steps: false, shows: ['The day each driver joined, his basic wage and the leave he had left', 'The last four of his worker number and of his bank account', 'What is missing for whom, and the form to type it'] }); return; }
   const redraw = again(() => renderContracts(root), root); const here = d.people.filter((p) => !p.left); const lack = here.filter((p) => p.missing.length); const count = (k) => here.filter((p) => p.missing.includes(k)).length;
-  const top = d.kinds.filter((k) => here.some((p) => p.missing.includes(k.code))).map((k) => ({ ...k, n: count(k.code) })).sort((a, b) => b.n - a.n)[0];
+  const top = d.kinds.filter((k) => here.some((p) => p.missing.includes(k.code))).map((k) => ({ ...k, n: count(k.code) })).sort((a, b) => b.n - a.n); const most = top.filter((k) => k.n === top[0].n).map((k) => `${k.label[0].toLowerCase()}${k.label.slice(1)}`);
   lead(vHost, { claim: !here.length ? 'No driver is on the company\u2019s plans yet.' : !lack.length ? `Everything is on file for all ${countOf(here.length, 'driver')}.` : `Something is missing for ${fmt(lack.length)} of ${countOf(here.length, 'driver')}.`,
-    sub: top ? `Missing most often: ${top.label[0].toLowerCase()}${top.label.slice(1)}, for ${countOf(top.n, 'driver')}. Until it is typed, what depends on it is shown as missing and never as zero.` : here.length ? null : 'A driver comes on this list when HR sets his category.' });
+    sub: top.length ? `Missing most often: ${andList(most)}, ${most.length > 1 ? 'each ' : ''}for ${countOf(top[0].n, 'driver')}. Until it is typed, what depends on it is shown as missing and never as zero.` : here.length ? null : 'A driver comes on this list when HR sets his category.' });
   glance(tilesHost, [
     { key: 'ct-all', label: 'Drivers the company pays', value: here.length, sub: 'by their category today', href: href('driver-category') },
     { key: 'ct-join', label: 'Without the day he joined', value: count('joined'), sub: 'no leave and no end of service without it' },
