@@ -473,7 +473,7 @@ check('the phone sorts by how far behind, absences last',
   /const worstFirst = \(a, b\) => \(b\.minutes_late \?\? -Infinity\) - \(a\.minutes_late \?\? -Infinity\);/
     .test(phone));
 check('and the desktop caption agrees with the desktop sort',
-  /Latest first, so the call list is the top of this table/.test(desk)
+  /Whoever came online after the start time is first: call from the top/.test(desk)
   && /defaultSort: \{ key: 'online_minute', dir: 'desc' \}/.test(desk),
   '"Late last" described the opposite of the sort it sat above');
 

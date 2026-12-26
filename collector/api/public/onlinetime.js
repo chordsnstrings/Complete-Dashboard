@@ -218,8 +218,8 @@ export async function renderOnlineTime(root) {
      minute descending, so the LATEST starter is the first row — which is the
      right order for a call list and the opposite of what the caption said. A
      caption that contradicts the sort teaches the reader to distrust the sort. */
-  const list = panel('Call list',
-    'Latest first, so the call list is the top of this table', 'ot-list');
+  const list = panel('Every driver on this day',
+    'Whoever came online after the start time is first: call from the top', 'ot-list');
   root.append(list.panel);
   const div = panel('Every driver, counted once', 'How the drivers with an Uber account divide on this day.', 'ot-groups');
   const wait = panel('Wait from coming online to a first booking', 'Drivers, by how long the first booking took to come.', 'ot-wait');
@@ -273,7 +273,7 @@ export async function renderOnlineTime(root) {
     const med = median(w.mins);
     const OT_TILES = [
       { label: AFTER, value: judged ? fmt(t.late ?? 0) : '—',
-        sub: judged ? 'latest first in the call list' : 'no start time to judge against' },
+        sub: judged ? 'latest first in the list below' : 'no start time to judge against' },
       /* Two strengths of claim under one number, and the sub-line says so.
          Most of these came off Uber's own online time. The rest have none and
          were given a booking by the start time — which proves they were
@@ -342,6 +342,10 @@ export async function renderOnlineTime(root) {
 
     if (!d.rows.length) { empty(list.body, 'Nobody is on the books for that day'); return; }
 
+    if (judged && !(t.late > 0)) {
+      const nobody = el('p', 'cap', `Nobody to call: no driver is known to have come online after ${esc(d.expected_start)}.`);
+      nobody.dataset.fx = 'keep'; list.body.append(nobody);
+    }
     const shown = Math.max(25, judged ? t.late || 0 : 0);
     foldRows(list.body, tableFrom(d.rows, [
       { label: 'Driver', key: 'name',
@@ -458,7 +462,7 @@ export function startGroups(d) {
     ...(judged ? [
       { g: `Came online after ${d.expected_start}`, n: t.late ?? 0, m: `Their first online time on Uber was later than ${d.expected_start}.` },
       { g: 'Started on time', n: t.on_time ?? 0, m: t.on_time_by_trip
-        ? `Online by ${d.expected_start}. ${fmt(t.on_time_by_trip)} of them have no online time, only a booking before it.` : `Online by ${d.expected_start}.` },
+        ? `Online by ${d.expected_start}. ${fmt(t.on_time_by_trip)} of them ${plural(t.on_time_by_trip, 'has', 'have')} no online time, only a booking before it.` : `Online by ${d.expected_start}.` },
     ] : [{ g: 'Online time known', n: t.reported ?? 0, m: 'Uber has the time they came online. There is no start time to set it against.' }]),
     ...Object.keys(MEANS).filter((b) => by[b] > 0).map((b) => ({ g: `Not judged: ${GREY[b]}`, n: by[b], m: !judged && b === 'worked_elsewhere' ? 'Took bookings on a channel whose online times are not collected.' : MEANS[b] })),
   ];

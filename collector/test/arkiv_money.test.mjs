@@ -432,7 +432,7 @@ const corpRead = (page) => page.evaluate(() => {
   check('every leak is listed, zeros included, each the address of its bookings', r.leaks.length === lk.kinds.length
     && r.leaks.every(([, , h], i) => h.split('?')[0] === `#corporate/leakage/${lk.kinds[i].kind}`)
     && r.leaks.some(([, v]) => v === '0'), JSON.stringify(r.leaks));
-  check('free, AED 0.00 and no fare at all are three names', ['Complimentary rides', 'Zero-fare bookings', 'Unpriced bookings']
+  check('free, AED 0.00 and no fare at all are three names', ['Rides free of charge', 'Zero-fare bookings', 'Unpriced bookings']
     .every((w) => r.leaks.some(([k]) => k.startsWith(w))), JSON.stringify(r.leaks.map(([k]) => k)));
   check('each time of day says its hours', r.hours.length > 0 && r.hours.every((h) => /\d\d–\d\d$/.test(h)), JSON.stringify(r.hours));
   check('booked ahead: two NAMED bars — the booked-ahead slice is not folded into "Other"',
@@ -519,8 +519,8 @@ const UNNAMED = (_q, real) => [{ ...real[0], partner_id: null, name: '(unnamed)'
     && r.rows.filter(([, c]) => !/off/.test(c)).every(([, , h]) => h && h.startsWith('#corporate/leakage/')), JSON.stringify(r.rows));
   check('…one line a check, not a 132px box', r.tall < 70, String(r.tall));
   check('…the check with nothing in scope last, as the outline, its reason in words',
-    /leak-noscope/.test(r.rows[r.rows.length - 1][1]) && r.rows[r.rows.length - 1][0] === 'none in scope'
-    && /nothing in scope, not a measured nought/.test(r.why), JSON.stringify([r.rows[r.rows.length - 1], r.why]));
+    /leak-noscope/.test(r.rows[r.rows.length - 1][1]) && r.rows[r.rows.length - 1][0] === 'nothing to check'
+    && /nothing to check\. No booking in these dates was at a hotel that needs an approval/.test(r.why), JSON.stringify([r.rows[r.rows.length - 1], r.why]));
   await ctx.close();
   /* The Classic screen was removed (2026-12-25): "the old skin keeps the
      server's order" has no page left to read. */

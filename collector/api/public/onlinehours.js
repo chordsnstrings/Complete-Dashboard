@@ -81,9 +81,9 @@ export async function renderOnlineHours(root, param) {
   controls.append(prev, dayIn, next, fleetIn);
   AKB.band.insertBefore(controls, AKB.vHost);
 
-  const chartP = panel('Drivers online by hour', 'Uber accounts online at any point in each hour.', 'oh-chart');
+  const chartP = panel('Uber accounts online by hour', 'Online at any point in each hour.', 'oh-chart');
   const tableP = panel('Each hour', 'How many were online, for how long, and what the time was used for.', 'oh-hours');
-  const peopleP = panel('Every driver, hour by hour', 'Minutes online in each hour of the day, most hours first.', 'oh-people');
+  const peopleP = panel('Every Uber account, hour by hour', 'Minutes online in each hour of the day, most hours first.', 'oh-people');
   const rangeP = panel('Previous days', 'Uber accounts online in each hour of each day. Press a day to open it.', 'oh-range');
   root.append(chartP.panel, tableP.panel, peopleP.panel, rangeP.panel);
   const absHost = el('div'); root.append(absHost);
@@ -278,7 +278,7 @@ export async function renderOnlineHours(root, param) {
     rangeHost.insertAdjacentHTML('beforeend', shadeKey('0', fmt(max), 'accounts online in the hour'));
     const wrap = el('div'); wrap.style.cssText = 'overflow-x:auto';
     const tbl = el('table', 'tbl compact oh-range');
-    tbl.innerHTML = `<thead><tr><th>Day</th><th class="num">Peak drivers online</th><th class="num">${esc(OPS.ONLINE_HOURS)} (h)</th>${hourHeads()}</tr></thead>
+    tbl.innerHTML = `<thead><tr><th>Day</th><th class="num">Peak accounts online</th><th class="num">${esc(OPS.ONLINE_HOURS)} (h)</th>${hourHeads()}</tr></thead>
       <tbody>${[...r.days].reverse().map((x) => `<tr class="${x.day === day ? 'sel' : ''}">
         <td><a class="lnk" href="${href('online-hours', x.day)}">${esc(dayStr(`${x.day}T12:00:00`)).replace(' ', '\u00a0')}</a></td>
         <td class="num">${x.peak == null ? '\u2014' : fmt(x.peak)}</td>

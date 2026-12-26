@@ -658,7 +658,7 @@ if (want('capacity')) {
     check('the first line names the month in full, the figure it rests on, and how many of the 168 hours are short', s.vdctIn00
       && claim.includes(`${N(C.target_bookings)} bookings, ${N(shortC.length)} of the 168 hours`) && /[A-Z][a-z]{2} 20\d\d brings/.test(claim), claim);
     check('the hero is the driver-hours to add, in people too, with the hours each stated', s.hero === 'Extra driver-hours needed a week' && s.values[s.hero] === `${N(Math.ceil(gaps))} h`
-      && s.subs[s.hero] === `about ${N(Math.ceil(gaps / C.week.hours_per_driver))} more drivers at ${(+C.week.hours_per_driver).toLocaleString('en-US')} h each`, JSON.stringify([s.values[s.hero], s.subs[s.hero]]));
+      && s.subs[s.hero] === `the hours of ${N(Math.ceil(gaps / C.week.hours_per_driver))} drivers (${(+C.week.hours_per_driver).toLocaleString('en-US')} h each)`, JSON.stringify([s.values[s.hero], s.subs[s.hero]]));
     check('the hours short are said out of 168', s.values['Hours short of drivers'] === `${N(shortC.length)} of 168`, JSON.stringify(s.values));
     const seen = await page.evaluate(() => { const v = (x) => { const e = document.querySelector(x); return e ? getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0 : false; };
       return { why: v('.cap-why'), rec: v('.vdct-rec'), sw: document.querySelectorAll('.cband [data-plan]').length }; });

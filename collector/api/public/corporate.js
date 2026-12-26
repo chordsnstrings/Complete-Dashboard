@@ -29,10 +29,9 @@ import { PROPERTY_TABS } from './pagemeta.js';
 /* Why a whole column is empty, in the words the page prints under it. Shared
    so that the four tables carrying a Cost or a Room say the same thing — four
    wordings for one absence read as four separate problems. */
-const COST = 'no booking in this group carries a cost — the hotel channel reports one on the '
-  + 'bookings it prices, and a complimentary ride is priced at nothing by definition';
-const ROOM = 'no booking in this group names a room — the hotel channel writes an empty string '
-  + 'into roomNumber more often than a number, and a blank is not a room';
+const COST = 'no booking in this group has a cost: the hotel system gives one only with a price, '
+  + 'and a ride free of charge has none';
+const ROOM = 'no booking in this group names a room: the hotel system often leaves it empty';
 
 /* Measured on production, 2026-12-25: no hotel booking since July carries the
    hotel (`partner_id` empty on all of them; the feed's `hotel` field went, and
@@ -79,7 +78,7 @@ async function corpProperties(host) {
   loading(host);
   const rows = await q('/api/corporate/properties');
   host.innerHTML = '';
-  if (!rows.length) return empty(host, 'No property booked in this window');
+  if (!rows.length) return empty(host, 'No property booked in these dates');
   const totalB = rows.reduce((a, r) => a + r.bookings, 0);
   const totalR = rows.reduce((a, r) => a + (+r.revenue || 0), 0);
   /* The widest table on the page began with no heading of any kind. */
@@ -111,7 +110,7 @@ async function corpProperties(host) {
     { label: 'Empty km to pickup, average', key: 'avg_deadhead_km', num: true, render: (r) => (r.avg_deadhead_km == null ? '—' : `${fmt(r.avg_deadhead_km, 2)} km`) },
     { label: 'Booked in advance', key: 'scheduled_pct', num: true, render: (r) => pct(r.scheduled_pct, 0) },
     { label: 'Hourly', key: 'hourly', num: true },
-    { label: 'Complimentary', key: 'foc', num: true },
+    { label: 'Free of charge', key: 'foc', num: true },
     { label: 'Last booking', key: 'last_at', render: (r) => dateStr(r.last_at) },
     /* Plan §4 corporate/properties: "Hotel row marker" — every row is the
        hotel channel's, so every row carries its mark under the contract. */
@@ -153,24 +152,20 @@ async function corpGuests(host) {
         ? `${fmt(g.repeat_rooms ?? g.rooms.length)} of ${fmt(g.distinct_rooms)}`
         : fmt(g.repeat_rooms ?? g.rooms.length),
         sub: [g.repeat_bookings ? `${fmt(g.repeat_bookings)} bookings between them` : null,
-          g.distinct_rooms ? `${fmt(g.distinct_rooms)} distinct rooms named in this window` : null]
+          g.distinct_rooms ? `${fmt(g.distinct_rooms)} different rooms named in these dates` : null]
           .filter(Boolean).join(' · ') || null,
         tone: (g.repeat_rooms ?? g.rooms.length) ? 'good' : null },
       /* A tile reading "not measurable" with nothing beside it is a tile that
-         looks broken. The reason is one line down in `g.caveat` and belongs
+         looks broken. The reason belongs
          here: this channel issues a NEW passenger id per booking, so two rides
          by the same person are two strangers and no repeat rate can be
          computed from them at all. */
       { label: 'Repeat travel', value: 'not measurable', tone: 'warn',
-        sub: `this channel issues a new passenger id per booking — ${fmt(g.total_guests)} ids `
-          + `across ${fmt(g.total_bookings)} rides, so the same person twice is two strangers` },
+        sub: 'Each booking gets a new passenger number, so we cannot tell when a guest comes back.' },
     ]));
-    host.append(note(g.caveat));
     if (g.rooms.length) {
       const { panel: p, body } = panel('Rooms that travelled more than once',
-        'The only thing on this channel that recurs. A room is not a person — a returning guest and two '
-        + 'different guests in the same room look identical here — but a room booking cars repeatedly is '
-        + 'still worth knowing about.');
+        'A room can be a different guest each time.');
       if (g.rooms_truncated) {
         body.append(note(`Showing the ${fmt(g.rooms.length)} busiest of ${fmt(g.repeat_rooms)} rooms `
           + 'that travelled more than once. The tile above counts all of them.'));
@@ -181,14 +176,14 @@ async function corpGuests(host) {
           render: (r) => entity('property', r.partner_id, r.property)
             + (r.properties > 1 ? ` <span class="dim">+${r.properties - 1} more</span>` : '') },
         { label: 'Bookings', key: 'bookings', num: true },
-        { label: 'Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
+        { label: 'Gross Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
         { label: 'First', key: 'first_at', render: (r) => dateStr(r.first_at) },
         { label: 'Last', key: 'last_at', render: (r) => dateStr(r.last_at) },
       ], { sortable: true, sortId: 'rooms', defaultSort: { key: 'bookings', dir: 'desc' } }));
       host.append(p);
     }
     const { panel: p2, body: b2 } = panel('Every passenger record',
-      'One row per booking, because that is what this channel issues.');
+      'One row for each booking: every booking gets a new passenger number.');
     b2.append(tableFrom(g.guests, GUEST_COLS,
       { sortable: true, sortId: 'guests', defaultSort: { key: 'bookings', dir: 'desc' },
         capped: g.total_guests > g.guests.length ? `all ${fmt(g.total_guests)} records` : null }));
@@ -213,7 +208,7 @@ async function corpGuests(host) {
   ]));
   host.append(note('A short window understates repeat business by construction: a guest who books once a '
     + 'quarter looks like a stranger inside a 30-day range. Widen the range above to see the real pattern.'));
-  if (!g.guests.length) return empty(host, 'No passenger identified in this window');
+  if (!g.guests.length) return empty(host, 'No passenger identified in these dates');
   host.append(tableFrom(g.guests, GUEST_COLS,
     { sortable: true, sortId: 'guests2', defaultSort: { key: 'bookings', dir: 'desc' },
       capped: g.total_guests > g.guests.length ? `all ${fmt(g.total_guests)} guests` : null }));
@@ -261,9 +256,8 @@ const purposeNote = (rows) => {
     `Purpose is empty on ${fmt(rows.length - named.length)} of these ${countOf(rows.length, 'row')}. `
     + `${list(records)} ${records.length === 1 ? 'is the only booking source that records one'
       : 'are the only booking sources that record one'}`
-    + (silent.length ? `; ${list(silent)} publish no purpose with a booking at all` : '')
-    + ', so a blank here is the channel the ride came through rather than an entry somebody failed '
-    + 'to make.');
+    + (silent.length ? `; ${list(silent)} ${silent.length === 1 ? 'does' : 'do'} not send a purpose` : '')
+    + '. A blank is not an entry somebody forgot.');
 };
 
 const GUEST_COLS = [
@@ -271,7 +265,7 @@ const GUEST_COLS = [
   { label: 'Hotel', key: 'property', absent: HOTEL_NAME, render: (r) => entity('property', r.partner_id, r.property) },
   { label: 'Room', key: 'room_no', absent: ROOM },
   { label: 'Bookings', key: 'bookings', num: true },
-  { label: 'Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
+  { label: 'Gross Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
   { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
   { label: 'When', key: 'first_at', render: (r) => dayStr(r.first_at) },
   { label: 'Purpose', key: 'purpose', render: (r) => esc((r.purpose || '').replace(/\s+/g, ' ').slice(0, 40) || '—') },
@@ -300,31 +294,28 @@ async function corpLeakage(host, kind = state.sub) {
     // and must not read as a clean bill of health.
     const a = el(k.disabled ? 'div' : 'a', `leak${k.kind === kind ? ' on' : ''}${k.n ? '' : ' zero'}${k.disabled ? ' off' : ''}${noScope(k) ? ' leak-noscope' : ''}`);
     if (!k.disabled) a.href = href('corporate', 'leakage', k.kind === kind ? null : k.kind);
-    a.innerHTML = `<b class="num">${k.disabled ? 'n/a' : noScope(k) ? 'none in scope' : fmt(k.n)}</b><span>${esc(k.label)}</span>`;
+    a.innerHTML = `<b class="num">${k.disabled ? 'n/a' : noScope(k) ? 'nothing to check' : fmt(k.n)}</b><span>${esc(k.label)}</span>`;
     if (k.disabled) a.title = k.disabled;
     if (noScope(k)) {
-      a.title = `${fmt(l.summary.properties_requiring_approval)} of ${fmt(l.summary.properties)} properties require an `
-        + 'authorisation and no booking in this window was at one — this check had nothing to look at.';
+      a.title = 'No booking in these dates was at a hotel that needs an approval.';
     }
     strip.append(a);
   });
   host.append(strip);
   const ns = l.kinds.find(noScope);
   if (ns) {
-    host.append(el('p', 'cap leak-why', esc(`${ns.label}: nothing in scope, not a measured nought — `
-      + `${fmt(l.summary.properties_requiring_approval)} of ${fmt(l.summary.properties)} properties require an authorisation `
-      + 'and no booking in this window was at one.')));
+    host.append(el('p', 'cap leak-why', esc(`${ns.label}: nothing to check. No booking in these dates was at a hotel that needs an approval.`)));
   }
   const off = l.kinds.filter((k) => k.disabled);
   if (off.length) off.forEach((k) => host.append(note(`${k.label}: ${k.disabled}`)));
 
   const sum = l.summary;
   host.append(kpiRow([
-    { label: 'Bookings in window', value: fmt(sum.total) },
+    { label: 'Bookings in these dates', value: fmt(sum.total) },
     /* What a free ride would have been charged is on the booking; what it cost
        to run is not. The first is money, so it is the figure; the distance and
        the hours are what the second can be judged by. */
-    { label: 'Complimentary rides, not charged', value: money(sum.foc_fare),
+    { label: 'Fares not charged on free rides', value: money(sum.foc_fare),
       sub: [sum.foc_km != null ? `${fmt(sum.foc_km, 1)} km` : null, sum.foc_hours ? `${fmt(sum.foc_hours, 1)} driver hours` : null].filter(Boolean).join(', ') || 'no distance or time on record',
       tone: sum.foc_fare ? 'warn' : null },
     { label: 'Value of hourly overruns', value: money(sum.overrun_value),
@@ -341,7 +332,7 @@ async function corpLeakage(host, kind = state.sub) {
   const meta = l.kinds.find((k) => k.kind === kind);
   const { panel: p, body } = panel(meta?.label || kind, meta?.why || null);
   host.append(p);
-  if (!l.rows.length) { empty(body, 'Nothing in this category for this window'); return; }
+  if (!l.rows.length) { empty(body, 'Nothing in this category for these dates'); return; }
   body.append(tableFrom(l.rows, [
     { label: 'When', key: 'requested_at', render: (r) => tripTime(r.plate, r.requested_at) },
     { label: 'Hotel', key: 'property', absent: HOTEL_NAME, render: (r) => entity('property', r.partner_id, r.property) },
@@ -351,7 +342,7 @@ async function corpLeakage(host, kind = state.sub) {
     { label: 'Paid by', key: 'payment_type', render: (r) => esc(r.payment_type || '—') },
     { label: 'Fare', key: 'price', num: true,
       absent: 'no booking in this group reports a fare — the hotel channel prices the bookings it '
-        + 'charges a property for, and a complimentary ride is not one of them',
+        + 'charges a property for, and a ride free of charge is not one of them',
       render: (r) => money(r.price) },
     { label: 'Cost', key: 'cost', num: true, absent: COST, render: (r) => money(r.cost) },
     { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
@@ -390,7 +381,7 @@ async function corpApproach(host) {
   // {rows, total, shown, truncated} when the endpoint says so; a bare array before.
   const stranding = strandRes.rows || strandRes;
   body.innerHTML = '';
-  if (!rows.length) return empty(body, 'No booking in this range records where the driver set off from');
+  if (!rows.length) return empty(body, 'No booking in these dates records where the driver set off from');
 
   /* This page reported the approach leg alone and called it deadhead. That is
      half the empty running, and the forgivable half — sending a car to collect
@@ -544,16 +535,14 @@ export async function renderProperty(root, id, tab = 'overview', onDetail) {
     /* The same caveat #corporate/guests carries. This channel's "guest id" is
        issued per BOOKING, so 40 hex ids under a heading reading "Passengers"
        are 40 bookings and not 40 people — and this page said nothing. */
-    host.append(note('This channel issues a passenger id per BOOKING, not per person, so a row here is '
-      + 'one booking. A returning guest appears as several rows and there is no way to tell them from '
-      + 'several different guests. The room number is the only thing on this channel that recurs.'));
+    host.append(note('Each row is one booking. Each booking gets a new passenger number, so we cannot tell when a guest comes back.'));
     host.append(tableFrom(d.guests, [
       { label: 'Record', key: 'guest_id', render: (r) => `<code>${esc(String(r.guest_id).slice(-8))}</code>` },
       { label: 'Room', key: 'room_no', absent: ROOM,
         render: (r) => (r.room_no ? esc(r.room_no)
           : '<span class="ent-off" title="this booking records no room number">—</span>') },
       { label: 'Bookings', key: 'bookings', num: true },
-      { label: 'Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
+      { label: 'Gross Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
       { label: 'First', key: 'first_at', render: (r) => dateStr(r.first_at) },
       { label: 'Last', key: 'last_at', render: (r) => dateStr(r.last_at) },
     ], { sortable: true, sortId: 'pguests', defaultSort: { key: 'bookings', dir: 'desc' },
@@ -571,7 +560,7 @@ export async function renderProperty(root, id, tab = 'overview', onDetail) {
     host.append(tableFrom(d.drivers, [
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
       { label: 'Bookings', key: 'bookings', num: true },
-      { label: 'Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
+      { label: 'Gross Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
       { label: 'Empty km to pickup, average', key: 'avg_deadhead_km', num: true,
         render: (r) => (r.avg_deadhead_km == null
           ? '<span class="ent-off" title="none of their bookings here records where they set off from">—</span>'
@@ -642,7 +631,7 @@ async function corpOverview(host) {
     { label: 'Gross Revenue per km', ...(s.revenue_per_km == null ? { na: 'no booking here has a fare and a distance' } : { value: money(s.revenue_per_km, 'AED', 2), sub: `over ${fmt(s.km)} km` }) },
     { label: 'Empty km to pickup (unpaid)', ...(s.deadhead_km == null ? { na: 'no booking here says where the driver set off' }
       : { value: `${fmt(s.deadhead_km)} km`, sub: `measured on ${pct(s.deadhead_measured_pct, 0)} of bookings` }) },
-    { label: 'Complimentary rides', value: fmt(s.foc_trips), sub: lk?.summary?.foc_fare ? `${money(lk.summary.foc_fare)} not charged` : 'given free on purpose' },
+    { label: 'Rides free of charge', value: fmt(s.foc_trips), sub: lk?.summary?.foc_fare ? `${money(lk.summary.foc_fare)} not charged` : 'given free on purpose' },
   ], figure).tiles);
   if (!s.bookings) { host.append(note(onlyWords() ? `Only bookings${onlyWords()} are counted. Remove the filter to see the rest.`
     : 'No hotel or company booking in these dates. If that looks wrong, check Collection health.')); }
@@ -663,6 +652,12 @@ async function corpOverview(host) {
   else {
     paid.body.append(tableFrom(mix.methods, [...methodCols(mix.methods_total), { label: 'Where the money goes', key: 'lands_in', render: landsCell }],
       { cards: true, cardLead: 'label', foot: methodFoot(mix.methods_total) }));
+    /* The table is of the bookings that say how they were paid. Without this
+       line its total (734) stood under a headline of 1,253 with no reason. */
+    if (+mix.unlabelled_trips > 0) {
+      const quiet = el('p', 'cap', `${countOf(mix.unlabelled_trips, 'booking')} ${plural(mix.unlabelled_trips, 'does', 'do')} not say how ${plural(mix.unlabelled_trips, 'it was', 'they were')} paid, so ${plural(mix.unlabelled_trips, 'it is', 'they are')} not in this table.`);
+      quiet.dataset.fx = 'keep'; paid.body.append(quiet);
+    }
   }
 
   /* ── what is booked, and what was lost ── */
@@ -737,7 +732,9 @@ async function corpOverview(host) {
   else {
     hbars(who.body, named.slice(0, 10).map((r) => ({ label: r.name, n: +r.revenue || 0, id: r.partner_id })), {
       color: '--c-hotel', signed: false, valueFmt: (v) => money(v), clickable: (d) => d.id != null, onClick: (d) => { location.hash = href('property', d.id); } });
-    who.body.append(el('p', 'cap', `${countOf(named.length, 'hotel')} named. Click one to open its page.`));
+    who.body.append(el('p', 'cap', `${named.length > 10 ? `The first 10 of ${fmt(named.length)} hotels are shown` : `${countOf(named.length, 'hotel')} named`}. Click one to open its page.`));
+    const nameless = (props || []).filter((r) => r.partner_id == null).reduce((a, r) => a + (+r.revenue || 0), 0);
+    if (nameless > 0) who.body.append(el('p', 'cap', esc(`${money(nameless)} is on bookings that name no hotel.`)));
     if (s.top_property) who.body.append(el('p', 'cap', esc(`${s.top_property} booked ${pct(s.top_property_share_pct, 0)} of the rides.`)));
   }
 
@@ -820,7 +817,7 @@ async function propertyOverviewContract(host, d, id) {
   const hasCost = row && row.cost != null && row.cost !== costed;
   const kept = hasCost ? (+costed || 0) - (+row.cost || 0) : null;
   /* Three different reasons for no row, said as themselves: the list did
-     not load; it loaded and this property is not on it for this window; or
+     not load; it loaded and this property is not on it for these dates; or
      the row is there and files no cost. */
   const noRow = props == null ? 'the list of hotels did not load, so its cost is not known here'
     : 'this hotel is not on the list for these dates, so its cost is not known here';
@@ -852,7 +849,7 @@ async function propertyOverviewContract(host, d, id) {
     daily.body.append(el('p', 'cap', 'Bookings'), a);
     areaChart(a, d.daily, { x: 'day', y: 'bookings', color: '--c-hotel', aria: 'Bookings per day' });
     if (d.daily.some((x) => x.revenue != null)) {
-      daily.body.append(el('p', 'cap', 'Revenue'), b);
+      daily.body.append(el('p', 'cap', 'Gross Revenue'), b);
       areaChart(b, d.daily, { x: 'day', y: 'revenue', color: '--c-hotel', valueFmt: (v) => money(v), aria: 'Revenue per day' });
     }
   }
@@ -862,7 +859,7 @@ async function propertyOverviewContract(host, d, id) {
   else {
     hbars(ex.body, [
       { label: 'Hourly bookings', n: +row.hourly || 0 },
-      { label: 'Complimentary', n: +row.foc || 0 },
+      { label: 'Free of charge', n: +row.foc || 0 },
       { label: 'Booked ahead', n: Math.round((+row.scheduled_pct || 0) * (+row.bookings || 0) / 100) },
     ], { signed: false, color: '--c-hotel', shareOf: (x) => (row.bookings ? `${(x.n / row.bookings * 100).toFixed(1)}%` : null) });
     ex.body.append(el('p', 'cap', esc(`Of ${countOf(row.bookings, 'booking')}. Booked ahead is the property row’s `
@@ -880,7 +877,7 @@ async function propertyOverviewContract(host, d, id) {
       body.append(tableFrom(rows, [
         { label: 'Type', key: 'label' },
         { label: 'Bookings', key: 'n', num: true },
-        { label: 'Revenue', key: 'revenue', num: true,
+        { label: 'Gross Revenue', key: 'revenue', num: true,
           render: (r) => (r.revenue == null
             ? '<span class="ent-off" title="no booking of this type reports a fare">—</span>'
             : `${money(r.revenue)}<span class="dim"> · ${pct(tot ? (r.revenue / tot) * 100 : 0, 1)}</span>`) },
@@ -911,12 +908,12 @@ async function propertyOverviewContract(host, d, id) {
 
   const absHost = el('div'); host.append(absHost);
   absenceBand(absHost, [
-    { label: 'Rides that ended outside Dubai', fig: null, none: 'Not in this payload',
-      why: 'The channel’s summary counts them for the whole channel; nothing per property carries the count yet.' },
-    { label: 'Authorisations', fig: null, none: 'Not in this payload',
-      why: 'Whether this property’s bookings carried a granted authorisation is counted for the channel, not per property.' },
+    { label: 'Rides that ended outside Dubai', fig: null, none: 'Not counted for one hotel',
+      why: 'Hotel and corporate accounts counts them for all hotels together.' },
+    { label: 'Authorisations', fig: null, none: 'Not counted for one hotel',
+      why: 'Approvals are counted for all hotels together.' },
     { label: 'Guests who came back', fig: null, none: 'Not measurable',
-      why: 'This channel issues a passenger id per booking, so a returning guest is several strangers; only the room recurs.' },
+      why: 'Each booking gets a new passenger number, so we cannot tell when a guest comes back.' },
     hasCost ? null : { label: 'The cost of a ride here', fig: null, none: 'Not filed',
       why: 'No booking at this property files a delivery cost, so billed is the only money figure.' },
   ]);

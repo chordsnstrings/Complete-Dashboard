@@ -292,7 +292,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     await tq(`UPDATE car_holding SET approved_by = $2, approved_at = clock_timestamp() WHERE id = $1`, [h.id, by]);
     return { sentence: `Approved: the price of ${aed(h.price)}. The value the car loses counts from now.` };
   }));
-  const UNDO = { holding: ['car_holding', 'How it is held'], contract: ['car_contract', 'The contract'], paper: ['car_paper', 'The paper'], exception: ['paper_exception', 'The exception'], end: ['car_end', 'The day it left'], plate: ['car_plate', 'The plate'], handover: ['car_handover', 'The handover'] };
+  const UNDO = { holding: ['car_holding', 'The ownership'], contract: ['car_contract', 'The contract'], paper: ['car_paper', 'The paper'], exception: ['paper_exception', 'The exception'], end: ['car_end', 'The day it left'], plate: ['car_plate', 'The plate'], handover: ['car_handover', 'The handover'] };
   app.post('/api/cars/undo', write(async (tq, b, by, { fleet }) => {
     await start(tq);
     const U = UNDO[String(b.what || '')]; if (!U) no('Say what is taken back.'); const why = reason(b.why, 'Say why it is taken back. It is kept with your name.');
@@ -488,7 +488,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     let file; let st;
     try { file = await fileOf(req.query.plate, fleetOf(req)); st = await oneCar(req); } catch (e) { if (e instanceof Refusal) return res.status(e.status).json({ ok: false, error: 'not_found', detail: e.message }); throw e; }
     const wb = new Workbook(); const a = wb.sheet('Car', { widths: [30, 60] });
-    a.text(`Car ${file.plate}`, 'title'); a.pair('What it is', file.name || 'not recorded'); a.pair('How it is held', file.now ? `${file.now.name}${file.now.owner ? `: ${file.now.owner}` : ''}, since ${file.now.from}` : 'not recorded'); a.pair('Price', file.now?.price ?? 'not recorded', file.now?.price != null ? 'money' : 'wrap');
+    a.text(`Car ${file.plate}`, 'title'); a.pair('What it is', file.name || 'not recorded'); a.pair('Ownership', file.now ? `${file.now.name}${file.now.owner ? `: ${file.now.owner}` : ''}, since ${file.now.from}` : 'not recorded'); a.pair('Price', file.now?.price ?? 'not recorded', file.now?.price != null ? 'money' : 'wrap');
     a.pair('Value in the books', file.now?.loss?.worth ?? 'not known', file.now?.loss ? 'money' : 'wrap'); for (const p of file.plates) a.pair('Plate', `${p.plate}${p.from ? `, from ${p.from}` : ''}${p.to ? ` to ${p.to}` : ''}`); if (file.end) a.pair(file.end.label, `${file.end.on}${file.end.price != null ? `, ${aed(file.end.price)}` : ''}`);
     const b = wb.sheet('Statement', { widths: [34, 18, 80] }); b.text(`${st.from} to ${st.to}, every platform`); b.header(['Line', 'AED', 'Note'], ['text', 'money', 'text']);
     for (const l of st.car?.lines || []) b.row([l.label, l.value, l.absent_reason || l.state_text || l.note || '']); if (!st.car) b.row(['No statement', null, st.absent_reason]);

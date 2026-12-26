@@ -215,7 +215,7 @@ export function fareCell(r) {
       : `${money(r.price)}${r.outcome === 'not_completed' && +r.price > 0 ? ` ${dim('fee', r.fare_derived ? 'A cancellation fee, taken from the driver statement' : 'A cancellation fee')}` : ''}`;
   }
   if (r.is_booking === false) return dim(DASH, 'A tracker journey has no fare');
-  if (isFree(r.payment_type)) return dim('complimentary', 'Nobody paid for this ride');
+  if (isFree(r.payment_type)) return dim('free of charge', 'Nobody paid for this ride');
   if (r.outcome === 'not_completed') {
     if (r.charged_off_trip) return dim('charged, not in yet', 'The platform charged this booking and the amount has not reached us');
     const young = r.platform === 'uber' && Date.now() - new Date(r.requested_at) < 8 * DAYS;
@@ -365,7 +365,7 @@ function tripsBlocks(root, d, K, daily, pay) {
     /* Late fares are Uber's. On another channel a completed trip with no fare
        is one nobody has promised. */
     state.platform && state.platform !== 'uber' ? { label: 'Completed trips with no fare', fig: fmt(Math.max(0, (num(d.unpriced_completed) || 0) - (num(d.unpriced_complimentary) || 0))),
-      why: `${sourceLabel(state.platform)} filed the trip and no amount. Complimentary rides are not counted here.` }
+      why: `${sourceLabel(state.platform)} filed the trip and no amount. Rides free of charge are not counted here.` }
     : { label: 'Fares on their way', fig: fmt(Math.max(0, (num(d.unpriced_completed) || 0) - (num(d.unpriced_complimentary) || 0))),
       why: 'Completed trips with no fare yet. Uber sends its fares hours after the trip.' },
     { label: `${T.NET_REVENUE} per booking`, fig: null, none: 'On its own page', html: true,
@@ -377,6 +377,10 @@ function tripsBlocks(root, d, K, daily, pay) {
 function cancelledBy(host, K) {
   if (!K) { empty(host, 'The outcomes of these dates did not load.'); return; }
   const n = num(K.trips) || 0, all = num(K.cancelled_trips) || 0;
+  /* The rate's own denominator (api/server.js cancel_pct): the bookings that
+     have an outcome. Divided by every booking, the foot of this table and the
+     Cancellation Rate tile above it printed two shares of the same count. */
+  const over = num(K.bookable_trips) ?? n;
   const rows = [
     ['Cancelled by rider', K.cancelled_by_rider], ['Offer not taken by the driver (Bolt)', K.declined_offers],
     ['Cancelled by driver', K.cancelled_by_driver], ['Cancelled, reason not given', K.cancelled_unsaid],
@@ -387,8 +391,8 @@ function cancelledBy(host, K) {
   host.append(tableFrom(rows.sort((a, b) => b.n - a.n), [
     { label: 'Who ended it', key: 'label', render: (r) => esc(r.label) },
     { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
-    { label: 'Share of all bookings', key: 'share', num: true, render: (r) => share(r.n, n) },
-  ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'Total cancelled', n: fmt(all), share: share(all, n) } }));
+    { label: 'Share of bookings with an outcome', key: 'share', num: true, render: (r) => share(r.n, over) },
+  ], { compact: true, cards: true, cardLead: 'label', foot: { label: 'Total cancelled', n: fmt(all), share: share(all, over) } }));
   const other = (num(K.other_outcome) || 0) + (num(K.no_outcome) || 0);
   if (other) host.append(el('p', 'cap', esc(`${countOf(other, 'more booking')} neither completed nor cancelled: under way, a split fare, or no outcome filed.`)));
   const p = el('p', 'cap');
@@ -407,7 +411,7 @@ function fareStatus(host, d) {
     { label: 'of which taken from the driver statement', n: d.derived_fares, sub: true },
     { label: 'Cancelled, no charge', n: d.unpriced_cancelled },
     { label: 'Completed, fare not received yet', n: (num(d.unpriced_completed) || 0) - free },
-    { label: 'Complimentary', n: free },
+    { label: 'Free of charge', n: free },
     { label: 'Cancelled and charged, amount not received yet', n: d.unpriced_but_charged },
     { label: 'Under way or another outcome, no fare', n: d.unpriced_open },
   ].filter((r) => num(r.n) > 0 || r.label === 'With a fare');

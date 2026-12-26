@@ -490,8 +490,8 @@ const W = 'from=2026-08-01&to=2026-08-31';
   const g2 = await get('/api/corporate/guests?from=2026-08-25&to=2026-08-25');
   check('an id that never repeats is reported as a per-booking record',
     g2.id_is_per_booking === true, `${g2.total_guests} ids / ${g2.total_bookings} bookings`);
-  check('the caveat says the repeat rate describes the identifier, not the customers',
-    /about the identifier, not about the customers/.test(g2.caveat || ''), String(g2.caveat));
+  check('the caveat says a returning guest cannot be told, and why',
+    /new passenger number, so we cannot tell when a guest comes back/.test(g2.caveat || ''), String(g2.caveat));
   check('the room number is offered as the only thing that can recur',
     Array.isArray(g2.rooms) && g2.rooms.length > 0, String(g2.rooms?.length));
   check('a room is never described as a person',

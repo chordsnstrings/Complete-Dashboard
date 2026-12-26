@@ -281,6 +281,16 @@ export function newestData(coverage) {
    source that has either, so two days with nothing new is a source that has
    stopped, whatever its runs say. */
 const QUIET_H = 48;
+/* A run's refused date ranges in one phrase. It named the first range's reason
+   as the reason of all three, beside a chart that counted two reasons (review
+   of 2026-12-26): the most frequent one now, with how many it is true of. */
+export function refusedWords(r) {
+  const by = new Map();
+  r.failed_windows.forEach((w) => { const k = whyLost(w, r); by.set(k, [...(by.get(k) || []), w]); });
+  const [why, of] = [...by.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+  const n = r.failed_windows.length;
+  return { text: `${fmt(n)} date ${plural(n, 'range')} refused${by.size > 1 ? `, ${fmt(of.length)} of them` : ''}: ${why}`, raw: String(of[0].error || '') };
+}
 export function sourceStates(status, coverage = null, now = Date.now()) {
   const data = newestData(coverage);
   const by = new Map();
@@ -307,8 +317,7 @@ export function sourceStates(status, coverage = null, now = Date.now()) {
     const says = new Map();
     bad.forEach((r) => {
       const e = plainError(r.error) || (r.failed_windows?.length
-        ? { text: `${fmt(r.failed_windows.length)} date ${plural(r.failed_windows.length, 'range')} refused: ${whyLost(r.failed_windows[0], r)}`,
-          raw: String(r.failed_windows[0].error || '') } : { text: 'Not everything came back', raw: '' });
+        ? refusedWords(r) : { text: 'Not everything came back', raw: '' });
       const k = e.text;
       const x = says.get(k) || { text: k, raw: e.raw, fleets: new Set(), runs: [] };
       if (r.fleet_id) x.fleets.add(r.fleet_id);

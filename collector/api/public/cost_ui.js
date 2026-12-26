@@ -61,7 +61,7 @@ export async function sendFile(path, bytes, about) {
    Made smaller here and kept in the store cash hand-ins use. Pictures only:
    that store takes no PDF. When there is none, one sentence says why. */
 export function proofField(form, { need = true, hint = null, label = 'Picture of the bill' } = {}) {
-  const pick = input(form, need ? label : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || 'A photo or a screenshot. This store does not take a PDF.' });
+  const pick = input(form, need ? label : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || 'A photo or a screenshot. PDF files are not accepted.' });
   pick.accept = 'image/*'; pick.classList.add('depfile');
   const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });
@@ -92,7 +92,7 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
 export function checkLine(form, { missing = () => [], ask, show, done, check = 'Check it', save = 'Save', cancel = null, asks = {}, answers = {} }) {
   const box = el('div', 'g-wide c-check'); box.setAttribute('role', 'status');
   const row = el('div', 'depactions');
-  const b1 = el('button', 'btn primary', esc(check)); b1.type = 'button'; const b2 = el('button', 'btn primary', esc(save)); b2.type = 'button'; b2.hidden = true;
+  const b1 = el('button', 'btn primary', esc(check)); b1.type = 'button'; const b2 = el('button', 'btn primary', esc(typeof save === 'function' ? 'Save' : save)); b2.type = 'button'; b2.hidden = true;
   row.append(b1, b2);
   if (cancel) { const c = el('button', 'btn', 'Cancel'); c.type = 'button'; c.onclick = cancel; row.append(c); }
   form.append(box, row);

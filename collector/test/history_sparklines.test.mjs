@@ -92,7 +92,7 @@ const PAGES = [
   { hash: 'online-time', tiles: [['Came online after 06:00', 'late']], hero: 'Came online after 06:00', primary: '/api/online-time' },
   /* #performer's weekly line left the page with the mixed money it was drawn
      from (2026-12-25, performers.js performerGlance). */
-  { hash: 'deposits', tiles: [['Upper limit of cash held (all dates)', 'cash_ceiling'], ['Drivers with cash fares', 'cash_carriers']],
+  { hash: 'deposits', tiles: [['Upper limit of cash held (all dates)', 'cash_ceiling'], ['Drivers with a cash fare (all dates)', 'cash_carriers']],
     hero: 'Held over 3 days', primary: '/api/ledger/entries' },
   { hash: 'cancellations', tiles: [['Cancelled bookings', 'cancelled']], hero: 'Driver cancellation rate', primary: '/api/cancellations' },
 ];

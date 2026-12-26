@@ -46,13 +46,13 @@ export async function renderPolicy(root) {
     const cur = d.current; const s = book?.summary; const n = book?.rows?.length;
     const b = pageBand(top, 'As of today');
     headline(b, cur ? { claim: `A driver may owe up to ${pctOf(cur.pct)} of his Net Revenue`, figure: pctOf(cur.pct), unit: 'current limit',
-      sub: `Since ${dateStr(cur.effective_from)}, set by ${cur.set_by}. Nothing is blocked: a person still decides.` }
+      sub: `Since ${dateStr(cur.effective_from)}, recorded by ${cur.set_by}. Nothing is blocked: a person still decides.` }
       : { claim: 'No advance limit is set', figure: '—', unit: 'current limit', sub: `Nobody is judged against a limit yet. ${PROPOSED}.` });
     if (cur?.note) top.append(el('p', 'cap pol-why', esc(`Reason given: ${cur.note}`)));
     pageTiles(b, [
       book ? { label: 'Drivers covered', value: fmt(n), hero: true, sub: 'with a trip, cash or an entry' } : { label: 'Drivers covered', hero: true, na: 'the advance book did not load' },
       book ? { label: 'Drivers that can be checked', value: `${fmt(s.measured)} of ${fmt(n)}`, sub: 'they have Net Revenue in the 90 days' } : null,
-      book && cur ? { label: 'Drivers over the limit', value: fmt(s.over), sub: `of ${fmt(s.measured)} that can be checked` } : { label: 'Drivers over the limit', na: 'no limit is set, so nobody is over one' },
+      book && cur ? { label: 'Drivers over the limit', value: fmt(s.over), sub: `of ${fmt(s.measured)} that can be checked` } : { label: 'Drivers over the limit', na: cur ? 'the advance book did not load' : 'no limit is set, so nobody is over one' },
       { label: 'Limit changes recorded', value: fmt(d.history.length), sub: d.history.length ? 'listed below' : 'none yet' },
     ]);
     const to = formLink('advances', 'See each driver against the limit');

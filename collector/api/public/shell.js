@@ -179,7 +179,7 @@ export function spanLabel(from, to) {
    A page that takes no window says so rather than naming the one the
    controls happen to hold. */
 export function windowWords(view = state.view) {
-  if (view === 'notfound' || hidesRange(view)) return { main: 'No window applies here', sub: '' };
+  if (view === 'notfound' || hidesRange(view)) return { main: 'The date range does not apply here', sub: '' };
   if (state.from && state.to) return { main: windowLabel(), sub: '' };
   if (state.period) return { main: windowLabel(), sub: '' };
   const [from, to] = windowDates();

@@ -35,7 +35,7 @@ export async function renderOpening(root) {
   const gen = currentGen();
   const top = el('div');
   const form = panel('Enter the counts', 'Count the cash with each driver, then enter it in the list.', 'opening');
-  const grid = panel('Drivers to count', 'The largest upper limit is first.', 'opening-grid');
+  const grid = panel('Drivers with cash fares', 'Not counted yet first, then by the upper limit.', 'opening-grid');
   const tail = el('div');
   root.append(top, form.panel, grid.panel, tail);
   loading(top); loading(grid.body);
@@ -54,8 +54,8 @@ export async function renderOpening(root) {
   const names = new Map();
   (d.people || []).forEach((p) => names.set(nameKey(p.name), (names.get(nameKey(p.name)) || 0) + 1));
   const people = (d.people || []).filter((p) => p.name)
-    .map((p) => ({ ...p, held: now.get(String(p.person_id))?.with_driver ?? 0, limit: limitOf(p), same: (names.get(nameKey(p.name)) || 1) - 1 }))
-    .sort((a, b) => (b.limit ?? -1) - (a.limit ?? -1) || a.name.localeCompare(b.name));
+    .map((p) => ({ ...p, held: now.get(String(p.person_id))?.with_driver ?? (held && !held.failed ? 0 : null), limit: limitOf(p), same: (names.get(nameKey(p.name)) || 1) - 1 }))
+    .sort((a, b) => Number(!!counted(a)) - Number(!!counted(b)) || (b.limit ?? -1) - (a.limit ?? -1) || a.name.localeCompare(b.name));
   if (!d.exposure_ok) grid.body.append(note('The cash fares could not be read. The counts can still be entered.', 'warn'));
 
   drawTop(top, people, held);
@@ -80,7 +80,7 @@ export async function renderOpening(root) {
         + (p.same ? ` <span class="dim">same name as ${p.same} other ${plural(p.same, 'record', 'records')}</span>` : '') },
       { label: 'Last count', key: 'count', render: (p) => (counted(p)
         ? `${esc(money(p.owes.cash_basis.opening))} <span class="dim">${esc(dateStr(counted(p)))}</span>` : '<span class="dim">not counted</span>') },
-      { label: 'Cash held now', key: 'held', num: true, render: (p) => esc(money(p.held)) },
+      { label: 'Cash held now', key: 'held', num: true, render: (p) => (p.held == null ? '<span class="dim" title="the cash read did not load">\u2014</span>' : esc(money(p.held))) },
       { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (p) => (p.limit == null ? '<span class="dim">no cash fare</span>'
         : `${esc(money(p.limit))}${p.owes.cash_taken_card == null && p.owes.cash_taken_card_absent_reason
           ? `<br><span class="dim" title="${esc(p.owes.cash_taken_card_absent_reason)}">card payments not known</span>` : ''}`) },
@@ -146,13 +146,13 @@ function drawTop(host, people, held) {
   const c = ceiling(people.filter((p) => !counted(p)));
   const all = ceiling(people);
   const done = people.filter(counted).length;
-  const cash = people.filter((p) => p.limit != null).length;
+  const cash = people.filter((p) => !counted(p) && p.limit != null).length;
   const b = pageBand(host, all.from ? `All dates (since ${dateStr(all.from)})` : 'All dates');
   headline(b, { claim: done ? `${fmt(done)} of ${countOf(people.length, 'driver')} counted` : 'No driver has been counted yet',
     figure: `${fmt(done)} of ${fmt(people.length)}`, unit: 'drivers counted',
     sub: done === people.length ? 'Each driver’s cash held runs from his count.' : 'Count the cash with each driver and enter it here.' });
   pageTiles(b, [
-    { label: 'Drivers to count', value: fmt(people.length - done), hero: true, sub: `${countOf(cash, 'driver')} with cash fares on record` },
+    { label: 'Drivers to count', value: fmt(people.length - done), hero: true, sub: `${fmt(cash)} of them ${plural(cash, 'has', 'have')} cash fares on record` },
     held ? { label: T.CASH_DRIVERS, value: heldText(held), sub: `${countOf(held.holders, 'driver')}, last 30 days or since a count` } : { label: T.CASH_DRIVERS, na: 'the cash read did not load' },
     c.n ? { label: 'Upper limit of cash held (all dates)', value: money(c.sum), sub: `${countOf(c.n, 'uncounted driver')}, hand-ins not taken off` }
       : { label: 'Upper limit of cash held (all dates)', na: 'no uncounted driver has a cash fare on record' },

@@ -56,7 +56,7 @@ const FORM = '[data-panel="policy-form"]';
      its date belongs in the history table and must not reach the headline. */
   const headline = await page.$eval('.cband', (e) => e.innerText);
   check('the limit in force is the headline, and it is the one in force', /\b30%/.test(headline) && !/\b20%/.test(headline), headline.slice(0, 300));
-  check('with the date it started and who set it', /Since 1 Jun 2026, set by Management/.test(headline), headline.slice(0, 300));
+  check('with the date it started and who set it', /Since 1 Jun 2026, recorded by Management/.test(headline), headline.slice(0, 300));
   check('and how many times it has changed', /Limit changes recorded\s*3\b/.test(headline), headline.slice(0, 600));
   check('and the reason it was changed, which is the whole point of storing it', /Reason given: .*tightened after the June review/.test(body), body.slice(0, 500));
   check('the page says nothing is blocked: a person still decides', /Nothing is blocked/.test(body));

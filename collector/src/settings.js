@@ -504,7 +504,8 @@ export const SETTING_DEFS = [
   { key: 'TESLA_NIGHT_CRON', group: 'Collector', label: 'Tesla nightly schedule (cron, Dubai time)', secret: false,
     hint: 'Service visits, warranties, Supercharger sessions and learned range. Default 03:19.' },
 
-  { key: 'BACKFILL_MONTHS', group: 'Collector', label: 'Backfill months', secret: false },
+  { key: 'BACKFILL_MONTHS', group: 'Collector', label: 'Months of history', secret: false,
+    hint: 'How many months \u201cRe-collect full history\u201d asks for.' },
   /* Data retention — the nightly pass at 19:53 UTC (src/data_retention.js).
      Its record is on the Settings page under "Data retention". */
   { key: 'RETENTION_MODE', group: 'Data retention', label: 'Retention mode', secret: false,
@@ -625,6 +626,7 @@ export const MAY_BE_EMPTY = {
   UBER_CLIENT_ID_EGARI: 'the shared Uber application is used when Egari has none of its own',
   UBER_CLIENT_SECRET_EGARI: 'the shared Uber application is used when Egari has none of its own',
   YANGO_CLIENT_ID: 'it is worked out from the park id',
+  YANGO_COOKIE: 'only the weekly driver summary needs it, and Yango refuses this server\u2019s address, so a new cookie does not help today',
   BOLT_REFRESH_TOKEN: 'each fleet has a token of its own; this older shared one is only the fallback',
   HOTEL_DOMAIN: 'the default domain is used',
   HOTEL_EGARI_DOMAIN: 'hotel.egari.ae is used',

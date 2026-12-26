@@ -251,18 +251,18 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
   await p.open('live');
   s = await shell();
   check('#live: no window, and the channel and fleet not applied',
-    s.ctl.join(' | ') === 'No window applies here | Channel and fleet not applied', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The date range does not apply here | Channel and fleet not applied', s.ctl.join(' | '));
   check('…and the sentence says why, in the desktop’s words',
     s.firstText === appliesSentence('live'), s.firstText);
   await p.open('payouts');
   s = await shell();
   check('#payouts: no window, but the channel chips still govern it',
-    s.ctl.join(' | ') === 'No window applies here | All channels | Both fleets', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The date range does not apply here | All channels | Both fleets', s.ctl.join(' | '));
   check('…and it says the window does not apply, and why', s.firstText === appliesSentence('payouts'), s.firstText);
   await p.open('more');
   s = await shell();
   check('More reads no window and no channel, and the bar says so rather than naming one',
-    s.ctl.join(' | ') === 'No window applies here | Channel and fleet not applied', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The date range does not apply here | Channel and fleet not applied', s.ctl.join(' | '));
   check('…and still closes on the principle, with no basis line (it describes no feed)',
     s.principle === PRINCIPLE && !s.basis);
 
@@ -804,7 +804,7 @@ console.log('\n4.5 · More: numbered sections, the masthead on This app, and a f
   check('…and the way to the desktop is a full-width button, not a chip',
     m.btn && m.btn.cls === 'm-btn' && m.btn.h >= 44 && m.btn.w > 300 && m.btn.text === 'Open the desktop version', JSON.stringify(m.btn));
   check('the footer’s colophon agrees with the bar: no window applies here',
-    m.bar === 'No window applies here' && m.colophon[0] === 'No window applies here · Dubai time', JSON.stringify(m));
+    m.bar === 'The date range does not apply here' && m.colophon[0] === 'The date range does not apply here · Dubai time', JSON.stringify(m));
   await p.close();
 }
 

@@ -187,7 +187,7 @@ console.log('\n#same-person carries HR’s proposals and contradictions');
   const card = await text('.sp-hr');
   check('an HR proposal is marked as HR’s, with the employee', /HR’s list/i.test(card) && /employee\s+D101/i.test(card), card.slice(0, 200));
   check('…says a Yes merges nothing', /it merges nothing/.test(card));
-  check('…and carries the contradiction', /HR’s list disagrees/.test(card));
+  check('…and sends the reader to the contradiction, which is first on the page', /Settle the merge at the top of this page first/.test(card));
   /* First on the page since 2026-12-25, and in names and dates: the merge HR
      disagrees with was last, half folded, and quoted account ids. */
   const contra = await words('[data-panel="sp-hr-contra"]');

@@ -1305,7 +1305,7 @@ export const tierLabel = (t) => {
    enum into words rather than printing it raw. */
 export const PAY_ROUTE = {
   card: 'Card', wallet: 'Phone wallet or in the app', cash: 'Cash',
-  on_account: 'Billed to a hotel or company', salary: 'Taken from a salary',
+  on_account: 'Billed to a hotel or company', salary: 'Taken from a staff salary',
   off_platform: 'Paid outside the Uber app', adjustment: 'Uber adjustment (split fare or credit)',
   complimentary: 'Free of charge', unknown: 'No payment method given',
 };

@@ -123,7 +123,7 @@ check('…and it names the source that does record one', /Office is the only boo
 check('…and a blank string does not count as a purpose recorded',
   /Le Meridien Dubai/.test(gc) && !/Office.*Le Meridien.*only/.test(gc), gc);
 check('…and the sources that never record one are named too',
-  /publish no purpose with a booking at all/.test(gc), gc);
+  /do(es)? not send a purpose/.test(gc), gc);
 
 await browser.close();
 server.close();

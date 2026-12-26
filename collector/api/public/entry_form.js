@@ -153,13 +153,13 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   amtW.append(amt, amtEcho);
 
   /* ── when ─────────────────────────────────────────────────────────────── */
-  const dayW = field('Day the money moved');
+  const dayW = field('Date');
   const day = el('input', 'depinput');
   day.type = 'date'; day.value = dubaiDay();
   dayW.append(day);
 
   /* ── the proof, shown only when the type needs one ───────────────────── */
-  const picW = field('Photograph of the proof');
+  const picW = field('Receipt photo');
   const pic = el('input', 'depinput depfile');
   pic.type = 'file'; pic.accept = 'image/*'; pic.setAttribute('capture', 'environment');
   const picNote = el('div', 'depnote');

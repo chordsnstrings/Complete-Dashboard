@@ -25,8 +25,8 @@ import { holdingForm, contractForm, paperForm, plateForm, endForm, approveCar, o
 import { recorder } from './garage_ui.js';
 
 const TABS = [{ id: 'one', label: 'One car' }, { id: 'sheet', label: 'All cars from a spreadsheet' }, { id: 'settings', label: 'Rules' }];
-const JOBS = [{ code: 'holding', label: 'How it is held and its price' }, { code: 'contract', label: 'A lease or a loan' }, { code: 'paper', label: 'A paper and when it runs out' }, { code: 'plate', label: 'A new plate' }, { code: 'end', label: 'It left us' }];
-const MISSING = { not_said: 'nobody has said how it is held', no_price: 'its price is not recorded', no_contract: 'its lease contract is not recorded', price_waits: 'its price waits for a second person', no_rule: 'no rule says how long we keep a car' };
+const JOBS = [{ code: 'holding', label: 'Ownership and price' }, { code: 'contract', label: 'A lease or a loan' }, { code: 'paper', label: 'A paper and when it runs out' }, { code: 'plate', label: 'A new plate' }, { code: 'end', label: 'It left us' }];
+const MISSING = { not_said: 'ownership not recorded', no_price: 'its price is not recorded', no_contract: 'its lease contract is not recorded', price_waits: 'its price waits for a second person', no_rule: 'no rule says how long we keep a car' };
 
 export async function renderRecordCar(root, param) {
   root.innerHTML = '';
@@ -39,15 +39,15 @@ export async function renderRecordCar(root, param) {
   }
   if (!root.isConnected) return;
   const redraw = async (out) => { await renderRecordCar(root, param); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'nearest' }); } };
-  const live = d.cars.filter((c) => !c.left); const said = live.filter((c) => c.held_as); const loses = live.filter((c) => ['owned', 'financed'].includes(c.held_as)); const priced = loses.filter((c) => c.price != null);
+  const live = d.cars.filter((c) => !c.left); const said = live.filter((c) => c.held_as); const loses = live.filter((c) => ['owned', 'financed'].includes(c.held_as)); const priced = loses.filter((c) => c.price != null && !c.waiting); const unsure = loses.filter((c) => c.price != null && c.waiting).length;
   const waits = d.cars.filter((c) => c.waiting); const sheets = d.sheets.filter((s) => s.waiting);
-  verdict(vHost, { claim: `${countOf(said.length, 'car')} of ${fmt(live.length)} ${said.length === 1 ? 'has' : 'have'} a file that says how ${said.length === 1 ? 'it is' : 'they are'} held.${live.length - said.length ? ` ${countOf(live.length - said.length, 'car')} still ${live.length - said.length === 1 ? 'needs' : 'need'} one.` : ''}` });
+  verdict(vHost, { claim: `${fmt(said.length)} of ${countOf(live.length, 'car')} ${said.length === 1 ? 'has its' : 'have their'} ownership recorded.${live.length - said.length ? ` ${countOf(live.length - said.length, 'car')} still ${live.length - said.length === 1 ? 'needs' : 'need'} it.` : ''}` });
   tilesHost.innerHTML = '';
   glance(tilesHost, [
-    { key: 'rc-said', label: 'Cars with a file', value: fmt(said.length), sub: `of ${countOf(live.length, 'car')}`, hero: true },
-    { key: 'rc-price', label: 'Prices we hold', value: fmt(priced.length), sub: loses.length ? `of ${countOf(loses.length, 'car')} we own or finance` : 'no car is recorded as ours yet' },
+    { key: 'rc-said', label: 'Cars with ownership recorded', value: fmt(said.length), sub: `of ${countOf(live.length, 'car')}`, hero: true },
+    { key: 'rc-price', label: 'Prices we hold', value: fmt(priced.length), sub: loses.length ? `of ${countOf(loses.length, 'car')} owned or financed${unsure ? `, ${fmt(unsure)} waiting` : ''}` : 'no car is recorded as ours yet' },
     { key: 'rc-contract', label: 'Leases and loans', value: fmt(live.filter((c) => c.contracts).length), sub: 'cars with a contract' },
-    { key: 'rc-wait', label: 'Waiting for a second person', value: fmt(waits.length), sub: waits.length ? 'counted in nothing until then' : 'nothing waits' }]);
+    { key: 'rc-wait', label: 'Waiting for a second person', value: fmt(waits.length), sub: waits.length ? 'not in any total until approved' : 'nothing waits' }]);
   root.append(tabBar(TABS, tab, (id) => href('record-car', id === 'one' ? null : id)));
   if (tab === 'one') one(root, d, redraw, { waits, sheets });
   else if (tab === 'sheet') sheet(root, d, redraw);
@@ -68,7 +68,7 @@ function one(root, d, redraw, { waits, sheets }) {
     pick.addEventListener('change', draw); draw();
   }
   if (waits.length || sheets.length) {
-    const W = panel('Waiting for a second person', 'A price above the limit counts in nothing until somebody else approves it', 'record-car-waiting'); root.append(W.panel);
+    const W = panel('Waiting for a second person', 'A price above the limit is in no total until somebody else approves it', 'record-car-waiting'); root.append(W.panel);
     const list = [...sheets.map((s) => ({ key: s.file_name, what: `The list "${s.file_name}"`, more: `${countOf(s.waiting, 'amount')} above the limit`, by: s.loaded_by, body: { sheet_id: s.id }, id: `s${s.id}` })),
       ...waits.filter((c) => !sheets.some((s) => s.id === c.sheet_id)).map((c) => ({ key: c.plate, plate: c.plate, what: `Price of ${c.plate}`, more: aed(c.price), by: c.entered_by, body: { id: c.holding_id }, id: `h${c.holding_id}` }))];
     const t = tableFrom(list, [{ label: 'What', key: 'key', render: (r) => (r.plate ? `Price of ${entity('vehicle', r.plate, r.plate)}` : esc(r.what)) }, { label: 'How much', key: 'more' }, { label: 'Entered by', key: 'by', render: (r) => esc(whoName(r.by)) },
@@ -81,7 +81,7 @@ function one(root, d, redraw, { waits, sheets }) {
   if (!rows.length) { C.body.append(note('No car is on record yet.')); return; }
   foldRows(C.body, tableFrom(rows, [
     { label: 'Car', key: 'plate', render: (c) => `${entity('vehicle', c.plate, c.plate)}${c.name ? `<div class="dim" data-fx="keep">${esc(c.name)}</div>` : ''}` },
-    { label: 'How it is held', key: 'held_name', render: (c) => (c.held_name ? `${esc(c.held_name)}${c.since ? `<div class="dim" data-fx="keep">since ${esc(dayY(c.since))}</div>` : ''}` : '<span class="ent-off">not recorded</span>') },
+    { label: 'Ownership', key: 'held_name', render: (c) => (c.held_name ? `${esc(c.held_name)}${c.since ? `<div class="dim" data-fx="keep">since ${esc(dayY(c.since))}</div>` : ''}` : '<span class="ent-off">not recorded</span>') },
     { label: 'Price', key: 'price', num: true, render: (c) => (c.price != null ? esc(aed(c.price)) : ['leased', 'investor'].includes(c.held_as) ? '<span class="dim">not our price</span>' : '<span class="ent-off">not recorded</span>') },
     { label: 'Contracts', key: 'contracts', num: true }, { label: 'Papers typed', key: 'papers', num: true },
     { label: 'Still missing', key: 'missing', render: (c) => (c.left ? `Left us on ${esc(dayY(c.left))}` : c.missing ? esc(MISSING[c.missing] || c.missing) : 'nothing') },

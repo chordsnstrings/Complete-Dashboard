@@ -693,7 +693,7 @@ if (want('online-hours')) {
     first: [...document.querySelector('.oh-range tbody tr').cells].slice(0, 3).map((x) => x.innerText.trim()),
     foot: [...document.querySelectorAll('.oh-range tfoot tr')].map((r) => [...r.cells].slice(0, 3).map((x) => x.innerText.replace(/\s+/g, ' ').trim())) }));
   const whole = R.days.filter((x) => x.drivers && x.complete), week = whole.slice(-7), mean = (f) => h1(week.reduce((a, x) => a + f(x), 0) / week.length);
-  check('the days: units in the headings, and an unfinished day says how far it is confirmed', JSON.stringify(D.heads) === JSON.stringify(['Day', 'Peak drivers online', 'Online Hours (h)'])
+  check('the days: units in the headings, and an unfinished day says how far it is confirmed', JSON.stringify(D.heads) === JSON.stringify(['Day', 'Peak accounts online', 'Online Hours (h)'])
     && /(confirmed to \d\d:\d\d|not finished)$/.test(D.first[2]), JSON.stringify(D));
   check('…and an average week', JSON.stringify(D.foot[0]) === JSON.stringify(['Average, last 7 whole days', mean((x) => x.peak), mean((x) => x.total_h)]), JSON.stringify(D.foot));
   const txt = await txtOf(page, '#view');

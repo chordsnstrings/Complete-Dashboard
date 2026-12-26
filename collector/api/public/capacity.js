@@ -116,7 +116,7 @@ function drawWeek(root, d, plan, plans, draw) {
     /* A real recommendation: which hours first, and how many people. It read
        "Each hour below opens its own slot page", which is a tip about links. */
     recommend: short.length
-      ? `start with ${short.slice(0, 3).map(hourName).join(', ')}: about ${Math.ceil(short[Math.min(2, short.length - 1)].driver_gap)} more drivers in each.`
+      ? `start with ${short.slice(0, 3).map(hourName).join(', ')}: about ${countOf(Math.max(1, Math.round(short[Math.min(2, short.length - 1)].driver_gap)), 'more driver')} in each.`
         + (plan.id !== 'low' && d.target_low != null && !weekAt(d, d.target_low).some(isShort) ? ` At the low end of the forecast (${fmt(d.target_low)}) no hour is short, so settle the figure first.` : '')
       : spare.length ? `no driver has to be added. ${hourName(spare[0])} has the most to spare, about ${fmt(-spare[0].driver_gap, 1)}.` : null,
   });
@@ -143,7 +143,7 @@ function drawWeek(root, d, plan, plans, draw) {
     const reads = !short.length ? 'no hour reads short' : short.length === cells.length ? 'every hour reads short' : `${fmt(short.length)} of the ${fmt(cells.length)} hours read short`;
     why.innerHTML = `<b>Why ${reads}:</b> ${fmt(plan.target)} is ${Math.abs(lift)}% ${lift > 0 ? 'above' : 'below'} `
       + `the rate of the last ${fmt(d.window_days)} days (${fmt(Math.round(rate))} bookings in ${days} days), and every hour takes the same share of that. `
-      + (short.length ? 'It shows the size of the forecast, not a fault in the rota.' : lift > 0 ? 'The hours are small enough that the rise is under half a driver in each.' : 'It shows the size of the forecast, not spare cover in the rota.');
+      + (short.length ? (lift > 0 ? 'It shows the size of the forecast, not a fault in the rota.' : 'So the size of the forecast is not the reason: these hours are short because of when the bookings come.') : lift > 0 ? 'The hours are small enough that the rise is under half a driver in each.' : 'It shows the size of the forecast, not spare cover in the rota.');
     AKB.vHost.after(why);
   }
   const sw = el('div', 'chips');
@@ -161,7 +161,7 @@ function drawWeek(root, d, plan, plans, draw) {
   const top = short[0];
   glance(AKB.tilesHost, bandTiles([
     short.length ? { label: 'Extra driver-hours needed a week', hero: true, value: `${fmt(Math.ceil(extra))} h`,
-      sub: people(extra) != null ? `about ${fmt(Math.ceil(people(extra)))} more drivers at ${fmt(each, 1)} h each` : 'over the hours that are short' }
+      sub: people(extra) != null ? `the hours of ${countOf(Math.ceil(people(extra)), 'driver')} (${fmt(each, 1)} h each)` : 'over the hours that are short' }
       : { label: 'Driver-hours to spare a week', hero: true, value: `${fmt(sum(spare), sum(spare) < 10 ? 1 : 0)} h`,
         sub: !spare.length ? 'no hour has half a driver to spare'
           : people(sum(spare)) >= 1 ? `about ${countOf(Math.floor(people(sum(spare))), 'driver')} at ${fmt(each, 1)} h each` : 'less than one driver\u2019s week' },

@@ -114,7 +114,8 @@ function pairCard(p, onDecide) {
   c.append(facts);
   /* HR's roster disagrees with this pair, or this HR proposal disagrees with
      a link already held. Said on the card being answered. */
-  if (p.hr_contradiction) c.append(el('div', 'sp-against', `<b>HR’s list disagrees.</b> ${esc(p.hr_contradiction)}`));
+  if (p.hr_contradiction && hr) c.append(el('div', 'sp-against', '<b>Settle the merge at the top of this page first.</b> This pair touches it.'));
+  else if (p.hr_contradiction) c.append(el('div', 'sp-against', `<b>HR’s list disagrees.</b> ${esc(p.hr_contradiction)}`));
 
   if (p.verdict) {
     const v = el('div', 'sp-verdict');

@@ -406,7 +406,7 @@ const PHONE_ONLY_UNWINDOWED = new Set(['more', 'credentials']);
    that is not reading the month. */
 const PHONE_FIXED_WINDOW = { charging: { main: 'Yesterday and today', sub: '' } };
 const windowOf = (id) => (PHONE_ONLY_UNWINDOWED.has(id)
-  ? { main: 'No window applies here', sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
+  ? { main: 'The date range does not apply here', sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
 function akFrame(id, deep) {
   const none = PHONE_ONLY_UNWINDOWED.has(id);
   const w = windowOf(id);

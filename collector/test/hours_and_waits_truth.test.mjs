@@ -96,7 +96,7 @@ const open = async (hash, stubs = {}, { phone = false, act, width } = {}) => {
   const z = await open('optimise?platform=bolt', { '/api/optimise': zero, '/api/supply/balance': none });
   check('no wait: no charger hours, not nought', !/\b0 h\b/.test(z.view), (z.view.match(/.{60}\b0 h\b.{40}/) || [''])[0]);
   check('Bolt: the online times are not collected, which is why no hour is ranked', /Best hour (— )?Bolt’s online times are not collected here/.test(z.view) && !/no hour sits below/.test(z.view), z.view.slice(0, 900));
-  check('few waits are not “no car took two bookings”', !/No car took two bookings/i.test(z.view) && /No area and hour in this window has three waits/.test(z.view), z.claim);
+  check('few waits are not “no car took two bookings”', !/No car took two bookings/i.test(z.view) && /No area and hour in these dates has three waits/.test(z.view), z.claim);
   check('nothing to compare is not “every area had as many cars”', !/Every area had as many/.test(z.view), z.view.slice(0, 100));
   const late = await open('optimise', { '/api/optimise': opt, '/api/supply/balance': down });
   check('online time that failed to load is said to have failed', /Best hour (— )?the online time did not load/.test(late.view), late.view.slice(0, 700));

@@ -24,6 +24,12 @@
    is on the fleet wallet, the rest have none). Synthetic names only. */
 import { harness, settle } from './arkiv_pages.mjs';
 import { whySuggested } from '../api/public/charging_review.js';
+import { CLASSES } from '../api/public/access_model.js';
+
+const ALL = Object.fromEntries(CLASSES.map((c) => [c.code, 'F']));
+const ME = { signedIn: true, kind: 'user', mode: 'open', loaded: true, user: { id: 1, email: 'owner@example.test', name: 'Test Owner' }, owner: true, preview: null, restricted: null,
+  roles: ['OWN'], fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }],
+  access: { levels: ALL, levelsAny: ALL, caps: ['identity.merge'], capsAny: ['identity.merge'], byFleet: {}, scope: ['ecosine', 'egari'], allFleets: ['ecosine', 'egari'] } };
 
 const { check, start, open, done } = harness('PowerDrive on the directory, the money tab and the vehicle page');
 await start();
@@ -237,7 +243,9 @@ const queueText = (page) => page.evaluate((s) => {
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#same-person — the PowerDrive queue, ${skin}`);
   {
-    const { ctx, page, answers } = await open(skin, 'same-person');
+    /* Signed in: the server answers 401 to anybody else, so since 2026-12-26
+       a visitor is offered the sign-in instead (second_reading_records). */
+    const { ctx, page, answers } = await open(skin, 'same-person', { fixtures: { '/api/auth/me': ME } });
     const heads = await page.evaluate(() => [...document.querySelectorAll('#view .panel>h3')].map((h) => h.textContent.trim()));
     const at = heads.indexOf('Charging accounts (PowerDrive) to match');
     check('the panel is on the page, between the pairs waiting and the pairs answered',

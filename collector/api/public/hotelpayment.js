@@ -38,7 +38,12 @@ export async function renderHotelPayment(root) {
   root.innerHTML = '';
   const gen = currentGen();
   const top = el('div'); root.append(top); loading(top);
-  const form = panel('Record a payment', 'It marks every unpaid ride of that kind, in those dates, as paid.', 'hotel-payment');
+  const form = panel('Record a payment', 'It marks the unpaid rides of every hotel in those dates as paid.', 'hotel-payment');
+  /* The bookings since July 2026 name no hotel, so a payment settles every
+     unpaid ride of its kind in its dates and must equal their total. Said here,
+     before a person types one hotel's transfer and meets the refusal. */
+  const all = el('p', 'cap', 'The amount must equal their total. A payment from one hotel cannot be recorded alone while another hotel has unpaid rides in the same dates.');
+  all.dataset.fx = 'keep'; form.body.append(all);
   const done = panel('Payments recorded', null, 'hotel-payments');
   root.append(form.panel, done.panel);
   drawForm(form.body, () => draw());
@@ -50,8 +55,8 @@ export async function renderHotelPayment(root) {
     if (r.failed) { top.append(note(`What is owed could not be read: ${r.failed}`, 'bad')); return; }
     const b = pageBand(top, `As of ${dateStr(r.as_of || dubaiDay())}`);
     const figure = r.total == null ? null : money(r.total);
-    verdict(b, { claim: figure ? `Hotels, companies and staff owe ${figure}` : 'Nothing is owed', figure, unit: 'owed today',
-      meta: countOf(r.total_trips, 'booking'), sub: 'A payment recorded here takes its bookings off this balance.' });
+    verdict(b, { claim: r.total == null ? 'What is owed is not known' : r.total > 0 ? `Hotels, companies and staff owe ${figure}` : 'Nothing is owed', figure, unit: 'owed today',
+      meta: countOf(r.total_trips, 'booking'), sub: r.total == null ? r.total_absent_reason || 'No booking charged this way carries a fare.' : 'A payment recorded here takes its bookings off this balance.' });
     const g = (k) => (r.groups || []).find((x) => x.key === k) || {};
     /* An answer that is not split by who owes it is said so. "AED 0.00, nothing
        owed" stood under "owe AED 8,250.00" (the review of 2026-12-25). */

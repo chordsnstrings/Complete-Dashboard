@@ -35,7 +35,7 @@ export async function renderSalik(root, param = null) {
   monthPick(root, d, 'salik');
   const s = panel('How the month adds up', null, 'salik-sum'); root.append(s.panel);
   if (d.complete) s.body.append(statement([{ label: 'Tolls on the statements', value: aed(d.cost), note: countOf(d.crossings, 'crossing') }, { label: 'Less refunded by the platforms', value: aed(-d.refunded), note: 'The toll figure in each driver\u2019s Net Revenue' }, { label: 'Not refunded', value: aed(d.cost - d.refunded), kind: 'total' },
-    { label: 'Charged to drivers', value: aed(d.charged), note: `${countOf(d.drivers, 'driver')}. It comes off their pay with the pay run` }, { label: 'Left with the company', value: aed(d.left), note: `The ${T.SALIK_PAID} line of the Income Statement, once the pay run is approved` },
+    { label: 'Charged to drivers', value: aed(d.charged), note: `${countOf(d.drivers, 'driver')}. It comes off their pay with the pay run` }, { label: 'Left with the company', value: aed(d.left), note: `After the refunds. Once the pay run is approved, the Income Statement shows ${aed(d.cost - d.charged)} as ${T.SALIK_PAID}, because it counts the refunds in ${T.NET_REVENUE}` },
     ...d.reasons.map((r) => ({ label: r.label, value: aed(r.amount), kind: 'of' })), d.kept_over ? { label: 'Refunded to drivers above their tolls', value: aed(d.kept_over), note: 'Kept for their next month, not lost and not paid out' } : null]));
   else s.body.append(note(plainDays(d.absent_reason), 'warn'), mustRead(`${load}. Until the whole month is in, the split waits, because the refunds of a whole month beside a part of its crossings would name a wrong debt.`, 'depnote'));
   if (d.found.length || d.doubtful.crossings) {

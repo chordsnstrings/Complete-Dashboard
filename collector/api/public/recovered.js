@@ -20,6 +20,7 @@ import { compress, putReceipt } from './deposit_core.js';
 import { WAYS, REFUSED_LABEL, WEAK } from './unbooked_model.js';
 import { aed, longDay, nobodyHtml, fleetChips, fleetNow, mayTakeMoney } from './to_review.js';
 import { T } from './terms.js';
+import { whoName } from './cost_ui.js';
 
 const monthName = (m, year = true) => { const s = longDay(`${m}-01`).split(' '); return year ? `${s[0]} ${m.slice(0, 4)}` : s[0]; };
 const addMonth = (m, n) => { const [y, k] = m.split('-').map(Number); return new Date(Date.UTC(y, k - 1 + n, 1)).toISOString().slice(0, 7); };
@@ -39,7 +40,7 @@ export async function renderRecoveredTrip(root, param = null) {
   const redraw = () => renderRecoveredTrip(root, null);
   const rows = d.rows; const all = rows.reduce((a, r) => a + Math.round(r.still * 100), 0) / 100;
   let c = rows.find((r) => String(r.case_id) === String(param)) || rows[0] || null;
-  const line = (r) => (r ? `${r.driver || 'The driver'} hands in ${r.received ? `the ${aed(r.still)} still to come` : `the ${aed(r.agreed)} agreed`} for ${longDay(dubaiDay(r.trip_at), false)}.` : 'No agreed amount is waiting for money.');
+  const line = (r) => (r ? `${r.driver || 'The driver'} still has to hand in ${aed(r.still)} for the trip of ${dayStr(r.trip_at)}.` : 'No agreed amount is waiting for money.');
   const v = verdict(vHost, { claim: line(c), sub: rows.length > 1 ? `${countOf(rows.length, 'agreed trip')} ${plural(rows.length, 'is', 'are')} waiting for ${aed(all)} in all.` : null });
   for (const s of SAID || []) root.append(note(s, 'ok')); SAID = null;
   if (!c) {
@@ -49,7 +50,7 @@ export async function renderRecoveredTrip(root, param = null) {
 
   const p = panel('The money', 'Not a cash hand-in: this trip was on no booking.', 'rt-form'); root.append(p.panel);
   const f = el('div', 'depform g-form g-grid'); p.body.append(f);
-  const which = select(f, 'Trip', rows.map((r) => ({ code: r.case_id, label: `${dayStr(r.trip_at)}, ${r.plate}, ${r.driver || 'driver not shown'} (agreed ${aed(r.agreed)})` })), { value: c.case_id, key: 'case' });
+  const which = select(f, 'Trip', rows.map((r) => ({ code: r.case_id, label: `${dayStr(r.trip_at)}, ${r.plate}, ${r.driver || 'driver not shown'} (agreed ${aed(r.agreed)})` })), { value: c.case_id, key: 'case', wide: true });
   const amt = input(f, 'Received (AED)', { mode: 'decimal', key: 'amount', hint: 'Less than was agreed is fine: the rest stays open.' });
   const day = input(f, 'Day received', { type: 'date', value: today(), max: today(), key: 'day' });
   const way = select(f, 'How', WAYS, { value: c.agreed_way || 'cash', key: 'way' });
@@ -99,15 +100,15 @@ function listPanel(root, rows) {
   const l = panel('Agreed, and not received yet', null, 'rt-list'); root.append(l.panel); const sum = (k) => esc(money(rows.reduce((a, r) => a + Math.round(r[k] * 100), 0) / 100));
   l.body.append(tableFrom(rows, [
     { label: 'Trip', key: 'trip_at', render: (r) => `<b>${esc(dayStr(r.trip_at))}</b><div class="dim">${esc(r.plate)}</div>` }, { label: 'Driver', key: 'driver', render: (r) => (r.driver ? entity('driver', r.driver_id ? personAddr(r.driver_id) : null, r.driver) : nobodyHtml()) },
-    { label: 'Agreed', key: 'agreed', num: true, render: (r) => `${esc(money(r.agreed))}<div class="dim">${esc(dayStr(r.agreed_on))}, ${esc(r.agreed_by || '')}</div>` }, { label: 'Received', key: 'received', num: true, render: (r) => esc(money(r.received)) },
-    { label: 'Still to come', key: 'still', num: true, render: (r) => esc(money(r.still)) }, { label: 'Action', render: (r) => `<a class="btn g-act" href="${esc(href('recovered-trip', r.case_id))}">Take it</a>` },
+    { label: 'Agreed', key: 'agreed', num: true, render: (r) => `${esc(money(r.agreed))}<div class="dim">${esc(dayStr(r.agreed_on))}, ${esc(r.agreed_by ? whoName(r.agreed_by) : '')}</div>` }, { label: 'Received', key: 'received', num: true, render: (r) => esc(money(r.received)) },
+    { label: 'Still to come', key: 'still', num: true, render: (r) => esc(money(r.still)) }, { label: 'Action', render: (r) => `<a class="btn g-act" href="${esc(href('recovered-trip', r.case_id))}">Record it</a>` },
   ], { sortable: true, sortId: 'rt', cards: true, cardLead: 'trip_at', foot: { agreed: sum('agreed'), received: sum('received'), still: sum('still') } }));
 }
 const foot = (root, d) => pageFoot({ basis: `The agreed amount comes from the case. The received amount is what the cash desk counted. Above ${aed(d.second_person_aed)}, somebody other than the person who agreed it records the money. That limit is a rule, under Unauthorized trips, To review, Places and rules.`,
   colophon: ['Now · Dubai time', countOf(d.rows.length, 'agreed trip')] }, root);
 /* The photo, made small on the device before it is sent (deposit_core.js). */
 function photoField(f) {
-  const w = field(f, 'Photo of the receipt', { key: 'photo' }); const i = w.bind(el('input', 'depinput depfile')); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
+  const w = field(f, 'Receipt photo', { key: 'photo' }); const i = w.bind(el('input', 'depinput depfile')); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
   const s = el('div', 'depnote'); w.append(s); let shot = null; const out = { wrap: w, shot: () => shot, onNew: () => {} };
   i.onchange = async () => { shot = null; out.onNew(); const x = i.files?.[0]; if (!x) { s.textContent = ''; return; } s.textContent = 'Making it smaller'; const c = await compress(x); if (c.error) { s.textContent = c.error; return; } shot = c.blob; s.textContent = 'Ready.'; };
   return out;
@@ -164,9 +165,10 @@ export async function renderMoneyRecovered(root, param = null) {
   const weak = j.found - d.cases.opened; const booked = d.cases.opened - j.refused - j.confirmed - j.open;
   if (!early) s.body.append(statement([
     { label: 'Journeys with no booking', value: fmt(j.found) },
-    { label: 'Set aside: too weak to ask anybody about', value: minus(weak), note: weak > j.set_aside ? `${fmt(weak - j.set_aside)} of them matched a booking later` : null },
+    { label: 'Set aside: too weak to ask anybody about', value: minus(j.set_aside) },
+    ...(weak > j.set_aside ? [{ label: 'Matched a booking, so no case was opened', value: minus(weak - j.set_aside) }] : []),
     { kind: 'subtotal', label: 'Cases opened', value: fmt(d.cases.opened) },
-    { label: 'A booking was found later', value: minus(booked) }, { label: 'Not a paid trip', value: minus(j.refused) }, { label: 'A paid trip, amount agreed', value: minus(j.confirmed), note: m.waiting_for_a_choice.trips ? `${countOf(m.waiting_for_a_choice.trips, 'trip')} also ${plural(m.waiting_for_a_choice.trips, 'has', 'have')} a booking: somebody must choose one` : null },
+    { label: 'A booking was found after the case opened', value: minus(booked) }, { label: 'Not a paid trip', value: minus(j.refused) }, { label: 'A paid trip, amount agreed', value: minus(j.confirmed), note: m.waiting_for_a_choice.trips ? `${countOf(m.waiting_for_a_choice.trips, 'trip')} also ${plural(m.waiting_for_a_choice.trips, 'has', 'have')} a booking: somebody must choose one` : null },
     { kind: 'total', label: 'Still open', value: fmt(j.open), note: j.open && d.cases.oldest_open_days != null ? `the oldest has waited ${d.cases.oldest_open_days < 1 ? 'less than a day' : countOf(d.cases.oldest_open_days, 'day')}` : null }]));
   if (d.set_aside_by.length || d.refused_by.length) s.body.append(whyTable(d));
 

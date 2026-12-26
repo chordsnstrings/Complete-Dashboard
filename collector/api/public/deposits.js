@@ -171,8 +171,8 @@ function drawTop(host, { held, people, reg, hist }) {
     held.oldest ? { label: 'Oldest cash not handed in', value: dateStr(held.oldest.on), sub: `${countOf(held.oldest.days, 'day')} ago` } : null,
     n == null ? { label: 'Hand-ins recorded', na: 'the list of hand-ins did not load' }
       : { label: 'Hand-ins recorded', value: fmt(n), sub: n ? money(handed) : 'none yet' },
-    c.n ? { label: 'Drivers with cash fares', value: fmt(c.n), sub: `${fmt(c.none)} have none on record`, ...lineFor(hist, 'cash_carriers') }
-      : { label: 'Drivers with cash fares', na: 'no cash fare is on record for anyone here' },
+    c.n ? { label: 'Drivers with a cash fare (all dates)', value: fmt(c.n), sub: `${fmt(c.none)} have none on record`, ...lineFor(hist, 'cash_carriers') }
+      : { label: 'Drivers with a cash fare (all dates)', na: 'no cash fare is on record for anyone here' },
     c.n ? { label: 'Upper limit of cash held (all dates)', value: money(c.sum), sub: `since ${dateStr(c.from)}, not a balance`, ...lineFor(hist, 'cash_ceiling') }
       : { label: 'Upper limit of cash held (all dates)', na: 'no cash fare is on record for anyone here' },
   ], figure);
