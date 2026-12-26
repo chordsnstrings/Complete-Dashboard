@@ -133,6 +133,16 @@ function ahead(p) {
 }
 async function home() {
   const p = await get(`/api/me/pay${Q()}`); st.month = p.month;
+  /* A month with an approved payslip has one figure, the payslip's: the estimate
+     goes on moving with late charges and tolls, and two amounts for one month is
+     a question he can only answer by asking. */
+  const slip = p.over ? (await get('/api/me/payslips')).lines.find((l) => l.month === p.month && !l.typed) : null;
+  if (slip) {
+    page.innerHTML = `${practice()}<div class="top"><h1 tabindex="-1">${T('title')}</h1><span class="who">${typed(st.start.name)}</span></div>${langs()}${months(p)}
+    <p class="soft">${T('pay_month')}</p><p class="big" data-pay>${aed(slip.pay)}</p><p class="soft">${T('slip_final', { date: day(slip.approved_on) })}</p>
+    ${rows([row('payslip', null, { name: T('l_transfer'), amt: aed(slip.transfer), cls: 'sum', sub: slip.paid_on ? T('slip_paid', { date: day(slip.paid_on) }) : T('slip_not_paid') })])}<a class="btn main" href="#/payslips/${slip.ref}" role="button">${T('payslips')}</a>${menu()}`;
+    return;
+  }
   let top;
   if (p.absent) top = `<p>${T(p.absent)}</p>`;
   else if (p.plan === 'investor') top = `<p>${T('investor')}</p>`;

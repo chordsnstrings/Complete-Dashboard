@@ -84,9 +84,17 @@ console.log('this is wrong, and the answer');
 console.log('a payslip');
 {
   const last = (await api('/api/pay/drivers')).months.find((m) => m.month < `${dubaiDay().slice(0, 7)}-01`).month; const run = await post('/api/pay/run/prepare', { month: last });
+  /* Before the run is approved his own page has the estimate, up to the last day
+     of the month; after it, one figure: the payslip's. */
+  const pick = () => p.selectOption('#month', last).then(() => p.waitForFunction(() => !document.querySelector('#page').hasAttribute('aria-busy')));
+  const end = new Date(Date.parse(`${dubaiDay().slice(0, 7)}-01`) - 864e5).toISOString().slice(0, 10); const endWords = `${Number(end.slice(8))} ${new Date(`${end}T12:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${end.slice(0, 4)}`;
+  await to(p, '#/'); await pick(); const past = await text(p); check('the pay of a finished month is up to its last day, not up to today', past.includes(`Up to ${endWords}`) && !past.includes(`Up to ${Number(dubaiDay().slice(8))} `) && /estimate/.test(past), past.slice(0, 400));
   const all = async () => (await api(`/api/pay/run?month=${last}`)).runs.find((r) => r.id === run.id).people; for (const x of (await all()).filter((r) => r.state === 'stopped')) await post('/api/pay/run/decide', { id: x.id, leave_out: true, why: 'Later' }); await post('/api/pay/run/approve', { id: run.id }, 'haseeb'); const got = (await all()).find((x) => x.person_id === me.person_id);
   await to(p, '#/payslips'); await p.locator('.menu a').first().click(); await p.waitForSelector('#print'); const t = await text(p); check('the approved month, line by line as the pay run has it', got.state === 'approved' && [got.base, got.share, got.pay, got.transfer].every((v) => t.includes(aed(v).slice(4))) && /Final, approved on/.test(t) && /Not paid yet/.test(t), [got, t]); await shot(p, 'me-payslip');
+  await to(p, '#/'); await pick(); const fin = await text(p); check('My pay of that month is the payslip, to the fils, and no estimate stands beside it', fin.includes(aed(got.pay).slice(4)) && fin.includes(aed(got.transfer).slice(4)) && /Final, approved on/.test(fin) && /Not paid yet/.test(fin) && !/estimate/.test(fin), fin.slice(0, 500));
+  check('and it opens it', new RegExp('^#/payslips/').test(await p.locator('a.btn.main').getAttribute('href'))); await to(p, '#/payslips'); await p.locator('.menu a').first().click(); await p.waitForSelector('#print');
   await p.emulateMedia({ media: 'print' }); check('on paper: the payslip without the buttons', !(await p.locator('#print').isVisible()) && (await p.locator('h1').isVisible())); await p.emulateMedia({ media: 'screen' });
+  await to(p, '#/'); await p.selectOption('#month', `${dubaiDay().slice(0, 7)}-01`); await p.waitForFunction(() => !document.querySelector('#page').hasAttribute('aria-busy'));
 }
 
 console.log('a sentence is true for the man who reads it');
@@ -94,11 +102,9 @@ console.log('a sentence is true for the man who reads it');
   /* The last finished month: its Salik statement is loaded, and the pass that
      worked it out ran today. */
   const now = `${dubaiDay().slice(0, 7)}-01`; const last = (await api('/api/pay/drivers')).months.find((m) => m.month < now).month; const pick = (page) => page.selectOption('#month', last).then(() => page.waitForFunction(() => !document.querySelector('#page').hasAttribute('aria-busy')));
-  const end = new Date(Date.parse(now) - 864e5).toISOString().slice(0, 10); const endWords = `${Number(end.slice(8))} ${new Date(`${end}T12:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${end.slice(0, 4)}`;
   const F = await fresh(); await signIn(F.page, 0); await to(F.page, '#/account'); const acc = await text(F.page); await to(F.page, '#/fines'); const f = await text(F.page);
   check('a fine typed on his account is not denied on the page of his fines', /Traffic fine/.test(acc) && !f.includes(WORDS.en.fines_none) && /without their notice here: 1\. Advances and deductions/.test(f), f);
-  await to(F.page, '#/'); await pick(F.page); const past = await text(F.page); check('the pay of a finished month is up to its last day, not up to today', past.includes(`Up to ${endWords}`) && !past.includes(`Up to ${Number(dubaiDay().slice(8))} `), past.slice(0, 400));
-  await to(F.page, '#/tolls'); const tl = await text(F.page); check('the toll figures of a month that is not closed are called an estimate', /estimate/.test(tl) && /not a promise of pay/.test(tl) && /The difference, which comes off your pay/.test(tl), tl.slice(-500)); await F.ctx.close();
+  await to(F.page, '#/'); await pick(F.page); await to(F.page, '#/tolls'); const tl = await text(F.page); check('the toll figures of a month that is not closed are called an estimate', /estimate/.test(tl) && /not a promise of pay/.test(tl) && /The difference, which comes off your pay/.test(tl), tl.slice(-500)); await F.ctx.close();
 
   const N = await fresh(); await signIn(N.page, 9); const none = await text(N.page); check('no pay plan: nothing is worked out, and nothing is called an estimate', none.includes(WORDS.en.w_no_plan) && !/estimate/.test(none), none.slice(0, 500));
   await to(N.page, '#/how'); const nh = await text(N.page); check('nor on how it is worked out', nh.includes(WORDS.en.w_no_plan) && !/estimate/.test(nh), nh);
