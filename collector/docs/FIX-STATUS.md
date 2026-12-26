@@ -9534,3 +9534,45 @@ made-up drivers; not deployed; no real text was sent and no real driver's pay wa
 | Salary lines in the driver ledger | readable by whoever may open the ledger, before pay by driver is opened; belongs to the security work, postponed |
 | A month whose end-of-service cost is negative | worked out by a test of the sum, not run end to end |
 | The bank's salary file | follows a guide of 2016; the bank must send its present format |
+
+## AUTO-E – every screen read a second time (2026-12-26)
+
+The 873 issues of the first audit (UIA, 2026-12-25) were checked again on the rebuilt screens at 1500 and 390 px: **834
+fixed, 21 no longer apply, 18 open**. The reading found **170 new ones** (8 high, 58 medium, 104 low). Four builders took
+all 181 that were not duplicates; **177 are fixed**, two are half done, one waits for
+the operator and one was wrong. PR 105, not deployed.
+
+**Figures that change on the deploy**
+
+| Page | Figure | From → to |
+|---|---|---|
+| Findings, a day's page, Drivers and Cars lists, the daily email | Driving alerts | the tracker's own faults (power lost, low battery) were counted as harsh driving; now only driving is, by the rule the driver and car pages already had. One name everywhere: Driving alerts |
+| Revenue per car and driver | Active Cars, Idle Car-Days | every plate ever on record, some with no VIN → cars in service only |
+| Revenue in detail (was "Income and cash") | Revenue per Trip and per km by product | an average over fewer bookings than the table under it → the table's own bookings |
+| Income Statement, Month close | Charging, Gross Profit, Operating Profit | Month close left out "at most" and "at least"; both pages now say the same |
+| Settlements received | Next Bolt payout | a day that had passed → "Bolt last named 21 Sep, which has passed" |
+| Every booking | Cancellations, by who ended the booking | share of all bookings → share of bookings with an outcome, so the total equals the Cancellation Rate |
+| Car file | Prices we hold | a price that waits for approval was counted as held |
+| Hotel payment | Headline when the balance cannot be priced | "Nothing is owed" → "What is owed is not known" |
+| Driver cover | Drivers to add in each hour | rounded up → the table's own figure |
+| Settings | Required credentials missing | the Yandex cookie is optional and no longer counted |
+| Car page | Idle days | today was idle from midnight → finished days only |
+| Fleet right now, Map | Old position | the age of the last report → the age of the place itself |
+| Headcount, Drivers | Drivers | accounts in the company's own name with no booking and no money ever have their own line |
+| Tracker data | CABMAN line | the groups left out two kinds of car; they now add up |
+
+**Rules made general.** A date box shows its day in words on every form (`ui.js dayField()`), and follows a value the page
+sets itself. `NO_DATES` and `OWN_DATES` in `shell.js` say what the date range does on a page. "In no total until approved"
+is the one phrase for a cost that waits.
+
+**Proof.** `test/second_reading.test.mjs` and `test/second_reading_people.test.mjs`, each rule taken out once and seen to
+fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes` and `cohort_routes`, proved the same way.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| Map place names in English | needs another map supplier with its own terms and price: the operator's choice |
+| Marking a company account by hand | accounts under the company's name are found by themselves; one under a person's name needs a form |
+| "Not signed in" on Same person's Yes and No | the server accepts those answers without a sign-in; security work is postponed by the operator |
+| One "Settlements" total on two pages | they differ by the card machines; which platform a card payment belongs to is undecided. Both pages now say so |
