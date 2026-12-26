@@ -766,7 +766,7 @@ export const RULES = {
     const quiet = Math.max(0, k.silent - down.reduce((s, f) => s + f.n, 0));
     const acts = down.map((f) => act(`${sourceLabel(f.source)} sent nothing from any of its ${C(f.n, 'car')} for ${f.ageSaid}: ${f.checked != null && f.checked < 120 ? 'ask the provider' : 'check the connection'}, not the cars`, ctx.href('sources')));
     if (quiet) acts.push(act(`${C(quiet, 'car')} whose tracker has been silent for over a day: ring the drivers`, ctx.href('feeds')));
-    if (k.stale) acts.push(act(`${C(k.stale, 'car')} with a position over 30 minutes old`, ctx.href('live'), 'live-cars'));
+    if (k.stale) acts.push(act(`${C(k.stale, 'car')} whose tracker is late (30 minutes or more)`, ctx.href('live'), 'live-cars'));
     if (k.noTracker) acts.push(act(`${C(k.noTracker, 'car')} with Uber\u2019s status only and no tracker, so no place on the map`, ctx.href('feeds')));
     return { text: k.say,
       basis: 'Basis: each car\u2019s own tracker, FMS or CABMAN. Moving means above 3 km/h in a report under 30 minutes old.',
@@ -1123,7 +1123,7 @@ export const RULES = {
     const unread = c.dErr ? `The driver licences could not be read (${why(c.dErr)}), so no driver is counted here.` : c.vErr ? `The cars\u2019 papers could not be read (${why(c.vErr)}), so no car is counted here.` : '';
     const text = [`${cap1(said.join('; '))}.`, soon.length ? `${soon.join(' and ')} ${soon.length === 1 && /^1 /.test(soon[0]) ? 'has' : 'have'} a paper that runs out soon.` : '', unread].filter(Boolean).join(' ');
     const acts = [];
-    if (drove) acts.push(act(`Stand down ${C(drove, who)} who drove this week with an expired licence`, ctx.href('compliance'), 'Drivers with an expired licence'));
+    if (drove) acts.push(act(`Stop ${C(drove, who)} who drove this week with an expired licence`, ctx.href('compliance'), 'Drivers with an expired licence'));
     if (cars) acts.push(act(`Take ${C(cars, 'car')} off the road until the paper is renewed`, ctx.href('compliance'), 'Cars past their date'));
     if (num(c.pConflict)) acts.push(act(`${C(c.pConflict, 'driver')} ${c.pConflict === 1 ? 'has' : 'have'} records that disagree about a paper`, ctx.href('compliance'), 'Driver licences'));
     if (num(c.dNoDate)) acts.push(act(`${C(c.dNoDate, 'record')} ${c.dNoDate === 1 ? 'carries' : 'carry'} no licence date: nobody can say if they may drive`, ctx.href('hr-roster')));

@@ -52,6 +52,7 @@ import { isoDay } from '../src/sources/ledger.js';
    settings table, so there is no cycle. */
 import { config } from '../src/config.js';
 import { isAdmin } from './admin_gate.js';
+import { companyRecords, isCompanyRow } from './company_records.js';
 import { IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, photoHref } from './redact.js';
 /* The one read in the product that selects an HR document number — see the
    profile route below and api/hr_roster.js. */
@@ -1023,7 +1024,10 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     days.forEach((set, person) => { person.days = set.size; });
   }
 
-  return [...byName.values()].map((p) => {
+  /* The company's own accounts are on the platforms' lists and are not drivers
+     (api/company_records.js); Platforms and drivers leaves out the same ones. */
+  const company = await companyRecords(q).catch(() => null);
+  return [...byName.values()].filter((p) => !isCompanyRow(company, p)).map((p) => {
     /* One unstatable account makes the person's grain unstatable. Resolved
        here rather than in the fold so the flag cannot survive into the
        payload as a private field somebody starts reading. */

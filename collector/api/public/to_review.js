@@ -28,14 +28,14 @@ const seesWho = () => levelOf('ACCUSE') === 'F' && levelOf('ID') === 'F';
 /* "1 January 2027": the start day is the one date on these pages that is
    always in another year sooner or later. */
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-export const longDay = (iso, year = true) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${MONTHS[m - 1]} ${d}${year ? `, ${y}` : ''}`; };
+export const longDay = (iso, year = true) => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return `${d} ${MONTHS[m - 1]}${year ? ` ${y}` : ''}`; };
 export const est = (r) => (r.est_low == null ? null : `est. ${aed(r.est_low)} to ${money(r.est_high)}`);
 const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 const estWhy = (r) => (r.est_basis && EST_BASIS[r.est_basis] ? EST_BASIS[r.est_basis](fmt(r.est_bookings)) : '');
 export const NO_EST = 'none of our own bookings is near enough to compare';
 export const nobodyHtml = () => `<span class="g-none">${seesWho() ? 'Nobody on record' : 'not shown to your role'}</span>`;
 const driverAddr = (r) => (r.driver_id ? personAddr(r.driver_id) : null);
-const where = (r) => `${r.from || 'a place with no name'} to ${r.to || 'a place with no name'}`;
+const where = (r) => `${r.from || 'an unnamed area'} to ${r.to || 'an unnamed area'}`;
 export const waited = (w) => (!w ? '' : w.days < 1 ? 'since today' : countOf(w.days, 'day'));
 
 /* ── which fleet: a supervisor reviews one ──────────────────────────────── */

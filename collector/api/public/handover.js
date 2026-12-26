@@ -41,7 +41,7 @@ async function list(root) {
     : !rows.length ? `${windowLabel()}: no car changed hands. The first handover we hold is of ${dayY(d.first)}.` : `${windowLabel()}: ${countOf(rows.length, 'handover')}. ${open.length ? `${countOf(open.length, 'handover')} ${open.length === 1 ? 'has a new mark' : 'have new marks'} nobody has decided on.` : 'No new mark waits for a decision.'}` });
   tilesHost.innerHTML = '';
   glance(tilesHost, [{ key: 'ho-n', label: 'Handovers', value: fmt(rows.length), sub: windowLabel(), hero: true }, { key: 'ho-cars', label: 'Cars that changed hands', value: fmt(new Set(rows.map((h) => h.plate)).size), sub: 'different cars' },
-    { key: 'ho-un', label: 'Not signed by both', value: fmt(un.length), sub: 'each says why' }, { key: 'ho-marks', label: 'New marks to decide', value: fmt(open.reduce((a, h) => a + h.undecided, 0)), sub: open.length ? 'who bears each one' : 'nothing waits' }]);
+    { key: 'ho-un', label: 'Not signed by both', value: fmt(un.length), sub: un.length ? 'each says why' : rows.length ? 'every one is signed by both' : 'no handover in these dates' }, { key: 'ho-marks', label: 'New marks to decide', value: fmt(open.reduce((a, h) => a + h.undecided, 0)), sub: open.length ? 'who bears each one' : 'nothing waits' }]);
   if (mayPaper()) { const r = el('div', 'depactions'); r.innerHTML = `<a class="btn primary" href="${href('handover', 'new')}">Record a handover</a>`; root.append(r); }
   if (!rows.length) return null;
   const P = panel('Handovers', 'The newest first', 'handover-list'); root.append(P.panel);

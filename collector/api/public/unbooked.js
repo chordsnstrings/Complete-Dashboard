@@ -33,7 +33,7 @@ import { dubaiDay, dubaiClock } from './tz.js';
 
 export const RUNG = {
   handover: 'the car was handed to them, and to nobody else before it',
-  bracketed: 'named by time — their own Uber trips on the car either side of it',
+  bracketed: 'their own Uber trips on the car were just before and just after it',
   last_trip: 'the last Uber trip on the car before it was theirs (the operator’s rule)',
   sole_custodian: 'the only person on record holding the car that day',
   ambiguous: 'one of several people who held the car',
@@ -160,12 +160,12 @@ export function ridesOf(res) {
 /* One line saying what a ride is, for a title or a list. */
 export function rideWords(r, { clock }) {
   const when = `${clock(r.start)}–${clock(r.end)}`;
-  const where = r.from || r.to ? ` · ${r.from || 'unnamed ground'} → ${r.to || 'unnamed ground'}` : '';
+  const where = r.from || r.to ? ` · ${r.from || 'unnamed area'} → ${r.to || 'unnamed area'}` : '';
   const km = r.km != null ? ` · ${r.km.toFixed(1)} km` : '';
   const rung = r.mixed
     ? 'named by one sensor reading, one of several by the other'
     : r.named ? RUNG[r.tier] || r.tier : RUNG.ambiguous;
-  return { when, line: `unbooked journey ${when} · ${r.plate}${km}${where} — ${rung}`, rung };
+  return { when, line: `unauthorized trip ${when} · ${r.plate}${km}${where} — ${rung}`, rung };
 }
 
 /* What the seat sensor watched, in a sentence, so a day with no mark is
@@ -178,7 +178,7 @@ export function coverageWords(cov) {
        car at all — the trip record shows … in this window in this window". */
     if (/^no car at all/.test(cov.scope || '')) return 'No car is on record as this driver\u2019s in these dates, so no seat sensor could be looked up. No mark here means nothing was watched, not that nothing happened.';
     return `No seat-sensor reading exists for ${cov.scope || 'the cars this person held in these dates'}, `
-      + 'so an unbooked journey could not have been seen. No mark here means nothing was watched, not that nothing happened.';
+      + 'so an unauthorized trip could not have been seen. No mark here means nothing was watched, not that nothing happened.';
   }
   return `The seat sensor watched ${cov.days_with_data} of ${cov.days_in_window} days `
     + `of ${cov.scope || 'the cars this person held'}`

@@ -86,7 +86,8 @@ export async function renderPapersDue(root) {
     drv._err ? null : drove.length ? `${countOf(drove.length, what)} drove this week with an expired licence` : `no ${what} drove this week with an expired licence`].filter(Boolean);
   /* On a computer the answer above the page has said the count, so this line
      says what to do about it. The phone draws no answer line: it says both. */
-  const act = stopped.length || drove.length ? 'Stand them down until the paper is renewed. The lists below name them, the ones still working first.' : '';
+  const who = [stopped.length ? 'cars' : null, drove.length ? 'drivers' : null].filter(Boolean).join(' and ');
+  const act = who ? `These ${who} must not work until the paper is renewed. The lists below name them, the ones still working first.` : '';
   const claim = root.id === 'view' ? act : [bits.length ? `${bits.join(', and ')}.` : 'The papers could not be read.', act].filter(Boolean).join(' ');
   if (claim) verdict(vHost, { claim, tone: act ? 'bad' : null }); else vHost.remove();
   tilesHost.innerHTML = ''; tilesHost.className = '';
@@ -97,7 +98,7 @@ export async function renderPapersDue(root) {
   };
   const byHr = expired.filter((p) => p.licence_source === 'hr').length;
   group(byPerson ? 'Drivers' : 'Licence records', drv._err, [
-    { key: 'papers-drove', label: 'Drove this week with an expired licence', value: fmt(drove.length), sub: drove.length ? 'stand down now' : 'nobody', hero: true },
+    { key: 'papers-drove', label: 'Drove this week with an expired licence', value: fmt(drove.length), sub: drove.length ? 'they must not work now' : 'nobody', hero: true },
     { key: 'papers-idle', label: 'Expired, not driving', value: fmt(idle.length), sub: expired.length ? `of all ${fmt(expired.length)}: ${fmt(byHr)} by HR, ${fmt(expired.length - byHr)} by a platform` : 'nobody' },
     { key: 'papers-soon-d', label: 'Runs out in 45 days', value: fmt(soonD.length), sub: soonD.length ? 'renew before the day' : 'none' },
     { key: 'papers-nodate-d', label: 'No date we can check', value: fmt(unknown.length), sub: 'not counted as expired' },
@@ -284,7 +285,7 @@ function byPlatform(root, people, drv) {
   }
   const rows = [...by.values()].sort((a, b) => (ORDER.indexOf(a.platform) + 1 || 99) - (ORDER.indexOf(b.platform) + 1 || 99));
   if (!rows.length) { P.body.append(note('No platform sent a licence record.')); return; }
-  P.body.append(tableFrom(rows, [{ label: 'Platform', key: 'platform', render: (r) => `<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` }, { label: 'Records', key: 'records', num: true }, { label: 'Real expiry', key: 'dated', num: true }, { label: `Placeholder date${ph ? ` (${ph})` : ''}`, key: 'def', num: true }, { label: 'No date', key: 'none', num: true }, { label: 'Licence number held', key: 'lic', num: true }, { label: 'Emirates ID held', key: 'eid', num: true }], { compact: true }));
+  P.body.append(tableFrom(rows, [{ label: 'Platform', key: 'platform', render: (r) => `<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` }, { label: 'Records', key: 'records', num: true }, { label: 'Real expiry', key: 'dated', num: true }, { label: `Date filled in by the platform${ph ? ` (${dateStr(ph)})` : ''}, not real`, key: 'def', num: true }, { label: 'No date', key: 'none', num: true }, { label: 'Licence number held', key: 'lic', num: true }, { label: 'Emirates ID held', key: 'eid', num: true }], { compact: true }));
 }
 function byMonth(root, due) {
   const P = panel('Car papers, by the month they run out', 'Every dated paper of every car', 'compl-months'); root.append(P.panel);

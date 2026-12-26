@@ -63,7 +63,7 @@
      when it was still there at the last moment read (12:00, or now), or when
      what follows its last fix is a stretch the tracker did not watch — then
      the last fix is when it was last seen there, not when it left (OVN11). */
-import { whereaboutsDay, dayStartMs, localStamp, LOOK_AROUND_H, SILENT_MIN,
+import { whereaboutsDay, dayStartMs, localStamp, stampWords, LOOK_AROUND_H, SILENT_MIN,
   STAY_RADIUS_KM, PARKED_CADENCE_MIN } from './whereabouts.js';
 
 const MIN = 60_000;
@@ -260,9 +260,9 @@ export function overnightOf(day, night, { plate = null, fleet_id = null, nowMs =
     if (s.quiet !== 'after_last' || !s.last_fix) return s;
     const lastMs = Date.parse(s.last_fix);
     const l = localStamp(lastMs);
-    const at = l.day === day.day ? l.time : `${l.day} ${l.time}`;
+    const at = l.day === day.day ? l.time : stampWords(l, night);
     if (nowMs - lastMs > SILENT_MIN * MIN) {
-      return { ...s, quiet: 'silent', say: `No reading since ${l.day} ${l.time}. Past a day a parked car and a dead tracker `
+      return { ...s, quiet: 'silent', say: `No reading since ${stampWords(l, night)}. Past a day a parked car and a dead tracker `
         + 'look the same, so this is not called parked.' };
     }
     return { ...s, say: nightRunning(night, nowMs) ? `No fix since ${at} — the night is still running.`
@@ -346,9 +346,9 @@ export function overnightOf(day, night, { plate = null, fleet_id = null, nowMs =
       since_at_least: Boolean(st.since && st.since_at_least), to_at_least: Boolean(until) || reachedEnd || leftUnseen,
       minutes_in_window: best.inW, watched_min: best.watched, inferred_min: best.inferred, basis,
       how: basis === 'inferred'
-        ? `inferred: a fix within ${STAY_RADIUS_KM * 1000} m either side of a silence past the tracker’s parked rhythm `
+        ? `estimated: a fix within ${STAY_RADIUS_KM * 1000} m either side of a silence past the tracker’s parked rhythm `
           + `(${(out.source && PARKED_CADENCE_MIN[out.source]) || 30} min), nothing reported between`
-        : basis === 'fixes' ? `seen: ${st.how}` : `seen for ${fmtDur(best.watched)} of the window, inferred for ${fmtDur(best.inferred)} — ${st.how}`,
+        : basis === 'fixes' ? `seen: ${st.how}` : `seen for ${fmtDur(best.watched)} of the window, estimated for ${fmtDur(best.inferred)} — ${st.how}`,
       reason: st.area ? null
         : 'Ground the fleet has never driven near has no name — the position is kept, a name is not guessed.' };
   }

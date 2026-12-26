@@ -584,7 +584,7 @@ function unbookedOnDay(root, { res, day, list }) {
   /* The row on the band, before the ruler. */
   if (band) {
     const row = el('div', 'dday-onrow dday-unrow');
-    row.innerHTML = '<span class="dday-onlab">unbooked journeys</span>';
+    row.innerHTML = '<span class="dday-onlab">unauthorized trips</span>';
     const track = el('div', 'dday-online dday-unbooked');
     track.innerHTML = rides.map((r) => {
       const piece = r.pieces.find((p) => p.day === day);
@@ -595,8 +595,8 @@ function unbookedOnDay(root, { res, day, list }) {
     band.insertBefore(row, ruler || null);
     const lg = bandBody.querySelector('.lgnd');
     if (lg) {
-      if (named) lg.insertAdjacentHTML('beforeend', '<span><i class="sw x"></i>unbooked journey, this person named beside it</span>');
-      if (rides.length > named) lg.insertAdjacentHTML('beforeend', '<span><i class="sw xc"></i>unbooked journey, one of several who held the car</span>');
+      if (named) lg.insertAdjacentHTML('beforeend', '<span><i class="sw x"></i>unauthorized trip, this person named beside it</span>');
+      if (rides.length > named) lg.insertAdjacentHTML('beforeend', '<span><i class="sw xc"></i>unauthorized trip, one of several who held the car</span>');
     }
   }
   /* Each ride in the list, at its time. A day with no job has no list, so
@@ -684,10 +684,10 @@ function unbookedOnDay(root, { res, day, list }) {
         : 'no nearby booking was recorded against this journey')}</span>`;
     body.innerHTML = `
       <div class="dday-leg">
-        <div class="dday-pt"><i class="o"></i><span class="dday-lab">unbooked journey · from</span>
-          <b>${esc(r.from || 'ground no trip has named')}</b></div>
+        <div class="dday-pt"><i class="o"></i><span class="dday-lab">unauthorized trip · from</span>
+          <b>${esc(r.from || 'unnamed area')}</b></div>
         <div class="dday-pt"><i class="x"></i><span class="dday-lab">to</span>
-          <b>${esc(r.to || 'ground no trip has named')}</b></div>
+          <b>${esc(r.to || 'unnamed area')}</b></div>
       </div>
       <div class="dday-facts">
         ${r.km != null ? `<span><b>${esc(fmt(r.km, 2))}</b> km</span>` : '<span class="dim">no distance measured</span>'}

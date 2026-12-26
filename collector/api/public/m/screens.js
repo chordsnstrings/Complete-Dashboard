@@ -47,7 +47,8 @@ import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, s
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
 import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
-import { safetyOf, timesFleet, typeMakes } from '../safety_model.js';
+import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
+import { unitFor } from '../metric_unit.js';
 import { T, OPS, NO_BANK_FEED, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
@@ -468,7 +469,7 @@ async function thisMonth(deck, ctx, { k, daily, status, unauth, tgt, inc, now, w
       sub: 'seat occupied, car moved, no booking', value: '›', to: href('unauthorized'), tone: 'critical' }));
   }
   if (n(k?.alerts)) {
-    attention.push(row({ title: countOf(n(k.alerts), 'harsh-driving event'),
+    attention.push(row({ title: countOf(n(k.alerts), 'driving alert'),
       sub: 'from the car trackers', value: '›', to: href('safety') }));
   }
   if (attention.length) {
@@ -990,7 +991,7 @@ async function live(deck, ctx) {
     k.seats ? { label: 'Passenger on board', value: `${fmt(k.passenger)} of ${fmt(k.seats)}`, sub: 'cars whose seat sensor reported' }
       : { label: 'Passenger on board', na: 'no car with a seat sensor reported in the last 30 minutes' },
     { label: 'Moving now', value: fmt(k.moving), sub: 'above 3 km/h' },
-    { label: 'Stale position', value: fmt(k.stale), sub: '30 minutes to 24 hours old', tone: k.stale ? 'warn' : 'good' },
+    { label: 'Tracker late', value: fmt(k.stale), sub: 'last reported 30 minutes to 24 hours ago', tone: k.stale ? 'warn' : 'good' },
     { label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest ${ageText(k.longest.age)}` : 'none', tone: k.silent ? 'warn' : 'good' },
   ].map(told), { note: checked ? `last checked ${timeStr(checked)} Dubai` : 'no reading carries a time' });
   for (const f of feedsDown(cars)) {
@@ -1723,7 +1724,7 @@ async function driver(deck, ctx) {
   }
   if (standing?.metrics?.length) {
     const RATE = new Set(['completion', 'cancel']);
-    const val = (m, v) => (v == null ? '\u2014' : `${fmt(v, Number.isInteger(Number(v)) ? 0 : 1)}${RATE.has(m.key) ? '%' : ''}`);
+    const val = (m, v) => (v == null ? '\u2014' : `${fmt(v, Number.isInteger(Number(v)) ? 0 : 1)}${RATE.has(m.key) ? '%' : unitFor(m) ? ` ${unitFor(m)}` : ''}`);
     deck.append(el('p', 'm-sec', 'Compared with the fleet'));
     rows(deck, standing.metrics.slice(0, 6).map((m) => row({
       title: m.label,
@@ -1749,11 +1750,11 @@ async function driver(deck, ctx) {
   const ev = splitAlerts(qy.alerts || []);
   const rate = alertRateFigure(qy);
   if (lost.has('quality')) {
-    deck.append(el('p', 'm-sec', 'Harsh driving'));
-    failed(deck, new Error('This driver’s harsh-driving figures could not be fetched.'));
+    deck.append(el('p', 'm-sec', 'Driving alerts'));
+    failed(deck, new Error('This driver’s driving alerts could not be fetched.'));
   }
   if (ev.total || rate.measured) {
-    deck.append(el('p', 'm-sec', 'Harsh driving'));
+    deck.append(el('p', 'm-sec', 'Driving alerts'));
     const base = qy.fleet_alerts_per_100km;
     const ratio = rate.measured && base > 0 ? rate.value / base : null;
     stats(deck, [
@@ -1761,14 +1762,14 @@ async function driver(deck, ctx) {
          denominator from the trip table and an empty numerator, and the 0.0
          that used to print made exactly those people the fleet's safest. */
       rate.measured
-        ? { label: 'Per 100 km', value: rate.text,
+        ? { label: 'Driving alerts per 100 km', value: rate.text,
             sub: base != null
               ? (ratio == null ? `the fleet’s is ${fmt(base, 1)}`
                 : `${ratio >= 1.05 ? 'more than' : ratio <= 0.95 ? 'fewer than' : 'about'} the fleet’s ${fmt(base, 1)}`)
               : (rate.title || 'over the days the alert feed covered'),
             tone: ratio == null ? null
               : ratio <= 0.7 ? 'good' : ratio <= 1.3 ? null : 'warn' }
-        : { label: 'Per 100 km', value: 'not measured', sub: rate.title, long: true,
+        : { label: 'Driving alerts per 100 km', value: 'not measured', sub: rate.title, long: true,
             ...(rate.title ? { na: rate.title } : {}) },
       /* When the feed has not marked which rows are tracker faults, the count
          is every row and the tile says so rather than heading a total nobody
@@ -1788,7 +1789,7 @@ async function driver(deck, ctx) {
     ], true);
     if (ev.driving.length) {
       rows(deck, ev.driving.slice(0, 6).map((r) => row({
-        title: r.alert_type || 'event',
+        title: typeLabel(r.alert_type),
         sub: r.latest ? `latest ${dayStr(r.latest)}` : null,
         value: fmt(n(r.n)), note: 'events',
       })));
@@ -1929,14 +1930,14 @@ async function vehicle(deck, ctx) {
   }
 
   if (lost.has('safety')) {
-    const c = card('Harsh-driving events', null);
-    failed(c.body, new Error('This car\u2019s harsh-driving events could not be fetched.'));
+    const c = card('Driving alerts', null);
+    failed(c.body, new Error('This car\u2019s driving alerts could not be fetched.'));
     deck.append(c.card);
   }
   if (safe?.by_type?.length) {
-    const c = card('Harsh-driving events', 'A count says more about how far this car drove than how it was driven.');
+    const c = card('Driving alerts', 'A count says more about how far this car drove than how it was driven.');
     bars(c.body, safe.by_type.map((r) => ({
-      label: r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: n(r.n) })), { max: 6 });
+      label: r.device === true ? `${typeLabel(r.alert_type)} (tracker fault)` : typeLabel(r.alert_type), n: n(r.n) })), { max: 6 });
     const ev = splitAlerts(safe.by_type);
     if (ev.deviceN) {
       c.body.append(el('p', 'm-cap',

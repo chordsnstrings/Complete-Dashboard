@@ -66,26 +66,12 @@ import { renderDriverPlaces } from './driverplaces.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
    has loaded (pages load when opened, app.js PAGE_OF). */
 import { DRIVER_TABS } from './pagemeta.js';
+import { unitFor } from './metric_unit.js';
+import { typeLabel } from './safety_model.js';
 
 /* ── percentile bars: where this driver sits in the fleet ─────────────────
    A bar is the driver's percentile, and the tick is the fleet median (always
    the 50th percentile — drawn so the bar has something to be read against). */
-/* The unit of each measure: a bare "Distance driven: 1,963.7" said nothing of
-   what it was 1,963.7 of. */
-const METRIC_UNIT = { km: 'km', distance: 'km', revenue: 'AED', earnings: 'AED',
-  fare: 'AED', trips: 'trips', bookings: 'bookings', days: 'days', hours: 'h',
-  rate: '%', pct: '%', completion: '%', cancellation: '%', acceptance: '%', rating: '★' };
-/* And never the word the label already said. The unit exists to disambiguate a
-   bare number, so "Bookings (bookings)" disambiguates nothing — and at 1440px
-   the longer one clipped to "Bookings a working day (b…", an ellipsis earned
-   by a word the row had already used. Both appeared the moment the trips row
-   was renamed from "Trips completed" to what it actually counts. */
-const unitFor = (m) => {
-  const l = String(m.label || '').toLowerCase();
-  const u = m.unit || Object.entries(METRIC_UNIT).find(([k]) => l.includes(k))?.[1] || '';
-  return u && l.includes(String(u).toLowerCase()) ? '' : u;
-};
-
 /* THIS DRIVER BESIDE THE FLEET, AS A TABLE (driver-overview 8). Eight bars said
    "96th" and a line under each said it again with the median. A reader wants
    three things on one line: his figure, the middle driver's, and how many
@@ -935,12 +921,11 @@ function identityCard(p) {
       <div class="idsub">
         ${(p.platforms || []).map((x) => chanChip(x)).join('')}
         ${p.span?.fleet_id ? pill(p.span.fleet_id, 'plat') : ''}
-        ${c.state ? pill(c.state, c.state === 'active' ? 'ok' : 'warn') : ''}
         ${placeholder
     ? '<span class="pill" title="This source writes 2026-01-01 with licence number 123456 when the field was never filled in. It is a gap in the record, not an expiry.">licence date not filled in</span>'
     : lic != null ? pill(`licence ${lic < 0 ? `expired ${Math.abs(lic)}d ago` : `${lic}d left`}${hrLeads ? ' · HR' : ''}`, licTone,
       hrLeads ? 'HR’s roster date — it leads wherever HR has one' : null) : ''}
-        ${hrLeads && L.disagree && L.platform ? pill(`${sourceLabel(L.platform.platform)} says ${dateStr(L.platform.expires)}`, 'warn',
+        ${hrLeads && L.disagree && L.platform ? pill(`${sourceLabel(L.platform.platform)} record: licence ${String(L.platform.expires).slice(0, 10) < dubaiDay() ? 'expired' : 'expires'} ${dateStr(L.platform.expires)}`, 'warn',
     `HR files ${L.expires}; ${sourceLabel(L.platform.platform)} files ${L.platform.expires}. HR’s date is the one counted — the other is kept here, not dropped.`) : ''}
       </div>
       <div class="idfacts">
@@ -1581,7 +1566,7 @@ async function tabQuality(root, id, prof) {
   loading(AKB.vHost);
   const g = el('div', 'grid g2'); root.append(g);
   const cx = panel('Bookings not completed, by reason', null, 'driver-not-completed'); g.append(cx.panel);
-  const ev = panel('Harsh driving', 'From the tracker, on the days this driver held the car', 'driver-harsh'); g.append(ev.panel);
+  const ev = panel('Driving alerts', 'From the tracker, on the days this driver held the car', 'driver-harsh'); g.append(ev.panel);
   const line = panel('Cancellations by day', null, 'driver-cancel-days'); root.append(line.panel);
   [cx.body, ev.body, line.body].forEach(loading);
 
@@ -1602,7 +1587,7 @@ async function tabQuality(root, id, prof) {
      stands whatever the journeys say. */
   const rate = alertRateFigure(qy);
   const blind = harsh.drivingN ? null
-    : qy.telematics_journeys === null ? 'no car is on record as this driver\u2019s on any day of these dates, so no harsh event could be tied to them. That is not a clean record'
+    : qy.telematics_journeys === null ? 'no car is on record as this driver\u2019s on any day of these dates, so no driving alert could be tied to them. That is not a clean record'
       : qy.telematics_journeys === 0 ? 'the tracker recorded no journey of this driver\u2019s cars in these dates' : null;
   const base = qy.fleet_alerts_per_100km;
   const times = rate.measured && base > 0 ? rate.value / base : null;
@@ -1615,10 +1600,10 @@ async function tabQuality(root, id, prof) {
     rt ? { label: rt.label, html: rt.html, sub: rt.sub } : { label: 'Rider rating', na: 'no platform has sent a rating for this driver' },
     k.acceptance_rate == null ? { label: 'Acceptance Rate', na: 'no platform here says how many offers this driver took' }
       : { label: 'Acceptance Rate', value: pct(k.acceptance_rate * 100), sub: 'the platform\u2019s own figure' },
-    blind ? { label: 'Harsh events', na: blind }
-      : { label: 'Harsh events', value: fmt(harsh.drivingN), sub: !harsh.classified && harsh.total ? 'this feed does not mark tracker faults, so some may be among them' : qy.alert_km ? `over ${fmt(qy.alert_km)} km` : 'braking, acceleration, cornering and speed' },
-    blind || !rate.measured ? { label: 'Harsh events per 100 km', na: blind || String(rate.title || '').replace(/^Not measured\. /, '') || 'nothing says how far these cars drove while the tracker was reporting' }
-      : { label: 'Harsh events per 100 km', value: rate.text, sub: base == null ? 'the fleet\u2019s own rate is not known' : `fleet ${fmt(base, 1)}${times == null ? '' : times >= 1.05 ? ` \u00b7 ${fmt(times, 1)} times the fleet` : times <= 0.95 ? ` \u00b7 ${pct((1 - times) * 100)} below the fleet` : ' \u00b7 level with the fleet'}` },
+    blind ? { label: 'Driving alerts', na: blind }
+      : { label: 'Driving alerts', value: fmt(harsh.drivingN), sub: !harsh.classified && harsh.total ? 'this feed does not mark tracker faults, so some may be among them' : qy.alert_km ? `over ${fmt(qy.alert_km)} km` : 'braking, acceleration, cornering and speed' },
+    blind || !rate.measured ? { label: 'Driving alerts per 100 km', na: blind || String(rate.title || '').replace(/^Not measured\. /, '') || 'nothing says how far these cars drove while the tracker was reporting' }
+      : { label: 'Driving alerts per 100 km', value: rate.text, sub: base == null ? 'the fleet\u2019s own rate is not known' : `fleet ${fmt(base, 1)}${times == null ? '' : times >= 1.05 ? ` \u00b7 ${fmt(times, 1)} times the fleet` : times <= 0.95 ? ` \u00b7 ${pct((1 - times) * 100)} below the fleet` : ' \u00b7 level with the fleet'}` },
   ]);
   AKB.vHost.innerHTML = '';
   verdict(AKB.vHost, k.completion_pct == null
@@ -1657,10 +1642,10 @@ async function tabQuality(root, id, prof) {
       /* A device-side type is badged on its own row rather than dropped: it
          happened to this person's car, it is worth seeing, and it is not one
          of the harsh events counted above. */
-      { label: 'Event', key: 'alert_type', render: (r) => esc(r.alert_type) + (r.device === true ? ` ${pill('tracker fault', 'warn')}` : '') },
+      { label: 'Alert', key: 'alert_type', render: (r) => esc(typeLabel(r.alert_type)) + (r.device === true ? ` ${pill('tracker fault', 'warn')}` : '') },
       { label: 'Events', key: 'n', num: true },
       { label: 'Last one', key: 'latest', render: (r) => dtStr(r.latest) },
-    ], { compact: true, foot: { alert_type: harsh.deviceN ? 'Harsh events, tracker faults left out' : 'Total', n: fmt(harsh.drivingN), latest: '' } }));
+    ], { compact: true, foot: { alert_type: harsh.deviceN ? 'Driving alerts, tracker faults left out' : 'Total', n: fmt(harsh.drivingN), latest: '' } }));
   }
 
   /* Which day, only where a day has one to show. */
@@ -1676,11 +1661,11 @@ async function tabQuality(root, id, prof) {
   /* What there is nothing of is one line, and it says measured nothings only. */
   const clean = [];
   if (!cancels.length && known && cd.length) clean.push(`No booking was cancelled, declined or missed on any of the ${countOf(cd.length, 'day')} worked.`);
-  if (!blind && !harsh.drivingN) clean.push('The tracker raised no harsh event.');
+  if (!blind && !harsh.drivingN) clean.push('The tracker raised no driving alert.');
   if (clean.length) root.append(say(clean.join(' ')));
   if (!g.children.length) g.remove(); else if (g.children.length === 1) g.classList.remove('g2');
   notMeasured(root, absent);
-  pageFoot({ basis: 'Rates are over the bookings whose platform says how they ended. Harsh events are counted only on the days this driver held the car.', colophon: [windowLabel()] }, root);
+  pageFoot({ basis: 'Rates are over the bookings whose platform says how they ended. Driving alerts are counted only on the days this driver held the car.', colophon: [windowLabel()] }, root);
 }
 
 /* ── #driver/quality under the page contract ─────────────────────────────── */

@@ -45,12 +45,18 @@ const MOVE = {
 /* ── arrivals above the line, departures below it ─────────────────────────
    No second axis: every bar is a count of people, and the headcount they add
    up to is its own chart. */
+/* The top of the scale: the next round number whose half is a whole person. The
+   top was the tallest bar, 41, and its half was drawn at 20.5 and labeled 21. */
+export function evenTop(n) {
+  const p = 10 ** Math.floor(Math.log10(Math.max(1, n)));
+  return Math.max(2, [1, 2, 4, 5, 6, 8, 10].map((k) => k * p).find((t) => t >= n && t % 2 === 0) || 10 * p);
+}
 function flowChart(host, flow) {
   host.innerHTML = '';
   if (!flow.length) return empty(host);
   const { W } = chartBox(host, { fallback: 900 });
   const H = 280, P = { l: 34, r: 8, t: 18, b: 34 };
-  const maxFlow = Math.max(1, ...flow.map((f) => N(f.joined) + N(f.returning)), ...flow.map((f) => N(f.left)));
+  const maxFlow = evenTop(Math.max(1, ...flow.map((f) => N(f.joined) + N(f.returning)), ...flow.map((f) => N(f.left))));
   const iw = W - P.l - P.r, ih = H - P.t - P.b;
   const mid = P.t + ih / 2;
   const step = iw / flow.length, bw = Math.min(step * 0.62, 34);
@@ -58,7 +64,7 @@ function flowChart(host, flow) {
   const out = [`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="New and returning drivers above the line, leavers below it, by month">`];
   [-maxFlow, -maxFlow / 2, 0, maxFlow / 2, maxFlow].forEach((v) => {
     out.push(`<line class="gl" x1="${P.l}" x2="${W - P.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/>`);
-    out.push(`<text x="${P.l - 7}" y="${Y(v) + 4}" class="axis" text-anchor="end">${fmt(Math.abs(Math.round(v)))}</text>`);
+    out.push(`<text x="${P.l - 7}" y="${Y(v) + 4}" class="axis" text-anchor="end">${fmt(Math.abs(v))}</text>`);
   });
   flow.forEach((f, i) => {
     const x = P.l + step * i + (step - bw) / 2;

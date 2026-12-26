@@ -17,7 +17,7 @@ export const isFault = (r) => (typeof r.device === 'boolean' ? r.device : FAULT.
 export const NOBODY = '(unattributed)';
 
 /* The provider's words, in ours. A type it has not sent before keeps its name. */
-const TYPES = { 'sharp turn': 'Sharp turn', 'harsh brake': 'Harsh brake', 'harsh acceleration': 'Harsh acceleration', overspeed: 'Speeding', 'main power lost': 'Main power lost' };
+const TYPES = { 'sharp turn': 'Sharp turn', 'harsh brake': 'Harsh brake', 'harsh braking': 'Harsh brake', 'harsh acceleration': 'Harsh acceleration', overspeed: 'Speeding', 'main power lost': 'Main power lost' };
 export const typeLabel = (t) => TYPES[String(t || '').trim().toLowerCase()] || String(t || 'No type');
 
 /* The same types inside a sentence, where "sharp turn is 70%" is not English. */

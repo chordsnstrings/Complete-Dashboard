@@ -2,6 +2,7 @@ import { personFold, JOIN_TRIP } from './custody_sql.js';
 import { PAYOUT_MONEY_DAY } from './income_sql.js';
 import { personMap } from './person_map.js';
 import { foldRosterPeople, peopleOffTheRoster } from './roster_people.js';
+import { companyRecords, isCompanyRow } from './company_records.js';
 
 /* One spelling for a channel — src/channels.js, which says why it is not
    defined here any more. */
@@ -337,18 +338,23 @@ export function rosterRoutes(app, { q, wrap, range }) {
        would be counting some people twice. */
     const spine = await personMap(q);
     const personOf = (id) => (spine.ok ? spine.byAccount.get(id) ?? null : null);
-    const lines = foldRosterPeople(rows, personOf);
+    const everyLine = foldRosterPeople(rows, personOf);
+    const company = await companyRecords(q).catch(() => null);
+    const lines = everyLine.filter((r) => !isCompanyRow(company, r));
+    const companyAccounts = !company ? null : everyLine.length - lines.length;
     /* Unfiltered only: with a platform or fleet chosen the Drivers page
        narrows its population too, and the two are no longer the whole fleet
        seen from two sides. driver_lifetime is the Drivers page's own source;
        before the first roll-up it is empty and the count is not given. */
     let offRoster = null;
     if (!platform && !fleet) {
-      const known = await q(`SELECT driver_ext_id, driver_name FROM driver_lifetime
-        UNION SELECT driver_ext_id, full_name FROM driver_compliance
+      const known = await q(`SELECT driver_ext_id, driver_name, true AS drove FROM driver_lifetime
+        UNION SELECT driver_ext_id, full_name, false FROM driver_compliance
                WHERE coalesce(btrim(full_name), '') <> '' AND coalesce(btrim(driver_ext_id), '') <> ''
                  AND EXISTS (SELECT 1 FROM driver_lifetime)`);
-      if (known.length) offRoster = peopleOffTheRoster(lines, known, personOf);
+      /* A company account is on neither page, so it is not somebody who left. */
+      const isCompany = (k) => isCompanyRow(company, { person_id: personOf(k.driver_ext_id), lifetime_trips: k.drove ? 1 : 0 });
+      if (known.length) offRoster = peopleOffTheRoster(everyLine, known.filter((k) => !isCompany(k)), personOf);
     }
 
     const people = lines.map((line) => {
@@ -467,6 +473,9 @@ export function rosterRoutes(app, { q, wrap, range }) {
         /* The lines before one person's records were joined, so the page can
            say how many of them were a second record of somebody. */
         records: rows.length,
+        /* The company's own accounts on the platforms' lists: in the records,
+           in nobody's headcount. */
+        company_accounts: companyAccounts,
         /* People on the Drivers page and on no platform's list today; null
            where it was not measured (a filter, or no roll-up yet). */
         off_roster: offRoster,

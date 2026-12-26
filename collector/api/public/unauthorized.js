@@ -259,7 +259,7 @@ function fourMarks(root, after, rows, total) {
   const g1 = el('div', 'grid g2'); const g2 = el('div', 'grid g2');
   after.after(g1); g1.after(g2);
   if (total > rows.length) g1.before(el('p', 'cap', `The four panels below are drawn from the latest ${fmt(rows.length)} of the ${fmt(total)} trips.`));
-  const near = panel('How far the nearest booking was', 'The platform of the booking closest in time on the same car', 'un-near');
+  const near = panel('Platform of the nearest booking', 'The booking closest in time on the same car', 'un-near');
   const hours = panel('What time of day they happen', 'Trips by the hour they started, Dubai time', 'un-hours');
   const where = panel('Where they start', 'The area each trip started in', 'un-where');
   const size = panel('How long and how far', 'One dot for each trip', 'un-size');

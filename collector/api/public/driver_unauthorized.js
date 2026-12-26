@@ -35,6 +35,7 @@ import { el, esc, panel, empty, loading, tableFrom, note, entity, money, stateme
   glance, glanceBand, bandTiles, pageFoot, SEG_SOURCES, TIER_LABEL, TIER_SHORT, TIER_STRENGTH } from './ui.js';
 import { qAll, href, windowLabel } from './data.js';
 import { ridesOf } from './unbooked.js';
+import { OPS } from './terms.js';
 import { evidenceLine, whyLine, placeText, seenBy, LEVEL_MEANS } from './unauthorized_words.js';
 
 const LINKED = ['handover', 'bracketed', 'last_trip', 'sole_custodian'];
@@ -59,7 +60,7 @@ export function oneName(text, r, driver) {
 const end = (place, lat, lng) => {
   const area = placeText(place); const at = lat == null || lng == null ? null : `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}`;
   if (area) return `<span${at ? ` title="${esc(at)}"` : ''}>${esc(area)}</span>`;
-  return at ? `<span class="dim" title="${esc(`${at}. No booking has ever named this spot.`)}">area not known</span>` : '<span class="dim">place not recorded</span>';
+  return at ? `<span class="dim" title="${esc(`${at}. No booking has ever named this spot.`)}">${OPS.UNNAMED_AREA}</span>` : `<span class="dim">${OPS.NO_AREA}</span>`;
 };
 const fromTo = (r) => `${end(r.start_place, r.start_lat, r.start_lng)} <span class="dim">→</span> ${end(r.end_place, r.end_lat, r.end_lng)}`;
 

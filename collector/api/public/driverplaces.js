@@ -115,9 +115,9 @@ function parkTable(body, spots) {
   const by = new Map();
   for (const s of spots) {
     const k = s.area || '';
-    if (!by.has(k)) by.set(k, { area: s.area || null, spots: [], visits: 0, minutes: 0, wait_min: 0, offline_min: 0 });
+    if (!by.has(k)) by.set(k, { area: s.area || null, spots: [], visits: 0, minutes: 0, wait_min: 0, ontrip_min: 0, offline_min: 0 });
     const a = by.get(k);
-    a.spots.push(s); a.visits += s.visits; a.minutes += s.minutes; a.wait_min += s.wait_min || 0; a.offline_min += s.offline_min || 0;
+    a.spots.push(s); a.visits += s.visits; a.minutes += s.minutes; a.wait_min += s.wait_min || 0; a.ontrip_min += s.ontrip_min || 0; a.offline_min += s.offline_min || 0;
   }
   const rows = [...by.values()].sort((x, y) => y.minutes - x.minutes);
   const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
@@ -127,15 +127,18 @@ function parkTable(body, spots) {
     { label: 'Stops', key: 'visits', num: true },
     { label: 'Time', key: 'minutes', num: true, render: (r) => durWords(r.minutes) },
     { label: 'Waiting for a trip', key: 'wait_min', num: true, render: (r) => durWords(r.wait_min) },
+    /* Waiting and parked came to 29 h 00 of a Time of 31 h 05: the rest was stops
+       on a trip, which the server sends and this table left out. */
+    { label: 'Stopped on a trip', key: 'ontrip_min', num: true, render: (r) => durWords(r.ontrip_min) },
     { label: 'Parked off-duty', key: 'offline_min', num: true, render: (r) => durWords(r.offline_min) },
   ], { compact: true, foot: rows.length > 1 ? { area: 'Total', spots: countOf(sum('visits') ? spots.length : 0, 'spot'), visits: fmt(sum('visits')), minutes: durWords(sum('minutes')),
-    wait_min: durWords(sum('wait_min')), offline_min: durWords(sum('offline_min')) } : null });
+    wait_min: durWords(sum('wait_min')), ontrip_min: durWords(sum('ontrip_min')), offline_min: durWords(sum('offline_min')) } : null });
   node.querySelectorAll('.park-open').forEach((b, i) => b.addEventListener('click', () => {
     const tr = b.closest('tr'); const open = b.getAttribute('aria-expanded') === 'true';
     b.setAttribute('aria-expanded', String(!open));
     if (open) { tr.nextElementSibling?.remove(); return; }
     const row = el('tr', 'park-spots');
-    const cell = el('td'); cell.colSpan = 6; row.append(cell); tr.after(row);
+    const cell = el('td'); cell.colSpan = 7; row.append(cell); tr.after(row);
     cell.append(el('ol', 'spotlist', rows[i].spots.map((s) => `<li>${countOf(s.visits, 'stop')} \u00b7 ${durWords(s.minutes)}`
       + `${s.usual_from_min != null ? ` \u00b7 usually ${hhmm(s.usual_from_min)}\u2013${hhmm(s.usual_to_min)}` : ''}${s.nights ? ` \u00b7 ${countOf(s.nights, 'night')}` : ''}`
       + ` \u00b7 <a class="lnk" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${s.lat},${s.lng}">map \u2197</a></li>`).join('')));
@@ -203,7 +206,7 @@ export async function renderDriverPlaces(root, id, prof) {
     onTrip == null ? null : { label: OPS.HOURS_ON_TRIP, value: `${fmt(onTrip, 1)} h`, sub: 'request to drop-off, as on Activity' },
     inCar ? { label: 'Hours in the car', value: `${fmt(inCar.total / 60, 1)} h`, sub: `tracker \u00b7 ${fmt(seen.length)} of ${countOf(daysWorked, 'day')} worked` } : null,
     inCar && tot.km ? { label: 'Km with a passenger', value: pct((tot.km_with_passenger / tot.km) * 100), sub: `${fmt(tot.km_with_passenger, 1)} of ${fmt(tot.km, 1)} km` } : null,
-    inCar ? { label: 'Time with a passenger', value: durWords(pax), sub: `${pct((pax / inCar.total) * 100)} of the hours in the car` } : null,
+    inCar ? { label: 'Time with a passenger', value: `${fmt(pax / 60, 1)} h`, sub: `${pct((pax / inCar.total) * 100)} of the hours in the car` } : null,
   ].filter(Boolean);
   if (tiles.length) glance(KB.tilesHost, tiles);
 

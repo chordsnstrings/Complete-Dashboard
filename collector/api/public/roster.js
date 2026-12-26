@@ -288,12 +288,14 @@ function totalRow(rows) {
 function headcount(host, t, people, basis) {
   const p = panel('How the headcount is reached', 'From the platforms’ lists to the number on the Drivers page.', 'roster-headcount');
   host.append(p.panel);
-  const second = Math.max(0, (t.records ?? t.people) - t.people);
+  const second = Math.max(0, (t.records ?? t.people) - t.people - (t.company_accounts || 0));
   const twins = people.filter((r) => r.twin).length;
   p.body.append(statement([
     t.records != null ? { label: 'Records on the platforms’ lists', value: fmt(t.records), note: 'Accounts with the same name are one record.' } : null,
     t.records != null ? { label: 'Less: second record of the same person', value: second ? `−${fmt(second)}` : '0',
       note: 'Already confirmed as one person.' } : null,
+    t.company_accounts ? { label: 'Less: accounts of the company itself', value: `\u2212${fmt(t.company_accounts)}`,
+      note: 'A platform lists the company under its own name. It is not a person.' } : null,
     { label: 'Drivers on the books', value: fmt(t.people), kind: 'total' },
     t.off_roster != null ? { label: 'Add: drove before, on no platform’s list now', value: fmt(t.off_roster), note: 'Not in the headcount above.' } : null,
     t.off_roster != null ? { label: 'Drivers page', html: `<a href="${href('drivers')}">${fmt(t.people + t.off_roster)}</a>`, kind: 'total',
@@ -308,8 +310,8 @@ function headcount(host, t, people, basis) {
     : 'Nobody here who has never driven shares a name with somebody who has.'));
 }
 
-/* What everyone is doing: one bar with the counts written on it, so it adds
-   the proportions the tiles cannot show rather than repeating them. */
+/* What everyone is doing: one bar whose key prints each status's share. It printed the
+   counts, which are the figures of the tiles directly above it. */
 function statusBar(host, people) {
   const { panel: p1, body } = panel('Status of every driver', 'Click a part to open its drivers.', 'roster-status');
   const to = { in_pipeline: ['roster', 'pipeline'], never_started: ['roster', 'pipeline'],
@@ -318,7 +320,7 @@ function statusBar(host, people) {
   const keyOf = {};
   const parts = Object.keys(STATUS).map((k) => {
     const n = people.filter((x) => x.category === k).length;
-    const label = `${STATUS[k]} ${fmt(n)}`;
+    const label = STATUS[k];
     keyOf[label] = k;
     return { label, n };
   }).filter((x) => x.n);
@@ -412,8 +414,8 @@ function rosterAbsence(host, d, shown, tab, held = null) {
       why: noReason ? `${countOf(noReason, 'driver')} ${plural(noReason, 'carries', 'carry')} no reason. A platform gives one only when it blocks somebody.` : 'Every driver here carries a reason.' },
     { label: `${T.NET_REVENUE} per driver`, fig: null, none: 'Not on this page',
       why: `${T.GROSS_REVENUE} here is before commission. The driver’s page has ${T.NET_REVENUE}, under Money.` },
-    { label: 'Company accounts', fig: null, none: 'Not marked',
-      why: 'An account opened for the company counts as a driver here. No platform marks one.' },
+    { label: 'Company accounts', fig: d.totals?.company_accounts ? `${fmt(d.totals.company_accounts)} left out` : null, none: d.totals?.company_accounts === 0 ? 'None found' : 'Not read',
+      why: d.totals?.company_accounts == null ? 'The company\u2019s own accounts could not be read. One may be counted as a driver.' : 'Listed under the company\u2019s own name. One under a person\u2019s name cannot be told apart.' },
     { label: 'Who is one person', fig: null, none: 'By name, then by review', why: 'Records with the same name, or confirmed on Possible duplicates, count as one person.' },
   ];
   if (held) cells.unshift({ label: 'Blocked but holding a car', hl: true, fig: `${fmt(held.n)} of ${fmt(shown.length)}`, html: true, why: held.html });

@@ -130,7 +130,7 @@ console.log('\n§3 quiet gaps: parked (inferred) and moved (unknown)');
   const q = r.segments.find((s) => s.kind === 'quiet');
   check('a silence with both ends at one spot is "parked, tracker quiet"', q?.quiet === 'parked' && q.from === '01:00'
     && q.to === '05:00', JSON.stringify(q));
-  check('…labelled INFERRED, never watched', q?.basis === 'inferred' && /inferred/.test(q.say), q?.say);
+  check('…labelled INFERRED, never watched', q?.basis === 'inferred' && /estimated/.test(q.say), q?.say);
   check('…with the area of the stay it is part of', q?.area === 'Test Quarter', JSON.stringify(q));
   check('the stays table joins it back into one stay, watched and inferred', r.stays.length === 1
     && r.stays[0].basis === 'fixes and inferred' && r.stays[0].inferred_min === 240
@@ -183,7 +183,7 @@ console.log('\n§4 first and last of the day, a dead tracker, no tracker');
   const tailDark = darkSince.segments[darkSince.segments.length - 1];
   check('a last fix with the tracker dark ever since (over a day, to now) is "no reading since", not "after the last fix"',
     tailDark?.quiet === 'silent' && tailDark.from === '20:00' && tailDark.to === '24:00'
-    && /No reading since 2026-11-10 20:00/.test(tailDark.say) && tailDark.basis === 'unknown', JSON.stringify(tailDark));
+    && /No reading since 10 Nov, 20:00/.test(tailDark.say) && tailDark.basis === 'unknown', JSON.stringify(tailDark));
   // A fix the evening before at the same spot: the morning is parked-and-quiet, not "before the first fix".
   const r2 = whereaboutsDay({ day: D, points: [fix('2026-11-09', '22:00'), ...pts], nowMs: PAST });
   check('with a fix the evening before at the same spot, the morning is parked, tracker quiet',
@@ -192,7 +192,7 @@ console.log('\n§4 first and last of the day, a dead tracker, no tracker');
   const dead = [fix('2026-11-07', '14:20')];
   const rd = whereaboutsDay({ day: D, points: dead, nowMs: PAST, everFix: dead[0].at });
   check('a tracker silent over a day: the whole day is "no reading since"', rd.segments.length === 1
-    && rd.segments[0].quiet === 'silent' && /No reading since 2026-11-07 14:20/.test(rd.segments[0].say), JSON.stringify(rd.segments));
+    && rd.segments[0].quiet === 'silent' && /No reading since 7 Nov, 14:20/.test(rd.segments[0].say), JSON.stringify(rd.segments));
   check('…unknown, every minute of it', rd.coverage.unknown_min === 1440 && rd.coverage.positioned_min === 0);
   // Silent for 30 hours and back at the very same spot: still not "parked".
   const back = [fix('2026-11-09', '20:00'), fix(NEXT, '02:00')];
@@ -202,13 +202,13 @@ console.log('\n§4 first and last of the day, a dead tracker, no tracker');
   // A tracker whose first position ever is the day after: not "the first fix of the day".
   const later = whereaboutsDay({ day: D, points: [fix(NEXT, '08:00')], nowMs: PAST });
   check('a tracker first heard from the next day: "No fix on this day", with that date', later.segments.length === 1
-    && later.segments[0].quiet === 'before_first' && /No fix on this day: .* 2026-11-11 08:00/.test(later.segments[0].say),
+    && later.segments[0].quiet === 'before_first' && /No fix on this day: .* 11 Nov, 08:00/.test(later.segments[0].say),
   JSON.stringify(later.segments));
   // Last heard the evening before, nothing since, under a day: not "the last fix of the day".
   const eve = whereaboutsDay({ day: D, points: [fix('2026-11-09', '20:00')], nowMs: Date.parse(at(D, '12:00')) + 3 * 3600e3 });
-  check('last heard the evening before (under a day): "No fix since 2026-11-09 20:00", never "of the day"',
+  check('last heard the evening before (under a day): "No fix since 9 Nov, 20:00", never "of the day"',
     eve.segments.every((s) => s.quiet === 'after_last' || s.quiet === 'silent')
-    && /No fix since 2026-11-09 20:00/.test(eve.segments[0].say) && !/of the day/.test(eve.segments[0].say), JSON.stringify(eve.segments));
+    && /No fix since 9 Nov, 20:00/.test(eve.segments[0].say) && !/of the day/.test(eve.segments[0].say), JSON.stringify(eve.segments));
   // One booking spanning two quiet stretches, its pickup (12:00) on their boundary: one job, one anchor each end.
   const two = whereaboutsDay({ day: D, nowMs: PAST,
     points: [...series(D, '00:00', '10:00', 60, () => [0, 0], 'cabman'), fix(D, '12:00', 0, 0, 'cabman'),

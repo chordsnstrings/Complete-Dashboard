@@ -36,13 +36,13 @@ let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x.slice(0, 400) : JSON.stringify(x)?.slice(0, 400)}`)); };
 
 console.log('\n§0 the sentences');
-check('before the start day the page says when cases begin', /No case opens for a trip before January 1, 2027/.test(reviewLine({ started: false, start_day: '2027-01-01', counts: {} })));
+check('before the start day the page says when cases begin', /No case opens for a trip before 1 January 2027/.test(reviewLine({ started: false, start_day: '2027-01-01', counts: {} })));
 check('nothing waiting is said plainly', reviewLine({ started: true, counts: { open: 0 } }) === 'No trip is waiting for a decision.');
 check('an agreed trip that is also on a booking is in the first line, as it is under To decide',
   reviewLine({ started: true, counts: { open: 9, oldest_days: 6, choose_one: 1 } }) === '9 trips are waiting. The oldest has waited 6 days. 1 agreed trip is also on a booking: choose one.'
   && reviewLine({ started: true, counts: { open: 0, choose_one: 2 } }) === '2 agreed trips are also on a booking: choose one.');
 check('one trip is one trip', reviewLine({ started: true, counts: { open: 1, oldest_days: 0.4 } }) === '1 trip is waiting. The oldest has waited less than a day.');
-check('a month before the start says so', /before January 1, 2027, so December has none/.test(monthLine({ month: '2026-12', before_start: true, start_day: '2027-01-01', money: {}, journeys: {} })));
+check('a month before the start says so', /before 1 January 2027, so December has none/.test(monthLine({ month: '2026-12', before_start: true, start_day: '2027-01-01', money: {}, journeys: {} })));
 check('a month with nothing agreed never says AED 0.00', !/AED/.test(monthLine({ month: '2027-01', money: { agreed: 0 }, journeys: { found: 3, open: 2 } })));
 check('hours nobody measured are said, not divided', /hours online are not known/.test(lookLines({ drivers: [{ driver: 'Driver 1', trips: 2, per_100_hours: null }] })[0]));
 check('a name rests on its own minutes', whyNamed({ evidence: { driver: { tier: 'last_trip', last_trip_min: 131 } } }) === 'He had the last Uber trip on this car. It ended 2 hours before this one');

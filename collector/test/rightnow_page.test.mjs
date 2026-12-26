@@ -46,7 +46,7 @@ console.log('\n1 · the list');
   check('the count of cars reporting leads, of every car a feed lists', s.hero === 'Reporting now' && s.values['Reporting now'] === `${n(now.length)} of ${n(live.length)}`, JSON.stringify(s.values));
   check('passengers are counted of the cars with a seat reading, and moving of the cars reporting', s.values['Passenger on board'] === `${seats.filter((r) => r.tracker.seat_occupied).length} of ${seats.length}`
     && s.values['Moving now'] === n(now.filter((r) => r.tracker.speed > 3).length), JSON.stringify(s.values));
-  check('stale and silent are two figures, neither inside the other', s.values['Stale position'] === n(stale.length) && s.values['Tracker silent over 24 h'] === n(silent.length), JSON.stringify(s.values));
+  check('stale and silent are two figures, neither inside the other', s.values['Tracker late'] === n(stale.length) && s.values['Tracker silent over 24 h'] === n(silent.length), JSON.stringify(s.values));
   const line = await txt(page, '#pageAnswer');
   check('the first line and the tiles are one count', line.includes(`${now.length} of ${live.length} cars reported in the last 30 minutes: ${s.values['Moving now']} `), line.slice(0, 200));
   const t = await table(page, 'live-cars'); const col = (h) => t.heads.indexOf(h);
@@ -107,12 +107,15 @@ const still = (q, real) => real.map((r, i) => ({ ...r, tracker: r.tracker && { .
   const live = answer('/api/live'); const s = await shape(page); const m = (await paths(page)).filter((p) => /lv-/.test(p.cls));
   const placed = live.filter((r) => r.position);
   check('a mark for every car with a place, and the tile says how many', m.length === placed.length && s.values['Shown on the map'] === `${placed.length} of ${live.length}`, JSON.stringify([m.length, s.values]));
-  const of = (st) => m.filter((p) => p.cls.includes(`lv-${st}`));
+  /* A passenger car whose PLACE is old is hollow too, so the sizes are read off
+     the marks drawn as current, and every old place is counted hollow. */
+  const of = (st) => m.filter((p) => p.cls.includes(`lv-${st}`) && (st === 'silent' || p.fo !== '0'));
+  check('every place 30 minutes old or more is hollow, and the tile says how many', String(m.filter((p) => p.fo === '0').length) === s.values['Old position'], JSON.stringify([m.map((p) => p.fo), s.values['Old position']]));
   check('the state is the shape: a passenger is the largest disc, a car standing still the smallest, an old place hollow', of('trip').length && of('standing').length && of('silent').length
     && of('trip')[0].d > of('moving')[0].d && of('standing')[0].d < of('moving')[0].d && of('silent').every((p) => p.fo === '0'), JSON.stringify(m.map((p) => [p.cls, p.d, p.fo])));
   check('a moving car is a ring of its feed’s color, so no two states differ by color alone', of('moving').every((p) => p.sw === '3' && p.fill !== p.stroke) && of('standing').every((p) => p.sw === '1'), JSON.stringify(of('moving')));
   const leg = await page.evaluate(() => [...document.querySelectorAll('#view .lv-under .lg-i')].map((x) => x.textContent.trim()));
-  check('the legend names the four marks and each feed on the map', JSON.stringify(leg.slice(0, 4)) === JSON.stringify(['Passenger on board', 'Moving', 'Standing', 'Stale position (over 30 min)'])
+  check('the legend names the four marks and each feed on the map', JSON.stringify(leg.slice(0, 4)) === JSON.stringify(['Passenger on board', 'Moving', 'Standing', 'Old position (30 min or more)'])
     && new Set(placed.map((r) => r.position.source)).size === leg.length - 4, JSON.stringify(leg));
   check('who is not drawn, and why', /Not drawn: 1 with Uber’s driver status only and no tracker\./.test(await txt(page, '.lv-under')), await txt(page, '.lv-under'));
   await page.evaluate(() => document.querySelector('.lv-map').scrollIntoView({ block: 'center' })); await page.waitForTimeout(200);

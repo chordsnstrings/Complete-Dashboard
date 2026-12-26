@@ -205,7 +205,7 @@ console.log('\n#driver shows the Emirates ID, the licence number and HR’s lice
   check('the UAE licence number', /DL55\d{5}/.test(lic), lic);
   check('HR’s licence expiry', /Licence expires/i.test(exp), exp);
   const card = await text('.idcard');
-  check('the licence pill is HR’s, with the platform’s different date beside it', /· HR/i.test(card) && /Hotel says/i.test(card),
+  check('the licence pill is HR’s, with the platform’s different date beside it', /· HR/i.test(card) && /Hotel record: licence expire[sd]/i.test(card),
     card.slice(0, 300).replace(/\n/g, ' | '));
 }
 

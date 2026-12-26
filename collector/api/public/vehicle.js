@@ -29,11 +29,16 @@ import { makeMap, fitTo, renderJourney, dayLegend } from './map.js';
    has loaded (app.js PAGE_OF). */
 import { VEHICLE_TABS } from './pagemeta.js';
 import { T, OPS } from './terms.js';
+import { typeLabel } from './safety_model.js';
 import { verdictLabel } from './unauthorized_words.js';
 import { paidBy } from './bookingwords.js';
 import { carType } from './cartypes.js';
 import { firstLine, historyPanel, ownershipPanel, papersPanel, revenueByDay, statementPanel } from './vehfile.js';
-import { lineOf, low, dueWords, dayY, aed } from './car_ui.js';
+import { lineOf, low, dueWords, dayY, aed, PAPER } from './car_ui.js';
+
+/* The name Papers due gives the same paper: Uber calls a registration a
+   "Vehicle Registration Form". A paper we have no name for keeps its own. */
+const paperName = (t) => (/insur/i.test(t) ? PAPER.insurance : /permit|rta/i.test(t) ? PAPER.rta_permit : /regist/i.test(t) ? PAPER.registration : esc(t));
 
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -89,13 +94,13 @@ function identityCard(p) {
               never Uber's driver status or a device's own word (FIXLIST V6). */''}${t
     ? `<span title="${esc(`${(t.source || 'tracker').toUpperCase()} last said ${t.device_status || 'nothing'}`)}">${pill(t.stale ? `no tracker signal since ${dayMonth(t.last_fix)}` : (t.tracker_state || 'tracked'), t.stale ? 'warn' : 'ok')}</span>`
     : pill('no tracker', 'warn')}
-        ${soonest ? pill(`${esc(soonest.doc_type)} ${soonest.days_left < 0 ? `expired ${countOf(Math.abs(soonest.days_left), 'day')} ago` : `runs out in ${countOf(soonest.days_left, 'day')}`}`, docTone(soonest.days_left)) : ''}
+        ${soonest ? pill(`${paperName(soonest.doc_type)} ${soonest.days_left < 0 ? `expired ${countOf(Math.abs(soonest.days_left), 'day')} ago` : `runs out in ${countOf(soonest.days_left, 'day')}`}`, docTone(soonest.days_left)) : ''}
       </div>
       <div class="idfacts">
         ${/* With the as-of day. "Driver: Mohammed Alsous" in the present tense
               over a custody record from last September is how somebody rings
               the wrong person; custodyAsOf was written for exactly this. */
-  ''}<span><b>Last held by</b> ${custodyAsOf(p.current_driver
+  ''}<span><b>Last driver</b> ${custodyAsOf(p.current_driver
     ? { name: p.current_driver.driver_name, id: p.current_driver.driver_ext_id, day: p.current_driver.as_of }
     : null)}</span>
         ${s.colour ? `<span><b>Color</b> ${esc(s.colour)}</span>` : ''}
@@ -107,7 +112,7 @@ function identityCard(p) {
   t?.fuel_level != null && !(Number(t.fuel_level) === 0 && /fms/i.test(t.source || ''))
     ? `<span><b>Charge</b> ${fmt(t.fuel_level)}%</span>`
     : '<span><b>Charge</b> <span class="ent-off" title="this vehicle’s feed reports no fuel or charge level — a 0 here is an absent reading, not an empty tank">not reported</span></span>'}
-        <span><b>Last fix</b> ${t?.last_fix ? `${dateStr(t.last_fix)} ${timeStr(t.last_fix)}` : '—'}</span>
+        <span><b>Last position</b> ${t?.last_fix ? `${dateStr(t.last_fix)} ${timeStr(t.last_fix)}` : '—'}</span>
         ${seenLine(p)}
         ${/* first_trip stays INSIDE the window sentence. Given its own heading
               it read as the day the car entered service, and it is not: at
@@ -141,6 +146,8 @@ const PD_BASIS = { session_plate: 'its own plate', only_car: 'the only car drive
    is not "charged nothing": the charge may be on another network, or by a
    driver whose wallet is not linked). A battery reading of 0 is the
    charger's "did not read the car" and reads "no reading" (CCD). */
+/* "28 Nov to 27 Dec 2026". */
+const span = (x) => `${String(x.from).slice(0, 4) === String(x.to).slice(0, 4) ? dayMonth(`${x.from}T12:00:00Z`, { year: false }) : dateStr(x.from)} to ${dateStr(x.to)}`;
 const cdDay = (d) => dayMonth(`${d}T12:00:00Z`, { weekday: true });
 function vehChargingDays(host, d) {
   if (!d || d._err || !d.totals) {
@@ -154,7 +161,7 @@ function vehChargingDays(host, d) {
     ...d.worked_only.map((w) => ({ ...w, worked_only: true, charges: 0 }))].sort((a, b) => (a.day < b.day ? 1 : -1));
   if (!days.length) return;
   host.append(el('h4', 'cd-head', esc('Day by day')));
-  if (d.capped) host.append(el('p', 'cap', esc(`The last ${d.capped.max_days} days of the window: ${d.from} to ${d.to}.`)));
+  if (d.capped) host.append(el('p', 'cap', esc(`The last ${d.capped.max_days} days of the window: ${span(d)}.`)));
   foldRows(host, tableFrom(days, [
     { label: 'Day', key: 'day', render: (r) => esc(cdDay(r.day)) },
     { label: 'Charges', key: 'charges', num: true,
@@ -173,7 +180,7 @@ function vehChargingDays(host, d) {
         ? r.driver_refs.map((x) => entity('driver', personAddr(x.person_id), x.name)).join(', ') : esc('no linked driver')) },
   ], { cards: true, cardLead: 'day' }), { shown: 10, total: days.length, noun: 'day', key: 'veh-charging-days' });
   const t = d.totals;
-  host.append(el('p', 'cap', esc(`Took bookings on ${fmt(t.worked_car_days)} ${t.worked_car_days === 1 ? 'day' : 'days'} between ${d.from} and ${d.to}, `
+  host.append(el('p', 'cap', esc(`Took bookings on ${fmt(t.worked_car_days)} ${t.worked_car_days === 1 ? 'day' : 'days'} from ${span(d)}, `
     + `with a PowerDrive charge on ${fmt(t.worked_car_days_charged)} of them${t.charged_without_booking ? `; charged on ${fmt(t.charged_without_booking)} more with no booking that day` : ''}.`)));
 }
 function vehCharging(root, plate) {
@@ -196,7 +203,7 @@ function vehCharging(root, plate) {
     }
     if (c?.charges == null) { p.body.append(note('Charging could not be read: the answer was not the shape this page reads.', 'bad')); return; }
     if (!c.charges) {
-      p.body.append(el('p', 'cap', esc(`No PowerDrive charge was put on ${c.plate} between ${c.from} and ${c.to}. A charge reaches a car `
+      p.body.append(el('p', 'cap', esc(`No PowerDrive charge was put on ${c.plate} from ${span(c)}. A charge reaches a car `
         + 'through its own plate, the only car its driver drove within 12 hours of it, or the nearest booking — so a charge by a driver with no '
         + 'linked wallet, or on another network, is not counted here.')));
       vehChargingDays(p.body, cd);   // its worked days still list, as "none on record"
@@ -204,7 +211,7 @@ function vehCharging(root, plate) {
     }
     const b = c.basis;
     p.body.append(kpiRow([
-      { label: 'Charges', value: fmt(c.charges), sub: `${c.from} to ${c.to}` },
+      { label: 'Charges', value: fmt(c.charges), sub: span(c) },
       { label: 'Energy', value: `${fmt(c.kwh)} kWh`, sub: `last charged ${dtStr(c.last_at)}` },
       { label: 'Paid', value: c.cost == null ? '—' : money(c.cost),
         sub: `AED, VAT included${c.cost_unknown ? ` · ${fmt(c.cost_unknown)} without an amount` : ''}` },
@@ -268,8 +275,8 @@ async function tabOverview(root, plate, prof, tab) {
   const hourP = panel('When it works', 'Bookings and tracked journeys by the hour they started, Dubai time', 'veh-hours');
   g3.append(verdP.panel, hourP.panel);
   const g4 = el('div', 'grid g2'); root.append(g4);
-  const kindP = panel('Harsh driving, by kind', 'What the tracker flagged; its own faults kept apart', 'veh-kinds');
-  const personP = panel('Harsh driving, by driver', 'Per 100 booked km on this car; the Safety tab has the detail', 'veh-persons');
+  const kindP = panel('Driving alerts, by kind', 'What the tracker flagged; its own faults kept apart', 'veh-kinds');
+  const personP = panel('Driving alerts, by driver', 'Per 100 booked km on this car; the Safety tab has the detail', 'veh-persons');
   g4.append(kindP.panel, personP.panel);
   vehCharging(root, plate);
   moneyInDetail(root, plate, tab === 'earnings');
@@ -314,6 +321,8 @@ async function tabOverview(root, plate, prof, tab) {
   vovSafety(kindP.body, personP.body, sf, plate);
   vovAbsence(root, k, mv, dd);
 }
+/* The name Driving safety prints for the same figure. */
+const RATE = 'Driving alerts per 100 km';
 const allNull = (k) => ['utilisation', 'hours_online', 'hours_on_trip', 'earnings_per_hour', 'trips_per_online_hour'].every((f) => k[f] == null);
 /* WHY the utilisation figures are absent — the true reason, of three (CAL-T9,
    2026-12-17). The tile said "no utilisation report in this window covers this
@@ -330,7 +339,7 @@ const trackedDays = (daily) => (daily || []).filter((d) => +d.fixes > 0).length;
 function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = null } = {}) {
   AKB.tilesHost.innerHTML = '';
   const a = alertRateFigure(k);
-  const seen = trackedDays(daily);
+  const seen = trackedDays((daily || []).filter((d) => String(d.day).slice(0, 10) < dubaiDay()));
   const fr = fleet?.revenue_per_km != null ? Number(fleet.revenue_per_km) : null;
   const profit = lineOf(st?.car, 'profit'); const net = lineOf(st?.car, 'net');
   const waits = st?.car?.so_far?.missing?.length || 0;
@@ -353,16 +362,16 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
         ...(fr != null ? { delta: { value: Number(k.revenue_per_km) - fr, kind: 'gap', d: 2, of: `against the fleet's ${money(fr)}` } } : {}) }
       : { label: T.REVENUE_PER_KM, na: 'no booking of this car carries both a fare and a distance' },
     a.measured
-      ? { label: 'Harsh events per 100 km', value: a.text, sub: `${countOf(k.alerts, 'event')}` + (k.alert_coverage?.basis ? ` \u00b7 ${k.alert_coverage.basis}` : '') }
-      : { label: 'Harsh events per 100 km', na: a.title || 'not measured in these dates' },
+      ? { label: 'Driving alerts per 100 km', value: a.text, sub: `${countOf(k.alerts, 'alert')}` + (k.alert_coverage?.basis ? ` \u00b7 ${k.alert_coverage.basis}` : '') }
+      : { label: 'Driving alerts per 100 km', na: a.title || 'not measured in these dates' },
     /* ── the second row ── */
     f?._err || !f?.papers ? { label: 'Next paper due', na: !f ? 'being read' : f._err ? 'its papers could not be read' : f.end ? 'the car has left us' : 'the plate is not on our list of cars' }
       : next ? { label: 'Next paper due', value: dayY(next.to), sub: `${next.label}: ${low(dueWords(next))}` }
         : { label: 'Next paper due', na: 'no paper of this car has a date on record' },
     tt && tt.pct != null ? { label: 'Target attainment, last 7 days', value: pct(tt.pct, 1), sub: `${money(tt.earned)} of ${money(tt.plan)} over ${countOf(tt.days, 'settled day')}` }
       : { label: 'Target attainment, last 7 days', na: !tg ? 'being read' : tg._err ? 'the target could not be read' : tg.why || 'no settled day of the last 7 asked anything of it' },
-    seen ? { label: 'Idle days', value: fmt(k.idle_days), sub: `on the ${countOf(seen, 'day')} the tracker reported: seen, and nothing booked` }
-      : { label: 'Idle days', na: 'the tracker reported on no day of these dates' },
+    seen ? { label: 'Idle days', value: fmt(k.idle_days), sub: `of the ${countOf(seen, 'finished day')} the tracker reported: seen, and nothing booked` }
+      : { label: 'Idle days', na: 'the tracker reported on no finished day of these dates' },
     k.completion_pct != null
       ? { label: 'Completion', value: pct(k.completion_pct, 1), sub: `${fmt(k.completed)} of ${countOf(k.outcome_n, 'booking')} whose platform reports an outcome` }
       : { label: 'Completion', na: 'no platform of this car reports an outcome' },
@@ -419,7 +428,7 @@ function vovDays(bookHost, fixHost, daily) {
     const d = byDay.get(key);
     const trips = d ? +d.trips || 0 : 0;
     const fixes = d ? +d.fixes || 0 : 0;
-    series.push({ d: key, label: dayStr(key), trips, fixes, idle: !trips && fixes > 0, none: !d });
+    series.push({ d: key, label: dayStr(key), trips, fixes, idle: !trips && fixes > 0 && key < dubaiDay(), none: !d });
   }
   bookHost.innerHTML = ''; fixHost.innerHTML = '';
   const b = el('div'); bookHost.append(b);
@@ -430,7 +439,7 @@ function vovDays(bookHost, fixHost, daily) {
     const c = el('p', 'cap');
     c.innerHTML = `${countOf(idle.length, 'day')} seen by the tracker with no booking on any platform: `
       + idle.map((r) => `<a class="lnk" href="${href('day', r.d)}">${esc(dayStr(r.d))}</a>`).join(', ')
-      + '. That is the figure the Idle days tile counts.';
+      + '. That is the figure the Idle days tile counts. Today is not counted, it is not finished.';
     bookHost.append(c);
   }
   const f = el('div'); fixHost.append(f);
@@ -463,7 +472,7 @@ const mixTable = (rows, what) => { const all = rows.reduce((a, r) => a + r.n, 0)
   return tableFrom([...rows, ...(rows.length > 1 ? [{ label: 'Total', n: all, fares: money0 || null, total: true }] : [])], [
     { label: what, key: 'label', render: (r) => (r.total ? '<b>Total</b>' : esc(r.label)) }, { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
     { label: 'Share', key: 'share', num: true, render: (r) => share(r.n, all) },
-    { label: 'Fares', key: 'fares', num: true, absent: 'none of these bookings reports a fare', render: (r) => (r.fares == null ? '<span class="ent-off">none reported</span>' : esc(money(r.fares))) },
+    { label: T.GROSS_REVENUE, key: 'fares', num: true, absent: 'none of these bookings reports a fare', render: (r) => (r.fares == null ? '<span class="ent-off">none reported</span>' : esc(money(r.fares))) },
   ], { cards: true, cardLead: 'label' }); };
 function vovChannels(host, mix) {
   host.innerHTML = '';
@@ -473,7 +482,7 @@ function vovChannels(host, mix) {
   const box = el('div'); host.append(box);
   hbars(box, plat.map((r) => ({ label: sourceLabel(r.label), n: +r.bookings, plat: r.label, fares: r.revenue })), {
     signed: false, colorFor: (x) => sourceToken(x.plat) || '--mk-fill',
-    shareOf: (x) => (x.fares != null && +x.fares > 0 ? `${money(x.fares)} in fares` : 'no fare reported') });
+    shareOf: (x) => (x.fares != null && +x.fares > 0 ? `${money(x.fares)} ${T.GROSS_REVENUE}` : 'no fare reported') });
   if (tracked) host.append(el('p', 'cap', `${countOf(tracked, 'journey')} the tracker filed ${tracked === 1 ? 'is not a booking and is' : 'are not bookings and are'} counted on no platform here.`));
   const kinds = named(mix.product || [], (l) => (l === 'unknown' ? 'Not reported' : carType(null, l)));
   host.append(el('h4', 'sub', 'The kind of ride or car'));
@@ -483,7 +492,7 @@ function vovPaid(host, mix) {
   host.innerHTML = '';
   const paid = named(mix.payment || [], (l) => (l === 'unknown' ? 'No payment method given' : paidBy(null, l)));
   if (!paid.length) { host.append(note('No booking on this car in these dates.')); return; }
-  host.append(mixTable(paid, 'Paid by'), el('p', 'cap', 'Fares are the amounts these bookings report. A booking that reports none is in the count and not in the amount.'));
+  host.append(mixTable(paid, 'Paid by'), el('p', 'cap', `${T.GROSS_REVENUE} here is the fares these bookings report. A booking that reports none is in the count and not in the amount.`));
 }
 function vovHours(host, mix) {
   host.innerHTML = '';
@@ -517,10 +526,10 @@ function vovSafety(kindHost, personHost, sf, plate) {
   kindHost.innerHTML = ''; personHost.innerHTML = '';
   if (!sf) { kindHost.append(note('The safety record could not be read.')); personHost.append(note('The safety record could not be read.')); return; }
   const types = sf.by_type || [];
-  if (!types.length) kindHost.append(note('No harsh-driving event on this vehicle in this window.'));
+  if (!types.length) kindHost.append(note('No driving alert on this car in these dates.'));
   else {
     const box = el('div'); kindHost.append(box);
-    hbars(box, types.map((r) => ({ label: r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: +r.n || 0, device: r.device === true })), {
+    hbars(box, types.map((r) => ({ label: r.device === true ? `${typeLabel(r.alert_type)} (tracker fault)` : typeLabel(r.alert_type), n: +r.n || 0, device: r.device === true })), {
       signed: false, colorFor: (x) => (x.device ? '--ink' : (sourceToken('fms') || '--mk-fill')),
       onClick: () => { location.hash = href('vehicle', plate, 'safety'); } });
   }
@@ -594,7 +603,7 @@ async function tabDrivers(root, plate) {
       { label: 'Days as main driver', key: 'primary_days', num: true, hint: MAIN_RULE },
       { label: 'Bookings', key: 'trips', num: true },
       { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
-      { label: 'Fares', key: 'revenue', num: true, absent: UBER_FARE,
+      { label: T.GROSS_REVENUE, key: 'revenue', num: true, absent: UBER_FARE,
         render: (r) => (r.revenue ? money(r.revenue) : '—') },
       { label: 'From and to', key: 'last_day',
         sortValue: (r) => (r.last_day ? Date.parse(r.last_day) : null),
@@ -682,8 +691,8 @@ async function tabMovement(root, plate) {
     const recent = track.slice(-40).reverse();
     const age = Math.round((Date.now() - Date.parse(recent[0].captured_at)) / 60000);
     now.body.append(el('p', 'cap', age < 60
-      ? `Last fix ${countOf(age, 'minute')} ago — CABMAN polls every five minutes.`
-      : `Last fix ${dtStr(recent[0].captured_at)}. This tracker is not currently reporting.`));
+      ? `Last position ${countOf(age, 'minute')} ago — CABMAN polls every five minutes.`
+      : `Last position ${dtStr(recent[0].captured_at)}. This tracker is not currently reporting.`));
     now.body.append(tableFrom(recent, [
       { label: 'Time', key: 'captured_at', render: (r) => `${dateStr(r.captured_at)} ${timeStr(r.captured_at)}` },
       /* The tracker's own word for the fix, which the payload has always
@@ -941,9 +950,9 @@ async function drawMoney(root, plate) {
   root.innerHTML = '';
   const kpiHost = el('div'); root.append(kpiHost);
   const g = el('div', 'grid g2'); root.append(g);
-  const chP = panel('Fares and payouts, by platform', 'Fares are filed booking by booking; a payout is one amount for a driver and a period', 'veh-money-plat'); g.append(chP.panel);
+  const chP = panel(`${T.GROSS_REVENUE} and payouts, by platform`, 'Fares are filed booking by booking; a payout is one amount for a driver and a period', 'veh-money-plat'); g.append(chP.panel);
   const drvP = panel('Share of driver payouts, by driver', 'Whose payout, and how much of it falls on this car', 'veh-money-drv'); g.append(drvP.panel);
-  const dayP = panel('Fares and payouts, by day', 'Two separate measures. A gap in one is not a gap in the other', 'veh-money-day'); root.append(dayP.panel);
+  const dayP = panel(`${T.GROSS_REVENUE} and payouts, by day`, 'Two separate measures. A gap in one is not a gap in the other', 'veh-money-day'); root.append(dayP.panel);
   /* Which platforms' payouts are in the figure is said: a platform that prices
      each trip and also pays out is left out of it, or its bookings would be
      counted twice. "AED 0.00" is no measurement when nothing was there to
@@ -952,8 +961,8 @@ async function drawMoney(root, plate) {
   kpiHost.append(tileRow([
     e.attributed.length ? { label: SHARE, value: money(t.attributed), sub: `${from ? `from ${from}, ` : ''}after the platform\u2019s commission` }
       : { label: SHARE, na: 'no driver payout overlaps this car in these dates: its platforms price each trip, or the payouts are not collected yet' },
-    t.priced_bookings ? { label: 'Fares', value: money(t.fares), sub: `on ${fmt(t.priced_bookings)} of ${countOf(t.bookings, 'booking')}` }
-      : { label: 'Fares', na: `none of its ${countOf(t.bookings, 'booking')} reports a fare` },
+    t.priced_bookings ? { label: T.GROSS_REVENUE, value: money(t.fares), sub: `on ${fmt(t.priced_bookings)} of ${countOf(t.bookings, 'booking')}` }
+      : { label: T.GROSS_REVENUE, na: `none of its ${countOf(t.bookings, 'booking')} reports a fare` },
     t.fare_coverage_pct != null ? { label: 'Bookings with a fare', value: pct(t.fare_coverage_pct), sub: `${fmt(t.priced_platforms)} of ${countOf(t.platforms, 'platform')} price each trip` }
       : { label: 'Bookings with a fare', na: 'no booking of this car reports a fare' },
     { label: 'Drivers paid', value: fmt(e.attributed.length), sub: 'whose payout falls partly on this car' },
@@ -971,7 +980,7 @@ async function drawMoney(root, plate) {
   else chP.body.append(tableFrom(byChannel, [
     { label: 'Platform', key: 'platform', render: (r) => (`<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>`) },
     { label: 'Bookings', key: 'bookings', num: true },
-    { label: 'Fares', key: 'fares', num: true,
+    { label: T.GROSS_REVENUE, key: 'fares', num: true,
       render: (r) => (r.fares != null ? money(r.fares) : '—') },
     { label: SHARE, key: 'attributed', num: true,
       render: (r) => (r.attributed > 0 ? money(r.attributed) : '—') },
@@ -1018,9 +1027,9 @@ async function drawMoney(root, plate) {
        panel would silently show one series while claiming to show two. */
     const a = el('div'); const b = el('div');
     dayP.body.append(el('p', 'cap', `${SHARE}, by day`), a,
-      el('p', 'cap', 'Fares: what riders were charged on this car\u2019s own bookings'), b);
+      el('p', 'cap', `${T.GROSS_REVENUE}: what riders were charged on this car\u2019s own bookings`), b);
     areaChart(a, e.daily, { x: 'day', y: 'attributed', valueFmt: (v) => money(v), color: '--mk-fill' });
-    barChart(b, e.daily, { x: 'day', y: 'fares', label: 'Fares', valueFmt: (v) => money(v), color: '--mk-fill' });
+    barChart(b, e.daily, { x: 'day', y: 'fares', label: T.GROSS_REVENUE, valueFmt: (v) => money(v), color: '--mk-fill' });
   }
 }
 
@@ -1051,11 +1060,11 @@ async function tabSafety(root, plate) {
        feed was up; the vehicle's km runs to the edge of the window whether the
        feed was up or not, and "1,436 events over 12,400 km" put those two
        populations in one sentence. */
-    { label: 'Harsh events', value: fmt(ev.drivingN),
+    { label: 'Driving alerts', value: fmt(ev.drivingN),
       sub: k.alert_km != null ? `over ${fmt(k.alert_km)} km the feed covered` : 'no matched distance' },
     (() => {
       const a = alertRateFigure(k);
-      return { label: 'Per 100 km', value: a.measured ? a.text : 'not measured',
+      return { label: RATE, value: a.measured ? a.text : 'not measured',
         /* Which days, because the number is meaningless without them: the same
            car reads twice as safe over a window that reaches into a feed
            outage. */
@@ -1068,12 +1077,12 @@ async function tabSafety(root, plate) {
        each row now and splitAlerts reads the flag; when a car's only events are
        device faults this tile says so instead of naming one. */
     (ev.driving[0]
-      ? { label: 'Worst type', value: ev.driving[0].alert_type,
-          sub: `${fmt(ev.driving[0].n)} events` }
+      ? { label: 'Worst type', value: typeLabel(ev.driving[0].alert_type),
+          sub: countOf(ev.driving[0].n, 'alert') }
       : { label: 'Worst type', value: '—',
           sub: ev.deviceN ? `nothing a driver did — all ${fmt(ev.deviceN)} events on this `
             + 'vehicle are its tracker reporting its own power loss'
-            : 'no harsh-driving event on this vehicle in this window' }),
+            : 'no driving alert on this car in these dates' }),
     /* The person who drove worst, not the person whose car has the worst
        wiring. by_driver's `n` now counts only what somebody did; a row with
        device_alerts and no driving events is not a candidate for this tile. */
@@ -1082,7 +1091,7 @@ async function tabSafety(root, plate) {
       return { label: 'Most events', value: worst?.driver_name || '—',
         sub: worst ? `${fmt(worst.n)} events`
           : (ev.deviceN ? 'nobody — every event here is the tracker, not a driver'
-            : 'no harsh-driving event to attribute') };
+            : 'no driving alert to put on a driver') };
     })(),
   ];
   {
@@ -1090,20 +1099,20 @@ async function tabSafety(root, plate) {
     const a = alertRateFigure(k);
     const fr = fleetK?.alerts_per_100km != null ? Number(fleetK.alerts_per_100km) : null;
     glance(AKB.tilesHost, bandTiles(SAFE_TILES.map((x) => {
-      if (x.label !== 'Per 100 km') return x;
+      if (x.label !== RATE) return x;
       if (!a.measured) return { label: x.label, na: a.title || 'not measured in this window' };
       return { ...x, hero: true, ...(fr != null ? { delta: { value: a.value - fr, kind: 'gap', invert: true, d: 1, of: `against the fleet's ${fmt(fr, 1)}` } } : {}) };
     })).tiles);
   }
 
   types.body.innerHTML = '';
-  if (!sf.by_type.length) types.body.append(note('No harsh-driving events for this vehicle in this window.'));
+  if (!sf.by_type.length) types.body.append(note('No driving alert on this car in these dates.'));
   else {
     /* Marked in the bar's own label. This chart is headed "harsh driving" and
        drew Main Power Lost as its longest bar on a car whose tracker was
        dying — the biggest thing on the page being the one thing nobody did. */
     hbars(types.body, sf.by_type.map((r) => ({
-      label: r.device === true ? `${r.alert_type} (tracker fault)` : r.alert_type, n: r.n, device: r.device === true,
+      label: r.device === true ? `${typeLabel(r.alert_type)} (tracker fault)` : typeLabel(r.alert_type), n: r.n, device: r.device === true,
     })), { label: 'label', value: 'n', signed: false, colorFor: (x) => (x.device ? '--ink' : (sourceToken('fms') || '--mk-fill')) });
     if (ev.deviceN) {
       types.body.append(el('p', 'cap',
@@ -1157,7 +1166,7 @@ async function tabSafety(root, plate) {
         render: (r) => ((r.booked_km ?? r.km)
           ? fmt(r.booked_km ?? r.km)
           : '<span class="ent-off" title="no booking of theirs on this plate carries a distance">—</span>') },
-      { label: 'Per 100 km', key: '_r', num: true,
+      { label: RATE, key: '_r', num: true,
         /* The server computes and blanks this now — a person whose only events
            were the tracker's own rated 0.00 here and sorted to the top as the
            safest driver on the car. Falls back to the local divide only where
@@ -1200,7 +1209,7 @@ async function tabSafety(root, plate) {
   const shown = sf.recent.slice(0, 60);
   recent.body.append(tableFrom(shown, [
     { label: 'When', key: 'occurred_at', render: (r) => `${dateStr(r.occurred_at)} ${timeStr(r.occurred_at)}` },
-    { label: 'Event', key: 'alert_type' },
+    { label: 'Alert', key: 'alert_type', render: (r) => esc(typeLabel(r.alert_type)) },
     // The device's own trailing comma and unit code are noise on every row.
     { label: 'Location', key: 'location',
       render: (r) => esc(String(r.location || '').replace(/\s*,\s*$/, '').replace(/\s+[A-Z0-9]{6,}$/, '') || '—') },
@@ -1383,7 +1392,7 @@ const TABS = { overview: tabOverview, drivers: tabDrivers, movement: tabMovement
 function silenceBanner(p) {
   const t = p.telemetry; const d = t?.last_fix ? daysAgo(t.last_fix) : null;
   if (!t || !t.stale || d == null || d < 1) return document.createDocumentFragment();
-  return note(`No tracker signal since ${dateStr(t.last_fix)} ${timeStr(t.last_fix)} (${countOf(d, 'day')}). Movement, harsh driving and idle days stop there; bookings and money do not.`, 'err');
+  return note(`No tracker signal since ${dateStr(t.last_fix)} ${timeStr(t.last_fix)} (${countOf(d, 'day')}). Movement, driving alerts and idle days stop there; bookings and money do not.`, 'err');
 }
 
 /* ── page shell ──────────────────────────────────────────────────────────── */

@@ -3184,7 +3184,8 @@ app.get('/api/vehicle/kpis', (req, r) => {
        nobody caused. */
     alerts: i === 2 ? 0 : alerts,
     hours_since_fix: i === 7 ? 38.2 : 0.3, fixes: d.reduce((a, x) => a + x.fixes, 0),
-    idle_days: d.filter((x) => !x.trips).length,
+    /* Finished days alone, as the server counts them. */
+    idle_days: d.filter((x) => !x.trips && String(x.day).slice(0, 10) < dayISO(0)).length,
     /* Over the feed's covered days, which is why alert_km is smaller than km. */
     alert_km: Math.round(km * 0.73),
     alerts_per_100km: i === 2 ? null
@@ -5751,7 +5752,7 @@ app.get('/api/roster', (req, r) => {
       holding_vehicle_while_blocked: people.filter((x) => x.holding_vehicle_while_blocked).length,
       multi_platform: people.filter((x) => x.platforms.length > 1).length,
       unclassified: c('unclassified'), activity_unknown: c('activity_unknown'),
-      records: people.reduce((a, x) => a + x.records, 0), off_roster: req.query.platform || req.query.fleet ? null : 2,
+      records: people.reduce((a, x) => a + x.records, 0) + 2, company_accounts: 2, off_roster: req.query.platform || req.query.fleet ? null : 2,
       no_booking_ever: people.filter((x) => x.lifetime_trips === 0).length },
     people_basis: null,
     caveat: 'Platform accounts with the same name are counted as one person, and so are records '
@@ -10293,10 +10294,10 @@ app.get('/api/driver/money-breakdown', (_req, r) => r.json({
   from: dayISO(29), to: dayISO(0), person_id: 401,
   uber: { weeks: [
     { week_start: dayISO(35), week_end: dayISO(29), whole: false, days_in: 1, gross: 479.56, fees: 119.89, net: 359.66, cash: 60.13, tips: 1.14, salik: 0.6, paid: null, paid_days: 0, owed_after_cash: 299.53, residual: null, why: 'only 1 of this week\u2019s 7 days is in these dates: the statement\u2019s share of it is here, its payout rows are dated outside these dates, with the rest of the week' },
-    { week_start: dayISO(28), week_end: dayISO(22), whole: true, days_in: 7, gross: 3026.94, fees: 756.84, net: 2270.17, cash: 435.54, tips: null, salik: 4.2, paid: 1845.08, paid_days: 6, owed_after_cash: 1834.63, residual: 10.45, why: 'the payout carries tips (0), Salik (4.2) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
-    { week_start: dayISO(21), week_end: dayISO(15), whole: true, days_in: 7, gross: 2885.47, fees: 721.42, net: 2164.05, cash: 184.8, tips: 6.02, salik: 6.3, paid: 2005.57, paid_days: 7, owed_after_cash: 1979.25, residual: 26.32, why: 'the payout carries tips (6.02), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
-    { week_start: dayISO(14), week_end: dayISO(8), whole: true, days_in: 7, gross: 2225.86, fees: 556.5, net: 1669.36, cash: 223.93, tips: 55.37, salik: 8.4, paid: 1520.05, paid_days: 6, owed_after_cash: 1445.43, residual: 74.62, why: 'the payout carries tips (55.37), Salik (8.4) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
-    { week_start: dayISO(7), week_end: dayISO(1), whole: true, days_in: 7, gross: 2329.95, fees: 582.54, net: 1747.41, cash: 178.78, tips: 10.01, salik: 6.3, paid: 1614.54, paid_days: 6, owed_after_cash: 1568.63, residual: 45.91, why: 'the payout carries tips (10.01), Salik (6.3) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(28), week_end: dayISO(22), whole: true, days_in: 7, gross: 3026.94, fees: 756.84, net: 2270.17, cash: 435.54, tips: null, salik: 4.2, paid: 1845.08, paid_days: 6, owed_after_cash: 1834.63, residual: 10.45, why: 'the payout also carries Salik (AED 4.20) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(21), week_end: dayISO(15), whole: true, days_in: 7, gross: 2885.47, fees: 721.42, net: 2164.05, cash: 184.8, tips: 6.02, salik: 6.3, paid: 2005.57, paid_days: 7, owed_after_cash: 1979.25, residual: 26.32, why: 'the payout also carries tips (AED 6.02), Salik (AED 6.30) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(14), week_end: dayISO(8), whole: true, days_in: 7, gross: 2225.86, fees: 556.5, net: 1669.36, cash: 223.93, tips: 55.37, salik: 8.4, paid: 1520.05, paid_days: 6, owed_after_cash: 1445.43, residual: 74.62, why: 'the payout also carries tips (AED 55.37), Salik (AED 8.40) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
+    { week_start: dayISO(7), week_end: dayISO(1), whole: true, days_in: 7, gross: 2329.95, fees: 582.54, net: 1747.41, cash: 178.78, tips: 10.01, salik: 6.3, paid: 1614.54, paid_days: 6, owed_after_cash: 1568.63, residual: 45.91, why: 'the payout also carries tips (AED 10.01), Salik (AED 6.30) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' },
   ].map((w) => ({ ...w, paid_basis: w.paid == null ? null : 'daily', itemised: true })),
   gross: 10947.78, fees: 2737.19, net: 8210.65, cash: 1083.18, tips: 72.54, salik: 25.8, paid: 6985.24, fee_pct: 25,
   unitemised_weeks: [], whole_weeks: 4, cut_weeks: 1 },

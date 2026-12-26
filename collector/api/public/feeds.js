@@ -185,6 +185,9 @@ function renderCabman(host, d, feed) {
     v.unreported ? `${fmt(v.unreported)} quiet during bookings` : null,
     v.pad_dead ? `${fmt(v.pad_dead)} never saying “passenger”` : null,
     v.pad_misses ? `${fmt(v.pad_misses)} missing passengers` : null,
+    /* Every verdict the table can print, so the groups add up to the cars. */
+    v.few ? `${fmt(v.few)} with too few bookings to judge` : null,
+    v.no_bookings ? `${fmt(v.no_bookings)} with no booking to check against` : null,
     v.ok ? `${fmt(v.ok)} working` : null,
   ].filter(Boolean);
   const p = panel(`CABMAN seat units, last ${days} days`,
@@ -300,7 +303,7 @@ export async function renderFeeds(root) {
     { label: 'Active on Uber', value: fmt(total), key: 'active',
       sub: inService ? `of ${countOf(inService.cars, 'car')} in service` : 'on Uber’s own list' },
     !total ? { label: 'Sending FMS data', na: noCar, key: 'fms-yes' } : { label: 'Sending FMS data', value: fmt(t.fms?.receiving ?? 0), key: 'fms-yes',
-      sub: feeds.fms?.down ? 'the FMS feed is down' : `${fmt(t.fms?.not_receiving ?? 0)} not. Seat count: ${fmt(t.fms_seat?.receiving ?? 0)}, ${fmt(t.fms_seat?.not_receiving ?? 0)} not` },
+      sub: feeds.fms?.down ? 'the FMS feed is down' : `${countOf(t.fms?.not_receiving ?? 0, 'car')} not sending. Seat count: ${countOf(t.fms_seat?.receiving ?? 0, 'car')} sending, ${fmt(t.fms_seat?.not_receiving ?? 0)} not` },
     !total ? { label: 'Sending CABMAN data', na: noCar, key: 'seat-yes' } : { label: 'Sending CABMAN data', value: fmt(t.seat?.receiving ?? 0), key: 'seat-yes',
       sub: feeds.seat?.down ? `feed down since ${dtStr(feeds.seat.last_at)}`
         : noAccount.length ? `${fmt((t.seat?.not_receiving ?? 0) - noAccount.length)} not, ${fmt(noAccount.length)} with no account` : `${fmt(t.seat?.not_receiving ?? 0)} not` },

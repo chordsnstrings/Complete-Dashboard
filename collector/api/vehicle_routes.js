@@ -1121,6 +1121,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
       `WITH seen AS (
          SELECT DISTINCT (captured_at AT TIME ZONE 'Asia/Dubai')::date AS day
          FROM telemetry_snapshot WHERE plate = $3 AND ${TS('captured_at')}),
+       /* TODAY IS NOT AN IDLE DAY YET (2026-12-26). At 01:11 the page already
+          listed the day as seen with no booking: it is counted once it ends. */
        /* A day the tracker twinned a booking is not a day the car earned
           nothing. This read raw "trip", so an FMS twin counted as earning and
           the tile disagreed with the caption printed directly beneath it:
@@ -1129,7 +1131,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        earned AS (
          SELECT DISTINCT (requested_at AT TIME ZONE 'Asia/Dubai')::date AS day
          FROM trip_norm WHERE ${TW} AND is_booking)
-       SELECT count(*)::int idle_days FROM seen WHERE day NOT IN (SELECT day FROM earned)`, p);
+       SELECT count(*)::int idle_days FROM seen
+        WHERE day NOT IN (SELECT day FROM earned) AND day < (now() AT TIME ZONE 'Asia/Dubai')::date`, p);
     /* The money this asset actually made. `revenue` above is the sum of the
        FARES on its trips, and on this fleet that is ten hotel bookings out of
        266 — the other 256 are Uber, which prices nothing at trip level and

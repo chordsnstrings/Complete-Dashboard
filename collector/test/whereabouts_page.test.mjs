@@ -98,7 +98,7 @@ console.log('\n§2 a past day, at 1280');
   check('the tab is the active one', on.some((t) => /Where it was/.test(t)), JSON.stringify(on));
   check('00 states three figures — positioned, inferred, unknown — never one',
     /Positioned by fixes/i.test(text) && /Inferred/i.test(text) && /Unknown/i.test(text)
-    && /\d+\.\d% positioned by its tracker, \d+\.\d% inferred, \d+\.\d% unknown/.test(text), text.slice(0, 400));
+    && /\d+\.\d% positioned by its tracker, \d+\.\d% estimated, \d+\.\d% unknown/.test(text), text.slice(0, 400));
   const segs = await page.$$eval('.whr-strip > .whr-seg', (xs) => xs.map((x) => ({ k: x.dataset.kind,
     l: parseFloat(x.style.left), w: parseFloat(x.style.width), t: x.title })));
   const kinds = new Set(segs.map((s) => s.k));
@@ -106,7 +106,7 @@ console.log('\n§2 a past day, at 1280');
   const cover = segs.reduce((a, s) => a + s.w, 0);
   check('…and every minute of a past day, edge to edge', Math.abs(cover - 100) < 0.01 && segs[0].l === 0, String(cover));
   check('…each stretch says what it was on hover', segs.every((s) => /^\d\d:\d\d–\d\d:\d\d · /.test(s.t))
-    && segs.some((s) => /inferred/.test(s.t)) && segs.some((s) => /route not known/.test(s.t)), segs.map((s) => s.t).slice(0, 4).join(' | '));
+    && segs.some((s) => /estimated/.test(s.t)) && segs.some((s) => /route not known/.test(s.t)), segs.map((s) => s.t).slice(0, 4).join(' | '));
   const style = await page.$$eval('.whr-strip > .whr-seg', (xs) => Object.fromEntries(xs.map((x) => {
     const cs = getComputedStyle(x);
     return [x.dataset.kind, { bg: cs.backgroundColor, img: cs.backgroundImage, border: cs.borderStyle }];
@@ -126,7 +126,7 @@ console.log('\n§2 a past day, at 1280');
     === JSON.stringify(['Al Barsha 1', 'Business Bay', 'Dubai Marina', 'Al Barsha 1']), JSON.stringify(labels));
   const stays = await page.$$eval('[data-panel="whr-stays"] tbody tr', (rs) => rs.map((r) => r.innerText.replace(/\s+/g, ' ')));
   check('the stays table lists each stay with how it is known', stays.length === 4 && /Al Barsha 1/.test(stays[0])
-    && /parked with the tracker quiet .* \(inferred\)/.test(stays[0]) && /tracker fixes every/.test(stays[1]), JSON.stringify(stays));
+    && /parked with the tracker quiet .* \(estimated\)/.test(stays[0]) && /tracker fixes every/.test(stays[1]), JSON.stringify(stays));
   /* Independent review, 2026-11-16: the stay carried in says since when — the
      mock's evening stay began after a drive home at 18:15, so exactly, never
      "at least". REVERSION: drop the time from the From column — this fails. */
@@ -179,7 +179,7 @@ console.log('\n§5 a tracker dead for days');
     && /No reading since/.test(text), `${kinds.join(' ')} ${text.slice(0, 200)}`);
   const tile = await page.$$eval('.kpi', (ks) => ks.map((k) => k.innerText.replace(/\s+/g, ' ')).find((t) => /^tracker/i.test(t)) || '');
   check('…the tracker tile is absent with that reason, not a figure', /No reading since/.test(tile) && !/\d+ fixes/.test(tile), tile);
-  check('…and the day is 0.0% positioned, 100.0% unknown — said, not hidden', /0\.0% positioned by its tracker, 0\.0% inferred, 100\.0% unknown/.test(text)
+  check('…and the day is 0.0% positioned, 100.0% unknown — said, not hidden', /0\.0% positioned by its tracker, 0\.0% estimated, 100\.0% unknown/.test(text)
     && /Silent over a day Yes/i.test(text), text.slice(0, 500));
   await ctx.close();
 }

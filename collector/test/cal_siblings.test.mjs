@@ -195,10 +195,10 @@ const [w1, w2, w3] = mb.uber?.weeks || [];
 check('three whole weeks', [w1, w2, w3].every((w) => w?.whole) && w1.week_start === '2026-11-02' && w3.week_start === '2026-11-16',
   j(mb).slice(0, 600));
 check('paid more than net less cash (+14): the tips, Salik and adjustments, with their amounts',
-  w1?.residual === 14 && /carries tips \(2\), Salik \(4\.2\)/.test(w1.why || ''), j(w1));
+  w1?.residual === 14 && /also carries tips \(AED 2\.00\), Salik \(AED 4\.20\)/.test(w1.why || ''), j(w1));
 check('paid LESS (−70): said as a shortfall, and tips are not offered as its cause',
   w2?.residual === -70 && /Uber paid AED 70\.00 less/.test(w2.why || '') && /do not explain it/.test(w2.why || '')
-  && !/carries tips/.test(w2.why || ''), j(w2));
+  && !/also carries/.test(w2.why || ''), j(w2));
 /* Review of SIB2: on production the week after a short one is paid on
    average AED 75 more above net less cash than other weeks, so a shortfall
    may be pay dated into the next week; the sentence may not assert that
@@ -207,10 +207,13 @@ check('…and it does not assert a deduction the data cannot show',
   /whether it was taken off or paid in a later week/.test(w2?.why || '') && !/says what was taken off/.test(w2?.why || ''), j(w2?.why));
 /* REVERSION (review, 2026-12-17): "says what was taken off" restored -> fails. */
 check('cash above net: the driver owed Uber the 70, and the Left over beside it is not called tips',
-  w3?.owed_after_cash === -70 && w3.residual === 70 && /owed Uber AED 70\.00/.test(w3.why || '') && !/carries tips/.test(w3.why || '')
+  w3?.owed_after_cash === -70 && w3.residual === 70 && /owed Uber AED 70\.00/.test(w3.why || '') && !/also carries/.test(w3.why || '')
   && /payout rows come to AED 70\.00 more than the net less the cash kept/.test(w3.why || '') && !/paid into the bank/.test(w3.why || ''), j(w3));
 /* REVERSION (run 2026-12-17): the route's why back on the one sentence ->
    the second and third checks fail (both read "the payout carries tips …"). */
+check('a week with no tips names Salik alone, and never a nought',
+  /^the payout also carries Salik \(AED 4\.20\) and Uber's own adjustments/.test(wholeWeekWhy({ net: 700, cash: 70, kept: 630, residual: 9, tips: 0, salik: 4.2 })));
+/* REVERSION (run 2026-12-26): the filter on r2(v) out -> "tips (AED 0.00)", fails. */
 check('within AED 1 either way is agreement, not tips',
   /matches .* to within AED 1/.test(wholeWeekWhy({ net: 700, cash: 70, kept: 630, residual: -0.4, tips: 3 })));
 /* Cash above net, the way Uber actually files it (review of SIB2): the debt

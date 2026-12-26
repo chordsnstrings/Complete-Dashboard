@@ -25,7 +25,7 @@ export const STATES = [
   { id: 'trip', label: 'Passenger on board', what: 'the seat sensor reads a passenger' },
   { id: 'moving', label: 'Moving', what: `above ${MOVING_KMH} km/h, no passenger read` },
   { id: 'standing', label: 'Standing', what: `${MOVING_KMH} km/h or less, no passenger read` },
-  { id: 'stale', label: 'Stale position', what: `the tracker last reported ${FRESH_MIN} minutes to 24 hours ago` },
+  { id: 'stale', label: 'Tracker late', what: `the tracker last reported ${FRESH_MIN} minutes to 24 hours ago` },
   { id: 'silent', label: 'Tracker silent over 24 h', what: 'the tracker has reported nothing for a day or more' },
   { id: 'none', label: 'No tracker', what: 'only Uber reports this car, and Uber sends no position' },
 ];
@@ -94,6 +94,12 @@ export function noPlaceWhy(c) {
   return c.noLock ? 'The tracker has no satellite lock' : 'The tracker sent no position';
 }
 
+/** The PLACE is old, whatever the tracker last said. The state above is the age of
+    the tracker's report; a car whose tracker answers without a satellite lock
+    keeps its last place, and the map drew one 90 minutes old as a current mark
+    under a key that says hollow is old (2026-12-26). */
+export const oldPlace = (c) => !!c.position && (c.position.age != null ? c.position.age >= FRESH_MIN : !c.fresh);
+
 /** Every count the page prints, from one pass. `cars` is the base of each. */
 export function countsOf(cars) {
   const n = (f) => cars.filter(f).length;
@@ -103,6 +109,7 @@ export function countsOf(cars) {
   const k = {
     cars: cars.length, tracked: withTracker.length, noTracker: cars.length - withTracker.length,
     reporting: n((c) => c.fresh), stale: n((c) => c.state === 'stale'), silent: n((c) => c.state === 'silent'),
+    oldPlace: n(oldPlace), dayOldPlace: n((c) => oldPlace(c) && c.position.age >= DAY_MIN),
     behind: n((c) => c.state === 'stale' || c.state === 'silent'),
     moving: n((c) => c.moving), passenger: n((c) => c.state === 'trip'), seats: seats.length,
     onMap: n((c) => c.position), noLock: n((c) => c.noLock), noPlace: n((c) => !c.position),

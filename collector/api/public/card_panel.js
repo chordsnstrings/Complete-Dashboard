@@ -16,7 +16,7 @@
    driver holds: that is phase 3 (FIX-STATUS CARD-3), after the operator has
    seen a before-and-after per driver. A negative amount is a chargeback and
    is labelled as one; the operator: the fare "usually comes back". */
-import { el, esc, note, tableFrom, kpiRow, dtStr, dateStr, countOf, fmt, entity } from './ui.js';
+import { el, esc, note, tableFrom, kpiRow, dtStr, dateStr, dayStr, countOf, fmt, entity } from './ui.js';
 import { api } from './data.js';
 import { aed } from './deposit_core.js';
 import { post } from './access.js';
@@ -96,8 +96,8 @@ export async function cardMachineDriver(host, prof) {
       { label: 'Terminal', key: 'terminal_id' },
       { label: 'Payments', key: 'payments', num: true },
       { label: 'Amount', key: 'net', num: true, render: (r) => money(r.net) },
-      { label: 'First day', key: 'first_day' },
-      { label: 'Last day', key: 'last_day' },
+      { label: 'First day', key: 'first_day', render: (r) => esc(dayStr(r.first_day)) },
+      { label: 'Last day', key: 'last_day', render: (r) => esc(dayStr(r.last_day)) },
     ], { cards: true, cardLead: 'terminal_id' }));
   }
   if ((c.payments || []).length) {
@@ -106,7 +106,7 @@ export async function cardMachineDriver(host, prof) {
     if ((c.days || []).some((d) => d.status)) {
       host.append(el('h4', 'subhead', 'By day — against the fares collected'));
       host.append(tableFrom(c.days, [
-        { label: 'Day', key: 'day' },
+        { label: 'Day', key: 'day', render: (r) => esc(dayStr(r.day)) },
         { label: 'Card', key: 'net', num: true, render: (r) => money(r.net) },
         { label: 'Fares collected', key: 'cash', num: true, render: cashCell },
         { label: 'Check', key: 'status', render: statusCell },
@@ -123,7 +123,7 @@ export async function cardMachineDriver(host, prof) {
     }
     host.append(el('h4', 'subhead', 'Payments'));
     host.append(tableFrom(c.payments, [
-      { label: 'Day', key: 'day' },
+      { label: 'Day', key: 'day', render: (r) => esc(dayStr(r.day)) },
       { label: 'Terminal', key: 'terminal_id' },
       { label: 'Amount', key: 'amount', num: true, render: amountCell },
     ], { cards: true, cardLead: 'day' }));
