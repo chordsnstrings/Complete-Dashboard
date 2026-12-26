@@ -6,6 +6,7 @@ import { pool } from './db.js';
 import { log } from './log.js';
 import { dubaiIso } from './util.js';
 import { leftBy } from './car_left.js';
+import { leftPlates } from './car_file.js';
 import { isoDay } from './sources/ledger.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
 import { aedText } from './util.js';
@@ -318,7 +319,11 @@ export const STALE_SQL = `WITH RECURSIVE ${TELEMETRY_PLATES}
    dormantVehicles() the first, staleTelemetry() the second. */
 const SILENT_DAYS = 30;
 async function silentCars() {
-  const rows = await q(DORMANT_SQL);
+  /* A car that was sold has no signal and no booking because it is not ours: a
+     month after its sale it was "is this still our car?", and nobody is to look
+     for it (the review, 2026-12-27). */
+  const left = await leftPlates(q, dubaiIso());
+  const rows = (await q(DORMANT_SQL)).filter((r) => !left.has(r.plate));
   if (!rows.length) return [];
   const booked = new Map((await q(
     `SELECT plate, count(*)::int AS n FROM trip_norm
@@ -783,8 +788,9 @@ async function staleTelemetry() {
      now read through telemetry_plate_polled_idx (sql/schema_v131.sql), one probe
      per plate off TELEMETRY_PLATES. DESC puts a NULL polled_at first, as the
      DISTINCT ON did. */
-  const rows = await q(
-    STALE_SQL);
+  const left = await leftPlates(q, dubaiIso());
+  const rows = (await q(
+    STALE_SQL)).filter((r) => !left.has(r.plate));
   const stale = [];
   for (const r of rows) {
     const ageH = (Date.now() - new Date(r.captured_at)) / 36e5;
@@ -1056,6 +1062,8 @@ async function vehicleDocuments() {
      LEFT JOIN vehicle_profile p ON p.platform=d.platform AND p.vehicle_ext_id=d.vehicle_ext_id
      LEFT JOIN vehicle_current_driver cd ON cd.plate = d.plate
      WHERE d.expires_at IS NOT NULL AND d.expires_at < now() + interval '45 days'
+       /* The paper of a car that left us is nobody's to renew. */
+       AND NOT ${leftBy('d.plate', `(now() AT TIME ZONE 'Asia/Dubai')::date`)}
      ORDER BY d.expires_at ASC LIMIT 200`);
   for (const r of rows) {
     const days = Math.round((new Date(r.expires_at) - Date.now()) / 864e5);
