@@ -143,7 +143,7 @@ export const bankRows = (q, { month, last }) => q(`SELECT a.id::int AS id, a.nam
    after its month closed is in the month that counts it, so the list of a
    closed month never changes. */
 export async function vatRows(q, { month, last, hotels, garage }) {
-  const bills = await q(`SELECT c.label AS name, count(*) FILTER (WHERE e.reverses_id IS NULL)::int AS bills, coalesce(sum(e.net) FILTER (WHERE e.vat IS NOT NULL), 0)::float AS net, coalesce(sum(e.vat), 0)::float AS vat, sum(e.gross)::float AS gross,
+  const bills = await q(`SELECT c.label AS name, count(*) FILTER (WHERE e.reverses_id IS NULL)::int AS bills, sum(e.net) FILTER (WHERE e.vat IS NOT NULL)::float AS net, sum(e.vat)::float AS vat, sum(e.gross)::float AS gross,
         coalesce(sum(e.gross) FILTER (WHERE e.vat IS NULL), 0)::float AS not_said, coalesce(sum(e.vat) FILTER (WHERE nullif(btrim(s.trn), '') IS NULL), 0)::float AS no_trn
       FROM cost_entry e JOIN cost_category c ON c.code = e.category LEFT JOIN supplier s ON s.id = e.supplier_id
      WHERE CASE WHEN e.late_for IS NULL THEN e.bill_date ELSE e.book_from END BETWEEN $1::date AND $2::date AND ${COUNTED('e')} AND c.line <> 'driver_pay' GROUP BY c.label, c.sort ORDER BY c.sort`, [month, last]);
@@ -156,7 +156,10 @@ export function vatFrom(bills, { hotels, garage }) {
   if (inv.length) list.push({ side: 'charged', name: 'Hotel invoices of the month', bills: inv.length, net: sumOf(inv, (i) => i.net), vat: sumOf(inv, (i) => i.vat), gross: sumOf(inv, (i) => i.gross), not_said: 0, no_trn: 0 });
   if (back.length) list.push({ side: 'charged', name: 'Credit notes of the month', bills: back.length, net: -sumOf(back, (i) => i.credit_net), vat: -sumOf(back, (i) => i.credit_vat), gross: -sumOf(back, (i) => i.credit), not_said: 0, no_trn: 0 });
   const of = (side, k) => sumOf(list.filter((l) => l.side === side), (l) => l[k]);
-  return { rows: list, paid: of('paid', 'vat'), charged: of('charged', 'vat'), not_said: of('paid', 'not_said'), no_trn: of('paid', 'no_trn') };
+  /* A bill entered as one total has no VAT said: a list of only such bills has
+     no VAT to show, and AED 0.00 would say that they carried none. */
+  const paid = list.filter((l) => l.side === 'paid');
+  return { rows: list, paid: known(paid, 'vat') ? of('paid', 'vat') : null, paid_why: known(paid, 'vat') ? null : paid.length ? 'Not known: no bill of the month says how much of it is VAT' : 'No bill is dated in the month', charged: of('charged', 'vat'), not_said: of('paid', 'not_said'), no_trn: of('paid', 'no_trn') };
 }
 /* A function, because hotel_invoices.js and this file read each other: loaded
    from that side first, NOT_COVERED has no value yet when this line runs, and
@@ -232,7 +235,7 @@ export function assemblePack(d, { costs, garage, hotels, cars, bank, sales, vat,
   sheet('cars', 'Cars', 'Value lost in the month', known(cars.rows, 'lost') ? sumOf(cars.rows, (r) => r.lost) : null, said.cars, { rows: cars.rows.length, absent: (cars.rows.length || cars.missing.length) && !known(cars.rows, 'lost') ? 'Not known: no car of ours has a price and a rule yet' : null, page: 'Profit per car', href: 'profit-car', ask: span, note: cars.missing.length ? cars.missing.map((m) => `${m.count} of ${some(m.of, 'car')}: ${m.text}`).join('; ') : '' });
   if (sales.length) sheet('sold', 'Cars sold', 'Gain or loss', known(sales, 'gain') ? sumOf(sales, (s) => s.gain) : null, said.sold, { rows: sales.length, absent: known(sales, 'gain') ? null : 'Not known: the last column says why', page: 'Cars sold', href: 'cars-sold', ask: span, note: 'Before the bills it took to sell them, which are on the Costs sheet.' });
   sheet('bank', 'Bank', 'Lines with no match', null, null, { rows: bank.length, page: 'Bank match', href: 'bank-match', param: d.month, count: bank.reduce((a, b) => a + b.lines - b.matched, 0), of: bank.reduce((a, b) => a + b.lines, 0), absent: bank.length ? null : 'No bank account is on the list for this month' });
-  sheet('vat', 'VAT', 'VAT on bills of the month', vat.paid, null, { rows: vat.rows.length, only: 'tax', page: null, href: null, note: `VAT on hotel invoices less credit notes: AED ${f2(vat.charged)}.${vat.not_said ? ` Bills of AED ${f2(vat.not_said)} do not say how much of it is VAT.` : ''}` });
+  sheet('vat', 'VAT', 'VAT on bills of the month', vat.paid, null, { rows: vat.rows.length, absent: vat.paid_why, only: 'tax', page: null, href: null, note: `VAT on hotel invoices less credit notes: AED ${f2(vat.charged)}.${vat.not_said ? ` Bills of AED ${f2(vat.not_said)} do not say how much of it is VAT.` : ''}` });
   sheet('checks', 'Checks and what is missing', 'Not met', null, null, { rows: d.checks.length + (d.closed ? 0 : d.items.length), page: 'Month close', href: 'month-close', ask: month, count: d.checks.filter((c) => c.state !== 'done').length, of: d.checks.length });
   const pack = { month: d.month, month_name: d.month_name, last: d.last, closed: d.closed, costs, garage, payees: d.payees, hotels, cars, sales, bank, vat, tie, sheets, driver_pay: line('driver_pay') };
   pack.open = openPoints({ ...d, items: d.items.length, hotels, sheets, late: d.late });

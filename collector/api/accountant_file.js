@@ -46,8 +46,10 @@ const BOLD = (v) => [v, 'bold'];
 /* Every table ends with its total, so nobody has to add a column up to compare
    it with a page. A cell that is not added up says nothing. */
 const totals = (sheet, cells) => sheet.push(cells.map((c) => (c == null ? ['', 'text'] : typeof c === 'number' ? [c, 'money'] : BOLD(c))));
-/* A column in which nothing is known adds up to nothing, and not to AED 0.00. */
-const sum = (l, f) => (l.length && l.every((r) => f(r) == null) ? null : l.reduce((a, r) => a + Math.round((Number(f(r)) || 0) * 100), 0) / 100);
+const NOTHING = [['Nothing is recorded for the month.', 'text']];
+/* A column in which nothing is known adds up to nothing, and not to AED 0.00. So
+   does a sheet with no row on it, which says so instead of a line of noughts. */
+const sum = (l, f) => (l.every((r) => f(r) == null) ? null : l.reduce((a, r) => a + Math.round((Number(f(r)) || 0) * 100), 0) / 100);
 
 export async function accountantFile(q, d) {
   const names = (await q(`SELECT DISTINCT full_name AS n FROM driver WHERE full_name IS NOT NULL UNION SELECT DISTINCT driver_name FROM driver_payout_day WHERE driver_name IS NOT NULL`)).map((r) => r.n);
@@ -100,20 +102,20 @@ export async function accountantFile(q, d) {
   const s3 = wb.sheet('Garage work', { widths: [30, 18, 12, 12, 16, 14, 12, 14, 18, 16] });
   s3.header(['Garage', 'Invoice', 'Date', 'Car', 'Who pays', 'Before VAT', 'VAT', 'With VAT', 'The company\u2019s part', 'Printed on the invoice'], ['text', 'text', 'text', 'text', 'text', 'money', 'money', 'money', 'money', 'money']);
   for (const r of pack.garage) s3.row([r.garage || 'Not decided', r.number || 'No invoice yet', r.day || '', r.plate, { company: 'The company', insurer: 'The insurer', driver: 'The driver', warranty: 'A warranty' }[r.who] || r.who, r.net, r.vat, r.gross, r.here, r.printed]);
-  totals(s3, ['Total', null, null, null, null, sum(pack.garage, (r) => r.net), sum(pack.garage, (r) => r.vat), sum(pack.garage, (r) => r.gross), sum(pack.garage, (r) => r.here)]);
+  if (!pack.garage.length) s3.push(NOTHING); else totals(s3, ['Total', null, null, null, null, sum(pack.garage, (r) => r.net), sum(pack.garage, (r) => r.vat), sum(pack.garage, (r) => r.gross), sum(pack.garage, (r) => r.here)]);
 
   const s4 = wb.sheet('Suppliers', { widths: [34, 22, 18, 14, 14, 14, 14, 14, 14] });
   s4.push([[`What the company owed each supplier at the end of ${d.last}: bills less payments`, 'title']]).blank();
   s4.header(['Supplier', 'Kind', 'TRN', 'Billed', 'Paid', 'Left on bills', 'Paid ahead', 'Owed', 'Late'], ['text', 'text', 'text', 'money', 'money', 'money', 'money', 'money', 'money']);
   for (const p of d.payees) s4.row([p.name, p.kind_label, p.trn || '', p.billed, p.paid, p.left, p.ahead, p.balance, p.late]);
-  totals(s4, ['Total', null, null, ...['billed', 'paid', 'left', 'ahead', 'balance', 'late'].map((k) => sum(d.payees, (p) => p[k]))]);
+  if (!d.payees.length) s4.push(NOTHING); else totals(s4, ['Total', null, null, ...['billed', 'paid', 'left', 'ahead', 'balance', 'late'].map((k) => sum(d.payees, (p) => p[k]))]);
 
   const H = pack.hotels; const s5 = wb.sheet('Hotels', { widths: [44, 16, 16, 16, 16, 18, 26] });
   s5.push([[`What each hotel and company owed at the end of ${d.last}: rides billed less payments`, 'title']]).blank();
   s5.header(['Who owes it', 'Rides not paid', 'Billed', 'Received', 'Owed', 'Oldest ride not paid', 'Rides with no price'], ['text', 'int', 'money', 'money', 'money', 'text', 'int']);
   for (const r of H.rows) s5.row([clean(r.name), r.bookings, r.billed, r.received, r.owed, r.oldest_on || '', r.no_price]);
   if (H.owed == null) s5.push([BOLD('Total'), ['', 'text'], ['', 'text'], ['', 'text'], [`Not measured: ${H.owed_why}`, 'wrap']]);
-  else totals(s5, ['Total', null, sum(H.rows, (r) => r.billed), sum(H.rows, (r) => r.received), sum(H.rows, (r) => r.owed)]);
+  else if (!H.rows.length) s5.push(NOTHING); else totals(s5, ['Total', null, sum(H.rows, (r) => r.billed), sum(H.rows, (r) => r.received), sum(H.rows, (r) => r.owed)]);
   s5.blank().push([BOLD('Where the hotels\u2019 part stands'), BOLD('Rides'), BOLD('AED')]);
   for (const [k, l] of [['invoiced', 'On a numbered invoice'], ['draft', 'On a draft'], ['none', 'On no invoice']]) s5.push([[l, 'text'], [H.split[k].bookings, 'int'], [H.split[k].amount, 'money']]);
 
@@ -121,14 +123,14 @@ export async function accountantFile(q, d) {
   s6.push([[`Invoices dated in ${m}, and older ones that are still open or were cancelled in it`, 'title']]).blank();
   s6.header(['Number', 'Date', 'Fleet', 'Hotel', 'For month', 'Rides', 'Before VAT', 'VAT %', 'VAT', 'With VAT', 'Credit note', 'On', 'Taken back', 'Paid', 'Not paid', 'State'], ['text', 'text', 'text', 'text', 'text', 'int', 'money', 'text', 'money', 'money', 'text', 'text', 'money', 'money', 'money', 'text']);
   for (const i of H.invoices) s6.row([i.no, i.day, i.fleet_name, clean(i.account), i.month.slice(0, 7), i.bookings, i.net, String(i.vat_pct ?? ''), i.vat, i.gross, i.credit_no || '', i.credited_on || '', i.credit || null, i.settled, i.left, i.state]);
-  const own = H.invoices.filter((i) => i.of_month); totals(s6, [`Dated in ${m}`, null, null, null, null, null, sum(own, (i) => i.net), null, sum(own, (i) => i.vat), sum(own, (i) => i.gross)]);
-  totals(s6, ['All of them', null, null, null, null, null, null, null, null, null, null, null, sum(H.invoices, (i) => i.credit), sum(H.invoices, (i) => i.settled), sum(H.invoices, (i) => i.left)]);
+  const own = H.invoices.filter((i) => i.of_month); const mine = (f) => sum(own, f) ?? 0; if (!H.invoices.length) s6.push(NOTHING); else totals(s6, [`Dated in ${m}`, null, null, null, null, null, mine((i) => i.net), null, mine((i) => i.vat), mine((i) => i.gross)]);
+  if (H.invoices.length) totals(s6, ['All of them', null, null, null, null, null, null, null, null, null, null, null, sum(H.invoices, (i) => i.credit), sum(H.invoices, (i) => i.settled), sum(H.invoices, (i) => i.left)]);
 
   const s7 = wb.sheet('Cars', { widths: [12, 12, 16, 12, 12, 14, 16, 16, 16, 16, 16, 16, 16, 70] });
   s7.push([[`Each car: what it lost in value in ${m}, and its lease and loan`, 'title']]).push([['A lease payment is a cost, and it is on the Costs sheet when it is recorded. A loan payment pays back the loan: it is not a cost, and it is on no line of the statement.', 'wrap']]).blank();
   s7.header(['Car', 'Fleet', 'How it is held', 'Since', 'Left us on', 'Price', `Value lost in ${m}`, 'Lost so far', `Worth on ${d.last}`, 'Lease payments due', 'Lease still to come', 'Loan payments due', 'Loan still to come', 'What is not known'], ['text', 'text', 'text', 'text', 'text', 'money', 'money', 'money', 'money', 'money', 'money', 'money', 'money', 'wrap']);
   const C = pack.cars.rows; for (const c of C) s7.row([c.plate, nameOf(c.fleet_id), c.held || 'Nobody has said', c.from || '', c.left_on || '', c.price, c.lost, c.so_far, c.worth, c.lease_due, c.lease_left, c.loan_due, c.loan_left, [...c.missing, c.none].filter(Boolean).join('; ')]);
-  totals(s7, ['Total', null, null, null, null, null, ...['lost', 'so_far', 'worth', 'lease_due', 'lease_left', 'loan_due', 'loan_left'].map((k) => sum(C, (c) => c[k]))]);
+  if (!C.length) s7.push(NOTHING); else totals(s7, ['Total', null, null, null, null, null, ...['lost', 'so_far', 'worth', 'lease_due', 'lease_left', 'loan_due', 'loan_left'].map((k) => sum(C, (c) => c[k]))]);
 
   if (pack.sales.length) {
     const s8 = wb.sheet('Cars sold', { widths: [12, 12, 14, 16, 22, 18, 80] });
@@ -143,9 +145,9 @@ export async function accountantFile(q, d) {
   if (!pack.bank.length) s9.push([['No bank account is on the list for this month, so no bank line was read.', 'wrap']]);
   else {
     s9.header(['Account', 'Loaded from', 'to', 'Lines', 'Matched', 'With no match', 'Money in', 'Money out', 'Amount with no match'], ['text', 'text', 'text', 'int', 'int', 'int', 'money', 'money', 'money']);
-    for (const b of pack.bank) s9.row([clean(b.name), b.covers_from || 'No statement loaded', b.covers_to || '', b.lines, b.matched, b.lines - b.matched, b.money_in, b.money_out, b.open]);
+    for (const b of pack.bank) s9.row([clean(b.name), b.covers_from || 'No statement loaded', b.covers_to || '', b.lines, b.matched, b.lines - b.matched, ...(b.covers_from ? [b.money_in, b.money_out, b.open] : [null, null, null])]);
     const n = (f) => [pack.bank.reduce((a, b) => a + f(b), 0), 'int'];
-    s9.push([BOLD('Total'), ['', 'text'], ['', 'text'], n((b) => b.lines), n((b) => b.matched), n((b) => b.lines - b.matched), [sum(pack.bank, (b) => b.money_in), 'money'], [sum(pack.bank, (b) => b.money_out), 'money'], [sum(pack.bank, (b) => b.open), 'money']]);
+    s9.push([BOLD('Total'), ['', 'text'], ['', 'text'], n((b) => b.lines), n((b) => b.matched), n((b) => b.lines - b.matched), ...['money_in', 'money_out', 'open'].map((k) => { const v = sum(pack.bank, (b) => (b.covers_from ? b[k] : null)); return v == null ? ['', 'text'] : [v, 'money']; })]);
   }
 
   if (who === 'tax') {
@@ -153,7 +155,7 @@ export async function accountantFile(q, d) {
     sv.push([[`VAT on what is dated in ${m}`, 'title']]).blank().header(['What', 'How many', 'Before VAT', 'VAT', 'With VAT', 'Bills with VAT not said', 'VAT, supplier has no tax number'], ['text', 'int', 'money', 'money', 'money', 'money', 'money']);
     for (const [side, label, total] of [['paid', 'VAT on bills the company received', V.paid], ['charged', 'VAT on invoices the company made', V.charged]]) {
       const l = V.rows.filter((r) => r.side === side); sv.push([BOLD(label)]);
-      if (!l.length) sv.push([['None is dated in this month.', 'text']]);
+      if (!l.length) { sv.push([['None is dated in this month.', 'text']]).blank(); continue; }
       for (const r of l) sv.row([r.name, r.bills, r.net, r.vat, r.gross, r.not_said || null, r.no_trn || null]);
       totals(sv, ['Total', null, sum(l, (r) => r.net), total, sum(l, (r) => r.gross), sum(l, (r) => r.not_said), sum(l, (r) => r.no_trn)]); sv.blank();
     }

@@ -18,6 +18,9 @@
      monthly_pack.js, `!used.has(r.id)` → false     → a typed Salik total that a statement replaced
      monthly_pack.js, read('Card machine fees')     → the fees the bank kept
      monthly_pack.js, late_for in vatRows           → the VAT of a closed month
+     monthly_pack.js, the VAT nobody said as 0      → a nought where it is not known
+     accountant_file.js, NOTHING for an empty sheet → a line of noughts
+     accountant_file.js, a bank with no statement   → noughts for money in and out
      month_close.js, `hotels` not kept at the close → the hotels of a closed month
      month_close.js, 'car_sales' out of the check   → a month closed over a sale that waits */
 import { company, counter, today, plus, first, M, E, at, close, why } from './company_money_world.mjs';
@@ -123,9 +126,12 @@ console.log('\n3. the tax adviser\u2019s');
   const V = f.rows('VAT'); const find = (n) => V.find((r) => r[0] === n); const tot = V.filter((r) => r[0] === 'Total');
   /* By hand: A-1 10, A-2 60 (the whole year's, once), the lease 119.05, S-1 25; A-3 and its undoing are nought. The garage's own 60. */
   check('the VAT of each bill dated in the month is in it once, a year\u2019s bill whole', close(tot[0][3], 10 + 60 + 119.05 + 25 + 60), [tot[0], V]); check('a bill that waits is not in it, and an undone one comes to nothing', close(find('Software')[3], 10), find('Software'));
+  check('a kind of cost with no VAT said has no VAT, and not a nought', V.filter((r) => r[1] && r[5] && r[5] === r[4]).length > 0 && V.filter((r) => r[1] && r[5] && r[5] === r[4]).every((r) => r[3] == null && r[2] == null), V);
   check('what has no VAT said is named', close(tot[0][5], 20), tot[0]); check('\u2026and the VAT on bills of a supplier with no tax number', close(tot[0][6], 10 + 119.05 + 25 + 60), tot[0]);
   const hb = await get('/api/hotel-invoices'); const mine = hb.invoices.filter((i) => i.no && i.invoice_day <= E); const vat = r2(mine.reduce((a, i) => a + i.vat, 0) - mine.filter((i) => i.credited).reduce((a, i) => a + i.credit_vat, 0)); check('the VAT on hotel invoices, less the credit note, is the invoices\u2019 own', close(tot[1][3], vat) && vat > 0, [tot[1], vat]);
   const t = JSON.stringify(V); check('it says that it is no return and that the electronic invoicing rule is not covered', /not a VAT return/.test(t) && /electronic invoicing rule of 2027 is not covered/.test(t) && /Corporate tax/.test(t));
+  /* The month before: no bill, no garage work, no statement of the bank. */
+  const P0 = first(plus(M, -1)); const e = await download('tax', P0); const none = (n, r = e.rows(n)) => r.some((x) => /^Nothing is recorded for the month|^None is dated/.test(x[0])) && !r.some((x) => x.slice(1).some((v) => v === 0)); check('a sheet with nothing on it says so, and has no line of noughts', ['Garage work', 'Hotel invoices', 'VAT'].every((n) => none(n)), ['Garage work', 'Hotel invoices', 'VAT'].map((n) => e.rows(n)));
   check('no third reader', (await download('bank')).status === 400);
 }
 
@@ -158,5 +164,7 @@ console.log('\n5. a total that a better answer replaced is not counted, and says
   await q(`INSERT INTO ni_report (merchant_no, fleet_id, day_from, day_to, txns, gross, fees, vat, status) VALUES ('900000001', 'ecosine', $1, $2, 2, 300, 6, 0.3, 'ok')`, [M, E]); const [rep] = await q('SELECT max(id) AS id FROM ni_report');
   await q(`INSERT INTO ni_card_txn (merchant_no, bank_ref, report_id, report_day, txn_day, terminal_id, txn_type, amount, msf, vat) VALUES ('900000001', 'R1', $1, $2, $2, '1', 'SALE', 100, 2, 0.1), ('900000001', 'R2', $1, $2, $2, '1', 'SALE', 200, 4, 0.2)`, [rep.id, M]);
   const fees = await same(await download(), 'the bank\u2019s fees: '); check('the card machine\u2019s fees are one row, read by the app', fees.C.list.some((r) => fees.C.of(r, 'Type') === 'Card machine fees' && close(fees.C.of(r, `In ${name}`), 6.3) && /Read by the app/.test(fees.C.of(r, 'State'))), fees.C.list.map((r) => [fees.C.of(r, 'Type'), fees.C.of(r, `In ${name}`)]));
+  await ok(save('bank/account', { name: 'Second account', bank: 'Sample Bank', number: 'AE00 0000 0000 0000 0005 678', starts_on: M }), 'a second bank account'); const B = (await download()).table('Bank', 'Account'); const dry = B.list.find((r) => r[0] === 'Second account');
+  check('a bank account with no statement loaded has no money in or out, and not noughts', B.of(dry, 'Loaded from') === 'No statement loaded' && B.of(dry, 'Money in') == null && B.of(dry, 'Money out') == null && close(B.says('Money in'), 525.5), dry);
 }
 w.stop(); done();
