@@ -32,6 +32,7 @@
 import { el, esc, note, pill, tableFrom, foldRows, sourceLabel } from './ui.js';
 import { api, href } from './data.js';
 import { dubaiDay } from './tz.js';
+import { OPS } from './terms.js';
 
 const MAX_PLATES = 10;
 const MAX_NIGHTS = 31;
@@ -51,8 +52,8 @@ const dm = (d) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
 const wdm = (d) => `${WD[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${dm(d)}`;
 const keep = (node) => { node.dataset.fx = 'keep'; return node; };
 const trackerWord = (s) => (s === 'fms' ? 'FMS' : s === 'cabman' ? 'CABMAN' : s ? sourceLabel(s) : '—');
-export const UNNAMED = 'unnamed ground';
-export const BASIS_WORD = { fixes: 'seen', inferred: 'inferred', 'fixes and inferred': 'seen and inferred' };
+export const UNNAMED = OPS.UNNAMED_AREA;
+export const BASIS_WORD = { fixes: 'seen', inferred: 'estimated', 'fixes and inferred': 'seen and estimated' };
 export const STATUS_WORD = { parked: 'parked', moving: 'on the move', unknown: 'not known', silent: 'no reading',
   no_tracker: 'no tracker' };
 
@@ -92,9 +93,9 @@ export function nightLine(r, { car = false, running = false } = {}) {
   if (r.status === 'parked') {
     const span = spanWords(r);
     const b = basisNote(r);
-    const tag = r.basis === 'inferred' ? ' (inferred)' : r.basis === 'fixes and inferred' ? ' (partly inferred)' : '';
+    const tag = r.basis === 'inferred' ? ' (estimated)' : r.basis === 'fixes and inferred' ? ' (partly estimated)' : '';
     return { off: false,
-      text: `Parked overnight${tag} ${r.area ? `at ${r.area}` : `on ${UNNAMED}`}${span ? ` (${span})` : ''}${carWord}`
+      text: `Parked overnight${tag} ${r.area ? `at ${r.area}` : 'in an unnamed area'}${span ? ` (${span})` : ''}${carWord}`
         + (b ? ` — ${b}` : '') + (r.area ? '' : ` — ${r.reason}`) + (running ? ' — so far: the night is still running' : '') };
   }
   return { off: true, text: `Overnight${carWord}: ${STATUS_WORD[r.status] || r.status} — ${r.reason}`
@@ -155,13 +156,13 @@ function drawNight(out, body) {
   areas.innerHTML = parked.length
     ? `<b>Where the fleet slept:</b> ${shown.map((a) => `<span class="num">${a.n}</span> ${esc(a.area)}`).join(', ')}`
       + (rest ? `, <span class="num">${rest}</span> in ${named.length - 8} more ${named.length - 8 === 1 ? 'area' : 'areas'}` : '')
-      + (unnamed ? `${shown.length ? ', and ' : ''}<span class="num">${unnamed.n}</span> on ${UNNAMED} <span class="ent-off">(${esc('ground the fleet has never driven near has no name')})</span>` : '')
+      + (unnamed ? `${shown.length ? ', and ' : ''}<span class="num">${unnamed.n}</span> in an unnamed area <span class="ent-off">(${esc('no trip of the fleet has ever named the place')})</span>` : '')
     : '<b>Where the fleet slept:</b> <span class="ent-off">no car stood in one place for most of this night’s window</span>';
   out.append(areas);
   const c = n.counts || {};
   const chips = [
     ['parked', 'Parked, seen', c.parked, 'the tracker watched it stand there for most of its window minutes'],
-    ['inferred', 'Parked, inferred', c.inferred, body.rules?.inferred || 'parked with the tracker quiet'],
+    ['inferred', 'Parked, estimated from the readings before and after', c.inferred, body.rules?.inferred || 'parked with the tracker quiet'],
     ['unknown', 'Not known', c.unknown, body.rules?.unknown || ''],
     ['noread', 'No reading', (c.silent || 0) + (c.no_tracker || 0), body.rules?.silent || ''],
     ['moving', 'On the move', c.moving, body.rules?.moving || ''],
@@ -263,13 +264,13 @@ async function readCarNights(plates, nights) {
    already holds its `.sh-n` line (driver.js draws it, so every row is the
    same height from the first paint); this fills it in. */
 /* A word a row, the sentence on hover (the UI audit, driver-activity 4: the
-   same forty words under every row of the ribbon). "inferred" stays in the
+   same forty words under every row of the ribbon). "estimated" stays in the
    visible word: that is the one part of it a reader must never miss. */
 const NIGHT_SHORT = { moving: 'Moving', unknown: 'Not known', silent: 'No tracker reading', no_tracker: 'No tracker' };
 export function nightShort(r, { car = false } = {}) {
   const c = car ? `${r.plate}: ` : '';
   if (r.status === 'parked') {
-    return `${c}Parked, ${r.area || 'unnamed area'}${r.basis === 'inferred' ? ' (inferred)' : r.basis === 'fixes and inferred' ? ' (partly inferred)' : ''}`;
+    return `${c}Parked, ${r.area || UNNAMED.toLowerCase()}${r.basis === 'inferred' ? ' (estimated)' : r.basis === 'fixes and inferred' ? ' (partly estimated)' : ''}`;
   }
   return c + (NIGHT_SHORT[r.status] || 'Not known');
 }

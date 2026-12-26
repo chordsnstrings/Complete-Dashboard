@@ -6999,7 +6999,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
       ? `${mode.n} of ${mode.with_date} licence dates are the identical value `
         + `${mode.licence_expires}, which is what this source writes when the field `
         + 'was never filled in. They are a data-quality problem, not expired licences, and are counted '
-        + 'separately below rather than as people who must stand down.'
+        + 'separately below rather than as people who must not work.'
       : null,
   });
 }));

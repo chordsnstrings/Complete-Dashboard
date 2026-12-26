@@ -111,7 +111,7 @@ const wk = (week_start, week_end, x) => ({ week_start, week_end, whole: true, da
 const mixed = { from: '2026-11-30', to: '2026-12-17', person_id: 403, bolt: null, hotel: null, cash_trips: [],
   uber: { weeks: [
     wk('2026-11-30', '2026-12-06', { gross: 2000, fees: 500, net: 1500, cash: 100, paid: 0, paid_basis: 'weekly', owed_after_cash: 1400, residual: -1400,
-      why: 'Uber reported this week\u2019s pay as one 7-day figure, not day by day; the payout carries tips (0), Salik (0) and Uber\u2019s own adjustments, which the statement\u2019s net leaves out' }),
+      why: 'Uber reported this week\u2019s pay as one 7-day figure, not day by day; the payout also carries Uber\u2019s own adjustments, which the statement\u2019s net leaves out' }),
     wk('2026-12-07', '2026-12-13', { gross: 1000, fees: 250, net: 750, cash: 50, owed_after_cash: 700,
       why: 'no payout for this week has arrived \u2014 neither a daily nor a 7-day report' }),
     wk('2026-12-14', '2026-12-20', { whole: false, days_in: 4, net: 87.44, cash: 10, itemised: false, owed_after_cash: 77.44,

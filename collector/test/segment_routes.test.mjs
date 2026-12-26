@@ -382,7 +382,7 @@ check('a telematics journey does not become a trip in the slot',
      says that the place has no name, and the numbers are one hover away. */
   check('an unnamed cell says so, with its coordinate in the title, rather than a blank or a guess',
     /never driven near enough to this spot to have a name/.test(page)
-    && /esc\(Number\(lat\)\.toFixed\(3\)\)\}, \$\{esc\(Number\(lng\)\.toFixed\(3\)\)\}">unnamed place/.test(page));
+    && /esc\(Number\(lat\)\.toFixed\(3\)\)\}, \$\{esc\(Number\(lng\)\.toFixed\(3\)\)\}">\$\{OPS\.UNNAMED_AREA\}/.test(page));
   check('a thin name is marked as thin, not printed like a certainty',
     (page.match(/const thin = place\.votes != null && place\.votes < 5;/g) || []).length === 1
     && /thin \? ' <span class="dim">\(few trips\)<\/span>' : ''/.test(page),

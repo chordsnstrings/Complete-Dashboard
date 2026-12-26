@@ -116,6 +116,8 @@ const SHELL_FILES = [
   /* ui.js imports ./pagemeta.js for the page contract's token (2026-11-12:
      the sign-in page asks it too, and that page loads no ui.js). */
   '/pagemeta.js',
+  /* m/screens.js: the unit of each measure on the driver card (2026-12-26). */
+  '/metric_unit.js',
   /* ui.js imports ./tokens.js (the colour contract, since the reskin's STEP 0),
      and m/screens.js imports ../deposit_core.js, ../today.js and
      ../onlinetime.js — three modules that were NEVER on this list, found by

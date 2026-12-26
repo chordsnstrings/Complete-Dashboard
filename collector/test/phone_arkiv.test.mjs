@@ -1511,7 +1511,7 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
     m.reach && m.reach.idx === 'none' && m.reach.rule === '1px' && JSON.stringify(m.reach.links) === '["tel","mailto"]',
     JSON.stringify(m.reach));
   check('…so 01 onwards are the sections that were there, in their order',
-    JSON.stringify(m.numbered) === JSON.stringify(['Bookings a day', 'Compared with the fleet', 'Harsh driving', 'Everything about them']),
+    JSON.stringify(m.numbered) === JSON.stringify(['Bookings a day', 'Compared with the fleet', 'Driving alerts', 'Everything about them']),
     JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
   /* His money leads since 2026-12-25, from the desktop driver page's own
@@ -1543,9 +1543,9 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
     by('Completion Rate').na && /no booking .*records (whether|how)/.test(by('Completion Rate').n)
       && !/\bwarn\b/.test(by('Completion Rate').cls), JSON.stringify(by('Completion Rate')));
   check('Per 100 km unmeasured prints the server’s reason, not the words "not measured"',
-    by('Per 100 km').na && by('Per 100 km').n === q2.alerts_per_100km_absent, JSON.stringify(by('Per 100 km')));
+    by('Driving alerts per 100 km').na && by('Driving alerts per 100 km').n === q2.alerts_per_100km_absent, JSON.stringify(by('Driving alerts per 100 km')));
   check('…and every one of them is marked absent, so nothing can highlight it',
-    ['Distance', 'Completion Rate', 'Per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
+    ['Distance', 'Completion Rate', 'Driving alerts per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
   await a.close();
   /* "(the old phone still prints "— km" …)", and below it the old phone's
      failed-read sentence and its harsh-driving bar (4.19), were checks on the
@@ -1565,8 +1565,8 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
       && /This driver’s figures could not be fetched/.test(lw.errs[0] || '') && !/no platform statement/.test(lw.deck),
     ol.join(' → '));
   check('…the standing and the harsh driving each say so under their own head, rather than vanishing',
-    ol.includes('sec:Compared with the fleet') && ol.includes('sec:Harsh driving') && lw.errs.length === 3
-      && /stands against the fleet could not be fetched/.test(lw.errs[1]) && /harsh-driving figures could not be fetched/.test(lw.errs[2]),
+    ol.includes('sec:Compared with the fleet') && ol.includes('sec:Driving alerts') && lw.errs.length === 3
+      && /stands against the fleet could not be fetched/.test(lw.errs[1]) && /driving alerts could not be fetched/.test(lw.errs[2]),
     JSON.stringify(lw.errs));
   check('…and the statement says the figures could not be fetched, not "— trips"',
     /The figures could not be fetched/.test(lw.head) && !/— (bookings|trips)/.test(lw.head), lw.head.slice(0, 120));
@@ -1581,6 +1581,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   const VS = '/api/vehicle/safety?period=month&plate=L45235&grain=auto';
   const VD = '/api/vehicle/drivers-detail?period=month&plate=L45235&grain=auto';
   const H = await import('../api/public/ui.js');
+  const { typeLabel } = await import('../api/public/safety_model.js');
   const k = ans(VK);
   const sf = ans(VS);
   const tilesOf = (page) => page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-stats .m-stat')].map((s) => ({
@@ -1593,7 +1594,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
     plate: getComputedStyle(document.querySelector('.m-lede b')).fontFamily,
     numbered: [...document.querySelectorAll('.m-deck > .m-card > h2, .m-deck > .m-sec')]
       .filter((h) => /counter\(arkiv-sec/.test(getComputedStyle(h, '::before').content)).map((h) => h.textContent),
-    bars: [...document.querySelectorAll('.m-deck .m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Harsh-driving events')?.textContent || '',
+    bars: [...document.querySelectorAll('.m-deck .m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Driving alerts')?.textContent || '',
   }));
   const t = await tilesOf(p.page);
   check('00 heads the statement, then the tiles; the footer closes',
@@ -1601,7 +1602,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   check('…the statement’s claim is the plate, set in the mono a registration is read in', /Plex Mono/.test(m.plate), m.plate);
   /* Charging joined them on 2026-12-14 (CCD): this car's days, before More. */
   check('…then the sections that were there, numbered in their order', JSON.stringify(m.numbered)
-    === JSON.stringify(['Who drove it', 'Charging', 'Bookings a day', 'Harsh-driving events', 'Everything about this car']), JSON.stringify(m.numbered));
+    === JSON.stringify(['Who drove it', 'Charging', 'Bookings a day', 'Driving alerts', 'Everything about this car']), JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
   /* The car's money leads, from the split of the Income Statement the desktop
      Cars page prints (/api/money/split/cars), since 2026-12-25. */
@@ -1611,7 +1612,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   const done = t.find((x) => x.l === 'Trips Completed') || {};
   check('…and Trips Completed names the bookings it is out of', done.n === f0(k.completed) && (done.s || '').startsWith(`of ${f0(k.trips)} bookings`), JSON.stringify(done));
   const ev = H.splitAlerts(sf.by_type);
-  const faultNames = sf.by_type.filter((r) => r.device === true).map((r) => r.alert_type);
+  const faultNames = sf.by_type.filter((r) => r.device === true).map((r) => typeLabel(r.alert_type));
   check(`the tracker’s own faults have no bar and no share of the driving; one line counts them (${f0(ev.deviceN)})`,
     /* REVERSION: draw safe.by_type again and the fault's name comes before the line. */
     faultNames.length > 0 && faultNames.every((a) => m.bars.indexOf(a) > m.bars.indexOf(`${f0(ev.deviceN)} tracker fault`))
@@ -1640,8 +1641,8 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   check('a figures read that failed says so in place of the tiles — no "—", no "— km"',
     !ol.includes('glance') && /This car’s figures could not be fetched/.test(lw.errs[0] || '') && !/— km/.test(lw.deck), ol.join(' → '));
   check('…the harsh-driving events and who drove it each say so under their own head, rather than vanishing',
-    ol.includes('card:Harsh-driving events') && ol.includes('sec:Who drove it') && lw.errs.length === 3
-      && /Who drove this car could not be fetched/.test(lw.errs[1]) && /harsh-driving events could not be fetched/.test(lw.errs[2]),
+    ol.includes('card:Driving alerts') && ol.includes('sec:Who drove it') && lw.errs.length === 3
+      && /Who drove this car could not be fetched/.test(lw.errs[1]) && /driving alerts could not be fetched/.test(lw.errs[2]),
     JSON.stringify(lw.errs));
   check('…every refused read was one of the three, and nothing threw',
     [...l.misses].every((x) => [VK, VS, VD].includes(x)) && !l.errors.length, [...l.misses].join(' '));

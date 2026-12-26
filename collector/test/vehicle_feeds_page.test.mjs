@@ -65,7 +65,7 @@ const tile = (k) => page.$eval(`[data-kpi="${k}"] .n`, (e) => e.textContent.trim
 const sub = (k) => page.$eval(`[data-kpi="${k}"] .s`, (e) => e.textContent.trim()).catch(() => '');
 check('four tiles, not seven', (await page.$$('#view .cband [data-kpi]')).length === 4, String((await page.$$('#view .cband [data-kpi]')).length));
 check('CABMAN: 2 sending, 2 not, 2 with no account', (await tile('seat-yes')) === '2' && /^2 not, 2 with no account$/.test(await sub('seat-yes')), await sub('seat-yes'));
-check('FMS: 2 sending, 4 not; its seat count 3 and 3', (await tile('fms-yes')) === '2' && /^4 not\. Seat count: 3, 3 not$/.test(await sub('fms-yes')), await sub('fms-yes'));
+check('FMS: 2 sending, 4 not; its seat count 3 and 3', (await tile('fms-yes')) === '2' && /^4 cars not sending\. Seat count: 3 cars sending, 3 not$/.test(await sub('fms-yes')), await sub('fms-yes'));
 check('active on Uber, out of the cars in service', (await tile('active')) === '6' && /^of 7 cars in service$/.test(await sub('active')), await sub('active'));
 check('receiving no data at all, whether CABMAN or FMS: 2', (await tile('none-no')) === '2', String(await tile('none-no')));
 const noneSub = await page.$eval('[data-kpi="none-no"] .s', (e) => e.textContent).catch(() => '');

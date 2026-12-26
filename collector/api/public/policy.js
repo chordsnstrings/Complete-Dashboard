@@ -91,7 +91,7 @@ export async function renderPolicy(root) {
     const pct = inputOf('text'); pct.classList.add('depamount'); pct.inputMode = 'decimal'; pct.setAttribute('aria-label', 'Limit, % of Net Revenue');
     const box = el('span', 'ak-pct'); box.append(pct, el('span', 'ak-pct-u', '%'));
     field(f, 'Limit, % of Net Revenue', box);
-    const how = el('div', 'depnote pol-how', 'Exposure = (Net owed + Cash held) ÷ Net Revenue, over the last 90 days.');
+    const how = el('div', 'depnote pol-how', 'Exposure = (Net owed + cash fares held) ÷ Net Revenue, last 90 days. Cash advanced is counted once, in Net owed.');
     const eg = el('div', 'depnote pol-eg');
     f.append(how, eg);
     const example = () => {

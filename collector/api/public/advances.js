@@ -63,7 +63,7 @@ export async function renderAdvances(root) {
 
   const main = panel('What each driver owes', `Net Revenue is from ${dateStr(d.period.from)} to ${dateStr(d.period.to)}.`, 'advances');
   root.append(main.panel);
-  main.body.append(el('p', 'cap exposure-how', 'Exposure = (Net owed + Cash held) ÷ Net Revenue. A cash advance is counted once.'));
+  main.body.append(el('p', 'cap exposure-how', 'Exposure = (Net owed + cash fares held) ÷ Net Revenue, last 90 days. Cash advanced is counted once, in Net owed.'));
   /* Four columns of dashes say nothing before the first entry: they appear
      with the first one, and the sentence above the table stands in for them. */
   const owed = (label, key, get = (r) => r[key]) => ({ label, key, num: true, sortValue: (r) => get(r) ?? -1,

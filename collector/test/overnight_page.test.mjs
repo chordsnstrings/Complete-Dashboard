@@ -120,8 +120,8 @@ for (const skin of ['', 'classic']) {
       check(`${tag}: titled for what it is`, /Where cars spent the night/i.test(g.title), g.title);
       check(`${tag}: the by-area line and the counts are whole, not cut to a line`, g.clipped.length === 0, g.clipped.join(' '));
       check(`${tag}: where the fleet slept, by area, with the unnamed counted and why`, /Where the fleet slept:/.test(g.areas)
-        && /\d+ International City/.test(g.areas) && /on unnamed ground/.test(g.areas)
-        && /ground the fleet has never driven near has no name/.test(g.areas), g.areas);
+        && /\d+ International City/.test(g.areas) && /in an unnamed area/.test(g.areas)
+        && /no trip of the fleet has ever named the place/.test(g.areas), g.areas);
       const total = g.chips.reduce((a, [, v]) => a + v, 0);
       check(`${tag}: five counts — parked seen, inferred, not known, no reading, on the move — over the 20 cars`,
         g.chips.length === 5 && total === 20 && g.chips.every(([, v]) => Number.isFinite(v)), JSON.stringify(g.chips));
@@ -136,7 +136,7 @@ for (const skin of ['', 'classic']) {
         new RegExp(`^#vehicle/L45235/whereabouts\\?(.*&)?day=${TODAY}(&|$)`).test(g.link || ''), g.link);
       check(`${tag}: a parked row says where, from–to with days, and seen or inferred`,
         g.rows.some((r) => /^L45235 \| Al Barsha 1 \| \d\d:\d\d \d+ \w+–(still there at )?\d\d:\d\d \d+ \w+ \| seen \| FMS$/.test(r))
-        && g.rows.some((r) => /^L12615 \| International City \| .* \| inferred \| FMS$/.test(r)), JSON.stringify(g.rows.filter((r) => /L45235|L12615/.test(r))));
+        && g.rows.some((r) => /^L12615 \| International City \| .* \| estimated \| FMS$/.test(r)), JSON.stringify(g.rows.filter((r) => /L45235|L12615/.test(r))));
       check(`${tag}: nothing wider than the screen`, wide.doc <= wide.win, JSON.stringify(wide));
       if (width === 1280 && !skin) {
         /* The picker: the night before, through the panel alone. */
@@ -151,7 +151,7 @@ for (const skin of ['', 'classic']) {
         await page.waitForTimeout(300);
         const un = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-ovn"] tbody tr')]
           .map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join(' | ')).filter((t) => /^L76098/.test(t)).join(' // '));
-        check('unnamed ground is "unnamed ground", with why — never a guessed name', /^L76098 \| unnamed ground \| \d/.test(un) && /L76098 \| unnamed ground \| Ground the fleet has never driven near has no name/.test(un), un);
+        check('unnamed ground is "Unnamed area", with why — never a guessed name', /^L76098 \| Unnamed area \| \d/.test(un) && /L76098 \| Unnamed area \| Ground the fleet has never driven near has no name/.test(un), un);
       }
       await ctx.close();
     }
@@ -187,9 +187,9 @@ for (const skin of ['', 'classic']) {
          it is never cut — the first draft put it last, and at 390 in Classic
          an inferred night read exactly like a watched one. */
       const basisSeen = await page.evaluate(() => [...document.querySelectorAll('.shift[data-day] .sh-n')]
-        .filter((ln) => /inferred/.test(ln.textContent)).map((ln) => {
-          const t = ln.firstChild; const i = t.textContent.indexOf('inferred');
-          const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 8);
+        .filter((ln) => /estimated/.test(ln.textContent)).map((ln) => {
+          const t = ln.firstChild; const i = t.textContent.indexOf('estimated');
+          const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 9);
           return { day: ln.closest('.shift').dataset.day, seen: rg.getBoundingClientRect().right <= ln.getBoundingClientRect().right + 0.5 };
         }));
       check(`${tag}: "inferred" is inside the visible line on every inferred night (${basisSeen.length} drawn)`,
@@ -250,7 +250,7 @@ console.log('\n§2b two cars in one day');
   const line = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.textContent || '', YDAY);
   const full = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.title || '', YDAY);
   check('the line follows the car driven last, names it, and says the night was inferred — first, where the ellipsis cannot cut it', ok && !errors.length
-    && /^L12615: Parked, International City \(inferred\)(, so far)?$/.test(line) && /^Parked overnight \(inferred\) at International City \(.*\) \(car L12615\) — the tracker was quiet/.test(full) && asked.some((u) => /plates=L12615/.test(u))
+    && /^L12615: Parked, International City \(estimated\)(, so far)?$/.test(line) && /^Parked overnight \(estimated\) at International City \(.*\) \(car L12615\) — the tracker was quiet/.test(full) && asked.some((u) => /plates=L12615/.test(u))
     && !asked.some((u) => /L94178/.test(u)), `${line} ${asked.join(' ')} ${errors.join(' | ')}`);
   const todayLine = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.textContent || '', TODAY);
   check('today’s night has not begun, says so, and is not asked for', todayLine === 'Not begun'
@@ -264,9 +264,9 @@ console.log('\n§2b two cars in one day');
     const n = await open('driver/drv-0/activity', { shift: SHIFT, until: actDone, skin, width });
     const seen = await n.page.evaluate((d) => {
       const ln = document.querySelector(`.shift[data-day="${d}"] .sh-n`);
-      const t = ln?.firstChild; const i = t ? t.textContent.indexOf('inferred') : -1;
+      const t = ln?.firstChild; const i = t ? t.textContent.indexOf('estimated') : -1;
       if (i < 0) return { i, text: ln?.textContent || '' };
-      const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 8);
+      const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 9);
       return { i, right: rg.getBoundingClientRect().right, box: ln.getBoundingClientRect().right };
     }, YDAY);
     check(`${skin || 'arkiv'} ${width}: the inferred night says "inferred" inside the visible line`, !n.errors.length && seen.i >= 0

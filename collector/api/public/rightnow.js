@@ -19,9 +19,10 @@ import { el, esc, panel, note, loading, tableFrom, entity, countOf, plural, andL
 import { fmt, hbars, gapBars } from './charts.js';
 import { api, state, href, currentGen, alive, parseHash } from './data.js';
 import { dubaiDay } from './tz.js';
+import { OPS } from './terms.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
-import { asideSay, carsOf, countsOf, byFeed, byState, rankOf, feedsDown, downWhy, noPlaceWhy, ageText, stateLabel, jobOf, jobLabel, jobMinutes, JOBS,
+import { asideSay, carsOf, countsOf, byFeed, byState, rankOf, feedsDown, downWhy, noPlaceWhy, oldPlace, ageText, stateLabel, jobOf, jobLabel, jobMinutes, JOBS,
   FRESH_MIN, MOVING_KMH, untracked } from './live_model.js';
 import { RIGHT_NOW_TABS } from './pagemeta.js';
 
@@ -59,13 +60,13 @@ function tilesFor(k, { map = false } = {}) {
   if (map) {
     return [{ key: 'shown', label: 'Shown on the map', value: `${fmt(k.onMap)} of ${fmt(k.cars)}`, sub: k.noPlace ? `${countOf(k.noPlace, 'car')} with no position` : 'every car has a position', hero: true },
       passenger, moving,
-      { key: 'old', label: 'Old position', value: fmt(k.behind), sub: `${fmt(k.stale)} stale, ${fmt(k.silent)} silent over 24 h; drawn hollow` }].map(told);
+      { key: 'old', label: 'Old position', value: fmt(k.oldPlace), sub: k.oldPlace ? `${fmt(k.oldPlace - k.dayOldPlace)} from 30 minutes to 24 hours old, ${fmt(k.dayOldPlace)} older; drawn hollow` : 'every position is under 30 minutes old' }].map(told);
   }
   const uber = online ? { key: 'uber', label: 'Uber drivers on a trip', value: `${fmt(onTrip)} of ${fmt(online)}`, sub: `online in the last ${FRESH_MIN} minutes, ${Math.round((onTrip / online) * 100)}%` }
     : { key: 'uber', label: 'Uber drivers on a trip', na: `Uber has reported no driver online in the last ${FRESH_MIN} minutes` };
   return [{ key: 'reporting', label: 'Reporting now', value: `${fmt(k.reporting)} of ${fmt(k.cars)}`, sub: `the tracker reported in the last ${FRESH_MIN} minutes`, hero: true },
     passenger, moving, uber,
-    { key: 'stale', label: 'Stale position', value: fmt(k.stale), sub: 'last reported 30 minutes to 24 hours ago' },
+    { key: 'stale', label: 'Tracker late', value: fmt(k.stale), sub: 'last reported 30 minutes to 24 hours ago' },
     { key: 'silent', label: 'Tracker silent over 24 h', value: fmt(k.silent), sub: k.longest ? `the longest is ${k.longest.plate}, ${ageText(k.longest.age)}` : 'every tracker reported in the last day' }].map((t) => (t === uber ? t : told(t)));
 }
 /* A feed that has gone quiet, in red, above everything it makes wrong. */
@@ -109,7 +110,7 @@ async function theList(root) {
   const feedName = (r) => (r.label === 'uber' ? 'Uber (status only, no position)' : sourceLabel(r.label));
   const cols = [{ label: 'Data from', key: 'label', render: (r) => esc(feedName(r)) },
     { label: 'Reporting now', key: 'now', num: true, render: (r) => (r.label === 'uber' ? '\u2014' : fmt(r.now)) },
-    { label: 'Stale, 30 min to 24 h', key: 'late', num: true, render: (r) => (r.label === 'uber' ? '\u2014' : fmt(r.late)) },
+    { label: 'Late, 30 min to 24 h', key: 'late', num: true, render: (r) => (r.label === 'uber' ? '\u2014' : fmt(r.late)) },
     { label: 'Silent over 24 h', key: 'silent', num: true, render: (r) => (r.label === 'uber' ? '\u2014' : fmt(r.silent)) },
     ...(f.total.none ? [{ label: 'No tracker', key: 'none', num: true, render: (r) => (r.none ? fmt(r.none) : '\u2014') }] : []),
     { label: 'Cars', key: 'total', num: true, render: (r) => fmt(r.total) }];
@@ -151,7 +152,7 @@ function carsTable(host, cars) {
        they are the two columns a thumb reaches without scrolling. */
     { label: 'Now', key: 'state', sortValue: rankOf, render: stateCell },
     { label: 'Position age', key: 'age', num: true, sortValue: (c) => c.position?.age ?? c.age ?? null, render: (c) => (!c.position ? none('no position', noPlaceWhy(c))
-      : `${esc(ageText(c.position.age))}<div class="dim">${esc(c.position.age < 1440 ? timeStr(c.position.at) : dayStr(c.position.at))}</div>`) },
+      : `${oldPlace(c) ? `${esc(ageText(c.position.age))}, old` : esc(ageText(c.position.age))}<div class="dim">${esc(c.position.age < 1440 ? timeStr(c.position.at) : dayStr(c.position.at))}</div>`) },
     /* Who is in it. The date only where the record is not today's: on a live
        page "as of Dec 24" on every row was noise (the audit). */
     { label: 'Driver', key: 'driver', render: (c) => (!c.driver ? none('nobody on record', 'no custody record for this plate')
@@ -164,7 +165,7 @@ function carsTable(host, cars) {
     /* Named by the fleet's own trips (api/place_sql.js). Ground no trip has
        named stays unnamed, with the reason, rather than borrow a neighbor. */
     { label: 'Area', key: '_area', sortValue: (c) => c.position?.place?.area || '', render: (c) => (!c.position ? none('\u2014', noPlaceWhy(c)) : c.position.place?.area ? esc(c.position.place.area)
-      : none('not named', 'no trip in the fleet\u2019s history has named this half-kilometre cell')) },
+      : none(OPS.UNNAMED_AREA, 'no trip in the fleet\u2019s history has named this half-kilometre cell')) },
     { label: 'Passenger on board', key: 'seat', sortValue: (c) => (c.seat == null ? -1 : +c.seat), render: (c) => (c.seat == null ? none('not read', `this report carries no reading from ${SEAT}`)
       : `<span title="${esc(`${sourceLabel(c.source)}${c.seatCount != null ? `: ${c.seatCount}` : ''}`)}">${then(c, !c.seat ? 'No' : c.fresh ? '<b>Yes</b>' : 'Yes')}</span>`) },
     /* When WE last asked, beside when the tracker last saw it. An old position
@@ -260,7 +261,7 @@ async function theMap(root) {
   };
   await draw();
   if (!alive(gen)) return;
-  pageFoot({ basis: 'Straight from each car\u2019s own tracker. The map is OpenStreetMap\u2019s, in the names it carries locally.', colophon: ['Fleet right now', 'the map', 'Dubai time'] }, root);
+  pageFoot({ basis: 'Straight from each car\u2019s own tracker. The map is OpenStreetMap\u2019s, and its place names are in the local language.', colophon: ['Fleet right now', 'the map', 'Dubai time'] }, root);
   const timer = setInterval(() => { if (!root.isConnected) clearInterval(timer); else if (!document.hidden) draw(); }, REFRESH_MS);
 }
 

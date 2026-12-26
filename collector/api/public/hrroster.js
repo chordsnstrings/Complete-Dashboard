@@ -555,7 +555,7 @@ export async function renderHrRoster(root, only = null) {
    production, 6 of them HR's). Its own total is read, not worked out again; it
    is fetched after the page is drawn, and without it the sentence stands. */
 async function complianceLine(host, here) {
-  const link = `<a href="${href('compliance')}">Compliance</a>`;
+  const link = `<a href="${href('compliance')}">Papers due</a>`;
   host.innerHTML = `${link} counts more expired licences: it adds platform dates for drivers without an HR date.`;
   try {
     const n = (await api('/api/compliance/drivers'))?.people_totals?.expired;

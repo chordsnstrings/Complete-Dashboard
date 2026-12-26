@@ -653,16 +653,16 @@ console.log('\na count over a population that does not exist is not a count');
    exactly when plate_days is 0.
 
    REVERSION THAT PROVES THIS: remove the `qy.telematics_journeys === null`
-   branch from the Harsh events tile. The digit comes back. */
+   branch from the Driving alerts tile. The digit comes back. */
 const qual2 = await render('quiet', 'quality');
 check('harsh events over a window with no car on record draws no count',
-  !tile(qual2, 'Harsh events'), JSON.stringify(qual2.tiles));
+  !tile(qual2, 'Driving alerts'), JSON.stringify(qual2.tiles));
 check('…with a reason that says it is unmeasured, not clean',
-  /Harsh events, Harsh events per 100 kmNot measuredNo car is on record as this driver’s on any day of these dates.*That is not a clean record/.test(qual2.all), qual2.all.slice(-700));
+  /Driving alerts, Driving alerts per 100 kmNot measuredNo car is on record as this driver’s on any day of these dates.*That is not a clean record/.test(qual2.all), qual2.all.slice(-700));
 /* THE GUARD AGAINST OVER-CORRECTING: a driver whose cars ARE on the feed and
    who triggered nothing still gets the digit. telematics_journeys 3 on the
    unknownpay fixture. */
-const he2 = tile(upq, 'Harsh events');
+const he2 = tile(upq, 'Driving alerts');
 check('…while a driver the feed did see still reads a real 0',
   he2 && he2.value === '0', JSON.stringify(he2));
 

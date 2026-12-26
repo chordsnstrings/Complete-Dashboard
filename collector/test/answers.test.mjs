@@ -363,7 +363,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('#live: who reported, who is moving now, and passengers of the cars with a seat reading',
     r.text === '2 of 5 cars reported in the last 30 minutes: 1 is moving, and 1 of the 2 with a seat sensor has a passenger.', r.text);
   check('…acts: the silent, the stale, the cars only Uber reports', r.acts.length === 3 && /^1 car whose tracker has been silent for over a day/.test(r.acts[0].text)
-    && /^1 car with a position over 30 minutes old/.test(r.acts[1].text) && /^1 car with Uber’s status only and no tracker/.test(r.acts[2].text), J(r.acts));
+    && /^1 car whose tracker is late \(30 minutes or more\)/.test(r.acts[1].text) && /^1 car with Uber’s status only and no tracker/.test(r.acts[2].text), J(r.acts));
   const d = say([car(1, 'fms', 2, 40), car(2, 'cabman', 20000, 0), car(3, 'cabman', 20500, 0)]);
   check('…a feed silent in every car is one thing to do, and it is not the cars', d.acts.length === 1 && /^CABMAN sent nothing from any of its 2 cars for 14 days: ask the provider, not the cars$/.test(d.acts[0].text), J(d.acts));
   check('#live: nobody reporting is said, with no "0 are moving"', say([car(1, 'fms', 9000, 40)]).text === '0 of 1 cars reported in the last 30 minutes.', say([car(1, 'fms', 9000, 40)]).text);
@@ -607,7 +607,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   const c = run('compliance', { carsStopped: 3, carsWorked: 2, carsSoon: 1, drove: 5, dExpired: 57, dSoon: 4, byPerson: true, dNoDate: 0, pConflict: 2 });
   check('#compliance: which cars cannot work and which of them did, and who drove this week on an expired licence',
     c.text === '3 cars cannot legally work today, and 2 of them worked this week; 5 drivers drove this week with an expired licence. 1 car and 4 drivers have a paper that runs out soon.', c.text);
-  check('…acts to the lists: stand the drivers down first, then the cars, then the records that disagree', /^Stand down 5 drivers who drove this week/.test(c.acts[0].text) && c.acts[1].to === 'Cars past their date' && /2 drivers have records that disagree/.test(c.acts[2].text), J(c.acts));
+  check('…acts to the lists: stop the drivers first, then the cars, then the records that disagree', /^Stop 5 drivers who drove this week/.test(c.acts[0].text) && c.acts[1].to === 'Cars past their date' && /2 drivers have records that disagree/.test(c.acts[2].text), J(c.acts));
   check('…nobody who is expired drove: said as such, never as a lapsed licence at the wheel',
     /57 drivers have an expired licence and none drove this week/.test(run('compliance', { carsStopped: 0, drove: 0, dExpired: 57, byPerson: true }).text || ''));
   check('…when the records could not be joined to drivers, the words say licence RECORDS, not drivers',

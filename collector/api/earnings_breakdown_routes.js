@@ -108,13 +108,17 @@ export function wholeWeekWhy({ net, cash, tips, salik, kept, residual }) {
       + `so for this week he owed Uber ${aed(-kept)} rather than Uber owing him; `
     : '';
   if (residual > 1) {
+    /* Only what the week carries, each with its currency: "tips (0), Salik
+       (4.2)" listed a nought as if it had been paid (2026-12-26). */
+    const parts = [['tips', tips], ['Salik', salik]].filter(([, v]) => r2(v)).map(([w, v]) => `${w} (${aed(v)})`);
+    const carried = parts.length ? `${parts.join(', ')} and Uber's own adjustments` : "Uber's own adjustments";
     /* With a debt the week's payout rows are often negative, and "the
        payout carries tips" would describe money paid that was not; the
        arithmetic is said instead, with the same three terms behind it. */
     return owed
       ? `${owed}Uber\u2019s payout rows come to ${aed(residual)} more than the net less the cash kept \u2014 `
-        + `tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, which the statement\u2019s net leaves out`
-      : `the payout carries tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, `
+        + `${carried}, which the statement\u2019s net leaves out`
+      : `the payout also carries ${carried}, `
         + 'which the statement\u2019s net leaves out';
   }
   if (residual < -1) {

@@ -113,11 +113,14 @@ function advances(host, book, prof) {
       { label: 'Net owed', value: money(a.net_owed), kind: 'sub' }]),
     { label: T.CASH_DRIVER, value: `${book.cash?.at_most ? 'at most ' : ''}${money(a.cash_held || 0)}`,
       note: start?.basis === 'count' ? `since the count on ${dateStr(start.on)}` : start?.on ? `cash since ${dateStr(start.on)}: no opening count` : 'over the last 30 days: no opening count' },
+    /* The part the sum below divides. Cash held was the only line, and with an
+       advance inside it the printed sum gave 11.5% under a figure of 9.8%. */
+    a.fares_held == null ? null : { label: 'Of it, cash fares', value: money(a.fares_held), note: 'the rest is cash advanced' },
     a.net_revenue == null ? { label: `${T.NET_REVENUE}, last 90 days`, na: a.net_revenue_absent_reason } : { label: `${T.NET_REVENUE}, last 90 days`, value: money(a.net_revenue), note: 'the same Net Revenue as above, over 90 days' },
     a.exposure_pct == null ? { label: 'Exposure', na: a.exposure_absent_reason, kind: 'total' }
       : { label: 'Exposure', value: `${a.exposure_pct}%`, kind: 'total', note: !lim ? 'no advance limit is set' : a.status === 'over' ? `over the ${lim.pct}% limit` : `within the ${lim.pct}% limit` },
   ]));
-  line(`Exposure = (Net owed + Cash held) \u00f7 Net Revenue.${lim ? ` The limit is ${esc(String(lim.pct))}%, since ${esc(dateStr(lim.effective_from))}.` : ''}${link}`);
+  line(`Exposure = (Net owed + cash fares held) \u00f7 Net Revenue, last 90 days. Cash advanced is counted once, in Net owed.${lim ? ` The limit is ${esc(String(lim.pct))}%, since ${esc(dateStr(lim.effective_from))}.` : ''}${link}`);
 }
 
 /* THE CHARGING WALLET — PowerDrive, linked to this person.

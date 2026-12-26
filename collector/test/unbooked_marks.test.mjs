@@ -103,8 +103,8 @@ console.log('\nActivity: the rides on their days, named solid and one-of-several
   check('three rides, three marks — the second reading of a ride is not drawn again', got.d1.length + got.d2.length === 3, JSON.stringify([got.d1.length, got.d2.length]));
   check('the legend names both forms', /unauthorized trip, this person named/.test(got.legend) && /unauthorized trip, several people held the car/.test(got.legend), got.legend);
   check('the sentence counts by rung, says the disagreement, and that none of it is who drove',
-    /2 where they are named/.test(got.cap) && /1 trip named by one sensor reading and one of several by the other/.test(got.cap)
-      && /1 where several people held the car/.test(got.cap) && /None is a record of who drove/.test(got.cap), got.cap);
+    /2 where they are named, 1 where several people held the car\..* 1 trip named by one sensor reading and one of several by the other/.test(got.cap)
+      && /None is a record of who drove/.test(got.cap), got.cap);
   check('…what the seat sensor watched', /The seat sensor watched 14 of 14 days/.test(got.cap), got.cap);
   check('…and the way to the working', /#driver\/.+\/unauthorized/.test(got.link), got.link);
   check('nothing on the page threw', !p.errs.length, p.errs.join(' | '));
@@ -121,8 +121,8 @@ console.log('\nActivity: a ride on a day with no bar is counted in words, and th
   const t = await p.page.evaluate(() => ({ legend: document.querySelector('.lgnd')?.textContent || '',
     cap: document.querySelector('.unbooked-note')?.textContent || '',
     marks: document.querySelectorAll('.sh-track > i.x, .sh-track > i.xc').length }));
-  check('no mark drawn, so no key entry for one', t.marks === 0 && !/unbooked journey/.test(t.legend), JSON.stringify(t).slice(0, 300));
-  check('…and the ride is still counted, with why it is not on the chart', /: 1 where they are named/.test(t.cap)
+  check('no mark drawn, so no key entry for one', t.marks === 0 && !/unauthorized trip/.test(t.legend), JSON.stringify(t).slice(0, 300));
+  check('…and the ride is still counted, with why it is not on the chart', /held: 1 where they are named/.test(t.cap)
     && /1 day with one has no row above/.test(t.cap), t.cap);
   await p.close();
 }
@@ -181,8 +181,8 @@ console.log('\nThe day page: a row on the band, and each ride in the list at its
       said: [...g.querySelectorAll('.dday-ungap')].map((x) => x.textContent) }));
     return { label: row?.querySelector('.dday-onlab')?.textContent, total: row?.querySelector('.dday-ontot')?.textContent, marks, order, gaps };
   });
-  check('a row on the band, "unbooked journeys", one mark per ride: one named, one of several',
-    got.label === 'unbooked journeys' && got.marks.sort().join(',') === 'x,xc' && got.total === '2 · 1 named', JSON.stringify(got));
+  check('a row on the band, "unauthorized trips", one mark per ride: one named, one of several',
+    got.label === 'unauthorized trips' && got.marks.sort().join(',') === 'x,xc' && got.total === '2 · 1 named', JSON.stringify(got));
   const unb = got.order.filter((o) => o.unb);
   check('both rides are in the list', unb.length === 2, JSON.stringify(unb.map((u) => u.s)));
   const sorted = got.order.every((o, i, a) => i === 0 || a[i - 1].s <= o.s);

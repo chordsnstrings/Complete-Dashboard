@@ -8,7 +8,7 @@
    /api/map/journey), so the map never invents a road the car may not have taken. */
 import { timeStr, esc, sourceLabel } from './ui.js';
 import { channelKey } from './tokens.js';
-import { ageText, stateLabel, framed, JOBS, jobOf, jobLabel } from './live_model.js';
+import { ageText, stateLabel, framed, oldPlace, JOBS, jobOf, jobLabel } from './live_model.js';
 
 /* One host, no {s} subdomains: OpenStreetMap retired a/b/c.tile in favour of
    tile.openstreetmap.org over HTTP/2, and the subdomains only split the
@@ -173,7 +173,7 @@ export function fitTo(map, points, { maxZoom = 15, padding = [28, 28] } = {}) {
    with a tracker was left off the map with "no satellite lock". */
 export const markOf = (c) => {
   const colour = rampOf(c.position?.source || c.source, 'engaged');
-  const old = c.state === 'stale' || c.state === 'silent' || c.state === 'none';
+  const old = oldPlace(c) || c.state === 'stale' || c.state === 'silent' || c.state === 'none';
   if (old) return { radius: 5.5, color: css('--abs-outline') || css('--grey'), weight: 2, fillColor: colour, fillOpacity: 0 };
   if (c.state === 'trip') return { radius: 7.5, color: css('--pin-ring'), weight: 1.5, fillColor: colour, fillOpacity: 0.95 };
   if (c.state === 'moving') return { radius: 5.5, color: colour, weight: 3, fillColor: css('--pin-ring'), fillOpacity: 1 };
@@ -205,7 +205,7 @@ export function renderLive(map, cars, onPick, { frame = true } = {}) {
     const m = L.circleMarker(at, { ...markOf(c), className: `lv-${c.state}` }).addTo(layer);
     /* Speed and seat are the tracker's words at its last report, so they are
        printed only with the age of that report beside them. */
-    const doing = [c.fresh ? stateLabel(c.state) : 'Old position', c.fresh && c.speed != null ? `${Math.round(c.speed)} km/h` : null].filter(Boolean).join(', ');
+    const doing = [oldPlace(c) ? 'Old position' : null, c.fresh ? stateLabel(c.state) : 'Tracker late', c.fresh && c.speed != null ? `${Math.round(c.speed)} km/h` : null].filter(Boolean).join(', ');
     const seat = !c.fresh ? null : c.seat == null ? 'no seat reading' : c.seat ? null : 'seat empty';
     m.bindTooltip([`<b>${esc(c.plate)}</b>`, c.driver ? esc(c.driver) : null, c.position.place?.area ? esc(c.position.place.area) : null,
       esc([doing, seat].filter(Boolean).join(', ')), c.uberWord ? esc(`Uber: ${c.uberWord}, ${ageText(c.uberAge)} ago`) : null,
@@ -229,7 +229,7 @@ export function renderLive(map, cars, onPick, { frame = true } = {}) {
 export function liveLegend(sources) {
   const one = sources[0];
   const dot = (state) => { const m = markOf({ state, source: one }); return `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="${m.radius}" fill="${m.fillColor}" fill-opacity="${m.fillOpacity}" stroke="${m.color}" stroke-width="${m.weight}"/></svg>`; };
-  return `<p class="legend lg lg-map">${[['trip', 'Passenger on board'], ['moving', 'Moving'], ['standing', 'Standing'], ['stale', 'Stale position (over 30 min)']]
+  return `<p class="legend lg lg-map">${[['trip', 'Passenger on board'], ['moving', 'Moving'], ['standing', 'Standing'], ['stale', 'Old position (30 min or more)']]
     .map(([s, w]) => `<span class="lg-i">${dot(s)}${w}</span>`).join('')}${sources.length > 1 ? sources.map((s) => `<span class="lg-i"><i class="sw" style="background:${rampOf(s, 'engaged')}"></i>${esc(sourceLabel(s))}</span>`).join('') : ''}</p>`;
 }
 

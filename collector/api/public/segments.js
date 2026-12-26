@@ -36,6 +36,7 @@ import { el, esc, panel, loading, tableFrom, note, entity, pill, timeStr, dayStr
          trackerState, trackerSpeed, stillNote, UBER_FARE_WHY,
          segSourceLabel, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_STRENGTH } from './ui.js';
 import { q, qAll, api, href, state, windowLabel, alive, currentGen } from './data.js';
+import { OPS } from './terms.js';
 import { VERDICT, VERDICT_ORDER, verdictLabel, reasonOf, reasonCounts, whyLine, evidenceLine, seenBy, placeText,
          LEVELS, LEVEL_MEANS, ONE_NAME, lostRevenue, blindLine, stuckCars, inDoubt, platformsOf } from './unauthorized_words.js';
 
@@ -487,9 +488,9 @@ const placeCell = (place, lat, lng) => {
     return `<span class="${thin ? 'dim' : ''}" title="${esc(`${name}, from the fleet\u2019s own trips${votes}`)}">`
       + `${esc(short)}${thin ? ' <span class="dim">(few trips)</span>' : ''}</span>`;
   }
-  if (lat == null || lng == null) return '<span class="ent-off" title="no position was recorded for this end">no position</span>';
+  if (lat == null || lng == null) return '<span class="ent-off" title="no position was recorded for this end">Area not recorded</span>';
   return `<span class="ent-off" title="the fleet has never driven near enough to this spot to have a name for it: ${
-    esc(Number(lat).toFixed(3))}, ${esc(Number(lng).toFixed(3))}">unnamed place</span>`;
+    esc(Number(lat).toFixed(3))}, ${esc(Number(lng).toFixed(3))}">${OPS.UNNAMED_AREA}</span>`;
 };
 
 /* AED, and never under the word cost: it is what those kilometres would have
@@ -645,8 +646,8 @@ export async function renderSegment(root, plate, at) {
     const end = (place, lat, lng) => (place?.area
       ? `<b>${esc(place.area)}</b>${place.votes != null && place.votes < 5
         ? ' <span class="dim">(only ' + fmt(place.votes) + ' trips here call it that)</span>' : ''}`
-      : lat == null ? '<span class="dim">an unrecorded position</span>'
-        : `<span class="dim">an unnamed place (${esc(Number(lat).toFixed(4))}, ${esc(Number(lng).toFixed(4))})</span>`);
+      : lat == null ? '<span class="dim">an area not recorded</span>'
+        : `<span class="dim">an unnamed area (${esc(Number(lat).toFixed(4))}, ${esc(Number(lng).toFixed(4))})</span>`);
     where.innerHTML = `Started in ${end(s.start_place, s.start_lat, s.start_lng)}`
       + ` and ended in ${end(s.end_place, s.end_lat, s.end_lng)}.`
       + (s.distance_km != null && d.value?.aed_per_km

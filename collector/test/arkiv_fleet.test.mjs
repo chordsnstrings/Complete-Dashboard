@@ -171,7 +171,7 @@ if (want('vehicle-overview')) {
     const rows = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpis.glance')]
       .map((g) => [...g.querySelectorAll(':scope > .kpi .l')].map((l) => l.textContent.trim())));
     check('00 in two rows of five: money and what it did, then papers, target, idle days, completion, utilization', JSON.stringify(rows) === JSON.stringify([
-      ['Car Profit', 'Bookings', 'Distance', 'Revenue per km', 'Harsh events per 100 km'], ['Next paper due', 'Target attainment, last 7 days', 'Idle days', 'Completion', 'Utilization']]), JSON.stringify(rows));
+      ['Car Profit', 'Bookings', 'Distance', 'Revenue per km', 'Driving alerts per 100 km'], ['Next paper due', 'Target attainment, last 7 days', 'Idle days', 'Completion', 'Utilization']]), JSON.stringify(rows));
     check('the hero is the statement\'s own Car Profit, exact', s.hero === 'Car Profit' && s.values['Car Profit'] === aedOf(line('profit').value)
       && (await page.evaluate(() => document.querySelectorAll('#view .cband .kpi.is-hero').length)) === 1, JSON.stringify([s.values['Car Profit'], line('profit').value]));
     check('Bookings and Distance are the endpoint\'s', s.values.Bookings === n(k.trips) && s.values.Distance === `${n(k.km)} km`, JSON.stringify([s.values.Bookings, s.values.Distance, k.trips, k.km]));
@@ -180,11 +180,11 @@ if (want('vehicle-overview')) {
       && (F.revenue_per_km == null || d.includes(`against the fleet's ${aedOf(F.revenue_per_km)}`)), JSON.stringify([s.values['Revenue per km'], d, F.revenue_per_km]));
     check('Target attainment is the Target page\'s own share', s.values['Target attainment, last 7 days'] === `${(+tg.totals.pct).toFixed(1)}%`, JSON.stringify([s.values['Target attainment, last 7 days'], tg.totals.pct]));
     const idle = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpi')].find((x) => x.querySelector('.l')?.textContent.trim() === 'Idle days')?.textContent || '');
-    const seen = (answer('/api/vehicle/daily') || []).filter((x) => +x.fixes > 0).length;
-    check('Idle days say how many days the tracker reported', idle.includes(`on the ${seen} days the tracker reported`), idle.slice(0, 160));
+    const seen = (answer('/api/vehicle/daily') || []).filter((x) => +x.fixes > 0 && String(x.day).slice(0, 10) < new Date(Date.now() + 4 * 36e5).toISOString().slice(0, 10)).length;
+    check('Idle days say how many finished days the tracker reported', idle.includes(`of the ${seen} finished days the tracker reported`), idle.slice(0, 160));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const want = ['At a glance', 'What this car made', 'Ownership and finance', 'Papers', 'History', 'Use and targets', 'Gross Revenue by day', 'Drivers of this car', 'Bookings by day', 'What the tracker saw',
-      'By platform', 'How riders paid', 'Journeys vs bookings', 'When it works', 'Harsh driving, by kind', 'Harsh driving, by driver'];
+      'By platform', 'How riders paid', 'Journeys vs bookings', 'When it works', 'Driving alerts, by kind', 'Driving alerts, by driver'];
     check('order: glance, statement, ownership, papers, history, then its use and every block the page had',
       JSON.stringify(s.heads.slice(0, want.length)) === JSON.stringify(want) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
 
@@ -315,7 +315,7 @@ if (want('vehicle-drivers')) {
     const c = await cells(page);
     const tot = c.find((p) => p.h === 'Drivers of this car');
     const days = c.find((p) => p.h === 'Who had it, day by day');
-    check('both custody tables kept, every column', JSON.stringify(tot?.heads) === JSON.stringify(['Driver', 'Accounts', 'Days', 'Days as main driver', 'Bookings', 'Km', 'Fares', 'From and to'])
+    check('both custody tables kept, every column', JSON.stringify(tot?.heads) === JSON.stringify(['Driver', 'Accounts', 'Days', 'Days as main driver', 'Bookings', 'Km', 'Gross Revenue', 'From and to'])
       && JSON.stringify(days?.heads) === JSON.stringify(['Day', 'Driver', 'Platform', 'Bookings', 'Km', 'First', 'Last', 'Main driver that day']), JSON.stringify([tot?.heads, days?.heads]));
     check('every person and (up to 120) every day, a row each', tot.n === dd.totals.length && days.n === Math.min(120, dd.days.length), JSON.stringify([tot.n, dd.totals.length, days.n, dd.days.length]));
     const tr = tot.trips.map((x) => +x.replace(/,/g, ''));
@@ -408,11 +408,11 @@ if (want('vehicle-earnings')) {
     const e = answer('/api/vehicle/earnings');
     check('the old address opens the Overview with the money in detail open', r.open && /What this car made/.test(await txtOf(page, '#view')), JSON.stringify([r.open, r.tab]));
     check('its four figures are kept, exact', r.tiles['Share of driver payouts']?.[0] === aedOf(e.totals.attributed)
-      && r.tiles.Fares?.[0] === aedOf(e.totals.fares) && r.tiles['Drivers paid']?.[0] === n(e.attributed.length) && 'Bookings with a fare' in r.tiles, JSON.stringify(r.tiles));
+      && r.tiles['Gross Revenue']?.[0] === aedOf(e.totals.fares) && r.tiles['Drivers paid']?.[0] === n(e.attributed.length) && 'Bookings with a fare' in r.tiles, JSON.stringify(r.tiles));
     check('no tile wears a tone; a platform is a swatch and an ink label; the split chip carries no tone', r.toned === 0 && r.chips === e.by_platform.length + e.attributed.length
       && r.pills.every((p) => !/\b(ok|warn|bad)\b/.test(p)), JSON.stringify([r.toned, r.chips, r.pills]));
     check('both day series in the job token, still two charts', r.charts.length >= 2 && r.charts.every(Boolean), JSON.stringify(r.charts));
-    check('both tables and the payout-period words kept', r.heads.includes('Fares and payouts, by platform') && r.heads.includes('Share of driver payouts, by driver') && /payout period/.test(r.text), JSON.stringify(r.heads));
+    check('both tables and the payout-period words kept', r.heads.includes('Gross Revenue and payouts, by platform') && r.heads.includes('Share of driver payouts, by driver') && /payout period/.test(r.text), JSON.stringify(r.heads));
     await ctx.close();
   }
   {
@@ -422,7 +422,7 @@ if (want('vehicle-earnings')) {
     const { ctx, page } = await open('arkiv', H, { fixtures: { '/api/vehicle/earnings': none } });
     const r = await inside(page);
     check('share of payouts absent: no payout overlaps this car, never AED 0.00', /no driver payout overlaps this car/.test(r.tiles['Share of driver payouts']?.[1] || ''), JSON.stringify(r.tiles));
-    check('fares absent: none of its bookings reports a fare', /none of its [\d,]+ bookings? reports a fare/.test(r.tiles.Fares?.[1] || ''), JSON.stringify(r.tiles));
+    check('fares absent: none of its bookings reports a fare', /none of its [\d,]+ bookings? reports a fare/.test(r.tiles['Gross Revenue']?.[1] || ''), JSON.stringify(r.tiles));
     await ctx.close();
   }
   {
@@ -450,7 +450,7 @@ if (want('vehicle-safety')) {
     const k = answer('/api/vehicle/kpis');
     const F = answer('/api/kpis');
     const sf = answer('/api/vehicle/safety');
-    check('00: the tiles as the band, the per-100-km rate the hero', s.hero === 'Per 100 km' && Math.abs(parseFloat(s.values['Per 100 km']) - Number(k.alerts_per_100km)) < 0.05,
+    check('00: the tiles as the band, the per-100-km rate the hero', s.hero === 'Driving alerts per 100 km' && Math.abs(parseFloat(s.values['Driving alerts per 100 km']) - Number(k.alerts_per_100km)) < 0.05,
       JSON.stringify([s.values, k.alerts_per_100km]));
     const d = await txtOf(page, '#view .cband .kpi.is-hero .t-d');
     const gap = Number(k.alerts_per_100km) - Number(F.alerts_per_100km);
@@ -475,7 +475,7 @@ if (want('vehicle-safety')) {
     const blind = (q, real) => ({ ...real, alerts_per_100km: null, alerts_per_100km_absent: 'no booked distance on the days the alert feed covered' });
     const { ctx, page } = await open('arkiv', H, { fixtures: { '/api/vehicle/kpis': blind } });
     const s = await shape(page);
-    check('the rate absent with the endpoint\'s reason', s.na['Per 100 km'] === 'no booked distance on the days the alert feed covered', JSON.stringify(s.na));
+    check('the rate absent with the endpoint\'s reason', s.na['Driving alerts per 100 km'] === 'no booked distance on the days the alert feed covered', JSON.stringify(s.na));
     await ctx.close();
   }
   {

@@ -21,7 +21,7 @@ import { WAYS, REFUSED_LABEL, WEAK } from './unbooked_model.js';
 import { aed, longDay, nobodyHtml, fleetChips, fleetNow, mayTakeMoney } from './to_review.js';
 import { T } from './terms.js';
 
-const monthName = (m, year = true) => { const s = longDay(`${m}-01`).split(' '); return year ? `${s[0]} ${m.slice(0, 4)}` : s[0]; };
+const monthName = (m, year = true) => { const s = longDay(`${m}-01`).split(' '); return year ? `${s[1]} ${m.slice(0, 4)}` : s[1]; };
 const addMonth = (m, n) => { const [y, k] = m.split('-').map(Number); return new Date(Date.UTC(y, k - 1 + n, 1)).toISOString().slice(0, 7); };
 
 /* ═══ Record › Recovered trip ═══════════════════════════════════════════════ */

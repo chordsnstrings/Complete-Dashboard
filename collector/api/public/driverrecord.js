@@ -118,9 +118,9 @@ function headline(host, p, grain) {
      was made, and a page that made it silently would be asking to be trusted. */
   const f = v.fleet;
   const d = f?.measured ? (f.factor - 1) * 100 : null;
-  host.append(el('p', 'cap', d == null ? 'How the whole fleet moved could not be measured, so nothing is allowed for it.'
+  host.append(el('p', 'cap', d == null ? 'How the whole fleet moved could not be measured, so the usual figure was not adjusted.'
     : Math.abs(d) < 5 ? 'The whole fleet was level over the same time.'
-      : `The whole fleet was ${d > 0 ? 'up' : 'down'} ${dec(Math.abs(d), 0)}% over the same time. That is allowed for.`));
+      : `The whole fleet was ${d > 0 ? 'up' : 'down'} ${dec(Math.abs(d), 0)}% over the same time. This driver\u2019s usual figure was ${d > 0 ? 'raised' : 'lowered'} by the same share before comparing.`));
 }
 
 /* ── the figures of the last whole period ─────────────────────────────── */

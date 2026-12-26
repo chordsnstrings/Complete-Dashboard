@@ -16,6 +16,7 @@ import { applySchema } from './schema.mjs';
 import { rosterRoutes } from '../api/roster_routes.js';
 import { foldRosterPeople } from '../api/roster_people.js';
 import { clearPersonMapCache } from '../api/person_map.js';
+import { loadDirectory } from '../api/driver_routes.js';
 import { refreshLifetime } from '../src/rollup.js';
 
 let pass = 0, fail = 0;
@@ -112,6 +113,24 @@ const dated = d.people.filter((p) => p.days_since_last_trip != null).length;
 check('dated last bookings plus never add up to the headcount', dated + d.totals.no_booking_ever === d.totals.people, `${dated} + ${d.totals.no_booking_ever}`);
 check('one platform chosen: the off-roster count is not given', (await get(`/api/roster?${W}&platform=bolt`)).totals.off_roster === null);
 
+/* THE COMPANY'S OWN ACCOUNT IS NOT A DRIVER (2026-12-26). Uber lists the fleet on
+   its driver list under the name it registers it by. Tried with isCompanyRow()
+   answering false: the first three fail. The last holds the rule back from a
+   record that has worked, whose bookings must stay on the page. */
+{
+  await q(`INSERT INTO platform_account (platform, account_id, fleet_id, status, reported_name) VALUES ('uber', 'org-test', 'ecosine', 'linked', 'TESTFLEET TRANSPORTS')`);
+  await state('uber', 'u-20', 'Testfleet Transports L.L.C.', 'active', true); await spine(20, 'Testfleet Transports L.L.C.', [['uber', 'u-20']]);
+  clearPersonMapCache();
+  const c = await get(`/api/roster?${W}`);
+  check('an account under the company’s own name is in no headcount', c.totals.people === 4 && !c.people.some((p) => /Testfleet/.test(p.name)), JSON.stringify(c.totals));
+  check('…and is counted as left out, so the addition still adds up', c.totals.company_accounts === 1 && c.totals.records === 7, JSON.stringify(c.totals));
+  const dir = await loadDirectory(q, { from: '2026-08-01', to: '2026-08-31' });
+  check('…nor on the Drivers page, and the two pages still meet', !dir.some((r) => /Testfleet/.test(r.driver_name)) && c.totals.people + c.totals.off_roster === dir.length, `${c.totals.people} + ${c.totals.off_roster} vs ${dir.length}`);
+  await trip('t20', 'u-20', 'Testfleet Transports L.L.C.', '2026-08-06'); await refreshLifetime(db);
+  const w = await get(`/api/roster?${W}`);
+  check('one that took a booking stays, with its booking', w.totals.people === 5 && w.totals.company_accounts === 0, JSON.stringify(w.totals));
+}
+
 /* The spine unreadable: the lines stay apart and the answer says so. */
 clearPersonMapCache();
 {
@@ -120,7 +139,7 @@ clearPersonMapCache();
     range: (req) => [req.query.from, req.query.to, null, null] });
   const s2 = app2.listen(0);
   const r = await (await fetch(`http://127.0.0.1:${s2.address().port}/api/roster?${W}`)).json();
-  check('the confirmed-people list unreadable: said, not hidden', r.totals.people === 6 && /counted twice/.test(r.people_basis || ''), JSON.stringify([r.totals.people, r.people_basis]));
+  check('the confirmed-people list unreadable: said, not hidden', r.totals.people === 7 && /counted twice/.test(r.people_basis || ''), JSON.stringify([r.totals.people, r.people_basis]));
   s2.close();
 }
 check('…and nothing is said when it was read', d.people_basis === null);

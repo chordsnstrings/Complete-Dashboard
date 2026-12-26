@@ -20,7 +20,7 @@
      - safetyOf(): the floor in km ignored → 3 fail;
      - safetyOf(): a caution from any number of alerts → 1 fails;
      - safetyOf(): `short` counting every driver without a rate → 1 fails. */
-import { carOf, carsOf, countsOf, byFeed, feedsDown, downWhy, byState, noPlaceWhy, lede, ageText, uberStatus, framed, jobMinutes, jobOf, asideSay, STATES } from '../api/public/live_model.js';
+import { carOf, carsOf, countsOf, byFeed, feedsDown, downWhy, byState, noPlaceWhy, oldPlace, lede, ageText, uberStatus, framed, jobMinutes, jobOf, asideSay, STATES } from '../api/public/live_model.js';
 import { safetyOf, timesFleet, typeMakes } from '../api/public/safety_model.js';
 
 let pass = 0, fail = 0;
@@ -54,6 +54,11 @@ check('an answer of the old shape is read for what it can say', (() => { const c
   return c.state === 'standing' && c.position.age === 4; })());
 check('Uber’s words in ours, and a new word kept as it came', uberStatus('ONTRIP') === 'On a trip' && uberStatus('OFFLINE') === 'Offline' && uberStatus('PAUSED') === 'PAUSED' && uberStatus(null) === null);
 check('an age is one short size', JSON.stringify([0.2, 45, 180, 20789].map(ageText)) === JSON.stringify(['under 1 min', '45 min', '3 h', '14 days']) && ageText(null) === null, [0.2, 45, 180, 20789].map(ageText));
+
+/* The tile said 0 old positions beside a car whose place was 90 minutes old
+   (2026-12-26). Tried with oldPlace reading the state alone: both fail. */
+check('a place 90 minutes old is old though its tracker reported now', oldPlace(lockless) && oldPlace(late) && !oldPlace(both) && !oldPlace(nowhere));
+check('…and it is counted once, beside the late and the silent ones', (() => { const c = countsOf([both, late, silent, lockless, nowhere]); return c.oldPlace === 3 && c.dayOldPlace === 1 && c.stale === 1; })());
 
 console.log('\n2 · the counts');
 const cars = [passenger, both, only, late, silent, lockless, nowhere];

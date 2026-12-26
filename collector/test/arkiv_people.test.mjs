@@ -377,7 +377,7 @@ if (want('driver-quality')) {
       && said['Completion Rate'].includes(gap === 0 ? 'on the 95% target' : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'point' : 'points'} ${gap > 0 ? 'above' : 'below'} the 95% target`)
       && !/house threshold|normalised/.test(Object.values(said).join(' ')), JSON.stringify(said));
     check('the harsh-event rate stands beside the fleet\u2019s own', !qy.fleet_alerts_per_100km
-      || said['Harsh events per 100 km'].includes(`fleet ${qy.fleet_alerts_per_100km}`), JSON.stringify(said['Harsh events per 100 km']));
+      || said['Driving alerts per 100 km'].includes(`fleet ${qy.fleet_alerts_per_100km}`), JSON.stringify(said['Driving alerts per 100 km']));
     check('no tile wears a tone', (await toned(page)).length === 0);
     const t = await page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
       const p = document.querySelector('[data-panel="driver-not-completed"]');
@@ -394,7 +394,7 @@ if (want('driver-quality')) {
     const { ctx, page } = await open('arkiv', 'driver/drv-0/quality', { fixtures: { '/api/driver/quality': dark } });
     const s = await shape(page);
     check('an unmeasured alert rate is ABSENT with the server\'s own reason, not a value reading "not measured"',
-      !('Harsh events per 100 km' in s.values) && s.abs.some((a) => /Harsh events per 100 km/.test(a.label) && /alert feed was down for every day of this window/i.test(a.why)), JSON.stringify([s.values, s.abs]));
+      !('Driving alerts per 100 km' in s.values) && s.abs.some((a) => /Driving alerts per 100 km/.test(a.label) && /alert feed was down for every day of this window/i.test(a.why)), JSON.stringify([s.values, s.abs]));
     await ctx.close();
   }
   {
@@ -405,7 +405,7 @@ if (want('driver-quality')) {
       cancel_daily: real.cancel_daily.map((d) => ({ ...d, cancelled: 0 })), alerts: [], telematics_journeys: 0, alerts_per_100km: null, alerts_per_100km_absent: null }) } });
     const s = await shape(page);
     check('no journey on the tracker: the harsh events and their rate are both absent, with that reason, and no 0',
-      !('Harsh events' in s.values) && !('Harsh events per 100 km' in s.values) && s.abs.some((a) => /^Harsh events, Harsh events per 100 km$/.test(a.label) && /recorded no journey/.test(a.why)), JSON.stringify([s.values, s.abs]));
+      !('Driving alerts' in s.values) && !('Driving alerts per 100 km' in s.values) && s.abs.some((a) => /^Driving alerts, Driving alerts per 100 km$/.test(a.label) && /recorded no journey/.test(a.why)), JSON.stringify([s.values, s.abs]));
     const panels = await page.evaluate(() => [...document.querySelectorAll('#view .panel h3')].map((h) => h.textContent.trim()));
     check('nothing to show takes one line, not three panels', panels.length === 0 && /No booking was cancelled, declined or missed on any of the \d+ days worked\./.test(await page.textContent('#view')), JSON.stringify(panels));
     await ctx.close();
@@ -1016,9 +1016,9 @@ if (want('roster')) {
       && (!t.never_started || /roster-never-started/.test(s.hrefs['Never driven'] || '')) && (!t.holding_vehicle_while_blocked || /roster-blocked-holding/.test(s.hrefs['Blocked but holding a car'] || '')), JSON.stringify(s.hrefs));
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const hc = await table(page, 'roster-headcount');
-    check('the headcount is an addition: records, less second records, plus those on no list, is the Drivers page',
-      hc && hc.body.length === 5 && hc.body[0][1] === n(t.records) && hc.body[1][1] === `−${n(t.records - t.people)}` && hc.body[2][1] === n(t.people)
-      && hc.body[3][1] === n(t.off_roster) && hc.body[4][1] === n(t.people + t.off_roster), JSON.stringify(hc?.body));
+    check('the headcount is an addition: records, less second records and the company\'s own accounts, plus those on no list, is the Drivers page',
+      hc && hc.body.length === 6 && hc.body[0][1] === n(t.records) && hc.body[1][1] === `−${n(t.records - t.people - t.company_accounts)}` && hc.body[2][1] === `−${n(t.company_accounts)}` && hc.body[3][1] === n(t.people)
+      && hc.body[4][1] === n(t.off_roster) && hc.body[5][1] === n(t.people + t.off_roster), JSON.stringify(hc?.body));
     check('…and the possible duplicates are counted there with a link to review them', /Possible duplicate records, to review|shares a name with somebody who has/.test(hc?.text || '')
       && (!/to review/.test(hc.text) || hc.links.some((h) => /same-person/.test(h))), hc?.text);
     const st = await panelBy(page, 'Status of every driver');
@@ -1026,7 +1026,7 @@ if (want('roster')) {
       && st.segs.filter((x) => !/--grey/.test(x.fill)).every((x) => x.click), JSON.stringify(st.segs));
     const cats = [...new Set(P.map((x) => x.category))];
     const NAMES = { working: 'Working', idle_this_window: 'Idle', never_started: 'Never driven', in_pipeline: 'Onboarding or refused', blocked: 'Blocked' };
-    check('…with its count written beside each name: one name per status', cats.every((c) => st.text.includes(`${NAMES[c]} ${n(P.filter((x) => x.category === c).length)}`)), st.text);
+    check('…with its share written beside each name, the counts being those of the tiles: one name per status', cats.every((c) => st.text.includes(`${NAMES[c]} · ${((P.filter((x) => x.category === c).length / P.length) * 100).toFixed(1)}%`)), st.text);
     const rec = await table(page, 'roster-recency');
     const B = [[0, 1], [1, 7], [7, 30], [30, 90], [90, 180], [180, Infinity]];
     const dated = P.filter((r) => r.days_since_last_trip != null && r.last_ever);
@@ -1044,7 +1044,7 @@ if (want('roster')) {
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const noReason = P.filter((r) => !r.reason).length;
     check('not measured: the drivers with no reason counted, company accounts and Net Revenue said to be missing with the reason',
-      ab['Platform’s reason for a status']?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one') && /No platform marks one/.test(ab['Company accounts']?.why || '')
+      ab['Platform’s reason for a status']?.fig === (noReason ? `${noReason} of ${P.length}` : 'Every driver has one') && ab['Company accounts']?.fig === `${n(t.company_accounts)} left out`
       && /before commission/.test(ab['Net Revenue per driver']?.why || '') && /same name, or confirmed on Possible duplicates/.test(ab['Who is one person']?.why || ''), JSON.stringify(s.abs));
     const words = await page.evaluate(() => document.querySelector('#view').textContent);
     check('no word on the page that only this codebase knows', !JARGON.test(words), (words.match(JARGON) || [])[0]);
