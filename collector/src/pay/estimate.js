@@ -45,7 +45,7 @@ export async function workMonth({ q, netSplit, month, today, history = false }) 
     for (const x of onSteps) {
       const own = pat.get(x.f.person_id);
       const part = x.f.employed && rules.part_month === 'calendar_days' ? x.f.employed.days / x.f.employed.of : 1;
-      x.p = project({ bands: rules.company.bands, part, base: x.r.base, extra: (x.r.tips || 0) + (x.r.leave || 0), month, day: today, person: x.f.person_id, pattern: own.n >= PATTERN_MIN_DAYS ? own : shared, weights, leave: leaveOf(x.f), doneToday: x.f.history.fares.get(today) || 0 });
+      x.p = project({ bands: rules.company.bands, part, base: x.r.base, extra: (x.r.tips || 0) + (x.r.leave || 0) + (x.r.leave_ahead || 0), month, day: today, person: x.f.person_id, pattern: own.n >= PATTERN_MIN_DAYS ? own : shared, weights, leave: leaveOf(x.f), doneToday: x.f.history.fares.get(today) || 0 });
     }
   }
   return { facts, limits, rows };

@@ -15,7 +15,7 @@ import { whoField, input, area, select, today } from './garage_ui.js';
 import { aed, read, sendCost, checkLine, whoName, mayRecordCost, mustRead, plainDays } from './cost_ui.js';
 import { near, none, dayOf } from './pay_ui.js';
 
-const link = (id, name) => `<a class="lnk" href="${esc(href('contracts', null, null, { person: id }))}">${esc(name)}</a>`;
+const contractLink = (id, name) => `<a class="lnk" href="${esc(href('contracts', null, null, { person: id }))}">${esc(name)}</a>`;
 const say = (box, o) => box.append(note(plainDays(o.sentence)));
 const opener = (host, words, draw, prime = true) => { const w = el('div'); const b = el('button', `btn${prime ? ' primary' : ''}`, esc(words)); b.type = 'button'; w.append(b); host.append(w); b.onclick = () => { w.innerHTML = ''; const f = el('div', 'depform g-form'); w.append(f); draw(f, () => { w.innerHTML = ''; w.append(b); }); }; };
 
@@ -32,7 +32,7 @@ export async function bankPanel(host, run, redraw) {
     if (d.stops.length) {
       p.body.append(note(`No file can be made yet. ${[who.length ? `${countOf(who.length, 'driver')} ${who.length === 1 ? 'stops' : 'stop'} it` : null, co.length ? 'the company\u2019s own line is not ready' : null].filter(Boolean).join(', and ')}. Nobody is left out to make the rest go through.`, 'warn'));
       const id = new Map(d.people.map((x) => [x.run_person_id, x.person_id]));
-      p.body.append(tableFrom([...co, ...who], [{ label: 'Who', key: 'name', render: (x) => (x.company ? `<a class="lnk" href="${esc(href('contracts'))}">${esc(x.name)}</a>` : link(id.get(x.run_person_id), x.name)) }, { label: 'What is wrong', key: 'wrong', render: (x) => `<span data-fx="keep">${x.wrong.map(esc).join('<br>')}</span>` }], { cards: true, cardLead: 'name' }));
+      p.body.append(tableFrom([...co, ...who], [{ label: 'Who', key: 'name', render: (x) => (x.company ? `<a class="lnk" href="${esc(href('contracts'))}">${esc(x.name)}</a>` : contractLink(id.get(x.run_person_id), x.name)) }, { label: 'What is wrong', key: 'wrong', render: (x) => `<span data-fx="keep">${x.wrong.map(esc).join('<br>')}</span>` }], { cards: true, cardLead: 'name' }));
     } else if (mayRecordCost()) make(p.body, d, run, redraw); else p.body.append(note('Making the file needs another permission.'));
     everyLine(p.body, d);
   } else if (d.why_not) p.body.append(note(d.why_not));
@@ -45,13 +45,13 @@ function make(host, d, run, redraw) {
     f.append(el('p', 'g-formhead', last ? `File ${fmt(last.file_no)} of this run was made by ${esc(whoName(last.made_by))} on ${esc(dayOf(last.made_at))}.` : `${esc(countOf(d.people.length, 'driver'))}, ${esc(near(d.sums.file))}.`)); const g = el('div', 'g-grid'); f.append(g);
     const who = last && d.rejected ? select(g, 'Who is in it', [{ code: 'rejected', label: `Only the ${fmt(d.rejected)} the bank rejected` }, { code: 'everybody', label: 'Everybody still to be paid' }], { value: 'rejected', key: 'who' }) : null;
     const why = last ? input(g, 'Why another file is needed', { key: 'why' }) : null; whoField(f);
-    checkLine(f, { check: 'See what it holds', save: 'Make it', cancel: back, asks: { ask_not_sent: [`File ${last ? last.file_no : ''} was never sent to the bank`, { not_sent: true }] }, missing: () => (why && why.value.trim().length < 3 ? ['Say why another file is needed.'] : []),
+    checkLine(f, { check: 'See what it holds', save: 'Make it', cancel: back, asks: { ask_not_sent: ['What has no answer was never sent to the bank', { not_sent: true }] }, missing: () => (why && why.value.trim().length < 3 ? ['Say why another file is needed.'] : []),
       ask: (m) => sendCost('/api/pay/bank-file', { ...m, run_id: run.id, who: who ? who.value : 'everybody', why: why ? why.value.trim() : null }), show: say, done: redraw });
   }, !last);
 }
 function everyLine(host, d) {
   const w = el('details', 'g-more'); w.append(el('summary', null, `The ${esc(countOf(d.people.length, 'line'))} of the next file`)); host.append(w);
-  w.append(tableFrom(d.people, [{ label: 'Driver', key: 'name', render: (x) => link(x.person_id, x.name) }, { label: 'Fixed pay', key: 'fixed', num: true, render: (x) => aed(x.fixed) }, { label: 'Variable pay', key: 'variable', num: true, render: (x) => aed(x.variable) }, { label: 'Days', key: 'days', num: true, render: (x) => `${fmt(x.days)}${x.unpaid_days ? `<div class="dim" data-fx="keep">${esc(countOf(x.unpaid_days, 'day'))} without pay</div>` : ''}` },
+  w.append(tableFrom(d.people, [{ label: 'Driver', key: 'name', render: (x) => contractLink(x.person_id, x.name) }, { label: 'Fixed pay', key: 'fixed', num: true, render: (x) => aed(x.fixed) }, { label: 'Variable pay', key: 'variable', num: true, render: (x) => aed(x.variable) }, { label: 'Days', key: 'days', num: true, render: (x) => `${fmt(x.days)}${x.unpaid_days ? `<div class="dim" data-fx="keep">${esc(countOf(x.unpaid_days, 'day'))} without pay</div>` : ''}` },
     { label: 'Worker number', key: 'worker_no', render: (x) => (x.worker_no ? `ends in ${esc(x.worker_no)}` : none('missing')) }, { label: 'Account', key: 'bank_account', render: (x) => (x.bank_account ? `ends in ${esc(x.bank_account)}` : none('missing')) }], { cards: true, cardLead: 'name', foot: { fixed: aed(d.people.reduce((a, x) => a + x.fixed, 0)), variable: aed(d.people.reduce((a, x) => a + x.variable, 0)) } }));
   w.append(mustRead('A salary is fixed pay. A share, tips and what is left of a salary after deductions are as the run transfers them: a driver paid by share has no fixed pay, so all of his is variable. Ask the bank whether it wants that another way.', 'depnote'));
 }
@@ -60,7 +60,7 @@ function file(host, d, f, redraw) {
   const box = el('section', 'bank-file'); box.dataset.file = f.file_no; host.append(box);
   box.append(el('h4', null, `File ${fmt(f.file_no)}: ${esc(countOf(f.people, 'driver'))}, ${esc(aed(f.total))}`), mustRead(`Made by ${esc(whoName(f.made_by))} on ${esc(dayOf(f.made_at))} at ${esc(f.made_at.slice(11))}.${f.why ? ` Reason: ${esc(f.why)}.` : ''} ${mayRecordCost() ? `<a class="lnk" href="/api/pay/bank-file/text?id=${f.id}" download>Download it for the bank</a>. It holds whole accounts, so keep it nowhere else.` : ''}`, 'depnote'));
   box.append(note(quiet.length === f.lines.length ? 'The bank\u2019s answer is not recorded yet.' : `The bank accepted ${countOf(yes.length, 'driver')}${no.length ? ` and rejected ${countOf(no.length, 'driver')}` : ''}.${quiet.length ? ` ${countOf(quiet.length, 'driver')} ${quiet.length === 1 ? 'has' : 'have'} no answer yet.` : ''}`, no.length ? 'warn' : quiet.length ? null : 'ok'));
-  if (no.length) { box.append(tableFrom(no, [{ label: 'Rejected', key: 'name', render: (x) => link(x.person_id, x.name) }, { label: 'What the bank said', key: 'answer_why', render: (x) => `<span data-fx="keep">${esc(x.answer_why)}</span>` }, { label: 'Not paid', key: 'amount', num: true, render: (x) => aed(x.amount) }, { label: 'Answered', key: 'answered_on', render: (x) => esc(dayStr(x.answered_on)) }], { cards: true, cardLead: 'name', foot: { amount: aed(no.reduce((a, x) => a + x.amount, 0)) } }));
+  if (no.length) { box.append(tableFrom(no, [{ label: 'Rejected', key: 'name', render: (x) => contractLink(x.person_id, x.name) }, { label: 'What the bank said', key: 'answer_why', render: (x) => `<span data-fx="keep">${esc(x.answer_why)}</span>` }, { label: 'Not paid', key: 'amount', num: true, render: (x) => `${aed(x.amount)}${x.paid_on ? `<div class="dim" data-fx="keep">recorded as paid on ${esc(dayStr(x.paid_on))}: undo his line</div>` : ''}` }, { label: 'Answered', key: 'answered_on', render: (x) => esc(dayStr(x.answered_on)) }], { cards: true, cardLead: 'name', foot: { amount: aed(no.reduce((a, x) => a + x.amount, 0)) } }));
     box.append(el('p', 'cap', 'Put right on Contracts what the bank said. Then make another file for them.')); }
   if (!mayRecordCost()) return; const row = el('div', 'g-next'); box.append(row);
   opener(row, 'Type or load the bank\u2019s answer', (g, back) => answer(g, back, f, redraw), !yes.length && !no.length);

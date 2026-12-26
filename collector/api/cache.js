@@ -364,7 +364,10 @@ export const COST_SALT_SQL = `SELECT
   /* What the pay run took from drivers for tolls lessens the Salik line, and
      a fine nobody has decided is on What is missing (Stage 5). */
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salik') AS ts,
-  (SELECT count(*)::text || '/' || count(decision)::text || '/' || count(withdrawn_at)::text FROM fine_notice) AS fi`;
+  (SELECT count(*)::text || '/' || count(decision)::text || '/' || count(withdrawn_at)::text FROM fine_notice) AS fi,
+  /* A month of end of service that came to nothing writes no cost, and still
+     answers "End of service for November is not in". */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM service_month) AS sm`;
 /* SETTLEMENTS RECEIVED says "the bank has it" for a matched bank line
    (api/bank_book.js). Whoever matches a line looks there next. */
 export const BANK_SALT_SQL = `SELECT

@@ -14,8 +14,19 @@
    plan it is his basic salary on Pay rules, which is the same thing under the
    name that plan uses.
 
-   Accounts and worker numbers leave here as their last four only. The one place
-   that opens a sealed one is sealedOf, for the bank file. */
+   A SERVICE THAT WAS PAID FOR IS OVER. A driver who left, was paid his end of
+   service and came back was counted again from the day he FIRST joined, so the
+   years already paid for were owed and cost a second time (the review of
+   2026-12-27: AED 6,679.73 owed again to a driver paid AED 6,535.89 a week
+   before). `paid_to` is the last day an approved payment covers in the service
+   the joining date on file starts. While he is gone it says his service is
+   settled; once he is back that joining date is used up, and the day he came
+   back is what is missing. For the same reason the leave he had left, and the
+   unpaid days typed for the time before leave was recorded here, count only
+   when their day is in the service they are read for.
+
+   Accounts and worker numbers leave here as their last four only. The bank file
+   is the one place that opens a sealed one (api/bank_file_routes.js). */
 import { planOver, monthStart, ruleVersions } from './facts.js';
 import { versionFor } from './rules.js';
 import { toFils } from './engine.js';
@@ -49,7 +60,7 @@ export async function workRules(q, on) {
     `also` adds people by id whatever their category says. */
 export async function readWork(q, { on, also = [] }) {
   const { rules, rows: ruleRows, standing, confirmed } = await workRules(q, on);
-  const [cats, names, facts, terms, absences, versions] = await Promise.all([
+  const [cats, names, facts, terms, absences, versions, settled] = await Promise.all([
     q(`SELECT person_id::text AS person_id, category, subcategory, ${D('effective_from')} AS effective_from, ${D('new_since')} AS new_since, ${D('last_working_day')} AS last_working_day, row_number() OVER (ORDER BY set_at, id)::int AS set_order FROM driver_category_change WHERE effective_from <= $1::date`, [on]),
     q(`SELECT d.id::text AS id, d.full_name AS name, (SELECT min(p.external_id) FROM driver_platform_id p WHERE p.driver_id = d.id AND p.detached_at IS NULL) AS ext_id,
          (SELECT e.fleet_id FROM pay_estimate_day e WHERE e.person_id = d.id AND e.fleet_id IS NOT NULL ORDER BY e.month DESC, e.day DESC LIMIT 1) AS fleet_id FROM driver d`),
@@ -57,7 +68,9 @@ export async function readWork(q, { on, also = [] }) {
     q(`SELECT DISTINCT ON (person_id) person_id::text AS person_id, amount::text AS amount, ${D('from_month')} AS since FROM pay_person_term WHERE kind = 'basic_salary' AND approved_by IS NOT NULL AND from_month <= $1::date ORDER BY person_id, from_month DESC, id DESC`, [on]),
     q(`SELECT person_id::text AS person_id, kind, ${D('from_day')} AS a, ${D('to_day')} AS b FROM person_absence WHERE undone_at IS NULL ORDER BY from_day`),
     ruleVersions(q),
+    q(`SELECT person_id::text AS person_id, ${D('max(last_day)')} AS last FROM service_payment WHERE approved_by IS NOT NULL AND undone_by IS NULL AND last_day <= $1::date GROUP BY 1`, [on]),
   ]);
+  const paidTo = new Map(settled.map((r) => [r.person_id, r.last]));
   const group = (rows) => { const m = new Map(); for (const r of rows) m.set(r.person_id, [...(m.get(r.person_id) || []), r]); return m; };
   const catBy = group(cats); const factBy = group(facts); const absBy = group(absences); const termBy = new Map(terms.map((t) => [t.person_id, t]));
   const hotel = versionFor(versions, monthStart(on))?.rules?.hotel?.basic_salary ?? null; const extra = new Set(also.map(String));
@@ -74,10 +87,12 @@ export async function readWork(q, { on, also = [] }) {
     const wage = [...good].filter((f) => f.kind === 'basic_wage' && f.day <= (left || on)).sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id))[0] || null;
     const term = isHotel ? termBy.get(n.id) || (hotel == null ? null : { amount: hotel, since: null }) : null;
     const basic = term ? { fils: toFils(term.amount), from: 'pay_rules', since: term.since } : wage ? { fils: toFils(wage.amount), from: 'contract', since: wage.day, note: wage.note } : null;
-    const joined = of('joined', false); const opening = of('leave_left'); const before = of('unpaid_before');
-    const person = { person_id: Number(n.id), name: n.name || `driver ${n.id}`, ext_id: n.ext_id, fleet_id: n.fleet_id, category: last?.category || null, subcategory: last?.subcategory || null, hotel: isHotel, left,
+    const first = of('joined', false); const paid_to = first && paidTo.has(n.id) && paidTo.get(n.id) >= first.day ? paidTo.get(n.id) : null; const joined = paid_to && !left ? null : first;
+    const inIt = (kind) => (joined ? good.find((f) => f.kind === kind && f.day <= on && f.day >= joined.day) || null : null); const opening = inIt('leave_left'); const before = inIt('unpaid_before');
+    const person = { person_id: Number(n.id), name: n.name || `driver ${n.id}`, ext_id: n.ext_id, fleet_id: n.fleet_id, category: last?.category || null, subcategory: last?.subcategory || null, hotel: isHotel, left, paid_to,
       joined: joined?.day || null, joined_note: joined?.note || null, basic, opening: opening ? { day: opening.day, days: Number(opening.amount) } : null, before: before ? { day: before.day, days: Number(before.amount) } : null,
       worker_no: of('worker_no', false), bank: of('bank_account', false), absences: (absBy.get(n.id) || []).map((a) => ({ kind: a.kind, a: a.a, b: a.b })), waiting: all.filter((f) => !f.approved_by && !f.refused_by), history: all };
+    person.came_back = !!paid_to && !left; person.joined_before = person.came_back ? first.day : null;
     person.missing = [person.joined ? null : 'joined', basic ? null : 'basic_wage', person.joined && person.joined < rules.record_from && !person.opening ? 'leave_left' : null, person.worker_no ? null : 'worker_no', person.bank ? null : 'bank_account'].filter(Boolean);
     people.push(person);
   }
@@ -85,12 +100,14 @@ export async function readWork(q, { on, also = [] }) {
   return { on, rules, rule_rows: ruleRows, standing, confirmed, people };
 }
 /** "the day he joined and his basic wage", for a sentence. */
-export const needWords = (codes) => { const w = codes.map((c) => NEEDS[c]); return w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} and ${w.at(-1)}`; };
+export const needWords = (codes, p = null) => { const w = codes.map((c) => (c === 'joined' && p?.came_back ? `the day he came back, after ${p.paid_to}` : NEEDS[c])); return w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} and ${w.at(-1)}`; };
 
 /** What each driver was paid a day, on average, over his last six approved pay
-    runs before a month: { person: { a_day, months } }. In fils. */
+    runs before a month: { person: { a_day, months } }. In fils. The days are
+    the ones he was with us: a man who joined on the 16th earned his pay in
+    fifteen days, and over thirty his day came to half of what it was. */
 export async function averageDay(q, month) {
-  const rows = await q(`SELECT p.person_id::text AS person_id, sum(p.pay)::text AS pay, count(*)::int AS months, sum((date_trunc('month', r.month) + interval '1 month')::date - r.month)::int AS days
+  const rows = await q(`SELECT p.person_id::text AS person_id, sum(p.pay)::text AS pay, count(*)::int AS months, sum(coalesce(nullif((p.result->'employed'->>'days')::int, 0), (date_trunc('month', r.month) + interval '1 month')::date - r.month))::int AS days
       FROM pay_run_person p JOIN pay_run r ON r.id = p.run_id JOIN driver_ledger_standing s ON s.id = p.salary_entry_id
      WHERE r.month < $1::date AND r.month >= ($1::date - interval '6 months') GROUP BY 1`, [month]);
   return new Map(rows.map((r) => [Number(r.person_id), { a_day: toFils(r.pay) / Number(r.days), months: r.months }]));

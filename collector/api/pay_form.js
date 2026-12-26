@@ -24,6 +24,9 @@ export const text = (v, what, max = 500) => {
   return s || null;
 };
 export const reason = (v, ask = 'Say why, in a few words.') => { const s = text(v, 'The reason'); if (!s || s.length < 3) no(ask); return s; };
+/* A whole account or worker number in a sentence would be shown to everybody who
+   can open the page. */
+export const LONG_NUMBER = /\d(?:[\s-]?\d){11,}/;
 export const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 export const day = (v, what) => { const s = String(v ?? '').trim(); if (!isDay(s)) no(`${what} must be a real date.`); return s; };
 export const aMonth = (v) => { const s = String(v ?? '').trim().slice(0, 7); if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(s)) no('Choose the month.'); return `${s}-01`; };

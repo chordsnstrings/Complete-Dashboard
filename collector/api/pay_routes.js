@@ -295,8 +295,12 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const [row] = await tq(`INSERT INTO person_absence (person_id, kind, from_day, to_day, note, entered_by) VALUES ($1, $2, $3::date, $4::date, $5, $6) RETURNING id`, [p.id, b.kind, from, to, note, by]);
     await audit(tq, { by, ip, action: 'absence', person: p.id, why: note || LEAVE[b.kind], payload: { kind: b.kind, from, to } });
     const n = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
-    return { id: dry ? null : Number(row.id), days: n, checks: [{ ok: !t.n, text: t.n ? `He completed trips on ${t.n} of these days. Check them.` : 'He completed no trip on these days.' }],
-      sentence: `${p.name}: ${LEAVE[b.kind].toLowerCase()}, ${from} to ${to}, ${n} ${n === 1 ? 'day' : 'days'}. The estimate of his month counts no work on them. It takes nothing off his pay by itself.` };
+    /* Leave typed after the month was paid changes nothing in it, and nothing
+       said so: the days were lost to his pay at the month's end. */
+    const done = b.kind === 'other' ? [] : await tq(`SELECT DISTINCT to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person x JOIN pay_run r ON r.id = x.run_id JOIN driver_ledger_standing s ON s.id = x.salary_entry_id WHERE x.person_id = $1 AND r.month BETWEEN $2::date AND $3::date ORDER BY 1`, [p.id, monthOf(from), to]);
+    return { id: dry ? null : Number(row.id), days: n, checks: [{ ok: !t.n, text: t.n ? `He completed trips on ${t.n} of these days. Check them.` : 'He completed no trip on these days.' },
+      ...done.map((r) => ({ ok: false, text: `His pay for ${monthName(r.m)} is approved already, so these days change nothing in it. To count them, undo his line on Pay run and work it out again.` }))],
+      sentence: `${p.name}: ${LEAVE[b.kind].toLowerCase()}, ${from} to ${to}, ${n} ${n === 1 ? 'day' : 'days'}. The estimate of his month counts no work on them. ${b.kind === 'other' ? 'It changes nothing else in his pay by itself.' : 'What a day of it adds to his pay, or takes off it, is a rule on Pay rules.'}` };
   }, { gate: true }));
 
   /* ── profit per driver ─────────────────────────────────────────────── */

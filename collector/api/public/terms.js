@@ -88,7 +88,7 @@ export const DEF = Object.freeze({
   [T.COST_OF_REVENUE]: 'The direct cost of running the trips that FleetMirror holds: charging, driver pay, Salik the fleet pays.',
   [T.CHARGING_COST]: 'PowerDrive charging sessions, including the VAT paid on them (it goes to the government and is not reclaimed).',
   [T.DRIVER_PAY]: 'What the drivers were paid: one total a fleet and month, or one entry a driver, typed on Monthly payroll or written by an approved pay run. Never the two added.',
-  [T.END_OF_SERVICE]: 'What the law owes a driver when he leaves, for the years he served. It builds up day by day, and each month\u2019s part is a cost of that month.',
+  [T.END_OF_SERVICE]: 'What the law owes a driver when he leaves, for the years he served. It builds up day by day, and each month\u2019s part is a cost of that month. Leave he did not use is paid with it, and is a cost of the month he is paid.',
   [T.SALIK_PAID]: 'Salik tolls the fleet itself pays: the crossings on its statements less the tolls charged to drivers, or one total a fleet and month.',
   [T.AFTER_CHARGING]: 'Net Revenue less the charging cost: the part of the statement below Net Revenue that can be measured today.',
   [T.GROSS_PROFIT]: 'Net Revenue and Recovered trips, less Cost of Revenue.',

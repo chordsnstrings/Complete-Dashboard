@@ -152,8 +152,16 @@ CREATE TABLE IF NOT EXISTS service_month (
   cost_entry_id bigint REFERENCES cost_entry(id),
   recorded_by   text NOT NULL,
   recorded_at   timestamptz NOT NULL DEFAULT now(),
+  -- A month that came to nothing has no line in the cost book to undo, so it is
+  -- undone here. Without it such a month stood for ever, and a payment made in
+  -- it could never be recorded.
+  undone_by     text,
+  undone_at     timestamptz,
+  undone_why    text,
   CHECK (cost = closing + settled - opening - found),
-  CHECK (cost_entry_id IS NOT NULL OR cost = 0)
+  CHECK (cost_entry_id IS NOT NULL OR cost = 0),
+  CHECK ((undone_by IS NULL) = (undone_why IS NULL)),
+  CHECK (undone_by IS NULL OR cost_entry_id IS NULL)
 );
 CREATE INDEX IF NOT EXISTS service_month_idx ON service_month (month, id DESC);
 CREATE TABLE IF NOT EXISTS service_month_person (
@@ -294,6 +302,7 @@ BEGIN
   may := CASE
     WHEN TG_TABLE_NAME IN ('work_rule', 'work_fact', 'bank_file_company') THEN ARRAY['approved_by', 'approved_at', 'refused_by', 'refused_at', 'refused_why']
     WHEN TG_TABLE_NAME = 'service_payment' THEN ARRAY['approved_by', 'approved_at', 'refused_by', 'refused_at', 'refused_why', 'undone_by', 'undone_at', 'undone_why']
+    WHEN TG_TABLE_NAME = 'service_month' THEN ARRAY['undone_by', 'undone_at', 'undone_why']
     ELSE ARRAY[]::text[] END;
   a := to_jsonb(OLD) - may; b := to_jsonb(NEW) - may;
   IF TG_TABLE_NAME IN ('work_fact', 'service_month_person', 'service_payment', 'bank_file_person') THEN

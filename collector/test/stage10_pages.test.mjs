@@ -20,6 +20,7 @@
    bankfile.js, the year of the guide               → a layout nobody knows is old
    payrun.js, the panel on a run nobody approved    → a bank file before approval
    pay_gate.js made to answer shown                 → names on six pages
+   endofservice.js, the days rounded to a whole one → 13 days beside the money of 12.64 (2026-12-27)
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
@@ -89,7 +90,7 @@ console.log('Leave: the days earned, taken and left');
 console.log('End of service: a month of it is a cost, as one total');
 {
   const d = await api('/api/pay/service'); const { page, close } = await open('end-of-service'); const F = P('service-month');
-  check('the first line: what would be owed today, and to how many', (await words(page)).includes(`If everybody left today, ${aed(d.totals.owed)} would be owed to ${d.totals.known - d.totals.under} drivers.`), (await words(page)).slice(0, 300));
+  check('the first line: what would be owed today, and to how many', (await words(page)).includes(`If everybody left today, ${aed(d.totals.owed)} of end of service would be owed to ${d.totals.known - d.totals.under} drivers.`), (await words(page)).slice(0, 300));
   const lack = d.people.find((p) => p.amount == null); const t = await words(page, `${P('service-people')} tr:has-text("${lack.name}")`);
   check('who has no joining date or basic wage is missing, never nought', t.includes(`missing: ${lack.missing_words}`) && !/AED/.test(t), t);
   check('the total is the drivers in it, to the fils', Math.abs(d.people.reduce((a, p) => a + (p.amount || 0), 0) - d.totals.owed) < 0.005 && (await words(page, `${P('service-people')} tfoot`)).includes(aed(d.totals.owed)));
@@ -110,6 +111,8 @@ console.log('Who left: what is owed, and what he was paid');
 {
   const g = (await api('/api/pay/service')).leavers[0]; const { page, close } = await open('end-of-service/left'); const L = P('service-left');
   check('he is owed his service and the leave he did not use', (await words(page, L)).includes(aed(g.total)) && Math.abs(g.service_amount + g.leave_amount - g.total) < 0.005, await words(page, L));
+  /* "13 days" stood beside the money of 12.64 of them. */
+  check('the days are the ones the money was worked out on', g.leave_days % 1 !== 0 && (await words(page, L)).includes(`${g.leave_days} days`), [g.leave_days, await words(page, L)]);
   await row(page, L, g.name).getByRole('button', { name: 'Record what he was paid', exact: true }).click(); await settle(page); await page.fill(box('paid'), String(g.total - 100)); await page.fill(box('ref'), 'TT-0002'); await who(page, R, 'Haseeb'); await press(page, R, 'See what it records');
   check('less than he is owed needs a reason first', !(await has(page, R, 'Send it for approval')), await words(page, R)); await shot(page, 'left-less');
   await page.fill(box('taken_off'), '100'); await page.fill(box('taken_off_why'), 'An advance'); await press(page, R, 'See what it records'); await press(page, R, 'Send it for approval'); const Q = P('service-paid');

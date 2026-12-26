@@ -20,15 +20,19 @@
    the page shows the sum and the file is refused when it does not come out.
 
    NOBODY IS PAID TWICE BY A SECOND FILE. It asks for a reason, it never holds a
-   driver the bank accepted, and while the bank has not answered the one before
-   it asks whether that one was sent.
+   driver the bank accepted, and while the bank has not answered for one of its
+   drivers in ANY file before, it asks whether that one was sent. It looked at
+   the last file only: a file for the rejected in between, and whoever was still
+   unanswered in the first went into the third with no question. For the same
+   reason a line the bank accepted counts whichever file it was in: the answer to
+   file 1 can come after file 2 was made (both found 2026-12-27).
 
    THE FILE LEAVES ONLY BY THE DOWNLOAD. Its text holds whole accounts, so it is
    sealed, no answer to a save holds one (api/once_only.js keeps those), and no
    refusal repeats a number. */
 import crypto from 'node:crypto';
 import { dubaiIso } from '../src/util.js';
-import { payForms, audit, no, missing, clash, blank, text, reason, day, id, aed } from './pay_form.js';
+import { payForms, audit, no, missing, clash, blank, text, reason, day, id, aed, LONG_NUMBER } from './pay_form.js';
 import { bankGate } from './pay_gate.js';
 import { monthEnd, monthName } from './period_lock.js';
 import { seal, unseal } from './access/crypto.js';
@@ -53,12 +57,14 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
 
   const filesOf = async (rq, run) => {
     const files = await rq(`SELECT f.id::int AS id, f.file_no, f.who, f.why, f.layout, f.people, f.total::float AS total, f.made_by, to_char(f.made_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS made_at FROM bank_file f WHERE f.run_id = $1 ORDER BY f.file_no`, [run]);
-    const people = await rq(`SELECT x.id::int AS id, x.file_id::int AS file_id, x.run_person_id::int AS run_person_id, x.person_id::int AS person_id, p.name, x.fixed::float AS fixed, x.variable::float AS variable, x.unpaid_days, x.last4, a.answer, a.why AS answer_why, to_char(a.answered_on, 'YYYY-MM-DD') AS answered_on, a.how, a.entered_by
+    const people = await rq(`SELECT x.id::int AS id, x.file_id::int AS file_id, x.run_person_id::int AS run_person_id, x.person_id::int AS person_id, p.name, x.fixed::float AS fixed, x.variable::float AS variable, x.unpaid_days, x.last4, to_char(p.paid_on, 'YYYY-MM-DD') AS paid_on, a.answer, a.why AS answer_why, to_char(a.answered_on, 'YYYY-MM-DD') AS answered_on, a.how, a.entered_by
         FROM bank_file_person x JOIN bank_file f ON f.id = x.file_id JOIN pay_run_person p ON p.id = x.run_person_id LEFT JOIN LATERAL (SELECT * FROM bank_answer b WHERE b.file_person_id = x.id ORDER BY b.id DESC LIMIT 1) a ON true WHERE f.run_id = $1 ORDER BY p.name, x.id`, [run]);
     return files.map((f) => ({ ...f, lines: people.filter((p) => p.file_id === f.id).map(({ file_id, ...p }) => ({ ...p, amount: A(toFils(p.fixed) + toFils(p.variable)) })) }));
   };
-  /* The last word of the bank on each driver of a run, over every file. */
-  const bankSaid = (files) => { const m = new Map(); for (const f of files) for (const l of f.lines) m.set(l.run_person_id, { answer: l.answer, why: l.answer_why, on: l.answered_on, file_no: f.file_no }); return m; };
+  /* The last word of the bank on each driver of a run, over every file. A line it
+     accepted is money he has, so no later file takes that back; a line without an
+     answer may have been. */
+  const bankSaid = (files) => { const m = new Map(); for (const f of files) for (const l of f.lines) { const was = m.get(l.run_person_id); const open = [...(was?.open || []), ...(l.answer ? [] : [f.file_no])]; m.set(l.run_person_id, was?.answer === 'accepted' ? { ...was, open } : { answer: l.answer, why: l.answer_why, on: l.answered_on, file_no: f.file_no, open }); } return m; };
   const runRow = async (rq, v) => { const [r] = await rq(`SELECT id::int AS id, to_char(month, 'YYYY-MM-DD') AS month, approved_by, dropped_by, prepared_by FROM pay_run WHERE id = $1::bigint`, [id(v, 'That run')]); if (!r) missing('There is no such pay run.'); return r; };
 
   /* Everybody the run still has to pay, as the file wants him. `who`: everybody
@@ -116,10 +122,11 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
     const run = await runRow(tq, b.run_id); if (!run.approved_by) no('Only an approved pay run makes a bank file.');
     const files = await filesOf(tq, run.id); const who = b.who === 'rejected' ? 'rejected' : 'everybody'; const last = files.at(-1) || null;
     if (!last && who === 'rejected') no('There is no file of this run yet, so the bank has rejected nobody.');
-    const why = last ? reason(b.why, `File ${last.file_no} of this run was made by ${last.made_by} on ${last.made_at}. Say why another one is needed.`) : null;
+    const why = last ? reason(b.why, `File ${last.file_no} of this run was made by ${last.made_by} on ${last.made_at}. Say why another one is needed.`) : null; if (why && LONG_NUMBER.test(why)) no('The reason holds a long number. Leave account and worker numbers out of it: it is shown whole.');
     const d = await draftOf(tq, run, files, who);
     if (!d.people.length) no(who === 'rejected' ? 'The bank has rejected nobody who is still to be paid.' : 'Nobody in this run is left to pay.');
-    if (last && last.lines.some((l) => !l.answer && d.people.some((p) => p.key === l.run_person_id)) && b.not_sent !== true) clash(`The bank\u2019s answer to file ${last.file_no} is not recorded. If that file was sent, everybody in both is paid twice.`, { ask_not_sent: true });
+    const quiet = d.people.filter((p) => d.said.get(p.key)?.open.length); const out1 = [...new Set(quiet.flatMap((p) => d.said.get(p.key).open))].sort((x, y) => x - y);
+    if (quiet.length && b.not_sent !== true) clash(`The bank\u2019s answer for ${drivers(quiet.length)} in ${out1.length === 1 ? 'file' : 'files'} ${out1.join(' and ')} is not recorded. If ${out1.length === 1 ? 'that file was' : 'they were'} sent, ${quiet.length === 1 ? 'he is' : 'they are'} paid twice.`, { ask_not_sent: true });
     const company = await companyNow(tq); const at = await clock(tq); const out = tryFile(d, company, at);
     if (out.refused) { const list = stops(out); const n = list.filter((x) => x.run_person_id).length; no(`No file was made. ${n ? `${drivers(n)} ${n === 1 ? 'stops' : 'stop'} it` : 'The company\u2019s own line stops it'}${n && list.some((x) => x.company) ? ', and so does the company\u2019s own line' : ''}. Nobody is left out to make the rest go through.`, { stops: list }); }
     const no2 = (last?.file_no || 0) + 1;
@@ -128,7 +135,7 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
     await tq(`INSERT INTO bank_file_person (file_id, run_person_id, person_id, fact_ids, fixed, variable, unpaid_days, last4) SELECT $2::bigint, x.run_person_id, x.person_id, ARRAY(SELECT jsonb_array_elements_text(x.facts)::bigint), x.fixed, x.variable, x.unpaid_days, x.last4
         FROM jsonb_to_recordset($1::jsonb) AS x(run_person_id bigint, person_id bigint, facts jsonb, fixed numeric, variable numeric, unpaid_days int, last4 text)`,
     [JSON.stringify(d.people.map((p) => ({ run_person_id: p.key, person_id: p.person_id, facts: p.fact_ids, fixed: A(p.fixed), variable: A(p.variable), unpaid_days: p.unpaid_days, last4: p.last4 }))), f.id]);
-    await audit(tq, { by, ip, action: 'bank_file', why: why || `file 1 of ${monthName(run.month)}`, payload: { run: run.id, file_no: no2, people: out.people, total: A(out.total) } });
+    await audit(tq, { by, ip, action: 'bank_file', why: why || `file 1 of ${monthName(run.month)}`, payload: { run: run.id, file_no: no2, people: out.people, total: A(out.total), ...(quiet.length ? { said_not_sent: out1 } : {}) } });
     const s = d.sums; const rest = [[s.paid, s.paid_drivers, 'already recorded as paid'], [s.accepted, s.accepted_drivers, 'already accepted by the bank'], [s.later, s.later_drivers, 'not in this file']].filter(([x]) => x);
     return { id: dry ? null : Number(f.id), file_no: no2, people: out.people, total: A(out.total), run_total: A(s.run),
       sentence: `File ${no2} of ${monthName(run.month)}: ${drivers(out.people)} and ${aed(A(out.total))}.${rest.length ? ` The pay run is ${aed(A(s.run))}: ${rest.map(([x, n, w]) => `${aed(A(x))} for ${drivers(n)} is ${w}`).join(', ')}.` : ' That is the whole pay run, to the fils.'} Making it pays nobody: the bank does, once you give it the file.` };
@@ -168,11 +175,14 @@ export function bankFileRoutes(app, { q, wrap, tx }) {
       if (rows.some((r) => !mine.has(r.id))) no('One of those drivers is not in that file.'); if (new Set(rows.map((r) => r.id)).size !== rows.length) no('The same driver is there twice.');
       for (const r of rows) { if (!['accepted', 'rejected'].includes(r.answer)) no('Say accepted or rejected for each driver.'); if (r.answer === 'rejected' && (!r.why || r.why.length < 3)) no('Say why the bank rejected him, as the bank wrote it.'); if (r.answer === 'accepted') r.why = null; }
     }
-    if (rows.some((r) => r.why && /\d(?:[\s-]?\d){11,}/.test(r.why))) no('A reason holds a long number. Leave account and worker numbers out of it: a reason is shown whole.');
+    if (rows.some((r) => r.why && LONG_NUMBER.test(r.why))) no('A reason holds a long number. Leave account and worker numbers out of it: a reason is shown whole.');
     await tq(`INSERT INTO bank_answer (file_person_id, answer, why, answered_on, how, entered_by) SELECT x.id, x.answer, x.why, $2::date, $3, $4 FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, answer text, why text)`, [JSON.stringify(rows), on, loaded ? 'loaded' : 'typed', by]);
     const nameOf = new Map(lines.map((l) => [l.id, l])); const bad = rows.filter((r) => r.answer === 'rejected'); const good = rows.length - bad.length; const now = new Map(lines.map((l) => [l.id, l.answer])); for (const r of rows) now.set(r.id, r.answer); const quiet = [...now.values()].filter((v) => !v).length;
+    /* Recorded as paid before the bank answered, and then sent back: he has no
+       money and no other file can hold him, so the answer says what to do. */
+    const again = bad.filter((r) => nameOf.get(r.id).paid_on).map((r) => nameOf.get(r.id).name);
     await audit(tq, { by, ip, action: 'bank_file', why: `the bank answered file ${f.file_no} of ${monthName(f.month)}`, payload: { file: f.id, accepted: good, rejected: bad.length, how: loaded ? 'loaded' : 'typed' } });
     return { file_no: f.file_no, accepted: good, rejected: bad.length, not_answered: quiet, rejects: bad.map((r) => ({ name: nameOf.get(r.id).name, amount: nameOf.get(r.id).amount, why: r.why })),
-      sentence: `File ${f.file_no} of ${monthName(f.month)}: the bank accepted ${drivers(good)}${bad.length ? ` and rejected ${drivers(bad.length)}` : ''}.${quiet ? ` ${drivers(quiet)} in it ${quiet === 1 ? 'has' : 'have'} no answer yet.` : ''}${bad.length ? ' Put right what the bank said on Contracts, then make another file for them.' : ''}` };
+      sentence: `File ${f.file_no} of ${monthName(f.month)}: the bank accepted ${drivers(good)}${bad.length ? ` and rejected ${drivers(bad.length)}` : ''}.${quiet ? ` ${drivers(quiet)} in it ${quiet === 1 ? 'has' : 'have'} no answer yet.` : ''}${again.length < bad.length ? ' Put right what the bank said on Contracts, then make another file for them.' : ''}${again.length ? ` ${again.join(', ')} ${again.length === 1 ? 'is' : 'are'} recorded as paid on Pay run. Undo ${again.length === 1 ? 'his line' : 'their lines'} there, and ${again.length === 1 ? 'he comes' : 'they come'} in the next run of the month.` : ''}` };
   }));
 }

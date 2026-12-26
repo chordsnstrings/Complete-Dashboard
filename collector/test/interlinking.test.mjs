@@ -47,8 +47,9 @@ for (const f of UI) {
        hand-rolled anchor could be, because a handover day names two people and
        both come out openable. driverLink() (money_parts.js) links by a
        person's number, for the pages that list people and not accounts, and
-       payLink() (pay_ui.js) opens the same person's pay. */
-    const linked = /entity\(|driverLink\(|payLink\(|custody\(|custodyAsOf\(|href\(\s*'(driver|driver-pay|vehicle|property|segment|slot|day)'/.test(rest);
+       payLink() (pay_ui.js) opens the same person's pay, and contractLink()
+       (bankfile.js) his contract, where the bank's numbers are typed. */
+    const linked = /entity\(|driverLink\(|payLink\(|contractLink\(|custody\(|custodyAsOf\(|href\(\s*'(driver|driver-pay|vehicle|property|segment|slot|day)'/.test(rest);
     /* …or by a helper of the same file, when that helper's own line builds the
        link (accidents.js driverHtml: a link, or why there is no driver). */
     const own = /render: \(\w+\) => (\w+)\(\w+\)/.exec(m[0])?.[1];

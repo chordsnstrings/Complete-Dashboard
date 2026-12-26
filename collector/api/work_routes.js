@@ -24,7 +24,7 @@
    that holds one is refused, because a note is shown whole. */
 import { dubaiIso } from '../src/util.js';
 import { fleetNames } from './cost_statement.js';
-import { payForms, personOf, audit, no, missing, clash, blank, text, reason, day, id, money, aed, same } from './pay_form.js';
+import { payForms, personOf, audit, no, missing, clash, blank, text, reason, day, id, money, aed, same, LONG_NUMBER } from './pay_form.js';
 import { bankGate, BANK_WHY, BANK_WHEN } from './pay_gate.js';
 import { seal, codeHmac } from './access/crypto.js';
 import { ruleVersions } from '../src/pay/facts.js';
@@ -40,7 +40,7 @@ export const FACTS = Object.freeze({
 const NUMBERS = ['worker_no', 'bank_account'];
 /* The same number typed for two people is seen by this and by nothing else. */
 const printOf = (kind, v) => codeHmac(tidyNumber(v), { userId: 0, purpose: `work:${kind}` });
-const noNumbers = (note) => { if (note && /\d(?:[\s-]?\d){11,}/.test(note)) no('The note holds a long number. Type a number in its own box only: a note is shown whole to everybody who can open the page.'); return note; };
+const noNumbers = (note) => { if (note && LONG_NUMBER.test(note)) no('The note holds a long number. Type a number in its own box only: a note is shown whole to everybody who can open the page.'); return note; };
 const lower1 = (s) => s[0].toLowerCase() + s.slice(1);
 const plain = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
@@ -58,8 +58,8 @@ export function workRoutes(app, { q, wrap, tx }) {
     const need = (p) => p.missing.filter((c) => (!p.left || !NUMBERS.includes(c)) && (bank.shown || !NUMBERS.includes(c)));
     const people = w.people.map((p) => ({ person_id: p.person_id, name: p.name, ext_id: p.ext_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, hotel: p.hotel, left: p.left, joined: p.joined, basic_wage: p.basic ? toAed(p.basic.fils) : null, basic_from: p.basic?.from || null, basic_since: p.basic?.since || null,
       leave_left: p.opening, needs_leave_left: !!p.joined && p.joined < w.rules.record_from, unpaid_before: p.before, worker_no: bank.shown && p.worker_no ? p.worker_no.last4 : null, bank_account: bank.shown && p.bank ? { last4: p.bank.last4, route_code: p.bank.route_code } : null,
-      missing: need(p), missing_words: needWords(need(p)), waiting: p.waiting.filter((f) => bank.shown || !NUMBERS.includes(f.kind)).length }));
-    const waiting = w.people.flatMap((p) => p.waiting.filter((f) => bank.shown || !NUMBERS.includes(f.kind)).map((f) => shown(f, p.name)));
+      missing: need(p), missing_words: needWords(need(p), p), paid_to: p.came_back ? p.paid_to : null, waiting: p.waiting.filter((f) => bank.shown || !NUMBERS.includes(f.kind)).length }));
+    const waiting = w.people.flatMap((p) => p.waiting.filter((f) => bank.shown || !NUMBERS.includes(f.kind)).map((f) => ({ ...shown(f, p.name), ext_id: p.ext_id })));
     const one = blank(req.query.person) ? null : w.people.find((p) => String(p.person_id) === String(req.query.person));
     const company = bank.shown ? await companyRows(q) : [];
     return { today: now, record_from: w.rules.record_from, people, waiting, kinds: Object.entries(FACTS).map(([code, label]) => ({ code, label, number: NUMBERS.includes(code) })), bank_shown: bank.shown, bank_why: bank.shown ? null : BANK_WHY, bank_when: bank.shown ? null : BANK_WHEN,
@@ -98,6 +98,10 @@ export function workRoutes(app, { q, wrap, tx }) {
       if (row.from < '1990-01-01') no('That day is too long ago. Check the year.');
       if (kind === 'joined') {
         if (me.joined === row.from) clash('That is what is on file already.');
+        if (me.paid_to && row.from <= me.paid_to) no(`He was paid his end of service up to ${me.paid_to}. ${me.came_back ? 'Type the day he came back, which is after it.' : 'A joining date before that would count those years again. Undo the payment first if it is wrong.'}`);
+        /* A later joining date takes away what had built up, with nobody paid:
+           right for a mistake, wrong for a man who left and came back. */
+        if (me.joined && row.from > me.joined) checks.push({ ok: false, text: `Everything he earned from ${me.joined} to ${row.from} stops counting. That is right when the first day was typed wrong. If he left and came back, record what he was paid first, on End of service.` });
         const [t] = await tq(`SELECT to_char(min((t.requested_at AT TIME ZONE 'Asia/Dubai')::date), 'YYYY-MM-DD') AS first FROM trip t JOIN driver_platform_id x ON x.platform = t.platform AND x.external_id = t.driver_ext_id AND x.detached_at IS NULL WHERE x.driver_id = $1 AND t.status = 'completed' AND t.platform <> 'fms'`, [p.id]);
         checks.push(!t.first ? { ok: true, text: 'We hold no trip of his to compare it with.' } : t.first < row.from ? { ok: false, text: `He completed a trip on ${t.first}, before that day.` } : { ok: true, text: `His first trip we hold is on ${t.first}, not before it.` });
       } else if (kind === 'basic_wage') {
@@ -178,7 +182,7 @@ export function workRoutes(app, { q, wrap, tx }) {
     const now = today(); const nameOf = await fleetNames(q); const w = await readWork(q, { on: now }); const v = versionFor(await ruleVersions(q), `${now.slice(0, 7)}-01`);
     const rows = w.people.filter((p) => !p.left).map((p) => {
       const l = leaveOn({ joined: p.joined, absences: p.absences, on: now, opening: p.opening, before: p.before, rules: w.rules });
-      return { person_id: p.person_id, name: p.name, ext_id: p.ext_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, joined: p.joined, opening: p.opening, missing: l.missing, missing_words: l.missing.length ? needWords(l.missing) : null, counted_from: l.from || null,
+      return { person_id: p.person_id, name: p.name, ext_id: p.ext_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, joined: p.joined, opening: p.opening, missing: l.missing, missing_words: l.missing.length ? needWords(l.missing, p) : null, counted_from: l.from || null,
         earned: l.missing.length ? null : l.earned, taken: l.missing.length ? null : l.taken, left: l.missing.length ? null : l.left, booked: l.missing.length ? null : l.booked, unpaid: l.missing.length ? null : l.unpaid, sick: l.missing.length ? null : l.sick, first_on: l.first_on || null, over_carry: l.over_carry === true };
     });
     const known = rows.filter((r) => !r.missing.length); const sum = (k) => Math.round(known.reduce((a, r) => a + r[k], 0) * 10) / 10;

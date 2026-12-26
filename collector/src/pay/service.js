@@ -125,11 +125,18 @@ export function monthOfService(lines) {
 }
 
 /** His leave inside one month, as pay counts it. `paid` is annual leave and
-    sick days with pay (a half day for one at half pay); `unpaid` the rest. */
+    sick days with pay (a half day for one at half pay); `unpaid` the rest.
+    WHICH SICK DAYS ARE PAID IS COUNTED FROM HIS JOINING, a year at a time. For
+    a man whose joining date nobody typed the count used to start again on the
+    first of each month, so sixty sick days, 2 November to 31 December, were paid
+    as 45 and not as 30 (found 2026-12-27). While his sick days on record are no more than
+    the days at full pay it makes no difference where his year starts; past
+    that, `unsure` says it cannot be known. */
 export function leaveInMonth({ joined, absences, from, to, rules }) {
-  const d = daysOf(absences, from, to); const start = joined && joined < from ? joined : from;
-  const s = sickSplit({ joined: joined && joined <= from ? joined : start, absences, to, rules }); const inside = (x) => [...x].filter((y) => y >= from && y <= to).length;
+  const d = daysOf(absences, from, to); const start = joined || (absences || []).reduce((a, x) => (x.kind === 'sick' && x.a < a ? x.a : a), from);
+  const all = joined ? 0 : (daysOf(absences, start, to).sick || new Set()).size; const unsure = all > rules.sick_full_days && (d.sick || new Set()).size > 0;
+  const s = sickSplit({ joined: start, absences, to, rules }); const inside = (x) => [...x].filter((y) => y >= from && y <= to).length;
   const annual = (d.annual_leave || new Set()).size; const sick = { full: inside(s.full), half: inside(s.half), none: inside(s.none) };
   const off = new Set([...(d.unpaid_leave || []), ...(d.absent || [])]).size;
-  return { annual, sick, off, paid: annual + sick.full + sick.half / 2, unpaid: off + sick.none + sick.half / 2, of: between(from, to) };
+  return { annual, sick, off, paid: annual + sick.full + sick.half / 2, unpaid: off + sick.none + sick.half / 2, of: between(from, to), unsure };
 }

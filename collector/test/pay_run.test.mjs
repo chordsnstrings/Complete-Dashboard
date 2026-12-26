@@ -129,7 +129,7 @@ console.log('\n3. what is agreed with one man, and leave');
   for (const x of [t, a]) await save('/api/pay/term/answer', { id: x.body.id, answer: 'approve' }, 'haseeb');
   check('agreed', (await get('/api/pay/terms')).terms.every((x) => x.state === 'agreed'));
   const l = await save('/api/pay/leave', { person_id: 2, kind: 'annual_leave', from_day: d(12), to_day: d(14) });
-  check('leave: three days, and it takes nothing off by itself', l.body.days === 3 && /takes nothing off/.test(l.body.sentence) && l.body.checks[0].ok === true, l);
+  check('leave: three days, and what a day does to his pay is said to be a rule, not nothing', l.body.days === 3 && /is a rule on Pay rules/.test(l.body.sentence) && l.body.checks[0].ok === true, l);
   check('days he drove are said', /completed trips on 2/.test((await post('/api/pay/leave', { person_id: 2, kind: 'sick', from_day: d(7), to_day: d(8) })).body.checks[0].text));
   check('the same days twice are refused', (await save('/api/pay/leave', { person_id: 2, kind: 'sick', from_day: d(13), to_day: d(16) })).status === 409);
   const u = await save('/api/pay/leave', { undo: l.body.id, why: 'He came back' });
