@@ -321,15 +321,15 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const rows = facts.people.filter((x) => x.trips || x.net.net || pay.has(x.person_id) || his.has(x.person_id) || charges.has(x.person_id)).map((x) => {
       const investor = x.plan === 'investor'; const why = [];
       const net = investor ? x.investor_fee_so_far : x.unmeasured.length ? null : x.net.net;
-      if (net == null) why.push(investor ? 'his monthly amount is not typed' : x.unmeasured[0]);
+      if (net == null) why.push(investor ? 'their monthly amount is not typed' : x.unmeasured[0]);
       const rec = x.recovered.amount || 0;
       /* An investor charges at his own cost. PowerDrive's bill holds it all the
          same, so on the Income Statement it is in the charging line, and here in
          the row of what is placed on nobody. */
       const c = charges.get(x.person_id); const charging = investor ? 0 : c && !c.no_cost ? toFils(c.cost) : c ? null : x.charging_known || !x.should_charge ? 0 : null;
-      if (charging == null) why.push(c ? `${c.no_cost} of his charging sessions have no cost from PowerDrive` : 'no PowerDrive wallet is matched to him');
+      if (charging == null) why.push(c ? `${c.no_cost} of their charging sessions have no cost from PowerDrive` : 'no PowerDrive wallet is matched to them');
       const paid = pay.get(x.person_id); const driverPay = investor ? 0 : paid ? toFils(paid.amount) : null;
-      if (driverPay == null) why.push(over ? 'his pay is not recorded yet' : 'the month is not over, so his pay is not recorded');
+      if (driverPay == null) why.push(over ? 'their pay is not recorded yet' : 'the month is not over, so their pay is not recorded');
       const t = his.get(x.person_id); const salik = x.tolls.known ? (t?.cost || 0) - (charged.get(x.person_id) || 0) : null;
       if (salik == null) why.push(x.tolls.why);
       const all = [net, charging, driverPay, salik]; const profit = all.some((v) => v == null) ? null : net + rec - charging - driverPay - salik;

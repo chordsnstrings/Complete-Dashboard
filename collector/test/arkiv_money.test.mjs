@@ -45,7 +45,7 @@ const UNIT_HEADS = ['At a glance', 'From the cars to the fleet’s Net Revenue',
   'Drivers with the highest revenue per day driven', 'Drivers with the lowest revenue per day driven',
   'Drivers by revenue per day driven', 'Days earned against revenue per day, one dot per car', 'What the cars did',
   'What the drivers did', 'Utilization of online hours', 'Insured cars with no revenue', '† What this page does not know'];
-const UNIT_TILES = ['Revenue per Car-Day', 'Active Cars', 'Net Revenue attributed to cars', 'Revenue not linked to a car', 'Revenue per km',
+const UNIT_TILES = ['Revenue per Car-Day', 'Active Cars', 'Net Revenue attributed to cars', 'Revenue not linked to a car', 'Net Revenue per km',
   'Net Revenue per Trip', 'Revenue per Online Hour', 'Active Drivers', 'Idle Car-Days', 'Revenue forgone', 'Insured cars with no revenue'];
 const stmt = (page, key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] .stmt tr`)].map((tr) => ({ kind: tr.className.replace('st-', ''),
   label: tr.querySelector('th').textContent.trim(), value: tr.querySelector('td.num').textContent.trim(), note: tr.querySelector('.st-n').textContent.trim() })), key);
@@ -66,7 +66,7 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
   check('Revenue per Car-Day leads, and every figure has its own tile', s.hero === 'Revenue per Car-Day' && s.values['Revenue per Car-Day'] === aed(t.aed_per_earning_day)
     && JSON.stringify(Object.keys(s.values)) === JSON.stringify(UNIT_TILES), JSON.stringify(Object.keys(s.values)));
   check('Idle Car-Days and Revenue forgone are two figures, and the second says over how many days',
-    s.values['Idle Car-Days'] === String(t.idle_vehicle_days) && s.values['Revenue forgone'] === aed(t.forgone_at_own_rate) && s.subs['Revenue forgone'].includes(`over ${t.idle_days_priced} days`), JSON.stringify(s.subs));
+    s.values['Idle Car-Days'] === String(t.in_service.idle_vehicle_days) && s.values['Revenue forgone'] === aed(t.forgone_at_own_rate) && s.subs['Revenue forgone'].includes(`over ${t.idle_days_priced} days`), JSON.stringify(s.subs));
   check('the hourly figure says how many drivers are measured', s.subs['Revenue per Online Hour'] === `${dt.people_with_availability} of ${dt.people} drivers measured`, s.subs['Revenue per Online Hour']);
   check('no tile sub-line runs to a paragraph', Object.values(s.subs).every((x) => x.length <= 60), JSON.stringify(s.subs));
   check('no tile wears a tone — a level is not better or worse', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
@@ -82,7 +82,7 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
   const own = new Set(A.rows.map((r) => r.plate));
   const spent = ch.vehicles.filter((v) => own.has(v.plate)).reduce((a, v) => a + v.cost, 0);
   check('charging is joined: the cars’ own charging over the same earning days', fil(cost.find((x) => x.label === 'Less charging cost').value) === -Math.round(spent / t.earning_vehicle_days * 100), JSON.stringify(cost));
-  check('every other cost says its true reason, and no profit is claimed', ['Less driver pay', 'Less Salik the fleet pays', 'Less garage work', 'Less lease and insurance', 'Contribution per Car-Day']
+  check('every other cost says its true reason, and no profit is claimed', ['Less driver pay', 'Less Salik the fleet pays', 'Less lease, insurance and garage work', 'Car Profit per Car-Day']
     .every((l) => { const x = cost.find((c) => c.label === l); return x && x.value === '—' && x.note; })
     && cost.find((c) => c.label === 'Less driver pay').note === inc.cost_of_revenue.lines.find((l) => l.key === 'driver_pay').absent_reason, JSON.stringify(cost));
   check('nothing on the page says there is no cost feed', !/No cost feed|holds no cost data/i.test(await txtOf(page, '#view')));
@@ -114,9 +114,9 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
   const did = await page.evaluate(() => ['unit-cars-did', 'unit-people-did', 'unit-hours'].map((k) => [...document
     .querySelectorAll(`[data-panel="${k}"] .hb`)].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.replace(/\s+/g, ' ').trim()])));
   check('what the cars did: earned, moved with no revenue, never moved — the answer’s totals',
-    did[0].map(([, v]) => v.split(' ')[0]).join() === [t.earning, t.moved_unpaid, t.still].join(), JSON.stringify(did[0]));
+    did[0].map(([, v]) => v.split(' ')[0]).join() === [t.in_service.earning, t.in_service.moved_unpaid, t.in_service.still].join(), JSON.stringify(did[0]));
   check('what the drivers did: the answer’s totals', did[1].map(([, v]) => v.split(' ')[0]).join() === [dt.earning, dt.drove_unpaid, dt.idle].join(), JSON.stringify(did[1]));
-  check('…and each says who is counted', (await txtOf(page, '[data-panel="unit-cars-did"]')).includes(`${t.vehicles} cars on the fleet list`)
+  check('…and each says who is counted', (await txtOf(page, '[data-panel="unit-cars-did"]')).includes('In service is a plate with a VIN, as on Cars.')
     && (await txtOf(page, '[data-panel="unit-people-did"]')).includes('everybody who drove in these dates, or whose platform account was in a payout file'));
   const hrs = await txtOf(page, '[data-panel="unit-hours"]');
   check('utilization is hours with a passenger over hours online, for the measured drivers', did[2].length === 2 && hrs.includes(`Measured for ${dt.people_with_availability} of ${dt.people} drivers`)
@@ -133,7 +133,7 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
   check('the † band: the costs, the idle days, the measured drivers, the trips with no fare', s.abs.length === 4 && s.abs[0].none && s.abs[1].fig === aed(t.forgone_at_own_rate)
     && s.abs[2].fig === `${dt.people_with_availability} of ${dt.people}` && s.abs[3].fig === String(t.no_fare_trips), JSON.stringify(s.abs));
   check('three highlights at most: the hero, the busiest band, the measured drivers', s.hl === 3, String(s.hl));
-  check('the colophon counts the cars that earned and the money', s.colophon.includes(`${t.earning} of ${t.vehicles} cars earned`) && s.colophon.includes(aed(t.money)), s.colophon);
+  check('the colophon counts the cars that earned and the money', s.colophon.includes(`${t.in_service.earning} of ${t.in_service.vehicles} cars in service earned`) && s.colophon.includes(aed(t.money)), s.colophon);
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   await ctx.close();
 }
@@ -239,7 +239,7 @@ console.log('\n#unit/drivers');
      the gap line out of linesTree() → "what Uber does not itemize" fails. */
 console.log('\n#revenue');
 const REV_HEADS = ['At a glance', 'Every platform, line by line', 'Net Revenue by platform', 'Bookings by platform', 'Bookings and fares by platform',
-  'Uber: from Gross Revenue to what it paid', 'Uber: what its weekly driver statements say', 'Platforms whose money is not collected',
+  'Uber: from Gross Revenue to what it paid', 'Uber: what its weekly driver statements say', 'Platforms with bookings that carry no fare',
   'Revenue lines on the platform statement', 'Deductions on the platform statement', 'Uber’s statement, line by line', '† What this page does not know'];
 const revRead = (page) => page.evaluate(() => {
   const t = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
@@ -286,10 +286,10 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
   check('one row a platform; every money cell is its answer\'s', r.main.rows.length === inc.by_platform.length && inc.by_platform.every((b) => {
     const row = r.main.rows.find((x) => x.Platform === PNAME[b.platform]), p = w.platform_places.find((x) => x.platform === b.platform);
     return row && near(cellNum(row['Gross Revenue']), b.gross_revenue) && near(cellNum(row['Platform Commission']), b.platform_commission) && near(cellNum(row['Net Revenue']), b.net_revenue)
-      && near(cellNum(row.Settled), p.settled) && near(cellNum(row['Cash collected']), p.cash) && near(cellNum(row['Still owed']), p.owed);
+      && near(cellNum(row.Settled), p.settled) && near(cellNum(row['Cash fares']), p.cash) && near(cellNum(row['Still owed']), p.owed);
   }), JSON.stringify(r.main.rows));
   check('settled + cash + owed + the last column is Net Revenue, on every row and on the total', [...r.main.rows, r.main.foot].every((x) => near(
-    ['Settled', 'Cash collected', 'Still owed', 'Other or not matched'].reduce((a, k) => a + (cellNum(x[k]) || 0), 0), cellNum(x['Net Revenue']))), JSON.stringify([r.main.rows, r.main.foot]));
+    ['Settled', 'Cash fares', 'Still owed', 'Other or not matched'].reduce((a, k) => a + (cellNum(x[k]) || 0), 0), cellNum(x['Net Revenue']))), JSON.stringify([r.main.rows, r.main.foot]));
   check('the total row is the tiles', near(cellNum(r.main.foot['Net Revenue']), inc.net_revenue) && near(cellNum(r.main.foot['Gross Revenue']), inc.gross_revenue)
     && near(cellNum(r.main.foot.Settled), placed('settled')) && near(cellNum(r.main.foot['Still owed']), placed('owed')), JSON.stringify(r.main.foot));
   check('a dash has its true reason in words under the table', w.platform_places.filter((x) => x.settled == null).every((x) => r.notes.includes(`${PNAME[x.platform]}: ${x.settled_absent_reason}`)), JSON.stringify(r.notes));
@@ -553,6 +553,53 @@ console.log('\n#property');
   const gp = s.na['Gross Profit at this hotel'] || '';
   check('a hotel missing from the list for these dates: Gross Profit is ABSENT with THAT reason, not "did not load"',
     /not on the list/.test(gp) && !/did not load/.test(gp), JSON.stringify(s.na));
+  await ctx.close();
+}
+
+/* ══ second reading, 2026-12-26 ═══════════════════════════════════════════
+   Each of these was taken out of its page once and its check seen to fail:
+   `ahead` read as `next` (payouts.js); MISSING.by_day not used (revenue.js);
+   kinds counted as gaps (vehiclecosts.js); foldRows out (profitdriver.js);
+   the median through fmt() (performance.js). */
+console.log('\nsecond reading');
+{
+  const past = (_q, b) => ({ ...b, coverage: b.coverage.map((c) => (c.balance ? { ...c, balance: c.balance.map((x) => ({ ...x, next_payout_on: '2026-01-05', checked_at: '2026-01-02T08:00:00Z' })) } : c)) });
+  const { ctx, page } = await open('arkiv', 'payouts', { fixtures: { '/api/finance/payouts': past } });
+  const s = await shape(page);
+  check('a payout date that has passed is not the next payout: the tile is absent and says when Bolt was last read',
+    /Bolt last named .*2026, which has passed\. Its balance was last read on/.test(s.na['Next Bolt payout'] || ''), JSON.stringify(s.na));
+  await ctx.close();
+}
+{
+  const { ctx, page, answer } = await open('arkiv', 'revenue');
+  const inc = answer('/api/finance/income-statement'), rev = answer('/api/revenue');
+  const none = (rev.platforms || rev.rows || []).filter((p) => p.basis === 'none' && inc.by_platform.find((b) => b.platform === p.platform)?.net_revenue != null);
+  const said = await txtOf(page, '[data-panel="rev-missing"]');
+  check('a platform with a Net Revenue above is not said to have no money: its fares come from its statement', !none.length || (/comes from the platform’s own statement/.test(said) && !/money is not collected/.test(said)), JSON.stringify([none.length, said]));
+  await ctx.close();
+}
+{
+  const { ctx, page, answer } = await open('arkiv', 'profit-driver');
+  const n = answer('/api/profit/drivers')?.rows?.length ?? null;
+  const seen = await page.evaluate(() => { const t = [...document.querySelectorAll('#view table')].sort((a, b) => b.tBodies[0].rows.length - a.tBodies[0].rows.length)[0];
+    return { all: t.tBodies[0].rows.length, shown: [...t.tBodies[0].rows].filter((r) => r.offsetParent).length, foot: [...(t.tFoot?.rows || [])].filter((r) => r.offsetParent).length }; });
+  check('Profit per driver opens on 15 drivers and keeps its totals in sight', seen.all <= 15 || (seen.shown === 15 && seen.foot > 0), JSON.stringify([n, seen]));
+  await ctx.close();
+}
+{
+  /* One kind of cost missing in two months is one kind, not two bills. */
+  const gap = (month) => ({ kind: 'cars', category: 'car_insurance', month, fleet_id: null, count: 2, of: 12, plates: [], car_ids: [], why: null, text: `2 of 12 cars have no car insurance (${month})` });
+  const two = (_q, b) => ({ ...b, value: b.value ?? -10, missing: [gap('2026-11-01'), gap('2026-12-01')] });
+  const { ctx, page } = await open('arkiv', 'vehicle-costs', { fixtures: { '/api/costs/vehicle': two } });
+  const s = await shape(page);
+  check('Vehicle costs counts the kinds of cost that are not complete, and calls no gap a bill', s.subs['Vehicle costs'] === '1 kind of cost is not complete: see Not in yet', JSON.stringify(s.subs));
+  await ctx.close();
+}
+{
+  const { ctx, page, answers } = await open('arkiv', 'performance');
+  const s = await shape(page);
+  const meds = answers.flatMap((a) => [a.body?.summary, a.body?.stats, a.body]).filter((x) => x && x.jobs_median != null).map((x) => String(Math.round(x.jobs_median * 10) / 10));
+  check('the median beside Trips completed keeps its half, as the table under it does', meds.some((m) => s.subs['Trips completed'].startsWith(`${m} for the median driver`)), JSON.stringify([meds, s.subs['Trips completed']]));
   await ctx.close();
 }
 

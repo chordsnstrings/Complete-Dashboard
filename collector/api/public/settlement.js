@@ -88,8 +88,8 @@ async function settleMix(host) {
     : { label, value: money(grp(k).new_still_owed), sub: `${countOf(grp(k).new_bookings, 'booking')} in these dates`,
       to: href('settlement', 'receivables'), who: false });
   tiles(b, [
-    { label: 'Fares', value: money(total.revenue), hero: true, sub: `over ${countOf(total.priced_trips, 'booking')}` },
-    { label: 'Paid through a platform', value: money(appMoney), sub: total.revenue ? `${fmt(appMoney / total.revenue * 100, 1)}% of fares` : null },
+    { label: T.GROSS_REVENUE, value: money(total.revenue), hero: true, sub: `over ${countOf(total.priced_trips, 'booking')}` },
+    { label: 'Paid through a platform', value: money(appMoney), sub: total.revenue ? `${fmt(appMoney / total.revenue * 100, 1)}% of ${T.GROSS_REVENUE}` : null },
     held ? { label: T.CASH_DRIVERS, value: heldText(held), sub: countOf(held.holders, 'driver'), to: href('settlement', 'cash'), who: false }
       : { label: T.CASH_DRIVERS, na: 'the cash read did not load' },
     owes('on_account', 'Hotels and companies owe'),
@@ -97,7 +97,7 @@ async function settleMix(host) {
     { label: 'Free of charge', value: fmt(by.complimentary?.trips || 0), sub: 'rides given free, no fare' },
   ], figure);
 
-  const p = panel('Every way of paying', 'Fares are what riders were charged, before the platform’s commission.', 'pay-methods');
+  const p = panel('Every way of paying', `${T.GROSS_REVENUE} is what riders were charged, before the platform’s commission.`, 'pay-methods');
   host.append(p.panel);
   p.body.append(tableFrom(methods, [
     ...methodCols(total),
@@ -292,11 +292,11 @@ async function settleReceivables(host) {
   else {
     pay.body.append(tableFrom(got.list, [
       { label: 'Paid on', key: 'paid_on', render: (x) => esc(dateStr(x.paid_on)) },
-      { label: 'Who owes it', key: 'grp', render: (x) => esc(g[x.grp]?.label || x.grp) },
+      { label: 'Paid by', key: 'grp', render: (x) => esc(g[x.grp]?.label || x.grp) },
       { label: 'Amount', key: 'amount', num: true, render: (x) => esc(money(x.amount)) },
       { label: 'Bookings paid', key: 'bookings', num: true, render: (x) => fmt(x.bookings) },
       { label: 'Rides from', key: 'covers_from', render: (x) => esc(dateStr(x.covers_from)) },
-      { label: 'to', key: 'covers_to', render: (x) => esc(dateStr(x.covers_to)) },
+      { label: 'Rides to', key: 'covers_to', render: (x) => esc(dateStr(x.covers_to)) },
       { label: 'Reference', key: 'reference', render: (x) => esc(x.reference || '—') },
       { label: 'Recorded by', key: 'entered_by', render: (x) => esc(x.entered_by ? recorderLabel(x.entered_by) : '—') },
     ], { sortable: true, sortId: 'recv-paid', defaultSort: { key: 'paid_on', dir: 'desc' }, cards: true, cardLead: 'paid_on',

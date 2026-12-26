@@ -95,9 +95,9 @@ export const DEF = Object.freeze({
   [T.AFTER_CHARGING]: 'Net Revenue less the charging cost: the part of the statement below Net Revenue that can be measured today.',
   [T.GROSS_PROFIT]: 'Net Revenue and Recovered trips, less Cost of Revenue.',
   [T.GROSS_MARGIN]: 'Gross Profit as a share of Net Revenue and Recovered trips.',
-  [T.DRIVER_GROSS_PROFIT]: 'Net Revenue and Recovered trips of one driver, less his charging, his pay and the Salik the company bore on his trips.',
+  [T.DRIVER_GROSS_PROFIT]: 'Net Revenue and Recovered trips of one driver, less their charging, their pay and the Salik the company bore on their trips.',
   [T.OPERATING_COSTS]: 'What the company spends beyond running the trips: cars, drivers’ papers, card and bank fees, the office. Every cost with its VAT.',
-  [T.CAR_COSTS]: 'Lease, lost value, insurance, registration, garage work, fines and the other costs of a car, except its charging and Salik.',
+  [T.CAR_COSTS]: 'Lease, what the cars lose in value, insurance, registration, garage work, fines and the other costs of a car, except its charging and Salik.',
   [T.CAR_SALES]: 'What a car was sold for, less what it was worth in our books that day and what it cost to sell.',
   [T.EMPLOYMENT_COSTS]: 'Visas, permits, medical insurance, housing and training: what a driver costs besides pay.',
   [T.FEE_COSTS]: 'What the bank keeps on card payments, from its own daily report, and its other charges.',
@@ -130,7 +130,7 @@ export const DEF = Object.freeze({
 
 /* EBITDA. Until Stage 7 nothing here said what a car lost in value, so
    Operating Profit was this figure already and one sentence said so. Stage 7
-   put the loss of value into Car costs and left that sentence standing, on the
+   put the loss of value into Vehicle costs and left that sentence standing, on the
    Income Statement and in the accountant's file: from the first car with a
    price it was false (Stage 10, 2026-12-25). Now the loss of value, and what a
    car was sold for above or below its books, are put back into Operating

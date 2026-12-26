@@ -51,7 +51,7 @@ const NAMES = {
   post_trip_misc_adjustments: 'Corrections after the trip',
   paid_to_uber: 'Paid to Uber',
   payouts: 'Taken before the settlement',
-  cash_collected: 'Cash collected by drivers',
+  cash_collected: 'Cash fares',
   earnings: 'Uber’s payments feed: earnings not yet paid out',
   net_fare: 'Fares after Uber’s fee',
 };

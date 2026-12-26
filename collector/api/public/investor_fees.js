@@ -87,7 +87,7 @@ export async function investorFees(anchor, { editable, live, redraw }) {
       { label: 'Investor', key: 'name', render: (r) => entity('driver', personAddr(r.person.person_id), r.person.name) },
       { label: 'Monthly fee (AED)', key: 'monthly_aed', num: true, render: (r) => (r.monthly_aed == null ? '<span class="ent-off" title="this entry only marks another one as a mistake">—</span>' : money(r.monthly_aed).replace('AED ', '')) },
       { label: 'First day', key: 'starts_on', render: (r) => esc(day(r.starts_on)) },
-      { label: 'Last day', key: 'ends_on', absent: 'every fee here still runs', render: (r) => (r.ends_on ? esc(day(r.ends_on)) : 'still running') },
+      { label: 'Last day', key: 'ends_on', absent: 'no fee here has a last day yet', render: (r) => (r.ends_on ? esc(day(r.ends_on)) : 'still running') },
       { label: 'State', key: '_state', render: (r) => pill(...feeState(r, d.today)) },
       { label: 'Entry', key: 'id', render: (r) => `${r.id}${r.replaces_id ? ` <small class="dim">corrects ${r.replaces_id}</small>` : ''}<br><small class="dim">${esc(r.set_by || '')}, ${esc(day(r.set_at.slice(0, 10)))}</small>` },
       { label: 'Note', key: 'note', render: (r) => esc(r.note || '') },

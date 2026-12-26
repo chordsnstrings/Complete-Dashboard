@@ -152,7 +152,7 @@ console.log('A trial month, and money given back');
 
 console.log('Profit per driver, now that a run is approved');
 {
-  const d = await api(`/api/pay/profit?month=${M}`); const { page, close } = await open(`profit-driver?month=${M}`); const T = await words(page, P('profit-drivers'));
+  const d = await api(`/api/pay/profit?month=${M}`); const { page, close } = await open(`profit-driver?month=${M}`); await page.locator(`${P('profit-drivers')} .foldbtn`).click(); /* fifteen first, since 2026-12-26 */ const T = await words(page, P('profit-drivers'));
   const full = d.rows.filter((r) => r.profit != null); const gap = d.rows.filter((r) => r.profit == null);
   check('drivers with every line have a figure, the others a reason in words', full.length > 0 && T.includes(aed(full[0].profit)) && gap.length > 0 && T.toLowerCase().includes(gap[0].missing[0].toLowerCase()), T.slice(0, 500));
   const now = await api(`/api/pay/profit?month=${THIS}`); const inv = now.rows.find((r) => r.investor && r.net_revenue != null); const day = Number(dubaiDay().slice(8)); const long = new Date(Date.UTC(Number(THIS.slice(0, 4)), Number(THIS.slice(5, 7)), 0)).getUTCDate();

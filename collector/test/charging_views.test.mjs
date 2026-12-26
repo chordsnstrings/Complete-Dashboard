@@ -385,7 +385,7 @@ for (const skin of ['arkiv', 'classic']) {
     check('a charge with no battery reading reads "no reading" — no cell reads 0%',
       g.plugCells.includes('no reading') && !g.plugCells.some((c) => c === '0%'), JSON.stringify(g.plugCells.slice(0, 12)));
     check('the worked-and-not-charged count, and why a charge may be missing, in the tiles',
-      /Cars worked with no session\s*1 car/.test(g.text) && /charged on another network, or by a driver whose wallet is not linked/.test(g.text), g.text.slice(0, 600));
+      /Cars worked with no session\s*1 car/.test(g.text) && /may have needed no charge, charged on another network, or used a wallet that is not linked/.test(g.text), g.text.slice(0, 600));
     check('…and the charges on no car with their reasons under the ledger',
       new RegExp(`${a.totals.off_car} sessions in these dates are linked to no car: ${a.totals.off_car_reasons.no_link} by a PowerDrive customer linked to none of our drivers`).test(g.text),
       g.text.slice(-500));

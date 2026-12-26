@@ -365,7 +365,7 @@ console.log('\n7. investor fees');
 
   const h = await open('driver-category', { me: HR });
   const row = `${sel} tbody tr`;
-  check('the fee is listed with its days, its state and who entered it', /In force/i.test(await text(h.page, row)) && /every fee here still runs/.test(await words(h.page, sel)) && /hr@example\.test/.test(await text(h.page, row)), await text(h.page, row));
+  check('the fee is listed with its days, its state and who entered it', /In force/i.test(await text(h.page, row)) && /no fee here has a last day yet/.test(await words(h.page, sel)) && /hr@example\.test/.test(await text(h.page, row)), await text(h.page, row));
   const bodies = [];
   h.page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/investor-fees')) bodies.push(JSON.parse(q.postData())); });
   await h.page.locator(`${sel} [data-fee]`).first().click();

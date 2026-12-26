@@ -1849,6 +1849,8 @@ app.get('/api/mix', wrap(async (req, res) => {
       label: c.label, platform: c.platform, n: c.n,
       revenue: c.priced_n ? c.revenue : null,
       priced_n: c.priced_n, priced_km: c.priced_km || null,
+      /* The fares over that distance, so a total per km can be worked out from the rows. */
+      priced_km_revenue: c.priced_km ? +c._kmrev.toFixed(2) : null,
       avg_km: c._kmw ? +(c._km / c._kmw).toFixed(1) : null,
       // Per-trip money is only meaningful over the priced rows.
       revenue_per_trip: c.priced_n ? +(c.revenue / c.priced_n).toFixed(2) : null,

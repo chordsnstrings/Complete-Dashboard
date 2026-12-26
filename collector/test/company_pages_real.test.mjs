@@ -97,7 +97,7 @@ await q(`INSERT INTO platform_payout (platform, fleet_id, payout_ext_id, paid_on
 
 console.log('\n3. the month');
 {
-  await go(`month-close/${M.slice(0, 7)}`); const m = await words(); check('the checks are listed with what is not done', /checks are met\./.test(m) && /1 of 3 lines has no match/.test(await words(P('close-checks'))) && /No bank|Every working car/.test(m), m.slice(0, 500));
+  await go(`month-close/${M.slice(0, 7)}`); const m = await words(); check('the checks are listed with what is not done', /checks are met\./.test(m) && /1 of 3 lines is not matched yet/.test(await words(P('close-checks'))) && /No bank|Every working car/.test(m), m.slice(0, 500));
   check('no button closes it while a check is open', await page.locator(P('close-do')).getByRole('button', { name: `${monthName(M)} is ready to close` }).count() === 0);
   for (let i = 0; i < 8 && await page.locator(P('close-checks')).getByRole('button', { name: 'Leave it open', exact: true }).count(); i += 1) { await press(P('close-checks'), 'Leave it open'); if (!i) { await press(R, 'Leave it open'); check('leaving a check asks why and who', /Say why/.test(await words(R)), await words(R)); } await page.fill(`${R} ${box('left-who')}`, 'Test Person'); await page.fill(`${R} ${box('why')}`, 'made up'); await press(R, 'Ahsan'); await press(R, 'Leave it open'); }
   check('each is left for a named person, with the reason', /Left for Test Person: made up \(Ahsan/.test(await words(P('close-checks'))) && /9 of 11 checks are met and 2 are left open with a reason/.test(await words()), (await words()).slice(0, 400));

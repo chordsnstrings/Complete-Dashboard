@@ -74,7 +74,7 @@ export const COHORTS = {
     label: 'Moved, no revenue',
     question: 'Which cars drove in these dates with no paid trip?',
     why: 'The tracker saw them drive and no platform reported a trip that pays for it.',
-    test: (r) => r.band === 'moved_unpaid',
+    test: (r) => r.in_service !== false && r.band === 'moved_unpaid',
   },
   'unit-still': {
     kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
@@ -82,7 +82,7 @@ export const COHORTS = {
     label: 'Never moved',
     question: 'Which cars did not move at all in this window?',
     why: 'No booking and no journey. An asset with a cost and no output.',
-    test: (r) => r.band === 'still',
+    test: (r) => r.in_service !== false && r.band === 'still',
   },
 
   /* ── Vehicles · the directory ────────────────────────────────────────── */

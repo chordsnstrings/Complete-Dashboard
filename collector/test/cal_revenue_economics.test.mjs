@@ -299,10 +299,10 @@ let tiles10 = [];
 const panel10 = { body: { innerHTML: '', append() {} } };
 Object.assign(stubs, { kpiRow: (t) => { tiles10 = t; return {}; }, productName: (r) => r.label, T: { GROSS_REVENUE: 'Gross Revenue', REVENUE_PER_TRIP: 'Revenue per Trip', REVENUE_PER_KM: 'Revenue per km' },
   tableFrom: () => ({}), el: () => ({ append() {} }), foldRows: () => {} });
-live('finance.js', 'tiersPanel')(panel10, [{ label: 'uber: UberX', n: 10, priced_n: 10, revenue: 640.3 }], [], { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 });
+live('finance.js', 'tiersPanel')(panel10, [{ label: 'uber: UberX', n: 25181, priced_n: 25181, revenue: 64.03 * 25181 }], [], { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 });
 const avg = (tiles10.find((t) => t.label === 'Revenue per Trip') || {}).sub || '';
 check('R10: the Revenue per Trip caption says priced BOOKINGS and how many are fees',
-  /25181 priced bookings/.test(avg) && /576 of them a cancellation/.test(avg) && !/trips/.test(avg), avg);
+  /25181 bookings that carry a fare/.test(avg) && /576 of them a cancellation/.test(avg) && !/trips/.test(avg), avg);
 const K10 = await get(`/api/kpis?${NOV}`);
 check('R10: /api/kpis counts the priced bookings that did not complete', K10.priced_fee_bookings === 1,
   String(K10.priced_fee_bookings));

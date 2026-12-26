@@ -81,18 +81,30 @@ export function assetsOnNet(answer, s) {
   const blank = Object.fromEntries(Object.keys(rows[0] || {}).map((k) => [k, null]));
   for (const r of s.cars.rows) {
     if (seen.has(r.key)) continue;
-    rows.push({ ...one({ ...blank, plate: r.key, bookings: r.bookings, telematics_journeys: 0, days_moved: r.days.size, idle_days: Math.max(0, (answer.window_days || 0) - r.days.size),
+    rows.push({ ...one({ ...blank, plate: r.key, bookings: r.bookings, telematics_journeys: 0, days_moved: r.days.size, idle_days: Math.max(0, (answer.window_days || 0) - r.days.size), in_service: false,
       alerts: 0, device_alerts: 0, drivers: r.accts.size }, r), not_on_this_fleet: true });
   }
   rows.sort((a, b) => (b.money ?? -Infinity) - (a.money ?? -Infinity) || String(a.plate).localeCompare(String(b.plate)));
   const n = (f) => rows.filter(f).length;
+  /* THE CARS IN SERVICE, COUNTED APART. The rows are every plate that ever had
+     a booking, a tracker position or a document, so "Active Cars 6 of 8" and
+     "Idle Car-Days" counted plates given up years ago (138 of 273 on
+     production took no work in twelve months), beside a Cars page that says 7
+     in service. In service is Cars' own rule: the plate has a VIN. The money
+     and its rates stay over every row, so nothing earned is left out; a plate
+     with no VIN that earned is counted in `others_earning`. */
+  const own = rows.filter((r) => r.in_service === true), of = (b) => own.filter((r) => r.band === b).length;
+  const in_service = { vehicles: own.length, earning: of('earning'), moved_unpaid: of('moved_unpaid'), still: of('still'),
+    others: rows.length - own.length, others_earning: n((r) => r.in_service !== true && r.band === 'earning'),
+    idle_vehicle_days: own.reduce((a, r) => a + (r.idle_days || 0), 0),
+    idle_days_unpriced: own.reduce((a, r) => a + (r.forgone_at_own_rate == null ? r.idle_days || 0 : 0), 0) };
   const t = totalsOf(s, s.cars);
   const days = rows.reduce((a, r) => a + (r.days_earning || 0), 0), trips = rows.reduce((a, r) => a + (r.trips || 0), 0), km = sum(rows, (r) => r.km);
   const cars = new Map();
   for (const r of s.cars.rows) for (const k of r.platforms.keys()) cars.set(k, (cars.get(k) || 0) + 1);
   return { ...without(answer, ['coverage']), basis: 'net_revenue', rows,
     by_platform: placedByPlatform(s, s.cars).map((p) => ({ ...p, money: p.net_revenue, vehicles: cars.get(p.platform) || 0, aed_per_km: rate(p.net_revenue, p.km) })),
-    totals: { ...without(answer.totals, [...MIXED, 'unplaced_payouts', 'unplaced_pct', 'unplaced_note']), ...t, vehicles: rows.length,
+    totals: { ...without(answer.totals, [...MIXED, 'unplaced_payouts', 'unplaced_pct', 'unplaced_note']), ...t, vehicles: rows.length, in_service,
       earning: n((r) => r.band === 'earning'), moved_unpaid: n((r) => r.band === 'moved_unpaid'), still: n((r) => r.band === 'still'),
       idle_but_documented: n((r) => r.band !== 'earning' && r.doc_days_left != null && r.doc_days_left >= 0),
       km, trips, bookings: rows.reduce((a, r) => a + (r.bookings || 0), 0), earning_vehicle_days: days,

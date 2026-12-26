@@ -48,7 +48,7 @@ console.log('\napp.js: the fleet headlines');
   const ov = code('overview.js');
   /* #finance left app.js the same day (finance.js): it imports them too. */
   const fin = code('finance.js');
-  check('Fleet activity, Income and cash and the strip say Net Revenue', /T\.NET_REVENUE/.test(ov) && /T\.NET_REVENUE/.test(fin) && /'Net Revenue \(est\.\)'/.test(src));
+  check('Fleet activity, Revenue in detail and the strip say Net Revenue', /T\.NET_REVENUE/.test(ov) && /T\.NET_REVENUE/.test(fin) && /'Net Revenue \(est\.\)'/.test(src));
   check('…and read it from the Income Statement', /\/api\/finance\/income-statement/.test(ov) && /\/api\/finance\/income-statement/.test(fin)
     && /\/api\/finance\/income-statement/.test(code('today.js')));
   /* RETIRED (2026-12-25, finance 1): a total of Uber after its commission and

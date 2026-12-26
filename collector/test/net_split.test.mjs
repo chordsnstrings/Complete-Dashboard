@@ -16,7 +16,9 @@
    value, "a third of a fils" fails; with personKeyer reading the account only,
    "two accounts of one person are one row" fails; with the cars the register
    leaves out no longer added by assetsOnNet, "a car the register leaves out"
-   fails; with `no_fare` not summed, "a completed trip with no fare" fails. */
+   fails; with `no_fare` not summed, "a completed trip with no fare" fails.
+   2026-12-26: with in_service counted over every plate (own = rows), "the counts
+   of cars in service" fails. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -210,6 +212,21 @@ console.log('\n3. the car and driver ledgers');
     const extra = led.rows.find((r) => r.plate === 'T-TWO');
     check('a car the register leaves out of the fleet is still a row, says so, and the rows add up to the total',
       extra?.money === 30 && extra.not_on_this_fleet === true && led.rows.reduce((x, r) => x + r.money, 0) === 90 && led.totals.money === 90, JSON.stringify(led.rows));
+  }
+  {
+    /* A plate with no VIN is a register entry and not a car in service (the
+       Cars page). It was counted as a car that never moved, and its days as
+       idle car-days (second reading, 2026-12-26). Its money stays in every sum. */
+    const two = assembleSplit({ top: { earned: 90, by_platform: [{ platform: 'hotel', riders_paid: 90, fee: 0, earned: 90 }] },
+      cells: ['T-ONE', 'T-OLD'].map((plate, i) => ({ platform: 'hotel', fleet: 'ecosine', day: '2026-12-08', acct: `H-${i}`, plate, bookings: 1, trips: 1, km: 5, fares: i ? 30 : 60, off: 0 })) });
+    const led = assetsOnNet({ window_days: 3, totals: {}, rows: [{ plate: 'T-ONE', idle_days: 2, days_moved: 1, in_service: true },
+      { plate: 'T-TWO', idle_days: 3, days_moved: 0, in_service: true }, { plate: 'T-OLD', idle_days: 2, days_moved: 1, in_service: false },
+      { plate: 'T-GONE', idle_days: 3, days_moved: 0, in_service: false }] }, two);
+    const c = led.totals.in_service;
+    check('the counts of cars in service leave out a plate with no VIN, and its money stays in the total',
+      c.vehicles === 2 && c.earning === 1 && c.still === 1 && c.idle_vehicle_days === 5 && c.others === 2 && c.others_earning === 1
+        && led.totals.money === 90 && led.totals.vehicles === 4, JSON.stringify([c, led.totals.money, led.totals.vehicles]));
+    check('…and a car with no rate of its own is the part of the idle days that has no price', c.idle_days_unpriced === 3, JSON.stringify(c));
   }
   check('no mixed-basis column rides under a net answer', !('payouts' in car) && !('fares' in car) && !('payouts' in a.totals) && a.basis === 'net_revenue');
   /* Nobody has to ask for Net Revenue any more: a caller that says nothing

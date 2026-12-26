@@ -321,7 +321,9 @@ const assetsBody = async () => {
   const rows = [...earning, ...still];
   const sum = (f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
   return { ...base, window_days: 2, rows,
-    totals: { ...base.totals,
+    /* These are production's own totals of a day before the counts of cars in
+       service were sent (2026-12-26): the page then counts every row. */
+    totals: { ...base.totals, in_service: undefined,
       vehicles: rows.length, earning: earning.length, moved_unpaid: 0, still: still.length,
       earning_vehicle_days: earning.length,
       idle_vehicle_days: sum((r) => r.idle_days),

@@ -55,18 +55,19 @@ export async function renderIncome(root) {
 
   /* ── 00 the answer: what came in, what the fleet kept, what it made ── */
   const tiles = [
-    { label: T.GROSS_REVENUE, value: aed(d.gross_revenue), who: false, key: 'inc-gross', sub: DEF[T.GROSS_REVENUE] },
+    { label: T.GROSS_REVENUE, value: aed(d.gross_revenue), who: false, key: 'inc-gross', sub: 'what riders and hotels were charged' },
     { label: T.PLATFORM_COMMISSION, value: d.platform_commission == null ? null : aed(d.platform_commission), who: false, key: 'inc-commission',
-      na: d.platform_commission == null ? (d.net_revenue_absent_reason || 'not measured for these dates') : null, sub: DEF[T.PLATFORM_COMMISSION] },
+      na: d.platform_commission == null ? (d.net_revenue_absent_reason || 'not measured for these dates') : null,
+      sub: Number(d.gross_revenue) && d.platform_commission != null ? `${(Math.abs(d.platform_commission) / d.gross_revenue * 100).toFixed(1)}% of ${T.GROSS_REVENUE}` : null },
     d.net_revenue == null
       ? { label: T.NET_REVENUE, value: null, na: d.net_revenue_absent_reason, hero: true, who: false, key: 'inc-net' }
-      : { label: T.NET_REVENUE, value: aed(d.net_revenue), hero: true, who: false, key: 'inc-net', sub: inv ? `${T.NET_REVENUE_ALL} ${aed(inv.net_revenue_all_drivers)}, less ${aed(inv.net_revenue)} that ${inv.people} investor driver${inv.people === 1 ? ' keeps' : 's keep'}` : DEF[T.NET_REVENUE] },
+      : { label: T.NET_REVENUE, value: aed(d.net_revenue), hero: true, who: false, key: 'inc-net', sub: inv ? `${T.NET_REVENUE_ALL} ${aed(inv.net_revenue_all_drivers)}, less ${aed(inv.net_revenue)} that ${inv.people} investor driver${inv.people === 1 ? ' keeps' : 's keep'}` : 'after commission, with tips, tolls and refunds' },
     ...(inv ? [inv.fees?.value == null ? { label: T.INVESTOR_FEES, value: null, na: inv.fees?.absent_reason, who: false, key: 'inc-investor-fees' }
       : { label: T.INVESTOR_FEES, value: `${inv.fees.at_least ? 'at least ' : ''}${aed(inv.fees.value)}`, who: false, key: 'inc-investor-fees', sub: inv.fees.note }] : []),
     line('charging').value == null
       ? { label: T.CHARGING_COST, value: null, na: line('charging').absent_reason, who: false, key: 'inc-charging' }
       : { label: T.CHARGING_COST, value: `${line('charging').at_most ? 'at most ' : ''}${aed(line('charging').value)}`, who: false, key: 'inc-charging',
-        sub: line('charging').note },
+        sub: line('charging').sessions ? `${Number(line('charging').sessions).toLocaleString('en-US')} session${line('charging').sessions === 1 ? '' : 's'}, VAT included; who paid is not split` : line('charging').note },
     gp.value == null
       ? { label: T.GROSS_PROFIT, value: null, na: gp.absent_reason, who: false, key: 'inc-gp' }
       : { label: T.GROSS_PROFIT, value: `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, who: false, key: 'inc-gp',
@@ -92,7 +93,7 @@ export async function renderIncome(root) {
     row(`Less ${T.PLATFORM_COMMISSION}`, (b) => b.platform_commission, d.platform_commission),
     row(`Plus ${T.TIPS}`, (b) => b.tips, d.tips),
     row(`Plus ${T.TOLLS}`, (b) => b.tolls, d.tolls),
-    row(`Plus ${T.REFUNDS}`, (b) => (b.refunds == null ? undefined : b.refunds), d.refunds),
+    row(`Plus ${T.REFUNDS}`, (b) => b.refunds ?? null, d.refunds),
     ...(inv ? [
       row(T.NET_REVENUE_ALL, (b) => b.net_revenue, inv.net_revenue_all_drivers, 'total'),
       row(`Less ${T.INVESTOR_REVENUE}`, (b) => minus(invOf(b)), minus(inv.net_revenue)),
@@ -111,6 +112,10 @@ export async function renderIncome(root) {
     ? (r.kind === 'total' ? `<b>${esc(r.line)}</b>` : esc(r.line))
     : (r.kind === 'total' ? `<b>${esc(r[c.key] ?? '')}</b>` : esc(r[c.key] ?? ''))) })), { compact: true }));
   const why = el('ul', 'where-basis');
+  /* The tiles carry a few words; the whole definition is here (they were cut off with a "…"). */
+  for (const k of [T.GROSS_REVENUE, T.PLATFORM_COMMISSION]) why.append(el('li', 'dim', `${esc(k)}: ${esc(DEF[k])}`));
+  const files = by.filter((b) => b.refunds != null).map((b) => PLATFORM[b.platform] || b.platform);
+  if (files.length && files.length < by.length) why.append(el('li', 'dim', `Refunds: only ${esc(files.join(' and '))} ${files.length === 1 ? 'files' : 'file'} them.`));
   for (const b of by) {
     const name = PLATFORM[b.platform] || b.platform;
     if (b.absent_reason) why.append(el('li', 'dim', `${esc(name)}: ${esc(b.absent_reason)}`));
@@ -147,7 +152,7 @@ export async function renderIncome(root) {
   ];
   /* As a statement and not a table of three columns: at 390 px the reason had a
      column 60 px wide and one line of it ran to a screen's height (the review
-     of 2026-12-25). The same drawing as Income and cash. */
+     of 2026-12-25). The same drawing as Where the money is. */
   const costTable = (rows) => statement(rows.map((r) => ({ label: r.line, value: r.value, note: r.why, kind: { total: 'total', subtotal: 'sub' }[r.kind] })));
   p2.body.append(costTable(crows));
   /* Where to go when a line is short. A month's total answers a whole month
@@ -178,7 +183,7 @@ export async function renderIncome(root) {
     ]));
     const say = (html) => { const p = el('p', 'cap', html); p.dataset.fx = 'keep'; p4.body.append(p); };
     if (ops.some((l) => l.key === 'car_sales') && canOpenView('cars-sold')) say(`Each car that was sold, and how its gain or loss is worked out, is on <a class="lnk" href="${href('cars-sold')}">Cars sold</a>.`);
-    say('Not in it, on purpose: loan interest and corporate tax; and what drivers, insurers and hotels still owe, which is money to come and not a cost.');
+    say('Not in it, on purpose: loan interest and corporate tax; and what drivers, insurers and hotels still owe, which is money to come and not a cost. What the cars lose in value is in Vehicle costs.');
     /* THE MONTH AS IT WAS CLOSED (Stage 9). Every figure on this page is
        today's: a platform can correct a day after the month is closed, and
        two Net Revenues for one month would be two answers to one question.

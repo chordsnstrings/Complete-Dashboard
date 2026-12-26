@@ -42,7 +42,7 @@ const all = [week, day, part, lines, fareU, fareH];
   check('3. the fares have a sum; the lines inside a payout have none, whoever asks', kindSum(all, 'fare') === 1050 && kindSum(all, 'component') === null && f.find((x) => x.kind === 'component').amount === null);
   check('…and a kind nobody sent is absent, not zero', kindSum(all, 'ledger') === null);
   check('4. a replaced day names the week that replaced it', replacedBy(day, all) === week && replacedBy(week, all) === null);
-  check('5. the length of every period is said', pay.periods === '1 of 1 week, 2 of 1 day', pay.periods);
+  check('5. the length of every period is said', pay.periods === '1 for one week, 2 for one day', pay.periods);
 }
 
 console.log('\nthe trail to Net Revenue');

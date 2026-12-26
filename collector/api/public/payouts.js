@@ -217,6 +217,8 @@ function glanceOf(root, { d, rec, ok, all, rows, span, dates, month }) {
   const last = ok ? latestChecked(rows) : null;
   const bolt = (d.coverage || []).find((x) => x.platform === 'bolt');
   const next = (bolt?.balance || []).filter((b) => b.next_payout_on);
+  /* A date that has passed is not the next payout: Bolt was last read before it. */
+  const ahead = next.filter((b) => String(b.next_payout_on).slice(0, 10) >= dubaiDay());
   const silent = (d.coverage || []).filter((x) => !x.publishes_payouts);
   const first = all.map((r) => r.paid_on).sort()[0];
   glance(g.tilesHost, bandTiles([
@@ -226,8 +228,9 @@ function glanceOf(root, { d, rec, ok, all, rows, span, dates, month }) {
       : { label: 'Latest Uber settlement', na: ok ? `no Uber settlement ${span.words} can be checked` : failed },
     ok && c.n ? { label: 'Variance on checkable settlements', value: signedMoney(c.delta), sub: `${signedPct(c.delta_pct)} over the ${fmt(c.n)} of ${fmt(c.rows)} that can be checked` }
       : { label: 'Variance on checkable settlements', na: ok ? `no settlement ${span.words} can be checked` : failed },
-    next.length ? { label: 'Next Bolt payout', value: joinAnd([...new Set(next.map((b) => dateStr(b.next_payout_on)))]),
+    ahead.length ? { label: 'Next Bolt payout', value: joinAnd([...new Set(ahead.map((b) => dateStr(b.next_payout_on)))]),
       sub: `Bolt balance: ${bolt.balance.map((b) => `${sourceLabel(b.fleet_id)} ${b.current_balance == null ? 'not stated' : M2(b.current_balance)}`).join(', ')} · as Bolt stated it at ${dtStr(bolt.balance[0].checked_at)}` }
+      : next.length ? { label: 'Next Bolt payout', na: `Bolt last named ${joinAnd([...new Set(next.map((b) => dateStr(b.next_payout_on)))])}, which has passed. Its balance was last read on ${dateStr(next[0].checked_at)}` }
       : bolt ? { label: 'Next Bolt payout', na: 'Bolt has not stated its next payout date' } : null,
     ...silent.map((x) => ({ label: `${sourceLabel(x.platform)} settlements`, na: `${sourceLabel(x.platform)} publishes no payout to the company` })),
     all.length ? { label: 'On record, all time', value: M2(sum(all)), sub: `${countOf(all.length, 'settlement')} since ${dateStr(first)}. The month table below is the whole record.` } : null,
@@ -445,7 +448,7 @@ function booksPanel(root, days) {
   ], { sortable: true, sortId: 'payout-days', cards: true, cardLead: 'day' });
   foldRows(p.body, table, { shown: 14, total: days.length, noun: 'day', key: 'payout-days' });
   const st = days.filter((r) => r.basis === 'statement').length;
-  p.body.append(note(`${countOf(st, 'day')} ${plural(st, 'comes', 'come')} from a platform statement and ${countOf(days.length - st, 'day')} are added up here from dated entries. `
+  p.body.append(note(`${countOf(st, 'day')} ${plural(st, 'comes', 'come')} from a platform statement and ${countOf(days.length - st, 'day')} ${plural(days.length - st, 'is', 'are')} added up here from dated entries. `
     + '— means the platform publishes no such figure; AED 0.00 means it published one and it was nothing.'));
 }
 const CASH_KEPT = 'Cash kept by drivers';
@@ -470,10 +473,11 @@ function absencePanel(root, { d, rec, ok, all }) {
   const missing = ok ? missingDays(rec) : null;
   const au = ok ? auditSpan(rec.audit?.windows) : null;
   const silent = (d.coverage || []).filter((x) => !x.publishes_payouts);
+  const unread = all.filter((r) => r.bank && !r.bank.has && !r.bank.looked).length;
   const host = el('div'); root.append(host);
   absenceBand(host, [
     d.bank_statements ? { label: 'Settlements the bank has', fig: `${fmt(all.filter((r) => r.bank?.has).length)} of ${fmt(all.length)}`, html: true,
-      why: `Only a settlement with a matched bank line counts. For ${fmt(all.filter((r) => r.bank && !r.bank.has && !r.bank.looked).length)} of them no bank statement is loaded. <a href="${href('bank-match')}">Open Bank match</a>` }
+      why: `Only a settlement with a matched bank line counts. ${unread ? `For ${fmt(unread)} of them no bank statement is loaded. ` : ''}<a href="${href('bank-match')}">Open Bank match</a>` }
       : { label: T.BANK_STATEMENT, none: 'Not read', html: true, why: `No bank statement is loaded, so every settlement here is what a platform or the card company reports. <a href="${href('bank-match')}">Load one on Bank match</a>` },
     { label: 'Settlements that cannot be checked', fig: ok ? `${fmt(c.rows - c.n)} of ${fmt(c.rows)}` : null, none: 'Not loaded',
       why: ok ? ([...why.entries()].map(([k, n]) => `${fmt(n)}: ${k}`).join('; ') || 'Every settlement names its week and Uber’s payout report is held for it.') + (why.size ? '.' : '') : 'The comparison did not load.' },

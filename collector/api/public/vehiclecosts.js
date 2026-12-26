@@ -15,7 +15,7 @@ import { lnk, small, linkBtn } from './company_ui.js';
 import { T } from './terms.js';
 
 const share = (v, all) => (all ? `${Math.round((100 * v) / all)}%` : '\u2014');
-const WHERE = { garage: 'from the garage visits', feed: 'read by the app', manual: 'from the cost book' };
+const WHERE = { garage: 'from the garage visits', feed: 'read by the app', manual: 'typed as a bill' };
 const whereFrom = (t) => (t.code === 'car_depreciation' ? 'worked out from the price on the car file' : WHERE[t.source] || '');
 
 export async function renderVehicleCosts(root) {
@@ -24,12 +24,14 @@ export async function renderVehicleCosts(root) {
   if (!root.isConnected) return;
   const one = d.months.length === 1 ? monthName(d.months[0].month) : null; const when = windowLabel();
   const gaps = d.missing.filter((m) => m.kind !== 'not_closed'); const top = d.types[0]; const dear = d.cars.find((c) => c.ours);
+  /* One gap is one kind of cost in one month, whatever number of bills it is. */
+  const kinds = new Set(gaps.map((m) => m.category || m.text)).size;
   verdict(vHost, { claim: d.value == null ? `${when}: ${plainDays(d.absent_reason || 'no vehicle cost is recorded')}.` : `${when}: the cars cost ${aed(d.value)}${gaps.length ? ' so far' : ''}.${top && d.types.length > 1 ? ` The most went on ${top.label.toLowerCase()}, ${share(top.value, d.value)}.` : ''}`,
     ...(gaps.length ? { sub: `${countOf(gaps.length, 'thing')} ${gaps.length === 1 ? 'is' : 'are'} not in yet, so the real cost is higher.` } : {}) });
   tilesHost.innerHTML = '';
   const NA = d.absent_reason || 'nothing is recorded'; const mine = d.cars.filter((c) => c.ours);
   glance(tilesHost, [
-    { key: 'vc-total', label: T.CAR_COSTS, ...(d.value == null ? { na: plainDays(NA) } : { value: aed(d.value) }), sub: gaps.length ? `${countOf(gaps.length, 'bill')} missing` : 'every bill is in', hero: true },
+    { key: 'vc-total', label: T.CAR_COSTS, ...(d.value == null ? { na: plainDays(NA) } : { value: aed(d.value) }), sub: gaps.length ? `${countOf(kinds, 'kind')} of cost ${kinds === 1 ? 'is' : 'are'} not complete: see Not in yet` : 'every bill is in', hero: true },
     { key: 'vc-each', label: 'A car, on average', ...(mine.length ? { value: aed(mine.reduce((a, c) => a + c.value, 0) / mine.length) } : { na: 'no cost is on a car' }), sub: `over the ${countOf(mine.length, 'car')} with a cost` },
     { key: 'vc-cars', label: 'Cars with a cost', value: fmt(mine.length), sub: `of ${countOf(d.fleet_cars, 'car')}` },
     { key: 'vc-dear', label: 'Highest cost', ...(dear ? { value: aed(dear.value) } : { na: 'no cost is on a car' }), sub: dear ? `${dear.plate}${dear.parts[0] ? `, mostly ${dear.parts[0].label.toLowerCase()}` : ''}` : '' }]);

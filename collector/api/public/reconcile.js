@@ -178,7 +178,7 @@ function checkStatement(host, r, inc, name) {
 const COLS = (month) => [
   month ? { label: 'Day', key: 'd', render: (r) => `<a class="lnk" href="${href('day', r.d)}" title="Everything recorded on this day">${esc(dateStr(r.d))}</a>` }
     : { label: 'Month', key: 'm', render: (r) => `<a class="lnk" href="${href('reconcile', r.m)}" title="This month, day by day">${esc(MONTH_LABEL(r.m))}</a>` },
-  { label: T.EXPECTED_PAYOUT, key: 'expected_covered', num: true, render: (r) => cell(shown(r) ? r.expected_covered : null) },
+  { label: `${T.EXPECTED_PAYOUT}, days compared`, key: 'expected_covered', num: true, render: (r) => cell(shown(r) ? r.expected_covered : null) },
   { label: T.PAYOUT_REPORT, key: 'bank_covered', num: true, render: (r) => cell(shown(r) ? r.bank_covered : null) },
   { label: T.PAYOUT_VARIANCE, key: 'delta', num: true, render: (r) => (shown(r) ? esc(signed(r.delta)) : DASH) },
   { label: 'Variance %', key: 'delta_pct', num: true, render: (r) => (shown(r) && r.delta_pct != null ? esc(signedPct(r.delta_pct)) : DASH) },
@@ -198,8 +198,8 @@ const heldCols = (month) => [
   { label: T.TIPS, key: 'tips', num: true, render: (r) => cell(r.tips) },
   { label: SALIK, key: 'salik', num: true, render: (r) => cell(r.salik) },
   { label: CASH_KEPT, key: 'cash_collected', num: true, render: (r) => cell(r.cash_collected) },
-  { label: T.EXPECTED_PAYOUT, key: 'expected_payout', num: true, render: (r) => cell(r.expected_payout) },
-  { label: 'Payout reported', key: 'bank_payout', num: true, render: (r) => `${cell(r.bank_payout)}${r.bank_accrued
+  { label: `${T.EXPECTED_PAYOUT}, whole ${month ? 'day' : 'month'}`, key: 'expected_payout', num: true, render: (r) => cell(r.expected_payout) },
+  { label: `Payout reported, whole ${month ? 'day' : 'month'}`, key: 'bank_payout', num: true, render: (r) => `${cell(r.bank_payout)}${r.bank_accrued
     ? `<div class="dim">${esc(money(r.bank_accrued))} of it is for days still to come</div>` : ''}` },
   { label: 'Reported by', key: '_p', render: (r) => (r.bank_payout == null ? DASH : esc((r.payout_platforms || []).map(platformName).join(', ') || '—')) },
   { label: 'Driver-days compared', key: 'matched_pairs', num: true, render: (r) => (r.matched_pairs ? fmt(r.matched_pairs) : DASH) },
@@ -357,7 +357,8 @@ function monthRow(d, month) {
    money by the day and by the week; adding the two printed AED 832,911 against
    a month of 440,445 once, so each length has its own row and one total. */
 function periodsPanel(host, rp, month) {
-  const p = panel('Platform statements, by pay period', 'What each platform put on each statement, not divided into days. Put this beside your bank statement: FleetMirror does not read one.', 'recon-periods');
+  const p = panel('Platform statements, by pay period', 'What each platform put on each statement, not divided into days.', 'recon-periods');
+  const at = el('p', 'cap', `To check them against the bank, load its statement on <a class="lnk" href="${href('bank-match')}">Bank match</a>.`); at.dataset.fx = 'keep'; p.body.append(at);
   const groups = new Map();
   for (const r of rp.rows) {
     const k = `${r.platform}|${r.period_days}`;

@@ -5,10 +5,12 @@
    false: PowerDrive charging is held per car (AED 99,298.73 on 88 cars in the
    thirty days the audit of 2026-12-19 read), and garage work is held per
    visit. What is still not recorded says so, in the Income Statement's own
-   words (cost_of_revenue lines: driver_pay, salik_paid). */
+   words (cost_of_revenue lines: driver_pay, salik_paid). Lease, insurance and
+   garage work are recorded since Stage 3 and joined car by car on Vehicle
+   costs and Profit per car: these two pages point there. */
 import { money, countOf } from './ui.js';
 import { T } from './terms.js';
-import { state } from './data.js';
+import { state, href } from './data.js';
 
 /** PowerDrive charging on the given plates: { spent, cars } or { na }. */
 export function chargingOn(ch, plates, { platform = state.platform } = {}) {
@@ -30,8 +32,9 @@ export function otherCostLines(inc, days = 1) {
   return [
     line(`Less ${T.DRIVER_PAY.toLowerCase()}`, 'driver_pay'),
     line('Less Salik the fleet pays', 'salik_paid'),
-    { label: 'Less garage work', na: 'held per visit on Garage, not joined to this page yet' },
-    { label: 'Less lease and insurance', na: 'not recorded in FleetMirror' },
+    { label: 'Less lease, insurance and garage work', na: 'on Vehicle costs and Profit per car, car by car. Not taken off here' },
   ];
 }
+/** Where the rest of a car's costs are: one sentence with its links, for an absence band (html). */
+export const carCostsElsewhere = () => `Lease, insurance and garage work are on <a href="${href('vehicle-costs')}">Vehicle costs</a>; <a href="${href('profit-car')}">Profit per car</a> takes every cost off, car by car.`;
 export const chargingNote = (c) => `${money(c.spent)} of PowerDrive charging on ${countOf(c.cars, 'car')}, VAT included`;

@@ -230,9 +230,9 @@ export function assembleWhere(parts) {
   const uberResidual = uberEarned - (U.paid + U.owed + U.unstated + U.cash);
   if (uberOn && uberDays.length && Math.abs(uberResidual) >= 0.01) {
     reasons.push({ key: 'uber_statement', amount: r2(uberResidual),
-      why: 'Uber’s daily statement against its trips: what Uber credited the fleet and the cash its trips record differ from Gross Revenue less Uber’s commission and VAT, plus tips and refunds, by this amount'
-        + (U.closingDays ? `; ${cnt(U.closingDays, 'day')} without the next day’s statement ${U.closingDays === 1 ? 'is' : 'are'} credited by ${U.closingDays === 1 ? 'its' : 'their'} closing balance, which does not run on into the next opening` : '')
-        + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced Uber trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet, so Net Revenue is overstated by ${U.feeMissing === 1 ? 'its' : 'their'} fee` : '') });
+      why: 'Uber’s daily statement and Uber’s trips do not give the same total. This is the difference.'
+        + (U.closingDays ? ` For ${cnt(U.closingDays, 'day')} the next statement is not in yet, so the closing balance is used.` : '')
+        + (U.feeMissing ? ` ${cnt(U.feeMissing, 'Uber trip')} with a fare ${U.feeMissing === 1 ? 'has' : 'have'} no commission yet, so Net Revenue is too high by ${U.feeMissing === 1 ? 'it' : 'that much'}.` : '') });
   }
   /* Uber's own check on its wires. In the bank counts what Uber CREDITED
      for these days, so a wire that differs from Uber's balance that morning
@@ -380,7 +380,7 @@ export function assembleWhere(parts) {
   if (!handinsKnown) drivers.at_most_reasons.push(handins.absent || 'no hand-in is recorded, so cash already handed in is still counted here');
   if (onCash == null) drivers.at_most_reasons.push(card?.absent || 'the card payments could not be read');
   if (cardOk && N(card.unmatched) > 0) drivers.at_most_reasons.push(`AED ${f2(card.unmatched)} of card payments matched no fare; some may have paid this cash`);
-  if (N(cashBasis.bolt_price) > 0) drivers.at_most_reasons.push(`AED ${f2(cashBasis.bolt_price)} of Bolt cash is at its price; Bolt’s cash discount is not known without its order`);
+  if (N(cashBasis.bolt_price) > 0) drivers.at_most_reasons.push(`AED ${f2(cashBasis.bolt_price)} of Bolt cash fares may be too high: Bolt sometimes gives the rider a discount, and it did not send us these orders`);
   drivers.at_most = drivers.at_most_reasons.length > 0;
   if (N(cashBasis.unvalued) > 0) {
     notes.push(`${cnt(cashBasis.unvalued, 'cash trip')} ${Number(cashBasis.unvalued) === 1 ? 'has' : 'have'} no fare to value, so Cash held by Drivers leaves ${Number(cashBasis.unvalued) === 1 ? 'it' : 'them'} out`);
