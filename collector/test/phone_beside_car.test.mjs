@@ -21,9 +21,12 @@
      cost_ui.js, the branch for `out.lost` out of checkLine → 4 fail on Fine: the
        button is not there, and nothing was sent again
      recovered.js, `save.disabled = !o.lost` out → the same 4 on Recovered trip
+     garage_ui.js, `lost` not passed on → the same 4 on Recovered trip
      handover.js, `await work` out → the handover is checked without its picture
      cost_ui.js, `work ||` out of has() → the fine asks for the picture
-     m/app.js, `oneRecord(id)` out → the bar stands over the handover form */
+     m/app.js, `oneRecord(id)` out → the bar stands over the handover form
+     m/screens.js, oneRecord out of titleFor() → its heading says "This month"
+     app.js, `oneRecord(state.view)` out → they stand over it on a wide screen */
 import { launchChromium } from './browser.mjs';
 import { app } from '../mockapi.mjs';
 
@@ -139,6 +142,11 @@ if (!only || only === 'rest') {
     const bar = (p) => p.evaluate(() => { const c = document.querySelector('.ak-ctl'); return Boolean(c && c.getBoundingClientRect().height > 0); });
     const p = await open('handover/new'); const top = (await p.evaluate(() => document.body.innerText)).slice(0, 80); check('the handover form has none, and does not say "This month"', !(await bar(p)) && !/this month/i.test(top), [await bar(p), top]);
     await p.goto(`${base}/?ui=phone#handover`, { waitUntil: 'networkidle' }); await p.waitForTimeout(400); check('the list of handovers keeps it', await bar(p)); await p.close();
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' }); const p = await ctx.newPage(); const said = [];
+    for (const h of ['handover/new', 'handover']) { await p.goto(`${base}/?ui=desktop#${h}`); await p.waitForSelector('#view .panel, #view form, #view .depform'); await p.waitForLoadState('networkidle'); said.push((await p.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ')); }
+    check('and so on a wide screen: no dates, platforms and fleets over the form, and the list has them', !/This month|All platforms|Both fleets/.test(said[0]) && /This month.*All platforms.*Both fleets/.test(said[1]), said.map((x) => x.slice(300, 700))); await ctx.close();
+  }
   }
 
   console.log('\nfields, controls, the camera and the width, at 360 and 390 px, light and dark');
