@@ -83,7 +83,7 @@ import { signedInActor } from './access/actor.js';
 import { makeNetSplit } from './net_split.js';
 import { investorBlock } from './investor.js';
 import { closedMonthOf } from './month_close.js';
-import { payInvoice } from './hotel_invoices.js';
+import { payInvoice, otherPrice } from './hotel_invoices.js';
 import { netByDay } from './net_days.js';
 import { costStatement } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
@@ -1432,6 +1432,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
            AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb WHERE hb.platform = t.platform AND hb.external_id = t.external_id)`,
       [b.covers_from, b.covers_to, types]);
       if (!rows.length) return { refused: ['No unpaid booking of that kind falls in those dates, so there is nothing for this payment to settle.'] };
+      const other = await otherPrice(tq, rows); if (other) return { refused: [other] };
       const total = r2(rows.reduce((a, x) => a + (Number(x.price) || 0), 0));
       if (amount != null && Math.abs(amount - total) >= 0.01) {
         return { refused: [`The unpaid bookings in those dates (${rows.length}) come to AED ${f2(total)}, and the payment says AED ${f2(amount)}. `
@@ -1444,7 +1445,7 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
     if (out.invoice) {
       return res.json({ ok: true, dry_run: dryRun, id: dryRun ? null : out.id, total: out.total, bookings: out.bookings, invoice: out.invoice,
         sentence: `${dryRun ? 'Would record' : 'Recorded'} a hotel payment of AED ${f2(out.total)} on ${onDay(b.paid_on)} for invoice ${out.invoice.no} to ${out.invoice.account}, ${cnt(out.bookings, 'booking')}`
-          + `${b.reference ? `, reference ${String(b.reference).slice(0, 200)}` : ''}. ${out.invoice.left > 0 ? `AED ${f2(out.invoice.left)} is left on it, for ${cnt(out.invoice.left_bookings, 'booking')}.` : 'The invoice is paid in full.'}` });
+          + `${b.reference ? `, reference ${String(b.reference).slice(0, 200)}` : ''}. ${out.invoice.left > 0 ? `AED ${f2(out.invoice.left)} is left on it, for ${cnt(out.invoice.left_bookings, 'booking')}.` : 'The invoice is paid in full.'}${out.invoice.note ? ` ${out.invoice.note}` : ''}` });
     }
     res.json({ ok: true, dry_run: dryRun, id: dryRun ? null : out.id, total: out.total, bookings: out.bookings,
       sentence: `${dryRun ? 'Would record' : 'Recorded'} a hotel payment of AED ${f2(out.total)} on ${onDay(b.paid_on)}, settling `

@@ -24,7 +24,10 @@
      · the trigger hotel_invoice_line_add: "no booking is written into it
        afterwards" fails;
      · owedLine() without the bookings with no price: "nobody says that nothing
-       is owed" fails. */
+       is owed" fails;
+     · payInvoice() without its note: "our records say another sum" fails;
+     · otherPrice() not asked by the payment: "at another price is not paid by
+       its dates" fails, and so do the four checks after it. */
 import { company, counter, close, why, today, plus, first, M, E, at } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { vatInside, invoiceNo } from '../api/hotel_invoices.js';
@@ -102,6 +105,8 @@ console.log('\n4. sent, changed afterwards, and paid');
   check('a payment before the invoice is refused', (await send('/api/money/hotel-payment', { ...P, amount: 183.89, paid_on: M })).status === 422);
   check('a draft is not paid', (await send('/api/money/hotel-payment', { ...P, invoice_id: 2, amount: 12 })).status === 422);
   const dry = await send('/api/money/hotel-payment', { ...P, dry_run: true }); check('the check names the invoice and its whole amount', close(dry.body.total, 183.89) && dry.body.invoice.no === 'ECO-0001' && /paid in full/.test(dry.body.sentence), dry);
+  check('…and that our records say another sum is owed for them', /AED 140\.56 is owed for those bookings today, not AED 183\.89/.test(dry.body.sentence), dry.body.sentence);
+  const byDay = await send('/api/money/hotel-payment', { settlement_class: 'on_account', covers_from: plus(M, 2), covers_to: plus(M, 2), paid_on: today, amount: 40.55 }); check('a booking on an invoice at another price is not paid by its dates', byDay.status === 422 && /b2 is on ECO-0001 for AED 50\.55, and its price is AED 40\.55 now/.test(JSON.stringify(byDay.body.refused)), byDay);
   const part = await send('/api/money/hotel-payment', { ...P, amount: 150.56, leave_out: ['b3'] }); const i2 = (await book()).invoices.find((x) => x.id === D);
   check('the hotel leaves one out: part paid, and the rest is named', part.status === 200 && i2.state === 'part_paid' && close(i2.settled, 150.56) && close(i2.left, 33.33), i2);
   const rec = await get('/api/settlement/receivables'); check('…on the one list of payments', rec.received.list.some((x) => close(x.amount, 150.56) && x.bookings === 2), rec.received); check('the balance still agrees', same(await book()));

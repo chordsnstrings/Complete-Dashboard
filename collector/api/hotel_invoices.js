@@ -165,14 +165,27 @@ export async function payInvoice(tq, { id, leave_out: out = [], paid_on: on, amo
   if (i.credit_number != null) return { refused: [`${i.no} is cancelled by ${i.credit_no}, so nobody pays it.`] };
   if (on < i.invoice_day) return { refused: [`${i.no} is dated ${i.invoice_day}, so it was not paid before that.`] };
   /* Every payment there is, not only those up to that day. */
-  const free = await tq(`SELECT l.platform, l.external_id, l.gross::float AS price, ${ymd('l.ride_day')} AS day FROM hotel_invoice_line l WHERE l.invoice_id = $1::bigint AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking b WHERE b.platform = l.platform AND b.external_id = l.external_id) ORDER BY l.ride_at, l.id`, [id]);
+  const free = await tq(`SELECT l.platform, l.external_id, l.gross::float AS price, ${ymd('l.ride_day')} AS day, coalesce((SELECT t.price::float FROM trip_ext t WHERE t.platform = l.platform AND t.external_id = l.external_id AND t.is_booking AND t.is_receivable AND t.settlement_class = 'on_account' AND t.has_fare), 0) AS owed FROM hotel_invoice_line l WHERE l.invoice_id = $1::bigint AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking b WHERE b.platform = l.platform AND b.external_id = l.external_id) ORDER BY l.ride_at, l.id`, [id]);
   if (!free.length) return { refused: [`${i.no} is already paid in full.`] };
   const not = new Set((Array.isArray(out) ? out : []).map(String)); const odd = [...not].filter((x) => !free.some((r) => r.external_id === x)); if (odd.length) return { refused: [`${list(odd.slice(0, 3))} ${odd.length === 1 ? 'is' : 'are'} not among the unpaid bookings of ${i.no}.`] };
   const pays = free.filter((r) => !not.has(r.external_id)); if (!pays.length) return { refused: ['Every booking is left out, so there is nothing to pay.'] };
   const sum = total(pays, (r) => r.price); const left = total(free, (r) => r.price);
   if (amount != null && Math.abs(amount - sum) >= 0.005) return { refused: [`The bookings this pays on ${i.no} (${pays.length}) come to ${aed(sum)}, and the payment says ${aed(amount)}. Leave out the bookings the hotel did not pay for, so that the two agree.`], total: sum, bookings: pays.length };
   const r = await settle(tq, pays, sum, [pays.map((x) => x.day).sort()[0], pays.map((x) => x.day).sort().at(-1)], id);
-  return { ...r, invoice: { id: i.id, no: i.no, account: i.account, left: r2(left - sum), left_bookings: free.length - pays.length } };
+  /* The bookings leave the balance at today's price, and the money is what the
+     invoice asked. Where the two differ the balance moves by another sum than
+     the payment, and nobody was told (the review, 2026-12-27). */
+  const owed = total(pays, (x) => x.owed);
+  return { ...r, invoice: { id: i.id, no: i.no, account: i.account, left: r2(left - sum), left_bookings: free.length - pays.length, note: Math.abs(owed - sum) < 0.005 ? null : `Our records say ${aed(owed)} is owed for ${pays.length === 1 ? 'that booking' : 'those bookings'} today, not ${aed(sum)}: a booking changed after the invoice was made. The payment settles ${pays.length === 1 ? 'it' : 'them all'}.` } };
+}
+
+/** A payment recorded by its dates pays each booking at today's price. One that
+    stands on an invoice at another price is paid on that invoice: otherwise the
+    invoice would say it is paid in full by a sum nobody paid. The refusal, or
+    null. */
+export async function otherPrice(tq, rows) {
+  const [l] = await tq(`SELECT l.external_id, l.gross::float AS gross, x.a::float AS now, i.fleet_id, i.number FROM unnest($1::text[], $2::text[], $3::numeric[]) AS x(p, e, a) JOIN hotel_invoice_line l ON l.platform = x.p AND l.external_id = x.e AND l.live JOIN hotel_invoice i ON i.id = l.invoice_id AND i.number IS NOT NULL WHERE round(x.a, 2) <> l.gross ORDER BY l.ride_at, l.id LIMIT 1`, [rows.map((r) => r.platform), rows.map((r) => r.external_id), rows.map((r) => r.price)]);
+  return l ? `${l.external_id} is on ${invoiceNo(l.fleet_id, l.number)} for ${aed(l.gross)}, and its price is ${aed(l.now)} now. Record the payment against that invoice, and not by its dates.` : null;
 }
 
 const DETAIL = `SELECT a.id::int AS id, a.fleet_id, a.name, a.feed_id, ${ymd(`a.added_at AT TIME ZONE 'Asia/Dubai'`)} AS added_on, a.added_by, d.legal_name, d.trn, d.address, d.send_to, d.days_to_pay, d.set_by, ${ymd(`d.set_at AT TIME ZONE 'Asia/Dubai'`)} AS set_on, (a.ended_at IS NOT NULL) AS ended
