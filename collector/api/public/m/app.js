@@ -17,7 +17,7 @@
                    because a service worker that caches the phone shell for a
                    desktop reader would be caching an app they never see.
 */
-import { state, parseHash, href, q, qAll, hidesRange, hidesChannel,
+import { state, parseHash, href, q, qAll, hidesRange, hidesChannel, oneRecord,
   applyWindow, setFilter, newRender } from '../data.js';
 import { rangePanel } from '../daterange.js';
 /* timeStr, not a formatter of this file's own: it is the same function the
@@ -408,7 +408,7 @@ const PHONE_FIXED_WINDOW = { charging: { main: 'Yesterday and today', sub: '' } 
 const windowOf = (id) => (PHONE_ONLY_UNWINDOWED.has(id)
   ? { main: 'No window applies here', sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
 function akFrame(id, deep) {
-  const none = PHONE_ONLY_UNWINDOWED.has(id);
+  const none = PHONE_ONLY_UNWINDOWED.has(id) || oneRecord(id);
   const w = windowOf(id);
   const part = (text, cls = '') => el('span', `ak-ctl-p${cls}`, esc(text));
   ctlParts.replaceChildren(

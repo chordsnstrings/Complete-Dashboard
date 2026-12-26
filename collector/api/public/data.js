@@ -622,6 +622,13 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
 
 export const hidesRange = (v) => NO_FILTER.includes(v) || NO_RANGE.includes(v);
 export const hidesChannel = (v) => NO_FILTER.includes(v) || NO_PLATFORM_FLEET.includes(v);
+/* THE LIST OF HANDOVERS TAKES THE DATES; the form (#handover/new) and one
+   handover (#handover/12) live at the same address and take nothing. The bar
+   stood over the form all the same, saying "This month, all channels, both
+   fleets", and choosing other dates there drew the page again and emptied a
+   form filled in beside the car (review, 2026-12-26). Asked where a page is
+   drawn and not in hidesRange(): a link back to the list keeps its dates. */
+export const oneRecord = (v) => v === 'handover' && v === state.view && Boolean(state.param);
 
 /* `extra` is merged into the SAME query string rather than concatenated after
    it. Appending "?day=…" to an href that already carried "?days=365" produced

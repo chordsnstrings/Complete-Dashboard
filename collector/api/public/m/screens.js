@@ -10,7 +10,7 @@
    connection a reader taps twice, and the second screen must not be painted
    over by the first one's response arriving late.
 */
-import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, personIdOf, personAddr } from '../data.js';
+import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, oneRecord, personIdOf, personAddr } from '../data.js';
 import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf, jobs } from '../menu.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
   skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField } from './ui.js';
@@ -99,7 +99,7 @@ export function titleFor(view, param) {
   const own = OWN_TITLE[view];
   if (own) return { title: own[0], sub: own[1]() };
   const row = rowOf(view);
-  const line = OWN_SUB[view] || (hidesRange(view) ? sectionOf(view, param) || '' : WINDOW_NOTE());
+  const line = OWN_SUB[view] || (hidesRange(view) || oneRecord(view) ? sectionOf(view, param) || '' : WINDOW_NOTE());
   if (row) {
     const tab = (SUB_PAGES[view] || []).find((x) => x.param === param);
     return { title: tab?.label || row.label, sub: line };

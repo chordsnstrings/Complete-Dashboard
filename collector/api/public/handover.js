@@ -58,9 +58,11 @@ async function list(root) {
 /* ── the form ───────────────────────────────────────────────────────────── */
 function photoField(form0, label, key) {
   const pick = input(form0, label, { type: 'file', value: null, key }); pick.accept = 'image/*'; pick.setAttribute('capture', 'environment'); pick.classList.add('depfile');
-  const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); let ready = null; let sha = null;
-  pick.onchange = async () => { ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return; const out = await compress(f); if (!form0.isConnected) return; if (out.error) { says.className = 'depnote bad'; says.textContent = `${cap1(out.error)}.`; return; } ready = out.blob; says.textContent = 'Ready.'; };
-  return { key, async send() { if (ready && !sha) { const r = await putReceipt(ready, recorder()); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); let ready = null; let sha = null; let work = null;
+  /* As in cost_ui.js proofField: send() waits for a picture still being made smaller. */
+  pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
+  const reading = async () => { ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return; const out = await compress(f); if (!form0.isConnected) return; if (out.error) { says.className = 'depnote bad'; says.textContent = `${cap1(out.error)}.`; return; } ready = out.blob; says.textContent = 'Ready.'; };
+  return { key, async send() { await work; if (ready && !sha) { const r = await putReceipt(ready, recorder()); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
 /* A signature is drawn with a finger and kept as a picture in the same store
    as every other proof: one store, one retention rule (docs/COVERAGE.md). */

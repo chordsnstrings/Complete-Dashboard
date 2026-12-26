@@ -49,7 +49,9 @@ export async function send(path, body) {
   try { return { ok: true, ...(await post(path, body)) }; } catch (e) {
     const b = e.body || {};
     const said = [].concat(b.refused || [], b.detail || b.why || []).filter(Boolean).join(' ');
-    return { error: said || e.message || 'It was not saved. Try again.' };
+    /* `lost`: no answer came, so nobody knows if it was written. The same change
+       may be sent again and is answered by the first (data.js sendOnce). */
+    return { error: said || e.message || 'It was not saved. Try again.', ...(e.lost ? { lost: true } : {}) };
   }
 }
 

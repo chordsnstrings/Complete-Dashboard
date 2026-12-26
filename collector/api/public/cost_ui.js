@@ -44,7 +44,7 @@ export const asked = () => new URLSearchParams(location.hash.split('?')[1] || ''
 export async function sendCost(path, body) {
   try { return { ok: true, ...(await post(path, body)) }; } catch (e) {
     const b = e.body || {};
-    return { ...b, ok: false, error: b.detail || e.message || 'It was not saved. Try again.' };
+    return { ...b, ok: false, lost: !!e.lost, error: b.detail || e.message || 'It was not saved. Try again.' };
   }
 }
 /** The same for a file, which is sent as it is with its answers beside it. */
@@ -54,7 +54,7 @@ export async function sendFile(path, bytes, about) {
       headers: { 'content-type': 'application/octet-stream', ...csrfHeaders() }, body: bytes });
     const j = await r.json().catch(() => ({}));
     return r.ok ? { ok: true, ...j } : { ...j, ok: false, error: j.detail || (r.status === 413 ? 'The file is over 4 MB. Load a shorter period.' : `The server answered ${r.status} with no reason.`) };
-  } catch (e) { return { ok: false, error: e.lost ? e.message : 'The server did not answer. Try again.' }; }
+  } catch (e) { return { ok: false, lost: !!e.lost, error: e.lost ? e.message : 'The server did not answer. Try again.' }; }
 }
 
 /* ── the picture of the bill ───────────────────────────────────────────────
@@ -65,18 +65,23 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
   pick.accept = 'image/*'; pick.classList.add('depfile');
   const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });
-  let ready = null; let sha = null;
-  pick.onchange = async () => {
+  let ready = null; let sha = null; let work = null;
+  /* `work` is the picture being made smaller. An old phone takes seconds over a
+     photo of 12 megapixels, and a form sent in that time went without it and
+     said nothing: send() waits for it. */
+  pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
+  const reading = async () => {
     ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return;
     const out = await compress(f); if (!form.isConnected) return;
     if (out.error) { says.className = 'depnote bad'; says.textContent = `${out.error[0].toUpperCase()}${out.error.slice(1)}.`; return; }
     ready = out.blob; says.textContent = 'Ready.';
   };
   return { pick, why,
-    has: () => Boolean(ready || sha || why.value.trim()),
+    has: () => Boolean(work || ready || sha || why.value.trim()),
     /* Sent once, when the form is checked; the store keeps one copy of the
        same bytes however often it arrives. */
     async send() {
+      await work;
       if (ready && !sha) { const r = await putReceipt(ready, recorder()); if (r.error) return { error: r.error }; sha = r.sha256; }
       return { receipt_sha: sha, no_proof_why: why.value.trim() || null };
     } };
@@ -105,6 +110,13 @@ export function checkLine(form, { missing = () => [], ask, show, done, check = '
     const out = await ask({ dry_run: dry, by: recorder(), ...extra });
     if (!form.isConnected) return;
     busy = false; b1.disabled = false; b2.disabled = false; box.innerHTML = '';
+    /* A SAVE WHOSE ANSWER WAS LOST KEEPS ITS SAVE BUTTON. "Press the button
+       again" is what the words under it say, and the button was gone: Check it
+       stood there instead, and pressed after a fine that HAD been written it
+       answered "already recorded, by Ahsan", which reads like somebody else's
+       (measured on the practice server, 2026-12-26). The same save sent again
+       carries the same key and is answered with what the first one did. */
+    if (!out.ok && out.lost && !dry) { box.append(note(out.error, 'err')); return; }
     if (!out.ok) {
       b2.hidden = true; b1.hidden = false;
       box.append(note(plainDays(out.error), out.ask_duplicate || out.late_offer || answers[out.needs] || Object.keys(asks).some((k) => out[k]) ? 'warn' : 'err'));

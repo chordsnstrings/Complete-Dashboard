@@ -46,7 +46,7 @@
    is the common case, it costs a microtask. */
 import { $, el, esc } from './ui.js';
 import { fleetNames } from './access.js';
-import { state, windowLabel, windowDates, hidesRange, hidesChannel, MONTH_SHORT } from './data.js';
+import { state, windowLabel, windowDates, hidesRange, hidesChannel, oneRecord, MONTH_SHORT } from './data.js';
 
 export function shellContract() {
   try {
@@ -179,7 +179,7 @@ export function spanLabel(from, to) {
    A page that takes no window says so rather than naming the one the
    controls happen to hold. */
 export function windowWords(view = state.view) {
-  if (view === 'notfound' || hidesRange(view)) return { main: 'No window applies here', sub: '' };
+  if (view === 'notfound' || hidesRange(view) || oneRecord(view)) return { main: 'No window applies here', sub: '' };
   if (state.from && state.to) return { main: windowLabel(), sub: '' };
   if (state.period) return { main: windowLabel(), sub: '' };
   const [from, to] = windowDates();
@@ -292,7 +292,7 @@ export const APPLIES_WHY = {
 
 export function appliesSentence(view = state.view) {
   if (view === 'notfound') return 'No control applies: this address names no page.';
-  const range = hidesRange(view), chan = hidesChannel(view);
+  const one = oneRecord(view); const range = one || hidesRange(view), chan = one || hidesChannel(view);
   if (!range && !chan) return '';
   const names = [...(range ? ['date range', 'grouping'] : []), ...(chan ? ['platform', 'fleet'] : [])];
   const list = names.length === 2 ? names.join(' and ')
