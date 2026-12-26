@@ -9486,12 +9486,22 @@ made-up drivers; not deployed; no real text was sent and no real driver's pay wa
 - **Contracts, Leave, End of service, the salary bank file** (Stage 10, part one; v174, v179): joining day, basic wage, worker
   number and account, each approved by a second person; leave days; what each driver would be owed; one monthly company cost;
   a salary file made only from an approved pay run, and the bank's answers.
+- **Hotel invoices** (part two; v176): each ride on one invoice only, numbers without a gap, VAT by date, credit notes, who has
+  not paid and how late. No invoice gets a number until somebody types the VAT rate and its first day.
+- **Cars sold** (v177): the price, what the car was worth in the books that day, what it cost to sell, and the gain or loss on a
+  line of its own on the Income Statement. A price above the limit waits for a second person. A mistake is corrected, never deleted.
+- **The accountant's file and the tax adviser's file** on Month close: the same sheets, each total beside the page it comes from,
+  and a list of what is not complete. They are not a VAT return.
 
 **Figures that will move or appear**
 
 | Page | Figure | What changes |
 |---|---|---|
 | Income Statement | End of service | a new cost line, from the first month somebody records; before it, "recorded from <month>" |
+| Income Statement, Operating Profit | Gain or loss on cars sold | a new line, only in a month a car was sold |
+| Income Statement | EBITDA | was "the same as Operating Profit"; now the cars' lost value and the result of sales are put back |
+| Hotels owed | a balance asked for a past day | payments made after that day no longer come off it; today's figure does not move |
+| Off the road, Cars, idle cars, the day's target, Actions, Findings | cars | a car that was sold or given back leaves them from its last day |
 | Driver pay | pay so far with leave | only leave days up to today are counted; days still to come are in the month-end range |
 | Driver pay | pay with charging or tolls not in yet | the sentence says "at most": the figure can only fall |
 
@@ -9504,11 +9514,17 @@ made-up drivers; not deployed; no real text was sent and no real driver's pay wa
 - With the driver page off, its empty shell still opened under seven other spellings of its address.
 - "No fine was decided against you" stood beside a fine being taken off his pay.
 - After a lost connection, Save was missing on the Fine and Recovered trip forms.
+- One hotel payment was counted on two invoices; a payment by dates could go through at a price different from the invoice.
+- Reopening a month could put a late sale in two closed months; the Cars sold sheet stopped before the cost of selling.
+- A working car was dropped from the day's target because its plate came from a car that was sold later.
 
 **Not done, with the reason**
 
 | What | Why |
 |---|---|
+| Investors: payments received, and a car that becomes theirs | the operator has not said whether the monthly amount is an instalment or a rent |
+| The insurer's payment for a written-off car | recorded nowhere, and the page says so; the operator chooses its line |
+| Hotel names on rides since July 2026 | the feed stopped sending them, so a person ticks each hotel's rides by pick-up address |
 | A real code by SMS | no real text may be sent without the operator; one to a staff phone proves it before the page is switched on |
 | Arabic and Urdu read by a person | about 186 sentences each; hidden until somebody is named |
 | A photo on a "This is wrong" note | not asked for |
@@ -9518,4 +9534,3 @@ made-up drivers; not deployed; no real text was sent and no real driver's pay wa
 | Salary lines in the driver ledger | readable by whoever may open the ledger, before pay by driver is opened; belongs to the security work, postponed |
 | A month whose end-of-service cost is negative | worked out by a test of the sum, not run end to end |
 | The bank's salary file | follows a guide of 2016; the bank must send its present format |
-

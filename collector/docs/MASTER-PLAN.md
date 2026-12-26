@@ -99,7 +99,7 @@ It keeps the audit's groups and gives each new page its place from the start. **
 
 - **Today** — Today · Month target · Today vs yesterday · Action list
 - **Finance** — Income Statement · Revenue by platform · Charging · **Driver pay** · **Salik** · **Vehicle costs** · **Profit per car** · **Profit per driver** · Where the money is · Cash held by drivers · Hotels owed · Advances · Settlements received · Payout check · **Bank match** · **Month close** · Audit trail
-- **Record** — Cash hand-in · Advance or deduction · **Monthly payroll** · **Salik statement** · **Cost or supplier bill** · **Fine** · **Recovered trip** · Hotel payment · Import a sheet · **What is missing**
+- **Record** — Cash hand-in · Advance or deduction · **Monthly payroll** · **Salik statement** · **Cost or supplier bill** · **Fine** · **Recovered trip** · Hotel payment · Import a sheet · **What is missing** *(since 26 December in two groups, because one line ran off the screen: "Drivers and hotels" and "Costs, cars and files")*
 - **Drivers** — Drivers · Headcount and status · Joiners and leavers · Top earners · Below target · Week on week · Category · **Pay rules** · Online hours · Late starts · Cancellations · **Leave** · SMS log
 - **Fleet** — Fleet right now · Cars · **Off the road** · **Garage** · **Accidents** · **Handover** · **Papers due** · Driving safety · Tracker data
 - **Unauthorized trips** — **To review** · **Money recovered** · Full list
@@ -451,5 +451,5 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 | A | **Built, reviewed and joined** 25 December. Stage 2 and the side stage. PR 105, not deployed. What is left of their issues: FIX-STATUS AUTO-AB |
 | B | **Built, reviewed and joined** 25 December. Stages 3 and 4. PR 105, not deployed |
 | C | **Built, reviewed and joined** 25 and 26 December: stages 5, 7, the rest of 8, and 9, with Vehicle costs and Cost types. PR 105, not deployed. FIX-STATUS AUTO-C |
-| D | **Stage 6 and stage 10, part one, built, reviewed and joined** 26 December: the staff phone, the driver's own page (off by default), leave, contracts, end of service and the salary bank file. Monthly packs and the sale of cars are being reviewed. FIX-STATUS AUTO-D |
+| D | **Stages 6 and 10 built, reviewed and joined** 26 December: the staff phone, the driver's own page (off by default), leave, contracts, end of service and the salary bank file. Hotel invoices, the sale of cars and the accountant's and tax adviser's files too. PR 105, not deployed. FIX-STATUS AUTO-D |
 | E | Running since 26 December (Dubai). The 873 issues were checked again on the rebuilt screens: 834 fixed, 21 no longer apply, 18 open; 170 new ones found (8 high, 58 medium, 104 low). All of the open ones are being fixed |
