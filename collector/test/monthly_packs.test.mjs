@@ -22,7 +22,11 @@
      accountant_file.js, NOTHING for an empty sheet → a line of noughts
      accountant_file.js, a bank with no statement   → noughts for money in and out
      month_close.js, `hotels` not kept at the close → the hotels of a closed month
-     month_close.js, 'car_sales' out of the check   → a month closed over a sale that waits */
+     month_close.js, 'car_sales' out of the check   → a month closed over a sale that waits
+   And from the review (2026-12-27):
+     accountant_file.js, always "at the end of"     → a month that is not over says what is owed today
+     monthly_pack.js carRows, the month's last day  → what a car is worth today
+     monthly_pack.js, the VAT note always a figure  → no hotel invoice in the month */
 import { company, counter, today, plus, first, M, E, at, close, why } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { readWorkbook } from '../src/salary/xlsx.js';
@@ -133,6 +137,11 @@ console.log('\n3. the tax adviser\u2019s');
   /* The month before: no bill, no garage work, no statement of the bank. */
   const P0 = first(plus(M, -1)); const e = await download('tax', P0); const none = (n, r = e.rows(n)) => r.some((x) => /^Nothing is recorded for the month|^None is dated/.test(x[0])) && !r.some((x) => x.slice(1).some((v) => v === 0)); check('a sheet with nothing on it says so, and has no line of noughts', ['Garage work', 'Hotel invoices', 'VAT'].every((n) => none(n)), ['Garage work', 'Hotel invoices', 'VAT'].map((n) => e.rows(n)));
   check('no third reader', (await download('bank')).status === 400);
+  /* The month that is not over has no end to speak of yet. */
+  const NOW = first(today); const n = await download('tax', NOW); const top = [n.rows('Suppliers')[0][0], n.rows('Hotels')[0][0]]; check('a month that is not over says what is owed today, and not at its end', top.every((t) => t.includes(`on ${today}, before the month is over`)), top);
+  const K = n.table('Cars', 'Car'); const car = K.list.find((r) => r[0] === 'T10003'); const span = (a, z) => Math.round((Date.parse(z) - Date.parse(a)) / 864e5) + 1; const life = span(Y0, plus(Y0, Math.round(4 * 365.25) - 1)); const gone0 = Math.round(6000000 * span(Y0, today) / life) / 100;
+  check('\u2026and what a car is worth today, not on a day to come', K.cols.includes(`Worth on ${today}`) && close(K.of(car, 'Lost so far'), gone0) && close(K.of(car, `Worth on ${today}`), r2(80000 - gone0)), [K.cols, car, gone0]);
+  const vs = (await packs(P0)).sheets.find((x) => x.key === 'vat'); check('with no hotel invoice in the month, that is said, and not a VAT of nought', /No hotel invoice is dated in the month/.test(vs.note) && !/AED 0\.00/.test(vs.note), vs.note);
 }
 
 console.log('\n4. a closed month keeps its file');
