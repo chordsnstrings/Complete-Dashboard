@@ -9,6 +9,9 @@
      driver_door.js, the refusal in stand() out         → 416 of the 417 other
        addresses answer him while signing in is optional
      driver_door.js, `early` made to answer next()      → /api/health answers him
+     driver_door.js, `early` asked for '/api/health' alone → '/api/health/' does
+     driver_door.js, isMine() made to read the path as typed → with the page off
+       its files are there under seven other spellings
      driver_page.js, `gate.by === 'owner'` out          → open while anybody with
        the address can read everybody's pay
      driver_door.js, `!page.open` out                   → on while it is off
@@ -25,6 +28,8 @@
      fold.js, the DELETE of the sessions out            → the old phone stays in
    The lock on asking for codes cannot be proved here, because PGlite takes one
    request at a time: test/driver_page_pg.test.mjs does. */
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
@@ -69,7 +74,7 @@ app.use((req, _res, next) => { if (req.headers['x-staff']) req.fm = { mode: req.
 app.use(door.stand); app.use((req, res, next) => (req.fm?.staff ? next() : access.gate(req, res, next)));
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(500).json({ error: 'internal', detail: String(e) }));
 meRoutes(app, { q, wrap, tx });
-app.use('/me', door.page); app.use('/me', (_req, res) => res.send('the page'));
+app.use(door.page); app.get('/me/', (_req, res) => res.send('the page')); app.use(express.static(fileURLToPath(new URL('../api/public', import.meta.url))));
 app.use((req, res) => { reached = req.originalUrl; res.json({ reached: true }); });
 const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
 
@@ -79,6 +84,9 @@ const call = async (method, path, { body, cookie = '', head = {}, raw = false } 
   const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch { /* a page */ }
   return { status: r.status, body: j, text, set: r.headers.getSetCookie(), cache: r.headers.get('cache-control'), reached };
 };
+/* fetch() tidies an address before it sends it; this sends it as it is typed. */
+const asTyped = (path) => new Promise((ok, no) => { http.get({ host: '127.0.0.1', port: srv.address().port, path }, (r) => { let t = ''; r.on('data', (d) => { t += d; }); r.on('end', () => ok({ status: r.statusCode, text: t })); }).on('error', no); });
+const SPELLED = ['/me/index.html', '/%6de/index.html', '//me/index.html', '/m/../me/index.html', '/./me/index.html', '/me%2findex.html', '/%6d%65/me.js', '/vendor/..%2fme/me.js'];
 const ask = async (number, opts) => { const r = await call('POST', '/api/me/code', { body: { number }, ...opts }); await door.settled(); return r; };
 const enter = (number, code, opts) => call('POST', '/api/me/sign-in', { body: { number, code }, ...opts });
 const codeOf = () => texts.at(-1)?.text.match(/\d{6}/)[0];
@@ -92,6 +100,7 @@ console.log('\n1. off, until everything it waits for is there');
     const all = [await call('GET', '/api/me/start'), await call('GET', '/api/me/pay'), await ask(num(1)), await enter(num(1), '123456')];
     check(`${what}: every address of his answers 404 and one plain reason`, all.every((r) => r.status === 404 && r.body.error === 'closed' && /not open yet/.test(r.body.detail)), all.map((r) => [r.status, r.body]));
     const p = await call('GET', '/me/'); check(`${what}: the page is not there either`, p.status === 404 && /not open yet/.test(p.text), p.status);
+    const sp = []; for (const s of SPELLED) sp.push([s, (await asTyped(s)).status]); check(`${what}: nor by another spelling of its address`, sp.every(([, s]) => s === 404), sp);
     check(`${what}: no text and no code`, texts.length === 0 && (await q('SELECT 1 FROM driver_code')).length === 0);
   };
   await mode('enforced'); await closed('signing in required, the setting never touched');
@@ -101,7 +110,8 @@ console.log('\n1. off, until everything it waits for is there');
   process.env.PAY_BY_DRIVER = 'practice'; await closed('on a practice server with the setting off'); delete process.env.PAY_BY_DRIVER;
   const s = await call('GET', '/api/pay/drivers'); check('staff are asked to sign in exactly as before', s.status === 401 && s.body.error === 'signin', s.body);
   await turn(true); const on = await call('GET', '/api/me/start'); check('all of it true: open', on.status === 200 && on.body.signed_in === false && on.body.languages.length === 1, on.body);
-  check('the page is there', (await call('GET', '/me/')).text === 'the page');
+  check('the page is there', (await call('GET', '/me/')).text === 'the page'); const files = []; for (const s of SPELLED.slice(0, 4)) files.push(/My pay/.test((await asTyped(s)).text)); check('and its files', files.every(Boolean), files);
+  check('the rest of the app is not in its way', (await asTyped('/menu.js')).status === 200 && (await asTyped('/messages.js')).status === 200);
 }
 
 console.log('\n2. a code: one answer for everybody');
@@ -167,7 +177,7 @@ const him = await signIn(1); const his = { cookie: him };
   }
   await mode('open'); let anyone = 0; for (const e of others.filter((x) => x.method === 'GET').slice(0, 60)) anyone += (await call('GET', at(e.path))).reached ? 1 : 0;
   check('the walk is not empty: without his session those addresses do answer in that mode', anyone === 60, anyone);
-  const more = ['/api/auth/me', '/api/auth', '/api/access/users', '/API/pay/drivers', '/api/Pay/drivers', '/api//pay/drivers', '/api/pay/drivers/', '/api/me', '/api/ME/pay', '/API/me/pay', '/api/nothing-here', '/api/health?x=1'];
+  const more = ['/api/auth/me', '/api/auth', '/api/access/users', '/API/pay/drivers', '/api/Pay/drivers', '/api//pay/drivers', '/api/pay/drivers/', '/api/me', '/api/ME/pay', '/API/me/pay', '/api/nothing-here', '/api/health', '/api/health?x=1', '/api/health/', '/API/HEALTH/'];
   const got = []; for (const p of more) got.push([p, await call('GET', p, his)]); check('nor does another spelling, the staff sign-in, or an address that does not exist', got.every(([, r]) => !r.reached && [403, 404].includes(r.status)), got.map(([p, r]) => [p, r.status, r.reached]));
   await mode('enforced');
   check('an address of /api/me/ that does not exist is just not there', (await call('GET', '/api/me/drivers', his)).status === 404);

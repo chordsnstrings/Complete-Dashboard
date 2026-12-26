@@ -92,7 +92,12 @@ export async function renderRecoveredTrip(root, param = null) {
       { kind: 'total', label: 'Still to come on this trip', value: aed(o.still) }]));
     save.disabled = false; save.textContent = `Save ${aed(o.amount)}`;
   };
-  save.onclick = async () => { save.disabled = true; const o = await send('/api/unbooked/money', body(false)); if (!f.isConnected) return; if (o.error) { says.innerHTML = ''; says.append(note(o.error, 'err')); return; } SAID = [o.say]; await redraw(); };
+  /* A SAVE WHOSE ANSWER WAS LOST KEEPS ITS SAVE BUTTON (as checkLine in
+     cost_ui.js). "Press the button again" stood under a Save that was off, and
+     Preview, the only button left, answered "already recorded for this trip"
+     with "It is a second payment" beside it: one tap from writing the same AED
+     10 twice (measured on the practice server, 2026-12-26). */
+  save.onclick = async () => { save.disabled = true; const o = await send('/api/unbooked/money', body(false)); if (!f.isConnected) return; if (o.error) { says.innerHTML = ''; says.append(note(o.error, 'err')); save.disabled = !o.lost; return; } SAID = [o.say]; await redraw(); };
   listPanel(root, rows); foot(root, d);
 }
 function listPanel(root, rows) {

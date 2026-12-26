@@ -27,6 +27,7 @@
    NO TEXT LEAVES unless the page is open and a sender was handed in. A test
    hands in a fake one; the practice server too; nothing here imports a real
    one. */
+import { posix } from 'node:path';
 import { getConfig } from './access/service.js';
 import { parseCookies, setCookie } from './access/middleware.js';
 import { lookupEntry } from './access/manifest.js';
@@ -111,15 +112,24 @@ export function driverDoor({ db, tx, send = null, log = null, newCode = () => ne
     }
   }
   /* The one address answered before anybody is identified, from memory
-     (/api/health): by the cookie, without the database, for the same reason. */
+     (/api/health): by the cookie, without the database, for the same reason.
+     Express answers '/api/health/' as the same address, so both are asked. */
   const early = (req, res, next) => {
-    const c = req.path.toLowerCase() === '/api/health' && req.headers.cookie ? parseCookies(req.headers.cookie) : null;
+    const c = /^\/api\/health\/?$/i.test(req.path) && req.headers.cookie ? parseCookies(req.headers.cookie) : null;
     if (!c?.[COOKIE] || c.fm_sid || c.fm_dev) return next();
     return say(res, 403, 'drivers_page_only', HERE_ONLY);
   };
 
   /* ── the page itself, /me and everything under it ──────────────────── */
+  /* THE PATH THE FILE SERVER WILL READ, not the one that was typed. It takes the
+     %-signs out and walks the dots before it opens a file, so with the page off
+     '/%6de/index.html', '//me/index.html' and '/m/../me/index.html' were all the
+     page itself, past a guard mounted at '/me' (asked of the real server,
+     2026-12-26). They showed no figure: /api/me/* was closed. But a page that is
+     off is not there, by any spelling. */
+  const isMine = (p) => { let s = p; try { s = decodeURIComponent(p); } catch { /* the file server refuses it too */ } return /^\/me(\/|$)/i.test(posix.normalize(`/${s}`).replace(/^\/+/, '/')); };
   async function page(req, res, next) {
+    if (!isMine(req.baseUrl + req.path)) return next();
     res.set('Cache-Control', 'no-store');
     let open = false;
     try { open = (await pageOpen(q, { fm: { mode: (await getConfig(db)).mode } })).open; } catch (e) { log?.error?.('driver-door', 'could not read whether the page is open', { err: String(e?.message || e).slice(0, 200) }); }

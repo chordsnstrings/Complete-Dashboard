@@ -13,8 +13,11 @@
      me_routes.js, a fine's reason always shown → another driver's name
      driver_page_routes.js, an answer that names another driver let through
      me_routes.js, `in_english` always empty → a changed word nobody has read
+     driver_page_routes.js, the end of the unlisted drivers' sessions out → a
+       driver who is no longer allowed stays in (2026-12-26)
    NOT proved here: with a list running to the month's end instead of the day the
    pay stops nothing fails, because these made-up trips stop on that day too. */
+import express from 'express';
 import { fromPeople } from './driver_page_people.mjs';
 import { buildPractice } from '../mock_pay.mjs';
 import { phoneOf, CODE } from '../mock_me.mjs';
@@ -22,6 +25,8 @@ import { rosterView } from '../api/hr_roster.js';
 import { WORDS } from '../api/public/driver_words.js';
 import { driverAccountRoutes } from '../api/driver_account_routes.js';
 import * as facts from '../src/pay/facts.js';
+import { driverPageRoutes } from '../api/driver_page_routes.js';
+import { pgliteTx } from '../api/tx.js';
 
 process.env.PAY_BY_DRIVER = 'practice';
 let pass = 0, fail = 0;
@@ -146,6 +151,17 @@ console.log('\n4. the office\u2019s side');
   check('once', (await save('/api/driver-page/person', { person_ids: [some.id], allowed: true })).status === 409);
   await q(`INSERT INTO driver_page_setting (open, audience, answers_by, answer_days, why, set_by) VALUES (true, 'listed', 'ahsan', 3, 'a test', 'owner')`);
   const gone = await signIn(co[0]); await save('/api/driver-page/person', { person_ids: [co[0].id], allowed: false }); check('taken off it, his phone is out at once', (await call('GET', '/api/me/start', null, gone)).body.signed_in === false);
+
+  /* An Owner who is signed in, in front of the real route. */
+  const own = express(); own.use(express.json()); own.use((req, _res, next) => { req.fm = { mode: 'enforced', kind: 'user', user: { id: 1, email: 'owner@example.test' }, access: { caps: ['cost.policy'] } }; next(); });
+  driverPageRoutes(own, { q, tx: pgliteTx(B.pg), wrap: (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(500).json({ error: String(e) })) }); const os = own.listen(0);
+  const set = async (b) => { const r = await fetch(`http://127.0.0.1:${os.address().port}/api/driver-page/setting`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', dry_run: false, why: 'a test', ...b }) }); return { status: r.status, body: await r.json() }; };
+  const inNow = async (c) => (await call('GET', '/api/me/start', null, c)).body.signed_in;
+  const no = [await set({ open: true, why: '' }), await set({ open: 'yes' }), await set({ open: true, audience: 'everyone', answer_days: 40 })]; check('it asks why, whether on or off, and for days that make sense', no.every((r) => r.status === 400), no);
+  const wide = await set({ open: true, audience: 'everyone' }); const [a, b] = [await signIn(some), await signIn(co[0])]; check('on for everybody: a driver who is not on the list is in', wide.status === 200 && await inNow(a) && await inNow(b), wide.body);
+  const narrow = await set({ open: true, audience: 'listed' }); check('back to the list: he is out at once, and who is on it is not', narrow.status === 200 && await inNow(b) === false && await inNow(a) === true, narrow.body);
+  const shut = await set({ open: false }); check('off: everybody is out, and it says how many', shut.status === 200 && /\d+ phones were signed out/.test(shut.body.sentence) && (await call('GET', '/api/me/start', null, a)).status === 404, shut.body);
+  os.close(); await q(`INSERT INTO driver_page_setting (open, audience, answers_by, answer_days, why, set_by) VALUES (true, 'listed', 'ahsan', 3, 'a test', 'owner')`);
 }
 
 console.log('\n5. languages');

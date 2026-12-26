@@ -73,6 +73,9 @@ export function driverPageRoutes(app, { q, wrap, tx }) {
     await tq(`INSERT INTO driver_page_setting (open, audience, answers_by, answer_days, why, set_by) VALUES ($1, $2, $3, $4, $5, $6)`, [b.open, audience, answers, days, why, by]);
     let out = 0;
     if (!b.open) out = (await tq(`UPDATE driver_session SET ended_at = now(), ended_why = 'page_closed' WHERE ended_at IS NULL RETURNING id`)).length;
+    /* From every driver to the ones on the list: the others are out now, as a
+       driver taken off the list is, not when their phones are next looked at. */
+    else if (audience === 'listed') await tq(`UPDATE driver_session s SET ended_at = now(), ended_why = 'not_listed' WHERE ended_at IS NULL AND NOT coalesce((SELECT allowed FROM driver_page_person p WHERE p.person_id = s.person_id ORDER BY id DESC LIMIT 1), false)`);
     await audit(tq, { by, ip, action: 'driver_page', why, payload: { open: b.open, audience, answers_by: answers, answer_days: days } });
     const p = await pageOpen(tq, req);
     return { open: p.open, sentence: !b.open ? `The drivers\u2019 page is off.${out ? ` ${out === 1 ? '1 phone was' : `${out} phones were`} signed out.` : ''}`

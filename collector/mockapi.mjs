@@ -10221,11 +10221,15 @@ app.get('/api/airport', (req, r) => {
   const today = dubaiDay(new Date(nowMs));
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) && req.query.day <= today ? String(req.query.day) : today;
   const airport = ['OMDB', 'OMDW', 'both'].includes(req.query.airport) ? req.query.airport : 'OMDB';
+  /* OpenSky publishes whole UTC days, and until 04:00 Dubai the UTC day is still
+     yesterday's: counted back from Dubai's date the practice server had
+     "published" the first hours of a day that was two hours old. */
+  const utcToday = new Date(nowMs).toISOString().slice(0, 10); // UTC on purpose: the publisher's day
   const days = Math.min(90, Math.max(7, Number.parseInt(req.query.days, 10) || 28));
   const from = apAddDays(day, -(days - 1));
   const coverage = []; const landedMap = new Map(); const origins = { day: new Map(), window: new Map() };
   for (let k = 1; k <= 30; k++) {
-    const ud = apAddDays(today, -k);
+    const ud = apAddDays(utcToday, -k);
     if (ud < apAddDays(from, -1) || ud > day) continue;
     for (const ap of ['OMDB', 'OMDW']) {
       /* One day in the window whose list came in thin, as 7–9 December 2026
@@ -10247,18 +10251,16 @@ app.get('/api/airport', (req, r) => {
       }
     }
   }
-  coverage.push({ airport: 'OMDB', utc_day: today, status: 'not_published', reason: 'OpenSky has not published this day yet — its flights arrive in a nightly batch' });
+  coverage.push({ airport: 'OMDB', utc_day: utcToday, status: 'not_published', reason: 'OpenSky has not published this day yet — its flights arrive in a nightly batch' });
   const landed = [...landedMap].map(([k, n]) => { const [a, d, h] = k.split('|'); return { airport: a, d, h: Number(h), n }; });
   /* Today's live watch: the confirmed shape of the same hour a day earlier,
      at about seven in ten (what the receivers' coverage makes plausible). */
   const live = []; const liveHours = [];
-  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs));
-  for (let h = 4; h <= Number(clock); h++) {
-    liveHours.push({ d: today, h, polls: 30, polls_ok: h === 6 ? 9 : 30, last_error: h === 6 ? 'OpenSky answered HTTP 503' : null });
-    for (const ap of ['OMDB', 'OMDW']) {
-      const prev = landedMap.get(`${ap}|${apAddDays(today, -1)}|${h}`) || 0;
-      live.push({ airport: ap, d: today, h, n: Math.round(prev * 0.7) });
-    }
+  for (let t = Date.parse(`${utcToday}T00:00:00Z`); t <= nowMs; t += 3600e3) {
+    const at = new Date(t + 4 * 3600e3); const d = dubaiDay(new Date(t)); const h = at.getUTCHours();
+    if (d < from || d > day) continue;
+    liveHours.push({ d, h, polls: 30, polls_ok: h === 6 ? 9 : 30, last_error: h === 6 ? 'OpenSky answered HTTP 503' : null });
+    for (const ap of ['OMDB', 'OMDW']) live.push({ airport: ap, d, h, n: Math.round((landedMap.get(`${ap}|${apAddDays(d, -1)}|${h}`) || 0) * 0.7) });
   }
   const lAt = (d, h) => (landedMap.get(`OMDB|${d}|${h}`) || 0) + (airport === 'OMDB' ? 0 : landedMap.get(`OMDW|${d}|${h}`) || 0);
   const bookings = [];

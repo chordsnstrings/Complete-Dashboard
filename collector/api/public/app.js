@@ -10,7 +10,7 @@ import { $, el, esc, loading, note,
 import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
-  windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel,
+  windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel, oneRecord,
   applyWindow, MONTH_SHORT, resetRetention, retentionNow } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
@@ -442,7 +442,7 @@ function setHeader(detail) {
   /* A window and two channel chips over "page not found" are controls for a
      query nothing is running. NO_FILTER lives in data.js and lists real views;
      this state is not one, so it is excluded here rather than there. */
-  const lost = state.view === 'notfound';
+  const lost = state.view === 'notfound' || oneRecord(state.view);
   setDisp('#fRange', lost || hidesRange(state.view));
   setDisp('#fPlatform', lost || hidesChannel(state.view));
   setDisp('#fFleet', lost || hidesChannel(state.view));

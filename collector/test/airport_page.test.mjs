@@ -58,7 +58,9 @@ await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
 const dubaiToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const yday = addDays(dubaiToday, -1);
+/* The last day whose every hour is published: OpenSky's day is the UTC day, so
+   until 04:00 Dubai yesterday still has hours that are only estimated. */
+const yday = addDays(new Date().toISOString().slice(0, 10), -1); // UTC on purpose
 
 const open = async (route, { width = 1280, theme = 'light', skin = 'arkiv', stub = null, ui = 'desktop' } = {}) => {
   /* reducedMotion: the Arkiv motion layer raises bars and counts figures up

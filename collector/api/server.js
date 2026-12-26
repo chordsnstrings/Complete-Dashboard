@@ -8226,7 +8226,7 @@ app.get('/.well-known/appspecific/com.tesla.3p.public-key.pem', (_req, res) => {
 });
 
 /* The driver's page, and every file under it: not there while it is off. */
-app.use('/me', door.page);
+app.use(door.page);
 app.use(express.static(join(__dir, 'public'), {
   etag: true,
   setHeaders(res, path) {
