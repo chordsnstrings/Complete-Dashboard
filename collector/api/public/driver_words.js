@@ -161,7 +161,7 @@ const ROWS = {
   fines: ['Fines', 'المخالفات', 'جرمانے'],
   fines_lead: ['Fines the company decided you pay.', 'المخالفات التي قررت الشركة أن تدفعها أنت.', 'وہ جرمانے جن کا کمپنی نے فیصلہ کیا کہ آپ دیں گے۔'],
   fines_none: ['No fine was decided against you.', 'لا توجد مخالفة تقررت عليك.', 'آپ کے خلاف کوئی جرمانہ طے نہیں ہوا۔'],
-  fines_typed: ['Traffic fines put on your account without their notice here: {n}. See', 'مخالفات سجلت على حسابك دون إشعارها هنا: {n}. انظر', 'آپ کے کھاتے میں درج جرمانے جن کا نوٹس یہاں نہیں: {n}۔ دیکھیں'],
+  fines_typed: ['Traffic fines put on your account without their notice here: {n}.', 'مخالفات سجلت على حسابك دون إشعارها هنا: {n}.', 'آپ کے کھاتے میں درج جرمانے جن کا نوٹس یہاں نہیں: {n}۔'],
   fine_decided: ['Decided on {date}', 'تقرر في {date}', '{date} کو فیصلہ ہوا'],
   payslips: ['My payslips', 'قسائم راتبي', 'میری تنخواہ کی پرچیاں'],
   payslips_none: ['No payslip yet. The first one comes after a month is closed and approved.', 'لا توجد قسيمة راتب بعد. تأتي الأولى بعد إغلاق شهر والموافقة عليه.', 'ابھی کوئی پرچی نہیں۔ پہلی پرچی مہینہ بند اور منظور ہونے کے بعد آئے گی۔'],

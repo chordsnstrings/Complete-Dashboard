@@ -140,7 +140,7 @@ async function home() {
   else top = `<p class="soft">${T(p.over ? 'pay_month' : 'pay_so_far')} <span class="tag">${T('estimate')}</span></p><p class="big" data-pay>${aed(p.pay)}</p>
       <p class="soft">${T(p.salary != null ? 'made_of_hotel' : 'made_of', { share: aed(p.salary ?? p.share), tips: aed(p.tips) })}<br>${T('up_to', { date: day(p.day) })}</p>${askBtn('pay', line(p, 'pay'), T('l_pay'), p.month)}`;
   page.innerHTML = `${practice()}<div class="top"><h1 tabindex="-1">${T('title')}</h1><span class="who">${typed(st.start.name)}</span></div>${langs()}${months(p)}${top}
-    ${p.absent ? '' : ahead(p) + waits(p.waits) + estimate(p) + `<a class="btn main" href="#/how" role="button">${T('how')}</a>`}${menu()}`;
+    ${p.absent ? '' : ahead(p) + waits(p.waits) + (p.pay == null ? '' : estimate(p)) + `<a class="btn main" href="#/how" role="button">${T('how')}</a>`}${menu()}`;
 }
 
 /* ── how it is worked out ─────────────────────────────────────────────── */
@@ -192,7 +192,7 @@ async function account() {
 }
 async function fines() {
   const d = await get('/api/me/fines');
-  page.innerHTML = `${head('fines')}${d.lines.length ? `<p class="soft">${T('fines_lead')}</p>${rows(d.lines.map((f) => row('fine', f, { name: `${typed(f.authority)} ${ltr(f.number)}`, amt: aed(f.amount), sub: `${day(f.day)} ${ltr(f.time)}${f.plate ? ` · ${T('car')} ${ltr(f.plate)}` : ''}${f.reason ? `<br>${typed(f.reason)}` : ''}<br>${T('fine_decided', { date: day(f.decided_on) })}` })))}` : d.on_account ? '' : `<p>${T('fines_none')}</p>`}${d.on_account ? `<p>${T('fines_typed', { n: num(d.on_account) })} <a href="#/account">${T('account')}</a></p>` : ''}${missing('fine', d)}`;
+  page.innerHTML = `${head('fines')}${d.lines.length ? `<p class="soft">${T('fines_lead')}</p>${rows(d.lines.map((f) => row('fine', f, { name: `${typed(f.authority)} ${ltr(f.number)}`, amt: aed(f.amount), sub: `${day(f.day)} ${ltr(f.time)}${f.plate ? ` · ${T('car')} ${ltr(f.plate)}` : ''}${f.reason ? `<br>${typed(f.reason)}` : ''}<br>${T('fine_decided', { date: day(f.decided_on) })}` })))}` : d.on_account ? '' : `<p>${T('fines_none')}</p>`}${d.on_account ? `<p>${T('fines_typed', { n: num(d.on_account) })}</p><a class="btn" role="button" href="#/account">${T('account')}</a>` : ''}${missing('fine', d)}`;
 }
 async function payslips(at) {
   const d = await get('/api/me/payslips'); const s = at ? d.lines.find((l) => l.ref === at) : null;

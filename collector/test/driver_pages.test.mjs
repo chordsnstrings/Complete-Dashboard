@@ -96,7 +96,7 @@ console.log('a sentence is true for the man who reads it');
   const now = `${dubaiDay().slice(0, 7)}-01`; const last = (await api('/api/pay/drivers')).months.find((m) => m.month < now).month; const pick = (page) => page.selectOption('#month', last).then(() => page.waitForFunction(() => !document.querySelector('#page').hasAttribute('aria-busy')));
   const end = new Date(Date.parse(now) - 864e5).toISOString().slice(0, 10); const endWords = `${Number(end.slice(8))} ${new Date(`${end}T12:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${end.slice(0, 4)}`;
   const F = await fresh(); await signIn(F.page, 0); await to(F.page, '#/account'); const acc = await text(F.page); await to(F.page, '#/fines'); const f = await text(F.page);
-  check('a fine typed on his account is not denied on the page of his fines', /Traffic fine/.test(acc) && !f.includes(WORDS.en.fines_none) && /without their notice here: 1\. See Advances and deductions/.test(f), f);
+  check('a fine typed on his account is not denied on the page of his fines', /Traffic fine/.test(acc) && !f.includes(WORDS.en.fines_none) && /without their notice here: 1\. Advances and deductions/.test(f), f);
   await to(F.page, '#/'); await pick(F.page); const past = await text(F.page); check('the pay of a finished month is up to its last day, not up to today', past.includes(`Up to ${endWords}`) && !past.includes(`Up to ${Number(dubaiDay().slice(8))} `), past.slice(0, 400));
   await to(F.page, '#/tolls'); const tl = await text(F.page); check('the toll figures of a month that is not closed are called an estimate', /estimate/.test(tl) && /not a promise of pay/.test(tl) && /The difference, which comes off your pay/.test(tl), tl.slice(-500)); await F.ctx.close();
 
