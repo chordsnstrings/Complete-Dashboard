@@ -14,8 +14,9 @@
    THE PROOF BY REVERTING. Taken out one at a time (2026-12-26), what failed:
      monthly_pack.js, read('Charging')              → the costs do not add up
      monthly_pack.js, GARAGE_OWN filter → true      → the garage's part
-     monthly_pack.js, c.line <> 'driver_pay'        → each driver's pay
-     monthly_pack.js, the Salik/pay "not used" rule → a Salik total that is not used
+     monthly_pack.js, c.line <> 'driver_pay'        → pay is on the sheet twice
+     monthly_pack.js, `!used.has(r.id)` → false     → a typed Salik total that a statement replaced
+     monthly_pack.js, read('Card machine fees')     → the fees the bank kept
      monthly_pack.js, late_for in vatRows           → the VAT of a closed month
      month_close.js, `hotels` not kept at the close → the hotels of a closed month
      month_close.js, 'car_sales' out of the check   → a month closed over a sale that waits */
@@ -76,7 +77,7 @@ const ym = (d) => d.replaceAll('-', '').slice(2); const mt = (lines) => Buffer.f
 const acc = (await save('bank/account', { name: 'Main account', bank: 'Sample Bank', number: 'AE00 0000 0000 0000 0001 234', starts_on: M })).body.id;
 await ok(file('bank/statement', mt([[plus(M, 2), 500, 'UBER BV'], [plus(M, 9), -40, 'TT TEST DRIVER ONE'], [E, 25.5, 'DEP']]), { name: 'm.sta', account_id: acc, dry_run: false }), 'the bank statement');
 
-const same = async (f, label) => {
+const same = async (f, label) => { if (f.status !== 200) check(`${label}the file is there`, false, f);
   const st = await month(); const all = [...st.cost_of_revenue.lines, ...st.operating_costs.lines]; const val = (k) => all.find((l) => l.key === k)?.value ?? 0; const parts = all.flatMap((l) => l.parts || []); const part = (t) => r2(parts.filter(t).reduce((a, p) => a + p.value, 0));
   const C = f.table('Costs', 'Cost'); const inM = `In ${name}`; const G = f.table('Garage work', 'Garage'); const K = f.table('Cars', 'Car'); const profit = await get(`/api/cars/profit?from=${M}&to=${E}`); const S = f.table('Cars sold', 'Car'); const sales = await get(`/api/cars/sales?from=${M}&to=${E}`);
   check(`${label}the costs and the garage\u2019s work and the cars\u2019 lost value are every cost of the statement`, close(r2(C.sum(inM) + G.sum('The company\u2019s part') + K.sum(`Value lost in ${name}`) - S.sum('Gain or loss')), r2(-(st.cost_of_revenue.total + st.operating_costs.total))), [C.sum(inM), G.sum('The company\u2019s part'), K.sum(`Value lost in ${name}`), S.sum('Gain or loss'), st.cost_of_revenue.total, st.operating_costs.total]);
@@ -145,5 +146,17 @@ console.log('\n5. a total that a better answer replaced is not counted, and says
   await save('month/reopen', { month: M, why: 'made up' }); await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('hotel','H-1',2,'human')`); await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by, period_start, period_end)
       SELECT p, 'x', 'test', $1::date, code, direction, book, 1000 * direction, 'made up', 'none', 'tester', $2::date, $1::date FROM ledger_type, (VALUES (1::bigint), (2)) v(p) WHERE code = 'salary'`, [E, M]);
   const f = await download(); const { st } = await same(f, 'one entry a driver: '); check('two salaries are one total in the file, and the monthly total typed before is not added', close(st.cost_of_revenue.lines.find((l) => l.key === 'driver_pay').value, -2000) && close(f.rows('Read this first').find((r) => r[0] === 'Driver pay, in total')[1], 2000), st.cost_of_revenue.lines.find((l) => l.key === 'driver_pay'));
+  /* Two Salik accounts, a statement of one of them: the typed total counts. Then
+     the company says it has one account, so that statement is the whole of it. */
+  const accounts = (value) => ok(save('setting', { key: 'salik_accounts', fleet_id: 'ecosine', value, effective_from: M, why: 'made up' }), `${value} Salik accounts`); await accounts('2');
+  const dmy = (d) => d.split('-').reverse().join('/'); const crossings = Buffer.from(['Transaction Date,Time,Toll Gate,Plate,Tag Number,Amount (AED)', `${dmy(M)},08:01,Gate A,T10003,70001,4.00`, `${dmy(E)},23:59,Gate B,T10003,70001,3.00`].join('\n'), 'utf8');
+  await ok(file('salik', crossings, { name: 'made-up.csv', map: {}, fleet_id: 'ecosine', account: '900001', covers_from: M, covers_to: E, stated_total: '7.00', dry_run: false }), 'the Salik statement');
+  const salik = (x) => x.C.list.filter((r) => /^Salik/.test(x.C.of(r, 'Type'))).map((r) => [x.C.of(r, 'Type'), x.C.of(r, `In ${name}`) || null, x.C.of(r, 'State')]);
+  const two = await same(await download(), 'two Salik accounts: '); check('with one of two statements in, the typed totals count', salik(two).length === 2 && salik(two).every((r) => r[1] === 10 && r[2] === 'Counted'), salik(two)); await accounts('1');
+  const one = await same(await download(), 'one Salik account: '); check('with the only one in, it counts, and the typed total says that it does not', JSON.stringify(salik(one).map((r) => r[1]).sort()) === JSON.stringify([10, 7, null].sort()) && salik(one).some((r) => r[1] == null && r[2] === 'Not counted: a statement says it') && close(one.st.cost_of_revenue.lines.find((l) => l.key === 'salik_paid').value, -17), salik(one));
+  /* What the bank kept from card payments is read from its own report. */
+  await q(`INSERT INTO ni_report (merchant_no, fleet_id, day_from, day_to, txns, gross, fees, vat, status) VALUES ('900000001', 'ecosine', $1, $2, 2, 300, 6, 0.3, 'ok')`, [M, E]); const [rep] = await q('SELECT max(id) AS id FROM ni_report');
+  await q(`INSERT INTO ni_card_txn (merchant_no, bank_ref, report_id, report_day, txn_day, terminal_id, txn_type, amount, msf, vat) VALUES ('900000001', 'R1', $1, $2, $2, '1', 'SALE', 100, 2, 0.1), ('900000001', 'R2', $1, $2, $2, '1', 'SALE', 200, 4, 0.2)`, [rep.id, M]);
+  const fees = await same(await download(), 'the bank\u2019s fees: '); check('the card machine\u2019s fees are one row, read by the app', fees.C.list.some((r) => fees.C.of(r, 'Type') === 'Card machine fees' && close(fees.C.of(r, `In ${name}`), 6.3) && /Read by the app/.test(fees.C.of(r, 'State'))), fees.C.list.map((r) => [fees.C.of(r, 'Type'), fees.C.of(r, `In ${name}`)]));
 }
 w.stop(); done();
