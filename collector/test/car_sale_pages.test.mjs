@@ -12,7 +12,8 @@
      recordcar.js, the sales out of the waiting list → "it waits on Record";
      income.js, `car_sales` out of OPS and the sign → "the line has its name";
      carssold.js, the join panel's own total        → "the total is the line";
-     missing.js, 'sale_waits' out of recordHref     → "Approve it leads there". */
+     missing.js, 'sale_waits' out of recordHref     → "Approve it leads there";
+     carssold.js, no line for an early bill (2026-12-27) → "a line of its own". */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { company, counter, M, E, plus, today } from './company_money_world.mjs';
@@ -62,6 +63,8 @@ let sold;
 console.log('3. until a second person says yes');
 {
   await go(`cars-sold?${W}`); const t = await words(); check('Cars sold names the sale, with no gain or loss yet and why', /1 sale waits for a second person: T10001 for AED 60,000\.00/.test(t) && /not yet The price T10001 was sold for waits for a second person/.test(t), t.slice(0, 1200));
+  await w.save('entry', { category: 'car_sale_cost', bill_date: plus(M, 9), service_from: plus(M, 9), service_to: plus(M, 9), net: '100', vat: '0', belongs_to: 'car', plate: 'T10001', description: 'Auction fee', supplier: { name: 'Test Auction', kind: 'other' }, no_proof_why: 'made up' }); await go(`cars-sold?${W}`); const j = await words(P('cs-join'));
+  check('a bill for selling it has a line of its own until then, so the lines add up', same(j, `Less the cost of selling 1 car with no gain or loss yet ${signed(-100)} T10001`) && same(j, `Gain or loss on cars sold ${signed(-100)}`), j);
   await go(`missing?month=${M.slice(0, 7)}`); const a = page.locator('#view a', { hasText: 'Approve it' }).first(); check('on What is missing, Approve it leads there', await a.getAttribute('href').catch(() => null) === '#record-car', await a.getAttribute('href').catch(() => null));
   await go('record-car'); const Q = P('record-car-waiting'); check('it waits on Record, with the price and the buyer', /Sale of T10001/.test(await words(Q)) && /AED 60,000\.00, to Test Buyer/.test(await words(Q)), await words(Q));
   await press(Q, 'Approve'); await press(FORM, 'Ahsan'); await press(FORM, 'Approve'); check('not by the person who typed it', (await q('SELECT 1 FROM car_end WHERE approved_by IS NOT NULL')).length === 0 && /second person/i.test(await words(FORM)), await words(FORM));

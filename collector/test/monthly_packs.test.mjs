@@ -26,7 +26,9 @@
    And from the review (2026-12-27):
      accountant_file.js, always "at the end of"     → a month that is not over says what is owed today
      monthly_pack.js carRows, the month's last day  → what a car is worth today
-     monthly_pack.js, the VAT note always a figure  → no hotel invoice in the month */
+     monthly_pack.js, the VAT note always a figure  → no hotel invoice in the month
+     monthly_pack.js, the sale before its bills     → the car sold is not its page's, and the total of 6
+     accountant_file.js, no row for the other bills → "the other bill has a row of its own" */
 import { company, counter, today, plus, first, M, E, at, close, why } from './company_money_world.mjs';
 import { closeMonth } from './close_month.mjs';
 import { readWorkbook } from '../src/salary/xlsx.js';
@@ -87,11 +89,11 @@ await ok(file('bank/statement', mt([[plus(M, 2), 500, 'UBER BV'], [plus(M, 9), -
 const same = async (f, label) => { if (f.status !== 200) check(`${label}the file is there`, false, f);
   const st = await month(); const all = [...st.cost_of_revenue.lines, ...st.operating_costs.lines]; const val = (k) => all.find((l) => l.key === k)?.value ?? 0; const parts = all.flatMap((l) => l.parts || []); const part = (t) => r2(parts.filter(t).reduce((a, p) => a + p.value, 0));
   const C = f.table('Costs', 'Cost'); const inM = `In ${name}`; const G = f.table('Garage work', 'Garage'); const K = f.table('Cars', 'Car'); const profit = await get(`/api/cars/profit?from=${M}&to=${E}`); const S = f.table('Cars sold', 'Car'); const sales = await get(`/api/cars/sales?from=${M}&to=${E}`);
-  check(`${label}the costs and the garage\u2019s work and the cars\u2019 lost value are every cost of the statement`, close(r2(C.sum(inM) + G.sum('The company\u2019s part') + K.sum(`Value lost in ${name}`) - S.sum('Gain or loss')), r2(-(st.cost_of_revenue.total + st.operating_costs.total))), [C.sum(inM), G.sum('The company\u2019s part'), K.sum(`Value lost in ${name}`), S.sum('Gain or loss'), st.cost_of_revenue.total, st.operating_costs.total]);
+  check(`${label}the costs and the garage\u2019s work and the cars\u2019 lost value are every cost of the statement`, close(r2(C.sum(inM) + G.sum('The company\u2019s part') + K.sum(`Value lost in ${name}`) - S.sum('Price less worth')), r2(-(st.cost_of_revenue.total + st.operating_costs.total))), [C.sum(inM), G.sum('The company\u2019s part'), K.sum(`Value lost in ${name}`), S.sum('Price less worth'), st.cost_of_revenue.total, st.operating_costs.total]);
   check(`${label}line by line: charging, Salik, pay and fees are on the Costs sheet`, ['Charging', 'Salik, one total', 'Driver pay, one total'].every((t) => C.list.some((r) => C.of(r, 'Type') === t)) && close(C.sum(inM, (r) => C.of(r, 'Type') === 'Charging'), -val('charging')) && close(C.sum(inM, (r) => /^Salik/.test(C.of(r, 'Type'))), -val('salik_paid')) && close(C.sum(inM, (r) => C.of(r, 'Type') === 'Driver pay, one total'), -val('driver_pay')), C.list.map((r) => [C.of(r, 'Type'), C.of(r, inM)]));
   check(`${label}the garage\u2019s part is the statement\u2019s, and what the insurer pays is not in it`, close(G.sum('The company\u2019s part'), -part((p) => p.source === 'garage')) && close(G.sum('The company\u2019s part'), 2760) && close(G.sum('With VAT'), 12210), [G.sum('The company\u2019s part'), G.sum('With VAT'), part((p) => p.source === 'garage')]);
   check(`${label}the cars\u2019 lost value is Profit per car\u2019s own column`, close(K.sum(`Value lost in ${name}`), -profit.columns.find((c) => c.key === 'depreciation').company) && K.sum(`Value lost in ${name}`) > 1000, [K.sum(`Value lost in ${name}`), profit.columns.find((c) => c.key === 'depreciation')]);
-  check(`${label}the car sold is Cars sold\u2019s own, before the bill it took`, close(S.sum('Gain or loss'), r2(sales.sales[0].gain + sales.sales[0].costs)) && close(r2(S.sum('Gain or loss') - 525), sales.line.value), [S.sum('Gain or loss'), sales.sales, sales.line]);
+  check(`${label}the car sold is Cars sold\u2019s own, after the bill it took, as the page says it`, close(S.of(S.list[0], 'Gain or loss'), sales.sales[0].gain) && close(S.of(S.list[0], 'Cost of selling'), 525) && close(S.says('Gain or loss'), sales.line.value) && close(S.says('Gain or loss'), S.sum('Gain or loss')), [S.sum('Gain or loss'), sales.sales, sales.line]);
   for (const [t, c] of [[C, inM], [G, 'The company\u2019s part'], [G, 'VAT'], [K, `Value lost in ${name}`], [K, 'Loan payments due'], [S, 'Gain or loss']]) check(`${label}the total under "${c}" is the sum of its rows`, close(t.says(c), t.sum(c)), [t.says(c), t.sum(c)]);
   return { st, C, G, K, S };
 };
@@ -175,5 +177,13 @@ console.log('\n5. a total that a better answer replaced is not counted, and says
   const fees = await same(await download(), 'the bank\u2019s fees: '); check('the card machine\u2019s fees are one row, read by the app', fees.C.list.some((r) => fees.C.of(r, 'Type') === 'Card machine fees' && close(fees.C.of(r, `In ${name}`), 6.3) && /Read by the app/.test(fees.C.of(r, 'State'))), fees.C.list.map((r) => [fees.C.of(r, 'Type'), fees.C.of(r, `In ${name}`)]));
   await ok(save('bank/account', { name: 'Second account', bank: 'Sample Bank', number: 'AE00 0000 0000 0000 0005 678', starts_on: M }), 'a second bank account'); const B = (await download()).table('Bank', 'Account'); const dry = B.list.find((r) => r[0] === 'Second account');
   check('a bank account with no statement loaded has no money in or out, and not noughts', B.of(dry, 'Loaded from') === 'No statement loaded' && B.of(dry, 'Money in') == null && B.of(dry, 'Money out') == null && close(B.says('Money in'), 525.5), dry);
+}
+console.log('\n6. a bill for selling a car that has no figure yet, or was not sold');
+{
+  /* The sale of T10003 waits for its second person; T10002 was not sold at all. */
+  await ok(send('/api/cars/end', { plate: 'T10003', kind: 'sold', on_day: plus(M, 25), price: '40000', to_whom: 'Test Buyer Ten' }), 'a sale that waits'); const fee = (plate, net, n) => ok(save('entry', { category: 'car_sale_cost', belongs_to: 'car', plate, bill_date: plus(M, 25), service_from: plus(M, 25), service_to: plus(M, 25), net, vat: '0', supplier: { name: 'Test Auction', kind: 'other' }, description: 'fee', invoice_number: n, ...NP }), n); await fee('T10003', '100', 'F-3'); await fee('T10002', '40', 'F-2');
+  const f = await download(); const S = f.table('Cars sold', 'Car'); const p = await get(`/api/cars/sales?from=${M}&to=${E}`); const row = (c) => S.list.find((r) => r[0] === c); const D = f.rows('Does it add up').find((r) => r[0] === 'Cars sold');
+  check('the waiting sale shows its bill and no gain or loss', close(S.of(row('T10003'), 'Cost of selling'), 100) && S.of(row('T10003'), 'Gain or loss') == null, S.list); check('the other bill has a row of its own', row('Others') && close(S.of(row('Others'), 'Gain or loss'), -40) && close(S.sum('Cost of selling'), S.says('Cost of selling')), S.list);
+  check('the total is the page\u2019s and the statement\u2019s all the same', close(S.says('Gain or loss'), p.line.value) && close(p.line.value, r2(p.sales.find((x) => x.plate === 'T10001').gain - 140)) && close(D[2], D[3]) && !D[4], [S.total, p.line, D]);
 }
 w.stop(); done();
