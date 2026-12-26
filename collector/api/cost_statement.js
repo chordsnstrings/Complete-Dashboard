@@ -702,7 +702,7 @@ async function carSalesLine(ctx, bookOf, own) {
   if (known) parts.push({ category: SALE_GAIN, label: `${gain < 0 ? 'Loss' : 'Gain'} on ${some(known, 'car')} sold`, value: r2(gain / 100), entries: known, source: 'feed' });
   if (bills) parts.push({ category: SALE_COST, label: 'Cost of selling', value: -cost, entries: Number(bills.entries) || 0, source: 'manual' });
   const say = parts.map((p) => `${p.label} AED ${f2(Math.abs(p.value))}`); if (aside) say.push(`${aside} set aside with a reason`);
-  const gaps = missing.filter((m) => m.kind !== 'not_closed'); if (gaps.length) say.push(gaps.map((m) => m.text).join('; '));
+  const gaps = missing.filter((m) => m.kind !== 'not_closed'); if (gaps.length) say.push(gaps.map((m) => m.text).join('; ').replace(/^./, (c) => c.toUpperCase()));
   const has = known > 0 || Boolean(bills) || (!gaps.length && aside > 0);
   return line('car_sales', { value: has ? r2(gain / 100 - cost) : null, absent: has ? null : gaps.map((m) => m.text).join('; '), missing, aside, parts, note: say.join('. '), at_least: false, sold: sold.length });
 }

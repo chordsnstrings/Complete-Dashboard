@@ -71,6 +71,7 @@ let sale;
   sale = (await cars('end', { plate: 'T10001', kind: 'sold', on_day: SOLD, price: '45000', to_whom: 'Test Buyer' })).body;
   const d = await month(); const l = op(d, 'car_sales');
   check('until then the line is there and has no figure, with the reason', l && l.value === null && /waits for a second person/.test(l.absent_reason), l);
+  check('\u2026and its note is a sentence', /^The price T\d+/.test(l?.note || ''), l?.note);
   const miss = await get(`/api/costs/missing?month=${M}`); const i = miss.operating.find((x) => x.kind === 'sale_waits');
   check('it is on What is missing, for a second person, and cannot be set aside', i && i.owner === 'A second person' && i.may_set_aside === false && i.record === 'record-car', i);
   check('not by the one who typed it', (await cars('approve', { end_id: sale.id }, 'Ahsan')).status === 400);
