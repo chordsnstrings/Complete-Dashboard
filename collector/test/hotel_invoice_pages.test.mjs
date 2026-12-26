@@ -39,7 +39,9 @@ console.log('\n1. the made-up answers have the real shape');
 console.log('\n2. who has not paid');
 {
   const d = await json('/api/hotel-invoices'); const r = await json('/api/settlement/receivables'); const { p, shut } = await open('hotel-invoices'); const v = await words('#view', p); const F = (n) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  check('the first figure is the hotels\u2019 line of How riders paid, to the fils', d.owed.hotels === r.groups.find((g) => g.key === 'on_account').balance && v.includes(`Hotels owe AED ${F(d.owed.hotels)}`), v.slice(0, 200));
+  check('the first figure is the hotels\u2019 line of Hotels owed, to the fils', d.owed.hotels === r.groups.find((g) => g.key === 'on_account').balance && v.includes(`Hotels owe AED ${F(d.owed.hotels)}`), v.slice(0, 200));
+  /* Both links open Hotels owed and called it How riders paid, the name of the page beside it on the menu. */
+  const to = await p.locator('#view a[href*="settlement/receivables"]').allInnerTexts(); check('a link to the balance has the name the menu gives that page', to.length === 2 && to.every((t) => t.trim() === 'Hotels owed'), to);
   check('the parts are said, and what is on no invoice', v.includes(`On no invoice yet AED ${F(d.split.none.amount)}`) && v.includes(`On an invoice AED ${F(d.split.invoiced.amount)}`), v.slice(0, 500));
   check('who has not paid, with how old and how late', /Palm Grand Ecosine AED 2,170\.00 today.s records say AED 2,110\.00 1 83 days/.test(await words(P('hotels-owe'), p)) || /Palm Grand Ecosine AED 2,170\.00 today.s records say AED 2,110\.00/.test(await words(P('hotels-owe'), p)), await words(P('hotels-owe'), p));
   check('the ages add up to what the invoices still ask', d.ageing.reduce((a, x) => a + x.asked, 0) === d.asked && (await words(P('invoice-age'), p)).includes(`Total 2 AED ${F(d.asked)}`), await words(P('invoice-age'), p));

@@ -3,7 +3,7 @@
    docs/MASTER-PLAN.md Stage 10; api/hotel_invoices.js. There was no mockup.
 
    ONE BALANCE. The first figure is the hotels' line of Accounts Receivable, the
-   same one How riders paid shows, to the fils. This page says where each part of
+   same one Hotels owed shows, to the fils. This page says where each part of
    it stands: on an invoice, on a draft, or on no invoice yet. It never shows a
    second total of its own.
 
@@ -57,7 +57,7 @@ export async function renderHotelInvoices(root) {
   const p2 = panel('How old the unpaid invoices are', 'Days since the date on the invoice.', 'invoice-age'); root.append(p2.panel);
   if (!open.length) p2.body.append(note('No invoice is waiting for money.'));
   else p2.body.append(tableFrom(d.ageing, [{ label: 'Age', key: 'label', render: (a) => `<b>${esc(a.label)}</b>` }, { label: 'Invoices', key: 'invoices', num: true }, { label: 'Left to pay', key: 'asked', num: true, render: (a) => esc(aed(a.asked)) }], { cards: true, cardLead: 'label', foot: { label: 'Total', invoices: String(open.length), asked: aed(d.asked) } }));
-  p2.body.append(mustRead(`On ${lnk('settlement', 'receivables', 'How riders paid')} the same money is aged by the date of the ride, so there it is older.`));
+  p2.body.append(mustRead(`On ${lnk('settlement', 'receivables', 'Hotels owed')} the same money is aged by the date of the ride, so there it is older.`));
 
   if (d.changed.length) {
     const p = panel('Bookings that changed after the invoice', 'The invoice keeps what it asked for. What is owed follows today\u2019s records.', 'invoice-changed'); root.append(p.panel);
@@ -81,7 +81,7 @@ export async function renderHotelInvoices(root) {
     { label: 'Next step', render: (w) => (!w.over ? '<span class="g-none">the month is not over</span>' : make ? linkBtn(href('make-invoice', null, null, { month: w.month.slice(0, 7), fleet: w.fleet_id }), 'Make an invoice') : '<span class="g-none">somebody who records costs makes it</span>') },
   ], { cards: true, cardLead: 'month', sortable: true, sortId: 'to-invoice', foot: { bookings: String(d.split.none.bookings), amount: aed(d.split.none.amount) } }));
   if (d.owed.no_fare) p4.body.append(mustRead(`${esc(bookings(d.owed.no_fare))} more ${plural(d.owed.no_fare, 'has', 'have')} no price, so ${plural(d.owed.no_fare, 'it is', 'they are')} in no figure here and on no invoice.`));
-  if (d.owed.staff) p4.body.append(mustRead(`Staff owe ${esc(aed(d.owed.staff))} more, taken from their salaries. That is not on any invoice, and together with the hotels it is the ${esc(aed(d.owed.total))} on ${lnk('settlement', 'receivables', 'How riders paid')}.`));
+  if (d.owed.staff) p4.body.append(mustRead(`Staff owe ${esc(aed(d.owed.staff))} more, taken from their salaries. That is not on any invoice, and together with the hotels it is the ${esc(aed(d.owed.total))} on ${lnk('settlement', 'receivables', 'Hotels owed')}.`));
   pageFoot({ basis: `${d.notes.not_sent} ${d.notes.not_covered}${drafts.length ? ` ${countOf(drafts.length, 'draft')} ${plural(drafts.length, 'is', 'are')} not an invoice yet.` : ''}`, colophon: [T.AR_HOTELS, `as of ${dayStr(d.as_of)}`, 'both fleets'] }, root);
 }
 

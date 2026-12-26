@@ -5,7 +5,7 @@
    assembleBook, byHotel), so its shape cannot drift. The POSTs keep the rules a
    page must live with: a check saves nothing, a booking is on one invoice, no
    number without a seller and a VAT rate, and nothing moves after the number.
-   A payment here is not taken off How riders paid, whose figures are fixed. */
+   A payment here is not taken off Hotels owed, whose figures are fixed. */
 import express from 'express';
 import { standOf, assembleBook, byHotel, vatInside, invoiceNo, creditNo, NOT_SENT, NOT_COVERED } from './api/hotel_invoices.js';
 import { hotelsFrom } from './api/monthly_pack.js';
