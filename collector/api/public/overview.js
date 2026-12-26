@@ -32,6 +32,7 @@ import { fleetVerdict } from './verdicts.js';
 import { unlessWithheld, canOpenView } from './access.js';
 import { answer } from './answers.js';
 import { T } from './terms.js';
+import { payLines } from './bookingwords.js';
 
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const dayKey = (v) => String(v ?? '').slice(0, 10);
@@ -46,51 +47,25 @@ const spanLabel = (a, b) => {
 };
 
 /* ── how riders paid ──────────────────────────────────────────────────────
-   Grouped by settlement route, not by the processor's name: charted raw this
-   was nineteen slices whose largest was `braintree`, a payment integration.
-   The classes are the ones the Settlement page uses. `atRide` (#finance): ink
-   for the two routes settled at the ride, grey where the money is somewhere
-   else first, and each label carries what the route earned. */
-const CLASS = {
-  cash: 'Cash', 'cash-driver': 'Cash', 'cash-supervisor': 'Cash',
-  'pos-driver': 'Card', 'pos-supervisor': 'Card', braintree: 'Card', zaakpay: 'Card',
-  kcp_pg: 'Card', card: 'Card', credit_card: 'Card', in_app: 'Card',
-  apple_pay: 'Phone wallet', google_pay: 'Phone wallet', paypal: 'Phone wallet', alipay2: 'Phone wallet',
-  digital: 'Phone wallet', wallet: 'Phone wallet', cashless: 'Phone wallet',
-  'room-charge': 'Billed to a hotel or company', 'hotel-charge': 'Billed to a hotel or company',
-  company: 'Billed to a hotel or company', corporate: 'Billed to a hotel or company', invoice: 'Billed to a hotel or company',
-  business: 'Billed to a hotel or company',
-  'posted-for-salary': 'Taken from a salary', salary: 'Taken from a salary',
-  'foc-complimentary': 'Free of charge', foc: 'Free of charge', complimentary: 'Free of charge',
-  offline: 'Paid outside the Uber app', derivative: 'Uber adjustment (split fare or credit)',
+   Grouped by the way of paying, not by the processor's name: charted raw this
+   was nineteen bars whose largest was `braintree`, a payment integration. The
+   lines and their names are Bookings' and How riders paid's own
+   (bookingwords.js payLines); this page had a third list until 2026-12-25, and
+   called cash given to a supervisor and cash a driver holds one thing. */
+const PAY_TAB = {
+  cash: ['settlement', 'cash'], supervisor: ['settlement', 'cash'], hotel: ['settlement', 'receivables'], salary: ['settlement', 'receivables'],
+  card: ['settlement'], wallet: ['settlement'], app: ['settlement'], free: ['corporate', 'leakage'],
 };
-const CLASS_TAB = {
-  Cash: ['settlement', 'cash'], 'Billed to a hotel or company': ['settlement', 'receivables'],
-  'Taken from a salary': ['settlement', 'receivables'], Card: ['settlement'],
-  'Phone wallet': ['settlement'], 'Free of charge': ['corporate', 'leakage'],
-};
-export function paymentMix(host, detail, { atRide = false } = {}) {
+export function paymentMix(host, detail) {
   host.innerHTML = '';
-  const groups = (detail && detail.groups) || [];
-  if (!groups.length) { empty(host, 'No trip in this range records how it was paid'); return; }
-  const folded = new Map();
-  groups.forEach((g) => {
-    const k = CLASS[String(g.label || '').toLowerCase()] || 'Other';
-    const cur = folded.get(k) || { label: k, n: 0, revenue: 0, priced: 0 };
-    cur.n += g.n; cur.revenue += Number(g.revenue) || 0; cur.priced += g.priced_n || 0;
-    folded.set(k, cur);
-  });
-  const rows = [...folded.values()].sort((a, b) => b.n - a.n);
-  /* `max` above the number of classes: the chart's own fold would add a second
-     "Other" beside this one. */
-  donut(host, atRide ? rows.map((r) => ({ ...r, disp: `${r.label} · ${r.priced
-    ? `${money(r.revenue)} over ${fmt(r.priced)} priced` : 'no fare reported'}` })) : rows, {
+  const rows = payLines(detail).rows.filter((r) => r.key !== 'none').sort((a, b) => b.n - a.n);
+  if (!rows.length) { empty(host, 'No trip in this range records how it was paid'); return; }
+  donut(host, rows, {
     as: 'bars', max: rows.length,
-    ...(atRide ? { label: 'disp', colorFor: (d) => (['Card', 'Phone wallet'].includes(d.label) ? '--ink' : '--grey') } : {}),
-    clickable: (d) => !!CLASS_TAB[d.label],
-    onClick: (d) => { const t = CLASS_TAB[d.label]; if (t) location.hash = href(...t); },
+    clickable: (d) => !!PAY_TAB[d.key],
+    onClick: (d) => { const t = PAY_TAB[d.key]; if (t) location.hash = href(...t); },
   });
-  const owed = rows.filter((r) => ['Billed to a hotel or company', 'Taken from a salary'].includes(r.label));
+  const owed = rows.filter((r) => ['hotel', 'salary'].includes(r.key));
   const cap = el('p', 'cap');
   cap.innerHTML = [
     owed.length ? `${fmt(owed.reduce((a, r) => a + r.n, 0))} are paid after the ride: `
@@ -117,6 +92,9 @@ function revenueLines(inc) {
     line(T.TIPS, inc.tips),
     line(T.TOLLS, inc.tolls, inc.tolls == null ? null : 'Bolt and Yango; Uber files its tolls inside refunds'),
     line(T.REFUNDS, inc.refunds),
+    /* Only while somebody is an investor (api/investor.js). */
+    ...(inc.investors ? [{ ...line(T.NET_REVENUE_ALL, inc.investors.net_revenue_all_drivers), kind: 'sub' },
+      line(T.INVESTOR_REVENUE, inc.investors.net_revenue == null ? null : -inc.investors.net_revenue, 'they keep it')] : []),
     { ...(inc.net_revenue == null ? { label: T.NET_REVENUE, na: inc.net_revenue_absent_reason || 'not measured for these dates' }
       : { label: T.NET_REVENUE, value: money(inc.net_revenue), note: 'what the fleet keeps from the trips' }), kind: 'total' },
   ];
@@ -256,8 +234,8 @@ export async function renderOverview(root) {
        one of them: 75 cars sent the month's 106,418 events (2026-12-25), and
        events per car are on Driving safety, where that count is. */
     k.alerts_per_100km == null
-      ? { label: 'Harsh driving per 100 km', key: 'harsh', na: k.alerts_per_100km_absent || 'not measured for these dates', channel: null }
-      : { label: 'Harsh driving per 100 km', key: 'harsh', value: fmt(k.alerts_per_100km, 1), channel: null, to: href('safety'),
+      ? { label: 'Driving alerts per 100 km', key: 'harsh', na: k.alerts_per_100km_absent || 'not measured for these dates', channel: null }
+      : { label: 'Driving alerts per 100 km', key: 'harsh', value: fmt(k.alerts_per_100km, 1), channel: null, to: href('safety'),
         sub: `${fmt(k.alerts)} events${k.alert_km == null ? '' : ` over ${fmt(k.alert_km)} km booked`}` },
   ].map((t) => ({ channel: ch, who: false, ...t })));
   gcap.innerHTML = can ? `Each change is against ${esc(against)}, the same number of days just before.`
@@ -279,7 +257,7 @@ export async function renderOverview(root) {
         if (!alive(gen)) return;
         const P = Object.fromEntries((d.places || []).map((p) => [p.key, p]));
         const f = (p) => (p?.value == null ? 'not measured' : `${p.at_most ? 'at most ' : p.at_least ? 'at least ' : ''}${money(p.value)}`);
-        go.insertAdjacentHTML('beforeend', ` Of ${T.NET_REVENUE}, <b class="num">${esc(f(P.bank))}</b> is in the bank, <b class="num">${esc(f(P.drivers))}</b> is `
+        go.insertAdjacentHTML('beforeend', ` Of ${T.NET_REVENUE}, <b class="num">${esc(f(P.bank))}</b> is settled, <b class="num">${esc(f(P.drivers))}</b> is `
           + `cash held by drivers and <b class="num">${esc(f(P.owed_platforms))}</b> is owed by platforms: `
           + `<a class="lnk" href="${href('where')}">Where the money is</a>.`);
         go.classList.add('where-check-line');
@@ -315,9 +293,15 @@ export async function renderOverview(root) {
   const incOf = Object.fromEntries((inc?.by_platform || []).map((p) => [p.platform, p]));
   const charted = byPlat.reduce((a, r) => a + (num(r.n) || 0), 0);
   const amt = (v0, reason) => (v0 == null ? `<span class="ent-off" title="${esc(reason || 'not measured for these dates')}">\u2014</span>` : money(v0));
-  if (!byPlat.length) empty(mix.body, 'No booking in this range.');
+  /* A platform with money and no booking in these dates has a row too. The total
+     is the whole statement, so with Bolt's AED 27,540.00 in it and no row for
+     Bolt the rows came to less than the total under them (2026-12-26). */
+  const has = new Set(byPlat.map((r) => r.label));
+  const mixRows = [...byPlat, ...(inc?.by_platform || []).filter((p) => !has.has(p.platform)
+    && [p.gross_revenue, p.platform_commission, p.net_revenue].some((x) => num(x))).map((p) => ({ label: p.platform, n: 0 }))];
+  if (!mixRows.length) empty(mix.body, 'No booking in this range.');
   else {
-    mix.body.append(tableFrom(byPlat.map((r) => ({ ...r, ...(incOf[r.label] || {}), label: r.label, gross: incOf[r.label]?.gross_revenue ?? r.revenue })), [
+    mix.body.append(tableFrom(mixRows.map((r) => ({ ...r, ...(incOf[r.label] || {}), label: r.label, gross: incOf[r.label]?.gross_revenue ?? r.revenue })), [
       { label: 'Platform', key: 'label', render: (r) => `<a class="lnk" href="${hrefFilter('platforms', { platform: r.label })}"><span class="chn">${swatch(r.label)}${esc(sourceLabel(r.label))}</span></a>` },
       { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
       { label: 'Share', key: 'share', num: true, sortValue: (r) => num(r.n), render: (r) => share(num(r.n), charted) },
@@ -325,7 +309,7 @@ export async function renderOverview(root) {
       { label: `${T.PLATFORM_COMMISSION} (AED)`, key: 'platform_commission', num: true, render: (r) => amt(r.platform_commission, r.absent_reason) },
       { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: (r) => amt(r.net_revenue, r.absent_reason) },
     ], { sortable: true, sortId: 'ov-platforms', cards: true, cardLead: 'label', foot: { n: fmt(charted), share: '100%',
-      gross: amt(num(inc?.gross_revenue) ?? num(k.revenue)), platform_commission: amt(inc?.platform_commission), net_revenue: amt(inc?.net_revenue, inc?.net_revenue_absent_reason) } }));
+      gross: amt(num(inc?.gross_revenue) ?? num(k.revenue)), platform_commission: amt(inc?.platform_commission), net_revenue: inc?.investors ? amt(inc.investors.net_revenue_all_drivers) : amt(inc?.net_revenue, inc?.net_revenue_absent_reason) } }));
   }
 
   /* ── 04 · how every booking ended ────────────────────────────────────── */

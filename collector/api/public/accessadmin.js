@@ -33,7 +33,7 @@
    ── EMPTY IS A SENTENCE ──────────────────────────────────────────────────
    Every list that can be empty says what would appear in it and how it gets
    there. "No requests" alone reads the same as "requests are broken". */
-import { el, esc, panel, note, tableFrom, tabBar, dtStr, dateStr, money, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
+import { el, esc, panel, note, dayField, tableFrom, tabBar, dtStr, dateStr, money, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { who, loadWho, getJson, post, closedBlock, toSignIn } from './access.js';
 import { dubaiDay } from './tz.js';
 import { CLASSES, CAPS, CAP, LEVEL_NAME, rank, roleIsSensitive } from './access_model.js';
@@ -262,7 +262,7 @@ function grantFields(ctx, { selected = '', mark = null } = {}) {
   explainRole();
   const node = h('div', { class: 'acx-grant' },
     field('Role', role, about), fleets.node,
-    field('Ends (optional)', ends, 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.'));
+    field('Ends (optional)', dayField(ends), 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.'));
   return {
     node, role,
     value() {
@@ -1419,7 +1419,7 @@ function settingsTab(host, ctx) {
   /* The goal texts (src/target_sms.js): three states, dry run by default. */
   {
     const sel = h('select', { class: 'depinput acx-in', 'data-acx': 'sms_target' },
-      h('option', { value: 'dry' }, 'Dry run — decided and shown on Messages, nothing sent'),
+      h('option', { value: 'dry' }, 'Dry run — decided and shown in the SMS log, nothing sent'),
       h('option', { value: 'on' }, 'On — messages are sent'), h('option', { value: 'off' }, 'Off — nothing is decided or sent'));
     sel.value = ['on', 'off'].includes(cfg.sms_target) ? cfg.sms_target : 'dry';
     one('Driver text: today’s trip goal (13:00 and 18:00)', 'sms_target', sel,
@@ -1427,7 +1427,7 @@ function settingsTab(host, ctx) {
       + 'counted across every app they drive on) is texted how many they have, how many are left, and the busiest areas '
       + 'for the next hours. A driver on pace — at least 85% of what a usual day has reported by now — or already at the '
       + 'goal gets nothing; so does one who has not started today. If the latest collection is over 45 minutes old the '
-      + 'slot waits, and at :30 gives up rather than text on old numbers. The Messages page shows every decision.',
+      + 'slot waits, and at :30 gives up rather than text on old numbers. The SMS log shows every decision.',
       () => sel.value,
       (v) => (v === 'off' ? 'Goal texts are switched off.' : v === 'dry' ? 'Goal texts are a dry run: decided and shown, not sent.'
         : 'Goal texts are on.'), 'Sending');
@@ -1512,7 +1512,7 @@ export function targetPanel(host, ctx) {
   const draw = () => {
     const c = d.context;
     facts.replaceChildren(h('ul', { class: 'acx-list' },
-      h('li', null, h('b', null, `${c.cars_7_days} cars`), ` earned in the 7 days to yesterday; ${c.cars_yesterday} earned yesterday.`),
+      h('li', null, h('b', null, `${c.cars_7_days} cars`), ` earned in the 7 days to yesterday${c.cars_off ? `, with ${c.cars_off} more off the road today and not counted` : ''}; ${c.cars_yesterday} earned yesterday.`),
       h('li', null, h('b', null, `${c.active_drivers} active drivers`), ` (a completed trip in the last 8 days); about ${Math.round(c.drivers_a_day)} drive on a day.`),
       c.last_month.fares != null ? h('li', null, h('b', null, c.last_month.month_name), `: ${money(c.last_month.fares)} gross over ${c.last_month.cars} cars`
         + (c.last_month.avg_fare ? `, AED ${two(c.last_month.avg_fare)} a trip.` : '.')) : null));
@@ -1590,7 +1590,7 @@ export function targetPanel(host, ctx) {
   });
   p.body.append(...[
     h('p', { class: 'acx-p' }, 'One target for both fleets — gross fares, before any platform commission — set as what a car of each make, model and year '
-      + 'should earn on an AVERAGE day. A day’s target is every car counted that day (it earned in the 7 days before) at its class’s figure × the '
+      + 'should earn on an AVERAGE day. A day’s target is every car counted that day (it earned in the 7 days before and is not in a garage or out of service) at its class’s figure × the '
       + 'weekday’s weight, learned from the fleet’s own last 8 weeks: a Sunday asks less than a Thursday. A save applies from today and carries into every month '
       + 'after it until the next save; the days already gone keep the target they were judged against. A class left empty is asked the figure for '
       + 'every other car, which also covers any car with no make or model on file. A day under target is caught up over the days left; a driver’s share of a '

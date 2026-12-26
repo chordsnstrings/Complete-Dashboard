@@ -344,7 +344,7 @@ check('a telematics journey does not become a trip in the slot',
     /bookings carrying both a fare and a distance/.test(ev.value.basis)
     && /4\.38\/km/.test(ev.value.basis), ev.value.basis);
   check('it is never called a cost, because it is not one',
-    /Revenue forgone, not a cash cost/.test(ev.value.basis)
+    /An estimate, not a cash cost/.test(ev.value.basis)
     && !/costed|cost of/i.test(ev.value.basis),
     'the fuel and wear behind those kilometres is a different, smaller number');
 
@@ -361,7 +361,7 @@ check('a telematics journey does not become a trip in the slot',
    long as they did. Pinned against the source of the renderers. */
 {
   const page = readFileSync('api/public/segments.js', 'utf8');
-  const app = readFileSync('api/public/app.js', 'utf8');
+  const app = readFileSync('api/public/unauthorized.js', 'utf8');
 
   /* PIN THE MECHANISM, NOT A STRING NEAR IT. The first version of these three
      checks tested for `label: 'From → to'` and `label: 'Forgone'`, and both
@@ -376,34 +376,37 @@ check('a telematics journey does not become a trip in the slot',
     && /anyPlace = rows\.some\(\(r\) => r\.start_place/.test(page),
     'the row held start_lat 25.24687004 and rendered nothing');
   check('…and what the distance was worth',
-    /\.\.\.\(anyValue \? \[\{ label: 'Forgone', key: 'forgone_aed', num: true, render: forgoneCell/.test(page)
+    /\.\.\.\(anyValue \? \[\{ label: 'Est\. lost revenue', key: 'forgone_aed', num: true, render: lostCell/.test(page)
     && /anyValue = rows\.some\(\(r\) => r\.forgone_aed != null\)/.test(page));
-  check('an unnamed cell shows its coordinate rather than a blank or a guess',
+  /* The audit of 2026-12-24: a pair of raw numbers is not a place. The cell
+     says that the place has no name, and the numbers are one hover away. */
+  check('an unnamed cell says so, with its coordinate in the title, rather than a blank or a guess',
     /never driven near enough to this spot to have a name/.test(page)
-    && /\$\{esc\(Number\(lat\)\.toFixed\(3\)\)\}, \$\{esc\(Number\(lng\)\.toFixed\(3\)\)\}/.test(page));
+    && /esc\(Number\(lat\)\.toFixed\(3\)\)\}, \$\{esc\(Number\(lng\)\.toFixed\(3\)\)\}">\$\{OPS\.UNNAMED_AREA\}/.test(page));
   check('a thin name is marked as thin, not printed like a certainty',
     (page.match(/const thin = place\.votes != null && place\.votes < 5;/g) || []).length === 1
-    && /thin \? ' <span class="dim">\?<\/span>' : ''/.test(page),
+    && /thin \? ' <span class="dim">\(few trips\)<\/span>' : ''/.test(page),
     'a cell one trip named is not the claim a cell four hundred trips agree on');
   check('the segment page states the route in a sentence and prices it',
     /Started in \$\{end\(s\.start_place/.test(page)
-    && /label: 'Revenue forgone'/.test(page));
+    && /label: 'Estimated lost revenue'/.test(page));
   check('the window total is on the unauthorized strip',
-    /'Revenue forgone', sum\.value\?\.forgone_aed/.test(app));
+    /lostRevenue\(sum\.value/.test(app) && /label: 'Estimated lost revenue'/.test(app));
 
-  /* THE WORD IS FORGONE, EVERYWHERE. The operator asked what it "costed the
+  /* THE NAME IS "ESTIMATED LOST REVENUE", EVERYWHERE (one name since
+     2026-12-25; it was "Forgone" and "Revenue forgone"). The operator asked what it "costed the
      company", and the product of AED/km and distance is not a cost — it is
      revenue those kilometres would have earned. The fuel and wear behind them
      is a different, smaller number nothing here measures, and printing this
      under the word cost would be a reason that is not the true one. */
   const rendered = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   check('no screen calls it a cost, on either surface',
-    !/cost/i.test(rendered(page).match(/Revenue forgone[\s\S]{0,600}/)?.[0] || '')
-    && /Revenue forgone/.test(rendered(page)) && /Revenue forgone/.test(rendered(app)),
-    'revenue forgone is what it is; the fuel behind it is a different number');
+    !/cost/i.test(rendered(page).match(/Estimated lost revenue[\s\S]{0,600}/)?.[0] || '')
+    && !/Revenue forgone/.test(rendered(page)) && !/Revenue forgone/.test(rendered(app)),
+    'lost revenue is what it is; the fuel behind it is a different number');
   check('and the rate is never printed without the population behind it',
     /rate_basis/.test(page) && /d\.value\?\.basis/.test(page)
-    && /sum\.value\?\.basis/.test(app),
+    && /sub: lost\.basis/.test(app),
     'a money figure whose rate is unstated is what this product spent a month removing');
 }
 

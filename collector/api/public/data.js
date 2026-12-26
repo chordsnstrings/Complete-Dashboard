@@ -113,6 +113,16 @@ export const windowLabel = () => {
   }
   return state.period ? periodLabel(state.period) : `Last ${state.days} days`;
 };
+/* "This month, 25 Nov – 25 Dec 2026": the window by name AND by its days, from
+   the dates the server says it answered over (`window` on the answer). The
+   client never works out a calendar period's dates (windowParams below), so a
+   page whose answer names no dates prints the name alone. */
+export const windowNote = (from, to) => {
+  const a = dayLabel(String(from || '').slice(0, 10)), b = dayLabel(String(to || '').slice(0, 10));
+  if (!a || !b || (state.from && state.to)) return windowLabel();
+  const [ay, by] = [a.slice(-4), b.slice(-4)];
+  return `${windowLabel()}, ${a === b ? b : `${ay === by ? a.slice(0, -5) : a} – ${b}`}`;
+};
 /* `auto` is a real value the server understands, not the absence of one:
    absent means `day`, so that every caller written before the grain existed
    keeps getting the shape it already parses. */
@@ -523,6 +533,10 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      two spans: the shell's range, grouping and channel chips would govern
      nothing on either (./lowperf.js). */
   'low-performers', 'watchlist',
+  /* #performance is one Monday-to-Sunday week or one month, chosen by its own
+     chips. It stood under "Last 30 days · All platforms · Both fleets", and
+     none of the three changed a figure on it (2026-12-25). */
+  'performance',
   /* Sign-in and access pages: about people and settings, never a window. */
   'account', 'access', 'fleet-names', 'approvals',
   'online-time', 'online-hours',
@@ -534,15 +548,20 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      either record drove. All three controls would govern nothing, and would
      ride along into every driver link leaving the page — sending a reviewer
      who clicked a name into a driver page narrowed to a month that has
-     nothing to do with why they clicked. */
-  'same-person',
+     nothing to do with why they clicked. #identity is the pairs already
+     joined, from a route that takes none of the three either: until
+     2026-12-25 it showed the controls and ignored them. */
+  'same-person', 'identity',
   /* #driver-category is every person record and their category today: no
      window, no fleet chip, no channel. A category is a fact on a date, not a
      figure over a range. */
   'driver-category',
   /* The garage pages and Tesla health are about cars as they stand now, and
      Garage › Costs chooses its own months on the page. */
-  'off-road', 'garage', 'garage-visit', 'car-health',
+  'off-road', 'garage', 'garage-visit', 'accidents', 'accident', 'car-health',
+  /* The cases of unauthorized trips are a list of what waits now; the money
+     page chooses its month, and both choose their fleet, on the page. */
+  'to-review', 'money-recovered', 'recovered-trip',
   /* #deposits records one handover at a time and lists who is carrying cash.
      Neither is a windowed question: a cash position is a POSITION, and a fleet
      or channel chip would narrow the worklist while the form beside it wrote
@@ -555,11 +574,23 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* #advances is the same argument as #deposits: an exposure figure is a
      POSITION against a person, and the form beside the list writes against a
      person regardless of any chip above it. */
-  'advances',
+  'advances', 'advance',
+  /* #hotel-payment records one payment and shows the balance as of today. */
+  'hotel-payment',
   /* #salary is a month, chosen on the page itself. */
   'salary',
   /* #opening states a POSITION as of a date on the page itself. */
   'opening',
+  /* The cost forms and What is missing choose their own month on the page. */
+  'monthly-totals', 'salik-statement', 'record-cost', 'missing',
+  /* Company money: a balance of today, and a month chosen on the page. */
+  'suppliers', 'bank-match', 'month-close', 'cost-types',
+  /* Hotel invoices: a balance of today, and each invoice has its own month. */
+  'hotel-invoices', 'hotel-invoice', 'make-invoice',
+  /* The car file is each car as it stands today, and the rules by their date. */
+  'record-car',
+  /* The pay pages, Salik, fines and leave: a month, chosen on the page. */
+  'driver-pay', 'pay-run', 'pay-rules', 'leave', 'contracts', 'end-of-service', 'salik', 'fine', 'profit-driver', 'driver-questions',
   /* #import-sheet is a file and a review queue; no window governs either. */
   'import-sheet',
   /* #policy is a stored, effective-dated figure and the history of it. A
@@ -571,16 +602,35 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      platform and an id and nothing else — a range, a channel or a fleet
      control above it would govern nothing, and would ride along into every
      link leaving the page. */
-  'compliance', 'forecast', 'retention', 'capacity', 'map', 'segment', 'trip',
+  /* #analyst (2026-12-25): each nightly check covers the whole fleet, every
+     channel, over its own last 30 days. The chips narrowed nothing (a chosen
+     fleet emptied the page: no check is made for one fleet) and the range
+     chose which nights' checks to list, not what they measured. */
+  'analyst',
+  'compliance', 'forecast', 'retention', 'capacity', 'segment', 'trip',
   /* #feeds is every car Uber lists as active NOW, judged on readings in the
      last day. /api/vehicles/feeds takes no window, no platform (it is Uber's
      list by construction) and no fleet — the table carries the fleet as a
      column — so all three controls would govern nothing and ride along into
      every vehicle and driver link leaving the page. */
-  'feeds'];
+  'feeds',
+  /* #hr-roster is HR's latest export, whole: /api/hr-roster takes no window,
+     no platform and no fleet, and the table carries its own fleet choice. The
+     bar above it changed nothing and named "Both fleets" a second time. */
+  'hr-roster',
+  /* #messages has its own days (Last 7 days, Last 30 days, Everything, from
+     and to): /api/sms/log reads none of the bar's window, platform or fleet. */
+  'messages'];
 
 export const hidesRange = (v) => NO_FILTER.includes(v) || NO_RANGE.includes(v);
 export const hidesChannel = (v) => NO_FILTER.includes(v) || NO_PLATFORM_FLEET.includes(v);
+/* THE LIST OF HANDOVERS TAKES THE DATES; the form (#handover/new) and one
+   handover (#handover/12) live at the same address and take nothing. The bar
+   stood over the form all the same, saying "This month, all channels, both
+   fleets", and choosing other dates there drew the page again and emptied a
+   form filled in beside the car (review, 2026-12-26). Asked where a page is
+   drawn and not in hidesRange(): a link back to the list keeps its dates. */
+export const oneRecord = (v) => v === 'handover' && v === state.view && Boolean(state.param);
 
 /* `extra` is merged into the SAME query string rather than concatenated after
    it. Appending "?day=…" to an href that already carried "?days=365" produced
@@ -645,7 +695,11 @@ export function parseHash(h = location.hash.slice(1)) {
   const qi = h.indexOf('?');
   const path = qi >= 0 ? h.slice(0, qi) : h;
   const search = new URLSearchParams(qi >= 0 ? h.slice(qi + 1) : '');
-  const [view, param, sub] = path.split('/').map((s) => (s ? decodeURIComponent(s) : null));
+  let [view, param, sub] = path.split('/').map((s) => (s ? decodeURIComponent(s) : null));
+  /* #map and #map/replay/<plate>?day= were their own page until 2026-12-25,
+     and the replay was the link people sent each other. They open the same
+     thing on Fleet right now (rightnow.js), on the desktop and the phone. */
+  if (view === 'map') [view, param, sub] = ['live', param === 'replay' ? 'day' : 'map', param === 'replay' ? sub : null];
   return {
     view: view || null, param: param || null, sub: sub || null,
     // Only values the app actually offers. A hand-edited `days=9999` would
@@ -793,3 +847,87 @@ export function setFilter(patch) {
   const { view, param, sub } = state;
   location.hash = href(view, param, sub);
 }
+
+/* SENDING A CHANGE FROM A PHONE WITH A BAD SIGNAL.
+   ─────────────────────────────────────────────────────────────────────────
+   Every form in the product sends through here, on both shells. Two things
+   went wrong at a car with one bar of signal, and both are ends of one thing:
+
+   1. The connection dropped and the form said "Failed to fetch". It did not
+      say whether anything was saved, nor that what was typed is still there.
+   2. So the button was pressed again, and the change could be written twice.
+
+   A change now carries a random key (x-request-key). The same change to the
+   same address sent again after a lost answer carries the SAME key, and the
+   server answers it with what the first one did (api/once_only.js). A second
+   tap while the first is on its way does not send at all: it gets the first
+   one's answer. Any answer from the server, yes or no, ends the key, so a
+   second genuine entry typed later is a new one. */
+const waiting = new Map();   // the same change, still unanswered → its promise
+const unsure = new Map();    // the same change, answer lost → the key it was sent with
+const HOLD = 60;             // changes remembered; far more than one person loses
+
+const newKey = () => {
+  try { return crypto.randomUUID(); } catch { /* http, or an old browser */ }
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+};
+/* What makes two sends the same change: the address, the method and the words
+   sent. A picture is told by its bytes' size and kind and by the object. */
+const files = new WeakMap(); let fileNo = 0;
+const bodyKey = (b) => {
+  if (b == null || typeof b === 'string') return b || '';
+  if (typeof b === 'object') { if (!files.has(b)) files.set(b, ++fileNo); return `file ${files.get(b)}`; }
+  return String(b);
+};
+
+/** What a person reads when no answer came. It says what is true in both
+ *  cases (sent and lost, or never sent) without claiming to know which. */
+export const LOST = 'The connection dropped before the answer came. What you typed is still here. '
+  + 'Press the button again when you have a signal: it is not saved twice.';
+export const OFFLINE = 'This phone has no connection, so nothing was sent. What you typed is still here. '
+  + 'Press the button again when you have a signal.';
+export class LostAnswer extends Error {
+  constructor(message) { super(message); this.name = 'LostAnswer'; this.lost = true; }
+}
+
+/** fetch() for a change. Resolves with a Response of its own for every caller;
+ *  throws LostAnswer, with words for the screen, where no answer came. */
+export async function sendOnce(path, opts = {}) {
+  const id = `${opts.method || 'POST'} ${path} ${bodyKey(opts.body)}`;
+  const same = waiting.get(id);
+  if (same) return (await same).clone();
+  const again = unsure.has(id);
+  const key = unsure.get(id) || newKey();
+  if (!again && typeof navigator !== 'undefined' && navigator.onLine === false) throw new LostAnswer(OFFLINE);
+  const going = fetch(path, { ...opts, method: opts.method || 'POST', headers: { ...(opts.headers || {}), 'x-request-key': key } });
+  waiting.set(id, going);
+  try {
+    const r = await going;
+    unsure.delete(id);
+    return r.clone();
+  } catch {
+    unsure.set(id, key);
+    if (unsure.size > HOLD) unsure.delete(unsure.keys().next().value);
+    throw new LostAnswer(LOST);
+  } finally { waiting.delete(id); }
+}
+
+/* THE PLATES THE TRACKER HAS STOPPED LISTING, said where they stopped
+   counting (FIXLIST C18, wired 2026-11-12).
+   /api/live leaves out the CABMAN fixes of every plate the collector's roster
+   has set aside — 132 of 177 CABMAN plates on production that morning, frozen
+   at a last fix days old, 29 of them counted as Moving. The route is a bare
+   array (the access manifest shapes it by path), so the sentence comes from
+   GET /api/fleet/roster beside it, in the server's own words. Nothing is
+   printed when the roster was read and set nothing aside; the server's
+   sentence when it set plates aside or cannot yet say; and the failure,
+   named, when it could not be asked — never silence that reads as "none". */
+export function rosterSentence(r) {
+  if (!r) return null;
+  if (r.failed) return `Whether any tracker plate was set aside could not be read: ${r.failed}`;
+  if (r.known && !r.n) return null;
+  return r.reason || null;
+}
+export const rosterRead = () => api('/api/fleet/roster').catch((e) => ({ failed: String(e?.message || e) }));

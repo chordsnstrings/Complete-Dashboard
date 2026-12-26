@@ -18,7 +18,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { readFileSync } from 'node:fs';
-import { adjudicate, parseProposals, twoProportionP, welchP, METRICS, DIMENSIONS, MATERIALITY }
+import { adjudicate, parseProposals, twoProportionP, welchP, METRICS, DIMENSIONS, MATERIALITY, notComparable }
   from '../src/analyst.js';
 
 let pass = 0, fail = 0;
@@ -194,6 +194,31 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
   const v = adjudicate({ metric: 'completion_pct', dimension: 'settlement', segment: 'cash', direction: 'lower' }, m);
   check('and the whole path confirms a real, large, well-sampled claim', v.verdict === 'confirmed', JSON.stringify(v));
 
+  /* The rest of the fleet is BOOKINGS (2026-12-25). Production confirmed
+     "Uber trips are longer than the rest" eleven times: 14.2 km against
+     12.3 km, over a rest of 39,606 rows of which 19,900 were the GPS
+     tracker's own journeys. Among bookings the rest was about 17 km. Here 50
+     Bolt bookings of 20 km and 400 tracker journeys of 5 km stand beside the
+     800 Uber bookings of 10 km. REVERSION: take `is_booking AND` out of
+     avg_km's `where` and the first check reads 6.7 km over 450 rows. */
+  for (let i = 0; i < 450; i++) {
+    await q(`INSERT INTO trip (platform,external_id,fleet_id,plate,requested_at,status,payment_type,distance_km,price)
+      VALUES ($1,$2,'ecosine','L1',$3,'completed',$4,$5,$6)`, [i < 50 ? 'bolt' : 'fms', `r${i}`,
+      `2026-08-${String(1 + (i % 20)).padStart(2, '0')}T12:00:00+04:00`, i < 50 ? 'cash' : null, i < 50 ? 20 : 5, null]);
+  }
+  const km = METRICS.avg_km;
+  const rest = (await q(`SELECT avg(${km.val})::float v, count(*)::int n FROM trip_ext
+     WHERE local_day BETWEEN '2026-08-01' AND '2026-08-31' AND ${km.where} AND (${DIMENSIONS.platform}) IS DISTINCT FROM 'uber'`))[0];
+  check('the rest of the fleet behind a distance is bookings, not tracker journeys', rest.n === 50 && Math.round(rest.v) === 20, JSON.stringify(rest));
+  /* …and an Uber adjustment (a split fare or a credit) is not a fare. */
+  await q(`INSERT INTO trip (platform,external_id,fleet_id,plate,requested_at,status,payment_type,distance_km,price)
+    VALUES ('uber','adj1','ecosine','L1','2026-08-05T10:00:00+04:00','completed','derivative',3,900)`);
+  const af = METRICS.avg_fare;
+  const adj = (await q(`SELECT count(*)::int n FROM trip_ext WHERE external_id = 'adj1' AND ${af.where}`))[0].n;
+  const seg = (await q(`SELECT (${DIMENSIONS.settlement}) s FROM trip_ext WHERE external_id = 'adj1'`))[0].s;
+  check('an Uber adjustment is neither a fare to average nor a group to compare', adj === 0 && seg === null, `${adj} ${seg}`);
+  await q(`DELETE FROM trip WHERE external_id LIKE 'r%' OR external_id = 'adj1'`);
+
   // A segment shaped like an injection is a value, not code.
   const inj = await q(
     `SELECT count(*)::int n FROM trip_ext WHERE (${dim}) = $1`, [`cash' OR '1'='1`]);
@@ -308,6 +333,17 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
   check('and where each metric is defined at all', src.includes('metric_coverage:'));
 }
 
+
+/* A stored finding that did not compare like with like says why (the page
+   counts it apart). REVERSION: `compared_with !== 'bookings'` ← `false` keeps
+   the old distances among the confirmed. */
+{
+  const f = (o) => notComparable({ dimension: 'platform', segment: 'uber', metric: 'avg_km', compared_with: null, ...o });
+  check('a distance checked before the change is not comparable; one checked on bookings is', f({}) === 'tracker_in_rest' && f({ compared_with: 'bookings' }) === null);
+  check('a rate never had tracker journeys in it, so it stands', f({ metric: 'cancel_pct' }) === null);
+  check('tracker journeys and Uber adjustments are not groups of bookings, whenever checked',
+    f({ segment: 'fms', compared_with: 'bookings' }) === 'tracker_segment' && f({ dimension: 'settlement', segment: 'adjustment', metric: 'avg_fare', compared_with: 'bookings' }) === 'adjustment_segment');
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

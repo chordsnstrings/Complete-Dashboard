@@ -1,23 +1,24 @@
-/* Forty-one dashes in the column the page is named after.
+/* CASH TRIPS THAT CARRY NO AMOUNT ARE COUNTED, AND THE REASON IS THE TRUE ONE.
    ─────────────────────────────────────────────────────────────────────────
-   #settlement/cash lists who is holding the fleet's cash. Its Value known
-   column is sum(trip.price) over a driver's cash bookings, and Uber's export
-   carries no price on a cash trip — so on production the column reads "—" for
-   41 of 46 rows. bin/render-audit.mjs reports it as a sparse column, which is
-   what a reader scanning it sees: forty-one gaps under a definition.
-
-   The definition was already in the panel caption. What was missing is the
-   count and the reason, and both have to come from the rows: a sentence
-   hard-coding "Uber publishes no cash fare" would read correctly today and be
-   wrong the day it starts, or the day another channel stops.
+   Uber sends no fare on a cash trip: the amount arrives later, on Uber's
+   payments report. The cash page once had a "Value known" column that read a
+   dash for 41 of 46 drivers with no word about why. Since 2026-12-25 the page
+   shows what each driver still holds instead, and a cash trip with no amount
+   is NOT in that figure, so it must say three things: how many such trips, on
+   which platform and why, and beside each driver how many of his are among
+   them. All of it comes from the rows: a sentence that hard-coded "Uber sends
+   no fare" would be wrong the day it starts to, or the day another stops.
 
    Rendered through the real view against a seeded database, because the
-   sentence is computed in the browser and a JSON assertion cannot see it. */
+   sentence is composed in the browser and a JSON assertion cannot see it.
+
+   REVERSIONS TRIED (2026-12-25): the per-driver "N without an amount" dropped
+   from settlement.js, 1 fails; `no_amount_by` dropped from the note, 1 fails. */
 import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, openNotes } from './browser.mjs';
 
 const db = new PGlite();
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
@@ -47,6 +48,12 @@ await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driv
            net, tips, salik, cash, source, pseudo)
          VALUES ('uber', 'ecosine', 'Amina Rashid', 'u-1', '2026-08-11', 300, 0, 0, 260, 'uber_rest', false)`);
 
+/* Each account belongs to a person: cash is held by a person, and what no
+   account's person can be found for is said apart ("on no driver's name"). */
+for (const [platform, ext, name] of [['uber', 'u-1', 'Amina Rashid'], ['uber', 'u-2', 'Bilal Noor'], ['hotel', 'h-1', 'Chandra Rao']]) {
+  const [d] = await q(`INSERT INTO driver (full_name) VALUES ($1) RETURNING id`, [name]);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, display_name, basis) VALUES ($1, $2, $3, $4, 'human')`, [platform, ext, d.id, name]);
+}
 const { get } = await mountAll(db, { serverRoutes: true });
 const shell = express();
 shell.use(express.static('api/public'));
@@ -66,59 +73,39 @@ const read = async () => {
   await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* private mode */ } });
   await page.goto(`${base}/?ui=desktop#settlement/cash?from=2026-08-01&to=2026-08-31`,
     { waitUntil: 'domcontentloaded' });
-  for (let i = 0; i < 40; i++) {
-    const ready = await page.evaluate(() => [...document.querySelectorAll('table')]
-      .some((t) => /Value known/.test(t.querySelector('thead')?.textContent || '')));
-    if (ready) break;
-    await page.waitForTimeout(500);
-  }
-  await page.waitForTimeout(700);
+  await page.waitForSelector('[data-panel="cash-holders"] tbody tr', { timeout: 20000 });
+  await page.waitForTimeout(500);
+  await openNotes(page);
   return page.evaluate(() => {
-    const t = [...document.querySelectorAll('table')]
-      .find((x) => /Value known/.test(x.querySelector('thead')?.textContent || ''));
-    const pn = t?.closest('.panel');
-    const heads = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-    const vi = heads.findIndex((h) => /^Value known/.test(h));
+    const at = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
+    const t = document.querySelector('[data-panel="cash-holders"] table');
+    const heads = [...t.querySelectorAll('thead th')].map((h) => at(h).replace(/[↑↓]/g, '').trim());
+    const trips = heads.indexOf('Cash trips');
     return {
-      caps: [...(pn?.querySelectorAll('p.cap') || [])].map((c) => c.textContent.trim()),
-      values: [...t.querySelectorAll('tbody tr')].map((r) => r.cells[vi]?.textContent.trim()),
+      trips: Object.fromEntries([...t.querySelectorAll('tbody tr')].map((r) => [at(r.cells[0]), at(r.cells[trips])])),
+      band: at(document.querySelector('.absband')), text: at(document.querySelector('#view')),
     };
   });
 };
 
-console.log('\na column of dashes says how many, and why');
+console.log('\na cash trip with no amount says how many, and why');
 const r = await read();
-check('the table lists all three cash holders', r.values.length === 3, JSON.stringify(r.values));
-check('two of them have no value and one does',
-  r.values.filter((v) => v === '—').length === 2, JSON.stringify(r.values));
-const cap = (r.caps || []).find((x) => /Value known is empty/.test(x)) || '';
-check('a sentence under the table says the column is empty', !!cap, JSON.stringify(r.caps));
-check('…and counts the rows rather than leaving them to be counted',
-  /empty on 2 of these 3 rows/.test(cap), cap);
-/* The channel is named from the data. Uber prices nothing here and hotel
-   prices everything, so Uber is the one that can be named — and hotel must
-   not be, because naming a channel that does publish fares would be a
-   sentence the reader can disprove from the row above it. */
-/* Since CAL-C1 (2026-12-17) the panel counts completed cash trips and names
-   each platform's own reason for an unpriced one; the channel is still named
-   from the data. */
-check('…and names the channel that publishes no cash fare', /\(Uber\)/.test(cap) && /on uber: Uber publishes the amount on its payments report/.test(cap), cap);
-check('…and does not name the channel that does', !/Hotel/.test(cap), cap);
-/* The other side of the same money: the point of the sentence is that the
-   figure is not simply missing, it is on the payout side. */
-check('…and points at the column that does carry it',
-  /Statement cash beside it .* filled on 1 of them/.test(cap), cap);
+const whose = (name) => Object.entries(r.trips).find(([k]) => k.startsWith(name))?.[1];
+check('the drivers with cash trips are all listed, the ones whose trips carry no amount too',
+  Object.keys(r.trips).length === 3, JSON.stringify(r.trips));
+check('…each of those two says 3 of his trips have no amount, and the third says nothing of the kind',
+  ['Amina Rashid', 'Bilal Noor'].every((n) => /3 without an amount/.test(whose(n) || '')) && !/without/.test(whose('Chandra Rao') || ''), JSON.stringify(r.trips));
+check('the page counts them for the fleet', /Cash trips with no amount ?6/.test(r.band), r.band.slice(0, 400));
+check('…names the platform that sends no amount, and why', /Uber/.test(r.band) && /payments report/.test(r.band), r.band.slice(0, 400));
+check('…and does not name the one that does', !/hotel/i.test(r.band.slice(r.band.indexOf('Cash trips with no amount'), r.band.indexOf('Cash trips with no amount') + 220)), r.band.slice(0, 400));
+/* The other side of the same money: what the platform itself says he took. */
+check('the platform’s own figure for one of them is on the page, in its own column', /Platform’s own figure/.test(r.text) && /AED 260\.00/.test(r.text), r.text.slice(0, 600));
 
-/* And when the fleet's channels all publish a fare there is nothing to
-   explain, so nothing is said. A caption about an absence that is not there
-   is worse than no caption. */
-console.log('\nand when every row carries a value it says nothing at all');
+console.log('\nand when every trip carries an amount, none is counted as missing');
 await q(`UPDATE trip SET price = 75 WHERE price IS NULL`);
 const r2 = await read();
-check('every row now carries a figure',
-  r2.values.every((v) => /\d/.test(v)), JSON.stringify(r2.values));
-check('and the sentence is gone', !(r2.caps || []).some((x) => /Value known is empty/.test(x)),
-  JSON.stringify(r2.caps));
+check('no driver has a trip without an amount', !Object.values(r2.trips).some((v) => /without/.test(v)), JSON.stringify(r2.trips));
+check('…and the fleet’s count is 0', /Cash trips with no amount ?0/.test(r2.band), r2.band.slice(0, 300));
 
 await browser.close();
 server.close();

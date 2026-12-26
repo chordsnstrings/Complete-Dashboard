@@ -196,6 +196,29 @@ await db.query(`DELETE FROM card_id_link WHERE emirates_id = '784199000000099'`)
 const afterUnlink = await get('/api/thing');
 check('…and so does an unlink', afterUnlink.version !== afterLink.version, `${afterLink.version} -> ${afterUnlink.version}`);
 
+/* A salary, and an investor's fee, are typed by a person and no run follows:
+   each moves the version, or the Income Statement keeps its old answer.
+   REVERSION, 2026-12-25: with the version built from c, r and l only (as it
+   was) both checks fail. Setting a category that is not Investor moves
+   nothing: no figure on a cached page reads it. */
+{
+  await db.query(`INSERT INTO driver (id, full_name) VALUES (901, 'Test Driver One') ON CONFLICT DO NOTHING`);
+  const v = async () => { await new Promise((r) => setTimeout(r, 300)); return (await get('/api/thing')).version; };
+  const v0 = await v();
+  await db.query(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note)
+     VALUES (901, 'Test Driver One', 'person:901', 'salary', -1, 'pay', -100, '2026-12-01', 'ahsan', 'test')`);
+  const v1 = await v();
+  check('a salary entry moves the version', v1 !== v0, `${v0} -> ${v1}`);
+  await db.query(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, source, set_by) VALUES (901, 'company', 'commissioned', '2026-12-01', 'manual', 'test')`);
+  const v2 = await v();
+  check('a category that is not Investor does not', v2 === v1, `${v1} -> ${v2}`);
+  await db.query(`INSERT INTO driver_category_change (person_id, category, effective_from, source, set_by) VALUES (901, 'investor', '2026-12-02', 'manual', 'test')`);
+  const v3 = await v();
+  await db.query(`INSERT INTO investor_fee (person_id, monthly_aed, starts_on, set_by) VALUES (901, 1000, '2026-12-02', 'test')`);
+  const v4 = await v();
+  check('marking an investor does, and so does his fee', v3 !== v2 && v4 !== v3, `${v2} -> ${v3} -> ${v4}`);
+}
+
 /* A burst of readers on a just-invalidated page must not each start the same
    aggregate — that is the thundering herd the cache exists to prevent,
    arriving one moment later. */
@@ -522,6 +545,14 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
        left out of the salt's hash — this check fails, answered 'hit' with
        the body from before the save. */
     ['the Owner\u2019s class rates', `INSERT INTO class_target (set_day, other_rate) VALUES ('2026-10-20', 500)`],
+    /* A car off the road is not one of the day's cars (api/off_road.js).
+       REVERSION (run 2026-12-25): the two lines out of TARGET_SALT_SQL - all
+       four fail, answered 'hit' from before the car went in. */
+    ['a car put in a garage', `WITH v AS (INSERT INTO garage_visit (plate, kind, work_type, state, in_at, opened_by) VALUES ('T10001', 'maintenance', 'tyres', 'repair', now(), 'ahsan') RETURNING id)
+      INSERT INTO garage_visit_event (visit_id, by_whom, what, field, now_is) SELECT id, 'ahsan', 'opened', 'state', 'repair' FROM v`],
+    ['the car marked back', `INSERT INTO garage_visit_event (visit_id, by_whom, what, field, was, now_is) SELECT id, 'ahsan', 'state', 'state', 'repair', 'back' FROM garage_visit`],
+    ['a car put out of service', `INSERT INTO car_out_of_service (plate, from_day, reason, set_by) VALUES ('T10002', '2026-10-20', 'papers', 'ahsan')`],
+    ['the car back in service', `UPDATE car_out_of_service SET to_day = '2026-10-20', ended_by = 'ahsan', ended_at = now()`],
   ];
   for (const [what, sql] of saves) {
     const before = (await get3(L)).body.n;
@@ -567,6 +598,85 @@ console.log('\ncache: the low performers — keyed on the target as well as the 
     b2.body.n === b1.body.n + 1 && b1.cache !== 'hit' && b2.cache !== 'hit', JSON.stringify([b1, b2]));
   saltBroken = false;
   s3.close();
+}
+
+/* THE INCOME STATEMENT is keyed on the cost book too (docs/MASTER-PLAN.md
+   Stage 3): the person who saves the month's pay opens it next, and an answer
+   kept from before the save would still say the pay is missing. And nothing
+   under /api/costs/ is ever kept.
+   Settlements received is keyed on the bank's lines (Stage 9): whoever matches a
+   line looks there next for "the bank has it".
+   REVERSION (run 2026-12-25): the income-statement taken out of SALTED - each
+   of the changes below fails, answered 'hit' from before it; '/api/costs/'
+   taken off NEVER - the last check fails. */
+{
+  let n = 0; const app4 = express(); const c4 = responseCache({ pool: db, ttlMs: 0, dayOf: () => '2026-10-21' });
+  app4.use('/api', c4); app4.get(['/api/finance/income-statement', '/api/finance/payouts', '/api/costs/missing', '/api/accidents', '/api/accidents/one', '/api/cars/file', '/api/cars/handovers', '/api/settlement/receivables', '/api/hotel-invoices', '/api/hotel-invoices/one', '/api/cars/sales'], (_q, res) => { n += 1; res.json({ n }); });
+  const s4 = app4.listen(0); c4.setPort(s4.address().port);
+  const get4 = async (p) => { const r = await fetch(`http://127.0.0.1:${s4.address().port}${p}`); return { cache: r.headers.get('x-cache'), body: await r.json() }; };
+  const I = '/api/finance/income-statement?from=2026-11-01&to=2026-11-30';
+  const i1 = await get4(I); const i2 = await get4(I);
+  check('the Income Statement is cached', i1.cache === 'miss' && i2.cache === 'hit' && i2.body.n === i1.body.n, JSON.stringify([i1, i2]));
+  const entry = `INSERT INTO cost_entry (category, belongs_to, fleet_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, people, description, needs_second, second_why, entered_by)
+    VALUES ('payroll_total', 'fleet', 'egari', '2026-11-30', '2026-11-01', '2026-11-30', '2026-11-01', '2026-11-30', 100, 0, 100, 2, 'Driver pay', true, 'always', 'haseeb')`;
+  const changes = [
+    ['a cost entered', `WITH e AS (${entry} RETURNING id) INSERT INTO cost_share (entry_id, fleet_id, bearer, amount) SELECT id, 'egari', 'company', 100 FROM e`],
+    ['a cost approved', `UPDATE cost_entry SET approved_by = 'ahsan', approved_at = now()`],
+    ['a gap set aside', `INSERT INTO expected_exception (category, month, why, set_by) VALUES ('office_rent', '2026-11-01', 'Paid by the landlord', 'ahsan')`],
+    ['a gap put back', `UPDATE expected_exception SET undone_at = now(), undone_by = 'ahsan', undone_why = 'It was not'`],
+    ['a month closed', `INSERT INTO period_lock_event (month, action, by_whom, set_aside) VALUES ('2026-11-01', 'closed', 'hossam', 0)`],
+    ['a setting changed', `INSERT INTO cost_setting (key, value, effective_from, set_by, why) VALUES ('salik_accounts', 2, '2026-11-01', 'hossam', 'Two accounts')`],
+    ['a Salik statement loaded', `INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
+      VALUES ('salik', 'egari', 'T-1', '2026-11-01', '2026-11-30', 'test.csv', repeat('a', 64), '\\x00', '{}', 4, 4, 1, 1, 0, 'ok', 'haseeb')`],
+    /* The car file (docs/MASTER-PLAN.md Stage 7). REVERSION (run 2026-12-25):
+       the five car_ lines out of COST_SALT_SQL - each of the six fails. */
+    ['a price of a car', `WITH c AS (INSERT INTO car (vin, fleet_id) VALUES ('MADEUPVINCACHE1', 'egari') RETURNING id) INSERT INTO car_holding (car_id, fleet_id, held_as, from_day, price, needs_second, entered_by) SELECT id, 'egari', 'owned', '2026-01-01', 60000, true, 'haseeb' FROM c`],
+    ['a price approved', `UPDATE car_holding SET approved_by = 'ahsan', approved_at = now()`],
+    ['a contract', `WITH c AS (INSERT INTO car_contract (car_id, fleet_id, kind, signed_on, ends_on, total, entered_by) SELECT id, 'egari', 'loan', '2026-01-01', '2026-12-31', 12000, 'haseeb' FROM car RETURNING id) INSERT INTO car_instalment (contract_id, fleet_id, n, due_on, covers_from, covers_to, amount) SELECT id, 'egari', 1, '2026-01-01', '2026-01-01', '2026-12-31', 12000 FROM c`],
+    ['a plate', `INSERT INTO car_plate (car_id, plate, fleet_id, source, entered_by) SELECT id, 'T10001', 'egari', 'typed', 'haseeb' FROM car`],
+    ['a sale', `INSERT INTO car_end (car_id, fleet_id, kind, on_day, price, entered_by) SELECT id, 'egari', 'sold', '2026-11-20', 40000, 'haseeb' FROM car`],
+    ['the years a car is kept', `INSERT INTO car_setting (key, value, effective_from, set_by, why) VALUES ('depreciation_years', 5, '2026-01-01', 'hossam', 'Made up')`],
+    ['a Salik statement taken out', `UPDATE statement_import SET status = 'withdrawn', ended_by = 'haseeb', ended_at = now(), why = 'Wrong file'`],
+    ['a monthly office line', `INSERT INTO overhead (category, label, starts_on, entered_by) VALUES ('office_rent', 'Test rent', '2026-11-01', 'haseeb')`],
+    ['a line set aside for a month', `INSERT INTO overhead_skip (overhead_id, month, why, set_by) SELECT id, '2026-11-01', 'Free month', 'haseeb' FROM overhead`],
+    ['a line that ended', `UPDATE overhead SET ends_on = '2026-11-01', ended_by = 'haseeb', ended_at = now(), ended_why = 'Moved out'`],
+    /* Stage 5. REVERSION (run 2026-12-25): the `ts` and `fi` lines out of
+       COST_SALT_SQL - these three fail. */
+    ['a toll taken from pay', `INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note) SELECT 901, 'Test Driver One', 'test', code, direction, book, 12 * direction, '2026-11-30', 'haseeb', 'made up' FROM ledger_type WHERE code = 'salik'`],
+    ['a fine typed', `INSERT INTO fine_notice (authority, number, fleet_id, plate, at, reason, amount, step, strength, how, entered_by) VALUES ('Test Police', 'F-1', 'egari', 'T10001', '2026-11-10 10:00+04', 'made up', 600, 5, 'nobody', 'nobody had it', 'haseeb')`],
+    ['a fine decided', `UPDATE fine_notice SET decision = 'company', decided_by = 'ahsan', decided_at = now()`],
+    ['a car sold', `WITH c AS (INSERT INTO car (vin) VALUES ('MADEUPVIN1') RETURNING id) INSERT INTO car_end (car_id, kind, on_day, price, to_whom, needs_second, no_proof_why, entered_by) SELECT id, 'sold', '2026-11-09', 1000, 'Test Buyer', true, 'made up', 'haseeb' FROM c`],
+    ['the sale approved', `UPDATE car_end SET approved_by = 'ahsan', approved_at = now()`],
+    ['a sale taken back', `UPDATE car_end SET undone_by = 'ahsan', undone_at = now(), undone_why = 'made up'`],
+  ];
+  for (const [what, sql] of changes) {
+    const was = (await get4(I)).body.n; await db.query(sql); const r = await get4(I);
+    check(`${what} is on the statement on the very next read`, r.cache === 'miss' && r.body.n > was, `${was} -> ${JSON.stringify(r)}`);
+  }
+  const P = '/api/finance/payouts?days=30'; const p1 = await get4(P); const p2b = await get4(P);
+  check('Settlements received is cached', p1.cache === 'miss' && p2b.cache === 'hit', JSON.stringify([p1, p2b]));
+  await db.query(`INSERT INTO bank_account (id, name, bank, starts_on, added_by) OVERRIDING SYSTEM VALUE VALUES (9, 'Test account', 'Sample Bank', '2026-11-01', 'haseeb')`);
+  for (const [what, sql] of [['a bank statement loaded', `WITH s AS (INSERT INTO bank_statement (account_id, format, file_name, file_sha256, file_bytes, covers_from, covers_to, opening, closing, money_in, money_out, lines, status, loaded_by)
+        VALUES (9, 'mt940', 'test.sta', repeat('b', 64), '\\x00', '2026-11-01', '2026-11-30', 0, 5, 5, 0, 1, 'ok', 'haseeb') RETURNING id) INSERT INTO bank_line (statement_id, account_id, line_no, booked_on, amount, words) SELECT id, 9, 1, '2026-11-02', 5, 'made up' FROM s`],
+    ['a line matched', `INSERT INTO bank_match (line_id, kind, target, said_amount, said_on, words, how, by_whom) SELECT id, 'payout', 'uber:egari:1', 5, '2026-11-02', 'made up', 'person', 'haseeb' FROM bank_line`]]) {
+    const was = (await get4(P)).body.n; await db.query(sql); const r = await get4(P); check(`${what} is on Settlements received on the very next read`, r.cache === 'miss' && r.body.n > was, JSON.stringify(r));
+  }
+  /* One balance on two pages (Stage 10): Hotels owed is kept, and a payment
+     moves it; Hotel invoices and the cars sold are never kept. REVERSION (run
+     2026-12-27): receivables out of SALTED - the payment's check fails;
+     '/api/hotel-invoices' and '/api/cars/' off NEVER - their checks fail;
+     car_end out of COST_SALT_SQL - the three changes of a sale above fail. */
+  const R = '/api/settlement/receivables'; const o1 = await get4(R); const o2 = await get4(R); check('Hotels owed is cached', o1.cache === 'miss' && o2.cache === 'hit', JSON.stringify([o1, o2]));
+  await db.query(`INSERT INTO hotel_payment (settlement_class, covers_from, covers_to, paid_on, amount, bookings, entered_by) VALUES ('on_account', '2026-11-01', '2026-11-01', '2026-11-02', 100, 1, 'ahsan')`); const o3 = await get4(R);
+  check('a hotel payment is on Hotels owed on the very next read', o3.cache === 'miss' && o3.body.n > o2.body.n, JSON.stringify(o3));
+  for (const U of ['/api/hotel-invoices', '/api/hotel-invoices/one?id=1', '/api/cars/sales?from=2026-11-01&to=2026-11-30']) { const a = await get4(U); const b = await get4(U); check(`${U.split('?')[0]} is never kept`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
+  const m1 = await get4('/api/costs/missing'); const m2 = await get4('/api/costs/missing');
+  check('nothing under /api/costs/ is kept', m2.body.n === m1.body.n + 1 && m2.cache !== 'hit', JSON.stringify([m1, m2]));
+  /* REVERSION (run 2026-12-25): '/api/accidents' taken off NEVER - both fail. */
+  for (const p of ['/api/accidents', '/api/accidents/one']) { const a = await get4(p); const b = await get4(p); check(`${p} is read again after every save`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
+  /* REVERSION (run 2026-12-25): '/api/cars/' taken off NEVER - fails. */
+  for (const p of ['/api/cars/file', '/api/cars/handovers']) { const a = await get4(p); const b = await get4(p); check(`${p} is read again after every save`, b.body.n === a.body.n + 1 && b.cache !== 'hit', JSON.stringify([a, b])); }
+  s4.close();
 }
 
 const app2 = express();

@@ -120,6 +120,14 @@ const startsAny = (r, list) => list.some((p) => r.startsWith(p));
 /* Individual lists, exempted by exact path with the reason. A prefix rule is
    too blunt for these: the rest of the same endpoint is still checked. */
 const EXEMPT_LIST = new Set([
+  /* A car's own papers: its registration, insurance and permit. They expire
+     whoever drives it. The row does carry the last driver (last_driver,
+     last_driver_ext_id), which this fixture leaves empty for these cars. */
+  '/api/cars/papers.cars',
+  /* Plates that took bookings and are no car of ours: Profit per car lists
+     them so its rows come to the fleet's Net Revenue. Each is a number of
+     bookings on a plate, and nobody has said whose car it is. */
+  '/api/cars/profit.other_plates',
   /* The shape of the day, grouped by event type: one row is "38 harsh brakes
      across 4 vehicles", which has no single driver by construction. The
      actionable version is alertsByVehicle beside it, which does name one, and
@@ -143,6 +151,12 @@ const EXEMPT_LIST = new Set([
      that has never been held by anyone. That is the row's whole content, and
      there is no honest driver to name in it. */
   '/api/playbook.actions[].detail',
+  /* The split of the fleet's Net Revenue (api/net_split.js): money placed on a
+     car or on a person, and nothing else. A page joins it by plate or by
+     person onto a list that already names both (the vehicle directory, the
+     economics ledgers); a second driver column here would be a
+     second answer to who had the car. */
+  '/api/money/split/cars.rows', '/api/money/split/drivers.rows',
 ]);
 
 const plateNoDriver = [], driverNoVehicle = [], nameNoId = [], broke = [];
@@ -178,7 +192,7 @@ for (const route of declaredRoutes()) {
         if (namesDriver && !namesVehicle
             && !startsAny(route, SUBJECT_IS_THE_VEHICLE)
             && !startsAny(route, SUBJECT_IS_THE_DRIVER)
-            && !startsAny(route, NOT_ABOUT_ONE_ASSET))
+            && !startsAny(route, NOT_ABOUT_ONE_ASSET) && !EXEMPT_LIST.has(where))
           driverNoVehicle.push(`${where}  [${[...keys].slice(0, 10).join(',')}]`);
         /* A name with no id beside it cannot be linked, whatever the render
            layer wants to do. driver_refs carries both, so it counts. */

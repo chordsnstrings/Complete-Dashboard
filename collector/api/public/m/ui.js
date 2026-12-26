@@ -166,8 +166,11 @@ export const lede = (host, { claim, sub, tone, name, photo }) => {
   return d;
 };
 
-export const stat = ({ label, value, sub, tone, href, long, na }) => {
+export const stat = ({ label, value, sub, tone, href, long, na, key }) => {
   const s = el(href ? 'a' : 'div', `m-stat${tone ? ` ${tone}` : ''}`);
+  /* Which figure this is, where two tiles of one screen carry one name
+     (today's Bookings and the month's): the tests read it. */
+  if (key) s.dataset.key = key;
   if (href) s.href = href;
   s.append(el('span', 'l', esc(label)));
   /* THE REASON IN THE VALUE SLOT, under the redesign (SPEC §5, the desktop's
@@ -242,7 +245,7 @@ export const atGlance = (host, list, { note = null, three = false } = {}) => {
 
 /* A row is an identity, a figure, and one line of why. `to` makes it a link,
    which is what a drill-down is here — an address, not a modal. */
-export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
+export const row = ({ title, sub, value, note, to, tone, name, photo, wrap }) => {
   /* A link gets a chevron in a slot of its own. Putting one in the figure
      column made it share the right edge with a tabular number, and the two
      took turns being clipped. */
@@ -261,6 +264,9 @@ export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
      line instead (the .wrapsub rule the comparison rows already use); a
      short figure keeps the one-line row it had. */
   if (sub && String(value ?? '').length > 11) r.classList.add('wrapsub');
+  /* `wrap`: a row whose words are a sentence, not a name. Cut by the ellipsis
+     they lost their end ("needs AED 4,120.00 to stay on tod…"). */
+  if (wrap) r.classList.add('wrapsub', 'wrapall');
   const k = el('div', 'k');
   k.append(el('b', null, esc(title)));
   if (sub) k.append(el('span', null, esc(sub)));
@@ -273,7 +279,6 @@ export const row = ({ title, sub, value, note, to, tone, name, photo }) => {
        solid green for good), carried as a class m/arkiv-m.css draws \u2014 an
        inline colour would outrank the sheet and paint the digits. */
     if (tone) r.classList.add(`t-${tone}`);
-    else if (tone) b.style.color = `var(--${tone})`;
     v.append(b);
   }
   if (note) v.append(el('span', null, esc(note)));
@@ -415,3 +420,7 @@ export const rowMark = (rowEl, name) => {
   if (rowEl && k) rowEl.dataset.ch = k;
   return rowEl;
 };
+
+/* A day in the product's own words over the browser's picker: ../ui.js, since
+   #compare asks for two days with it too. */
+export { dayField } from '../ui.js';

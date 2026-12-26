@@ -73,8 +73,21 @@ const SAYS_SO = /^(total|totals|people|shown|truncated|population|history|fleet_
    deliberately, and each says so here rather than being silently tolerated by a
    looser rule that would let a real truncation through with it. */
 const NOT_A_TRUNCATION = new Set([
+  /* The columns the car sheet can hold (api/car_sheet SHEET_FIELDS), a list in
+     the source beside some other query's LIMIT 24. Guarded below. */
+  '/api/cars/form.columns',
+  /* Every line of a set of pay rules, written out in src/pay/rules.js
+     ruleLines(). No query is behind it. Guarded below. */
+  '/api/pay/rules.versions[].lines',
+  /* The month being read and the eleven before it, made by generate_series
+     and cut by nothing. Guarded below. */
+  '/api/salik.months',
   // The twelve days either side of the one being viewed. A window, not a page.
   '/api/day.versus_neighbours.series',
+  /* The twelve months the month picker of the Salik page offers: made by
+     generate_series in api/salik_routes.js, this month and the eleven before
+     it, whatever the tables hold. Guarded below. */
+  '/api/salik.months',
   /* The twelve months AHEAD, hand-written in src/dubai_tourism.js as a Map
      literal — 2026-10 through 2027-09. Nothing queried it and nothing cut it
      off; twelve is the span the calendar covers, and it collides with this
@@ -86,6 +99,24 @@ const NOT_A_TRUNCATION = new Set([
      truncation would be silently tolerated by the entry that was added when
      it was not one. */
   '/api/forecast.calendar.months',
+  /* One row an hour of the day that had a booking, so never more than 24. The
+     fixture has bookings in fourteen of them, and data_retention_routes.js
+     gained an unrelated LIMIT 14 (failing before 67dd746 too, 2026-12-25).
+     Held by a guard below: the route must keep having no LIMIT. */
+  '/api/trips/hourly',
+  /* The rules of the unauthorized-trip cases (api/public/unbooked_model.js
+     RULES): a frozen list in the source, fourteen today, beside some other
+     query's LIMIT 14. Guarded below: the route must return every rule. */
+  '/api/unbooked/setup.rules',
+  /* The last twelve weeks of the driving-alert rate: a span the caller names
+     (?weeks=), beside some other query's LIMIT 12. Guarded below: it returns
+     the number of weeks asked for (2026-12-25). */
+  '/api/alerts/weekly.weeks',
+  /* The rules of one version of driver pay, put in words by ruleLines()
+     (src/pay/rules.js): a list written in the source, fifteen since what leave
+     pays and what an unpaid day takes off joined it, beside some other query's
+     LIMIT 15. Guarded below: the route returns every line (2026-12-27). */
+  '/api/pay/rules.versions[].lines',
 ]);
 
 const silent = [];
@@ -122,6 +153,11 @@ for (const route of declaredRoutes()) {
    with a LIMIT, this fails and the exemption is reconsidered rather than
    quietly covering a real truncation. */
 {
+  const sal = readFileSync('api/salik_routes.js', 'utf8');
+  check('the months of the Salik page are a fixed span the route makes, not rows it cut',
+    /months: \(await q\(`SELECT to_char\(x, 'YYYY-MM-DD'\) AS m FROM generate_series\(/.test(sal));
+}
+{
   const tour = readFileSync('src/dubai_tourism.js', 'utf8');
   check('the tourism calendar is still a hand-written span, not a query',
     /export const CALENDAR = new Map\(Object\.entries\(\{/.test(tour)
@@ -136,6 +172,32 @@ for (const route of declaredRoutes()) {
   const n = (body?.calendar?.months || []).length;
   check('and the route returns every month the source declares, not a page of them',
     n === CALENDAR.size, `route returned ${n} of ${CALENDAR.size}`);
+}
+
+{
+  const { ruleLines } = await import('../src/pay/rules.js');
+  const { body } = await get('/api/pay/rules');
+  check('every line of a set of pay rules is returned, not a page of them', body.versions.length > 0 && body.versions.every((v) => v.lines.length === ruleLines(v.rules).length), body.versions.map((v) => v.lines.length));
+}
+{
+  const src = readFileSync('api/server.js', 'utf8');
+  const at = src.indexOf("app.get('/api/trips/hourly'"), route = src.slice(at, src.indexOf("\napp.get('", at + 10));
+  const { body } = await get(`/api/trips/hourly?${WIN}`);
+  check('the hours of the day are a span and not a page: no LIMIT, and never more than 24', at > 0 && !/\bLIMIT\b/.test(route) && body.length <= 24, `${body.length}`);
+  const nine = (await get('/api/alerts/weekly?weeks=9')).body, twenty = (await get('/api/alerts/weekly?weeks=20')).body;
+  check('the weeks of the driving-alert rate are the number asked for, not a page of them', nine.weeks?.length === 9 && twenty.weeks?.length === 20, `${nine.weeks?.length}, ${twenty.weeks?.length}`);
+  const { RULES } = await import('../api/public/unbooked_model.js');
+  const { body: setup } = await get('/api/unbooked/setup');
+  const { SHEET_FIELDS } = await import('../src/car_sheet.js');
+  const { body: form } = await get('/api/cars/form');
+  check('every column of the car sheet is returned, not a page of them', (form?.columns || []).length === SHEET_FIELDS.length && form.columns.every((c, i) => c.key === SHEET_FIELDS[i].key), `${form?.columns?.length} of ${SHEET_FIELDS.length}`);
+  const { body: salik } = await get('/api/salik'); const ms = (salik?.months || []).map((m) => m.month);
+  check('the months of the Salik page run back one by one, a year of them', ms.length === 12 && ms.every((m, i) => !i || new Date(`${m}T12:00:00Z`).getUTCMonth() === (new Date(`${ms[i - 1]}T12:00:00Z`).getUTCMonth() + 11) % 12), ms.join(' '));
+  check('the rules of the unauthorized-trip cases are all returned, not a page of them',
+    Object.isFrozen(RULES) && (setup?.rules || []).length === RULES.length, `${setup?.rules?.length} of ${RULES.length}`);
+  const { ruleLines } = await import('../src/pay/rules.js'); const { versions = [] } = (await get('/api/pay/rules')).body || {};
+  check('every line of a version of the pay rules is returned, not a page of them',
+    versions.length > 0 && versions.every((v) => v.lines.length === ruleLines(v.rules).length), versions.map((v) => `${v.lines.length} of ${ruleLines(v.rules).length}`).join());
 }
 
 check('no list comes back at its cap without saying how many there really are',

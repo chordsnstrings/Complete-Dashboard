@@ -16,8 +16,9 @@ import { peopleCount, personKey, custodyNames } from './custody_sql.js';
 import { CABMAN_MOVE_DAYS, PARKED_SPOTS_SQL, TRACKER_SOURCES_SQL, QUIET_SQL, TRACKER_STATE_SQL, REAL_FIX } from './telemetry_sql.js';
 import { placeAt, placeAtArea } from './place_sql.js';
 import { fleetRoster, excludedPlates, setAsidePlates } from './fleet_roster.js';
+import { leftPlates } from '../src/car_file.js';
 import { winDays, dubaiSpanSql } from './window.js';
-import { attributedEarnings, unattributedEarnings } from './attribution_sql.js';
+import { attributedEarnings } from './attribution_sql.js';
 import { fleetIncome, COMPLETED_SQL, unfiledUberDaysSql,
   uberFeesOnDaysSql, feeFields } from './income_sql.js';
 import { occCountsOnce, occSourceLabel, OCC_DEDUPE_RULE } from './occupancy_sql.js';
@@ -27,6 +28,7 @@ import { whereaboutsBody, dayStartMs, LOOK_AROUND_H, localStamp } from './wherea
 import { parseOvernightQuery, nightWindow, carNights, overnightNight, overnightBody,
   POPULATION_DAYS } from './overnight.js';
 import { dubaiIso } from '../src/util.js';
+import { personNames, PERSON_SPINE } from './person_names.js';
 /* The alerts-per-distance rule, shared with the fleet headline, both economics
    ledgers and the driver page. See api/alert_coverage_sql.js. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount,
@@ -295,9 +297,10 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
           and who therefore have no driving measurement at all — sat at the top
           of the page as the two cleanest cars in the fleet. */
        al AS (
-         SELECT plate, ${drivingCount()} alerts, ${deviceCount()} device_alerts
-         FROM alert
+         SELECT plate, ${drivingCount('alert_type', 'n')} alerts, ${deviceCount('alert_type', 'n')} device_alerts
+         FROM (SELECT plate, alert_type, count(*) AS n FROM alert
          WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+         GROUP BY 1, 2) a
          GROUP BY plate
        ),
        /* What each car was PAID, not only what its riders were charged.
@@ -410,7 +413,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
               -- quiet by the tracker's own rhythm: 30 min FMS, 120 CABMAN (V6)
               coalesce(tel.quiet, false) stale,
               round(extract(epoch FROM now() - tel.last_fix) / 60)::int fix_age_min,
-              doc.soonest_expiry, (doc.soonest_expiry::date - now()::date) doc_days_left,
+              doc.soonest_expiry, ((doc.soonest_expiry AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) doc_days_left,
               coalesce(doc.doc_expired_undated, false) doc_expired_undated,
               coalesce(al.alerts,0) alerts,
               /* Carried out of the CTE, not just computed in it. Without this
@@ -483,6 +486,10 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
           AND plate IS NOT NULL AND plate <> ''
         GROUP BY plate`, [from, to, cov.days]);
     const alertKm = new Map(km.map((r) => [r.plate, r.alert_km == null ? null : Number(r.alert_km)]));
+    /* The last driver under the name the Drivers page gives them
+       (api/person_names.js): this column is a link to that page. */
+    const names = await personNames(q);
+    for (const r of rows) r.current_driver = names.ofAccount(r.current_driver_id) || r.current_driver;
 
     /* ── the two kinds of money, per channel, so neither is counted twice ──
        The Payout column was `pay.payout` above — sum(attributed) over EVERY
@@ -610,10 +617,15 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        manifest shapes and filters by '[]', and four other files read as one. */
     const roster = await fleetRoster(q);
     const setAside = await setAsidePlates(q, roster);
+    /* A CAR THAT LEFT US (Stage 10). By the end of these dates it was sold,
+       given back or written off: with no booking in them it is not a car that
+       stood still, and it is not on this list. With one it worked for us, and
+       its row stays, whatever happened to it later. They are all on Cars sold. */
+    const left = await leftPlates(q, to);
     /* The list, and whether it is all of it. An array was the shape before,
        and a caller that reads `.rows` gets the same array with the one fact it
        could not otherwise have. */
-    res.json(rows.map((row) => {
+    res.json(rows.filter((r) => !left.has(r.plate) || Number(r.trips) > 0).map((row) => {
       /* The nested channel rows are the working, not the answer. Dropped here
          rather than shipped: 500 plates carrying every channel's coverage
          fields is a page of JSON nobody reads, and the two figures they decide
@@ -655,8 +667,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
         /* Uber's own fee taken off `revenue` (negative): an Uber channel
            counted on its fares is worth them less that fee on the days Uber
            filed no statement for (FIX-STATUS UNS). Null where none was taken,
-           so the page can say which fares are still a rider's charge
-           (ui.js carFaresNetOfUberFee). */
+           so a reader can tell which fares are still a rider's charge. */
         fares_uber_fee: chosenFare.find((c) => c.platform === 'uber')?.uber_fees ?? null,
         payout_platforms: chosenPay.map((c) => c.platform).sort(),
         alert_km: ak,
@@ -738,9 +749,15 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        only a gap where the PERSON changes is counted, so two consecutive
        stints of the same driver never produce one. */
     const GAPS = `
-      WITH stint AS (
+      WITH ${PERSON_SPINE},
+      stint AS (
         SELECT plate,
-               coalesce(nullif(person_key, ''), driver_ext_id) AS person,
+               /* One person by the spine first (PERSON_SPINE): a driver who
+                  took a job on his Uber account and the next on his Bolt one
+                  was a change of driver here while the register had not joined
+                  the two, and the hours between his own jobs were the car's
+                  hours between drivers. */
+               coalesce(spine.person, nullif(person_key, ''), driver_ext_id) AS person,
                max(driver_name) AS driver_name,
                /* The provider id, kept beside the folded key: the fold is what
                   decides two records are one human, and the id is what a link
@@ -749,7 +766,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
                min(driver_ext_id) AS person_id,
                min(first_trip_at) AS s,
                max(coalesce(last_end_at, last_trip_at)) AS e
-          FROM vehicle_driver_day
+          FROM vehicle_driver_day LEFT JOIN spine ON spine.external_id = driver_ext_id
          WHERE day BETWEEN $1::date AND $2::date
            AND first_trip_at IS NOT NULL
            AND ($3::text IS NULL OR platform = $3)
@@ -859,6 +876,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
     const handovers = num(t.handovers) || 0;
     const quick = num(t.quick_h);
     const total = num(t.handover_h) || 0;
+    const names = await personNames(q);
+    const called = (name, id) => names.ofAccount(id) || name;
     res.json({
       window: [from, to],
       max_gap_h: HANDOVER_MAX_H,
@@ -888,12 +907,12 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
         idle_h: num(r.idle_h),
         median_h: num(r.median_h),
         worst_h: num(r.worst_h),
-        worst_from: r.worst_from, worst_to: r.worst_to, worst_at: r.worst_at,
+        worst_from: called(r.worst_from, r.worst_from_id), worst_to: called(r.worst_to, r.worst_to_id), worst_at: r.worst_at,
         /* Both people on the worst gap, in the shape every other list in this
            API uses for a custodian — {name, id} pairs, so the reader can open
            whichever of the two they need to talk to. */
-        driver_refs: [{ name: r.worst_from, id: r.worst_from_id },
-                      { name: r.worst_to, id: r.worst_to_id }].filter((d) => d.name),
+        driver_refs: [{ name: called(r.worst_from, r.worst_from_id), id: r.worst_from_id },
+                      { name: called(r.worst_to, r.worst_to_id), id: r.worst_to_id }].filter((d) => d.name),
       })),
       /* Which cars, longest out first, so the sentence can name them. */
       still_out: open.slice(0, 50).map((r) => ({
@@ -985,7 +1004,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
       `SELECT max(requested_at) AS last_booking_ever FROM trip WHERE plate = $1 AND platform <> 'fms'`, [plate]);
     const documents = await q(
       `SELECT platform, doc_type, status, expires_at,
-              (expires_at::date - now()::date) days_left
+              ((expires_at AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) days_left
        FROM vehicle_document WHERE plate = $1 ORDER BY expires_at ASC NULLS LAST`, [plate]);
     const [current] = await q(
       `SELECT driver_name, driver_ext_id, as_of FROM vehicle_current_driver WHERE plate = $1`, [plate]);
@@ -1108,6 +1127,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
       `WITH seen AS (
          SELECT DISTINCT (captured_at AT TIME ZONE 'Asia/Dubai')::date AS day
          FROM telemetry_snapshot WHERE plate = $3 AND ${TS('captured_at')}),
+       /* TODAY IS NOT AN IDLE DAY YET (2026-12-26). At 01:11 the page already
+          listed the day as seen with no booking: it is counted once it ends. */
        /* A day the tracker twinned a booking is not a day the car earned
           nothing. This read raw "trip", so an FMS twin counted as earning and
           the tile disagreed with the caption printed directly beneath it:
@@ -1116,7 +1137,8 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        earned AS (
          SELECT DISTINCT (requested_at AT TIME ZONE 'Asia/Dubai')::date AS day
          FROM trip_norm WHERE ${TW} AND is_booking)
-       SELECT count(*)::int idle_days FROM seen WHERE day NOT IN (SELECT day FROM earned)`, p);
+       SELECT count(*)::int idle_days FROM seen
+        WHERE day NOT IN (SELECT day FROM earned) AND day < (now() AT TIME ZONE 'Asia/Dubai')::date`, p);
     /* The money this asset actually made. `revenue` above is the sum of the
        FARES on its trips, and on this fleet that is ten hotel bookings out of
        266 — the other 256 are Uber, which prices nothing at trip level and

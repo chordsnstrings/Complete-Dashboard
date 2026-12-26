@@ -3670,4 +3670,50 @@ drawn in 2.6 s on the second.
 #corporate/guests "Purpose", a driver's Territory "Nights", #reconcile "Of which cash"); 14 pages at 1500 px where a
 panel takes more than 4.5 s on a cold look. The six 404s are made-up ids the route list asks for.
 
-The phone screens (`UI=phone`, 390 px) were still being walked when this was written.
+The phone screens (`UI=phone`, 390 px, 145 pages) finished at 10:17 UTC with none broken. Seven car pages colour the target line without an arrow or a word. Two pages read as "blank" only because Fleet activity takes about 6 seconds to fill in on the live server (about 3 with PR 104). Three 404s were the audit's own made-up addresses. A driver's "Nights" table on Territory is mostly empty for a driver who parks in few places.
+
+## Production sweep after PR 104 — 2026-12-25
+
+Read-only, through `bin/prod-mirror.mjs`, 10:27 to 11:37 UTC, on `baff321`. Production was watched and did not restart.
+
+| Pass | Result |
+|---|---|
+| Links, 145 routes | nothing broken |
+| Figures against the API, 145 routes at 1440 px and at 412 px | **no finding at either width** |
+| Live invariants (`live-audit`) | 46 hold, 7 do not: the same 6 as before Stage 1, and one new (below) |
+| Endpoints (`page-audit`), 7 and 30 days, 616 calls | no failure of the product: the 46 listed take only a POST, or need an id or a sign-in |
+| Every page drawn: light at 1500 / 820 / 412 px, dark at 1500 / 412 px, the phone shell at 390 px | 870 renders. 21 findings of the last sweep are gone, 9 are new, 2 of those 9 are real |
+
+**Found and fixed (in PR 105, not deployed yet).**
+
+| Where | What was wrong |
+|---|---|
+| `driver_online_hour` | its full pass was cancelled at 120 s after the deploy, as on 2026-12-18; it has the 600 s of the other full passes now |
+| Garage costs and Who is responsible, phone | the month lists and the search drew in the browser's own grey: the rule that gives every field one look named `#view`, and the phone draws inside `#m`. The phone's search and note boxes were 15.2 px too, and an iPhone zooms in on anything under 16 |
+| Off the road, Tesla health | FIX-STATUS TES: 135 questions, 48 of them the driver's own to fix; one line printed blank |
+
+**New, and right:** three garage visits answer 404 because the route list asks for made-up numbers. A driver's Record by
+month, a car's Trips and the map's replay took over 4.5 s once each on a cold look.
+
+**Left, for the stage that rebuilds the page:** the list of the sweep before this one, less what PR 104 fixed.
+
+## Stages 2, 3, 4 and the side stage — 2026-12-25
+
+The audit's list was worked issue by issue in the copies, and each report was checked by somebody who had not written it.
+
+| Stage | Issues in the plan | Closed or changed | Left, with the reason |
+|---|---|---|---|
+| 2 | 104, and the shared ones that touch it | all but the phone | the phone (Stage 6), the car page (Stage 7) |
+| 3 | 192 | all but the parts in FIX-STATUS "Not done" | Salik on a real file, who paid a charge, the date a statement arrived |
+| 4 | 42 | all but known places | nobody has given the pins of the yards and staff housing |
+| Side | 268 | all but the parts named below | sign-in before an upload or an answer (security, postponed); an expected start time (no rota is held); a holiday list; offers from Uber and the hotels |
+
+**The whole joined product, 2026-12-25, on the practice server:** 157 routes drawn at 1500 and 390 px in light and in dark
+(628 drawings) and every figure compared with the answer it came from at 1440 and 412 px. Nothing real was found. What the
+tools listed, and why it stands: the driver photos of the made-up data cannot load here (87 of the "errors"); a heat map's
+see-through shade is read as a colour of its own (joiners, below target); online hours has twenty rows because twenty hours
+of the day had passed; Today's Top drivers is a month beside `/api/day`'s one day.
+
+Looked at in the browser on the practice server at 1500, 820 and 390 px, light and dark. **Not looked at on production:**
+the pages read answers the live server does not give yet. After the deploy: every row of FIX-STATUS AUTO-AB's table of
+moved figures, then the whole sweep.

@@ -30,7 +30,7 @@
    clock, so a figure on screen can be compared with the answer it came from. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PUB, launch, phonePage, loadFixture } from './phone_harness.mjs';
+import { PUB, launch, phonePage, loadFixture, CLAIMS } from './phone_harness.mjs';
 
 let pass = 0, fail = 0;
 const j = JSON.stringify;
@@ -74,9 +74,15 @@ console.log('\n1 · the sheet: scoped, hex-free, on the scale, and loaded for th
   const selectors = [];
   const body = mk.replace(/@media[^{]*\{/g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
   for (const m of body.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
-    for (const s of m[1].split(',').map((x) => x.trim()).filter(Boolean)) selectors.push(s);
+    /* At the commas between selectors, not the ones inside :is(…). */
+    let depth = 0, one = '';
+    for (const ch of `${m[1]},`) {
+      if (ch === '(') depth++; else if (ch === ')') depth--;
+      if (ch === ',' && !depth) { if (one.trim()) selectors.push(one.trim()); one = ''; } else one += ch;
+    }
   }
-  const unscoped = selectors.filter((s) => !s.startsWith(PREFIX));
+  /* :where(…) is the same scope at no weight, as in arkiv_skin.test.mjs. */
+  const unscoped = selectors.filter((s) => !s.startsWith(PREFIX) && !s.startsWith(`:where(${PREFIX}) `));
   check(`every selector is scoped to ${PREFIX} (${selectors.length})`, selectors.length > 0 && unscoped.length === 0,
     unscoped.slice(0, 6).join(' | '));
   check('no @import', !/@import/i.test(mk));
@@ -222,7 +228,7 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
   check('…and it leads to Today, keeping the window in the address', /^#today\?/.test(s.wordHref || ''), s.wordHref);
   check('the ⋮ is gone: the control bar replaces it', !s.dots);
   check('the control bar names the window, the channel and the fleet',
-    s.ctl.join(' | ') === 'This month | All channels | Both fleets', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'Today, then this month | All platforms | Both fleets', s.ctl.join(' | '));
   check('…and is a target a thumb can hit', s.ctlBox && s.ctlBox.h >= 44, JSON.stringify(s.ctlBox));
   check('the deck ends with the footer', s.last);
   check('…which prints the house principle verbatim', s.principle === PRINCIPLE, s.principle);
@@ -237,32 +243,37 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
   await p.open('driver/drv-0');
   s = await shell();
   check('deeper, the back arrow comes back and the wordmark steps aside', s.back && !s.word);
-  check('…and a person’s screen says the channel and fleet are not applied',
-    s.ctl.join(' | ') === 'This month | Channel and fleet not applied', s.ctl.join(' | '));
+  check('…and a person’s screen says the platform and fleet are not applied',
+    s.ctl.join(' | ') === 'This month | Platform and fleet not applied', s.ctl.join(' | '));
   check('…with the desktop’s own reason first in the deck',
     s.first === 'ak-applies' && s.firstText === appliesSentence('driver'), `${s.first}: ${s.firstText}`);
 
   await p.open('live');
   s = await shell();
   check('#live: no window, and the channel and fleet not applied',
-    s.ctl.join(' | ') === 'No window applies here | Channel and fleet not applied', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The dates do not change this page | Platform and fleet not applied', s.ctl.join(' | '));
   check('…and the sentence says why, in the desktop’s words',
     s.firstText === appliesSentence('live'), s.firstText);
   await p.open('payouts');
   s = await shell();
   check('#payouts: no window, but the channel chips still govern it',
-    s.ctl.join(' | ') === 'No window applies here | All channels | Both fleets', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'This page has its own dates | All platforms | Both fleets', s.ctl.join(' | '));
   check('…and it says the window does not apply, and why', s.firstText === appliesSentence('payouts'), s.firstText);
   await p.open('more');
   s = await shell();
   check('More reads no window and no channel, and the bar says so rather than naming one',
-    s.ctl.join(' | ') === 'No window applies here | Channel and fleet not applied', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'The dates do not change this page | Platform and fleet not applied', s.ctl.join(' | '));
   check('…and still closes on the principle, with no basis line (it describes no feed)',
     s.principle === PRINCIPLE && !s.basis);
 
   /* The sheet: opened from the bar, the same three groups, every choice a
      44px target, and a choice made there shows in the bar. */
-  await p.open('live');
+  /* On a screen the sheet can still change (the settlements answer to the
+     channel and the fleet). Where none of the three applies the bar is not
+     drawn at all since 2026-12-25: a bar that said only what it could not do
+     stood above the list of drivers to collect from. */
+  check('on a screen none of the three applies to there is no bar', await p.page.evaluate(() => document.querySelector('.ak-ctl').hidden));
+  await p.open('payouts');
   await p.page.click('.ak-ctl');
   await p.settle();
   await p.page.waitForTimeout(350);
@@ -279,9 +290,9 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
       radius: sheet ? getComputedStyle(sheet).borderTopLeftRadius : null,
     };
   });
-  check('the bar opens the window sheet', sh.open && sh.head === 'Window, channel and fleet', JSON.stringify(sh.head));
-  check('…which says first which of its choices this screen ignores', sh.applies === appliesSentence('live'), sh.applies);
-  check('…with the same three groups', sh.groups.join(' | ') === 'Window | Channel | Fleet', sh.groups.join(' | '));
+  check('the bar opens the window sheet', sh.open && sh.head === 'Dates, platform and fleet', JSON.stringify(sh.head));
+  check('…which says first which of its choices this screen ignores', sh.applies === appliesSentence('payouts'), sh.applies);
+  check('…with the same three groups', sh.groups.join(' | ') === 'Dates | Platform | Fleet', sh.groups.join(' | '));
   check('…squared off', sh.radius === '0px', sh.radius);
   check('…and every choice in it at least 44px tall', !sh.small.length, sh.small.slice(0, 6).join(' · '));
   await p.page.click('.m-sheet .m-opt:has-text("Uber")');
@@ -289,12 +300,12 @@ console.log('\n2 · the shell: wordmark or back, the control bar, the sheet, the
   await p.open('today?platform=uber');
   s = await shell();
   check('a channel chosen is named in the bar on a screen it governs',
-    s.ctl.join(' | ') === 'This month | Uber | Both fleets', s.ctl.join(' | '));
+    s.ctl.join(' | ') === 'Today, then this month | Uber | Both fleets', s.ctl.join(' | '));
   await p.close();
 
   /* 360px, and dark. */
   const narrow = await phonePage(browser, { skin: 'arkiv', fixture, width: 360, height: 780 });
-  await narrow.open('live');
+  await narrow.open('payouts');
   const n = await narrow.page.evaluate(() => ({
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     lines: (() => { const parts = [...document.querySelectorAll('.ak-ctl .ak-ctl-p')];
@@ -501,83 +512,63 @@ const KP = ans('/api/kpis?period=month&grain=auto');
 
 console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what it does not know');
 {
-  const { UBER_FARE_WHY, timeStr } = await import('../api/public/ui.js');
+  const { UBER_FARE_WHY } = await import('../api/public/ui.js');
   /* The Classic screen was removed (2026-12-25). Latest booking used to be
      held against the minute the old phone's caption printed from the same
      answer; it is held against the answer itself now — /api/day's
      headline.last_at, through the product's own clock formatter. */
   const dayKey = Object.keys(fixture.answers).find((k) => k.startsWith('/api/day?'));
   const lastAt = dayKey ? ans(dayKey)?.headline?.last_at : null;
+  /* ORDER SINCE 2026-12-25 (Stage 6): the day's own answer first (what today
+     has against its target, and the pace), then the jobs done on the move, then
+     the hour, then the unauthorized trips to answer, and only after them the
+     window's figures. The livebar and the two six-row hourly tables stood
+     between the reader and that answer; every hour is at #target/hours. */
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('today');
   const t = await p.page.evaluate(() => {
     const deck = document.querySelector('.m-deck');
-    const kids = [...deck.children];
-    const at = (pred) => kids.findIndex(pred);
-    const live = deck.querySelector('.m-card.ak-live');
-    const tile = (grid, label) => [...grid.querySelectorAll('.m-stat')].find((s) => s.querySelector('.l').textContent === label);
-    const lt = live && tile(live, 'Latest booking');
-    const glance = deck.querySelector('.m-stats[data-band="glance"]');
-    const hero = glance?.querySelector('.m-stat.hero');
+    const all = [...deck.querySelectorAll('*')];
+    const at = (e) => (e ? all.indexOf(e) : -1);
+    const tile = (label) => [...deck.querySelectorAll('.m-stat')].find((s) => s.querySelector('.l').textContent === label);
     const band = deck.querySelector('.absence');
+    const day = deck.querySelector('.m-day'), glance = deck.querySelector('.m-stats[data-band="glance"]');
+    const h2 = (t2) => [...deck.querySelectorAll('h2')].find((h) => h.textContent === t2);
+    const n = (key) => deck.querySelector(`.m-stat[data-key="${key}"] .n`)?.textContent ?? null;
     return {
-      order: {
-        targets: kids.map((k, i) => (k.classList.contains('m-target') ? i : -1)).filter((i) => i >= 0),
-        live: at((k) => k === live), head: at((k) => k.classList.contains('sechd')),
-        lede: at((k) => k.classList.contains('m-lede')), tiles: at((k) => k === glance),
-        chart: at((k) => k.querySelector?.(':scope > h2')?.textContent === 'Bookings a day'),
-        who: at((k) => k.textContent === 'Who called it off'), band: at((k) => k === band),
-        foot: at((k) => k.classList.contains('pf-inline')), n: kids.length,
-        unx: at((k) => k.classList.contains('m-who')),
-      },
-      hours: [...deck.querySelectorAll('.m-hours')].map((c) => ({ title: c.querySelector('h2')?.textContent,
-        rows: c.querySelectorAll('.hp-near tbody tr').length, chart: !!c.querySelector('svg.hc'),
-        cells: c.querySelectorAll('.tg-cell').length })),
+      order: [at(day), at(deck.querySelector('.m-jobs')), at(deck.querySelector('.m-hour')), at(deck.querySelector('.m-then')),
+        at(deck.querySelector('.m-stat[data-key="w-bookings"]')), at(h2('Bookings a day')), at([...deck.querySelectorAll('.m-sec')].find((k) => k.textContent === 'Who called it off')), at(band)],
+      last: deck.lastElementChild.classList.contains('pf-inline'),
+      day: day?.textContent.replace(/\s+/g, ' ') || '',
+      jobs: [...deck.querySelectorAll('.m-jobs a')].map((a) => ({ text: a.textContent, href: a.getAttribute('href'), h: a.getBoundingClientRect().height })),
+      hour: deck.querySelector('.m-hour')?.textContent.replace(/\s+/g, ' ') || '',
       whoCard: (() => { const c = deck.querySelector('.m-who'); return c ? { text: c.textContent,
-        drivers: [...c.querySelectorAll('a.m-row')].filter((a) => /#driver\//.test(a.getAttribute('href'))).length,
-        cars: [...c.querySelectorAll('a.m-row')].filter((a) => /#vehicle\//.test(a.getAttribute('href'))).length } : null; })(),
-      liveIdx: live ? getComputedStyle(live.querySelector('h2'), '::before').content : null,
-      liveCap: live?.querySelector('.m-cap')?.textContent,
-      latest: lt ? lt.querySelector('.n').textContent : null,
-      tripDeco: live ? getComputedStyle(tile(live, 'Gross revenue').querySelector('.n')).textDecorationThickness : null,
-      head: deck.querySelector('.sechd')?.innerText.replace(/\s+/g, ' '),
-      hero: hero ? { label: hero.querySelector('.l').textContent, value: hero.querySelector('.n').textContent,
-        hl: !!hero.querySelector('.n .hl') } : null,
+        drivers: [...c.querySelectorAll('a')].filter((a) => /#driver\//.test(a.getAttribute('href'))).length,
+        cars: [...c.querySelectorAll('a')].filter((a) => /#vehicle\//.test(a.getAttribute('href'))).length } : null; })(),
+      head: [...deck.querySelectorAll('.sechd')].map((x) => x.innerText.replace(/\s+/g, ' ')).find((x) => /At a glance/i.test(x)),
+      bookings: n('w-bookings'), gross: n('w-gross'), net: n('w-net'), glance: !!glance,
       cells: band ? [...band.querySelectorAll('.absb-cell')].map((c) => ({ label: c.querySelector('.absb-lab').textContent,
         fig: c.querySelector('.absb-fig').textContent, why: c.querySelector('.absb-why')?.textContent })) : [],
       bandHead: band?.querySelector('.sechd-name')?.textContent,
       hls: document.querySelectorAll('.hl').length,
     };
   });
-  const o = t.order;
-  /* The month's revenue target and the trips minimum come first on Today,
-     on every shell — the operator, 2026-10-02: "the first page will show how
-     much every day we need to earn and yesterday were we over or under", and
-     "a similar chart" for trips. Then, 2026-10-05, the desktop's first page —
-     today against its target and the hours around now — and who drove the
-     journeys no booking explains: "keep more information like unauthorized
-     trips and who did it in one single page". After them, the plan's order. */
-  check('the month\'s two targets, today against target and its two hourly cards, who drove, then the livebar, then 00, the chart, the sections',
-    JSON.stringify(o.targets) === '[0,1,2,3,4]' && o.unx === 5 && o.live === 6 && o.head > o.live && o.lede === o.head + 1 && o.tiles === o.lede + 1 && o.chart > o.tiles
-      && o.who > o.chart && o.band > o.who && o.foot === o.n - 1 && o.band === o.n - 2, JSON.stringify(o));
-  /* Reverted 2026-10-05, each restored and md5-checked: no hourly cards
-     255/2, no who card 255/2, names without the inference note 256/1. */
-  check('today against target: five cells; revenue and trips each with the day at 360px and the six hours around now',
-    j(t.hours.map((h) => [h.title, h.cells, h.rows, h.chart])) === j([['Today against target', 5, 0, false],
-      ['Revenue, hour by hour', 0, 6, true], ['Trips, hour by hour', 0, 6, true]]), j(t.hours));
-  check('who drove: the count and fares forgone, the people named most (each a link to the driver), the latest journeys (each to its car), and that every name is an inference',
-    t.whoCard && /journeys? · about AED [\d,.]+ of fares at the fleet’s rate/.test(t.whoCard.text) && /Named most · journeys each/.test(t.whoCard.text)
-      && t.whoCard.drivers >= 1 && t.whoCard.cars >= 1 && /Each name is an inference from who held or last drove the car, never a trip record\./.test(t.whoCard.text),
-    j(t.whoCard && { ...t.whoCard, text: t.whoCard.text.slice(0, 200) }));
-  check('the livebar is unnumbered (an ink dot, not 01)', t.liveIdx === '""', t.liveIdx);
-  check('…and says it does not follow the window or the channel in the bar above it',
-    /both fleets, every channel — not the window or the channel in the bar above$/.test(t.liveCap || ''), t.liveCap);
-  check('Latest booking is one of its figures, the minute /api/day answered',
-    !!lastAt && t.latest === timeStr(lastAt), `${t.latest} / ${lastAt}`);
-  check('…and Trip value carries the strip’s own emphasis, a 3px rule', t.tripDeco === '3px', t.tripDeco);
-  check('At a glance, over the window the control bar names', /^(00 )?At a glance This month$/i.test(t.head || ''), t.head);
-  check(`the hero is the window’s bookings, ${f0(KP.trips)} as /api/kpis answered, highlighted`,
-    t.hero && t.hero.label === 'Bookings' && t.hero.value === f0(KP.trips) && t.hero.hl, JSON.stringify(t.hero));
+  check('today against its target, the jobs, the hour, then the window: its bookings, the chart, who called it off, †, the footer',
+    t.order.every((x, i) => x > (i ? t.order[i - 1] : -1)) && t.last, JSON.stringify(t.order));
+  const TG = ans(Object.keys(fixture.answers).find((x) => x.startsWith('/api/target/hours?'))).revenue;
+  const { money: aed } = await import('../api/public/ui.js');
+  check('the day card says what today has, of what target, and until when it was read',
+    t.day.includes(aed(TG.done)) && t.day.includes(`of today\u2019s ${aed(TG.target)}`) && !!lastAt && /to \d\d:\d\d, both fleets/.test(t.day), t.day.slice(0, 200));
+  check('every job is a button of 44 px or more that opens a page of the menu',
+    t.jobs.length >= 5 && t.jobs.every((x) => x.h >= 44 && /^#[a-z-]+/.test(x.href)), JSON.stringify(t.jobs));
+  check('the hour card says what this hour needs, in money and in trips', /This hour, \d\d:00–\d\d:00/.test(t.hour) && /needs AED [\d,.]+ to stay on today\u2019s target, and \d+ trips?/.test(t.hour), t.hour.slice(0, 240));
+  check('the likely driver: the count and the estimated lost revenue, the latest journeys (each to its car), and that no name is proof',
+    t.whoCard && /est\. lost revenue AED [\d,.]+/.test(t.whoCard.text) && t.whoCard.cars >= 1 && /not proof of who drove/.test(t.whoCard.text),
+    JSON.stringify(t.whoCard && { ...t.whoCard, text: t.whoCard.text.slice(0, 300) }));
+  check('At a glance, over the window the control bar names', /At a glance This month$/i.test(t.head || ''), t.head);
+  const INC = ans('/api/finance/income-statement?period=month&grain=auto');
+  check(`the window's bookings, ${f0(KP.trips)} as /api/kpis answered`, t.bookings === f0(KP.trips), t.bookings);
+  check('…and its Gross and Net Revenue, the Income Statement\u2019s own', t.gross === aed(INC.gross_revenue) && t.net === aed(INC.net_revenue), `${t.gross} ${t.net}`);
   const unpriced = t.cells.find((c) => c.label === 'Bookings not yet priced');
   const noKm = t.cells.find((c) => c.label === 'Bookings carrying no distance');
   check('† names what the screen does not know', t.bandHead === '† What this screen does not know', t.bandHead);
@@ -591,8 +582,7 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
     JSON.stringify(noKm));
   check('…an unmapped outcome only when there is one (the answer has none)',
     KP.other_outcome ? !!t.cells.find((c) => c.label === 'Outcome not mapped') : !t.cells.find((c) => c.label === 'Outcome not mapped'));
-  check('two highlights on the screen — the hero and the figure that sizes the gap — within SPEC L4’s three',
-    t.hls === 2, String(t.hls));
+  check('no more than three highlights on the screen (SPEC L4)', t.hls >= 1 && t.hls <= 3, String(t.hls));
   /* The same reason as the desktop's overview, from the one constant both
      import. The rest of the phone's sentences are its own: the desktop's were
      shortened on 2026-12-25 and the phone keeps its wording until its stage. */
@@ -601,6 +591,25 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
   check('the phone’s reason for an unpriced booking is the desktop’s, from the one constant',
     /\$\{UBER_FARE_WHY\}, so the newest Uber bookings are priced only after it/.test(ovJs) && /\$\{UBER_FARE_WHY\}, so the newest Uber bookings are priced only after it/.test(scr));
   await p.close();
+  /* 06:00, and nothing booked yet: the target and no row of noughts. And no
+     answer at all is not "nothing booked". REVERSION: with the old one-line
+     test (no target AND nothing started) the first prints AED 0.00 of today's
+     target, and the second says no booking has landed. */
+  const dayText = async (fx) => { const q = await phonePage(browser, { skin: 'arkiv', fixture: fx }); await q.open('today');
+    const x = await q.page.evaluate(() => document.querySelector('.m-day').innerText.replace(/\s+/g, ' ')); await q.close(); return x; };
+  const hk = Object.keys(fixture.answers).find((x) => x.startsWith('/api/target/hours?'));
+  const put = (key, body) => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
+  const H0 = ans(hk), D0 = ans(dayKey);
+  const early = { ...fixture, answers: { ...fixture.answers,
+    [hk]: put(hk, { ...H0, revenue: { ...H0.revenue, done: 0 }, trips: { ...H0.trips, done: 0 } }),
+    [dayKey]: put(dayKey, { ...D0, headline: { ...D0.headline, trips: 0, bookings: 0, completed: 0, last_at: null } }) } };
+  const six = await dayText(early);
+  check('before the first booking the day says so, with its target, and no row of noughts',
+    /^No booking has landed yet today/.test(six) && six.includes(`Today’s target is ${aed(H0.revenue.target)} and ${f0(H0.trips.target)} trips.`) && !/AED 0\.00/.test(six), six.slice(0, 240));
+  const gone = { ...fixture, answers: { ...fixture.answers } };
+  delete gone.answers[hk]; delete gone.answers[dayKey];
+  const none = await dayText(gone);
+  check('and when nothing answered it says that, never that nothing was booked', /^Today could not be read just now/.test(none) && !/No booking/.test(none), none.slice(0, 200));
 }
 
 /* The deck's children as a list of names, for an order check: a section's
@@ -622,46 +631,39 @@ console.log('\n4.2 · Money: 00 at a glance, the day line, how fares settle, by 
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('money');
   const o = await outline(p.page);
-  const want = ['head:At a glance', 'statement', 'glance', 'card:Gross revenue a day', 'card:How fares settle',
-    'sec:By channel', 'm-rows', 'absence', 'foot'];
-  check('00 (statement, tiles) above the day line, then the sections, †, the footer',
-    JSON.stringify(o.filter((x) => want.includes(x))) === JSON.stringify(want), o.join(' → '));
+  /* The Income Statement's lines lead since 2026-12-25, then where the money
+     is: the screen led with a share of bookings "still to be collected" and
+     printed two totals with nothing between them. */
+  const want = ['head:At a glance', 'statement', 'card:From Gross Revenue to Net Revenue', 'card:Where the money is', 'sec:Per trip', 'tiles',
+    'card:Gross Revenue a day', 'card:How riders paid', 'sec:By platform', 'm-rows', 'absence', 'foot'];
+  check('the statement of the dates, its lines, where the money is, per trip, the day line, how riders paid, the platforms, †, the footer',
+    JSON.stringify(o) === JSON.stringify(want), o.join(' → '));
   const m = await p.page.evaluate(() => {
-    const hero = document.querySelector('.m-stats[data-band="glance"] .m-stat.hero');
     const chan = [...document.querySelectorAll('.m-deck > .m-rows')].pop();
     const band = document.querySelector('.absence');
     return {
-      hero: hero && { label: hero.querySelector('.l').textContent, value: hero.querySelector('.n').textContent,
-        hl: !!hero.querySelector('.hl') },
+      lede: document.querySelector('.m-lede').textContent,
       chans: [...chan.querySelectorAll('.m-row')].map((r) => ({ name: r.querySelector('.k b').textContent,
         sw: r.querySelector('.k b .sw')?.className || null, ink: getComputedStyle(r.querySelector('.k b')).color })),
       cells: [...(band?.querySelectorAll('.absb-cell') || [])].map((c) => ({ label: c.querySelector('.absb-lab').textContent,
         fig: c.querySelector('.absb-fig').textContent, why: c.querySelector('.absb-why')?.textContent })),
     };
   });
-  check(`the hero is Trip value, ${moneyOf(KP.revenue)} as /api/kpis answered, highlighted`,
-    m.hero && m.hero.label === 'Gross revenue' && m.hero.value === moneyOf(KP.revenue) && m.hero.hl, JSON.stringify(m.hero));
+  const IS = ans('/api/finance/income-statement?period=month&grain=auto');
+  check(`the lede is the Income Statement's own two totals: ${moneyOf(IS.gross_revenue)} and ${moneyOf(IS.net_revenue)}`,
+    m.lede.includes(`${moneyOf(IS.gross_revenue)} Gross Revenue`) && m.lede.includes(`${moneyOf(IS.net_revenue)} Net Revenue`), m.lede);
   const KEY = { Uber: 'uber', Bolt: 'bolt', Yango: 'yango', Hotel: 'hotel', 'FMS telematics': 'fms', Cabman: 'cabman' };
   check('each channel carries its own swatch beside its name, and the name stays ink',
     m.chans.length > 0 && m.chans.every((c) => c.sw === `sw ch-${KEY[c.name]}` && c.ink === 'rgb(10, 10, 11)'),
     JSON.stringify(m.chans));
-  const daily = ans('/api/trips/daily?period=month&grain=auto');
-  const pricedSum = (daily || []).reduce((a, d) => a + (Number(d.priced_trips) || 0), 0);
+  check('the tracker feed is not listed as a platform that sells trips', !m.chans.some((c) => /FMS/.test(c.name)), JSON.stringify(m.chans.map((c) => c.name)));
   const np = m.cells.find((c) => c.label === 'Bookings not yet priced');
-  check(`† the bookings Trip value is not over: ${f0(KP.trips - pricedSum)} (trips − the priced days’ sum this screen captions)`,
-    np?.fig === f0(KP.trips - pricedSum) && (np?.why || '').startsWith(`${f0(pricedSum)} of ${f0(KP.trips)} bookings carry a price`),
+  check(`† the bookings Gross Revenue is not over: ${f0(KP.trips - KP.priced_trips)} (/api/kpis trips − priced_trips)`,
+    np?.fig === f0(KP.trips - KP.priced_trips) && (np?.why || '').startsWith(`${f0(KP.priced_trips)} of ${f0(KP.trips)} bookings carry a price`),
     JSON.stringify(np));
-  const mi = m.cells.find((c) => c.label === 'Net earnings, day by day');
-  check('† Money in has no day-by-day series, said as "No series" with the desktop’s reason',
-    mi?.fig === 'No series' && (KP.accounted_statements
-      ? (mi.why || '').startsWith(`${moneyOf(KP.accounted_statements)} of the ${moneyOf(KP.accounted)} is payout statements`)
-      : /^Net earnings has no day-by-day series/.test(mi?.why || '')), JSON.stringify(mi));
-  /* REV1 (docs/REVAMP-PLAN.md): the desktop's Fleet activity moved to Net
-     Revenue from the Income Statement; the phone's Money screen still shows
-     the mixed-basis figure until it moves (decision RD6), so each keeps the
-     sentence true of its own tile — and the two must not be mixed up. */
-  check('…the phone keeps the sentence true of its own tile until it moves (RD6)',
-    read('m/screens.js').includes('files a week at a time, so Net earnings has no day-by-day figure.'));
+  /* "Net earnings, day by day" was a cell about the mixed-basis figure, which
+     is on no phone screen any more (REVAMP RD6, done 2026-12-25). */
+  check('…and nothing on the screen is called Net earnings', !(await p.page.evaluate(() => /Net earnings/i.test(document.body.innerText))));
   check('…and the desktop’s cell is Net Revenue’s, from the Income Statement',
     /label: `\$\{T\.NET_REVENUE\}, day by day`/.test(read('overview.js')) && /weekly payout statements/.test(read('overview.js')));
   await p.close();
@@ -674,9 +676,9 @@ console.log('\n4.2 · Money: 00 at a glance, the day line, how fares settle, by 
   await q2.open('money');
   const nr = await q2.page.evaluate(() => [...document.querySelectorAll('.absence .absb-cell')]
     .map((c) => `${c.querySelector('.absb-lab').textContent}|${c.querySelector('.absb-fig').textContent}|${c.querySelector('.absb-why')?.textContent}`)
-    .find((s) => s.startsWith('Bookings with no settlement route')));
-  check('† and the bookings no settlement route describes, when there are any, with the screen’s own reason',
-    nr === 'Bookings with no settlement route|12|They record no route at all (yango), so How fares settle can say nothing about them.',
+    .find((s) => s.startsWith('Bookings with no way of paying')));
+  check('† and the bookings that name no way of paying, when there are any, with the screen’s own reason',
+    /^Bookings with no way of paying\|12\|They record none at all \(Yango\), so How riders paid can say nothing about them\.$/.test(nr || ''),
     String(nr));
   await q2.close();
 }
@@ -688,44 +690,58 @@ const withAnswer = (key, body) => ({ ...fixture,
 
 console.log('\n4.3 · People: the list under its own section head, and an empty window pointed at the bar');
 {
-  const lb = ans('/api/drivers/leaderboard?period=month&grain=auto');
-  const total = lb.total ?? lb.people ?? (lb.rows || lb).length;
+  /* The desktop Drivers page's own list since 2026-12-25: the roster with the
+     money split (/api/drivers/directory, /api/money/split/drivers). */
+  const dir0 = ans('/api/drivers/directory?period=month&grain=auto');
+  const total = (dir0.rows || dir0).filter((r) => r.active_in_window).length;
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('people');
   const o = await outline(p.page);
   const h = await p.page.evaluate(() => document.querySelector('.m-deck > .sechd')?.innerText.replace(/\s+/g, ' '));
-  check('the search and the sort, then the list under its own numbered head',
-    o[0] === 'div' && o[1] === 'head:People who drove' && o[2] === 'div', o.join(' → '));
-  check(`…which names how many people the window holds (${f0(total)}, the leaderboard’s own count)`,
-    new RegExp(`^People who drove ${f0(total)} people · This month$`, 'i').test(h || ''), h);
+  check('the search and the sort, then the list under its own head, which counts the drivers with a booking',
+    o[0] === 'm-listbar' && o[1] === `head:Active Drivers: ${f0(total)}` && o[2] === 'm-list', o.join(' → '));
+  check('…and says of which dates: Active is never without them', /with a booking, \d+ \w+ to \d+ \w+$/i.test(h || ''), h);
   await p.close();
-  const e = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer('/api/drivers/leaderboard?period=month&grain=auto', { rows: [] }) });
+  const none = Array.isArray(dir0) ? [] : { ...dir0, rows: [], total: 0 };
+  /* Nobody on the roster AND nobody in the money: a person with money and no
+     roster row is listed (joinSplit), never dropped. */
+  const paid0 = ans('/api/money/split/drivers?period=month&grain=auto');
+  const emptyFx = withAnswer('/api/drivers/directory?period=month&grain=auto', none);
+  emptyFx.answers['/api/money/split/drivers?period=month&grain=auto'] = { status: 200, type: 'application/json', body: JSON.stringify({ ...paid0, rows: [] }) };
+  const e = await phonePage(browser, { skin: 'arkiv', fixture: emptyFx });
   await e.open('people');
   const why = await e.page.evaluate(() => document.querySelector('.m-empty')?.textContent);
   check('an empty window says to widen it from the bar above — the redesign has no ⋮ menu',
-    why === 'Nobody drove in this windowWiden the window from the bar above.', why);
+    /^No driver took a booking in these dates/.test(why || '') && /from the bar above/.test(why || ''), why);
   await e.close();
+  /* A list that was cut says so, on this screen and on the cars'. */
+  const some = (dir0.rows || dir0).slice(0, 3);
+  const ct = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer('/api/drivers/directory?period=month&grain=auto', { rows: some, total: 120, truncated: true }) });
+  await ct.open('people');
+  const said = await ct.page.evaluate(() => [...document.querySelectorAll('.m-deck .m-cap')].map((c) => c.textContent).find((x) => / of \d+ drivers/.test(x)));
+  check('a roster cut short by the server says how many of how many it shows', /^The 3 shown of 120 drivers on the books\.$/.test(said || ''), said);
+  await ct.close();
   /* "…while the old phone still points at its ⋮" was removed with the
      Classic screen (2026-12-25): no browser can reach the old phone. */
 }
 
 console.log('\n4.4 · Fleet: the list under its own head, the live state on every row');
 {
-  const vs = ans('/api/vehicles?period=month&grain=auto');
-  const total = vs.total ?? vs.totals?.vehicles ?? (vs.rows || vs).length;
+  const cars0 = ans('/api/vehicles/directory?period=month&grain=auto').filter((r) => r.vin && r.trips > 0);
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('fleet');
   const o = await outline(p.page);
   const h = await p.page.evaluate(() => document.querySelector('.m-deck > .sechd')?.innerText.replace(/\s+/g, ' '));
-  check('the search and the sort, then the list under its own numbered head',
-    o[0] === 'div' && o[1] === 'head:Vehicles that worked' && o[2] === 'div', o.join(' → '));
-  check(`…naming the window’s vehicles (${f0(total)}, /api/vehicles’ own count)`,
-    new RegExp(`^Vehicles that worked ${f0(total)} vehicles · This month$`, 'i').test(h || ''), h);
+  check('the search and the sort, then the list under its own head, which counts the cars that took a booking',
+    o[0] === 'm-listbar' && o[1] === `head:Active Cars: ${f0(cars0.length)}` && o[2] === 'm-list', o.join(' → '));
+  check('…and says of which dates', /cars that took a booking, \d+ \w+ to \d+ \w+$/i.test(h || ''), h);
   // The worked list only — the cars that took no booking have their own section below.
   const subs = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck .m-row .k span')]
     .filter((s) => !s.closest('.fleet-idle')).map((s) => s.textContent));
-  check('every row still says where the car is now (moving, stopped, stale fix, not reporting)',
-    subs.length > 0 && subs.every((s) => /^(moving \d+ km\/h|stopped|stale fix|not reporting)/.test(s)), subs.slice(0, 4).join(' | '));
+  /* The words of Fleet right now (live_model.js) since 2026-12-25: a passenger
+     on board outranks the speed, and a silent tracker is not a stale position. */
+  check('every row still says where the car is now, in Fleet right now’s own words',
+    subs.length > 0 && subs.every((s) => /^(Passenger on board|Moving \d+ km\/h|Standing|Last seen .+ ago|No tracker|In no feed)/.test(s)), subs.filter((s) => !/^(Passenger|Moving|Standing)/.test(s)).slice(0, 4).join(' | '));
 
   /* FIXLIST V9: the cars that took NO booking, which this tab never listed —
      from /api/vehicles/directory, the cars only (a VIN), longest idle first. */
@@ -739,24 +755,24 @@ console.log('\n4.4 · Fleet: the list under its own head, the live state on ever
       rows: [...(host?.querySelectorAll('.m-row') || [])].map((r) => ({ plate: r.querySelector('.k b')?.textContent,
         sub: r.querySelector('.k span')?.textContent, v: r.querySelector('.v b')?.textContent, href: r.getAttribute('href') })) };
   });
-  check(`the cars that took no booking have their own head: ${idle.length} of ${cars.length} cars (the VINs), the window named`,
-    idle.length > 0 && new RegExp(`^Cars that took no booking ${idle.length} of ${cars.length} cars · This month$`, 'i').test(idleView.head || ''), idleView.head);
+  check(`the cars that took no booking have their own head: ${idle.length} of ${cars.length} cars (the VINs)`,
+    idle.length > 0 && new RegExp(`^Cars that took no booking ${idle.length} of ${cars.length} cars · longest first$`, 'i').test(idleView.head || ''), idleView.head);
   const first = idle[0];
   const days = Math.floor((at - Date.parse(first.last_trip_ever)) / 864e5);
   const r0 = idleView.rows[0] || {};
   check(`…each with the days since its last booking ever (${first.plate}: ${days}), linked to the car`,
     r0.plate === first.plate && r0.v === String(days) && /#vehicle\//.test(r0.href || ''), JSON.stringify(r0));
   check('…and what its tracker says, and the days it moved without a booking',
-    new RegExp(`^${first.status}`).test(r0.sub || '') && (first.days_moved > 0 ? new RegExp(`moved on ${first.days_moved} days`).test(r0.sub) : true), r0.sub);
+    /^(Passenger on board|Moving|Standing|Last seen|No tracker|In no feed)/.test(r0.sub || '') && (first.days_moved > 0 ? new RegExp(`moved on ${first.days_moved} days`).test(r0.sub) : true), r0.sub);
   check('a tracker-only plate with no VIN is not listed as a car', !idleView.rows.some((r) => dir.find((d) => d.plate === r.plate && !d.vin)));
   await p.close();
   const lostDir = { ...fixture, answers: { ...fixture.answers } };
   delete lostDir.answers['/api/vehicles/directory?period=month&grain=auto'];
   const ld = await phonePage(browser, { skin: 'arkiv', fixture: lostDir });
   await ld.open('fleet');
-  const said = await ld.page.evaluate(() => document.querySelector('.m-deck .fleet-idle')?.textContent);
+  const said = await ld.page.evaluate(() => document.querySelector('.m-deck .m-list')?.textContent);
   check('a directory that cannot be fetched says so — never reads as "every car worked"',
-    /The cars that took no booking could not be fetched/.test(said || ''), said);
+    !!said && !/Every car took a booking/.test(said) && !/no booking in these dates/.test(said) && /could not|did not|failed/i.test(said), said);
   await ld.close();
 }
 
@@ -777,22 +793,30 @@ console.log('\n4.5 · More: numbered sections, the masthead on This app, and a f
       bar: document.querySelector('.ak-ctl .ak-ctl-p')?.textContent,
     };
   });
-  check('Analyse, Operate, On the desktop and This app, as numbered sections',
-    JSON.stringify(o.filter((x) => /^(sec|card):/.test(x))) === JSON.stringify(['sec:Analyse', 'sec:Operate', 'sec:On the desktop', 'card:This app']),
-    o.join(' → '));
+  /* The menu's own groups since 2026-12-25 (test/phone_menu.test.mjs holds
+     every group and every name to ../menu.js). */
+  const { SECTIONS } = await import('../api/public/menu.js');
+  const groups = await p.page.evaluate(() => [...document.querySelectorAll('.m-menu h2')].map((h) => h.textContent));
+  check('the search, the desktop menu’s own groups in its own order, then This app',
+    o[0] === 'm-search' && o[1] === 'm-menu' && o.includes('card:This app') && JSON.stringify(groups) === JSON.stringify(SECTIONS.map((g) => g.id)), `${o.join(' → ')} ${groups.join(', ')}`);
   check('This app carries the masthead: the wordmark in Fraunces and whose fleet it is',
     m.word === 'FleetMirror' && /Fraunces/.test(m.face) && m.org === 'Ecosine & Egari · Dubai', JSON.stringify(m));
   check('…and the way to the desktop is a full-width button, not a chip',
     m.btn && m.btn.cls === 'm-btn' && m.btn.h >= 44 && m.btn.w > 300 && m.btn.text === 'Open the desktop version', JSON.stringify(m.btn));
-  check('the footer’s colophon agrees with the bar: no window applies here',
-    m.bar === 'No window applies here' && m.colophon[0] === 'No window applies here · Dubai time', JSON.stringify(m));
+  check('the bar names no dates, and the foot of a menu says only the clock',
+    m.bar === 'The dates do not change this page' && m.colophon[0] === 'Dubai time', JSON.stringify(m));
   await p.close();
 }
 
-console.log('\n4.6 · Live: 00 with the feed’s own clock, and each car marked with the feed that saw it');
+console.log('\n4.6 · Fleet right now: 00, the way to the map, and each car with how old its place is');
 {
+  /* Rewritten 2026-12-25 with the screen: its counts are the desktop's
+     (live_model.js). The fixture is an answer from before that day, one row a
+     car with no tracker/position beside it, which the model still reads. */
   const feed = ans('/api/live');
   const { timeStr } = await import('../api/public/ui.js');
+  const { carsOf, countsOf } = await import('../api/public/live_model.js');
+  const cars = carsOf(feed), k = countsOf(cars);
   const newest = feed.map((v) => v.polled_at).filter(Boolean).sort().pop();
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('live');
@@ -800,23 +824,24 @@ console.log('\n4.6 · Live: 00 with the feed’s own clock, and each car marked 
   const m = await p.page.evaluate(() => ({
     note: document.querySelector('.sechd .sechd-note')?.textContent,
     hero: document.querySelector('.m-stat.hero .l')?.textContent + '|' + document.querySelector('.m-stat.hero .n')?.textContent,
-    stale: (() => { const t = [...document.querySelectorAll('.m-stat')].find((s) => s.querySelector('.l').textContent === 'Stale fix');
-      return t ? `${t.className}|${getComputedStyle(t.querySelector('.l'), '::before').borderTopStyle}` : null; })(),
-    marks: [...document.querySelectorAll('.m-deck > .m-rows .m-row')].map((r) => ({ ch: r.dataset.ch || null,
-      src: r.querySelector('.k span').textContent.split(' · ')[0], mark: getComputedStyle(r).boxShadow,
-      ink: getComputedStyle(r.querySelector('.k b')).color })),
+    silent: (() => { const t = [...document.querySelectorAll('.m-stat')].find((s) => s.querySelector('.l').textContent === 'Tracker silent over 24 h');
+      return t ? `${t.className}|${t.querySelector('.n').textContent}|${getComputedStyle(t.querySelector('.l'), '::before').borderTopStyle}` : null; })(),
+    links: [...document.querySelectorAll('.m-deck a.m-row')].map((r) => r.getAttribute('href').split('?')[0]).filter((h) => /^#live/.test(h)),
+    marks: [...[...document.querySelectorAll('.m-deck > .m-rows')].at(-1).querySelectorAll('.m-row')].map((r) => ({ ch: r.dataset.ch || null, plate: r.querySelector('.k b').textContent,
+      sub: r.querySelector('.k span').textContent, mark: getComputedStyle(r).boxShadow, ink: getComputedStyle(r.querySelector('.k b')).color })),
   }));
-  check('00 · At a glance leads, then Every vehicle', o[0] === 'head:At a glance' && o[1] === 'glance' && o[2] === 'sec:Every vehicle',
-    o.join(' → '));
-  check(`…headed by the feed’s own clock: the newest fix, ${timeStr(newest)} Dubai`,
-    m.note === `newest fix ${timeStr(newest)} Dubai`, m.note);
-  check(`the hero is the cars reporting, ${feed.length} as /api/live answered`, m.hero === `Reporting|${f0(feed.length)}`, m.hero);
-  const staleN = feed.filter((v) => v.stale).length;
-  check('Stale fix keeps its tone as a dot: a hollow warning when there is one, green when none',
-    staleN ? /warn/.test(m.stale) && /solid$/.test(m.stale) : /good/.test(m.stale), `${staleN} ${m.stale}`);
-  check('each car carries the mark of the feed that saw it (its sub-line still names it), its plate in ink',
-    m.marks.length === feed.length && m.marks.every((r) => r.ch === r.src && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
+  check('00 · At a glance leads, then the ways to the map and one car’s day, then Every car', o[0] === 'head:At a glance' && o[1] === 'glance' && o.includes('sec:Every car')
+    && JSON.stringify(m.links) === JSON.stringify(['#live/map', '#live/day']), JSON.stringify([o, m.links]));
+  check(`…headed by when the feeds were last read, ${timeStr(newest)} Dubai`,
+    m.note === `last checked ${timeStr(newest)} Dubai`, m.note);
+  check(`the hero is the cars whose tracker reported in the last 30 minutes, of all ${feed.length}`, m.hero === `Reporting now|${f0(k.reporting)} of ${f0(feed.length)}`, m.hero);
+  check('a silent tracker keeps its tone as a dot: a hollow warning when there is one, green when none',
+    m.silent.split('|')[1] === f0(k.silent) && (k.silent ? /warn/.test(m.silent) && /solid$/.test(m.silent) : /good/.test(m.silent)), `${k.silent} ${m.silent}`);
+  const byPlate = new Map(cars.map((c) => [c.plate, c]));
+  check('each car carries the mark of the feed that saw it, its plate in ink',
+    m.marks.length === feed.length && m.marks.every((r) => r.ch === byPlate.get(r.plate).source && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
     JSON.stringify(m.marks.slice(0, 3)));
+  check('…and every row with a place begins with how old that place is', m.marks.every((r) => (byPlate.get(r.plate).position ? /^(.+ old|Position of unknown age)/.test(r.sub) : /no satellite lock|no position/i.test(r.sub))), JSON.stringify(m.marks.map((r) => r.sub).slice(0, 4)));
   const named = await p.page.evaluate(() => import('/m/ui.js').then(({ rowMark }) => [
     rowMark(document.createElement('div'), 'Uber').dataset.ch || null,
     rowMark(document.createElement('div'), 'FMS telematics').dataset.ch || null,
@@ -825,20 +850,31 @@ console.log('\n4.6 · Live: 00 with the feed’s own clock, and each car marked 
   check('a mark is the channel’s by NAME; a feed that is not one of the six is marked by nothing (L1)',
     JSON.stringify(named) === JSON.stringify(['uber', 'fms', null, null]), JSON.stringify(named));
   await p.close();
+  /* No seat sensor in any report (one fleet, or a dead feed): the reason, not
+     "0 of 0". REVERSION, run 2026-12-25: the tile without its reason → fails. */
+  const bare = { ...fixture, answers: { ...fixture.answers, '/api/live': { status: 200, type: 'application/json', body: JSON.stringify(feed.map((v) => ({ ...v, seat_occupied: null }))) } } };
+  const q = await phonePage(browser, { skin: 'arkiv', fixture: bare });
+  await q.open('live');
+  const seat = await q.page.evaluate(() => [...document.querySelectorAll('.m-stat')].find((x) => x.querySelector('.l').textContent === 'Passenger on board')?.textContent.replace(/\s+/g, ' '));
+  check('with no seat reading at all the tile says why, never 0 of 0', /no car with a seat sensor reported/.test(seat || '') && !/0 of 0/.test(seat), seat);
+  await q.close();
 }
 
-console.log('\n4.7 · Safety: the statement as 00, ink bars by kind, and a failed fetch that is not a zero');
+console.log('\n4.7 · Safety: the fleet’s rate as the statement, who to coach, and a failed fetch that is not a zero');
 {
+  /* Rewritten 2026-12-25 with the screen (safety_model.js, the desktop's). */
+  const { safetyOf } = await import('../api/public/safety_model.js');
   const sum = ans('/api/alerts/summary?period=month&grain=auto');
-  const total = sum.reduce((a, r) => a + (Number(r.n) || 0), 0);
+  const S = safetyOf({ byType: sum });
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('safety');
   const o = await outline(p.page);
-  const claim = await p.page.evaluate(() => document.querySelector('.m-lede b')?.textContent);
-  check('00 heads the statement, then By kind, then By vehicle',
-    JSON.stringify(o.slice(0, 5)) === JSON.stringify(['head:At a glance', 'statement', 'card:By kind', 'sec:By vehicle', 'm-rows']),
+  const m = await p.page.evaluate(() => ({ claim: document.querySelector('.m-lede b')?.textContent, sub: document.querySelector('.m-lede')?.textContent.replace(/\s+/g, ' ') }));
+  check('00 heads the statement, then who to coach, then the alerts by type',
+    o[0] === 'head:At a glance' && o[1] === 'statement' && /^sec:Coach these drivers/.test(o[2]) && o.includes('card:Alerts by type'),
     o.join(' → '));
-  check(`…whose figure is the events /api/alerts/summary sums to (${f0(total)})`, claim === `${f0(total)} harsh-driving events`, claim);
+  check('…which is a rate per 100 km with the count under it, or the count and why there is no rate', (/^[\d.,]+ driving alerts per 100 km$/.test(m.claim) && m.sub.includes(`${f0(S.drivingN)} alerts across the fleet`))
+    || (m.claim === `${f0(S.drivingN)} driving alerts` && /No rate: /.test(m.sub)), JSON.stringify(m));
   await p.close();
   /* The summary refused: the old phone said there were no events. */
   const bad = { ...fixture, answers: { ...fixture.answers } };
@@ -846,8 +882,8 @@ console.log('\n4.7 · Safety: the statement as 00, ink bars by kind, and a faile
   const f = await phonePage(browser, { skin: 'arkiv', fixture: bad });
   await f.open('safety');
   const said = await f.page.evaluate(() => document.querySelector('.m-deck')?.textContent);
-  check('a summary that did not load says so — never "No harsh-driving event in this window"',
-    /Could not load this/.test(said) && !/No harsh-driving event/.test(said), said.slice(0, 120));
+  check('a summary that did not load says so — never "No driving alert in this window"',
+    /Could not load this/.test(said) && !/No driving alert/.test(said), said.slice(0, 120));
   /* failed() is critical: a 3px negative rule and a SOLID dot (m/arkiv-m.css
      §2). Measured before this check existed: the rule drew as the 1px
      hairline of an untitled card, because `.m-card:not(:has(>h2))` outranks
@@ -867,7 +903,9 @@ console.log('\n4.7 · Safety: the statement as 00, ink bars by kind, and a faile
 
 console.log('\n4.8 · Unauthorized: 00, the coverage note under the claim it qualifies, provider marks, a cut that says so');
 {
-  const key = '/api/unauthorized/list?period=month&grain=auto';
+  /* Each ride once, as the count above the list (2026-12-25): test/phone_harness.mjs
+     makes this answer from the recorded one. */
+  const key = '/api/unauthorized/list?period=month&once=1&grain=auto';
   const list = ans(key);
   const rowsIn = list.rows || list;
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
@@ -893,42 +931,56 @@ console.log('\n4.8 · Unauthorized: 00, the coverage note under the claim it qua
   const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, more) });
   await q2.open('unauthorized');
   const cutLine = await q2.page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-cap')].map((x) => x.textContent).find((t) => /most recent/.test(t)));
-  check('fifty-five rows drawn as forty say which forty, of how many', cutLine === 'The 40 most recent of 55 rows the list returns.', String(cutLine));
+  check('fifty-five rows drawn as forty say which forty, of how many', cutLine === 'The 40 most recent of 55 journeys.', String(cutLine));
   await q2.close();
 }
 
-console.log('\n4.9 · Sources: 00, every collector numbered and marked, and every error whole');
+console.log('\n4.9 · Sources: 00, one row per source in the desktop’s words, and a reason never cut');
+/* Rewritten 2026-12-25 with the screen: one row per RUN, "uber_fleet ·
+   ecosine", "partial", and OK for a feed that had been silent a fortnight.
+   REVERSION (run that day): `coverage` not passed to sourceStates() -> the
+   check on the feed that stopped fails. */
 {
   const key = '/api/status';
   const st = ans(key);
-  const long = 'upstream said 401: the session cookie was refused by the fleet portal after it rotated; '
-    + 'paste a new one on Settings → credentials and the next run collects the missed days';
-  /* One collector given an error longer than the old row's seventy characters. */
-  const withErr = st.map((r, i) => (i === 0 ? { ...r, status: 'error', error: long } : r));
-  const p = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, withErr) });
+  const long = 'something the portal had never said before: it rotated and wants the whole form filled in again '
+    + 'before it hands anything back to anybody who asks';
+  const { sourceStates, STATE_WORD } = await import('../api/public/source_health.js');
+  /* Uber given an error no phrase covers; the hotel’s newest trip five days old. */
+  const withErr = st.map((r) => (r.source === 'uber' ? { ...r, status: 'error', error: long, failed_windows: [] } : r));
+  const now = Date.parse(fixture.at);
+  const ago = (h) => new Date(now - h * 36e5).toISOString();
+  const cov = { trips: [{ platform: 'hotel', to_ts: ago(5 * 24) }, { platform: 'uber', to_ts: ago(1) }], telemetry: [{ source: 'cabman', last_poll: ago(0.2) }] };
+  const both = withAnswer(key, withErr);
+  both.answers['/api/coverage'] = { status: 200, type: 'application/json', body: JSON.stringify(cov) };
+  const p = await phonePage(browser, { skin: 'arkiv', fixture: both });
   await p.open('sources');
   const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
   const m = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-rows .m-row')].map((r) => ({
-    t: r.querySelector('.k b').textContent, sub: r.querySelector('.k span').textContent, ch: r.dataset.ch || null,
+    t: r.querySelector('.k b').textContent, sub: r.querySelector('.k span').textContent, v: r.querySelector('.v b').textContent, ch: r.dataset.ch || null,
     wrap: r.classList.contains('wrapsub'), h: r.querySelector('.k span').scrollWidth <= r.querySelector('.k span').clientWidth + 1 })));
-  check('00 heads the statement, then Every collector as a numbered section',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'head:Every collector', 'm-rows']), o.join(' → '));
-  const e = m.find((x) => x.sub.startsWith('upstream said 401'));
-  check('an error is printed whole, and wraps rather than being cut', e && e.sub === long && e.wrap && e.h, JSON.stringify(e));
+  const want = sourceStates(withErr, cov, now);
+  check('00 heads the statement, then every source as a section',
+    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'head:Every source', 'm-rows']), o.join(' → '));
+  check('one row per source, the same states and the same words as the desktop, the worst first', JSON.stringify(m.map((x) => [x.t, x.v])) === JSON.stringify(want.map((x) => [x.label, STATE_WORD[x.state]])), JSON.stringify([m.map((x) => [x.t, x.v]), want.map((x) => [x.label, x.state])]));
+  const hot = m.find((x) => x.t === 'Hotel');
+  check('a feed whose newest row is five days old is down, though its runs finish', hot?.v === 'Down' && /no new trips arrive/.test(hot.sub), JSON.stringify(hot));
+  const e = m.find((x) => x.t === 'Uber');
+  check('a reason nothing here has a phrase for is printed whole, and wraps rather than being cut', e && e.sub.startsWith(long) && e.wrap && e.h, JSON.stringify(e));
+  check('no code name on the screen', !m.some((x) => /_|\bpartial\b|\berror\b|ecosine|egari/.test(`${x.t} ${x.v}`)), JSON.stringify(m.map((x) => x.t)));
   const { channelKey } = await import('../api/public/tokens.js');
-  check('a collector that feeds one of the six channels is marked with it (uber_fleet is Uber); any other by nothing',
-    m.length > 3 && m.every((x) => x.ch === channelKey(x.t.split(' · ')[0]))
-      && m.some((x) => x.ch === null),
-    m.map((x) => `${x.t}:${x.ch}`).join(' '));
+  const bySrc = want.map((x) => channelKey(x.source));
+  check('a source that is one of the six channels is marked with it; any other by nothing', JSON.stringify(m.map((x) => x.ch)) === JSON.stringify(bySrc) && bySrc.some((x) => x === null), m.map((x) => `${x.t}:${x.ch}`).join(' '));
   await p.close();
-  /* "…while the old phone keeps its seventy characters" was removed with the
-     Classic screen (2026-12-25): no browser can reach the old phone. */
 }
 
-console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reasons in place of dashes');
+console.log('\n4.10 · Corporate: what hotels owe leads, a Gross Profit only where a real cost exists, reasons in place of dashes');
 {
+  /* Until 2026-12-25 the hero was "Kept on the channel": the fares less a
+     "cost" that is the same figure filed twice. It is what is still owed, as
+     of today, from the answer Hotels owed prints. */
   const key = '/api/corporate/summary?period=month&grain=auto';
-  const s = ans(key);
+  const s = ans(key); const owed = ans('/api/settlement/receivables?period=month&grain=auto').groups;
   const tiles = (pg) => pg.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.m-stat')]
     .map((t) => [t.querySelector('.l').textContent, { v: t.querySelector('.n').textContent,
       s: t.querySelector('.s')?.textContent || null, hero: t.classList.contains('hero'),
@@ -937,27 +989,27 @@ console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reas
   await p.open('corporate');
   const o = await outline(p.page);
   const t = await tiles(p);
-  check('00 heads the statement, then the tiles, then By property',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'sec:By property']), o.join(' → '));
-  const margin = Math.round(((s.revenue - s.cost) / s.revenue) * 100);
-  check(`the hero is what the channel kept: ${moneyOf(s.revenue - s.cost)}, its fares less its cost, ${margin}%`,
-    t['Kept on the channel']?.v === moneyOf(s.revenue - s.cost) && t['Kept on the channel'].hero
-      && t['Kept on the channel'].s === `${margin}% of the fares, after what the drivers were paid`, JSON.stringify(t['Kept on the channel']));
-  check(`…beside the cost the channel filed, ${moneyOf(s.cost)}`, t['Cost filed']?.v === moneyOf(s.cost), JSON.stringify(t['Cost filed']));
+  check('00 heads the statement, then the tiles, then By hotel',
+    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'sec:By hotel']), o.join(' → '));
+  const hotel = owed.find((g) => g.key === 'on_account').balance; const staff = owed.find((g) => g.key === 'salary').balance;
+  check(`the hero is what hotels and companies owe today: ${moneyOf(hotel)}`,
+    t['Owed by hotels, today']?.v === moneyOf(hotel) && t['Owed by hotels, today'].hero, JSON.stringify(t['Owed by hotels, today']));
+  check(`…with staff salaries apart, ${moneyOf(staff)}`, t['Owed from staff salaries, today']?.v === moneyOf(staff), JSON.stringify(t));
+  check('no real cost filed: Gross Profit is absent WITH the reason, and nothing says "kept" or what a driver was paid',
+    t['Gross Profit']?.na && /files the price of the ride as its cost/.test(t['Gross Profit'].v)
+      && !/Kept|driver was paid/.test(await p.page.evaluate(() => document.querySelector('.m-deck').textContent)), JSON.stringify(t['Gross Profit']));
   await p.close();
-  /* A channel that files no cost, and a window with no priced distance or
-     measured approach: every tile says why, none prints a bare dash. */
-  const noCost = { ...s, has_cost: false, cost: null, revenue_per_km: null, deadhead_km: null, deadhead_ratio_pct: null };
-  const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, noCost) });
+  /* A window with a real cost, and no priced distance or measured drive to
+     the pickup: the profit prints, and every empty tile says why. */
+  const other = { ...s, has_cost: true, cost: 60, costed_revenue: 100, costed_bookings: 1, gross_profit: 40, cost_absent_reason: null,
+    revenue_per_km: null, deadhead_km: null, deadhead_ratio_pct: null };
+  const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, other) });
   await q2.open('corporate');
   const u = await tiles(q2);
-  check('no cost filed: Kept is absent WITH the statement’s reason, and is not highlighted',
-    u['Kept on the channel']?.v === 'The channel reports a fare but no cost, so no margin can be taken from it.'
-      && u['Kept on the channel'].na && !(await q2.page.evaluate(() => !!document.querySelector('.m-stat.hero .hl'))),
-    JSON.stringify(u['Kept on the channel']));
-  check('…Per km and Unpaid approach say why they have no figure',
-    u['Per km']?.v === 'no priced booking in this window carries a distance'
-      && u['Unpaid approach']?.v === 'no booking in this window has its approach measured', JSON.stringify([u['Per km'], u['Unpaid approach']]));
+  check('a real cost filed: Gross Profit is the server’s figure', u['Gross Profit']?.v === moneyOf(40) && !u['Gross Profit'].na, JSON.stringify(u['Gross Profit']));
+  check('…Gross Revenue per km and Empty km to pickup say why they have no figure',
+    u['Gross Revenue per km']?.v === 'no booking here has a fare and a distance'
+      && u['Empty km to pickup']?.v === 'no booking here says where the driver set off', JSON.stringify([u['Gross Revenue per km'], u['Empty km to pickup']]));
   await q2.close();
   const gone = { ...fixture, answers: { ...fixture.answers } };
   delete gone.answers[key];
@@ -969,27 +1021,27 @@ console.log('\n4.10 · Corporate: what the channel kept, the cost it filed, reas
   await q3.close();
 }
 
-console.log('\n4.11 · Analyst: 00, the verdicts as tiles with no hero, and findings whose verdict wears no semantic hue');
+console.log('\n4.11 · Automated findings: 00, the counts as tiles with no hero, then problems before strengths');
 {
-  const d = ans('/api/analyst/findings?period=month&grain=auto');
+  /* Distinct findings, in the desktop's own words (findingwords.js): this
+     screen said "230 of 336 claims held up", 28 findings counted nightly.
+     REVERSION: `d.confirmed` in place of `n.confirmed` fails the second line. */
+  const d = ans(Object.keys(fixture.answers).find((k) => k.startsWith('/api/analyst/findings?'))) || CLAIMS;
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
   await p.open('analyst');
   const o = await outline(p.page);
   const m = await p.page.evaluate(() => ({
-    hero: !!document.querySelector('.m-stat.hero'),
-    tags: [...document.querySelectorAll('.m-finding .ak-verdict')].map((t) => ({ w: t.textContent,
-      c: getComputedStyle(t).color, inline: t.getAttribute('style') })),
-    claims: [...document.querySelectorAll('.m-finding .ak-claim')].map((b) => b.textContent),
+    hero: !!document.querySelector('.m-stat.hero'), claim: document.querySelector('.m-lede h2, .m-lede .m-claim, .m-lede')?.textContent || '',
+    claims: [...document.querySelectorAll('.m-finding .ak-claim')].map((b) => b.textContent), text: document.querySelector('.m-deck').innerText,
   }));
-  check('00 heads the statement, then the tiles, then What it found',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'tiles', 'sec:What it found']), o.join(' → '));
-  check('the verdict tiles carry no hero: the statement’s figure is the headline (ruling 7)', !m.hero);
-  const found = (d.findings || []).slice(0, 12);
-  check(`every finding keeps its claim and its verdict word (${found.length})`,
-    m.claims.length === found.length && found.every((f, i) => m.claims[i] === (f.claim || '') && m.tags[i].w === (f.verdict || '')),
-    JSON.stringify(m.tags.slice(0, 3)));
-  check('…and no verdict is painted green or red (a refuted claim is an answer, not bad news)',
-    m.tags.every((t) => t.c === 'rgb(10, 10, 11)' && !t.inline), JSON.stringify(m.tags.slice(0, 3)));
+  check('00 heads the statement, then the tiles, then Problems, then Strengths',
+    JSON.stringify(o.filter((x) => x !== 'ak-applies' && x !== 'card:').slice(0, 5)) === JSON.stringify(['head:At a glance', 'statement', 'tiles', 'sec:Problems', 'sec:Strengths']), o.join(' → '));
+  check('the statement counts distinct findings, and the tiles carry no hero', m.text.includes(`${d.distinct.confirmed} findings are confirmed by the data.`) && !m.hero, m.claim);
+  const ok = d.claims.filter((f) => f.verdict === 'confirmed' && !f.not_comparable);
+  check(`every confirmed finding is one card, in a plain sentence (${ok.length})`, m.claims.length === ok.length
+    && m.claims[0] === 'Bolt bookings are cancelled more often' && !/_pct|p [<=]|segment/.test(m.text), JSON.stringify(m.claims));
+  check('…the gap in points, the advice marked as not checked, the one that is not comparable said', /51\.1% against 9\.2%: \+41\.9 points/.test(m.text)
+    && /Suggested by the model, not checked:/.test(m.text) && /1 more claim is not counted: it sets bookings beside something that is not a booking\./.test(m.text), m.text.slice(0, 600));
   await p.close();
 }
 
@@ -1045,7 +1097,7 @@ console.log('\n4.12 · Credentials: the paste in the redesign’s forms, reasons
   await s.close();
 }
 
-console.log('\n4.13 · Optimise: 00, Idle hours the hero, the When/Where switch and its ranked hours');
+console.log('\n4.13 · Where cars wait: 00, the median wait the hero, the Where/When switch and its two lists');
 {
   const opt = ans('/api/optimise?period=month&grain=auto');
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
@@ -1056,12 +1108,18 @@ console.log('\n4.13 · Optimise: 00, Idle hours the hero, the When/Where switch 
     three: !!document.querySelector('.m-stats.three'),
     cards: [...document.querySelectorAll('.m-card > h2')].map((h) => h.textContent),
   }));
-  check('00 heads the statement, then the tiles, then the When/Where switch and its sections',
+  check('00 heads the statement, then the tiles, then the Where/When switch and its sections',
     JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'glance', 'div']), o.join(' → '));
-  check(`the hero is Idle hours, ${f0(opt.idle_h_between_jobs)} h as /api/optimise answered, two columns under it`,
-    m.hero === `Idle hours|${f0(opt.idle_h_between_jobs)} h` && !m.three, JSON.stringify(m));
-  check('When: the hours worth being out for, and the ones that do not pay',
-    m.cards.join(' | ') === 'Worth being out for | Hours that do not pay for themselves', m.cards.join(' | '));
+  /* The desktop page's names and its lead (side stage, 2026-12-25).
+     REVERSION (run that day, with m/screens.js of baff321 back): "Idle hours"
+     leads, and this check, the next and the one under When fail. */
+  check(`the hero is the median wait, ${opt.median_wait_overall} min as /api/optimise answered, two columns under it`,
+    m.hero === `Median wait between trips|${opt.median_wait_overall} min` && !m.three, JSON.stringify(m));
+  check('Where comes first: the longest waits', m.cards.join(' | ') === 'Longest waits, by area and hour', m.cards.join(' | '));
+  await p.page.evaluate(() => [...document.querySelectorAll('.m-deck button')].find((b) => b.textContent.trim() === 'When').click());
+  await p.settle();
+  const two = await p.page.evaluate(() => [...document.querySelectorAll('.m-card > h2')].map((h) => h.textContent).join(' | '));
+  check('When: the best hours to be online, and the weakest', two === 'Best hours to be online | Weakest hours with drivers online', two);
   await p.close();
 }
 
@@ -1107,7 +1165,8 @@ console.log('\n4.14 · Every trip: 00 over the count, channel marks, and a pager
 
 console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-time already answers; the list itself unchanged');
 {
-  const key = '/api/online-time?period=month&day=2026-09-24&start=06%3A00&grain=auto';
+  /* The day is the recording's own: a date typed here broke at every re-record. */
+  const key = Object.keys(fixture.answers).find((k) => k.startsWith('/api/online-time?'));
   const d = ans(key);
   const t = d.totals;
   const { timeStr } = await import('../api/public/ui.js');
@@ -1119,29 +1178,48 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const o = await outline(p.page);
   const tl = await tileOf(p);
   check('the pickers and the filter stay first; then 00, the statement, the tiles',
-    o.filter((x) => x !== 'ak-applies')[0] === 'div' && o.includes('div'), o.join(' → '));
+    o.filter((x) => x !== 'ak-applies')[0] === 'div' && o.includes('m-stack'), o.join(' → '));
   const inBody = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck > div:last-of-type > *')].map((k) => k.className.split(' ')[0]));
   check('…in the call list’s own body: 00, the statement, the tiles, before the list',
     JSON.stringify(inBody.slice(0, 3)) === JSON.stringify(['sechd', 'm-lede', 'm-stats']), inBody.join(' → '));
-  check('Late is the statement’s figure and is not repeated as a tile (ruling 7)', !('Late' in tl), Object.keys(tl).join(', '));
-  check(`On time: ${t.on_time}, and ${t.on_time_by_trip} of them proved by a trip — /api/online-time’s own totals`,
-    tl['On time']?.v === f0(t.on_time) && (tl['On time']?.s || '').includes(`${f0(t.on_time_by_trip)} of them proved by a trip, not a timeline`),
-    JSON.stringify(tl['On time']));
-  const basis = Object.entries(t.unjudged_by_basis).filter(([, v]) => v > 0).map(([b, v]) => `${f0(v)} ${GREY?.[b] || b}`).join(' · ');
-  check('Cannot be judged: the grey states it is made of, and how many of them drove anyway',
-    tl['Cannot be judged']?.v === f0(t.unjudged) && (tl['Cannot be judged']?.s || '').startsWith(basis)
-      && (tl['Cannot be judged']?.s || '').includes(`${f0(t.unjudged_but_worked)} of these did drive`), JSON.stringify(tl['Cannot be judged']));
-  check(`Drove: ${t.worked ?? t.drove} of the ${t.people - (t.cannot_earn || 0)} allowed to take work`,
-    tl.Drove?.v === f0(t.worked ?? t.drove) && (tl.Drove?.s || '').startsWith(`of ${f0(t.people - (t.cannot_earn || 0))} allowed to take work on Uber`),
-    JSON.stringify(tl.Drove));
+  check('who came online after the start is the statement’s figure and is not repeated as a tile (ruling 7)',
+    !Object.keys(tl).some((k) => /after/i.test(k)), Object.keys(tl).join(', '));
+  /* Not "late" (side stage, 2026-12-25): one start time is applied to every
+     driver, and no driver's own shift is recorded. */
+  const lede = await p.page.evaluate(() => document.querySelector('.m-lede').textContent);
+  check('the statement says what is known, and never "late"', new RegExp(t.late ? `(^|\\D)${t.late} drivers? came online after 06:00` : 'Nobody came online after 06:00').test(lede) && !/late|chase/i.test(lede), lede);
+  check(`Started on time: ${t.on_time}, and ${t.on_time_by_trip} of them known from a booking — /api/online-time’s own totals`,
+    tl['Started on time']?.v === f0(t.on_time) && (!t.on_time_by_trip || (tl['Started on time']?.s || '').includes(`${f0(t.on_time_by_trip)} of them known from a booking`)),
+    JSON.stringify(tl['Started on time']));
+  const groups = await p.page.evaluate(() => { const c = [...document.querySelectorAll('.m-card')].find((x) => /Every driver, counted once/.test(x.querySelector('h2')?.textContent || ''));
+    return c ? { rows: [...c.querySelectorAll('.m-row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()), txt: c.textContent } : null; });
+  check('Not judged: the figure, and each reason a line of its own under "Every driver, counted once"',
+    tl['Not judged']?.v === f0(t.unjudged) && Object.entries(t.unjudged_by_basis).filter(([, v]) => v > 0)
+      .every(([b, v]) => groups?.rows.some((r) => r.startsWith(`Not judged: ${GREY[b]}`) && r.endsWith(f0(v)))), JSON.stringify([tl['Not judged'], groups]));
+  check('…with how many of them took a booking anyway', !t.unjudged_but_worked || groups.txt.includes(`${f0(t.unjudged_but_worked)} not judged did take a booking`), groups?.txt.slice(-200));
+  const tb = tl['Took a booking today'] || tl['Took a booking on this day'];
+  check(`Took a booking: ${t.worked ?? t.drove} of the ${t.people - (t.cannot_earn || 0)} who could work`,
+    tb?.v === f0(t.worked ?? t.drove) && (tb?.s || '').startsWith(`of ${f0(t.people - (t.cannot_earn || 0))} who could work`), JSON.stringify(tl));
   const said = await p.page.evaluate(() => document.querySelector('.m-deck').textContent);
-  check('the day nobody has been asked about is said, in the desktop’s words',
-    !t.not_asked || said.includes(`${f0(t.not_asked)} of these ${f0(t.people - (t.cannot_earn || 0))} people who could have worked have not been asked about for this day`));
-  check('…and the feed’s own clock', said.includes(`The timeline last ran at ${timeStr(d.feed.last_run_at)}.`));
-  for (const s of [' of them proved by a trip, not a timeline', ' of these did drive, just not before ',
-    ' allowed to take work on Uber', ' of them on another channel only', 'have worked have not been asked about for this day, so they are unmeasured rather ',
-    ' — those run per fleet, and these people are on one it did not reach.', ' The timeline last ran at ']) {
-    check(`the words are the desktop page’s: "${s.trim().slice(0, 44)}…"`, read('onlinetime.js').includes(s) && read('m/screens.js').includes(s));
+  const OT = await import('../api/public/onlinetime.js');
+  check('the drivers no check has reached are said, in the full page’s own sentence', !t.not_asked || said.includes(OT.notCheckedLine(d)), OT.notCheckedLine(d));
+  check('…and when Uber was last read', said.includes(`It was last read at ${timeStr(d.feed.last_run_at)}.`));
+  /* One minute in hours and in words, on both builds. */
+  check('751 minutes reads 12 h 31 min', OT.spanWords(751) === '12 h 31 min' && OT.spanWords(60) === '1 h' && OT.spanWords(59.6) === '1 h' && OT.spanWords(12) === '12 min',
+    [751, 60, 59.6, 12].map(OT.spanWords).join(' | '));
+  {
+    /* The fixture's day has nobody after 06:00, so two rows are given a time:
+       18:31, the audit's own case, and 06:12. */
+    const rs = d.rows.map((r, i) => (i > 1 ? r : { ...r, name: `Test Driver ${i ? 'Two' : 'One'}`, late: true, judged_by: 'online', online_basis: 'reported',
+      online_local: i ? '06:12' : '18:31', online_minute: i ? 372 : 1111, minutes_late: i ? 12 : 751, plate_basis: i ? 'held that day' : 'the car Uber lists for this driver — not a car anybody saw them in on this day' }));
+    const l = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, { ...d, rows: rs, totals: { ...t, late: 2 } }) });
+    await l.open('online-time');
+    const list = await l.page.evaluate(() => [...document.querySelectorAll('.m-deck > div:last-of-type .m-row')].slice(0, 2).map((r) => r.textContent.replace(/\s+/g, ' ')));
+    const head = await l.page.evaluate(() => document.querySelector('.m-lede').textContent);
+    check('the call list says how long after, in hours and in words, the longest first', /Test Driver One.*18:31.*12 h 31 min after 06:00/.test(list[0]) && /Test Driver Two.*06:12.*12 min after 06:00/.test(list[1])
+      && /2 drivers came online after 06:00/.test(head) && !/late\b|\+751/i.test(list.join(' ')), JSON.stringify([head, list]));
+    check('a car nobody saw the driver in says (probable); one they held does not', /\(probable\)/.test(list[0]) && !/\(probable\)/.test(list[1]), JSON.stringify(list));
+    await l.close();
   }
   await p.page.click('.m-seg button[data-id="all"]');
   await p.settle();
@@ -1155,12 +1233,12 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, { ...d, expected_start: null, start_why: 'The start time could not be read.' }) });
   await q2.open('online-time');
   const u = await tileOf(q2);
-  check('with no start time, On time is absent WITH the reason, never a zero',
-    u['On time']?.v === 'no start time to judge against', JSON.stringify(u['On time']));
+  check('with no start time, Started on time is absent WITH the reason, never a zero',
+    u['Started on time']?.v === 'no start time to judge against', JSON.stringify(u['Started on time']));
   await q2.close();
 
   /* UBER ONLINE BY THE HOUR (2026-10-14), under the call list for the same day. */
-  const HK = '/api/online/hours?period=month&day=2026-09-24&grain=auto';
+  const HK = Object.keys(fixture.answers).find((k) => k.startsWith('/api/online/hours?'));
   const oh = ans(HK);
   const ph = await phonePage(browser, { skin: 'arkiv', fixture });
   await ph.open('online-time');
@@ -1171,8 +1249,8 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   });
   check('the day\u2019s hours: a card under the call list, the hours drawn', card && card.spark, JSON.stringify(card));
   check(`…the busiest hour as /api/online/hours answers it (${String(oh.totals.peak_hour).padStart(2, '0')}:00)`,
-    card?.rows['Busiest hour']?.v === `${String(oh.totals.peak_hour).padStart(2, '0')}:00`, JSON.stringify(card?.rows['Busiest hour']));
-  check('…and the way to every driver\u2019s hours on that day', card?.rows['Every hour, every driver']?.href === '#online-hours/2026-09-24',
+    card?.rows['Peak hour']?.v === `${String(oh.totals.peak_hour).padStart(2, '0')}:00`, JSON.stringify(card?.rows['Peak hour']));
+  check('…and the way to every driver\u2019s hours on that day', card?.rows['Every hour, every driver']?.href === `#online-hours/${oh.day || HK.match(/day=([\d-]+)/)[1]}`,
     JSON.stringify(card?.rows['Every hour, every driver']));
   await ph.close();
   const lostH = { ...fixture, answers: { ...fixture.answers } };
@@ -1194,41 +1272,43 @@ console.log('\n4.16 · To the bank: 00, marks and swatches, and what the registe
   await p.open('payouts');
   const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
   const m = await p.page.evaluate(() => ({
-    hero: `${document.querySelector('.m-stat.hero .l')?.textContent}|${document.querySelector('.m-stat.hero .n')?.textContent}|${document.querySelector('.m-stat.hero')?.classList.contains('long')}`,
-    wires: [...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Every transfer, newest first')
+    lede: document.querySelector('.m-lede')?.textContent || '',
+    since: [...document.querySelectorAll('.m-deck > .m-cap')].map((c) => c.textContent).find((x) => /^On record since/.test(x)) || '',
+    wires: [...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Received against expected')
       ?.querySelectorAll('.m-row') || [],
-    marks: [...([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Every transfer, newest first')
+    marks: [...([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Received against expected')
       ?.querySelectorAll('.m-row') || [])].map((r) => r.dataset.ch || null),
     sw: [...([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'What each platform publishes')
       ?.querySelectorAll('.m-row .k b') || [])].map((b) => b.querySelector('.sw')?.className || null),
-    against: ([...document.querySelectorAll('.m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Against our own figure')
-      ?.textContent || ''),
-    unasked: !![...document.querySelectorAll('.m-card > h2')].find((h) => h.textContent === 'What we have not asked Uber about'),
+    unasked: !![...document.querySelectorAll('.m-card > h2')].find((h) => h.textContent === 'Uber statement days not collected'),
     cells: [...document.querySelectorAll('.absence .absb-cell')].map((c) => ({ label: c.querySelector('.absb-lab').textContent,
       fig: c.querySelector('.absb-fig').textContent, why: c.querySelector('.absb-why')?.textContent })),
   }));
   check('00 heads the last wire’s statement and the register’s tiles; † closes the screen before the footer',
     o[0] === 'head:At a glance' && o[1] === 'statement' && o[2] === 'glance' && o[o.length - 2] === 'absence' && o[o.length - 1] === 'foot',
     o.join(' → '));
-  check(`the hero is Settlements received, ${moneyOf(total)} (every transfer summed), at the hero’s long step`,
-    m.hero === `Settlements received|${moneyOf(total)}|true`, m.hero);
+  /* The last payout DAY leads since 2026-12-25: the screen led with one Bolt
+     transfer of the day on which Uber paid forty times as much. */
+  const lastDay = reg.payouts.map((r) => String(r.paid_on).slice(0, 10)).sort().pop();
+  const paid = reg.payouts.filter((r) => String(r.paid_on).slice(0, 10) === lastDay).reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  check(`the lede is the whole last payout day, ${moneyOf(paid)}`, m.lede.startsWith(`${moneyOf(paid)} on `), m.lede);
+  check(`…and everything on record is one line, ${moneyOf(total)} (every settlement summed)`, m.since.includes(moneyOf(total)) && m.since.includes(`${reg.payouts.length} settlements`), m.since);
   check('every transfer carries its channel’s mark', m.marks.length > 0
     && reg.payouts.slice(0, 25).every((r, i) => m.marks[i] === channelKey(String(r.platform || ''))), JSON.stringify(m.marks));
   check('every platform carries its swatch', m.sw.length === reg.coverage.length
     && reg.coverage.every((cv, i) => m.sw[i] === `sw ch-${channelKey(cv.platform)}`), JSON.stringify(m.sw));
   const uncompared = rec.rows.filter((r) => r.calculated == null).length;
   const unasked = rec.unchecked.filter((u) => u.count).reduce((a, u) => a + u.count, 0);
-  const notCompared = m.cells.filter((c) => /^Not compared/.test(c.label));
-  check(`† the transfers with nothing to compare against (${uncompared}), each kind with the old sentence word for word`,
+  const notCompared = m.cells.filter((c) => /^Cannot be checked/.test(c.label));
+  check(`† the transfers with nothing to compare against (${uncompared}), each reason once, and never as a zero, said once in the label`,
     notCompared.reduce((a, c) => a + Number(c.fig), 0) === uncompared
-      && notCompared.every((c) => /cannot be compared, and that is not a difference of zero\./.test(c.why))
-      && !/cannot be compared/.test(m.against), JSON.stringify(notCompared.map((c) => [c.label, c.fig])));
-  check('…each kind labelled with its channel AND its fleet, so no two cells read as one figure printed twice',
-    notCompared.every((c) => / · \S/.test(c.label)) && new Set(notCompared.map((c) => c.label)).size === notCompared.length,
+      && notCompared.every((c) => /\.$/.test(c.why) && !/difference of zero/.test(c.why)), JSON.stringify(notCompared.map((c) => [c.label, c.fig])));
+  check('…each kind labelled with its platform, so no two cells read as one figure printed twice',
+    notCompared.every((c) => / \u2014 \S/.test(c.label)) && new Set(notCompared.map((c) => c.label)).size === notCompared.length,
     notCompared.map((c) => c.label).join(' | '));
   check(`† the days nobody has asked Uber about (${unasked}), in place of their own card`,
-    m.cells.some((c) => c.label === 'What we have not asked Uber about' && c.fig === f0(unasked)
-      && c.why.startsWith(`We hold no Uber statement for ${f0(unasked)} days`)) && !m.unasked, JSON.stringify(m.cells.map((c) => c.label)));
+    m.cells.some((c) => c.label === 'Uber statement days not collected' && c.fig === f0(unasked)
+      && c.why.startsWith(`No Uber statement is held for ${f0(unasked)} days`)) && !m.unasked, JSON.stringify(m.cells.map((c) => c.label)));
   await p.close();
 }
 
@@ -1258,7 +1338,7 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     const note = (i) => page.evaluate((k) => {
       const tok = (v) => { const d = document.createElement('i'); d.style.color = `var(${v})`; document.body.append(d);
         const c = getComputedStyle(d).color; d.remove(); return c; };
-      const n = document.querySelectorAll('.m-deck .m-card')[k].querySelector('.m-fieldnote');
+      const n = document.querySelectorAll('.m-form .m-card')[k].querySelector('.m-fieldnote');
       const b = getComputedStyle(n, '::before');
       return { t: n.textContent, tone: n.dataset.tone || '', ink: getComputedStyle(n).color === tok('--ink'),
         hollow: parseFloat(b.borderTopWidth) > 0 && b.backgroundColor === 'rgba(0, 0, 0, 0)' && b.borderTopColor === tok('--sem-neg'),
@@ -1268,7 +1348,7 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     const out = { posts, states: [] };
     out.heads = await page.evaluate(() => [...document.querySelectorAll('.m-deck .m-card > h2')].map((h) => ({
       t: h.textContent, idx: getComputedStyle(h, '::before').content })));
-    const btns = () => page.locator('.m-deck .m-card button.m-btn');
+    const btns = () => page.locator('.m-form .m-card button.m-btn');
     await btns().first().click(); out.states.push(await note(4));                 // nothing chosen
     await page.locator('.m-deck .m-chip').nth(2).click();
     await page.locator('.m-deck .m-search input').focus();
@@ -1285,8 +1365,8 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     const png = Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 480;
       const g = c.getContext('2d'); g.fillStyle = '#ddd'; g.fillRect(0, 0, 320, 480); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
     await page.locator('.m-file').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: png });
-    await page.waitForFunction(() => /KB/.test(document.querySelectorAll('.m-deck .m-card')[3].querySelector('.m-fieldnote').textContent));
-    await page.locator('.m-noteinput').fill('Counted at the car');
+    await page.waitForFunction(() => /KB/.test(document.querySelectorAll('.m-form .m-card')[3].querySelector('.m-fieldnote').textContent));
+    await page.locator('.m-form input[type=text].m-noteinput').fill('Counted at the car');
     await btns().first().click();
     await page.waitForFunction(() => document.querySelector('.m-sentence').style.display !== 'none');
     out.states.push(await note(4));                                               // checked, not recorded
@@ -1297,15 +1377,15 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
         return { h: Math.round(e.getBoundingClientRect().height), r: cs.borderTopLeftRadius, bg: cs.backgroundColor }; };
       return {
         chips: [...document.querySelectorAll('.m-deck .m-supervisors .m-chip')].map((c) => Math.round(c.getBoundingClientRect().height)),
-        amount: box('.m-amount'), note: box('.m-noteinput'), file: box('.m-file'), picked: box('.m-picked'),
+        amount: box('.m-amount'), note: box('.m-form input[type=text].m-noteinput'), day: box('.m-form input[type=date]'), file: box('.m-file'), picked: box('.m-picked'),
         shot: box('.m-shot'), sentence: { ...box('.m-sentence'), rule: getComputedStyle(document.querySelector('.m-sentence')).borderLeft },
-        check: box('.m-deck .m-btn:not(.primary)'), save: box('.m-deck .m-btn.primary'),
+        check: box('.m-form .m-btn:not(.primary)'), save: box('.m-form .m-btn.primary'),
         saveInk: getComputedStyle(document.querySelector('.m-deck .m-btn.primary')).backgroundColor === tok('--ink'),
         ink: tok('--ink'), tones: document.querySelectorAll('#m [data-tone]').length,
       };
     });
     await page.locator('.m-deck .m-btn.primary').click();
-    await page.waitForFunction(() => /^(Recorded\.|A synthetic)/.test(document.querySelectorAll('.m-deck .m-card')[4].querySelector('.m-fieldnote').textContent));
+    await page.waitForFunction(() => /^(Recorded\.|A synthetic)/.test(document.querySelectorAll('.m-form .m-card')[4].querySelector('.m-fieldnote').textContent));
     out.states.push(await note(4));                                               // recorded, or refused
     out.saveAgain = await page.evaluate(() => !document.querySelector('.m-deck .m-btn.primary').disabled);
     out.anyTone = await page.evaluate(() => document.querySelectorAll('#m [data-tone]').length);
@@ -1320,17 +1400,18 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
      the old screen's words as its last run printed them (base of 2026-12-25,
      the same six lines this check compared). Its "the old phone carries no
      tone anywhere" check went with it. */
-  const OLD_STATES = ['Say who is recording this.', 'digits, and at most two decimals', 'Enter the amount handed in.',
+  const OLD_STATES = ['Say who is recording this.', 'Digits, and at most two decimals.', 'Enter the amount handed in.',
     'AED 1,250.00', 'Nothing is recorded yet.', 'Recorded.'];
   const a = await run('arkiv');
   const dark = await run('arkiv', { theme: 'dark' });
   const bad = await run('arkiv', { refuse: true });
 
-  /* …and then Collect today (docs/WHERE-THE-MONEY-PLAN.md, Phase 2): the
-     drivers holding cash, last in the deck so the five steps keep their
-     places and their numbers; a tap fills steps 02–03. */
-  check('the same five steps in the order of the handover, then Collect today, each a ruled section numbered from the deck’s counter',
-    a.heads.map((h) => h.t).join('|') === 'Recorded by|From|Amount handed in|Photograph of the receipt|Note|Collect today'
+  /* The drivers holding cash FIRST since 2026-12-25 (a tap fills in the
+     driver and the amount): they were the last thing on the screen, under a
+     form nobody can start without knowing them. The five steps after them keep
+     the order of the handover, under the desktop form's names. */
+  check('the cash to collect, then the five steps in the order of the handover, each a ruled section numbered from the deck’s counter',
+    a.heads.map((h) => h.t).join('|') === 'Cash to collect|Taken by|Driver|Amount (AED)|Receipt photo|Date and note'
       && a.heads.every((h) => /counter\(arkiv-sec/.test(h.idx)), JSON.stringify(a.heads));
   {
     const person = ans('/api/ledger/people').people.find((x) => x.name);
@@ -1351,7 +1432,7 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     const f = r.form;
     if (!f.chips.every((h) => h >= 44)) small.push(`${label} chips ${f.chips}`);
     if (f.amount.h < 56) small.push(`${label} amount ${f.amount.h}`);
-    ['note', 'file'].forEach((k) => { if (f[k].h < 44) small.push(`${label} ${k} ${f[k].h}`); });
+    ['note', 'file', 'day'].forEach((k) => { if (f[k].h < 44) small.push(`${label} ${k} ${f[k].h}`); });
     ['check', 'save'].forEach((k) => { if (f[k].h < 48) small.push(`${label} ${k} ${f[k].h}`); });
     if (!r.picks.length || !r.picks.every((x) => x.h >= 44)) small.push(`${label} picks ${JSON.stringify(r.picks)}`);
   }
@@ -1377,7 +1458,9 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
     JSON.stringify(a.states.map((s) => s.ink)));
   check('the search takes the caret’s ring as a box, not a ring drawn inside it', a.ring.input === 'none' && a.ring.box === 'solid 2px',
     JSON.stringify(a.ring));
-  check('every API call was answered, and nothing threw', [a, dark, bad].every((r) => !r.misses.length && !r.errors.length),
+  /* The list is asked again after a save, past the cache (`_=` and the time). */
+  const missed = (r) => r.misses.filter((x) => !/^\/api\/money\/cash-held\?_=\d+$/.test(x));
+  check('every API call was answered, and nothing threw', [a, dark, bad].every((r) => !missed(r).length && !r.errors.length),
     JSON.stringify([a, dark, bad].map((r) => [r.misses, r.errors])));
 }
 
@@ -1386,15 +1469,26 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const DK = '/api/driver/kpis?period=month&id=drv-0&grain=auto';
   const DQ = '/api/driver/quality?period=month&id=drv-0&grain=auto';
   const DS = '/api/driver/standing?period=month&id=drv-0&grain=auto';
-  /* The four money tiles left ui.js for ./moneytiles.js (FIX-STATUS LAZY10). */
-  const H = { ...(await import('../api/public/ui.js')), ...(await import('../api/public/moneytiles.js')) };
+  const H = await import('../api/public/ui.js');
   const k = ans(DK);
+  /* His money is the statement his own page prints (Stage 5, 2026-12-25), read
+     by the same reader: a person, and a statement made by the route's own sum.
+     REVERSION: put moneyInTile(k) and its three neighbours back in m/screens.js
+     and "the money tiles" fails: they were a second sum of the same dates. */
+  const DP = '/api/driver/profile?period=month&id=drv-0&grain=auto', DM = '/api/driver/money-statement?period=month&person=401&grain=auto';
+  const { assembleDriver } = await import('../api/where_money_routes.js');
+  const S = assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16', cashDays: [{ day: '2026-09-02', trips: 3, cash: 210.5 }],
+    uberDays: [{ fleet: 'ecosine', day: '2026-09-02', fares: 1200, fee: -300.4, cash: 210.5, tips: 12, salik: 8, payout: 709.1, payout_rows: 1 }] });
+  const json = (body) => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
+  const DX = '/api/driver/mix?period=month&id=drv-0&grain=auto';
+  const base418 = { ...fixture, answers: { ...fixture.answers, [DP]: json({ ...ans(DP), person_id: 401 }), [DM]: json({ person_id: 401, ...S }),
+    [DX]: json({ distance: [], product: [], status: [], platform: [], payment: [{ label: 'cash', n: 3, revenue: 210.5 }, { label: 'card', n: 9, revenue: 989.5 }] }) } };
   const st = ans(DS);
   const tilesOf = (page) => page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-stats .m-stat')].map((s) => ({
     l: s.querySelector('.l').textContent, n: s.querySelector('.n').textContent,
     absent: s.querySelector('.n').hasAttribute('data-absent'), na: s.querySelector('.n').classList.contains('t-na'),
     cls: s.className, dot: getComputedStyle(s.querySelector('.l'), '::before').content })));
-  const p = await phonePage(browser, { skin: 'arkiv', fixture });
+  const p = await phonePage(browser, { skin: 'arkiv', fixture: base418 });
   await p.open('driver/drv-0');
   const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
   const m = await p.page.evaluate(() => {
@@ -1409,26 +1503,33 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   });
   const t = await tilesOf(p.page);
   check('00 heads the statement (the face, the name), then Contact, then the tiles; the footer closes',
-    JSON.stringify(o.slice(0, 4)) === JSON.stringify(['head:At a glance', 'statement', 'card:Contact', 'glance'])
+    /* The two things done standing next to him (his cash, his Money tab)
+       stand under the way to call him since 2026-12-25. */
+    JSON.stringify(o.filter((x) => x !== 'cap').slice(0, 5)) === JSON.stringify(['head:At a glance', 'statement', 'card:Contact', 'm-jobs', 'glance'])
       && o[o.length - 1] === 'foot', o.join(' → '));
   check('…Contact is part of the statement: unnumbered, on a hairline, and still dials and mails',
     m.reach && m.reach.idx === 'none' && m.reach.rule === '1px' && JSON.stringify(m.reach.links) === '["tel","mailto"]',
     JSON.stringify(m.reach));
   check('…so 01 onwards are the sections that were there, in their order',
-    JSON.stringify(m.numbered) === JSON.stringify(['Bookings a day', `Against the other ${f0(st.n_peers)} who drove`, 'Harsh driving', 'More']),
+    JSON.stringify(m.numbered) === JSON.stringify(['Bookings a day', 'Compared with the fleet', 'Driving alerts', 'Everything about them']),
     JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
-  check(`Bookings is the hero, ${f0(k.trips)} as /api/driver/kpis answers`, hero && hero.l === 'Bookings' && hero.n === f0(k.trips),
-    JSON.stringify(hero));
-  const want = [H.moneyInTile(k), H.cashOnHandTile(k), H.bankDepositTile(k), H.faresTile(k)];
-  check('the money tiles print what the desktop’s own helpers make of the same answer',
-    want.every((w) => t.find((x) => x.l === w.label)?.n === w.value), JSON.stringify(t.map((x) => [x.l, x.n])));
+  /* His money leads since 2026-12-25, from the desktop driver page's own
+     statement (/api/driver/money-statement): Money in, Cash trips, Bank deposit
+     and Fares were four other words for parts of these three. */
+  const MS = S; const grossOf = MS.by_platform.reduce((a, r) => a + (r.riders_paid || 0), 0);
+  check(`Gross Revenue is the hero, ${H.money(grossOf)}: what riders paid on every platform of his money statement`,
+    hero && hero.l === 'Gross Revenue' && hero.n === H.money(grossOf), JSON.stringify(hero));
+  const fig = (l) => t.find((x) => x.l === l)?.n;
+  check('…then his Net Revenue and the cash he holds, the same statement\u2019s, and his trips from /api/driver/kpis',
+    fig('Net Revenue') === H.money(MS.earned) && fig('Cash held by driver').endsWith(H.money(MS.places.driver.value)) && fig('Trips Completed') === f0(k.completed ?? k.completed_trips),
+    JSON.stringify(t.map((x) => [x.l, x.n])));
   await p.close();
 
   /* A window with nothing to measure: the figures NULL, the rate unmeasured. */
   const k2 = { ...k, km: null, avg_km: null, completion_pct: null, not_completed: null, revenue: null, statement_fares: null };
   const q2 = { ...ans(DQ), alerts_per_100km: null, alerts_per_100km_absent: 'A synthetic reason the rate is not measured.' };
-  const absentFx = { ...fixture, answers: { ...fixture.answers,
+  const absentFx = { ...base418, answers: { ...base418.answers, [DM]: json({ person_id: 401, ...assembleDriver({ from: '2026-09-01', to: '2026-09-16', today: '2026-09-16' }) }),
     [DK]: { status: 200, type: 'application/json', body: JSON.stringify(k2) },
     [DQ]: { status: 200, type: 'application/json', body: JSON.stringify(q2) } } };
   const a = await phonePage(browser, { skin: 'arkiv', fixture: absentFx });
@@ -1436,17 +1537,15 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   const ta = await tilesOf(a.page);
   const said = await a.page.evaluate(() => document.querySelector('.m-deck').textContent);
   const by = (l) => ta.find((x) => x.l === l) || {};
-  check('Fares with nothing priced prints the helper’s own reason in the value slot',
-    by('Fares').na && by('Fares').n === H.faresTile(k2).sub, JSON.stringify(by('Fares')));
   check('Distance with no distance is absent with its reason — never "— km"',
     by('Distance').na && by('Distance').n === H.avgKmSub(k2) && !/— km/.test(said), JSON.stringify(by('Distance')));
-  check('Completed with no outcome says so, and carries no warning dot (absent is not bad news)',
-    by('Completed').na && by('Completed').n === 'no booking in this window records whether it was completed'
-      && !/\bwarn\b/.test(by('Completed').cls), JSON.stringify(by('Completed')));
+  check('a Completion Rate with no outcome says so, and carries no warning dot (absent is not bad news)',
+    by('Completion Rate').na && /no booking .*records (whether|how)/.test(by('Completion Rate').n)
+      && !/\bwarn\b/.test(by('Completion Rate').cls), JSON.stringify(by('Completion Rate')));
   check('Per 100 km unmeasured prints the server’s reason, not the words "not measured"',
-    by('Per 100 km').na && by('Per 100 km').n === q2.alerts_per_100km_absent, JSON.stringify(by('Per 100 km')));
+    by('Driving alerts per 100 km').na && by('Driving alerts per 100 km').n === q2.alerts_per_100km_absent, JSON.stringify(by('Driving alerts per 100 km')));
   check('…and every one of them is marked absent, so nothing can highlight it',
-    ['Fares', 'Distance', 'Completed', 'Per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
+    ['Distance', 'Completion Rate', 'Driving alerts per 100 km'].every((l) => by(l).absent), JSON.stringify(ta.map((x) => [x.l, x.absent])));
   await a.close();
   /* "(the old phone still prints "— km" …)", and below it the old phone's
      failed-read sentence and its harsh-driving bar (4.19), were checks on the
@@ -1459,18 +1558,18 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   await l.open('driver/drv-0');
   const ol = (await outline(l.page)).filter((x) => x !== 'ak-applies');
   const lw = await l.page.evaluate(() => ({ deck: document.querySelector('.m-deck').textContent,
-    head: document.querySelector('.m-sub')?.textContent || '',
+    head: document.querySelector('.m-lede')?.textContent || '',
     errs: [...document.querySelectorAll('.m-deck > .m-err')].map((e) => e.textContent) }));
   check('a figures read that failed says so in place of the tiles — never "no platform statement … covers this window"',
-    ol.indexOf('card:') === ol.indexOf('card:Contact') + 1 && !ol.includes('glance')
+    ol.indexOf('card:') === ol.indexOf('m-jobs') + 1 && !ol.includes('glance')
       && /This driver’s figures could not be fetched/.test(lw.errs[0] || '') && !/no platform statement/.test(lw.deck),
     ol.join(' → '));
   check('…the standing and the harsh driving each say so under their own head, rather than vanishing',
-    ol.includes('sec:Against the fleet') && ol.includes('sec:Harsh driving') && lw.errs.length === 3
-      && /stands against the fleet could not be fetched/.test(lw.errs[1]) && /harsh-driving figures could not be fetched/.test(lw.errs[2]),
+    ol.includes('sec:Compared with the fleet') && ol.includes('sec:Driving alerts') && lw.errs.length === 3
+      && /stands against the fleet could not be fetched/.test(lw.errs[1]) && /driving alerts could not be fetched/.test(lw.errs[2]),
     JSON.stringify(lw.errs));
-  check('…and the head says the figures could not be fetched, not "— bookings in this window"',
-    /the figures could not be fetched/.test(lw.head) && !/— bookings/.test(lw.head), lw.head.slice(0, 120));
+  check('…and the statement says the figures could not be fetched, not "— trips"',
+    /The figures could not be fetched/.test(lw.head) && !/— (bookings|trips)/.test(lw.head), lw.head.slice(0, 120));
   check('…every refused read was one of the three', [...l.misses].every((x) => [DK, DS, DQ].includes(x)) && !l.errors.length,
     [...l.misses].join(' '));
   await l.close();
@@ -1480,8 +1579,9 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
 {
   const VK = '/api/vehicle/kpis?period=month&plate=L45235&grain=auto';
   const VS = '/api/vehicle/safety?period=month&plate=L45235&grain=auto';
-  const VD = '/api/vehicle/drivers?period=month&plate=L45235&grain=auto';
+  const VD = '/api/vehicle/drivers-detail?period=month&plate=L45235&grain=auto';
   const H = await import('../api/public/ui.js');
+  const { typeLabel } = await import('../api/public/safety_model.js');
   const k = ans(VK);
   const sf = ans(VS);
   const tilesOf = (page) => page.evaluate(() => [...document.querySelectorAll('.m-deck > .m-stats .m-stat')].map((s) => ({
@@ -1494,7 +1594,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
     plate: getComputedStyle(document.querySelector('.m-lede b')).fontFamily,
     numbered: [...document.querySelectorAll('.m-deck > .m-card > h2, .m-deck > .m-sec')]
       .filter((h) => /counter\(arkiv-sec/.test(getComputedStyle(h, '::before').content)).map((h) => h.textContent),
-    bars: [...document.querySelectorAll('.m-deck .m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Harsh-driving events')?.textContent || '',
+    bars: [...document.querySelectorAll('.m-deck .m-card')].find((c) => c.querySelector(':scope > h2')?.textContent === 'Driving alerts')?.textContent || '',
   }));
   const t = await tilesOf(p.page);
   check('00 heads the statement, then the tiles; the footer closes',
@@ -1502,18 +1602,21 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   check('…the statement’s claim is the plate, set in the mono a registration is read in', /Plex Mono/.test(m.plate), m.plate);
   /* Charging joined them on 2026-12-14 (CCD): this car's days, before More. */
   check('…then the sections that were there, numbered in their order', JSON.stringify(m.numbered)
-    === JSON.stringify(['Bookings a day', 'Harsh-driving events', 'Charging', 'More']), JSON.stringify(m.numbered));
+    === JSON.stringify(['Who drove it', 'Charging', 'Bookings a day', 'Driving alerts', 'Everything about this car']), JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
-  check(`Bookings is the hero, ${f0(k.trips)} as /api/vehicle/kpis answers`, hero && hero.l === 'Bookings' && hero.n === f0(k.trips), JSON.stringify(hero));
-  const fares = t.find((x) => x.l === 'Fares') || {};
-  check(`the fare average names the ${f0(k.priced_trips)} bookings it is over, not the ${f0(k.trips)} on the hero`,
-    fares.n === moneyOf(k.revenue) && fares.s === `${moneyOf(k.avg_fare)} a booking over the ${f0(k.priced_trips)} that report a fare`,
-    JSON.stringify(fares));
+  /* The car's money leads, from the split of the Income Statement the desktop
+     Cars page prints (/api/money/split/cars), since 2026-12-25. */
+  const paidCar = ans('/api/money/split/cars?period=month&grain=auto').rows.find((r) => r.plate === 'L45235');
+  check(`Gross Revenue is the hero, ${moneyOf(paidCar.gross_revenue)}, and Net Revenue is beside it`,
+    hero && hero.l === 'Gross Revenue' && hero.n === moneyOf(paidCar.gross_revenue) && t.find((x) => x.l === 'Net Revenue')?.n === moneyOf(paidCar.net_revenue), JSON.stringify(hero));
+  const done = t.find((x) => x.l === 'Trips Completed') || {};
+  check('…and Trips Completed names the bookings it is out of', done.n === f0(k.completed) && (done.s || '').startsWith(`of ${f0(k.trips)} bookings`), JSON.stringify(done));
   const ev = H.splitAlerts(sf.by_type);
-  const faultNames = sf.by_type.filter((r) => r.device === true).map((r) => r.alert_type);
-  check(`the tracker’s own power loss is named as a fault, and counted (${f0(ev.deviceN)} of ${f0(ev.total)})`,
-    faultNames.length > 0 && faultNames.every((a) => m.bars.includes(`${a} (tracker fault)`))
-      && m.bars.includes(`${f0(ev.deviceN)} of these ${f0(ev.total)} events are the tracker reporting its own power loss`),
+  const faultNames = sf.by_type.filter((r) => r.device === true).map((r) => typeLabel(r.alert_type));
+  check(`the tracker’s own faults have no bar and no share of the driving; one line counts them (${f0(ev.deviceN)})`,
+    /* REVERSION: draw safe.by_type again and the fault's name comes before the line. */
+    faultNames.length > 0 && faultNames.every((a) => m.bars.indexOf(a) > m.bars.indexOf(`${f0(ev.deviceN)} tracker fault`))
+      && m.bars.includes(`${f0(ev.deviceN)} tracker fault${ev.deviceN === 1 ? ' is' : 's are'} not counted (`),
     m.bars.slice(0, 200));
   await p.close();
 
@@ -1524,8 +1627,6 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   const ta = await tilesOf(a.page);
   const said = await a.page.evaluate(() => document.querySelector('.m-deck').textContent);
   const by = (l) => ta.find((x) => x.l === l) || {};
-  check('Fares with no fare is absent with the desktop vehicle page’s reason',
-    by('Fares').na && by('Fares').absent && by('Fares').n === 'no booking on this vehicle carries a fare', JSON.stringify(by('Fares')));
   check('Distance with no distance is absent with its reason — never "— km"',
     by('Distance').na && by('Distance').n === H.avgKmSub(k2) && !/— km/.test(said), JSON.stringify(by('Distance')));
   await a.close();
@@ -1540,8 +1641,8 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   check('a figures read that failed says so in place of the tiles — no "—", no "— km"',
     !ol.includes('glance') && /This car’s figures could not be fetched/.test(lw.errs[0] || '') && !/— km/.test(lw.deck), ol.join(' → '));
   check('…the harsh-driving events and who drove it each say so under their own head, rather than vanishing',
-    ol.includes('card:Harsh-driving events') && ol.includes('sec:Who drove it') && lw.errs.length === 3
-      && /harsh-driving events could not be fetched/.test(lw.errs[1]) && /Who drove this car could not be fetched/.test(lw.errs[2]),
+    ol.includes('card:Driving alerts') && ol.includes('sec:Who drove it') && lw.errs.length === 3
+      && /Who drove this car could not be fetched/.test(lw.errs[1]) && /driving alerts could not be fetched/.test(lw.errs[2]),
     JSON.stringify(lw.errs));
   check('…every refused read was one of the three, and nothing threw',
     [...l.misses].every((x) => [VK, VS, VD].includes(x)) && !l.errors.length, [...l.misses].join(' '));
@@ -1563,7 +1664,7 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   const nw = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(VP, withNow) });
   await nw.open('vehicle/L45235');
   const got = await nowRows(nw.page);
-  check('the car page says its tracker\u2019s state in the desktop\u2019s word', got.Tracker?.v === 'standing', JSON.stringify(got.Tracker));
+  check('the car page says what its tracker says, in the words of Fleet right now and the Cars list', got.Tracker?.v === 'Standing', JSON.stringify(got.Tracker));
   check('…where it was last seen, named, and how long ago', got['Last seen']?.v === 'Test Quarter' && /9 days ago/.test(got['Last seen']?.sub || ''),
     JSON.stringify(got['Last seen']));
   check('…and how long since its last booking on any channel', got['Last booking']?.v === '41 days ago', JSON.stringify(got['Last booking']));
@@ -1576,36 +1677,27 @@ console.log('\n4.19 · Vehicle: 00 over the plate, Bookings the hero, a fare ave
   const gn = await nowRows(nn.page);
   check('a car with no position and no booking ever says why, never a blank',
     gn['Last seen']?.v === '\u2014' && /has ever carried a position/.test(gn['Last seen']?.sub || '')
-      && gn['Last booking']?.v === '\u2014' && /no channel has ever filed a booking/.test(gn['Last booking']?.sub || ''), JSON.stringify(gn));
+      && gn['Last booking']?.v === '\u2014' && /no platform has ever filed a booking/.test(gn['Last booking']?.sub || ''), JSON.stringify(gn));
   await nn.close();
 }
 
 console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, and the way on from a view built for a bigger screen');
 {
   const { DESKTOP_TABS } = await import('./phone_harness.mjs');
+  /* "Open it on the desktop version" is gone since 2026-12-25: every page of
+     the menu opens on the phone, in its own screen or in the one frame
+     (test/phone_menu.test.mjs opens each one and measures it). */
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
-  /* #advances, a Money page with no phone screen. This was #charging until
-     2026-12-14, when #charging got a screen of its own (CCD). */
   await p.open('advances');
-  const b = await p.page.evaluate(() => {
-    const x = [...document.querySelectorAll('.m-deck button')].find((e) => e.textContent === 'Open it on the desktop version');
-    const deck = document.querySelector('.m-deck > .m-fallback').getBoundingClientRect().width;
-    return x ? { cls: x.className, h: Math.round(x.getBoundingClientRect().height), w: Math.round(x.getBoundingClientRect().width),
-      deck: Math.round(deck), wrap: x.parentElement.getAttribute('style') } : null;
-  });
-  check('"Open it on the desktop version" is the house’s full-width 48px button, not a floating chip',
-    b && b.cls === 'm-btn' && b.h === 48 && b.w === b.deck && !b.wrap, JSON.stringify(b));
-  const o = (await outline(p.page)).filter((x) => x !== 'ak-applies');
-  check('…under the sentence that explains it, with the footer after', JSON.stringify(o) === JSON.stringify(['m-fallback', 'div', 'foot']),
-    o.join(' → '));
-  await p.page.getByRole('button', { name: 'Open it on the desktop version' }).click();
-  await p.page.waitForURL(/ui=desktop/);
-  check('…and it goes where it went: the desktop build, at the same address', /\/\?ui=desktop#advances$/.test(p.page.url()), p.page.url());
+  const f = await p.page.evaluate(() => ({ text: document.querySelector('.m-deck').textContent, framed: !!document.querySelector('.m-deck .m-page') }));
+  check('a page with no screen of its own is the desktop module in the frame, and nothing sends the reader away',
+    f.framed && !/bigger screen|desktop version/i.test(f.text), JSON.stringify([f.framed, f.text.slice(0, 120)]));
   await p.close();
   for (const width of [390, 360]) {
     const t = await phonePage(browser, { skin: 'arkiv', fixture, width, height: width === 360 ? 780 : 844 });
     const small = [];
     const footWhy = [];
+    const nameless = [];
     let foot = true;
     for (const route of DESKTOP_TABS) {
       await t.open(route);
@@ -1613,6 +1705,14 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
         .filter((a) => a.getBoundingClientRect().height > 0)
         .map((a) => ({ t: a.textContent.trim(), h: Math.round(a.getBoundingClientRect().height), w: Math.round(a.getBoundingClientRect().width) })));
       r.filter((a) => a.h < 44 || a.w < 44).forEach((a) => small.push(`${route} ${a.t} ${a.w}×${a.h}`));
+      /* THE BAR NAMES THE PERSON (Stage 5, 2026-12-25). Every tab of a driver
+         stood under the id in its address, "drv-0", over a card that knew his
+         name. REVERSION: take setTitle out of fallback() in m/screens.js and
+         this fails. */
+      if (width === 390 && /^driver\//.test(route)) {
+        const [bar, name] = await t.page.evaluate(() => [document.querySelector('#m h1')?.textContent.trim(), document.querySelector('.m-fallback h2')?.textContent.trim()]);
+        if (!name || bar !== name) nameless.push(`${route}: ${bar} / ${name}`);
+      }
       if (!r.length) small.push(`${route}: no tab strip found`);
       /* The footer CLOSES the tab: exactly one in the deck, carrying the
          house principle, with nothing visible after it. Not "the deck's last
@@ -1631,6 +1731,7 @@ console.log('\n4.20 · The fallback: a desktop tab in the phone’s container, a
       });
       if (!(f.n === 1 && f.after === 0 && f.principle)) { foot = false; footWhy.push(`${route} ${JSON.stringify(f)}`); }
     }
+    if (width === 390) check('…and the bar over each tab of a driver is his name, never the id in the address', !nameless.length, nameless.join(' | '));
     check(`the desktop tab strip inside the phone is 44px each way at ${width}px`, !small.length, small.slice(0, 4).join(' | '));
     check(`…and the page contract’s footer closes each desktop tab at ${width}px`, foot, footWhy.join(' | '));
     await t.close();

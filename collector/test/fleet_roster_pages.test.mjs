@@ -17,8 +17,10 @@
    day there is one.
 
    REVERSION, proved 2026-11-12 by copying each file, removing the lines and
-   restoring it byte for byte: the #live note (app.js), the #map legend line
-   (app.js), the #safety verdict clause (app.js), and the register's tiles and
+   restoring it byte for byte (the first three again on 2026-12-25, when the
+   pages were rebuilt and the words became "retired plates hidden": asideSay()
+   answering null -> five checks fail): the #live line, the #live/map line, the
+   #safety line, and the register's tiles and
    tracker cell (vehicle.js) — each makes its section here fail. And from the
    review (2026-11-12): the search handler's count, which counted every row
    so the first keystroke put the set-aside plates back — reverted, the two
@@ -43,18 +45,18 @@ const UNKNOWN = { ...ROSTER, n: 0, held: 0, known: false, state: 'none', plates:
   why: 'the tracker roster has not been written yet, so nothing has been set aside' };
 const text = (page, sel = '#view') => page.evaluate((s) => (document.querySelector(s)?.innerText || '')
   .replace(/\s+/g, ' '), sel);
-/* A note carrying `needle` that a reader can SEE: in the DOM, laid out (not
+/* A line carrying `needle` that a reader can SEE: in the DOM, laid out (not
    inside a fold the focus pass collapsed), its first words on the face. */
-const seenNote = (page, needle) => page.evaluate((n) => [...document.querySelectorAll('#view .note')]
+const seenLine = (page, needle) => page.evaluate((n) => [...document.querySelectorAll('#view .note, #view p')]
   .some((x) => x.textContent.includes(n) && x.offsetParent !== null && x.getClientRects().length > 0), needle);
 
 console.log('\n#live');
 {
   const { ctx, page } = await open('arkiv', 'live', { fixtures: { '/api/fleet/roster': ROSTER } });
-  check('the server’s sentence is on the page, where a reader can see it',
-    await seenNote(page, '132 plates set aside: the tracker has stopped listing them'));
+  check('the count and the server’s own reason are on the page, where a reader can see them',
+    await seenLine(page, '132 retired plates hidden: the tracker has stopped listing them'));
   check('above the table it is about', await page.evaluate(() => {
-    const n = [...document.querySelectorAll('#view .note')].find((x) => /132 plates set aside/.test(x.textContent));
+    const n = [...document.querySelectorAll('#view .note, #view p')].find((x) => /132 retired plates hidden/.test(x.textContent));
     const tbl = document.querySelector('#view table');
     return !!(n && tbl && (n.compareDocumentPosition(tbl) & Node.DOCUMENT_POSITION_FOLLOWING));
   }));
@@ -63,7 +65,7 @@ console.log('\n#live');
 {
   const { ctx, page } = await open('arkiv', 'live');
   const t = await text(page);
-  check('nothing is said when the roster set nothing aside (the mock’s answer)', !/set aside|tracker roster/.test(t));
+  check('nothing is said when the roster set nothing aside (the mock’s answer)', !/set aside|retired plate|tracker roster/.test(t));
   await ctx.close();
 }
 {
@@ -72,19 +74,11 @@ console.log('\n#live');
     (await text(page)).includes('The tracker roster has not been written yet'));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('classic', 'live', { fixtures: { '/api/fleet/roster': ROSTER } });
-  check('the old skin says it too, the day there is something to say',
-    (await text(page)).includes('132 plates set aside'));
-  await ctx.close();
-}
 
-console.log('\n#map');
+console.log('\n#live/map');
 {
-  const { ctx, page } = await open('arkiv', 'map', { fixtures: { '/api/fleet/roster': ROSTER } });
-  const t = await page.evaluate(() => [...document.querySelectorAll('#view .legend, #view [class*="legend"]')]
-    .map((x) => x.textContent).join(' '));
-  check('the legend says which plates are not drawn, and why', t.includes('132 plates set aside'), t.slice(0, 300));
+  const { ctx, page } = await open('arkiv', 'live/map', { fixtures: { '/api/fleet/roster': ROSTER } });
+  check('under the map, which plates are not drawn, and why', await seenLine(page, '132 retired plates hidden: the tracker has stopped listing them'));
   await ctx.close();
 }
 
@@ -102,40 +96,32 @@ console.log('\n#vehicles');
         trips: 0, telematics_journeys: 0, cab_days_moved: 0, set_aside: 'departed' } : r));
     },
   } });
-  const veh = await page.evaluate(() => [...document.querySelectorAll('#view .kpi')]
-    .map((k) => k.textContent.replace(/\s+/g, ' ').trim()).find((s) => /^Vehicles\b/i.test(s)) || '');
-  check('the Vehicles tile counts the plates still on record, not the set-aside ones',
-    veh.includes(String(total - 2)) && !veh.includes(String(total)) && /2 more set aside/.test(veh), `${veh} (of ${total})`);
-  check('a note under the verdict names them, with the roster’s reason, where a reader can see it',
-    await seenNote(page, '2 plates are set aside: the tracker has stopped listing them'));
-  check('the search count says it too', /\d+ vehicles · 2 set aside/.test(await text(page, '#vdn')), await text(page, '#vdn'));
-  /* After a keystroke, and after the box is cleared (review, 2026-11-12):
-     the search handler counted every row, so the first keystroke put the
-     set-aside plates back into "N of M vehicles" and clearing kept them. */
-  await page.fill('#vdq', 'zz-no-such-car');
+  /* The fleet is the plates with a VIN; the plates set aside, and any other
+     plate with no VIN, are in Register clean-up with their names (2026-12-25:
+     the page counted the fleet five ways). `noVin` is the mock's own plate
+     with no VIN. */
+  const noVin = 1, cars = total - 2 - noVin;
+  const tile = await page.evaluate(() => [...document.querySelectorAll('#view .kpi')]
+    .map((k) => k.textContent.replace(/\s+/g, ' ').trim()).find((s) => /^Cars in service/i.test(s)) || '');
+  check('the fleet tile counts the cars in service, and says how many more plates are not counted',
+    new RegExp(`^Cars in service ?${cars}(?!\\d)`).test(tile) && new RegExp(`${2 + noVin} more plates not counted`).test(tile), `${tile} (of ${total})`);
+  const clean = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-register"] details')].map((d) => d.textContent.replace(/\s+/g, ' ').trim()));
+  check('Register clean-up names the retired plates, with the roster’s own reason',
+    clean.some((t) => /^Retired plates \(not counted\): 2(?!\d)/.test(t) && t.includes(lastPlate) && /The tracker has stopped listing them/.test(t)), JSON.stringify(clean));
+  check('…and the plates with no VIN apart from them', clean.some((t) => new RegExp(`^Plates with no VIN \\(not counted\\): ${noVin}(?!\\d)`).test(t)), JSON.stringify(clean));
+  check('the search count counts the cars', (await text(page, '#vdn')).trim() === `${cars} cars`, await text(page, '#vdn'));
   /* Read from the note's text, not innerText: under the contract the focus
-     pass folds a plain note out of sight within a second or two (a separate,
-     older matter, recorded in FIX-STATUS WIRE), and this check is about what
-     the sentence counts. */
-  const noMatch = await page.evaluate(() => [...document.querySelectorAll('#view .note')]
-    .map((n) => n.textContent.replace(/\s+/g, ' ')).find((x) => /No vehicle matches/.test(x)) || '');
-  check('a search that matches nothing names the set-aside plates apart from the vehicles on the books',
-    noMatch.includes(`across the ${total - 2} vehicles on the books and the 2 plates set aside`), noMatch);
-  /* And the box filters at all: it read `…` + `${driver}`.toLowerCase()
-     .includes(t), a string plus a boolean, so every term kept every row
-     (pre-existing since 2026-08-21, found here). */
+     pass folds a plain note out of sight within a second or two. */
+  await page.fill('#vdq', 'zz-no-such-car');
+  const noMatch = await page.evaluate(() => document.querySelector('[data-panel="veh-list"]').textContent.replace(/\s+/g, ' '));
+  check('a search that matches nothing says how many cars were searched', noMatch.includes(`No car in service matches “zz-no-such-car”. All ${cars} are searched`), noMatch.slice(0, 300));
   await page.fill('#vdq', lastPlate);
-  check('searching one set-aside plate finds that row alone, and counts it apart',
-    (await text(page, '#vdn')).trim() === `0 of ${total - 2} vehicles · 1 set aside`
-    && (await page.evaluate(() => [...document.querySelectorAll('#view .panel')]
-      .find((x) => /^Every vehicle/.test(x.querySelector('h3')?.textContent || ''))
-      ?.querySelectorAll('table tbody tr').length)) === 1,
-    `${await text(page, '#vdn')} for ${lastPlate}`);
+  const one = await page.evaluate(() => { const p = document.querySelector('[data-panel="veh-list"]');
+    return { t: p.textContent.replace(/\s+/g, ' '), rows: p.querySelectorAll('tbody tr').length }; });
+  check('searching a retired plate says where it is, and lists it as no car', one.rows === 0
+    && one.t.includes(`1 plate in Register clean-up also matches: ${lastPlate}`) && (await text(page, '#vdn')).trim() === `0 of ${cars} cars`, one.t.slice(0, 260));
   await page.fill('#vdq', '');
-  check('and the cleared search counts the vehicles, not the set-aside plates',
-    (await text(page, '#vdn')).trim() === `${total - 2} of ${total - 2} vehicles · 2 set aside`, await text(page, '#vdn'));
-  check('the row’s tracker cell reads "set aside", not "quiet"', await page.evaluate(() =>
-    [...document.querySelectorAll('#view table td')].some((td) => td.textContent.trim() === 'set aside')));
+  check('and the cleared search counts the cars again', (await text(page, '#vdn')).trim() === `${cars} cars`, await text(page, '#vdn'));
   await ctx.close();
 }
 
@@ -145,13 +131,13 @@ console.log('\n#safety');
     '/api/kpis': (_, real) => ({ ...real, tracked_vehicles: 136, tracked_set_aside: 132,
       fleet_roster: { ...ROSTER, n: 132 } }),
   } });
-  check('a note says what the tracked count the rate divides by left out',
-    await seenNote(page, 'Tracked vehicles: 132 plates set aside'));
+  check('a line says what the tracked count beside "Cars with an alert" left out',
+    await seenLine(page, 'Tracked cars: 132 retired plates hidden'));
   await ctx.close();
 }
 {
   const { ctx, page } = await open('arkiv', 'safety');
-  check('and nothing when the mock’s roster set nothing aside', !(await text(page)).includes('set aside'));
+  check('and nothing when the mock’s roster set nothing aside', !/set aside|retired plate/.test(await text(page)));
   await ctx.close();
 }
 

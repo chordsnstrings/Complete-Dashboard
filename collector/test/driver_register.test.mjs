@@ -202,14 +202,14 @@ check('a deposit is a ledger line in the cash book', dep && dep.book === 'cash' 
 check('and it lowers the running cash', dep.running_cash < byRef['trip:t3'].running_cash,
   `${byRef['trip:t3'].running_cash} -> ${dep.running_cash}`);
 
-/* THE CARRY. 200 opening + 105 taken before the window = 305 in hand on the
-   1st, before a single line of this window. A register that summed only its
-   own window would have started at nought and read as a driver who repaid
-   everything on the 1st. */
+/* THE CARRY. He took 105 on 10 August and was counted at 200 on 31 August, so
+   he starts September with 200. Until the review of 2026-12-25 this said 305:
+   the count was added to cash it had already counted, and the column read AED
+   105 more than the Cash held tile above it. */
 check('the window carries the previous balance IN rather than restarting',
-  r.carried_in.cash === 305, JSON.stringify(r.carried_in));
+  r.carried_in.cash === 200, JSON.stringify(r.carried_in));
 check('so the first line continues from it, not from zero',
-  byRef['trip:t1'].running_cash === 372.13, String(byRef['trip:t1'].running_cash));
+  byRef['trip:t1'].running_cash === 267.13, String(byRef['trip:t1'].running_cash));
 
 console.log('\nthe books stay apart, and verification moves nothing');
 check('a verification row is listed', r.lines.some((l) => l.verification === true));

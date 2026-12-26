@@ -98,6 +98,9 @@ const SHELL_FILES = [
      under the Arkiv tokens — usable, but not what the reader chose. */
   '/m/arkiv-m.css',
   '/m/app.js', '/m/ui.js', '/m/screens.js',
+  /* The menu both shells read, and the frame that draws a desktop page inside
+     the phone (2026-12-25). The pages themselves are fetched when opened. */
+  '/menu.js', '/m/frame.js',
   /* FOCUS and MOTION on the phone (2026-11-12, FIX-STATUS MOB): m/app.js
      imports both modules, m/focus-m.js imports the desktop's ../focus.js for
      its rules, and index.html appends the motion sheet for a reader with the
@@ -113,6 +116,8 @@ const SHELL_FILES = [
   /* ui.js imports ./pagemeta.js for the page contract's token (2026-11-12:
      the sign-in page asks it too, and that page loads no ui.js). */
   '/pagemeta.js',
+  /* m/screens.js: the unit of each measure on the driver card (2026-12-26). */
+  '/metric_unit.js',
   /* ui.js imports ./tokens.js (the colour contract, since the reskin's STEP 0),
      and m/screens.js imports ../deposit_core.js, ../today.js and
      ../onlinetime.js — three modules that were NEVER on this list, found by
@@ -122,13 +127,20 @@ const SHELL_FILES = [
      still written by hand, so test/tokens.test.mjs now walks the phone's
      static imports from /m/app.js and fails on any module it does not name. */
   '/tokens.js', '/deposit_core.js', '/today.js', '/onlinetime.js',
+  /* The words of the bookings list (m/screens.js, 2026-12-25). */
+  '/terms.js', '/bookingwords.js', '/findingwords.js',
   /* m/screens.js imports ../category.js for the driver category badge
      (FIX-STATUS DCT, 2026-12-17). */
   '/category.js',
-  /* …and ../moneytiles.js for the four driver money tiles, which left ui.js
-     on 2026-12-18 to keep the desktop's first screen under its cap
-     (FIX-STATUS LAZY10). */
-  '/moneytiles.js',
+  /* …and ../unauthorized_words.js for the words an unauthorized trip is
+     described in, shared with the desktop's pages (Stage 4, 2026-12-25). */
+  '/unauthorized_words.js',
+  /* …and the counts and words of Fleet right now and Driving safety, one set
+     for both screens (2026-12-25). */
+  '/live_model.js', '/safety_model.js',
+  /* …and ../drivermoney.js with what it reads: a driver's money on the phone is
+     the statement his own page prints (Stage 5, 2026-12-25). */
+  '/drivermoney.js', '/earnglance.js', '/finlines.js', '/uber_lines.js',
   /* m/screens.js imports ../target.js for the revenue target (2026-10-02). */
   '/target.js',
   /* app.js imports it: the first page, the target hour by hour (2026-10-02). */
@@ -138,13 +150,20 @@ const SHELL_FILES = [
   /* …and Low performers (2026-10-19): app.js imports it for the page, and
      m/screens.js for the phone's Below target and watch-list screens. */
   '/lowperf.js',
+  /* …which names its figures from the one money vocabulary (2026-12-25). */
+  '/terms.js',
   /* Sign-in and access: data.js imports ./access.js, which imports
      ./access_model.js — both on the phone's path to its first screen — and
      every page links /access.css. */
   '/access.js', '/access_model.js', '/access.css',
+  /* access.js post() sends every change through it. */
   /* data.js imports ./retention_note.js too (2026-11-12): the line a page
      prints when its window reaches data the retention pass has thinned. */
   '/retention_note.js',
+  /* m/screens.js imports the product's words from ../terms.js and the ranked
+     hours of the week from ../hourrates.js for Where cars wait (side stage,
+     2026-12-25). */
+  '/terms.js', '/hourrates.js',
   /* The phone redesign's control bar names the window and the controls a
      screen ignores in the desktop shell's own words, so m/app.js imports
      ../shell.js — a module the phone never reached before. */
@@ -296,8 +315,15 @@ async function startScope(scope) {
   } catch (err) { lastScope = undefined; throw err; }
 }
 
+/* THE DRIVERS' OWN PAGE IS NOT THIS APP (api/driver_door.js). It lives on the same
+   address, so a phone that once opened the dashboard has this worker in front of it
+   too. Left alone, the worker would keep his pay in a cache that outlives his
+   session, answer a closed page from a copy, and empty the staff cache on every
+   answer of his, because none of them carries x-fm-scope. */
+const DRIVERS_PAGE = /^\/(api\/)?me(\/|$)/;
 self.addEventListener('fetch', (e) => {
   const { request } = e;
+  if (DRIVERS_PAGE.test(new URL(request.url).pathname)) return;
   /* A HEAD for a piece of the shell is answered with the headers of the copy
      this worker would serve for it.
      ─────────────────────────────────────────────────────────────────────

@@ -88,7 +88,7 @@ const OLD = `WITH plates AS (
               tel.last_fix, tel.status, tel.speed,
               (now() - tel.last_fix > interval '11 minutes') stale,
               round(extract(epoch FROM now() - tel.last_fix) / 60)::int fix_age_min,
-              doc.soonest_expiry, (doc.soonest_expiry::date - now()::date) doc_days_left,
+              doc.soonest_expiry, ((doc.soonest_expiry AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) doc_days_left,
               coalesce(al.alerts,0) alerts,
               cd.driver_name current_driver, cd.driver_ext_id current_driver_id, cd.as_of driver_as_of
        FROM plates p
@@ -118,8 +118,8 @@ NEW = NEW.replace('${attributedEarnings()}', attributedEarnings());
 /* The alert halves come from the shared classifier too — substituted from the
    same module the route imports, never re-spelled here, because two copies of
    the definition of "device fault" is the drift the module exists to stop. */
-NEW = NEW.replace('${drivingCount()}', drivingCount())
-  .replace('${deviceCount()}', deviceCount());
+NEW = NEW.replace("${drivingCount('alert_type', 'n')}", drivingCount('alert_type', 'n'))
+  .replace("${deviceCount('alert_type', 'n')}", deviceCount('alert_type', 'n'));
 /* The row cap, read out of the route rather than spelled here. It is asked for
    as DIR_LIMIT + 1 so the route can tell "all of them" from "the first N of
    them" — api/public/vehicle.js prints "this is the whole fleet" over the

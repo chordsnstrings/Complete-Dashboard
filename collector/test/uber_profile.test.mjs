@@ -154,10 +154,11 @@ console.log('\nnull means unasked, never unrated');
 check('the schema says so',
   /never that the driver is unrated/.test(sql));
 check('the tile says so',
-  /not yet collected for this driver/.test(ui));
+  /no platform has sent a rating for this driver/.test(ui) && !/unrated/.test(ui.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('the roster column names the two channels and why each is empty',
-  /Uber publishes a rating and is \\n?\s*\+? ?'?asked once a day/.test(ui)
-  || /Uber publishes a rating and is/.test(ui));
+  /* On the Drivers page since Stage 2; asked once a week, as src/index.js does. */
+  /Uber publishes a rating and is asked for it once a week; Bolt, Yango and the hotel channel have sent none/
+    .test(readFileSync('api/public/drivers.js', 'utf8')));
 check('the old sentence blaming the channels is gone',
   !/no channel this fleet is connected to reports a driver rating/.test(ui),
   'it was false: Uber reports one and we had not asked');

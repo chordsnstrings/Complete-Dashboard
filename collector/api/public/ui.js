@@ -379,7 +379,10 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
        a tool matching a payload field to a column on the WORDS of the
        heading then attributed one endpoint's figure to another's column.
        The key is the fact; the label is the writing. */
-    const dk = c.key ? ` data-key="${esc(c.key)}"` : '';
+    const dk = (c.key ? ` data-key="${esc(c.key)}"` : '')
+      /* A column whose rule needs a sentence carries it in the header's hover;
+         the page that uses it also prints the sentence, for a touch screen. */
+      + (c.hint ? ` title="${esc(c.hint)}"` : '');
     return sortable && c.key
       ? `<th class="${cls}"${dk} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
         + `${esc(c.label)}${mark}</button></th>`
@@ -584,6 +587,14 @@ function scrollCue(box, wrap) {
   let cue = null;
   const name = () => {
     if (!wrap.isConnected) return;
+    /* Drawn as cards (app.css, 560px): the heading row is lifted out of the page
+       and every column is a line in the card, so there is nothing to scroll. The
+       hidden headings still had positions, and the phone named three of them. */
+    const head = wrap.querySelector('thead');
+    if (head && box.parentElement?.classList.contains('tcards') && getComputedStyle(head).position === 'absolute') {
+      if (cue) { cue.remove(); cue = null; }
+      return;
+    }
     const over = wrap.scrollWidth - wrap.clientWidth;
     /* Which columns are CUT, not which start off screen.
        ─────────────────────────────────────────────────────────────────────
@@ -726,7 +737,10 @@ export function kpiTile(k) {
             string of markup a caller already built with it.
      spark  an array of numbers (null = a GAP, SPEC §5) drawn by charts.js
             spark(); or a STRING, the reason there is no series — "Money in
-            gets none, and its tile says why" (plan §4, #overview). */
+            gets none, and its tile says why" (plan §4, #overview).
+     sparkCap  a few words under the line: what it counts and over which days.
+            The full note was only in the tooltip, so the line itself was a
+            squiggle to anybody not hovering (audit, #online-time). */
 function glanceExtras(k) {
   const d = k.delta == null ? ''
     : `<div class="t-d">${typeof k.delta === 'string' ? k.delta : delta(k.delta.value, k.delta)}</div>`;
@@ -739,7 +753,7 @@ function glanceExtras(k) {
        with no words and a pointer met one with no explanation. */
     const cap = k.sparkTitle ? ` title="${esc(k.sparkTitle)}" role="img" aria-label="${esc(k.sparkTitle)}"` : '';
     sp = `<div class="t-s"${cap}>${spark(k.spark, { h: 30, fill: false, cls: 'tspark', dot: 'cap',
-      tone: ch ? `var(--c-${ch})` : 'var(--ink)' }).outerHTML}</div>`;
+      tone: ch ? `var(--c-${ch})` : 'var(--ink)' }).outerHTML}</div>${k.sparkCap ? `<div class="t-s-cap">${esc(k.sparkCap)}</div>` : ''}`;
   } else if (typeof k.spark === 'string' && k.spark) {
     sp = `<div class="t-s t-s-na">${esc(k.spark)}</div>`;
   }
@@ -866,21 +880,28 @@ export const custody = (r, { title = null, hrefFor = null } = {}) => {
 /* How an unexplained journey's driver was named (api/unauthorized_routes.js
    attribution tiers). Used by ./segments.js and the phone's Today. */
 export const TIER_LABEL = {
-  bracketed: 'Named by time',
-  last_trip: 'Last Uber trip on the car',
-  sole_custodian: 'Only custodian that day',
-  ambiguous: 'More than one candidate',
-  unknown: 'Nobody can be named',
+  handover: 'The car was handed to him',
+  bracketed: 'Proven by trip times',
+  last_trip: 'Last driver on the car (fleet rule)',
+  sole_custodian: 'Only driver of the car that day',
+  ambiguous: 'Several possible drivers',
+  unknown: 'No driver on record',
 };
+/* How strong each is, in a word a reader sees beside every name (audit of
+   2026-12-24): a name from the driver's own trip times, a name from the
+   operator's rule and a name from who had the car that day were drawn with
+   the same weight. */
+export const TIER_STRENGTH = { handover: 'Recorded', bracketed: 'Proven', last_trip: 'Rule', sole_custodian: 'Inferred' };
 /* Room for four words in a table cell, and the cell has a name beside it. */
-export const TIER_SHORT = { bracketed: 'by time', last_trip: 'last trip on the car',
-  sole_custodian: 'only custodian', ambiguous: 'one of several', unknown: 'nobody' };
+export const TIER_SHORT = { handover: 'by a handover', bracketed: 'by trip times', last_trip: 'last on the car',
+  sole_custodian: 'only driver that day', ambiguous: 'one of several', unknown: 'nobody' };
 
 export const custodyText = (r, { max = 1 } = {}) => {
   const refs = r?.driver_refs || (r?.drivers
     ? String(r.drivers).split(',').map((x) => ({ name: x.trim() })) : []);
   const names = refs.map((d) => d && d.name).filter(Boolean);
-  if (!names.length) return 'custodian unknown';
+  /* Never "no driver": the car moved, so somebody drove it. */
+  if (!names.length) return 'driver not known';
   /* A handover day names two people and a phone row has space for one. The
      count is kept rather than dropped, because "+1" is the difference between
      one person to ring and a question about which of two. */
@@ -913,30 +934,12 @@ export const custodyAsOf = (ref) => (ref && ref.name
 export const pill = (text, tone, title = null) => `<span class="pill${tone ? ` ${tone}` : ''}"${
   title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
 
-/* THE WORD FOR MONEY COUNTED ON FARES, NOW THAT UBER'S IS NOT GROSS
-   (FIX-STATUS UNS, review of 2026-12-18).
-   ─────────────────────────────────────────────────────────────────────────
-   api/income_sql.js chooseBasis counts an Uber channel on its fares only
-   where Uber filed no statement — every window before 9 February 2026 — and
-   since UNS at those fares LESS Uber's own fee on each trip (faresMoney):
-   October 2025's Uber row is AED 1,279,080 on production, not the riders'
-   1,705,648. The API rows say so (basis_note); four places on the pages did
-   not, because they named a fare-basis figure from its basis alone: the
-   Revenue page's Per km ("gross fare"), the Economics channel pill ("gross
-   fare"), and the Vehicles page's money tile and fare-only scatter ("a
-   rider's charge, not what the fleet kept", "a rider's fare before
-   commission") — on every window of that era, over a figure that is no
-   longer what the riders were charged.
-
-   A channel row (/api/revenue, /api/economics/assets by_platform) carries
-   Uber's fee as `uber_fees`, set only where it was taken off; a car row
-   (/api/vehicles/directory) carries `fares_uber_fee`, the fee taken off its
-   Fares figure. Any other channel's fare is still the gross a rider paid. */
-export const uberNetOnFares = (r) => r?.platform === 'uber' && r?.uber_fees != null;
-export const fareMoneyWord = (r) => (uberNetOnFares(r) ? 'fares less Uber\u2019s fee' : 'gross fare');
-export const carFaresNetOfUberFee = (rows) => (rows || [])
-  .some((r) => Number(r?.revenue) > 0 && r?.fares_uber_fee != null);
-/* And the fares half of a Money in / Net earnings / Accounted tile
+/* THE WORD FOR MONEY COUNTED ON FARES (FIX-STATUS UNS, 2026-12-18).
+   Since UNS an Uber figure counted on fares is those fares LESS Uber's own fee
+   on each trip, so "in fares" alone reads as what riders were charged. Two
+   helpers beside this one said the same for the per-km and per-car figures;
+   those pages show Net Revenue since 2026-12-25 and need no such word.
+   This one is for the fares half of an Accounted tile
    (api/income_sql.js fleetIncome accounted_fares), whose Uber part is its
    fares less Uber's fee wherever accounted_fares_uber_fee is set. */
 export const inFaresWord = (k) => (k?.accounted_fares_uber_fee != null
@@ -1010,6 +1013,35 @@ export const dateStr = (v) => (asDate(v) ? dayMonth(asDate(v), { year: true }) :
    added only when the date falls outside the current Dubai year, so the
    common case — a date inside the window you are looking at — stays short. */
 export const dayStr = (v) => (asDate(v) ? dayMonth(asDate(v)) : '—');
+/* A DAY, IN THE PRODUCT'S OWN DATE FORMAT. A browser draws its date box in the
+   device's language, so one set to US English said "12/24/2026" where every
+   other line of the screen says "24 Dec 2026" (phone-online-time 60). The words
+   are ours and the picker is the device's: the box lies over the words, seen
+   through, so a tap opens it and a screen reader still finds a date field. */
+/* …and for a form written as one piece of HTML: every date box in it. */
+export function dayFields(form) {
+  for (const i of form.querySelectorAll('input[type="date"]')) { const at = document.createComment('day'); i.replaceWith(at); at.replaceWith(dayField(i)); }
+}
+export function dayField(input) {
+  const host = el('span', `${input.className} datefield`.trim());
+  const words = el('span', 'datefield-t');
+  const say = () => {
+    const d = input.value ? new Date(`${input.value}T12:00:00Z`) : null;
+    words.textContent = d ? dayMonth(d, { weekday: true, year: true }) : 'Choose a day';
+  };
+  input.addEventListener('input', say); input.addEventListener('change', say);
+  input.addEventListener('click', () => { try { input.showPicker?.(); } catch { /* the browser opens its own */ } });
+  /* A form that sets the day itself (a second entry, a date read off a photo)
+     fires no event, and the words would go on naming the old day while the box
+     sent the new one. The box is watched where it is written. */
+  const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input) || {}, 'value');
+  if (own?.set) Object.defineProperty(input, 'value', { configurable: true, get() { return own.get.call(this); }, set(v) { own.set.call(this, v); say(); } });
+  say();
+  host.append(words, input);
+  /* A note put after the box belongs after the whole field, not inside it. */
+  input.after = (...n) => host.after(...n);
+  return host;
+}
 /* 24-hour, explicitly.
    ─────────────────────────────────────────────────────────────────────────
    Left to the viewer's locale this rendered "12:00 AM" on an en-US browser —
@@ -1080,6 +1112,7 @@ export const SOURCE_LABEL = {
   /* Flights landing at DXB and DWC from the OpenSky Network
      (src/sources/flights.js, 2026-11-16): its arrivals and live runs. */
   opensky: 'OpenSky flights',
+  tesla: 'Tesla',
   /* The rest of the collectors: #compare and Data feeds printed their keys. */
   uber_profile: 'Uber driver profiles', uber_timeline: 'Uber online hours', network_cards: 'Card machines (sheet)',
   ni_reports: 'Card machines (bank reports)', ledger: 'Imported ledger', events: 'City events', external: 'Weather and calendar',
@@ -1308,10 +1341,10 @@ export const tierLabel = (t) => {
    the table falls through to tierLabel, which turns an unknown snake_case
    enum into words rather than printing it raw. */
 export const PAY_ROUTE = {
-  card: 'Card', wallet: 'Wallet', cash: 'Cash',
-  on_account: 'On account', salary: 'Salary deduction',
-  off_platform: 'Settled off-platform', adjustment: 'Adjustment',
-  complimentary: 'Complimentary', unknown: 'Route not reported',
+  card: 'Card', wallet: 'Phone wallet or in the app', cash: 'Cash',
+  on_account: 'Billed to a hotel or company', salary: 'Taken from a staff salary',
+  off_platform: 'Paid outside the Uber app', adjustment: 'Uber adjustment (split fare or credit)',
+  complimentary: 'Free of charge', unknown: 'No payment method given',
 };
 export const payRoute = (c) => PAY_ROUTE[String(c ?? '').trim().toLowerCase()] || tierLabel(c);
 
@@ -1327,6 +1360,18 @@ export const plural = (n, one, many) => (Math.abs(Number(n)) === 1
   ? one
   : (many ?? IRREGULAR[one] ?? `${one}s`));
 export const countOf = (n, one, many) => `${fmt(n)} ${plural(n, one, many)}`;
+
+/* A driver's name in one style. The platforms file the same people in capitals,
+   in small letters and in title case: of the 109 names on "Who is holding cash"
+   for the 30 days to 24 Dec 2026, 13 were in capitals and one in small letters.
+   Only a name that is all one case is changed; a mixed one is somebody's own
+   spelling and is left as filed. The rule of api/public_api_routes.js
+   displayName(), which this page's readers already see on the public board. */
+export const nameCase = (s) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  if (!t || (t !== t.toUpperCase() && t !== t.toLowerCase())) return t;
+  return t.toLowerCase().replace(/(^|[\s'’.-])\p{L}/gu, (m) => m.toUpperCase());
+};
 
 /* A tracker fix, and the two columns that only make sense together.
    ─────────────────────────────────────────────────────────────────────────
@@ -1452,8 +1497,7 @@ export const UBER_FARE = 'Uber\'s trip export carries no fare column at all. The
    one. Fifteen cells said "Uber's export has no fare column" and stopped
    there, which reads as "and therefore never will".
    test/fare_reason_shared.test.mjs keeps a sixteenth from being written. */
-export const UBER_FARE_WHY = 'Uber\u2019s trip export carries no fare column, and the fares on Uber '
-  + 'rows come from its separate payments report, which is collected a week at a time';
+export const UBER_FARE_WHY = 'Uber sends the trip first and its fare later, in a payments report for one week at a time';
 /* Rewritten, because the old sentence outlived the thing it described.
    ─────────────────────────────────────────────────────────────────────────
    It read "no channel reports hours to this fleet", and that was true when it
@@ -1561,6 +1605,11 @@ export const signed = (v, { unit = '', d = 0 } = {}) => {
   const body = Math.abs(n).toFixed(d);
   return `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}${fmt(Number(body), d)}${unit}`;
 };
+/* The same sign on an amount or a share. Payout check, Settlements and the
+   Record pages each built their own; the check that forbids it found two. */
+export const signOf = (v) => (signed(v, { d: 2 }).match(/^[+\u2212]/) || [''])[0];
+export const signedMoney = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : `${signOf(v)}${money(Math.abs(Number(v)), 'AED', d)}`);
+export const signedPct = (v, d = 1) => (v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : `${signOf(v)}${pct(Math.abs(Number(v)), d)}`);
 /* An optional tone. Callers were already passing one — a rollup that failed
    and a rollup that is merely stale are different messages and were rendering
    identically, because the second argument was silently dropped. */
@@ -1607,15 +1656,15 @@ export function exportRow(bookings = null) {
     return a;
   };
   bar.append(link('day', 'daily totals',
-    'One row per fleet per channel per Dubai day: bookings, completed, drivers, vehicles, km and fares.'));
+    'One row per fleet per channel per Dubai day: bookings, completed, drivers, cars, km and Gross Revenue.'));
   if (bookings == null || bookings <= CSV_MAX_ROWS) {
     bar.append(el('span', 'getout-sep', '·'));
-    bar.append(link('trip', 'every trip',
+    bar.append(link('trip', 'every booking',
       'One row per booking: time, driver, plate, pickup, dropoff, distance, outcome and fare.'));
   } else {
     bar.append(el('span', 'getout-sep', '·'));
     bar.append(el('span', 'getout-no',
-      `every trip — ${fmt(bookings)} bookings is over the ${fmt(CSV_MAX_ROWS)}-row file limit; `
+      `every booking — ${fmt(bookings)} is over the ${fmt(CSV_MAX_ROWS)}-row file limit; `
       + 'narrow the window or pick one fleet'));
   }
   bar.append(el('span', 'getout-tz', `CSV · days in ${TZ_LABEL}`));
@@ -2002,14 +2051,6 @@ export function avatar(name, pictureUrl, cls = '', absentReason = null) {
     + '></div>';
 }
 
-/* ── what a driver earned, and which record says so ───────────────────────
-   moneyParts, grainClause and the four driver money tiles (Net earnings,
-   Cash in hand, Bank collection, Fares) live in ./moneytiles.js since
-   2026-12-18: only the driver page, its Net earnings tile and the phone's
-   screens use them, and here they were 31 KB on every page's first screen
-   (test/lazy_pages caps it at 1.3 MB; FIX-STATUS LAZY10). */
-
-
 /* ── the distance a distance was averaged over ────────────────────────────
    avg_km is kilometres per booking THAT REPORTS A DISTANCE, and the tile it
    sits under counts every booking. Measured on production 2026-09-04:
@@ -2193,9 +2234,12 @@ export const swatch = (name) => {
    value that could not be measured prints "not measured", or the caller's
    `na` — the true reason, in full ("not compared: …") — never an arrow,
    never a zero. `d` is the decimals printed, and a change
-   that rounds to nothing at that precision is "no change", not a green +0.0. */
+   that rounds to nothing at that precision is "no change", not a green +0.0.
+
+   `neutral` is for a COUNT that is neither good nor bad: three fewer people
+   ranked was drawn red with the word "worse". It is grey, and says up or down. */
 export function delta(value, { invert = false, unit = '', of = '', kind = 'change', d = 1,
-  na = null } = {}) {
+  na = null, neutral = false } = {}) {
   if (kind !== 'change' && !of) {
     throw new TypeError(`delta(): a ${kind} in the delta slot must name what it is measured against `
       + '(ruling 4: always worded, never a bare arrow)');
@@ -2205,7 +2249,7 @@ export function delta(value, { invert = false, unit = '', of = '', kind = 'chang
     return `<span class="dlt dlt-na">${esc(na || 'not measured')}</span>`;
   }
   const r = Number(n.toFixed(d));
-  const sem = semanticOf(r === 0 ? 0 : r, { invert });
+  const sem = neutral && r !== 0 ? { word: r > 0 ? 'up' : 'down' } : semanticOf(r === 0 ? 0 : r, { invert });
   const cls = sem.word === 'better' ? 'positive' : sem.word === 'worse' ? 'negative' : 'neutral';
   const glyph = r > 0 ? '▲' : r < 0 ? '▼' : '–';
   const sign = r > 0 ? '+' : r < 0 ? '−' : '';

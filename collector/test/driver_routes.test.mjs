@@ -573,8 +573,10 @@ console.log('\nthe account fold closes, whichever door it is entered by');
   const glanceSrc = readFileSync('api/public/earnglance.js', 'utf8');
   const routeSrc = readFileSync('api/where_money_routes.js', 'utf8');
   const stmt = routeSrc.slice(routeSrc.indexOf("app.get('/api/driver/money-statement'"));
-  check('the Earnings tile reads the statement\u2019s cash collected, not any older figure',
-    /const collected = N\(P\.driver\?\.collected\);/.test(glanceSrc) && /value: money\(collected\)/.test(glanceSrc)
+  /* Since Stage 5 it is one line, "Cash held by driver", places.driver.value:
+     what was collected less what was handed in or paid by card. */
+  check('the driver\u2019s cash is the statement\u2019s place, not any older figure',
+    /const D = S\.places\.driver;/.test(glanceSrc) && /const v = N\(D\.value\);/.test(glanceSrc)
     && !/cash_booking_value|cash_earnings/.test(glanceSrc.replace(/\/\*[\s\S]*?\*\//g, '')));
   check('…which the money statement sums from trip_cash, cash taken', /sum\(cash_amount\) AS cash, count\(\*\)::int AS trips\s+FROM trip_cash/.test(stmt));
 }

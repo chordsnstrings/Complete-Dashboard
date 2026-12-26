@@ -23,7 +23,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const src = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+/* The menu is menu.js since 2026-12-25 (the phone reads the same list); the V
+   handlers are still app.js's. */
+const src = ['menu.js', 'app.js'].map((f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8')).join('\n');
 
 /* ── what the file declares ──────────────────────────────────────────────── */
 const SECTIONS = [...src.matchAll(/\{ id: '([A-Z][a-z -]+)', ic: '[^']*', to: '([a-z-]+)' \}/g)]
@@ -100,22 +102,25 @@ check('and every drill-down points at a section that exists',
 
 /* THE MENU THE OPERATOR APPROVED, 2026-12-25 (docs/MASTER-PLAN.md section 4),
    held page by page: what is in each section and in what order. A page added
-   by a later stage is added here in the same commit. REVERSION: move any page
+   by a later stage is added here in the same commit. Stage 3 (2026-12-25)
+   put every form under Record (Hotel payment and Advance limit joined it) and
+   left the reports in Finance (Advances). Stage 7 (2026-12-25) added Car file,
+   Handover and Profit per car. REVERSION: move any page
    to another section, or rename one, and this names it. */
 console.log('\nthe approved menu');
 const MENU = {
   Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
-  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Money in and out',
-    'Where the money is', 'How riders pay', 'Hotels and companies', 'Advance limit',
-    'Settlements received', 'Payout check', 'Provider statements', 'Audit trail'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Opening cash balances', 'Import a sheet'],
-  Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category',
+  Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Vehicle costs', 'Profit per car', 'Cars sold', 'Profit per driver', 'Revenue in detail',
+    'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Hotel invoices', 'End of service', 'Advances',
+    'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
+  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Import a sheet', 'What is missing'],
+  Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category', 'Pay rules', 'Leave', 'Contracts', 'Drivers\u2019 questions',
     'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
-  Fleet: ['Fleet right now', 'Map and replay', 'Cars', 'Off the road', 'Garage', 'Tesla health', 'Papers due', 'Driving safety', 'Tracker data'],
-  'Unauthorized trips': ['Unauthorized trips', 'Full list'],
+  Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],
+  'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
   Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],
-  'Records and set-up': ['HR documents', 'Driver records', 'Possible duplicates', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
+  'Records and set-up': ['HR documents', 'Driver records', 'Possible duplicates', 'Suppliers', 'Cost types', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
 };
 check('the eight sections, in order', JSON.stringify(SECTIONS.map((s) => s.id)) === JSON.stringify(Object.keys(MENU)), JSON.stringify(SECTIONS.map((s) => s.id)));
 for (const [sec, want] of Object.entries(MENU)) {
@@ -125,10 +130,11 @@ for (const [sec, want] of Object.entries(MENU)) {
 check('Finance keeps its three groups together', JSON.stringify([...new Set(VIEWS.filter((v) => v.sec === 'Finance').map((v) => v.grp))])
   === JSON.stringify(['Statements', 'Cash and balances', 'Checks']));
 check('cash held by drivers and what hotels owe have places of their own',
-  /settlement: \[\{ param: 'cash', label: 'Cash held by drivers' \}, \{ param: 'receivables', label: 'Hotels owed' \}\]/.test(src));
+  /settlement: \[\{ param: 'cash', label: 'Cash held by drivers', sub: '[^']+' \}, \{ param: 'receivables', label: 'Hotels owed', sub: '[^']+' \}\]/.test(src));
 const twins = VIEWS.filter((v) => v.twin);
-check('three pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))
-  === JSON.stringify([['insights', 'playbook'], ['map', 'live'], ['same-person', 'identity']])
+/* The third pair, map and live, became one page on 2026-12-25 (rightnow.js). */
+check('two pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))
+  === JSON.stringify([['insights', 'playbook'], ['same-person', 'identity']])
   && twins.every((v) => VIEWS.find((x) => x.id === v.twin)?.sec === v.sec), JSON.stringify(twins.map((v) => [v.id, v.twin])));
 check('no two pages share a name', new Set(VIEWS.map((v) => v.label)).size === VIEWS.length);
 
@@ -169,13 +175,18 @@ console.log('\nno sentence sends a reader to a page by a name it no longer has')
    "Work" appear as ordinary words all over these files. */
 console.log('\nno page reprints the heading the shell already gave it');
 const pages = readdirSync(new URL('../api/public/', import.meta.url))
-  .filter((f) => f.endsWith('.js') && f !== 'app.js');
+  .filter((f) => f.endsWith('.js') && f !== 'app.js' && f !== 'menu.js');
 const echoes = [];
+const OWN = Object.fromEntries([...src.matchAll(/^ {2}'?([\w-]+)'?: '\.\/([\w-]+\.js)',$/gm)].map((m) => [m[1], m[2]]));
+check('every page names the file that draws it', VIEWS.filter((v) => OWN[v.id]).length > 40, String(Object.keys(OWN).length));
 for (const f of pages) {
   const body = readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
   for (const v of VIEWS) {
     if (v.sub && body.includes(v.sub)) echoes.push(`${f} repeats the sub of #${v.id}`);
-    if (body.includes(`panel('${v.label}'`)) echoes.push(`${f} panels the label of #${v.id}`);
+    /* Its OWN page: Money in and out and a driver's page each carry a panel
+       "How riders paid", which is the one name for that idea and not an echo
+       of the page of that name (2026-12-25). */
+    if (body.includes(`panel('${v.label}'`) && f === OWN[v.id]) echoes.push(`${f} panels the label of #${v.id}`);
   }
 }
 check('no view module reprints its own label or its own one-liner',

@@ -1,4 +1,5 @@
 import { JOIN_TRIP } from './custody_sql.js';
+import { PERSON_SPINE } from './person_names.js';
 import { DECLINED_SQL, DROPPED_SQL, CANCEL_CASE } from './cancellation_sql.js';
 
 /* ONE PERSON, ONE PERIOD, AND WHETHER THEY GOT BETTER OR WORSE.
@@ -143,14 +144,22 @@ export const RATE_GATES = { show: 30, rank: 100 };
 export function periodsSql({ grain = 'week', where = 'TRUE' } = {}) {
   const g = PERF_GRAINS[grain] || PERF_GRAINS.week;
   return `
-    WITH day AS (
+    WITH ${PERSON_SPINE},
+    day AS (
       /* One row per person per Dubai day. The fold happens HERE, before any
          day is counted, because a person working two platform accounts on one
          day has two sets of rows and counting those as two days is the defect
          api/economics_routes.js records at :1015 — thirteen days worked inside
          a seven-day window, which put one man on the best-earning and the
          worst-earning list at the same time. */
-      SELECT coalesce(nullif(t.person_key, ''), n.driver_ext_id)          AS person_key,
+      /* ONE PERSON IS ONE ROW, by the spine first (PERSON_SPINE). This page
+         folded on the register's stored key alone, so a person whose accounts
+         were joined on the spine only was two rows, each with half his week.
+         Production, 14 to 20 December 2026: 108 "drivers" here against 106 on
+         Drivers and Revenue per car and driver, two people standing in more
+         than one row, each part judged against a normal made of the same part
+         of their work. */
+      SELECT coalesce(s.person, nullif(t.person_key, ''), n.driver_ext_id) AS person_key,
              n.local_day,
              date_trunc('${g.trunc}', n.local_day)::date                  AS period,
              count(*)::int                                                AS bookings,
@@ -178,6 +187,7 @@ export function periodsSql({ grain = 'week', where = 'TRUE' } = {}) {
              min(n.driver_ext_id)                                         AS driver_ext_id
         FROM trip_norm n
         ${JOIN_TRIP}
+        LEFT JOIN spine s ON s.external_id = n.driver_ext_id
        WHERE n.is_booking AND ${where}
        GROUP BY 1, 2, 3),
     /* THE PLATFORM LIST IS AGGREGATED ON ITS OWN, AND THAT IS NOT A STYLE
@@ -415,6 +425,23 @@ export function surprise(observed, expected, baselineValues = []) {
     sd_basis: own != null && own > Math.sqrt(exp) ? "this driver's own week-to-week spread"
       : 'the arrival spread of a count',
   };
+}
+
+/* HOW OFTEN CHANCE ALONE WOULD DO THIS, for a reader who does not read sigma
+   (2026-12-25; the audit found "4.5σ" and "The bar 3.5σ" on an operations
+   page). The two-sided tail of a normal distribution turned round: |z| of 2
+   is about once in 22 periods, 3.5 about once in 2,149.
+
+   The page prints a COARSE version and stops at "rarer than 1 in 1,000". The
+   spread behind z comes from four earlier periods, so "once in 147,000 weeks"
+   would be a figure nobody measured. Abramowitz & Stegun 26.2.17. */
+export function onceIn(z) {
+  const x = Math.abs(Number(z));
+  if (z == null || !Number.isFinite(x)) return null;
+  const t = 1 / (1 + 0.2316419 * x);
+  const tail = Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI)
+    * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return Math.max(1, Math.round(1 / Math.max(2 * tail, 1e-12)));
 }
 
 /* THE THRESHOLD, AND WHY IT DEPENDS ON HOW MANY PEOPLE ARE ON THE PAGE.

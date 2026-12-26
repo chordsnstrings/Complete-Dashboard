@@ -225,6 +225,23 @@ check('and an earlier import stays in the audit trail even with its rows deleted
   (await q(`SELECT count(*)::int n FROM driver_ledger_audit
              WHERE action='import' AND why LIKE '%sheet-account-2026-09%'`))[0].n === 1);
 
+/* THE SAME SHEET TWICE (2026-12-25). Nothing stopped it: the batch name was
+   the only difference, and every opening balance on the sheet would have
+   doubled. A row identical to one already on the books (driver, kind, amount,
+   day) refuses the import, says who entered the first, and goes in only when a
+   person says it is a separate amount. Two identical rows INSIDE one sheet are
+   the sheet's own statement and still pass. REVERSION TRIED: the read removed
+   (`same` always undefined), 3 fail. */
+const again = { batch: 'sheet-2026-09-again', entered_by: 'ahsan', rows: [
+  { person_id: 1, type_code: 'opening_balance', amount: '4500', effective_on: '2026-09-01', note: 'carried in' }] };
+const heldRows = await rows();
+const twice = await post('/api/ledger/import/commit', again);
+check('the same row under another batch name is refused as already on the books', twice.status === 400 && twice.body.duplicate === true
+  && /already hold this amount, kind and day/.test(JSON.stringify(twice.body.refused)) && /entered by ahsan/.test(JSON.stringify(twice.body.refused)), JSON.stringify(twice.body));
+check('…and nothing was written', await rows() === heldRows, String(await rows()));
+const separate = await post('/api/ledger/import/commit', { ...again, allow_duplicate: true });
+check('…and goes in when a person says it is a separate amount', separate.body.ok === true && await rows() === heldRows + 1, JSON.stringify(separate.body));
+
 /* ── the cap refuses rather than truncates ──────────────────────────────── */
 /* 501 SMALL rows. The cap was 2000 and was dead code — 2000 rows of a real
    sheet is several times the 256kb every JSON body in this process shares, so

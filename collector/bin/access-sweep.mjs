@@ -99,18 +99,18 @@ async function cookiesFor(w) {
 }
 
 /* ── the pages ───────────────────────────────────────────────────────── */
-const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+const appSrc = readFileSync(new URL('../api/public/menu.js', import.meta.url), 'utf8');
 const VIEW_IDS = [...appSrc.slice(appSrc.indexOf('const VIEWS = ['), appSrc.indexOf('const SECTIONS = ['))
   .matchAll(/\{ id: '([a-z-]+)'/g)].map((m) => m[1]);
 const EXTRA = ['account', 'access', 'access/teams', 'access/roles', 'access/requests', 'access/audit', 'access/settings',
   'approvals', 'fleet-names', 'settings', 'coverage', 'providers', 'identity', 'same-person', 'hr-roster', 'policy',
-  'deposits', 'advances', 'salary', 'opening', 'charging', 'import-sheet', 'feeds', 'map', 'live', 'segments', 'unauthorized',
+  'deposits', 'advances', 'salary', 'opening', 'charging', 'import-sheet', 'feeds', 'live', 'segments', 'unauthorized',
   'platforms/tiers', 'platforms/funnel', 'settlement/cash', 'settlement/receivables', 'corporate/guests',
   'corporate/properties', 'corporate/leakage', 'unit/assets', 'unit/drivers', 'roster/pipeline', 'roster/idle', 'roster/blocked',
   'analyst/rules', 'insights/severity/critical', 'safety/vehicles', 'safety/events'];
 const COHORTS = ['unit-drove-unpaid', 'unit-idle-documented', 'vehicles-still', 'roster-idle', 'retention-stopped',
   'safety-drivers', 'settlement-cash'];
-const DRIVER_TABS = ['', 'activity', 'territory', 'earnings', 'quality', 'record', 'money', 'trips', 'unauthorized'];
+const DRIVER_TABS = ['', 'activity', 'territory', 'earnings', 'quality', 'record', 'money', 'pay', 'trips', 'unauthorized'];
 const VEHICLE_TABS = ['', 'drivers', 'movement', 'earnings', 'safety', 'compliance', 'trips'];
 const PHONE = ['today', 'money', 'people', 'fleet', 'live', 'safety', 'unauthorized', 'sources', 'trips', 'more',
   'payouts', 'corporate', 'analyst', 'optimise', 'credentials', 'deposits', 'online-time', 'account'];

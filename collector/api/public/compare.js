@@ -36,13 +36,13 @@
    most actionable row here, and a plain join would have dropped them: they come
    back as a row with a zero. */
 import { pairBars, fmt, empty, isToday } from './charts.js';
-import { el, esc, panel, loading, tableFrom, entity, money, dayStr, plural, countOf, sourceLabel, verdict, signed, andList,
+import { el, esc, panel, dayField, loading, tableFrom, entity, money, dayStr, plural, countOf, sourceLabel, verdict, signed, andList,
   UBER_FARE_WHY, swatch, glance, secHead, absenceBand, pageFoot, chanChip, legendHtml, foldRows, dtStr, FEED_BRINGS } from './ui.js';
 import { href, parseHash, qChan, currentGen, alive, state } from './data.js';
 import { dubaiDay, dubaiClock, TZ } from './tz.js';
 import { withheldSentence } from './access_model.js';
 import { answer } from './answers.js';
-import { T } from './terms.js';
+import { T, OPS } from './terms.js';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /* Today in DUBAI, from the shared helper — not from the viewer's clock and not
@@ -111,7 +111,7 @@ function toolbarPicks(bar, a, b, cut) {
     const i = el('input');
     i.type = 'date'; i.value = value; i.max = dubaiToday();
     i.onchange = () => { if (DAY.test(i.value)) location.hash = to(i.value); };
-    w.append(i);
+    w.append(dayField(i));
     return w;
   };
   const btn = (words, to) => { const x = el('a', 'btn', esc(words)); x.href = to; bar.append(x); return x; };
@@ -184,7 +184,7 @@ function whereFrom(p, names) {
     if (!top.d) return { claim: 'Every platform took as many bookings on one day as on the other', figure: '0', unit: 'bookings apart' };
     const rest = all - top.d;
     return { claim: `${top.who} took ${words(top.d)} ${plural(Math.abs(top.d), 'booking')} than ${names[1]}; the other platforms together took ${rest ? words(rest) : 'the same number'}`,
-      figure: signed(top.d), unit: `${top.who} bookings on ${names[1]}` };
+      figure: signed(top.d), unit: `${top.who} bookings vs ${names[1]}` };
   }
   const each = (t) => (num(t.drivers) ? Number(t.bookings) / Number(t.drivers) : null);
   const x = each(p.totals.a), y = each(p.totals.b);
@@ -232,7 +232,7 @@ function driverTables(down, up, all, ds, names, partial, days) {
     { label: names[0][0].toUpperCase() + names[0].slice(1), key: 'na', num: true, render: (r) => (r.worked_a ? fmt(r.a.bookings) : `<span class="dim">${partial ? 'not out yet' : 'not out'}</span>`) },
     { label: names[1][0].toUpperCase() + names[1].slice(1), key: 'nb', num: true, render: (r) => (r.worked_b ? fmt(r.b.bookings) : '<span class="dim">not out</span>') },
     { label: 'Change', key: 'd_bookings', num: true, render: (r) => step(r.a.bookings, r.b.bookings) },
-    { label: 'Time with passenger', key: 'd_on_trip_min', num: true, render: (r) => vs(hrs(r.a.on_trip_min), hrs(r.b.on_trip_min)) },
+    { label: OPS.HOURS_ON_TRIP, key: 'd_on_trip_min', num: true, render: (r) => vs(hrs(r.a.on_trip_min), hrs(r.b.on_trip_min)) },
   ];
   const draw = (host, rows, none) => {
     host.innerHTML = '';
@@ -258,7 +258,7 @@ function driverTables(down, up, all, ds, names, partial, days) {
       { label: 'Driver', key: 'driver_name', render: (r) => entity('performer', r.driver_ext_id, r.driver_name || r.pk) },
       { label: 'Bookings', key: 'd_bookings', num: true, render: (r) => `${vs(fmt(r.a.bookings), fmt(r.b.bookings))} ${step(r.a.bookings, r.b.bookings)}` },
       { label: 'Distance (km)', key: 'd_km', num: true, render: (r) => vs(fmt(r.a.km), fmt(r.b.km)) },
-      { label: 'Time with passenger', key: 'd_on_trip_min', num: true, render: (r) => vs(hrs(r.a.on_trip_min), hrs(r.b.on_trip_min)) },
+      { label: OPS.HOURS_ON_TRIP, key: 'd_on_trip_min', num: true, render: (r) => vs(hrs(r.a.on_trip_min), hrs(r.b.on_trip_min)) },
       /* Summed gap by gap, not elapsed minus time with a passenger: the two
          differ wherever bookings overlap, and here they overlap often. */
       { label: 'Wait between trips', key: 'd_wait_min', num: true,
@@ -391,7 +391,7 @@ export async function renderCompare(root, aParam, bParam) {
   const from = whereFrom(p, names);
   if (from) verdict(vHost, { ...from, tone: move != null && move <= -15 ? 'warn' : null, sub: null });
 
-  const of = `on ${names[1]}`;
+  const of = `vs ${names[1]}`;
   const change = (x, y, o = {}) => { const v = pctOf(x, y); return v == null ? {} : { delta: { value: v, unit: '%', of, d: 1, ...o } }; };
   const points = (x, y, o = {}) => (x == null || y == null ? {} : { delta: { value: x - y, unit: 'points', of, d: 1, ...o } });
   const none = 'no booking to take a rate of';
@@ -411,7 +411,7 @@ export async function renderCompare(root, aParam, bParam) {
     { label: 'Cancellation Rate', key: 'cancel', ...(cancA == null ? { na: none } : { value: `${fmt(cancA, 1)}%`,
       sub: `${fmt(A.cancelled)} vs ${fmt(B.cancelled)} cancelled`, ...points(cancA, cancB, { invert: true }) }) },
     { label: 'Active Drivers', key: 'drivers', value: fmt(A.drivers), sub: `vs ${fmt(B.drivers)}`, ...change(A.drivers, B.drivers) },
-    { label: 'Time with passenger', key: 'ontrip', ...(num(A.on_trip_min) == null ? { na: 'no booking here reports when it ended' }
+    { label: OPS.HOURS_ON_TRIP, key: 'ontrip', ...(num(A.on_trip_min) == null ? { na: 'no booking here reports when it ended' }
       : { value: hrs(A.on_trip_min), sub: `vs ${hrs(B.on_trip_min)}`, ...change(A.on_trip_min, B.on_trip_min) }) },
     { label: 'Distance (km)', key: 'km', ...(num(A.km) == null ? { na: 'no booking here carries a distance' }
       : { value: fmt(A.km), sub: `vs ${fmt(B.km)}`, ...change(A.km, B.km) }) },

@@ -14,8 +14,17 @@
    THE TABLE NEVER GUESSES. A car with no visit and no reason says "No reason
    given"; a visit with no date says "No date given"; a Tesla's battery is
    printed with the age of its reading, because the car reports it and may
-   have been asleep for days. Late is a word and a colour, never a colour. */
-import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, foldChildren,
+   have been asleep for days. Late is a word and a colour, never a colour.
+
+   A CAR THAT STOPPED THIS WEEK MUST NOT BE BURIED. The first look at the live
+   page (2026-12-25) had 48 cars, none with a reason: 14 had stopped in the
+   last 30 days and 34 had stood longer, the oldest since September 2025. The
+   longest stood first, so the car that stopped yesterday was the last of 48
+   cards, 19,588 pixels down a phone, and the big figure read "0 in a garage".
+   So the big figure is the cars not working; the long-standing ones, which
+   have probably left the fleet, are one folded list under the others; and
+   among the unexplained the newest stop comes first. */
+import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, foldChildren, foldRows,
   verdict, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { href } from './data.js';
 import { fleetLabel } from './access.js';
@@ -43,9 +52,14 @@ export function suggestionHref(s) {
   return s.plate ? href('vehicle', s.plate, 'garage') : null;
 }
 
-/* Unexplained first, then late, then the longest off the road. */
+/* Unexplained first, then late, then in a garage, then out of service. Among
+   the unexplained the newest stop comes first, because that is the one somebody
+   can still do something about today; elsewhere the longest does. */
+export const LONG_DAYS = 30;
+export const isLong = (r) => r.why === 'no_reason' && (r.days || 0) > LONG_DAYS;
 const rankOf = (r) => (r.why === 'no_reason' ? 0 : (r.visit?.days_late || 0) > 0 ? 1 : r.why === 'garage' ? 2 : 3);
-export const inOrder = (rows) => [...rows].sort((a, b) => rankOf(a) - rankOf(b) || (b.days || 0) - (a.days || 0) || String(a.plate).localeCompare(String(b.plate)));
+export const inOrder = (rows) => [...rows].sort((a, b) => rankOf(a) - rankOf(b)
+  || (rankOf(a) === 0 ? (a.days || 0) - (b.days || 0) : (b.days || 0) - (a.days || 0)) || String(a.plate).localeCompare(String(b.plate)));
 
 const TRACKER = { silent: 'tracker silent', none: 'no tracker' };
 function whyHtml(r) {
@@ -122,7 +136,7 @@ function suggestionCard(s, { rows, redraw }) {
       const f = el('div', 'depform g-form'); h.append(f);
       const why = input(f, 'Why it needs no answer', { placeholder: 'Optional', key: 'note' }); whoField(f);
       saveLine(f, { label: 'Dismiss it', path: '/api/garage/suggestion', cancel: shut, done: redraw,
-        body: () => ({ key: s.key, plate: s.plate, answer: 'dismissed', note: why.value.trim() || null }) });
+        body: () => ({ key: s.key, ...(s.also?.length ? { also: s.also } : {}), plate: s.plate, answer: 'dismissed', note: why.value.trim() || null }) });
     });
     acts.append(d);
   }
@@ -140,30 +154,43 @@ export async function renderOffRoad(root) {
   }
   if (!root.isConnected) return;
   const redraw = () => renderOffRoad(root);
-  const t = d.totals || {}; const rows = inOrder(d.rows || []); const asks = d.suggestions || [];
-  verdict(vHost, { claim: offRoadLine(t) || 'The number of cars is not known.' });
+  const t = d.totals || {}; const rows = inOrder(d.rows || []);
+  const long = rows.filter(isLong); const now = rows.filter((r) => !isLong(r)); const longPlates = new Set(long.map((r) => r.plate));
+  /* A long-standing car is asked about once, in its own list below, not again
+     as a question at the top. Anything else noticed about it (a Tesla at a
+     service centre, say) still is a question. */
+  const asks = (d.suggestions || []).filter((s) => !(s.kind === 'no_reason' && longPlates.has(s.plate)));
+  verdict(vHost, { claim: offRoadLine(t) || 'The number of cars is not known.',
+    ...(long.length ? { sub: `${long.length} of them ${plural(long.length, 'has', 'have')} had no booking for more than ${LONG_DAYS} days.` } : {}) });
   const SHORT = { no_driver: 'no driver', papers: 'papers', for_sale: 'for sale', held: 'held', other: 'other' };
   const by = OUT_REASONS.map((o) => [SHORT[o.code] || o.label, rows.filter((r) => r.out?.reason === o.code).length]).filter(([, n]) => n);
   tilesHost.classList.add('g-two');
+  const fresh = (t.no_reason || 0) - long.length;
   glance(tilesHost, [
+    { key: 'off-road', label: 'Not working', value: t.off_road, sub: t.cars == null ? null : `of ${countOf(t.cars, 'car')}` },
+    { key: 'no-reason', label: 'No reason given', value: t.no_reason, sub: !t.no_reason ? 'every car has one'
+      : long.length ? `${fresh} stopped in the last ${LONG_DAYS} days` : `${plural(t.no_reason, 'needs', 'need')} an answer today` },
     { key: 'in-garage', label: 'In a garage', value: t.in_garage, sub: !t.in_garage ? null : t.late ? `${t.late} ${plural(t.late, 'is', 'are')} late` : 'none is late' },
-    { key: 'no-reason', label: 'No reason given', value: t.no_reason, sub: t.no_reason ? `${plural(t.no_reason, 'needs', 'need')} an answer today` : 'every car has one' },
     { key: 'out', label: 'Out of service', value: t.out_of_service, sub: by.map(([w, n]) => `${n} ${w}`).join(', ') || null },
     { key: 'dark', label: 'Not heard from', value: t.dark, sub: 'of these, no tracker signal' },
   ].map((x) => (x.value == null ? { ...x, na: 'not counted today', sub: null } : x)));
 
-  const ask = panel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks');
-  root.append(ask.panel);
-  if (!asks.length) ask.body.append(note('Nothing needs an answer.', 'ok'));
-  else {
-    const box = el('div', 'g-asks'); asks.forEach((s) => box.append(suggestionCard(s, { rows, redraw })));
-    ask.body.append(box); foldChildren(ask.body, box, { shown: 6, noun: 'question', key: 'off-road-asks' });
-  }
+  /* A working car with a warning is worth knowing, and it is not what this
+     page is about: on the first real reading such cars were half the list. So
+     they follow, under their own heading, and the cars standing still lead. */
+  const off = new Set(rows.map((r) => r.plate));
+  const working = asks.filter((s) => s.source === 'Tesla' && !off.has(s.plate)); const still = asks.filter((s) => !working.includes(s));
+  const askPanel = (title, sub, id, list, shown) => {
+    const p = panel(title, sub, id); root.append(p.panel);
+    if (!list.length) { p.body.append(note('Nothing needs an answer.', 'ok')); return; }
+    const box = el('div', 'g-asks'); list.forEach((s) => box.append(suggestionCard(s, { rows, redraw })));
+    p.body.append(box); foldChildren(p.body, box, { shown, noun: 'question', key: id });
+  };
+  askPanel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks', still, 6);
+  if (working.length) askPanel('Working, but may need a garage', 'These cars are taking bookings. Tesla reports something about each.', 'off-road-working', working, 3);
 
-  const list = panel('Every car that is not working', null, 'off-road-cars'); root.append(list.panel);
-  if (!rows.length) list.body.append(note('Every car is working.', 'ok'));
-  else {
-    const table = tableFrom(rows, [
+  const table = (list, sortId) => {
+    const node = tableFrom(list, [
       { label: 'Car', key: 'plate', render: (r) => carHtml(r) },
       { label: 'Why', key: 'why', render: whyHtml },
       { label: 'Since', key: 'since', render: sinceHtml },
@@ -172,18 +199,28 @@ export async function renderOffRoad(root) {
       { label: 'Responsible', key: 'responsible', render: (r) => (r.responsible ? esc(r.responsible) : `<span class="g-none">${esc(noName('nobody yet'))}</span>`) },
       { label: 'Tesla battery', key: 'tesla', sortValue: (r) => r.tesla?.battery ?? null, render: (r) => batteryHtml(r.tesla) || `<span class="g-none">${/tesla/i.test(r.make || '') ? 'no reading from Tesla' : 'not a Tesla'}</span>` },
       { label: 'Action', render: (r) => `<div class="g-acts">${actionsHtml(r) || '<span class="g-none">view only</span>'}</div>` },
-    ], { sortable: true, sortId: 'offroad', cards: true, cardLead: 'plate' });
-    table.addEventListener('click', (ev) => {
+    ], { sortable: true, sortId, cards: true, cardLead: 'plate' });
+    node.classList.add('g-roadlist');
+    node.addEventListener('click', (ev) => {
       const b = ev.target.closest('button[data-do]'); if (!b) return;
-      const tr = b.closest('tr'); const r = rows.find((x) => x.plate === b.dataset.plate); if (!tr || !r) return;
+      const tr = b.closest('tr'); const r = list.find((x) => x.plate === b.dataset.plate); if (!tr || !r) return;
       const was = tr.nextElementSibling?.classList.contains('g-formrow') ? tr.nextElementSibling.dataset.do : null;
-      table.querySelectorAll('.g-formrow').forEach((x) => x.remove());
+      node.querySelectorAll('.g-formrow').forEach((x) => x.remove());
       if (was === b.dataset.do) return;
       const fr = el('tr', 'g-formrow'); fr.dataset.do = b.dataset.do; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
       (b.dataset.do === 'end' ? endForm : whyForm)(td, r, { done: redraw, cancel: () => fr.remove() });
       td.querySelector('button,input')?.focus({ preventScroll: true });
     });
-    list.body.append(table);
+    return node;
+  };
+  const list = panel(long.length ? `Stopped in the last ${LONG_DAYS} days, or explained` : 'Every car that is not working', null, 'off-road-cars'); root.append(list.panel);
+  if (!now.length) list.body.append(note(long.length ? `No car has stopped in the last ${LONG_DAYS} days.` : 'Every car is working.', 'ok'));
+  else foldRows(list.body, table(now, 'offroad'), { shown: 10, noun: 'car', key: 'off-road-cars' });
+  if (long.length) {
+    const first = long.map((r) => r.since).filter(Boolean).sort()[0];
+    const lp = panel(`No booking for more than ${LONG_DAYS} days`, 'Has the car left the fleet? Say why once and it is explained.', 'off-road-long'); root.append(lp.panel);
+    const box = el('details', 'g-long'); box.append(el('summary', null, `Show the ${countOf(long.length, 'car')}${first ? `, the first since ${esc(dayStr(first))}` : ''}`)); lp.body.append(box);
+    foldRows(box, table(long, 'offroad-long'), { shown: 40, noun: 'car', key: 'off-road-long' });
   }
 
   const old = rows.filter((r) => r.tesla?.read_at && isOld(r.tesla.read_at)).length;

@@ -17,6 +17,7 @@ import { dubaiMonth } from '../util.js';
 import { log } from '../log.js';
 import { lastJsonArray } from '../analyst.js';
 import { collectWeb } from './events_web.js';
+import { isEnglish } from '../event_fold.js';
 
 const SRC = 'events';
 const q = (t, p = []) => pool.query(t, p).then((r) => r.rows);
@@ -28,7 +29,7 @@ function seasonalEvents(fromYear, toYear) {
     // Peak summer: residents travel out, heat suppresses street demand, tourism troughs.
     out.push({ source: 'seasonal', code: 'summer', title: `Dubai summer ${y}`, category: 'seasonal', scope: 'dubai',
       starts_on: `${y}-06-15`, ends_on: `${y}-09-15`, expected_effect: 'demand_down', confidence: 0.75,
-      summary: 'Peak heat and the annual exodus. Residential demand falls, hotel occupancy softens, and EV range drops under constant AC load.' });
+      summary: 'The hottest weeks, when many residents travel. Fewer people book from home, hotels are less full, and electric cars drive less far with the air conditioning on all day.' });
     // High season: tourism peak, events calendar, comfortable weather.
     out.push({ source: 'seasonal', code: 'high_season', title: `Dubai high season ${y}-${String(y + 1).slice(2)}`, category: 'seasonal', scope: 'dubai',
       starts_on: `${y}-11-01`, ends_on: `${y + 1}-03-31`, expected_effect: 'demand_up', confidence: 0.8,
@@ -36,7 +37,7 @@ function seasonalEvents(fromYear, toYear) {
     // UAE school calendar (approximate public-school terms; drives commuter patterns).
     out.push({ source: 'seasonal', code: 'school_summer_break', title: `UAE school summer break ${y}`, category: 'seasonal', scope: 'uae',
       starts_on: `${y}-07-01`, ends_on: `${y}-08-31`, expected_effect: 'demand_down', confidence: 0.6,
-      summary: 'School run disappears and families travel. Weekday morning peaks flatten noticeably.' });
+      summary: 'No school run, and many families travel. Weekday mornings are clearly less busy.' });
     out.push({ source: 'seasonal', code: 'school_winter_break', title: `UAE school winter break ${y}`, category: 'seasonal', scope: 'uae',
       starts_on: `${y}-12-08`, ends_on: `${y}-12-31`, expected_effect: 'demand_up', confidence: 0.5,
       summary: 'Commuter demand dips but leisure and airport demand rise over the holiday period.' });
@@ -89,7 +90,7 @@ export function ramadanEvents(years, failed = []) {
     const eidEnd = dayAfter(shawwal, 2);
     out.push({ source: 'calendar', code: 'ramadan', title: `Ramadan ${hy}`, category: 'holiday', scope: 'uae',
       starts_on: start, ends_on: endOfRamadan, expected_effect: 'demand_down', confidence: 0.85,
-      summary: 'Daytime demand collapses and shifts to a sharp post-iftar night peak. Working hours are shortened across the UAE.' });
+      summary: 'Few bookings by day and many after sunset, when the fast ends. Working hours are shorter across the UAE.' });
     out.push({ source: 'calendar', code: 'eid_fitr', title: `Eid al-Fitr ${hy}`, category: 'holiday', scope: 'uae',
       starts_on: shawwal, ends_on: eidEnd, expected_effect: 'demand_up', confidence: 0.7,
       summary: 'Multi-day public holiday: leisure, family visiting and airport demand spike together.' });
@@ -565,7 +566,10 @@ export async function collect({ mode = 'incremental' } = {}) {
     // news tier (best-effort; never blocks the rest)
     let newsRows = [];
     try {
-      const arts = await fetchNews(failed);
+      /* GDELT answers an English query with headlines in every language, and
+         the thirty that reach the classifier were partly Chinese, Turkish and
+         Dutch: nobody here could read what it kept (src/event_fold.js). */
+      const arts = (await fetchNews(failed)).filter((a) => isEnglish(a.title));
       const verdicts = await classifyNews(arts, failed);
       const byIdx = Object.fromEntries(verdicts.map((v) => [v.i, v]));
       newsRows = arts.slice(0, 30).map((a, i) => {

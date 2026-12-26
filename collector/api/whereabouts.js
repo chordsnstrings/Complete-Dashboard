@@ -141,7 +141,13 @@ const median = (xs) => {
 };
 const round1 = (x) => Math.round(x * 10) / 10;
 const fmtDur = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
-const placeWord = (a) => a || 'ground the fleet has no name for';
+const placeWord = (a) => a || 'an unnamed area';
+/* A date in a sentence reads as the product writes dates, "23 Dec, 14:20", with
+   the year only when it is not the year of the day being read. It printed
+   "2026-12-23 14:20" beside dates in words (the second reading, 2026-12-26). */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const stampWords = (l, ref = null) => { const [y, m, d] = l.day.split('-').map(Number);
+  return `${d} ${MON[m - 1]}${ref && String(ref).slice(0, 4) !== l.day.slice(0, 4) ? ` ${y}` : ''}, ${l.time}`; };
 
 /* The three bases a minute can rest on. A booking's span is 'unknown': its
    two ends are pinned (anchors), the minutes between are not placed — see
@@ -394,9 +400,9 @@ export function whereaboutsDay({ day, points = [], bookings = [], journeys = [],
       s.quiet = s.cls;
       const lastAt = s.last?.at ?? null; const nextAt = s.next?.at ?? null;
       s.last_fix = lastAt; s.next_fix = nextAt;
-      const when = (t) => { const l = localStamp(t); return l.day === day ? l.time : `${l.day} ${l.time}`; };
+      const when = (t) => { const l = localStamp(t); return l.day === day ? l.time : stampWords(l, day); };
       if (s.cls === 'parked') {
-        s.say = `Parked in ${placeWord(s.area)}, tracker quiet for ${fmtDur(s.minutes)} — inferred: the fixes either side `
+        s.say = `Parked in ${placeWord(s.area)}, tracker quiet for ${fmtDur(s.minutes)} — estimated: the fixes either side `
           + `(${when(lastAt)} and ${when(nextAt)}) are within ${STAY_RADIUS_KM * 1000} m of each other, but nothing was reported between them.`;
       } else if (s.cls === 'moved') {
         s.from_area = s.last?.area || null; s.to_area = s.next?.area || null;
@@ -422,7 +428,7 @@ export function whereaboutsDay({ day, points = [], bookings = [], journeys = [],
       } else if (s.cls === 'silent') {
         const l = localStamp(lastAt);
         s.say = lastAt
-          ? `No reading since ${l.day} ${l.time}. Past a day a parked car and a dead tracker look the same, so this is not called parked.`
+          ? `No reading since ${stampWords(l, day)}. Past a day a parked car and a dead tracker look the same, so this is not called parked.`
           : 'No reading for over a day.';
       } else if (s.cls === 'no_tracker') {
         s.say = 'No tracker position has ever been recorded for this car.';
@@ -477,8 +483,8 @@ function staysOf(segs, d0) {
     const basis = r.inferred_min === 0 ? 'fixes' : r.watched_min === 0 ? 'inferred' : 'fixes and inferred';
     const cadence = every.length ? Math.round(median(every)) : null;
     const how = basis === 'fixes' ? `tracker fixes every ${cadence} min`
-      : basis === 'inferred' ? `inferred: a fix at this spot either side of ${fmtDur(minutes)} with no report between`
-        : `tracker fixes every ${cadence} min for ${fmtDur(r.watched_min)}; parked with the tracker quiet for ${fmtDur(r.inferred_min)} (inferred)`;
+      : basis === 'inferred' ? `estimated: a fix at this spot either side of ${fmtDur(minutes)} with no report between`
+        : `tracker fixes every ${cadence} min for ${fmtDur(r.watched_min)}; parked with the tracker quiet for ${fmtDur(r.inferred_min)} (estimated)`;
     return { ...r, minutes, from: hhmm(r.start_min), to: hhmm(r.end_min), basis, how,
       carried_in: r.start_min === 0 && Boolean(r.since), carried_on: Boolean(r.until) };
   });

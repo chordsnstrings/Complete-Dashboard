@@ -99,7 +99,7 @@ export const TOOL_SPECS = [
     { driver_id: { type: 'string', description: 'from find_driver' }, ...DATES }, ['driver_id', 'from', 'to']),
   fn('driver_shift', 'One driver on one day: every log-in session (went online, went offline, where they went online), the breaks between sessions, the first and last trip, and totals — time logged in, shift span from first log-in to last log-out, number and length of breaks, longest break.',
     { driver_id: { type: 'string', description: 'from find_driver' }, day: { type: 'string', description: 'YYYY-MM-DD, from resolve_period' } }, ['driver_id', 'day']),
-  fn('fleet_hours', 'Every driver\'s online hours for a period, one row each: hours online, hours on a job, hours waiting, days with hours, trips, money and money per online hour. For "who was online the most/least" or hours across the fleet.',
+  fn('fleet_hours', 'Every driver\'s online hours for a period, one row each: hours online, hours on a job, hours waiting, days with hours, completed trips, Net Revenue and Net Revenue per online hour. For "who was online the most/least" or hours across the fleet.',
     { ...DATES, fleet: FLEET,
       sort_by: { type: 'string', enum: ['online_h', 'waiting_online_h', 'on_job_h', 'days_with_hours', 'aed_per_online_h', 'money_aed', 'trips'] },
       order: { type: 'string', enum: ['desc', 'asc'] } }, ['from', 'to']),
@@ -867,14 +867,18 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         return { driver: r.driver_name, driver_id: String(r.driver_ext_id || ''), fleet: r.fleet_id || null,
           platforms: (r.platforms || []).join(', '), online_h: online, on_job_h: online != null && idle != null ? r2(online - idle) : null,
           waiting_online_h: idle, days_with_hours: num(r.availability_days), days_worked: num(r.days_worked),
-          trips: num(r.bookings), money_aed: num(r.money), aed_per_online_h: num(r.aed_per_measured_hour) };
-      }).filter((r) => (r.online_h || 0) > 0 || (r.trips || 0) > 0);
+          /* Bookings and trips are two counts, and the money is the driver's
+             part of the fleet's Net Revenue: the figure on the Drivers page
+             (api/net_ledgers.js). Until 2026-12-25 this read bookings under
+             the word "Trips" and a sum of payouts and fares under "Money". */
+          bookings: num(r.bookings), completed: num(r.trips), money_aed: num(r.money), aed_per_online_h: num(r.aed_per_measured_hour) };
+      }).filter((r) => (r.online_h || 0) > 0 || (r.bookings || 0) > 0);
       sortRows(rows, a.sort_by || 'online_h', a.order);
       return { kind: 'table', definition, period: p, filters: { fleet }, source: '/api/economics/drivers',
         columns: [col('driver', 'Driver', 'text'), col('online_h', 'Online', 'hours'), col('on_job_h', 'On a job', 'hours'),
           col('waiting_online_h', 'Waiting online', 'hours'), col('days_with_hours', 'Days with hours', 'int'),
-          col('days_worked', 'Days worked', 'int'), col('trips', 'Trips', 'int'), col('money_aed', 'Money', 'aed'),
-          col('aed_per_online_h', 'Per online hour', 'aed'), col('platforms', 'Platforms', 'text'), col('driver_id', 'Driver id', 'text')],
+          col('days_worked', 'Days worked', 'int'), col('bookings', 'Bookings', 'int'), col('completed', 'Completed trips', 'int'), col('money_aed', 'Net Revenue', 'aed'),
+          col('aed_per_online_h', 'Net Revenue per online hour', 'aed'), col('platforms', 'Platforms', 'text'), col('driver_id', 'Driver id', 'text')],
         rows,
         values: { drivers: rows.length, drivers_with_online_hours: num(t.people_with_availability),
           online_hours: num(t.measured_hours_online), waiting_online_hours: num(t.measured_idle_h),
@@ -886,7 +890,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
            So "Uber" is true beside an hours figure and not beside the rest. */
         figure_platform: UBER_FIGURES(['online_h', 'on_job_h', 'waiting_online_h', 'days_with_hours',
           'drivers_with_online_hours', 'online_hours', 'waiting_online_hours']),
-        note: [HOURS_NOTE, 'the money per online hour is over the drivers who have hours only, both halves over the same people',
+        note: [HOURS_NOTE, 'money is Net Revenue; the money per online hour is over the drivers who have hours only, both halves over the same people',
           blankedNote(g, ['BK', 'EARN'])].filter(Boolean).join(' — ') };
     },
 
@@ -1348,9 +1352,18 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         return { kind: 'value', definition, period: p, filters, source: '/api/ledger/exposure',
           values: { on_the_ledger: 'no' }, kinds: { on_the_ledger: 'text' }, note: b.absent_reason };
       }
-      const pct = b.policy?.pct != null ? Number(b.policy.pct) : null;
+      /* EXPOSURE IS READ WHERE THE PAGES READ IT (2026-12-25). It was taken
+         from the balances route, which divides what is owed by everything the
+         driver ever earned; Advances, Advance limit and the driver page divide
+         by the Net Revenue of the last 90 days (api/driver_accounts.js). The
+         chat and the page named two percentages for one driver. */
+      const bk = await get('/api/ledger/advance-book');
+      const book = new Map((bk.body?.rows || []).map((x) => [Number(x.person_id), x]));
+      const over90 = bk.body?.period ? rangeLabel(bk.body.period.from, bk.body.period.to) : null;
+      const pct = bk.body?.limit?.pct != null ? Number(bk.body.limit.pct) : null;
+      const LINE = { over: 'over the line', within: 'within', no_limit: 'no limit set', not_measured: 'not measurable' };
       let rows = (b.people || []).map((x) => {
-        const o = x.owes || {};
+        const o = x.owes || {}; const e = book.get(Number(x.person_id));
         return { driver: x.name, driver_id: x.ext_id || null,
           advance_owed_aed: num(o.advance), deductions_owed_aed: num(o.deduction), cash_held_aed: num(o.cash),
           cash_taken_aed: num(o.cash_taken), cash_trips: num(o.cash_taken_trips), total_owed_aed: num(o.total),
@@ -1363,10 +1376,10 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
              2026-10-13); it is split into the two plain figures instead. */
           pay_owed_to_driver_aed: x.pay_book == null ? null : r2(Math.max(0, -Number(x.pay_book))),
           paid_beyond_recorded_pay_aed: x.pay_book == null || Number(x.pay_book) <= 0 ? null : r2(Number(x.pay_book)),
-          earned_aed: num(x.earned), exposure_pct: num(x.exposure_pct),
-          against_line: x.over_policy === true ? 'over the line' : x.over_policy === false ? 'within' : 'not measurable',
+          net_revenue_aed: num(e?.net_revenue), exposure_pct: num(e?.exposure_pct), against_line: LINE[e?.status] || 'not measurable',
           __reasons: [o.books_absent_reason, o.cash_absent_reason, o.cash_taken_means, o.total_absent_reason,
-            x.earned_absent_reason, x.exposure_absent_reason, o.cash_basis?.floor_reason].filter(Boolean) };
+            e ? e.net_revenue_absent_reason : 'Net Revenue and exposure could not be read just now', e?.exposure_absent_reason,
+            o.cash_basis?.floor_reason].filter(Boolean) };
       });
       if (!one) {
         rows = rows.filter((r) => r.advance_owed_aed != null || r.deductions_owed_aed != null || r.cash_held_aed != null
@@ -1379,24 +1392,23 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         col('deductions_owed_aed', 'Deductions owed', 'aed'), col('cash_held_aed', 'Cash held', 'aed'),
         col('cash_taken_aed', 'Cash taken (ceiling, less card from 1 Aug 2026)', 'aed'), col('cash_trips', 'Cash trips', 'int'),
         col('total_owed_aed', 'Total owed', 'aed'), col('pay_owed_to_driver_aed', 'Pay owed to driver', 'aed'),
-        col('earned_aed', 'Earned', 'aed'), col('exposure_pct', 'Exposure', 'pct'), col('against_line', 'Against the line', 'text'),
+        col('net_revenue_aed', 'Net Revenue, last 90 days', 'aed'), col('exposure_pct', 'Exposure', 'pct'), col('against_line', 'Against the line', 'text'),
         col('driver_id', 'Driver id', 'text')];
       const NOTE = 'advances and deductions owed are what the ledger records; cash held is known only where the accounts team stated an opening cash position; cash taken is every cash fare on record, less what card payments settled of the fares from 1 Aug 2026 where that is known (a row with no card figure says why) — a ceiling on what they could still hold, not a balance; pay owed to the driver is recorded salary, commission, incentives and reimbursements not yet paid out; an empty figure means nothing was recorded, never a balance of nought';
-      const earnedOver = p ? rangeLabel(p.from, p.to) : 'every date on record';
-      const WINDOWS = `every balance, cash taken and cash trips is everything recorded up to ${rangeLabel(asOf, asOf)} — NEVER only a period's, so never say "last week" or any period beside them; cash_trips_from/to are the dates of the first and last cash trip counted; only earned_aed is over ${earnedOver}`;
+      const WINDOWS = `every balance, cash taken and cash trips is everything recorded up to ${rangeLabel(asOf, asOf)} — NEVER only a period's, so never say "last week" or any period beside them; cash_trips_from/to are the dates of the first and last cash trip counted; net_revenue_aed and exposure_pct are over the last 90 days${over90 ? ` (${over90})` : ''}, whatever period was asked for`;
       if (one) {
         const r = rows[0] || {};
         const values = { advance_owed_aed: r.advance_owed_aed, deductions_owed_aed: r.deductions_owed_aed, cash_held_aed: r.cash_held_aed,
           cash_taken_aed: r.cash_taken_aed, cash_trips: r.cash_trips, cash_trips_from: r.cash_trips_from, cash_trips_to: r.cash_trips_to,
-          total_owed_aed: r.total_owed_aed, earned_over: earnedOver,
+          total_owed_aed: r.total_owed_aed, net_revenue_over: over90,
           pay_owed_to_driver_aed: r.pay_owed_to_driver_aed, paid_beyond_recorded_pay_aed: r.paid_beyond_recorded_pay_aed,
-          earned_aed: r.earned_aed, exposure_pct: r.exposure_pct,
+          net_revenue_aed: r.net_revenue_aed, exposure_pct: r.exposure_pct,
           lending_line_pct: pct, against_line: r.against_line };
         for (const k of Object.keys(values)) if (values[k] == null) delete values[k];
         return { kind: 'table', definition, period: p, filters, source: '/api/ledger/exposure', columns, rows, values,
           kinds: { advance_owed_aed: 'aed', deductions_owed_aed: 'aed', cash_held_aed: 'aed', cash_taken_aed: 'aed', cash_trips: 'int',
-            cash_trips_from: 'date', cash_trips_to: 'date', earned_over: 'text',
-            total_owed_aed: 'aed', pay_owed_to_driver_aed: 'aed', paid_beyond_recorded_pay_aed: 'aed', earned_aed: 'aed',
+            cash_trips_from: 'date', cash_trips_to: 'date', net_revenue_over: 'text',
+            total_owed_aed: 'aed', pay_owed_to_driver_aed: 'aed', paid_beyond_recorded_pay_aed: 'aed', net_revenue_aed: 'aed',
             exposure_pct: 'pct', lending_line_pct: 'pct', against_line: 'text' },
           note: [NOTE, WINDOWS, ...reasons.map((x) => String(x).slice(0, 260)), blankedNote(g, ['EARN', 'BK'])].filter(Boolean).join(' — ') };
       }

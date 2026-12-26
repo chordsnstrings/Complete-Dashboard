@@ -56,7 +56,7 @@ check('…so the old key drops the year and both days collapse to one',
   JSON.stringify(raw.map((d) => String(d).slice(0, 10))));
 
 const { get } = await mountAll(db);
-const r = await get('/api/economics/drivers?from=2019-10-01&to=2024-10-02');
+const r = await get('/api/economics/drivers?from=2019-10-01&to=2024-10-02&basis=mixed');
 check('the route answers', r.status === 200, `${r.status} ${JSON.stringify(r.body || r.raw).slice(0, 200)}`);
 const row = (r.body?.rows || []).find((x) => x.driver_name === 'Collide Driver');
 check('and carries the driver', !!row, JSON.stringify(r.body?.rows || []).slice(0, 200));

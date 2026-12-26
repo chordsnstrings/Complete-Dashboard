@@ -33,6 +33,10 @@ import { signedInActor } from './access/actor.js';
 import { mergedIds } from './identity_map.js';
 import { followPersonFold } from '../src/charging_links.js';
 import { followCategoryFold } from '../src/driver_category.js';
+import { followCaseFold } from '../src/unbooked_cases.js';
+import { followAccidentFold } from '../src/accident_links.js';
+import { followCarFold } from '../src/car_file.js';
+import { followPayFold } from '../src/pay/fold.js';
 
 const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
 
@@ -93,6 +97,11 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
           WHERE driver_id = $2 AND detached_at IS NULL`, [keep, drop]);
       /* Receipts and audit rows follow the person they were about. */
       await tq(`UPDATE driver_ledger_audit SET person_id = $1 WHERE person_id = $2`, [keep, drop]);
+      /* …and so do the costs put against them, and the parts of a cost they
+         bear (sql/schema_v157.sql): both are foreign keys, so a cost left
+         behind would refuse the DELETE below and fail the whole merge. */
+      await tq(`UPDATE cost_entry SET person_id = $1 WHERE person_id = $2`, [keep, drop]);
+      await tq(`UPDATE cost_share SET person_id = $1 WHERE person_id = $2`, [keep, drop]);
 
       await tq(
         `INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, person_id, payload)
@@ -117,6 +126,15 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
       /* …and the dropped person's category history, overrides and tier
          months (src/driver_category.js followCategoryFold). */
       await followCategoryFold(tq, keep, [drop]);
+      /* …and the unauthorized-trip cases that name them, with their money
+         (its rows in the driver's account moved above). */
+      await followCaseFold(tq, keep, [drop]);
+      /* …and the accidents, the parts of them asked for, and the accident
+         visits to a garage. */
+      await followAccidentFold(tq, keep, [drop]);
+      await followCarFold(tq, keep, [drop]);
+      /* …and his terms, leave, pay runs, crossings and fines (src/pay/fold.js). */
+      await followPayFold(tq, keep, [drop]);
       /* The dropped row goes only once nothing points at it. */
       await tq(`DELETE FROM driver WHERE id = $1`, [drop]);
       return { moved: moving.length,

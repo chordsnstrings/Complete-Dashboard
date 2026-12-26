@@ -167,6 +167,22 @@ console.log('\n3. Bolt, Yango, the hotel, the card machine, hand-ins');
   check('Unexplained is its reasons, to the fils', close(P.unexplained.value, P.unexplained.reasons.reduce((a, x) => a + x.amount, 0)));
   check('balanced', close(placeSum(o), o.top.earned), `${placeSum(o)} vs ${o.top.earned}`);
 
+  /* WHAT BECAME OF EACH PLATFORM'S NET REVENUE (Revenue by platform): the
+     same arithmetic, cut by platform. PROVED BY REVERTING, 2026-12-25: `other`
+     put at 0 fails the first check; hotelPaid given as 0 instead of null
+     fails the third. */
+  const PP = Object.fromEntries(o.platform_places.map((x) => [x.platform, x]));
+  check('each platform: settled + cash + owed + other is its Net Revenue', o.top.by_platform.every((b) => {
+    const x = PP[b.platform]; return close((x.settled || 0) + x.cash + x.owed + x.other, b.earned); }), JSON.stringify(o.platform_places));
+  check('…and its parts are the places\u2019: Bolt settled 35 and cash 40, Yango owed 27, the hotel owes 200 and 200 was paid by card or to a supervisor',
+    close(PP.bolt.settled, 35) && close(PP.bolt.cash, 40) && close(PP.bolt.other, 0) && close(PP.yango.owed, 27) && close(PP.hotel.owed, 200) && close(PP.hotel.other, 200), JSON.stringify(PP));
+  check('…a payment nobody files is null with its true reason, never 0', PP.yango.settled === null && /sends no record/.test(PP.yango.settled_absent_reason)
+    && PP.hotel.settled === null && /no hotel payment is recorded/.test(PP.hotel.settled_absent_reason) && PP.bolt.settled_absent_reason === null);
+  const dark = assembleWhere({ ...base, commission: { bolt: { measured: false }, yango: { measured: true, kept: 0.22 } } });
+  const db0 = dark.platform_places.find((x) => x.platform === 'bolt');
+  check('…and with Bolt\u2019s commission not measured, what it settled and owes is not either, for that reason',
+    db0.settled === null && db0.owed === null && db0.other === null && db0.owed_absent_reason === dark.top.by_platform.find((b) => b.platform === 'bolt').absent_reason, JSON.stringify(db0));
+
   const withHand = assembleWhere({ ...base, handins: { ever: 3, amount: 30 } });
   const H = Object.fromEntries(withHand.places.map((p) => [p.key, p]));
   check('a recorded hand-in moves cash from drivers to the office', close(H.office.value, 80) && close(H.drivers.value, 70) && !H.office.at_least);
@@ -223,10 +239,10 @@ console.log('\n3b. the daily check (Phase 3)');
       { platform: 'bolt', fleet: 'egari', on: '2026-12-28', amount: 40, overdue: false }] }] };
   const f = flagsOf(out, { today: '2026-12-24', handinsEver: 0 });
   const k = (x) => f.find((y) => y.key === x);
-  check('unexplained money is flagged, at its size', /AED 80\.50 is unexplained/.test(k('unexplained')?.text || ''), JSON.stringify(f));
+  check('unexplained money is flagged, at its size', /AED 80\.50 of Net Revenue is not found in any place/.test(k('unexplained')?.text || ''), JSON.stringify(f));
   check('cash held longer than 3 days is flagged, counting only those drivers', k('stale_cash')?.count === 1 && close(k('stale_cash').amount, 1500));
   check('the operator can change the number of days', flagsOf(out, { today: '2026-12-24', staleDays: 10, handinsEver: 0 }).every((x) => x.key !== 'stale_cash'));
-  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(egari\) was due/.test(k('overdue').text));
+  check('an overdue platform payment is flagged, one not yet due is not', f.filter((x) => x.key === 'overdue').length === 1 && /Uber \(Egari\) was due/.test(k('overdue').text));
   check('until a hand-in is recorded, that is said too', !!k('no_handins'));
   const neg = flagsOf({ check: { unexplained: 0 }, collect: { people: [] }, places: [{ key: 'owed_platforms', lands: [
     { platform: 'bolt', fleet: 'ecosine', on: '2026-12-14', amount: -150, overdue: true }, { platform: 'bolt', fleet: 'egari', on: '2026-12-14', amount: 0.01, overdue: true }] }] },
@@ -234,7 +250,7 @@ console.log('\n3b. the daily check (Phase 3)');
   check('a negative or fils-sized "due" is not a late payment', neg.length === 0, JSON.stringify(neg));
   check('every flag carries one key set (test/mockapi.test.mjs compares rows by keys)',
     new Set(f.map((x) => Object.keys(x).sort().join())).size === 1, JSON.stringify(f.map((x) => Object.keys(x))));
-  check('over one day the window says it cannot see stale cash or late payments', /choose the last 4 weeks/.test(flagsNote('2026-12-23', '2026-12-24') || ''));
+  check('over one day the window says it cannot see stale cash or late payments', /choose the last 4 weeks/i.test(flagsNote('2026-12-23', '2026-12-24') || ''));
   check('…and over four weeks says nothing', flagsNote('2026-11-27', '2026-12-24') === null);
   check('nothing to flag, nothing flagged', flagsOf({ check: { unexplained: 0.4 }, collect: { people: [] }, places: [] }, { today: '2026-12-24', handinsEver: 3 }).length === 0);
 }
@@ -359,7 +375,7 @@ console.log('\n5. the routes, on the real tables');
   check('driver pay: absent while no salary is recorded, with that reason', L(is0, 'driver_pay').value === null && /no salary has ever been recorded/.test(L(is0, 'driver_pay').absent_reason));
   check('Salik paid: absent, not recorded in FleetMirror', L(is0, 'salik_paid').value === null && /not recorded in FleetMirror/.test(L(is0, 'salik_paid').absent_reason));
   check('Gross Profit: absent, naming every cost that is not measured — never Net Revenue passed off as profit',
-    is0.gross_profit.value === null && /charging cost, driver pay, the Salik the fleet pays are not measured/.test(is0.gross_profit.absent_reason), JSON.stringify(is0.gross_profit));
+    is0.gross_profit.value === null && /charging cost, driver pay and the Salik the fleet pays are not measured/.test(is0.gross_profit.absent_reason), JSON.stringify(is0.gross_profit));
   await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_excl_vat, cost_incl_vat) VALUES
              ('cs-1', 'u1', '2026-12-08T09:00:00+04', 40, 20, 21), ('cs-2', 'u1', '2026-12-08T15:00:00+04', 0, 5, 5.25)`);
   const is1 = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=1')).body;
@@ -381,8 +397,11 @@ console.log('\n5. the routes, on the real tables');
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('yango', 'Y-88', 88, 'human')`);
   await q(`INSERT INTO trip (platform, external_id, fleet_id, driver_ext_id, driver_name, requested_at, status, payment_type)
            VALUES ('yango', 'y-unpaid', 'egari', 'Y-88', 'Unpaid Sample', '2026-12-08T10:00:00+04', 'completed', 'card')`);
-  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note)
-     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
+  /* The pay is for that one day, written on it: a salary with no days of its
+     own is for its month, and a day of it is not a figure (cost_statement.js
+     payEntries, test/cost_book_review.test.mjs). */
+  const pay = (person, name, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, period_start, period_end, entered_by, note)
+     VALUES ($1, $2, 'human:ahsan', 'salary', -1, 'pay', $3, '2026-12-08', '2026-12-08', '2026-12-08', 'ahsan', 'salary for the test')`, [person, name, -amount]);
   await pay(1, 'Sample Driver', 300);
   const part = (await get('/api/finance/income-statement?from=2026-12-08&to=2026-12-08&_=2')).body;
   const dp = L(part, 'driver_pay');
@@ -390,7 +409,7 @@ console.log('\n5. the routes, on the real tables');
     close(dp.value, -300) && dp.incomplete === true && dp.at_least === true && dp.recorded_for >= 1 && dp.drivers > dp.recorded_for
       && dp.note.includes(`pay is in for ${dp.recorded_for} of the ${dp.drivers} drivers who completed a booking`), JSON.stringify(dp));
   check('…and it still counts as missing for Gross Profit', part.gross_profit.value === null && part.cost_of_revenue.partial === true
-    && /driver pay, the Salik the fleet pays are not fully measured/.test(part.gross_profit.absent_reason), JSON.stringify(part.gross_profit));
+    && /driver pay and the Salik the fleet pays are not fully measured/.test(part.gross_profit.absent_reason), JSON.stringify(part.gross_profit));
   const unpaid = await q(`SELECT DISTINCT p.driver_id AS id, d.full_name AS name FROM trip t JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
      JOIN driver d ON d.id = p.driver_id WHERE t.status = 'completed' AND p.driver_id <> 1
        AND t.requested_at >= '2026-12-08T00:00:00+04' AND t.requested_at < '2026-12-09T00:00:00+04'`);
@@ -461,7 +480,7 @@ console.log('\n5. the routes, on the real tables');
   const tt2 = (await get('/api/driver/money-statement?person=2&from=2026-12-08&to=2026-12-08')).body;
   const tt2Bolt = (tt2.by_platform || []).find((b) => b.platform === 'bolt');
   check('a Bolt trip outside the order feed makes tips and tolls "at least", with how many and why',
-    close(tt2Bolt?.tips, 5) && /1 of 2 Bolt trips are not in Bolt’s order feed/.test(tt2Bolt?.tips_tolls_at_least_reason || ''), JSON.stringify(tt2Bolt));
+    close(tt2Bolt?.tips, 5) && /1 of 2 Bolt trips are not among the orders Bolt sends us/.test(tt2Bolt?.tips_tolls_at_least_reason || ''), JSON.stringify(tt2Bolt));
   await q(`DELETE FROM trip WHERE external_id = 'b2-2'`);
   /* Yango: the ledger's tip and card_toll_road, per driver profile. */
   await q(`INSERT INTO driver (id, full_name) VALUES (3, 'Yango Driver')`);
@@ -494,7 +513,12 @@ console.log('\n5. the routes, on the real tables');
   check('the driver statement: cash collected + advanced − handed in = with the driver (the operator’s cash-taken rule)',
     close(withLedger.places?.driver?.value, 50 + 500 - 150) && close(withLedger.places?.office?.handed_in, 150)
     && close(withLedger.cash_advanced, 500), JSON.stringify(withLedger.places?.driver));
-  check('and it still balances, the advance added to what was earned', close(withLedger.check?.unexplained, 0), JSON.stringify(withLedger.check));
+  /* This made-up payout is the fares less the fee and the cash, with no VAT in
+     it; his share of the VAT Uber filed for the fleet that day is 1.17, and it
+     is the whole of what is left. */
+  const VAT = 1.17;
+  check('and it still balances, the advance added to what was earned: only the VAT this payout leaves out is over', close(withLedger.check?.unexplained, -VAT)
+    && close(withLedger.places.unexplained.reasons.reduce((a, r) => a + r.amount, 0), -VAT), JSON.stringify(withLedger.check));
   check('cash day by day carries the advance and the hand-in on their day',
     close(withLedger.days?.[0]?.advanced, 500) && close(withLedger.days?.[0]?.handed_in, 150) && close(withLedger.days?.[0]?.with_driver, 400),
     JSON.stringify(withLedger.days));
@@ -515,7 +539,7 @@ console.log('\n5. the routes, on the real tables');
   check('a repayment comes off what the driver holds, on the Money tab, the fleet page and the cash list',
     close(rp.places?.driver?.value, 50 + 500 - 150 - 200) && close(rpW.places.find((x) => x.key === 'drivers').value, 50 + 500 - 150 - 200)
     && close(rpC?.with_driver, 200), JSON.stringify([rp.places?.driver?.value, rpC]));
-  check('…and both still balance', close(rp.check?.unexplained, 0) && close(rpW.check?.unexplained, wl0.check?.unexplained));
+  check('…and both still balance', close(rp.check?.unexplained, -VAT) && close(rpW.check?.unexplained, wl0.check?.unexplained));
   /* A person holding ONLY an advance is on the cash list, from its day. */
   await q(`INSERT INTO driver (id, full_name) VALUES (77, 'Advance Only')`);
   await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, receipt_sha)
@@ -542,7 +566,7 @@ console.log('\n5. the routes, on the real tables');
     paid_on: '2026-12-20', entered_by: 'ahsan', reference: 'INV-1', ...body });
   const wrong = await hp({ amount: 140 });
   check('a payment that does not match its bookings is refused, with both figures', wrong.status === 422
-    && /come to AED 150\.00 and the payment says AED 140\.00/.test(JSON.stringify(wrong.body)), JSON.stringify(wrong.body));
+    && /come to AED 150\.00, and the payment says AED 140\.00/.test(JSON.stringify(wrong.body)), JSON.stringify(wrong.body));
   const dry = await hp({ amount: 150 });
   check('the dry run says what would happen', dry.status === 200 && dry.body.dry_run === true && /Would record a hotel payment of AED 150\.00/.test(dry.body.sentence),
     JSON.stringify(dry.body));
@@ -567,13 +591,16 @@ console.log('\n5. the routes, on the real tables');
 
   const d = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
   check('the driver route answers over the person’s accounts', d.person_id === 1 && d.accounts?.length === 1, JSON.stringify(d).slice(0, 300));
-  check('their earned: fares less Uber’s fee', close(d.earned, 112.5), d.earned);
+  /* 2026-12-25: 112.50 until then, the fares less the fee alone. The Drivers
+     page took his share of the VAT off and said 111.33 (test/net_split.test.mjs). */
+  check('their Net Revenue: fares less Uber’s fee and his share of the VAT on it', close(d.earned, 112.5 - VAT)
+    && close(d.by_platform[0].fee_parts.vat_on_fee, -VAT) && close(d.by_platform[0].fee_parts.service_fee, -37.5), JSON.stringify(d.by_platform));
   check('their share of the wire: Uber’s daily payout for them', close(d.places?.bank?.parts?.uber, 62.5), JSON.stringify(d.places?.bank));
-  check('and balanced', close(d.check?.unexplained, 0), JSON.stringify(d.check));
+  check('and balanced, but for that VAT', close(d.check?.unexplained, -VAT), JSON.stringify(d.check));
   const none = (await get('/api/driver/money-statement?person=99&from=2026-12-08&to=2026-12-08')).body;
   check('a person with no account: absent with the reason, not an empty statement', /no account is held/.test(none.absent_reason || ''));
   const byAcct = (await get('/api/driver/money-statement?id=U-1&from=2026-12-08&to=2026-12-08')).body;
-  check('addressed by an account, like every driver route', byAcct.person_id === 1 && close(byAcct.earned, 112.5), JSON.stringify(byAcct).slice(0, 160));
+  check('addressed by an account, like every driver route', byAcct.person_id === 1 && close(byAcct.earned, 112.5 - VAT), JSON.stringify(byAcct).slice(0, 160));
   check('or by a person address', (await get('/api/driver/money-statement?id=p1&from=2026-12-08&to=2026-12-08')).body.person_id === 1);
   await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency)
            VALUES ('uber', 'ecosine', 'u-loose', 'U-LOOSE', 'Loose Account', 'L2', '2026-12-08T11:00:00+04', '2026-12-08T11:20:00+04', 'completed', 40, 'card', 'AED')`);

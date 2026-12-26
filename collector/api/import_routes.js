@@ -40,9 +40,11 @@
    preview refuses them here rather than letting somebody discover it on row
    ninety. */
 import { signedInActor } from './access/actor.js';
+import { holdOpen, closedMonths, closedSentence, monthOf } from './period_lock.js';
 import { matchName } from './name_match.js';
 import { resolvePerson, personKey } from './ledger_person.js';
 import { identityLinks } from './identity_links.js';
+import { STANDING } from './cash_held.js';
 
 const TYPES_ALLOWED = ['opening_balance', 'cash_opening', 'cash_advance', 'salary_advance',
   'charging_advance', 'repayment', 'salik', 'traffic_fine', 'damage', 'salary'];
@@ -172,7 +174,8 @@ export function importRoutes(app, { q, wrap, tx }) {
           + 'can be imported — an opening balance, an opening cash position, a period of tolls.');
       }
       if (amount == null) problems.push(`"${r.amount}" is not an amount`);
-      else if (amount <= 0) problems.push('amounts are magnitudes here; the type decides the sign');
+      /* A counted nought is a count (sql/schema_v160.sql). */
+      else if (amount < 0 || (amount === 0 && code !== 'cash_opening')) problems.push('the amount must be above zero; write a repayment as a positive amount too');
       if (!isDay(day)) problems.push(`"${r.effective_on}" is not a YYYY-MM-DD date`);
       if (String(r.note ?? '').trim().length < 3) problems.push('every row needs a note');
 
@@ -239,8 +242,14 @@ export function importRoutes(app, { q, wrap, tx }) {
        only way to tell which is to read the sheet against the ledger row by
        row. One transaction, and a single bad row refuses the lot with its
        number. */
+    let duplicate = false;
     try {
       const wrote = await tx(async (tq) => {
+        /* A closed month takes no more entries (api/period_lock.js): one row
+           dated in one refuses the sheet, with its number, as every other bad
+           row does. */
+        await holdOpen(tq);
+        const shut = new Map((await closedMonths(tq)).map((c) => [c.month, c]));
         const ids = new Set((await tq(`SELECT id FROM driver`)).map((r) => Number(r.id)));
         const made = [];
         /* One identity map for the whole import, so a degraded read cannot be
@@ -272,8 +281,11 @@ export function importRoutes(app, { q, wrap, tx }) {
             ids.add(pid);
           }
           const amount = parseAmount(r.amount);
-          if (amount == null || amount <= 0) throw new Error(`row ${i + 1}: "${r.amount}" is not an amount`);
+          if (amount == null || amount < 0 || (amount === 0 && String(r.type_code) !== 'cash_opening')) {
+            throw new Error(`row ${i + 1}: "${r.amount}" is not an amount`);
+          }
           if (!isDay(r.effective_on)) throw new Error(`row ${i + 1}: bad date`);
+          if (shut.has(monthOf(r.effective_on))) throw new Error(`row ${i + 1}: ${closedSentence(shut.get(monthOf(r.effective_on)))}`);
           if (!TYPES_ALLOWED.includes(String(r.type_code))) {
             throw new Error(`row ${i + 1}: "${r.type_code}" cannot be imported`);
           }
@@ -282,6 +294,24 @@ export function importRoutes(app, { q, wrap, tx }) {
             [r.type_code]);
           if (!t) throw new Error(`row ${i + 1}: unknown type`);
           if (t.needs_proof) throw new Error(`row ${i + 1}: ${r.type_code} requires a photograph`);
+          /* THE SAME SHEET TWICE. Nothing stopped a sheet being imported a second
+             time until 2026-12-25, and every balance on it would have doubled.
+             A row identical to a standing entry (person, kind, amount, day)
+             refuses the import unless a person says it is a second one. A
+             salary is one a month whatever the amount or the day, on the same
+             sheet too: the rule of POST /api/ledger/entry, which a sheet went
+             round until the review of 2026-12-25. */
+          const [same] = b.allow_duplicate === true ? [] : await tq(
+            `SELECT l.entered_by, to_char(l.entered_at, 'YYYY-MM-DD') AS at FROM driver_ledger l
+              WHERE l.person_id = $1 AND l.type_code = $2 AND ${STANDING('l')}
+                AND ((abs(l.amount) = $3 AND l.effective_on = $4::date AND l.import_batch IS DISTINCT FROM $5)
+                     OR (l.type_code = 'salary' AND date_trunc('month', l.effective_on) = date_trunc('month', $4::date))) ORDER BY l.id DESC LIMIT 1`,
+            [pid, String(r.type_code), amount, r.effective_on, String(b.batch)]);
+          if (same) {
+            duplicate = true;
+            throw new Error(`row ${i + 1}: the books already hold ${String(r.type_code) === 'salary' ? 'a salary for that month' : 'this amount, kind and day'} for this driver, `
+              + `entered by ${same.entered_by} on ${same.at}.`);
+          }
           const [name] = await tq(`SELECT full_name FROM driver WHERE id = $1`, [pid]);
           const [made1] = await tq(
             `INSERT INTO driver_ledger
@@ -290,7 +320,7 @@ export function importRoutes(app, { q, wrap, tx }) {
              VALUES ($1,$2,'human:import',$3,$4,$5,$6,$7::date,$8,$9,$10,'import',$11)
              RETURNING id`,
             [pid, name?.full_name || `person ${pid}`, t.code, t.direction, t.book,
-              amount * t.direction, r.effective_on, by, req.ip || null,
+              amount === 0 ? 0 : amount * t.direction, r.effective_on, by, req.ip || null,
               String(r.note || '').trim() || `imported in batch ${b.batch}`, String(b.batch)]);
           made.push(Number(made1.id));
         }
@@ -303,7 +333,7 @@ export function importRoutes(app, { q, wrap, tx }) {
       });
       return res.json({ ok: true, batch: String(b.batch), wrote: wrote.length, entry_ids: wrote });
     } catch (e) {
-      return res.status(400).json({ ok: false, wrote: 0,
+      return res.status(400).json({ ok: false, wrote: 0, ...(duplicate ? { duplicate } : {}),
         refused: [String(e?.message || e)],
         note: 'Nothing was written. An import is all or nothing — a half-applied one leaves a '
           + 'register nobody can reason about, where telling which balances moved means reading '

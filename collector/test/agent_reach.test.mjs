@@ -290,6 +290,17 @@ check('start_times reads "7am" itself and marks an 08:00 log-in late by 60 minut
 const fh = await tool('fleet_hours', { from: D0, to: D });
 check('fleet_hours carries the measured hours per driver', fh.rows?.find((r) => r.driver_id === A)?.online_h === 11.3
   || fh.rows?.find((r) => r.driver_id === A)?.online_h === 11.2, JSON.stringify(fh.rows?.find((r) => r.driver_id === A)));
+/* Stage 2, 2026-12-25: the assistant named another figure than the Drivers
+   page for the same driver and the same days (payouts and fares in one sum).
+   PROVED BY REVERTING: with the tool asking for basis=mixed this fails. */
+{
+  const s = (await bare.get(`/api/money/split/drivers?from=${D0}&to=${D}`)).body;
+  const byId = new Map((s.rows || []).flatMap((r) => (r.ids || [r.driver_ext_id]).map((id) => [id, r])));
+  const withMoney = (fh.rows || []).filter((r) => r.money_aed != null);
+  check('…its money is each driver’s part of the fleet’s Net Revenue, the figure the Drivers page shows',
+    withMoney.length > 0 && withMoney.every((r) => byId.get(r.driver_id)?.net_revenue === r.money_aed)
+    && fh.columns.some((c) => c.key === 'money_aed' && c.label === 'Net Revenue'), JSON.stringify([withMoney, s.rows?.slice(0, 3)]).slice(0, 900));
+}
 
 /* ── §2 live ──────────────────────────────────────────────────────────── */
 console.log('\n§2 live cars and live statuses');
@@ -348,7 +359,7 @@ const lb = await tool('ledger_balances', { driver_id: A });
 check('advances owed 300 (500 out, 200 back), the verification row not counted', lb.values?.advance_owed_aed === 300,
   JSON.stringify(lb.values));
 check('…cash held unknown with the reason, cash taken a ceiling', lb.values?.cash_held_aed === undefined
-  && lb.values?.cash_taken_aed === 45 && /no opening cash position/.test(lb.note || ''), JSON.stringify(lb.values));
+  && lb.values?.cash_taken_aed === 45 && /no opening cash count has been entered/.test(lb.note || ''), JSON.stringify(lb.values));
 const le = await tool('ledger_entries', { driver_id: A });
 check('the statement lists three real lines and not the verification row',
   le.values?.entries === 3 && le.rows.length === 3 && !le.rows.some((r) => /ritual/.test(r.note || '')), JSON.stringify(le.values));
@@ -546,8 +557,9 @@ check('"how many are online" has a figure of its own: online now = waiting + on 
 const bal = await tool('ledger_balances', { driver_id: A, from: '2026-10-05', to: D });
 check('ledger balances are labelled "as of" the period\'s end, never with the period itself',
   /as of Sun 11 Oct 2026/.test(bal.definition) && !/Mon 5 Oct/.test(bal.definition), bal.definition);
-check('…only "earned" carries the period, and the note forbids a period beside a balance',
-  bal.values?.earned_over === 'Mon 5 Oct – Sun 11 Oct 2026' && /NEVER only a period's/.test(bal.note || ''),
+check('…Net Revenue and exposure carry the 90 days the Advances page uses, and the note forbids a period beside a balance',
+  / – /.test(bal.values?.net_revenue_over || '') && !/Mon 5 Oct/.test(bal.values.net_revenue_over) && bal.values?.earned_over === undefined
+    && /NEVER only a period's/.test(bal.note || '') && /last 90 days/.test(bal.note || ''),
   `${JSON.stringify(bal.values)} ${bal.note}`);
 
 const plain = plainAnswer([{ id: 'r1', kind: 'table', definition: 'Shift', values: { fares_aed: 208.39, logged_in_minutes: 511, total_km: 15 },

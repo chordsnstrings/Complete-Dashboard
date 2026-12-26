@@ -18,6 +18,7 @@
    column over that list, so this costs what one entity page costs, once. */
 import { winDays, dubaiSpanSql } from './window.js';
 import { PAYOUT_MONEY_DAY } from './income_sql.js';
+import { DRIVING_EVENT_SQL } from './alert_coverage_sql.js';
 import { occSourceLabel, occCountsOnce, OCC_DEDUPE_RULE } from './occupancy_sql.js';
 
 const MAX_IDS = 400;
@@ -101,7 +102,7 @@ export function cohortRoutes(app, { q, wrap }) {
           WHERE driver_ext_id = ANY($1)
           ORDER BY observed_at DESC NULLS LAST`, [ids]),
       q(`SELECT driver_ext_id AS id, platform, licence_expires, state, rating,
-                (licence_expires - now()::date) AS licence_days_left, updated_at
+                (licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) AS licence_days_left, updated_at
            FROM driver_compliance
           WHERE driver_ext_id = ANY($1)
           ORDER BY licence_expires ASC NULLS LAST`, [ids]),
@@ -123,7 +124,7 @@ export function cohortRoutes(app, { q, wrap }) {
              ON v.plate = a.plate
             AND v.day = (a.occurred_at AT TIME ZONE 'Asia/Dubai')::date
           WHERE v.driver_ext_id = ANY($1)
-            AND ${dubaiSpanSql('a.occurred_at', '$2', '$3')}
+            AND ${dubaiSpanSql('a.occurred_at', '$2', '$3')} AND ${DRIVING_EVENT_SQL('a.alert_type')}
           GROUP BY 1, 2
           ORDER BY 3 DESC`, P),
       /* The platform's own scorecard, where it publishes one. */
@@ -221,7 +222,7 @@ export function cohortRoutes(app, { q, wrap }) {
          current and whose registration lapsed next week is one row on the
          directory and two very different jobs. */
       q(`SELECT plate, platform, doc_type, status, expires_at,
-                (expires_at::date - now()::date) AS days_left
+                ((expires_at AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) AS days_left
            FROM vehicle_document
           WHERE plate = ANY($1)
           ORDER BY expires_at ASC NULLS LAST`, [plates]),
@@ -236,7 +237,7 @@ export function cohortRoutes(app, { q, wrap }) {
           ORDER BY p.plate`, [plates]),
       q(`SELECT plate, alert_type, count(*)::int AS n, max(occurred_at) AS last_at
            FROM alert
-          WHERE plate = ANY($1) AND ${dubaiSpanSql('occurred_at', '$2', '$3')}
+          WHERE plate = ANY($1) AND ${dubaiSpanSql('occurred_at', '$2', '$3')} AND ${DRIVING_EVENT_SQL('alert_type')}
           GROUP BY 1, 2
           ORDER BY 3 DESC`, P),
       /* What the seat sensors saw. "partial" is the largest bucket on this

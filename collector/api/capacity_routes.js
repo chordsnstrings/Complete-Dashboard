@@ -18,8 +18,8 @@
    ACTUALLY worked in this cell, how many would it take to serve the projected
    demand. That is a rostering arithmetic, not a claim about anybody's limit. */
 
-import { forecastMonths, weekdayShares } from '../src/forecast.js';
-import { peopleCount } from './custody_sql.js';
+import { forecastMonths } from '../src/forecast.js';
+import { JOIN_TRIP, personKeyStored } from './custody_sql.js';
 import { rollupGrainSql } from '../src/rollup.js';
 
 /* The trailing window the rota is fitted over.
@@ -100,21 +100,30 @@ export function capacityRoutes(app, { q, wrap }) {
 
     /* ── how the work is distributed, and who covers it ────────────────── */
     const WINDOW_DAYS = CAPACITY_WINDOW_DAYS;
+    /* THE TWELVE WEEKS ARE READ ONCE. The drivers of an average week were a
+       second statement over the same bookings, and both worked the person out
+       of the name for every one of them: a merge register of 461 names and two
+       regular expressions, 1.4 s each at production's size, where the trip
+       holds the answer already (person_key, the same expression stored). The
+       page went from 1.7 s to 2.5 s when the second one came
+       (test/reads_at_size.test.mjs). */
+    const weeks = WINDOW_DAYS / 7;
     const cells = await q(
-      `WITH c AS (
-         SELECT local_dow AS dow, local_hour AS slot_hour, local_day AS day,
-                count(*)::int bookings,
-                ${peopleCount()}::int drivers
-         FROM trip_norm
-         WHERE is_booking
-           AND local_day > (SELECT max(local_day) FROM trip_norm WHERE is_booking) - $1::int
-           AND ($2::text IS NULL OR platform = $2) AND ($3::text IS NULL OR fleet_id = $3)
-         GROUP BY 1,2,3)
+      `WITH last AS (SELECT max(local_day) AS d FROM trip_norm WHERE is_booking),
+       b AS MATERIALIZED (
+         SELECT n.local_dow AS dow, n.local_hour AS slot_hour, n.local_day AS day, ${personKeyStored('t')} AS person
+         FROM trip_norm n ${JOIN_TRIP}
+         WHERE n.is_booking
+           AND n.local_day > (SELECT d FROM last) - $1::int
+           AND ($2::text IS NULL OR n.platform = $2) AND ($3::text IS NULL OR n.fleet_id = $3)),
+       w AS (SELECT ((SELECT d FROM last) - day) / 7 AS wk, count(DISTINCT person)::int drivers FROM b GROUP BY 1),
+       c AS (
+         SELECT dow, slot_hour, day, count(*)::int bookings, count(DISTINCT person)::int drivers
+         FROM b GROUP BY 1,2,3)
        SELECT dow, slot_hour AS hour,
               sum(bookings)::int bookings,
+              sum(drivers)::int driver_hours,
               count(*)::int occurrences,
-              round(avg(bookings)::numeric, 2) AS bookings_per_occurrence,
-              round(avg(drivers)::numeric, 2) AS drivers_per_occurrence,
               max(drivers)::int AS most_drivers_seen,
               /* The POOLED rate, not the mean of the per-occurrence ratios.
                  avg(bookings/drivers) is an average of ratios while the two
@@ -125,12 +134,40 @@ export function capacityRoutes(app, { q, wrap }) {
                  and 5.75 × 1.4 = 8.05, not 7.67. 26 of the 168 rows were out
                  by more than 2%, always in the direction that an occurrence
                  with few drivers pulls the mean of the ratios about. */
-              round(sum(bookings)::numeric / nullif(sum(drivers), 0), 2) AS bookings_per_driver
-        FROM c GROUP BY 1,2 ORDER BY 1,2`, [WINDOW_DAYS, pl, fl]);
+              round(sum(bookings)::numeric / nullif(sum(drivers), 0), 2) AS bookings_per_driver,
+              (SELECT round(sum(w.drivers)::numeric / $4::int, 1) FROM w) AS week_drivers
+        FROM c GROUP BY 1,2 ORDER BY 1,2`, [WINDOW_DAYS, pl, fl, weeks]);
 
     if (!cells.length) return res.json({ ok: false, reason: 'No booking in the trailing window.' });
 
     const totalBookings = cells.reduce((a, c) => a + c.bookings, 0);
+
+    /* HOW MANY PEOPLE THE EXTRA HOURS ARE (side stage, 2026-12-25). The page
+       said a week was "1,119 driver-hours short" and nobody can recruit a
+       driver-hour. So the drivers of an average week of the same window, and
+       the hours each works in it — counted the way the cells count them: an
+       hour in which the driver took a booking. The window is a whole number of
+       weeks, so each seventh of it is one (`w` above). */
+    const weekDrivers = Number(cells[0].week_drivers) || null;
+    const weekHours = cells.reduce((a, c) => a + (Number(c.driver_hours) || 0), 0) / weeks;
+
+    /* How many times each hour of the week came round in the window: the days
+       on which anything at all was collected, on any platform and either fleet
+       (rollup_day's own "all" row). The window is twelve whole weeks, so this
+       is twelve unless a day is missing from the record, and a day nobody
+       collected is not a day nobody worked. NOR IS AN HOUR THAT HAS NOT COME
+       YET: the window's last day is usually today, so its hours after the last
+       booking collected are not counted as a time the hour came round. */
+    const dayCount = [0, 0, 0, 0, 0, 0, 0];
+    for (const r of await q(
+      `SELECT extract(dow FROM day)::int AS dow, count(*)::int AS n FROM rollup_day
+        WHERE platform = '*' AND fleet_id = '*' AND bookings > 0
+          AND day > (SELECT max(local_day) FROM trip_norm WHERE is_booking) - $1::int
+        GROUP BY 1`, [WINDOW_DAYS])) dayCount[r.dow] = r.n;
+    const [end = {}] = await q(
+      `SELECT local_dow AS dow, max(local_hour)::int AS hour FROM trip_norm
+        WHERE is_booking AND local_day = (SELECT max(local_day) FROM trip_norm WHERE is_booking)
+        GROUP BY 1`);
 
     /* How many times each weekday occurs in the target month — a month with
        five Fridays needs a different rota from one with four, and spreading a
@@ -171,13 +208,20 @@ export function capacityRoutes(app, { q, wrap }) {
        total is conserved exactly, and the multiplier becomes the same constant
        in every cell.
 
-       c.occurrences is days that CARRIED a booking, not days the weekday came
-       round — 12 of production's 168 cells were seen 10 or 11 times out of 12.
-       That is the same conditioning drivers_per_occurrence is under, and
-       drivers_needed divides one by the other, so the two match; using a flat
-       12 here would put a rate over all occurrences on top of a rate over
-       occurrences with work in them. */
-    const weightOf = (c) => (c.bookings / c.occurrences) * (dowCount[c.dow] || 0);
+       EVERY TIME THE HOUR CAME ROUND, NOT ONLY THE TIMES IT WAS WORKED
+       (review, 2026-12-25). These averages were over the days that carried a
+       booking in that hour, so an hour worked once in twelve weeks counted as
+       a driver every week. Over the whole fleet that touched 6 of 168 cells,
+       all between 02:00 and 05:00 (11 or 8 of 12). With one platform chosen it decided the page: 54 Bolt
+       bookings a month against a forecast of 100 read "every hour of the week
+       has the drivers it needs", because each hour's one driver was taken for
+       a weekly one, and under it stood "100 is 84% above the rate of the last
+       84 days". Both rates are now over the days collected (dayCount above),
+       so the drivers needed are the drivers now times the forecast over the
+       recent rate, in every cell and under every filter. */
+    const times = (c) => Math.max(c.occurrences,
+      (dayCount[c.dow] || 0) - (c.dow === end.dow && c.hour > end.hour ? 1 : 0));
+    const weightOf = (c) => (c.bookings / times(c)) * (dowCount[c.dow] || 0);
     const totalWeighted = cells.reduce((a, c) => a + weightOf(c), 0);
 
     const rows = cells.map((c) => {
@@ -186,7 +230,7 @@ export function capacityRoutes(app, { q, wrap }) {
       const occurrences = dowCount[c.dow] || 0;
       const expectedPerOccurrence = occurrences ? expectedMonth / occurrences : null;
       const perDriver = Number(c.bookings_per_driver) || null;
-      const haveDrivers = Number(c.drivers_per_occurrence) || 0;
+      const haveDrivers = +(c.driver_hours / times(c)).toFixed(2);
       /* At the rate this cell's own drivers have actually worked it, how many
          would serve the projected demand. Not a capacity claim — a division.
 
@@ -221,7 +265,7 @@ export function capacityRoutes(app, { q, wrap }) {
         dow: c.dow, hour: c.hour,
         observed_bookings: c.bookings,
         occurrences_observed: c.occurrences,
-        bookings_per_occurrence: Number(c.bookings_per_occurrence),
+        bookings_per_occurrence: +(c.bookings / times(c)).toFixed(2),
         drivers_per_occurrence: haveDrivers,
         most_drivers_seen: c.most_drivers_seen,
         bookings_per_driver: perDriver,
@@ -257,6 +301,10 @@ export function capacityRoutes(app, { q, wrap }) {
       forecast_kind: target.kind,
       window_days: WINDOW_DAYS,
       observed_bookings: totalBookings,
+      /* An average week of the window: distinct drivers with a booking, the
+         driver-hours they worked, and the hours each. */
+      week: weekDrivers ? { drivers: weekDrivers, driver_hours: +weekHours.toFixed(1),
+        hours_per_driver: +(weekHours / weekDrivers).toFixed(1) } : null,
       cells: rows,
       shortfall: short.slice(0, 20),
       /* 93 hours were short and 20 were listed, with nothing saying so. */
@@ -295,12 +343,10 @@ export function capacityRoutes(app, { q, wrap }) {
         cells_spare: spare.length,
         cells_thin: rows.filter((r) => r.thin).length,
       },
-      caveat: 'A driver’s throughput in an hour is a MEASUREMENT of what happened under whatever demand '
-        + 'there was, not a capacity. A quiet hour makes its drivers look unproductive and a frantic one '
-        + 'makes them look heroic, so "drivers needed" is the division — projected bookings divided by what '
-        + 'this cell’s own drivers have actually delivered in it — and nothing more. '
+      caveat: 'Drivers needed is the bookings expected in an hour divided by what that hour\u2019s own drivers have been doing. '
+        + 'It is not a limit on what a driver can do: a quiet hour makes its drivers look slow, and a busy one makes them look fast.'
         + (target.kind === 'extrapolation'
-          ? 'The target month is an extrapolation rather than a forecast; treat the totals as a shape, not a plan.'
+          ? ' This month is past the forecast: the trend line carried on. Read the figures as a pattern, not as a plan.'
           : ''),
     });
   }));

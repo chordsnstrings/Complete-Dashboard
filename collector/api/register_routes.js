@@ -50,6 +50,8 @@
    The register returns its lines and reports both balances as null with the
    reason, rather than starting from an assumed nought. */
 import { personParam } from './driver_routes.js';
+import { canonAreaSql } from '../src/area_alias.js';
+import { cashHeld } from './cash_held.js';
 import { cardNet, cardPartFor, dubaiToday, NET_FROM } from '../src/card_notes.js';
 
 const LIMIT_MAX = 1000;
@@ -191,14 +193,31 @@ export function registerRoutes(app, { q, wrap, winDays }) {
     /* THE OPENING. Two of them, stated separately, because a person may have
        had their cash counted and not their debt, or the other way round. */
     const [opening] = await q(
-      `SELECT max(effective_on) FILTER (WHERE type_code = 'cash_opening')    AS cash_on,
-              sum(amount)       FILTER (WHERE type_code = 'cash_opening')    AS cash_amount,
+      `SELECT to_char(max(effective_on) FILTER (WHERE type_code = 'cash_opening'), 'YYYY-MM-DD') AS cash_on,
               max(effective_on) FILTER (WHERE type_code = 'opening_balance') AS owed_on,
               sum(amount)       FILTER (WHERE type_code = 'opening_balance') AS owed_amount
-         FROM driver_ledger
-        WHERE person_id = $1 AND entry_source <> 'verification'`, [pid]);
+         FROM driver_ledger_standing
+        WHERE person_id = $1`, [pid]);
 
-    const cashOpen = opening?.cash_on != null;
+    /* WHAT HE STILL HELD COMES FROM api/cash_held.js, the same days the
+       driver's own money page and the collect list are built from. This route
+       had its own sum: every cash trip ever, plus every opening count. A count
+       IS the cash he held that day, whatever he took before it, so a driver who
+       took AED 105 and was then counted at 200 read 305 here and 200 on the
+       tile above it; a second count was added to the first; and card payments
+       were never taken off (review of 2026-12-25). */
+    const his = pid ? (await cashHeld(q, { from, to, person: pid })).held.people[0] : null;
+    const counted = his?.start_basis === 'count' ? his : null;
+    /* a DATE is a Date at local midnight: its local parts are the day (api/server.js isoDay) */
+    const dayText = (v) => (v instanceof Date
+      ? [v.getFullYear(), v.getMonth() + 1, v.getDate()].map((n) => String(n).padStart(2, '0')).join('-') : String(v).slice(0, 10));
+    const heldOn = (day) => {
+      if (!counted || day < counted.start_on) return null;
+      let v = counted.opening;
+      for (const d of counted.by_day) { if (d.day > day) break; v = d.with_driver; }
+      return v;
+    };
+    const cashOpen = counted != null;
     const owedOpen = opening?.owed_on != null;
 
     /* WHAT THE BALANCES STOOD AT THE DAY BEFORE THIS WINDOW.
@@ -222,7 +241,6 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        )
        SELECT coalesce((SELECT amt FROM led WHERE book = 'advance'), 0)
             + coalesce((SELECT amt FROM led WHERE book = 'deduction'), 0) AS owed_before,
-              coalesce((SELECT amt FROM led WHERE book = 'cash'), 0)      AS cash_led_before,
               (SELECT amt FROM cash_in)                                   AS cash_trips_before`,
       [pid, from, ids]);
 
@@ -345,6 +363,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
               t.requested_at AS at,
               t.platform, t.external_id AS ref, t.plate,
               coalesce(t.dropoff_addr, t.pickup_addr) AS detail,
+              ${canonAreaSql('place_area(coalesce(t.dropoff_addr, t.pickup_addr))')} AS area,
               t.payment_type, t.outcome,
               t.price AS fare, t.cash_amount, t.cash_basis,
               NULL::numeric AS amount, NULL::text AS type_code, NULL::text AS book,
@@ -362,7 +381,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        SELECT 'fee' AS kind, 1 AS rank,
               (t.requested_at AT TIME ZONE 'Asia/Dubai')::date, t.requested_at,
               t.platform, t.external_id, t.plate,
-              'commission on the fare above' AS detail,
+              'commission on the fare above' AS detail, NULL::text,
               NULL, NULL,
               NULL::numeric, NULL::numeric, NULL::text,
               abs(t.service_fee), 'service_fee', 'fee',
@@ -373,7 +392,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        SELECT 'ledger' AS kind, 2 AS rank,
               e.effective_on, e.effective_on::timestamptz,
               e.acct_platform, e.id::text, NULL,
-              coalesce(ty.label, e.type_code) AS detail,
+              coalesce(ty.label, e.type_code) AS detail, NULL::text,
               e.settles_via, NULL,
               NULL::numeric, NULL::numeric, NULL::text,
               e.amount, e.type_code, e.book,
@@ -412,13 +431,16 @@ export function registerRoutes(app, { q, wrap, winDays }) {
          running_taken  what has gone INTO their hand, cumulative. Needs
                         nothing but the trips. Always a real number. It is also
                         the ceiling on what they could still be holding.
-         running_cash   what they are STILL holding = opening + taken since
-                        that opening - hand-ins recorded since. Absent with a
-                        reason until an opening exists, which is honest,
-                        because without it the figure would silently mean the
-                        first thing while being labelled the second. */
+         running_cash   what they were STILL holding at the end of the line's
+                        day (heldOn above). Absent with a reason until a count
+                        exists, and before the day of that count. */
+    /* Which entries were undone, and which undo one (sql/schema_v151.sql):
+       both halves stay on the register, each naming the other. */
+    const fixes = await q(`SELECT id::text AS id, reverses_id::text AS of FROM driver_ledger
+        WHERE person_id = $1 AND reverses_id IS NOT NULL`, [pid]);
+    const correctsOf = new Map(fixes.map((x) => [x.id, Number(x.of)]));
+    const correctedBy = new Map(fixes.map((x) => [x.of, Number(x.id)]));
     let taken = Number(carry.cash_trips_before);
-    let cash = Number(carry.cash_trips_before) + Number(carry.cash_led_before);
     let owed = Number(carry.owed_before);
     const shaped = lines.map((r) => {
       const isLedger = r.kind === 'ledger';
@@ -428,9 +450,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       if (!verification) {
         if (r.kind === 'trip' && r.cash_amount != null) {
           taken += Number(r.cash_amount);
-          cash += Number(r.cash_amount);
         }
-        if (isLedger && r.book === 'cash') cash += Number(r.amount);
         if (isLedger && (r.book === 'advance' || r.book === 'deduction')) owed += Number(r.amount);
       }
       return {
@@ -441,6 +461,9 @@ export function registerRoutes(app, { q, wrap, winDays }) {
         ref: r.ref,
         plate: r.plate,
         detail: r.detail,
+        /* The area the address is in, for a page: a full address a row is a
+           column nobody can read down (the UI audit, driver-money 7). */
+        area: r.area ?? null,
         /* THE TRIP'S TWO FACTS, side by side and never added together. */
         fare: round2(r.fare),
         cash_in: r.kind === 'trip' ? round2(r.cash_amount) : null,
@@ -478,6 +501,9 @@ export function registerRoutes(app, { q, wrap, winDays }) {
                 : 'no photograph is attached to this entry' }),
         receipt_sha: r.receipt_sha,
         entry_source: r.entry_source,
+        entry_id: isLedger ? Number(r.ref) : null,
+        reverses_id: isLedger ? correctsOf.get(String(r.ref)) ?? null : null,
+        corrected_by: isLedger ? correctedBy.get(String(r.ref)) ?? null : null,
         verification,
         /* A card trip moved no balance and the row says so rather than
            leaving two empty cells to read as nought. */
@@ -491,7 +517,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
            typed anything — it is the sum of what the trips say was handed
            over. */
         running_taken: round2(taken),
-        running_cash: cashOpen ? round2(cash) : null,
+        running_cash: heldOn(dayText(r.on_day)),
         running_owed: owedOpen ? round2(owed) : null,
       };
     });
@@ -533,13 +559,22 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        book would fold a charging advance and a debt write-off into a cash
        figure. The deposit half takes the whole cash book EXCEPT the opening,
        matching the exposure route's `handed` CTE, so a future settling type
-       is picked up without another edit. */
+       is picked up without another edit.
+
+       ONLY WHAT STANDS. A corrected entry and the correction that undoes it
+       cancel in the running balances above, but the two are under different
+       types, so a sum by type kept one half: found 2026-12-25 on made-up data,
+       a cash advance of 777.77 that had been corrected still added 777.77 to
+       cash taken, and a corrected opening count was taken off the deposits.
+       Same rule as the driver_ledger_standing view (sql/schema_v151.sql). */
+    const stands = (l) => l.corrected_by == null && l.reverses_id == null;
+    const isAdvance = (l) => l.type_code === 'cash_advance' && stands(l);
+    const isDeposit = (l) => l.book === 'cash' && l.type_code !== 'cash_opening' && stands(l);
     const cashFares = sum((l) => l.cash_in);
-    const cashAdvance = sum((l) => (l.type_code === 'cash_advance' ? l.amount : 0));
-    const cashDeposit = sum((l) => (l.book === 'cash' && l.type_code !== 'cash_opening'
-      ? l.amount : 0));
-    const cashAdvanceRows = count((l) => l.type_code === 'cash_advance');
-    const cashDepositRows = count((l) => l.book === 'cash' && l.type_code !== 'cash_opening');
+    const cashAdvance = sum((l) => (isAdvance(l) ? l.amount : 0));
+    const cashDeposit = sum((l) => (isDeposit(l) ? l.amount : 0));
+    const cashAdvanceRows = count(isAdvance);
+    const cashDepositRows = count(isDeposit);
     const cashTripRows = count((l) => l.kind === 'trip' && l.cash_in != null);
     /* CARD-3b: what card payments settled of this window's cash fares from
        NET_FROM comes off (src/card_notes.js). Not taken off, the reason why. */
@@ -556,9 +591,10 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       person_id: w.person_id, name: w.name, accounts: w.accounts,
       person_absent_reason: w.person_absent_reason || null,
       opening: {
-        cash: cashOpen ? round2(opening.cash_amount) : null,
-        cash_on: opening?.cash_on || null,
+        cash: cashOpen ? counted.opening : null,
+        cash_on: cashOpen ? counted.start_on : null,
         cash_absent_reason: cashOpen ? null
+          : opening?.cash_on ? `his cash was first counted on ${opening.cash_on}, after these dates`
           : 'no opening cash position has been stated for this person, so the cash column is a '
             + 'running change and not a balance. It is not zero: it is a figure nobody has '
             + 'counted. The accounts team states it and the date it is as of, and everything '
@@ -576,7 +612,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       },
       carried_in: {
         taken: round2(Number(carry.cash_trips_before)),
-        cash: cashOpen ? round2(Number(carry.cash_trips_before) + Number(carry.cash_led_before)) : null,
+        cash: heldOn(new Date(Date.parse(from) - 864e5).toISOString().slice(0, 10)),
         owed: owedOpen ? round2(Number(carry.owed_before)) : null,
         why: 'what each balance stood at the day before this window opened. A window is a view '
           + 'onto a continuing account; summing only its own lines would restart both balances '

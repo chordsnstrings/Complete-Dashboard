@@ -53,6 +53,8 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 
 /* Measured 2026-11-12, both readers. What each mixed in from the other fleet. */
 const KNOWN = {
+  '/api/cars/papers': 'a car\'s papers and last driver are read wherever they were filed, and the other fleet\'s tracker account files some of them',
+  '/api/playbook': 'its papers action reads the same car papers (api/papers.js)',
   '/api/compare': 'the collectors list names the other fleet\'s collectors',
   '/api/compliance/drivers': 'rows_with_a_date counts the other fleet\'s accounts',
   '/api/drivers/directory': 'a person\'s state, licence and rating are read from their accounts in the other fleet',
@@ -106,6 +108,13 @@ const vddCols = (await pg.query(`SELECT column_name FROM information_schema.colu
   .map((r) => r.column_name).join(', ');
 await pg.exec(`DELETE FROM vehicle_driver_day;
   INSERT INTO vehicle_driver_day (${vddCols}) SELECT ${vddCols} FROM vdd_split; DROP TABLE vdd_split`);
+/* "Nobody has to send this for last month" carries no fleet, as the company's
+   own settings do not: a reader of one fleet must still be told of it, or
+   What is missing asks them for a bill that is not coming. REVERSION (run
+   2026-12-25): either read put back inside the scope in api/cost_statement.js
+   and /api/costs/missing changes without a reason on the list. */
+await pg.exec(`INSERT INTO expected_exception (category, month, why, set_by)
+  VALUES ('car_insurance', (date_trunc('month', now() AT TIME ZONE 'Asia/Dubai') - interval '1 month')::date, 'One policy for every car, made up', 'ahsan')`);
 const db = { query: (t, p) => pg.query(t, p) };
 await secureFleetScope(db);
 const state = await probeFleetScope(db, pgliteRunner(pg));

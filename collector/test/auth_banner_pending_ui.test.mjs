@@ -166,7 +166,7 @@ console.log('\nthe paste box’s Apply redraws the banner');
 /* The paste box redraws through the same function every page uses, so the
    wording and the tone above are the ones a reader sees everywhere. */
 {
-  const js = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../api/public/settings.js', import.meta.url), 'utf8');
   const applyBranch = js.slice(js.indexOf('if (d.applied?.length) {'), js.indexOf('} else if (good.length) {'));
   check('the Apply branch calls the shared banner, not a copy of it', /\bauthBanner\(\);/.test(applyBranch));
 }

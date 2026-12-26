@@ -73,7 +73,7 @@ const payout = (o) => q(
    VALUES ($1,$2,$3,$4::date,$5,'AED',$6::date,$7::date,'bank','test')`,
   [o.platform, o.fleet, o.id, o.day, o.amount, o.from || null, o.to || null]);
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10); // Dubai's day, as the route counts
 const daysAgo = (n) => new Date(Date.parse(`${TODAY}T12:00:00Z`) - n * 864e5)
   .toISOString().slice(0, 10);
 
@@ -230,12 +230,14 @@ console.log('\nthe unchecked backlog is counted in full and enumerated in part')
 console.log('\nthe page itself stops sending a window');
 {
   const page = readFileSync(new URL('../api/public/payouts.js', import.meta.url), 'utf8');
-  const calls = page.match(/\bq\('\/api\/finance\/payouts/g) || [];
+  /* The form that asks Uber moved to payout_ask.js on 2026-12-25, with its re-read. */
+  const askPage = readFileSync(new URL('../api/public/payout_ask.js', import.meta.url), 'utf8');
+  const calls = (page + askPage).match(/\bq\('\/api\/finance\/payouts/g) || [];
   check('payouts.js calls neither payout endpoint through q(), which sends the window',
     calls.length === 0, calls.join(' '));
   check('…it calls both through qChan(), which sends the channel chips only',
-    (page.match(/qChan\('\/api\/finance\/payouts/g) || []).length === 3,
-    String((page.match(/qChan\('\/api\/finance\/payouts/g) || []).length));
+    ((page + askPage).match(/qChan\('\/api\/finance\/payouts/g) || []).length === 3,
+    String(((page + askPage).match(/qChan\('\/api\/finance\/payouts/g) || []).length));
 
   const data = readFileSync(new URL('../api/public/data.js', import.meta.url), 'utf8');
   const { NO_RANGE, NO_PLATFORM_FLEET } = await import('../api/public/data.js');
@@ -258,7 +260,7 @@ console.log('\nthe page itself stops sending a window');
    still carried the disproved claim. */
 console.log('\nthe per-pair heading no longer claims nobody asked');
 {
-  const page = readFileSync(new URL('../api/public/payouts.js', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../api/public/payout_ask.js', import.meta.url), 'utf8');
   check('no rendered string asserts "nobody has asked about" as a count’s reason',
     !/nobody has asked about\.`/.test(page) && !/'} nobody has asked about/.test(page),
     'the heading still asserts it');
@@ -341,15 +343,13 @@ console.log('\nthe route names WHICH absence a row has, so the page can group by
     `${done?.paid_on} -> ${done?.calculated_absent}`);
 
   const page = readFileSync(new URL('../api/public/payouts.js', import.meta.url), 'utf8');
-  check('the page groups on the code and the pair, not on the reason string',
-    /\$\{r\.platform\}\|\$\{r\.fleet_id\}\|\$\{r\.calculated_absent\}/.test(page),
-    'the grouping key is not built from calculated_absent');
-  check('…and it still falls back to the sentence when no code is sent',
-    /r\.calculated_absent\s*\n?\s*\?[\s\S]{0,120}:\s*\n?\s*reason;/.test(page),
-    'no fallback for a row without a code');
-  /* One week named over fifty is a specificity that lies about its scope. */
-  check('…and names the SPAN of the weeks rather than the first row’s week',
-    /spanning \$\{span\}/.test(page), 'the note does not state a span');
+  /* The page prints its own short reason per absence CODE since 2026-12-25
+     (payouts.js whyNot), so the week-naming sentences cannot split a group. */
+  const { whyNot } = await import('../api/public/payouts.js');
+  check('the page words the reason from the code, so the two rows read alike', whyNot(g[0]) === whyNot(g[1])
+    && whyNot(g[0]) === 'Uber’s payout report is not held for that week', `${whyNot(g[0])} / ${whyNot(g[1])}`);
+  check('…and a platform that states no period reads differently', whyNot(bolt) === 'Bolt states no period', whyNot(bolt));
+  check('no sentence of the page prints the endpoint’s week-naming one', !/calculated_basis/.test(page), 'payouts.js prints calculated_basis');
 }
 
 m.server.close();

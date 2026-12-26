@@ -9275,7 +9275,7 @@ HR date before the platform's, and Compliance the other way round.
 
 ## TES – Tesla data live, with the range (2026-12-25)
 
-**Built and tested (PR 104). NOT DEPLOYED.** The operator: "let's plug in the data that we have at the moment and we can
+**DEPLOYED `baff321` (PR 104), 2026-12-25 10:24 UTC.** The operator: "let's plug in the data that we have at the moment and we can
 utilize these for vehicle maintenance as well", then "can we also predict the range from the battery?"
 
 - **Free reads only.** One network function with a list of the free addresses. The car is never woken and nothing is
@@ -9294,10 +9294,23 @@ utilize these for vehicle maintenance as well", then "can we also predict the ra
 a Tesla without a token was told to save a key in Settings, where none was kept then; the range could learn across a
 charge. A second review, of the key's hand-over alone, found no way for anybody else to collect it, and two faults: the
 region setting could send the token to another address, and the job's second try was refused as used.
+- **First real reading, 2026-12-25 10:38 UTC (live).** 79 cars answered, 51 with a reading from the last day, 1 whose VIN
+  matches no car in the register. 6 batteries low, 4 tyres very low, 37 cars with a tyre a little low (Tesla's own flag;
+  nearly all at 2.8 bar or less), 4 cars marked in service at Tesla with no visit recorded here. The token job ran by hand
+  at 10:25 and its public log holds no key.
+- **What that reading showed was wrong (fixed, not deployed yet).** 48 of 75 warnings Tesla addresses to 'service-fix' told
+  the driver what to do ("Disconnect and retry", "Charge port door must be closed"), and one belt fault warns once for
+  each seat. So Off the road asked 135 questions. Now a sentence naming the driver's own remedy asks for no garage, one
+  car is one card, and working cars stand under their own heading: 43 questions on the same data. The worst car's line on
+  Tesla health was printed blank (over fifteen words, folded away); it is kept now. `tesla_fleet_routes` 62/0,
+  `garage_suggest` 37/0, `garage_pages_ui` 80/0, `tesla_health_page` 49/0; each new check fails with its fix taken out.
+- **Found by the live check after the same deploy (fixed, not deployed yet).** The full pass of `driver_online_hour` was
+  cancelled at the pool's 120 s; it now gets the 600 s the other full passes have. `driver_day_timeout` 15/0; the new check
+  fails with the fix taken out. The older hours wait for the nightly full pass (22:40 UTC).
 
 ## GAR – The garage (2026-12-25)
 
-**Built and tested (PR 104). NOT DEPLOYED.** GARAGE-PLAN's rulings, brought forward from stage 8 so the Tesla warnings
+**DEPLOYED `baff321` (PR 104), 2026-12-25 10:24 UTC.** GARAGE-PLAN's rulings, brought forward from stage 8 so the Tesla warnings
 have somewhere to go.
 
 - **Off the road** (`#off-road`): every car that is not working, why, since when, expected back, who is responsible, and
@@ -9320,3 +9333,246 @@ plates counts twice on the board, as on the Cars page; kilometres in and out com
 
 **Proof (TES and GAR).** 17 new suites, 660 checks; garage_pg's 4 need a Postgres and say so when there is none. Most
 fixes were taken out to see their test fail; the few that were not are wording, listed in PR 104.
+- **After the first look at the live page (2026-12-25, not deployed yet).** 48 of 139 cars were not working and none had
+  a reason: 14 had stopped within 30 days, 34 long before, the oldest since September 2025. The oldest stood first, so
+  yesterday's stop was the last of 48 cards on a phone (19,588 px), and the big figure read "0 in a garage". Now the big
+  figure is the cars not working, the newest stop comes first, and cars standing for more than 30 days are one folded
+  list. Phone height on the same data: 7,501 px before the empty lines were also taken out. `garage_pages` 13/0,
+  `garage_pages_ui` 76/0; both fail on the old page.
+- **Phone fields (fixed, not deployed yet).** The month lists of Garage costs and the search of Who is responsible were
+  the browser's own grey on the phone; every phone field has the house's look now and is 16 px or more
+  (`api/public/m/arkiv-m.css`). `arkiv_skin` 118/0; the new check fails with the rule taken out.
+
+## AUTO-AB – Stages 2, 3, 4 and the side stage (2026-12-25)
+
+**Written and joined in PR 105. Not deployed.** Built in separate copies, each reviewed by a second reader, joined, and
+tested as one. None of it has been seen over production's database: the new addresses exist only after a deploy, so every
+figure marked "expected" below must be read again then.
+
+**What there is now**
+
+- **One Net Revenue, split.** `api/net_split_sql.js` gives each driver and each car its part of the figure on the Income
+  Statement; the parts add up to it, with "not placed on anyone" as a line. Drivers, Cars, Top earners, Below target, Week
+  on week, Category, Revenue per car and driver, Revenue by platform, Advances, Advance limit and Payroll read it.
+- **Investors.** A monthly amount per person, a line of income on the statement, their fares told apart. Nobody is marked.
+- **Corrections.** A wrong entry in a driver's account is corrected by a second one (schema v151); no total counts either.
+- **The cost book** (v153, v156, v157): cost types, suppliers, entries with VAT apart, month totals, a second person above a
+  limit, the month lock, the Salik statement reader. `costStatement()` is the only reader; the Income Statement goes down to
+  Gross Profit and Operating Profit, and prints neither while a part is missing: **What is missing** lists what.
+- **Record**: every money form once, under one menu group. Reports hold no forms.
+- **Unauthorized trips as cases** (v160, v161): detected, reviewed, driver asked, decided, money received. Counted from
+  1 January 2027. Recovered money is a line of the Income Statement.
+- **24 side pages** in the house's words: airport, platforms, trips, demand, causes, findings, waits, forecast, cover,
+  routes, online hours, late starts, cancellations, headcount, joiners, HR documents, SMS log, duplicates, collection health,
+  missing days, provider fields, settings.
+
+**Figures that will move on the day of the deploy** (old on production, then what the new code gives on the same data)
+
+| Page | Figure | Was | Will be |
+|---|---|---|---|
+| Finance | headline, 30 days to 25 Dec | Net earnings 1,011,428.32, two bases mixed | Net Revenue 1,037,962.66 |
+| Revenue by platform | Bolt a booked km | 4.89 before commission | 3.41 after it |
+| Advances | cash with drivers | 4,073,079.44, every cash fare since 2024 | cash held over 30 days |
+| Hotels owed | outstanding | 39,885.80 above ages adding to 275,159.72 | one balance as of today |
+| Payout check | variance | +365,202.48 over 91 settlements | +223,629.73 over the 90 that can be checked |
+| Charging | headline | no value | AED 105,060.03, 83,381 kWh, 87 cars |
+| Why bookings changed | headline | +1,029%, a channel's data starting | −32%, November on November |
+| Headcount | drivers on the books | 341 | 305 people |
+| Collection health | days still to fetch | 2,774 | 1,462, none of them trips or money |
+
+**Found while joining and fixed**
+
+- `src/rollup.js`: an account whose name is spelled two ways on one day stopped the whole driver-day pass ("ON CONFLICT DO
+  UPDATE command cannot affect row a second time"). One row per account and day, added up. `driver_day_timeout` 17/0, two
+  checks fail without it.
+- `focus.js` folded the text of a role, a level and an invitation: the heading stood over nothing. `access_pages` 131/0; six
+  to eight of its checks had failed since before Stage 1, hidden because CI allows that suite to fail.
+- Where the money is said recovered trips were in none of its figures, beside a figure that held them.
+- The assistant's advance figures divided by everything ever earned; they are the 90-day ones of the Advances page now.
+- One signed-money helper in `ui.js`; three pages built their own plus sign.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| The Salik reader on a real statement | none has been seen; it is tested on made-up files, and the page says so |
+| Charging split between the company and drivers' own wallets | PowerDrive names the customer, not the wallet that paid |
+| Tesla Superchargers as a cost | who pays is a question for the operator |
+| When each platform statement arrived | not kept: a rebuild rewrites the rows |
+| July 2026 on Payout reconciliation from about 9 January 2027 | the page judges a month by what Uber still serves today (192 days), so a month held in full turns "not checkable". Days held do not prove a month either: March 2026 has 31 of 31 and is known to be thin |
+| Phone screens | Stage 6 |
+| A year on Drivers (5 to 7 s) and Cars (4.2 s) | needs a stored daily table of the split |
+| Leases expected each month | no list of leased cars |
+
+## AUTO-C – Stages 5, 7, 8 and 9, the staff phone, the speed pass (2026-12-25)
+
+Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **Written and tested on
+made-up data; not deployed; nothing here has read a real driver's pay, a real bank file or the old garage workbook.**
+
+**What is new**
+
+- **Driver pay** (Stage 5; `api/pay_*.js`, `src/pay_*.js`): one engine for the share bands, tips, tolls, advances and limits; a
+  daily estimate with its reasons, the next step and the likely month end; Pay rules, Driver pay, Pay run, Leave, Salik, Fine,
+  Profit per driver. All of it by driver sits behind one gate (`api/pay_gate.js`), closed on production.
+- **The driver page's eight tabs**: one reader (`drivermoney.js`) and one calculation, so Net Revenue, Gross Revenue, Platform
+  Commission and Cash held by driver are the same on every tab, on the phone and on the fleet pages.
+- **The car file** (Stage 7; v164, v167 to v171): each car's plates by date, papers, purchase, lease, loan, insurance, handovers
+  with a signature, and Car Profit. Costs follow the car, not the plate.
+- **Fleet right now, Driving safety, Accidents, Garage** (Stage 8): one count of cars for the list, the map and the phone;
+  alerts per 100 km over the cars the feed watches; an accident's cost and recovery; old garage invoices can be loaded and undone.
+- **Company money** (Stage 9): Suppliers, monthly overheads, Bank match (MT940, camt.053, CSV, Excel), Month close with its
+  checks, Operating Profit. A month cannot close while a cost of it is unknown.
+- **Vehicle costs and Cost types** (v172): every cost of a car in one table, and the list of cost types the Owner can extend.
+- **The staff phone** (Stage 6, first half): one menu for both shells; the phone draws any desktop page in its own frame.
+- **The speed pass**: at the size of production (made-up rows) no address fails, none takes over 3 s for 30 days or 8 s for a
+  year; the API's memory peaked at 434 of 512 MB.
+
+**Figures that will move on the day of the deploy**
+
+| Page | Figure | Was | Will be, and why |
+|---|---|---|---|
+| Driving safety | fleet alerts per 100 km | 47.9 | about 61.2: 36 cars the alert feed never watched drove 63,080 km that was in the divisor |
+| Driver page, Drivers | a driver's alerts per 100 km | over his km in every car | over his km in cars the feed watched: higher for some |
+| Fleet right now | Engaged | every car's last seat reading, however old | Passenger on board: only seat readings of the last 30 minutes |
+| Fleet right now | reporting, moving, stale | three rules on three screens | one rule; a car with no tracker is said to have none |
+| One car's day | distance of a car with two trackers | the line jumped between them | each tracker's own distance, the longer one shown |
+| Papers due | one count of 70 | drivers and cars together | those who drove this week, those who did not, and cars, apart |
+| Low performers | the day's target | cars in a garage counted | cars in a garage leave it |
+| Driver page | Net earnings, on two bases | two figures | one Net Revenue, after the VAT on Uber's fee |
+| Driver page | Trips | bookings | Trips Completed, with bookings beside them |
+| Driver page | Cash on hand | "Not reported" on one tab, an amount on another | Cash held by driver, one balance |
+| Income Statement | Salik paid | the whole statement | less the tolls an approved pay run charged to drivers |
+| Income Statement | EBITDA | "not measured" | the reason is now the true one: it is the profit before interest, tax and wear |
+| Papers and licences | days left | from the server's UTC date | from Dubai's date: right between midnight and 04:00 |
+
+**Found while joining and fixed** (each with a check that fails without it)
+
+- Days left on a paper or licence, "expired", and the age of the oldest hotel debt were counted from the UTC date
+  (`now()::date`), one day out for the first four hours of every Dubai day.
+- One VIN on two plates stopped the car sync; an old garage load could not be undone on a real Postgres; a repair the insurer
+  paid took the company's cost off twice; bank suggestions for 9,000 lines took 77.5 s and take 3.4 s.
+- Nine house-rule guards that only CI ran.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| Pay compared with real payroll; months replayed | the command is `node src/index.js pay-backtest [months]`; it has not been run on real figures |
+| A real bank file | none was available; tested on made-up MT940, camt.053, CSV and Excel. One unsigned amount column with a separate Dr/Cr column is refused |
+| The 239 old garage invoices | the workbook is not in the repository nor on this machine; the loader is ready |
+| A garage invoice dated in a closed month | it is accepted and owed, but its work lines wait until the month is reopened |
+| English street names on the map | the tiles carry local names; another tile provider is the operator's choice |
+| Operations recording a fine | needs `cost.record`, which that role does not have |
+| Ask the driver, from a doubtful crossing | texts to drivers were outside the task |
+| The rebuilt driver tabs against real drivers | to be done on production after the deploy |
+| Fleet median of an even number | the upper of the two middle ones everywhere (`position()` in `performance_sql.js`) |
+| Loan instalments' paid state; the sale difference on a statement line; a trip-to-bank record; a count of the office cash box | not kept anywhere yet |
+
+## AUTO-D – the driver's own page, and Stage 10 (2026-12-26)
+
+Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **Written and tested on
+made-up drivers; not deployed; no real text was sent and no real driver's pay was read.**
+
+**What is new**
+
+- **The driver's own page** (`/me`; `api/me_routes.js`, `api/driver_door.js`, `api/public/me/`): OFF by default. A driver signs in
+  with a six-digit code sent to the number the company holds. He sees his pay line by line, the month-end range, the next step,
+  trips, charging, tolls, advances and deductions, fines, payslips, papers, and can say "This is wrong". While the page is off,
+  every address of it says so and no text can be sent. A driver's session opens no staff address.
+- **Drivers' questions** (Drivers menu): what drivers asked, who answers and by when; the switch, the trial list, the languages.
+  An answer changes no figure. English is complete; Arabic and Urdu stay hidden until a named person has confirmed them.
+- **A closed month has one figure**: once the pay run is approved, My pay shows the payslip and not the estimate beside it.
+- **Seven phone forms filled in and saved** at 360 and 390 px, light and dark (`phone_beside_car.test.mjs`).
+- **Contracts, Leave, End of service, the salary bank file** (Stage 10, part one; v174, v179): joining day, basic wage, worker
+  number and account, each approved by a second person; leave days; what each driver would be owed; one monthly company cost;
+  a salary file made only from an approved pay run, and the bank's answers.
+- **Hotel invoices** (part two; v176): each ride on one invoice only, numbers without a gap, VAT by date, credit notes, who has
+  not paid and how late. No invoice gets a number until somebody types the VAT rate and its first day.
+- **Cars sold** (v177): the price, what the car was worth in the books that day, what it cost to sell, and the gain or loss on a
+  line of its own on the Income Statement. A price above the limit waits for a second person. A mistake is corrected, never deleted.
+- **The accountant's file and the tax adviser's file** on Month close: the same sheets, each total beside the page it comes from,
+  and a list of what is not complete. They are not a VAT return.
+
+**Figures that will move or appear**
+
+| Page | Figure | What changes |
+|---|---|---|
+| Income Statement | End of service | a new cost line, from the first month somebody records; before it, "recorded from <month>" |
+| Income Statement, Operating Profit | Gain or loss on cars sold | a new line, only in a month a car was sold |
+| Income Statement | EBITDA | was "the same as Operating Profit"; now the cars' lost value and the result of sales are put back |
+| Hotels owed | a balance asked for a past day | payments made after that day no longer come off it; today's figure does not move |
+| Off the road, Cars, idle cars, the day's target, Actions, Findings | cars | a car that was sold or given back leaves them from its last day |
+| Driver pay | pay so far with leave | only leave days up to today are counted; days still to come are in the month-end range |
+| Driver pay | pay with charging or tolls not in yet | the sentence says "at most": the figure can only fall |
+
+**Found by the reviews and fixed** (each with a check that fails without it)
+
+- A driver paid off who came back was owed his old years a second time, and a second payment was accepted.
+- 60 sick days without a joining date were paid as 45 days; the right count needs the date, so he waits for HR.
+- Check digits 00, 01 and 99 were accepted in an account number; "Processed, Rejected" was read as accepted.
+- A third bank file could pay a driver twice without asking.
+- With the driver page off, its empty shell still opened under seven other spellings of its address.
+- "No fine was decided against you" stood beside a fine being taken off his pay.
+- After a lost connection, Save was missing on the Fine and Recovered trip forms.
+- One hotel payment was counted on two invoices; a payment by dates could go through at a price different from the invoice.
+- Reopening a month could put a late sale in two closed months; the Cars sold sheet stopped before the cost of selling.
+- A working car was dropped from the day's target because its plate came from a car that was sold later.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| Investors: payments received, and a car that becomes theirs | the operator has not said whether the monthly amount is an instalment or a rent |
+| The insurer's payment for a written-off car | recorded nowhere, and the page says so; the operator chooses its line |
+| Hotel names on rides since July 2026 | the feed stopped sending them, so a person ticks each hotel's rides by pick-up address |
+| A real code by SMS | no real text may be sent without the operator; one to a staff phone proves it before the page is switched on |
+| Arabic and Urdu read by a person | about 186 sentences each; hidden until somebody is named |
+| A photo on a "This is wrong" note | not asked for |
+| Five protections without a failing test | the row lock on an answer; each of the two shared-number guards alone; the day a list stops; the double press in `me.js` |
+| A hotel salary for a part month | paid whole; the operator has not said whether it is reduced |
+| Drivers who left before the first recorded month | not listed under Who left |
+| Salary lines in the driver ledger | readable by whoever may open the ledger, before pay by driver is opened; belongs to the security work, postponed |
+| A month whose end-of-service cost is negative | worked out by a test of the sum, not run end to end |
+| The bank's salary file | follows a guide of 2016; the bank must send its present format |
+
+## AUTO-E – every screen read a second time (2026-12-26)
+
+The 873 issues of the first audit (UIA, 2026-12-25) were checked again on the rebuilt screens at 1500 and 390 px: **834
+fixed, 21 no longer apply, 18 open**. The reading found **170 new ones** (8 high, 58 medium, 104 low). Four builders took
+all 181 that were not duplicates; **177 are fixed**, two are half done, one waits for
+the operator and one was wrong. PR 105, not deployed.
+
+**Figures that change on the deploy**
+
+| Page | Figure | From → to |
+|---|---|---|
+| Findings, a day's page, Drivers and Cars lists, the daily email | Driving alerts | the tracker's own faults (power lost, low battery) were counted as harsh driving; now only driving is, by the rule the driver and car pages already had. One name everywhere: Driving alerts |
+| Revenue per car and driver | Active Cars, Idle Car-Days | every plate ever on record, some with no VIN → cars in service only |
+| Revenue in detail (was "Income and cash") | Revenue per Trip and per km by product | an average over fewer bookings than the table under it → the table's own bookings |
+| Income Statement, Month close | Charging, Gross Profit, Operating Profit | Month close left out "at most" and "at least"; both pages now say the same |
+| Settlements received | Next Bolt payout | a day that had passed → "Bolt last named 21 Sep, which has passed" |
+| Every booking | Cancellations, by who ended the booking | share of all bookings → share of bookings with an outcome, so the total equals the Cancellation Rate |
+| Car file | Prices we hold | a price that waits for approval was counted as held |
+| Hotel payment | Headline when the balance cannot be priced | "Nothing is owed" → "What is owed is not known" |
+| Driver cover | Drivers to add in each hour | rounded up → the table's own figure |
+| Settings | Required credentials missing | the Yandex cookie is optional and no longer counted |
+| Car page | Idle days | today was idle from midnight → finished days only |
+| Fleet right now, Map | Old position | the age of the last report → the age of the place itself |
+| Headcount, Drivers | Drivers | accounts in the company's own name with no booking and no money ever have their own line |
+| Tracker data | CABMAN line | the groups left out two kinds of car; they now add up |
+
+**Rules made general.** A date box shows its day in words on every form (`ui.js dayField()`), and follows a value the page
+sets itself. `NO_DATES` and `OWN_DATES` in `shell.js` say what the date range does on a page. "In no total until approved"
+is the one phrase for a cost that waits.
+
+**Proof.** `test/second_reading.test.mjs` and `test/second_reading_people.test.mjs`, each rule taken out once and seen to
+fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes` and `cohort_routes`, proved the same way.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| Map place names in English | needs another map supplier with its own terms and price: the operator's choice |
+| Marking a company account by hand | accounts under the company's name are found by themselves; one under a person's name needs a form |
+| "Not signed in" on Same person's Yes and No | the server accepts those answers without a sign-in; security work is postponed by the operator |
+| One "Settlements" total on two pages | they differ by the card machines; which platform a card payment belongs to is undecided. Both pages now say so |

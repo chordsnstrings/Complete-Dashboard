@@ -68,10 +68,13 @@ check('and no route reads from/to straight off the query string again',
 const cssTxt = readFileSync('api/public/app.css', 'utf8');
 const jsTxt = readFileSync('api/public/app.js', 'utf8');
 const htmlTxt = readFileSync('api/public/index.html', 'utf8');
+/* The menu is one list for both builds since 2026-12-25 (menu.js), and the live
+   map a module of its own (fleetmap.js). */
+const menuTxt = readFileSync('api/public/menu.js', 'utf8');
 
 check('no blanket svg sizing rule', !/^svg\{[^}]*width:100%/m.test(cssTxt));
 check('chart svg rule excludes the map panel', /\.panel:not\(\.mapwrap\) svg/.test(cssTxt));
-check('map panel carries the opt-out class', /panel mapwrap/.test(jsTxt));
+check('map panel carries the opt-out class', /panel mapwrap/.test(readFileSync('api/public/rightnow.js', 'utf8')));
 /* Leaflet moved out of index.html and into map.js, where it is fetched the
    first time a map is drawn — see test/assets.test.mjs, which is where the
    lazy-load half is checked. What has not changed is that it is served from
@@ -87,7 +90,17 @@ check('nav css targets the real markup (a, .ic, .lb)',
   /#nav a\{/.test(cssTxt) && /#nav a \.ic\{/.test(cssTxt));
 check('…and renderNav emits a label element rather than a bare text node',
   /<span class="lb">/.test(jsTxt));
-check('map view is registered', /id: 'map'/.test(jsTxt));
+/* The map has been a tab of Fleet right now since 2026-12-25; its old address
+   is a link people sent each other, so it opens the same thing. */
+{
+  globalThis.location ||= { hash: '' };
+  const { parseHash } = await import('../api/public/data.js');
+  const p = (h) => { const r = parseHash(h.slice(1)); return [r.view, r.param, r.sub, r.day || null].join('|'); };
+  check('the map is a tab of Fleet right now', /id: 'map', label: 'Map'/.test(readFileSync('api/public/pagemeta.js', 'utf8')) && !/id: 'map'/.test(jsTxt));
+  check('#map opens it', p('#map') === 'live|map||', p('#map'));
+  check('#map/replay/<plate>?day= opens that car and that day', p('#map/replay/T10001?day=2026-08-21') === 'live|day|T10001|2026-08-21', p('#map/replay/T10001?day=2026-08-21'));
+  check('#map/replay alone opens the picker', p('#map/replay') === 'live|day||', p('#map/replay'));
+}
 
 /* ── the driver detail pages ──────────────────────────────────────────────
    Their routes are registered by driverRoutes(app, …) rather than inline, so
@@ -118,9 +131,9 @@ check('app applies the parsed route', /applyRoute\(\)/.test(jsTxt));
    every VIEWS id and fails on any that resolves to no section. What is kept
    here is the shape: a drill-down map exists, and it names a section rather
    than a page. */
-check('a detail page resolves to a section', /const DRILL_SECTION = \{/.test(jsTxt));
+check('a detail page resolves to a section', /const DRILL_SECTION = \{/.test(readFileSync('api/public/menu.js', 'utf8')));
 check('…and the resolver is what the rail and the strip both read',
-  /const sectionOf = \(view, param\)/.test(jsTxt)
+  /const sectionOf = \(view, param\)/.test(menuTxt)
   && /sectionOf\(state\.view, state\.param\)/.test(jsTxt));
 check('breadcrumb element exists', /id="crumb"/.test(htmlTxt));
 
@@ -129,8 +142,8 @@ check('breadcrumb element exists', /id="crumb"/.test(htmlTxt));
    call to the shared note() helper inside it threw "note is not a function".
    Only the browser smoke test caught it, so the rule is written down here. */
 {
-  const settings = jsTxt.slice(jsTxt.indexOf('V.settings = async'));
-  const body = settings.slice(0, settings.indexOf('\n};'));
+  /* settings.js since 2026-12-25; the whole module is the page. */
+  const body = readFileSync('api/public/settings.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const shadowed = ['note', 'panel', 'el', 'esc', 'fmt', 'pill', 'empty', 'tableFrom']
     .filter((n) => new RegExp(`const ${n}\\s*=`).test(body));
   // Where a name IS shadowed, the shared helper must not also be called by that
@@ -178,18 +191,24 @@ check('vehicle pages fetch unfiltered', !/[^A]\bq\('\/api\/vehicle\//.test(vehic
    The break decomposition and the world-event feed were built and then had no
    home in the UI for weeks. This pins that they are actually reachable. */
 const causesJs = readFileSync('api/public/causes.js', 'utf8');
-check('the causes view is registered in the nav', /id: 'causes'/.test(jsTxt));
+check('the causes view is registered in the nav', /id: 'causes'/.test(menuTxt));
 check('the causes view is wired to a renderer', /V\.causes = /.test(jsTxt));
 check('it reads the trend, break and event endpoints',
   ["/api/trend/monthly", "/api/breaks", "/api/events"].every((p) => causesJs.includes(p)));
 // A month with no data must never be drawn as a zero-height bar.
-check('months with no data are drawn as gaps', /m\.no_data/.test(causesJs) && /no data/.test(causesJs));
-// Same verdict, opposite meaning depending on direction — a rise once read
-// "the work stopped arriving".
-check('break copy is direction-aware', /rose \? a\.up : a\.down/.test(causesJs));
-check('an unattributable break has its own copy', /unattributable: \{/.test(causesJs));
+check('months with no data are drawn as gaps', /none: m\.no_data/.test(causesJs) && /gapLabel: 'no booking is held for this month'/.test(causesJs));
+/* The words for what moved, asked of the page's own functions. Same split,
+   opposite meaning depending on direction: a rise once read "the work stopped
+   arriving". And a step whose drivers are not known is not split at all. */
+const { splitBreak, movedBy } = await import('../api/public/causes.js');
+const said = (trips_from, trips_to, drivers_from, drivers_to) => movedBy(splitBreak({ trips_from, trips_to, drivers_from, drivers_to }));
+check('break copy is direction-aware', said(1000, 200, 100, 95) === 'mostly because each driver did less'
+  && said(200, 1000, 95, 100) === 'mostly because each driver did more' && said(1000, 500, 100, 50) === 'mostly because fewer drivers worked',
+[said(1000, 200, 100, 95), said(200, 1000, 95, 100), said(1000, 500, 100, 50)].join(' | '));
+check('…and names the part that pulled the other way', said(1000, 1500, 100, 80) === 'each driver did more, while fewer drivers worked', said(1000, 1500, 100, 80));
+check('a break that names no driver is not split', splitBreak({ trips_from: 10, trips_to: 40, drivers_from: null, drivers_to: 3 }) === null);
 check('candidate events are labelled as candidates, not causes',
-  /Candidates, not proof/.test(causesJs));
+  /At the time \(not proof\)/.test(causesJs) && /Nothing here shows that they caused the change/.test(causesJs));
 /* The two detail views must link to each other, or the custody chain dead-ends.
    Checked for the DESTINATION, not for one spelling of it: this pinned the
    exact string `href('vehicle', r.plate)` and broke when those anchors became
@@ -214,7 +233,10 @@ check('no bounds are framed with degree padding',
 check('the fit is re-applied when the panel resizes', /_fitAgain/.test(mapJs));
 /* 2026-11-24: the map has four layers (waiting, driving, placed pickups and
    drop-offs, booked addresses), so "no points" is no point on any of them. */
-check('the territory map renders even with no points', /if \(!Object\.values\(pts\)\.some\(\(x\) => x\.length\)\) \{\s*mapP\.body\.append/.test(driverJs));
+/* The Territory tab is a file of its own since Stage 5 (driverplaces.js). */
+const placesJs = readFileSync('api/public/driverplaces.js', 'utf8');
+check('the territory map renders even with no points', /if \(!Object\.values\(pts\)\.some\(\(x\) => x\.length\)\) \{/.test(placesJs)
+  && placesJs.indexOf('await makeMap(') > 0 && !/\.pad\(/.test(strip(placesJs)));
 check('no vehicle map frames bounds with degree padding', !/\.pad\(/.test(strip(vehicleJs)));
 
 /* ── chart markup must match the stylesheet ───────────────────────────────

@@ -120,13 +120,15 @@ for (let i = 0; i < 30; i++) {
 const seen = await page.evaluate(() => {
   const txt = (n) => (n?.textContent || '').replace(/\s+/g, ' ').trim();
   const tile = [...document.querySelectorAll('.kpi')]
-    .find((k) => /no area/i.test(txt(k.querySelector('.l'))));
+    .find((k) => /known area/i.test(txt(k.querySelector('.l'))));
+  const cell = [...document.querySelectorAll('.abs-cell, .absb > *, [data-band="absence"] *')]
+    .map(txt).filter((x) => /^Pickups with no area recorded.+%/.test(x)).sort((a, b) => a.length - b.length)[0] || '';
   const caps = [...document.querySelectorAll('.cap')].map(txt);
   /* The timing cell as a READER gets it: innerText, which is what a screenshot
      and a screen reader show, with the title attribute kept separately so the
      test can say the count moved out of it rather than merely existing. */
   const head = [...document.querySelectorAll('thead th')].map(txt);
-  const col = head.findIndex((h) => /Request|Avg minutes/i.test(h));
+  const col = head.findIndex((h) => /Request|Average minutes/i.test(h));
   const rows = [...document.querySelectorAll('tbody tr')].slice(0, 12).map((tr) => {
     const cells = [...tr.querySelectorAll('td')];
     return { from: txt(cells[0]), trips: txt(cells[2]),
@@ -134,48 +136,69 @@ const seen = await page.evaluate(() => {
       min_title: col >= 0 ? [...(cells[col]?.querySelectorAll('[title]') || [])]
         .map((n) => n.getAttribute('title')).join(' | ') : '' };
   });
-  return { tile: txt(tile), caps, rows, head,
+  return { tile: txt(tile), cell, caps, rows, head,
     verdict: txt(document.querySelector('.vdct-sub')),
     claim: txt(document.querySelector('.vdct-claim')),
+    bars: [...document.querySelectorAll('[data-panel="corr-start"] .hb')].map(txt),
     body: document.body.innerText.replace(/\s+/g, ' ') };
 });
 
 const pctIn = (s) => (String(s).match(/(\d+(?:\.\d+)?)%/) || [])[1];
 const barCap = (seen.caps || []).find((c) => /further pickup/i.test(c));
 check('the bar caption names the dropped bucket at all', !!barCap, (seen.caps || []).join(' // '));
-/* 300 / 1,500 = 20.0%. Divided by the 747 rows the page was sent it is 28.7%. */
-check('the KPI tile divides the bucket by every pickup in the window',
-  pctIn(seen.tile) === '20.0', seen.tile);
+/* 300 / 1,500 = 20.0%. Divided by the 747 rows the page was sent it is 28.7%.
+   The bucket is in the † band now and the first tile is its complement, the
+   base every share is of (side stage, 2026-12-25). */
+check('the † cell divides the bucket by every pickup in the window',
+  /300 ?20\.0% of all pickups/.test(seen.cell), seen.cell);
 check('…and the caption under the bars divides it by the same thing',
   pctIn(barCap) === '20.0', barCap);
-check('the two figures for one bucket agree',
-  pctIn(seen.tile) === pctIn(barCap), `tile ${pctIn(seen.tile)}% vs caption ${pctIn(barCap)}%`);
+check('the first tile is the base: the 1,200 with a known area, 80.0% of 1,500',
+  /1,200/.test(seen.tile) && pctIn(seen.tile) === '80.0' && /of 1,500/.test(seen.tile), seen.tile);
+/* Hub 01 to Hub 10 are 60 pickups each: 60 / 1,200 = 5.0%, not 60 / 747. */
+check('…and a bar\'s share is of that base, not of the rows the page was sent',
+  seen.bars.length > 0 && /5\.0%/.test(seen.bars[0]), JSON.stringify(seen.bars.slice(0, 2)));
 
-console.log('\nand says what is missing — a parse, not an address');
+console.log('\nand says what is missing — an area name, not an address');
 
-check('the headline no longer claims 300 bookings have no address',
-  !/pickups carry an address/i.test(seen.verdict || ''), seen.verdict);
-check('…it says they resolve to an area',
-  /resolve to an area/i.test(seen.verdict || ''), seen.verdict);
-check('the count itself is unchanged', /1,200 of 1,500/.test(seen.verdict || ''), seen.verdict);
-/* 300 of 1,500 is exactly the 20% at which the headline switches from naming
-   the busiest area to naming the gap, so this fixture reads the warning
-   wording rather than assuming it. */
-check('and the claim above it blames the parse, not a missing field',
-  /addresses name no area/i.test(seen.claim || '')
-  && !/carry no usable address/i.test(seen.claim || ''), seen.claim);
+/* 300 of 1,500 is exactly the 20% at which the first line says the gap before
+   it names the busiest area. */
+check('the first line says the addresses name no area, not that there is no address',
+  /^20% of pickup addresses name no area/.test(seen.claim || '')
+  && !/carry (an|no usable) address/i.test(seen.claim || ''), seen.claim);
+check('…and still answers the page\'s question over the rest', /is the busiest pickup area, with 60 pickups \(5\.0%\)/.test(seen.claim || ''), seen.claim);
 
-console.log('\nand the timing column prints its denominator where it can be seen');
+console.log('\nand the timing column marks an average over few of the bookings');
 
 const hub1 = (seen.rows || []).find((r) => /Hub 01/.test(r.from));
-check('the Hub 01 corridor is on the page', !!hub1, JSON.stringify((seen.rows || []).map((r) => r.from)));
-check('the timing cell shows how many of the trips it is over',
-  /12 of 60/.test(hub1?.min_text || ''), `text "${hub1?.min_text}" title "${hub1?.min_title}"`);
-check('…as text, not only as a title attribute a screenshot cannot show',
-  !!hub1 && !/^\d+\s*min$/.test(hub1.min_text), `"${hub1?.min_text}"`);
+check('the Hub 01 route is on the page', !!hub1, JSON.stringify((seen.rows || []).map((r) => r.from)));
+/* The count left the cell on the audit's word ("261 of 422 is crammed into the
+   same cell") and may not leave the page with it: a tooltip is invisible in a
+   screenshot and absent on touch. So a thin average carries a star, and the
+   star is explained in words under the table. */
+check('an average over 12 of 60 carries a star a screenshot shows',
+  /min\s*\*$/.test(hub1?.min_text || ''), `text "${hub1?.min_text}" title "${hub1?.min_title}"`);
+check('…the exact count is on hover', /12 of 60/.test(hub1?.min_title || ''), hub1?.min_title);
+check('…and the star is explained in words under the table',
+  (seen.caps || []).some((c) => /^\* over fewer than half of the route/.test(c)), JSON.stringify((seen.caps || []).slice(0, 4)));
 const hub2 = (seen.rows || []).find((r) => /Hub 02/.test(r.from));
-check('a corridor timed on every trip says so too',
-  /60 of 60/.test(hub2?.min_text || ''), `"${hub2?.min_text}"`);
+check('a route timed on every booking carries none',
+  /min$/.test(hub2?.min_text || '') && /60 of 60/.test(hub2?.min_title || ''), `"${hub2?.min_text}" "${hub2?.min_title}"`);
+
+/* ── what a route earns, and the bookings that never leave one area ─────────
+   REVERSION (run that day): with api/analytics_routes.js of baff321 back,
+   the first three fail. */
+console.log('\nand the server says what each route earns');
+await q(`UPDATE trip SET price = 30, distance_km = 6 WHERE external_id LIKE 'hub3-%'`);
+await q(`UPDATE trip SET price = 50, distance_km = NULL WHERE external_id IN (SELECT external_id FROM trip WHERE external_id LIKE 'hub3-%' ORDER BY external_id LIMIT 10)`);
+const after = (await get(`/api/geo/corridors?${W}&_=2`)).body;
+const h3 = after.corridors.find((r) => r.from_area === 'Hub 03');
+/* 50 bookings at 30 with 6 km, 10 at 50 with no distance. */
+check('Gross Revenue is the sum the average is of', +h3.gross === 50 * 30 + 10 * 50 && Math.abs(+h3.avg_fare - 2000 / 60) < 0.01, JSON.stringify(h3));
+check('Revenue per km takes only the bookings with both a fare and a distance', +h3.revenue_per_km === 5 && h3.rate_n === 50, JSON.stringify(h3));
+check('the bookings that start and end in one area are counted over the window, not over the rows sent',
+  after.totals.same_area === 1200, String(after.totals.same_area));
+check('…and none of the 300 with no area name is among them', after.totals.pickups_all === 1500, JSON.stringify(after.totals));
 
 await browser.close();
 server.close();

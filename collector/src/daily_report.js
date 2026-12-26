@@ -240,7 +240,7 @@ export function plainAction(f, weekday) {
     case 'hourly': return `Talk to ${names(f)}: long hours online on Uber for little fare.`;
     case 'cash': return `Collect cash from ${names(f)}.`;
     case 'unregistered': return `Ask ${names(f)} to register their journeys with no booking.`;
-    case 'safety': return `Review the safety alerts on ${names(f, 'plate')}.`;
+    case 'safety': return `Review the driving alerts on ${names(f, 'plate')}.`;
     case 'data': return `Get the collection working again: ${f.title}.`;
     default: return f.title;
   }

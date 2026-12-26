@@ -1,0 +1,88 @@
+/* THE DRIVERS' OWN PAGE. One column a hand can hold, at every width.
+   ─────────────────────────────────────────────────────────────────────────
+   Mockup new-driver-phone: white paper, black rules, one solid button for the
+   next thing to do and outlined ones for the rest. It takes nothing from the
+   dashboard's stylesheet: a driver's phone should not fetch 400 KB to show one
+   figure, and a change there must not move his pay about. The two papers and the
+   inks are Arkiv's (tokens.js).
+
+   RIGHT TO LEFT: every offset is written as start and end, so Arabic and Urdu
+   need no rules of their own. Figures and dates sit in <bdi dir="ltr">. */
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff; --ink: #141414; --soft: #55565a; --line: #d9d9d6; --strong: #141414;
+  --wait: #7a4a00; --wait-paper: #fdf3e1; --bad: #a11b12;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #1e1f22; --ink: #f1f1ee; --soft: #b6b7bb; --line: #3f4147; --strong: #f1f1ee; --wait: #f3c67d; --wait-paper: #35301f; --bad: #ff9d92; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.45 Karla, 'Noto Sans Arabic', 'Noto Naskh Arabic', 'Segoe UI', Tahoma, system-ui, sans-serif; }
+html[dir="rtl"] body { line-height: 1.7; }
+.page { max-width: 480px; margin: 0 auto; padding: 16px 20px calc(40px + env(safe-area-inset-bottom)); min-height: 100vh; }
+h1 { font-size: 20px; line-height: 1.3; margin: 0; }
+h1:focus { outline: none; }
+h2 { font-size: 16px; margin: 28px 0 4px; }
+p { margin: 8px 0; }
+.soft { color: var(--soft); font-size: 14px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.top .link { margin-inline-start: -8px; }
+.who { color: var(--soft); font-size: 14px; }
+.practice { border: 1px solid var(--line); padding: 8px 12px; font-size: 14px; color: var(--soft); }
+.langs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.big { font: 600 38px/1.15 Karla, system-ui, sans-serif; margin: 4px 0; font-variant-numeric: tabular-nums; }
+a { color: inherit; }
+bdi { unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.tag { display: inline-block; font-size: 13px; color: var(--soft); border: 1px solid var(--line); padding: 1px 8px; vertical-align: middle; }
+.tag.wait { color: var(--wait); background: var(--wait-paper); border-color: transparent; }
+
+.rows { list-style: none; margin: 12px 0; padding: 0; border-bottom: 1px solid var(--line); }
+.row { border-top: 1px solid var(--line); padding: 12px 0 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 2px; align-items: baseline; }
+.row.sum { border-top: 2px solid var(--strong); font-weight: 700; }
+.row .amt { text-align: end; white-space: nowrap; }
+.row .amt.wide { white-space: normal; }
+.row .sub { grid-column: 1; color: var(--soft); font-size: 14px; font-weight: 400; }
+.row .ask { grid-column: 2; justify-self: end; font-weight: 400; }
+.row.long .sub, .row.range > :first-child, .row.range .amt { grid-column: 1 / -1; }
+.row.range .amt { text-align: start; white-space: normal; font-weight: 700; }
+.row.off .amt { text-decoration: line-through; color: var(--soft); }
+.day { font-weight: 700; margin: 22px 0 0; display: flex; justify-content: space-between; gap: 12px; }
+.day .soft { font-weight: 400; }
+
+button, .btn, select, input, textarea { font: inherit; color: inherit; }
+.btn { display: block; width: 100%; min-height: 48px; padding: 10px 16px; margin: 12px 0; border: 1px solid var(--strong); background: transparent; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer; border-radius: 0; }
+.btn.main { background: var(--strong); color: var(--paper); }
+.btn[disabled] { opacity: .55; cursor: default; }
+.langs .btn { width: auto; margin: 0; min-width: 88px; }
+/* 44 px of finger, 14 px of word. */
+.link { background: none; border: 0; padding: 0 8px; min-height: 44px; min-width: 44px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 15px; }
+.row .link { font-size: 14px; color: var(--soft); padding: 0; }
+.link.ask { margin-inline-start: -8px; }
+.row .link.ask { margin: 0; }
+.link:focus-visible, .btn:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, .pick:focus-within { outline: 3px solid #2f6fdd; outline-offset: 2px; }
+label { display: block; margin: 16px 0 6px; font-size: 14px; color: var(--soft); }
+input[type="tel"], input[type="text"], select, textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #84868c; background: var(--paper); border-radius: 0; font-size: 17px; }
+input.code { letter-spacing: .35em; font-variant-numeric: tabular-nums; }
+textarea { min-height: 110px; resize: vertical; }
+fieldset { border: 0; padding: 0; margin: 16px 0; }
+legend { padding: 0; margin-bottom: 4px; font-size: 14px; color: var(--soft); }
+.pick { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 0; border-top: 1px solid var(--line); font-size: 16px; color: var(--ink); cursor: pointer; }
+.pick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--strong); }
+.err { color: var(--bad); font-weight: 700; }
+.box { border: 1px solid var(--strong); padding: 12px 16px; margin: 16px 0; }
+.waits { margin: 8px 0; padding-inline-start: 20px; }
+.waits li { margin: 6px 0; }
+.quote { border-inline-start: 3px solid var(--line); padding-inline-start: 12px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.menu { list-style: none; margin: 24px 0 0; padding: 0; border-bottom: 1px solid var(--line); }
+.menu a { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
+/* This arrow is turned round by the browser where the text runs right to left. */
+.menu a::after { content: '\203A'; color: var(--soft); font-size: 20px; }
+.menu .tag { margin-inline-start: auto; }
+@media (max-width: 340px) { .page { padding-inline: 14px; } .big { font-size: 32px; } }
+
+@media print {
+  :root { --paper: #fff; --ink: #000; --soft: #333; --line: #bbb; --strong: #000; }
+  .top .link, .btn, .link, .langs, .menu, .practice { display: none !important; }
+  .page { max-width: none; padding: 0; min-height: 0; }
+}

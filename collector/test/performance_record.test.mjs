@@ -31,6 +31,22 @@
       ever drawn a week-on-week arrow has told everybody they were down on a
       Tuesday morning.
 
+   And three added with the Stage 2 pass (2026-12-25):
+
+   5. ONE ROW ADDS UP. The movers table printed Jobs 12, Expected 41,
+      Difference −56. Now: this period − their normal = gap, and gap = days +
+      pace, in whole trips. REVERSION: give `gap` the days part unrounded and
+      the pace part rounded on its own (wholeGap) — "the pace takes it" fails;
+      set gap.normal to the expected figure — "their normal is the average of
+      the four weeks before" fails.
+   6. REVENUE AGAINST THEIR NORMAL is in AED and absent where an earlier
+      period's fares never arrived. REVERSION: drop the `unpriced` test —
+      "no normal Gross Revenue while an earlier week has no fares" fails.
+   7. IS THE PERIOD FULLY COLLECTED is the target page's own rule, per
+      channel. REVERSION: return complete true whenever nothing is missing on
+      an empty record — "no channel on record is not a yes" fails; ignore the
+      missing days — "Bolt is named with the day" fails.
+
    The fixture is positioned relative to TODAY rather than on fixed dates, so
    the suite means the same thing in November as it does today. */
 import { PGlite } from '@electric-sql/pglite';
@@ -124,6 +140,13 @@ for (let dd = 0; dd < 4; dd++) await trip('uber', 'ROOKIE', 'completed', plus(W[
 
 /* ── 7. work inside the week still running ───────────────────────────────── */
 await trip('uber', 'HELD', 'completed', plus(W[6], 0), 4, 50);
+
+/* ── 8. a driver one of whose earlier weeks never got its fares ──────────── */
+for (let wk = 1; wk <= 4; wk++) for (let dd = 0; dd < 5; dd++) await trip('uber', 'LATEFARES', 'completed', plus(W[wk], dd), 3, wk === 3 ? null : 50);
+for (let dd = 0; dd < 5; dd++) await trip('uber', 'LATEFARES', 'completed', plus(W[5], dd), 3, 50);
+/* Summed here from the rows, so the page's revenue per trip divides one set. */
+const w5sum = (f) => { const v = f.rows.filter((r) => r.value_rankable);
+  return Math.abs(f.summary.value - v.reduce((a, r) => a + r.value, 0)) < 0.01 && f.summary.value_trips === v.reduce((a, r) => a + Math.round(r.value / r.value_per_job), 0); };
 
 const { server, get } = await mountAll(db);
 const J = async (u) => (await get(u)).body;
@@ -261,8 +284,59 @@ check('the fleet page judges the last COMPLETE period by default',
 check('the threshold rises with the number of people tested',
   fleet.movement.threshold > 2 && fleet.movement.tested > 10,
   JSON.stringify(fleet.movement));
-check('and the page carries the sentence that explains the threshold',
-  /one-in-twenty spread across all of them/.test(fleet.movement.why || ''));
+check('and the page carries the sentence that explains the threshold, in words and not in sigma',
+  /^\d+ of the \d+ active drivers have enough earlier weeks to compare\./.test(fleet.movement.why || '')
+    && /less than about once in [\d,]+ weeks\.$/.test(fleet.movement.why) && !/z\||σ|one-in-twenty/.test(fleet.movement.why),
+  fleet.movement.why);
+
+/* ── 5. one row adds up ─────────────────────────────────────────────────── */
+{
+  const G = fleet.rows.filter((r) => r.gap);
+  check('every row adds up: this week less their normal is the gap, and the days and the pace add to it',
+    G.length > 10 && G.every(({ gap: g, completed }) => g.now === completed && g.now - g.normal === g.total && g.days + g.pace === g.total),
+    JSON.stringify(G.map((r) => r.gap).slice(0, 3)));
+  const m = fleet.rows.find((r) => r.driver_ext_id === 'MOVER');
+  check('their normal is the average of the four weeks before, whatever the fleet did: 30, so 12 is 18 fewer, all of it pace',
+    JSON.stringify(m.gap) === JSON.stringify({ now: 12, normal: 30, total: -18, days: 0, pace: -18 }) && m.expected < 15, JSON.stringify([m.gap, m.expected]));
+  const { onceIn } = await import('../api/performance_sql.js');
+  check('how often chance does it: |z| 1.96 once in 20, 3.5 once in about 2,150, nothing for nothing',
+    onceIn(1.959964) === 20 && Math.abs(onceIn(-3.5) - 2149) <= 2 && onceIn(null) === null, JSON.stringify([onceIn(1.959964), onceIn(-3.5)]));
+  /* 10 trips against 14.4: the parts −2.6 and −1.8 round to −3 and −2 on
+     their own, one more than the −4 the row shows. */
+  const { wholeGap } = await import('../api/performance_routes.js');
+  check('…and where the two parts would round to one trip too many, the pace takes it',
+    JSON.stringify(wholeGap({ now: 10, usual: 14.4, daysPart: -2.6 })) === JSON.stringify({ now: 10, normal: 14, total: -4, days: -3, pace: -1 }));
+}
+
+/* ── 6. revenue against their normal ────────────────────────────────────── */
+{
+  const m = fleet.rows.find((r) => r.driver_ext_id === 'MOVER');
+  check('Gross Revenue against their own normal, in AED: 600 this week, 1,500 normally', m.value === 600 && m.value_normal === 1500 && m.value_gap === -900 && m.value_gap_absent === null, JSON.stringify([m.value, m.value_normal, m.value_gap]));
+  const late = fleet.rows.find((r) => r.driver_ext_id === 'LATEFARES');
+  check('no normal Gross Revenue while an earlier week has no fares: absent, naming how many weeks', late.value_gap === null && late.value_normal === null
+    && late.value_gap_absent === 'fares are missing for 1 of their earlier weeks', JSON.stringify([late.value, late.value_normal, late.value_gap_absent]));
+  check('the fleet’s revenue and the trips it was paid for are one set', w5sum(fleet), JSON.stringify(fleet.summary));
+}
+
+/* ── 7. is the week fully collected ─────────────────────────────────────── */
+{
+  const c = fleet.collected, b = fleet.collected_before;
+  check('no channel on record is not a yes', c.complete === null && c.channels.length === 0, JSON.stringify(c));
+  const run = (source, from, to) => q(`INSERT INTO collection_run (source, fleet_id, mode, window_start, window_end, started_at, finished_at, status)
+    VALUES ($1, 'ecosine', 'incremental', $2, $3, now(), now(), 'ok')`, [source, from, to]);
+  await run('uber', W[4], plus(W[5], 6));
+  await run('bolt', W[4], plus(W[5], 1));
+  await run('bolt', plus(W[5], 3), plus(W[5], 6));
+  const f2 = await J('/api/performance/fleet?grain=week&periods=7&_=2');
+  const by = Object.fromEntries(f2.collected.channels.map((x) => [x.name, x.missing]));
+  check('Bolt is named with the day it has not delivered, Uber with none', JSON.stringify(by) === JSON.stringify({ 'Bolt · Ecosine': [plus(W[5], 2)], 'Uber · Ecosine': [] }), JSON.stringify(by));
+  check('…so the week is not fully collected, and the days that are open carry the target page’s reason', f2.collected.complete === false
+    && f2.collected.open.some((d) => d.day === plus(W[5], 2) && /Bolt · Ecosine has not delivered/.test(d.why)), JSON.stringify(f2.collected.open));
+  check('…a fare missing on more than 1% of the trips keeps a day open too', f2.collected.priced_pct < 99 && f2.collected.open.some((d) => /carry a fare yet/.test(d.why)), JSON.stringify(f2.collected.priced_pct));
+  check('…and the week before it is judged the same way, by itself', f2.collected_before.from === W[4] && f2.collected_before.complete === true && b.from === W[4], JSON.stringify(f2.collected_before));
+  const running = await J(`/api/performance/fleet?grain=week&periods=7&period=${W[6]}`);
+  check('the running week is judged on the days that have ended', running.collected.days < 7 && running.collected.to === plus(W[6], 6), JSON.stringify(running.collected));
+}
 const fleetHeld = fleet.rows.find((r) => r.driver_ext_id === 'HELD');
 check('the fleet row and the driver page agree on the same number',
   fleetHeld.completed === held.completed && fleetHeld.jobs_position.rank === held.jobs_position.rank,
@@ -338,6 +412,22 @@ check('an id nothing has ever seen is a 404, not an empty success',
   check('…and the first grain is still held after the second one ran',
     scans === 2, `${scans} scans`);
   m2.server.close();
+}
+
+/* ── one person on the spine only ─────────────────────────────────────────
+   Two accounts the register has not joined and the person spine has. Proved by
+   taking `s.person` out of periodsSql: two rows, and two days where he worked
+   one (production, 14 to 20 December 2026: 108 drivers here, 106 elsewhere). */
+{
+  await q(`INSERT INTO driver (id, full_name) VALUES (901, 'Test Driver One')`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber','SPINE-U',901,'human'), ('bolt','SPINE-B',901,'human')`);
+  await trip('uber', 'SPINE-U', 'completed', plus(W[5], 0), 3, 40);
+  await trip('bolt', 'SPINE-B', 'finished', plus(W[5], 0), 2, 30);
+  const f = (await get('/api/performance/fleet?grain=week&periods=9')).body;
+  const list = JSON.stringify(f).match(/"driver_ext_id":"SPINE-[UB]"/g) || [];
+  const both = await Promise.all(['SPINE-U', 'SPINE-B'].map(async (id) => at((await get(`/api/performance/driver?id=${id}&grain=week&periods=9`)).body, W[5])));
+  check('two accounts of one person on the spine are one row of the week', new Set(list).size === 1, JSON.stringify([...new Set(list)]));
+  check('…and either account opens the same whole record: five trips on one day', both.every((r) => r?.completed === 5 && r.active_days === 1), JSON.stringify(both.map((r) => [r?.completed, r?.active_days])));
 }
 
 server.close();

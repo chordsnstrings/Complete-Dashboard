@@ -98,15 +98,17 @@ const render = async (hash, headerRe) => {
 
 console.log('\nrates with nothing to divide by say so, and say what is there instead');
 const f = await render('#platforms/funnel?from=2026-08-01&to=2026-08-31', /Accept/);
-const fc = (f.caps || []).find((x) => /Accept %/.test(x) && /empty/.test(x)) || '';
-check('a sentence under the funnel names the three empty columns', !!fc,
+/* The sentence was rewritten with the page (2026-12-25): "2 drivers of 3 got no
+   offer at all, over 15 online hours, so there is no rate to show for them." */
+const fc = (f.caps || []).find((x) => /no rate to show/.test(x)) || '';
+check('a sentence under the driver report explains the empty rates', !!fc,
   JSON.stringify(f.caps));
-check('…and counts the rows, from the rows', /empty on 2 of these 3 rows/.test(fc), fc);
+check('…and counts the drivers, from the rows', /^2 drivers of 3/.test(fc), fc);
 check('…and gives the reason: nothing was offered',
-  /offered nothing at all, so there is no rate to take/.test(fc), fc);
+  /got no offer at all.*so there is no rate to show for them/.test(fc), fc);
 /* 36,000 + 18,000 seconds is 15 hours, and that is the finding: two people
    logged on for fifteen hours between them and never offered a job. */
-check('…and reports the hours those rows DID carry', /15 hours logged on/.test(fc), fc);
+check('…and reports the hours those rows DID carry', /over 15 online hours/.test(fc), fc);
 
 console.log('\nand a column only one source can fill names that source');
 const g = await render('#corporate/guests?from=2026-08-01&to=2026-08-31', /Purpose/);
@@ -121,7 +123,7 @@ check('…and it names the source that does record one', /Office is the only boo
 check('…and a blank string does not count as a purpose recorded',
   /Le Meridien Dubai/.test(gc) && !/Office.*Le Meridien.*only/.test(gc), gc);
 check('…and the sources that never record one are named too',
-  /publish no purpose with a booking at all/.test(gc), gc);
+  /do(es)? not send a purpose/.test(gc), gc);
 
 await browser.close();
 server.close();

@@ -43,9 +43,9 @@ export const SCREENS = [
   { route: 'today' },
   { route: 'money' },
   { route: 'people' },
-  { route: 'people', tap: '.m-seg button[data-id="money"]', as: 'people+money' },
+  { route: 'people', tap: '.m-seg button[data-id="net"]', as: 'people+net' },
   { route: 'fleet' },
-  { route: 'fleet', tap: '.m-seg button[data-id="revenue"]', as: 'fleet+fares' },
+  { route: 'fleet', tap: '.m-seg button[data-id="gross"]', as: 'fleet+gross' },
   { route: 'more' },
   { route: 'live' },
   { route: 'safety' },
@@ -78,7 +78,40 @@ const TYPES = {
 export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) {
   if (!existsSync(file)) return null;
   const raw = file.endsWith('.gz') ? gunzipSync(readFileSync(file)).toString('utf8') : readFileSync(file, 'utf8');
-  return JSON.parse(raw);
+  return withAsksSince(JSON.parse(raw));
+}
+
+/* WHAT THE PHONE ASKS SINCE THE RECORDING. Recorded again, the file already
+   holds these and nothing here runs. Until then each is made FROM the
+   recorded answer to the question the screen used to ask, so no figure in it
+   is new.
+   - 2026-12-25 (Stage 4): the unauthorized list asks for each ride once
+     (`once=1`), as the count above it does. The answer is the same list
+     without the second record of a ride, and `seen_by` naming the sensor.
+   - 2026-12-25 (Stage 7): Driving safety asks who to coach and the last
+     twelve weeks. Neither was recorded: made-up people and figures, in the
+     routes' own shape. */
+const SAFETY_SINCE = {
+  '/api/alerts/by-driver?period=month&grain=auto': { rows: [
+    ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],
+  ].map(([driver_name, n, alert_km, per_100km], i) => ({ driver_name, driver_ext_id: `test-${i + 1}`, alerts: n, driving_alerts: n, device_alerts: 0, booked_km: alert_km, alert_km, per_100km })), totals: { drivers: 4 } },
+  '/api/alerts/weekly?weeks=12': { weeks: [], limits: { rate_floor_km: 200, coach_above: 100, from: '2026-01-01', starting: true } },
+};
+function withSafety(fx) {
+  if (!fx?.answers) return fx;
+  const made = Object.entries(SAFETY_SINCE).filter(([k]) => !fx.answers[k]).map(([k, v]) => [k, { status: 200, type: 'application/json', body: JSON.stringify(v) }]);
+  return { ...fx, answers: { ...fx.answers, ...Object.fromEntries(made) } };
+}
+function withAsksSince(recorded) {
+  const fx = withSafety(recorded);
+  const was = '/api/unauthorized/list?period=month&grain=auto';
+  const now = '/api/unauthorized/list?period=month&once=1&grain=auto';
+  const a = fx?.answers?.[was];
+  if (!a || fx.answers[now]) return fx;
+  const d = JSON.parse(a.body);
+  const once = (rows) => rows.filter((r) => r.counts_once !== false).map((r) => ({ ...r, seen_by: r.seen_by || [r.source] }));
+  const body = Array.isArray(d) ? once(d) : { ...d, rows: once(d.rows || []) };
+  return { ...fx, answers: { ...fx.answers, [now]: { ...a, body: JSON.stringify(body) } } };
 }
 
 /* The key a request is recorded under: path and query, exactly as the page
@@ -87,6 +120,24 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
 export const keyOf = (u) => { const x = new URL(u); return x.pathname + x.search; };
 
 export async function launch() { return launchChromium(); }
+
+/* The automated findings, one row a finding (/api/analyst/findings?view=claims).
+   The recording is older than that view (2026-12-25) and its key would move
+   with the clock's dates, so it is answered from here: made-up figures in the
+   route's own shape. Four confirmed, one of them not comparable. */
+const claim = (o) => ({ dimension: 'platform', verdict: 'confirmed', compared_with: 'bookings', not_comparable: null, unit: '%', nights_checked: 7, nights_confirmed: 7,
+  first_confirmed: '2026-09-17T23:10:00Z', last_confirmed: '2026-09-23T23:10:00Z', created_at: '2026-09-23T23:10:00Z', baseline_n: 3612, action: null, ...o });
+export const CLAIMS = {
+  confirmed: 28, refuted: 0, immaterial: 4, unsupported: 0, runs: 7, nights: 7, last_run: '2026-09-23T23:10:00Z', model: 'm', findings: [], configured: true,
+  distinct: { confirmed: 3, refuted: 0, immaterial: 1, unsupported: 0, not_comparable: 1 },
+  claims: [
+    claim({ id: 1, segment: 'hotel', metric: 'completion_pct', direction: 'higher', measured_value: 99.6, baseline_value: 88.4, effect: 11.2, segment_n: 443 }),
+    claim({ id: 2, segment: 'cash', dimension: 'settlement', metric: 'cancel_pct', direction: 'higher', measured_value: 24.2, baseline_value: 8.2, effect: 16, segment_n: 430 }),
+    claim({ id: 3, segment: 'bolt', metric: 'cancel_pct', direction: 'higher', measured_value: 51.1, baseline_value: 9.2, effect: 41.9, segment_n: 1068, action: 'Look at how Bolt sends its bookings.' }),
+    claim({ id: 4, segment: 'uber', metric: 'avg_km', direction: 'higher', unit: 'km', measured_value: 14.2, baseline_value: 12.3, effect: 1.9, segment_n: 1600, compared_with: null, not_comparable: 'tracker_in_rest' }),
+    claim({ id: 5, segment: 'night', dimension: 'daypart', metric: 'cancel_pct', direction: 'higher', verdict: 'immaterial', measured_value: 11, baseline_value: 9.8, effect: 1.2, segment_n: 880, nights_confirmed: 0, last_confirmed: null }),
+  ],
+};
 
 /* One phone page. `answer(key, route)` may be passed to record instead of
    replay (bin/phone-fixture.mjs); otherwise the fixture answers. */
@@ -149,9 +200,17 @@ export async function phonePage(browser, {
            which the Earnings tab's At a glance reads since WTM1b: a 404 is
            said in its tiles, each absent with "the money statement could not
            be read (404 …)" (api/public/earnglance.js) — never a nought. */
-        if ((path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
+        /* …and /api/coverage, which Collection health reads since 2026-12-25
+           for the age of each source's data: unread, the screen judges the
+           sources by their runs alone. test/phone_arkiv.test.mjs 4.9 gives it
+           one. */
+        if ((path === '/api/coverage' || path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
           || path.startsWith('/api/driver/money-statement')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
+          return;
+        }
+        if (path === '/api/analyst/findings' && /view=claims/.test(key) && !fixture?.answers?.[key]) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CLAIMS) });
           return;
         }
         const hit = fixture?.answers?.[key];

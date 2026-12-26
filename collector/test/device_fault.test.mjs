@@ -42,9 +42,10 @@ check('and so does a null type', !isDeviceFault(null) && !isDeviceFault(undefine
 
 /* The client-side donuts and the server-side rankings must not be able to
    disagree about what a device fault is. */
-const APP = readFileSync('api/public/app.js', 'utf8');
-const m = APP.match(/const DEVICE = \/([^/]+)\/i;/);
-check('the page still has its own classifier to agree with', !!m, 'api/public/app.js');
+/* In safety_model.js since 2026-12-25, the one file both screens read. */
+const APP = readFileSync('api/public/safety_model.js', 'utf8');
+const m = APP.match(/const FAULT = \/([^/]+)\/i;/);
+check('the page still has its own classifier to agree with', !!m, 'api/public/safety_model.js');
 check('and it is word-for-word the shared one',
   m && m[1] === DEVICE_FAULT_WORDS.join('|'), m ? `${m[1]} vs ${DEVICE_FAULT_WORDS.join('|')}` : '');
 
@@ -176,8 +177,11 @@ for (const f of RANKERS) {
    actually brakes hard, on a page read to choose who to coach. */
 check('the top-100 cut is made on driving events',
   /ORDER BY driving_alerts DESC/.test(src('api/server.js')));
-check('and the table sorts on them by default',
-  /defaultSort: \{ key: 'driving_alerts'/.test(src('api/public/app.js')));
+/* The page is read by the rate since 2026-12-25, whose numerator is the driving
+   alerts alone; its count by car is `n`, the driving alerts too. */
+check('and the page sorts drivers by their rate and cars by their driving alerts, never by the total',
+  /sortId: 'safetydrv', defaultSort: \{ key: 'rate'/.test(src('api/public/safety.js')) && /sortId: 'safetyveh', defaultSort: \{ key: 'n'/.test(src('api/public/safety.js'))
+  && /n: N\(r\.driving_alerts \?\? r\.alerts\)/.test(src('api/public/safety_model.js')));
 
 console.log(`\n  ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

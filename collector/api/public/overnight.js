@@ -29,9 +29,10 @@
    (from/to) would ride along on every call (COVERAGE trap "params() puts the
    shell's window on EVERY call"), and the route reads from/to as a range of
    nights. */
-import { el, esc, note, tableFrom, foldRows, sourceLabel } from './ui.js';
+import { el, esc, note, pill, tableFrom, foldRows, sourceLabel, dayFields } from './ui.js';
 import { api, href } from './data.js';
 import { dubaiDay } from './tz.js';
+import { OPS } from './terms.js';
 
 const MAX_PLATES = 10;
 const MAX_NIGHTS = 31;
@@ -51,8 +52,8 @@ const dm = (d) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]}`;
 const wdm = (d) => `${WD[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${dm(d)}`;
 const keep = (node) => { node.dataset.fx = 'keep'; return node; };
 const trackerWord = (s) => (s === 'fms' ? 'FMS' : s === 'cabman' ? 'CABMAN' : s ? sourceLabel(s) : '—');
-export const UNNAMED = 'unnamed ground';
-export const BASIS_WORD = { fixes: 'seen', inferred: 'inferred', 'fixes and inferred': 'seen and inferred' };
+export const UNNAMED = OPS.UNNAMED_AREA;
+export const BASIS_WORD = { fixes: 'seen', inferred: 'estimated', 'fixes and inferred': 'seen and estimated' };
 export const STATUS_WORD = { parked: 'parked', moving: 'on the move', unknown: 'not known', silent: 'no reading',
   no_tracker: 'no tracker' };
 
@@ -92,9 +93,9 @@ export function nightLine(r, { car = false, running = false } = {}) {
   if (r.status === 'parked') {
     const span = spanWords(r);
     const b = basisNote(r);
-    const tag = r.basis === 'inferred' ? ' (inferred)' : r.basis === 'fixes and inferred' ? ' (partly inferred)' : '';
+    const tag = r.basis === 'inferred' ? ' (estimated)' : r.basis === 'fixes and inferred' ? ' (partly estimated)' : '';
     return { off: false,
-      text: `Parked overnight${tag} ${r.area ? `at ${r.area}` : `on ${UNNAMED}`}${span ? ` (${span})` : ''}${carWord}`
+      text: `Parked overnight${tag} ${r.area ? `at ${r.area}` : 'in an unnamed area'}${span ? ` (${span})` : ''}${carWord}`
         + (b ? ` — ${b}` : '') + (r.area ? '' : ` — ${r.reason}`) + (running ? ' — so far: the night is still running' : '') };
   }
   return { off: true, text: `Overnight${carWord}: ${STATUS_WORD[r.status] || r.status} — ${r.reason}`
@@ -116,6 +117,7 @@ export async function fleetOvernight(host) {
       <input type="date" id="ovnNight" class="btn" value="${esc(night)}" max="${esc(max)}">
       ${next <= max ? `<button type="button" class="btn" data-go="${esc(next)}">${esc(wdm(next))} →</button>` : ''}
       <span class="cap ovn-when">${esc(`${wdm(night)} into ${wdm(next)}: where each car stood 00:00–05:00`)}</span>`;
+    dayFields(nav);
     nav.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { night = b.dataset.go; draw(); }; });
     nav.querySelector('#ovnNight').onchange = (e) => {
       const v = String(e.target.value || '');
@@ -155,13 +157,13 @@ function drawNight(out, body) {
   areas.innerHTML = parked.length
     ? `<b>Where the fleet slept:</b> ${shown.map((a) => `<span class="num">${a.n}</span> ${esc(a.area)}`).join(', ')}`
       + (rest ? `, <span class="num">${rest}</span> in ${named.length - 8} more ${named.length - 8 === 1 ? 'area' : 'areas'}` : '')
-      + (unnamed ? `${shown.length ? ', and ' : ''}<span class="num">${unnamed.n}</span> on ${UNNAMED} <span class="ent-off">(${esc('ground the fleet has never driven near has no name')})</span>` : '')
+      + (unnamed ? `${shown.length ? ', and ' : ''}<span class="num">${unnamed.n}</span> in an unnamed area <span class="ent-off">(${esc('no trip of the fleet has ever named the place')})</span>` : '')
     : '<b>Where the fleet slept:</b> <span class="ent-off">no car stood in one place for most of this night’s window</span>';
   out.append(areas);
   const c = n.counts || {};
   const chips = [
     ['parked', 'Parked, seen', c.parked, 'the tracker watched it stand there for most of its window minutes'],
-    ['inferred', 'Parked, inferred', c.inferred, body.rules?.inferred || 'parked with the tracker quiet'],
+    ['inferred', 'Parked, estimated from the readings before and after', c.inferred, body.rules?.inferred || 'parked with the tracker quiet'],
     ['unknown', 'Not known', c.unknown, body.rules?.unknown || ''],
     ['noread', 'No reading', (c.silent || 0) + (c.no_tracker || 0), body.rules?.silent || ''],
     ['moving', 'On the move', c.moving, body.rules?.moving || ''],
@@ -188,8 +190,7 @@ function drawNight(out, body) {
       + `title="${esc(`${r.plate}: where it was on ${wdm(shiftDay(r.night, 1))}, minute by minute`)}">${esc(r.plate)}</a>` },
     { label: 'Where it spent the night', key: 'where_sort', render: (r) => {
       if (r.status === 'parked' && r.area) return esc(r.area);
-      if (r.status === 'parked') return `<span class="ent-off ovn-why">${UNNAMED} — ${esc(r.reason || '')}</span>`;
-      return `<span class="ent-off ovn-why"><b>${esc(STATUS_WORD[r.status] || r.status)}</b> — ${esc(r.reason || '')}</span>`;
+      return `<span class="ovn-st">${pill(r.status === 'parked' ? UNNAMED : STATUS_WORD[r.status] || r.status, r.status === 'silent' ? 'warn' : 'dim', r.reason || '')}</span>`;
     } },
     { label: 'From – to', key: 'when_sort', render: (r) => (r.status === 'parked'
       ? `<span class="num">${esc(spanWords(r, { days: true }))}</span>` : '<span class="ent-off">—</span>') },
@@ -198,6 +199,29 @@ function drawNight(out, body) {
     { label: 'Tracker', key: 'tracker_word' },
   ], { sortable: true, sortId: 'ovn', defaultSort: { key: 'where_sort', dir: 'asc' }, cards: true, cardLead: 'plate' });
   foldRows(out, tbl, { shown: 12, total: rows.length, noun: 'car', key: 'vehicles-ovn' });
+  /* ONE LINE SAYS WHAT EACH WORD MEANS, and the row carries the word alone
+     (the audit of 2026-12-19: the same long sentence stood in every row).
+     What is known of each car is kept, car by car, one click away. */
+  const off = rows.filter((r) => r.status !== 'parked' || !r.area);
+  const has = (st) => off.some((r) => r.status === st);
+  const legend = [
+    has('silent') && 'No reading: no position for over 24 hours, and a parked car and a dead tracker look the same.',
+    has('unknown') && 'Not known: the tracker was silent for most of the night, or the car moved while it was.',
+    has('moving') && 'On the move: it drove, or stood in more than one place, for most of the night.',
+    has('no_tracker') && 'No tracker: none has ever reported this car.',
+    has('parked') && 'Unnamed area: parked where the fleet has never driven near, so the place has no name.',
+  ].filter(Boolean);
+  if (legend.length) out.append(keep(el('p', 'cap ovn-legend', esc(legend.join(' ')))));
+  if (off.length) {
+    const d = el('details', 'fold ovn-each');
+    d.innerHTML = `<summary>What is known of the ${off.length === 1 ? 'one car' : `${off.length} cars`} with no named place</summary>`;
+    d.append(tableFrom(off, [
+      { label: 'Car', key: 'plate', render: (r) => esc(r.plate) },
+      { label: 'State', key: 'status', render: (r) => esc(r.status === 'parked' ? UNNAMED : STATUS_WORD[r.status] || r.status) },
+      { label: 'Why', key: 'reason', render: (r) => `<span class="ovn-why">${esc(r.reason || '')}</span>` },
+    ]));
+    out.append(d);
+  }
   out.append(el('p', 'cap ovn-pop', esc(`${body.population} The night of ${wdm(n.night)} is 00:00–05:00 on ${wdm(n.window.on)}; `
     + 'the place is the stay that held the car longest in that window, from its tracker alone — no booking is read. '
     + `${body.area_why || ''}`)));
@@ -240,14 +264,25 @@ async function readCarNights(plates, nights) {
    person drove LAST that day, `plates` how many cars they drove. Each row
    already holds its `.sh-n` line (driver.js draws it, so every row is the
    same height from the first paint); this fills it in. */
+/* A word a row, the sentence on hover (the UI audit, driver-activity 4: the
+   same forty words under every row of the ribbon). "estimated" stays in the
+   visible word: that is the one part of it a reader must never miss. */
+const NIGHT_SHORT = { moving: 'Moving', unknown: 'Not known', silent: 'No tracker reading', no_tracker: 'No tracker' };
+export function nightShort(r, { car = false } = {}) {
+  const c = car ? `${r.plate}: ` : '';
+  if (r.status === 'parked') {
+    return `${c}Parked, ${r.area || UNNAMED.toLowerCase()}${r.basis === 'inferred' ? ' (estimated)' : r.basis === 'fixes and inferred' ? ' (partly estimated)' : ''}`;
+  }
+  return c + (NIGHT_SHORT[r.status] || 'Not known');
+}
 export async function activityNights(barsHost, days) {
   const last = lastNight();
   const lineOf = (day) => barsHost.querySelector(`.shift[data-day="${day}"] .sh-n`);
-  const set = (day, text, off = true) => {
+  const set = (day, text, full, off = true) => {
     const ln = lineOf(day);
     if (!ln) return;
     ln.textContent = text;
-    ln.title = text;
+    ln.title = full;
     ln.classList.toggle('ent-off', off);
     ln.classList.remove('dim');
     ln.dataset.state = 'done';
@@ -255,16 +290,20 @@ export async function activityNights(barsHost, days) {
   const ask = days.filter((d) => d.plate && d.day <= last);
   const { map, refused, failed } = await readCarNights(ask.map((d) => d.plate), ask.map((d) => d.day));
   for (const d of days) {
-    if (!d.plate) { set(d.day, 'Overnight: no booking that day names a car, so there is no car to follow overnight.'); continue; }
-    if (d.day > last) { set(d.day, 'Overnight: the night after this day has not begun yet.'); continue; }
+    if (!d.plate) { set(d.day, 'No car', 'No booking that day names a car, so there is no car to follow overnight.'); continue; }
+    if (d.day > last) { set(d.day, 'Not begun', 'The night after this day has not begun yet.'); continue; }
     const hit = map.get(`${normPlate(d.plate)}|${d.day}`);
     if (!hit) {
-      set(d.day, refused ? `Overnight: ${refused}` : `Overnight: could not be read${failed ? ` — ${failed}` : ''}.`);
+      set(d.day, refused ? 'Not shown' : 'Not read', refused || `The night could not be read${failed ? `: ${failed}` : ''}.`);
       continue;
     }
     const w = nightLine(hit.r, { car: d.plates > 1, running: hit.running });
-    set(d.day, w.text, w.off);
+    set(d.day, nightShort(hit.r, { car: d.plates > 1 }) + (hit.running ? ', so far' : ''), w.text, w.off);
   }
+  /* The words above are short and their reason is on hover; a phone has no
+     hover, so a night nobody may see or could not be read says why once. */
+  const why = refused ? `Overnight: ${refused}` : failed ? `Overnight: some nights could not be read (${failed}). That does not mean the car was not parked.` : null;
+  if (why && !barsHost.querySelector('.ovn-why')) barsHost.append(el('p', 'cap ovn-why', esc(why)));
 }
 
 /* ── 3. the driver's day ─────────────────────────────────────────────────

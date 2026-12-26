@@ -14,8 +14,12 @@
         same target, to the fils — and a day off still asks its share;
      2. the hotel switch: hotel-only hidden by default, mostly-hotel on
         request, everyone on request, each counted as hidden;
-     3. the trend: a person is improving or slipping only against everyone
-        else's move, and a short week says why instead of guessing;
+     3. the trend: a person's OWN share of target, whole weeks Monday to
+        Sunday; the on-target drivers' move beside it, never in the arrow; a
+        week with an unsettled day is provisional and judges nobody; a short
+        week says why instead of guessing (changed 2026-12-25: until then the
+        verdict was the move against everyone else's, and a driver down 1.6
+        points read "improving +34.2");
      4. watch lists: before against after, against everyone else; a member
         re-keyed by a merge is found by their accounts; one gone is named;
      5. against a real schema: the routes answer, agree with
@@ -48,12 +52,14 @@
        asks its share";
      · drop the hotel-only rule (populationOf) -> 60 passed, 5 FAILED,
        among them "by default the hotel-only driver is left out";
-     · judge the trend on the person's own move, not against everyone
-       else's (verdictOf) -> 64 passed, 1 FAILED: "a person down 12 points
-       while everyone else fell 12 is steady, not slipping";
-     · end the weeks on the period's last day, settled or not (lowperfOf)
-       -> 64 passed, 1 FAILED: "the weeks end on the last day that can be
-       judged, the 20th";
+     · (2026-12-25) judge the trend against everyone else's move again
+       (verdictOf) -> "a person down 12 points is down, whatever the others
+       did" fails; leave the unsettled week in (verdictOf's provisional line)
+       -> "a week with an unsettled day is provisional" fails; end the weeks
+       on the period's last day instead of a Sunday (weeksOf) -> three fail;
+       read who a person is from the period only (loadDriverDays) -> "somebody
+       whose last trip was in the week before the period keeps their name"
+       fails;
      · find a saved member by person key only (watchOf) -> the run dies
        after FAILING "a member re-keyed by a merge since the save is found
        by an account they held";
@@ -181,7 +187,7 @@ const pending = LP.lowperfOf({ ...bundle, to: '2026-10-21', months: [{ month: '2
   { month: '2026-10', rows: [save], facts: { ...facts, days: new Map([...facts.days].map(([d, f]) => [d, d === '2026-10-21' ? { ...f, priced: 80 } : f])) }, mw: null }], hotel: 'show' });
 check('a day still being priced is left out and named with its own reason', pending.counted_days === 20 && pending.left_out[0]?.day === '2026-10-21'
   && /80\.0% of Wed 21 Oct’s bookings carry a fare/.test(pending.left_out[0].why), j(pending.left_out));
-check('…and the weeks end on the last day that can be judged, the 20th', pending.weeks[2].to === '2026-10-20' && pending.weeks[2].counted_days === 7, j(pending.weeks));
+check('…and a day after the last whole week leaves the weeks as they were', pending.weeks[2].to === '2026-10-18' && pending.weeks.every((w) => w.provisional === null), j(pending.weeks));
 const noTarget = LP.lowperfOf({ ...bundle, months: [{ month: '2026-09', rows: [], facts, mw: null }, { month: '2026-10', rows: [], facts, mw: null }] });
 check('no target: nobody is called below it — the reason instead', noTarget.rows.length === 0 && noTarget.counted_days === 0
   && /No target was set for October 2026/.test(noTarget.left_out[0]?.why || '') && /can be judged/.test(noTarget.why || ''), j([noTarget.why, noTarget.left_out[0]]));
@@ -203,17 +209,26 @@ const egari = LP.lowperfOf({ ...bundle, hotel: 'show', fleet: 'egari' });
 check('one fleet: its drivers only, the rest counted as another fleet’s', egari.rows.every((r) => r.fleet === 'egari') && egari.totals.hidden_other_fleet > 0, j(egari.totals));
 
 /* ── 3. the trend ──────────────────────────────────────────────────────── */
-console.log('\n3. better or worse, against everyone else');
-check('three weeks ending on the last counted day: 1–7, 8–14, 15–21 Oct', j(v.weeks.map((w) => [w.from, w.to])) === j([['2026-10-01', '2026-10-07'], ['2026-10-08', '2026-10-14'], ['2026-10-15', '2026-10-21']]), j(v.weeks));
-check('x went from 40% to 80% while everyone else stayed at 150%: improving, +40 points', by.x.trend.verdict === 'improving'
-  && by.x.weeks[1].pct === 40 && by.x.weeks[2].pct === 80 && by.x.trend.change === 40 && by.x.trend.rest_change === 0, j(by.x.trend));
-check('y went from 80% to 40%: slipping', by.y.trend.verdict === 'slipping' && by.y.trend.change === -40, j(by.y.trend));
-check('z held at 60%: steady', by.z.trend.verdict === 'steady' && by.z.trend.change === 0, j(by.z.trend));
-check('o, active no day of the last two weeks: too few days to say — and says why', by.o.trend.verdict === null && /a span needs 3 to say/.test(by.o.trend.why), j(by.o.trend));
+console.log('\n3. better or worse, on their own share, whole weeks');
+check('three whole weeks, Monday to Sunday, the last ended by the 21st (a Wednesday)', j(v.weeks.map((w) => [w.from, w.to, w.label])) === j([
+  ['2026-09-28', '2026-10-04', '28 Sep – 4 Oct'], ['2026-10-05', '2026-10-11', '5–11 Oct'], ['2026-10-12', '2026-10-18', '12–18 Oct']]), j(v.weeks));
+check('…and a period that ends on a Sunday ends its weeks there', LP.weeksOf('2026-10-18')[2].to === '2026-10-18' && LP.weeksOf('2026-10-19')[2].to === '2026-10-18');
+check('x: 560 of 1,366.67 (41%), then 880 of 1,400 (62.9%): up 21.9 points of their own target', by.x.trend.verdict === 'improving'
+  && by.x.weeks[1].pct === 41 && by.x.weeks[2].pct === 62.9 && by.x.trend.change === 21.9 && by.x.trend.rest_change === -3.7, j([by.x.weeks, by.x.trend]));
+check('y: down 24.9', by.y.trend.verdict === 'slipping' && by.y.trend.change === -24.9, j(by.y.trend));
+check('z: down 1.5, which is steady — though the on-target drivers fell further', by.z.trend.verdict === 'steady' && by.z.trend.change === -1.5, j(by.z.trend));
+check('o, available no day of the last two weeks: too few days to judge — and says why', by.o.trend.verdict === null && /^Too few days to judge: 0 available in 12–18 Oct, 3 needed\.$/.test(by.o.trend.why), j(by.o.trend));
 const quiet = LP.verdictOf({ pct: 50, days_active: 7, label: 'A' }, { pct: 38, days_active: 7, label: 'B' }, 100, 88);
-check('a person down 12 points while everyone else fell 12 is steady, not slipping — a quiet week moves everyone',
-  quiet.verdict === 'steady' && quiet.change === -12 && quiet.relative === 0, j(quiet));
-check('…and the same fall while everyone else held is slipping', LP.verdictOf({ pct: 50, days_active: 7, label: 'A' }, { pct: 38, days_active: 7, label: 'B' }, 100, 100).verdict === 'slipping');
+check('a person down 12 points is down, whatever the others did — their move is beside it', quiet.verdict === 'slipping' && quiet.change === -12
+  && quiet.rest_change === -12 && quiet.relative === 0, j(quiet));
+const own = LP.verdictOf({ pct: 5.1, days_active: 7, label: 'A' }, { pct: 3.5, days_active: 7, label: 'B' }, 138.2, 102.4);
+check('…and the one the audit found: down 1.6 while the others fell 35.8 is never called up', own.verdict === 'steady' && own.change === -1.6 && own.relative === 34.2, j(own));
+check('a week nobody else has a counted day in still judges the person on their own share', LP.verdictOf({ pct: 50, days_active: 7, label: 'A' }, { pct: 70, days_active: 7, label: 'B' }, null, 90).verdict === 'improving');
+const open18 = LP.lowperfOf({ ...bundle, months: [{ month: '2026-09', rows: [], facts, mw: null },
+  { month: '2026-10', rows: [save], facts: { ...facts, days: new Map([...facts.days].map(([d, f]) => [d, d === '2026-10-18' ? { ...f, priced: 80 } : f])) }, mw: null }], hotel: 'show' });
+check('a week with an unsettled day is provisional: named with the day and the reason, and nobody is called up or down on it',
+  /Sun 18 Oct/.test(open18.weeks[2].provisional || '') && open18.weeks[1].provisional === null
+  && open18.rows.every((r) => r.trend.verdict === null) && /^12–18 Oct is provisional: /.test(open18.rows[0].trend.why), j([open18.weeks, open18.rows[0].trend]));
 check('the counts of each', j(v.totals.trend) === j({ improving: 1, steady: 1, slipping: 1, unknown: 1 }), j(v.totals.trend));
 
 /* ── 4. watch lists ────────────────────────────────────────────────────── */
@@ -277,6 +292,16 @@ const ASOF = '2026-10-07';
 const got = await api.get(`/api/lowperf?from=2026-10-01&to=2026-10-06&hotel=show&asof=${ASOF}`);
 const month = await api.get(`/api/target/month?month=2026-10&asof=${ASOF}`);
 const L = got.body;
+{
+  /* Test Driver 3's one trip is on 25 September. Asked from 28 September with
+     nothing earlier read, the person is active and has no booking in the
+     days: production printed two such people as "(unnamed)". */
+  const { loadDriverDays } = await import('../api/target_month.js');
+  const who = (await loadDriverDays(q, '2026-09-28', '2026-10-06')).who;
+  const three = [...who.values()].find((w) => w.driver_ext_id === 'u-3');
+  check('somebody whose last trip was in the week before the period keeps their name, fleet and platform', three?.name === 'Test Driver 3' && three.fleet === 'ecosine' && j(three.platforms) === j(['uber']), j([...who.values()]));
+  check('…and the period’s own bookings still decide the platforms of everybody who has any', j([...who.values()].find((w) => w.name === 'Test Driver 2')?.platforms) === j(['uber']));
+}
 check('GET /api/lowperf answers the period', got.status === 200 && L.from === '2026-10-01' && L.to === '2026-10-06' && L.counted_days > 0, `${got.status} ${j(L).slice(0, 300)}`);
 const mb = (month.body.drivers?.rows || []).filter((r) => r.money_on === false);
 check('…the same people below target as /api/target/month for the same days, with the same figures',
@@ -413,23 +438,63 @@ check('the address carries the period, the hotel switch and the fleet, and reads
   j([rt, pg.pageHref(rt)]));
 check('…and the request it makes is the one the server reads', pg.listUrl(rt) === '/api/lowperf?from=2026-10-01&to=2026-10-21&hotel=mostly&fleet=egari', pg.listUrl(rt));
 const hh = pg.headHtml(v);
-check('the head: four cells — below target with its bands, short by, everyone else, the trend',
-  (hh.match(/class="tg-cell[ "]/g) || []).length === 4 && /4 of 6/.test(hh) && /1 under half · 3 half to 80% · 0 at 80% or more/.test(hh)
-  && /1 ▲ · 1 ▼/.test(hh), hh.slice(0, 900));
+check('the head: four cells — below target, under half with the other bands, the on-target drivers, their own change last week',
+  (hh.match(/class="tg-cell[ "]/g) || []).length === 4 && /4 of 6/.test(hh) && /Under half of target<\/span><b class="tg-v">1</.test(hh) && /3 half to 80% · 0 at 80% or more/.test(hh)
+  && /1 ▲ up · 1 ▼ down/.test(hh) && /On-target drivers/.test(hh), hh.slice(0, 900));
+check('…and a provisional week is said there, never read as a move', /Not compared/.test(pg.headHtml(open18)) && /Sun 18 Oct/.test(pg.headHtml(open18)) && !/▲|▼/.test(pg.headHtml(open18)));
 check('cells shade against that day’s own target: at it, half to it, under half, off, not asked',
   pg.cellClass({ fares: 200, trips: 3, share: 200 }) === 'lp-c-over' && pg.cellClass({ fares: 100, trips: 2, share: 200 }) === 'lp-c-mid'
   && pg.cellClass({ fares: 99, trips: 1, share: 200 }) === 'lp-c-low' && pg.cellClass({ fares: 0, trips: 0, share: 200 }) === 'lp-c-off'
   && pg.cellClass({ fares: 0, trips: 0, share: null }) === 'lp-c-blank');
 const gh = pg.gridHtml(v);
 check('the grid: o’s five days off print “off”, and the key says what each shade means',
-  (gh.match(/class="lp-c-off[^"]*"[^>]*>(?:<a [^>]*>)?off</g) || []).length >= 5 && /active and did not drive/.test(gh) && /at or above that day’s target/.test(gh), gh.slice(0, 600));
+  (gh.match(/class="lp-c-off[^"]*"[^>]*>(?:<a [^>]*>)?off</g) || []).length >= 5 && /available, not worked/.test(gh) && /at or above that day’s target/.test(gh), gh.slice(0, 600));
 const lh = pg.listHtml(v);
+const colsOf = (h) => [...h.matchAll(/<th scope="col"[^>]*>([^<]*)/g)].map((m) => m[1]);
+const cellsOf = (h, name) => { const t = h.slice(h.indexOf(`>${name}</a>`)); return [...t.slice(0, t.indexOf('</tr>')).matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()); };
+check('the list: one number a cell under its own head, ten columns first and the rest behind “More columns”', j(colsOf(lh)) === j(['#', 'Driver', '% of Gross Revenue target', 'Gross Revenue achieved (AED)',
+  'Gross Revenue target (AED)', 'Shortfall (AED)', 'Days available', 'Days worked', '28 Sep – 4 Oct, %', '5–11 Oct, %', '12–18 Oct, %', 'Own change last week'])
+  && colsOf(pg.listHtml(v, { more: true })).length === 20 && /Cash share of bookings, %/.test(pg.listHtml(v, { more: true })) && !/Cash share/.test(lh), j(colsOf(lh)));
+check('…o: days available 5, days worked 0 — never “active 5, drove 0”', j(cellsOf(lh, 'Driver O').slice(0, 6)) === j(['0%', '0.00', '833.33', '833.33', '5', '0']), j(cellsOf(lh, 'Driver O')));
+check('…x: their own change first, the on-target drivers’ after it, the arrow on their own', cellsOf(lh, 'Driver X').at(-1) === '▲ +21.9 pts on-target −3.7 pts'
+  && cellsOf(lh, 'Driver Z').at(-1) === '−1.5 pts steady · on-target −3.7 pts', j([cellsOf(lh, 'Driver X').at(-1), cellsOf(lh, 'Driver Z').at(-1)]));
+{
+  const foot = [...lh.slice(lh.indexOf('<tfoot>')).matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1].replace(/<[^>]*>/g, ''));
+  const f2 = (x) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  check('…a totals row: the server’s own sums, and the days added up', /All 4 below target/.test(lh) && foot[2] === f2(v.totals.below_gross) && foot[3] === f2(v.totals.below_target)
+    && foot[4] === f2(v.totals.below_short) && foot[5] === String(v.rows.reduce((a, x) => a + x.days_active, 0)), j(foot));
+  const st = pg.sumsOf(v);
+  check('…and the statement above it says the same three figures', st.target === v.totals.below_target && st.achieved === v.totals.below_gross && Math.abs(st.short - v.totals.below_short) < 0.011, j(st));
+}
+{
+  const nn = { ...by.x, name: 'Name not on roster', driver_ext_id: 'h-77' };
+  check('a driver no roster names is “Name not on roster” with the platform account', /Name not on roster/.test(pg.listHtml({ ...v, rows: [nn] })) && /account h-77/.test(pg.listHtml({ ...v, rows: [nn] })));
+  const lost = LP.lowperfOf({ ...bundle, dd: { ...dd, who: new Map([...dd.who].filter(([k]) => k !== 'x')) }, hotel: 'show' });
+  check('…which is what the server sends, never “(unnamed)”', lost.rows.some((x) => x.pk === 'x' && x.name === 'Name not on roster') && !/\(unnamed\)/.test(j(lost)));
+}
+const wk = pg.weeksHtml(v);
+check('week by week: each week says whether every platform delivered and priced it, with the two figures behind the share', /Every platform delivered and priced/.test(wk)
+  && (wk.match(/Yes, all 7 days/g) || []).length === 2 && /4 days of 7 counted/.test(wk) && /AED 4,200\.00 of AED 2,800\.00/.test(wk) && /−3\.7 pts/.test(wk), wk.slice(0, 1200));
+check('…and a provisional one says why, and gives no change', /Provisional\. .*Sun 18 Oct/.test(pg.weeksHtml(open18)) && !/pts/.test(pg.weeksHtml(open18)));
+{
+  /* Seen on a made-up fleet, 2026-12-25: seven late days put seven copies of
+     one long sentence in one cell, and a group of nobody read "AED 0.00 of
+     AED 0.00". Proved by taking open_days out of api/lowperf.js. */
+  const many = structuredClone(open18);
+  many.weeks[2] = { ...many.weeks[2], open_days: ['Sat 17 Oct', 'Sun 18 Oct'], provisional: 'Only 90% of Sat 17 Oct is priced. Only 80% of Sun 18 Oct is priced.' };
+  many.yardstick.below = { ...many.yardstick.below, people: 0, weeks: many.yardstick.below.weeks.map((w) => ({ ...w, pct: null, gross: 0, target: 0 })) };
+  const h = pg.weeksHtml(many);
+  check('…several late days are named in one line, each reason on hover', />Provisional\. 2 days are not fully priced or not over: Sat 17 Oct, Sun 18 Oct</.test(h) && /title="Only 90%/.test(h), h.slice(-600));
+  check('…the answer names them', j(open18.weeks[2].open_days) === j(['Sun 18 Oct']) && open18.weeks[1].open_days.length === 0, j(open18.weeks));
+  check('…and a group of nobody has no amounts, never AED 0.00 of AED 0.00', !/AED 0\.00 of AED 0\.00/.test(h));
+}
+
 check('the list: grouped by how far below, in the server’s order', /Under half of target/.test(lh) && /Half to 80% of target/.test(lh)
   && lh.indexOf('Driver O') < lh.indexOf('Driver X') && lh.indexOf('Driver X') < lh.indexOf('Driver Y'), lh.slice(0, 400));
-check('the written line says what the columns do not: the days off, and the move against everyone else',
-  /5 days off while active — each still asks its share/.test(pg.readingOf(by.o))
-  && /^Drove every day they were active; better than everyone else last week: up 40 points while everyone else held\.$/.test(pg.readingOf(by.x))
-  && /worse than everyone else last week: down 40 points while everyone else held/.test(pg.readingOf(by.y)), j([pg.readingOf(by.o), pg.readingOf(by.x), pg.readingOf(by.y)]));
+check('the written line, short: the days not worked and their own move last week',
+  pg.readingOf(by.o) === '5 available days not worked; too few days to judge last week.'
+  && pg.readingOf(by.x) === 'Worked every available day; last week up 21.9 points (on-target drivers down 3.7).'
+  && /last week down 24\.9 points/.test(pg.readingOf(by.y)), j([pg.readingOf(by.o), pg.readingOf(by.x), pg.readingOf(by.y)]));
 const lhId = pg.listHtml({ ...shId, _withheld: { ID: '' } });
 check('a role without names reads “(withheld)” and the reason — never a blank row', /\(withheld\)/.test(lhId) && !/Driver [OXYZ]/.test(lhId)
   && /Not shown to your role/.test(lhId), lhId.slice(0, 500));
@@ -437,7 +502,7 @@ check('nobody below target is said in words, not an empty table', /reached their
 const wh = pg.watchHeadHtml(w);
 check('a watch list’s head: the list and everyone else, before and after', /42\.5%|on the list/i.test(wh) && /Everyone else/.test(wh)
   && /137\.7% → 150%/.test(wh), wh.slice(0, 700));
-check('its members table names the move against everyone else', /improving/.test(pg.membersHtml(w)) && /against \+12\.3/.test(pg.membersHtml(w)), pg.membersHtml(w).slice(0, 600));
+check('its members table gives each one’s own change, and everyone else’s after it', /▲ \+37\.5 pts/.test(pg.membersHtml(w)) && /everyone else \+12\.3 pts/.test(pg.membersHtml(w)), pg.membersHtml(w).slice(0, 600));
 check('the save day is marked in the grid', /lp-saved/.test(pg.gridHtml(w, { saved: '2026-10-15' })));
 const css = readFileSync('api/public/app.css', 'utf8');
 check('printing is a landscape A4 of this page’s own — a rule it adds while open, never one every page prints under',
@@ -515,28 +580,28 @@ check('a rate needs three days driven: two days say nothing about an hour, a tri
   job_days: 2, job_min: 200, gross_timed: 100, trips: 4, bookings: 4, declined: 0, abandoned: 0, firsts: [500], lasts: [700] }).job_h_day === null);
 const ref = pg.gridHtml(G);
 check('the grid ends each row in both averages, and carries the day’s asked, their average and everyone else’s under the head',
-  /Average a day active/.test(ref) && /Average a day driven/.test(ref) && /Their average, AED/.test(ref) && /Everyone else, AED/.test(ref)
-  && /Asked of each, AED/.test(ref) && />106\.67<small class="tg-under">56%<\/small>/.test(ref), ref.slice(ref.indexOf('Driver X'), ref.indexOf('Driver X') + 2600).slice(-500));
+  /Average per day available/.test(ref) && /Average per day worked/.test(ref) && /Below target, average, AED/.test(ref) && /On-target drivers, average, AED/.test(ref)
+  && /Target per driver, AED/.test(ref) && />106\.67<small>56%<\/small>/.test(ref), ref.slice(ref.indexOf('Driver X'), ref.indexOf('Driver X') + 2600).slice(-500));
 const refStart = pg.gridHtml(G, { metric: 'start' });
 check('the cell switch: the first request in the cells and the rows under the head, never fares against a start time', />10:00</.test(refStart)
-  && /Everyone else, start<\/th><td[^>]*>07:00</.test(refStart) && !/Asked of each/.test(refStart) && !/Everyone else, AED/.test(refStart), refStart.slice(0, 400));
+  && /On-target drivers, average, start<\/th><td[^>]*>07:00</.test(refStart) && !/Target per driver/.test(refStart) && !/average, AED/.test(refStart), refStart.slice(0, 400));
 check('a figure opens that driver’s day', /href="#driver\/u-x\/day\?[^"]*on=2026-10-01"/.test(ref));
 const why = pg.causesHtml(G);
-check('“why below target”: each cause, how many drivers carry it, the rule and everyone else’s middle value', /Short days<\/th><td>1</.test(why)
-  && /Few trips<\/th><td>3</.test(why) && /07:00/.test(why) && /8 h on jobs a day driven/.test(why), why.slice(0, 800));
+check('“why below target”: each cause, how many drivers carry it, the rule and the median of the on-target drivers', /Median of on-target drivers/.test(why) && /Low revenue per hour on trip/.test(why) && /Driver cancellations after accepting/.test(why) && /Short days<\/th><td>1</.test(why)
+  && /Few trips<\/th><td>3</.test(why) && /07:00/.test(why) && /8 h on trip per day worked/.test(why), why.slice(0, 800));
 const dx = pg.detailHtml(gb.x, G);
 check('a driver opened: the causes in words, their figures, a line a day, the weekdays and the hours against the fleet',
-  /first request typically 10:00; everyone else 07:00/.test(dx) && /3 h on jobs a day driven; everyone else 8 h/.test(dx)
-  && /10:00 – 14:00/.test(dx) && /Their completed trips/.test(dx) && /Fleet bookings/.test(dx) && /AED 106\.67 \(55\.5%\)/.test(dx), dx.slice(0, 900));
+  /first request typically 10:00; on-target median 07:00/.test(dx) && /3 h on trip per day worked; on-target median 8 h/.test(dx)
+  && /10:00 – 14:00/.test(dx) && /Their completed trips/.test(dx) && /Fleet bookings/.test(dx) && /AED 106\.67 \(55\.5% of target\)/.test(dx), dx.slice(0, 900));
 check('the list carries each person’s causes beside their name and a way to open their days', /lp-chip[^>]*>Short days</.test(pg.listHtml(G))
   && /data-open="x"/.test(pg.listHtml(G)));
 check('the patterns: the list and everyone else by weekday, and the three hour rows', /Below target/.test(pg.patternsHtml(G)) && /Fleet bookings/.test(pg.patternsHtml(G)));
 const wbG = readWorkbook(lowperfWorkbookOf(G).wb.toBuffer());
 check('the workbook: both averages on each grid row, the causes and their middle values, a day a row', /Driver X\|Ecosine\|80\|[^]*\|160\|106\.67\|106\.67\|/.test(flat(wbG, 'Day by day (AED)'))
-  && /Everyone else’s middle value\|null\|null\|0\|8\|37\.5\|07:00\|10\|0\|/.test(flat(wbG, 'Why below target'))
+  && /Median of on-target drivers\|null\|null\|0\|8\|37\.5\|07:00\|10\|0\|/.test(flat(wbG, 'Why below target'))
   && /Driver X\|Ecosine\|55\.5\|0\|3\|35\.56\|10:00\|5\|0\|short days, late starts, few trips/.test(flat(wbG, 'Why below target'))
   && /Driver X\|Ecosine\|[^|]+\|yes\|166\.67\|80\|48\|5\|5\|10:00\|14:00\|3\|null\|12\.5\|26\.67\|16\|0\|0\|uber\|C9/.test(flat(wbG, 'Day detail')),
-  ['Day by day (AED)', 'Why below target', 'Day detail'].map((n) => { const t = flat(wbG, n); const i = t.search(/Driver X|Everyone else’s middle/); return t.slice(i, i + 160); }).join(' // '));
+  ['Day by day (AED)', 'Why below target', 'Day detail'].map((n) => { const t = flat(wbG, n); const i = t.search(/Driver X|Median of on-target/); return t.slice(i, i + 160); }).join(' // '));
 const shG = shapeBody(structuredClone(G), entry('GET', '/api/lowperf'), { ...FULL, COND: '', BK: '' }).body;
 check('a role without bookings or conduct: the day’s times, hours, abandons and the causes they make withheld; the money stays',
   shG.rows.every((x) => x.days.every((c) => c.first === null && c.job_min === null && c.abandoned === null) && x.job_h_day === null && x.abandoned === null

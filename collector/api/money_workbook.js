@@ -249,9 +249,8 @@ export async function cashToCollect({ q, from, to }) {
         ORDER BY tc.requested_at, tc.external_id`, P),
     q(`SELECT e.id::text AS id, e.person_id::text AS person, e.person_name, e.type_code, e.book,
               e.amount, to_char(e.effective_on, 'YYYY-MM-DD') AS day
-         FROM driver_ledger e
-        WHERE e.entry_source <> 'verification'
-          AND e.effective_on BETWEEN $1::date AND $2::date
+         FROM driver_ledger_standing e
+        WHERE e.effective_on BETWEEN $1::date AND $2::date
           AND ((e.book = 'cash' AND e.type_code <> 'cash_opening') OR e.type_code = 'cash_advance')
         ORDER BY e.effective_on, e.id`, [from, to]),
     q(`SELECT platform, external_id, driver_id::text AS person FROM driver_platform_id
@@ -331,11 +330,10 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     person?.account ? [] : q(`SELECT e.id::text AS id, e.person_id::text AS person, e.person_name, e.type_code, e.book,
               e.amount, to_char(e.effective_on, 'YYYY-MM-DD') AS day, e.entered_by, e.note,
               (e.receipt_sha IS NOT NULL) AS has_receipt, coalesce(ty.label, e.type_code) AS label
-         FROM driver_ledger e
+         FROM driver_ledger_standing e
          JOIN driver d ON d.id = e.person_id
          LEFT JOIN ledger_type ty ON ty.code = e.type_code
-        WHERE e.entry_source <> 'verification'
-          AND e.effective_on BETWEEN $1::date AND $2::date
+        WHERE e.effective_on BETWEEN $1::date AND $2::date
           AND ((e.book = 'cash' AND e.type_code <> 'cash_opening') OR e.type_code = 'cash_advance')
           AND ($3::text IS NULL OR d.fleet_id = $3)
           AND ($4::bigint IS NULL OR e.person_id = $4)
@@ -516,7 +514,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   if (!person) {
     rm.blank();
     rm.text('Bank payouts', 'bold');
-    rm.text('Listed by the day the money ARRIVED in the bank. An Uber wire pays for the Monday-to-Sunday week before it, shown beside it; '
+    rm.text('Listed by the day the platform says it PAID; no bank statement is read here. An Uber wire pays for the Monday-to-Sunday week before it, shown beside it; '
       + 'Bolt does not say which days a payout covers. So the payouts in a range are not the money earned in it — '
       + 'the last week of a range is paid after it ends.');
     for (const prov of PAYOUT_PROVIDERS.filter((x) => !platform || x.platform === platform)) {

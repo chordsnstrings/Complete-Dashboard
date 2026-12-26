@@ -160,14 +160,19 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
   const daySrc = readFileSync(new URL('../api/public/day.js', import.meta.url), 'utf8');
   const revSrc = readFileSync(new URL('../api/public/revenue.js', import.meta.url), 'utf8');
   check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
-  check('the phone overview\u2019s Net earnings parts name accounted_derived (the desktop has since CAL-R4)',
-    /n\(k\.accounted_derived\)\s*\?/.test(readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8')));
-  check('the revenue page’s Accounted-for parts name accounted_derived', /t\.accounted_derived\s*\?/.test(revSrc));
+  /* The phone left it the same day (Stage 6): its screens read Net Revenue from
+     the Income Statement and have no accounted parts to name. */
+  const phoneSrc = readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');
+  check('the phone has no accounted parts to name: it reads Net Revenue', !/k\.accounted/.test(phoneSrc) && /\/api\/finance\/income-statement/.test(phoneSrc));
+  /* The Revenue page left the mixed basis on 2026-12-25: it reads Net Revenue
+     from the Income Statement, so it has no accounted parts to name. */
+  check('the revenue page has no accounted parts to name: it reads Net Revenue', !/accounted/.test(revSrc.replace(/\/\*[^]*?\*\//g, '')) && /\/api\/finance\/income-statement/.test(revSrc));
   /* "Uber's money, six ways" drew the filled statement_net as "Statement net"
-     beside gross, fees and cash that leave the running week out. */
-  check('…and its "six ways" panel does not print derived money as "Statement net"',
-    /\['statement_net', derived\s*\?/.test(revSrc) && /Number\(u\.open_week_derived\)/.test(revSrc)
-      && /in the net only, worked out from its own fares/.test(revSrc));
+     beside gross, fees and cash that leave the running week out. Its
+     successor takes the open week's money back out and names it apart. */
+  check('…and its Uber statement panel leaves the open week out of the net and names it apart',
+    /r2\(n\(f\.statement_net\) - open\)/.test(revSrc) && /open = n\(f\.open_week_derived\)/.test(revSrc)
+      && /not filed yet and is not in these lines/.test(revSrc));
 }
 const DC = await get(`/api/day?day=${shift(C2[0], 2)}`);
 check('…and a closed day keeps Uber\u2019s statement (75), nothing derived',
@@ -180,13 +185,13 @@ check('/api/trend/monthly moves the running week onto the fill in the month(s) i
 
 /* ── (b) person money: the running week from the person's own trips ──────── */
 console.log('(b) person money values the running week from the trips');
-const E = await get(`/api/economics/drivers?${OPEN}`);
+const E = await get(`/api/economics/drivers?${OPEN}&basis=mixed`);
 const er = (E.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(ID)) || {};
 check('the people ledger: his trips\u2019 fare less fee, 3 × 75 + 30 = 255, not the tail 25.71',
   near(er.money, 255) && near(er.open_week_from_trips, 255), JSON.stringify({ m: er.money, o: er.open_week_from_trips }));
 check('…and says why no statement stands for those days', /has not filed a statement for this week/.test(E.totals?.open_week_why || ''),
   String(E.totals?.open_week_why));
-const EC = await get(`/api/economics/drivers?${CLOSED}`);
+const EC = await get(`/api/economics/drivers?${CLOSED}&basis=mixed`);
 const ec = (EC.rows || []).find((r) => (r.ids || [r.driver_ext_id]).includes(ID)) || {};
 check('…a closed week does not move (525, nothing from trips)', near(ec.money, 525) && ec.open_week_from_trips == null,
   JSON.stringify({ m: ec.money, o: ec.open_week_from_trips }));
@@ -216,27 +221,28 @@ check('/api/earnings/tips: the running week is not a tip rate (fleet tips absent
 /* The Overview's Tips tile on such a window led with "no tip data collected
    yet" before naming the running week — the tips WERE collected and are left
    out on purpose (CAL-M1b review). */
-check('…and the Overview Tips tile does not call the running week "no tip data collected yet"',
-  /\(tipAll\?\.running_week \|\| \[\]\)\.length \? 'no filed statement in this range' : 'no tip data collected yet'/
-    .test(readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8')));
+check('…and the Finance page’s tips table does not call the running week "not collected" (finance.js since 2026-12-25)',
+  /running_week \|\| \[\]\)\.length \? 'Uber has filed no weekly statement inside these dates yet/
+    .test(readFileSync(new URL('../api/public/finance.js', import.meta.url), 'utf8')));
 
 const CE = await get(`/api/settlement/cash-exposure?${OPEN}`);
 const cr = (CE.drivers || []).find((r) => r.driver_ext_id === ID) || {};
 check('cash in hand: no statement cash from the tail (not 12.86), and the week named',
   cr.statement_cash == null && CE.running_week?.[0]?.from === W0, JSON.stringify({ c: cr.statement_cash, w: CE.running_week }));
 
-/* …and the settlement cash page says so where its statement figures go
-   empty (CAL-M1b review): with the tail left out, a running-week window has
-   no statement cash at all on production (Uber's payouts carry none), and the
-   tile and column fell back on "no payout statement covers this window" and
-   "the platform statement feeds reach back about 192 days" — false reasons. */
+/* …and the cash page says so (CAL-M1b review; rebuilt 2026-12-25). Its answer
+   is /api/money/cash-held now: the platform's own figure leaves the running
+   week out, and the page names that week and why, in place of a dash that was
+   once put down to "no payout statement covers this window". REVERSION TRIED:
+   the running-week cell dropped from settlement.js, 1 fails. */
 {
+  const H = await get(`/api/money/cash-held?${OPEN}`);
+  const hr = (H.people || []).find((r) => r.name === cr.driver_name || r.name === cr.name) || (H.people || [])[0] || {};
+  check('cash held: no platform figure from the running week, and the week named', hr.statement_cash == null
+    && H.running_week?.[0]?.from === W0 && /has not filed a statement for this week/.test(H.running_week[0].why || ''), JSON.stringify({ c: hr.statement_cash, w: H.running_week }));
   const setSrc = readFileSync(new URL('../api/public/settlement.js', import.meta.url), 'utf8');
-  check('settlement: "Cash the platforms report" names the running week, present or absent',
-    (setSrc.match(/\+ reportedRunning \}/g) || []).length === 2 && /sub: reportedNone/.test(setSrc)
-      && /na: reportedNone/.test(setSrc) && /rev\?\.running_week/.test(setSrc));
-  check('…and the Statement cash column and its cells give the running week as the reason',
-    /absent: colRunning\.length/.test(setSrc) && /title="\$\{esc\(colRunning\.length/.test(setSrc));
+  check('…and the page prints that week with the reason, not a bare dash',
+    /label: 'Platform’s own figure, this week'/.test(setSrc) && /running\[0\]\.why/.test(setSrc) && /none: 'Not filed yet'/.test(setSrc));
 }
 
 const [tr] = await q(`SELECT external_id FROM trip WHERE driver_ext_id = $1 AND requested_at::date = $2::date LIMIT 1`, [ID, shift(W0, 1)]);
@@ -257,20 +263,17 @@ check('/api/reconcile: a running-week day sets no tail against the bank (no on-t
    side is "a weekly report spread evenly across its days" — true of the
    tail before CAL-M1b, false once the endpoint leaves it out. */
 {
-  const { deltaPill } = await import('../api/public/reconcile.js');
+  const { statusOf } = await import('../api/public/reconcile.js');
   const RCM = await get('/api/reconcile');
   const mr = (RCM.rows || []).find((r) => r.m === month) || {};
-  const pillOf = deltaPill({ ...mr, delta: mr.delta ?? 10, delta_pct: mr.delta_pct ?? 1, period_cut: true });
+  const st = statusOf({ ...mr, delta: mr.delta ?? 10, delta_pct: mr.delta_pct ?? 1, period_cut: true });
   check('/api/reconcile month row carries the running week (running_days, running_why)',
     mr.running_days > 0 && /has not filed a statement for this week/.test(mr.running_why || ''),
     JSON.stringify({ r: mr.running_days, w: mr.running_why }));
-  check('…and its pill says the week is left out and not compared, not "spread evenly across its days"',
-    /left out of the expected side and are not compared/.test(pillOf) && !/spread evenly/.test(pillOf), pillOf);
-  const plain = deltaPill({ delta: 10, delta_pct: 1, period_cut: true, running_days: 0 });
-  check('…while an open period with no running week keeps its own sentence', /spread evenly/.test(plain), plain);
-  check('…and the "left out" list under the trend chart gives the same reason for that month',
-    /r\.running_days \? 'the Uber week in it is not filed yet'/.test(
-      readFileSync(new URL('../api/public/reconcile.js', import.meta.url), 'utf8')));
+  check('…and its status says the week is left out and not compared, not that it is an average',
+    /an Uber week is not filed yet/.test(st.word) && /left out of both sides and are not compared/.test(st.why) && !/average/.test(st.why), JSON.stringify(st));
+  const plain = statusOf({ delta: 10, delta_pct: 1, period_cut: true, running_days: 0 });
+  check('…while an open period with no running week keeps its own sentence', /average and not a measurement/.test(plain.why), JSON.stringify(plain));
 }
 
 /* Over the closed week AND the running one, so the person has a row. */

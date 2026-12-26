@@ -1,7 +1,7 @@
 /* #garage: every visit to a garage, work that was done twice, what it all
    cost, the garages themselves, and who is responsible for each car.
    ─────────────────────────────────────────────────────────────────────────
-   Five tabs (pagemeta.js GARAGE_TABS), each its own address, so a tab can be
+   Six tabs (pagemeta.js GARAGE_TABS), each its own address, so a tab can be
    sent to somebody. docs/GARAGE-PLAN.md holds the operator's rulings; the ones
    this page carries: staff enter and the system only suggests (1), every car
    has one responsible person (3), a garage is retired and never deleted, and
@@ -19,7 +19,8 @@ import { GARAGE_TABS } from './pagemeta.js';
 import { monthYear } from './tz.js';
 import { GARAGE_KINDS, PAYERS, REPEAT_DAYS, labelOf } from './garage_model.js';
 import { read, seesCosts, costsWhy, mayRecord, whoField, field, input, area, select, saveLine, today, noName, seesNames, seesPhones, seesPlaces, HIDDEN } from './garage_ui.js';
-import { visitsTable, repeatsTable, isOpenVisit, workLabel, garageName, noon, off, dash, parseMapsLink } from './garage_bits.js';
+import { visitsTable, repeatsTable, isOpenVisit, workLabel, garageName, noon, off, dash, parseMapsLink, carHtml } from './garage_bits.js';
+import { tabHistory } from './garagehistory.js';
 
 /* What the last save did, carried across the redraw it causes. */
 let flash = null;
@@ -27,7 +28,7 @@ const showFlash = (host) => { if (flash) { host.append(note(flash, 'ok')); flash
 const costNote = (host) => { if (!seesCosts()) host.append(el('p', 'cap', esc(costsWhy()))); };
 
 /* ── Visits ───────────────────────────────────────────────────────────── */
-const SHOW = [['open', 'In a garage now'], ['closed', 'Back or written off'], ['all', 'Every visit']];
+const SHOW = [['open', 'In a garage now'], ['closed', 'Back or written off'], ['history', 'From the old records'], ['all', 'Every visit']];
 async function tabVisits(host, gen, redraw, sub) {
   const want = SHOW.some(([k]) => k === sub) ? sub : 'open';
   const bar = el('div', 'gr-bar');
@@ -42,16 +43,17 @@ async function tabVisits(host, gen, redraw, sub) {
   const live = rows.filter((v) => !v.voided);
   const late = live.filter((v) => v.days_late > 0).length;
   const noCost = live.filter((v) => !v.cost || v.cost.total == null).length;
-  const p = panel(want === 'open' ? `${countOf(live.length, 'car')} in a garage now` : want === 'closed' ? 'Visits that are over' : 'Every visit', null, 'garage-visits');
+  const p = panel(want === 'open' ? `${countOf(live.length, 'car')} in a garage now` : want === 'closed' ? 'Visits that are over' : want === 'history' ? 'Visits from the old records' : 'Every visit', null, 'garage-visits');
   body.append(p.panel);
   if (!rows.length) {
-    p.body.append(el('p', 'cap', want === 'open' ? 'No car is in a garage, as far as anybody has recorded.' : want === 'closed' ? 'No visit is over yet.' : 'No visit has been recorded yet.'));
+    p.body.append(el('p', 'cap', want === 'open' ? 'No car is in a garage, as far as anybody has recorded.' : want === 'closed' ? 'No visit is over yet.' : want === 'history' ? 'The old records are not loaded. They are loaded on the Old records tab.' : 'No visit has been recorded yet.'));
     return;
   }
   p.body.append(kpiRow([
     { label: want === 'open' ? 'In a garage' : 'Visits', value: fmt(live.length), sub: live.length < rows.length ? `${fmt(rows.length - live.length)} cancelled, not counted` : 'none cancelled' },
-    { label: 'Late back', value: fmt(late), sub: late ? `longest ${countOf(Math.max(...live.map((v) => v.days_late || 0)), 'day')} late` : 'none past its day' },
-    want === 'closed' ? null : { label: 'No day given', value: fmt(live.filter((v) => isOpenVisit(v) && !v.expected_back).length), sub: 'open, with no expected day' },
+    want === 'history' ? { label: 'Day not known', value: fmt(live.filter((v) => v.history?.undated).length), sub: 'the paper has no date' }
+      : { label: 'Late back', value: fmt(late), sub: late ? `longest ${countOf(Math.max(...live.map((v) => v.days_late || 0)), 'day')} late` : 'none past its day' },
+    want === 'closed' || want === 'history' ? null : { label: 'No day given', value: fmt(live.filter((v) => isOpenVisit(v) && !v.expected_back).length), sub: 'open, with no expected day' },
     seesCosts() ? { label: 'Cost so far', value: d.totals?.cost == null ? 'None entered' : money(d.totals.cost), sub: noCost ? `${countOf(noCost, 'visit')} with no cost yet` : 'every visit has a cost' } : null,
   ]));
   costNote(p.body);
@@ -132,9 +134,9 @@ async function tabCosts(host, gen, redraw, sub) {
     return x.panel;
   };
   body.append(table('garage-by-car', 'By car', d.by_car, [
-    { label: 'Car', key: 'plate', render: (r) => (r.plate ? `<a class="ent" href="${href('vehicle', r.plate, 'garage')}">${esc(r.plate)}</a>` : off('no plate')) },
+    { label: 'Car', key: 'plate', render: (r) => carHtml(r.plate) },
     { label: 'Visits', key: 'visits', num: true, render: (r) => esc(fmt(r.visits)) },
-    { label: 'Days off the road', key: 'days_off', num: true, render: (r) => (r.days_off == null ? off('not known') : esc(fmt(r.days_off))) },
+    { label: 'Days off the road', key: 'days_off', num: true, render: (r) => (r.days_off == null ? off('not known', 'Only old records, which give one day each.') : esc(fmt(r.days_off))) },
     { label: 'Before VAT', key: 'net', num: true, render: (r) => (r.net == null ? dash('no cost yet') : esc(money(r.net))) },
     { label: 'VAT', key: 'vat', num: true, render: (r) => (r.vat == null ? dash('no cost yet') : esc(money(r.vat))) },
     { label: 'Total', key: 'total', num: true, render: amount },
@@ -370,7 +372,7 @@ async function tabPeople(host, gen, redraw, sub) {
   sync();
 }
 
-const TABS = { visits: tabVisits, repeats: tabRepeats, costs: tabCosts, garages: tabGarages, people: tabPeople };
+const TABS = { visits: tabVisits, repeats: tabRepeats, costs: tabCosts, garages: tabGarages, people: tabPeople, history: tabHistory };
 /* `sub` is the third part of the address: the visits shown, the months, or a
    car. The desktop leaves it in state.sub; the phone shell hands it over. */
 export async function renderGarage(root, param, sub = state.sub) {

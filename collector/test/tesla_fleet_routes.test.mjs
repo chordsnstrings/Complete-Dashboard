@@ -26,7 +26,7 @@ import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { applySchema } from './schema.mjs';
-import { teslaFleetRoutes, teslaCar, alertText, asksService } from '../api/tesla_fleet_routes.js';
+import { alertAsksService, teslaFleetRoutes, teslaCar, alertText, asksService } from '../api/tesla_fleet_routes.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -166,6 +166,14 @@ console.log('\n6. words, and the size of the question');
   check('a slash inside a word is left alone', alertText('Speed limited to 80 km/h') === 'Speed limited to 80 km/h.' && alertText('12V/Li-ion battery low') === '12V/Li-ion battery low.');
   check('an alert with no words says so, with its code', alertText(null, 'X_9') === 'Tesla gave no words for it (X_9).' && alertText(null) === null);
   check('asks for service, or does not', ['Service is required', 'Service may be required', 'Schedule service now', 'Vehicle needs service'].every(asksService) && !['Disconnect and retry', 'Close all doors', 'Service mode is on'].some(asksService));
+  /* The words are Tesla's own, from the first real reading (2026-12-25): 48 of
+     75 warnings addressed to 'service-fix' told the driver what to do. Watched
+     failing with the address alone. */
+  const sent = (text, audiences = ['customer', 'service-fix']) => alertAsksService({ name: 'X', text, audiences });
+  check('a warning the driver puts right himself asks for no garage, whoever it is addressed to', !['Unable to charge/Disconnect and retry', 'Unable to charge/Charge port door must be closed to drive',
+    'Charging equipment not recognized/Try again or try different equipment', 'Automatic Emergency Braking is unavailable/Feature may be restored on next drive', 'Parking brake not set/Vehicle may be free rolling'].some((t) => sent(t)));
+  check('one that needs a garage does, by its words or by its address', ['Unable to charge/Service is required', 'Parking brake functions degraded/Parking brake may not apply or release', 'Hood latch sensor requires service/Schedule service'].every((t) => sent(t))
+    && alertAsksService({ text: 'Retry later. Schedule service', audiences: ['customer'] }) && !alertAsksService({ text: 'Parking brake functions degraded', audiences: ['customer'] }));
   asked = 0; await get('/api/tesla/fleet'); const few = asked;
   for (let i = 20; i < 60; i++) { await q('INSERT INTO tesla_vehicle (vin, state) VALUES ($1, \'online\')', [V(i)]); await reading(i, 1, { tyre_fl_warn: 'hard' }); }
   asked = 0; await get('/api/tesla/fleet');

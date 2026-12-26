@@ -737,15 +737,20 @@ console.log('\n6 · no sideways scroll at 390px');
      car map bled 18px past a panel that no longer has side padding. */
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${base}/?ui=desktop&skin=arkiv#unit`, { waitUntil: 'load' });
-  await page.waitForSelector('.panel.mapwrap .leaflet-container', { timeout: 20000 }).catch(() => {});
+  /* The map is folded away at the page's foot since 2026-12-25 (Stage 2) and
+     is drawn when it is opened. */
+  const fold = page.locator('[data-panel="unit-map"] > summary');
+  await fold.waitFor({ timeout: 20000 }).catch(() => {});
+  await fold.click().catch(() => {});
+  await page.waitForSelector('[data-panel="unit-map"] .leaflet-container', { timeout: 20000 }).catch(() => {});
   await page.waitForTimeout(600);
   const spill = await page.evaluate(() => {
     const out = [];
-    document.querySelectorAll('#view .panel, #view .kpi, #view .grid > *').forEach((n) => {
+    document.querySelectorAll('#view .panel, #view .kpi, #view .grid > *, #view .fold').forEach((n) => {
       if (n.scrollWidth > n.clientWidth + 2 && !n.closest('.tscroll'))
         out.push(`${n.className} +${n.scrollWidth - n.clientWidth}px`);
     });
-    return { out, map: !!document.querySelector('.panel.mapwrap .leaflet-container') };
+    return { out, map: !!document.querySelector('[data-panel="unit-map"] .leaflet-container') };
   });
   check('#unit: the car map drew, and nothing sticks out of its panel',
     spill.map && spill.out.length === 0, JSON.stringify(spill));
@@ -766,6 +771,10 @@ console.log('\n6 · no sideways scroll at 390px');
     await page.goto(`${base}/?ui=desktop#${r}`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelectorAll('#view .panel').length > 0 && !document.querySelector('#view .skel'), null, { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(500);
+    /* No page of the eight has had a warning long enough to fold since they
+       were rebuilt (2026-12-25), so one is put on each: the rule is what is
+       tested, not whether today's data has something to warn about. */
+    await page.evaluate(() => { const p = document.createElement('p'); p.className = 'note warn'; p.dataset.fx = 'flag'; p.textContent = 'A warning.'; document.documentElement.dataset.focus = 'on'; document.querySelector('#view').append(p); });
     const got = await page.evaluate(() => {
       const fields = [...document.querySelectorAll('#view input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), #view select, #view textarea')].filter((e) => e.offsetWidth);
       const flags = [...document.querySelectorAll('#view [data-fx="flag"]')];
@@ -779,6 +788,19 @@ console.log('\n6 · no sideways scroll at 390px');
   const raw = seen.filter((x) => x.raw.length);
   check('no field on eight pages draws in the browser’s own grey',
     raw.length === 0 && seen.reduce((n, x) => n + x.n, 0) > 8, JSON.stringify(raw.length ? raw : seen).slice(0, 400));
+  /* The phone draws inside #m, which the rule for #view never reached. Watched
+     failing without the phone's own rule: both months of Garage costs grey, and
+     the search boxes at 15.2 px, which an iPhone zooms in on. */
+  const small = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  const phone = await Promise.all(['garage/costs', 'garage/people', 'drivers', 'deposits'].map(async (r) => {
+    const page = await small.newPage(); await page.goto(`${base}/?ui=phone#${r}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => [...document.querySelectorAll('#m input, #m select')].some((e) => e.offsetWidth), null, { timeout: 20000 }).catch(() => {});
+    const got = await page.evaluate(() => [...document.querySelectorAll('#m input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), #m select, #m textarea')].filter((e) => e.offsetWidth)
+      .map((e) => { const c = getComputedStyle(e); return { is: `${e.tagName}.${e.className}`, px: parseFloat(c.fontSize), grey: /118, 118, 118/.test(c.borderTopColor) || /239, 239, 239/.test(c.backgroundColor) }; }));
+    await page.close(); return { r, got };
+  }));
+  await small.close();
+  check('nor on the phone, where every field is 16 px or more', phone.every((x) => x.got.length && x.got.every((e) => !e.grey && e.px >= 16)), JSON.stringify(phone).slice(0, 500));
   const mute = seen.filter((x) => x.mute.length);
   check('a warning folded to a dot still says “warning”',
     mute.length === 0 && seen.some((x) => x.flags), JSON.stringify(mute.length ? mute : seen.map((x) => [x.r, x.flags])).slice(0, 400));

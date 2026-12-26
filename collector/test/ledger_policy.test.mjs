@@ -46,7 +46,7 @@ const empty = (await get('/api/ledger/policy')).body;
 check('with no policy on file, current is null and not a default',
   empty.current === null, JSON.stringify(empty.current));
 check('and the reason says what that costs, not merely that it is missing',
-  /every driver's exposure reads as not measurable/.test(empty.absent_reason || ''),
+  /no driver is checked against one/.test(empty.absent_reason || ''),
   empty.absent_reason);
 check('and the route says plainly that it authenticates nobody',
   /not authentication/.test(empty.attribution_only || ''), empty.attribution_only);
@@ -60,7 +60,7 @@ check('and nothing reached the table', await stored() === 0, String(await stored
 check('the preview says so in words rather than leaving it to be assumed',
   /Nothing was written/.test(preview.body.note || ''), preview.body.note);
 check('and the sentence is in the conditional, not the past tense',
-  /^Would set the line to 35%/.test(preview.body.sentence), preview.body.sentence);
+  /^This would set the advance limit to 35% of a driver's Net Revenue \(last 90 days\)/.test(preview.body.sentence), preview.body.sentence);
 
 /* ── 0.35 IS NOT 35 ────────────────────────────────────────────────────── */
 const frac = await post({ pct: 0.35, effective_from: '2026-01-01', set_by: 'Operations',
@@ -116,7 +116,7 @@ check('and the SAME name is refused for an entry — the two lists are not one',
 
 check('the committed policy is on the table', await stored() === 1, String(await stored()));
 check('and the sentence is in the past tense once it is',
-  /^Set the line to 35%/.test(mgmt.body.sentence), mgmt.body.sentence);
+  /^This set the advance limit to 35%/.test(mgmt.body.sentence), mgmt.body.sentence);
 check('carrying who set it and from when',
   /recorded against Operational Head/.test(mgmt.body.sentence)
   && /from 2026-01-01/.test(mgmt.body.sentence), mgmt.body.sentence);
@@ -138,7 +138,7 @@ check('moving the line writes a NEW row', await stored() === 2, String(await sto
 check('and the old one is untouched, so September reads as September did',
   (await q(`SELECT pct FROM ledger_policy WHERE effective_from='2026-01-01'`))[0].pct == 35);
 check('the response says it appended rather than edited',
-  /nothing was edited/.test(moved.body.append_only || ''), moved.body.append_only);
+  /earlier limits stay on record as they were/.test(moved.body.append_only || ''), moved.body.append_only);
 check('and names the line it replaces, with who set that one',
   moved.body.prior?.pct === 35 && moved.body.prior?.set_by === 'Operational Head',
   JSON.stringify(moved.body.prior));

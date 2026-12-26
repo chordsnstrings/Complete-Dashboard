@@ -68,11 +68,27 @@ for (const [table, col] of DUBAI_DAY) {
 
    Nothing real is lost: a column that appears ONLY inside a comment is not
    filtered on by anything. */
-const api = readdirSync('api').filter((f) => f.endsWith('.js'))
-  .map((f) => readFileSync(`api/${f}`, 'utf8')
+const apiFiles = readdirSync('api').filter((f) => f.endsWith('.js'))
+  .map((f) => [f, readFileSync(`api/${f}`, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, ''))
-  .join('\n');
+    .replace(/^\s*\/\/.*$/gm, '')]);
+/* TYPED BY HAND, SO SMALL. These filters read tables a person fills in one row
+   at a time (garage visits and their invoices, handovers, fines) or that hold
+   one row a paper: hundreds of rows, never millions, where a scan is the
+   right plan and an index would cost more than it saves. Named by file AND
+   column, so `at` on a big table in any other file still fails here. */
+const SMALL = {
+  'cohort_routes.js': ['expires_at'],           // vehicle_document, one row a paper
+  'server.js': ['expires_at'],                  // vehicle_document
+  'vehicle_routes.js': ['expires_at'],          // vehicle_document, one car
+  'accountant_file.js': ['in_at'],              // garage_visit
+  'cost_routes.js': ['at'],                     // car_handover, one car
+  'cost_statement.js': ['at'],                  // fine_notice
+  'monthly_pack.js': ['in_at'],                 // garage_visit
+  'papers.js': ['expires_at', 'updated_at'],    // vehicle_document, projected
+  'supplier_book.js': ['added_at'],             // garage_invoice
+  'unauthorized_sql.js': ['at', 'entered_at'],  // car_handover, recorded by hand
+};
 /* The alias is optional and must be matched as a UNIT: written `\w*\.?(\w+)`
    the greedy prefix eats all but the last character of an unqualified column,
    so `captured_at` was read as the column `t` — a check that reports a column
@@ -86,9 +102,9 @@ const api = readdirSync('api').filter((f) => f.endsWith('.js'))
    one somebody eventually silences. So a match sitting directly inside an
    aggregate is skipped — the query's own WHERE is checked on its merits. */
 const AGG_BEFORE = /(count|sum|min|max|avg)\s*\(\s*(DISTINCT\s+)?$/i;
-const used = new Set([...api.matchAll(/\(\s*(?:\w+\.)?(\w+)\s+AT TIME ZONE 'Asia\/Dubai'\)::date/g)]
-  .filter((m) => !AGG_BEFORE.test(api.slice(Math.max(0, m.index - 24), m.index)))
-  .map((m) => m[1]));
+const used = new Set(apiFiles.flatMap(([f, src]) => [...src.matchAll(/\(\s*(?:\w+\.)?(\w+)\s+AT TIME ZONE 'Asia\/Dubai'\)::date/g)]
+  .filter((m) => !AGG_BEFORE.test(src.slice(Math.max(0, m.index - 24), m.index)))
+  .map((m) => m[1]).filter((c) => !SMALL[f]?.includes(c))));
 const known = new Set(DUBAI_DAY.map(([, c]) => c));
 /* Columns that belong to views (which cannot be indexed) or to derived CTEs
    are not tables and have no index of their own; they are named here so the
@@ -97,7 +113,7 @@ const known = new Set(DUBAI_DAY.map(([, c]) => c));
    window function over driver_timeline_event — values inside a CTE, not
    columns of anything. The base-table filter in that query is a plain range on
    `at`, which sql/schema_v37.sql indexes. */
-const DERIVED = new Set(['local_day', 'day', 'span_start', 'span_end']);
+const DERIVED = new Set(['local_day', 'day', 'span_start', 'span_end', 'soonest_expiry']);
 const unlisted = [...used].filter((c) => !known.has(c) && !DERIVED.has(c));
 check('no column is filtered this way without being on the list',
   unlisted.length === 0, `${unlisted.join(', ')} — add it above with its table, or its filter scans`);

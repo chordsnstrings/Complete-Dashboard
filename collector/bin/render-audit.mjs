@@ -319,7 +319,7 @@ const PROBE = () => {
     if (!/chart|by hour|per day|trend|distribution|share|mix|when|shape/i.test(h)) return;
     /* A section heading whose charts are the panels right under it (#compare,
        "Hour by hour, both days") is not missing one. */
-    if (!p.querySelector('svg, canvas, .hb, .shifts, .empty, table')
+    if (!p.querySelector('svg, canvas, .hb, .domb, .shifts, .empty, table')
       && !p.nextElementSibling?.querySelector('svg, canvas')) {
       push('w', 'chartless-panel', h.slice(0, 50));
     }
@@ -452,10 +452,11 @@ const PROBE = () => {
           const ctx = n.closest('.dlt') || n;
           /* The target pages' ruling is an arrow AND A WORD ("▼ 736 under"):
              a signed "-736" beside ▼ read as less than nothing. A tile's word
-             is its label ("Forecast shortfall"). */
+             is its label ("Forecast shortfall"). A booking's outcome is its
+             own word ("▼ Cancelled by rider", "▼ Offer not taken"). */
           const lab = n.closest('.kpi')?.querySelector('.l')?.textContent || '';
           const t = `${lab} ${txt(n.closest('td') || ctx)} ${getComputedStyle(ctx, '::before').content} ${getComputedStyle(ctx, '::after').content}`;
-          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d|\b(ahead|behind|over|under|above|below|short|shortfall|met|on (?:target|plan|pace)|against)\b/i.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
+          if (!/[▲▼]/.test(t) || !/[+−-]\s*\d|[+−-]\d|\b(ahead|behind|over|under|above|below|short|shortfall|met|on (?:target|plan|pace)|against|cancelled|not taken)\b/i.test(t)) unglyphed.push(`"${txt(n).slice(0, 30)}" (${where(n)})`);
         }
       }
       note(rgba(cs.backgroundColor), n, 'background');

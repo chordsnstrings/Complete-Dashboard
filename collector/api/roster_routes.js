@@ -1,9 +1,12 @@
 import { personFold, JOIN_TRIP } from './custody_sql.js';
 import { PAYOUT_MONEY_DAY } from './income_sql.js';
+import { personMap } from './person_map.js';
+import { foldRosterPeople, peopleOffTheRoster } from './roster_people.js';
+import { companyRecords, isCompanyRow } from './company_records.js';
 
 /* One spelling for a channel — src/channels.js, which says why it is not
    defined here any more. */
-import { CHANNEL_NAMES, channelLabel as CHANNEL_LABEL } from '../src/channels.js';
+import { channelLabel as CHANNEL_LABEL } from '../src/channels.js';
 /* The roster: who is on the books, and who is actually earning.
    ──────────────────────────────────────────────────────────────────────────
    Four providers each report a driver's standing and none of them knows what
@@ -20,10 +23,10 @@ import { CHANNEL_NAMES, channelLabel as CHANNEL_LABEL } from '../src/channels.js
    The last one is the expensive one: a car assigned to somebody who is not
    allowed to drive it earns nothing and still depreciates, insures and parks.
 
-   Identity across platforms is by NAME, folded the same way the driver pages
-   fold it. That is a weaker key than an id and it is the only one that spans
-   providers; where it is uncertain the response says how many platform
-   accounts were folded, so a reader can see the join rather than trust it. */
+   Identity: accounts with the same folded name are one line (STANDING_PERSON
+   below), and the lines of one person are then joined by the person spine
+   every other list of people uses (api/roster_people.js, 2026-12-25). The
+   response says how many accounts and how many records each line holds. */
 
 const round = (v, d = 1) => (v == null || !Number.isFinite(Number(v)) ? null
   : Math.round(Number(v) * 10 ** d) / 10 ** d);
@@ -211,7 +214,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
                 /* Days whose row carries money (CAL-M2): a Yango summary row
                    since mid-October 2026 is trips and hours with no money,
                    and its days are not days a payout reached anybody. */
-                count(DISTINCT d.day) FILTER (WHERE ${PAYOUT_MONEY_DAY('d.')})::int AS payout_days
+                array_agg(DISTINCT to_char(d.day, 'YYYY-MM-DD')) FILTER (WHERE ${PAYOUT_MONEY_DAY('d.')}) AS payout_day_list
          FROM driver_payout_day d
          JOIN (SELECT DISTINCT person, driver_ext_id FROM s
                 WHERE coalesce(btrim(driver_ext_id), '') <> '') a
@@ -242,7 +245,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
        fare_line AS (
          SELECT a.person,
                 round(sum(c.amount)::numeric, 2) AS statement_fares,
-                count(DISTINCT (c.period_start, c.period_end))::int AS statement_fare_periods
+                array_agg(DISTINCT c.period_start::text || '/' || c.period_end::text) AS statement_period_list
          FROM driver_earnings_component c
          JOIN (SELECT DISTINCT person, driver_ext_id FROM s
                 WHERE coalesce(btrim(driver_ext_id), '') <> '') a
@@ -297,6 +300,10 @@ export function rosterRoutes(app, { q, wrap, range }) {
               -- nowhere to go; /api/driver/* resolves one id to the whole
               -- folded person, so one is enough to make the name a link.
               (array_agg(DISTINCT s.driver_ext_id) FILTER (WHERE s.driver_ext_id IS NOT NULL))[1] AS driver_ext_id,
+              /* All of them, so the lines of one person can be joined by the
+                 person spine (api/roster_people.js) and the page can say how
+                 this list and the Drivers page meet. */
+              (array_agg(DISTINCT s.driver_ext_id) FILTER (WHERE s.driver_ext_id IS NOT NULL)) AS driver_ext_ids,
               array_remove(array_agg(DISTINCT s.plate), NULL) AS plates,
               max(s.observed_at) AS observed_at,
               (array_agg(s.state_reason ORDER BY s.state_reason NULLS LAST))[1] AS reason,
@@ -304,8 +311,12 @@ export function rosterRoutes(app, { q, wrap, range }) {
               coalesce(max(w.completed), 0)::int AS completed,
               max(w.revenue) AS revenue,
               max(fl.statement_fares) AS statement_fares,
-              max(fl.statement_fare_periods) AS statement_fare_periods,
-              max(paid.payout) AS payout, max(paid.payout_days) AS payout_days,
+              /* The DAYS and the PERIODS, not their counts: two lines of one
+                 person can hold the same week, and counts cannot be joined
+                 without counting it twice. max() of an array that is the same
+                 on every row of the group is that array. */
+              max(fl.statement_period_list) AS statement_period_list,
+              max(paid.payout) AS payout, max(paid.payout_day_list) AS payout_day_list,
               max(w.km) AS km,
               max(w.last_trip) AS last_trip,
               max(e.lifetime_trips) AS lifetime_trips,
@@ -322,7 +333,32 @@ export function rosterRoutes(app, { q, wrap, range }) {
            OR (bool_and(w.fleets_worked IS NULL) AND bool_or(s.fleet_id = $4))
        ORDER BY trips DESC, name`, p);
 
-    const people = rows.map((r) => {
+    /* The spine's answer, or each line on its own where the spine could not be
+       read — and then `people_basis` says so, because the headcount above it
+       would be counting some people twice. */
+    const spine = await personMap(q);
+    const personOf = (id) => (spine.ok ? spine.byAccount.get(id) ?? null : null);
+    const everyLine = foldRosterPeople(rows, personOf);
+    const company = await companyRecords(q).catch(() => null);
+    const lines = everyLine.filter((r) => !isCompanyRow(company, r));
+    const companyAccounts = !company ? null : everyLine.length - lines.length;
+    /* Unfiltered only: with a platform or fleet chosen the Drivers page
+       narrows its population too, and the two are no longer the whole fleet
+       seen from two sides. driver_lifetime is the Drivers page's own source;
+       before the first roll-up it is empty and the count is not given. */
+    let offRoster = null;
+    if (!platform && !fleet) {
+      const known = await q(`SELECT driver_ext_id, driver_name, true AS drove FROM driver_lifetime
+        UNION SELECT driver_ext_id, full_name, false FROM driver_compliance
+               WHERE coalesce(btrim(full_name), '') <> '' AND coalesce(btrim(driver_ext_id), '') <> ''
+                 AND EXISTS (SELECT 1 FROM driver_lifetime)`);
+      /* A company account is on neither page, so it is not somebody who left. */
+      const isCompany = (k) => isCompanyRow(company, { person_id: personOf(k.driver_ext_id), lifetime_trips: k.drove ? 1 : 0 });
+      if (known.length) offRoster = peopleOffTheRoster(everyLine, known.filter((k) => !isCompany(k)), personOf);
+    }
+
+    const people = lines.map((line) => {
+      const { payout_day_list: payoutDays, statement_period_list: statementPeriods, ...r } = line;
       const lifetime = r.lifetime_trips || 0;
       // Can we even see this person's work? If every platform they are on is
       // one we hold no trips for, a lifetime count of zero says nothing.
@@ -383,7 +419,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
            and different bases. The page chooses which to show and says which
            it showed. */
         statement_fares: r.statement_fares == null ? null : round(r.statement_fares, 2),
-        statement_fare_periods: r.statement_fare_periods ?? 0,
+        statement_fare_periods: (statementPeriods || []).length,
         /* ZERO WHERE WE LOOKED, NULL WHERE WE COULD NOT.
            ─────────────────────────────────────────────────────────────
            The `ever` CTE only produces a row for somebody who has a trip, so
@@ -403,7 +439,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
         lifetime_trips: r.lifetime_trips != null ? r.lifetime_trips
           : (activityKnown ? 0 : null),
         payout: r.payout == null ? null : Number(r.payout),
-        payout_days: r.payout_days ?? 0,
+        payout_days: (payoutDays || []).length,
         km: r.km == null ? null : round(r.km, 0),
         category,
         // A car attached to somebody who cannot drive it.
@@ -434,7 +470,23 @@ export function rosterRoutes(app, { q, wrap, range }) {
         activity_unknown: count('activity_unknown'),
         holding_vehicle_while_blocked: people.filter((x) => x.holding_vehicle_while_blocked).length,
         multi_platform: people.filter((x) => (x.platforms || []).length > 1).length,
+        /* The lines before one person's records were joined, so the page can
+           say how many of them were a second record of somebody. */
+        records: rows.length,
+        /* The company's own accounts on the platforms' lists: in the records,
+           in nobody's headcount. */
+        company_accounts: companyAccounts,
+        /* People on the Drivers page and on no platform's list today; null
+           where it was not measured (a filter, or no roll-up yet). */
+        off_roster: offRoster,
+        /* No booking on any platform, ever, whatever their status is: the
+           people "Never driven" counts plus the ones onboarding or blocked who
+           have not driven either. The last-booking buckets add up to the
+           headcount only with this line in them. */
+        no_booking_ever: people.filter((x) => x.lifetime_trips === 0).length,
       },
+      people_basis: spine.ok ? null
+        : 'The list of confirmed same people could not be read, so somebody with two records is counted twice here.',
       platforms_with_trips: [...withTrips].sort(),
       /* What the fleet chip narrowed on. driver_platform_state.fleet_id is the
          credential set that collected a standing, not the fleet somebody
@@ -445,16 +497,14 @@ export function rosterRoutes(app, { q, wrap, range }) {
           + 'booking at all whose platform standing was collected under this fleet\'s '
           + 'credentials — for them it is the only fleet we hold.'
         : null,
-      caveat: 'Platform accounts are folded into one person by name, because no provider shares an '
-        + 'id with another. The accounts column shows how many were folded, so the join can be '
-        + 'checked rather than trusted.'
+      caveat: 'Platform accounts with the same name are counted as one person, and so are records '
+        + 'somebody confirmed on the Possible duplicates page.'
         + (withTrips.size
           /* Channel names as the dashboard writes them; this sentence is read
              beside a Platforms column that has always said Uber, not uber. */
-          ? ` Trip history exists for ${[...withTrips].sort().map(CHANNEL_LABEL).join(', ')} only; `
-            + 'a driver on any other '
-            + 'platform has their output reported as unobserved rather than as zero.'
-          : ' No platform has any trip history, so no output can be observed at all.'),
+          ? ` Bookings are collected from ${[...withTrips].sort().map(CHANNEL_LABEL).join(', ')}. `
+            + 'A driver on any other platform reads "bookings not collected", not zero.'
+          : ' No platform sends bookings yet, so nobody\'s work can be seen.'),
     });
   }));
 
@@ -469,8 +519,11 @@ export function rosterRoutes(app, { q, wrap, range }) {
        WHERE ($1::text IS NULL OR platform = $1) AND ($2::text IS NULL OR fleet_id = $2)
        GROUP BY 1, 2, 3 ORDER BY platform, n DESC`, [platform, fleet]);
     const [freshness] = await q(
+      /* The same two filters as the standings above it: unfiltered it counted
+         every platform's accounts over one platform's standings. */
       `SELECT min(observed_at) oldest, max(observed_at) newest, count(*)::int rows
-       FROM driver_platform_state`);
+       FROM driver_platform_state
+       WHERE ($1::text IS NULL OR platform = $1) AND ($2::text IS NULL OR fleet_id = $2)`, [platform, fleet]);
     res.json({
       by_state: byState,
       // A roster nobody has refreshed is a roster about the past.

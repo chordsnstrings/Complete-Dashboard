@@ -119,54 +119,57 @@ console.log('\nwhere their money is (a driver placed on a person)');
      absent, so the checks on those notes and headings read textContent; the
      words they look for are the ones they always looked for. */
   await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
-  /* WHERE THEIR MONEY IS (docs/WHERE-THE-MONEY-PLAN.md, Phase 1): the money
-     statement leads the tab — earned, and where every dirham of it is now,
-     with the check line that adds the places back up to it. */
+  /* THE CASH POSITION, first (rebuilt in Stage 5, 2026-12-25). It was six
+     tiles, a check line that repeated them, and one table that mixed income
+     lines with cash lines (the UI audit, driver-money 1 to 5). Now: where the
+     Net Revenue is, as a list that adds up to it; how the cash held is made
+     up; the income statement; each with its own total. */
   await page.waitForSelector('[data-panel="driver-money-statement"] table', { timeout: 20000 });
-  const whereTxt = await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText);
-  check('the money statement leads the tab, before what they owe',
+  const panelText = (k) => page.$eval(`[data-panel="${k}"]`, (e) => e.innerText);
+  const whereTxt = await panelText('driver-money-where');
+  const heldTxt = await panelText('driver-money-held');
+  const stmtTxt = await panelText('driver-money-statement');
+  const daysTxt = await panelText('driver-money-days');
+  /* Read against the very answer the page drew from, so each check is the
+     arithmetic and not a copy of the page. */
+  const ms = await page.evaluate(async () => (await fetch('/api/driver/money-statement?person=401&period=month')).json());
+  const aed = (v) => `${v < 0 ? '\u2212' : ''}AED ${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const has = (txt, label, v) => new RegExp(`(^|\\n)${label.replace(/[()]/g, '\\$&')}\\s+(at most |at least )?${aed(v).replace('.', '\\.')}`).test(txt);
+  const pl = ms.places;
+  check('the cash position leads the tab, before advances and exposure',
     await page.evaluate(() => {
       const ks = [...document.querySelectorAll('[data-panel]')].map((e) => e.dataset.panel);
       return ks.indexOf('driver-money-where') > -1 && ks.indexOf('driver-money-where') < ks.indexOf('driver-money');
     }));
-  check('it says what was earned and that this is where all of it is now', /Net Revenue AED [\d,.]+ over .*where all of it is now/.test(whereTxt), whereTxt.slice(0, 200));
-  check('the six places are tiles', ['In the bank', 'With the office', 'With the driver', 'Owed by platforms', 'Owed by hotels', 'Unexplained']
-    .every((l) => new RegExp(l, 'i').test(whereTxt)), whereTxt.slice(0, 400));
-  /* This driver has a hand-in recorded and an Emirates ID, so With the
-     driver is EXACT; the AT MOST case (no hand-in ever) is the arithmetic's,
-     test/where_money.test.mjs §3. */
-  check('With the driver is a plain figure once a hand-in is recorded and card is known',
-    /With the driver\s+AED [\d,.]+/i.test(whereTxt) && !/With the driver\s+at most/i.test(whereTxt), whereTxt.slice(0, 400));
-  check('and the check line adds them back up to what was earned', /Check: in the bank .* = AED [\d,.]+ Net Revenue/.test(whereTxt));
-  const stmtTxt = await page.$eval('[data-panel="driver-money-statement"]', (e) => e.innerText);
+  check('the first line of the tab is the cash this driver holds, under its one name',
+    new RegExp(`${aed(pl.driver.value).replace('.', '\\.')}\\s+Cash held by driver`).test(await page.$eval('#view .vdct', (e) => e.innerText)), await page.$eval('#view .vdct', (e) => e.innerText));
+  check('every place is a line, in the words the finance pages use', has(whereTxt, 'Settlements for these trips', pl.bank.value) && has(whereTxt, 'Cash on Hand (office)', pl.office.value)
+    && has(whereTxt, 'Cash held by driver', pl.driver.value) && has(whereTxt, 'Accounts Receivable: Platforms', pl.owed_platforms.value)
+    && has(whereTxt, 'Accounts Receivable: Hotels & Corporate', pl.owed_hotels.value || 0) && has(whereTxt, 'Unreconciled Difference', pl.unexplained.value), whereTxt.slice(0, 700));
+  check('and the total is Net Revenue', has(whereTxt, 'Net Revenue', ms.earned), whereTxt.slice(-300));
+  check('the retired names are gone: With the driver, Owed by platforms, Unexplained, still with the driver',
+    !/With the driver|Owed by|Unexplained|still with the driver/.test(whereTxt + heldTxt + stmtTxt + daysTxt));
   check('the statement gives tips and tolls a line each (the operator, 2026-12-24)', /Plus Tips/.test(stmtTxt) && /Plus Tolls \(Salik\)/.test(stmtTxt)
     && !/Plus tips and tolls/i.test(stmtTxt), stmtTxt.slice(0, 400));
-  check('the statement runs from riders paid to where it is now', /Gross Revenue/.test(stmtTxt) && /Net Revenue/.test(stmtTxt)
-    && /still with the driver/.test(stmtTxt) && /Owed by the platform/.test(stmtTxt), stmtTxt.slice(0, 300));
-  /* THE OPERATOR'S CASH-TAKEN RULE, now the statement's (it lived in the
-     retired Over panel): collected + cash advanced − paid by card − handed
-     in = still with the driver, each term on screen. Read against the very
-     answer the page drew from, so the check is the arithmetic, not a copy. */
-  const ms = await page.evaluate(async () => (await fetch('/api/driver/money-statement?person=401&period=month')).json());
-  check('the cash-taken terms are each a line of the statement',
-    /plus cash advanced to them/.test(stmtTxt) && /paid by card on the card machine/.test(stmtTxt)
-    && /handed in at the office/.test(stmtTxt) && /still with the driver/.test(stmtTxt), stmtTxt.slice(0, 600));
-  const comp = (ms.places.driver.collected || 0) + (ms.places.driver.advanced || 0)
-    - (ms.places.bank.parts.card_on_cash || 0) - (ms.places.office.handed_in || 0);
-  check('and they compose: collected + advanced − card − handed in = with the driver',
-    Math.abs(comp - ms.places.driver.value) < 0.005, `${comp} vs ${ms.places.driver.value}`);
-  check('the income for the dates chosen is on screen as Earned', new RegExp(`Net Revenue AED ${ms.earned.toLocaleString('en-US', { minimumFractionDigits: 2 })}`).test(whereTxt),
-    whereTxt.slice(0, 160));
-  check('cash day by day carries the advance on its day', /Advanced/i.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.innerText)));
-  /* PHASE 2: the hand-in is recorded from the tab, on the one form the
-     product has, already on this driver and on what they hold. */
-  await page.waitForSelector('[data-panel="driver-money-handin"] .depform', { timeout: 10000 });
-  const hamt = await page.$eval('[data-panel="driver-money-handin"] .depamount', (e) => e.value);
-  check('Record a hand-in opens on what the driver holds', hamt === Number(ms.places.driver.value).toFixed(2), `${hamt} vs ${ms.places.driver.value}`);
-  check('…on this driver, not an empty picker',
-    (await page.$eval('[data-panel="driver-money-handin"] input[type="search"]', (e) => e.value)).length > 0);
+  check('the income statement runs from Gross Revenue to Net Revenue and holds no cash line', /Gross Revenue/.test(stmtTxt) && has(stmtTxt, 'Net Revenue', ms.earned)
+    && !/Settlements|Cash/.test(stmtTxt), stmtTxt.slice(0, 400));
+  /* THE OPERATOR'S CASH-TAKEN RULE (2026-09-22): collected + cash advanced −
+     paid by card − handed in = held by the driver, each term on screen. */
+  check('the cash held is shown as its parts, each a line',
+    has(heldTxt, 'Cash fares', pl.driver.collected) && has(heldTxt, 'Plus cash advanced', pl.driver.advanced) && has(heldTxt, 'Less paid by card', -pl.bank.parts.card_on_cash)
+    && has(heldTxt, 'Less handed in', -pl.office.handed_in) && has(heldTxt, 'Cash held by driver', pl.driver.value), heldTxt.slice(0, 600));
+  const comp = (pl.driver.collected || 0) + (pl.driver.advanced || 0) - (pl.bank.parts.card_on_cash || 0) - (pl.office.handed_in || 0);
+  check('and they compose: collected + advanced − card − handed in = held',
+    Math.abs(comp - pl.driver.value) < 0.005, `${comp} vs ${pl.driver.value}`);
+  check('cash day by day carries the advance on its day, and a total', /Cash advanced/.test(daysTxt) && /\nTotal, all \d+ days?\s/.test(daysTxt), daysTxt.slice(-200));
+  /* A LINK, NOT A FORM FILLED IN WITH THE WHOLE BALANCE: one quick press on
+     the old form recorded the maximum as handed in (driver-money 5).
+     REVERSION: put the amount back in the address and the second check fails. */
+  const rec = await page.$eval('#view .vdct a[href^="#deposits/"], #view a[href^="#deposits/"]', (e) => ({ href: e.getAttribute('href'), said: e.parentElement.innerText }));
+  check('Record a hand-in opens the one hand-in form, on this driver', /^#deposits\/p401$/.test(rec.href), rec.href);
+  check('\u2026with the amount left empty, and the most it can be said beside it', new RegExp(`up to ${aed(pl.driver.value).replace('.', '\\.')}`).test(rec.said), rec.said);
   check('cash, day by day, says what it is counted from',
-    /Counted from .*no starting count/.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.textContent)));
+    /Counted from .*no opening count/.test(await page.$eval('[data-panel="driver-money-days"]', (e) => e.textContent)));
 
   await ctx.close();
 }
@@ -194,51 +197,25 @@ console.log('\na driver who has a record');
   /* THE WINDOW GOVERNS THE REGISTER AND NOT THE BALANCES, and the page has to
      be readable on that point or the two halves look like a contradiction:
      an empty list under a tile reading AED 3,500. */
-  check('the register heading names the window it is over (renamed Entries: "statement" is the money statement now)',
-    /Entries for /.test(await page.$eval('[data-panel="driver-money-register"]',
-      (e) => e.textContent)),
-    (await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)).slice(0, 80));
+  check('the register says it is over the dates chosen',
+    /In these dates/.test(await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)));
 
   /* An account not placed on a person has no money statement — a statement
      is over every account a person holds — and the panel says so rather than
      drawing an empty one (docs/WHERE-THE-MONEY-PLAN.md). */
-  check('an unplaced account: Where their money is says why there is no statement',
+  check('an unplaced account: the cash position says why there is none',
     /not placed on a person yet/.test(await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText)));
 
-  /* THE TWO CASH TILES. This was one tile, "Cash in hand", reading an em dash
-     for every driver — correct, since no opening has been stated anywhere on
-     production — while the statement below it showed AED 18,636.69 taken. Two
-     questions were wearing one label. The operator drew the line: "I'm not
-     talking about cash deposit. I'm talking about cash trip which is with the
-     driver." */
-  const tiles = await page.$$eval('[data-panel="driver-money"] .kpi',
-    (ks) => ks.map((k) => k.innerText.replace(/\n/g, ' ')));
-  /* THE "OVER <WINDOW>" PANEL WAS RETIRED on 2026-12-24 (WTM2a,
-     docs/WHERE-THE-MONEY-PLAN.md Phase 2). The two operator requests it was
-     built for are now carried by the money statement at the top of the tab,
-     and asserted there, on a driver placed on a person (above): "this should
-     show the amount that has come in for the date range selected as well,
-     income" is Earned over the window; "cash taken should be cash trip amount
-     + cash advance − cash deposited for the duration" is With the driver.
-     What stays here is the positions row, which never carried a flow. */
-  check('the positions row carries no lifetime cash figure',
-    !tiles.some((t) => /Cash taken/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
-  check('and still names what is STILL HELD, which is a position',
-    tiles.some((t) => /Still held/i.test(t)), JSON.stringify(tiles.map((t) => t.slice(0, 26))));
-  check('while still held is sourced from the stated opening',
-    /stated opening position/.test(tiles.find((t) => /Still held/i.test(t)) || ''), tiles.find((t) => /Still held/i.test(t)));
   check('the retired window panel is gone, so two flows of one window cannot disagree on one tab',
     !(await page.$('[data-panel="driver-money-window"]')));
-
+  /* ADVANCES AND EXPOSURE are this driver's row of the advance book (review
+     of 2026-12-25), so the two pages cannot give one driver two exposures. */
   const stand = await page.$eval('[data-panel="driver-money"]', (e) => e.innerText);
-  check('what they owe is the headline', /OWED IN TOTAL/i.test(stand), stand.slice(0, 200));
-  check('with the advance balance beside it', /ADVANCES OUTSTANDING/i.test(stand));
-  check('and where they sit against the line', /AGAINST THE LINE/i.test(stand));
-  check('and the balance tile says it is a position rather than a total over those dates',
-    /as it stands now, not over the window/.test(stand), stand.slice(0, 400));
-  check('the cash term is shown as its PARTS, not as a total to be trusted',
-    /counted on 2026-01-01, plus/.test(stand) && /less .* handed in over/.test(stand),
-    stand.slice(0, 600));
+  check('what they owe is built up: advances, deductions, repaid, then Net owed',
+    /Advances\s+AED [\d,.]+[\s\S]*Deductions\s+AED [\d,.]+[\s\S]*Net owed\s+AED [\d,.]+/.test(stand), stand.slice(0, 400));
+  check('the cash held says from when it is counted', /Cash held by driver\s+(at most )?AED [\d,.]+\s+(since the count on|cash since|over the last 30 days)/.test(stand), stand.slice(0, 500));
+  check('the exposure stands against the limit, with the way it is worked out', /Exposure\s+[\d.]+%/.test(stand) && /Exposure = \(Net owed \+ Cash held\) ÷ Net Revenue/.test(stand), stand.slice(0, 600));
+  check('and Net Revenue says which days it covers', /Net Revenue, last 90 days/.test(stand), stand.slice(0, 400));
 
   /* ONE PERSON'S ENTRIES, NOT THE FLEET'S. */
   const names = await page.$$eval('[data-panel="driver-money-register"] tbody tr',
@@ -251,6 +228,10 @@ console.log('\na driver who has a record');
   check('the register carries only this driver\'s entries, and nobody else\'s',
     names.length > 0 && !names.some((t) => /Selim|Siyad|Nadia|Rashid/.test(t)),
     `${names.length}: ${JSON.stringify(names.map((t) => t.slice(0, 40)))}`);
+  /* 2026-12-25: the app writes a day one way. PROVED BY REVERTING: with the
+     raw date back in the When column this fails. */
+  check('each entry\u2019s day is written as the rest of the app writes a day',
+    names.every((t) => /\d{1,2} [A-Z][a-z]{2} 20\d\d/.test(t) && !/20\d\d-\d\d-\d\d/.test(t)), JSON.stringify(names.map((t) => t.slice(0, 30))));
   check('and every one of them is an entry, not an empty row',
     names.every((t) => /AED/.test(t)), JSON.stringify(names.map((t) => t.slice(0, 30))));
   /* Changed deliberately on 2026-09-23: deposit_core's aed() is now money(),
@@ -287,7 +268,7 @@ console.log('\na driver who has a record');
     JSON.stringify(proof.map((p) => p.title)));
   const view = await page.evaluate(() => document.getElementById('view').textContent);
   check('the page says entries are never edited, and what a correction is instead',
-    /a correction is a reversing entry/.test(view), view.slice(-400));
+    /An entry is never edited\. A wrong one is corrected by a second entry that names it/.test(view), view.slice(-400));
 
   const doc = await page.evaluate(() => document.documentElement.scrollWidth);
   check('the page does not slide sideways', doc <= 1280, String(doc));
@@ -307,10 +288,70 @@ console.log('\nan empty statement is not measured, never AED 0.00 (WTM1b finding
     return r.fulfill({ response: res, json: b });
   });
   await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('[data-panel="driver-money-where"] .note, [data-panel="driver-money-where"] .kpi', { timeout: 20000 });
+  await page.waitForSelector('[data-panel="driver-money-where"] .note, [data-panel="driver-money-where"] table', { timeout: 20000 });
   const w = await page.$eval('[data-panel="driver-money-where"]', (e) => e.innerText);
-  check('Where their money is says not measured, with the reason', /is not measured: /.test(w), w.slice(0, 300));
-  check('…and prints no Earned AED 0.00', !/(Earned|Net Revenue)\s+AED\s*0\.00/i.test(w) && !(await page.$('[data-panel="driver-money-statement"]')), w.slice(0, 300));
+  check('the cash position says it is not measured, with the reason', /Nothing to place: ./.test(w), w.slice(0, 300));
+  check('…and prints no Net Revenue of AED 0.00', !/(Earned|Net Revenue)\s+AED\s*0\.00/i.test(await page.$eval('#view', (e) => e.innerText)) && !(await page.$('[data-panel="driver-money-statement"]')), w.slice(0, 300));
+  await ctx.close();
+}
+
+/* A WRONG ENTRY IS CORRECTED BY A SECOND ONE (docs/MASTER-PLAN.md stage 2,
+   api/public/correct_entry.js; the sums are in test/ledger_correction.test.mjs).
+   PROVED BY REVERTING, 2026-12-25: with the "Wrong?" column taken out of the
+   register no entry can be opened and the section stops; with `commit: true` sent by the Check button
+   the "writes nothing" check fails; with correctionMark answering nothing the
+   last one fails. */
+console.log('\na wrong entry is corrected by a second entry');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  const sent = [];
+  page.on('request', (q) => { if (q.method() === 'POST' && q.url().includes('/api/ledger/entry')) sent.push(JSON.parse(q.postData())); });
+  let done = false;
+  await page.route('**/api/driver/register*', async (r) => {
+    const res = await r.fetch(); const b = await res.json();
+    if (done) for (const l of b.lines || []) if (l.entry_id === 9001) l.corrected_by = 92;
+    return r.fulfill({ response: res, json: b });
+  });
+  await page.goto(`${base}/#driver/U-TARIQ/money`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-correct]', { timeout: 20000 });
+  const rows = () => page.$$eval('[data-panel="driver-money-register"] tbody tr', (r) => r.map((x) => ({ t: x.innerText.replace(/\s+/g, ' '), id: x.querySelector('[data-correct]')?.dataset.correct || null })));
+  const before = await rows();
+  check('the three recorded entries can be corrected, and no trip or fee can', JSON.stringify(before.filter((x) => x.id).map((x) => x.id)) === '["9001","9002","9003"]' && before.length > 3, JSON.stringify(before));
+  await page.click('[data-correct="9001"]');
+  const form = page.locator('#correct-entry');
+  check('the form names the entry and asks for no amount and no date', /Entry 9001: Cash handed in of AED 150\.00/.test(await form.innerText()) && (await form.locator('input').count()) === 1);
+  const btn = (t) => form.locator('button', { hasText: t });
+  await btn('Check it').click();
+  check('it does not go on without a name, and sends nothing', /Say who is recording this/.test(await form.innerText()) && sent.length === 0);
+  await form.locator('.depchip').first().click();
+  await form.locator('input').fill('Entered twice');
+  await btn('Check it').click();
+  await form.locator('.depsentence').waitFor({ timeout: 10000 });
+  check('Check says what would happen and writes nothing', sent.length === 1 && sent[0].reverses_id === 9001 && sent[0].dry_run !== false && sent[0].note === 'Entered twice'
+    && /Nothing has been recorded yet/.test(await form.innerText()), JSON.stringify(sent));
+  done = true;
+  await btn('Record the correction').click();
+  await page.waitForFunction(() => /corrected by entry 92/.test(document.getElementById('view').textContent), null, { timeout: 20000 }).catch(() => {});
+  const after = await rows();
+  check('Record writes it, and the wrong entry stays in the list, marked and no longer correctable', sent.length === 2 && sent[1].dry_run === false && sent[1].reverses_id === 9001
+    && after.length === before.length && after.some((x) => /corrected by entry 92/i.test(x.t) && !x.id) && !after.some((x) => x.id === '9001'), JSON.stringify([sent[1], after]));
+  await ctx.close();
+}
+
+console.log('\na driver on a person, with nothing recorded, who still holds cash');
+{
+  /* The cash position said AED 3,265 and the panel under it said only "nothing
+     has ever been recorded" (review of 2026-12-25). REVERSION: return early in
+     advances() whenever net_owed is null, and this fails. */
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/#driver/drv-0/money`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-panel="driver-money"] table, [data-panel="driver-money"] .note', { timeout: 20000 });
+  const [w, s] = await page.evaluate(() => ['driver-money-where', 'driver-money'].map((k) => document.querySelector(`[data-panel="${k}"]`).innerText));
+  const held = /Cash held by driver\s+(AED [\d,.]+)/i.exec(w)?.[1];
+  check('Advances and exposure prints the same cash as the cash position, and that nothing is recorded as owed',
+    Boolean(held) && new RegExp(`Cash held by driver\\s+(at most )?${held}`, 'i').test(s) && /no advance or deduction is recorded/i.test(s), `${held} | ${s.slice(0, 400)}`);
   await ctx.close();
 }
 
@@ -324,15 +365,10 @@ console.log('\na driver who has no record — which is most of them');
      panel's note toggle on the Arkiv page (see the top of this section). */
   const body = await page.evaluate(() => document.getElementById('view').textContent);
 
-  check('the page says nothing has been recorded, in plain English',
-    /nothing has ever been recorded against this driver/i.test(body), body.slice(0, 600));
-  check('and says explicitly that this is not a balance of zero',
-    /not a balance of zero/.test(body), body.slice(0, 900));
-  check('naming the difference it makes — repaid is not the same as never lent',
-    /all been repaid/.test(body), body.slice(0, 900));
+  check('the page says nothing can have been recorded, and that this is not a balance of zero',
+    /No advance or deduction can be recorded here yet: this account is not placed on a person\. That is not a balance of zero/.test(body), body.slice(0, 900));
   check('no figure is printed for them at all',
-    !(await page.$('[data-panel="driver-money"] .kpis')),
-    'a KPI row was rendered for a driver with no record');
+    !(await page.$('[data-panel="driver-money"] table, [data-panel="driver-money"] .kpis')), 'figures were drawn for a driver with no record');
 
   /* AND THE STATEMENT STILL RENDERS. This is the case the whole panel exists
      for and it had no test, which is how it shipped broken: the page took an
@@ -351,8 +387,8 @@ console.log('\na driver who has no record — which is most of them');
   const stRows = stTable
     ? await page.$$eval('[data-panel="driver-money-register"] tbody tr', (r) => r.length) : 0;
   check('with their trips in it, not an empty table', stRows > 0, `${stRows} rows`);
-  check('and the panel says the register carries work and no recorded money',
-    /carries their work and no recorded money/.test(
+  check('and the panel says nobody recorded an entry',
+    /Nobody recorded an entry for this driver in these dates/.test(
       await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)),
     (await page.$eval('[data-panel="driver-money-register"]', (e) => e.textContent)).slice(0, 200));
   check('both running balances read absent, never zero',
@@ -375,27 +411,8 @@ console.log('\na driver who has no record — which is most of them');
 console.log('\nthe empty-window banner');
 {
   const src = readFileSync(new URL('../api/public/driver.js', import.meta.url), 'utf8');
-  check('the Money tab gets its own closing sentence, not the windowed one',
-    /tab === 'money'/.test(src), 'no money branch in emptyWindowNote');
-  check('and that sentence says a balance is a position rather than a span',
-    /What somebody owes is \s*'?\s*\+?\s*'?a POSITION/.test(src.replace(/\s+/g, ' '))
-    || /a POSITION and not a figure over a span/.test(src.replace(/'\s*\+\s*'/g, '').replace(/\s+/g, ' ')),
-    'the money branch does not say a balance is a position');
-  /* IT GOVERNS TWO THINGS NOW, not one. The windowed panel joined the
-     register when "Cash taken" moved into it, and a banner that still said
-     "only the register" would be telling a reader that the Income and Cash
-     taken tiles they can see changing are not governed by the dates that
-     changed them. */
-  check('while still crediting the window with what it does govern',
-    /Where their money is, the statement, cash day by day, the windowed panel and the register of entries below are measured over those dates/
-      .test(src.replace(/'\s*\+\s*'/g, '').replace(/\s+/g, ' ')), 'the money branch does not '
-      + 'name both windowed surfaces');
-  check('and still says which half the window does NOT move',
-    /the tiles under "Where they stand" are not/
-      .test(src.replace(/'\s*\+\s*'/g, '').replace(/\s+/g, ' ')));
-  /* The specific wrong reading it exists to prevent, named. */
-  check('naming what a reader would otherwise conclude',
-    /an advance taken in June is still/.test(src));
+  check('the Money tab gets its own closing sentence: its balances are not a figure over these dates',
+    /money: 'The balances below are as of today and stand whatever dates are chosen\.'/.test(src), 'no money line in EMPTY_WINDOW_TAIL');
 }
 
 await browser.close();

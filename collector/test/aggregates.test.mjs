@@ -341,12 +341,12 @@ console.log('\ncash exposure aggregates the window once');
 
   const analyticsSrc = readFileSync('api/analytics_routes.js', 'utf8');
   const cashAt = analyticsSrc.indexOf("app.get('/api/settlement/cash-exposure'");
-  let newSql = analyticsSrc.slice(analyticsSrc.indexOf('`WITH holders AS (', cashAt) + 1);
+  let newSql = analyticsSrc.slice(analyticsSrc.indexOf('`WITH grouped AS (', cashAt) + 1);
   /* Same rule as the product-by-vehicle slice above: the shipped SQL is read as
      TEXT, so every interpolation has to be filled in here, and the person fold
      is filled from the REAL helper rather than a copy of its output. */
   newSql = newSql.slice(0, newSql.indexOf('`, p)')).replace('${FB}', FB2)
-    .replaceAll('${personKey()}', personKey())
+    .replaceAll("${personKey('g.driver_ext_id', 'g._raw_name')}", personKey('g.driver_ext_id', 'g._raw_name'))
     /* The filed-statement predicate on the statement-cash join (CAL-M1b),
        filled from the real helper. */
     .replaceAll("${filedStatement('d')}", filedStatement('d'));
@@ -364,7 +364,7 @@ console.log('\ncash exposure aggregates the window once');
      platform and their window totals, read for the caveat's true reason and
      deleted before the page sees a row, like the rest of this list. */
   const strip = (rs) => rs.map(({ _drivers, _people, _cash_trips, _priced, _value, _stmt_cash,
-    _stmt_drivers, _nk, _pk, _name_rows, _name_rn, _person_rows,
+    _stmt_drivers, _hid, _raw_name, _nk, _pk, _name_rows, _name_rn, _person_rows,
     _unv_uber, _unv_bolt, _unv_yango, _unv_hotel, _t_unv_uber, _t_unv_bolt, _t_unv_yango, _t_unv_hotel,
     statement_cash, statement_days, ...r }) => r);
   const before = await cq(oldRows, P);
@@ -527,7 +527,7 @@ console.log('\ncash exposure aggregates the window once');
      the average fare excludes and `priced` did not, so the printed denominator
      was not the one the AED was divided by; `min_n` says how many rows carried
      a duration at all, which on the live fleet is zero on every corridor. */
-  const ADDED = ['complimentary', 'min_n', 'min_reported_n'];
+  const ADDED = ['complimentary', 'min_n', 'min_reported_n', 'gross', 'revenue_per_km', 'rate_n'];
   const trim = (r) => { const c = { ...r }; for (const k of ADDED) delete c[k]; return c; };
   const sorted = (a) => JSON.stringify([...a].map(trim)
     .sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))));

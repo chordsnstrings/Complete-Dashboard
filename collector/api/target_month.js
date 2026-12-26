@@ -55,9 +55,10 @@
    And what every day left must bring to land the target (per_day_left). */
 import {
   computeMonth, loadFacts, targetRows, monthSpan, tripsMin, driversActiveOn, monthOf, validMonth,
-  classRows, loadClasses, driverShares,
+  classRows, loadClasses, driverShares, addDays, DRIVER_DAYS,
 } from './revenue_target.js';
 import { personKeyStored } from './custody_sql.js';
+import { personNames } from './person_names.js';
 import { dubaiDay } from './window.js';
 import { Workbook } from '../src/xlsx_write.js';
 import { monthWeights, minimumWords } from './target_weights.js';
@@ -73,6 +74,10 @@ const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) 
 /* The trips minimum in words, by weekday when the month is weighted. */
 const tripsWords = (v) => minimumWords(v.trips_min, v.trips_summary?.weights);
 
+/* A person no booking and no roster names: said in words, never "(unnamed)",
+   and the page prints the account under it. */
+export const NAME_NOT_ON_FILE = 'Name not on roster';
+
 /* ── what the database holds, per person per day ─────────────────────────── */
 /** Completed trips and gross fares per person per day, and who each person
     is. The person is the stored fold every other driver count uses
@@ -80,10 +85,18 @@ const tripsWords = (v) => minimumWords(v.trips_min, v.trips_summary?.weights);
     trips filter is personDays' own — completed, a named driver — so a
     driver's trips here are the trips the active rule was counted from. Gross
     is every priced booking the driver is named on, a charged cancellation
-    included: it is money the fleet earned through them. */
+    included: it is money the fleet earned through them.
+
+    WHO reaches DRIVER_DAYS - 1 days further back than the days do. A person is
+    active on the first day by a trip up to seven days before it, so somebody
+    whose last trip was in that week was asked their share and had no row here:
+    on 24 Dec 2026 Below target printed two such people as "(unnamed)", with no
+    fleet, no platform and no link, and a fleet filter dropped them. Their
+    names were on file all along. The period's own bookings still decide the
+    fleet and the platforms wherever the person has any. */
 export async function loadDriverDays(q, from, to) {
   const pk = personKeyStored('t');
-  const [days, who] = await Promise.all([
+  const [days, who, names] = await Promise.all([
     q(`SELECT to_char(n.local_day, 'YYYY-MM-DD') AS day, ${pk} AS pk,
               count(*) FILTER (WHERE n.outcome = 'completed')::int AS trips,
               coalesce(round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2), 0)::float AS gross
@@ -91,20 +104,26 @@ export async function loadDriverDays(q, from, to) {
         WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking AND n.driver_name IS NOT NULL
         GROUP BY 1, 2`, [from, to]),
     q(`SELECT ${pk} AS pk,
-              coalesce(mode() WITHIN GROUP (ORDER BY n.driver_name), '(unnamed)') AS name,
-              mode() WITHIN GROUP (ORDER BY t.driver_ext_id) AS driver_ext_id,
-              mode() WITHIN GROUP (ORDER BY n.fleet_id) AS fleet,
-              array_agg(DISTINCT n.platform ORDER BY n.platform) AS platforms
+              coalesce(mode() WITHIN GROUP (ORDER BY n.driver_name) FILTER (WHERE n.local_day >= $1::date),
+                       mode() WITHIN GROUP (ORDER BY n.driver_name)) AS name,
+              coalesce(mode() WITHIN GROUP (ORDER BY t.driver_ext_id) FILTER (WHERE n.local_day >= $1::date),
+                       mode() WITHIN GROUP (ORDER BY t.driver_ext_id)) AS driver_ext_id,
+              coalesce(mode() WITHIN GROUP (ORDER BY n.fleet_id) FILTER (WHERE n.local_day >= $1::date),
+                       mode() WITHIN GROUP (ORDER BY n.fleet_id)) AS fleet,
+              coalesce(array_agg(DISTINCT n.platform ORDER BY n.platform) FILTER (WHERE n.local_day >= $1::date),
+                       array_agg(DISTINCT n.platform ORDER BY n.platform)) AS platforms
          FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
-        WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking AND n.driver_name IS NOT NULL
-        GROUP BY 1`, [from, to]),
+        WHERE n.local_day BETWEEN $3::date AND $2::date AND n.is_booking AND n.driver_name IS NOT NULL
+        GROUP BY 1`, [from, to, addDays(from, -(DRIVER_DAYS - 1))]),
+    personNames(q),
   ]);
   const byDay = new Map();
   for (const r of days) {
     if (!byDay.has(r.day)) byDay.set(r.day, new Map());
     byDay.get(r.day).set(r.pk, { trips: Number(r.trips) || 0, gross: Number(r.gross) || 0 });
   }
-  return { byDay, who: new Map(who.map((w) => [w.pk, w])) };
+  /* One name per person, on every page (api/person_names.js). */
+  return { byDay, who: new Map(who.map((w) => [w.pk, { ...w, name: names.ofAccount(w.driver_ext_id) || w.name }])) };
 }
 
 /* ── a driver's target, day by day ───────────────────────────────────────── */
@@ -158,7 +177,7 @@ export function driverTargets({ t, facts, dd, min }) {
     const grossTarget = a.gross_target == null ? null : r2(a.gross_target);
     const gross = r2(a.gross);
     return {
-      pk: a.pk, name: w.name || '(unnamed)', driver_ext_id: w.driver_ext_id || null, fleet: w.fleet || null,
+      pk: a.pk, name: w.name || NAME_NOT_ON_FILE, driver_ext_id: w.driver_ext_id || null, fleet: w.fleet || null,
       platforms: w.platforms || [],
       days_active: a.days_active, days_driven: a.days_driven,
       gross, gross_target: grossTarget,

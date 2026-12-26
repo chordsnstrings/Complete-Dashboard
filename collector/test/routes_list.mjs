@@ -9,6 +9,8 @@
    at a real database; see the SUB table in each. */
 export const ROUTES = [
   // The first screen and its two ledgers.
+  /* Company money (Stage 9): what is owed, one supplier, the bank, the month. */
+  'suppliers', 'suppliers/s2', 'cost-types', 'vehicle-costs', 'bank-match', 'month-close', 'month-close/2026-10',
   'unit', 'unit/assets', 'unit/drivers', 'unit/nonsense',
   /* The Month target page (2026-10-08): this month — days gone, today, days
      to come — and a month that is over, the branch where the last cell says
@@ -26,6 +28,9 @@ export const ROUTES = [
      which is a different set of periods and a different set of baselines, not
      a relabelling of the same page. */
   'performance', 'performance?grain=month',
+  /* Category (2026-12-25): the page was built after this list and never put on
+     it, so no audit had opened it. Its three lists and its other tab. */
+  'driver-category', 'driver-category/recent', 'driver-category/all', 'driver-category/tiers',
   'overview', 'demand', 'day/2026-08-14', 'day/not-a-date', 'drivers',
   /* Compare, in all four shapes it is reachable in: no days at all (today
      against yesterday), one day, two days, and the reader's override that
@@ -33,7 +38,7 @@ export const ROUTES = [
   'compare', 'compare/2026-08-25', 'compare/2026-08-25/2026-08-24',
   'compare/2026-08-25/2026-08-24?cut=full', 'compare/not-a-date',
   'driver/drv-0', 'driver/drv-0/activity', 'driver/drv-0/territory',
-  'driver/drv-0/earnings', 'driver/drv-0/quality', 'driver/drv-0/trips',
+  'driver/drv-0/earnings', 'driver/drv-0/quality', 'driver/drv-0/trips', 'driver/drv-0/pay',
   /* The Record tab at both grains, and on the driver the fixture gives no
      fares at all — the branch where the value column has to go absent with a
      reason rather than to zero is the one worth auditing every render. */
@@ -53,6 +58,10 @@ export const ROUTES = [
   'off-road', 'garage', 'garage/costs', 'garage/repeats', 'garage/garages', 'garage/people',
   'garage-visit/101', 'garage-visit/90', 'garage-visit/999999', 'garage-visit/new',
   'car-health', 'vehicle/L45235/garage',
+  /* The car file (2026-12-25): the money of each car, a handover open, one
+     that is not there, the form, and the three tabs of the Record page. */
+  'profit-car', 'cars-sold', 'hotel-invoices', 'hotel-invoice/1', 'hotel-invoice/999999', 'make-invoice', 'handover', 'handover/new', 'handover/1', 'handover/999999',
+  'record-car', 'record-car/sheet', 'record-car/settings',
   /* The drill-downs behind the tiles. One of each kind — a driver set from a
      ledger, a vehicle set from a directory, a roster bucket — plus a key
      nothing declares, because a stale bookmark must render a message rather
@@ -71,6 +80,11 @@ export const ROUTES = [
   'insights', 'action/idle_vehicle/L45235', 'action/nope/-',
   'analyst', 'analyst/refuted', 'analyst/immaterial', 'analyst/unsupported', 'analyst/rules',
   'compliance', 'unauthorized',
+  /* Unauthorized trips as cases (Stage 4, 2026-12-25): the list, a case that
+     is waiting, one a booking closed, the places and
+     rules; the money form; and a month with money and a month without. */
+  'to-review', 'to-review/402', 'to-review/418', 'to-review/setup',
+  'recovered-trip', 'money-recovered', 'money-recovered/2025-01', 'driver/drv-0/unauthorized',
   // Segments and slots: the pages that replaced the eleven modals. Every filter
   // kind is a route, including one nobody would type, because a facet chip can
   // produce any of them.
@@ -79,7 +93,7 @@ export const ROUTES = [
   'segments/nonsense/x',
   'segment/L45235/2026-08-03T04:00:00.000Z', 'segment/L45235/not-a-time',
   'slot/2/19', 'slot/0/3', 'slot/9/99',
-  'safety', 'safety/vehicles', 'safety/events', 'live', 'feeds', 'map', 'sources', 'coverage', 'providers', 'settings',
+  'safety', 'safety/vehicles', 'safety/events', 'live', 'live/map', 'live/day', 'live/day/L45235?day=2026-08-21', 'feeds', 'map', 'sources', 'coverage', 'providers', 'settings',
   /* The action list's facets are addresses now, so a filtered list can be sent
      to the person who has to act on it. A category nobody has is included on
      purpose: the empty state must say "nothing has this severity", not "no data

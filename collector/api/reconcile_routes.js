@@ -319,6 +319,7 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
                    different things under names that read alike. */
                 count(DISTINCT p.day) FILTER (WHERE p.day > $3::date)::int AS accrual_days,
                 count(DISTINCT p.day)::int AS payout_days,
+                array_agg(DISTINCT p.platform ORDER BY p.platform) AS payout_platforms,
                 ${BASIS('p')}
          FROM driver_payout_day p
          WHERE ${sideWhere('p')}
@@ -395,6 +396,7 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
         `SELECT to_char(p.day, 'YYYY-MM-DD') AS d,
                 round(sum(p.earnings)::numeric, 2) AS bank_payout,
                 1::int AS payout_days,
+                array_agg(DISTINCT p.platform ORDER BY p.platform) AS payout_platforms,
                 ${BASIS('p')}
          FROM driver_payout_day p
          WHERE ${sideWhere('p')} AND ${dayBound('p')}
@@ -534,6 +536,10 @@ export function reconcileRoutes(app, { q, wrap, rollupGrainSql }) {
         bank_period_days_min: num(p?.basis_min),
         bank_period_days: num(p?.basis_max),
         payout_days: p ? p.payout_days : 0,
+        /* WHO reported that payout. Before February 2026 it is Yango's weekly
+           statements alone, a few thousand dirhams, and it printed in a column
+           headed for Uber's money (audit of 2026-12-24, reconcile 2). */
+        payout_platforms: p?.payout_platforms || [],
         /* At month grain, the slice of bank_payout that is a forward
            projection of an open payout period rather than money already
            wired. Null at day grain, where `accrual` above answers it. */

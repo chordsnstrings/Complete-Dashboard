@@ -220,8 +220,8 @@ await put({ platform: 'bolt', id: 'b4', name: 'Bolt Only Active', state: 'active
   check('the response names which platforms have trip history at all',
     Array.isArray(d2.platforms_with_trips) && d2.platforms_with_trips.includes('uber')
     && !d2.platforms_with_trips.includes('bolt'), JSON.stringify(d2.platforms_with_trips));
-  check('the caveat says output on the other platforms is unobserved, not zero',
-    /unobserved rather than as zero/.test(d2.caveat), d2.caveat);
+  check('the caveat says bookings on the other platforms are not collected, not zero',
+    /reads "bookings not collected", not zero/.test(d2.caveat), d2.caveat);
   check('a driver on a platform we DO collect is still judged normally',
     b['Idle Person'].category === 'idle_this_window');
 }
@@ -236,8 +236,8 @@ check('the reason the provider gave is carried through',
 check('a state nobody could classify makes no claim about earning',
   by['Mystery Person'].can_earn_anywhere === null || by['Mystery Person'].can_earn_anywhere === false,
   String(by['Mystery Person']?.can_earn_anywhere));
-check('the response says the fold is by name so it can be checked',
-  /folded into one person by name/.test(d.caveat));
+check('the response says accounts with one name are one person, so it can be checked',
+  /accounts with the same name are counted as one person/.test(d.caveat), d.caveat);
 
 const st = await get('/api/roster/states');
 check('the provider’s own word is reported alongside the normalised one',
@@ -339,17 +339,23 @@ check('…and is categorised as unobserved rather than as never having driven',
   const label = (row) => pg.evaluate(async (r) =>
     (await import('/roster.js')).categoryLabel(r), row);
 
-  check('somebody who has never driven and cannot earn is waiting to start',
-    await label({ category: 'in_pipeline', lifetime_trips: 0 }) === 'Not yet able to earn');
-  const returning = await label({ category: 'in_pipeline', lifetime_trips: 2779 });
+  /* The words changed on 2026-12-25 (side stage: "Not yet able to earn" read
+     as a promise of a first day), the distinction did not: "Onboarding" only
+     where a platform says so AND they have never driven. */
+  check('somebody a platform is still taking on, who has never driven, is onboarding',
+    await label({ category: 'in_pipeline', lifetime_trips: 0, states: ['waitlist'] }) === 'Onboarding'
+      && await label({ category: 'in_pipeline', lifetime_trips: 0, states: ['onboarding', 'rejected'] }) === 'Onboarding');
+  const returning = await label({ category: 'in_pipeline', lifetime_trips: 2779, states: ['waitlist'] });
   check('…and somebody with 2,779 trips behind them is not',
-    !/yet/i.test(returning), returning);
-  check('…they are described as unable to earn NOW, which is what the category means',
-    /cannot earn now/i.test(returning), returning);
+    !/yet|onboarding/i.test(returning), returning);
+  check('…they are described as not allowed to work, which is what the category means',
+    returning === 'Not allowed to work', returning);
+  check('…and nobody a platform refused is called onboarding',
+    await label({ category: 'in_pipeline', lifetime_trips: 0, states: ['rejected'] }) === 'Not allowed to work');
   check('every other category is unchanged by the switch',
     await label({ category: 'never_started', lifetime_trips: 0 }) === 'Never driven'
     && await label({ category: 'working', lifetime_trips: 900 }) === 'Working'
-    && await label({ category: 'blocked', lifetime_trips: 0 }) === 'Stopped everywhere');
+    && await label({ category: 'blocked', lifetime_trips: 0 }) === 'Blocked');
   check('a category nobody defined falls back to its own name rather than blank',
     await label({ category: 'made_up', lifetime_trips: 0 }) === 'made_up');
 

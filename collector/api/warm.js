@@ -50,7 +50,7 @@ const PATHS = [
      cached at all — a statement cancelled at the two-minute pool timeout
      returns a 500, and api/cache.js stores only 200s. */
   '/api/economics/assets', '/api/economics/drivers',
-  '/api/forecast', '/api/retention', '/api/capacity',
+  '/api/forecast', '/api/capacity',
   '/api/playbook', '/api/revenue',
   '/api/alerts/by-driver', '/api/alerts/by-vehicle',
   /* Also in BARE_PATHS, and deliberately in both: Data sources asks for the
@@ -80,6 +80,9 @@ const PATHS = [
    page during a backfill waited on the live query until the platform's gateway
    gave up. Warm what is asked for, not what is convenient to loop over. */
 const BARE_PATHS = [
+  /* Asked bare since the cohort page stopped following the reader's dates
+     (2026-12-25): the windowed keys were warmed and nobody asked for them. */
+  '/api/retention',
   '/api/trend/monthly', '/api/insights',
   '/api/compliance/drivers', '/api/coverage',
   /* Better or worse, at both grains. It belongs in THIS list rather than the
@@ -116,6 +119,11 @@ const BARE_PATHS = [
      reported as "blank-page — no kpi, table, chart or panel", because the page
      gave up before the answer arrived. */
   '/api/reconcile',
+  /* Airport's default view: today, DXB, 28 days, which api/airport_routes.js
+     takes as its own defaults and api/public/airport.js therefore asks for
+     bare. 45 s cold when the audit opened it on 2026-12-25; the page asks
+     again by name if this answer is about another day. */
+  '/api/airport',
 ];
 
 // The windows the UI opens with. 30 is the default; 7 and 90 are one click away.

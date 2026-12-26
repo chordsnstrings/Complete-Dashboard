@@ -116,6 +116,25 @@ console.log('\n2. a visit, and the questions about it');
   check('the same work twice is asked about, by the visit that repeated it', d.length === 1 && d[0].key === `done_twice:S20012:tyres:v${two.body.id}` && d[0].action.do === 'look', d);
 }
 
+console.log('\n2b. one car, one card for all its warnings');
+{
+  /* One belt fault warns once for each seat: 25 warnings sat on 17 cars in the
+     first real reading. Watched failing without onePerCar: three cards. */
+  await alert('S20006', 'MADE_b1', at(2, '10:00'), 'Rear left belt fault/Service is required', ['service-fix']);
+  await alert('S20006', 'MADE_b2', at(2, '10:01'), 'Rear right belt fault/Service is required', ['service-fix']);
+  await alert('S20006', 'MADE_b3', at(2, '10:02'), 'Unable to charge/Disconnect and retry', ['service-fix']);
+  const c = of(await ask(), 'tesla_service_alert', 'S20006');
+  check('three warnings are one card, the newest first, the others named in it', c.length === 1 && c[0].also.length === 2
+    && /^Rear right belt fault\. Service is required\. And 2 more: Rear left belt fault\./.test(c[0].detail) && /Made-up system fault/.test(c[0].detail) && !/Disconnect/.test(c[0].detail), c);
+  check('the keys it stands for are not somebody else\u2019s', (await post('suggestion', { key: c[0].key, also: ['tesla_service_alert:S20012:x:2026-01-01'], plate: 'S20006', answer: 'dismissed' })).status === 400
+    && of(await ask(), 'tesla_service_alert', 'S20006').length === 1);
+  check('and a list that is no list is refused', (await post('suggestion', { key: c[0].key, also: 'x', plate: 'S20006', answer: 'dismissed' })).status === 400);
+  check('answered once, all of it is answered', (await post('suggestion', { key: c[0].key, also: c[0].also, plate: 'S20006', answer: 'dismissed' })).status === 200 && !of(await ask(), 'tesla_service_alert', 'S20006').length);
+  await alert('S20006', 'MADE_b4', at(1), 'Another fault/Service is required', ['service-fix']);
+  const n = of(await ask(), 'tesla_service_alert', 'S20006');
+  check('a warning that comes later is a new card, and brings none of the old ones back', n.length === 1 && !n[0].also.length && n[0].detail === 'Another fault. Service is required.', n);
+}
+
 console.log('\n3. answered stays answered; a new fact asks again');
 {
   const t = of(s, 'tesla_tyre_hard')[0];

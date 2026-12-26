@@ -61,8 +61,8 @@ check('API and unit suites are kept',
    Chromium file. The band is a sanity bound on the detector (a bug that left
    out every file, or none, lands far outside it), not a quota: widened to the
    measured count with room either side, and the runner's header says the same. */
-check('the count is what the runner\'s header says was measured (within a few files of 101)',
-  browser.size >= 90 && browser.size <= 115, String(browser.size));
+check('the count is what the runner\'s header says was measured (within a few files of 123)',
+  browser.size >= 105 && browser.size <= 140, String(browser.size));
 
 /* ── shards ─────────────────────────────────────────────────────────────── */
 console.log('\nshards are disjoint and together complete');

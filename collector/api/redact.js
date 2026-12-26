@@ -10,7 +10,7 @@
 
      /api/trip?platform=hotel&id=…   trip.raw.driver carries `password`
                                      ($2b$10$… bcrypt cost 10), `emiratesId`
-                                     784-1999-8885500-5, `phone`, and an
+                                     784-YYYY-NNNNNNN-N, `phone`, and an
                                      `ExponentPushToken[…]` — on all 12 of 12
                                      hotel trips sampled, 0 of 36 elsewhere.
      /api/schema/raw-values          key=driverInfo returns 60 provider records
@@ -131,7 +131,7 @@ export function redactSampleValue(v) {
    documents. The set lives here rather than in each route because it was
    defined in api/server.js and /api/driver/profile — a route on another file,
    selecting the same two columns for one person instead of the whole roster —
-   went on serving 784-1977-5137316-4 to an anonymous GET after the roster
+   went on serving 784-YYYY-NNNNNNN-N to an anonymous GET after the roster
    stopped. Measured on production 2026-09-05, after the roster fix shipped to
    this branch and before this one did. One definition, imported twice, is the
    only arrangement in which that cannot happen again.

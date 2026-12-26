@@ -13,12 +13,17 @@
 
    REVERSION (run 2026-12-25, failed as named, then put back): `FOR SHARE` /
    `FOR UPDATE` out of garageOf() in api/garage_routes.js → the garage is
-   retired with a car in it. */
+   retired with a car in it.
+   The old records (the independent review, the same day): the load's moment
+   passed as a parameter, as it was written, in api/garage_history_routes.js →
+   5 passed, 2 failed: no load can be undone. */
 import pgm from 'pg';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { SCHEMA_FILES } from '../src/schema_files.js';
 import { garageRoutes } from '../api/garage_routes.js';
+import { garageHistoryRoutes } from '../api/garage_history_routes.js';
+import { DOCS, csv } from './garage_history_sheets.mjs';
 import { pgTx } from '../api/tx.js';
 
 let pass = 0, fail = 0;
@@ -45,6 +50,7 @@ try {
   const app = express(); app.use(express.json());
   garageRoutes(app, { q, tx: (fn, o) => { const ms = hold; hold = 0; return run(async (tq) => { const r = await fn(tq); if (ms) await sleep(ms); return r; }, o); },
     wrap: (f) => (req, res) => Promise.resolve(f(req, res)).catch((e) => res.status(500).json({ error: 'internal', detail: String(e.message || e) })) });
+  garageHistoryRoutes(app, { q, tx: run, wrap: (f) => (req, res) => Promise.resolve(f(req, res)).catch((e) => res.status(500).json({ error: 'internal', detail: String(e.message || e) })) });
   const srv = app.listen(0); await new Promise((r) => srv.once('listening', r));
   const post = async (path, b) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/garage/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', ...b }) }); return { status: r.status, body: await r.json() }; };
   const together = (n, f) => Promise.all(Array.from({ length: n }, (_, i) => f(i)));
@@ -64,6 +70,25 @@ try {
   hold = 600; const going = post('visit', { plate: 'P60002', kind: 'maintenance', work_type: 'ac', garage_id: h });
   await sleep(250); const retired = await post('garage', { id: h, retire: true }); const went = await going;
   check('a garage retired while a visit is being opened in it: refused, a car is there', went.status === 200 && retired.status === 409 && /still there/.test(retired.body.detail), [went.status, retired]);
+
+  /* THE OLD RECORDS, TAKEN BACK. A load's rows carry the moment of its
+     transaction to the MICROSECOND, and the driver hands a time to JavaScript
+     in milliseconds. Compared after that trip, every row of a load looked
+     "added by hand" and no load could ever be undone. PGlite's clock has only
+     milliseconds, so the whole of garage_history.test.mjs passed. */
+  const about = (b) => `history?about=${encodeURIComponent(JSON.stringify({ by: 'ahsan', ...b }))}`;
+  const load = async (b) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/garage/${about(b)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: csv(DOCS) }); return { status: r.status, body: await r.json() }; };
+  const sheet = { kind: 'invoices', name: 'made up.csv', map: { order: 'dmy' }, payments: ['R0004'], replaced: [{ old: 'R0005', by: 'R0006' }], stated_count: 7, stated_total: '2286.03', undated_day: '2026-02-01', dry_run: false };
+  const two = await together(2, () => load(sheet));
+  check('one file loaded by two people at once: once', count(two, 200) === 1 && count(two, 409) === 1 && (await q('SELECT 1 FROM garage_visit WHERE import_id IS NOT NULL')).length === 6, two.map((r) => [r.status, r.body.detail]));
+  const loadId = two.find((r) => r.status === 200)?.body.id;
+  const [old] = await q(`SELECT id::int AS id FROM garage_visit WHERE import_id = $1 ORDER BY id LIMIT 1`, [loadId]);
+  const added = await post('line', { visit_id: old.id, work_type: 'brakes', description: 'By hand', parts: 10, labour: 0, vat: 0 });
+  const kept = await post('history/undo', { id: loadId, why: 'Wrong file', dry_run: false });
+  check('work added to one of them by hand still stops the undo, and only that one is named', kept.status === 409 && /to 1 of these visits/.test(kept.body.detail) && kept.body.visit_id === old.id, kept.body);
+  await post('line/void', { id: added.body.id, reason: 'Made up' });
+  const undone = await post('history/undo', { id: loadId, why: 'Wrong file', dry_run: false });
+  check('and with nothing added by hand it is undone, whole', undone.status === 200 && undone.body.visits === 6 && (await q('SELECT 1 FROM garage_line WHERE voided_at IS NULL')).length === 0, undone.body);
   srv.close();
 } catch (e) { check('ran to the end', false, String(e.stack || e)); } finally {
   await pool.end(); await admin.query(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`).catch(() => {}); await admin.end();

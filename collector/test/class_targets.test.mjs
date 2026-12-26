@@ -269,7 +269,7 @@ check('the Today strip: "targets by vehicle class", the average a car, and today
   && vm.cells.find((c) => c.key === 'today')?.subs[0].text.includes('each at its class’s target'), j([vm.meta, vm.cells.find((c) => c.key === 'today')?.subs[0]]));
 const html = classesHtml(sep);
 check('the Target page’s table: every class, the car with no class by plate, the Highlander’s missing figure, the fares with no plate, the fleet’s row',
-  /BYD Han EV 2025/.test(html) && /C7 — asked the figure for every other car/.test(html) && /no figure of its own/.test(html)
+  /BYD Han EV 2025/.test(html) && /C7: uses the target for cars that have no target of their own/.test(html) && /no target of its own: uses the general one/.test(html)
   && /Fares with no plate/.test(html) && /All cars/.test(html) && !/undefined|NaN|\[object Object\]/.test(html), html.slice(0, 300));
 check('…and under one figure for every car it says the table is each class’s share', /each class’s share of it/.test(classesHtml(flatOnly)));
 const book = (wbOf) => readWorkbook(wbOf.toBuffer());

@@ -78,17 +78,17 @@ const ACCOUNTS = [
      human it is one person who cannot legally work. The Emirates ID is the
      same on both, so it must NOT be reported as a disagreement. */
   ['hotel', 'h-khalid', 'ecosine', 'MUHAMMAD KHALIFA AFZAL KHALID', '+971500000001',
-    '784-1980-1111111-1', 'DL-77-A', "now()::date - 20", 'offline'],
+    '784-1980-1111111-1', 'DL-77-A', "(now() AT TIME ZONE 'Asia/Dubai')::date - 20", 'offline'],
   ['uber', 'u-khalid', 'ecosine', 'Muhammad Khalid', '+971500000001',
-    '784-1980-1111111-1', 'DL-77-B', "now()::date - 5", 'active'],
+    '784-1980-1111111-1', 'DL-77-B', "(now() AT TIME ZONE 'Asia/Dubai')::date - 5", 'active'],
   /* PERSON 2 — two records that AGREE about the licence and its expiry, so
      nothing may be flagged. One of them carries an Emirates ID and the other
      does not: a document only one record holds is not a disagreement, and a
      comparison that treated a blank as a value would accuse this person. */
   ['uber', 'u-imran', 'ecosine', 'Imran Shah', '+971500000002',
-    null, 'DL-88', "now()::date + 10", 'active'],
+    null, 'DL-88', "(now() AT TIME ZONE 'Asia/Dubai')::date + 10", 'active'],
   ['bolt', 'b-imran', 'egari', 'Imran Shah Akbar', '+971500000002',
-    '784-1985-2222222-2', 'DL-88', "now()::date + 10", 'active'],
+    '784-1985-2222222-2', 'DL-88', "(now() AT TIME ZONE 'Asia/Dubai')::date + 10", 'active'],
   /* PERSONS 3–7 — one record each, all carrying the source's default date and
      the source's default licence number. Not expired: never filled in. */
   ...Array.from({ length: 5 }, (_, i) => ['hotel', `h-ph${i + 1}`, 'ecosine',
@@ -108,7 +108,7 @@ const ACCOUNTS = [
      date, so it cannot be excused as noise: it must appear, and it must say
      that nobody has attached it to a person. */
   ['uber', 'u-orphan', 'ecosine', 'Unplaced Account', '+971500000030',
-    null, 'DL-99', "now()::date + 200", 'active'],
+    null, 'DL-99', "(now() AT TIME ZONE 'Asia/Dubai')::date + 200", 'active'],
 ];
 for (const [platform, id, fleet, name, phone, eid, lic, expires, state] of ACCOUNTS) {
   await q(`INSERT INTO driver_compliance
@@ -367,48 +367,35 @@ console.log('\nthe page renders people, and says that is what it is counting');
     viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 300)));
-  /* The Classic screen was removed (2026-12-25). This file used to open
-     ?skin=classic and read the headline off the "Drivers who cannot legally
-     work" tile (data-kpi="compliance-expired-people"). Arkiv folds that tile
-     into 00's verdict whenever the verdict IS that figure (ruling 7, by name)
-     — and in this fixture it is: no vehicle document has expired, so the
-     verdict's figure is the expired PEOPLE and the tile is not drawn. The
-     headline checks therefore read the verdict, which is where Arkiv says
-     the same thing. */
+  /* A second expired driver, who drove three days ago: the mock's totals say 2
+     expired people over 3 records, and its rows held one of them. */
+  await page.route('**/api/compliance/drivers*', async (r) => {
+    const res = await r.fetch(); const b = await res.json();
+    Object.assign(b.people[1], { licence_status: 'expired', days_left: -40, licence_expires: new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10), days_since_last_trip: 3, last_ever: new Date(Date.now() - 3 * 864e5).toISOString() });
+    return r.fulfill({ response: res, json: b });
+  });
   await page.goto(`${base}/#compliance`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-panel="compliance-people"] table', { timeout: 20000 });
   check('the view renders without a page error', errs.length === 0, errs.join(' | '));
 
-  /* textContent, not innerText: the recommendation is folded behind the
-     band's "note" toggle, and folded is not absent. */
-  const vd = await page.$eval('#view .cband .vdct', (e) => ({
-    fig: e.querySelector('.vdct-fig b')?.textContent.trim() || '',
-    claim: e.querySelector('.vdct-claim')?.textContent || '',
-    all: e.textContent }));
-  /* The fixture carries 3 expired licence RECORDS over 2 people, deliberately
-     unequal, so a verdict that had gone back to counting rows would read 3. */
-  check('the headline figure is the number of PEOPLE, not of records',
-    vd.fig === '2' && /^2 drivers\b/.test(vd.claim) && !/\b3\b/.test(vd.claim), JSON.stringify(vd).slice(0, 300));
-  check('…and the verdict says in words that it is counting people who cannot legally work',
-    /people/i.test(vd.all) && /cannot legally work/i.test(vd.all), vd.all.slice(0, 400));
-  /* The Classic tile printed "people — 3 expired licence records" beside the
-     2. On Arkiv that tile folds into the verdict (ruling 7), and until
-     2026-12-25 its sub-line went with it: with Classic removed the expired-
-     RECORD count was printed nowhere. The folded tile's sub-line is now kept
-     under the band (app.js, as revenue.js keeps its own). REVERSION: drop the
-     `folded` caption in app.js and the first check below fails. */
-  const kept = await page.$eval('.cband', (e) => [...e.querySelectorAll('p.rev-dropped')].map((p) => p.textContent).join(' | '));
-  check('the folded people tile keeps its sub-line under the band: 3 expired licence records behind the 2 people',
-    /Drivers who cannot legally work — people — 3 expired licence records/.test(kept), kept);
+  /* The page is Papers due since 2026-12-25 (papersdue.js): two figures for
+     the drivers, the ones who drove this week and the rest. The fixture carries
+     3 expired licence RECORDS over 2 people, deliberately unequal, so a page
+     that had gone back to counting rows would read 3. */
+  const n = async (k) => Number(await page.$eval(`[data-kpi="${k}"] .n`, (e) => e.textContent.trim()));
+  const [drove, idle] = [await n('papers-drove'), await n('papers-idle')];
+  check('the headline figures count PEOPLE, not records, and the one who drove this week apart', drove === 1 && idle === 1, JSON.stringify([drove, idle]));
+  const list = await page.$eval('[data-panel="papers-drivers"]', (e) => e.textContent);
+  const first = await page.$eval('[data-panel="papers-drivers"] tbody tr', (e) => e.textContent);
+  check('…and is the first on the list', !/no booking we can match/.test(first), first.slice(0, 200));
   check('…with the records behind the people counted beside them, so the two can never be read as one number',
-    /counts [\d,]+ people, not [\d,]+ platform records/.test(vd.all), vd.all.slice(0, 400));
+    /2 drivers, 3 licence records past (its|their) date/.test(list), list.slice(-420));
 
   const panelText = await page.$eval('[data-panel="compliance-people"]', (e) => e.innerText);
   check('the table says it is one row per person, with the records listed inside',
     /one row per person/i.test(panelText), panelText.slice(0, 200).replace(/\n/g, ' | '));
-  check('a person holding two records shows both of them, with each one’s documents',
-    /Records and their documents/i.test(panelText)
-      && /Bolt/i.test(panelText) && /Hotel/i.test(panelText),
+  check('a person holding two records says so, and names the platforms',
+    /2 records: Bolt, Hotel/i.test(panelText),
     panelText.slice(0, 400).replace(/\n/g, ' | '));
   check('a disagreement between two of one person’s records is on the row',
     /licence number differs/i.test(panelText) && /expiry date differs/i.test(panelText),
@@ -424,8 +411,8 @@ console.log('\nthe page renders people, and says that is what it is counting');
     /people/.test(foot) && /platform records/.test(foot), foot);
 
   const pageText = await page.evaluate(() => document.body.innerText);
-  check('the page states what its headcount was built from',
-    /reviewed person spine/i.test(pageText), (pageText.match(/.{0,80}spine.{0,80}/) || [''])[0]);
+  check('the page states what its headcount was built from, in plain words',
+    /Every record here is joined to a driver, so each driver is counted once|not joined to a driver yet are counted one by one/i.test(pageText) && !/spine/i.test(pageText), (pageText.match(/.{0,80}joined.{0,80}/) || [''])[0]);
 
   await browser.close();
   srv.close();

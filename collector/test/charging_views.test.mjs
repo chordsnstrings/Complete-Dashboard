@@ -23,11 +23,18 @@
    410.10); the driver page's profile ids are 401 + i (401 has a wallet, 402
    is on the fleet wallet, the rest have none). Synthetic names only. */
 import { harness, settle } from './arkiv_pages.mjs';
+import { whySuggested } from '../api/public/charging_review.js';
+import { CLASSES } from '../api/public/access_model.js';
+
+const ALL = Object.fromEntries(CLASSES.map((c) => [c.code, 'F']));
+const ME = { signedIn: true, kind: 'user', mode: 'open', loaded: true, user: { id: 1, email: 'owner@example.test', name: 'Test Owner' }, owner: true, preview: null, restricted: null,
+  roles: ['OWN'], fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }],
+  access: { levels: ALL, levelsAny: ALL, caps: ['identity.merge'], capsAny: ['identity.merge'], byFleet: {}, scope: ['ecosine', 'egari'], allFleets: ['ecosine', 'egari'] } };
 
 const { check, start, open, done } = harness('PowerDrive on the directory, the money tab and the vehicle page');
 await start();
 const txt = (page, sel) => page.evaluate((s) => document.querySelector(s)?.textContent.replace(/\s+/g, ' ').trim() || '', sel);
-/* The Charging wallet cell of the directory row that names `name`. */
+/* The Charging wallet cell of every directory row, by its driver's id. */
 const walletCells = (page) => page.evaluate(() => {
   const tbl = [...document.querySelectorAll('table')].find((t) => t.querySelector('th[data-key="charging_wallet"]'));
   if (!tbl) return null;
@@ -35,7 +42,7 @@ const walletCells = (page) => page.evaluate(() => {
   const at = ths.findIndex((t) => t.dataset.key === 'charging_wallet');
   return [...tbl.querySelectorAll('tbody tr')].map((tr) => {
     const td = tr.querySelectorAll('td')[at];
-    return { row: tr.textContent.replace(/\s+/g, ' '), cell: td?.textContent.replace(/\s+/g, ' ').trim() || '',
+    return { id: (/#driver\/([^/?]+)/.exec(tr.querySelector('a[href*="#driver/"]')?.getAttribute('href') || '') || [])[1], cell: td?.textContent.replace(/\s+/g, ' ').trim() || '',
       bad: !!td?.querySelector('.bad'), title: td?.querySelector('[title]')?.getAttribute('title') || '' };
   });
 });
@@ -43,26 +50,32 @@ const walletCells = (page) => page.evaluate(() => {
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#drivers — ${skin}`);
   const { ctx, page } = await open(skin, 'drivers');
+  check('ten columns to begin with: the wallet waits under More columns', (await walletCells(page)) === null
+    && await page.locator('[data-panel="drivers-list"] thead th').count() === 10);
+  await page.click('#dmore'); await page.waitForTimeout(200);
   const cells = await walletCells(page);
-  const of = (name) => cells?.find((c) => c.row.includes(name));
-  check('the directory carries a Charging wallet column', Array.isArray(cells) && cells.length > 0, String(cells));
-  check('a linked wallet shows its balance', of('Ahmed Tarig Mohamed')?.cell === 'AED 182.40', JSON.stringify(of('Ahmed Tarig Mohamed')));
-  check('one below zero is marked, with what it means', of('Muhammad Ashraf Bakhsh')?.cell === '−AED 36.75' && of('Muhammad Ashraf Bakhsh').bad
-    && /owing PowerDrive/.test(of('Muhammad Ashraf Bakhsh').title), JSON.stringify(of('Muhammad Ashraf Bakhsh')));
-  check('a fleet-wallet driver shows what is left of the company limit, tagged', of('Najeeb Ullah Khan')?.cell === 'AED 912.30 · fleet',
-    JSON.stringify(of('Najeeb Ullah Khan')));
+  /* By the practice server's own ids: the repository is public and no name
+     belongs in a test. */
+  const of = (id) => cells?.find((c) => c.id === id);
+  check('More columns brings the Charging wallet balance', Array.isArray(cells) && cells.length > 0, String(cells));
+  check('a linked wallet shows its balance', of('drv-0')?.cell === '182.40', JSON.stringify(of('drv-0')));
+  check('one below zero is marked, with what it means', of('drv-1')?.cell === '−36.75' && of('drv-1').bad
+    && /owing PowerDrive/.test(of('drv-1').title), JSON.stringify(of('drv-1')));
+  check('a fleet-wallet driver shows what is left of the company limit, tagged', of('drv-2')?.cell === '912.30 · fleet',
+    JSON.stringify(of('drv-2')));
   const none = cells?.filter((c) => c.cell === '—') || [];
   check('a person with no linked wallet reads a dash with the reason — never AED 0',
-    none.length > 0 && none.every((c) => /no PowerDrive charging wallet is linked to this person/.test(c.title))
-    && !cells.some((c) => c.cell === 'AED 0.00'), JSON.stringify(none.slice(0, 2)));
+    none.length > 0 && none.every((c) => /no PowerDrive charging wallet is linked to this person|not placed on a person/.test(c.title))
+    && !cells.some((c) => c.cell === '0.00'), JSON.stringify(none.slice(0, 2)));
   /* REVERSION (run 2026-11-03): the column's render returning money(0) for
-     a person with no wallet -> this check fails (rows read AED 0.00). */
+     a person with no wallet -> this check fails (rows read 0.00). */
   await ctx.close();
 }
 {
   console.log('\n#drivers — PowerDrive not read yet');
   const unread = 'PowerDrive has not been read yet — the charging collector runs every six hours once its key and client id are set (Settings → Charging).';
   const { ctx, page } = await open('arkiv', 'drivers', { fixtures: { '/api/charging/wallets': (_q, real) => ({ ...real, customers: 0, why: unread, rows: [] }) } });
+  await page.click('#dmore'); await page.waitForTimeout(200);
   const cells = await walletCells(page);
   const body = await txt(page, '#view');
   check('the column takes itself off the table, and the reason the route gave is printed in its place',
@@ -79,15 +92,15 @@ for (const skin of ['arkiv', 'classic']) {
       /Charging wallet balance\s*AED 182\.40/.test(t) && /Charges, last 30 days\s*9/.test(t) && answer('/api/charging/driver')?.person_id === '401', t.slice(0, 300));
     const rows = await page.$$eval('[data-panel="driver-charging"] tbody tr', (r) => r.map((x) => x.textContent.replace(/\s+/g, ' ')));
     check('…its recent charges, each saying how it reached a car, or that it reached none',
-      rows.length === 3 && /its own plate/.test(rows[0]) && /no car driven within 12 hours/.test(rows[2]), JSON.stringify(rows));
-    check('…and whether the link was automatic, in words', /Linked automatically: the mobile on the PowerDrive account belongs to this person/.test(t), t.slice(-400));
+      rows.length === 5 && /its own plate/.test(rows[2]) && /no car driven within 12 hours/.test(rows[4]), JSON.stringify(rows));
+    check('…and whether the link was automatic, in words', /Linked automatically, by the mobile number on the PowerDrive account: it belongs to this person and to nobody else/.test(t), t.slice(-400));
     await ctx.close();
   }
   {
     const { ctx, page } = await open(skin, 'driver/drv-1/money');
     const t = await txt(page, '[data-panel="driver-charging"]');
     check('a fleet-wallet driver: what is left of the limit leads, their own wallet beside it',
-      /Fleet charging limit left\s*AED 912\.30/.test(t) && /own wallet AED 0\.00/.test(t) && /confirmed by a person/.test(t), t.slice(0, 300));
+      /Company charging limit left\s*AED 912\.30/.test(t) && /Own wallet\s*AED 0\.00/.test(t) && /confirmed by a person/.test(t), t.slice(0, 300));
     await ctx.close();
   }
   {
@@ -99,60 +112,70 @@ for (const skin of ['arkiv', 'classic']) {
   {
     const { ctx, page, answers } = await open(skin, 'driver/U-TARIQ/money');
     const t = await txt(page, '[data-panel="driver-charging"]');
-    check('an account not placed on a person: says so, and does not ask', /has not been placed on a person/.test(t)
+    check('an account not placed on a person: says so, and does not ask', /is not placed on a person/.test(t)
       && !answers.some((a) => a.path === '/api/charging/driver'), t);
     await ctx.close();
   }
 }
 
+let many;
 /* Long lists fold (production's first read: 180 wallets, 124 suggestions,
    51 cars — 15,000px of page, 87,000 on a phone). */
 {
   console.log('\n#charging — long lists fold');
-  const many = (list, n) => Array.from({ length: n }, (_, i) => ({ ...list[i % list.length], yc_user_id: `yc-${i}`, person_id: String(100 + (i % 10)) }));
+  many = (list, n) => Array.from({ length: n }, (_, i) => ({ ...list[i % list.length], yc_user_id: `yc-${i}`, person_id: String(100 + (i % 10)) }));
   const { ctx, page } = await open('arkiv', 'charging', { fixtures: {
     '/api/charging/wallets': (_q, real) => ({ ...real, rows: many(real.rows, 30) }),
-    '/api/charging/review': (_q, real) => ({ ...real, review: many(real.review, 25) }),
     '/api/charging/sessions': (_q, real) => ({ ...real, vehicles: Array.from({ length: 20 }, (_, i) => ({ ...real.vehicles[0], plate: `C${i}` })) }),
   } });
   const r = await page.evaluate(() => {
     const vis = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent !== null && !e.hidden).length;
     const btn = (panel) => document.querySelector(`[data-panel="${panel}"] .foldbtn`)?.textContent.trim() || '';
     return { wallets: vis('[data-panel="charging-wallets"] tbody tr'), wBtn: btn('charging-wallets'),
-      review: vis('[data-panel="charging-review"] li'), rBtn: btn('charging-review'),
       cars: vis('[data-panel="charging-cars"] tbody tr'), cBtn: btn('charging-cars') };
   });
-  check('the wallets, the queue and the cars show their first rows and say how many more there are',
-    r.wallets === 12 && /Show the other 18 wallets/.test(r.wBtn) && r.review === 10 && /Show the other 15 suggestions/.test(r.rBtn)
+  check('the wallets and the cars show their first rows and say how many more there are',
+    r.wallets === 12 && /Show the other 18 wallets/.test(r.wBtn)
     && r.cars === 12 && /Show the other 8 cars/.test(r.cBtn), JSON.stringify(r));
-  await page.click('[data-panel="charging-review"] .foldbtn');
-  const opened = await page.evaluate(() => [...document.querySelectorAll('[data-panel="charging-review"] li')].filter((e) => !e.hidden).length);
-  check('…and the queue opens whole on a click', opened === 25, String(opened));
+  await ctx.close();
+}
+/* The queue left this page on 2026-12-25 (UI audit, charging 7: matching
+   people does not belong on a money page). Its fold is checked where it is
+   drawn now, on the Same person page. */
+{
+  const { ctx, page } = await open('arkiv', 'same-person', { fixtures: {
+    '/api/charging/review': (_q, real) => ({ ...real, review: many(real.review, 25) }) } });
+  await page.waitForSelector('[data-panel="sp-charging-review"] .foldbtn', { timeout: 20000 });
+  const seen = () => page.evaluate(() => [...document.querySelectorAll('[data-panel="sp-charging-review"] .pd-review tbody tr')].filter((e) => !e.hidden).length);
+  const first = await seen(), words = await page.textContent('[data-panel="sp-charging-review"] .foldbtn');
+  await page.click('[data-panel="sp-charging-review"] .foldbtn');
+  check('the queue of wallets to confirm folds too, and opens whole on a click', first === 10 && /Show the other 15 suggestions/.test(words) && await seen() === 25, JSON.stringify([first, words]));
   await ctx.close();
 }
 /* REVERSION (run 2026-11-03): the queue's fold removed -> the first check
    fails (all 25 suggestions shown, no control). */
 
-/* The overview's tile, beside the cash (the operator, 2026-11-03: "the
-   driver pages should also have charging wallet"). */
+/* The overview's line in Status (the operator, 2026-11-03: "the driver pages
+   should also have charging wallet"). A line of Status since Stage 5, named
+   for what it is: a company limit left is not a wallet's balance.
+   REVERSION: drop chargingLine from tabOverview's Status and all four fail. */
 const tileOf = (page) => page.evaluate(() => {
-  const t = [...document.querySelectorAll('#view .kpi')].find((x) => /^Charging wallet$/i.test(x.querySelector('.l')?.textContent.trim() || ''));
-  if (!t) return null;
-  const txt = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
-  return { value: txt(t.querySelector('.n')), sub: txt(t.querySelector('.s')), na: txt(t.querySelector('.t-na')),
-    href: t.getAttribute('href') || t.querySelector('a')?.getAttribute('href') || '' };
+  const r = [...document.querySelectorAll('[data-panel="driver-status"] tr')].find((x) => /^Charging (wallet balance|credit left)/i.test(x.textContent.trim()));
+  if (!r) return null;
+  const c = [...r.children].map((n) => n.textContent.replace(/\s+/g, ' ').trim());
+  return { value: c[1], sub: c[2] || '', na: c[1] === '\u2014' ? c[2] : '', href: r.querySelector('a')?.getAttribute('href') || '' };
 });
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#driver overview — ${skin}`);
   for (const [addr, test] of [
     ['drv-0', (t) => t?.value === 'AED 182.40' && /PowerDrive, read/.test(t.sub) && /#driver\/[^/]+\/money/.test(t.href)],
-    ['drv-1', (t) => t?.value === 'AED 912.30' && /fleet limit left/.test(t.sub)],
+    ['drv-1', (t) => t?.value === 'AED 912.30' && /of the company\u2019s limit/.test(t.sub)],
     ['drv-5', (t) => t && !/AED/.test(t.value) && /No PowerDrive charging wallet is linked to this driver/.test(`${t.sub} ${t.na}`)],
     ['U-TARIQ', (t) => t && !/AED/.test(t.value) && /not placed on a person/.test(`${t.sub} ${t.na}`)],
   ]) {
     const { ctx, page } = await open(skin, `driver/${addr}`);
     const t = await tileOf(page);
-    check(`${addr}: the overview carries the charging wallet beside the cash — ${addr === 'drv-0' ? 'its balance, opening the Money tab'
+    check(`${addr}: the overview carries what is left to charge with — ${addr === 'drv-0' ? 'its balance, opening the Money tab'
       : addr === 'drv-1' ? 'the fleet limit left' : addr === 'drv-5' ? 'no wallet: the reason, not AED 0' : 'not placed: says so'}`, test(t), JSON.stringify(t));
     await ctx.close();
   }
@@ -167,7 +190,7 @@ for (const skin of ['arkiv', 'classic']) {
     const t = await txt(page, '[data-panel="veh-charging"]');
     const a = answer('/api/charging/vehicle');
     check('a car\'s charges in the window, with the window the route answered', /Charges\s*11/.test(t) && a && t.includes(`${a.from} to ${a.to}`), t.slice(0, 300));
-    check('…how they reached the car, in the tile and on every row', /By its own plate\s*2 of 11\s*8 the only car driven within 12 h, 1 nearest booking/.test(t)
+    check('…how they reached the car, in a line and on every row', /Matched to this car: by the nearest booking 1, by the only car its driver drove within 12 hours 8, by its own plate 2\./.test(t)
       && /its own plate/.test(t) && /the only car driven within 12 hours/.test(t), t.slice(0, 500));
     /* The recent charges' table (the first); the day-by-day table below it
        links its drivers the same way (CCD). */
@@ -203,7 +226,7 @@ for (const skin of ['arkiv', 'classic']) {
      · the wallets themselves are one click away, on #charging;
      · the suggestions are the route's, each with its reason and both
        buttons;
-     · "Same person" / "Not this person" send exactly the pair on screen and
+     · "Same driver" / "Not this driver" send exactly the pair on screen and
        the decision, and the queue is read again after each;
      · PowerDrive not read yet: the reason and no figure; the queue not
        readable: said in words, and the pairs still draw. */
@@ -214,17 +237,19 @@ const until = async (page, f, ms = 10000) => {
 };
 const queueText = (page) => page.evaluate((s) => {
   const b = document.querySelector(`${s} .pbody`);
-  return { t: b?.textContent.replace(/\s+/g, ' ').trim() || '', li: b?.querySelectorAll('li').length ?? null,
+  return { t: b?.textContent.replace(/\s+/g, ' ').trim() || '', rows: b?.querySelectorAll('tbody tr').length ?? null,
     btn: b?.querySelectorAll('button').length ?? null, pairs: document.querySelectorAll('#view .sp-pair').length };
 }, SPQ);
 for (const skin of ['arkiv', 'classic']) {
   console.log(`\n#same-person — the PowerDrive queue, ${skin}`);
   {
-    const { ctx, page, answers } = await open(skin, 'same-person');
+    /* Signed in: the server answers 401 to anybody else, so since 2026-12-26
+       a visitor is offered the sign-in instead (second_reading_records). */
+    const { ctx, page, answers } = await open(skin, 'same-person', { fixtures: { '/api/auth/me': ME } });
     const heads = await page.evaluate(() => [...document.querySelectorAll('#view .panel>h3')].map((h) => h.textContent.trim()));
-    const at = heads.indexOf('PowerDrive wallets to confirm');
+    const at = heads.indexOf('Charging accounts (PowerDrive) to match');
     check('the panel is on the page, between the pairs waiting and the pairs answered',
-      at > 0 && heads[at - 1] === 'Waiting for an answer' && heads[at + 1] === 'Already answered', JSON.stringify(heads));
+      at > 0 && heads[at - 1] === 'Pairs to review' && heads[at + 1] === 'Decisions so far', JSON.stringify(heads));
     /* REVERSION (run 2026-11-04): the panel appended after "Already
        answered" instead -> this check fails (both skins); the panel not
        appended at all -> this check and the three below fail. */
@@ -245,11 +270,13 @@ for (const skin of ['arkiv', 'classic']) {
        one line) and passes under classic, which focus.js never marks. */
     check('…and the wallets themselves are one click away, on Charging', /^#charging\b/.test(cap?.link || ''), JSON.stringify(cap));
     const real = answers.find((a) => a.path === '/api/charging/review')?.body;
-    const items = await page.$$eval(`${SPQ} li`, (li) => li.map((x) => ({ t: x.textContent.replace(/\s+/g, ' '),
+    /* A table since 2026-12-25, and the reason in plain words
+       (charging_review.js whySuggested); the route's own reason is unchanged. */
+    const items = await page.$$eval(`${SPQ} tbody tr`, (li) => li.map((x) => ({ t: x.textContent.replace(/\s+/g, ' '),
       b: [...x.querySelectorAll('button')].map((b) => b.textContent) })));
     check('…the route’s suggestions, each with its reason and both buttons',
       !!real && real.review.length === 2 && items.length === 2 && items.every((x, i) => x.t.includes(real.review[i].yc_name)
-        && x.t.includes(real.review[i].our_name) && x.t.includes(real.review[i].reason) && x.b.join('|') === 'Same person|Not this person'),
+        && x.t.includes(real.review[i].our_name) && x.t.includes(whySuggested(real.review[i].reason)) && x.b.join('|') === 'Same driver|Not this driver'),
       JSON.stringify(items));
     /* A decision is the reader's, sent as exactly the pair on screen; the
        queue is read again after it (this page's own `again`). */
@@ -263,14 +290,14 @@ for (const skin of ['arkiv', 'classic']) {
     /* Guarded, so a page without the queue fails the check below instead of
        dying on a click that waits 30 s for a button that is not there. */
     if (items.length === 2) {
-      await page.click(`${SPQ} li:nth-child(1) button.btn:not(.ghost)`);
+      await page.click(`${SPQ} tbody tr:nth-child(1) button.btn:not(.ghost)`);
       await until(page, () => reads() > r0);
-      await until(page, async () => (await page.$$(`${SPQ} li button:not([disabled])`)).length === 4);
+      await until(page, async () => (await page.$$(`${SPQ} tbody button:not([disabled])`)).length === 4);
       const r1 = reads();
-      await page.click(`${SPQ} li:nth-child(2) button.ghost`);
+      await page.click(`${SPQ} tbody tr:nth-child(2) button.ghost`);
       await until(page, () => reads() > r1);
     }
-    check('"Same person" and "Not this person" send that customer, that person and the decision — and the queue is read again after each',
+    check('"Same driver" and "Not this driver" send that customer, that person and the decision — and the queue is read again after each',
       sent.length === 2 && sent[0].yc_user_id === 'yc-r1' && sent[0].person_id === 105 && sent[0].decision === 'confirm'
       && sent[1].yc_user_id === 'yc-r2' && sent[1].person_id === 106 && sent[1].decision === 'refuse' && reads() === r0 + 2,
       JSON.stringify({ sent, reads: [r0, reads()] }));
@@ -289,7 +316,7 @@ for (const skin of ['arkiv', 'classic']) {
     await until(page, async () => /could not be read/.test((await queueText(page)).t));
     const e = await queueText(page);
     check('the queue not readable: the panel says so in words, and the pairs around it still draw',
-      /The queue could not be read: 500 internal: the database did not answer/.test(e.t) && e.li === 0 && e.pairs > 0, JSON.stringify(e));
+      /The queue could not be read: 500 internal: the database did not answer/.test(e.t) && e.rows === 0 && e.pairs > 0, JSON.stringify(e));
     /* REVERSION (run 2026-11-04): readReview without its .catch -> this
        check fails (the panel stays on its skeleton, and the rejection is a
        page error). */
@@ -301,7 +328,7 @@ for (const skin of ['arkiv', 'classic']) {
       '/api/charging/review': (_q, real) => ({ ...real, customers: 0, why: unread, review: [], unplaced: [] }) } });
     const q = await queueText(page);
     check('PowerDrive not read yet: the panel gives the reason and no figure — no suggestion, no button, no count',
-      q.t.includes(unread) && q.li === 0 && q.btn === 0 && !/\d/.test(q.t) && q.pairs > 0, JSON.stringify(q));
+      q.t.includes(unread) && q.rows === 0 && q.btn === 0 && !/\d/.test(q.t) && q.pairs > 0, JSON.stringify(q));
     /* REVERSION (run 2026-11-04): drawReview's unread branch keyed on the
        list alone (`w.why ||` dropped) -> this check fails: the panel says
        "Nothing waiting", a claim nobody measured, in place of the reason. */
@@ -332,7 +359,7 @@ const gridOf = (page) => page.evaluate(() => {
   const trs = [...tbl.querySelectorAll('tbody tr')];
   return { ths, first: trs[0]?.textContent.replace(/\s+/g, ' ').trim() || '',
     rows: trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent.trim())),
-    titled: p.querySelectorAll('.cd-n[title]').length, low: p.querySelectorAll('.cd-low').length,
+    titled: p.querySelectorAll('.cd-n[title]').length, low: tbl.querySelectorAll('.cd-low').length,
     /* textContent, not innerText: under Arkiv the long captions fold under
        the panel's "ⓘ notes" (api/public/focus.js) — in the page, one click
        away — and the tile labels are set in capitals by CSS. */
@@ -349,8 +376,8 @@ for (const skin of ['arkiv', 'classic']) {
     const g = await gridOf(page);
     const a = answer('/api/charging/car-days');
     check('one column a day the route answered, between the car and its total', g && a && g.ths.length === a.days.length + 3
-      && g.ths[0] === 'Car' && /^Charges/.test(g.ths[g.ths.length - 1]), JSON.stringify(g?.ths));
-    check('the charges on no car stand in their own first row', /^On no car/.test(g?.first || '') && a.off_car.length === a.days.length, g?.first);
+      && g.ths[0] === 'Car' && /^Sessions/.test(g.ths[g.ths.length - 1]), JSON.stringify(g?.ths));
+    check('the sessions linked to no car stand in their own first row', /^Not linked/.test(g?.first || '') && a.off_car.length === a.days.length, g?.first);
     const never = a.cars.find((c) => c.days_worked && !c.charges);
     const row = never && g.rows.find((r) => r[0] === never.plate);
     check('a car that worked and was never charged at PowerDrive is a row of dots and blanks — never a nought',
@@ -358,12 +385,17 @@ for (const skin of ['arkiv', 'classic']) {
       JSON.stringify(row));
     check('every charged cell carries its detail, and a low battery at plug-in is marked',
       g.titled === a.rows.length && g.low === a.rows.filter((r) => r.soc_low).length && g.low > 0, `${g.titled} ${g.low}`);
+    check('the key to the grid stands beside it, on the face of the page: ↓, · and empty each say what they mean',
+      await page.evaluate(() => { const k = document.querySelector('[data-panel="charging-car-days"] .cd-key');
+        return !!k && k.offsetHeight > 0 && /↓: one started below 20% battery/.test(k.textContent) && /·: the car took bookings and had no PowerDrive session/.test(k.textContent) && /Empty: neither/.test(k.textContent); }));
+    check('…and every day fits the page: nothing off the right edge at 1500 px',
+      await page.evaluate(() => { const s2 = document.querySelector('.cd-grid .tscroll'); return s2 && s2.scrollWidth <= s2.clientWidth + 1; }));
     check('a charge with no battery reading reads "no reading" — no cell reads 0%',
       g.plugCells.includes('no reading') && !g.plugCells.some((c) => c === '0%'), JSON.stringify(g.plugCells.slice(0, 12)));
     check('the worked-and-not-charged count, and why a charge may be missing, in the tiles',
-      /Worked, no PowerDrive charge\s*1 car/.test(g.text) && /charged elsewhere, or by a driver whose wallet is not linked/.test(g.text), g.text.slice(0, 600));
+      /Cars worked with no session\s*1 car/.test(g.text) && /may have needed no charge, charged on another network, or used a wallet that is not linked/.test(g.text), g.text.slice(0, 600));
     check('…and the charges on no car with their reasons under the ledger',
-      new RegExp(`${a.totals.off_car} charges in these dates are on no car — ${a.totals.off_car_reasons.no_link} by a PowerDrive customer linked to none of our drivers`).test(g.text),
+      new RegExp(`${a.totals.off_car} sessions in these dates are linked to no car: ${a.totals.off_car_reasons.no_link} by a PowerDrive customer linked to none of our drivers`).test(g.text),
       g.text.slice(-500));
     await ctx.close();
   }
@@ -373,7 +405,7 @@ for (const skin of ['arkiv', 'classic']) {
     const { ctx, page } = await open(skin, 'charging', { fixtures: {
       '/api/charging/car-days': (_q, real) => ({ ...real, capped: { asked_from: '2026-01-01', max_days: 62 } }) } });
     const g = await gridOf(page);
-    check('a window cut to 62 days says so, and from which day it was asked', /reads at most 62 days: this shows .* not from 2026-01-01/.test(g?.text || ''),
+    check('a window cut to 62 days says so, and from which day it was asked', /reads at most 62 days: this shows .* not from 1 Jan 2026/.test(g?.text || ''),
       (g?.text || '').slice(0, 300));
     await ctx.close();
   }
@@ -397,7 +429,7 @@ for (const skin of ['arkiv', 'classic']) {
   check('withheld sites, drivers and amounts read "not shown to your role", and the page still draws',
     g && /not shown to your role/.test(g.text) && !/no linked driver/.test(g.text) && others.every(Boolean), JSON.stringify([others, (g?.text || '').slice(-400)]));
   check('no battery reading in the window: the low-battery tile is "—" with why, never "0 charges"',
-    /Under 20% at plug-in\s*—\s*none of/.test(g?.text || ''), (g?.text || '').slice(0, 700));
+    /Sessions started below 20% battery\s*—\s*none of/.test(g?.text || ''), (g?.text || '').slice(0, 700));
   await ctx.close();
 }
 /* REVERSION (run 2026-12-14): the ledger's `r.sites.join` unguarded -> the

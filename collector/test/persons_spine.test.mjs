@@ -126,8 +126,23 @@ await q(`INSERT INTO driver_identity_link
    VALUES ('Y-1','yango','Imran Shah','B-1','bolt','Imran Shah Akbar',
            'imran shah akbar','shared_phone','same number on both records',
            now(),'haseeb')`);
+/* An accident and an accident visit to a garage that name the record about to
+   go (src/accident_links.js). REVERSION (run 2026-12-25): followAccidentFold
+   out of src/persons.js → the sweep itself fails on the foreign key. */
+const [dup] = await q(`SELECT driver_id AS id FROM driver_platform_id WHERE external_id = 'Y-1'`);
+await q(`INSERT INTO accident (fleet_id, plate, happened_at, person_id, fault, recorded_by) VALUES ('ecosine','T10001',now(),$1,'undecided','ahsan')`, [dup.id]);
+await q(`INSERT INTO garage_visit (plate, kind, work_type, state, in_at, driver_id, fault, opened_by) VALUES ('T10001','accident','body','repair',now(),$1,'undecided','ahsan')`, [dup.id]);
 clearIdentityLinkCache();
+/* A handover of a car to the record that is about to go follows it.
+   REVERSION (run 2026-12-25): followCarFold out of refreshPersons → the row
+   that should go stays, and this check and the count below fail. */
+const [goes] = await q(`SELECT driver_id AS id FROM driver_platform_id WHERE external_id = 'Y-1' AND detached_at IS NULL`);
+await q(`INSERT INTO car (id, vin) VALUES (1, 'MADEUPVIN1')`);
+await q(`INSERT INTO car_handover (car_id, plate, at, to_person, unsigned_why, entered_by) VALUES (1,'T10001','2026-09-10 10:00+04',$1,'test','ahsan')`, [goes.id]);
 const t4 = await refreshPersons(db);
+check('his accident and his accident visit follow him',
+  (await q(`SELECT (SELECT person_id FROM accident)::int AS a, (SELECT driver_id FROM garage_visit)::int AS v`)).every((r) => r.a === Number(imran.id) && r.v === Number(imran.id)));
+check('a handover to the folded record names the person who stays', String((await q(`SELECT to_person FROM car_handover`))[0].to_person) === String(imran.id));
 check('a link confirmed later folds that account onto the existing person',
   (await acctsOf(imran.id)).includes('Y-1'), JSON.stringify(await acctsOf(imran.id)));
 check('and the duplicate person row goes, so the count is right',
@@ -165,6 +180,28 @@ check('it is counted as needing an authorised merge instead',
   t5.needs_merge === 1, String(t5.needs_merge));
 check('and the entry has not moved',
   (await q(`SELECT person_id FROM driver_ledger`))[0].person_id == lone.id);
+
+/* A PART OF AN ACCIDENT HE WAS ASKED TO PAY HOLDS HIM TOO (sql/schema_v169.sql).
+   REVERSION (run 2026-12-25): accident_share out of src/persons.js's money
+   test → the sweep folds them by itself and this fails. */
+await q(`DELETE FROM driver_ledger`);
+await q(`INSERT INTO accident_share (accident_id, fleet_id, person_id, amount, why, asked_by) SELECT id, 'ecosine', $1, 100, 'made up', 'ahsan' FROM accident`, [lone.id]);
+clearIdentityLinkCache();
+const t5b = await refreshPersons(db).catch((e) => ({ threw: String(e.message) }));
+check('a person asked to pay a part of an accident is not folded either', await people() === nowN && t5b.folded === 0 && t5b.needs_merge === 1, JSON.stringify(t5b));
+await q(`DELETE FROM accident_share`);
+
+/* A COST PUT AGAINST A PERSON HOLDS THEM TOO (sql/schema_v157.sql): a foreign
+   key would refuse the DELETE, and one refusal aborts the whole sweep.
+   REVERSION (run 2026-12-25): the two cost tables out of src/persons.js's money
+   test → the sweep folds them by itself and this fails. */
+await q(`DELETE FROM driver_ledger`);
+await q(`WITH e AS (INSERT INTO cost_entry (category, belongs_to, fleet_id, person_id, bill_date, service_from, service_to, book_from, book_to, net, vat, gross, description, needs_second, second_why, entered_by)
+           VALUES ('training','person','ecosine',$1,'2026-09-10','2026-09-10','2026-09-10','2026-09-10','2026-09-10',10,0,10,'made up',false,'test','ahsan') RETURNING id)
+         INSERT INTO cost_share (entry_id, fleet_id, bearer, amount) SELECT id, 'ecosine', 'company', 10 FROM e`, [lone.id]);
+clearIdentityLinkCache();
+const t6 = await refreshPersons(db).catch((e) => ({ threw: String(e.message) }));
+check('a person who carries only a cost is not folded either', await people() === nowN && t6.folded === 0 && t6.needs_merge === 1, JSON.stringify(t6));
 
 /* ── A DEGRADED IDENTITY READ REFUSES ────────────────────────────────────── */
 clearIdentityLinkCache();

@@ -34,7 +34,9 @@ console.log('\nthe two shells share their rules');
   const core = readFileSync(new URL('../api/public/deposit_core.js', import.meta.url), 'utf8');
   const form = readFileSync(new URL('../api/public/entry_form.js', import.meta.url), 'utf8');
   const phone = readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8');
-  const views = ['deposits.js', 'advances.js'].map((f) =>
+  /* The advance form is Record › Advance or deduction since 2026-12-25;
+     Finance › Advances is a report with no form (test/record_pages_ui.test.mjs). */
+  const views = ['deposits.js', 'advance.js'].map((f) =>
     [f, readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8')]);
 
   /* THE INVARIANT: every rule about recording money lives in deposit_core.js.
@@ -105,14 +107,42 @@ console.log('\nthe desktop form');
   const chip = await box(page, '.depchip');
   check('so is a supervisor chip', chip && chip.h >= 44, JSON.stringify(chip));
 
-  /* THE WORKLIST'S HONESTY. The third fixture person has no stated cash
-     position, so the ledger cannot say what they are holding and the exposure
-     is not a number. A dash with the reason on it — never a low percentage. */
-  const dashes = await page.$$eval('.dash', (els) => els.map((e) => e.getAttribute('title')));
-  check('a person with no stated cash position shows a dash, not a percentage',
-    dashes.length >= 1, JSON.stringify(dashes.length));
-  check('and the dash carries the reason it cannot be measured',
-    dashes.some((t) => /understate exposure/i.test(t || '')), JSON.stringify(dashes));
+  /* WHO TO COLLECT FROM, from the one answer to "how much cash do drivers
+     hold" (/api/money/cash-held). Until 2026-12-25 this list was 323 rows in
+     which Cash position and Exposure were both a dash. */
+  const held = await (await fetch(`${base}/api/money/cash-held`)).json();
+  const owing = held.people.filter((x) => x.with_driver > 0);
+  const list = await page.evaluate(() => {
+    const t = document.querySelector('[data-panel="deposit-list"]');
+    return { heads: [...t.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim()),
+      rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent.trim())),
+      foot: [...t.querySelectorAll('tfoot tr > *')].map((c) => c.textContent.trim()) };
+  });
+  const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  check('who to collect from is the drivers who hold cash, longest first',
+    list.rows.length === owing.length && list.rows[0][list.heads.indexOf('Days held')] === `${Math.max(...owing.map((x) => x.days_held))} days`, JSON.stringify(list.rows[0]));
+  check('with what each still holds, since when, his last hand-in, and a total',
+    ['Still held', 'Holding since', 'Last hand-in'].every((h) => list.heads.includes(h))
+      && list.foot[list.heads.indexOf('Still held')] === aed(owing.reduce((t, x) => t + x.with_driver, 0)), JSON.stringify([list.heads, list.foot]));
+  const top = await page.$eval('.cband', (e) => e.innerText);
+  check('the first line is the same figure as Cash held by drivers, and says from which day it counts',
+    top.includes(aed(held.value)) && /Counted from 26 Nov 2026/.test(top.replace(/\d+ \w+ \d{4}/, (m) => m)) === (held.from === '2026-11-26') && /at most/.test(top), top.slice(0, 300));
+  await page.click('[data-panel="deposit-list"] .dep-recv');
+  const filled = await page.evaluate(() => [document.querySelector('.depform input[type=search]').value, document.querySelector('.depamount').value]);
+  check('Received fills the form with that driver and what he holds; nothing is sent',
+    filled[1] === owing.sort((x, y) => (y.days_held ?? -1) - (x.days_held ?? -1))[0].with_driver.toFixed(2), JSON.stringify(filled));
+  check('the amount box is empty until then: no 0.00 that reads as an entered nothing',
+    await page.$eval('.depamount', (e) => e.placeholder) === 'Type the amount');
+  /* The bank reconciliation is folded, with its dates in the heading. */
+  await page.waitForTimeout(300);
+  const fold = await page.$eval('details.fold summary', (e) => e.textContent);
+  check('the card-machine reconciliation is folded, and its heading says its dates', /^Card-machine reconciliation .*\d{4} to .*\d{4}$/.test(fold), fold);
+  await page.click('details.fold summary');
+  await page.waitForTimeout(900);
+  const card = await page.$eval('details.fold', (e) => e.innerText);
+  check('inside it, card money is matched, unmatched, or above the cash fares, in words',
+    /Matched to a driver/.test(card) && /Unmatched: no driver on the terminal/.test(card) && /Emirates ID not linked to a driver/.test(card)
+      && !/Not taken off|in notes|Placed on a driver/i.test(card), card.slice(0, 500));
 
   /* The amount echo is what a person re-reads before saving. */
   await page.fill('.depamount', '1,250.5');
@@ -125,6 +155,7 @@ console.log('\nthe desktop form');
   /* Nothing may be saved before it has been checked. */
   check('the save button starts disabled',
     await page.$eval('.depactions .primary', (e) => e.disabled));
+  await page.fill('.depform input[type=search]', '');
   await page.click('.depactions .btn');
   await page.waitForSelector('.depverdict .note', { timeout: 5000 });
   const warn = await page.$eval('.depverdict .note', (e) => e.textContent);
@@ -169,7 +200,7 @@ console.log('\nthe same bundle at 390px (a narrow window, a tablet, ?ui=desktop)
   const labels = await page.$$eval('.tcards td[data-label]', (els) =>
     [...new Set(els.map((e) => e.getAttribute('data-label')))]);
   check('and every cell carries the column name it folded away from',
-    labels.includes('Cash position') && labels.includes('Exposure'), JSON.stringify(labels));
+    labels.includes('Still held') && labels.includes('Holding since'), JSON.stringify(labels));
   const tblOver = await page.$$eval('.tcards table', (els) =>
     els.filter((e) => e.scrollWidth > 391).length);
   check('so the table itself is no wider than the column it sits in', tblOver === 0,
@@ -220,15 +251,15 @@ console.log('\nthe phone bundle');
   await page.click('.m-pick');
   const picked = await page.$eval('.m-picked', (e) => e.textContent);
   check('picking a driver says a deposit is against the person, not an account',
-    /whichever one it is entered against/i.test(picked), picked);
+    /One hand-in covers his \d+ platform accounts\./.test(picked), picked);
 
   /* A supervisor first: without one the form's FIRST complaint is about the
      name, not the photograph, which is correct behaviour and was the test
      asserting the wrong step. */
   await page.click('.m-supervisors .m-chip');
   await page.fill('.m-amount', '400');
-  await page.fill('.m-noteinput', 'handed in at the depot');
-  await page.click('.m-btn:not(.primary)');
+  await page.fill('.m-form input[type=text].m-noteinput', 'handed in at the depot');
+  await page.click('.m-form .m-btn:not(.primary)');
   await page.waitForFunction(() => {
     const e = document.querySelector('.m-fieldnote.bad');
     return e && e.textContent.length > 0;

@@ -25,6 +25,13 @@
         `observed_bookings`), so it never rendered and the coarser fallback
         beneath it did.
 
+   Rewritten with the page (side stage, 2026-12-25). What each of the three
+   protected is still asserted, on the page as it is now: the hours are drivers
+   less drivers, over the hours the first line counts; a reader is never told to
+   move people out of hours that cannot exist; and why the week reads short is
+   said, in the first screen. REVERSION (run that day, capacity.js of baff321
+   back): ten checks fail and the run stops at the switch, which that page has not.
+
    The page is driven here against a hand-built /api/capacity body rather than
    a seeded database: the assertion is arithmetic on the join between response
    and screen, and a fixture that produced a 40%-lift forecast would be a test
@@ -82,7 +89,9 @@ const body = (cells, spare) => ({
     min_need_ratio: +Math.min(...cells.filter((c) => c.drivers_per_occurrence > 0)
       .map((c) => c.drivers_needed / c.drivers_per_occurrence)).toFixed(3),
   },
-  caveat: 'A driver’s throughput in an hour is a MEASUREMENT, not a capacity.',
+  /* An average week: 40 driver-hours by 4 drivers, so 10 hours each. */
+  week: { drivers: 4, driver_hours: 40, hours_per_driver: 10 },
+  caveat: 'Drivers needed is a division, not a limit.',
 });
 
 const NO_SPARE = body([SHORT_A, SHORT_B, LEVEL_A, LEVEL_B], []);
@@ -125,20 +134,25 @@ const browser = await launchChromium();
    localStorage under the whole URL and serves it on the next ask, so the
    second scenario reloaded into the first scenario's body and quietly tested
    nothing — the same stale-read this cache exists to make invisible. */
-const read = async () => {
+const read = async (press) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1200 } });
   const page = await ctx.newPage();
   await page.goto(`${base}/harness.html`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.title === 'rendered'
     || document.title.startsWith('threw'), null, { timeout: 20000 }).catch(() => {});
+  if (press) await page.click(`[data-plan="${press}"]`);
   const out = await page.evaluate(() => {
     const t = (n) => (n?.textContent || '').replace(/\s+/g, ' ').trim();
     return {
       title: document.title,
       claim: t(document.querySelector('.vdct-claim')),
-      figure: t(document.querySelector('.vdct-fig b')),
-      unit: t(document.querySelector('.vdct-fig i')),
-      sub: t(document.querySelector('.vdct-sub')),
+      band: t(document.querySelector('.cband')),
+      why: t(document.querySelector('.cap-why')),
+      plans: [...document.querySelectorAll('[data-plan]')].map((b) => [t(b), b.getAttribute('aria-pressed')].join('|')),
+      table: [...document.querySelectorAll('[data-panel="cap-hours-table"] tbody tr')].map((r) => [...r.cells].map(t)),
+      heads: [...document.querySelectorAll('[data-panel="cap-hours-table"] thead th')].map(t),
+      line: [...document.querySelectorAll('[data-panel="cap-hours-table"] .cap')].map(t),
+      titles: [...document.querySelectorAll('.panel h3')].map(t),
       notes: [...document.querySelectorAll('.note')].map(t),
       kpis: [...document.querySelectorAll('.kpi')].map((k) => ({
         label: t(k.querySelector('.l')), value: t(k.querySelector('.n')), sub: t(k.querySelector('.s')) })),
@@ -159,85 +173,71 @@ const gapSum = shortCells.reduce((s, c) => s + c.driver_gap, 0);          // 11
 const mixedUnits = NO_SPARE.shortfall.reduce(
   (s, c) => s + (c.expected_per_occurrence - c.drivers_per_occurrence), 0); // 41
 
-check('the claim counts the short hours', a.claim.startsWith(`${shortCells.length} hours`), a.claim);
-check('the figure is the sum of the per-hour driver gaps',
-  Number(a.figure) === Math.ceil(gapSum), `${a.figure} vs ${gapSum}`);
-check('…and is NOT bookings-expected minus drivers-present',
-  Number(a.figure) !== Math.ceil(mixedUnits), `${a.figure} vs the mixed-unit ${mixedUnits}`);
-/* Driver-hours: each cell is one hour of one weekday and its gap is drivers
-   per occurrence, so the sum over the week's cells is what a week of the
-   projected month is short by. "driver-shifts" named a period nothing here
-   measures. */
-check('…in a unit both operands are in, over the period it was summed across',
-  /driver-hours/i.test(a.unit) && !/booking/i.test(a.unit), a.unit);
+const kpiOf = (r, label) => r.kpis.find((k) => k.label.toLowerCase().startsWith(label.toLowerCase())) || {};
+check('the first line counts the short hours, and names the month and the figure they rest on',
+  /^If Oct 2026 brings 4,500 bookings, 2 of the 4 hours/.test(a.claim), a.claim);
+const hrs = kpiOf(a, 'Extra driver-hours needed a week');
+check('the hours are the sum of the per-hour driver gaps',
+  hrs.value === `${Math.ceil(gapSum)} h`, `${hrs.value} vs ${gapSum}`);
+check('…and NOT bookings-expected minus drivers-present',
+  hrs.value !== `${Math.ceil(mixedUnits)} h`, `${hrs.value} vs the mixed-unit ${mixedUnits}`);
+/* 11 driver-hours at 10 hours each is 1.1 drivers: two people. */
+check('…and are translated into people, with the hours each stated',
+  /the hours of 2 drivers \(10 h each\)/.test(hrs.sub), hrs.sub);
 
-/* ── 2. the spare-hours sentence says what it measured ──────────────────── */
-check('with no spare hour the sub does not claim any',
-  !/\b0 hours have people to spare/.test(a.sub), a.sub);
-check('…it says the shortfall is against average turnout',
-  /average turnout/i.test(a.sub), a.sub);
-/* SHORT_B has seen 12 drivers against the 10 it needs; SHORT_A has seen 6
-   against 10. One of the two, named, because the column is already on screen. */
-check('…and reports how many short hours have already carried the drivers they need',
-  /\b1 of the 2 short hours has already carried/.test(a.sub), a.sub);
-check('…and does not conclude that the rota can be moved',
-  !/rota that can be moved/.test(a.sub), a.sub);
+/* ── 2. nobody is told to move people who cannot exist ──────────────────── */
+check('with no spare hour the table says nobody can be moved',
+  a.line.some((x) => /No hour has drivers to spare at this figure, so nobody can be moved/.test(x)), JSON.stringify(a.line));
+check('…and there is no empty panel for it', !a.titles.some((x) => /spare/i.test(x)), JSON.stringify(a.titles));
+/* SHORT_B has seen 12 drivers against the 10 it needs; SHORT_A 6 against 10. */
+check('…and how many short hours have once had the drivers they need',
+  a.line.some((x) => /^1 of the 2 short hours has had that many drivers at least once/.test(x)), JSON.stringify(a.line));
 
-/* ── 3. the trailing-rate paragraph renders at all ──────────────────────── */
-const lift = a.notes.find((n) => /projection is/.test(n)) || '';
-check('the page names how far the projection sits above the measured rate',
-  /50% above/.test(lift), lift.slice(0, 140) || '(no such note)');
-check('…with the monthly rate it was measured against',
-  /3,000 bookings a month/.test(lift), lift.slice(0, 160));
+/* ── 3. why the week reads short, in the first screen ───────────────────── */
+check('the page says how far the forecast sits above the measured rate, in the band',
+  /* October has 31 days: 8,400 over 84 days is 3,100 in a month as long, and
+     4,500 is 45% above it. It was compared with 30 days' worth (50%). */
+  /45% above/.test(a.why) && /3,100 bookings in 31 days/.test(a.why) && a.band.includes(a.why.slice(0, 40)), a.why);
+check('…and that this is the forecast, not a fault in the rota', /size of the forecast, not a fault in the rota/.test(a.why), a.why);
+check('the recommendation says which hours and how many people, not how the links work',
+  /Recommendation: ?start with Monday 10:00, Monday 09:00: about 5 more drivers in each/.test(a.band) && !/slot page/.test(a.band), a.band.slice(0, 400));
 
-/* ── 4. and when there IS spare cover, it still says so ─────────────────── */
+/* ── 4. the same week at the low and the high end ───────────────────────── */
+/* Scaled, not asked for again: 3,800 / 4,500 of the drivers needed. SHORT_A
+   needs 8.4 (gap 4.4) and SHORT_B 8.4 (3.4): 7.8 hours, printed 8. */
+check('the switch carries the forecast\'s three figures, the planning one pressed',
+  JSON.stringify(a.plans) === JSON.stringify(['Low end: 3,800|false', 'Planning figure: 4,500|true', 'High end: 5,200|false']), JSON.stringify(a.plans));
+const low = await read('low');
+check('at the low end the hours shrink with it', kpiOf(low, 'Extra driver-hours needed a week').value === '8 h' && /^If Oct 2026 brings 3,800/.test(low.claim),
+  JSON.stringify([low.claim, low.kpis]));
+check('…and the drivers working the hour now do not move', low.table[0][3] === '4' && low.table[0][2] === '8.4', JSON.stringify(low.table[0]));
+const high = await read('high');
+check('at the high end they grow', Number((kpiOf(high, 'Extra driver-hours needed a week').value || '').replace(/\D/g, '')) > Math.ceil(gapSum), JSON.stringify(high.kpis[0]));
+
+/* ── 5. and when there IS spare cover, it says where ────────────────────── */
 answer = WITH_SPARE;
 const b = await read();
-check('with one spare hour the sub names it',
-  /1 hour has people to spare/.test(b.sub), b.sub);
-check('…and the figure is still the gap sum over the short hours',
-  Number(b.figure) === Math.ceil(WITH_SPARE.cells.filter((c) => c.driver_gap >= 0.5)
-    .reduce((s, c) => s + c.driver_gap, 0)), `${b.figure}`);
+check('with one spare hour the table names it and says to move drivers first',
+  b.line.some((x) => /^1 hour has drivers to spare: Wednesday 09:00 \(4\)\. Move drivers from there/.test(x)), JSON.stringify(b.line));
+check('…and the hours are still the gap sum over the short hours',
+  kpiOf(b, 'Extra driver-hours needed a week').value === `${Math.ceil(WITH_SPARE.cells.filter((c) => c.driver_gap >= 0.5)
+    .reduce((s, c) => s + c.driver_gap, 0))} h`, JSON.stringify(b.kpis[0]));
 
-/* ── 5. the tile labelled "busiest" names the busiest hour ──────────────── */
+/* ── 6. the tile labelled "busiest" names the busiest hour ──────────────── */
 /* Production on 2026-09-02 printed "Busiest single hour — Tuesday 18:00, 33.7
    drivers needed". Tue 18:00 was 12th of 168 by bookings per occurrence
-   (25.83) behind Thu 19:00 (29.0), Thu 18:00 (28.5) and Fri 19:00 (28.5): the
-   tile sorted on drivers_needed and called the winner busy. Busy and
-   understaffed are different questions and the page has a panel for the
-   second one. */
+   (25.83) behind Thu 19:00 (29.0): the tile sorted on drivers_needed and
+   called the winner busy. */
 answer = PEAK;
 const c = await read();
-const kpi = (label) => c.kpis.find((k) => k.label.toLowerCase().startsWith(label.toLowerCase())) || {};
 check('the peak scenario rendered', c.title === 'rendered', c.title);
-const busiest = kpi('Busiest single hour');
-check('the busiest tile names the hour with the most bookings',
+const busiest = kpiOf(c, 'Busiest hour lately');
+check('the busiest tile names the hour with the most bookings, not the hour that needs the most people',
   /Thursday 19:00/.test(busiest.value), `${busiest.value} — Thu 19:00 takes 40 a time, Tue 18:00 takes 12`);
-check('…not the hour that merely needs the most people',
-  !/Tuesday 18:00/.test(busiest.value), busiest.value);
-check('…and says how much work it is, in the unit the word "busiest" is about',
-  /\b40(\.0)? bookings/.test(busiest.sub), busiest.sub);
-
-/* ── 6. a zero that cannot be anything else says so ─────────────────────── */
-/* drivers_needed is drivers_now × (projected ÷ measured). Every cell here
-   needs at least 1.11× the people it gets, so no cell can be negative and the
-   spare tile is pinned at zero by arithmetic. Production sat at a smallest
-   ratio of 1.057 across all 168 cells, printing "Hours with people to spare 0
-   — covered beyond what the projection needs" beside a panel telling the
-   reader to move people out of hours that cannot exist. */
-const spareTile = kpi('Hours with people to spare');
-check('the spare tile is zero in this scenario', spareTile.value === '0', spareTile.value);
-check('…and its sub says the zero is arithmetic, not a finding',
-  /no hour can/i.test(spareTile.sub), spareTile.sub);
-check('…naming the smallest ratio that makes it impossible',
-  /1\.11/.test(spareTile.sub), spareTile.sub);
-check('…and the spare panel stops telling the reader to move people who cannot exist',
-  c.empties.some((e) => /no hour can/i.test(e)), JSON.stringify(c.empties));
-
-/* When spare cover IS reachable, the ordinary wording comes back. */
-const spareTileB = b.kpis.find((k) => k.label.startsWith('Hours with people to spare')) || {};
-check('with a reachable spare hour the tile keeps its plain sub',
-  !/no hour can/i.test(spareTileB.sub || ''), spareTileB.sub);
+check('…and says it is what the hour HAD, on average', /had 40(\.0)? bookings on average/.test(busiest.sub), busiest.sub);
+check('…while the table\'s figure for the same hour says it is the month to come',
+  c.heads.includes('Bookings expected each week'), JSON.stringify(c.heads));
+check('the biggest gap is its own tile', /Tuesday 18:00/.test(kpiOf(c, 'Biggest gap').value), JSON.stringify(kpiOf(c, 'Biggest gap')));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await browser.close(); server.close();

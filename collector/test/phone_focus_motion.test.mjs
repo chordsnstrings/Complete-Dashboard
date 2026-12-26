@@ -249,7 +249,9 @@ if (run(3)) {
   }
   check(`the pass folds on most screens (${folds} folds on ${foldedScreens} of ${ALL.length}; ${toggles} toggles)`,
     folds > 40 && foldedScreens >= 20, `${folds} / ${foldedScreens}`);
-  check(`…and the screens are shorter for it (${hOff} → ${hOn} px of deck over all screens)`, hOn < hOff * 0.95, `${hOn} vs ${hOff}`);
+  /* Three in a hundred, five until 2026-12-26: a page folds only where folding
+     saves a line now, and the driver's pages carry little left to fold. */
+  check(`…and the screens are shorter for it (${hOff} → ${hOn} px of deck over all screens)`, hOn < hOff * 0.97, `${hOn} vs ${hOff}`);
   check('no screen is taller with the pass on than off — a fold pays for its 44px toggle', !bad.taller.length, bad.taller.join(' | '));
   check('only the phone’s prose is ever marked (outside the fallback’s desktop tab)', !bad.stray.length, bad.stray.join(' | '));
   check('never a row, a list, a tile’s figure or label, a button or a link', !bad.inRow.length, bad.inRow.join(' | '));
@@ -280,17 +282,21 @@ if (run(3)) {
       foot: foot ? { basis: foot.querySelector('.pf-basis p')?.dataset.fx, principle: foot.querySelector('.pf-principle')?.dataset.fx,
         btn: foot.querySelector(':scope > .fx-more')?.textContent, shown: vis(foot.querySelector('.pf-principle')) } : null,
       applies: document.querySelector('.m-deck > .ak-applies') ? vis(document.querySelector('.m-deck > .ak-applies')) : 'none',
-      statement: [...document.querySelectorAll('.m-deck > .m-lede p')].map((e) => ({ fx: e.dataset.fx, vis: e.checkVisibility() })),
+      statement: [...document.querySelectorAll('.m-deck .m-lede p')].map((e) => ({ fx: e.dataset.fx, vis: e.checkVisibility() })),
     };
   });
-  check('a section’s first caption stays on the face, cut to one line', t.lead && t.lead.vis && t.lead.clamp === '1' && t.lead.h < 30, JSON.stringify(t.lead));
-  check('a statement’s sentence that carries figures stays whole (Today: "2,043 across 56 drivers and 52 vehicles…")',
+  /* Two lines on a target card (arkiv-m.css): at one, "an active driver
+     completed on…" was cut before it said on how many days. */
+  check('a section’s first caption stays on the face, cut to two lines at most', t.lead && t.lead.vis && ['1', '2'].includes(t.lead.clamp) && t.lead.h < 42, JSON.stringify(t.lead));
+  check('a statement’s sentence that carries figures stays whole (Today: "458 of 552 trips done. Gross Revenue is …")',
     t.statement.length > 0 && t.statement.every((s) => s.fx === 'keep' && s.vis), JSON.stringify(t.statement));
   check('every reason in the absence band stays on the face (cut, never folded)', t.absent.length >= 2
     && t.absent.every((x) => x.fx !== 'fold' && x.vis), JSON.stringify(t.absent));
   check('the footer’s basis and principle fold under "ⓘ sources", as the desktop’s do',
     t.foot && t.foot.basis === 'fold' && t.foot.principle === 'fold' && t.foot.btn === 'ⓘ sources' && !t.foot.shown, JSON.stringify(t.foot));
-  await p.open('live');
+  /* The settlements: a screen where the sheet still offers what does apply. On
+     Live none of it does, and there is no bar to open (2026-12-25). */
+  await p.open('payouts');
   const ap = await p.page.evaluate(() => ({ deck: document.querySelector('.m-deck > .ak-applies')?.checkVisibility() ?? null,
     text: document.querySelector('.m-deck > .ak-applies')?.textContent || '' }));
   await p.page.click('.ak-ctl');
@@ -311,13 +317,23 @@ if (run(3)) {
     band.toggles === 0 && band.cut === 0, JSON.stringify(band));
   await p.open('payouts');
   const wire = await p.page.evaluate(() => (document.querySelector('.m-lede') || {}).innerText || '');
-  check('To the bank’s statement keeps its comparison on the face, to the fils (test/payout_mobile reads the same)',
-    /Our own figure for the week it settles/.test(wire) && /AED 217\.57/.test(wire), wire.slice(0, 140));
+  /* "Our own figure for the week it settles" was Uber's payout report all along:
+     two of Uber's documents, neither of them ours (2026-12-25). */
+  check('Settlements received keeps its comparison on the face, to the fils (test/payout_mobile reads the same)',
+    /AED [\d,]+\.\d\d received, AED [\d,]+\.\d\d expected, a difference of [+−]AED [\d,]+\.\d\d/.test(wire), wire.slice(0, 240));
   await p.open('online-time');
-  const dense = await p.page.evaluate(() => [...document.querySelectorAll('.m-stat .s')]
+  /* The screen's own dense line went to a list of its own on 2026-12-25 (side
+     stage), and no other phone tile carries one, so the rule is held on a
+     line put into a real tile and the page's own pass run over it again. */
+  const dense = await p.page.evaluate(async () => {
+    const s0 = document.querySelector('.m-stat .s');
+    s0.removeAttribute('data-fx'); s0.textContent = '1 already on · 1 not in yet · 1 not asked · 1 cannot earn · 1 no event';
+    const F = await import('/m/focus-m.js');
+    F.markDeck(document.querySelector('.m-deck'));
+    return [...document.querySelectorAll('.m-stat .s')]
     .filter((s) => (s.textContent.match(/\d[\d,]*(?:\.\d+)?/g) || []).length >= 5)
-    .map((s) => ({ fx: s.dataset.fx, text: s.textContent.slice(0, 40) })));
-  check('a tile line that is mostly figures stays whole (Online time: "1 already on · 1 not in yet · …")',
+    .map((s) => ({ fx: s.dataset.fx, text: s.textContent.slice(0, 40) })); });
+  check('a tile line that is mostly figures stays whole ("1 already on · 1 not in yet · …")',
     dense.length > 0 && dense.every((d) => d.fx === 'keep'), JSON.stringify(dense));
   await p.close();
   /* "The old skin's phone is never marked" was removed with the Classic
@@ -325,40 +341,38 @@ if (run(3)) {
      phone left to hold. */
 }
 if (run(3)) {
-  /* A SECTION THAT LOSES ITS LAST MARK LOSES ITS TOGGLE. Today's hour cards
-     keep their card and replace its body every minute (m/screens.js
-     hoursCards); a minute whose answer carries no revenue redraws "Revenue,
-     hour by hour" as one absence line (../targetpage.js hoursNearHtml). Until
-     the review of 2026-11-12 the pass never looked at a section with no mark,
-     so its "ⓘ 1 note" stayed on under the absence, opening nothing. The minute
-     is shortened as in §9. */
+  /* A SECTION THAT LOSES ITS LAST MARK LOSES ITS TOGGLE. Until the review of
+     2026-11-12 the pass never looked at a section with no mark, so a card whose
+     body was redrawn kept its "ⓘ 1 note", opening nothing. It was held on
+     Today's two hour cards, which had a note to fold; the one hour card there
+     since 2026-12-25 has none, so two cards are put into the real deck and one
+     of them is redrawn, as the minute refresh redraws a body in place. */
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
-  await p.ctx.addInitScript(() => {
-    const si = window.setInterval;
-    window.setInterval = (fn, ms, ...a) => si(fn, ms === 60000 ? 1500 : ms, ...a);
-  });
-  let calls = 0;
-  await p.page.route('**/api/target/hours*', async (r) => {
-    const hit = fixture.answers[keyOf(r.request().url())];
-    if (!hit) return r.fallback();
-    calls += 1;
-    const j = JSON.parse(hit.body);
-    if (calls > 1) j.revenue = { absent: 'No revenue target is set for today.' };
-    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
-  });
   await p.open('today');
+  const NOTE = 'This is a note that only explains how the section is worked out, in enough plain words that the pass folds it away under its toggle, as it does on every other screen of the phone.';
+  await p.page.evaluate((note) => {
+    const deck = document.querySelector('#m .m-deck');
+    for (const h of ['Redrawn', 'Beside']) {
+      const c = document.createElement('div');
+      c.className = 'm-card';
+      c.innerHTML = `<h2>${h}</h2><div class="m-body"><p class="m-cap">${note}</p></div>`;
+      deck.insertBefore(c, deck.lastElementChild);
+    }
+  }, NOTE);
+  await p.page.waitForTimeout(400);
   const card = (head) => p.page.evaluate((h) => {
     const c = [...document.querySelectorAll('#m .m-card')].find((x) => x.querySelector(':scope > h2')?.textContent === h);
     return c && { btn: c.querySelector(':scope > .fx-more')?.textContent || null,
-      marks: c.querySelectorAll('[data-fx]:not([data-fx="keep"])').length, absent: c.querySelector('.tg-absent')?.textContent || null };
+      marks: c.querySelectorAll('[data-fx]:not([data-fx="keep"])').length };
   }, head);
-  const before = await card('Revenue, hour by hour');
-  await p.page.waitForFunction(() => !!document.querySelector('#m .m-hours .tg-absent'), null, { timeout: 10000 }).catch(() => {});
-  await p.page.waitForTimeout(200);
-  const after = await card('Revenue, hour by hour');
-  const beside = await card('Trips, hour by hour');
-  check('a section redrawn with nothing left to fold loses its toggle (Today’s minute refresh, its revenue gone absent)',
-    !!before?.btn && before.marks > 0 && !!after?.absent && after.marks === 0 && after.btn === null, JSON.stringify({ before, after }));
+  const before = await card('Redrawn');
+  await p.page.evaluate(() => { [...document.querySelectorAll('#m .m-card')].find((x) => x.querySelector(':scope > h2')?.textContent === 'Redrawn')
+    .querySelector('.m-body').innerHTML = '<div class="m-rows"><div class="m-row"><div class="k"><b>One row</b></div></div></div>'; });
+  await p.page.waitForTimeout(400);
+  const after = await card('Redrawn');
+  const beside = await card('Beside');
+  check('a section redrawn with nothing left to fold loses its toggle',
+    !!before?.btn && before.marks > 0 && after.marks === 0 && after.btn === null, JSON.stringify({ before, after }));
   check('…while the section beside it, still folded, keeps its own', !!beside?.btn && beside.marks > 0, JSON.stringify(beside));
   check('…and nothing threw', !p.errors.length, p.errors.join(' | '));
   await p.close();
@@ -676,8 +690,12 @@ if (run(8)) {
   check('a REDRAW of the same screen (the refresh button) replays no entrance, brings nothing up, washes nothing',
     redraw.length === 0, JSON.stringify(redraw));
   await p.page.evaluate(() => { location.hash = '#money'; });
-  await p.page.waitForTimeout(150);
-  const running = await anims(p.page);
+  /* Watched for as long as the screen takes to arrive: Money reads seven
+     answers and a module first, and one look at 150 ms saw only its skeleton. */
+  const running = [];
+  for (const end = Date.now() + 2000; Date.now() < end && !(running.includes('akm-in') && running.includes('akm-pen'));) {
+    running.push(...await anims(p.page)); await p.page.waitForTimeout(40);
+  }
   await p.settle();
   const nav = await p.page.evaluate(() => window.__fx.splice(0));
   check('a new address is a screen arriving again: blocks settle and rules are drawn (akm-in, akm-pen)',
@@ -737,20 +755,24 @@ if (run(9)) {
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
   });
   await motionOn(p, 'today');
-  const done = () => p.page.evaluate(() => [...document.querySelectorAll('.m-hours .tg-cell')]
-    .find((c) => /Done so far/.test(c.querySelector('.tg-l')?.textContent || ''))?.querySelector('.tg-v')?.textContent.trim());
+  /* The day's own tiles since 2026-12-25 (they were cells of the hour card).
+     Net Revenue (est.) is worked out from today's Gross Revenue, so both move. */
+  const fig = (k) => p.page.evaluate((key) => document.querySelector(`.m-day .m-stat[data-key="${key}"] .n`)?.textContent.trim(), k);
+  const done = () => fig('gross');
   const before = await done();
   await p.page.evaluate(() => window.__fx.splice(0));
   await p.page.waitForFunction((b) => {
-    const c = [...document.querySelectorAll('.m-hours .tg-cell')].find((x) => /Done so far/.test(x.querySelector('.tg-l')?.textContent || ''));
-    return c && c.querySelector('.tg-v').textContent.trim() !== b;
+    const c = document.querySelector('.m-day .m-stat[data-key="gross"] .n');
+    return c && c.textContent.trim() !== b;
   }, before, { timeout: 10000 }).catch(() => {});
   await p.page.waitForTimeout(300);
   const now = await done();
   const fx = await p.page.evaluate(() => window.__fx.splice(0));
   const ticks = fx.filter((e) => e.k === 'fx-tick');
-  check('the minute refresh moved "Done so far"', before && now && before !== now, `${before} → ${now}`);
-  check('…and that figure, and only that figure, took the wash', ticks.length === 1 && ticks[0].text === now, JSON.stringify(ticks));
+  check('the minute refresh moved today\u2019s Gross Revenue', before && now && before !== now, `${before} → ${now}`);
+  const net = await fig('net');
+  check('…and it took the wash with the Net Revenue worked out from it, and nothing else did',
+    ticks.length === 2 && ticks[0].text === now && ticks[1].text === net, JSON.stringify([ticks, now, net]));
   await p.page.waitForTimeout(1700);
   const again = await p.page.evaluate(() => window.__fx.filter((e) => e.k === 'fx-tick').length);
   check('the next minute brought the same figure, and nothing was washed', again === 0, String(again));
@@ -801,9 +823,9 @@ if (run(9)) {
   await p.page.evaluate(() => { location.hash = '#people'; });
   await p.settle();
   await p.page.evaluate(() => window.__fx.splice(0));
-  await p.page.click('.m-seg button[data-id="money"]');
+  await p.page.click('.m-seg button[data-id="net"]');
   await p.settle();
-  await p.page.click('.m-seg button:not([data-id="money"])');
+  await p.page.click('.m-seg button:not([data-id="net"])');
   await p.settle();
   const seg = (await p.page.evaluate(() => window.__fx.splice(0))).filter((e) => e.k === 'fx-tick');
   check('switching People’s segment and back washes nothing', seg.length === 0, JSON.stringify(seg));

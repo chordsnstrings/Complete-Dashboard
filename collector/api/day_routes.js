@@ -15,6 +15,7 @@
 import { custodyNames, custodyRefs, peopleCount, personKey } from './custody_sql.js';
 import { fleetIncome, PAYOUT_MONEY_DAY, UBER_FEE_COLS, uberFeeFields } from './income_sql.js';
 import { occSourceLabel } from './occupancy_sql.js';
+import { DRIVING_EVENT_SQL } from './alert_coverage_sql.js';
 /* isoDay, for the neighbour days below. Imported rather than copied: it is not
    a cycle (src/sources/ledger.js reaches only src/db.js and src/log.js, and
    nothing under src/ imports this file), and a second local copy of a rule this
@@ -207,7 +208,7 @@ export async function buildDay(q, day) {
          who held that car is a conversation to have tomorrow morning. */
       q(`SELECT alert_type, count(*)::int n, count(DISTINCT plate)::int plates,
                 array_remove(array_agg(DISTINCT plate), NULL) AS on_plates
-         FROM alert a WHERE occurred_at >= ${T0} AND occurred_at < ${T1}
+         FROM alert a WHERE occurred_at >= ${T0} AND occurred_at < ${T1} AND ${DRIVING_EVENT_SQL('a.alert_type')}
          GROUP BY 1 ORDER BY n DESC`, p),
       q(`SELECT plate, count(*)::int n,
                 count(*) FILTER (WHERE alert_type ILIKE '%brake%')::int harsh_brake,
@@ -216,7 +217,7 @@ export async function buildDay(q, day) {
                 count(*) FILTER (WHERE alert_type ILIKE '%speed%')::int overspeed,
                 ${custodyNames('a.plate', SEG_DAY)} AS drivers,
                 ${custodyRefs('a.plate', SEG_DAY)} AS driver_refs
-         FROM alert a WHERE occurred_at >= ${T0} AND occurred_at < ${T1}
+         FROM alert a WHERE occurred_at >= ${T0} AND occurred_at < ${T1} AND ${DRIVING_EVENT_SQL('a.alert_type')}
            AND plate IS NOT NULL
          GROUP BY 1 ORDER BY n DESC LIMIT 40`, p),
       /* Each segment names its provider — CABMAN DT, FMS live seat count or
@@ -274,7 +275,7 @@ export async function buildDay(q, day) {
       /* `segments` is the size of the list above — every provider's rows —
          and the per-provider split says what it is made of. */
       q(`SELECT (SELECT count(DISTINCT plate)::int FROM alert
-                  WHERE occurred_at >= ${T0} AND occurred_at < ${T1} AND plate IS NOT NULL) AS alert_plates,
+                  WHERE ${DRIVING_EVENT_SQL('alert_type')} AND occurred_at >= ${T0} AND occurred_at < ${T1} AND plate IS NOT NULL) AS alert_plates,
                 (SELECT count(*)::int FROM occupancy_segment
                   WHERE started_at >= ${T0} AND started_at < ${T1}) AS segments,
                 (SELECT jsonb_build_object(

@@ -3,7 +3,7 @@
    The operator, 2026-10-14: "unauthorized trips should show on activity tab
    and daily pages". /api/driver/unauthorized already answers which unbooked
    journeys a person is named beside and which they are one of several
-   candidates for (api/unauthorized_routes.js); the Unexplained trips tab lists
+   candidates for (api/unauthorized_routes.js); the Unauthorized trips tab lists
    them. This turns that answer into marks the Activity tab and the day page
    can lay on the same clock as the person's jobs.
 
@@ -32,7 +32,8 @@
 import { dubaiDay, dubaiClock } from './tz.js';
 
 export const RUNG = {
-  bracketed: 'named by time — their own Uber trips on the car either side of it',
+  handover: 'the car was handed to them, and to nobody else before it',
+  bracketed: 'their own Uber trips on the car were just before and just after it',
   last_trip: 'the last Uber trip on the car before it was theirs (the operator’s rule)',
   sole_custodian: 'the only person on record holding the car that day',
   ambiguous: 'one of several people who held the car',
@@ -45,13 +46,14 @@ export const RUNG = {
    car" dropped all three and read as a person doing the naming (the review,
    2026-11-11). */
 export const RUNG_SHORT = {
+  handover: 'by a recorded handover of the car',
   bracketed: 'by time — their own Uber trips either side of it',
   last_trip: 'by the last Uber trip on the car — the operator’s rule',
   sole_custodian: 'by day-custody alone — the only person on record with the car that day',
   ambiguous: 'one of several on record with the car that day',
 };
-const NAMED = new Set(['bracketed', 'last_trip', 'sole_custodian']);
-const STRENGTH = { bracketed: 3, last_trip: 2, sole_custodian: 1, ambiguous: 0 };
+const NAMED = new Set(['handover', 'bracketed', 'last_trip', 'sole_custodian']);
+const STRENGTH = { handover: 4, bracketed: 3, last_trip: 2, sole_custodian: 1, ambiguous: 0 };
 
 /* Is this a body the route actually answered? The tab's own test: the
    attributed list and the coverage must both be there. */
@@ -70,7 +72,7 @@ export const clockOf = (ms) => dubaiClock(new Date(ms)).hhmm;
    its time and distance are that reading's. Every other reading is attached
    to the counted one on the same car it overlaps most, and only lends the
    ride its strength: a ride is NAMED if any reading of it names this person.
-   Built this way the rides here are the rides the Unexplained trips tab
+   Built this way the rides here are the rides the Unauthorized trips tab
    counts, and a ride its readings disagree about is said, not resolved. */
 export function ridesOf(res) {
   if (!readable(res)) return null;
@@ -158,12 +160,12 @@ export function ridesOf(res) {
 /* One line saying what a ride is, for a title or a list. */
 export function rideWords(r, { clock }) {
   const when = `${clock(r.start)}–${clock(r.end)}`;
-  const where = r.from || r.to ? ` · ${r.from || 'unnamed ground'} → ${r.to || 'unnamed ground'}` : '';
+  const where = r.from || r.to ? ` · ${r.from || 'unnamed area'} → ${r.to || 'unnamed area'}` : '';
   const km = r.km != null ? ` · ${r.km.toFixed(1)} km` : '';
   const rung = r.mixed
     ? 'named by one sensor reading, one of several by the other'
     : r.named ? RUNG[r.tier] || r.tier : RUNG.ambiguous;
-  return { when, line: `unbooked journey ${when} · ${r.plate}${km}${where} — ${rung}`, rung };
+  return { when, line: `unauthorized trip ${when} · ${r.plate}${km}${where} — ${rung}`, rung };
 }
 
 /* What the seat sensor watched, in a sentence, so a day with no mark is
@@ -172,8 +174,11 @@ export function coverageWords(cov) {
   if (!cov) return 'What the seat sensor watched could not be read.';
   if (!cov.days_in_window) return '';
   if (!cov.days_with_data) {
-    return `No seat-sensor reading exists for ${cov.scope || 'the cars this person held'} in this window, `
-      + 'so an unbooked journey could not have been seen — no mark here means nothing was watched, not nothing happened.';
+    /* A person with no car on record got "No seat-sensor reading exists for no
+       car at all — the trip record shows … in this window in this window". */
+    if (/^no car at all/.test(cov.scope || '')) return 'No car is on record as this driver\u2019s in these dates, so no seat sensor could be looked up. No mark here means nothing was watched, not that nothing happened.';
+    return `No seat-sensor reading exists for ${cov.scope || 'the cars this person held in these dates'}, `
+      + 'so an unauthorized trip could not have been seen. No mark here means nothing was watched, not that nothing happened.';
   }
   return `The seat sensor watched ${cov.days_with_data} of ${cov.days_in_window} days `
     + `of ${cov.scope || 'the cars this person held'}`

@@ -84,8 +84,12 @@ export const occSourceLabel = (col) => `CASE ${col} ${OCC_SOURCES.map((s) => `WH
    figure; FALSE when another provider's overlapping segment with the same
    verdict outranks it. `o` is the outer table's alias, or the bare table name
    when the query does not alias it — inside this subquery the table is aliased
-   `r_once`, so the bare name can only mean the outer row. */
-export const occCountsOnce = (o) => `NOT EXISTS (
+   `r_once`, so the bare name can only mean the outer row.
+
+   THE FIRST SOURCE IN THE ORDER ANSWERS WITHOUT LOOKING. Nothing outranks it,
+   so the lookup can only find nothing, and half the segments of a window are
+   its own (22,000 of 45,000 in 30 days). OR stops at the first true. */
+export const occCountsOnce = (o) => `(${o}.source = '${OCC_SOURCE_ORDER[0]}' OR NOT EXISTS (
     SELECT 1 FROM occupancy_segment r_once
      WHERE r_once.plate = ${o}.plate
        AND r_once.source <> ${o}.source
@@ -95,7 +99,18 @@ export const occCountsOnce = (o) => `NOT EXISTS (
        AND r_once.started_at >= CASE WHEN ${o}.verdict = 'sensor_suspect'
                                      THEN '-infinity'::timestamptz
                                      ELSE ${o}.started_at - interval '9 hours' END
-       AND coalesce(r_once.ended_at, r_once.started_at) >= ${o}.started_at)`;
+       AND coalesce(r_once.ended_at, r_once.started_at) >= ${o}.started_at))`;
+
+/* Every provider that recorded the ride a row stands for, itself included:
+   the same overlap and the same verdict as occCountsOnce, so a list that shows
+   each ride once can still name every record behind it. */
+export const occSeenBy = (o) => `(SELECT array_agg(DISTINCT r_seen.source ORDER BY r_seen.source) FROM occupancy_segment r_seen
+     WHERE r_seen.plate = ${o}.plate AND r_seen.verdict IS NOT DISTINCT FROM ${o}.verdict
+       AND r_seen.started_at <= coalesce(${o}.ended_at, ${o}.started_at)
+       AND r_seen.started_at >= CASE WHEN ${o}.verdict = 'sensor_suspect'
+                                     THEN '-infinity'::timestamptz
+                                     ELSE ${o}.started_at - interval '9 hours' END
+       AND coalesce(r_seen.ended_at, r_seen.started_at) >= ${o}.started_at)`;
 
 export const OCC_DEDUPE_RULE = 'Combined figures count a ride once. Where segments from '
   + 'different providers on the same car overlap in time and reached the same verdict, they '

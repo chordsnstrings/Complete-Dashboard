@@ -26,9 +26,10 @@
    quiet stretches are left as the tracker left them, never handed fewer
    minutes as if that were the whole answer. */
 import { el, esc, panel, loading, tableFrom, note, glanceBand, glance, verdict,
-  absenceBand, pageFoot, sourceLabel, dayStr } from './ui.js';
+  absenceBand, pageFoot, sourceLabel, dayStr, dayFields } from './ui.js';
 import { qAll, href, parseHash, currentGen, alive } from './data.js';
 import { dubaiDay } from './tz.js';
+import { OPS } from './terms.js';
 import { withheldSentence } from './access_model.js';
 
 const hhmm = (m) => (m >= 1440 ? '24:00'
@@ -39,7 +40,7 @@ const pct = (x) => (x == null ? null : `${Number(x).toFixed(1)}%`);
 /* Midday UTC, the house anchor (test/timezone.test.mjs): date arithmetic on a
    YYYY-MM-DD, never a clock read, and noon cannot cross a date either way. */
 const shiftDay = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-const UNNAMED = 'unnamed ground';
+const UNNAMED = OPS.UNNAMED_AREA;
 const UNNAMED_WHY = 'no trip in the fleet’s history has named this half-kilometre cell';
 const trackerWord = (s) => (s === 'fms' ? 'FMS' : s === 'cabman' ? 'CABMAN' : sourceLabel(s));
 /* What each kind of stretch is called, in the strip's legend and the log. */
@@ -56,7 +57,7 @@ const where = (s) => {
   }
   return '—';
 };
-const BASIS_WORD = { fixes: 'tracker fixes', inferred: 'inferred', unknown: 'not known' };
+const BASIS_WORD = { fixes: 'tracker fixes', inferred: 'estimated', unknown: 'not known' };
 const sinceTime = (iso) => new Date(Date.parse(iso) + 4 * 3600e3).toISOString().slice(11, 16);
 
 export async function tabWhereabouts(root, plate) {
@@ -75,7 +76,7 @@ export async function tabWhereabouts(root, plate) {
     <input type="date" id="whrDay" class="btn" value="${esc(day)}" max="${esc(today)}">
     ${next <= today ? `<a class="btn" href="${esc(to(next))}">${esc(dayStr(`${next}T12:00:00`))} →</a>` : ''}
     ${day !== today ? `<a class="btn" href="${esc(to(today))}">today</a>` : '<span class="cap">today</span>'}`;
-  root.append(bar);
+  dayFields(bar); root.append(bar);
   bar.querySelector('#whrDay').onchange = (e) => {
     const v = String(e.target.value || '');
     if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v <= today) location.hash = to(v);
@@ -109,7 +110,7 @@ export async function tabWhereabouts(root, plate) {
   const tiles = [
     { label: 'Positioned by fixes', value: pct(c.positioned_pct), hero: true,
       sub: `${dur(c.positioned_min)} of ${dur(c.minutes)} — the tracker watched it stand or drive` },
-    { label: 'Inferred', value: pct(c.inferred_pct),
+    { label: 'Estimated', value: pct(c.inferred_pct),
       sub: `${dur(c.inferred_min)} — parked with the tracker quiet` },
     /* A booking in a silence is counted here, with its two ends pinned
        above the strip: the job places the car at its pickup and drop-off,
@@ -127,7 +128,7 @@ export async function tabWhereabouts(root, plate) {
       : { label: 'Tracker', na: silent?.say || 'no tracker position is on record for this car' },
   ];
   const claim = `${plate} ${day === today ? 'so far today' : `on ${dayWord}`}: ${pct(c.positioned_pct)} positioned by its tracker, `
-    + `${pct(c.inferred_pct)} inferred, ${pct(c.unknown_pct)} unknown.`;
+    + `${pct(c.inferred_pct)} estimated, ${pct(c.unknown_pct)} unknown.`;
   const sub = d.running ? `The day is still running: ${dur(d.minutes)} of it so far, to ${d.to}.`
     : 'Every minute of the Dubai day, 00:00 to 24:00.';
   const g = glanceBand(body);
@@ -136,7 +137,7 @@ export async function tabWhereabouts(root, plate) {
 
   /* ── 01 · the strip ────────────────────────────────────────────────────── */
   const stripP = panel('The day, midnight to midnight',
-    'Solid: watched by the tracker. Hatched: inferred. Outlined: not known. Hover a stretch for what it was.', 'whr-strip');
+    'Solid: watched by the tracker. Hatched: estimated. Outlined: not known. Hover a stretch for what it was.', 'whr-strip');
   body.append(stripP.panel);
   const w = (m) => `${(m / 1440) * 100}%`;
   const strip = el('div', 'whr-strip');
@@ -244,7 +245,7 @@ export async function tabWhereabouts(root, plate) {
   /* What it was built from, in the page itself: the footer's basis slot is
      the shell's source line on this page, as on the other vehicle tabs. */
   body.append(el('p', 'cap whr-basis', esc(`Built from this car's own tracker fixes (CABMAN or FMS — never both mixed), `
-    + `${wb ? 'its completed bookings and ' : ''}FMS's own journeys. Watched: ${r.rules?.watched || ''}. Inferred: ${r.rules?.inferred || ''}. `
+    + `${wb ? 'its completed bookings and ' : ''}FMS's own journeys. Watched: ${r.rules?.watched || ''}. Estimated: ${r.rules?.inferred || ''}. `
     + `Unknown: ${r.rules?.unknown || ''}.`)));
   pageFoot({ colophon: [plate, day, tr.source ? `${trackerWord(tr.source)} · ${tr.fixes} fixes` : 'no fixes', 'Dubai time'] }, root);
 }

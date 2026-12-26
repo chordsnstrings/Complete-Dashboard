@@ -24,8 +24,9 @@ const server = readdirSync('api')
    endpoints in order to avoid them, which is the opposite of using one, and
    counting them made /api/health and /api/ready look reachable from the UI
    while also being exempted. */
-const ui = readdirSync('api/public')
-  .filter((f) => f.endsWith('.js') && f !== 'charts.js' && f !== 'swr.js')
+/* api/public/me is the drivers' own page: a page of its own, with its own script. */
+const ui = [...readdirSync('api/public').filter((f) => f !== 'charts.js' && f !== 'swr.js'), ...readdirSync('api/public/me').map((f) => `me/${f}`)]
+  .filter((f) => f.endsWith('.js'))
   .map((f) => readFileSync(`api/public/${f}`, 'utf8')).join('\n');
 
 const routes = [...new Set([...server.matchAll(/app\.(?:get|post)\((['"])(\/api\/[^'"]*)\1/g)].map((m) => m[2]))].sort();

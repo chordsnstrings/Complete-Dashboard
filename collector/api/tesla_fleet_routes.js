@@ -68,11 +68,19 @@ export const asksService = (t) => /service\s+(is\s+|may be\s+|will be\s+)?(now\s
 
 /** Does this warning ask for a garage? The one rule for Tesla health and for the
     garage's questions, which gave two answers for one car until 2026-12-25.
-    Tesla asks in two ways: it addresses the warning to 'service-fix', or it
-    says so in the sentence. Tyres are left out: both pages read those from the
-    pressure itself, and would ask twice. */
-export const alertAsksService = (a) => (a.audiences || []).includes('service-fix') || asksService(a.text)
-  ? !/t[iy]re|tpms/i.test(`${a.name || ''} ${a.text || ''}`) : false;
+    Tesla asks in two ways: it says so in the sentence, or it addresses the
+    warning to 'service-fix'. THE ADDRESS ALONE IS NOT ENOUGH. In the first week
+    read from the real cars (2026-12-25, 79 cars) Tesla had addressed 75
+    warnings to its service side, and 48 of them told the driver what to do:
+    "Unable to charge. Disconnect and retry." (36) and "Charge port door must be
+    closed to drive." (11) among them. Those are a cable put in badly, not a car
+    for a garage. So a sentence that names the driver's own remedy, or says that
+    the thing comes back by itself, does not ask for one, whoever it is
+    addressed to. Tyres are left out: both pages read those from the pressure
+    itself, and would ask twice. */
+const DRIVER_FIXES = /\bretry\b|try again|try (a )?different|must be closed|may be restored|parking brake not set/i;
+export const alertAsksService = (a) => (/t[iy]re|tpms/i.test(`${a.name || ''} ${a.text || ''}`) ? false
+  : asksService(a.text) || ((a.audiences || []).includes('service-fix') && !DRIVER_FIXES.test(String(a.text || ''))));
 
 const WHEEL = { fl: 'front left', fr: 'front right', rl: 'rear left', rr: 'rear right' };
 const CHARGING = new Set(['Charging', 'Starting']);
@@ -168,7 +176,7 @@ export async function teslaCars(q, { fleet = null, plate = null, now = new Date(
     q('SELECT vin, type, name, state, until_day::text AS until_day, until_km, ended_at FROM tesla_warranty WHERE vin = ANY($1::text[]) ORDER BY type', [vins]),
     plates.length ? q(`SELECT DISTINCT ON (v.plate, open) v.plate, v.id, v.state, v.expected_back::text AS expected_back, v.back_at, g.name AS garage, (v.back_at IS NULL) AS open
              FROM garage_visit v LEFT JOIN garage g ON g.id = v.garage_id
-            WHERE v.plate = ANY($1::text[]) AND v.voided_at IS NULL AND v.state <> 'written_off' ORDER BY v.plate, open, coalesce(v.back_at, v.in_at) DESC`, [plates]) : [],
+            WHERE v.plate = ANY($1::text[]) AND v.voided_at IS NULL AND v.import_id IS NULL AND v.state <> 'written_off' ORDER BY v.plate, open, coalesce(v.back_at, v.in_at) DESC`, [plates]) : [],
     plates.length ? q(`SELECT plate, driver_name, driver_ext_id FROM vehicle_current_driver WHERE plate = ANY($1::text[]) AND as_of >= $2::date`, [plates, addDays(dubaiDay(now), -DRIVER_DAYS)]) : [],
     hard.length || low.length ? q(`SELECT 'hard' AS what, r.vin, min(r.read_at) AS since FROM tesla_reading r WHERE r.vin = ANY($1::text[]) AND ${HARD('r')}
               AND r.read_at > coalesce((SELECT max(z.read_at) FROM tesla_reading z WHERE z.vin = r.vin AND NOT ${HARD('z')} AND ${MEASURED('z')}), '-infinity'::timestamptz) GROUP BY r.vin

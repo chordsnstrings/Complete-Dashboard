@@ -101,10 +101,10 @@ console.log('\nActivity: the rides on their days, named solid and one-of-several
     && /named by one sensor reading, one of several by the other/.test(b.title), JSON.stringify(b));
   check('a candidate-only ride is hollow', c && c.cls === 'xc' && /one of several people who held the car/.test(c.title), JSON.stringify(c));
   check('three rides, three marks — the second reading of a ride is not drawn again', got.d1.length + got.d2.length === 3, JSON.stringify([got.d1.length, got.d2.length]));
-  check('the legend names both forms', /this person named beside it/.test(got.legend) && /one of several who held the car/.test(got.legend), got.legend);
+  check('the legend names both forms', /unauthorized trip, this person named/.test(got.legend) && /unauthorized trip, several people held the car/.test(got.legend), got.legend);
   check('the sentence counts by rung, says the disagreement, and that none of it is who drove',
-    /2 rides where they are named beside it \(1 by time, 1 by the last trip on the car\), one of them named by one sensor reading and one of several by the other/.test(got.cap)
-      && /1 ride where they are one of several/.test(got.cap) && /never a record of who drove/.test(got.cap), got.cap);
+    /2 where they are named, 1 where several people held the car\..* 1 trip named by one sensor reading and one of several by the other/.test(got.cap)
+      && /None is a record of who drove/.test(got.cap), got.cap);
   check('…what the seat sensor watched', /The seat sensor watched 14 of 14 days/.test(got.cap), got.cap);
   check('…and the way to the working', /#driver\/.+\/unauthorized/.test(got.link), got.link);
   check('nothing on the page threw', !p.errs.length, p.errs.join(' | '));
@@ -121,9 +121,9 @@ console.log('\nActivity: a ride on a day with no bar is counted in words, and th
   const t = await p.page.evaluate(() => ({ legend: document.querySelector('.lgnd')?.textContent || '',
     cap: document.querySelector('.unbooked-note')?.textContent || '',
     marks: document.querySelectorAll('.sh-track > i.x, .sh-track > i.xc').length }));
-  check('no mark drawn, so no key entry for one', t.marks === 0 && !/unbooked journey/.test(t.legend), JSON.stringify(t).slice(0, 300));
-  check('…and the ride is still counted, with why it is not on the chart', /1 ride where they are named beside it/.test(t.cap)
-    && /1 day with one has no bar above/.test(t.cap), t.cap);
+  check('no mark drawn, so no key entry for one', t.marks === 0 && !/unauthorized trip/.test(t.legend), JSON.stringify(t).slice(0, 300));
+  check('…and the ride is still counted, with why it is not on the chart', /held: 1 where they are named/.test(t.cap)
+    && /1 day with one has no row above/.test(t.cap), t.cap);
   await p.close();
 }
 
@@ -154,7 +154,7 @@ console.log('\nActivity: a failed answer claims nothing; a refused one names the
   const t = await p.page.evaluate(() => ({ cap: document.querySelector('.unbooked-note')?.textContent || '',
     marks: document.querySelectorAll('.sh-track > i.x, .sh-track > i.xc').length }));
   check('a failed request says so, marks nothing, and says it is not a finding', t.marks === 0
-    && /could not be loaded/.test(t.cap) && /says nothing about whether there are any/.test(t.cap), t.cap);
+    && /could not be loaded/.test(t.cap) && /does not mean there are none/.test(t.cap), t.cap);
   await p.close();
   const q2 = await open('driver/drv-0/activity', json({ error: 'withheld', detail: 'Your role does not see accusations.' }, 403));
   await q2.page.waitForFunction(() => !/Looking for/.test(document.querySelector('.unbooked-note')?.textContent || 'x'), null, { timeout: 15000 }).catch(() => {});
@@ -181,8 +181,8 @@ console.log('\nThe day page: a row on the band, and each ride in the list at its
       said: [...g.querySelectorAll('.dday-ungap')].map((x) => x.textContent) }));
     return { label: row?.querySelector('.dday-onlab')?.textContent, total: row?.querySelector('.dday-ontot')?.textContent, marks, order, gaps };
   });
-  check('a row on the band, "unbooked journeys", one mark per ride: one named, one of several',
-    got.label === 'unbooked journeys' && got.marks.sort().join(',') === 'x,xc' && got.total === '2 · 1 named', JSON.stringify(got));
+  check('a row on the band, "unauthorized trips", one mark per ride: one named, one of several',
+    got.label === 'unauthorized trips' && got.marks.sort().join(',') === 'x,xc' && got.total === '2 · 1 named', JSON.stringify(got));
   const unb = got.order.filter((o) => o.unb);
   check('both rides are in the list', unb.length === 2, JSON.stringify(unb.map((u) => u.s)));
   const sorted = got.order.every((o, i, a) => i === 0 || a[i - 1].s <= o.s);
@@ -213,7 +213,7 @@ console.log('\nThe day page: each unbooked journey says what a person can act on
   await p.page.waitForTimeout(900);            // the focus pass's debounce, so its marks are on
   const rows = await p.page.evaluate(() => [...document.querySelectorAll('.dday-job.dday-unb')].map((j) => {
     const when = j.querySelector('.dday-when').getBoundingClientRect(), row = j.getBoundingClientRect();
-    const forgone = [...j.querySelectorAll('.dday-facts span')].find((s) => /fares forgone/.test(s.textContent));
+    const forgone = [...j.querySelectorAll('.dday-facts span')].find((s) => /est\. lost revenue/.test(s.textContent));
     return {
       s: Number(j.dataset.s), text: j.textContent.replace(/\s+/g, ' '),
       facts: [...j.querySelectorAll('.dday-facts')].map((f) => ({ seen: f.checkVisibility(), text: f.textContent.replace(/\s+/g, ' ').trim() })),
@@ -232,13 +232,13 @@ console.log('\nThe day page: each unbooked journey says what a person can act on
   check('two unbooked rows on the day, at 10:00 and 15:00', rows.length === 2 && b.s === 600 && c.s === 900, JSON.stringify(rows.map((r) => r.s)));
   check('ride B: "2 aboard by seat count", "nearest booking 1h 35m away · Uber" — a booking that ran, said as nothing more',
     /\b2 aboard by seat count/.test(b.text) && /nearest booking 1h 35m away · Uber/.test(b.text) && !/never ran/.test(b.text), b.text);
-  check('…the money names its basis in words — "AED 42.75 fares forgone at this day’s AED 4.5/km", the rate as the route states it — and in full as its title',
-    /AED 42\.75 fares forgone at this day’s AED 4\.5\/km/.test(b.text) && b.forgoneTitle === RATE_BASIS, `${b.forgoneTitle} · ${b.text}`);
+  check('…the money names its basis in words — "AED 42.75 est. lost revenue at this day’s AED 4.5/km", the rate as the route states it — and in full as its title',
+    /AED 42\.75 est\. lost revenue at this day’s AED 4\.5\/km/.test(b.text) && b.forgoneTitle === RATE_BASIS, `${b.forgoneTitle} · ${b.text}`);
   check('…and the rung it rests on, beside the pill', /named beside it/i.test(b.facts[1]?.text || '')
     && /named by one reading, one of several by the other/.test(b.facts[1]?.text || ''), JSON.stringify(b.facts));
   check('ride C (CABMAN, no rate that day, no booking near it): each absent WITH its reason, and no zero stands in',
     /aboard not counted — CABMAN DT gives no seat count/.test(c.text)
-      && /fares forgone not valued — no booking that day carries both a fare and a distance/.test(c.text)
+      && /lost revenue not estimated: no booking that day carries both a fare and a distance/.test(c.text)
       && /no booking on Bolt, Hotel, Uber, Yango touched this car near it/.test(c.text)
       && !/AED 0\b/.test(c.text) && !/\b0 aboard/.test(c.text), c.text);
   check('…and a candidate carries the pill alone, no rung that names them', /one of several/i.test(c.facts[1]?.text || '') && !/\bby (the|time|day-custody)\b/.test(c.facts[1]?.text || ''), JSON.stringify(c.facts));

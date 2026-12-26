@@ -35,6 +35,7 @@
    not thirty. A day older than 30 is never rewritten. */
 import { garageCarsSql, garageDay } from '../api/garage_sql.js';
 import { CABMAN_MOVING_KMH, REAL_FIX, TRACKER_SOURCES_SQL } from '../api/telemetry_sql.js';
+import { leftBy } from './car_left.js';
 import { dubaiIso } from './util.js';
 import { log } from './log.js';
 
@@ -47,7 +48,7 @@ const DUE_SQL = `SELECT d.day::text AS day
     LEFT JOIN LATERAL (SELECT min(s.written_at) AS at FROM car_day_state s WHERE s.day = d.day) w ON true
    WHERE d.ago <= ${REWRITE_DAYS} OR w.at IS NULL
       OR EXISTS (SELECT 1 FROM garage_visit_event e JOIN garage_visit v ON v.id = e.visit_id
-                  WHERE e.at > w.at AND (e.what IN ('opened', 'state', 'voided') OR e.field = 'back_at')
+                  WHERE v.import_id IS NULL AND e.at > w.at AND (e.what IN ('opened', 'state', 'voided') OR e.field = 'back_at')
                     AND ${garageDay('v.in_at')} <= d.day)
       OR EXISTS (SELECT 1 FROM car_out_of_service o
                   WHERE greatest(o.set_at, coalesce(o.ended_at, o.set_at)) > w.at AND o.from_day <= d.day)
@@ -74,7 +75,7 @@ const WRITE_SQL = `WITH span AS (
            AND t.source IN ${TRACKER_SOURCES_SQL} AND ${REAL_FIX('t.')}) f ON true
       LEFT JOIN LATERAL (
         SELECT g.id FROM garage_visit g
-         WHERE g.plate = c.plate AND g.voided_at IS NULL AND g.in_at < s.z
+         WHERE g.plate = c.plate AND g.voided_at IS NULL AND g.import_id IS NULL AND g.in_at < s.z
            AND coalesce(g.back_at, CASE WHEN g.state = 'written_off' THEN (SELECT max(e.at) FROM garage_visit_event e
                   WHERE e.visit_id = g.id AND e.field = 'state' AND e.now_is = 'written_off') END, 'infinity'::timestamptz) >= s.a
          ORDER BY g.in_at DESC, g.id DESC LIMIT 1) v ON true
@@ -89,7 +90,9 @@ const WRITE_SQL = `WITH span AS (
          /* An odometer that jumped 2,000 km in a day was reset or swapped. */
          round(coalesce(d.fms_km, CASE WHEN d.odo_km BETWEEN 0 AND 2000 THEN d.odo_km END)::numeric, 1),
          d.visit_id, d.last_fix_at, now()
-    FROM d
+    /* A car that was sold or left us has no more days here, but a booking on
+       the day it left is still what it did that day (src/car_left.js). */
+    FROM d WHERE d.bookings > 0 OR NOT ${leftBy('d.plate', '$1::date')}
   ON CONFLICT (day, plate) DO UPDATE SET state = EXCLUDED.state, bookings = EXCLUDED.bookings, km = EXCLUDED.km,
          visit_id = EXCLUDED.visit_id, last_fix_at = EXCLUDED.last_fix_at, written_at = EXCLUDED.written_at
   RETURNING k.plate`;

@@ -195,7 +195,7 @@ const at = (m) => rows.find((r) => r.m === m);
     at('2025-09').comparable === 'no' && /record begins after it/.test(at('2025-09').reason),
     at('2025-09').reason);
   check('a PARTIAL year-ago month is refused as short by construction',
-    at('2025-12').comparable === 'no' && /short by construction/.test(at('2025-12').reason),
+    at('2025-12').comparable === 'no' && /not a whole month in the record/.test(at('2025-12').reason),
     at('2025-12').reason);
 
   check('and the months that ARE a comparison are allowed through',
@@ -444,7 +444,7 @@ const sf = seasonalForecast(LIVE, { horizon: 12, byPlatform: MIX, regimeFrom: '2
     /~8 Feb 2027/.test(CALENDAR.get('2027-02').events.join(' ')),
     CALENDAR.get('2027-02').events.join(' | '));
   check('and the check that caught it is recorded beside them',
-    /year stale/.test(CALENDAR_SOURCE.checked), CALENDAR_SOURCE.checked);
+    /year stale/.test(CALENDAR_SOURCE.earlier_run), CALENDAR_SOURCE.earlier_run);
 
   /* NO NUMBER. The calendar carries a direction and prose and nothing that
      could be multiplied into a forecast by a later hand looking for one. */

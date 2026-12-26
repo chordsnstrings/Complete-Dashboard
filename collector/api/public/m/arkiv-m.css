@@ -37,7 +37,12 @@
    ========================================================================== */
 
 /* ── 1 · the token ─────────────────────────────────────────────────────── */
-:root[data-skin="arkiv"][data-ui="phone"]{--pg-phone:1}
+:root[data-skin="arkiv"][data-ui="phone"]{--pg-phone:1;
+  /* NOTHING ON A PHONE IS UNDER 12 PX. The four smallest steps of the one
+     scale are 9.4 to 11.6 px, sizes chosen for a desk; at arm's length in a car
+     park they are not read (docs/MASTER-PLAN.md section 2). Raised here once,
+     for the phone's own screens and for every desktop page in the frame. */
+  --t1:.75rem;--t2:.75rem;--t3:.75rem;--t4:.766rem;--t5:.79rem}
 
 /* ── 2 · the shell ───────────────────────────────────────────────────────────
    The same header, deck and tab bar m.css builds, with three changes
@@ -334,6 +339,8 @@
   font-family:var(--mono);font-size:var(--t2);font-weight:600;letter-spacing:.12em;text-transform:uppercase;
   color:var(--ink)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button+button{border-left:1px solid var(--ink)}
+/* "Tracker journeys" is two lines in a third of 390 px, not "Tracker jou…". */
+:root[data-skin="arkiv"][data-ui="phone"] .m-seg button{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button.on{background:var(--ink);color:var(--paper);box-shadow:none}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button:disabled{color:var(--grey);cursor:default}
 :root[data-skin="arkiv"][data-ui="phone"] .m-seg button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -509,7 +516,7 @@
 :root[data-skin="arkiv"][data-ui="phone"] .m-fieldnote:empty::before{display:none}
 /* The search hits: one ruled list rather than eight floating pills. */
 :root[data-skin="arkiv"][data-ui="phone"] .m-picklist{gap:0;margin-top:0}
-:root[data-skin="arkiv"][data-ui="phone"] .m-pick,:root[data-skin="arkiv"][data-ui="phone"] .m-collect{min-height:44px;padding:9px 12px;border-radius:0;
+:root[data-skin="arkiv"][data-ui="phone"] .m-pick{min-height:44px;padding:9px 12px;border-radius:0;
   background:var(--paper);border:1px solid var(--grey-2);border-top:0;color:var(--ink);font-family:var(--sans)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-pick:active{background:var(--paper-2)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-pickhint{font-family:var(--mono);font-size:var(--t3);color:var(--grey);
@@ -605,3 +612,111 @@
 @media (prefers-reduced-motion:reduce){
   :root[data-skin="arkiv"][data-ui="phone"] .m-deck{scroll-behavior:auto}
 }
+
+/* EVERY FIELD, ONE LOOK, on the phone too (2026-12-25). arkiv.css gives a field
+   nobody styled the house's look inside #view, and the phone draws its pages
+   inside #m: the live check after PR 104 found the month lists of Garage costs
+   and the search of Who is responsible in the browser's own grey. At no
+   specificity, as there, so a field a screen has styled keeps its own.
+   16 px because an iPhone zooms the page in on any smaller field it opens;
+   the search box and the note were 15.2. */
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(input):where(:not([type=checkbox])):where(:not([type=radio])):where(:not([type=file])):where(:not([type=range])):where(:not([type=color])),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(select),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(textarea){
+  background:var(--paper);border:1px solid var(--grey-2);border-radius:0;color:var(--ink);font:inherit;font-size:var(--t9);box-shadow:none}
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(input:focus-visible),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(select:focus-visible),
+:where(:root[data-skin="arkiv"][data-ui="phone"]) :where(#m) :where(textarea:focus-visible){outline:2px solid var(--ink);outline-offset:1px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-search input,
+:root[data-skin="arkiv"][data-ui="phone"] .m-noteinput{font-size:var(--t9)}
+
+/* ── 24 · THE FRAME: every desktop page inside the phone (m/frame.js) ─────────
+   One block for all of them, measured on every entry of the menu
+   (test/phone_menu.test.mjs) at 360 and 390 px: nothing wider than the screen
+   but a table, which scrolls inside its own box; no text under 12 px; nothing
+   to tap under 44 px. The page itself is arkiv.css's, unchanged. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-pagesub{margin:0;font-size:var(--t6);line-height:1.45;color:var(--grey)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page{gap:var(--stack-gap,22px);min-width:0;max-width:100%;overflow-wrap:break-word}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page>*,
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .panel,
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .cband{min-width:0;max-width:100%}
+:root[data-skin="arkiv"][data-ui="phone"] .m-menu{display:flex;flex-direction:column;gap:22px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-grp{margin:0 0 -14px;font-size:var(--t5);font-weight:600;color:var(--grey)}
+/* The tiles pull their first gutter out by its own width and clip it; the
+   desktop's 21 px is more than this deck's 16 px of side padding. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .kpis{--kpi-gut:14px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .kpi{padding-inline:14px}
+/* A THUMB'S 44 PX. Controls grow; a link inside a line of text keeps its line
+   and has its target drawn around it, 14 px above and below, which moves
+   nothing (padding did: the underline is the link's bottom border, and it
+   struck through the next line). */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(button,select,summary,.btn,.tabs a,input:not([type=checkbox]):not([type=radio]):not([type=range])){min-height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page summary{display:flex;align-items:center;gap:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(.btn,label.btn){display:inline-flex;align-items:center;justify-content:center;min-width:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page label:has(>:is(input[type=checkbox],input[type=radio])){display:inline-flex;align-items:center;gap:8px;min-height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page a:not(.btn):not(.kpi):not(.tg-d):not(.leaflet-bar a):not(.tabs a){position:relative}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page a:not(.btn):not(.kpi):not(.tg-d):not(.leaflet-bar a):not(.tabs a)::after{content:"";position:absolute;
+  inset:-14px -4px;min-height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .hb{min-height:44px;align-items:center}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .leaflet-bar a{width:44px;height:44px;padding:0;display:flex;align-items:center;justify-content:center}
+/* Text a page set smaller than the scale by a share of its parent, or in
+   pixels: a <small> in a cell, the 24 hour heads of Online hours, the
+   eyebrow of the closed page. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page :is(small,th,.hc-x),
+:root[data-skin="arkiv"][data-ui="phone"] .m-deck .ac-eyebrow{font-size:var(--t1)}
+/* The verdict's own figure starts where its sentence starts; on the desktop it
+   stands in a column of its own at the right edge. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .vdct-fig{text-align:left;justify-self:start;align-items:flex-start}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .sechd{flex-wrap:wrap}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .sechd-note{text-align:left}
+
+/* ── 25 · THE HEADER'S THREE BUTTONS ─────────────────────────────────────────
+   The assistant stands in the header (agentchat.js `dock`) and never over a
+   figure. The name of the page takes a second line rather than losing its end:
+   "Revenue per car and driver" does not fit beside three buttons at 360 px. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-chat{flex:none;display:flex}
+:root[data-skin="arkiv"][data-ui="phone"] .m-chat:empty{display:none}
+:root[data-skin="arkiv"][data-ui="phone"] .m-head h1{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:2;overflow:hidden}
+:root[data-skin="arkiv"][data-ui="phone"] .m-head{gap:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .ak-ctl[hidden]{display:none}
+
+/* ── 26 · THE JOBS, on the first screen ──────────────────────────────────────
+   Two to a row, each a thumb wide; the word is the button, the mark is not. */
+:root[data-skin="arkiv"][data-ui="phone"] .m-jobs{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--ink);border-left:1px solid var(--hair)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 12px;color:var(--ink);
+  text-decoration:none;border-right:1px solid var(--hair);border-bottom:1px solid var(--hair)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job>span{flex:none;width:22px;text-align:center;font-size:var(--t8);color:var(--grey)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job>b{font-size:var(--t6);font-weight:600;line-height:1.3}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job:active{background:var(--paper-2)}
+
+/* ── 27 · A ROW THAT IS A SENTENCE wraps; one that is a name is cut ────────── */
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.wrapall .k b,
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.wrapsub .k span{white-space:normal;overflow:visible;text-overflow:clip}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .tp-strip .tg-d{height:44px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-listbar{display:flex;flex-direction:column;gap:10px}
+
+/* ── 28 · THE FORMS, ONE-HANDED ───────────────────────────────────────────────
+   A row that fills in the form is a button drawn as a row. In every form a
+   field is 16 px or more (iOS zooms the page on a smaller one and does not zoom
+   back), a button is the width of the thumb's reach, and the day and the
+   note do not touch. */
+:root[data-skin="arkiv"][data-ui="phone"] button.m-collect{width:100%;text-align:left;background:none;
+  border:0;border-top:1px solid var(--hair);border-radius:0;color:var(--ink);font-family:var(--sans)}
+:root[data-skin="arkiv"][data-ui="phone"] button.m-collect:first-child{border-top:0}
+:root[data-skin="arkiv"][data-ui="phone"] button.m-collect:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-form,
+:root[data-skin="arkiv"][data-ui="phone"] .m-stack{display:flex;flex-direction:column;gap:inherit;scroll-margin-top:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-noteinput+.m-noteinput{margin-top:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-twice{display:flex;align-items:center;gap:10px;min-height:44px;font-family:var(--sans);font-size:var(--t7)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-twice[hidden]{display:none}
+:root[data-skin="arkiv"][data-ui="phone"] .m-twice input{flex:none;width:24px;height:24px;margin:0}
+:root[data-skin="arkiv"][data-ui="phone"] :is(.m-page,.m-form) :is(.depinput,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea){font-size:var(--t9)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .dep-camera{width:100%;min-height:48px;margin-bottom:8px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-page .depcheck{display:flex;align-items:center;min-height:44px;gap:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield{position:relative;display:flex;align-items:center;flex:1 1 auto}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield+.m-noteinput{margin-top:10px}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield>input{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);min-height:0;margin:0;opacity:0}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+:root[data-skin="arkiv"][data-ui="phone"] .datefield-t{white-space:nowrap}
+:root[data-skin="arkiv"][data-ui="phone"] :is(.pick,label) .datefield{min-height:44px}

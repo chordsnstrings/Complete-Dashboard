@@ -1,4 +1,4 @@
-/* Map & replay — where every vehicle is now, and where it went on a given day.
+/* The maps: where every car is now, and where one car went on a given day.
    Tiles come from OpenStreetMap; positions come from the CABMAN 5-minute poll and
    FMS live feed already in telemetry_snapshot.
 
@@ -6,8 +6,9 @@
    We draw straight lines between consecutive fixes and break the line wherever the
    gap is long enough that a straight line would be a lie (handled server-side in
    /api/map/journey), so the map never invents a road the car may not have taken. */
-import { timeStr, esc } from './ui.js';
+import { timeStr, esc, sourceLabel } from './ui.js';
 import { channelKey } from './tokens.js';
+import { ageText, stateLabel, framed, oldPlace, JOBS, jobOf, jobLabel } from './live_model.js';
 
 /* One host, no {s} subdomains: OpenStreetMap retired a/b/c.tile in favour of
    tile.openstreetmap.org over HTTP/2, and the subdomains only split the
@@ -157,8 +158,28 @@ export function fitTo(map, points, { maxZoom = 15, padding = [28, 28] } = {}) {
   setTimeout(apply, 300);
 }
 
-/* Live fleet: one dot per vehicle, coloured by what it is doing. */
-export function renderLive(map, rows, onPick) {
+/* FLEET RIGHT NOW: one mark a car, and its SHAPE says what the car is doing.
+   ─────────────────────────────────────────────────────────────────────
+   The state used to be a step of the feed's own color: three purples for
+   CABMAN, three more for FMS, told apart by nobody (UI audit S7B, 2026-12-25).
+   Now a full disc has a passenger on board, a ring is moving, a small dot is
+   standing and an outline with nothing in it is an old position. The color is
+   the feed's identity alone, and the hover names it in words.
+
+   `cars` are live_model.js carOf() rows, so the map, the list and the counts
+   above them read one answer. The mark sits at the last place the TRACKER put
+   the car, however new Uber's status is: 40 of 136 cars on production had an
+   Uber status as their newest row, which carries no place, and any of them
+   with a tracker was left off the map with "no satellite lock". */
+export const markOf = (c) => {
+  const colour = rampOf(c.position?.source || c.source, 'engaged');
+  const old = oldPlace(c) || c.state === 'stale' || c.state === 'silent' || c.state === 'none';
+  if (old) return { radius: 5.5, color: css('--abs-outline') || css('--grey'), weight: 2, fillColor: colour, fillOpacity: 0 };
+  if (c.state === 'trip') return { radius: 7.5, color: css('--pin-ring'), weight: 1.5, fillColor: colour, fillOpacity: 0.95 };
+  if (c.state === 'moving') return { radius: 5.5, color: colour, weight: 3, fillColor: css('--pin-ring'), fillOpacity: 1 };
+  return { radius: 4, color: css('--pin-ring'), weight: 1, fillColor: colour, fillOpacity: 0.95 };
+};
+export function renderLive(map, cars, onPick, { frame = true } = {}) {
   const layer = L.layerGroup().addTo(map);
   const pts = [];
   /* Two vehicles at the same rank round to the same pixel, and the one
@@ -177,60 +198,74 @@ export function renderLive(map, rows, onPick) {
     const rad = 0.00016 * Math.sqrt(n);              // ≈18m per step at this latitude
     return [+lat + rad * Math.cos(a), +lng + rad * Math.sin(a)];
   };
-  for (const r of rows) {
-    if (r.lat == null || r.lng == null) continue;
-    // 0,0 is a tracker with no satellite lock, not a vehicle in the Atlantic.
-    if (Math.abs(+r.lat) < 0.5 && Math.abs(+r.lng) < 0.5) continue;
-    const seat = r.seat_occupied;
-    const seatUnknown = seat === null || seat === undefined;
-    const engaged = seat === true || /engag/i.test(r.status || '');
-    const moving = Number(r.speed) > 3;
-    /* Four states, not three. "Moving, empty" was asserted for every vehicle
-       whose feed carried no seat reading — 82 of 130 at the time — which is a
-       measurement claim about hardware that does not exist. renderJourney has
-       drawn the unknown case separately for a while; this had not caught up.
-       A seat reading is CABMAN DT's pad or, since 2026-09-23, FMS's live seat
-       count (the API reads 1 or more as occupied and names the provider in
-       seat_source); a fix with neither is the unknown case. */
-    const colour = r.stale ? (css('--abs-outline') || css('--grey')) : rampOf(r.source, engaged ? 'engaged' : moving ? 'available' : 'idle');
-    /* Moving with no seat reading on the fix: the feed's moving step, with a
-       dashed ink ring — the absence of a reading, never drawn as "empty". */
-    const noSeat = !r.stale && !engaged && moving && seatUnknown;
-    const at = nudge(r.lat, r.lng);
-    /* A stale fix, under --mk-stale: hollow (the Arkiv skin), is a ring in
-       the stale grey with no fill: the graphite ramp puts it at the same
-       lightness as "moving, no seat reading" (--b300), so a faded fill could
-       not tell the two apart (reskin review, finding 2). The old skin keeps
-       its faded fill. */
-    const hollow = r.stale && (true);
-    const m = L.circleMarker(at, {
-      radius: engaged ? 7 : 6, color: hollow ? colour : noSeat ? css('--ink') : css('--pin-ring'), weight: hollow ? 2.5 : 1.5,
-      ...(noSeat ? { dashArray: '2,2' } : {}),
-      fillColor: colour, fillOpacity: hollow ? 0 : r.stale ? 0.45 : 0.95,
-    }).addTo(layer);
-    m.bindTooltip(
-      `<b>${r.plate}</b>${r.current_driver ? '<br>' + r.current_driver : ''}` +
-      /* The area, in the fleet's own words (FIXLIST V10) — sent on every
-         live row since 2026-10-13 and never shown on the map. */
-      `${r.place?.area ? `<br>${esc(r.place.area)}` : ''}` +
-      `<br>${r.status || '—'} · ${r.speed != null ? r.speed + ' km/h' : 'no speed'}` +
-      `<br>${seatUnknown && !/engag/i.test(r.status || '') ? 'no seat reading from CABMAN DT or FMS on this fix'
-        : engaged ? `passenger on board${r.seat_source ? ` · ${r.seat_source}${r.seat_count != null ? ` ${r.seat_count}` : ''}` : ''}`
-          : `${r.seat_source || 'seat reading'} reports empty`}`
-      + `${r.stale ? `<br><i>last fix ${r.fix_age_min != null ? `${r.fix_age_min} min ago` : 'is stale'}</i>` : ''}`,
+  /* Old positions first, so a car that is working is never under one that has
+     been silent since the spring. */
+  for (const c of [...cars].filter((x) => x.position).sort((a, b) => (b.position.age ?? 0) - (a.position.age ?? 0))) {
+    const at = nudge(c.position.lat, c.position.lng);
+    const m = L.circleMarker(at, { ...markOf(c), className: `lv-${c.state}` }).addTo(layer);
+    /* Speed and seat are the tracker's words at its last report, so they are
+       printed only with the age of that report beside them. */
+    const doing = [oldPlace(c) ? 'Old position' : null, c.fresh ? stateLabel(c.state) : 'Tracker late', c.fresh && c.speed != null ? `${Math.round(c.speed)} km/h` : null].filter(Boolean).join(', ');
+    const seat = !c.fresh ? null : c.seat == null ? 'no seat reading' : c.seat ? null : 'seat empty';
+    m.bindTooltip([`<b>${esc(c.plate)}</b>`, c.driver ? esc(c.driver) : null, c.position.place?.area ? esc(c.position.place.area) : null,
+      esc([doing, seat].filter(Boolean).join(', ')), c.uberWord ? esc(`Uber: ${c.uberWord}, ${ageText(c.uberAge)} ago`) : null,
+      esc(`Position ${ageText(c.position.age) || 'of unknown age'} old, from ${sourceLabel(c.position.source)}`)].filter(Boolean).join('<br>'),
       // Sticky, so a marker under the pointer keeps its label while you aim.
       { direction: 'top', sticky: true });
-    if (onPick) m.on('click', () => onPick(r));
+    if (onPick) m.on('click', () => onPick(c));
     pts.push(at);
   }
-  fitTo(map, pts, { maxZoom: 14 });
+  /* The first view fits the middle 95% of the cars; the page says how many are
+     outside it (live_model.js framed). A refresh keeps the reader's own view. */
+  const f = framed(pts);
+  layer.outside = f.outside;
+  layer.showAll = () => fitTo(map, pts, { maxZoom: 14 });
+  layer.showMost = () => fitTo(map, f.inside, { maxZoom: 14 });
+  if (frame) layer.showMost();
   return layer;
 }
 
-/* One vehicle, one day: draw each segment, colour by whether a passenger was aboard. */
+/* The four marks, drawn the way the map draws them, for the legend. */
+export function liveLegend(sources) {
+  const one = sources[0];
+  const dot = (state) => { const m = markOf({ state, source: one }); return `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="${m.radius}" fill="${m.fillColor}" fill-opacity="${m.fillOpacity}" stroke="${m.color}" stroke-width="${m.weight}"/></svg>`; };
+  return `<p class="legend lg lg-map">${[['trip', 'Passenger on board'], ['moving', 'Moving'], ['standing', 'Standing'], ['stale', 'Old position (30 min or more)']]
+    .map(([s, w]) => `<span class="lg-i">${dot(s)}${w}</span>`).join('')}${sources.length > 1 ? sources.map((s) => `<span class="lg-i"><i class="sw" style="background:${rampOf(s, 'engaged')}"></i>${esc(sourceLabel(s))}</span>`).join('') : ''}</p>`;
+}
+
+/* ── one car, one day, by what it was doing ────────────────────────────────
+   The server says of each report whether the passenger on board had a booking
+   (api/server.js /api/map/journey, `job`). Color AND pattern say it, so the
+   route reads the same to somebody who cannot tell red from violet. */
+const LINE = {
+  booking: () => ({ weight: 5, opacity: 0.95 }),
+  no_booking: () => ({ weight: 6, opacity: 1, color: css('--critical'), ladder: true }),
+  undecided: () => ({ weight: 4, opacity: 0.95, dashArray: '14,6', color: css('--ink') }),
+  to_pickup: () => ({ weight: 3, opacity: 0.9, dashArray: '9,5' }),
+  empty: () => ({ weight: 2.5, opacity: 0.9, dashArray: '3,5' }),
+  booking_unread: () => ({ weight: 2.5, opacity: 0.9 }),
+  unread: () => ({ weight: 2, opacity: 0.8, dashArray: '1,5', color: css('--grey') }),
+};
+const lineOf = (job, source) => ({ color: rampOf(source, 'engaged'), dashArray: null, ...(LINE[job] || LINE.unread)() });
+/** Whether an answer says what each report was doing, or only the seat. */
+export const hasJobs = (j) => (j?.segments || []).some((s) => s.points.some((p) => p.job));
+export function dayLegend(j) {
+  const pts = (j.segments || []).flatMap((s) => s.points); const src = pts[0]?.source;
+  const line = (l, w) => `<span class="lg-i"><svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><path d="M1 5H33" fill="none" stroke="${l.color}" stroke-width="${l.weight}"${l.dashArray ? ` stroke-dasharray="${l.dashArray}"` : ''}/>${l.ladder ? `<path d="M1 5H33" fill="none" stroke="${css('--pin-ring')}" stroke-width="2.5" stroke-dasharray="2,5"/>` : ''}</svg>${esc(w)}</span>`;
+  const items = hasJobs(j) ? JOBS.filter((k) => pts.some((p) => jobOf(p) === k.id)).map((k) => line(lineOf(k.id, src), k.label))
+    : [[(p) => p.occupied === true, 'engaged', 4, null, 'Passenger on board'], [(p) => p.occupied === false, 'available', 3, '5,6', 'Seat empty'], [(p) => p.occupied == null, null, 3, '2,4', 'No seat reading']]
+      .filter(([is]) => pts.some(is)).map(([, st, weight, dashArray, w]) => line({ color: st ? rampOf(src, st) : css('--grey'), weight, dashArray }, w));
+  return `<p class="legend lg lg-map">${items.join('')}</p>`;
+}
+
+/* One vehicle, one day: each segment, and what the car was doing along it. An
+   answer that carries the seat reading alone (the driver's day page builds its
+   own) is drawn from that, as it always was. */
 export function renderJourney(map, journey) {
   const layer = L.layerGroup().addTo(map);
   const all = [];
+  const jobs = hasJobs(journey);
+  const kind = (p) => (jobs ? jobOf(p) : p.occupied);
   (journey.segments || []).forEach((seg) => {
     const pts = seg.points.filter((p) => p.lat != null).map((p) => [p.lat, p.lng]);
     if (pts.length < 2) {
@@ -241,6 +276,14 @@ export function renderJourney(map, journey) {
     let run = [seg.points[0]];
     const flush = () => {
       if (run.length < 2) { run = [run[run.length - 1]]; return; }
+      if (jobs) {
+        const job = jobOf(run[0]); const { ladder, ...style } = lineOf(job, run[0].source); const path = run.map((p) => [p.lat, p.lng]);
+        const line = L.polyline(path, { ...style, className: `jb-${job}` }).addTo(layer);
+        if (ladder) L.polyline(path, { color: css('--pin-ring'), weight: 2.5, dashArray: '2,5', interactive: false }).addTo(layer);
+        line.bindTooltip(`${jobLabel(job)}<br>${timeStr(run[0].t)} to ${timeStr(run[run.length - 1].t)}`, { sticky: true });
+        run = [run[run.length - 1]];
+        return;
+      }
       /* Tri-state: true, false, or null for "this feed does not report it".
          Coercing null to false drew the whole trail dashed in the running-empty
          colour with a "Running empty" tooltip — a claim, not an absence. */
@@ -263,7 +306,7 @@ export function renderJourney(map, journey) {
     for (let i = 1; i < seg.points.length; i++) {
       const p = seg.points[i];
       // A change BETWEEN the three states breaks the run, including into null.
-      if (p.occupied !== run[0].occupied) { run.push(p); flush(); }
+      if (kind(p) !== kind(run[0])) { run.push(p); flush(); }
       run.push(p);
     }
     flush();
@@ -274,12 +317,14 @@ export function renderJourney(map, journey) {
   const first = (journey.segments || []).flatMap((s) => s.points)[0];
   const pointsFlat = (journey.segments || []).flatMap((s) => s.points);
   const last = pointsFlat[pointsFlat.length - 1];
-  if (first) L.marker([first.lat, first.lng], { title: 'first fix' }).addTo(layer)
-    .bindTooltip(`Start ${timeStr(first.t)}`, { direction: 'top' });
   const endC = css('--ink');
+  /* A ring where the day began, a filled mark where it was last seen: the
+     library's own blue pin was the one color on the map that meant nothing. */
+  if (first) L.circleMarker([first.lat, first.lng], { radius: 7, color: endC, weight: 3, fillColor: css('--pin-ring'), fillOpacity: 1 }).addTo(layer)
+    .bindTooltip(`First report ${timeStr(first.t)}`, { direction: 'top' });
   if (last && last !== first) L.circleMarker([last.lat, last.lng], {
     radius: 8, color: endC, weight: 3, fillColor: endC, fillOpacity: .35,
-  }).addTo(layer).bindTooltip(`Last fix ${timeStr(last.t)}`, { direction: 'top' });
+  }).addTo(layer).bindTooltip(`Last report ${timeStr(last.t)}`, { direction: 'top' });
 
   fitTo(map, all, { maxZoom: 16 });
   return layer;

@@ -18,7 +18,6 @@ import { cardNet, cardPartFor, dubaiToday, NET_FROM } from '../src/card_notes.js
    drifted into the same defect at once; see the module header for the
    measurement. */
 import { onlineSpansSql } from './online_span_sql.js';
-import { SPANS_SQL, STALE_AFTER_MIN } from './status_routes.js';
 import { seatOf } from './where_routes.js';
 import { REAL_FIX } from './telemetry_sql.js';
 import { routePieces, parkingSpots, wholeDays, TRACK_FIX_CAP } from './movement_track.js';
@@ -38,7 +37,7 @@ import { filedStatement, openTailTripsSql, RUNNING_WEEK_WHY } from './statement_
    economics ledgers so this page cannot disagree with the tables that link
    to it. See api/alert_coverage_sql.js for the rule and its assumption. */
 import { alertCoverage, alertRate, alertRateReason, drivingCount,
-  deviceCount, isDeviceFault, DEVICE_FAULT_SQL } from './alert_coverage_sql.js';
+  deviceCount, isDeviceFault, DEVICE_FAULT_SQL, WATCHED_PLATES_SQL } from './alert_coverage_sql.js';
 import { placeJoin, placedArea, placedBasis, placedReason, placementSummary, unplacedLabel } from './trip_place_sql.js';
 /* A pg DATE, as the day it holds. Imported rather than re-typed: it is not a
    cycle (src/sources/ledger.js reaches only src/db.js and src/log.js, and
@@ -53,10 +52,11 @@ import { isoDay } from '../src/sources/ledger.js';
    settings table, so there is no cycle. */
 import { config } from '../src/config.js';
 import { isAdmin } from './admin_gate.js';
+import { companyRecords, isCompanyRow } from './company_records.js';
 import { IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, photoHref } from './redact.js';
 /* The one read in the product that selects an HR document number — see the
    profile route below and api/hr_roster.js. */
-import { hrForProfile } from './hr_roster.js';
+import { hrForProfile, hrQueue } from './hr_roster.js';
 /* The ninety identities the register applies, id to id — see api/identity_map.js
    for the measurement behind each and why this is a LIST and not a rule. The
    stored person_key already carries them (sql/schema_v53.sql generates it from
@@ -64,6 +64,7 @@ import { hrForProfile } from './hr_roster.js';
    These two helpers are for the parts of a driver page that are not an
    aggregate: resolving the id in the URL, and the directory's per-row fold,
    where a record with no work in the window has no stored key to fold on. */
+import { countsAsOne, isAutomatic, mergeEvidence, mergeReckoning, MERGE_NOTES } from './merge_words.js';
 import { canonicalName, mergedIds, mergedNames, mergedPlatforms, ALIAS_KEY,
   personOf } from './identity_map.js';
 /* The one place the register and the live link table are reconciled into a
@@ -72,10 +73,12 @@ import { canonicalName, mergedIds, mergedNames, mergedPlatforms, ALIAS_KEY,
    because the disagreement was resolved one id at a time. */
 import { keyResolver } from './fold_key.js';
 import { personMap } from './person_map.js';
+import { personNames } from './person_names.js';
 /* The links a roster proved rather than a person checked: two records, two
    channels, one phone number. Consulted AFTER the register, so a human's
    decision always wins — see api/identity_links.js. */
-import { identityLinks, linkedKey, linkedName, linkedIds, linkedByName } from './identity_links.js';
+import { identityLinks, linkedKey, linkedName, linkedIds } from './identity_links.js';
+import { canonAreaSql } from '../src/area_alias.js';
 
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -700,7 +703,7 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
             /* And why not, when there is a reason worth telling. Same shape
                as dp: one row out however many are in. */
             pm.reason AS photo_absent_reason,
-            (dc.licence_expires - now()::date) AS licence_days_left,
+            (dc.licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) AS licence_days_left,
             ($5::text IS NOT NULL
              AND to_char(dc.licence_expires,'YYYY-MM-DD') = $5) AS licence_placeholder,
             /* Which platform said it. 241 of the people in this directory
@@ -790,6 +793,8 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
   /* One answer to "who is this", read from the table src/persons.js builds
      on every collector pass. */
   const spine = await personMap(q);
+  /* One name per person, whatever the window or the filter. */
+  const names = await personNames(q);
   /* Still built, for the accounts the spine has not placed yet. */
   const resolveKey = keyResolver(links, linkedKey);
   const byName = new Map();
@@ -1019,7 +1024,10 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     days.forEach((set, person) => { person.days = set.size; });
   }
 
-  return [...byName.values()].map((p) => {
+  /* The company's own accounts are on the platforms' lists and are not drivers
+     (api/company_records.js); Platforms and drivers leaves out the same ones. */
+  const company = await companyRecords(q).catch(() => null);
+  return [...byName.values()].filter((p) => !isCompanyRow(company, p)).map((p) => {
     /* One unstatable account makes the person's grain unstatable. Resolved
        here rather than in the fold so the flag cannot survive into the
        payload as a private field somebody starts reading. */
@@ -1045,6 +1053,11 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     delete p._photo; delete p._photoMiss; delete p.has_photo; delete p.photo_platform;
     return {
       ...p,
+      driver_name: names.of(p.person_id) || p.driver_name,
+      /* The platforms this person holds an account on, whether or not they worked
+         it in this window: the person spine's own list, so every page that shows
+         a person's accounts can show the same ones. */
+      accounts_held: (p.person_id != null && spine.person.get(Number(p.person_id))?.platforms) || null,
       km: p.km == null ? null : Math.round(Number(p.km)),
       // Computed once, over the whole person.
       completion_pct: p.bookable ? Math.round((p.completed / p.bookable) * 100) : null,
@@ -1176,7 +1189,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        a link that keeps coming back is a conversation the page should carry. */
     const rejected = await q(
       `SELECT alias_ext_id, alias_platform, alias_name, canonical_ext_id, canonical_platform,
-              canonical_name, evidence, phone_tail, rejected_reason, last_seen_at
+              canonical_name, basis, evidence, phone_tail, rejected_reason, rejected_at,
+              rejected_by, last_seen_at
          FROM driver_identity_link WHERE rejected ORDER BY canonical_name NULLS LAST`);
     /* Which of these the register has already taken.
        ─────────────────────────────────────────────────────────────────────
@@ -1189,36 +1203,35 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        to say so, and applies_note below has to stop claiming otherwise. */
     const promoted = links.rows.filter((l) =>
       ALIAS_KEY.has(l.alias_ext_id) || ALIAS_KEY.has(l.canonical_ext_id)).length;
+    /* HR's own pairs, answered on Possible duplicates and never merged by the
+       answer. Needed only so this page's sum and that one's meet
+       (api/merge_words.js); null when HR's list cannot be read. */
+    const hrq = await hrQueue(q).catch(() => null);
+    const hr = hrq ? { same: hrq.decided.filter((p) => p.verdict === 'same').length } : null;
     res.json({
       links: links.rows.map((l) => ({
         ...l,
         promoted: ALIAS_KEY.has(l.alias_ext_id) || ALIAS_KEY.has(l.canonical_ext_id),
+        /* Whether the money and trip totals count the two records as one
+           driver. NOT `promoted`: see api/merge_words.js for the 51 pairs of
+           499 where the two disagreed. */
+        in_totals: countsAsOne(l),
+        automatic: isAutomatic(l),
+        why: mergeEvidence(l),
       })),
-      rejected,
+      rejected: rejected.map((l) => ({ ...l, why: mergeEvidence(l) })),
       promoted,
+      reconcile: mergeReckoning(links.rows, { hr }),
+      /* The existing merges HR's list disagrees with; the page names the
+         number and points at where they are settled. */
+      hr_disagrees: hrq ? hrq.contradictions.filter((c) => c.link).length : null,
       coverage: {
         roster_rows: cov?.roster_rows ?? 0,
         accounts: cov?.accounts ?? 0,
         with_phone: cov?.with_phone ?? 0,
         without_phone: Math.max(0, (cov?.accounts ?? 0) - (cov?.with_phone ?? 0)),
       },
-      basis_note: 'Two records the roster gave the same phone number, on two different '
-        + 'channels. A number on three records links nobody, and neither does one that '
-        + 'appears twice within a single channel — both identify a handset rather than a '
-        + 'person, and being wrong in that direction merges two people\u2019s work and money.',
-      precedence_note: 'A person\u2019s decision wins over the rule in both directions. Pairs '
-        + 'somebody has already looked at and refused never enter this table, and a link '
-        + 'rejected here survives every later run.',
-      reach_note: 'This can only see a record that carries a phone number. Bolt files none at '
-        + 'all, and reaches Uber only because Bolt and the hotel channel file the same full '
-        + 'name and the existing name fold already joins those two.',
-      applies_note: 'A link folds the driver directory and the driver pages on the next '
-        + 'request. On its own it does not move person_key, which is a stored column, so a '
-        + 'rollup that groups by it counts the two records apart until the link is promoted '
-        + 'into api/identity_map.js by hand. The rows marked promoted have been: they are in '
-        + 'the stored column, every rollup folds them, and rejecting one here takes it off '
-        + 'this list without unfolding the records \u2014 that needs an edit to '
-        + 'api/identity_map.js and a regenerated sql/schema_v53.sql.',
+      ...MERGE_NOTES,
     });
   }));
 
@@ -1322,7 +1335,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        is the shape somebody actually wants. Measured on production 2026-09-05
        with curl and no credentials:
        /api/driver/profile?id=67483c64055e070d791000fa returned
-       {emirates_id: '784-1977-5137316-4', licence_no: '123456'}.
+       {emirates_id: '784-YYYY-NNNNNNN-N', licence_no: 'NNNNNNN'}.
 
        The columns are still SELECTed, because an administrator presenting
        x-admin-token gets them, and because the counts and the expiry dates
@@ -1330,7 +1343,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const complianceRows = await q(
       `SELECT platform, driver_ext_id, full_name, phone, email, picture_url,
               emirates_id, licence_no, licence_expires,
-              (licence_expires - now()::date) AS licence_days_left, state, suspension_reason,
+              (licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) AS licence_days_left, state, suspension_reason,
               rating, device_brand, device_model, updated_at
        FROM driver_compliance WHERE driver_ext_id = ANY($1)
        /* ORDERED, because the driver page reads compliance[0] and this query
@@ -1501,6 +1514,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       person_name: person?.name ?? null,
       person_accounts: personAccounts,
       person_absent_reason: personAbsent,
+      /* The days this answer is over, so the page can print them beside
+         "This month": the client never works out a calendar period. */
+      window: { from: isoDay(p[0]), to: isoDay(p[1]) },
       span, compliance, standing, vehicles, accounts,
       /* Named, so the page captions the gap instead of implying the provider
          sent nothing. Empty for an administrator. */
@@ -2453,6 +2469,12 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
               extract(epoch from (min(requested_at AT TIME ZONE 'Asia/Dubai')::time))/3600 first_hour,
               extract(epoch from (max(requested_at AT TIME ZONE 'Asia/Dubai')::time))/3600 last_hour,
               round((extract(epoch from (max(requested_at)-min(requested_at)))/3600)::numeric,2) span_h,
+              /* To the END of the last one. The Activity table printed "10:00 to
+                 14:00, 4 h" from the two requests above a strip of the same day
+                 saying 10:00 to 14:30: the strip, the gap between trips and
+                 driver_day all end at the drop-off. */
+              extract(epoch from (max(greatest(requested_at, ended_at) AT TIME ZONE 'Asia/Dubai')::time))/3600 last_end_hour,
+              round((extract(epoch from (max(greatest(requested_at, ended_at))-min(requested_at)))/3600)::numeric,2) first_to_last_h,
               string_agg(DISTINCT plate, ',') plates,
               string_agg(DISTINCT platform, ',') platforms
        FROM trip_norm WHERE ${TW} GROUP BY 1),
@@ -2549,7 +2571,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
             coalesce(t.cancelled, 0) AS cancelled,
             coalesce(t.outcome_n, 0) AS outcome_n,
             t.km, t.revenue, t.first_trip_at, t.last_trip_at,
-            t.first_hour, t.last_hour, t.span_h, t.plates, t.platforms,
+            t.first_hour, t.last_hour, t.span_h, t.last_end_hour, t.first_to_last_h, t.plates, t.platforms,
             CASE WHEN h.hours_online IS NOT NULL THEN round(h.hours_online::numeric,2)
                  ELSE round(k.online_min::numeric/60,2) END AS hours_online,
             /* NULL, never 0, where availability was never collected: Uber is
@@ -3227,15 +3249,17 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                  one id, one person, whichever spelling the feed used. */
               max(driver_name) AS driver_name,
               count(*)::int trips,
-              count(DISTINCT (requested_at AT TIME ZONE 'Asia/Dubai')::date)::int days,
-              /* has_fare (SIB1): "Revenue booked" ranks what was charged,
+              /* Counts, and the days themselves, never this account's rate or
+                 its number of days: the fold below adds accounts into people,
+                 and a rate or a count of days does not add. See there. */
+              array_agg(DISTINCT to_char(requested_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')) AS day_list,
+              /* has_fare (SIB1): the revenue ranked is what was charged,
                  and a complimentary ride charged nobody. */
-              sum(distance_km) km, sum(price) FILTER (WHERE has_fare) revenue,
-              avg(distance_km) FILTER (WHERE has_distance) avg_km,
-              100.0*count(*) FILTER (WHERE outcome='completed')
-                   /nullif(count(*) FILTER (WHERE outcome IS NOT NULL),0) completion,
-              100.0*count(*) FILTER (WHERE outcome='not_completed')
-                   /nullif(count(*) FILTER (WHERE outcome IS NOT NULL),0) cancel
+              sum(distance_km) FILTER (WHERE has_distance) km, count(*) FILTER (WHERE has_distance)::int km_n,
+              sum(price) FILTER (WHERE has_fare) revenue,
+              count(*) FILTER (WHERE outcome='completed')::int completed,
+              count(*) FILTER (WHERE outcome='not_completed')::int not_completed,
+              count(*) FILTER (WHERE outcome IS NOT NULL)::int outcome_n
        FROM trip_norm
        -- The SAME window rule as TW above, and it has to be: this ranks the
        -- driver against the cohort, and a cohort measured over a window four
@@ -3246,6 +3270,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
          -- anyone else instead of being quietly left out of the cohort they
          -- are being ranked against
          AND (coalesce(btrim(driver_ext_id), '') <> '' OR coalesce(btrim(driver_name), '') <> '')
+         AND is_booking
        /* No HAVING. The five-trip floor is applied to the FOLDED population
           below, because the floor is a statement about a person and this
           GROUP BY is keyed on an account. See the block above the route. */
@@ -3272,21 +3297,37 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        way every other headcount in this product counts them. An account nobody
        named keys on itself, which keeps it visible rather than merging every
        unnamed account into one ghost. */
+    /* THE SAME FIGURE AS THE REST OF THE PAGE (Stage 5, driver-overview 8).
+       A person with two accounts got the DAYS of whichever account worked
+       more, and a completion rate averaged over the accounts by their
+       bookings, with an account whose platform reports no outcome counted as
+       0% complete. So "Days worked" here could read 20 beside 25 in At a
+       glance, and a driver with Uber at 95% and an account that reports
+       nothing ranked at half that. Days are now the days, together, and a rate
+       is counts over counts: what /api/driver/kpis does for the same person.
+       Held by test/driver_tabs_agree.test.mjs. */
     const folded = new Map();
     for (const r of peers) {
       const k = mineIds.has(r.driver_ext_id)
         ? '__me__' : (personOf(r.driver_ext_id, r.driver_name) || r.driver_ext_id);
-      const c = folded.get(k) || { trips: 0, km: 0, revenue: 0, days: 0, _cw: 0, avg_km: 0, completion: 0, cancel: 0 };
-      c.trips += r.trips; c.km += +r.km || 0; c.revenue += +r.revenue || 0;
-      c.days = Math.max(c.days, r.days);
-      c._cw += r.trips;
-      c.avg_km += (+r.avg_km || 0) * r.trips;
-      c.completion += (+r.completion || 0) * r.trips;
-      c.cancel += (+r.cancel || 0) * r.trips;
+      const c = folded.get(k) || { trips: 0, km: 0, km_n: 0, revenue: null, dayset: new Set(), done: 0, off: 0, out: 0 };
+      c.trips += r.trips; c.km += +r.km || 0; c.km_n += r.km_n; if (r.revenue != null) c.revenue = (c.revenue || 0) + Number(r.revenue);
+      for (const x of r.day_list || []) c.dayset.add(x);
+      c.done += r.completed; c.off += r.not_completed; c.out += r.outcome_n;
       folded.set(k, c);
     }
     for (const c of folded.values()) {
-      if (c._cw) { c.avg_km /= c._cw; c.completion /= c._cw; c.cancel /= c._cw; }
+      c.days = c.dayset.size;
+      /* NOT MEASURED IS NOT NOUGHT (Stage 5, 2026-12-25). A driver whose
+         platform sends no fare had "Gross Revenue AED 0.00, Least of 2", one
+         whose platform reports no outcome had a Cancellation rate of 0 and so
+         the best place there is, and both noughts stood in everybody else's
+         median. A measure a driver has no figure for is null: they are not in
+         that comparison, and their own page says why (`unmeasured` below). */
+      c.avg_km = c.km_n ? c.km / c.km_n : null;
+      if (!c.km_n) c.km = null;
+      c.completion = c.out ? (100 * c.done) / c.out : null;
+      c.cancel = c.out ? (100 * c.off) / c.out : null;
       c.trips_per_day = c.days ? c.trips / c.days : 0;
     }
     /* THE FLOOR, here, on the person — see the block above the route for the
@@ -3351,8 +3392,9 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        below uses it: rounding first and subtracting from 100 differs by a
        point from subtracting and then rounding, at an exact half. */
     const pct = (key, higherIsBetter = true) => {
-      const v = +me[key] || 0;
-      const p = position(pop.map((c) => +c[key] || 0), v);
+      if (me[key] == null) return null;
+      const v = +me[key];
+      const p = position(pop.filter((c) => c[key] != null).map((c) => +c[key]), v);
       return { value: v, percentile: Math.round(higherIsBetter ? p.raw : 100 - p.raw),
         median: p.median,
         /* Both, so a reader of the response can compute the share without
@@ -3383,8 +3425,13 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
         { key: 'days', label: 'Days worked', ...pct('days') },
         { key: 'completion', label: 'Completion rate', ...pct('completion') },
         { key: 'cancel', label: 'Cancellation rate', ...pct('cancel', false) },
-        { key: 'revenue', label: 'Revenue booked', ...pct('revenue') },
-      ].filter((m) => m.value || m.median),
+        { key: 'revenue', label: 'Gross Revenue', ...pct('revenue') },
+      ].filter((m) => m.value != null && (m.value || m.median)),
+      unmeasured: [
+        me.km == null && { keys: ['km', 'avg_km'], label: 'Distance driven and Average trip length', why: 'no booking of these dates carries a distance' },
+        me.completion == null && { keys: ['completion', 'cancel'], label: 'Completion and Cancellation rate', why: 'no platform here says how a booking ended' },
+        me.revenue == null && { keys: ['revenue'], label: 'Gross Revenue', why: 'no booking of these dates reports a fare' },
+      ].filter(Boolean),
     });
   }));
 
@@ -3522,7 +3569,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
        HAVING sum(c.stopped_min) >= 10
         ORDER BY sum(c.stopped_min) DESC LIMIT 120`, [who.id, p[0], p[1]]);
     const idleAbsent = who.id == null ? who.why
-      : idle.length ? null : 'the car was not seen stopped for ten minutes or more in any one place during this driver\u2019s own hours in this window, or the movement for these days has not been built yet';
+      : idle.length ? null : 'the car was not seen stopped for ten minutes or more in any one place during this driver\u2019s own hours in this window, or the movement for these days is not worked out yet';
     /* The denominator the map is drawn over. One cluster on a map beside a
        table of 139 pickups across 25 areas is not a contradiction — most of
        this fleet's channels report no coordinate at all — but the page could
@@ -3647,8 +3694,8 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const failedDays = days.filter((r) => r.failed);
     const unexamined = [
       coverage.days_before_floor ? `${nDays(coverage.days_before_floor)} of this window ${coverage.days_before_floor === 1 ? 'is' : 'are'} before ${MOVEMENT_FLOOR_DAY}, when live collection began` : null,
-      coverage.days_not_built ? `${nDays(coverage.days_not_built)} ${coverage.days_not_built === 1 ? 'has' : 'have'} not been built yet (it is built back from today, about seventy days a night)` : null,
-      failedDays.length ? `${nDays(failedDays.length)} could not be built — ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}` : null,
+      coverage.days_not_built ? `${nDays(coverage.days_not_built)} ${coverage.days_not_built === 1 ? 'is' : 'are'} not worked out yet (it is done back from today, about seventy days a night)` : null,
+      failedDays.length ? `${nDays(failedDays.length)} could not be worked out: ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}` : null,
       /* Today is rebuilt every hour, so a day with no row for this person may
          only mean the last pass came before their first booking or status. */
       from <= today && today <= to && done.has(today) && !days.some((r) => r.day === today)
@@ -3694,7 +3741,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     }
     const P = [who.id, from, to];
     const segs = await q(
-      `SELECT to_char(day, 'YYYY-MM-DD') AS day, seq, kind, s_min, e_min, minutes, plate, source, lat, lng, area,
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day, seq, kind, s_min, e_min, minutes, plate, source, lat, lng, ${canonAreaSql('area')} AS area,
               to_lat, to_lng, to_area, km::float AS km, km_with_passenger::float AS km_with_passenger, passenger,
               passenger_min, wait_min, ontrip_min, offline_min, inferred
          FROM driver_move_segment WHERE person_id = $1 AND day BETWEEN $2::date AND $3::date
@@ -3761,13 +3808,13 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const silent = days.filter((x) => x.absent && !x.failed);
     const failedDays = days.filter((x) => x.failed);
     const absent = routes.length || stops.length ? null
-      : failedDays.length && !silent.length ? `${failedDays.length === 1 ? 'the day' : `${failedDays.length} days`} could not be built — ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}`
+      : failedDays.length && !silent.length ? `${failedDays.length === 1 ? 'the day' : `${failedDays.length} days`} could not be worked out: ${failedDays[0].absent.replace(/^the movement for this day could not be built: /, '')}`
       : silent.length ? `the tracker reported no position in this driver’s hours on ${silent.length === 1 ? 'the one day' : `all ${silent.length} days`} built — ${silent[0].absent}`
         /* Today is rebuilt every hour, older days overnight — said as such
            (on production 2026-11-24, today read "rebuilt by the nightly
            backfill" for the minute before its hourly pass). */
         : preGranular.length ? `${preGranular.length === 1 ? 'one day was' : `${preGranular.length} days were`} built before the granular view and ${preGranular.length === 1 ? 'is' : 'are'} rebuilt by the movement rollup — today within the hour, older days overnight`
-          : 'no day in this window has been built with a car of theirs and a tracker reporting — see Where the time went for why';
+          : 'no day of these dates has a car of theirs with a tracker reporting: Hours in the car says why';
     res.json({
       from, to, absent, days, stops, drives, parking: parkingSpots(stops), routes,
       pre_granular_days: preGranular, not_drawn_days: trimmed.notDrawn,
@@ -4009,7 +4056,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       statement_fees: tips?.fees ?? null,
       statement_salik: tips?.salik ?? null,
       statement_days: tips?.statement_days ?? 0,
-      tip_pct: tips?.fare > 0 ? +((tips.tips / tips.fare) * 100).toFixed(2) : null });
+      tip_pct: tips?.fare > 0 && tips.tips != null ? +((tips.tips / tips.fare) * 100).toFixed(2) : null });
   }));
 
   /* ── quality: cancellations, safety events, unauthorised use ───────── */
@@ -4086,15 +4133,18 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const [exposure] = await q(
       `SELECT round(sum(km)::numeric,0) km FROM vehicle_driver_day
        WHERE driver_ext_id = ANY($3) AND day BETWEEN $1::date AND $2::date
-         AND day = ANY($4::date[])`, [...p, cov.days]);
+         AND day = ANY($4::date[]) AND plate IN ${WATCHED_PLATES_SQL('$4')}`, [...p, cov.days]);
     /* What the fleet does, so 29.5 per 100 km has something to be high
        AGAINST. The page painted this figure critical from a hardcoded 5/15
        scale under a sub-label reading "comparable across drivers" — comparable
        to nothing, because the comparison was a constant somebody chose. */
     const [fleetRate] = await q(
       `WITH k AS (
+         /* Only in the cars the feed watched, as /api/kpis: see
+            WATCHED_PLATES_SQL in api/alert_coverage_sql.js. */
          SELECT sum(km) km FROM vehicle_driver_day
-          WHERE day BETWEEN $1::date AND $2::date AND day = ANY($3::date[])),
+          WHERE day BETWEEN $1::date AND $2::date AND day = ANY($3::date[])
+            AND plate IN ${WATCHED_PLATES_SQL('$3')}),
        a AS (
          SELECT ${drivingCount()} n, ${deviceCount()} device FROM alert
           WHERE (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
@@ -4112,7 +4162,7 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       .reduce((a, r) => a + r.n, 0);
     res.json({ cancels, cancel_daily: cancelDaily, alerts,
       /* The distance the rate was taken over: this person's custody kilometres
-         on the days the alert feed was up, and no others. */
+         on the days the alert feed was up, in the cars it watched, and no others. */
       alert_km: exposure?.km ?? null,
       /* Both figures through the same rule, so the driver and the baseline
          they are painted against are measured over the identical days. Null
@@ -4154,7 +4204,13 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
     const limit = Math.min(+req.query.limit || 200, 1000);
     const offset = Math.max(0, +req.query.offset || 0);
     const [rows, [t], days] = await Promise.all([
-      q(`SELECT platform, external_id, requested_at, ended_at, plate, pickup_addr, dropoff_addr,
+      /* The AREA of each end beside its address (the UI audit, driver-trips 2):
+         an address of 80 characters made every row three lines tall. It is the
+         placed area every area page groups by (api/trip_place_sql.js), joined
+         after the page is cut, so the join runs over the rows sent and not over
+         the window. */
+      q(`WITH page AS (
+         SELECT platform, external_id, requested_at, ended_at, plate, pickup_addr, dropoff_addr,
                 distance_km, duration_s, status, product, payment_type, price, currency,
                 -- The Dubai calendar day this trip belongs to, as a string.
                 -- A bare DATE reaches node-postgres as a JS Date, and slicing
@@ -4168,7 +4224,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
                 -- about which strings mean success.
                 outcome, is_booking, has_fare
          FROM trip_norm WHERE ${TW}
-         ORDER BY requested_at DESC LIMIT ${limit} OFFSET ${offset}`, p),
+         ORDER BY requested_at DESC, external_id LIMIT ${limit} OFFSET ${offset})
+         SELECT page.*, ${placedArea('pickup', 'page')} AS pickup_area, ${placedArea('dropoff', 'page')} AS dropoff_area
+           FROM page ${placeJoin('page')}
+          ORDER BY page.requested_at DESC, page.external_id`, p),
       q(`SELECT count(*)::int n FROM trip_norm WHERE ${TW}`, p),
       /* What a trip with no fare of its own is nevertheless part of.
          ─────────────────────────────────────────────────────────────────

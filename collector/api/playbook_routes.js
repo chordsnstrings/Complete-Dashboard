@@ -21,7 +21,9 @@
 
    4. AN ACTION WITH NOTHING BEHIND IT IS NOT SHOWN. A zero is not a to-do. */
 import { custodyLatest, custodyOverWindow, custodyCountOverWindow, peopleCount, peopleCountStored, JOIN_TRIP } from './custody_sql.js';
+import { papersDue, papersToRenew } from './papers.js';
 import { fleetRoster, setAsidePlates } from './fleet_roster.js';
+import { leftPlates } from '../src/car_file.js';
 
 export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
   app.get('/api/playbook', wrap(async (req, res) => {
@@ -69,11 +71,18 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
        deliberately so: this fleet's only measured rate comes from the hotel
        channel, which is corporate limousine work, and applying it to UberX
        would invent about half a business. */
+    /* A booking a recorded hotel payment settled is not to be collected again.
+       The amount on this card is Where the money is's and already left it out,
+       while the accounts, the bookings and the oldest day did not: with every
+       account paid the page still said "nobody has paid for them yet" (review
+       of 2026-12-25). */
+    const UNPAID = `NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb
+             WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)`;
     const rate = Number(req.query.aed_per_trip) > 0 ? Number(req.query.aed_per_trip) : null;
 
     const [
       [fleet], idle, blocked, thinSlots, [recv], [cash], expiring, [cancel], strand, [licence],
-      recvRows, cashRows, cancelRows, licRows, [measuredRate], aside,
+      recvRows, cashRows, cancelRows, licRows, [measuredRate], aside, left,
     ] = await Promise.all([
       /* The reference numbers every size below is expressed against.
 
@@ -192,8 +201,8 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                    deduction is owed by the person it comes out of. */
                 count(DISTINCT CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
                      ELSE coalesce(partner_name, partner_id, '(unnamed property)') END)::int counterparties,
-                max((now()::date - local_day))::int AS oldest_days
-         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable ${PF()}`, p),
+                max(((now() AT TIME ZONE 'Asia/Dubai')::date - local_day))::int AS oldest_days
+         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable AND ${UNPAID} ${PF()}`, p),
 
       // Cash a driver is personally holding at the end of a shift.
       q(`SELECT count(*)::int trips,
@@ -234,23 +243,19 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                 count(DISTINCT coalesce(driver_ext_id, driver_name))::int driver_accounts
          FROM trip_ext WHERE ${DAYWIN('requested_at')} AND driver_holds_cash ${PF()}`, p),
 
-      /* A document expiring is a vehicle that stops being able to work. This
-         is the only lever here whose effect is avoiding a loss rather than
-         making a gain, and it is the most certain of them. */
-      q(`SELECT plate, doc_type, to_char(expires_at::date,'YYYY-MM-DD') AS expires_at,
-                (expires_at::date - now()::date)::int AS days_left,
-                /* Whoever is driving it now, with the day that reading comes
-                   from. A renewal is a phone call and this is who answers it;
-                   without the day, "held by Kashif" from eleven weeks ago
-                   reads exactly like "held by Kashif" from yesterday. */
-                ${custodyLatest('d.plate')} AS held_by
-         FROM vehicle_document d
-         WHERE expires_at IS NOT NULL AND expires_at::date <= now()::date + 45
-           /* Fleet only. A document is reported BY a source ('fms'), not by a
-              booking channel, so a platform predicate here would empty the
-              page's only loss-avoidance action while the cars kept expiring. */
-           AND ($1::text IS NULL OR d.fleet_id=$1)
-         ORDER BY expires_at LIMIT 100`, [p[3]]),
+      /* A paper past its date is a car that may not work. The one reading of
+         every car's papers (api/papers.js), which the Papers due page prints,
+         so this list and that page cannot name different cars. Until
+         2026-12-25 it was a second query here, over documents that carry a
+         date, and it left out the 16 registrations Uber marks EXPIRED with no
+         date at all: the only cars on the fleet that could not work that day
+         were the ones this list never named (UI audit, compliance 4). */
+      papersDue(q, { fleet: p[3] }).then(async (due) => {
+        const rows = papersToRenew(due);
+        /* Whoever is driving it now, with the day that reading comes from. */
+        const held = new Map((await q(`SELECT x.plate, ${custodyLatest('x.plate')} AS held_by FROM unnest($1::text[]) AS x(plate)`, [[...new Set(rows.map((r) => r.plate))]])).map((r) => [r.plate, r.held_by]));
+        return rows.map((r) => ({ ...r, held_by: held.get(r.plate) ?? null }));
+      }),
 
       // Bookings lost at the door.
       q(`SELECT count(*) FILTER (WHERE outcome='not_completed')::int lost,
@@ -272,7 +277,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       q(`SELECT count(*)::int expiring
          FROM driver_compliance
          WHERE licence_expires IS NOT NULL
-           AND licence_expires BETWEEN now()::date AND now()::date + 45
+           AND licence_expires BETWEEN (now() AT TIME ZONE 'Asia/Dubai')::date AND (now() AT TIME ZONE 'Asia/Dubai')::date + 45
            AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)`,
         [p[2], p[3]]),
 
@@ -294,8 +299,8 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
                 count(*)::int trips,
                 count(*) FILTER (WHERE price IS NOT NULL)::int priced,
                 round(sum(price)::numeric, 2) AS amount,
-                max((now()::date - local_day))::int AS oldest_days
-         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable ${PF()}
+                max(((now() AT TIME ZONE 'Asia/Dubai')::date - local_day))::int AS oldest_days
+         FROM trip_ext WHERE ${DAYWIN('requested_at')} AND is_receivable AND ${UNPAID} ${PF()}
          GROUP BY 1 ORDER BY sum(price) DESC NULLS LAST LIMIT 12`, p),
 
       q(`SELECT coalesce(driver_name, '(unnamed)') AS driver, max(driver_ext_id) AS driver_ext_id,
@@ -328,10 +333,10 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
          same predicate as the count above. */
       q(`SELECT coalesce(full_name, driver_ext_id) AS driver, driver_ext_id,
                 to_char(licence_expires,'YYYY-MM-DD') AS expires_at,
-                (licence_expires::date - now()::date)::int AS days_left
+                (licence_expires::date - (now() AT TIME ZONE 'Asia/Dubai')::date)::int AS days_left
          FROM driver_compliance
          WHERE licence_expires IS NOT NULL
-           AND licence_expires BETWEEN now()::date AND now()::date + 45
+           AND licence_expires BETWEEN (now() AT TIME ZONE 'Asia/Dubai')::date AND (now() AT TIME ZONE 'Asia/Dubai')::date + 45
            AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)
          ORDER BY licence_expires, driver LIMIT 12`, [p[2], p[3]]),
 
@@ -347,6 +352,8 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       /* The plates the tracker has stopped listing and nothing else knows —
          the same rule, from the same function, the Cars page sets aside by. */
       fleetRoster(q).then((r) => setAsidePlates(q, r)),
+      /* A car that was sold or left us is nobody's to put back to work. */
+      leftPlates(q, p[1]),
     ]);
 
     /* ── what capacity ADDED to this fleet actually produces ─────────────
@@ -463,8 +470,9 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
         id: 'collect_receivables', group: 'Collect', horizon: 'this week',
         title: `Collect Accounts Receivable from ${recv.counterparties} ${s(recv.counterparties, 'account')}`,
         why: `${n(recv.trips)} ${s(recv.trips, 'booking')} in this window ${s(recv.trips, 'was', 'were')} charged to a `
-          + 'hotel room, a company account or a salary, so nobody has paid for '
-          + `${s(recv.trips, 'it', 'them')} yet. The oldest is ${recv.oldest_days} days old.`,
+          + 'hotel room, a company account or a salary, and no payment is recorded for '
+          + `${s(recv.trips, 'it', 'them')} yet. The oldest of ${s(recv.trips, 'it', 'them')} is ${n(recv.oldest_days)} ${s(recv.oldest_days, 'day')} old. `
+          + 'What is owed from before these dates is on Hotels owed.',
         basis: 'The fares of the bookings charged to an account: room charges, company accounts and salary '
           + 'postings. Measured, because the channel these come from reports every fare.',
         size: recv.counterparties, size_unit: s(recv.counterparties, 'account'),
@@ -519,9 +527,10 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
        action, with its own ceiling, so counting it here as well added the same
        car to the total twice. What is left is the cars somebody can act on. */
     const blockedPlates = new Set(blocked.map((b) => b.plate));
-    const offList = idle.filter((v) => aside.has(v.plate));
-    const heldBlocked = idle.filter((v) => !aside.has(v.plate) && blockedPlates.has(v.plate));
-    const idleCars = idle.filter((v) => !aside.has(v.plate) && !blockedPlates.has(v.plate));
+    const gone = idle.filter((v) => left.has(v.plate));
+    const offList = idle.filter((v) => aside.has(v.plate) && !left.has(v.plate));
+    const heldBlocked = idle.filter((v) => !aside.has(v.plate) && !left.has(v.plate) && blockedPlates.has(v.plate));
+    const idleCars = idle.filter((v) => !aside.has(v.plate) && !left.has(v.plate) && !blockedPlates.has(v.plate));
     if (idleCars.length && median > 0) {
       const neverMoved = idleCars.filter((v) => !v.journeys).length;
       act({
@@ -654,25 +663,31 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     }
 
     /* ── PROTECT: capacity about to stop being legal ───────────────────── */
-    const soon = expiring.filter((d) => d.days_left <= 7);
+    const past = expiring.filter((d) => d.expired);
+    const soon = expiring.filter((d) => d.expired || d.days_left <= 7);
     /* Cars, not documents: registration and insurance lapse on the same day,
        and a car with both was counted, and sized, as two. */
-    const docCars = new Set((soon.length ? soon : expiring).map((d) => d.plate)).size;
-    const laterCars = new Set(expiring.map((d) => d.plate)).size - docCars;
+    const cars = (l) => new Set(l.map((d) => d.plate)).size;
+    const docCars = cars(soon.length ? soon : expiring);
+    const laterCars = cars(expiring) - docCars;
+    const pastCars = cars(past); const weekCars = docCars - pastCars;
     if (expiring.length) {
       act({
         id: 'renew_documents', group: 'Protect', horizon: soon.length ? 'today' : 'within 45 days',
         /* Protect, not gain: this ceiling is bookings KEPT, and it was being
            summed into the same total as bookings won. */
         direction: 'protect',
-        due: soon.length ? 'Within 7 days' : 'Within 45 days',
+        due: pastCars ? 'Today' : soon.length ? 'Within 7 days' : 'Within 45 days',
         title: `Renew documents on ${docCars} ${s(docCars, 'car')}`,
         why: soon.length
-          ? `${n(docCars)} ${s(docCars, 'car')} can no longer work legally once ${s(docCars, 'its', 'their')} documents `
-            + `lapse this week.${laterCars ? ` ${n(laterCars)} more ${s(laterCars, 'has', 'have')} a document expiring within 45 days.` : ''}`
+          ? `${pastCars ? `${n(pastCars)} ${s(pastCars, 'car')} cannot legally work today: a paper is past its date. ` : ''}`
+            + `${weekCars ? `${n(weekCars)} ${s(weekCars, 'car')} can no longer work legally once ${s(weekCars, 'its', 'their')} documents lapse this week. ` : ''}`
+            + `${laterCars ? `${n(laterCars)} more ${s(laterCars, 'has', 'have')} a document expiring within 45 days.` : ''}`.trim()
           : `${n(docCars)} ${s(docCars, 'car has', 'cars have')} a document expiring within 45 days. None expires this week.`,
-        basis: 'Every vehicle document whose recorded expiry date falls inside 45 days. What is at stake is each car '
-          + 'expiring this week × the median car that is working: bookings the fleet has now and would lose, not a gain.',
+        basis: 'Every car paper that is past its date or runs out inside the warning, as the Papers due page reads them: '
+          + 'the date a person typed, the platform\'s own date, or the days a premium covers, whichever is latest. '
+          + 'A car set aside there with a reason is left out. What is at stake is each of those cars × the median car '
+          + 'that is working: bookings the fleet has now and would lose, not a gain.',
         size: docCars, size_unit: s(docCars, 'car'),
         ceiling: Math.round((soon.length ? docCars : 0) * median), ceiling_unit: 'bookings/month at stake',
         aed_measured: null,
@@ -682,7 +697,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
            the list of cars to renew, and its caption counts what is due this
            week against the rest. Cut at twelve, both were short. */
         detail: expiring.map((d) => ({ plate: d.plate, doc_type: d.doc_type, expires_at: d.expires_at,
-          days_left: d.days_left, held_by: d.held_by })),
+          days_left: d.days_left, expired: d.expired, held_by: d.held_by })),
       });
     }
     if (Number(licence?.expiring) > 0) {
@@ -722,9 +737,9 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
       fleet: { ...fleet,
         /* The fleet as the Cars page counts it: every plate on record, less the
            ones only a tracker that has stopped listing them ever knew. */
-        on_list: (fleet?.vehicles_seen || 0) - offList.length,
+        on_list: (fleet?.vehicles_seen || 0) - offList.length - gone.length,
         off_list: offList.length,
-        idle_on_list: idle.length - offList.length,
+        idle_on_list: idle.length - offList.length - gone.length,
         /* The measured Revenue per Trip of this window (/api/kpis avg_fare). */
         revenue_per_trip: measuredRate?.per_trip == null ? null : Number(measuredRate.per_trip),
         priced_trips: measuredRate?.priced || 0,

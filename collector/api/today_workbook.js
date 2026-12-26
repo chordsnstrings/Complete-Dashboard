@@ -25,7 +25,7 @@
    layer shapes JSON and never sees the inside of a file. Driver names make the
    Action list an identity list as a whole, so without ID it is withheld whole. */
 import { Workbook } from '../src/xlsx_write.js';
-import { monthTarget, addDays, carsAsOf, loadFacts, shortDay, monthName, DRIVER_DAYS } from './revenue_target.js';
+import { monthTarget, addDays, carsOn, loadFacts, shortDay, DRIVER_DAYS } from './revenue_target.js';
 import { classSheet } from './target_month.js';
 import { personKeyStored } from './custody_sql.js';
 import { insightListSql } from './insights_sql.js';
@@ -72,7 +72,8 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
         ? `Of an average day, from the ${sm.weights_basis?.used} whole weeks ${sm.weights_basis?.from} to ${sm.weights_basis?.to} (the operator, 2026-10-11: a Sunday cannot be asked what a Thursday is). A day under is caught up over the days left in the same proportions.`
         : (sm.weights_basis?.why || 'This month’s target was set before targets were shared by weekday.')],
       ['Cars when set', hid('VEH', sm.cars_at_set), 'int', 'Cars that earned in the 7 days before the save.'],
-      ['Cars now', hid('VEH', sm.cars_now), 'int', 'Cars that earned in the 7 days before today.'],
+      ['Cars now', hid('VEH', sm.cars_now), 'int', 'Cars that earned in the 7 days before today and are on the road today.'],
+      ...(t.off_road ? [['Cars off the road today', hid('VEH', t.off_road.today), 'int', `In a garage or out of service, so not counted. Counted this way since ${t.off_road.from}.`]] : []),
       ['Earned to yesterday (AED)', money(sm.earned), 'money', 'Fares on every day of the month before today.'],
       ['Planned to yesterday (AED)', money(sm.planned), 'money', null],
       ['Ahead (+) / behind (−) (AED)', money(sm.ahead), 'money', null],
@@ -131,7 +132,7 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
 
   /* ── Cars yesterday ─────────────────────────────────────────────────── */
   const facts = await loadFacts(q, addDays(yday, -(DRIVER_DAYS + 1)), today);
-  const counted = carsAsOf(facts, yday);
+  const { cars: counted, off } = carsOn(facts, yday);
   const yrow = t.days.find((d) => d.day === yday) || t.yesterday || null;
   const even = yrow && yrow.needed != null && yrow.cars ? Math.round((yrow.needed / yrow.cars) * 100) / 100 : null;
   /* A car's share of what yesterday needed: equal under one figure for every
@@ -166,7 +167,8 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
     const share = inPlan ? shareOf(c.plate) : null;
     s3.row([hid('VEH', c.plate), c.fleet, money(c.earned), hid('BK', c.bookings), money(share),
       money(share != null ? Math.round((c.earned - share) * 100) / 100 : null), c.last_earned,
-      inPlan ? null : 'Not counted in the day’s cars: it had not earned in the 7 days before.']);
+      inPlan ? null : off.has(c.plate) ? `Not counted in the day’s cars: ${off.get(c.plate).why === 'garage' ? 'it was in a garage' : 'it was out of service'}.`
+        : 'Not counted in the day’s cars: it had not earned in the 7 days before.']);
   }
 
   /* ── Drivers yesterday ──────────────────────────────────────────────── */

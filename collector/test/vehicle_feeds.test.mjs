@@ -21,7 +21,17 @@
        with its reason where neither answers;
      - the phone comes through, from the person's other account where the
        account itself carries none, and is null where nobody holds one;
-     - every car of a fleet going quiet at once is reported as the feed.
+     - every car of a fleet going quiet at once is reported as the feed;
+     - a feed that is down is said once for the whole page, with the time of
+       its last reading (2026-12-25: 126 rows each carried it as a fault of
+       their own);
+     - the cars that work and are not on Uber's list are named, and counted
+       into the cars in service (the page listed 126 of 139).
+
+   REVERSIONS (run 2026-12-25, each failed as named, then put back), in
+   api/feed_routes.js: `down` answering false → "the feed is said to be down,
+   once"; OFF_LIST_SQL without its `NOT (plate = ANY($1))` → "named, with their
+   bookings"; without `outcome = 'completed'` → the same check.
 
    All data is synthetic: Q-prefixed plates nobody registers, test names, and
    phone numbers on the unassigned +999 country code. */
@@ -323,6 +333,23 @@ check('the cars that need attention come first',
   d.rows[0] && !d.rows[0].seat_receiving && !d.rows[0].fms_receiving
   && d.rows[d.rows.length - 1].plate === 'Q10001', d.rows.map((r) => r.plate).join(','));
 
+console.log('\nthe cars that work and are not on the list');
+{
+  /* Q10005 worked twice on Yango, Q10006 only has a cancelled booking, Q10011
+     worked 40 days ago, and Q10001 is on the list already. */
+  const booked = (plate, id, ago, status = 'completed', platform = 'yango') => q(
+    `INSERT INTO trip (platform, external_id, fleet_id, plate, requested_at, ended_at, status)
+     VALUES ($1, $2, 'ecosine', $3, now() - $4::interval, now() - $4::interval + interval '20 minutes', $5)`, [platform, id, plate, ago, status]);
+  await booked('Q10005', 'off-1', '2 days'); await booked('Q10005', 'off-2', '9 days');
+  await booked('Q10006', 'off-3', '2 days', 'cancelled'); await booked('Q10011', 'off-4', '40 days');
+  await booked('Q10001', 'off-5', '2 days');
+  const x = await read();
+  check('the cars that completed a booking in the last 30 days and are not on Uber\'s list are named, with their bookings',
+    JSON.stringify(x.off_list) === JSON.stringify([{ plate: 'Q10005', fleet_id: 'ecosine', bookings: 2 }]), JSON.stringify(x.off_list));
+  check('…and are counted into the cars in service', x.in_service?.cars === 9 && x.in_service.listed === 8 && x.in_service.days === 30, JSON.stringify(x.in_service));
+  check('a feed that sends for one car is not down', x.feeds?.seat?.down === false && x.feeds.fms.down === false && !!x.feeds.seat.last_at, JSON.stringify(x.feeds));
+}
+
 console.log('\na fleet whose whole feed goes quiet');
 /* Every Ecosine seat reading pushed back five days. Nothing Ecosine receives
    on CABMAN any more, which is the shape of an expired login, not of seven
@@ -334,6 +361,8 @@ check('a car the feed used to report is red with the feed named as the cause',
   row('Q10001')?.seat_state === 'feed_dark'
   && /nothing from CABMAN for any Ecosine car in 24 hours/.test(row('Q10001')?.seat_reason || ''),
   String(row('Q10001')?.seat_reason));
+check('the feed is said to be down, once, with the time of its last reading; the others are not',
+  d.feeds?.seat?.down === true && Date.now() - Date.parse(d.feeds.seat.last_at) > 3 * 864e5 && d.feeds.fms.down === false && d.feeds.fms_seat.down === false, JSON.stringify(d.feeds));
 check('…but a car it never reported still says only that', row('Q10003')?.seat_state === 'never');
 check('…and a car it never reported still says only that, on Egari too', row('Q20001')?.seat_state === 'never');
 check('…and under Ecosine\'s login alone the fleet without an account still says only that',

@@ -89,4 +89,21 @@ const panelText = (page) => page.evaluate((sel) => document.querySelector(sel)?.
     (await panelText(page)).includes('could not be read as an .xlsx workbook') && !(await page.$(`${PANEL} table`)));
   await ctx.close();
 }
+/* A SALARY THAT WAS CORRECTED OPENS ITS ROW AGAIN (review of Stage 2,
+   2026-12-25). The page reads one month from /api/ledger/payroll since Stage 3:
+   a person with no salary in force has a box, one with a salary has none. That
+   a corrected entry is no salary in force is held by driver_accounts. */
+{
+  const pay = (salary) => (query, real) => ({ ...real, rows: real.rows.map((r, i) => (i ? r : { ...r, salary, salary_entries: salary == null ? 0 : 1 })) });
+  const seen = async (salary) => {
+    const { ctx, page } = await open('arkiv', 'salary', { fixtures: { '/api/ledger/payroll': pay(salary) } });
+    const o = await page.evaluate(() => ({ saved: [...document.querySelectorAll('td .pill.ok')].filter((x) => x.textContent === 'saved').length,
+      boxes: document.querySelectorAll('.salcell').length }));
+    await ctx.close();
+    return o;
+  };
+  const kept = await seen(3000), undone = await seen(null);
+  check('a salary in force has no box to type over', kept.saved >= 1, JSON.stringify(kept));
+  check('one that was corrected has: the row takes the right amount', undone.saved === kept.saved - 1 && undone.boxes === kept.boxes + 1, JSON.stringify([kept, undone]));
+}
 await done();

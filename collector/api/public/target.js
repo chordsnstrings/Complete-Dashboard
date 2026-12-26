@@ -29,7 +29,7 @@
    shows whether or not a revenue target is set — the minimum always exists.
    A role that does not hold booking counts reads why, not a zero. */
 import { api } from './data.js';
-import { money, fils, esc } from './ui.js';
+import { money, esc } from './ui.js';
 import { withheldSentence } from './access_model.js';
 
 const n0 = (v) => (v == null ? '—' : Number(v).toLocaleString('en-US'));
@@ -120,8 +120,8 @@ export function classesHtml(t) {
   const hasT = rows.some((c) => c.plan_today != null);
   const body = rows.map((c) => {
     const name = c.key == null
-      ? `${esc(c.label)}<br><span class="hp-dim">${esc(`${(c.plates || []).join(', ')} — asked the figure for every other car`)}</span>`
-      : `${esc(c.label)}${c.uses_other ? `<br><span class="hp-dim">${esc('no figure of its own — the figure for every other car')}</span>` : ''}`;
+      ? `${esc(c.label)}<br><span class="hp-dim">${esc(`${(c.plates || []).join(', ')}: uses the target for cars that have no target of their own`)}</span>`
+      : `${esc(c.label)}${c.uses_other ? `<br><span class="hp-dim">${esc('no target of its own: uses the general one')}</span>` : ''}`;
     return `<tr><th scope="row">${name}</th><td>${esc(fmt(c.cars_now))}</td><td>${c.rate == null ? dash : esc(money(c.rate))}</td>`
       + (hasT ? `<td>${c.plan_today == null ? dash : esc(money(c.plan_today))}</td>` : '')
       + (hasY ? `<td>${of(c.yday_earned, c.yday_plan)}</td>` : '')
@@ -148,7 +148,7 @@ export function classesHtml(t) {
     + `<th scope="col">Daily target per car</th>${hasT ? '<th scope="col">Today, plan as set</th>' : ''}${hasY ? '<th scope="col">Yesterday, of plan</th>' : ''}`
     + `<th scope="col">${s.days_left === 0 ? 'Gross Revenue' : 'Month so far'}, of plan</th>` + '<th scope="col">Whole month</th></tr></thead>'
     + `<tbody>${body}${looseRow}${total}</tbody></table></div>`
-    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before; a class’s Gross Revenue is its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
+    + `<p class="cap hp-basis">${esc(`${how} Cars are the ones that earned in the 7 days before${t.off_road?.today ? `, less ${plural(t.off_road.today, 'car')} off the road today` : ''}; a class’s Gross Revenue is its plates’ fares, before commission, on the days gone.${loose ? ' Fares that came with no plate count in the month and belong to no class.' : ''}`)}</p>`;
 }
 
 /** The words: { title, scope, meta, cells[{label, value, tone, subs[{text,tone}], bar}], strip[], absent }. */
@@ -183,8 +183,8 @@ export function targetView(t, live = null) {
     const p = dayVsPlan(y);
     const v = verdictLine(p);
     const subs = [{ text: p?.verdict === 'unsettled'
-      ? `${fils(y.earned)} counted of ${fils(y.plan)} planned`
-      : `${fils(y.earned)} of ${fils(y.plan)} planned${p?.pct != null ? ` · ${pct(p.pct)}` : ''}` }];
+      ? `${money(y.earned)} counted of ${money(y.plan)} planned`
+      : `${money(y.earned)} of ${money(y.plan)} planned${p?.pct != null ? ` · ${pct(p.pct)}` : ''}` }];
     if (p?.verdict === 'over' && p.provisional) subs.push({ text: `At least: ${y.why}` });
     if (p?.verdict === 'unsettled' && y.why) subs.push({ text: y.why });
     vm.cells.push({ key: 'yesterday', label: `Yesterday · ${y.label}`, value: v.text, tone: v.tone, subs });
@@ -227,7 +227,7 @@ export function targetView(t, live = null) {
     const tone = s.ahead >= 0 ? 'over' : (s.unsettled ? 'wait' : 'under');
     vm.cells.push({ key: 'month', label: `${monthWord(t.month)} so far`,
       value: s.ahead >= 0 ? `▲ ${money(s.ahead)} ahead` : `▼ ${money(-s.ahead)} behind`, tone,
-      subs: [{ text: `Gross Revenue ${fils(s.earned)} of ${fils(s.planned)} planned` },
+      subs: [{ text: `Gross Revenue ${money(s.earned)} of ${money(s.planned)} planned` },
         { text: `${plural(past.length, 'day')} gone: ${n0(vp.over)} on plan, ${n0(vp.under)} under`
           + (vp.unsettled ? `, ${n0(vp.unsettled)} not settled yet` : '') }] });
   } else {
@@ -236,12 +236,15 @@ export function targetView(t, live = null) {
   }
 
   /* ── the month ─────────────────────────────────────────────────────────── */
-  const msubs = [{ text: `${fils(s.to_go)} to go · ${plural(s.days_left, 'day')} left` }];
+  const msubs = [{ text: `${money(s.to_go)} to go · ${plural(s.days_left, 'day')} left` }];
   if (s.since_set) {
     msubs.push({ text: `Set at ${money(s.gross_set)} over ${plural(s.cars_at_set, 'car')}; `
       + `${s.since_set > 0 ? 'cars have joined' : 'cars have dropped out'} since (${s.cars_at_set} → ${s.cars_now})` });
   } else {
-    msubs.push({ text: `Set over ${plural(s.cars_at_set, 'car')} — a car that joins adds its share of the days left` });
+    /* Two car counts on one card with nothing between them: "97 cars" in the
+       head and "Set over 103 cars" here (the audit of 2026-12-24). */
+    msubs.push({ text: s.cars_at_set !== s.cars_now ? `Set over ${plural(s.cars_at_set, 'car')}; ${n0(s.cars_now)} earning now`
+      : `Set over ${plural(s.cars_at_set, 'car')} — a car that joins adds its share of the days left` });
   }
   vm.cells.push({ key: 'total', label: 'Month target', value: money(s.month_target), subs: msubs });
 

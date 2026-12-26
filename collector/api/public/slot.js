@@ -244,19 +244,7 @@ export async function renderSlot(root, dow, hour) {
   const sp = panel(`${hourStr(hour)} across the week`, 'So "busy" has something to be busy against');
   g2.append(sp.panel);
   if (d.peers.length) slotPeers(sp, d, dow, hour);
-  else if (d.peers.length) {
-    hbars(sp.body, d.peers.map((r) => ({ label: DOW[r.dow].slice(0, 3), n: r.trips, dow: r.dow })), {
-      color: '--b400',
-      onClick: (r) => { if (r.dow !== dow) location.hash = href('slot', String(r.dow), String(hour)); } });
-    const mine = d.peers.find((r) => r.dow === dow);
-    const others = d.peers.filter((r) => r.dow !== dow);
-    if (mine && others.length) {
-      const avg = others.reduce((a, r) => a + r.trips, 0) / others.length;
-      const rel = avg > 0 ? Math.round(((mine.trips - avg) / avg) * 100) : null;
-      sp.body.append(el('p', 'cap', rel == null ? ''
-        : `${DOW[dow]} runs ${rel > 0 ? `${rel}% above` : `${Math.abs(rel)}% below`} the other weekdays at this hour.`));
-    }
-  } else empty(sp.body, 'No comparison available');
+  else empty(sp.body, 'No comparison available');
 
   /* ── how it settles, and how it ends ───────────────────────────────────── */
   const g3 = el('div', 'grid g2'); root.append(g3);

@@ -122,6 +122,7 @@ import { dubaiDay } from './window.js';
 import { getConfig, setConfig } from './access/service.js';
 import { appendAudit } from './access/audit.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
+import { loadOffRoad, offRoadOn, leftOn, lateCarDays, ruleOn } from './off_road.js';
 import { learnWeights, monthWeights, minimumOn, weightOf, dowOf } from './target_weights.js';
 
 /* The booking channels whose collection decides whether a day is complete.
@@ -144,7 +145,7 @@ export const MAX_TARGET = 1e9;
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const pairName = (p) => `${PLATFORM[p.source] || cap(p.source)} · ${cap(p.fleet)}`;
+export const pairName = (p) => `${PLATFORM[p.source] || cap(p.source)} · ${cap(p.fleet)}`;
 
 /* ── calendar arithmetic on Dubai day strings ────────────────────────────── */
 export const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -176,17 +177,36 @@ const r1 = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v * 10) 
 /* Four reads over the span, each grouped by day, and nothing else: the
    arithmetic below is plain JavaScript over these, so a test can hand it a
    fleet of ten cars without a database. */
-export async function loadFacts(q, from, to) {
-  const [days, cars, people, runs] = await Promise.all([
-    q(`SELECT to_char(n.local_day, 'YYYY-MM-DD') AS day,
+const readDays = (q, from, to, fleet = null) => q(`SELECT to_char(n.local_day, 'YYYY-MM-DD') AS day,
               coalesce(round(sum(n.price) FILTER (WHERE n.has_fare)::numeric, 2), 0)::float AS fares,
               count(*) FILTER (WHERE n.has_fare)::int AS priced,
               count(*) FILTER (WHERE n.outcome = 'completed' OR n.has_fare)::int AS chargeable,
               count(*) FILTER (WHERE n.outcome = 'completed')::int AS completed,
               count(*)::int AS bookings
          FROM trip_norm n
-        WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking
-        GROUP BY 1`, [from, to]),
+        WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking${fleet ? ' AND n.fleet_id = $3' : ''}
+        GROUP BY 1`, fleet ? [from, to, fleet] : [from, to]);
+const readRuns = (q, from, to) => q(`SELECT source, fleet_id AS fleet, to_char(window_start, 'YYYY-MM-DD') AS ws,
+              to_char(window_end, 'YYYY-MM-DD') AS we, max(finished_at) AS fin
+         FROM collection_run
+        WHERE source = ANY($3::text[]) AND fleet_id IS NOT NULL AND status IN ('ok', 'partial')
+          AND ${TRIP_RUN_SQL}
+          AND finished_at >= $1::date - 14 AND window_end >= $1::date - 1 AND window_start <= $2::date
+        GROUP BY 1, 2, 3, 4`, [from, to, BOOKING_SOURCES]);
+const runsOf = (runs) => runs.map((r) => ({ source: r.source, fleet: r.fleet, ws: r.ws, we: r.we, fin: new Date(r.fin).getTime() }));
+
+/** Only what settledness() asks, for the days [from, to]: the bookings and
+    their fares by day, and what each channel delivered. The two reads
+    loadFacts() makes for it, so a page that asks "is this week fully
+    collected" gets the target page's own answer without its cars and people. */
+export async function loadSettled(q, from, to, fleet = null) {
+  const [days, runs] = await Promise.all([readDays(q, from, to, fleet), readRuns(q, from, to)]);
+  return { days: new Map(days.map((r) => [r.day, r])), runs: runsOf(runs).filter((r) => !fleet || r.fleet === fleet) };
+}
+
+export async function loadFacts(q, from, to) {
+  const [days, cars, people, runs, offRoad] = await Promise.all([
+    readDays(q, from, to),
     /* Each plate's fares on each day, and whether it EARNED (a fare above
        zero) — the same rows the DISTINCT read gave, plus their sum, so a
        vehicle class's earnings come from the read that already counts its
@@ -208,13 +228,8 @@ export async function loadFacts(q, from, to) {
         WHERE n.local_day BETWEEN $1::date AND $2::date AND n.is_booking
           AND n.outcome = 'completed' AND n.driver_name IS NOT NULL
         GROUP BY 1, 2`, [from, to]),
-    q(`SELECT source, fleet_id AS fleet, to_char(window_start, 'YYYY-MM-DD') AS ws,
-              to_char(window_end, 'YYYY-MM-DD') AS we, max(finished_at) AS fin
-         FROM collection_run
-        WHERE source = ANY($3::text[]) AND fleet_id IS NOT NULL AND status IN ('ok', 'partial')
-          AND ${TRIP_RUN_SQL}
-          AND finished_at >= $1::date - 14 AND window_end >= $1::date - 1 AND window_start <= $2::date
-        GROUP BY 1, 2, 3, 4`, [from, to, BOOKING_SOURCES]),
+    readRuns(q, from, to),
+    loadOffRoad(q, from),
   ]);
   const byDay = new Map(days.map((r) => [r.day, r]));
   const carDays = new Map();
@@ -238,7 +253,7 @@ export async function loadFacts(q, from, to) {
   }
   return {
     from, to, days: byDay, carDays, personDays, plateFares, personCar,
-    runs: runs.map((r) => ({ source: r.source, fleet: r.fleet, ws: r.ws, we: r.we, fin: new Date(r.fin).getTime() })),
+    runs: runsOf(runs), offRoad,
   };
 }
 
@@ -248,8 +263,34 @@ const unionOver = (map, a, b) => {
   for (let d = a; d <= b; d = addDays(d, 1)) for (const x of (map.get(d)?.keys?.() || map.get(d) || [])) out.add(x);
   return out;
 };
-/** The cars that earned in the CAR_DAYS days before `day`. */
-export const carsAsOf = (facts, day) => unionOver(facts.carDays, addDays(day, -CAR_DAYS), addDays(day, -1));
+/** THE CARS A DAY COUNTS, and the ones it would have counted but for a garage
+    visit or a day out of service (ruling 13, api/off_road.js). The cars that
+    earned in the CAR_DAYS days before it; for a day to come, `today` is given
+    and it is today's 7 days, because nobody has earned in the days between. A
+    car that took a fare on the day worked that day, whatever the visit says. */
+export function carsOn(facts, day, today = day) {
+  const from = today < day ? today : day;
+  const earned = unionOver(facts.carDays, addDays(from, -CAR_DAYS), addDays(from, -1));
+  /* Sold or gone (docs/MASTER-PLAN.md Stage 10): for a week after a sale the
+     day's target was still shared over the car. */
+  for (const p of leftOn(facts.offRoad, day)) if (!facts.carDays.get(day)?.has(p)) earned.delete(p);
+  const off = new Map();
+  for (const [p, x] of offRoadOn(facts.offRoad, day, { today })) {
+    if (earned.has(p) && !facts.carDays.get(day)?.has(p)) { off.set(p, x); earned.delete(p); }
+  }
+  return { cars: earned, off };
+}
+/** The cars that earned in the CAR_DAYS days before `day` and were on the road
+    on it: the one answer to "how many cars" for every target page. */
+export const carsAsOf = (facts, day, today = day) => carsOn(facts, day, today).cars;
+/* A rate is what is left to ask ÷ the cars of each day it is asked of × that
+   day's weight: the sum over the days [a, b] of cars × weight. With no car off
+   the road that is cars × the days' weights, as it always was. */
+const carWeight = (facts, a, b, today, wOf) => {
+  let s = 0;
+  for (let d = a; d <= b; d = addDays(d, 1)) s += carsAsOf(facts, d, today).size * wOf(d);
+  return s;
+};
 /** The drivers active on `day`: a completed trip in the 8 days to and including it. */
 export const driversActiveOn = (facts, day) => unionOver(facts.personDays, addDays(day, -(DRIVER_DAYS - 1)), day);
 
@@ -277,7 +318,7 @@ export function settledness(facts, day) {
     why.push(`only ${(Math.floor(coverage * 10) / 10).toFixed(1)}% of ${shortDay(day)}’s bookings carry a fare yet `
       + '— Uber publishes fares hours after the ride, sometimes most of a day later, and they are fetched every hour');
   }
-  return { settled: !why.length, missing, coverage: r2(coverage), why: why.length ? `${cap(why.join('; '))}.` : null };
+  return { settled: !why.length, missing, expected: [...expected.values()].map((p) => ({ source: p.source, fleet: p.fleet })), coverage: r2(coverage), why: why.length ? `${cap(why.join('; '))}.` : null };
 }
 
 const jsonOf = (v) => (v == null ? null : typeof v === 'string' ? JSON.parse(v) : v);
@@ -525,9 +566,9 @@ export function computeMonth({ month, today, rows = [], facts, min = 10, mw = nu
     saveOn.set(day, save);
     /* The cars the day counts: on a day before a MONTH save, the cars that
        save was shared over (the anchor rule above); otherwise the day's own
-       — today's, for a day to come. */
+       — today's, for a day to come, less the ones a garage still has then. */
     const flatAnchor = !!save && save.kind !== 'class' && day < firstSave;
-    const set = state === 'future' ? nowSet : carsAsOf(facts, day);
+    const { cars: set, off } = carsOn(facts, day, state === 'future' ? today : day);
     const cars = flatAnchor ? save.cars : set.size;
     let plan = null;
     if (save && save.kind === 'class') {
@@ -574,6 +615,9 @@ export function computeMonth({ month, today, rows = [], facts, min = 10, mw = nu
     raw.push({ plan, needed });
     const row = {
       day, dow: dowOf(day), label: shortDay(day), state,
+      /* Cars left out of `cars` because a garage had them or they were out of
+         service. Null before the rule began (sql/schema_v169.sql). */
+      cars_off: ruleOn(facts.offRoad, day) && !flatAnchor ? off.size : null,
       /* `rate` is the AED a car THIS day is asked for — the save's rate on
          an average day × this weekday's weight; `weight` that weight. Under
          class rates, the average over the day's cars. */
@@ -788,6 +832,7 @@ export function computeMonth({ month, today, rows = [], facts, min = 10, mw = nu
     trips_min: min,
     trips_summary: tripsSummary,
     summary, days,
+    off_road: offRoadNote(facts, days, { today, first, last }),
     /* weights_basis made public: the re-shape's carries cars and money
        (cars_now, month_target_kept, rate_before) that the access manifest
        does not shape, and a reader without them must not get them here. */
@@ -808,6 +853,21 @@ export function computeMonth({ month, today, rows = [], facts, min = 10, mw = nu
   };
   Object.defineProperties(result, { saveOn: { value: saveOn }, classOf: { value: classOf }, carPlanOn: { value: carPlanOn } });
   return result;
+}
+
+/* What a page says about the cars left out: since when, how many today, the
+   car-days of the month, and what was recorded too late to count. */
+function offRoadNote(facts, days, { today, first, last }) {
+  const off = facts.offRoad;
+  const on = days.filter((d) => d.cars_off != null);
+  if (!on.length) return null;
+  const since = [...(off.rules || [])].filter((r) => r.applies && r.day <= last).map((r) => r.day)[0];
+  return {
+    from: since || on[0].day,
+    today: days.find((d) => d.state === 'today')?.cars_off ?? null,
+    car_days: on.filter((d) => d.state === 'past').reduce((n, d) => n + d.cars_off, 0),
+    late_car_days: last < today ? lateCarDays(off, first, last, (d, p) => !facts.carDays.get(d)?.has(p) && unionOver(facts.carDays, addDays(d, -CAR_DAYS), addDays(d, -1)).has(p)) : 0,
+  };
 }
 
 /* ── reading it ──────────────────────────────────────────────────────────── */
@@ -902,6 +962,7 @@ async function context(q, day, facts) {
   for (let i = 1; i <= 7; i++) droveWeek.push((facts.personDays.get(addDays(day, -i)) || new Map()).size);
   return {
     cars_7_days: carsAsOf(facts, day).size,
+    cars_off: carsOn(facts, day).off.size,
     cars_yesterday: (facts.carDays.get(yday) || new Set()).size,
     active_drivers: driversActiveOn(facts, yday).size,
     drivers_a_day: r2(droveWeek.reduce((s, n) => s + n, 0) / 7),
@@ -933,7 +994,8 @@ export async function saveTarget(q, { month, gross, now = new Date(), by = null,
   const cars = carsAsOf(facts, today).size;
   if (!cars) {
     return { error: 'no_cars', status: 409,
-      detail: 'No car earned in the last 7 days, so there is nothing to share a target over yet.' };
+      detail: carsOn(facts, today).off.size ? 'Every car that earned in the last 7 days is off the road today, so there is nothing to share a target over yet.'
+        : 'No car earned in the last 7 days, so there is nothing to share a target over yet.' };
   }
   /* Saves from EARLIER days keep the days already gone at their plan. Saves
      from today are being replaced by this one, so they do not count. */
@@ -946,7 +1008,8 @@ export async function saveTarget(q, { month, gross, now = new Date(), by = null,
      no weights that sum is the number of days, as it always was. */
   const lw = await learnWeights(q, today);
   const weights = lw.ok ? lw.fares : null;
-  const wSum = (a, b) => { let s = 0; for (let d = a; d <= b; d = addDays(d, 1)) s += weights ? weights[dowOf(d)] : 1; return s; };
+  const wAt = (d) => (weights ? weights[dowOf(d)] : 1);
+  const wSum = (a, b) => { let s = 0; for (let d = a; d <= b; d = addDays(d, 1)) s += wAt(d); return s; };
   const restFrom = today > first ? today : first;
   /* A class save made before today plans every day of this month after it
      (and, the month's first save, the days before it): those days are gone
@@ -961,12 +1024,12 @@ export async function saveTarget(q, { month, gross, now = new Date(), by = null,
   if (!earlier.length && !(classes.length && today > first)) {
     /* The days before the first save are planned at its cars, so the whole
        month is shared at once. */
-    rate = g / (cars * wSum(first, last));
+    rate = g / ((today > first ? cars * wSum(first, addDays(today, -1)) : 0) + carWeight(facts, restFrom, last, today, wAt));
     pastPlan = today > first ? rate * cars * wSum(first, addDays(today, -1)) : 0;
   } else {
     const was = computeMonth({ month, today, rows: earlier, facts, classes, classOf, mw: mwSave });
     pastPlan = was.plannedRaw;
-    rate = (g - pastPlan) / (cars * wSum(restFrom, last));
+    rate = (g - pastPlan) / carWeight(facts, restFrom, last, today, wAt);
     if (!(rate > 0)) {
       return { error: 'below_past', status: 409,
         detail: `The days of ${monthName(month)} already gone were planned at AED ${r2(pastPlan).toLocaleString('en-US', { minimumFractionDigits: 2 })}; `
@@ -1131,6 +1194,8 @@ export async function carTarget(q, plate, { now = new Date(), today = null, days
        the Owner gave no figure of its own. */
     uses_other: !!save && save.kind === 'class' && !(cls && save.rateBy.has(cls.key)),
     counted_today: carsAsOf(facts, day).has(plate),
+    /* Why not, when a garage or a person took it off the road (off_road.js). */
+    off_today: carsOn(facts, day).off.get(plate)?.why ?? null,
     today_weight: tw, today_rate: rate != null && tw != null ? r2(rate * tw) : null,
     days: out,
     totals: judged.length ? { days: judged.length, plan: r2(sum('plan')), earned: r2(sum('earned')),
@@ -1198,9 +1263,8 @@ export async function applyWeightCutover(db, { now = new Date(), log = () => {} 
     const was = computeMonth({ month: m, today, rows, facts, classes, classOf, mw: mwNow });
     const cars = carsAsOf(facts, today).size;
     const restFrom = today > first ? today : first;
-    let wsum = 0;
-    for (let d = restFrom; d <= last; d = addDays(d, 1)) wsum += lw.fares[dowOf(d)];
-    const rate = cars && wsum ? (was.monthRaw - was.plannedRaw) / (cars * wsum) : 0;
+    const wsum = carWeight(facts, restFrom, last, today, (d) => lw.fares[dowOf(d)]);
+    const rate = cars && wsum ? (was.monthRaw - was.plannedRaw) / wsum : 0;
     if (!(rate > 0)) {
       out.push({ month: m, done: false, why: 'nothing left to share' });
       continue;

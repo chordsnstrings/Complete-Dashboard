@@ -41,181 +41,74 @@ const deltaOf = (page, label) => page.evaluate((l) => {
     .find((k) => k.querySelector('.l')?.textContent.trim() === l);
   return t ? (t.querySelector('.t-d')?.textContent.replace(/\s+/g, ' ').trim() || '') : null;
 }, label);
+const T_NET = 'Net Revenue';
 const dubaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date());
 
-/* ══ #finance ═════════════════════════════════════════════════════════════ */
+/* ══ #finance ═════════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 with the page (api/public/finance.js), which is built
+   around the Income Statement now. The checks on "Mixed-basis revenue", the
+   "Fares" tile that held three of four platforms, and "Bank collection" (what
+   Uber reported paying plus card payments, added) went with those figures: the
+   audit of 2026-12-24 proved each wrong (finance 1, 2 and 6). */
 if (want('finance')) {
   console.log('\n#finance');
-  const HEADS = ['At a glance', 'Mixed-basis revenue, day by day', 'Gross Revenue a day', 'Bank collection a day',
-    'How the rider paid', 'What each priced tier earns', 'What makes up a payout', 'Tips by driver',
-    'What the operator ledger added', 'What it took out', '† What this page does not know'];
-  /* The Classic screen was removed (2026-12-25): its eleven-tile row and
-     payment ring are no longer reachable, and the "old figures" below are
-     held to the answers they are drawn from instead. */
+  const HEADS = ['At a glance', 'Net Revenue by day',
+    'Uber’s statement, from fare to payout', 'Payout per Uber report, by day', 'Revenue by product', 'Tips by driver',
+    'Yango’s ledger: credits and debits', '† What this page does not know'];
   {
-    const { ctx, page, answer } = await open('arkiv', 'finance');
+    const { ctx, page, answer, answers } = await open('arkiv', 'finance');
     const s = await shape(page);
-    const K = answer('/api/kpis'), F = answer('/api/finance/daily'), L = answer('/api/ledger/entries'), 
-      /* The strip asks for its own fourteen settled days (Stage 1); the page's
-         statement is the one asked with the page's period and grain. */
-      I = answer('/api/finance/income-statement', (q) => Boolean(q.grain));
-    const S = answer('/api/settlement/mix'), T = answer('/api/earnings/tips');
-    check('the section order is the plan\'s: 00, money in by day, trip value | payouts, how the rider paid, '
-      + 'tiers, the payout, tips, the ledger each way, †', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
+    const K = answer('/api/kpis'), T = answer('/api/earnings/tips');
+    const W = answer('/api/money/where');
+    /* The strip at the top asks the same address for its own fourteen days. */
+    const I = answers.find((a) => a.path === '/api/finance/income-statement' && a.body.from === W.from && a.body.to === W.to)?.body;
+    check('the sections, in order: days, Uber’s lines, payouts, products, tips, entries, †',
+      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('00 leads and the verdict is its statement (ruling 7)', s.first === 'cband' && s.vdctIn00, s.first);
-    const vfig = await txtOf(page, '#view .cband .vdct-fig > b');
-    check('no tile repeats the verdict\'s figure (ruling 7)', !Object.values(s.values).includes(vfig) || !vfig, `${vfig} ${JSON.stringify(s.values)}`);
-    /* REV1: Net Revenue (the Income Statement's) is the hero; the kpis
-       answer's mixed-basis accounted total keeps its true name beside it. */
-    check('Net Revenue the hero, at the Income Statement\'s figure; the mixed-basis total named for what it is',
-      s.glanceBands === 1 && s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue)
-      && s.values['Mixed-basis revenue'] === aed(K.accounted), JSON.stringify([s.glanceBands, s.hero, I.net_revenue, K.accounted, s.values]));
-    /* Worked out as app.js financeTiles does: the bank's wire plus the POS
-       payments (hotel card-machine fares and the card payments that paid
-       cash trips), the statement's on-trip net, and the settlement answer's
-       cash_in_hand. These were "the old page's figures" until 2026-12-25. */
-    const posFares = S?.pos_driver?.revenue != null ? +S.pos_driver.revenue : 0;
-    const posCard = S?.pos_card?.on_cash != null ? +S.pos_card.on_cash : 0;
-    const CH = S?.cash_in_hand || {};
-    const finWant = {
-      'Bank collection': aed((K.reported_payouts == null ? 0 : +K.reported_payouts) + posFares + posCard),
-      'On-trip revenue': aed(K.statement_net),
-      'Cash trips (including POS)': aed((+CH.cash || 0) + posFares),
-      'POS payments': aed(posFares + posCard),
-      'Cash in hand': aed(CH.value != null ? CH.value : CH.cash),
-    };
-    check('Bank collection, On-trip revenue and the three cash tiles carry the answers\' figures exactly',
-      K.reported_payouts != null && K.statement_net != null && CH.cash != null
-      && Object.entries(finWant).every(([l, v]) => s.values[l] && s.values[l] === v), JSON.stringify([s.values, finWant]));
-    /* The operator, 2026-11-24: cash trips INCLUDING POS — the hotel's fares
-       paid on the driver's card machine are added, and said. */
-    check('Cash in hand: the drivers\' cash trips less the card payments (POS) that paid them, and what each part is',
-      s.values['Cash in hand'] === 'AED 29,600.00'
-      && /AED 30,800\.00 of drivers’ cash trips \(400 completed, the platform’s own cash figure where it filed one\) less AED 1,200\.00 that card payments \(POS\) paid of them, fares from 2026-08-01 to 2026-11-21/
-        .test(s.subs['Cash in hand'] || '') && /12 not valued yet/.test(s.subs['Cash in hand'] || ''),
-      JSON.stringify([s.values['Cash in hand'], s.subs['Cash in hand']]));
-    check('Bank collection adds the POS payments, which come into the bank, and says what they are',
-      /plus AED 22,600(\.00)? of POS payments: AED 21,400(\.00)? hotel fares on the card machine and AED 1,200(\.00)? of card payments that paid cash trips/
-        .test(s.subs['Bank collection'] || ''), s.subs['Bank collection']);
-    check('the cash tile is the driver page\'s: the drivers\' completed cash trips plus the hotel\'s card-machine (POS) fares, and says so',
-      s.values['Cash trips (including POS)'] === 'AED 52,200.00'
-      && /AED 30,800\.00 from 400 completed cash trips .* plus AED 21,400\.00 from 190 hotel fares paid on the driver’s card machine \(POS\)/.test(s.subs['Cash trips (including POS)'] || ''),
-      JSON.stringify([s.values['Cash trips (including POS)'], s.subs['Cash trips (including POS)']]));
-    check('…so the three tiles read across: cash trips (including POS) − POS payments = cash in hand (52,200 − 22,600 = 29,600)',
-      s.values['POS payments'] === 'AED 22,600.00' && s.values['Cash in hand'] === 'AED 29,600.00'
-      && /AED 21,400\.00 from 190 hotel fares on the driver’s card machine · AED 1,200\.00 of card payments \(Network International\) that paid cash trips/.test(s.subs['POS payments'] || ''),
-      JSON.stringify([s.values['POS payments'], s.subs['POS payments'], s.values['Cash in hand']]));
-    check('Trip value booked is the daily answer\'s fares total, and never called Money in',
-      s.values['Gross Revenue'] === aed(F.totals.fares) && /the top line of the Income Statement/.test(s.subs['Gross Revenue']), s.subs['Gross Revenue']);
-    const derived = F.rows.filter((r) => r.money_derived);
-    if (+F.totals.money_derived_part > 0 && (F.open_statement || []).some(Boolean)) {
-      check('The open week is the derived part, with the rate and the closed days it was worked out from',
-        s.values['The open week'] === aed(F.totals.money_derived_part) && /worked out at [\d.]+% of that week's own fares/.test(s.subs['The open week']),
-        `${s.values['The open week']} ${s.subs['The open week']}`);
-    }
-    check('no tile wears a tone — a level is not better or worse', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    check('no tile prints a bare dash or nought', s.bare.length === 0, JSON.stringify(s.bare));
-
-    /* The week-on-week change, recomputed from the rows the page was sent. */
-    const today = dubaiToday();
-    const wow = (key, skip = () => false) => {
-      const days = F.rows.filter((r) => r.d < today && !skip(r) && r[key] != null && !r.nothing_recorded);
-      if (days.length < 14) return null;
-      const sum = (a) => a.reduce((x, r) => x + (+r[key] || 0), 0);
-      const now = sum(days.slice(-7)), before = sum(days.slice(-14, -7));
-      return before ? ((now - before) / before) * 100 : null;
-    };
-    const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
-    const dm = await deltaOf(page, 'Mixed-basis revenue');
-    const wm = wow('money', (r) => r.money_derived);
-    check('Money in\'s change is over closed statement days only — the derived open week is left out',
-      wm == null ? /not compared/.test(dm) : dm.includes(signed(wm)), `${dm} vs ${wm}`);
-    const dp = await deltaOf(page, 'Bank collection');
-    const wp = wow('payout');
-    check('Platform payouts\' change is the last seven whole days against the seven before',
-      wp == null ? /not compared/.test(dp) : dp.includes(signed(wp)), `${dp} vs ${wp}`);
-
-    /* 01: the open week's days hatched, every filed day solid. */
-    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-money"] svg [data-rise]')]
-      .map((m) => m.getAttribute('fill') || ''));
-    /* A day nothing reported is a HOLE (no bar), never a nought bar. */
-    const drawn = F.rows.filter((r) => !r.nothing_recorded);
-    const want01 = drawn.map((r, i) => !!r.money_derived || (i === drawn.length - 1 && r.d === today));
-    check('01: a bar per reported day (a silent day stays a hole), the open week\'s derived days hatched and every filed day solid',
-      marks.length === drawn.length && marks.every((f, i) => /^url\(/.test(f) === want01[i]),
-      JSON.stringify({ n: marks.length, rows: drawn.length, derived: derived.length, fills: marks.map((f) => f.slice(0, 8)) }));
-    if (derived.length) {
-      check('…and the hatch is said in words under the chart', /Hatched bars are the open week/.test(await txtOf(page, '[data-panel="fin-money"]')));
-    }
-    const pay = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-paymix"] .hbars .hb')].map((h) => ({
-      k: h.querySelector('.k')?.textContent.trim(), fill: h.querySelector('.fill')?.style.background || '', click: h.hasAttribute('data-click') })));
-    const P = answer('/api/mix/detail', (q) => q.by === 'payment');
-    const atRide = (k) => /^(Card|Phone wallet) ·/.test(k);
-    check('04: how the rider paid is ranked bars, not a ring — card and wallet in ink, every other route grey',
-      s.rings === 0 && pay.length > 1 && pay.every((b) => (atRide(b.k) ? /--ink/.test(b.fill) : /--grey/.test(b.fill))), JSON.stringify(pay));
-    check('…each labelled with what it earned, or "no fare reported" where nothing was priced — never a nought',
-      pay.every((b) => / · (AED [\d,]+\.\d\d over [\d,]+ priced|no fare reported)$/.test(b.k)) && !pay.some((b) => /AED 0\.00/.test(b.k)), JSON.stringify(pay.map((b) => b.k)));
-    check('…and the routes that open a page still do (cash, card, wallet, on account, salary)',
-      pay.filter((b) => /^(Cash|Card|Wallet|On account|Salary deduction) ·/.test(b.k)).every((b) => b.click), JSON.stringify(pay));
-    check('…over the payment answer\'s every trip', pay.length >= 1 && !!P, '');
+    check('the hero is Net Revenue at the Income Statement’s figure, and Gross Revenue beside it',
+      s.hero === 'Net Revenue' && s.values['Net Revenue'] === aed(I.net_revenue) && s.values['Gross Revenue'] === aed(I.gross_revenue),
+      JSON.stringify([s.hero, s.values, I.net_revenue]));
+    check('no figure is called mixed-basis, a bank collection or money in the bank', !/mixed-basis|bank collection|in the bank|reached the bank/i
+      .test(await page.evaluate(() => document.querySelector('#view').textContent)));
+    check('no form is on the page (Record owns every form)', await page.evaluate(() => !document.querySelector('#view form, #view input:not([type=search]), #view textarea')));
+    check('no tile wears a tone and none prints a bare dash', (await toned(page)).length === 0 && s.bare.length === 0, JSON.stringify([await toned(page), s.bare]));
+    /* Second reading, 2026-12-26: the Income Statement, the Cash position and
+       the platform table are on their own pages and are a link here. */
+    const linked = await page.evaluate(() => [...document.querySelectorAll('#view p.cap a.lnk')].map((a) => `${a.textContent.trim()} ${a.getAttribute('href').split('?')[0]}`));
+    check('the tables of other pages are links, not second copies', ['Income Statement #income', 'Where the money is #where', 'Revenue by platform #revenue'].every((l) => linked.includes(l))
+      && await page.evaluate(() => !document.querySelector('[data-panel="fin-statement"], [data-panel="fin-cash"], [data-panel="fin-platforms"]')), JSON.stringify(linked));
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-money"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
+    const days = (I.by_day || []).filter((d) => d.net_revenue != null);
+    check('04: a bar for each day that has a Net Revenue, and the days Uber has not filed hatched',
+      marks.length === days.length && marks.every((f, i) => /^url\(/.test(f) === Boolean(days[i].uber_awaiting)),
+      JSON.stringify({ n: marks.length, days: days.length, hatched: marks.filter((f) => /^url/.test(f)).length, awaiting: days.filter((d) => d.uber_awaiting).length }));
+    check('…with the hatch said in words', /estimate: Uber has not filed this day/.test(await txtOf(page, '[data-panel="fin-money"]')), await txtOf(page, '[data-panel="fin-money"]'));
     const tierTiles = await rowTiles(page, '[data-panel="fin-tiers"] .kpis .kpi');
-    const tierWant = { Fares: aed(K.accounted_fares), 'Average fare': aed(K.avg_fare), 'Revenue per km': aed(K.revenue_per_km) };
-    check('05 is headed by Fares, Average fare and Revenue per km — the old tiles, at the kpis answer\'s figures',
-      K.accounted_fares != null && K.avg_fare != null && K.revenue_per_km != null
-      && Object.entries(tierWant).every(([l, v]) => tierTiles[l] && tierTiles[l] === v), JSON.stringify([tierTiles, tierWant]));
-    const tipTiles = await rowTiles(page, '[data-panel="fin-tips"] .kpis .kpi');
-    /* The fleet's tips: the tips answer's totals, or the sum of its rows. */
+    /* ONE PANEL, ONE READ (2026-12-26): the tile said the kpis answer's average
+       over 187 bookings above a table of 1,930. Reverted, both checks fail. */
+    const tierFoot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-tiers"] tfoot tr:last-child > *')].map((c) => c.textContent.trim()));
+    const X = answer('/api/mix'), xs = (key) => X.reduce((n, r) => n + (+r[key] || 0), 0);
+    check('07 is headed by Revenue per Trip and Revenue per km, at the figures of the Total row under them',
+      tierTiles['Revenue per Trip'] === tierFoot[5] && tierTiles['Revenue per km'] === tierFoot[6], JSON.stringify([tierTiles, tierFoot]));
+    check('…each the products’ own fares over the products’ own bookings and km', tierFoot[5] === aed(xs('revenue') / xs('priced_n'))
+      && tierFoot[6] === (xs('priced_n') === K.priced_trips ? aed(K.revenue_per_km) : aed(xs('priced_km_revenue') / xs('priced_km'))), JSON.stringify(tierFoot));
+    const prods = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-tiers"] tbody tr td:first-child')].map((c) => c.textContent.trim()));
+    check('…and no provider code for a product', prods.length > 1 && prods.every((p) => !/^(uber|bolt|yango|hotel): /.test(p)), JSON.stringify(prods));
+    const tipFoot = await txtOf(page, '[data-panel="fin-tips"] tfoot tr:last-child');
     const tipList = Array.isArray(T) ? T : (T?.rows || []);
     const tipTotal = T?.totals?.tips != null ? +T.totals.tips : tipList.reduce((a, r) => a + (+r.tips || 0), 0);
-    check('07 is headed by the fleet\'s Tips tile, at the tips answer\'s total', tipTotal > 0 && tipTiles.Tips === aed(tipTotal),
-      JSON.stringify([tipTiles, tipTotal]));
-    const tipPills = await page.evaluate(() => document.querySelectorAll('[data-panel="fin-tips"] .pill').length);
-    check('…and a tip rate is a plain figure, not a green/amber/red pill', tipPills === 0, String(tipPills));
-
-    /* †. */
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† Trips that carry a fare: the kpis answer\'s share, with the old note\'s reason',
-      ab['Trips that carry a fare']?.fig === `${(+K.priced_pct).toFixed(1)}%`, JSON.stringify(ab['Trips that carry a fare']));
-    const rows = L?.totals?.rows ?? 0;
-    check('† Money out is absent, and its reason counts the operator ledger from the ledger\'s own answer',
-      ab['Money out']?.none && ab['Money out'].why.includes(`holds ${rows} ${rows === 1 ? 'entry' : 'entries'}`)
-      && ab['Money out'].why.includes(L.from || L.to ? 'between' : 'over the whole record'), JSON.stringify(ab['Money out']));
-    const elsewhere = K.uncounted_payouts != null ? +K.uncounted_payouts : null;
-    if (elsewhere != null) {
-      check('† Payouts counted elsewhere is the kpis answer\'s uncounted figure', ab['Payouts counted elsewhere']?.fig === (elsewhere ? aed(elsewhere) : 'None'),
-        JSON.stringify(ab['Payouts counted elsewhere']));
-    }
-    check('the colophon names the window and the Net Revenue (REV1)', s.colophon.includes(`${aed(I.net_revenue)} Net Revenue`), s.colophon);
+    check('08 ends in a row for all drivers, at the tips answer’s total', tipTotal > 0 && tipFoot.includes(aed(tipTotal)), JSON.stringify([tipFoot, tipTotal]));
+    check('the colophon names the Net Revenue', s.colophon.includes(`${aed(I.net_revenue)} Net Revenue`), JSON.stringify([s.colophon, I.net_revenue]));
+    const uber = await txtOf(page, '[data-panel="fin-components"]');
+    check('05 names a line with no amount instead of printing nought for it', !/AED 0\.00/.test(uber) && /no amount/i.test(uber), uber.slice(0, 500));
     await ctx.close();
   }
   {
-    /* The daily series did not load: the tiles built on it say so, and the
-       charts say so — nothing is drawn at nought. */
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/daily': null } });
-    const s = await shape(page);
-    check('no daily series: Trip value booked and The open week are ABSENT with that reason',
-      /daily money series did not load/.test(s.na['Gross Revenue'] || '') && /daily money series did not load/.test(s.na['The open week'] || ''),
-      JSON.stringify(s.na));
-    check('…and the two day charts say so rather than drawing nothing', /did not load/.test(await txtOf(page, '[data-panel="fin-tripvalue"]'))
-      && /did not load/.test(await txtOf(page, '[data-panel="fin-payouts"]')));
-    await ctx.close();
-  }
-  {
-    /* Fewer than fourteen whole days: no change is invented. */
-    const short = (_q, real) => ({ ...real, rows: real.rows.slice(-9) });
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/daily': short } });
-    const d = await deltaOf(page, 'Bank collection');
-    check('under fourteen whole days, the change is not computed and says how many days the window holds',
-      /not compared: this window holds \d+ whole days? of it, and a week against a week needs fourteen/.test(d), d);
-    await ctx.close();
-  }
-  {
-    /* The ledger answered a named span: the reason names it. */
-    const spanned = (_q, real) => ({ ...real, from: '2026-09-01', to: '2026-09-30' });
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/ledger/entries': spanned } });
-    const ab = (await shape(page)).abs.find((a) => a.label === 'Money out');
-    check('† Money out names the span the ledger answered for, from its own from/to',
-      /between 2026-09-01 and 2026-09-30/.test(ab?.why || ''), ab?.why);
+    /* The income statement did not answer: nothing is drawn at nought. */
+    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/finance/income-statement': null } });
+    const text = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no statement: the page says it could not be read, and prints no AED 0.00 as Net Revenue', /could not be read|did not load/.test(text)
+      && !/Net RevenueAED 0\.00/.test(text), text.slice(0, 400));
     await ctx.close();
   }
   {
@@ -226,84 +119,56 @@ if (want('finance')) {
   }
 }
 
-/* ══ #receipts ════════════════════════════════════════════════════════════ */
+/* ══ #receipts ════════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 (UI audit, receipts 1–11): no amount crosses kinds, one
+   word for a replaced statement, the latest first with a filter, one chart, and
+   no time of arrival, because the store does not keep one. The arithmetic is
+   test/statement_feeds.test.mjs; this is the page. */
 if (want('receipts')) {
   console.log('\n#receipts');
-  const HEADS = ['At a glance', 'How many documents claim each day', 'How many of each day’s claims a later filing displaces',
-    'What each kind is worth', 'What a later filing displaced, by kind', 'The grain each was filed at', 'Which surface filed them',
-    'By month, as the providers booked it', 'Every filing, newest first', '† What this page does not know'];
-  /* The Classic screen was removed (2026-12-25): its four tiles and
-     nine-column register are no longer reachable; the figures below that
-     were held to it are held to the receipts answer. */
-  const dayList = (a, b) => { const o = []; for (let t = Date.parse(`${a}T12:00:00Z`), e = Date.parse(`${b}T12:00:00Z`); t <= e; t += 864e5) o.push(new Date(t).toISOString().slice(0, 10)); return o; };
+  const HEADS = ['At a glance', 'By kind of statement, never added together', 'Latest statements', 'Statements for each day', 'By month, each kind in its own column', '† What this page does not know'];
   {
     const { ctx, page, answer } = await open('arkiv', 'receipts');
     const s = await shape(page);
-    const R = answer('/api/finance/receipts');
-    const rows = R.rows, live = rows.filter((r) => !r.superseded), sup = rows.filter((r) => r.superseded);
-    const sum = (rs, k = 'amount') => rs.reduce((a, r) => a + (+r[k] || 0), 0);
-    check('the section order is the plan\'s: 00, per day, displaced, by kind, grain | surface, by month, the register, †',
-      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('Filings on record is the hero and counts every row the register answered',
-      s.hero === 'Filings on record' && s.values['Filings on record'] === String(rows.length), JSON.stringify(s.values));
-    check('Credited, net of re-filings is KEPT — the live filings\' sum — and says it is not a total across kinds (review correction)',
-      s.values['Credited, net of re-filings'] === aed(sum(live))
-      && /not a total across kinds/.test(s.subs['Credited, net of re-filings']), JSON.stringify([s.values, aed(sum(live))]));
-    check('Set aside as re-filed is the superseded rows plus the overlapped parts of the rest',
-      s.values['Set aside as re-filed'] === aed(sum(sup) + sum(live, 'superseded_amount')), s.values['Set aside as re-filed']);
-    check('Provider rows inside is the sum of rows_seen', s.values['Provider rows inside'] === sum(rows, 'rows_seen').toLocaleString('en-US'), s.values['Provider rows inside']);
-    const days = new Set(rows.filter((r) => r.period_start && r.period_end)
-      .flatMap((r) => dayList(String(r.period_start).slice(0, 10), String(r.period_end).slice(0, 10))));
-    check('Days claimed is the union of every filing\'s days', s.values['Days claimed'] === days.size.toLocaleString('en-US'), `${s.values['Days claimed']} vs ${days.size}`);
-    const daily = live.filter((r) => r.is_daily).length;
-    check('Filed for a single date counts the live filings filed for one day', daily > 0
-      && s.values['Filed for a single date'] === daily.toLocaleString('en-US'), `${s.values['Filed for a single date']} vs ${daily}`);
-    check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    check('no tile prints a bare dash', s.bare.length === 0, JSON.stringify(s.bare));
-    const tags = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] .tag')].map((t) => t.className));
-    check('the register\'s tags are neutral (Superseded a grey outline, never amber; Counted never green)',
-      tags.length && tags.every((c) => /^tag( dim)?$/.test(c)), JSON.stringify([...new Set(tags)]));
-    const fees = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] td')]
-      .filter((td) => /^−AED/.test(td.textContent.trim())).map((td) => td.innerHTML));
-    check('fees are ink with a minus, not red', fees.length > 0 && fees.every((h) => !/critical/.test(h)), JSON.stringify(fees));
-    const hasFirst = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-register"] th')].some((th) => /First seen/.test(th.textContent)));
-    const stamps = new Set(rows.map((r) => r.first_seen).filter(Boolean));
-    check('with more than one arrival stamp, the First seen column stays', stamps.size > 1 ? hasFirst : !hasFirst, String(stamps.size));
-    const kinds = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-kinds"] .hb')].map((h) => [h.querySelector('.k')?.textContent.trim(), h.querySelector('.v')?.textContent.trim()]));
-    const want3 = [...new Set(rows.map((r) => r.kind))].map((k) => [k.replace(/_/g, ' '), aed(sum(live.filter((r) => r.kind === k)))]);
-    check('03: one bar per kind, each its own sum after the overlap rule — never one total',
-      JSON.stringify(kinds) === JSON.stringify(want3), JSON.stringify([kinds, want3]));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† a total across kinds is absent, and says why', ab['A total across kinds']?.none && /counts money more than once/.test(ab['A total across kinds'].why), JSON.stringify(ab['A total across kinds']));
+    const R = answer('/api/finance/receipts'), rows = R.rows;
+    const counted = (k) => Math.round(rows.filter((r) => r.kind === k).reduce((n, r) => n + (r.superseded ? 0 : +r.amount || 0), 0) * 100) / 100;
+    check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
+    check('the recording holds every kind, a replaced statement and an open week’s length', new Set(rows.map((r) => r.kind)).size === 5 && rows.some((r) => r.superseded) && rows.some((r) => r.days === 7));
+    check('the hero is the number of statements', s.hero === 'Statements received' && s.values[s.hero] === String(rows.length), JSON.stringify(s.values));
+    check('the fares and the payouts stand apart, each its own sum', s.values['Gross fares'] === aed(counted('fare')) && s.values['Payout statements'] === aed(counted('payout')), JSON.stringify(s.values));
+    const text = await txtOf(page, '#view');
+    const every = rows.reduce((n, r) => n + (r.superseded ? 0 : +r.amount || 0), 0);
+    check('the sum of every kind is nowhere on the page', !text.includes(aed(every)) && !/Credited/.test(text), aed(every));
+    check('…nor the sum of the lines inside a payout', !text.includes(aed(rows.filter((r) => r.source === 'uber_components').reduce((n, r) => n + +r.amount, 0))));
+    check('no code name, and none of the four old words for one idea', !/graphql|rest payments|uber components|supersed|re-filed|displaced|set aside/i.test(text), (text.match(/.{0,30}(graphql|rest payments|uber components|supersed|re-filed|displaced|set aside).{0,20}/i) || [''])[0]);
+    const gone = rows.filter((r) => r.superseded);
+    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-kinds"] tfoot tr')].map((t) => [...t.children].map((c) => c.textContent.trim())));
+    check('the kinds’ table foots its fares and refuses a total of everything', foot[0]?.includes(aed(counted('fare'))) && foot[1]?.includes('no total'), JSON.stringify(foot));
+    check('no tile wears a tone or prints a bare dash', (await toned(page)).length === 0 && !s.bare.length, JSON.stringify(s.bare));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('† the time each arrived is not kept, though every row carries one', ab['Received at']?.none && /rebuild writes its own time/.test(ab['Received at'].why) && !/Received at/.test(await txtOf(page, '[data-panel="rcpt-register"] thead')), JSON.stringify(ab['Received at']));
+    const count = () => page.evaluate(() => document.querySelectorAll('[data-panel="rcpt-register"] tbody tr').length);
+    check('the latest twenty', await count() === 20, String(await count()));
+    const press = (t) => page.evaluate((x) => { const n = [...document.querySelectorAll('[data-panel="rcpt-register"] button.chip')].find((c) => c.textContent.trim() === x); n.click(); return n.getAttribute('aria-pressed'); }, t);
+    await press(`Show all ${rows.length}`);
+    check('…and all of them, one press away', await count() === rows.length, String(await count()));
+    const listed = await txtOf(page, '[data-panel="rcpt-register"]');
+    check('a replaced statement says so, and which one replaced it', (listed.match(/Replaced by a later statementthe one for 31 Aug – 6 Sep/g) || []).length === gone.length, String(gone.length));
+    await press('Hotel');
+    const hotel = rows.filter((r) => r.platform === 'hotel');
+    const sub = await txtOf(page, '[data-panel="rcpt-register"]');
+    check('one platform, with its own sum beside the count', await count() === hotel.length && sub.includes(`${hotel.length} statements. Gross fares (per trip): ${hotel.length}, ${aed(hotel.reduce((n, r) => n + r.amount, 0))}`), sub.slice(0, 500));
     await ctx.close();
   }
   {
-    /* Every row one stamp — the register's last rebuild (production's case). */
-    const oneStamp = (_q, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, first_seen: '2026-09-23T06:07:00Z', last_seen: '2026-09-23T06:07:00Z' })) });
-    const { ctx, page } = await open('arkiv', 'receipts', { fixtures: { '/api/finance/receipts': oneStamp } });
-    const s = await shape(page);
-    const r = await page.evaluate(() => ({
-      th: [...document.querySelectorAll('[data-panel="rcpt-register"] th')].map((t) => t.textContent.trim()),
-      cap: [...document.querySelectorAll('[data-panel="rcpt-register"] .cap')].map((c) => c.textContent).join(' ') }));
-    check('one stamp on every row: "When each one arrived" is ABSENT with that reason, not the rebuild\'s time',
-      /one stamp on all \d+ — it is the last rebuild of the register, not when each document reached us/.test(s.na['When each one arrived'] || ''), JSON.stringify(s.na));
-    check('…the First seen column is dropped and the reason printed under the register',
-      !r.th.some((t) => /First seen/.test(t)) && /No "first seen" column: all \d+ rows carry one stamp/.test(r.cap), JSON.stringify(r));
-    const ab = s.abs.find((a) => a.label === 'When each document arrived');
-    check('…and † says the arrival of each document is not held, and is highlighted', ab?.none && s.hl >= 1 && /last rebuild/.test(ab.why), JSON.stringify(ab));
-    await ctx.close();
-  }
-  {
-    /* A filing whose period runs past today: its days to come are hatched. */
-    const ahead = (_q, real) => {
-      const t = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
-      return { ...real, rows: real.rows.map((r, i) => (i === 0 ? { ...r, period_end: t, is_daily: false } : r)) };
-    };
+    /* A statement whose week runs past today: its days to come are hatched. */
+    const ahead = (_q, real) => { const at = Date.parse(`${dubaiToday()}T12:00:00Z`); const t = new Date(at + 3 * 864e5).toISOString().slice(0, 10), f = new Date(at - 3 * 864e5).toISOString().slice(0, 10);
+      return { ...real, window: { from: f, to: dubaiToday() }, rows: [{ ...real.rows[0], period_start: f, period_end: t, days: 7, is_daily: false, superseded: false }] }; };
     const { ctx, page } = await open('arkiv', 'receipts', { fixtures: { '/api/finance/receipts': ahead } });
-    const fills = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-claims"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
-    const hatched = fills.filter((f) => /^url\(/.test(f)).length;
-    check('01: the days after today that a filing already claims are hatched, and only those',
-      hatched >= 3 && hatched <= 4 && /^url\(/.test(fills[fills.length - 1]) && !/^url\(/.test(fills[0]), JSON.stringify({ n: fills.length, hatched }));
+    const fills = await page.evaluate(() => [...document.querySelectorAll('[data-panel="rcpt-days"] svg [data-side="a"]')].map((m) => m.getAttribute('fill') || ''));
+    const n = fills.filter((f) => /^url\(/.test(f)).length;
+    check('the days to come of an open week are hatched, and only those', n >= 3 && n <= 4 && /^url\(/.test(fills.at(-1)) && !/^url\(/.test(fills[0]), JSON.stringify(fills));
+    check('…and the tile says why the days run past the dates', /outside them .*Uber’s week is still open/.test((await shape(page)).subs['Days covered'] || ''), (await shape(page)).subs['Days covered']);
     await ctx.close();
   }
   {
@@ -313,179 +178,147 @@ if (want('receipts')) {
   }
 }
 
-/* ══ #payouts ═════════════════════════════════════════════════════════════ */
+/* ══ #payouts ═════════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 (UI audit, payouts 1–13): one period on top, the whole
+   record in the month table, one chart, no form, no claim about the bank. The
+   recording's payouts are of Aug and Sep 2026, so the period is a month of it
+   (#payouts/2026-09); the bare address is checked for what it says when the
+   last 30 days hold none. */
 if (want('payouts')) {
   console.log('\n#payouts');
-  const HEADS = ['At a glance', 'Every Uber transfer, and our own figure beside it', 'The difference, per transfer',
-    'Each wire against our own figure', 'Month by month', 'What we have not asked Uber about', 'Uber, by month', 'Bolt, by month',
-    'Every transfer, by the date it arrived', 'Every transfer date, by channel',
-    'What each platform publishes about its own transfers', 'The provider’s own books, day by day', '† What this page does not know'];
-  /* The Classic screen was removed (2026-12-25). The paths the old page
-     fetched were read off it to prove the new one adds none; they are pinned
-     here as the Classic page fetched them on the last commit that had it
-     (measured on the baseline checkout, 2026-12-25): the shell's own reads
-     and the page's two payloads. The strip's Net Revenue is the Income
-     Statement's for today since the same day, so that read joined them. */
-  const classicApi = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/income-statement', '/api/finance/payouts',
+  const HEADS = ['At a glance', 'Settlements paid in Sep 2026', 'Uber settlements by payout date, and its payout report', 'Month by month, the whole record',
+    'Every settlement on record', 'What each platform reports about its payouts', 'Platform account statement, by day', '† What this page does not know'];
+  /* The shell's own reads and the page's two payloads: none is added. */
+  const allowed = ['/api/agent/state', '/api/auth', '/api/auth/me', '/api/day', '/api/finance/income-statement', '/api/finance/payouts',
     '/api/finance/payouts/reconcile', '/api/kpis', '/api/platforms', '/api/status'];
+  const amt = (v) => Math.abs(+v || 0);
+  const day = (v) => String(v).slice(0, 10);
   {
-    const { ctx, page, answer, answers } = await open('arkiv', 'payouts');
+    const { ctx, page, answer, answers } = await open('arkiv', 'payouts/2026-09');
     const s = await shape(page);
     const D = answer('/api/finance/payouts'), R = answer('/api/finance/payouts/reconcile');
-    const amt = (v) => Math.abs(+v || 0);
-    const total = D.payouts.reduce((a, r) => a + amt(r.amount), 0);
-    check('no fetch the old page does not make (the review: every tile reads the two payloads already loaded)',
-      JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(classicApi), JSON.stringify([...new Set(answers.map((a) => a.path))].sort()));
-    check('the section order is the plan\'s, with per-date bars for each channel kept (the review\'s correction)',
-      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('Transferred to the bank is the hero, the register\'s sum',
-      s.hero === 'Transferred to the bank' && s.values['Transferred to the bank'] === aed(total), JSON.stringify(s.values));
-    const byCh = new Map();
-    D.payouts.forEach((r) => byCh.set(r.platform, (byCh.get(r.platform) || 0) + amt(r.amount)));
-    const sub = s.subs['Transferred to the bank'];
-    check('…its sub splits it per channel, and keeps the weekday finding and where the record starts',
-      [...byCh.values()].every((v) => sub.includes(aed(v))) && /the record starts/.test(sub)
-      && (new Set(D.payouts.map((r) => new Date(`${String(r.paid_on).slice(0, 10)}T12:00:00Z`).getUTCDay())).size !== 1
-        || /every one of them a/.test(sub)), sub);
-    const T = R.totals;
-    check('Can be checked against ours is the reconciliation\'s comparable rows of its rows',
-      s.values['Can be checked against ours'] === `${T.comparable_rows} of ${T.rows}`, s.values['Can be checked against ours']);
-    check('The difference over those is the signed total difference', s.values['The difference over those']
-      === `${+T.delta > 0 ? '+' : +T.delta < 0 ? '−' : ''}${aed(Math.abs(+T.delta))}`, s.values['The difference over those']);
-    const cmp = R.rows.filter((r) => r.delta != null).sort((a, b) => (a.paid_on < b.paid_on ? 1 : -1));
-    check('The latest wire is the newest comparable transfer', s.values['The latest wire'] === aed(Math.abs(+cmp[0].wire)), s.values['The latest wire']);
-    const silent = D.coverage.filter((c) => !c.publishes_payouts);
-    const silentLabel = Object.keys(s.na).find((l) => /no transfer published/.test(l));
-    check('a channel that publishes no transfer is an ABSENT tile with the provider\'s own reason (not an amber "2 of 3")',
-      silent.length ? !!silentLabel && s.na[silentLabel] === String(silent[0].absent).split(/(?<=\.)\s/)[0] : !silentLabel, JSON.stringify(s.na));
+    const mine = D.payouts.filter((r) => day(r.paid_on).startsWith('2026-09'));
+    check('the recording holds settlements in that month and outside it', mine.length > 0 && mine.length < D.payouts.length, `${mine.length} of ${D.payouts.length}`);
+    check('the page asks for nothing beyond its two payloads', JSON.stringify([...new Set(answers.map((a) => a.path))].sort()) === JSON.stringify(allowed), JSON.stringify([...new Set(answers.map((a) => a.path))].sort()));
+    check('the sections, in order', JSON.stringify(s.heads.filter((h) => !/disagree|far from/.test(h))) === JSON.stringify(HEADS), JSON.stringify(s.heads));
+    check('the hero is the month’s settlements, summed', s.hero === 'Settlements received' && s.values[s.hero] === aed(mine.reduce((a, r) => a + amt(r.amount), 0)), JSON.stringify(s.values));
+    const ok = R.rows.filter((r) => day(r.paid_on).startsWith('2026-09') && r.delta != null && !(r.days_with_rows < r.period_days));
+    const dl = Math.round(ok.reduce((a, r) => a + +r.delta, 0) * 100) / 100;
+    check('the variance is over the checkable settlements of the month', s.values['Variance on checkable settlements'] === `${dl > 0 ? '+' : dl < 0 ? '−' : ''}${aed(Math.abs(dl))}`
+      && s.subs['Variance on checkable settlements'].includes(`${ok.length} of ${mine.length} that can be checked`), JSON.stringify([s.values, s.subs]));
+    check('the whole record keeps its total', s.values['On record, all time'] === aed(D.payouts.reduce((a, r) => a + amt(r.amount), 0)), JSON.stringify(s.values));
+    const silent = D.coverage.find((c) => !c.publishes_payouts);
+    check('a platform that publishes none is ABSENT with the reason', !silent || /publishes no payout to the company/.test(Object.values(s.na).join(' ')), JSON.stringify(s.na));
     check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    const pills = await page.evaluate(() => [...document.querySelectorAll('#view .pill.ok, #view .pill.warn, #view .pill.bad')]
-      .filter((p) => !p.closest('[data-panel="payout-reconcile"]')).map((p) => p.textContent.trim()));
-    check('the basis, ledger and publishes pills are neutral chips', pills.length === 0, JSON.stringify(pills));
-    const dates = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent.trim() === 'Every transfer date, by channel');
-      return p ? { charts: p.querySelectorAll('.chartscroll svg').length, phone: !!p.querySelector('.cap.phone-only') } : null;
-    });
-    check('every channel keeps its own per-date bars inside .chartscroll, with the phone-only caption',
-      dates && dates.charts === byCh.size && dates.phone, JSON.stringify(dates));
-    const diffs = await page.evaluate(() => [...document.querySelectorAll('[data-panel="payout-diff"] .hb .v')].map((v) => v.textContent.trim()));
-    const wantD = R.rows.filter((r) => r.delta != null).sort((a, b) => (a.paid_on < b.paid_on ? 1 : -1)).slice(0, 20)
-      .map((r) => `${+r.delta < 0 ? '−' : ''}${aed(Math.abs(+r.delta))}`);
-    check('02: one bar per comparable transfer, newest first, each the signed difference (one sign, never "−+")',
-      JSON.stringify(diffs) === JSON.stringify(wantD), JSON.stringify([diffs, wantD]));
+    const text = await txtOf(page, '#view');
+    check('nothing says the bank was read', !/reached the bank|to the bank|our (own )?figure|\bwires?\b/i.test(text), (text.match(/.{0,50}(reached the bank|to the bank|our (own )?figure|\bwires?\b).{0,30}/i) || [''])[0]);
+    check('one chart, with every payout date', await page.evaluate(() => document.querySelectorAll('#view .chartscroll svg').length) === 1);
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const unasked = (R.unchecked || []).reduce((a, u) => a + (+u.count || 0), 0);
-    check('† the transfers we can check, and the days Uber was never asked about, from the reconciliation',
-      ab['Transfers we can check']?.fig === `${T.comparable_rows} of ${T.rows}` && ab['Days Uber was never asked about']?.fig === String(unasked),
-      JSON.stringify([ab['Transfers we can check'], ab['Days Uber was never asked about']]));
+    const missing = (R.unchecked || []).reduce((a, u) => a + (+u.count || 0), 0);
+    /* Since Stage 9 a statement can be loaded (mockapi.mjs has one): the line says how many settlements the bank has, and "Not read" only where none is. */
+    check('† what the bank has, what cannot be checked, and the statement days not collected', /^\d+ of \d+$/.test(ab['Settlements the bank has']?.fig || '') && !ab['Bank statement'] && / of /.test(ab['Settlements that cannot be checked']?.fig || '')
+      && ab['Uber statement days not collected']?.fig === String(missing), JSON.stringify(ab));
     await ctx.close();
   }
   {
-    /* Nothing can be compared: the two tiles built on the comparison say why. */
-    const none = (_q, real) => ({ ...real, totals: { ...real.totals, comparable_rows: 0, delta: null },
-      rows: real.rows.map((r) => ({ ...r, delta: null, delta_pct: null })) });
-    const { ctx, page } = await open('arkiv', 'payouts', { fixtures: { '/api/finance/payouts/reconcile': none } });
+    const { ctx, page, answer } = await open('arkiv', 'payouts');
     const s = await shape(page);
-    check('nothing comparable: the difference and the latest wire are ABSENT with that reason, never AED 0.00',
-      /no transfer names a period we hold driver-day rows for/.test(s.na['The difference over those'] || '')
-      && /no transfer can be checked against our own figure yet/.test(s.na['The latest wire'] || ''), JSON.stringify(s.na));
+    const recent = answer('/api/finance/payouts').payouts.filter((r) => Date.now() - Date.parse(r.paid_on) < 28 * 864e5).length;
+    check('the bare address leads with the last 30 days, and with none in them says so and prints no zero', /Last 30 days: /.test(await txtOf(page, '#view .cband')) && (recent ? s.values['Settlements received'] != null : /no platform reports a settlement in the last 30 days/.test(s.na['Settlements received'] || '')), JSON.stringify([s.values, s.na]));
     await ctx.close();
   }
   {
-    const { ctx, page } = await open('arkiv', 'payouts', { width: 390 });
+    const none = (_q, real) => ({ ...real, totals: { ...real.totals, comparable_rows: 0, delta: null }, rows: real.rows.map((r) => ({ ...r, calculated: null, calculated_absent: r.period_start ? 'no_driver_day_rows' : 'provider_states_no_period', delta: null, delta_pct: null })) });
+    const { ctx, page } = await open('arkiv', 'payouts/2026-09', { fixtures: { '/api/finance/payouts/reconcile': none } });
+    const s = await shape(page);
+    check('nothing checkable: the variance and the latest settlement are ABSENT with that reason, never AED 0.00',
+      /no settlement in Sep 2026 can be checked/.test(s.na['Variance on checkable settlements'] || '') && /no Uber settlement in Sep 2026 can be checked/.test(s.na['Latest Uber settlement'] || ''), JSON.stringify(s.na));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open('arkiv', 'payouts/2026-09', { width: 390 });
     check('at 390 nothing scrolls sideways', (await shape(page)).overflowX <= 0);
     await ctx.close();
   }
 }
 
-/* ══ #reconcile and #reconcile/<month> ═══════════════════════════════════ */
+/* ══ #reconcile and #reconcile/<month> ═══════════════════════════════════
+   REWRITTEN 2026-12-25: the page is Payout check, in the order Expected,
+   Paid, Variance, and every month that cannot be checked is counted once. */
 if (want('reconcile')) {
   console.log('\n#reconcile');
-  const HEADS = ['At a glance', 'What the statement expects, and what the bank paid, month by month', 'Is the gap closing?',
-    'What the expectation is built from', 'Every month on record', 'Month by month', 'What each statement said',
-    '† What this page does not know'];
+  const HEAD = (m) => ['At a glance', `${m}: expected against paid`, 'Month by month', 'Expected and paid, month by month', 'Is the variance closing?',
+    'What is held for each month', 'Platform statements, by pay period', '† What this page does not know'];
   const ML = (m) => { const [y, mm] = String(m).split('-'); return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+mm - 1]} ${y}`; };
-  const pct1 = (v) => `${Math.abs(v).toFixed(1)}%`;
-  /* The Classic screen was removed (2026-12-25): its five tiles with the
-     Gap are no longer reachable; Compared over and Trips are held to the
-     reconcile answer's totals instead. */
+  const plus = (n) => `${n > 0 ? '+' : ''}${aed(n)}`;
+  const comparable = (r) => r.delta != null && r.delta_pct != null && !r.statement_partial && !r.period_cut;
+  const tableOf = (page, key) => page.evaluate((k) => { const t = document.querySelector(`[data-panel="${k}"] table:not(.stmt)`);
+    const tx = (x) => x.textContent.replace(/\s+/g, ' ').trim();
+    return { heads: [...t.querySelectorAll('thead th')].map(tx), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map(tx)), foot: [...t.querySelectorAll('tfoot tr:last-child > *')].map(tx) }; }, key);
   {
     const { ctx, page, answer } = await open('arkiv', 'reconcile');
     const s = await shape(page);
     const D = answer('/api/reconcile'), t = D.totals;
-    check('the section order is the plan\'s: 00, expected against paid, the trend | what it is built from, every month, the two tables, †',
-      JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
-    check('the verdict (headlineVerdict, unchanged) is 00\'s statement', s.vdctIn00);
-    const line = await page.evaluate(() => { const l = document.querySelector('#view .cband .rc-gapline');
-      return l ? { txt: l.textContent.replace(/\s+/g, ' ').trim(), pill: l.querySelector('.pill')?.className || '' } : null; });
-    check('the gap\'s judgement opens the band through deltaPill (the review: the salik floor and the partial/cut rules carried)',
-      line && /Bank paid over statement/.test(line.txt) && /\bpill\b/.test(line.pill)
-      && line.txt.includes(aed(t.bank_covered)) && line.txt.includes(aed(t.expected_covered)), JSON.stringify(line));
-    check('no tile repeats the verdict\'s figure (ruling 7: bank over statement is the verdict\'s)',
-      !Object.values(s.values).includes(aed(t.delta)), JSON.stringify(s.values));
-    /* Comparable by the endpoint's rule, not by "has a delta". */
-    const cmp = D.rows.filter((r) => r.delta != null && r.delta_pct != null && !r.statement_partial && !r.period_cut);
-    const last = cmp[cmp.length - 1], prev = cmp[cmp.length - 2];
-    check('the mock holds a month with a delta that the endpoint leaves out (so the rule below is exercised)',
-      D.rows.some((r) => r.delta != null && (r.statement_partial || r.period_cut)));
-    const heroL = `The gap in ${ML(last.m)}`;
-    check('the hero is the gap in the latest comparable month, signed, from the rows',
-      s.hero === heroL && s.values[heroL] === `${last.delta_pct > 0 ? '+' : last.delta_pct < 0 ? '−' : ''}${pct1(last.delta_pct)}`, JSON.stringify([s.hero, s.values]));
-    const dl = (await deltaOf(page, heroL)) || "";
-    const move = Math.abs(last.delta_pct) - Math.abs(prev.delta_pct);
-    check('…its change is in points against the month before, and a narrowing gap reads as better',
-      dl.includes(`${move < 0 ? '−' : '+'}${Math.abs(move).toFixed(1)}`) && dl.includes(`against ${ML(prev.m)}`)
-      && (move < 0 ? /better/.test(dl) : /worse/.test(dl)), dl);
-    const bl = `Bank paid in ${ML(last.m)}`;
-    check('Bank paid in the latest month is its bank side, its change in words and never toned',
-      s.values[bl] === aed(last.bank_covered) && /neither better nor worse/.test(s.subs[bl]) && !(await deltaOf(page, bl)), JSON.stringify([s.values[bl], s.subs[bl]]));
-    check('Compared over and Trips are the answer\'s matched driver-days and trips',
-      +t.matched_pairs > 0 && t.trips != null
-      && s.values['Compared over'] === Number(t.matched_pairs).toLocaleString('en-US')
-      && s.values.Trips === Number(t.trips).toLocaleString('en-US'), JSON.stringify([s.values, t.matched_pairs, t.trips]));
-    check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    const cap1 = await txtOf(page, '[data-panel="recon-pair"]');
-    check('Expected payout and Bank payout are not dropped: both totals and their coverage are 01\'s caption line',
-      cap1.includes(`Expected payout ${aed(t.expected_payout)}`) && cap1.includes(`bank payout ${aed(t.bank_payout)}`), cap1.slice(-400));
-    const trend = await page.evaluate(() => document.querySelectorAll('[data-panel="recon-trend"] .hb').length);
-    check('02: one bar per comparable month', trend === cmp.length, `${trend} vs ${cmp.length}`);
-    const all = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-all"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
-    const drawn = D.rows.filter((r) => r.bank_payout != null);
-    check('04: every month with a money row drawn, a month the window cuts hatched and only those',
-      all.length === drawn.length && all.every((f, i) => /^url\(/.test(f) === !!drawn[i].period_cut), JSON.stringify({ all: all.length, drawn: drawn.length }));
+    const cmp = D.rows.filter(comparable), last = cmp[cmp.length - 1];
+    check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(HEAD(ML(last.m))), JSON.stringify(s.heads));
+    const v = await txtOf(page, '#view .cband .vdct');
+    check('the first line: how many months can be checked, and the variance over exactly those', s.vdctIn00 && v.includes(`${cmp.length} months of ${D.rows.length} can be checked`)
+      && v.includes(plus(t.delta)) && v.includes(`${ML(cmp[0].m)} to ${ML(last.m)}`), v);
+    check('the mock holds a month with both sides that is not checked (so the rule is exercised)', D.rows.some((r) => r.delta != null && !comparable(r)));
+    check('the hero is the variance of the newest month that can be checked', s.hero === `Payout variance, ${ML(last.m)}` && s.values[s.hero] === plus(last.delta), JSON.stringify([s.hero, s.values]));
+    check('expected and paid are the endpoint’s own halves of that variance', s.values['Expected payout'] === aed(t.expected_covered) && s.values['Payout per Uber report'] === aed(t.bank_covered), JSON.stringify(s.values));
+    check('driver-days are those of the checked months alone', s.values['Driver-days compared'] === cmp.reduce((a, r) => a + r.matched_pairs, 0).toLocaleString('en-US'), s.values['Driver-days compared']);
+    const left = `${D.rows.length - cmp.length} of ${D.rows.length}`;
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    const noCmp = D.rows.filter((r) => r.delta == null).length;
-    check('† months that cannot be compared are counted from the rows', ab['Months that cannot be compared']?.fig === `${noCmp} of ${D.rows.length}`,
-      JSON.stringify(ab['Months that cannot be compared']));
-    check('† the statement horizon is the endpoint\'s own, not a hard-coded one',
-      ab['The statement horizon']?.fig === `${D.statement_horizon.days} days` && ab['The statement horizon'].why.includes('Nothing before'), JSON.stringify(ab['The statement horizon']));
-    check('the timing note is kept word for word', /A gap between bank and expected is usually timing, not theft/.test(await txtOf(page, '#view')));
+    check('ONE count of the months that cannot be checked, on the tile and in the † band', s.values['Months that cannot be checked'] === left && ab['Months that cannot be checked']?.fig === left, JSON.stringify([s.values, ab]));
+    check('Trips is not a tile here, and nothing is called a bank payout', !('Trips' in s.values) && !/bank (paid|payout)|banked|wired/i.test(await txtOf(page, '#view')));
+    check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
+    const T1 = await tableOf(page, 'recon-table');
+    check('the table reads Month, Expected, Paid, Variance, Variance %, Status', JSON.stringify(T1.heads) === JSON.stringify(['Month', 'Expected payout, days compared', 'Payout per Uber report', 'Payout variance', 'Variance %', 'Status']), JSON.stringify(T1.heads));
+    const partial = D.rows.find((r) => r.statement_partial);
+    const pr = T1.rows.find((r) => r[0] === ML(partial.m));
+    check('a month whose statement is not whole shows a dash and the reason, never a small number', pr && pr.slice(1, 5).every((c) => c === '—') && /^Not checkable: /.test(pr[5]), JSON.stringify(pr));
+    check('…and the foot is the checked months, at the endpoint’s totals', T1.foot.includes(aed(t.expected_covered)) && T1.foot.includes(aed(t.bank_covered)) && T1.foot.includes(plus(t.delta)), JSON.stringify(T1.foot));
+    const st = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-statement"] table.stmt tr')].map((r) => [...r.children].map((x) => x.textContent.trim())));
+    const num = (x) => Number(String(x).split(' (')[0].replace('−', '-').replace(/[^\d.-]/g, ''));
+    const L = (l) => st.find((r) => r[0] === l) || [];
+    check('the statement goes from fares to Expected Payout to the variance', num(L('Expected payout')[1]) === last.expected_payout && num(L('Payout variance')[1]) === last.delta, JSON.stringify(st));
+    const items = ['Refunds and adjustments Uber paid back', 'VAT on Uber’s fee', 'Not explained'].map((l) => num(L(l)[1]));
+    check('…and what the variance is made of adds up to it', Math.abs(items.reduce((a, b) => a + b, 0) - last.delta) < 0.01, JSON.stringify(items));
+    check('…and it says no bank statement is read', L('Bank statement')[1] === '—' && /not read on this page/.test(L('Bank statement')[2]), JSON.stringify(L('Bank statement')));
+    const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recon-pair"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
+    const both = D.rows.filter((r) => r.bank_covered != null && r.expected_covered != null);
+    check('the chart draws only months with both sides, and hatches those that cannot be checked', marks.length === both.length && marks.every((f, i) => /^url\(/.test(f) === !comparable(both[i])), JSON.stringify([marks.length, both.length]));
+    check('…with the † explained beside it', /† not checkable:/.test(await txtOf(page, '[data-panel="recon-pair"]')));
+    check('the trend has one bar per checked month', await page.evaluate(() => document.querySelectorAll('[data-panel="recon-trend"] .hb').length) === cmp.length);
+    const H = await tableOf(page, 'recon-held');
+    check('nothing held is dropped: every month’s fares, tips, Salik, cash and payout, with the totals', H.rows.length === D.rows.length && H.foot.includes(aed(t.ontrip_net)) && H.foot.includes(aed(t.bank_payout)) && H.foot.includes(aed(t.expected_payout))
+      && H.foot.includes(Number(t.trips).toLocaleString('en-US')), JSON.stringify(H.foot));
+    check('† the statement horizon is the endpoint’s own', ab['How far back Uber’s statement goes']?.fig === `${D.statement_horizon.days} days`, JSON.stringify(ab));
+    check('no date is a database date and no fleet is in lower case', !/\d{4}-\d{2}-\d{2}|\b(ecosine|egari)\b/.test(await txtOf(page, '#view')));
     await ctx.close();
   }
   {
     const { ctx, page, answer } = await open('arkiv', 'reconcile/2026-08');
     const s = await shape(page);
     const D = answer('/api/reconcile');
-    check('#reconcile/<month>: 00, chart 01 at day grain, the day table and the statements unchanged, † — no month charts',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'What the statement expects, and what the bank paid, day by day',
-        'Aug 2026, day by day', 'What each statement said', '† What this page does not know']), JSON.stringify(s.heads));
-    check('…its tiles name days as days, not ISO keys', !Object.keys(s.values).some((l) => /\d{4}-\d{2}-\d{2}/.test(l)), JSON.stringify(Object.keys(s.values)));
+    check('#reconcile/<month>: the same page by day, with no month trend', s.heads[0] === 'At a glance' && s.heads.includes('Day by day') && !s.heads.includes('Is the variance closing?')
+      && s.heads.includes('What is held for each day'), JSON.stringify(s.heads));
+    check('…its tiles name days as days, not database keys', !Object.keys(s.values).some((l) => /\d{4}-\d{2}-\d{2}/.test(l)), JSON.stringify(Object.keys(s.values)));
     const runs = (() => { let e = 0; const same = (a, b) => a != null && b != null && +a === +b;
       for (let i = 1; i < D.rows.length; i++) if (same(D.rows[i].expected_payout, D.rows[i - 1].expected_payout) || same(D.rows[i].bank_payout, D.rows[i - 1].bank_payout)) e++; return e; })();
     const cap = await txtOf(page, '[data-panel="recon-pair"]');
-    check('…and where a weekly report is spread across its days, 01 says plateaus are the grain (captioned, not hatched)',
-      runs ? /Plateaus are the grain/.test(cap) : !/Plateaus/.test(cap), `${runs} ${cap.slice(-200)}`);
+    check('…and a week’s report cut into days says so', runs ? /one weekly report cut into days/.test(cap) : !/cut into days/.test(cap), `${runs} ${cap.slice(-200)}`);
     await ctx.close();
   }
   {
     const none = (_q, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, delta: null, delta_pct: null })),
-      totals: { ...real.totals, delta: null, reconciled_rows: 0, matched_pairs: 0 } });
+      totals: { ...real.totals, delta: null, delta_pct: null, expected_covered: null, bank_covered: null, reconciled_rows: 0, matched_pairs: 0 } });
     const { ctx, page } = await open('arkiv', 'reconcile', { fixtures: { '/api/reconcile': none } });
     const s = await shape(page);
-    check('nothing comparable: the gap, the bank side and Compared over are ABSENT with that reason, never a nought',
-      /no month here has both sides describing the same driver-days/.test(s.na['The gap'] || '')
-      && /no month here can be compared/.test(s.na['Bank paid'] || '') && /no driver-day is described by both sides/.test(s.na['Compared over'] || ''),
-      JSON.stringify(s.na));
+    check('nothing comparable: every tile is ABSENT with the reason, never a nought', ['Payout variance', 'Expected payout', 'Payout per Uber report', 'Driver-days compared']
+      .every((l) => /no month here can be checked/.test(s.na[l] || '')), JSON.stringify(s.na));
+    check('…and the first line says nothing can be checked', /Nothing here can be checked/.test(await txtOf(page, '#view .cband .vdct')));
     await ctx.close();
   }
   {
@@ -498,96 +331,63 @@ if (want('reconcile')) {
 /* ══ #settlement, #settlement/cash, #settlement/receivables ══════════════ */
 if (want('settlement')) {
   console.log('\n#settlement');
-  /* The Classic screen was removed (2026-12-25): its route tile and toned
-     class cards are no longer reachable; the tiles below are held to the
-     settlement answer's classes instead. */
+  /* Rebuilt 2026-12-25. "Still to collect" was AED 200,962.10 of cash TAKEN
+     plus bookings billed in the window, whoever had paid since; the nine class
+     cards repeated the bars above them; and the receivables page led with
+     AED 39,885.80 over an ageing table that came to AED 275,159.72. Each tab
+     now prints one server answer: /api/settlement/mix, /api/money/cash-held
+     and /api/settlement/receivables. REVERSIONS TRIED: `held.value` replaced
+     by `held.lines[0].value` in the first tab, 1 fails; the foot of the
+     holders' table dropped, 1 fails; the ageing foot dropped, 1 fails. */
+  const footOf = (page, sel) => page.evaluate((x) => {
+    const t = [...document.querySelectorAll('#view .panel')].find((p) => p.matches(x));
+    const at = (q) => [...(t?.querySelectorAll(q) || [])].map((c) => c.textContent.replace(/[↑↓]/g, '').trim());
+    return { heads: at('thead th'), foot: at('tfoot tr > *'), rows: t?.querySelectorAll('tbody tr').length || 0 };
+  }, sel);
   {
     const { ctx, page, answer } = await open('arkiv', 'settlement');
     const s = await shape(page);
-    const M = answer('/api/settlement/mix');
-    const total = M.classes.reduce((a, c) => a + c.trips, 0);
-    check('mix: 00, the ranked bars, † — the tab bar kept above it', JSON.stringify(s.heads) === JSON.stringify(['At a glance',
-      'Every booking, by how it was paid', '† What this page does not know']) && /tabs/.test(s.first), JSON.stringify([s.first, s.heads]));
-    check('…the verdict is 00\'s statement, and "still to collect" is not repeated as a tile (ruling 7)', s.vdctIn00
-      && !s.labels.some((l) => /still to collect/i.test(l)), JSON.stringify(s.labels));
-    const line = await txtOf(page, '#view .cband > p.cap');
-    check('…the route count folds into the band\'s opening line', line.startsWith(`${total.toLocaleString('en-US')} bookings with a settlement route`), line);
-    /* Each a share of the bookings with a route, worked out as settlement.js
-       does: card+wallet, cash, on account+salary, off-platform, and the
-       remainder of every class none of those names (each only if present;
-       a cash share of none is a measured 0.0%). */
-    const share = (cls) => M.classes.filter((c) => cls(c.settlement_class)).reduce((a, c) => a + c.trips, 0);
-    const p1 = (n) => `${(n / total * 100).toFixed(1)}%`;
-    const NAMED = ['card', 'wallet', 'cash', 'on_account', 'salary', 'off_platform'];
-    const offN = share((c) => c === 'off_platform'), restN = share((c) => !NAMED.includes(c));
-    const mixWant = { 'Settled at the ride': p1(share((c) => ['card', 'wallet'].includes(c))), 'Paid in cash': p1(share((c) => c === 'cash')),
-      'Settled after the ride': p1(share((c) => ['on_account', 'salary'].includes(c))),
-      ...(M.classes.some((c) => c.settlement_class === 'off_platform') ? { 'Settled off-platform': p1(offN) } : {}),
-      ...(restN ? { 'Everything else': p1(restN) } : {}) };
-    check('…the other tiles are the old ones, each the answer\'s share, Settled at the ride leading',
-      s.hero === 'Settled at the ride' && JSON.stringify(s.labels) === JSON.stringify(Object.keys(mixWant))
-      && s.labels.every((l) => s.values[l] === mixWant[l]), JSON.stringify([s.values, mixWant]));
-    check('…and none keeps a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-    const bars = await page.evaluate(() => [...document.querySelectorAll('#view .panel .hbars .hb')].map((h) => ({
-      k: h.querySelector('.k')?.textContent.trim(), fill: h.querySelector('.fill')?.style.background || '', p: h.querySelector('.hb-p')?.textContent.trim() })));
-    const byLabel = Object.fromEntries(M.classes.map((c) => [c.label, c]));
-    check('01: one ranked bar per class, card and wallet ink, every other route grey, each with its share',
-      bars.length === M.classes.length && bars.every((b, i) => (i === 0 || byLabel[bars[i - 1].k].trips >= byLabel[b.k].trips)
-        && (['card', 'wallet'].includes(byLabel[b.k].settlement_class) ? /--ink/.test(b.fill) : /--grey/.test(b.fill))
-        && b.p === `${(byLabel[b.k].trips / total * 100).toFixed(1)}%`), JSON.stringify(bars));
-    const cards = await page.evaluate(() => [...document.querySelectorAll('#view .cards .card')].map((c) => ({ cls: c.className, href: c.getAttribute('href') })));
-    check('the class cards stay, untoned, and keep their links', cards.length === M.classes.length && cards.every((c) => /\bt-flat\b/.test(c.cls))
-      && cards.some((c) => c.href?.startsWith('#settlement/cash')), JSON.stringify(cards));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† bookings with no route count the answer\'s unlabelled bookings; "not reported" is not zero',
-      ab['Bookings with no route']?.fig === String(M.unlabelled_trips) && /Not zero/.test(ab['Revenue "not reported"']?.fig || ''), JSON.stringify(s.abs.map((a) => a.fig)));
+    const M = answer('/api/settlement/mix'), H = answer('/api/money/cash-held'), R = answer('/api/settlement/receivables');
+    check('mix: 00, the one table, † — the tab bar kept above it', JSON.stringify(s.heads) === JSON.stringify(['At a glance',
+      'Every way of paying', '† What this page does not know']) && /tabs/.test(s.first), JSON.stringify([s.first, s.heads]));
+    const left = await txtOf(page, '#view .cband .vdct');
+    check('…what is still to be collected is the cash held plus what these dates’ rides are still owed, each the other tabs’ own figure',
+      s.vdctIn00 && left.includes(aed(H.value + R.window.still_owed)), left);
+    check('…cash held and what hotels owe are the server’s figures, each a link to its page',
+      s.values['Cash held by Drivers'].includes(aed(H.value)) && s.hrefs['Cash held by Drivers']?.startsWith('#settlement/cash')
+        && s.hrefs['Hotels and companies owe']?.startsWith('#settlement/receivables'), JSON.stringify([s.values, s.hrefs]));
+    const t = await footOf(page, '[data-panel="pay-methods"]');
+    check('one row per way of paying, with fares, share, bookings, average fare and where the money goes',
+      t.rows === M.methods.length && ['Gross Revenue', 'Share', 'Bookings', 'Average fare', 'Where the money goes'].every((h) => t.heads.includes(h)), JSON.stringify(t.heads));
+    check('and a total that is the answer’s own', t.foot.includes(aed(M.methods_total.revenue)) && t.foot.includes(M.methods_total.trips.toLocaleString('en-US')), JSON.stringify(t.foot));
+    const body = await txtOf(page, '[data-panel="pay-methods"]');
+    check('cash to a driver and cash to a supervisor are two rows, because only one of them is still out', /Cash to the driver/.test(body) && /Cash to a supervisor/.test(body), body.slice(0, 200));
+    check('no tile keeps a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
+    const ab = Object.fromEntries(s.abs.map((x) => [x.label, x]));
+    check('† bookings that name no payment method are the answer’s count, and are said to be left out',
+      ab['Bookings with no payment method']?.fig === String(M.unlabelled_trips) && /left out of the table/.test(ab['Bookings with no payment method'].why), JSON.stringify(s.abs));
     await ctx.close();
   }
-  {
-    const noCash = (_q, real) => ({ ...real, classes: real.classes.filter((c) => c.settlement_class !== 'cash') });
-    const { ctx, page } = await open('arkiv', 'settlement', { fixtures: { '/api/settlement/mix': noCash } });
-    const s = await shape(page);
-    check('mix with no cash booking: Paid in cash is a measured 0.0% that says so, never a bare dash',
-      s.values['Paid in cash'] === '0.0%' && /no booking in this window was paid in cash/.test(s.subs['Paid in cash']) && !s.bare.length, JSON.stringify([s.values, s.bare]));
-    await ctx.close();
-  }
-
   {
     const { ctx, page, answer } = await open('arkiv', 'settlement/cash');
     const s = await shape(page);
-    const C = answer('/api/settlement/cash-exposure'), V = answer('/api/revenue'), L = answer('/api/ledger/entries');
-    const known = +C.total_cash_value_known || 0;
-    const reported = (+V.totals.cash || 0) + (+V.totals.statement_cash || 0);
-    check('cash: 00, the two readings, the table, † — in that order', JSON.stringify(s.heads.map((h) => h.replace(/ — .*/, ''))) === JSON.stringify(['At a glance',
-      'Two readings of the same cash, driver by driver', 'Who is holding it', '† What this page does not know']), JSON.stringify(s.heads));
-    check('…Value we can see is the verdict\'s figure and is not repeated (ruling 7); the platforms\' figure leads',
-      !('Value we can see' in s.values) && s.hero === 'Cash the platforms report' && s.values['Cash the platforms report'] === aed(reported), JSON.stringify(s.values));
-    const word = reported > known ? 'the larger of the two' : reported < known ? 'the smaller of the two' : 'the same figure';
-    check('…and its comparative is computed from the two numbers (the plan\'s finding: it always said "larger")',
-      s.subs['Cash the platforms report'].includes(word), s.subs['Cash the platforms report']);
-    check('Cash trips (completed) and Drivers holding cash keep the old figures and the cohort link', s.values['Cash trips (completed)'] === C.total_cash_trips.toLocaleString('en-US')
-      && s.hrefs['Drivers holding cash']?.startsWith('#cohort/settlement-cash'), JSON.stringify([s.values, s.hrefs]));
-    const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="cash-scatter"] svg circle').length);
-    const both = C.drivers.filter((r) => r.cash_value != null && r.statement_cash != null).length;
-    const sc = await txtOf(page, '[data-panel="cash-scatter"]');
-    check('01: one dot per row that carries both readings, and the rows with one are counted', dots === both
-      && sc.includes(`${both} of ${C.drivers.length} rows carry both readings`), `${dots} vs ${both}: ${sc.slice(-160)}`);
-    const tbl = await page.evaluate(() => [...document.querySelectorAll('#view th')].map((t) => t.textContent.replace(/[↓↑\s]+$/g, '').trim()));
-    check('the table keeps its eight columns', ['Driver', 'Cash trips', 'Value known', 'Coverage', 'Statement cash', 'Channels', 'Vehicles', 'Last cash trip']
-      .every((h) => tbl.includes(h)), JSON.stringify(tbl));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† Cash banked is absent, and says what the hand-in record holds from its own answer',
-      ab['Cash banked']?.none && ab['Cash banked'].why.includes(`holds ${L.totals.rows} ${L.totals.rows === 1 ? 'entry' : 'entries'}`), JSON.stringify(ab['Cash banked']));
-    check('† the supervisor exclusion and the statement filed by name are said', !!ab['Collected by a supervisor'] && !!ab['Statement cash, by name'], JSON.stringify(Object.keys(ab)));
-    await ctx.close();
-  }
-  {
-    /* The platforms report LESS than the fares show — production's case. */
-    const small = (_q, real) => ({ ...real, totals: { ...real.totals, cash: 1000, statement_cash: 0 } });
-    const { ctx, page } = await open('arkiv', 'settlement/cash', { fixtures: { '/api/revenue': small } });
-    const s = await shape(page);
-    check('cash: a platforms\' figure smaller than the fares is called the smaller of the two',
-      /the smaller of the two/.test(s.subs['Cash the platforms report'] || ''), s.subs['Cash the platforms report']);
+    const C = answer('/api/money/cash-held');
+    check('cash: 00, how the figure is made, who holds it, † — in that order', JSON.stringify(s.heads) === JSON.stringify(['At a glance',
+      'How the figure is made', `Who holds it: ${C.holders} drivers`, '† What this page does not know']), JSON.stringify(s.heads));
+    const top = await txtOf(page, '#view .cband .vdct');
+    check('…the verdict is the one answer, "at most" while no hand-in is recorded, and no tile repeats it (ruling 7)',
+      top.includes(aed(C.value)) && C.at_most && /at most/.test(top) && !Object.values(s.values).includes(aed(C.value)), top);
+    const lines = await page.evaluate(() => document.querySelector('[data-panel="cash-build"]').innerText);
+    check('…how it is made: every line of the server’s build, and the day it counts from',
+      C.lines.every((l) => lines.includes(l.label)) && /Counted from \d+ \w+ \d{4}/.test(lines), lines.slice(0, 500));
+    const t = await footOf(page, '[data-panel="cash-holders"]');
+    check('the table says what each still holds, since when, what he paid by card, handed in and his last cash trip',
+      ['Still held', 'Holding since', 'Days held', 'Cash collected', 'Paid by card', 'Handed in', 'Last cash trip', 'Platforms', 'Cars'].every((h) => t.heads.includes(h)), JSON.stringify(t.heads));
+    const listed = C.people.reduce((x, r) => x + r.with_driver, 0);
+    check('and its total row adds up, with the cash on no driver’s name said apart', t.foot[t.heads.indexOf('Still held')] === aed(listed)
+      && Math.abs(listed + C.unplaced_cash - C.value) < 0.005 && s.abs.some((x) => x.label === 'Cash on no driver’s name' && x.fig === aed(C.unplaced_cash)), JSON.stringify([t.foot, C.unplaced_cash, C.value]));
+    check('a hand-in nobody has recorded is absent with the reason, never AED 0.00', /no hand-in/.test(s.na['Handed in'] || ''), JSON.stringify(s.na));
+    check('† the cash held before the first day is Not known, not zero', s.abs.some((x) => x.label === 'Cash held before the first day' && x.none), JSON.stringify(s.abs));
     await ctx.close();
   }
 
@@ -595,25 +395,21 @@ if (want('settlement')) {
     const { ctx, page, answer } = await open('arkiv', 'settlement/receivables');
     const s = await shape(page);
     const R = answer('/api/settlement/receivables');
-    check('receivables: 00, the ageing bars, the table, †', JSON.stringify(s.heads.map((h) => h.replace(/ — .*/, ''))) === JSON.stringify(['At a glance',
-      'How old the unpaid work is', 'Who owes it', '† What this page does not know']), JSON.stringify(s.heads));
-    check('Outstanding leads with the answer\'s total', s.hero === 'Outstanding' && s.values.Outstanding === aed(R.total), JSON.stringify(s.values));
-    const bars = await page.evaluate(() => [...document.querySelectorAll('[data-panel="recv-ageing"] .hb')].map((h) => [h.querySelector('.k')?.textContent.trim(), h.querySelector('.v')?.textContent.trim()]));
-    const wantB = R.ageing.buckets.map((b) => [`${b.label} · ${b.trips} ${b.trips === 1 ? 'booking' : 'bookings'}, ${b.counterparties} ${b.counterparties === 1 ? 'counterparty' : 'counterparties'}`,
-      +b.amount ? aed(b.amount) : 'nothing outstanding']);
-    check('01: one bar per age, every column of the old table in its label, an empty bucket "nothing outstanding"',
-      JSON.stringify(bars) === JSON.stringify(wantB), JSON.stringify([bars, wantB]));
-    const nf = s.na['Bookings with no fare'] || s.values['Bookings with no fare'];
-    const diff = R.total_trips - R.priced_trips;
-    check('Bookings with no fare is the difference when it is one, and ABSENT with the reason when the answer contradicts itself',
-      diff >= 0 ? nf === String(diff) : /counts more priced bookings than bookings/.test(nf), `${nf} (${diff})`);
-    await ctx.close();
-  }
-  {
-    const fine = (_q, real) => ({ ...real, total_trips: 84, priced_trips: 81 });
-    const { ctx, page } = await open('arkiv', 'settlement/receivables', { fixtures: { '/api/settlement/receivables': fine } });
-    const s = await shape(page);
-    check('receivables: three of 84 unpriced reads 3', s.values['Bookings with no fare'] === '3', JSON.stringify(s.values));
+    const names = R.groups.map((g) => `${g.label}: ${aed(g.balance)}`);
+    check('receivables: 00, how old it is, each kind of debtor apart, the payments, †', JSON.stringify(s.heads) === JSON.stringify(['At a glance',
+      'How old it is', ...names, 'Payments recorded', '† What this page does not know']), JSON.stringify(s.heads));
+    const top = await txtOf(page, '#view .cband .vdct');
+    check('the headline is the balance as of today, less what was recorded as paid', top.includes(aed(R.total)) && top.includes(`${aed(R.received.total)} has been recorded as paid`), top);
+    check('hotels and staff are two figures that add up to it', s.values['Hotel and company accounts'] === aed(R.groups[0].balance)
+      && Math.abs(R.groups.reduce((x, g) => x + g.balance, 0) - R.total) < 0.005, JSON.stringify(s.values));
+    const t = await footOf(page, '[data-panel="recv-ageing"]');
+    check('the four ages are in a table whose total row is the balance', t.foot.at(-1) === aed(R.total)
+      && R.ageing.buckets.every((k, i) => t.foot[i + 1] === aed(k.amount)), JSON.stringify(t.foot));
+    check('and the bookings of the four ages are the bookings of the balance', R.ageing.buckets.reduce((x, k) => x + k.trips, 0) === R.total_trips
+      && R.groups.reduce((x, g) => x + g.bookings, 0) === R.total_trips, JSON.stringify([R.ageing.buckets.map((k) => k.trips), R.total_trips]));
+    const owes = await footOf(page, '[data-panel="recv-on_account"]');
+    check('each kind has its subtotal, and what was received is a column of its own', owes.foot[0] === 'Subtotal'
+      && owes.foot[owes.heads.indexOf('Still owed')] === aed(R.groups[0].balance) && owes.heads.includes('Received'), JSON.stringify(owes));
     await ctx.close();
   }
   for (const r of ['settlement', 'settlement/cash', 'settlement/receivables']) {
@@ -623,77 +419,40 @@ if (want('settlement')) {
   }
 }
 
-/* ══ #provenance ══════════════════════════════════════════════════════════ */
+/* ══ #provenance ══════════════════════════════════════════════════════════
+   REWRITTEN 2026-12-25 (UI audit, provenance 1–9): the trail to Net Revenue,
+   one table of feeds with Used? in a word, and the platforms' names beside
+   ours. The arithmetic is test/statement_feeds.test.mjs. */
 if (want('provenance')) {
   console.log('\n#provenance');
-  /* The Classic screen was removed (2026-12-25): its three tiles and toned
-     yes/no tags are no longer reachable, so that check went with it. */
   {
-    const { ctx, page, answer } = await open('arkiv', 'provenance');
+    const { ctx, page, answer, answers } = await open('arkiv', 'provenance');
     const s = await shape(page);
-    const D = answer('/api/money/sources'), V = answer('/api/revenue');
-    check('the section order is the plan\'s: 00, every call, the restating share, the two tables, the names, †',
-      JSON.stringify(s.heads.map((h) => h.replace(/ — .*/, ''))) === JSON.stringify(['At a glance', 'Every call that returned money',
-        'How much of each call restates', 'Every call that returned money in this window', 'Held out of the headline',
-        'The provider’s own names for the money', '† What this page does not know']), JSON.stringify(s.heads));
-    check('the headline figure is the hero — /api/revenue\'s accounted, with each channel\'s basis named',
-      s.hero === 'The headline figure' && s.values['The headline figure'] === aed(V.totals.accounted)
-      && V.platforms.every((p) => s.subs['The headline figure'].includes(p.basis === 'none' ? 'on nothing' : `on its ${p.basis.replace(/_/g, ' ')}`)),
-      `${s.values['The headline figure']} ${s.subs['The headline figure']}`);
-    const seen = D.rows.reduce((a, r) => a + r.rows_seen, 0), rest = D.rows.reduce((a, r) => a + (r.restated_rows || 0), 0);
-    check('Calls returning money, Figures sent and Figures that restate are sums over the answer\'s rows',
-      s.values['Calls returning money'] === String(new Set(D.rows.map((r) => r.source)).size)
-      && s.values['Figures the providers sent'] === seen.toLocaleString('en-US')
-      && s.values['Figures that restate'] === `${(rest / seen * 100).toFixed(1)}%`, JSON.stringify(s.values));
-    const ans = new Set(D.rows.map((r) => r.platform));
-    const known = new Set([...V.platforms.map((p) => p.platform), ...ans]);
-    check('Channels answering is counted from the rows against the channels the headline lists — never fixed text',
-      s.values['Channels answering'] === `${ans.size} of ${known.size}`, s.values['Channels answering']);
+    const D = answer('/api/money/sources');
+    const I = answers.find((a) => a.path === '/api/finance/income-statement' && a.body.from === D.window.from && a.body.to === D.window.to)?.body;
+    check('the sections, in order', JSON.stringify(s.heads.map((h) => h.replace(/AED [\d,.]+/, 'AED'))) === JSON.stringify(['At a glance', 'How AED is built', 'Every data feed that carries money', 'The platforms’ own names, beside ours', '† What this page does not know']), JSON.stringify(s.heads));
+    check('the hero is Net Revenue, the Income Statement’s own', s.hero === T_NET && s.values[T_NET] === aed(I.net_revenue), JSON.stringify([s.values, I?.net_revenue]));
+    const tr = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-trail"] table.stmt tr')].map((r) => [r.className, ...[...r.children].map((c) => c.textContent.trim())]));
+    const val = (t) => Number(t.replace('−', '-').replace(/[^\d.-]/g, '')) || 0;
+    const parts = tr.filter((r) => /st-of/.test(r[0])).reduce((n, r) => n + val(r[2]), 0);
+    check('every line of the trail, added up, is that figure', Math.abs(parts - I.net_revenue) < 0.05 && tr.at(-1)[2] === aed(I.net_revenue), JSON.stringify([parts, tr.at(-1)]));
+    check('…and each names the feed it is read from', tr.filter((r) => /st-of/.test(r[0])).every((r) => /Uber trip export|Uber daily fleet statement|Bolt orders|Yango orders|Yango ledger|Hotel trip report|our own channel/.test(r[3])), JSON.stringify(tr));
+    const F = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-feeds"] tbody tr')].map((r) => [...r.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
+    const feeds = new Set(D.rows.map((r) => r.source)).size + 1;
+    check('one count of the feeds, and it is the rows of the table', s.values['Data feeds'] === String(feeds) && F.length === feeds, JSON.stringify([s.values['Data feeds'], F.length]));
+    check('Used? is a word on every row', F.every((r) => /^(Yes|No|In part)$/.test(r[6]) && r[7].length > 5), JSON.stringify(F.map((r) => r[6])));
+    const used = await page.evaluate(() => document.querySelector('#view').textContent);
+    check('no code name, no "held out", no chart that says it in ink alone', !/graphql|rest payments|driver_payout_day|\/api\/|held out|restate/i.test(used) && !(await page.evaluate(() => document.querySelector('#view .hbars'))), (used.match(/.{0,30}(graphql|rest payments|driver_payout_day|\/api\/|held out|restate).{0,20}/i) || [''])[0]);
+    check('the names are twelve, and all of them one press away', await page.evaluate(() => { const p = document.querySelector('[data-panel="prov-names"]'); const n = p.querySelectorAll('tbody tr').length; p.querySelector('button.chip').click(); return [n, p.querySelectorAll('tbody tr').length].join(); }) === `12,${D.categories.length}`);
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
-    const calls = await page.evaluate(() => [...document.querySelectorAll('[data-panel="prov-calls"] .hb')].map((h) => /--ink/.test(h.querySelector('.fill')?.style.background || '')));
-    const inTable = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => x.querySelector('h3')?.textContent.trim() === 'Every call that returned money in this window');
-      return [...p.querySelectorAll('tbody tr')].filter((tr) => /counted/.test(tr.lastElementChild?.textContent || '')).length;
-    });
-    const legend = await txtOf(page, '[data-panel="prov-calls"] .legend');
-    check('01: one bar per call, in the headline ink exactly where the table says counted, and the legend says so',
-      calls.length === D.rows.length && calls.filter(Boolean).length === inTable && /in the headline/.test(legend) && !/deducted/.test(legend),
-      JSON.stringify({ calls: calls.length, ink: calls.filter(Boolean).length, inTable, legend }));
-    const restBars = await page.evaluate(() => document.querySelectorAll('[data-panel="prov-restate"] .hb').length);
-    check('02: one bar per call', restBars === D.rows.length, `${restBars}`);
-    const tags = await page.evaluate(() => [...document.querySelectorAll('#view .tag')].map((t) => t.className).filter((c) => /\b(ok|bad|warn)\b/.test(c)));
-    check('the tables\' yes/no, per-day and counted tags are neutral — a "no" is not worse', tags.length === 0, JSON.stringify(tags));
-    const names = await page.evaluate(() => ({ bars: document.querySelectorAll('.panel .hbars .hb').length,
-      fold: document.querySelector('details.prov-fold')?.querySelectorAll('tbody tr').length ?? null }));
-    const cats = await page.evaluate(() => [...document.querySelectorAll('#view .panel')].find((x) => /own names/.test(x.querySelector('h3')?.textContent || ''))
-      ?.querySelectorAll('.hbars .hb').length);
-    check('04: the largest named lines (up to twelve) as bars, and the whole table folded under them',
-      cats === Math.min(12, D.categories.length) && names.fold === D.categories.length, JSON.stringify({ cats, fold: names.fold }));
-    const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
-    check('† a total of the calls is not footed, in the endpoint\'s own (previously unrendered) words',
-      ab[`A total of the ${D.rows.length} calls`]?.none && ab[`A total of the ${D.rows.length} calls`].why === D.caveats.restatements, JSON.stringify(ab));
-    const silent = V.platforms.map((p) => p.platform).filter((p) => !ans.has(p));
-    check('† the channels that returned no money are counted, not assumed', silent.length
-      ? ab['Channels that returned no money']?.why.includes('no call returned money') : ab['Channels that returned no money']?.fig === 'None', JSON.stringify(ab['Channels that returned no money']));
+    check('† one total of every feed is not an amount, and "another window" is gone', s.abs.some((x) => x.label === 'One total of every feed' && x.none) && !s.abs.some((x) => /window/i.test(x.label)), JSON.stringify(s.abs));
     await ctx.close();
   }
   {
-    /* A channel whose headline basis no listed call carries (production:
-       Uber on its statement, no statement-kind call in the list). */
-    const hotelPayout = (_q, real) => ({ ...real, platforms: real.platforms.map((p) => (p.platform === 'hotel' ? { ...p, basis: 'payout' } : p)) });
-    const { ctx, page } = await open('arkiv', 'provenance', { fixtures: { '/api/revenue': hotelPayout } });
+    const none = () => ({ error: 'down' });
+    const { ctx, page } = await open('arkiv', 'provenance', { fixtures: { '/api/finance/income-statement': none } });
     const s = await shape(page);
-    check('the headline\'s sub never claims to be built from the calls alone: a basis no call carries is named',
-      /Hotel’s payout( and [^·]*)? match(es)? no call listed here/.test(s.subs['The headline figure'] || '') && !/built from/.test(s.subs['The headline figure']),
-      s.subs['The headline figure']);
-    await ctx.close();
-  }
-  {
-    const noRev = () => ({ totals: {}, platforms: [] });
-    const { ctx, page } = await open('arkiv', 'provenance', { fixtures: { '/api/revenue': noRev } });
-    const s = await shape(page);
-    check('no headline answer: the hero is ABSENT with that reason, not a dash',
-      /did not answer|not known here/.test(s.na['The headline figure'] || ''), JSON.stringify(s.na));
+    check('no Income Statement: the hero is ABSENT with that reason, and the feeds are still listed', /did not load/.test(s.na[T_NET] || '') && s.heads.includes('Every data feed that carries money'), JSON.stringify([s.na, s.heads]));
     await ctx.close();
   }
   {

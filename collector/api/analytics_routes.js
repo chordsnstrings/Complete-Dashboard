@@ -21,10 +21,12 @@
       a zero-kilometre one. */
 import { dubaiDay, winDays } from './window.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
-import { custodyOverWindow, custodyCountOverWindow, peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
-import { spanGaps } from './coverage_gaps.js';
+import { peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
+import { spanGaps, lastWholeDay, dayAnswer } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
 import { onlyFleet } from './access/one_fleet.js';
+import { readProbe } from '../src/provider_fields.js';
+import { receivables } from './receivables.js';
 
 /* A number that lives in a JSON blob is a number a provider can change into a
    word without telling us. Every numeric read out of `raw` is guarded, because
@@ -89,6 +91,17 @@ const approvalShape = async (q) => (await q(
    FROM partner WHERE platform = 'hotel'`))[0]
   || { requiring: 0, declared: 0, properties: 0 };
 
+/* A cost the hotel channel really filed: one that differs from the fare. */
+const REAL_COST = '(cost IS NOT NULL AND cost IS DISTINCT FROM price)';
+
+/* One booking's way of paying, over trip_ext: settlement_class, with the two
+   that hold two different things split by the provider's own word. */
+const METHOD_SQL = `CASE
+  WHEN lower(coalesce(payment_type, '')) = 'cash-supervisor' THEN 'cash_supervisor'
+  WHEN settlement_class = 'cash' THEN 'cash_driver'
+  WHEN lower(coalesce(payment_type, '')) IN ('pos-driver', 'pos-supervisor') THEN 'pos'
+  ELSE settlement_class END`;
+
 export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
   /* ───────────────────────── settlement ─────────────────────────
      Who settles the fare, and when. */
@@ -96,7 +109,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
   app.get('/api/settlement/mix', wrap(async (req, res) => {
     const p = range(req);
     const rows = await q(
-      `SELECT settlement_class, platform,
+      `SELECT settlement_class, platform, ${METHOD_SQL} AS method,
               count(*)::int trips,
               count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int priced_trips,
               sum(price) FILTER (WHERE NOT is_complimentary) AS revenue,
@@ -104,7 +117,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               count(*) FILTER (WHERE is_complimentary)::int foc_trips,
               min(requested_at) first_at, max(requested_at) last_at
        FROM trip_ext WHERE ${FB}
-       GROUP BY 1, 2`, p);
+       GROUP BY 1, 2, 3`, p);
     /* The hotel's COMPLETED fares paid on the driver's own card machine
        (pos-driver, classed 'card' above) — as the driver page counts them — for
        the Finance tile "Cash trips (including POS)"
@@ -183,7 +196,36 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       byClass.set(r.settlement_class, c);
     }
 
+    /* HOW THE RIDER PAID, one line per method (2026-12-25). `classes` above
+       answers "who settles it": it puts a fare paid on the driver's own card
+       machine with the cards charged in the app, and cash given to a
+       supervisor with cash the driver keeps. Each of those lands somewhere
+       else, so a page that says where the money goes needs them apart. The
+       same rows, the same fares: the methods add up to the classes. */
+    const byMethod = new Map();
+    for (const r of labelled) {
+      const m = byMethod.get(r.method) || { method: r.method, settlement_class: r.settlement_class,
+        trips: 0, priced_trips: 0, revenue: 0, km: 0, foc_trips: 0, platforms: new Set() };
+      m.trips += r.trips; m.priced_trips += r.priced_trips; m.revenue += NUM(r.revenue) || 0;
+      m.km += NUM(r.km) || 0; m.foc_trips += r.foc_trips; m.platforms.add(r.platform);
+      byMethod.set(r.method, m);
+    }
+    const methods = [...byMethod.values()].map((m) => ({
+      method: m.method, settlement_class: m.settlement_class,
+      label: METHOD[m.method].label, meaning: METHOD[m.method].meaning, lands_in: METHOD[m.method].lands_in,
+      trips: m.trips, priced_trips: m.priced_trips, foc_trips: m.foc_trips,
+      revenue: m.priced_trips ? round(m.revenue, 2) : null,
+      avg_fare: m.priced_trips ? round(m.revenue / m.priced_trips, 2) : null,
+      km: m.km ? round(m.km, 0) : null, platforms: [...m.platforms].sort(),
+    })).sort((a, b) => METHOD_ORDER.indexOf(a.method) - METHOD_ORDER.indexOf(b.method));
+    const pricedAll = methods.reduce((a, m) => a + m.priced_trips, 0);
+
+    const faresIn = labelled.reduce((a, r) => a + (NUM(r.revenue) || 0), 0);
+
     res.json({
+      methods,
+      methods_total: { trips: labelled.reduce((a, r) => a + r.trips, 0), priced_trips: pricedAll,
+        revenue: pricedAll ? round(faresIn, 2) : null },
       total_trips: total,
       unlabelled_trips: rows.filter((r) => !r.settlement_class).reduce((a, r) => a + r.trips, 0),
       unlabelled_platforms: [...new Set(rows.filter((r) => !r.settlement_class).map((r) => r.platform))],
@@ -210,18 +252,20 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
+  /* The names every page uses for the same ways of paying
+     (public/bookingwords.js PAY_LINES), so one way of paying has one name. */
   const LABEL = {
-    cash: 'Cash', card: 'Card', wallet: 'Wallet', on_account: 'On account',
-    salary: 'Salary deduction', complimentary: 'Complimentary',
-    off_platform: 'Settled off-platform', adjustment: 'Adjustment', other: 'Other',
+    cash: 'Cash', card: 'Card', wallet: 'Phone wallet or in the app', on_account: 'Billed to a hotel or company',
+    salary: 'Taken from a staff salary', complimentary: 'Free of charge',
+    off_platform: 'Paid outside the Uber app', adjustment: 'Uber adjustment (split fare or credit)', other: 'Other',
   };
   const MEANING = {
     cash: 'The driver was handed money and is holding it until it is banked.',
-    card: 'Cleared through a card processor at the end of the ride.',
-    wallet: 'Apple Pay, Google Pay, PayPal and equivalents — cleared, no cash risk.',
-    on_account: 'Charged to the room or the property. Outstanding until the hotel settles.',
-    salary: 'Posted against an employee’s salary. Outstanding until payroll runs.',
-    complimentary: 'Given away. Costs a driver-hour and fuel, earns nothing.',
+    card: 'Charged to the rider’s card.',
+    wallet: 'Apple Pay, Google Pay, PayPal, or paid inside the Bolt app.',
+    on_account: 'Charged to the room, the hotel or a company. Owed until the hotel or company pays.',
+    salary: 'Taken from an employee’s salary. Owed until the payroll pays it over.',
+    complimentary: 'Given free on purpose. No fare is charged.',
     /* This used to end "the export gives no further detail", which was true of
        the trip export and is no longer true of the record. The payments report
        prices these rides like any other: 475 of Ecosine's 505 off-platform
@@ -229,11 +273,26 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        AED 59.38 — HIGHER than card (56.56) or cash (52.18) — with nothing
        collected in cash and Uber's usual 25% service fee taken out of them.
        So it is a settlement route, and one Uber pays for. */
-    off_platform: 'Uber settled the fare outside the app. It is a paid, commissioned ride like '
-      + 'any other — the payments report prices these at a slightly HIGHER average fare than '
-      + 'card or cash, with no cash collected — so it is a settlement route and not unpaid work.',
-    adjustment: 'A derived charge — split fare, credit or correction.',
+    off_platform: 'Uber collected the fare outside its app and pays it out like any other fare.',
+    adjustment: 'Not a way of paying: a split fare, a credit or a correction Uber made.',
   };
+
+  /* Where the money of each way of paying goes first. `lands_in` names the
+     figure of the product that holds it next, so a reader can follow it. */
+  const METHOD = {
+    card: { label: 'Card through the platform', meaning: 'Charged to the rider’s card by the platform.', lands_in: 'platform' },
+    wallet: { label: LABEL.wallet, meaning: MEANING.wallet, lands_in: 'platform' },
+    off_platform: { label: LABEL.off_platform, meaning: MEANING.off_platform, lands_in: 'platform' },
+    cash_driver: { label: 'Cash to the driver', meaning: 'The driver keeps it until he hands it in.', lands_in: 'cash_drivers' },
+    cash_supervisor: { label: 'Cash to a supervisor', meaning: 'The office has it already.', lands_in: 'cash_office' },
+    pos: { label: 'Card machine in the car', meaning: 'Paid on the fleet’s own card machine; it goes to the bank.', lands_in: 'bank' },
+    on_account: { label: LABEL.on_account, meaning: MEANING.on_account, lands_in: 'receivable' },
+    salary: { label: LABEL.salary, meaning: MEANING.salary, lands_in: 'receivable' },
+    complimentary: { label: LABEL.complimentary, meaning: MEANING.complimentary, lands_in: 'nothing' },
+    adjustment: { label: LABEL.adjustment, meaning: MEANING.adjustment, lands_in: 'platform' },
+    other: { label: 'Other', meaning: 'A payment word no rule here knows.', lands_in: 'unknown' },
+  };
+  const METHOD_ORDER = Object.keys(METHOD);
 
   /* Cash in drivers' hands. The count is knowable on every channel; the VALUE
      is knowable only where a fare has been collected for the trip. That used
@@ -283,8 +342,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          at the platform's own cash figure where there is one, windowed here
          on the same Dubai days, platform and fleet as the Finance tile's
          Cash in hand (it has no local_day, so not through the F/FB filter). */
-      `WITH holders AS (
+      `WITH grouped AS (
          SELECT coalesce(driver_name, '(unnamed)') driver_name, driver_ext_id,
+                row_number() OVER ()::int AS _hid,
                 count(*)::int cash_trips,
                 count(*) FILTER (WHERE cash_amount IS NOT NULL)::int priced_cash_trips,
                 sum(cash_amount) AS cash_value,
@@ -328,16 +388,18 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                    "Aliyan khalil" and "Raja Aliyan Khalil Raja Khalil Ahmed"
                    fold together where no spelling rule could.
 
-                   It is a function of the grouping key, so max() is choosing
-                   between identical values, and it is evaluated once per holder
-                   here rather than once per statement-day inside the lateral —
-                   which is the whole point of the paragraph above. */
-                max(${personKey()}) AS _pk
+                   It is a function of the grouping key, so it is worked out
+                   ONCE per holder, in the step after the grouping, from the
+                   name as it was filed (a group has one, or none). As a
+                   max() inside the grouping it ran once per booking: 56,000
+                   times for 577 people over a year, 1.3 s of the page. */
+                max(driver_name) AS _raw_name
            FROM trip_cash
           WHERE requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai')
             AND requested_at <  (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
             AND ($3::text IS NULL OR platform = $3) AND ($4::text IS NULL OR fleet_id = $4)
           GROUP BY 1, 2),
+       holders AS MATERIALIZED (SELECT g.*, ${personKey('g.driver_ext_id', 'g._raw_name')} AS _pk FROM grouped g),
        /* HOW MANY PEOPLE, beside how many rows.
           ──────────────────────────────────────────────────────────────
           THE DEFECT. The tile above this list reads "Drivers holding cash"
@@ -370,6 +432,32 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        people_tot AS (
          SELECT count(DISTINCT coalesce(nullif(h._pk, ''), h.driver_ext_id, h.driver_name))::int n
            FROM holders h),
+       /* THE STATEMENTS ARE READ ONCE and met by name and by account, two
+          joins. It was one read of the whole statement table per person on
+          the list, because no index serves "this name OR this account": 577
+          people, 577 reads, 8.6 s for thirty days or a year alike at
+          production's size (test/reads_at_size.test.mjs). The second
+          half leaves out what the first half already met, so a day filed
+          under both is counted once, as the OR counted it. */
+       stmt AS MATERIALIZED (
+         SELECT d.name_key, d.driver_ext_id, d.day, d.cash
+           FROM driver_statement_day d
+          WHERE d.source <> 'ledger' AND NOT d.pseudo AND d.cash IS NOT NULL
+            /* Filed statements only (2026-12-17, CAL-M1b): the running
+               week's REST rows carry only the cash taken since the
+               driver's last DAILY payout, spread over seven days — not the
+               cash of his week. The week is named in running_week. */
+            AND ${filedStatement('d')}
+            AND d.day BETWEEN $1::date AND $2::date
+            AND ($3::text IS NULL OR d.platform = $3)
+            AND ($4::text IS NULL OR d.fleet_id = $4)),
+       filed AS (
+         SELECT x._hid, round(sum(x.cash)::numeric, 2) AS statement_cash, count(DISTINCT x.day)::int AS statement_days
+           FROM (SELECT h._hid, d.day, d.cash FROM holders h JOIN stmt d ON d.name_key = h._nk
+                 UNION ALL
+                 SELECT h._hid, d.day, d.cash FROM holders h JOIN stmt d ON d.driver_ext_id = h.driver_ext_id
+                  WHERE d.name_key IS DISTINCT FROM h._nk) x
+          GROUP BY 1),
        joined AS (
          SELECT h.*, s.statement_cash, s.statement_days
          FROM holders h
@@ -396,22 +484,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
             source <> 'ledger', matching /api/driver/earnings: the operator's
             own import and the platform's statement are two measurements of the
             same cash and adding them counts it twice. */
-         LEFT JOIN LATERAL (
-           SELECT round(sum(d.cash)::numeric, 2) AS statement_cash,
-                  count(DISTINCT d.day)::int     AS statement_days
-             FROM driver_statement_day d
-            WHERE d.source <> 'ledger' AND NOT d.pseudo AND d.cash IS NOT NULL
-              /* Filed statements only (2026-12-17, CAL-M1b): the running
-                 week's REST rows carry only the cash taken since the
-                 driver's last DAILY payout, spread over seven days — not the
-                 cash of his week. The week is named in running_week. */
-              AND ${filedStatement('d')}
-              AND d.day BETWEEN $1::date AND $2::date
-              AND ($3::text IS NULL OR d.platform = $3)
-              AND ($4::text IS NULL OR d.fleet_id = $4)
-              AND (d.name_key = h._nk
-                   OR (h.driver_ext_id IS NOT NULL AND d.driver_ext_id = h.driver_ext_id))
-         ) s ON true
+         LEFT JOIN filed s ON s._hid = h._hid
        ),
        /* ONE PERSON PER NAME, when the total is taken.
           ──────────────────────────────────────────────────────────────
@@ -451,7 +524,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               sum(statement_cash) FILTER (WHERE _name_rn = 1) OVER () AS _stmt_cash,
               count(statement_cash) FILTER (WHERE _name_rn = 1) OVER ()::int AS _stmt_drivers
          FROM ranked
-         ORDER BY cash_trips DESC LIMIT 200`, p);
+         ORDER BY cash_trips DESC, driver_name, driver_ext_id LIMIT 200`, p);
     const totals = rows.length
       ? { people: rows[0]._people, drivers: rows[0]._drivers, cash_trips: rows[0]._cash_trips,
           priced: rows[0]._priced, value: rows[0]._value,
@@ -469,7 +542,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       delete r._people; delete r._drivers; delete r._cash_trips; delete r._priced;
       delete r._value;
       delete r._stmt_cash; delete r._stmt_drivers; delete r._name_rows;
-      delete r._name_rn; delete r._nk; delete r._pk; delete r._person_rows;
+      delete r._name_rn; delete r._nk; delete r._pk; delete r._hid; delete r._raw_name; delete r._person_rows;
       for (const pl of ['uber', 'bolt', 'yango', 'hotel']) { delete r[`_unv_${pl}`]; delete r[`_t_unv_${pl}`]; }
     }
     const cashTrips = totals.cash_trips || 0;
@@ -527,173 +600,14 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
-  /* What is owed, and by whom. */
+  /* What hotels, companies and staff owe, as of today: one balance, its
+     ageing, its debtors and what has been received (api/receivables.js). The
+     window filters the new billings only; ?as_of= asks for an earlier day. */
   app.get('/api/settlement/receivables', wrap(async (req, res) => {
-    /* A booking a recorded hotel payment settled (POST /api/money/hotel-payment,
-       sql/schema_v147.sql) is no longer outstanding. Before it, this page said
-       "nothing records a receivable being settled" and kept counting a booking
-       the fleet's money page had moved to In the bank (review of 2026-12-24). */
-    const RECV_OPEN = ' AND NOT EXISTS (SELECT 1 FROM hotel_payment_booking hb'
-      + ' WHERE hb.platform = trip_ext.platform AND hb.external_id = trip_ext.external_id)';
-    const p = range(req);
-    /* One counterparty, one row.
-       ─────────────────────────────────────────────────────────────────────
-       The group key included driver_ext_id, so a hotel's debt was split by
-       whichever driver happened to run each booking. Le Meridien appeared
-       EIGHT times in production — 3,155 / 2,245 / 1,215 / 830 / 720 / 285 /
-       95 / 70 — and so did Aloft, in a 29-row table over about 13 real
-       counterparties, above a tile reading "Counterparties 29 — every one of
-       them listed below". Nobody chasing that debt rings a driver about a
-       hotel's room charges.
-
-       The driver ids are kept, as an array, because they are the drill-down: a
-       salary deduction IS a person, and a property's row can still say which
-       drivers ran the work. */
-    const KEY = `settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END`;
-    const rows = await q(
-      `SELECT settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END AS counterparty,
-              max(partner_id) AS partner_id,
-              (array_agg(driver_ext_id ORDER BY driver_ext_id)
-                 FILTER (WHERE driver_ext_id IS NOT NULL))[1] AS driver_ext_id,
-              array_remove(array_agg(DISTINCT driver_ext_id), NULL) AS driver_ids,
-              /* AN ACCOUNTS READING, AND IT IS THE RIGHT ONE — so it is named
-                 that way rather than folded.
-                 ──────────────────────────────────────────────────────────
-                 This was called drivers and it was the one genuinely ambiguous
-                 count in the driver-vs-account sweep. It is the SIZE OF THE
-                 driver_ids ARRAY beside it — the drill-down the comment above
-                 says is deliberate — and api/custody_sql.js's rule is that the
-                 count beside a list has to be a count OF that list. The list
-                 is ids, so the count is ids.
-
-                 It is also not inflated in practice: measured on production
-                 over from=2026-06-01&to=2026-09-16 it comes to 31 across every
-                 counterparty and the register changes none of them, because
-                 the ids on the big rows are hotel ObjectIds the register does
-                 not alias, and the one that IS an alias
-                 (6a423abb13880329d04e1999) survives only because none of its
-                 partners is filed against the same counterparty. The grouping
-                 already puts one counterparty per row, so the person question
-                 is not the one this row asks.
-
-                 Renamed rather than left alone, because nothing renders it
-                 today and a field called drivers that counts accounts is a
-                 trap for whoever renders it first. */
-              count(DISTINCT driver_ext_id)::int driver_accounts,
-              count(*)::int trips,
-              count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
-              sum(price) AS amount,
-              min(requested_at) oldest, max(requested_at) newest
-       FROM trip_ext
-       WHERE ${FB} AND is_receivable${RECV_OPEN}
-       GROUP BY 1, 2 ORDER BY amount DESC NULLS LAST LIMIT 200`, p);
-    // Same rule: the outstanding total is a sum over the table, not over the
-    // page. A receivables figure that quietly excludes its own tail is worse
-    // than no figure, because somebody will reconcile against it.
-    const [t] = await q(
-      // Counted over the same grouping the list uses, for the same reason as
-      // cash exposure: the tile has to describe the list it sits above.
-      `SELECT count(*)::int trips,
-              count(*) FILTER (WHERE price IS NOT NULL)::int priced_trips,
-              sum(price) AS amount,
-              (SELECT count(*)::int FROM (
-                 SELECT 1 FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}
-                 GROUP BY ${KEY}) g) AS counterparties
-       FROM trip_ext WHERE ${FB} AND is_receivable${RECV_OPEN}`, p);
-
-    /* ── how old the debt is, over the DEBT rather than over the window ────
-       oldest_days was min(requested_at) inside the same window as everything
-       else, so at days=7 the oldest receivable could not exceed seven days and
-       at days=30 it could not exceed thirty. The tone that warns on debt over
-       sixty days was therefore unreachable at any range a reader would pick,
-       on the page whose entire subject is money that has been owed too long.
-
-       Ageing is a property of the receivable, not of the range chip, so this
-       drops the lower bound and keeps the upper one — "as at the end of the
-       selected window". Nothing here records settlement, so every receivable
-       booking is treated as outstanding, which the response says in words.
-
-       sql/schema_v30.sql carries a partial index matching is_receivable's own
-       expression so this does not become a full scan of 253,000 trips. */
-    /* Bound with [to, platform, fleet] rather than the usual four: there is no
-       lower bound to bind, and a $1 nothing references is a parameter Postgres
-       cannot infer a type for. */
-    const RECV_TO_DATE = `local_day <= $1::date AND is_booking AND is_receivable${RECV_OPEN}
-       AND ($2::text IS NULL OR platform=$2) AND ($3::text IS NULL OR fleet_id=$3)`;
-    const AGE = (lo, hi) => `($1::date - local_day) >= ${lo}`
-      + (hi == null ? '' : ` AND ($1::date - local_day) <= ${hi}`);
-    /* Counted over the same pair the list groups on, so "3 counterparties in
-       0-30 days" means the same three rows a reader can scroll to. Counting
-       distinct driver_ext_id here instead would split one hotel's debt across
-       whichever drivers ran its bookings — the exact error the KEY comment
-       above describes, arriving by a different route. */
-    const CPARTY = `(settlement_class,
-              CASE WHEN settlement_class = 'salary' THEN coalesce(driver_name, '(unnamed driver)')
-                   ELSE coalesce(partner_name, partner_id, '(unnamed property)') END)`;
-    const [age] = await q(
-      `SELECT min(requested_at) AS oldest,
-              count(*)::int trips,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(0, 30)})::int c_0_30,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(31, 60)})::int c_31_60,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(61, 90)})::int c_61_90,
-              count(DISTINCT ${CPARTY}) FILTER (WHERE ${AGE(91, null)})::int c_90_plus,
-              count(*) FILTER (WHERE ${AGE(0, 30)})::int n_0_30,
-              count(*) FILTER (WHERE ${AGE(31, 60)})::int n_31_60,
-              count(*) FILTER (WHERE ${AGE(61, 90)})::int n_61_90,
-              count(*) FILTER (WHERE ${AGE(91, null)})::int n_90_plus,
-              sum(price) FILTER (WHERE ${AGE(0, 30)}) AS a_0_30,
-              sum(price) FILTER (WHERE ${AGE(31, 60)}) AS a_31_60,
-              sum(price) FILTER (WHERE ${AGE(61, 90)}) AS a_61_90,
-              sum(price) FILTER (WHERE ${AGE(91, null)}) AS a_90_plus
-       FROM trip_ext WHERE ${RECV_TO_DATE}`, [p[1], p[2], p[3]]);
-    res.json({
-      rows: rows.map((r) => ({
-        ...r, amount: r.priced_trips ? round(r.amount, 2) : null,
-        label: LABEL[r.settlement_class] || r.settlement_class,
-        age_days: r.oldest ? Math.floor((Date.now() - Date.parse(r.oldest)) / 864e5) : null,
-      })),
-      /* Unknown is null, not 0. With receivable bookings on record and not one
-         of them priced, this answered 0 and #settlement/receivables printed
-         "Outstanding AED 0.00 across N bookings, N of which carry no fare" —
-         a measured nought over bookings nobody valued. A nought stays for the
-         one case it is true: no receivable booking at all. The page's sub-line
-         already names the unpriced count, which is the reason. */
-      total: t?.priced_trips ? round(NUM(t.amount) || 0, 2) : (t?.trips ? null : 0),
-      total_trips: t?.trips || 0,
-      counterparties: t?.counterparties || 0,
-      priced_trips: t?.priced_trips || 0,
-      /* Measured over every receivable up to the end of the window, not over
-         the window — see RECV_TO_DATE above. */
-      oldest_days: age?.oldest ? Math.floor((Date.now() - Date.parse(age.oldest)) / 864e5) : null,
-      /* RECV_TO_DATE binds only the upper end, so this really is the oldest
-         unsettled booking on record. The tile has always branched on this flag
-         and the response has never sent it, so the page has been telling every
-         reader the figure was bounded by their window when it never was. */
-      ages_over_all_time: true,
-      ageing: {
-        as_at: p[1],
-        note: 'A receivable leaves this list only when a hotel payment recorded on Where the money is settles '
-          + 'its booking; every other receivable booking up to the end of the selected window is counted as '
-          + 'outstanding. Ageing is measured from the booking date.',
-        total_trips: age?.trips || 0,
-        buckets: [
-          { label: '0-30 days', trips: age?.n_0_30 || 0, counterparties: age?.c_0_30 || 0,
-            amount: round(NUM(age?.a_0_30) || 0, 2) },
-          { label: '31-60 days', trips: age?.n_31_60 || 0, counterparties: age?.c_31_60 || 0,
-            amount: round(NUM(age?.a_31_60) || 0, 2) },
-          { label: '61-90 days', trips: age?.n_61_90 || 0, counterparties: age?.c_61_90 || 0,
-            amount: round(NUM(age?.a_61_90) || 0, 2) },
-          { label: 'over 90 days', trips: age?.n_90_plus || 0, counterparties: age?.c_90_plus || 0,
-            amount: round(NUM(age?.a_90_plus) || 0, 2) },
-        ],
-      },
-      shown: rows.length,
-      truncated: (t?.counterparties || 0) > rows.length,
-    });
+    const [from, to, platform, fleet] = range(req);
+    const dated = req.query.from || req.query.to || req.query.days || req.query.period;
+    res.json(await receivables(q, { from: dated ? from : null, to: dated ? to : null, platform, fleet,
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.as_of || '')) ? { today: String(req.query.as_of) } : {}) }));
   }));
 
   /* ───────────────────────── corporate / hotel channel ─────────────────────
@@ -706,7 +620,11 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT count(*)::int bookings,
               count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int priced,
               sum(price) FILTER (WHERE NOT is_complimentary) revenue,
-              sum(cost)  FILTER (WHERE NOT is_complimentary) cost,
+              sum(cost)  FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) cost,
+              sum(price) FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) costed_revenue,
+              count(*) FILTER (WHERE NOT is_complimentary AND ${REAL_COST})::int costed_bookings,
+              count(*) FILTER (WHERE price = 0 AND NOT is_complimentary)::int zero_fare_trips,
+              count(*) FILTER (WHERE price IS NULL AND NOT is_complimentary)::int unpriced_trips,
               sum(distance_km) FILTER (WHERE has_distance) km,
               sum(deadhead_km) deadhead_km,
               count(*) FILTER (WHERE deadhead_km IS NOT NULL)::int deadhead_measured,
@@ -739,11 +657,22 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     res.json({
       ...s,
       revenue: s.priced ? round(s.revenue, 2) : null,
-      // A cost figure only means something if it is a DIFFERENT number from the
-      // fare. The hotel report returns one money value per booking; recording
-      // it twice produced a gross margin of exactly zero on every property.
-      cost: s.cost != null ? round(s.cost, 2) : null,
-      has_cost: s.cost != null && s.priced > 0 && round(s.cost, 0) !== round(s.revenue, 0),
+      /* A COST ONLY WHERE THE CHANNEL FILES ONE (2026-12-25). The hotel
+         report has one money figure per booking, and src/sources/hotel.js
+         writes it to price and, where the report also computed a price, to
+         cost again. The page took the sum of one from the sum of the other
+         and called the difference "Kept": read on production over
+         25 Nov – 24 Dec, every booking that carries both carries the same
+         number twice, so the AED 5,650.00 was the fare of the bookings with
+         NO cost, and not a dirham of profit. A cost is now a cost only on a
+         booking where it differs from the fare, and Gross Profit is taken
+         over those bookings alone. */
+      cost: s.costed_bookings ? round(s.cost, 2) : null,
+      has_cost: s.costed_bookings > 0,
+      costed_revenue: s.costed_bookings ? round(s.costed_revenue, 2) : null,
+      gross_profit: s.costed_bookings ? round(NUM(s.costed_revenue) - NUM(s.cost), 2) : null,
+      cost_absent_reason: s.costed_bookings ? null
+        : 'The hotel system files the price of the ride as its cost, so there is no real cost to take off.',
       avg_fare: s.priced ? round(NUM(s.revenue) / s.priced, 2) : null,
       km: round(s.km, 0),
       revenue_per_km: s.priced && NUM(s.km) > 0 ? round(NUM(s.revenue) / NUM(s.km), 2) : null,
@@ -816,7 +745,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               count(*)::int bookings,
               count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int priced,
               sum(price) FILTER (WHERE NOT is_complimentary) revenue,
-              sum(cost)  FILTER (WHERE NOT is_complimentary) cost,
+              sum(cost)  FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) cost,
+              sum(price) FILTER (WHERE NOT is_complimentary AND ${REAL_COST}) costed_revenue,
               sum(distance_km) FILTER (WHERE has_distance) km,
               avg(deadhead_km) avg_deadhead_km,
               count(*) FILTER (WHERE is_complimentary)::int foc,
@@ -833,6 +763,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       ...r,
       revenue: r.priced ? round(r.revenue, 2) : null,
       cost: r.cost != null ? round(r.cost, 2) : null,
+      costed_revenue: r.costed_revenue != null ? round(r.costed_revenue, 2) : null,
       avg_fare: r.priced ? round(NUM(r.revenue) / r.priced, 2) : null,
       km: round(r.km, 0),
       revenue_per_km: r.priced && NUM(r.km) > 0 ? round(NUM(r.revenue) / NUM(r.km), 2) : null,
@@ -994,9 +925,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       // The single most important field in this response.
       id_is_per_booking: idIsPerBooking,
       caveat: idIsPerBooking
-        ? `This channel issues a new passenger record per booking — ${all.guests} ids across `
-          + `${all.bookings} bookings, none of them repeated. Repeat travel cannot be measured from it, `
-          + 'and a repeat rate of 0% here is a fact about the identifier, not about the customers.'
+        ? 'Each booking gets a new passenger number, so we cannot tell when a guest comes back.'
         : null,
       rooms: byRoom.map((r) => ({ ...r, revenue: round(r.revenue, 2) })),
       repeat_rooms: roomTot?.repeat_rooms || 0,
@@ -1045,7 +974,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT ${Object.entries(kinds).map(([k, w]) => `count(*) FILTER (WHERE ${w})::int "${k}"`).join(', ')},
               count(*)::int total,
               sum(price) FILTER (WHERE ${kinds.overrun}) overrun_value,
-              sum(cost)  FILTER (WHERE ${kinds.complimentary}) foc_cost,
+              sum(cost)  FILTER (WHERE ${kinds.complimentary} AND ${REAL_COST}) foc_cost,
+              sum(price) FILTER (WHERE ${kinds.complimentary}) foc_fare,
               sum(distance_km) FILTER (WHERE ${kinds.complimentary} AND has_distance) foc_km,
               sum(duration_s)  FILTER (WHERE ${kinds.complimentary}) foc_seconds,
               sum(deadhead_km) FILTER (WHERE ${kinds.deadhead_exceeds_fare}) wasted_km
@@ -1054,7 +984,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     const rows = only ? await q(
       `SELECT external_id, requested_at, ended_at, driver_name, driver_ext_id, plate,
               coalesce(partner_name, partner_id) property, partner_id, product, payment_type,
-              settlement_class, price, cost, distance_km, deadhead_km, hours, room_no,
+              settlement_class, price, CASE WHEN ${REAL_COST} THEN cost END AS cost, distance_km, deadhead_km, hours, room_no,
               trip_purpose, over_run, has_authorization, authorization_pending,
               authorization_status, guest_id
        FROM trip_ext WHERE ${F} AND platform = 'hotel' AND ${kinds[only]}
@@ -1080,6 +1010,10 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
         // given away is measured in the things that ARE recorded: distance and
         // the driver's time.
         foc_cost: round(counts[0]?.foc_cost, 2),
+        /* What the free rides would have been charged: the hotel system keeps
+           the figure on the booking (AED 430.00 over 7 rides in the 30 days
+           to 24 Dec 2026). It is a fare nobody paid, never a cost. */
+        foc_fare: round(counts[0]?.foc_fare, 2),
         foc_km: round(counts[0]?.foc_km, 1),
         foc_hours: counts[0]?.foc_seconds ? round(counts[0].foc_seconds / 3600, 1) : null,
         wasted_km: round(counts[0]?.wasted_km, 1),
@@ -1090,21 +1024,22 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
     });
   }));
 
+  /* Three things that sound alike, each named once: a free ride (given free
+     on purpose), an unpriced booking (no fare at all) and a zero-fare booking
+     (a fare of AED 0.00 that nobody marked as free). */
   const LEAK_LABEL = {
-    complimentary: 'Given away', overrun: 'Ran past the booked hours',
-    unpriced: 'No fare recorded', zero_priced: 'Priced at zero',
-    unauthorized: 'Charged with no approved authorisation',
-    deadhead_exceeds_fare: 'Drove further to reach the job than the job itself',
-    missing: 'Flagged as a missing trip by the booking system',
+    complimentary: 'Rides free of charge', overrun: 'Ran past the booked hours',
+    unpriced: 'Unpriced bookings (no fare at all)', zero_priced: 'Zero-fare bookings (AED 0.00, not marked free)',
+    unauthorized: 'Charged without an approval',
+    deadhead_exceeds_fare: 'Longer drive to the pickup than the ride itself',
+    missing: 'Marked as a missing trip by the hotel system',
   };
   const LEAK_WHY = {
-    complimentary: 'A driver-hour and the fuel were spent; nothing was billed. This channel reports no '
-      + 'delivery cost, so what was given away is measured in distance and driver time.',
+    complimentary: 'Given free on purpose. Nothing was charged; the fare shown is what the ride would have cost.',
     overrun: 'An hourly charter that ran over its booked hours. Whether the extra time was billed '
       + 'is not in this record — it is worth checking against the invoice.',
-    unpriced: 'The booking closed without a fare. Either it was never billed or the price never '
-      + 'reached us; both are worth a query.',
-    zero_priced: 'A completed booking with a fare of exactly zero that is not marked complimentary.',
+    unpriced: 'The booking has no fare. Either it was never billed or the price never reached FleetMirror.',
+    zero_priced: 'The fare is AED 0.00 and the ride is not marked as free. Ask the hotel desk why.',
     /* This said "with no authorisation object attached", which is what the
        column used to measure and is false of every booking in the category
        today: the provider attaches the object when the booking is RAISED, and
@@ -1356,6 +1291,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       `SELECT count(DISTINCT plate)::int vehicles FROM trip_ext
         WHERE ${F} AND platform = 'uber' AND plate IS NOT NULL`, p);
     res.json({
+      /* The days these are, for the page's first line (windowNote). */
+      window: { from: p[0], to: p[1] },
       fleet_premium_pct: fleetPct,
       /* The floor the two comparison columns rest on, RETURNED rather than
          written into a tooltip on the page. It is a sample-size guard, not a
@@ -1370,7 +1307,9 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       truncated: (vt?.vehicles ?? 0) > rows.length,
       vehicles: rows.map((r) => {
         const k = [r.make, r.model].filter(Boolean).join(' ') || '(unknown)';
-        const m = byModel.get(k);
+        /* Plates the register names no model for are not one model: they were
+           compared with one another, and a van stood "38 points below" a sedan. */
+        const m = k === '(unknown)' ? null : byModel.get(k);
         const pctv = share(r.premium, r.trips);
         return {
           ...r, premium_pct: pctv,
@@ -1521,7 +1460,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          api/coverage_gaps.js. Its rule is the one this had: gaps are counted
          only INSIDE a source's own observed span, because a feed that started
          in March has no hole in January. */
-      return { source: s.source, total_rows: s.total, ...spanGaps(s.days), days: s.days };
+      return { source: s.source, total_rows: s.total, ...spanGaps(s.days, lastWholeDay(dubaiDay(Date.now()), to)), days: s.days };
     }).sort((a, b) => b.total_rows - a.total_rows);
 
     /* ── the question this page could not answer ──────────────────────────
@@ -1586,8 +1525,8 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        trying to re-fetch it, and nothing in this product said so until the
        per-window records existed to say it.
 
-       Only chunks that SUCCEEDED and returned nothing count as an answer. A
-       window that errored is still an open question.
+       Only a request that came back clean counts as an answer. One that
+       failed is still an open question until a later one succeeds.
 
        collection_run.detail IS the list of windows, not a wrapper around one.
        logRun stores chunks.map(...) — a bare array, as schema_v12 documents and
@@ -1603,26 +1542,34 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        jsonb_typeof rather than a bare expansion, because JSONB guarantees no
        shape: a row holding anything but an array contributes no windows,
        instead of failing the statement and taking the page down with it. */
+    /* A run that lists no windows (Yango's) answers for its own dates when it
+       finished clean; the alert windows are left out, because a refused alert
+       request says nothing about a day of trips (coverage_gaps.js dayAnswer
+       has both measurements). */
     const attempts = await q(
-      `SELECT source,
+      `SELECT source, fleet_id AS fleet,
               (c ->> 'from') AS from_day, (c ->> 'to') AS to_day,
-              (c ->> 'rows')::int AS rows,
               (c ->> 'error') IS NOT NULL AS failed,
               max(finished_at) AS last_tried
        FROM collection_run r,
             jsonb_array_elements(
               CASE WHEN jsonb_typeof(r.detail) = 'array' THEN r.detail ELSE '[]'::jsonb END) c
-       WHERE c ? 'from' AND c ? 'to'
-       GROUP BY 1, 2, 3, 4, 5`);
-
-    const answeredEmpty = new Map();   // source -> [{from,to,last_tried}]
-    const failedWindows = new Map();
+       WHERE c ? 'from' AND c ? 'to' AND coalesce(c ->> 'kind', '') <> 'alerts'
+       GROUP BY 1, 2, 3, 4, 5
+       UNION ALL
+       SELECT source, fleet_id, to_char(window_start, 'YYYY-MM-DD'), to_char(window_end, 'YYYY-MM-DD'),
+              false, max(finished_at)
+         FROM collection_run
+        WHERE status = 'ok' AND window_start IS NOT NULL AND window_end IS NOT NULL
+          AND (detail IS NULL OR jsonb_typeof(detail) <> 'array' OR jsonb_array_length(detail) = 0)
+        GROUP BY 1, 2, 3, 4`);
+    const askedFor = new Map();   // source -> [{ fleet, from, to, failed, at }]
     for (const a of attempts) {
       if (!a.from_day || !a.to_day) continue;
-      const target = a.failed ? failedWindows : (a.rows === 0 ? answeredEmpty : null);
-      if (!target) continue;
-      if (!target.has(a.source)) target.set(a.source, []);
-      target.get(a.source).push({ from: a.from_day, to: a.to_day, last_tried: a.last_tried });
+      if (fleet && a.fleet && a.fleet !== fleet) continue;
+      if (!askedFor.has(a.source)) askedFor.set(a.source, []);
+      askedFor.get(a.source).push({ fleet: a.fleet, from: a.from_day, to: a.to_day, failed: a.failed,
+        at: a.last_tried ? new Date(a.last_tried).toISOString() : '' });
     }
     /* Coverage is by the UNION of windows, not by any single one.
        The first version of this asked whether ONE chunk spanned the whole gap.
@@ -1630,10 +1577,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
        window, so the live FMS gap — requested six times over, every window
        answered with zero rows and no error — was labelled "no record of
        asking", which is the opposite of what the records say. The check has to
-       be per day: is every day of this hole inside some window that came back?
-
-       A day inside a FAILED window outranks everything, because one failed
-       request is enough to make the whole answer unsafe. */
+       be per day: is every day of this hole inside some window that came back? */
     const dayList = (gFrom, gTo) => {
       const out2 = [];
       for (let t = Date.parse(gFrom); t <= Date.parse(gTo); t += 864e5) {
@@ -1641,20 +1585,18 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       }
       return out2;
     };
-    const inAny = (wins, d) => (wins || []).some((w) => w.from <= d && w.to >= d);
 
     for (const s of out) {
-      const ok = answeredEmpty.get(s.source);
-      const bad = failedWindows.get(s.source);
-      s.gaps = (s.gaps || []).map((g) => {
-        const days = dayList(g.from, g.to);
-        const failedDays = days.filter((d) => inAny(bad, d)).length;
-        const answeredDays = days.filter((d) => !inAny(bad, d) && inAny(ok, d)).length;
+      const mine = askedFor.get(s.source) || [];
+      const judge = (g) => {
+        const said = dayList(g.from, g.to).map((d) => dayAnswer(d, mine));
+        const n = (k) => said.filter((x) => x === k).length;
+        const failedDays = n('failed'), answeredDays = n('answered');
         return {
           ...g,
-          // Three states, and only one of them is a bug worth chasing.
+          // Three states, and only the last two are worth chasing.
           verdict: failedDays ? 'window_failed'
-            : answeredDays === days.length ? 'asked_and_empty'
+            : answeredDays === said.length ? 'asked_and_empty'
               : 'never_asked',
           // A partly-requested gap is still "never asked" as a verdict — you
           // cannot conclude anything from a hole with unrequested days in it —
@@ -1662,9 +1604,11 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
           // "start the backfill" and "it is nearly done".
           days_answered: answeredDays,
           days_failed: failedDays,
-          days_unrequested: days.length - answeredDays - failedDays,
+          days_unrequested: said.length - answeredDays - failedDays,
         };
-      });
+      };
+      s.gaps = (s.gaps || []).map(judge);
+      if (s.open_gap) s.open_gap = judge(s.open_gap);
       s.gaps_asked_and_empty = s.gaps.filter((g) => g.verdict === 'asked_and_empty')
         .reduce((a, g) => a + g.days, 0);
       s.gaps_never_asked = s.gaps.filter((g) => g.verdict === 'never_asked')
@@ -1924,6 +1868,19 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                 count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::int AS priced,
                 count(*) FILTER (WHERE is_complimentary)::int AS complimentary,
                 round(avg(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::numeric, 2) AS avg_fare,
+                /* WHAT A ROUTE EARNS (side stage, 2026-12-25). The page ranks
+                   routes and could only rank them by how often they were
+                   driven, so "which route earns the most" had no answer on
+                   the page that lists the routes. gross is the sum avg_fare is
+                   the mean of, over the same bookings; the rate is the
+                   definition /api/kpis prints (place_sql.js RATE_SQL) — fare
+                   over kilometres, both sums over the bookings that carry
+                   BOTH, because a fare with no distance under it inflates the
+                   rate and a distance with no fare deflates it. */
+                sum(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary) AS gross,
+                sum(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary AND has_distance) AS rate_fare,
+                sum(distance_km) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary AND has_distance) AS rate_km,
+                count(*) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary AND has_distance)::int AS rate_n,
                 /* How many rows carried a duration at all. avg_min is NULL on
                    every corridor in every window because duration_s is never
                    written by any collector, though sql/schema.sql:64 declares
@@ -1995,11 +1952,14 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
               min_reported_n, priced,
               complimentary, avg_fare, platforms, NULL::int AS morning, NULL::int AS evening,
               NULL::int AS corridors_3plus, NULL::int AS corridors_all, NULL::int AS origins_all,
-              NULL::int AS pickups_all, NULL::int AS pickups_named
+              NULL::int AS pickups_all, NULL::int AS pickups_named,
+              round(gross::numeric, 2) AS gross, round((rate_fare / nullif(rate_km, 0))::numeric, 2) AS revenue_per_km,
+              rate_n, NULL::int AS same_area, NULL::numeric AS same_area_km
          FROM corridor
        UNION ALL
        SELECT 'origin', seq, area, NULL, trips, avg_km, NULL, NULL, NULL, NULL,
               NULL, NULL, NULL, morning, evening,
+              NULL, NULL, NULL, NULL, NULL,
               NULL, NULL, NULL, NULL, NULL
          FROM origin
        UNION ALL
@@ -2020,7 +1980,16 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                  SIXTY, not of the window. These count every corridor in the
                  base CTE, which is the whole window. */
               sum(from_trips)::int,
-              sum(from_trips) FILTER (WHERE from_area <> '(unrecorded)')::int
+              sum(from_trips) FILTER (WHERE from_area <> '(unrecorded)')::int,
+              /* The line the length-against-fare chart is read against, and
+                 the bookings that start and end in one area — both over every
+                 route in the window. The page added the second up over the 119
+                 rows it was sent and gave it as a share of those rows, a third
+                 base beside two others. */
+              NULL, round((sum(rate_fare) / nullif(sum(rate_km), 0))::numeric, 2), sum(rate_n)::int,
+              coalesce(sum(from_trips) FILTER (WHERE from_area = to_area AND from_area <> '(unrecorded)'), 0)::int,
+              round((sum(from_km) FILTER (WHERE from_area = to_area AND from_area <> '(unrecorded)')
+                / nullif(sum(from_km_n) FILTER (WHERE from_area = to_area AND from_area <> '(unrecorded)'), 0))::numeric, 1)
          FROM base
        ORDER BY 1, 2`, p);
 
@@ -2033,12 +2002,16 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
          parseable area. One denominator for every share on the page. */
       pickups_all: totalRow?.pickups_all ?? 0,
       pickups_named: totalRow?.pickups_named ?? 0,
+      same_area: totalRow?.same_area ?? 0,
+      same_area_km: totalRow?.same_area_km ?? null,
+      revenue_per_km: totalRow?.revenue_per_km ?? null,
     };
     const corridors = rows.filter((r) => r.kind === 'corridor').map((r) => ({
       from_area: r.from_area, to_area: r.to_area, trips: r.trips, avg_km: r.avg_km,
       avg_min: r.avg_min, min_n: r.min_n, min_reported_n: r.min_reported_n,
       priced: r.priced, complimentary: r.complimentary,
-      avg_fare: r.avg_fare, platforms: r.platforms,
+      avg_fare: r.avg_fare, gross: r.gross, revenue_per_km: r.revenue_per_km, rate_n: r.rate_n,
+      platforms: r.platforms,
     }));
     const origins = rows.filter((r) => r.kind === 'origin').map((r) => ({
       area: r.from_area, trips: r.trips, morning: r.morning, evening: r.evening, avg_km: r.avg_km,
@@ -2182,7 +2155,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
                         ORDER BY platform, person_key, period_days DESC, period_start DESC)
          SELECT count(*)::int drivers FROM best WHERE offered IS NOT NULL`, fp),
     ]);
-    res.json({ rows: rows.map((r) => ({
+    res.json({ window: { from, to }, rows: rows.map((r) => ({
       ...r,
       accept_pct: r.offered > 0 ? round((r.accepted / r.offered) * 100, 1) : null,
       complete_pct: r.accepted > 0 ? round((r.completed / r.accepted) * 100, 1) : null,
@@ -2217,16 +2190,14 @@ export function analystRoutes(app, { q, wrap, range }) {
       `SELECT provider, surface, ok, http_status, record_count, top_keys, fields,
               unmapped, error, note, probed_at
        FROM provider_probe ORDER BY provider, surface`);
-    res.json({
-      surfaces: rows.map((r) => ({ ...r,
-        fields: typeof r.fields === 'string' ? JSON.parse(r.fields) : r.fields,
-        unmapped_n: r.unmapped?.length ?? null })),
-      last_probe: rows.reduce((a, r) => (!a || r.probed_at > a ? r.probed_at : a), null),
-      failing: rows.filter((r) => !r.ok).map((r) => ({ provider: r.provider, surface: r.surface, error: r.error })),
-      note: 'Each surface here is one the collectors already call, with the same credentials and the '
-        + 'same read-only verb. Values are shown only for fields narrow enough to be a dimension; '
-        + 'anything wider is an identifier, an address or free text and its contents are not recorded.',
-    });
+    /* What came back, said once: whether each endpoint responded, was refused
+       or was never reached, and where every field ends up. The stored `ok`,
+       `error` and `unmapped` were read as they stand, so a connection that
+       timed out read as an answer, a refusal in a 200 read as data, and 223
+       fields read as thrown away where 114 have no place of ours (2026-12-25). Worked
+       out from the stored fields on every read, so a row written by an older
+       check is corrected without asking the provider again. */
+    res.json(readProbe(rows));
   }));
 
   app.get('/api/analyst/findings', wrap(async (req, res) => {
@@ -2238,7 +2209,9 @@ export function analystRoutes(app, { q, wrap, range }) {
        not applied: a finding is a claim about a metric and a segment, and the
        segment may itself BE a platform — narrowing the list by one would hide
        every finding about the others rather than narrowing anything. */
-    const rows = await q(
+    /* `view=claims`: the page and the phone read one row a claim (below) and
+       never the 230 nightly rows behind them, so they do not ask for those. */
+    const rows = req.query.view === 'claims' ? [] : await q(
       /* Overlap, not containment.
          ─────────────────────────────────────────────────────────────────────
          A pass runs over "the last 30 days" measured from the collector's
@@ -2260,17 +2233,54 @@ export function analystRoutes(app, { q, wrap, range }) {
     // The unit belongs to the metric, not to a guess at the front end: a page
     // deriving "%" from a column name printed a distance difference as a bare
     // number and a fare difference as a percentage.
-    const { METRICS } = await import('../src/analyst.js');
+    const { METRICS, notComparable } = await import('../src/analyst.js');
     for (const r of rows) {
       r.unit = METRICS[r.metric]?.unit ?? '';
       r.metric_label = METRICS[r.metric]?.label ?? r.metric;
+    }
+    /* ── One finding, however many nights confirmed it (2026-12-25) ────────
+       Production: "228 judgements survived the check". The model makes the
+       same claims again every night; 336 stored checks are 28 claims. So a
+       claim is its dimension, segment, metric and direction, it is counted
+       once, under its LATEST check, and it carries how many nights confirmed
+       it and between which values. A claim confirmed in November and too
+       small tonight is too small, and `last_confirmed` says since when.
+       `not_comparable` (src/analyst.js) is counted apart: a tracker journey
+       or an Uber adjustment set against bookings decides nothing. */
+    const claims = await q(
+      `WITH w AS (
+         SELECT * FROM analyst_finding
+          WHERE window_start <= $2::date AND window_end >= $1::date
+            AND ($3::text IS NULL OR fleet_id = $3)
+       ), g AS (
+         SELECT (array_agg(id ORDER BY created_at DESC, id DESC))[1] AS id,
+                count(DISTINCT (created_at AT TIME ZONE 'Asia/Dubai')::date)::int AS nights_checked,
+                count(DISTINCT (created_at AT TIME ZONE 'Asia/Dubai')::date) FILTER (WHERE verdict = 'confirmed')::int AS nights_confirmed,
+                min(created_at) FILTER (WHERE verdict = 'confirmed') AS first_confirmed,
+                max(created_at) FILTER (WHERE verdict = 'confirmed') AS last_confirmed,
+                min(measured_value) FILTER (WHERE verdict = 'confirmed') AS measured_min,
+                max(measured_value) FILTER (WHERE verdict = 'confirmed') AS measured_max
+           FROM w GROUP BY dimension, segment, metric, direction
+       )
+       SELECT w.*, g.nights_checked, g.nights_confirmed, g.first_confirmed, g.last_confirmed, g.measured_min, g.measured_max
+         FROM g JOIN w ON w.id = g.id
+        ORDER BY w.created_at DESC, abs(coalesce(w.effect_pct, 0)) DESC, w.id
+        LIMIT 300`, [from, to, req.query.fleet || null]);
+    const distinct = { confirmed: 0, refuted: 0, immaterial: 0, unsupported: 0, not_comparable: 0 };
+    for (const c of claims) {
+      c.unit = METRICS[c.metric]?.unit ?? '';
+      c.metric_label = METRICS[c.metric]?.label ?? c.metric;
+      c.not_comparable = notComparable(c);
+      if (c.not_comparable) distinct.not_comparable += 1;
+      else if (c.verdict in distinct) distinct[c.verdict] += 1;
     }
     const [counts] = await q(
       `SELECT count(*) FILTER (WHERE verdict = 'confirmed')::int confirmed,
               count(*) FILTER (WHERE verdict = 'refuted')::int refuted,
               count(*) FILTER (WHERE verdict = 'immaterial')::int immaterial,
               count(*) FILTER (WHERE verdict = 'unsupported')::int unsupported,
-              count(DISTINCT run_id)::int runs, max(created_at) last_run, max(model) model
+              count(DISTINCT run_id)::int runs, max(created_at) last_run, max(model) model,
+              count(DISTINCT (created_at AT TIME ZONE 'Asia/Dubai')::date)::int nights
        FROM analyst_finding
        /* The same overlap the list above uses. These two predicates were
           written apart and drifted apart: the list matched by overlap and the
@@ -2295,7 +2305,7 @@ export function analystRoutes(app, { q, wrap, range }) {
               duration_ms, finished_at
          FROM analyst_run ORDER BY finished_at DESC LIMIT 1`).catch(() => []);
     res.json({
-      ...counts, findings: rows,
+      ...counts, findings: rows, claims, distinct,
       fleet: req.query.fleet || null,
       /* Whether the model that writes these is configured at all. An empty
          list means "no finding" only when the generator can run; with
@@ -2305,7 +2315,7 @@ export function analystRoutes(app, { q, wrap, range }) {
       last_pass: lastRun || null,
       /* The sentence the page prints above an empty list, composed here so
          every surface that shows it says the same thing. */
-      empty_reason: rows.length ? null
+      empty_reason: rows.length || claims.some((c) => verdicts.includes(c.verdict)) ? null
         : !lastRun ? 'the analyst has not run yet — no pass has been recorded'
           : lastRun.outcome === 'failed'
             ? `the last pass could not reach the model: ${lastRun.error || 'the call failed'}`

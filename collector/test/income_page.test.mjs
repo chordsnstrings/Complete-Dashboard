@@ -57,8 +57,8 @@ console.log('\nthe page under Arkiv');
     /19,341\.58/.test(cost) && /including VAT/.test(cost) && /AED 921\.03 VAT, paid to the government/.test(cost), cost.slice(0, 500));
   check('driver pay and Salik paid are absent with their reasons', /no salary has ever been recorded/.test(cost) && /not recorded in FleetMirror/.test(cost));
   check('Gross Profit is absent with the true reason — never Net Revenue passed off as it',
-    /Gross Profit/.test(cost) && /driver pay, the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
-  check('the measured subtotal is named for what it is: Net Revenue after charging cost', /Net Revenue after charging cost/.test(cost));
+    /Gross Profit/.test(cost) && /driver pay and the Salik the fleet pays are not measured/.test(cost), cost.slice(-400));
+  check('the measured subtotal is named for what it is: Net Revenue after charging cost', /Net Revenue and recovered trips, after charging cost/.test(cost));
   /* REVERSION: put "Earned" back on the hero and this fails. */
   const retired = RETIRED.filter((l) => new RegExp(`\\b${l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(txt));
   check('no retired money label on the page', retired.length === 0, JSON.stringify(retired));
@@ -84,7 +84,39 @@ console.log('\nthe classic skin, and a phone');
   await pp.waitForSelector('[data-panel="income-statement"]', { timeout: 20000 });
   const over = await pp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check('390 px: the page does not scroll sideways (the tables scroll in their box)', over <= 1, String(over));
+  /* REVERSION (2026-12-25): the three-column table put back in income.js fails
+     this at 96 px: a reason of 30 words ran down a column two words wide. */
+  const thin = await pp.$$eval('[data-panel="income-cost"] tr td:last-child', (t) => Math.min(...t.filter((x) => x.innerText.trim().length > 40).map((x) => x.getBoundingClientRect().width)));
+  check('390 px: the reason under a cost has the width of the page, not of a column', thin > 250, String(thin));
   await ph.close();
+}
+
+/* WITH AN INVESTOR DRIVER (docs/MASTER-PLAN.md stage 2). The total of every
+   driver stays beside the company's, the fee is a line of its own, and the
+   subtotal that holds the fee is named for it: it used to say "Net Revenue
+   after charging cost" over a sum with the fee in it.
+   PROVED BY REVERTING, 2026-12-25: with the subtotal always named
+   T.AFTER_CHARGING the last check fails. */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  let real = null;
+  await page.route('**/api/finance/income-statement*', async (r) => {
+    const res = await r.fetch(); const d = await res.json();
+    if (r.request().url().includes(W.split('&')[0])) real = d.net_revenue;
+    const net = d.net_revenue - 9000;
+    return r.fulfill({ response: res, json: { ...d, net_revenue: net, after_charging: d.after_charging && { ...d.after_charging, value: d.after_charging.value - 6000 },
+      investors: { people: 1, net_revenue_all_drivers: d.net_revenue, net_revenue: 9000, by_platform: [{ platform: 'uber', net_revenue: 9000 }], fees: { value: 3000, note: 'one driver, 30 days' } } } });
+  });
+  await page.goto(`${base}/?ui=desktop#income?${W}`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-panel="income-cost"] table', { timeout: 20000 });
+  const rows = (k) => page.$$eval(`[data-panel="${k}"] tbody tr`, (r) => r.map((x) => [...x.cells].map((c) => c.innerText.trim())));
+  const s1 = Object.fromEntries((await rows('income-statement')).map((r) => [r[0], r.at(-1)]));
+  check('an investor: the total of every driver, what investors keep, the company\u2019s Net Revenue and the fee are four lines',
+    s1['Net Revenue, all drivers'] === `AED ${aed(real)}` && s1['Less Investor drivers\u2019 revenue'] === '\u2212AED 9,000.00' && s1['Net Revenue'] === `AED ${aed(real - 9000)}` && s1['Plus Investor fees'] === 'AED 3,000.00', JSON.stringify(s1));
+  const s2 = (await rows('income-cost')).map((r) => r[0]);
+  check('\u2026and the subtotal that holds the fee says so', s2.includes('Net Revenue, investor fees and recovered trips, after charging cost') && !s2.includes('Net Revenue after charging cost'), JSON.stringify(s2));
+  await ctx.close();
 }
 
 await browser.close();

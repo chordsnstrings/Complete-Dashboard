@@ -133,65 +133,48 @@ for (let i = 0; i < 30; i++) {
 /* Located by the panel's HANDLE. Matching /What each channel/ against the <h3>
    made eight assertions about commission columns fail the moment that heading
    was reworded for the people who read it — see panel()'s `key` in ui.js. */
+/* Since 2026-12-25 the table is about Net Revenue, on one basis for every
+   platform, so a platform whose trips carry no fare has no figure in it and
+   says why; its weekly statement has a panel of its own with the gross, the
+   commission and the rate this suite is about. PROVED BY REVERTING: the
+   `f.statement_gross` half of `why` in platformRows() taken out fails the
+   first check; the rate taken from (gross - net) / gross fails the third. */
 const t = await page.evaluate(() => {
+  const x = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
   const el = document.querySelector('[data-panel="revenue-channels"]');
   if (!el) return null;
   const w = el.querySelector('.tscroll');
   return {
-    cols: [...el.querySelectorAll('thead th')].map((x) => x.innerText.trim()),
-    rows: [...el.querySelectorAll('tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' ')),
-    chan: el.querySelectorAll('tbody tr:not(.rev-why)').length,
-    why: [...el.querySelectorAll('tbody tr.rev-why')].map((r) => r.querySelector('td')?.getAttribute('colspan')),
+    cols: [...el.querySelectorAll('thead th')].map((h) => x(h).replace(/[↑↓▾▴]/g, '').trim()),
+    rows: [...el.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('td')].map(x)),
+    foot: [...el.querySelectorAll('tfoot td, tfoot th')].map(x),
+    notes: [...el.querySelectorAll('.where-basis li')].map(x),
+    weekly: [...document.querySelectorAll('[data-panel="rev-uber-weekly"] tr')].map((r) => [...r.children].map(x)),
     cut: w ? w.scrollWidth - w.clientWidth : null,
   };
 });
-check('the channel table rendered', !!t && t.rows.length >= 2, JSON.stringify(t?.rows?.length));
-const uRow = (t?.rows || []).find((r) => /Uber/i.test(r)) || '';
-check('the Uber gross cell is no longer "none reported"',
-  /4,000/.test(uRow) && !/none reported/.test(uRow), uRow.slice(0, 160));
-check('…and is marked as the statement’s figure, not a per-trip total',
-  /stmt/.test(uRow), uRow.slice(0, 160));
-check('the commission and its rate are on the row',
-  /channel took/i.test(uRow) && /1,000/.test(uRow) && /25\.0%/.test(uRow), uRow.slice(0, 240));
-const hRow = (t?.rows || []).find((r) => /Hotel/i.test(r)) || '';
-check('the priced channel still shows its own fares and claims no commission',
-  /1,200/.test(hRow) && !/channel took/i.test(hRow), hRow.slice(0, 160));
-/* THE LAYOUT, ASSERTED HONESTLY.
-   ─────────────────────────────────────────────────────────────────────────
-   This table is nine columns of dense text and it OVERFLOWS on production
-   data: measured at 1750px on the live figures it was cut by 322px before any
-   of this, with Per km, Basis and Why unreachable. A test demanding cut <= 2
-   would pass on this fixture's small numbers and say nothing about the page
-   an operator opens — which is exactly the kind of assertion that lets a
-   regression through.
-
-   So the property is the one that matters: whatever is cut, it is not the two
-   columns this change is about. On production after the line breaks the cut
-   is 46px with only Why beyond the edge, down from 322px. */
-const hidden = await page.evaluate(() => {
-  const w = document.querySelector('[data-panel="revenue-channels"] .tscroll');
-  if (!w) return null;
-  const edge = w.getBoundingClientRect().right;
-  return [...w.querySelectorAll('thead th')]
-    .filter((th) => th.getBoundingClientRect().right > edge + 4)
-    .map((th) => th.textContent.replace(/[↑↓▾▴]/g, '').trim());
-});
-check('the gross column is on screen, not past the right-hand edge',
-  hidden != null && !hidden.some((c) => /Fares/i.test(c)), JSON.stringify(hidden));
-check('…and so is the column carrying the commission',
-  hidden != null && !hidden.some((c) => /On-trip/i.test(c)), JSON.stringify(hidden));
-/* And the first cut of this WAS a tenth column, which pushed four off the
-   screen. Nine is the count this table has room for.
-   The Classic screen was removed (2026-12-25), and with it the nine-column
-   header this asserted. Arkiv draws seven columns of figures and puts the
-   other two facts, Basis and Why, on a full-width second line under each
-   channel's row (api/public/revenue.js, "Under the contract Basis and Why
-   are the second, full-width line"). So the same claim, read off the page
-   that ships: seven columns, every channel carrying its second line across
-   all seven — nine facts, no tenth. */
-check('no tenth column was added to make room for either of them — seven columns, Basis and Why on each row\'s second line',
-  (t?.cols || []).length === 7 && t.chan >= 2 && t.why.length === t.chan && t.why.every((c) => c === '7'),
-  `${(t?.cols || []).join(' | ')} · ${t?.chan} rows, second lines ${JSON.stringify(t?.why)}`);
+check('the platform table rendered', !!t && t.rows.length === 2, JSON.stringify(t?.rows?.length));
+const uRow = (t?.rows || []).find((r) => /Uber/i.test(r[0])) || [];
+const col = (r, name) => r[t.cols.indexOf(name)];
+check('Uber with no fare on any trip: a dash in every money column, the reason in words, and where its money is',
+  col(uRow, 'Trips') === '24' && ['Gross Revenue', 'Platform Commission', 'Net Revenue'].every((c) => col(uRow, c) === '—')
+  && t.notes.some((x) => x === 'Uber: no trip in these dates carries a fare; its weekly driver statements, further down, do'), JSON.stringify([uRow, t.notes]));
+const wk = Object.fromEntries((t?.weekly || []).map((r) => [r[0], r]));
+check('…and its statement panel has the gross the statement files, named as the statement\u2019s',
+  wk['Gross Revenue on the statements']?.[1] === 'AED 4,000.00', JSON.stringify(t.weekly));
+check('…the commission and its rate, over that gross',
+  wk['Less Platform Commission, before VAT']?.[1] === '−AED 1,000.00' && /25\.0%/.test(wk['Less Platform Commission, before VAT'][2]), JSON.stringify(wk['Less Platform Commission, before VAT']));
+check('…and the net line the statement files, untouched by either', wk['Net on the statements']?.[1] === 'AED 2,800.00', JSON.stringify(wk['Net on the statements']));
+const hRow = (t?.rows || []).find((r) => /Hotel/i.test(r[0])) || [];
+check('the priced platform shows its own fares, and a commission of nothing: the fleet\u2019s own channel keeps no fee',
+  col(hRow, 'Gross Revenue') === '1,200.00' && col(hRow, 'Platform Commission') === '0.00' && col(hRow, 'Net Revenue') === '1,200.00', JSON.stringify(hRow));
+check('settled, cash, owed and the last column add up to Net Revenue on the row', (() => {
+  const v = (c) => Number(String(col(hRow, c)).replace(/,/g, '').replace('−', '-')) || 0;
+  return Math.abs(v('Settled') + v('Cash collected') + v('Still owed') + v('Other or not matched') - v('Net Revenue')) < 0.005;
+})(), JSON.stringify(hRow));
+/* THE LAYOUT. Nine columns of dense text were cut by 322px at 1750px on live
+   figures. The columns are figures only now, so nothing is cut. */
+check('eleven columns of figures and nothing cut at 1750', (t?.cols || []).length === 11 && t.cut <= 2, `${t?.cols?.length} cut ${t?.cut}`);
 
 await browser.close();
 server.close();
