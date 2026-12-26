@@ -82,10 +82,13 @@ const money = (n) => (n == null ? null : Math.round(Number(n) * 100) / 100);
    DUBAI_OFFSET_MS. Arithmetic rather than Intl because Dubai is UTC+4 all year
    and has observed no daylight saving since 1990. */
 const DUBAI_OFFSET_MS = 4 * 36e5;
-/* A day as the screens write it, "23 Aug": these titles are printed as stored. */
+/* A day as the screens write it, "23 Aug", and with its year where the day can
+   be long past: these sentences are printed as stored, and "(2026-08-23)" is a
+   computer's date (second screen check, 2026-12-26). */
+const dayYear = (v) => { const [y] = isoDay(v).split('-'); return `${dayWords(v)} ${y}`; };
 const dayWords = (v) => { const [, m, d] = isoDay(v).split('-'); return `${Number(d)} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}`; };
 const dubaiMinute = (v) => (v == null ? null
-  : `${dubaiIso(v)} ${new Date(new Date(v).getTime() + DUBAI_OFFSET_MS).toISOString().slice(11, 16)}`);
+  : `${dayYear(dubaiIso(v))}, ${new Date(new Date(v).getTime() + DUBAI_OFFSET_MS).toISOString().slice(11, 16)}`);
 
 /* A feed's name as a person writes it, for the two feeds that carry a tracker.
    ─────────────────────────────────────────────────────────────────────────
@@ -256,7 +259,7 @@ async function idleVehicles() {
   for (const r of rows) {
     const fixAgeH = r.last_seen ? (Date.now() - new Date(r.last_seen)) / 36e5 : null;
     const lastTrip = r.last_trip
-      ? `Its last recorded trip was ${dubaiIso(r.last_trip)}, ${n_(daysAgoFrom(r.last_trip), 'day')} ago`
+      ? `Its last recorded trip was ${dayYear(dubaiIso(r.last_trip))}, ${n_(daysAgoFrom(r.last_trip), 'day')} ago`
         + ` (${r.lifetime} recorded in total).`
       : `No trip has ever been recorded for this plate in the collected data.`;
     /* What the tracker can say, and only that. "Present and powered" is a
@@ -383,8 +386,8 @@ async function dormantVehicles() {
       /* "usually means the vehicle left the fleet" is a hedge worth making at
          forty days and worth dropping at eight hundred. */
       detail: gone
-        ? `${r.last_position ? `Last position ${dubaiIso(r.last_position)}.` : 'No fix from it ever carried a position.'} Nothing is off the road for ${n_(days, 'day')} and coming back: this car has left the fleet or its tracker was removed, and it is still carried in the vehicle list, where it inflates every per-vehicle average.`
-        : `${r.last_position ? `Last position ${dubaiIso(r.last_position)}.` : 'No fix from it ever carried a position.'} A gap this long usually means the vehicle left the fleet, or the tracker was removed — but it is short enough to be a repair or a lay-up, so it is worth asking before retiring it.`,
+        ? `${r.last_position ? `Last position ${dayYear(dubaiIso(r.last_position))}.` : 'No fix from it ever carried a position.'} Nothing is off the road for ${n_(days, 'day')} and coming back: this car has left the fleet or its tracker was removed, and it is still carried in the vehicle list, where it inflates every per-vehicle average.`
+        : `${r.last_position ? `Last position ${dayYear(dubaiIso(r.last_position))}.` : 'No fix from it ever carried a position.'} A gap this long usually means the vehicle left the fleet, or the tracker was removed — but it is short enough to be a repair or a lay-up, so it is worth asking before retiring it.`,
       action: gone
         ? `Retire it from the asset register, or refit the tracker if the car is still ours — either way it should stop counting as a vehicle in service.`
         : `Reconcile against the asset register: retire it, or refit the tracker if the car is still ours.`,
@@ -499,7 +502,7 @@ async function licenceRisk() {
       entity_type: 'fleet', entity_id: 'all',
       title: `Licence expiry dates look like a default, not real records`,
       detail: `${n} of ${n_(total, 'driver')} on ${defaults.map((r) => r.platform).join(' and ')} carry the identical expiry `
-        + `${defaults.map((r) => r.day).join(' or ')}. That pattern is a system default rather than `
+        + `${defaults.map((r) => dayYear(r.day)).join(' or ')}. That pattern is a system default rather than `
         + `${n_(n, 'genuine expiry', 'genuine expiries')}, so we are not raising `
         + 'individual compliance alerts against it.',
       action: `Get real licence dates into the source system. Until then nothing checks these drivers' licences, which is the actual problem here.`,
@@ -533,12 +536,12 @@ async function licenceRisk() {
     if (isDefault.has(`${r.platform}|${isoDay(r.licence_expires)}`)) continue;
     const exp = new Date(r.licence_expires);
     const gone = exp < new Date();
-    const drove = r.last_trip ? `Last drove ${r.last_trip}.` : 'No trip has ever been recorded for this driver.';
+    const drove = r.last_trip ? `Last drove ${dayYear(r.last_trip)}.` : 'No trip has ever been recorded for this driver.';
     await put({
       code: gone ? 'licence_expired' : 'licence_expiring',
       severity: gone && r.working ? 'critical' : 'warning', category: 'compliance',
       entity_type: 'driver', entity_id: r.driver_ext_id, fleet_id: r.fleet_id,
-      title: `${r.full_name || r.driver_ext_id}'s licence ${gone ? 'has expired' : 'expires soon'} (${isoDay(r.licence_expires)})`,
+      title: `${r.full_name || r.driver_ext_id}'s licence ${gone ? 'has expired' : 'expires soon'} (${dayYear(r.licence_expires)})`,
       /* NOT the licence number.
          ─────────────────────────────────────────────────────────────────
          This wrote the driver's licence number into an insight body, and
@@ -1079,7 +1082,7 @@ async function vehicleDocuments() {
         ? `${r.plate}: ${r.doc_type} expired ${n_(Math.abs(days), 'day')} ago`
         : `${r.plate}: ${r.doc_type} ${days === 0 ? 'expires today' : `expires in ${n_(days, 'day')}`}`,
       detail: `${r.make || ''} ${r.model || ''}`.trim()
-        + ` — ${r.doc_type} valid until ${dubaiIso(r.expires_at)}.${who}`
+        + ` — ${r.doc_type} valid until ${dayYear(dubaiIso(r.expires_at))}.${who}`
         + (gone ? ' A vehicle working on expired documents is uninsured and un-hireable if stopped.'
                 : ' Renewal in the UAE is not same-day; leaving it to the last week risks losing the car from service.'),
       action: gone ? `Take it off dispatch until the renewed document is on file.`
@@ -1184,7 +1187,7 @@ async function platformFlags() {
           ? `${n_(idle.length, 'driver')} online so far today with nothing completed yet`
           : `${n_(idle.length, 'driver')} ${s_(idle.length, 'was', 'were')} online but completed no trips`,
         detail: `Uber flagged ${n_(idle.length, 'driver')} logged in for about ${hours.toFixed(1)} `
-          + `hours with no completed trip (${isoDay(r.period_start)}), and our own booking record `
+          + `hours with no completed trip (${dayYear(r.period_start)}), and our own booking record `
           + `agrees — ${s_(idle.length, 'this driver', 'these drivers')} finished nothing in that `
           + 'period on any channel.'
           + (idleRaw.length > idle.length
@@ -1225,7 +1228,7 @@ async function platformFlags() {
       title: isAcc
         ? `${n_(flagged.length, 'driver')} below Uber's acceptance target`
         : `${n_(flagged.length, 'driver')} above Uber's cancellation target`,
-      detail: `Fleet sits at ${pct(r.org_value)} against a target of ${pct(r.target_value)} for ${isoDay(r.period_start)} → ${isoDay(r.period_end)}. Uber names ${n_(flagged.length, 'driver')} on the wrong side of it — these are the accounts that drag dispatch priority for everyone.`,
+      detail: `Fleet sits at ${pct(r.org_value)} against a target of ${pct(r.target_value)} for ${dayYear(r.period_start)} to ${dayYear(r.period_end)}. Uber names ${n_(flagged.length, 'driver')} on the wrong side of it — these are the accounts that drag dispatch priority for everyone.`,
       action: isAcc
         ? `Review why they decline: vehicle mismatch, positioning, or app left on while unavailable.`
         : `Cancellations after acceptance hurt rider trust and cost the approach drive. Coach the named drivers.`,

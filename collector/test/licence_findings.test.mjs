@@ -45,7 +45,7 @@ const of = (id) => got.find((r) => r.entity_id === id);
 console.log('\nlicence findings: a default date accuses nobody, and nothing is cut off');
 check('no finding is raised on the default date', !got.some((r) => /^H/.test(r.entity_id)), JSON.stringify(got.filter((r) => /^H/.test(r.entity_id)).length));
 check('…it is reported once, as unreliable dates, naming its channel and count',
-  /95 of 95 drivers on hotel carry the identical expiry 2026-01-01/.test(of('all')?.detail || ''), of('all')?.detail);
+  /95 of 95 drivers on hotel carry the identical expiry 1 Jan 2026\./.test(of('all')?.detail || ''), of('all')?.detail);
 check('every real expiry is raised, not the first hundred', got.filter((r) => r.code === 'licence_expired').length === 110,
   String(got.filter((r) => r.code === 'licence_expired').length));
 check('…and so is the licence that runs out next week', of('SOON')?.code === 'licence_expiring', JSON.stringify(of('SOON')));
@@ -54,7 +54,7 @@ check('a driver who drove this week on an expired licence is critical', of('Y0')
   && /Stand the driver down/.test(of('Y0').action), JSON.stringify(of('Y0')));
 check('…also when they drove on another account of the same person', of('Y1')?.severity === 'critical', JSON.stringify(of('Y1')));
 check('a driver who stopped long ago is a warning that says when they last drove', of('Y2')?.severity === 'warning'
-  && /^Last drove \d{4}-\d\d-\d\d\./.test(of('Y2').detail) && /Not driving now/.test(of('Y2').action), JSON.stringify(of('Y2')));
+  && /^Last drove \d{1,2} [A-Z][a-z]{2} \d{4}\./.test(of('Y2').detail) && /Not driving now/.test(of('Y2').action), JSON.stringify(of('Y2')));
 check('…and one with no trip on record says so', /^No trip has ever been recorded/.test(of('Y5')?.detail || ''), of('Y5')?.detail);
 /* The page ranks and labels each row by this, so it is a field and not only
    words inside a sentence. Without a driver_ext_id: that key makes the API look

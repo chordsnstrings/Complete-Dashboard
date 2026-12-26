@@ -108,6 +108,8 @@ const utcAt = (daysAgo, h, m) => {
   return d;
 };
 const utcDay = (d) => d.toISOString().slice(0, 10);
+/* A day in words, as the sentence prints it: 2 Sep 2026. */
+const words = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
 const dubaiClock = (d) => new Date(d.getTime() + 4 * 36e5).toISOString().slice(11, 16);
 
 /* Five fixes across the day, three of them inside the 20:00–24:00Z band where
@@ -146,8 +148,8 @@ console.log(`\nthe CLOCK arm — process clock ${process.env.TZ}, rules driven o
   for (const [plate, at] of FIXES) {
     const row = await detailOf('stale_tracker', plate);
     if (!row) { wrong.push(`${plate}: no finding`); continue; }
-    const want = `at ${dubaiIso(at)} ${dubaiClock(at)}.`;
-    const was = `at ${utcDay(at)} ${at.toISOString().slice(11, 16)}.`;
+    const want = `at ${words(dubaiIso(at))}, ${dubaiClock(at)}.`;
+    const was = `at ${words(utcDay(at))}, ${at.toISOString().slice(11, 16)}.`;
     if (!row.detail.includes(want)) wrong.push(`${plate}: want "${want}" got "${row.detail.slice(0, 60)}"`);
     if (row.detail.includes(was) && was !== want) wrong.push(`${plate}: still prints the UTC form "${was}"`);
     if (dubaiIso(at) !== utcDay(at)) crossings.push(plate);
@@ -162,17 +164,17 @@ console.log(`\nthe CLOCK arm — process clock ${process.env.TZ}, rules driven o
      the case a fix that simply added a day to everything would get wrong. */
   const edge = await detailOf('stale_tracker', 'L-1959');
   check('…and 19:59Z, one minute short of the band, keeps its date at 23:59',
-    edge.detail.includes(`at ${utcDay(FIXES[2][1])} 23:59.`), edge.detail.slice(0, 60));
+    edge.detail.includes(`at ${words(utcDay(FIXES[2][1]))}, 23:59.`), edge.detail.slice(0, 60));
   const noon = await detailOf('stale_tracker', 'L-0815');
   check('…while a midday fix keeps its date and only shifts four hours',
-    noon.detail.includes(`at ${utcDay(FIXES[1][1])} 12:15.`), noon.detail.slice(0, 60));
+    noon.detail.includes(`at ${words(utcDay(FIXES[1][1]))}, 12:15.`), noon.detail.slice(0, 60));
 }
 {
   const row = await detailOf('vehicle_dormant', 'L-DORMANT');
   check('a last position at 21:15 UTC is dated on the Dubai day it happened',
-    row.detail.startsWith(`Last position ${dubaiIso(dormantAt)}.`), row.detail.slice(0, 60));
+    row.detail.startsWith(`Last position ${words(dubaiIso(dormantAt))}.`), row.detail.slice(0, 60));
   check('…and not on the UTC day before it',
-    !row.detail.includes(`Last position ${utcDay(dormantAt)}`), row.detail.slice(0, 60));
+    !row.detail.includes(`Last position ${words(utcDay(dormantAt))}`), row.detail.slice(0, 60));
 }
 
 /* ── 3. and the shape that shipped cannot come back ──────────────────────
