@@ -9467,3 +9467,55 @@ made-up data; not deployed; nothing here has read a real driver's pay, a real ba
 | The rebuilt driver tabs against real drivers | to be done on production after the deploy |
 | Fleet median of an even number | the upper of the two middle ones everywhere (`position()` in `performance_sql.js`) |
 | Loan instalments' paid state; the sale difference on a statement line; a trip-to-bank record; a count of the office cash box | not kept anywhere yet |
+
+## AUTO-D – the driver's own page, and Stage 10 (2026-12-26)
+
+Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **Written and tested on
+made-up drivers; not deployed; no real text was sent and no real driver's pay was read.**
+
+**What is new**
+
+- **The driver's own page** (`/me`; `api/me_routes.js`, `api/driver_door.js`, `api/public/me/`): OFF by default. A driver signs in
+  with a six-digit code sent to the number the company holds. He sees his pay line by line, the month-end range, the next step,
+  trips, charging, tolls, advances and deductions, fines, payslips, papers, and can say "This is wrong". While the page is off,
+  every address of it says so and no text can be sent. A driver's session opens no staff address.
+- **Drivers' questions** (Drivers menu): what drivers asked, who answers and by when; the switch, the trial list, the languages.
+  An answer changes no figure. English is complete; Arabic and Urdu stay hidden until a named person has confirmed them.
+- **A closed month has one figure**: once the pay run is approved, My pay shows the payslip and not the estimate beside it.
+- **Seven phone forms filled in and saved** at 360 and 390 px, light and dark (`phone_beside_car.test.mjs`).
+- **Contracts, Leave, End of service, the salary bank file** (Stage 10, part one; v174, v179): joining day, basic wage, worker
+  number and account, each approved by a second person; leave days; what each driver would be owed; one monthly company cost;
+  a salary file made only from an approved pay run, and the bank's answers.
+
+**Figures that will move or appear**
+
+| Page | Figure | What changes |
+|---|---|---|
+| Income Statement | End of service | a new cost line, from the first month somebody records; before it, "recorded from <month>" |
+| Driver pay | pay so far with leave | only leave days up to today are counted; days still to come are in the month-end range |
+| Driver pay | pay with charging or tolls not in yet | the sentence says "at most": the figure can only fall |
+
+**Found by the reviews and fixed** (each with a check that fails without it)
+
+- A driver paid off who came back was owed his old years a second time, and a second payment was accepted.
+- 60 sick days without a joining date were paid as 45 days; the right count needs the date, so he waits for HR.
+- Check digits 00, 01 and 99 were accepted in an account number; "Processed, Rejected" was read as accepted.
+- A third bank file could pay a driver twice without asking.
+- With the driver page off, its empty shell still opened under seven other spellings of its address.
+- "No fine was decided against you" stood beside a fine being taken off his pay.
+- After a lost connection, Save was missing on the Fine and Recovered trip forms.
+
+**Not done, with the reason**
+
+| What | Why |
+|---|---|
+| A real code by SMS | no real text may be sent without the operator; one to a staff phone proves it before the page is switched on |
+| Arabic and Urdu read by a person | about 186 sentences each; hidden until somebody is named |
+| A photo on a "This is wrong" note | not asked for |
+| Five protections without a failing test | the row lock on an answer; each of the two shared-number guards alone; the day a list stops; the double press in `me.js` |
+| A hotel salary for a part month | paid whole; the operator has not said whether it is reduced |
+| Drivers who left before the first recorded month | not listed under Who left |
+| Salary lines in the driver ledger | readable by whoever may open the ledger, before pay by driver is opened; belongs to the security work, postponed |
+| A month whose end-of-service cost is negative | worked out by a test of the sum, not run end to end |
+| The bank's salary file | follows a guide of 2016; the bank must send its present format |
+

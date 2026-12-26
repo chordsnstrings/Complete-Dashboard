@@ -451,5 +451,5 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 | A | **Built, reviewed and joined** 25 December. Stage 2 and the side stage. PR 105, not deployed. What is left of their issues: FIX-STATUS AUTO-AB |
 | B | **Built, reviewed and joined** 25 December. Stages 3 and 4. PR 105, not deployed |
 | C | **Built, reviewed and joined** 25 and 26 December: stages 5, 7, the rest of 8, and 9, with Vehicle costs and Cost types. PR 105, not deployed. FIX-STATUS AUTO-C |
-| D | Building since 25 December: the staff phone is joined; the driver's own page and stage 10 are being built |
-| E | Running since 26 December (Dubai): the 873 issues checked against the rebuilt screens |
+| D | **Stage 6 and stage 10, part one, built, reviewed and joined** 26 December: the staff phone, the driver's own page (off by default), leave, contracts, end of service and the salary bank file. Monthly packs and the sale of cars are being reviewed. FIX-STATUS AUTO-D |
+| E | Running since 26 December (Dubai). The 873 issues were checked again on the rebuilt screens: 834 fixed, 21 no longer apply, 18 open; 170 new ones found (8 high, 58 medium, 104 low). All of the open ones are being fixed |

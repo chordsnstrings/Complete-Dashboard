@@ -1137,6 +1137,10 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **A guard mounted at a path does not guard `express.static`** (2026-12-26, AUTO-D). `app.use('/me', guard)` compares
+  the address as written; `express.static` decodes it first. With the driver page switched off, `/%6de/` and six other
+  spellings still served its files. A guard that must hold is mounted for every path and compares the DECODED one
+  (`api/driver_door.js`).
 * **From 20:00 to 24:00 UTC, Dubai is already on tomorrow** (2026-12-26, AUTO-C). Whatever takes "today" from the
   UTC clock is a day behind for those four hours: `now()::date` in SQL, `toISOString().slice(0, 10)` in a test or in
   the practice server. Days left on licences and papers, "expired", and the age of a hotel's debt were counted from
