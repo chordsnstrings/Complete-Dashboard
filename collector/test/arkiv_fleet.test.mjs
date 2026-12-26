@@ -73,8 +73,8 @@ if (want('vehicles')) {
     const said = [...(st.filter((x) => /^Net Revenue of the cars in service/.test(x)).sort((x, y) => x.length - y.length)[0] || '').matchAll(/AED ([\d,]+\.\d\d)/g)].map((m) => Number(m[1].replace(/,/g, '')));
     check('…the first line says its parts, and they add up to it to the fils', said.length === 4 && f2(said[1] - said[2] + said[3]) === said[0]
       && tot(net, 'vat_on_commission') !== 0, JSON.stringify([said, tot(net, 'vat_on_commission')]));
-    check('…a cost with no record is a dash with its reason, and Gross Profit is not shown while one is missing',
-      st.some((t) => /^Less driver pay ?—.{10,}/.test(t)) && st.some((t) => /^Gross Profit of the cars ?—.*not shown until every cost/.test(t)), JSON.stringify(st.slice(-6)));
+    check('…a cost with no record is a dash with its reason, and Car Profit points at the page that has it',
+      st.some((t) => /^Less driver pay ?—.{10,}/.test(t)) && st.some((t) => /^Car Profit of the cars ?—.*not worked out here. Profit per car takes off every cost/.test(t)), JSON.stringify(st.slice(-6)));
     const table = () => page.evaluate(() => { const t = document.querySelector('[data-panel="veh-list"] table');
       return { heads: [...t.querySelectorAll('thead th')].map((h) => h.textContent.replace(/[↑↓]/g, '').trim()),
         rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())),

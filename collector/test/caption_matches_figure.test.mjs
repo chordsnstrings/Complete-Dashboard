@@ -237,7 +237,10 @@ check('no tile and no line holds the payouts and the card machines added up, or 
 const incNow = await (await fetch(`http://127.0.0.1:${mockPort}/api/finance/income-statement?period=month`)).json();
 check('the first tile is Net Revenue, the Income Statement\'s own', finTiles[0]?.label === 'Net Revenue'
   && Number((finTiles[0].value || '').replace(/[^\d.]/g, '')) === incNow.net_revenue, JSON.stringify([finTiles[0], incNow.net_revenue]));
-check('card-machine settlements are a line of their own', /Card-machine settlements/.test(finText), finText.slice(0, 200));
+/* The Cash position is printed once, on Where the money is, since 2026-12-26. */
+await open('#where', () => /Card-machine settlements/.test(document.querySelector('#view')?.textContent || ''));
+const whereText = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('card-machine settlements are a line of their own', /Card-machine settlements \(Network International\)/.test(whereText), whereText.slice(0, 200));
 
 /* ── 4. an address that names nothing says so ────────────────────────────── */
 console.log('\nan unrecognised address renders a not-found page, not Unit economics');

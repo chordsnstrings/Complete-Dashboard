@@ -69,7 +69,7 @@ export async function renderRevenue(root) {
   bookingsTable(host, d, live, rows, S);
   const uber = rows.find((r) => r.platform === 'uber');
   if (uber) uberPanels(host, d, inc, where, uber, live.find((r) => r.platform === 'uber'));
-  notCollected(host, d, live);
+  notCollected(host, d, live, rows);
   silentPlatforms(host, d);
   breakdown(host, d);
   doors(host, d);
@@ -125,6 +125,7 @@ export function sums(rows, inc, where) {
       : inc.net_revenue_absent_reason || 'not measured for these dates',
     trips: add('trips'), bookings: add('bookings'), km: add('km'),
     settled: add('settled'), cash: add('cash'), owed: add('owed'), other: add('other'), placed_why: placed,
+    settled_by: rows.filter((r) => r.settled != null).map((r) => r.platform),
     unsettled: rows.filter((r) => r.settled == null && r.settled_why), unowed: rows.filter((r) => r.owed == null && r.owed_why) };
 }
 
@@ -153,8 +154,8 @@ function band(host, d, inc, S, live) {
       : { label: T.TIPS_ADJUSTMENTS, value: aed(S.adjustments), who: false, key: 'rev-adjustments',
         sub: `${T.TIPS} ${aed(S.tips)} · ${T.TOLLS} ${aed(S.tolls)} · ${T.REFUNDS} ${aed(S.refunds)}` },
     place(T.SETTLEMENTS_FOR_TRIPS, 'rev-settled', S.settled, S.unsettled.length
-      ? `for the trips of these dates; no payment record from ${andList(S.unsettled.map((r) => sourceLabel(r.platform)))}` : 'for the trips of these dates'),
-    place(T.CASH_FARES, 'rev-cash', S.cash, 'fares riders paid in cash; Cash with drivers lists who holds it'),
+      ? `${S.settled_by.length ? `${andList(S.settled_by.map(sourceLabel))}, without the card machines` : 'for the trips of these dates'}; no payment record from ${andList(S.unsettled.map((r) => sourceLabel(r.platform)))}` : 'the platforms only, without the card machines'),
+    place(T.CASH_FARES, 'rev-cash', S.cash, 'fares riders paid in cash; Cash held by drivers lists who has it'),
     place(T.STILL_OWED, 'rev-owed', S.owed, S.unowed.length ? `not known for ${andList(S.unowed.map((r) => sourceLabel(r.platform)))}`
       : 'by the platforms and the hotels, for these dates'),
     /* Bookings with NO money are one thing and bookings whose statement
@@ -210,7 +211,7 @@ function byPlatform(host, inc, rows, S) {
       render: (r) => (r.adjustments == null ? absent(r.adjustments_why || r.why || 'not stated by the platform') : `${r.at_least ? '<span class="dim">at least</span> ' : ''}${amt(r.adjustments)}`) },
     { label: net, key: 'net', num: true, render: (r) => (r.net == null ? absent(r.why || S.net_why) : `<b>${amt(r.net)}</b>`) },
     { label: 'Settled', key: 'settled', num: true, render: cell('settled', (r) => r.settled_why) },
-    { label: 'Cash collected', key: 'cash', num: true, render: cell('cash', () => null) },
+    { label: T.CASH_FARES, key: 'cash', num: true, render: cell('cash', () => null) },
     { label: T.STILL_OWED, key: 'owed', num: true, render: cell('owed', (r) => r.owed_why) },
     { label: 'Other or not matched', key: 'other', num: true, render: cell('other', (r) => r.why) },
   ];
@@ -355,7 +356,7 @@ function weeklyStatement(body, d, u, f) {
     f.payouts != null ? { label: 'Uber’s driver reports say it paid', value: aed(f.payouts),
       note: `${f.payout_drivers != null ? `${countOf(f.payout_drivers, 'driver')}, ` : ''}${fmt(f.payout_days || 0)} of ${countOf(d.window_days, 'day')}` } : null,
     gap != null ? { kind: 'total', label: 'Difference', value: aed(gap),
-      note: Math.abs(gap) < 1 ? 'the two agree' : `${expected ? `${pct(Math.abs(gap / expected) * 100, 1)} of what the statements lead to. ` : ''}${gapWhy(f, filedDays, d, n)} Reconciliation lists it by month.` } : null,
+      note: Math.abs(gap) < 1 ? 'the two agree' : `${expected ? `${pct(Math.abs(gap / expected) * 100, 1)} of what the statements lead to. ` : ''}${gapWhy(f, filedDays, d, n)} Payout check lists it by month.` } : null,
   ]));
   if (open) {
     body.append(el('p', 'cap', esc(`${rw.length ? `${dateStr(rw[0].from)} to ${dateStr(rw[0].to)} is` : 'The running week is'} not filed yet and is not in these lines. `
@@ -388,13 +389,19 @@ function weeksNote(f, w = []) {
 
 /* ── what is missing, and what would fix it ────────────────────────────── */
 const MISSING = {
+  by_day: 'No booking carries a fare. Its money comes from the platform’s own statement, so it cannot be split by trip.',
   none: 'No fare is on any booking and no statement is filed, so none of its money is known.',
   partial_fares: 'Some bookings carry a fare and the rest carry nothing, so its figures cover only part of its work.',
 };
-function notCollected(host, d, live) {
+/* A platform whose Net Revenue stands in the table above HAS its money: Uber's
+   comes by the day, on its statement. The panel read the bookings alone and said
+   "none of its money is known" under AED 767,050.00 of it. */
+function notCollected(host, d, live, rows) {
+  const net = new Map(rows.map((r) => [r.platform, r.net]));
   const missing = live.filter((r) => MISSING[r.basis]);
+  const said = (r) => (r.basis === 'none' && net.get(r.platform) != null ? MISSING.by_day : MISSING[r.basis]);
   if (!missing.length) return;
-  const p = panel('Platforms whose money is not collected', 'What is missing is a sign-in or a report, not an accounting entry.', 'rev-missing');
+  const p = panel('Platforms with bookings that carry no fare', 'What is missing on the bookings, and where the money comes from if it does.', 'rev-missing');
   const all = d.totals.bookings || 1;
   p.body.append(tableFrom(missing, [
     { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
@@ -402,7 +409,7 @@ function notCollected(host, d, live) {
     { label: 'Share of all bookings', key: '_s', num: true, render: (r) => pct((r.bookings / all) * 100, 1) },
     { label: 'Drivers', key: 'drivers', num: true, render: (r) => fmt(r.drivers) },
     { label: 'Cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
-    { label: 'What is missing', key: 'basis', render: (r) => `<span class="wrap">${esc(MISSING[r.basis])}</span>` },
+    { label: 'What is missing', key: 'basis', render: (r) => `<span class="wrap">${esc(said(r))}</span>` },
   ], { cards: true }));
   const l = el('p', 'cap');
   l.innerHTML = `<a class="lnk" href="${href('sources')}">Collection health</a> shows which collector is failing and why.`;
@@ -513,8 +520,8 @@ function doors(host, d) {
   const p = el('p', 'cap');
   p.innerHTML = `<a class="lnk" href="${href('income')}">${esc(T.INCOME_STATEMENT)}</a> takes this ${esc(T.NET_REVENUE)} down to ${esc(T.GROSS_PROFIT)} · `
     + `<a class="lnk" href="${href('where')}">Where the money is</a> places it · `
-    + `<a class="lnk" href="${href('reconcile')}">Reconciliation</a> sets the statements beside the payments, month by month · `
-    + `<a class="lnk" href="${href('provenance')}">Money sources</a> lists every request behind these figures.`;
+    + `<a class="lnk" href="${href('reconcile')}">Payout check</a> sets the statements beside the payments, month by month · `
+    + `<a class="lnk" href="${href('provenance')}">Audit trail</a> lists every request behind these figures.`;
   host.append(p);
   /* With the year: at 365 days this read "Aug 25 – Aug 25". */
   host.append(el('p', 'cap', esc(`${dateStr(`${String(d.window[0]).slice(0, 10)}T12:00:00`)} – ${dateStr(`${String(d.window[1]).slice(0, 10)}T12:00:00`)}, both days included: ${countOf(d.window_days, 'day')}.`)));

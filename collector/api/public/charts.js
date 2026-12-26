@@ -632,6 +632,8 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
   // under Arkiv). "nothing was collected" is right for a trip series and wrong
   // for a seat sensor, where the honest statement is narrower.
   gapLabel = 'nothing was collected',
+  /* A short mark on the axis instead of the full height: beside money a full outline stood taller than every real day. */
+  gapShort = false,
   /* A day that has not finished yet.
      ─────────────────────────────────────────────────────────────────────
      TODAY is six hours old when somebody opens this at breakfast, and it was
@@ -753,6 +755,7 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
   data.forEach((d, i) => {
     const bx = pl + step * i;
     if (d[gapKey]) {
+      const gy = gapShort ? ih - 8 : 0;
       /* NOT MEASURED. The old skin: a hatched band across the step, the full
          height of the plot. SPEC §5 (Arkiv): an OUTLINE — 1px grey-2, no fill,
          the same 4px data end as a real bar, the full height, because the
@@ -763,10 +766,10 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
       const band = form.absent === 'hatch'
         ? mk('rect', { x: bx, y: pt, width: Math.max(step, 1), height: ih, fill: `url(#${hid})` })
         : ended
-          ? mk('path', { d: endedBar(bx + (step - bw) / 2 + 0.5, pt + 0.5, bw - 1, ih - 0.5, form.end),
+          ? mk('path', { d: endedBar(bx + (step - bw) / 2 + 0.5, pt + gy + 0.5, bw - 1, ih - gy - 0.5, form.end),
             fill: 'none', stroke: 'var(--abs-outline)', 'stroke-width': 1, 'pointer-events': 'all',
             'data-absent': '' })
-          : mk('rect', { x: bx + (step - bw) / 2 + 0.5, y: pt + 0.5, width: bw - 1, height: ih - 0.5,
+          : mk('rect', { x: bx + (step - bw) / 2 + 0.5, y: pt + gy + 0.5, width: bw - 1, height: ih - gy - 0.5,
             rx: form.end, fill: 'none', stroke: 'var(--abs-outline)', 'stroke-width': 1,
             'pointer-events': 'all', 'data-absent': '' });
       interactive(band, `${esc(d[x])} — <b>${esc(gapLabel)}</b>${

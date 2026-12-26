@@ -51,9 +51,10 @@ export async function renderCostTypes(root) {
   let d; try { d = await read('/api/costs/types'); } catch (e) { if (e?.name === 'WithheldError') throw e; tilesHost.innerHTML = ''; band.append(note(`The types could not be read: ${e.message}`, 'err')); return; }
   if (!root.isConnected) return;
   const redraw = redrawer(root, renderCostTypes); const live = d.types.filter((t) => t.active); const own = live.filter((t) => !t.fixed); const other = live.filter((t) => /other/i.test(t.label)); const piled = other.reduce((a, t) => a + t.entries, 0);
-  verdict(vHost, { claim: `${countOf(live.length, 'type')} of cost ${live.length === 1 ? 'is' : 'are'} in use, and ${fmt(own.length)} of them you can change.` });
+  verdict(vHost, { claim: `${countOf(live.length, 'type')} of cost ${live.length === 1 ? 'is' : 'are'} in use, and ${fmt(own.length)} of them you can rename or take out of use.`,
+    sub: own.length < live.length ? 'For the others you can only change who looks after them, the due day and the note.' : null });
   tilesHost.innerHTML = '';
-  glance(tilesHost, [{ key: 'ct-live', label: 'Types in use', value: fmt(live.length), sub: `${fmt(d.types.length - live.length)} out of use`, hero: true }, { key: 'ct-own', label: 'Typed by a person', value: fmt(own.length), sub: 'you can rename these' },
+  glance(tilesHost, [{ key: 'ct-live', label: 'Types in use', value: fmt(live.length), sub: `${fmt(d.types.length - live.length)} out of use`, hero: true }, { key: 'ct-own', label: 'Yours to rename', value: fmt(own.length), sub: 'or to take out of use' },
     { key: 'ct-app', label: 'Filled by another page', value: fmt(live.length - own.length), sub: 'charging, garage, car file, fines' }, { key: 'ct-other', label: 'Costs filed as \u201cother\u201d', value: fmt(piled), sub: piled ? 'a type of its own would say more' : 'nothing is filed that way' }]);
 
   const p = panel('Every type of cost', 'By line of the Income Statement', 'ct-list'); root.append(p.panel);
@@ -65,7 +66,7 @@ export async function renderCostTypes(root) {
     { label: 'Comes from', key: 'source', render: (x) => esc(comesFrom(x)) },
     { label: 'Looked after by', key: 'owner', render: (x) => `${esc(x.owner)}${x.source === 'feed' ? '' : small(`due on day ${esc(x.due_day)}`)}` },
     { label: 'The form asks', key: 'second_person', render: (x) => (x.source !== 'manual' ? '<span class="g-none">nothing</span>' : esc(cap1([x.needs_proof ? 'a picture' : 'no picture', x.has_vat ? 'VAT' : 'no VAT', x.second_person === 'always' ? 'always a second person' : 'a second person above the limit'].join(', ')))) },
-    { label: 'Used', key: 'entries', num: true, render: (x) => (x.entries ? `${esc(fmt(x.entries))}${small(esc(`last ${dayStr(x.last_on)}`))}` : '<span class="g-none">never</span>') },
+    { label: 'Used', key: 'entries', num: true, render: (x) => (x.entries ? `${esc(fmt(x.entries))}${small(esc(`last ${dayStr(x.last_on)}`))}` : `<span class="g-none">${x.source === 'manual' ? 'never' : 'counted on its own page'}</span>`) },
     { label: 'Action', render: (x) => (maySet() ? acts(x.code, [x.active ? ['change', 'Change'] : null, x.fixed ? null : ['use', x.active ? 'Take out of use' : 'Put back']]) : '<span class="g-none">view only</span>') },
   ], { cards: true, cardLead: 'label', sortable: true, sortId: 'cost-types' });
   onAct(t, rows, (x) => x.code, (what, x, host, cancel) => (what === 'use' ? useForm(host, x, { done: redraw, cancel }) : typeForm(host, d, { t: x, done: redraw, cancel })));

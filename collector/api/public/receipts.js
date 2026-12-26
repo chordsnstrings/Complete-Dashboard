@@ -46,7 +46,9 @@ const day = (v) => String(v || '').slice(0, 10);
 const sum = (rows, k) => Math.round(rows.reduce((a, r) => a + (Number(r[k]) || 0), 0) * 100) / 100;
 const has = (k) => k !== 'component';
 export const periodOf = (r) => (r.days === 1 ? '1 day' : r.days === 7 ? '1 week' : r.days >= 28 && r.days <= 31 ? '1 month' : `${fmt(r.days)} days`);
-const monthName = (m) => new Date(`${day(m)}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+/* "Sep 2026", as every other page writes it: en-GB says "Sept". */
+const monthName = (m) => new Date(`${day(m)}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
+const forPeriod = (p) => (/^1 /.test(p) ? p.replace(/^1 /, 'one ') : p);
 const daysOf = (r) => {
   const out = [];
   if (!r.period_start || !r.period_end) return out;
@@ -71,7 +73,7 @@ export function byFeed(rows) {
     return { ...f, n: f.all.length, lines: sum(f.all, 'rows_seen'), replaced_n: f.all.filter((r) => r.superseded).length,
       amount: !noSum(f.source) ? Math.round(f.all.reduce((a, r) => a + countedOf(r), 0) * 100) / 100 : null,
       replaced: !noSum(f.source) ? Math.round(f.all.reduce((a, r) => a + replacedOf(r), 0) * 100) / 100 : null,
-      periods: periods.map((p) => `${fmt(f.all.filter((r) => periodOf(r) === p).length)} of ${p}`).join(', '),
+      periods: periods.map((p) => `${fmt(f.all.filter((r) => periodOf(r) === p).length)} for ${forPeriod(p)}`).join(', '),
       fleets: fleets.map((x) => `${fleetName(x)} ${fmt(f.all.filter((r) => r.fleet_id === x).length)}`).join(', ') };
   }).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || Math.abs(b.amount || 0) - Math.abs(a.amount || 0));
 }
@@ -119,7 +121,7 @@ export async function renderReceipts(root) {
     paid == null ? { label: 'Payout statements', na: 'no platform sent a payout statement for these dates' }
       : { label: 'Payout statements', value: money(paid), sub: 'what the platforms say they paid, every day once. A settlement, not revenue' },
     { label: 'Replaced by a later statement', value: money(sum(rows.map((r) => ({ x: noSum(r.source) ? 0 : replacedOf(r) })), 'x')),
-      sub: gone.length ? `${countOf(gone.length, 'statement')}, not counted` : 'no statement here was replaced' },
+      sub: gone.length ? `${countOf(gone.length, 'statement')}, in no amount on this page` : 'no statement here was replaced' },
     { label: 'Days covered', value: fmt(covered.length),
       sub: outside.length ? `${fmt(covered.length - outside.length)} of these dates, and ${fmt(outside.length)} outside them (${andList([covered.filter((x) => x < from), covered.filter((x) => x > to)].filter((x) => x.length).map((x) => (x.length === 1 ? dayStr(x[0]) : `${dayStr(x[0])} – ${dayStr(x[x.length - 1])}`)))}): a week’s statement is listed whole`
         + (ahead.length ? ', and Uber’s week is still open' : '') : 'every one inside these dates' },
@@ -142,7 +144,7 @@ export async function renderReceipts(root) {
   ], { compact: true, cards: true, cardLead: 'source', foot: [
     ...(nf > 1 ? [{ source: 'Gross fares, every platform', amount: `<b>${esc(money(fares))}</b>`, n: fmt(sum(feeds.filter((f) => f.kind === 'fare'), 'n')) }] : []),
     { source: 'Every kind', n: fmt(rows.length), lines: fmt(sum(rows, 'rows_seen')), amount: 'no total' }] }));
-  if (feeds.some((f) => noSum(f.source))) kp.body.append(el('p', 'cap', esc(`¹ ${NO_SUM[0].toUpperCase()}${NO_SUM.slice(1)}. The lines are laid out from fare to payout on Money in and out.`)));
+  if (feeds.some((f) => noSum(f.source))) kp.body.append(el('p', 'cap', `${esc(`¹ ${NO_SUM[0].toUpperCase()}${NO_SUM.slice(1)}. The lines are laid out from fare to payout on `)}<a class="lnk" href="${href('finance')}">Revenue in detail</a>.`));
   root.append(kp.panel);
 
   /* THE LIST. The latest twenty, by platform and kind; the rest is one press
@@ -150,7 +152,7 @@ export async function renderReceipts(root) {
   const rp = panel('Latest statements', 'Newest first. When each one arrived is not kept: see the end of the page.', 'rcpt-register');
   const pick = { platform: null, kind: null }; let open = false;
   const chips = el('div', 'chips'), sub = el('p', 'cap'), host = el('div'), more = el('p', 'cap');
-  const rule = el('p', 'cap', 'Where two statements cover the same days, the one covering more days is counted, and of two equal ones the newer. The other is marked <b>Replaced by a later statement</b> and is in no amount on this page.');
+  const rule = el('p', 'cap', 'Where two statements cover the same days, the one covering more days is kept, and of two equal ones the newer. The other is marked <b>Replaced by a later statement</b> and is in no amount on this page.');
   for (const n of [rule, sub, more]) { n.dataset.fx = 'keep'; n.style.maxWidth = 'none'; }
   rp.body.append(rule, chips, sub, host, more);
   const chip = (label, on, go) => {
@@ -186,7 +188,7 @@ export async function renderReceipts(root) {
         render: (r) => (noSum(r.source) ? '<span class="dim">—</span>' : Number(r.debits) ? esc(money(-Math.abs(Number(r.debits)))) : '<span class="dim">none</span>') },
       { label: 'Drivers', key: 'drivers', num: true, render: (r) => (r.drivers ? fmt(r.drivers) : '<span class="dim">whole fleet</span>') },
       { label: 'Status', key: 'superseded', render: (r) => {
-        if (!r.superseded) return Number(r.superseded_amount) ? `<span class="tag">Counted in part</span><br><span class="dim">${esc(money(r.superseded_amount))} replaced by a later statement</span>` : '<span class="tag">Counted</span>';
+        if (!r.superseded) return Number(r.superseded_amount) ? `<span class="tag">Replaced in part</span><br><span class="dim">${esc(money(r.superseded_amount))} replaced by a later statement</span>` : '<span class="tag">Not replaced</span>';
         const by = replacedBy(r, rows);
         return `<span class="tag dim">Replaced by a later statement</span>${by ? `<br><span class="dim">the one for ${esc(span(by))}</span>` : ''}`;
       } },
@@ -204,13 +206,13 @@ export async function renderReceipts(root) {
   const claims = new Map(), over = new Map();
   for (const r of rows) for (const x of daysOf(r)) { const m = r.superseded ? over : claims; m.set(x, (m.get(x) || 0) + 1); }
   const every = covered.length ? daysOf({ period_start: covered[0], period_end: covered[covered.length - 1] }) : [];
-  const cp = panel('Statements for each day', every.length ? 'How many statements cover each day: counted, and replaced by a later one. A day with neither has no statement.' : null, 'rcpt-days');
+  const cp = panel('Statements for each day', every.length ? 'How many statements cover each day: not replaced, and replaced by a later one. A day with neither has no statement.' : null, 'rcpt-days');
   if (every.length) {
     const bare = every.filter((x) => !claims.has(x) && !over.has(x));
     pairBars(cp.body, every.map((x) => ({ x: dayStr(x), a: claims.get(x) || 0, b: over.get(x) || 0, gapA: !claims.has(x) && !over.has(x), estA: x > today })),
-      { names: ['Counted', 'Replaced'], colors: ['--ink', '--grey'], label: 'statements', gapLabel: 'no statement covers this day', estNote: 'a day still to come, inside an open week',
-        aria: 'Statements covering each day: counted, and replaced by a later one' });
-    cp.body.append(el('p', 'cap', esc(['Dark: counted. Grey: replaced.', ahead.length ? `Hatched: ${ahead.length === 1 ? 'a day' : 'days'} still to come, already inside Uber’s open week.` : '',
+      { names: ['Not replaced', 'Replaced'], colors: ['--ink', '--grey'], label: 'statements', gapLabel: 'no statement covers this day', estNote: 'a day still to come, inside an open week',
+        aria: 'Statements covering each day: not replaced, and replaced by a later one' });
+    cp.body.append(el('p', 'cap', esc(['Dark: not replaced. Grey: replaced.', ahead.length ? `Hatched: ${ahead.length === 1 ? 'a day' : 'days'} still to come, already inside Uber’s open week.` : '',
       bare.length ? `${countOf(bare.length, 'day')} with no statement at all: ${bare.length > 6 ? `${bare.slice(0, 6).map(dayStr).join(', ')} and ${fmt(bare.length - 6)} more` : bare.map(dayStr).join(', ')}.` : ''].filter(Boolean).join(' '))));
   } else empty(cp.body, 'No statement here says which dates it covers.');
   root.append(cp.panel);
@@ -221,7 +223,7 @@ export async function renderReceipts(root) {
     const mrows = months.map((m) => { const all = of(m);
       return { month: m, n: sum(all, 'periods'), gone: sum(all, 'superseded_periods'), cross: sum(all, 'straddling'), plats: [...new Set(all.map((x) => sourceLabel(x.platform)))],
         ...Object.fromEntries(kinds.filter(has).map((k) => [k, of(m, k).length ? sum(of(m, k), 'amount') : null])) }; });
-    const mp = panel('By month, each kind in its own column', 'A statement belongs to the month its period ends in. Replaced statements are left out of every amount. The columns are never added together.', 'rcpt-months');
+    const mp = panel('By month, each kind in its own column', `A statement belongs to the month its period ends in. Replaced statements are left out of every amount. The columns are never added together.`, 'rcpt-months');
     mp.body.append(tableFrom(mrows, [
       { label: 'Month', key: 'month', render: (m) => `<b style="white-space:nowrap">${esc(monthName(m.month))}</b>` },
       ...kinds.filter(has).map((k) => ({ label: kindName(k), key: k, num: true, render: (m) => (m[k] == null ? '<span class="dim">none sent</span>' : esc(money(m[k]))) })),
@@ -231,6 +233,7 @@ export async function renderReceipts(root) {
       { label: 'Platforms', key: 'plats', render: (m) => esc(m.plats.join(', ')) },
     ], { compact: true, sortable: true, sortId: 'rcpt-month', cards: true, cardLead: 'month',
       foot: { month: 'These dates', n: fmt(sum(mrows, 'n')), gone: fmt(sum(mrows, 'gone')), cross: fmt(sum(mrows, 'cross')), ...Object.fromEntries(kinds.filter(has).map((k) => [k, esc(money(sum(mrows, k)))])) } }));
+    if (kinds.includes('component')) { const why = el('p', 'cap', esc(`${kindName('component')}s have no column, because each total and its parts are both lines.`)); why.dataset.fx = 'keep'; mp.body.append(why); }
     root.append(mp.panel);
   }
 

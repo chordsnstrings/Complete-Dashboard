@@ -1,4 +1,4 @@
-/* FINANCE › INCOME AND CASH (#finance) — rebuilt around the Income Statement
+/* FINANCE › REVENUE IN DETAIL (#finance) — rebuilt around the Income Statement
    (docs/MASTER-PLAN.md Stage 3; the audit of 2026-12-24, finance 1–17).
    ─────────────────────────────────────────────────────────────────────
    WHAT WAS WRONG. The page led with "Mixed-basis revenue": Uber after its
@@ -10,14 +10,16 @@
    figure, with no bank feed behind it; and "no cost feed" was said of a fleet
    whose charging is measured to the fils.
 
-   WHAT THE PAGE IS NOW. One question per section:
+   WHAT THE PAGE IS NOW (second reading, 2026-12-26). It printed the whole
+   Income Statement, the whole Cash position and the platform table a second
+   time, line for line as on Income Statement and Where the money is, so three
+   menu entries showed one set of tables. Those three are a link each now, and
+   the page keeps what is only here:
      00  what the fleet kept, what the platforms kept, where the rest stands
-     01  the Income Statement, line by line, to Gross Profit
-     02  the cash position: where that Net Revenue is now, adding up to it
-     03  revenue by platform, on one basis, with its total
-     04  Net Revenue day by day, the same figure cut by day
-     05  Uber's own statement, from fare to payout, in plain words
-     06  what each product earns; tips by driver; Yango's own ledger
+     01  Net Revenue day by day, the Income Statement's figure cut by day
+     02  Uber's own statement, from fare to payout, in plain words
+     03  Uber's payout report by day
+     04  what each product earns; tips by driver; Yango's own ledger
       †  what no provider tells us
    Net Revenue is one function (api/where_money_routes.js) read by both
    answers; nothing on this page adds a figure of one kind to another. There is
@@ -33,7 +35,7 @@ import { canOpenView } from './access.js';
 import { dubaiDay } from './tz.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
 import { ledgerName } from './statement_feeds.js';
-import { incomeLines, cashLines, platformTable, basisList, fromIncome, weekOnWeek, uberLines, awaiting, bounded, platformName } from './finlines.js';
+import { weekOnWeek, uberLines, awaiting, bounded, platformName } from './finlines.js';
 
 const sentence = (s) => { const t = String(s || ''); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
 const failed = (e) => ({ failed: String(e?.message || e || 'no answer') });
@@ -95,7 +97,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
       : { value: money(fee), sub: Number(gross) ? `${pct((Math.abs(fee) / gross) * 100, 1)} of ${T.GROSS_REVENUE}` : null }) },
     { label: T.GROSS_PROFIT, who: false, key: 'fin-gp', to: href('income'), ...(gp.value == null ? { na: gp.absent_reason || why }
       : { value: bounded(gp), sub: inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] }) },
-    { label: T.CASH_DRIVERS, who: false, key: 'fin-cash', to: canOpenView('deposits') ? href('deposits') : null, ...place(P.drivers, P.drivers?.at_most ? 'an upper limit: why is under Cash position' : 'cash fares, less hand-ins and card payments') },
+    { label: T.CASH_DRIVERS, who: false, key: 'fin-cash', to: canOpenView('deposits') ? href('deposits') : null, ...place(P.drivers, P.drivers?.at_most ? 'an upper limit: why is on Where the money is' : 'cash fares, less hand-ins and card payments') },
     { label: T.UNRECONCILED, who: false, key: 'fin-unrec', to: canOpenView('where') ? href('where') : null,
       ...place(P.unexplained, (P.unexplained?.reasons || []).length ? `${countOf(P.unexplained.reasons.length, 'cause')}, on Where the money is` : 'every dirham is placed') },
   ];
@@ -115,7 +117,7 @@ function dailyPanel(p, inc, today) {
     rows.push({ d: day, net: d?.net_revenue ?? null, gap: d?.net_revenue == null, wait: Number(d?.uber_awaiting) || 0 });
     if (rows.length > 4000) break;
   }
-  gapBars(p.body, rows, { x: 'd', y: 'net', label: T.NET_REVENUE, color: '--ink', gapKey: 'gap', gapLabel: 'no Net Revenue is known for this day',
+  gapBars(p.body, rows, { x: 'd', y: 'net', label: T.NET_REVENUE, color: '--ink', gapKey: 'gap', gapLabel: 'no Net Revenue is known for this day', gapShort: true,
     hatchIf: (d) => d.wait > 0, hatchNote: 'an estimate: Uber has not filed this day yet', valueFmt: (v) => money(v), axisFmt: (v) => fmt(v), aria: `${T.NET_REVENUE} by day` });
   const wait = awaiting(days);
   p.body.append(el('div', '', legendHtml([['lg-ink', `${T.NET_REVENUE}, AED a day`],
@@ -133,7 +135,7 @@ function payoutPanel(p, fin) {
   const fr = fin?.rows || [];
   if (!fr.length) { empty(p.body, 'The daily report could not be read.'); return; }
   gapBars(p.body, fr.map((r) => ({ ...r, gap: r.payout == null })), { x: 'd', y: 'payout', label: T.PAYOUT_REPORT, color: '--ink',
-    gapKey: 'gap', gapLabel: 'no report from Uber covers this day yet', valueFmt: (v) => money(v), axisFmt: (v) => fmt(v), aria: `${T.PAYOUT_REPORT} by day` });
+    gapKey: 'gap', gapLabel: 'no report yet', gapShort: true, valueFmt: (v) => money(v), axisFmt: (v) => fmt(v), aria: `${T.PAYOUT_REPORT} by day` });
   p.body.append(el('p', 'cap', esc(`${money(fin.totals?.payout)} over these dates. ${DEF[T.PAYOUT_REPORT]} A weekly report is divided over its days, so a day here is a share and not a measurement.`)));
   p.body.append(go(`Which transfer paid it: ${link('payouts', T.SETTLEMENTS_RECEIVED)}.`));
 }
@@ -151,12 +153,25 @@ function tiersPanel(p, byProd, bySvc, k) {
   const total = Math.round(sum(list, (r) => r.revenue) * 100) / 100;
   const nP = sum(list, (r) => r.priced_n);
   if (!priced.length) p.body.append(note(`No product carries a fare in these dates. ${UBER_FARE_WHY}. Until then this table fills from the hotel, Yango and Bolt bookings.`));
-  else p.body.append(kpiRow([
+  /* ONE PANEL, ONE READ. The tiles took /api/kpis' averages while the table
+     and its Total row added the products, so one name read AED 220.30 on the
+     tile and AED 47.29 under it wherever the two answers covered different
+     bookings. The rate per trip is the products' own total now. The rate per
+     km is /api/kpis' only where both count the same bookings; otherwise it is
+     the products' own fares over the distance of the bookings that report one,
+     or a dash when the rows do not carry it. */
+  const same = Number(k?.priced_trips) === nP;
+  const kmRows = list.filter((r) => Number(r.priced_km));
+  const kmRev = kmRows.length && kmRows.every((r) => r.priced_km_revenue != null) ? sum(kmRows, (r) => r.priced_km_revenue) : null;
+  const kmKm = sum(kmRows, (r) => r.priced_km);
+  const perKm = same ? N(k.revenue_per_km) : kmRev != null && kmKm ? kmRev / kmKm : null;
+  if (priced.length) p.body.append(kpiRow([
     { label: T.GROSS_REVENUE, value: money(total), sub: `on ${fmt(nP)} bookings that carry a fare` },
-    { label: T.REVENUE_PER_TRIP, value: money(k?.avg_fare, 'AED', 2), sub: k?.priced_trips
-      ? `over ${fmt(k.priced_trips)} priced bookings${+k.priced_fee_bookings ? `, ${fmt(k.priced_fee_bookings)} of them a cancellation that carried only a fee` : ''}` : 'no fares in these dates' },
-    { label: T.REVENUE_PER_KM, value: money(k?.revenue_per_km, 'AED', 2), sub: k?.priced_km
-      ? `${money(k.priced_measured_revenue)} over ${fmt(k.priced_km)} km, the ${fmt(k.priced_measured_trips)} trips that report both` : 'no distance on a priced trip' },
+    { label: T.REVENUE_PER_TRIP, value: nP ? money(total / nP, 'AED', 2) : '—', sub: `over ${fmt(nP)} bookings that carry a fare${same && +k.priced_fee_bookings
+      ? `, ${fmt(k.priced_fee_bookings)} of them a cancellation that carried only a fee` : ''}` },
+    { label: T.REVENUE_PER_KM, value: perKm == null ? '—' : money(perKm, 'AED', 2), sub: perKm == null ? 'no distance on a booking with a fare'
+      : same ? `${money(k.priced_measured_revenue)} over ${fmt(k.priced_km)} km, the ${fmt(k.priced_measured_trips)} trips that report both`
+        : `${money(kmRev)} over ${fmt(kmKm)} km, the bookings that report both` },
   ]));
   const host = el('div');
   const table = tableFrom(list, [
@@ -169,7 +184,7 @@ function tiersPanel(p, byProd, bySvc, k) {
     { label: T.REVENUE_PER_KM, key: 'revenue_per_km', num: true, render: (r) => (r.revenue_per_km == null ? '—' : money(r.revenue_per_km, 'AED', 2)) },
   ], { compact: true, sortable: true, sortId: 'finproducts', defaultSort: { key: 'revenue', dir: 'desc' },
     foot: { name: 'Total', n: fmt(sum(list, (r) => r.n)), priced_n: fmt(nP), revenue: money(total), _s: total ? '100%' : '—',
-      per: nP ? money(total / nP, 'AED', 2) : '—', revenue_per_km: k?.revenue_per_km != null ? money(k.revenue_per_km, 'AED', 2) : '—' } });
+      per: nP ? money(total / nP, 'AED', 2) : '—', revenue_per_km: perKm != null ? money(perKm, 'AED', 2) : '—' } });
   host.append(table); p.body.append(host);
   if (list.length > 12) foldRows(host, table, { shown: 12, total: list.length, noun: 'product', key: 'finproducts' });
   p.body.append(el('p', 'cap', 'Trip length differs between products, so compare them by the kilometer before moving cars from one to another. Products of two platforms are not alternatives to each other.'));
@@ -201,7 +216,7 @@ function uberPanel(p, comp, k) {
   else p.body.append(note('The statements in these dates name their lines and put an amount on none of them.'));
   if (u.unvalued.length) p.body.append(el('p', 'cap', esc(`Named with no amount, so not in the lines above: ${u.unvalued.join(', ')}.`)));
   for (const a of u.apart) p.body.append(el('p', 'cap', esc(`Not added: ${a.name}, ${money(a.amount)}${a.kids.length ? ` (${a.kids.join(', ')})` : ''}. It repeats part of the weekly statement.`)));
-  p.body.append(el('p', 'cap', esc(`Whole weeks only, so it is less than Uber’s ${T.GROSS_REVENUE} above. `
+  p.body.append(el('p', 'cap', esc(`Whole weeks only, so it is less than Uber’s ${T.GROSS_REVENUE} for these dates. `
     + (k?.statement_net != null ? `Day by day, Uber’s own daily report puts its ${T.NET_REVENUE} for these dates at ${money(k.statement_net)}, before tips and refunds.` : 'Uber’s daily report holds nothing for these dates yet.'))));
 }
 
@@ -266,16 +281,17 @@ export async function renderFinance(root) {
   const AKB = glanceBand(root, windowLabel());
   loading(AKB.tilesHost);
   const today = dubaiDay(new Date());
-  const pStmt = panel(T.INCOME_STATEMENT, 'From what riders were charged to what the fleet made. Every line adds up to the one below it.', 'fin-statement');
-  const pCash = panel('Cash position', `Where this ${T.NET_REVENUE} is now. The lines in bold add up to it.`, 'fin-cash');
-  const pPlat = panel(`From ${T.GROSS_REVENUE} to ${T.NET_REVENUE}, by platform`, 'Every platform on the same basis, with the total.', 'fin-platforms');
+  const to = el('div'); root.append(to);
+  to.append(go(`From ${T.GROSS_REVENUE} to ${T.GROSS_PROFIT}, line by line: ${link('income', T.INCOME_STATEMENT)}.`),
+    go(`Where this ${T.NET_REVENUE} is now, and who holds the cash: ${link('where', 'Where the money is')}.`),
+    go(`Each platform, from ${T.GROSS_REVENUE} to ${T.NET_REVENUE}: ${link('revenue', 'Revenue by platform')}.`));
   const pDay = panel(`${T.NET_REVENUE} by day`, 'By the day the trips ran.', 'fin-money');
   const pUber = panel('Uber’s statement, from fare to payout', 'Uber’s own weekly lines, in the order it adds them.', 'fin-components');
   const pPay = panel(`${T.PAYOUT_REPORT}, by day`, 'By the day the work was done, not the day a transfer arrived.', 'fin-payouts');
   const pTier = panel('Revenue by product', 'What each kind of ride brings in.', 'fin-tiers');
   const pTips = panel('Tips by driver', 'From Uber’s weekly statements.', 'fin-tips');
   const pLed = panel('Yango’s ledger: credits and debits', 'What Yango added to the fleet’s account and what it took.', 'fin-ledger');
-  const all = [pStmt, pCash, pPlat, pDay, pUber, pPay, pTier, pTips, pLed];
+  const all = [pDay, pUber, pPay, pTier, pTips, pLed];
   for (const p of all) { root.append(p.panel); loading(p.body); }
   const absHost = el('div'); root.append(absHost);
 
@@ -295,28 +311,6 @@ export async function renderFinance(root) {
   const tiles = financeTiles({ inc, P, k, today, whereFailed: w.failed });
   glance(AKB.tilesHost, bandTiles(tiles, { figure: vd.figure || null, reasons: Object.fromEntries(tiles.filter((t) => t.na).map((t) => [t.label, t.na])) }).tiles);
 
-  /* 01 */
-  pStmt.body.innerHTML = '';
-  if (inc.failed) pStmt.body.append(note(`The ${T.INCOME_STATEMENT} could not be read: ${inc.failed}`, 'bad'));
-  else {
-    pStmt.body.append(statement(incomeLines(inc)));
-    pStmt.body.append(go(`Costs a month at a time, ${T.OPERATING_COSTS.toLowerCase()} and ${T.OPERATING_PROFIT}: ${link('income', T.INCOME_STATEMENT)}.`));
-  }
-  /* 02 */
-  pCash.body.innerHTML = '';
-  if (w.failed) pCash.body.append(note(`The cash position could not be read: ${w.failed}`));
-  else {
-    pCash.body.append(statement(cashLines(w)));
-    pCash.body.append(go(`Who holds the cash, what is due and when, and every cause of the difference: ${link('where', 'Where the money is')}. ${link('settlement', 'What riders paid with, and what is unpaid')}.`));
-  }
-  /* 03 */
-  pPlat.body.innerHTML = '';
-  const rows = (inc.by_platform || []).map(fromIncome);
-  if (!rows.length) empty(pPlat.body, inc.failed ? 'The Income Statement could not be read.' : 'No trip with a fare falls in these dates.');
-  else {
-    pPlat.body.append(platformTable(rows, { gross: inc.gross_revenue, fee: inc.platform_commission, tips: inc.tips, tolls: inc.tolls, refunds: inc.refunds,
-      net: inc.investors ? inc.investors.net_revenue_all_drivers : inc.net_revenue }, { sortId: 'finplat' }), basisList(rows));
-  }
   dailyPanel(pDay, inc, today);
   uberPanel(pUber, comp, k);
   payoutPanel(pPay, fin);

@@ -223,7 +223,11 @@ export async function renderWhere(root) {
         { label: T.SETTLEMENTS_FOR_TRIPS, key: 'trips', num: true, render: (r) => (r.trips == null ? `<span class="dim">${esc(r.why || 'not measured')}</span>` : n(r.trips)) },
         { label: `${T.SETTLEMENTS_RECEIVED} in these dates`, key: 'received', num: true, render: (r) => (r.received == null ? '<span class="dim">no transfer in these dates</span>' : n(r.received)) },
         { label: 'Difference', key: '_d', num: true, render: (r) => (r.trips == null || r.received == null ? '—' : n(r2(r.received - r.trips))) },
-      ], { compact: true, foot: { platform: 'Total', trips: n(t('trips')), received: n(t('received')), _d: t('trips') != null && t('received') != null ? n(r2(t('received') - t('trips'))) : '—' } }));
+      ], { compact: true, foot: { platform: `${rows.map((r) => platformName(r.platform)).join(' and ')}${rows.length > 1 ? ' together' : ''}`, trips: n(t('trips')), received: n(t('received')), _d: t('trips') != null && t('received') != null ? n(r2(t('received') - t('trips'))) : '—' } }));
+      /* The tile and the Cash position hold the card machines too: without this
+         line one name stood over two totals on one page. */
+      const card = (P.bank?.parts || []).find((x) => x.key === 'card');
+      if (Number(card?.value)) p5.body.append(go(`${esc(T.CARD_SETTLEMENTS)}, ${esc(money(card.value))}, are not in this table: the card company reports them by the day of the payment.`));
     } else p5.body.append(note('No platform reports a transfer for these dates.'));
     p5.body.append(go(`The difference is timing: earlier weeks paid inside these dates, and these weeks paid after them. ${linkTo('payouts', 'Every transfer, by its date')}.`));
   }

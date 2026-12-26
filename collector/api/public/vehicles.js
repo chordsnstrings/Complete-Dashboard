@@ -164,7 +164,8 @@ export async function renderVehicles(root) {
   products(tier.body, byTier);
 
   absenceBand(absHost, [
-    { label: 'Costs of the cars', none: 'Not all recorded', why: 'Charging is in the statement above. Driver pay, Salik, lease and insurance are not recorded per car, and garage work is on Garage, not joined here yet. So there is no profit per car.' },
+    { label: 'Costs of the cars', none: 'On another page', html: true,
+      why: `Charging is in the statement above. Driver pay, Salik, lease, insurance and garage work are taken off on <a href="${href('profit-car')}">Profit per car</a>, car by car.` },
     { label: 'Cars that never moved', hl: still > 0, fig: still ? `${fmt(still)} of ${fmt(cars.length)}` : 'None in these dates', why: still ? 'No booking and no journey. The car may be off the road, or its tracker may be dead: the record cannot say which.' : 'Every car took a booking or made a journey.' },
     { label: 'Which distance is right', none: 'Neither alone', why: 'Booked km run from pickup to drop-off. The tracker counts every km the car drove.' },
   ]);
@@ -184,6 +185,10 @@ function statementPanel(host, { S, cars, others, paid, inc, ch, splitWhy }) {
   const known = new Set([...cars, ...others].map((r) => r.plate));
   const missing = sum((S.rows || []).filter((r) => !known.has(r.plate)), (r) => r.net_revenue);
   const c = chargingOn(ch, known, { platform: null });
+  /* The table lists the cars in service only, so its charging total is smaller
+     by what stands on plates with no VIN: named here, or the two never agree. */
+  const offCar = sum((ch?.vehicles || []).filter((v) => others.some((r) => r.plate === v.plate)), (v) => v.cost);
+  const offCars = (ch?.vehicles || []).filter((v) => v.cost > 0 && others.some((r) => r.plate === v.plate)).length;
   const onNone = ch?.totals?.cost != null && !c.na ? ch.totals.cost - c.spent : 0;
   /* platform_commission already holds the VAT on it (splitRow). The note added
      vat_on_commission to it again, so on a made-up month the cars' commission
@@ -196,9 +201,9 @@ function statementPanel(host, { S, cars, others, paid, inc, ch, splitWhy }) {
     ...(Math.abs(missing) >= 0.01 && !off ? [{ label: 'On plates not on the register', value: money(missing), note: 'a trip names them and no register does' }] : []),
     { label: 'Revenue not linked to a car', ...(off ? { na: off } : { value: money(np.net_revenue) }), note: 'line by line on Revenue per car and driver' },
     { kind: 'sub', label: inc?.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, ...(S.fleet?.net_revenue == null ? { na: off || 'not measured in these dates' } : { value: money(S.fleet.net_revenue) }), note: 'the same figure as the Income Statement' },
-    { label: `Less ${T.CHARGING_COST.toLowerCase()}`, ...(c.na ? { na: c.na } : { value: money(-c.spent), note: `${chargingNote(c)}${onNone >= 0.01 ? `. ${money(onNone)} more is on no car: see Charging` : ''}` }) },
+    { label: `Less ${T.CHARGING_COST.toLowerCase()}`, ...(c.na ? { na: c.na } : { value: money(-c.spent), note: `${chargingNote(c)}${offCar >= 0.01 ? `. ${money(offCar)} of it is on ${countOf(offCars, 'plate')} with no VIN, listed in Register clean-up` : ''}${onNone >= 0.01 ? `. ${money(onNone)} more is on no car: see Charging` : ''}` }) },
     ...otherCostLines(inc),
-    { kind: 'total', label: `${T.GROSS_PROFIT} of the cars`, na: 'not shown until every cost above is recorded: with some missing it would read as profit' },
+    { kind: 'total', label: `${T.CAR_PROFIT} of the cars`, na: 'not worked out here. Profit per car takes off every cost, car by car' },
   ]));
 }
 

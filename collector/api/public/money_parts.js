@@ -69,7 +69,7 @@ export const LANDS = {
   cash_drivers: [T.CASH_DRIVERS, ['settlement', 'cash']],
   cash_office: [T.CASH_OFFICE, ['where']],
   bank: ['The bank', null],
-  receivable: [T.AR_HOTELS, ['settlement', 'receivables']],
+  receivable: ['Hotels owed', ['settlement', 'receivables']],
   nothing: ['Nothing to collect', null],
   unknown: ['Not known', null],
 };
@@ -83,7 +83,7 @@ export const landsCell = (m) => {
 export function methodCols(total) {
   return [
     { label: 'How the rider paid', key: 'label', render: (m) => `<b>${esc(m.label)}</b><br><span class="dim">${esc(m.meaning || '')}</span>` },
-    { label: 'Fares', key: 'revenue', num: true, render: (m) => (m.revenue == null
+    { label: T.GROSS_REVENUE, key: 'revenue', num: true, render: (m) => (m.revenue == null
       ? `<span class="dim">${m.method === 'complimentary' ? 'no fare' : 'no fare yet'}</span>` : esc(money(m.revenue))) },
     { label: 'Share', key: 'share', num: true, sortValue: (m) => m.revenue || 0,
       render: (m) => (m.revenue == null || !total?.revenue ? '—' : `${fmt(m.revenue / total.revenue * 100, 1)}%`) },

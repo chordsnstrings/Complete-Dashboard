@@ -19,16 +19,16 @@
    its idle days are their own number beside it. PER KM is the same basis on
    every platform now, so two platforms can be compared.
 
-   WHAT IT DOES NOT HOLD. Charging is held per car and is joined here. Driver
-   pay, Salik, lease and insurance are not, and garage work is on its own page:
-   each says so on its own line, and there is no profit figure. */
+   WHAT IT DOES NOT HOLD. Charging is held per car and is joined here. Lease,
+   insurance and garage work are on Vehicle costs and Profit per car, car by
+   car: the line says so, and the profit figure is there and not here. */
 
 import { areaChart, hbars, scatter, barChart, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, tabBar, note, pill, entity, statement,
   dayStr, money, pct, sourceLabel, sourceToken, countOf, plural, verdict, chanChip,
   alertRateFigure, glance, secHead, absenceBand, pageFoot, highlight } from './ui.js';
-import { T } from './terms.js';
-import { chargingOn, otherCostLines, chargingNote } from './carcosts.js';
+import { T, OPS } from './terms.js';
+import { chargingOn, otherCostLines, chargingNote, carCostsElsewhere } from './carcosts.js';
 import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
 import { UNIT_TABS } from './pagemeta.js';
@@ -36,6 +36,9 @@ import { UNIT_TABS } from './pagemeta.js';
 /* A row's band is read from money; a role that is not shown that money gets
    the band withheld too, and the cell says so. */
 const WITHHELD_CELL = '<span class="dim" title="Not shown to your role">—</span>';
+/* The counts of cars in service (net_ledgers.js), and the plates outside them that earned. */
+const fleetOf = (t) => t.in_service || { ...t, others: 0, others_earning: 0, idle_days_unpriced: (t.idle_vehicle_days || 0) - (t.idle_days_priced || 0) };
+const alsoEarned = (c) => (c.others_earning ? ` · ${countOf(c.others_earning, 'plate')} with no VIN earned too` : '');
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
@@ -188,7 +191,7 @@ function perCarDay(host, A, inc, ch) {
     { label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip in these dates') } : { value: money(t.aed_per_earning_day), note: `${T.NET_REVENUE}, over ${countOf(days, 'day')} a car earned` }) },
     { label: `Less ${T.CHARGING_COST.toLowerCase()}`, ...charging },
     ...otherCostLines(inc, days),
-    { kind: 'total', label: 'Contribution per Car-Day', na: 'not shown until every cost above is recorded: with some missing it would read as profit' },
+    { kind: 'total', label: `${T.CAR_PROFIT} per Car-Day`, na: 'not worked out here. Profit per car takes off every cost, car by car' },
   ]));
 }
 
@@ -211,7 +214,7 @@ function drawConcentration(conc, A) {
     onClick: (d) => { location.hash = href('vehicle', d.plate); } });
   axes(conc.body, `Share of ${T.NET_REVENUE}, running total`, 'Cars, highest revenue first');
   say(conc, `The top ${fmt(top)} ${plural(top, 'car brings', 'cars bring')} in ${pct(curve[top - 1].share, 1)} of the ${T.NET_REVENUE} on cars.`);
-  conc.body.append(el('p', 'cap', `Half of it comes from ${fmt(half)} and 80% from ${fmt(eighty)}, of ${fmt(t.vehicles)} on the fleet list; ${fmt(t.vehicles - ranked.length)} brought in nothing and are not on the curve. `
+  conc.body.append(el('p', 'cap', `Half of it comes from ${fmt(half)} and 80% from ${fmt(eighty)}, of ${countOf(ranked.length, 'car')} that earned. The ${fmt(A.rows.length - ranked.length)} other plates on record brought in nothing and are not on the curve. `
     + 'Click a point to open that car.'));
   return null;
 }
@@ -393,8 +396,8 @@ async function overviewTab(root) {
   const phist = panel('Drivers by revenue per day driven', null, 'unit-phist');
   const sc = panel('Days earned against revenue per day, one dot per car', null, 'unit-scatter');
   pair('g2', phist, sc);
-  const cars = panel('What the cars did', null, 'unit-cars-did');
-  const ppl = panel('What the drivers did', null, 'unit-people-did');
+  const cars = panel('What the cars did', 'Every car in service.', 'unit-cars-did');
+  const ppl = panel('What the drivers did', 'Drivers who drove or were in a payout file.', 'unit-people-did');
   const hrs = panel('Utilization of online hours', null, 'unit-hours');
   pair('g3', cars, ppl, hrs);
   const dead = panel('Insured cars with no revenue', 'Every document still in date, and no paid trip in these dates.', 'unit-dead');
@@ -410,27 +413,28 @@ async function overviewTab(root) {
     q('/api/finance/income-statement').catch(() => null), q('/api/charging/sessions').catch(() => null)]);
   if (!alive(gen)) return;
   const t = A.totals, dt = D.totals, np = t.not_placed || {};
+  const c = fleetOf(t);
   const earned = (n, of, noun) => `${fmt(n)} of ${fmt(of)} ${noun}`;
   verdict(vuHost, t.earning && t.aed_per_earning_day != null
     ? { claim: `A car brings in ${money(t.aed_per_earning_day)} on a day it earns`,
-      sub: `${earned(t.earning, t.vehicles, 'cars on the fleet list')} had a paid trip. ${fmt(t.moved_unpaid)} moved and brought in nothing, ${fmt(t.still)} never moved. `
+      sub: `${earned(c.earning, c.vehicles, 'cars in service')} had a paid trip. ${fmt(c.moved_unpaid)} moved and brought in nothing, ${fmt(c.still)} never moved. ${c.others_earning ? `${countOf(c.others_earning, 'plate')} with no VIN earned too. ` : ''}`
         + `That is ${T.NET_REVENUE} after every platform’s commission, before any running cost.` }
-    : t.money_absent_reason ? { claim: `${T.NET_REVENUE} is not measured for these dates`, sub: `${t.money_absent_reason}. ${earned(t.earning, t.vehicles, 'cars on the fleet list')} had a paid trip.` }
+    : t.money_absent_reason ? { claim: `${T.NET_REVENUE} is not measured for these dates`, sub: `${t.money_absent_reason}. ${earned(c.earning, c.vehicles, 'cars in service')} had a paid trip.` }
       : { claim: 'No car had a paid trip in these dates', sub: '' });
   noFareNote(covHost, t);
   glance(tiles, [
     { key: 'unit-aed-per-earning-day', label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `over ${countOf(t.earning_vehicle_days, 'day')} a car earned`, hero: true },
-    { label: 'Active Cars', value: `${fmt(t.earning)} of ${fmt(t.vehicles)}`, sub: `${fmt(t.moved_unpaid)} moved, no revenue · ${fmt(t.still)} never moved`,
-      cohort: t.moved_unpaid ? 'unit-moved-unpaid' : t.still ? 'unit-still' : null },
+    { label: 'Active Cars', value: `${fmt(c.earning)} of ${fmt(c.vehicles)}`, sub: `in service · ${fmt(c.moved_unpaid)} moved, no revenue · ${fmt(c.still)} never moved`,
+      cohort: c.moved_unpaid ? 'unit-moved-unpaid' : c.still ? 'unit-still' : null },
     { label: `${T.NET_REVENUE} attributed to cars`, ...(t.money == null ? { na: netWhy(t, 'not measured in these dates') } : { value: money(t.money) }), sub: t.fleet_net_revenue == null ? '' : `of the fleet’s ${money(t.fleet_net_revenue)}` },
     { label: 'Revenue not linked to a car', ...(np.net_revenue == null ? { na: np.net_revenue_absent_reason || 'the split did not load' } : { value: money(np.net_revenue) }), sub: 'named line by line below' },
-    { label: 'Revenue per km', ...(t.aed_per_km == null ? { na: netWhy(t, 'no trip carries a distance') } : { value: money(t.aed_per_km) }), sub: `over ${fmt(t.km)} booked km` },
+    { label: `${T.NET_REVENUE} per km`, ...(t.aed_per_km == null ? { na: netWhy(t, 'no trip carries a distance') } : { value: money(t.aed_per_km) }), sub: `over ${fmt(t.km)} booked km` },
     { label: 'Net Revenue per Trip', ...(t.aed_per_trip == null ? { na: netWhy(t, 'no completed trip on a car') } : { value: money(t.aed_per_trip) }), sub: `over ${countOf(t.trips, 'trip')} with a known car` },
     { label: 'Revenue per Online Hour', ...(dt.aed_per_measured_hour == null ? { na: dt.measured_hours_online > 0 ? netWhy(dt, 'no online hours were measured in these dates') : 'no online hours were measured in these dates' } : { value: money(dt.aed_per_measured_hour) }),
       sub: `${fmt(dt.people_with_availability || 0)} of ${countOf(dt.people, 'driver')} measured` },
     { label: 'Active Drivers', value: `${fmt(dt.earning)} of ${fmt(dt.people)}`, sub: dt.drove_unpaid ? `${fmt(dt.drove_unpaid)} drove with no fare` : 'had a paid trip',
       cohort: dt.drove_unpaid ? 'unit-drove-unpaid' : dt.idle ? 'unit-earned-nothing' : null },
-    { key: 'unit-idle-days', label: 'Idle Car-Days', value: fmt(t.idle_vehicle_days), sub: 'days a car did not move' },
+    { key: 'unit-idle-days', label: 'Idle Car-Days', value: fmt(c.idle_vehicle_days), sub: 'days a car in service did not move' },
     { label: 'Revenue forgone', ...(t.forgone_at_own_rate == null ? { na: netWhy(t, 'no idle day belongs to a car that earned') } : { value: money(t.forgone_at_own_rate) }),
       sub: `over ${countOf(t.idle_days_priced || 0, 'day')} of cars that earn` },
     { label: 'Insured cars with no revenue', value: fmt(t.idle_but_documented), sub: 'documents in date, no paid trip', cohort: t.idle_but_documented ? 'unit-idle-documented' : null },
@@ -474,17 +478,19 @@ async function overviewTab(root) {
 
   /* Rows of the same class, so the three counts share one ink. */
   const share = (n, of) => (of ? `${(n / of * 100).toFixed(1)}%` : null);
-  hbars(cars.body, Object.entries(BAND).map(([k, b]) => ({ label: b.label, n: +t[k] || 0 })), { signed: false, shareOf: (d) => share(d.n, +t.vehicles || 0) });
-  cars.body.append(el('p', 'cap', esc(`${countOf(t.vehicles, 'car')} on the fleet list: every plate that ever had a booking, a tracker position or a document, retired ones included.`)));
+  say(cars, `Every car in service: ${fmt(c.vehicles)}`);
+  say(ppl, `Drivers who drove or were in a payout file: ${fmt(dt.people)}`);
+  hbars(cars.body, Object.entries(BAND).map(([k, b]) => ({ label: b.label, n: +c[k] || 0 })), { signed: false, shareOf: (d) => share(d.n, +c.vehicles || 0) });
+  cars.body.append(el('p', 'cap', esc(`In service is a plate with a VIN, as on Cars.${c.others ? ` ${countOf(c.others, 'more plate')} on record ${plural(c.others, 'has', 'have')} no VIN and ${plural(c.others, 'is', 'are')} not counted here${c.others_earning ? `; ${fmt(c.others_earning)} of them earned, and that money is in the figures above` : ''}.` : ''}`)));
   hbars(ppl.body, Object.entries(PBAND).map(([k, b]) => ({ label: b.label, n: +dt[k === 'earning' ? 'earning' : k] || 0 })), { signed: false, shareOf: (d) => share(d.n, +dt.people || 0) });
   ppl.body.append(el('p', 'cap', esc(`${countOf(dt.people, 'driver')}: everybody who drove in these dates, or whose platform account was in a payout file for them. `
     + 'Uber lists every account it holds, so most of those with no completed trip did not work here in these dates.')));
   const onH = num(dt.measured_hours_online), idleH = num(dt.measured_idle_h);
   if (!onH) empty(hrs.body, 'No online hours were collected in these dates: Uber serves the last 31 days and nothing older, so an older period has no hourly rate.');
   else {
-    hbars(hrs.body, [{ label: 'With a passenger', n: Math.max(0, onH - (idleH || 0)) }, { label: 'Idle Time', n: idleH || 0 }],
+    hbars(hrs.body, [{ label: OPS.HOURS_ON_TRIP, n: Math.max(0, onH - (idleH || 0)) }, { label: 'Idle Time', n: idleH || 0 }],
       { signed: false, valueFmt: (v) => `${fmt(v)} h`, shareOf: (d) => share(d.n, onH) });
-    hrs.body.append(el('p', 'cap', esc(`Utilization ${pct(((onH - (idleH || 0)) / onH) * 100, 1)}: hours with a passenger, of ${fmt(onH)} hours online. `
+    hrs.body.append(el('p', 'cap', esc(`Utilization ${pct(((onH - (idleH || 0)) / onH) * 100, 1)}: hours on a trip, of ${fmt(onH)} hours online. `
       + `Measured for ${fmt(dt.people_with_availability || 0)} of ${countOf(dt.people, 'driver')}${dt.measured_money == null ? '' : `, who brought in ${money(dt.measured_money)} in them`}.`)));
   }
   deadList(dead, A, rk.open);
@@ -492,16 +498,16 @@ async function overviewTab(root) {
 
   absenceBand(absHost, [
     { label: 'Costs of a car-day', none: 'Not all recorded',
-      why: `Charging is in the statement above. Driver pay: ${(inc?.cost_of_revenue?.lines || []).find((l) => l.key === 'driver_pay')?.absent_reason || 'see the Income Statement'}. `
-        + 'Garage work is on Garage and not joined here yet. Lease and insurance are not recorded in FleetMirror.' },
+      why: `Charging is in the statement above. Driver pay: ${esc((inc?.cost_of_revenue?.lines || []).find((l) => l.key === 'driver_pay')?.absent_reason || 'see the Income Statement')}. `
+        + `${carCostsElsewhere()}`, html: true },
     { label: 'What the idle days would have earned', fig: t.forgone_at_own_rate == null ? null : money(t.forgone_at_own_rate), none: 'Not priced',
-      why: `Only the ${countOf(t.idle_days_priced || 0, 'day')} of cars that did earn, each at its own daily rate. The other ${fmt((t.idle_vehicle_days || 0) - (t.idle_days_priced || 0))} Idle Car-Days belong to cars that earned nothing here, so they have no rate.` },
+      why: `Only the ${countOf(t.idle_days_priced || 0, 'day')} of cars that did earn, each at its own daily rate. The other ${fmt(c.idle_days_unpriced)} Idle Car-Days belong to cars that earned nothing here, so they have no rate.` },
     { label: 'Drivers with online hours', hl: true, fig: `${fmt(dt.people_with_availability || 0)} of ${fmt(dt.people)}`,
       why: 'Revenue per Online Hour covers only them. Uber serves the last 31 days of online hours, so an older period measures fewer.' },
     { label: 'Completed trips with no fare', fig: t.no_fare_trips ? fmt(t.no_fare_trips) : 'None in these dates',
       why: 'The platform sent the trip and no fare. The trip is counted; its money is not in any figure here.' },
   ]);
-  pageFoot({ colophon: [windowLabel(), `${fmt(t.earning)} of ${fmt(t.vehicles)} cars earned`, t.money == null ? `${T.NET_REVENUE} not measured` : `${money(t.money)} on cars`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(c.earning)} of ${fmt(c.vehicles)} cars in service earned`, t.money == null ? `${T.NET_REVENUE} not measured` : `${money(t.money)} on cars`] }, root);
 }
 
 /* ── the two full lists ─────────────────────────────────────────────────── */
@@ -558,20 +564,20 @@ async function assetsTab(root) {
   const sc = panel('Booked km against revenue', 'One dot per car. Below the line, a car drives km that bring in less than the fleet’s rate. Click to open it.');
   root.append(sc.panel);
   const bar = el('div', 'toolbar'); root.append(bar);
-  const tblP = panel('Every car', 'Click a column to rank by it. Click a row to open the car.');
+  const tblP = panel('Every car', 'Every plate on record, the ones not in service too. Click a column to rank by it. Click a row to open the car.');
   tblP.panel.classList.add('wide-list');
   root.append(tblP.panel);
   [sc.body, tblP.body].forEach((b) => loading(b));
   const A = await q('/api/economics/assets');
   if (!alive(gen)) return;
-  const t = A.totals;
+  const t = A.totals, c = fleetOf(t);
   noFareNote(cov, t);
   glance(tiles, [
     { label: `${T.NET_REVENUE} attributed to cars`, ...(t.money == null ? { na: netWhy(t, 'not measured in these dates') } : { value: money(t.money) }), sub: t.fleet_net_revenue == null ? '' : `of the fleet’s ${money(t.fleet_net_revenue)}`, hero: true },
-    { label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `${fmt(t.earning_vehicle_days)} earning days · ${fmt(t.idle_vehicle_days)} Idle Car-Days` },
-    { label: 'Active Cars', value: fmt(t.earning), sub: `of ${fmt(t.vehicles)} on the fleet list` },
-    { label: 'Moved, no revenue', value: fmt(t.moved_unpaid), sub: 'the tracker saw it drive', cohort: t.moved_unpaid ? 'unit-moved-unpaid' : null },
-    { label: 'Never moved', value: fmt(t.still), sub: 'no booking and no journey', cohort: t.still ? 'unit-still' : null },
+    { label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `${fmt(t.earning_vehicle_days)} earning days · ${fmt(fleetOf(t).idle_vehicle_days)} Idle Car-Days` },
+    { label: 'Active Cars', value: fmt(c.earning), sub: `of ${fmt(c.vehicles)} in service${alsoEarned(c)}` },
+    { label: 'Moved, no revenue', value: fmt(c.moved_unpaid), sub: 'the tracker saw it drive', cohort: c.moved_unpaid ? 'unit-moved-unpaid' : null },
+    { label: 'Never moved', value: fmt(c.still), sub: 'no booking and no journey', cohort: c.still ? 'unit-still' : null },
     { label: 'Insured cars with no revenue', value: fmt(t.idle_but_documented), sub: 'documents in date, no paid trip', cohort: t.idle_but_documented ? 'unit-idle-documented' : null },
   ]);
   pageFoot({ colophon: [windowLabel(), countOf(A.rows.length, 'car'), t.money == null ? `${T.NET_REVENUE} not measured` : `${money(t.money)} on cars`] }, root);

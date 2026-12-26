@@ -44,10 +44,14 @@ const some = (n, one, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n ===
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'the hotel bookings' };
 const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
+/* A label is a finished statement ("Salik is all in"), so a sentence that lists
+   what is NOT done read as its opposite. In a sentence the check has this name. */
+export const SHORT = Object.freeze({ trips: 'Trips and fares', statements: 'Platform statements', charging: 'Charging', salik: 'Salik', unbooked: 'Unauthorized trips', pay: 'Driver pay', cars: 'Car costs', garage: 'Garage visits', suppliers: 'Supplier bills', office: 'Office and bank costs', bank: 'Bank' });
+
 /** The lines of a statement in the order it is read, each with its figure. */
 export function linesOf(d) {
   const c = Object.fromEntries((d.cost_of_revenue?.lines || []).map((l) => [l.key, l])); const o = Object.fromEntries((d.operating_costs?.lines || []).map((l) => [l.key, l]));
-  const L = (key, label, x, kind = 'line') => ({ key, label, value: x?.value ?? null, why: x?.value == null ? x?.absent_reason || null : x?.note || null, kind, incomplete: Boolean(x?.incomplete) });
+  const L = (key, label, x, kind = 'line') => ({ key, label, value: x?.value ?? null, why: x?.value == null ? x?.absent_reason || null : x?.note || null, kind, incomplete: Boolean(x?.incomplete), at_most: Boolean(x?.at_most), at_least: Boolean(x?.at_least) });
   const V = (key, label, value, why = null, kind = 'line') => ({ key, label, value: value ?? null, why, kind, incomplete: false });
   return [V('gross_revenue', T.GROSS_REVENUE, d.gross_revenue), V('platform_commission', T.PLATFORM_COMMISSION, d.platform_commission), V('tips', T.TIPS, d.tips, d.tips == null ? 'no platform reports it for this month' : null),
     V('tolls', T.TOLLS, d.tolls, d.tolls == null ? 'the platforms put it inside refunds for this month' : null), V('refunds', T.REFUNDS, d.refunds), V('net_revenue', T.NET_REVENUE, d.net_revenue, d.net_revenue_absent_reason, 'total'),
@@ -82,7 +86,7 @@ export async function closedMonthOf(q, from, to, live) {
 /** The checklist. `m` is what What is missing says for the month. */
 export async function checksOf(q, month, { m, statement, today }) {
   const last = monthEnd(month); const out = [];
-  const add = (key, label, whose, href, open, says, { leave = true, count = null, must = null } = {}) => out.push({ key, label, whose, href, state: open ? 'open' : 'done', says, count, may_leave: open ? leave : false, ...(open && !leave && must ? { must } : {}) });
+  const add = (key, label, whose, href, open, says, { leave = true, count = null, must = null } = {}) => out.push({ key, label, short: SHORT[key] || label, whose, href, state: open ? 'open' : 'done', says, count, may_leave: open ? leave : false, ...(open && !leave && must ? { must } : {}) });
   /* Read by the app: every platform that carried a trip in the month must have
      been read again after its last day, or a trip of the 30th can be missing. */
   const seen = await q(`SELECT DISTINCT t.platform FROM trip t WHERE t.platform <> 'fms' AND t.status = 'completed' AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
@@ -93,7 +97,7 @@ export async function checksOf(q, month, { m, statement, today }) {
   add('statements', 'Platform statements received', 'The app', 'reconcile', net == null || Boolean(statement.net_revenue_open), net == null ? `${T.NET_REVENUE} is not measured: ${statement.net_revenue_absent_reason}.` : statement.net_revenue_open ? `${statement.net_revenue_open[0].toUpperCase()}${statement.net_revenue_open.slice(1)}.` : `${T.NET_REVENUE} is AED ${f2(net)}, from the platforms\u2019 own statements.`);
   const items = m.items; const of = (f) => items.filter(f); const n = (l) => l.reduce((a, i) => a + (i.count || 1), 0);
   const cost = (key, label, whose, got, done) => add(key, label, whose, `missing?month=${month}`, got.length > 0, got.length ? `${some(n(got), 'thing')} missing: ${got.slice(0, 2).map((i) => i.text).join('; ')}${got.length > 2 ? '; and more' : ''}.` : done, { leave: false, count: n(got) || null });
-  const val = (k) => linesOf(statement).find((l) => l.key === k)?.value; const amt = (k) => (val(k) == null ? 'Nothing is recorded, or it was set aside with a reason.' : `AED ${f2(Math.abs(val(k)))}.`);
+  const val = (k) => linesOf(statement).find((l) => l.key === k)?.value; const amt = (k) => (val(k) == null ? 'Nothing is recorded, or it was set aside with a reason.' : `${linesOf(statement).find((l) => l.key === k).at_most ? 'At most ' : ''}AED ${f2(Math.abs(val(k)))}.`);
   cost('charging', 'Charging is all in', 'Finance', of((i) => i.line === 'charging'), amt('charging'));
   cost('salik', 'Salik is all in', 'Finance', of((i) => i.line === 'salik_paid'), amt('salik_paid'));
   const [u] = await q(`SELECT count(*)::int AS cases, count(*) FILTER (WHERE status IN ('found', 'reviewed', 'asked', 'answered') OR choose_one)::int AS open FROM unbooked_case WHERE started_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND started_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
@@ -127,7 +131,7 @@ export async function checksOf(q, month, { m, statement, today }) {
   cost('office', 'Office and bank costs entered', 'Finance', of((i) => ['office', 'fees'].includes(i.line) && !bills.includes(i)), amt('office'));
   const b = await bankMonth(q, month, today);
   add('bank', 'Bank matched to the last line', 'Finance', `bank-match/${month}`, !b.accounts || b.not_covered.length > 0 || b.unmatched > 0, !b.accounts ? 'No bank account is on the list for this month, so no bank line was read.'
-    : b.not_covered.length ? `The statements loaded for ${list(b.not_covered)} do not cover every day of the month.${b.unmatched ? ` ${some(b.unmatched, 'line has', 'lines have')} no match.` : ''}` : b.unmatched ? `${b.unmatched} of ${some(b.lines, 'line')} ${b.unmatched === 1 ? 'has' : 'have'} no match.` : `All ${some(b.lines, 'line')} are matched.`, { count: b.unmatched || null });
+    : b.not_covered.length ? `The statements loaded for ${list(b.not_covered)} do not cover every day of the month.${b.unmatched ? ` ${some(b.unmatched, 'line is', 'lines are')} not matched yet.` : ''}` : b.unmatched ? `${b.unmatched} of ${some(b.lines, 'line')} ${b.unmatched === 1 ? 'is' : 'are'} not matched yet.` : `All ${some(b.lines, 'line')} are matched.`, { count: b.unmatched || null });
   return out;
 }
 /** A check that was left open is not a check that is met, and the page said that
@@ -148,7 +152,7 @@ export function monthClose(app, kit) {
     return { m, statement, checks, left, open: checks.filter((c) => c.state === 'open'), ask: (await rq(wait, [month]))[0] || null };
   };
   const refusal = (s, month) => (!s.m.finished ? `${monthName(month)} is not over yet. It can be closed from ${addDays(s.m.last, 1)}.`
-    : s.open.length ? `${some(s.open.length, 'check')} of ${s.checks.length} ${s.open.length === 1 ? 'is' : 'are'} not met: ${s.open.slice(0, 3).map((c) => `${c.label} (${c.says.replace(/\.$/, '')})`).join('; ')}${s.open.length > 3 ? '; and more' : ''}.` : null);
+    : s.open.length ? `${s.open.length} of ${some(s.checks.length, 'check')} ${s.open.length === 1 ? 'is' : 'are'} not met: ${list(s.open.map((c) => c.short))}.` : null);
 
   app.get('/api/costs/month', read(async (req) => {
     const now = today(); const shut = await closedMonths(q); const month = blank(req.query.month) ? monthOf(addDays(monthOf(now), -1)) : aMonth(req.query.month); if (month > monthOf(now)) no('That month has not started.');

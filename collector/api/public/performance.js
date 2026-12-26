@@ -105,7 +105,7 @@ function moversPanel(host, d) {
     { label: 'Gap', key: '_gap', num: true, render: (r) => delta(r.gap.total, { d: 0 }) },
     { label: 'From the days worked', key: '_days', num: true, render: (r) => part(r.gap.days, r.split.days_now, r.split.days_then, 'days') },
     { label: 'From trips per day', key: '_pace', num: true, render: (r) => part(r.gap.pace, r.split.rate_now, r.split.rate_then, 'a day') },
-    { label: 'How unusual', key: '_z', render: (r) => `${esc(rarity(r.once_in, L) || 'not measured')}<span class="csub">${esc(`${fmt(r.gap.now)} trips, ${fmt(r.expected)} expected in ${countOf(r.split.days_now, 'day')}`)}</span>` },
+    { label: 'How unusual', key: '_z', render: (r) => `${esc(rarity(r.once_in, L) || 'not measured')}<span class="csub">${esc(`${fmt(r.gap.now)} trips; ${fmt(r.expected)} expected for ${countOf(r.split.days_now, 'day')} worked, after the whole fleet’s change this ${L}`)}</span>` },
   ];
   const half = (dir, title, none) => {
     const rows = d.movers.filter((m) => m.direction === dir && m.gap)
@@ -302,7 +302,10 @@ export async function renderPerformance(root, periodParam) {
   const me = d.periods[at] || {};
   const lastDone = [...d.periods].reverse().find((p) => p.complete)?.period;
   const running = !d.period_complete;
-  const soFar = running ? ` (${fmt(me.elapsed_days)} of ${fmt(me.total_days)} days)` : '';
+  /* On its last day a week has seen all 7 days and is not over: "7 of 7 days"
+     read as finished beside a page that calls the week before the last one. */
+  const days = (p) => (Number(p.elapsed_days) >= Number(p.total_days) ? 'still running' : `${fmt(p.elapsed_days)} of ${fmt(p.total_days)} days`);
+  const soFar = running ? ` (${days(me)})` : '';
   when.textContent = `${name.text}${running ? soFar : d.period === lastDone ? ` (last complete ${L})` : ''}`;
   pick.innerHTML = '';
   const picker = el('div', 'chips');
@@ -310,7 +313,7 @@ export async function renderPerformance(root, periodParam) {
     const a = el('a', `chip${p.period === d.period ? ' on' : ''}`);
     a.href = href('performance', p.period, null, { grain });
     if (p.period === d.period) a.setAttribute('aria-current', 'page');
-    a.textContent = periodShort(p.period, grain) + (p.complete ? '' : ` (${fmt(p.elapsed_days)} of ${fmt(p.total_days)} days)`);
+    a.textContent = periodShort(p.period, grain) + (p.complete ? '' : ` (${days(p)})`);
     picker.append(a);
   });
   pick.append(picker);
@@ -330,7 +333,7 @@ export async function renderPerformance(root, periodParam) {
   const vs = (now, then, dd = 1, extra = {}) => { const c = change(now, then); return c == null ? {} : { delta: { value: c, unit: '%', d: dd, of: `on ${pName.span}`, kind: 'change', neutral: true, ...extra } }; };
   B.tilesHost.innerHTML = '';
   glance(B.tilesHost, bandTiles([
-    { label: 'Trips completed', key: 'perf-jobs', hero: true, ...(s ? { value: fmt(s.completed), sub: `${fmt(s.jobs_median)} for the median driver`, ...vs(s.completed, prev?.completed) } : { na: none }) },
+    { label: 'Trips completed', key: 'perf-jobs', hero: true, ...(s ? { value: fmt(s.completed), sub: `${dec(s.jobs_median, s.jobs_median % 1 ? 1 : 0)} for the median driver`, ...vs(s.completed, prev?.completed) } : { na: none }) },
     { label: T.GROSS_REVENUE, key: 'perf-value', ...(s?.value != null ? { value: money(s.value), sub: s.value_drivers < s.drivers ? `of ${fmt(s.value_drivers)} drivers with fares in` : 'fares before platform commission', ...vs(s.value, prev?.value) } : { na: s ? `no completed trip in this ${L} carries a fare` : none }) },
     { label: `${T.GROSS_REVENUE} per trip`, key: 'perf-fare', ...(perTrip(s) != null ? { value: money(perTrip(s)), sub: 'before platform commission', ...vs(perTrip(s), perTrip(prev)) } : { na: s ? `no completed trip in this ${L} carries a fare` : none }) },
     { label: 'Active drivers', key: 'perf-drivers', ...(s ? { value: fmt(s.drivers), sub: `accepted a booking, ${periodShort(d.period, grain)}`,

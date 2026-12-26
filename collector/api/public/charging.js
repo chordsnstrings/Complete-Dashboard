@@ -54,6 +54,7 @@ import { dayMonth, dubaiDay } from './tz.js';
 import { aed } from './deposit_core.js';
 import { VIEW_SUBJECT } from './access.js';
 import { formLine, formLink } from './money_parts.js';
+import { whoName } from './cost_ui.js';
 import { T } from './terms.js';
 
 const BASIS_WORD = { session_plate: 'its own plate', only_car: 'the only car driven within 12 hours', nearest_trip: 'the nearest booking' };
@@ -119,9 +120,13 @@ function drawGlance(band, s, cd) {
     { label: 'Cars charged', value: fmt(s.vehicles.length), sub: g && !g.capped ? `${countOf(g.totals.car_days, 'car-day')} with a session` : 'with at least one session linked to them' },
     !g ? { label: 'Cars worked with no session', na: cd?.why || 'the day-by-day list could not be read' }
       : { label: 'Cars worked with no session', value: `${fmt(g.totals.cars_worked_never_charged)} of ${fmt(g.totals.cars_worked)}`,
-        sub: `charged on another network, or by a driver whose wallet is not linked${g.capped ? ` · ${span(g.from, g.to)} only` : ''}` },
+        sub: `${NO_SESSION}${g.capped ? ` · ${span(g.from, g.to)} only` : ''}` },
   ]);
 }
+
+/* What a worked car with no session may mean. The page cannot know which: a car
+   can work a day on the charge it had. */
+const NO_SESSION = 'They may have needed no charge, charged on another network, or used a wallet that is not linked.';
 
 /* ── whose cost it is ───────────────────────────────────────────────────── */
 function drawCost(host, s, w) {
@@ -139,8 +144,8 @@ function drawCost(host, s, w) {
   ]));
   if (c.set) {
     host.append(line(c.cost == null
-      ? `${countOf(c.set, 'driver')} charge on the company account today. None of their sessions in these dates states an amount.`
-      : `${countOf(c.set, 'driver')} charge on the company account today. ${c.drivers === c.set ? 'They' : `${fmt(c.drivers)} of them`} charged ${money(c.cost)} in these dates. `
+      ? `${countOf(c.set, 'driver')} ${c.set === 1 ? 'charges' : 'charge'} on the company account today. No amount is known for these dates.`
+      : `${countOf(c.set, 'driver')} ${c.set === 1 ? 'charges' : 'charge'} on the company account today. ${c.drivers === c.set ? '' : `${fmt(c.drivers)} of them had sessions. `}Charged in these dates: ${money(c.cost)}. `
         + 'That is a guide, not the split: PowerDrive gives today’s setting, not the one on the day of the session.'));
   }
   const to = [formLink('income', 'Open the Income Statement'), formLink('unit', 'Revenue of each car')].filter(Boolean);
@@ -160,7 +165,7 @@ function drawWallets(host, w) {
       sub: `${fmt(t.auto)} linked by phone and name, ${fmt(t.confirmed)} by a person` },
     { label: 'Prepaid credit on wallets', value: money(side.credit), sub: `on ${countOf(side.credit_n, 'wallet')}${t.balance_unknown ? ` · ${fmt(t.balance_unknown)} without a personal wallet` : ''}` },
     { label: 'Owed to PowerDrive', value: money(side.owed), sub: side.owed_n ? `${countOf(side.owed_n, 'wallet')} below zero` : 'no wallet is below zero' },
-    { label: 'On the company account', value: fmt(t.on_fleet_wallet), sub: 'they charge against a company limit' },
+    { label: 'On the company account', value: fmt(t.on_fleet_wallet), sub: 'charging against a company limit' },
     { label: 'Wallet matches to confirm', value: fmt(t.review + t.unplaced), sub: `${fmt(t.review)} suggested, ${fmt(t.unplaced)} with no match` },
   ]));
   if (t.review + t.unplaced) {
@@ -299,7 +304,7 @@ function drawCarDays(host, d) {
     { label: 'Worked and charged', value: `${fmt(t.worked_car_days_charged)} of ${fmt(t.worked_car_days)}`,
       sub: `car-days with a booking that also had a PowerDrive session${t.charged_without_booking ? ` · ${fmt(t.charged_without_booking)} charged on a day with no booking` : ''}` },
     { label: 'Cars worked with no session', value: plural(t.cars_worked_never_charged, 'car'),
-      sub: `of ${plural(t.cars_worked, 'car')} that took bookings: charged on another network, or by a driver whose wallet is not linked` },
+      sub: `of ${plural(t.cars_worked, 'car')} that took bookings. ${NO_SESSION}` },
     t.soc_known
       ? { label: 'Sessions started below 20% battery', value: fmt(t.soc_low),
         sub: `of ${plural(t.soc_known, 'session')} with a battery reading · ${fmt(t.charges - t.soc_known)} had none` }
@@ -380,7 +385,7 @@ async function chargingYesterday(host, gen) {
   host.append(kpiRow([
     { label: `Cars charged, ${dayMonth(y)}`, value: fmt(t.cars_charged), sub: `${plural(t.charges, 'session')}, ${fmt(t.kwh)} kWh${t.cost == null ? '' : `, ${money(t.cost)}`}` },
     { label: 'Cars worked with no session', value: fmt(t.cars_worked_never_charged),
-      sub: `of ${fmt(t.cars_worked)} cars that took bookings: charged on another network, or by a driver whose wallet is not linked` },
+      sub: `of ${fmt(t.cars_worked)} cars that took bookings. ${NO_SESSION}` },
     { label: 'Started below 20% battery', value: t.soc_known ? fmt(t.soc_low) : '\u2014',
       sub: t.soc_known ? `of ${plural(t.soc_known, 'session')} with a battery reading` : 'no session carried a battery reading' },
     { label: 'Not linked to a car', value: t.off_car == null ? '\u2014' : fmt(t.off_car),
@@ -417,7 +422,7 @@ function drawAdvances(host, reg) {
   host.append(kpiRow([
     { label: 'Charging advances', value: t.advance == null ? '—' : money(t.advance), sub: `${spanOf(reg)}, typed by hand` },
     { label: 'Drivers with one', value: fmt(people.length), sub: 'each owes it until he pays it back' },
-    { label: 'Entries', value: fmt(t.rows), sub: t.verification_rows ? `${countOf(t.verification_rows, 'test entry', 'test entries')} not counted` : 'each with a photo of its proof' },
+    { label: 'Entries', value: fmt(t.rows), sub: t.verification_rows ? `${countOf(t.verification_rows, 'test entry', 'test entries')} not counted` : `${fmt(reg.entries.filter((e) => e.receipt?.held).length)} of ${fmt(reg.entries.length)} with a photo of the proof` },
   ]));
   const who = el('div'), all = el('div');
   who.dataset.part = 'people'; all.dataset.part = 'entries';
@@ -443,7 +448,7 @@ function drawAdvances(host, reg) {
       render: (e) => (e.receipt?.held
         ? `<a class="lnk" href="/api/ledger/receipt/${esc(e.receipt.sha256)}" target="_blank" rel="noopener">photo</a>`
         : `<span class="dash" title="${esc(e.receipt?.absent_reason || '')}">—</span>`) },
-    { label: 'Recorded by', key: 'entered_by', render: (e) => `${esc(e.entered_by)} ${e.entered_at ? `<span class="dim">${esc(dateStr(e.entered_at))}</span>` : ''}` },
+    { label: 'Recorded by', key: 'entered_by', render: (e) => `${esc(whoName(e.entered_by))} ${e.entered_at ? `<span class="dim">${esc(dateStr(e.entered_at))}</span>` : ''}` },
     { label: 'Note', key: 'note', render: (e) => esc(e.note || '—') },
   ], { cards: true, cardLead: 'person_name' }));
   host.append(who, el('h4', 'cd-head', 'Every entry, newest first'), all);

@@ -17,7 +17,7 @@ import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from '
 
 /* The words for the two kinds are the ones the receivables page uses
    (api/receivables.js RECEIVABLE_GROUPS), and the server names its own. */
-const KINDS = [['on_account', 'Hotel or company account', 'Rides charged to a room, a hotel or a company.'],
+const KINDS = [['on_account', 'Hotel and company accounts', 'Rides charged to a room, a hotel or a company.'],
   ['salary', 'Staff salary deductions', 'Rides posted against an employee’s salary.']];
 
 export async function postHotelPayment(body, again = true) {

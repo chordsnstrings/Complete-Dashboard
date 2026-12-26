@@ -452,6 +452,8 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
                 coalesce(v.make, vp.make) make, coalesce(v.model, vp.model) model,
                 coalesce(v.year, vp.year) AS year,
                 coalesce(v.fleet_id, vp.fleet_id) fleet_id,
+                /* In service is a plate with a VIN, the rule Cars counts by. */
+                (coalesce(v.vin, vp.vin) IS NOT NULL) in_service,
                 tel.last_fix, tel.status, tel.lat, tel.lng,
                 /* Eleven minutes here, thirty in server.js FIX_FRESH, which /api/live
                  and /api/kpis use. Measured on production the two feeds differ
@@ -700,6 +702,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
         plate: r.plate,
         fleet_id: r.fleet_id || null,
         make: r.make || null, model: r.model || null, year: r.year ?? null,
+        in_service: r.in_service === true,
         bookings: r.bookings, telematics_journeys: r.telematics_journeys,
         km: r.km, measured_bookings: r.measured_bookings,
         /* The distance the safety rate was taken over, beside the distance the

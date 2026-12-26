@@ -3790,16 +3790,16 @@ app.get('/api/mix', (req, r) => {
   // ignores ?platform= renders a caption saying so directly above a chart of
   // Uber tiers.
   if (req.query.platform === 'hotel') return r.json([
-    { label: 'hotel: pick_and_drop', platform: 'hotel', n: 708, revenue: 78600, priced_n: 708, revenue_per_trip: 111.0 },
-    { label: 'hotel: drop_off', platform: 'hotel', n: 492, revenue: 51200, revenue_per_trip: 104.1, priced_n: 492 },
-    { label: 'hotel: hourly', platform: 'hotel', n: 53, revenue: 8600, revenue_per_trip: 162.3, priced_n: 53 }]);
+    { label: 'hotel: pick_and_drop', platform: 'hotel', n: 708, revenue: 78600, priced_n: 708, revenue_per_trip: 111.0, priced_km: null, priced_km_revenue: null },
+    { label: 'hotel: drop_off', platform: 'hotel', n: 492, revenue: 51200, revenue_per_trip: 104.1, priced_n: 492, priced_km: null, priced_km_revenue: null },
+    { label: 'hotel: hourly', platform: 'hotel', n: 53, revenue: 8600, revenue_per_trip: 162.3, priced_n: 53, priced_km: null, priced_km_revenue: null }]);
   /* Every mix row carries the coverage fields, because the page divides by
      them: revenue over priced_n, not over n. A fixture missing priced_n makes
      the per-trip figures render as em-dashes in the smoke run and look fine. */
   if (by === 'payment') return r.json([
-    { label: 'card', platform: null, n: 1642, revenue: 61200, priced_n: 1642, priced_km: 19800,
+    { label: 'card', platform: null, n: 1642, revenue: 61200, priced_n: 1642, priced_km: 19800, priced_km_revenue: 61200,
       avg_km: 12.1, revenue_per_trip: 37.3, revenue_per_km: 3.09 },
-    { label: 'cash', platform: null, n: 318, revenue: 14800, priced_n: 318, priced_km: 3900,
+    { label: 'cash', platform: null, n: 318, revenue: 14800, priced_n: 318, priced_km: 3900, priced_km_revenue: 14800,
       avg_km: 12.3, revenue_per_trip: 46.5, revenue_per_km: 3.79 },
     { label: 'uber_wallet', n: 83, revenue: 2900 }, { label: 'corporate', n: 41, revenue: 3400 }]);
   // Bookings only: fms rows are telematics twins of these same journeys and are
@@ -3816,7 +3816,7 @@ app.get('/api/mix', (req, r) => {
   // product tiers — the point is that share of trips and share of revenue differ
   /* In the shape production sends: the platform inside the label and beside
      it, the bookings that carry a fare, and the two rates. */
-  const mix = (label, n, revenue, priced_n, priced_km) => ({ label, platform: label.split(':')[0], n, revenue, priced_n, priced_km,
+  const mix = (label, n, revenue, priced_n, priced_km) => ({ label, platform: label.split(':')[0], n, revenue, priced_n, priced_km, priced_km_revenue: priced_km ? revenue : null,
     avg_km: priced_km ? +(priced_km / priced_n).toFixed(1) : null, revenue_per_trip: priced_n ? +(revenue / priced_n).toFixed(2) : null,
     revenue_per_km: priced_km ? +(revenue / priced_km).toFixed(2) : null });
   return r.json([
@@ -9110,6 +9110,8 @@ const uAssets = plates.map((pl, i) => {
   const rt = (a, b) => (b > 0 && a != null ? Math.round((a / b) * 100) / 100 : null);
   return {
     plate: pl, fleet_id: i % 3 ? 'ecosine' : 'egari',
+    /* The directory's own rule: car 3 has no VIN there. */
+    in_service: i !== 3,
     make: vehSpec[i][0], model: vehSpec[i][1], year: vehSpec[i][2],
     bookings, telematics_journeys: movedUnpaid ? 38 : Math.round(bookings * 1.3),
     km, measured_bookings: Math.round(bookings * 0.9),

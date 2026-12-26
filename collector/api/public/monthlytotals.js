@@ -16,7 +16,9 @@ import { read, asked, aed, monthName, lastDay, sendCost, proofField, mustRead, c
 import { costTable } from './recordcost.js';
 
 const LINE = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
-const stateNote = (l) => (l.state === 'complete' ? 'complete' : l.state_text);
+/* Charging is an upper limit even when every day is in: a session does not say
+   whose wallet paid it. "Complete" alone said more than the Income Statement does. */
+const stateNote = (l) => (l.state !== 'complete' ? l.state_text : l.at_most ? 'all sessions are in; at most, because a driver may have paid some' : 'complete');
 
 export async function renderMonthlyTotals(root) {
   root.innerHTML = '';

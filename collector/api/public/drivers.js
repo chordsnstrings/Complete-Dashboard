@@ -163,7 +163,9 @@ function columns(rows, { cats, tierMonth, shared, walletWhy }) {
         : `<span title="${esc(r.fee_only ? `${DEF[T.GROSS_REVENUE]} Includes ${countOf(r.fee_only, 'booking')} not completed that still carried a fare.` : DEF[T.GROSS_REVENUE])}">${amt(r.gross)}</span>`) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'net', num: true,
       render: (r) => (r.net == null ? absent(r.net_why) : `<span title="${esc(DEF[T.NET_REVENUE])}">${amt(r.net)}</span>`) },
-    { label: 'Net Revenue per trip (AED)', key: 'per_trip', num: true, render: v('per_trip', 'no revenue, or no completed trip') },
+    { label: 'Net Revenue per trip (AED)', key: 'per_trip', num: true, 
+      render: (r) => (r.per_trip == null ? absent('no revenue, or no completed trip')
+        : `<span title="${esc(`${money(r.net)} over ${countOf(r.paid_trips, 'completed trip')}${r.no_fare ? `, ${fmt(r.no_fare)} of them with no fare on record` : ''}`)}">${amt(r.per_trip)}</span>`) },
     { label: 'Booked km', key: 'km', num: true, render: v('km', 'no booking of theirs carries a distance', 0) },
     { label: 'Licence expiry', key: 'licence_days_left', num: true,
       sortValue: (r) => (r.licence_placeholder ? null : r.licence_days_left),
@@ -327,7 +329,7 @@ export async function renderDriverDirectory(root) {
     { label: 'Drove', value: fmt(active.length), sub: `of ${countOf(rows.length, 'driver')} on the books`, hero: true },
     { label: 'Trips completed', value: fmt(completed), sub: `of ${countOf(bookings, 'booking')}${bookable ? ` · ${pct(completed / bookable * 100, 1)}, target ${COMPLETION_TARGET}%` : ''}` },
     { label: `${T.NET_REVENUE} of the drivers`, ...(net == null ? { na: why } : { value: money(net), sub: `after commission, on ${money(r2(sum(rows, (r) => r.gross)))} gross` }) },
-    { label: `${T.NET_REVENUE} per trip`, ...(net == null || !paidTrips ? { na: net == null ? why : 'no completed trip in these dates' } : { value: money(net / paidTrips), sub: `over ${countOf(paidTrips, 'completed trip')}` }) },
+    { label: `${T.NET_REVENUE} per trip`, ...(net == null || !paidTrips ? { na: net == null ? why : 'no completed trip in these dates' } : { value: money(net / paidTrips), sub: `over ${countOf(paidTrips, 'completed trip')} of drivers with revenue` }) },
     { label: 'On the books', value: fmt(rows.length), sub: [...fleets.entries()].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${fmt(n)} ${sourceLabel(f)}`).join(' · ') || 'no row names a fleet' },
     { label: 'Idle', value: fmt(idle.length), sub: 'drove before, not in these dates' },
     { label: 'Never driven', value: fmt(never.length), sub: 'no booking on any platform' },
@@ -401,7 +403,8 @@ export async function renderDriverDirectory(root) {
   absenceBand(absHost, [
     { label: 'Licence date', hl: true, fig: noDate ? `${fmt(noDate)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noDate ? 'No platform files an expiry date for them, so nobody can say from here whether they may drive.' : 'Every driver has a licence date on file.' },
     { label: 'Rating', fig: noRating ? `${fmt(noRating)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noRating ? 'No platform has sent a rating for them. Uber is asked once a week.' : 'Every driver has a platform rating.' },
-    { label: 'Driver pay and profit per driver', none: 'Not recorded', why: 'Salaries are entered on Monthly payroll and no driver’s costs are recorded in full, so there is no profit per driver.' },
+    { label: 'Driver pay and profit', none: 'On another page', html: true,
+      why: `Driver pay is on <a href="${href('salary')}">Monthly payroll</a>. What each driver leaves the company is on <a href="${href('profit-driver')}">Profit per driver</a>.` },
   ]);
   pageFoot({ colophon: [windowLabel(), `${fmt(rows.length)} on the books`] }, root);
 }

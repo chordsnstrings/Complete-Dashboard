@@ -52,13 +52,9 @@ const dubaiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Duba
    audit of 2026-12-24 proved each wrong (finance 1, 2 and 6). */
 if (want('finance')) {
   console.log('\n#finance');
-  const HEADS = ['At a glance', 'Income Statement', 'Cash position', 'From Gross Revenue to Net Revenue, by platform', 'Net Revenue by day',
+  const HEADS = ['At a glance', 'Net Revenue by day',
     'Uber’s statement, from fare to payout', 'Payout per Uber report, by day', 'Revenue by product', 'Tips by driver',
     'Yango’s ledger: credits and debits', '† What this page does not know'];
-  const rowOf = (page, key, label) => page.evaluate(([k, l]) => {
-    const tr = [...document.querySelectorAll(`[data-panel="${k}"] table.stmt tr`)].find((r) => (r.querySelector('th,td')?.textContent || '').trim() === l);
-    return tr ? [...tr.children].map((c) => c.textContent.replace(/\s+/g, ' ').trim()) : null;
-  }, [key, label]);
   {
     const { ctx, page, answer, answers } = await open('arkiv', 'finance');
     const s = await shape(page);
@@ -66,7 +62,7 @@ if (want('finance')) {
     const W = answer('/api/money/where');
     /* The strip at the top asks the same address for its own fourteen days. */
     const I = answers.find((a) => a.path === '/api/finance/income-statement' && a.body.from === W.from && a.body.to === W.to)?.body;
-    check('the sections, in order: the statement, the cash position, platforms, days, Uber’s lines, payouts, products, tips, entries, †',
+    check('the sections, in order: days, Uber’s lines, payouts, products, tips, entries, †',
       JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('00 leads and the verdict is its statement (ruling 7)', s.first === 'cband' && s.vdctIn00, s.first);
     check('the hero is Net Revenue at the Income Statement’s figure, and Gross Revenue beside it',
@@ -76,18 +72,11 @@ if (want('finance')) {
       .test(await page.evaluate(() => document.querySelector('#view').textContent)));
     check('no form is on the page (Record owns every form)', await page.evaluate(() => !document.querySelector('#view form, #view input:not([type=search]), #view textarea')));
     check('no tile wears a tone and none prints a bare dash', (await toned(page)).length === 0 && s.bare.length === 0, JSON.stringify([await toned(page), s.bare]));
-    const nr = await rowOf(page, 'fin-statement', 'Net Revenue'), gp = await rowOf(page, 'fin-statement', 'Gross Profit');
-    check('01 holds the Net Revenue line at the same figure, and Gross Profit with its value or its reason',
-      nr?.[1] === aed(I.net_revenue) && (I.gross_profit?.value == null ? gp?.[1] === '—' && /not measured/.test(gp?.[2] || '') : gp?.[1] === aed(I.gross_profit.value)), JSON.stringify([nr, gp]));
-    const bank = await rowOf(page, 'fin-cash', 'Bank statement');
-    check('02 says no bank statement is read', bank?.[1] === '—' && /not read on this page/.test(bank?.[2] || ''), JSON.stringify(bank));
-    const places = await Promise.all((W?.places || []).map(async (p) => [p, await rowOf(page, 'fin-cash', p.label)]));
-    const ex = (v) => (v == null ? null : aed(v));
-    check('…and every place of Where the money is, at that answer’s figures', places.length === 6
-      && places.every(([p, r]) => r && (p.value == null ? r[1] === '—' : r[1].endsWith(ex(p.value)))), JSON.stringify(places.map(([p, r]) => [p.label, p.value, r?.[1]])));
-    check('…that add up to its Net Revenue', Math.abs((W?.places || []).reduce((a, p) => a + (+p.value || 0), 0) - W?.top?.earned) < 0.05);
-    const foot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-platforms"] tfoot tr:last-child > *')].map((c) => c.textContent.trim()));
-    check('03 ends in a total row at Gross and Net Revenue', foot[0] === 'Total' && foot.includes(aed(I.gross_revenue)) && foot.includes(aed(I.net_revenue)), JSON.stringify(foot));
+    /* Second reading, 2026-12-26: the Income Statement, the Cash position and
+       the platform table are on their own pages and are a link here. */
+    const linked = await page.evaluate(() => [...document.querySelectorAll('#view p.cap a.lnk')].map((a) => `${a.textContent.trim()} ${a.getAttribute('href').split('?')[0]}`));
+    check('the tables of other pages are links, not second copies', ['Income Statement #income', 'Where the money is #where', 'Revenue by platform #revenue'].every((l) => linked.includes(l))
+      && await page.evaluate(() => !document.querySelector('[data-panel="fin-statement"], [data-panel="fin-cash"], [data-panel="fin-platforms"]')), JSON.stringify(linked));
     const marks = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-money"] svg [data-rise]')].map((m) => m.getAttribute('fill') || ''));
     const days = (I.by_day || []).filter((d) => d.net_revenue != null);
     check('04: a bar for each day that has a Net Revenue, and the days Uber has not filed hatched',
@@ -95,8 +84,14 @@ if (want('finance')) {
       JSON.stringify({ n: marks.length, days: days.length, hatched: marks.filter((f) => /^url/.test(f)).length, awaiting: days.filter((d) => d.uber_awaiting).length }));
     check('…with the hatch said in words', /estimate: Uber has not filed this day/.test(await txtOf(page, '[data-panel="fin-money"]')), await txtOf(page, '[data-panel="fin-money"]'));
     const tierTiles = await rowTiles(page, '[data-panel="fin-tiers"] .kpis .kpi');
-    check('07 is headed by Revenue per Trip and Revenue per km, at the kpis answer’s figures',
-      tierTiles['Revenue per Trip'] === aed(K.avg_fare) && tierTiles['Revenue per km'] === aed(K.revenue_per_km), JSON.stringify([tierTiles, K.avg_fare, K.revenue_per_km]));
+    /* ONE PANEL, ONE READ (2026-12-26): the tile said the kpis answer's average
+       over 187 bookings above a table of 1,930. Reverted, both checks fail. */
+    const tierFoot = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-tiers"] tfoot tr:last-child > *')].map((c) => c.textContent.trim()));
+    const X = answer('/api/mix'), xs = (key) => X.reduce((n, r) => n + (+r[key] || 0), 0);
+    check('07 is headed by Revenue per Trip and Revenue per km, at the figures of the Total row under them',
+      tierTiles['Revenue per Trip'] === tierFoot[5] && tierTiles['Revenue per km'] === tierFoot[6], JSON.stringify([tierTiles, tierFoot]));
+    check('…each the products’ own fares over the products’ own bookings and km', tierFoot[5] === aed(xs('revenue') / xs('priced_n'))
+      && tierFoot[6] === (xs('priced_n') === K.priced_trips ? aed(K.revenue_per_km) : aed(xs('priced_km_revenue') / xs('priced_km'))), JSON.stringify(tierFoot));
     const prods = await page.evaluate(() => [...document.querySelectorAll('[data-panel="fin-tiers"] tbody tr td:first-child')].map((c) => c.textContent.trim()));
     check('…and no provider code for a product', prods.length > 1 && prods.every((p) => !/^(uber|bolt|yango|hotel): /.test(p)), JSON.stringify(prods));
     const tipFoot = await txtOf(page, '[data-panel="fin-tips"] tfoot tr:last-child');
@@ -114,12 +109,6 @@ if (want('finance')) {
     const text = await page.evaluate(() => document.querySelector('#view').textContent);
     check('no statement: the page says it could not be read, and prints no AED 0.00 as Net Revenue', /could not be read|did not load/.test(text)
       && !/Net RevenueAED 0\.00/.test(text), text.slice(0, 400));
-    await ctx.close();
-  }
-  {
-    const { ctx, page } = await open('arkiv', 'finance', { fixtures: { '/api/money/where': null } });
-    const text = await txtOf(page, '[data-panel="fin-cash"]');
-    check('no answer for the places: the cash position says so', /could not be read|did not load/.test(text), text);
     await ctx.close();
   }
   {
@@ -285,7 +274,7 @@ if (want('reconcile')) {
     check('Trips is not a tile here, and nothing is called a bank payout', !('Trips' in s.values) && !/bank (paid|payout)|banked|wired/i.test(await txtOf(page, '#view')));
     check('no tile wears a tone', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
     const T1 = await tableOf(page, 'recon-table');
-    check('the table reads Month, Expected, Paid, Variance, Variance %, Status', JSON.stringify(T1.heads) === JSON.stringify(['Month', 'Expected payout', 'Payout per Uber report', 'Payout variance', 'Variance %', 'Status']), JSON.stringify(T1.heads));
+    check('the table reads Month, Expected, Paid, Variance, Variance %, Status', JSON.stringify(T1.heads) === JSON.stringify(['Month', 'Expected payout, days compared', 'Payout per Uber report', 'Payout variance', 'Variance %', 'Status']), JSON.stringify(T1.heads));
     const partial = D.rows.find((r) => r.statement_partial);
     const pr = T1.rows.find((r) => r[0] === ML(partial.m));
     check('a month whose statement is not whole shows a dash and the reason, never a small number', pr && pr.slice(1, 5).every((c) => c === '—') && /^Not checkable: /.test(pr[5]), JSON.stringify(pr));
@@ -369,7 +358,7 @@ if (want('settlement')) {
         && s.hrefs['Hotels and companies owe']?.startsWith('#settlement/receivables'), JSON.stringify([s.values, s.hrefs]));
     const t = await footOf(page, '[data-panel="pay-methods"]');
     check('one row per way of paying, with fares, share, bookings, average fare and where the money goes',
-      t.rows === M.methods.length && ['Fares', 'Share', 'Bookings', 'Average fare', 'Where the money goes'].every((h) => t.heads.includes(h)), JSON.stringify(t.heads));
+      t.rows === M.methods.length && ['Gross Revenue', 'Share', 'Bookings', 'Average fare', 'Where the money goes'].every((h) => t.heads.includes(h)), JSON.stringify(t.heads));
     check('and a total that is the answer’s own', t.foot.includes(aed(M.methods_total.revenue)) && t.foot.includes(M.methods_total.trips.toLocaleString('en-US')), JSON.stringify(t.foot));
     const body = await txtOf(page, '[data-panel="pay-methods"]');
     check('cash to a driver and cash to a supervisor are two rows, because only one of them is still out', /Cash to the driver/.test(body) && /Cash to a supervisor/.test(body), body.slice(0, 200));

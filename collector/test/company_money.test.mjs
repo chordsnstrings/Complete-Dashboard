@@ -110,6 +110,13 @@ console.log('\n4. the month close');
   let c = await get(`/api/costs/month?month=${M}`); const by = Object.fromEntries(c.checks.map((x) => [x.key, x]));
   check('eleven checks and one the app cannot make, each with whose job it is', c.checks.length === 11 && c.checks.every((x) => x.says && x.whose) && c.not_checked.length === 1, c.checks.map((x) => x.key));
   check('the costs are in; the bank and the collector are not', ['charging', 'salik', 'pay', 'cars', 'suppliers', 'office', 'garage', 'unbooked'].every((k) => by[k].state === 'done') && by.bank.state === 'open' && by.trips.state === 'open', c.checks);
+  /* Second reading, 2026-12-26. The month printed the charging as an exact figure
+     where the Income Statement says "at most", and named the checks that are NOT
+     done by labels that say they are ("Salik is all in"). Taken out of linesOf()
+     and add(), both checks fail. */
+  const is = await statement(); const ch = is.cost_of_revenue.lines.find((l) => l.key === 'charging'); const line = (k) => c.statement.find((l) => l.key === k);
+  check('the month says "at most" and "at least" where the Income Statement does', ch.at_most === true && line('charging').at_most === true && line('gross_profit').at_least === Boolean(is.gross_profit.at_least), [ch, line('charging'), line('gross_profit'), is.gross_profit]);
+  check('what is not done is named by a name, not by a finished sentence', /^\d+ of 11 checks (is|are) not met: .*Bank/.test(c.close_why) && !/all in|matched to|collected/.test(c.close_why), c.close_why);
   check('nobody can ask while a check is open', (await save('month/ask', { month: M }, 'haseeb')).status === 409);
   const x = await save('overhead', { category: 'office_other', label: 'Water', starts_on: M }); const lv = await save('month/leave', { month: M, check: 'office', who: 'Test Person', why: 'made up' });
   check('a missing cost cannot be left open: Operating Profit is made of it', lv.status === 409 && /part of the profit/.test(why(lv)), lv); await save('set-aside', { overhead_id: x.body.id, month: M, why: 'made up' });
@@ -122,7 +129,7 @@ console.log('\n4. the month close');
   const shut = await closeMonth(post, get, M); const s = await statement();
   check('closed by the second person, with its Operating Profit', shut.status === 200 && s.operating_profit.value != null && close(shut.body.operating_profit, s.operating_profit.value) && close(s.operating_profit.value, s.gross_profit.value + s.operating_costs.total), [shut, s.operating_profit]);
   check('every line of it adds up from Net Revenue', close(s.gross_profit.value, s.net_revenue + s.cost_of_revenue.total), s.gross_profit);
-  check('EBITDA is absent with its reason', s.ebitda.value === null && /Operating Profit is already before them/.test(s.ebitda.absent_reason) && !/needs/.test(s.ebitda.absent_reason));
+  check('EBITDA is absent with its reason', s.ebitda.value === null && /it is Operating Profit before what the cars lose in value\. That loss is inside Vehicle costs/.test(s.ebitda.absent_reason) && !/needs/.test(s.ebitda.absent_reason));
   const ten = await get(`/api/finance/income-statement?from=${M}&to=${plus(M, 9)}`); check('ten days of a closed month have no Operating Profit', ten.operating_profit.value === null, ten.operating_profit);
   /* Pay and Salik already stop Gross Profit there. With each of them measured for the days, the rule itself has to answer. */
   const all = (whole) => incomeStatement({ earned: 100, by_platform: [] }, { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }, { from: M, to: plus(M, 9), ops: [{ key: 'office', value: -4 }], whole }).operating_profit;

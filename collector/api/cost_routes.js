@@ -888,7 +888,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const shut = new Set((await closedMonths(q)).map((c) => c.month));
     return { month, month_name: monthName(month), finished: m.finished, today, months: months.map((x) => ({ month: x, name: monthName(x), closed: shut.has(x) })),
       gross, operating, oldest_due: m.items.map((i) => i.due).filter(Boolean).sort()[0] || null,
-      lines: [...m.st.cost_of_revenue, ...m.st.operating_costs].map((l) => ({ key: l.key, value: l.value, state: l.state, state_text: l.state_text, missing_count: l.missing_count })),
+      lines: [...m.st.cost_of_revenue, ...m.st.operating_costs].map((l) => ({ key: l.key, value: l.value, state: l.state, state_text: l.state_text, missing_count: l.missing_count, at_most: Boolean(l.at_most) })),
       set_aside: m.st.set_aside.map((a) => ({ ...a, fleet_name: a.fleet_id ? nameOf(a.fleet_id) : null })), to_decide: decide.map((d) => ({ ...d, id: Number(d.id), entry_id: Number(d.entry_id), person_id: Number(d.person_id) })),
       closed, history: history.map((h) => ({ ...h, id: Number(h.id) })),
       can_close: !fleet && m.finished && !closed && !blocking.length,
