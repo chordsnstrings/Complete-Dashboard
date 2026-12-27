@@ -3738,3 +3738,17 @@ driven with a silent tracker no longer count; Where the money is counts the cash
 
 **Checked and right:** the round-number tables (20 and 30 rows) are whole, their total rows say so; a driver's Pay tab
 says why it is closed.
+
+### Swept again after PR 106 — 2026-12-27, 03:43 to 04:27 UTC, on `28ace52`
+
+Read-only, no restart, the API at 32–49% of its memory.
+
+| Pass | Result |
+|---|---|
+| Every page drawn: 1500 px light, 390 px light, 820 px dark | 543 renders, no page error. The phone's Unauthorized trips list was 33 px too wide and is right |
+| Figures against the API, 181 routes at 1500 and 390 px | no wrong figure: the two pages named are the known false findings (Phone numbers with spaces; Top performers read against the week before) |
+| Links, 181 routes | nothing broken; the car's "Record a handover" keeps the car |
+
+**Slow, not stuck.** A driver's page (820 px) and Live day (phone) were still loading when their turn came, during the
+collector's roll-up of 04:07 to 04:17. Alone they fill in 4 to 6 s. In the same minutes four reads over the tracker's
+positions took 11 to 17 s; no query changed in PR 106. If a reader meets it, start there: `/api/live` and the coverage reads.
