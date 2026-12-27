@@ -104,6 +104,7 @@ export async function renderIncome(root) {
   for (const r of stmt) for (const b of by) {
     const al = (r.line === `Plus ${T.TIPS}` && atLeast(b, b.tips)) || (r.line === `Plus ${T.TOLLS}` && atLeast(b, b.tolls));
     if (al) r[b.platform] = al;
+    if (al) r.total = r.total && r.total !== '—' ? `at least ${r.total.replace(/^at least /, '')}` : r.total;   // as Where the money is says it: a part that is a floor makes the total one
     if (r.line === `Plus ${T.TOLLS}` && b.tolls == null && b.tolls_absent_reason) r[b.platform] = 'in refunds';
   }
   const p1 = panel(`${T.INCOME_STATEMENT}: from ${T.GROSS_REVENUE} to ${T.NET_REVENUE}`,

@@ -6,7 +6,7 @@ import { fmt, empty } from './charts.js';
 import { $, el, esc, loading, note,
   dayStr, timeStr, hourStr, money, pct,
   sourceLabel, plural, countOf, sourceLine, andList,
-  markTallTables, fitKpis, pageFoot, clearPageFoot, swatch, FEED_BRINGS } from './ui.js';
+  markTallTables, fitKpis, pageFoot, clearPageFoot, swatch, feedsBring } from './ui.js';
 import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
@@ -726,7 +726,7 @@ V.notfound = async (root) => {
         + '</p>'
       : '')
     + `<p class="cap">Or start at <a class="ent" href="${href('unit')}">Revenue per car and driver</a>, `
-    + 'or pick a page from the list on the left.</p>';
+    + 'or pick a page from the menu above.</p>';
   root.append(p);
 };
 
@@ -1714,7 +1714,7 @@ async function authBanner() {
     return `no data since ${h >= 24 ? dayStr(at) : dubaiDay(at) === dubaiDay() ? timeStr(at) : `${timeStr(at)} yesterday`}`;
   };
   const downWords = [...byFeed.values()].map((f) => `${sourceLabel(f.provider)}${f.fleets.size === 1 ? ` (${sourceLabel([...f.fleets][0])})` : ''}: ${sinceWhen(f.age)}`);
-  const missing = [...byFeed.values()].map((f) => FEED_BRINGS[f.provider]).filter(Boolean);
+  const missing = feedsBring([...byFeed.keys()]);
   const line = show.length ? `${downWords.join('; ')}.${missing.length ? ` Out of date: ${andList(missing)}.` : ''}` : head;
   /* A feed that is down for the whole fleet greys the panels that come from
      it alone (data-feed on the panel, arkiv.css "feed down"). One fleet's

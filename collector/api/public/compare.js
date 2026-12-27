@@ -37,7 +37,7 @@
    back as a row with a zero. */
 import { pairBars, fmt, empty, isToday } from './charts.js';
 import { el, esc, panel, dayField, loading, tableFrom, entity, money, dayStr, plural, countOf, sourceLabel, verdict, signed, andList,
-  UBER_FARE_WHY, swatch, glance, secHead, absenceBand, pageFoot, chanChip, legendHtml, foldRows, dtStr, FEED_BRINGS } from './ui.js';
+  UBER_FARE_WHY, swatch, glance, secHead, absenceBand, pageFoot, chanChip, legendHtml, foldRows, dtStr, feedsBring } from './ui.js';
 import { href, parseHash, qChan, currentGen, alive, state } from './data.js';
 import { dubaiDay, dubaiClock, TZ } from './tz.js';
 import { withheldSentence } from './access_model.js';
@@ -308,7 +308,7 @@ function collection(host, p, names) {
   if (late.length) {
     host.append(tableFrom(late, [
       { label: 'Source', key: 'source', render: (r) => esc(sourceLabel(r.source)) },
-      { label: 'What it brings', key: 'brings', render: (r) => esc(FEED_BRINGS[String(r.source).toLowerCase()] || '\u2014') },
+      { label: 'What it brings', key: 'brings', render: (r) => esc(andList(feedsBring([String(r.source).toLowerCase()])) || '\u2014') },
       { label: 'Last complete run', key: 'last_ok', render: (r) => `<span class="cmp-stale">${r.last_ok ? esc(dtStr(r.last_ok)) : 'never'}</span>` },
       { label: 'Does it change these figures?', key: 'effect', render: (r) => esc(effect(r)) },
     ], { cards: true, cardLead: 'source' }));

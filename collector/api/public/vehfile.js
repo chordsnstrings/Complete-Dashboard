@@ -13,7 +13,7 @@
    what is known so far and what it still leaves out, under its own name, never
    as a profit. */
 import { el, esc, panel, note, tableFrom, foldRows, countOf, statement, fmt } from './ui.js';
-import { href } from './data.js';
+import { href, hrefFilter } from './data.js';
 import { dubaiDay } from './tz.js';
 import { gapBars } from './charts.js';
 import { T, DEF } from './terms.js';
@@ -73,7 +73,7 @@ export function ownershipPanel(host, f, redraw) {
   const lists = () => (from ||= read('/api/cars/form').catch(() => { from = null; return null; }));
   const act = (label, draw) => { const b = el('button', 'btn', esc(label)); b.type = 'button'; bar.append(b); b.onclick = async () => { const d = await lists(); if (!forms.isConnected) return; forms.innerHTML = ''; if (!d) { forms.append(note('The lists for this form could not be read. Try again.', 'err')); return; } draw(forms, { plate: f.plate, cars: d.cars, held: d.held, suppliers: d.suppliers, ends: d.ends, done: redraw, cancel: () => { forms.innerHTML = ''; } }); forms.querySelector('input,select,button')?.focus(); }; };
   const n = f.now;
-  if (f.end) P.body.append(mustRead(`${esc(f.end.label)} on ${esc(dayY(f.end.on))}${f.end.to_whom ? ` to ${esc(f.end.to_whom)}` : ''}${f.end.price != null ? ` for ${esc(aed(f.end.price))}` : ''}.${f.end.waiting ? ' That price waits for a second person.' : ''}${f.end.worth != null ? ` It was worth ${esc(aed(f.end.worth))} in our books that day.` : ''}${canOpenView('cars-sold') ? ` What it won or lost is on <a class="lnk" href="${href('cars-sold')}?from=${f.end.on.slice(0, 7)}-01&to=${f.end.on}">Cars sold</a>.` : ''}`, 'c-says'));
+  if (f.end) P.body.append(mustRead(`${esc(f.end.label)} on ${esc(dayY(f.end.on))}${f.end.to_whom ? ` to ${esc(f.end.to_whom)}` : ''}${f.end.price != null ? ` for ${esc(aed(f.end.price))}` : ''}.${f.end.waiting ? ' That price waits for a second person.' : ''}${f.end.worth != null ? ` It was worth ${esc(aed(f.end.worth))} in our books that day.` : ''}${canOpenView('cars-sold') ? ` What it won or lost is on <a class="lnk" href="${esc(hrefFilter('cars-sold', { from: `${f.end.on.slice(0, 7)}-01`, to: f.end.on }))}">Cars sold</a>.` : ''}`, 'c-says'));
   if (!n) P.body.append(note('Nobody has recorded how this car is held. Its lease or its lost value, and so its profit, wait for that.', 'warn'));
   else P.body.append(tableFrom([n], [
     { label: 'Held as', key: 'name', render: (h) => `<b>${esc(h.name)}</b>${h.waiting ? '<div class="dim" data-fx="keep">its price waits for a second person</div>' : ''}` }, { label: 'With', key: 'owner', render: (h) => esc(h.owner || (h.held_as === 'owned' ? 'the company' : 'not written down')) },
@@ -135,7 +135,7 @@ export function historyPanel(host, f, span) {
   else foldRows(P.body, tableFrom(f.history, [{ label: 'Date', key: 'day', render: (h) => esc(dayY(h.day)) }, { label: 'What happened', key: 'what', render: (h) => (h.link ? `<a class="lnk" href="${esc(h.link)}">${esc(h.what)}</a>` : esc(h.what)) }, { label: 'More', key: 'more', render: (h) => esc(plainDays(h.more || '')) }], { cards: true, cardLead: 'day' }), { shown: 8, total: f.history.length, noun: 'line', key: 'veh-history' });
   if (f.history_total > f.history.length) P.body.append(el('p', 'cap', `The newest ${fmt(f.history.length)} of ${fmt(f.history_total)}.`));
   const bar = el('div', 'depactions'); const more = span ? `&from=${span.from}&to=${span.to}` : '';
-  bar.innerHTML = `<a class="btn" href="/api/export/car-file.xlsx?plate=${encodeURIComponent(f.plate)}${more}">Download the whole file (Excel)</a>${mayPaper() && !f.end ? `<a class="btn" href="${href('handover', 'new')}?plate=${encodeURIComponent(f.plate)}">Record a handover</a>` : ''}`; P.body.append(bar);
+  bar.innerHTML = `<a class="btn" href="/api/export/car-file.xlsx?plate=${encodeURIComponent(f.plate)}${more}">Download the whole file (Excel)</a>${mayPaper() && !f.end ? `<a class="btn" href="${esc(href('handover', 'new', null, { plate: f.plate }))}">Record a handover</a>` : ''}`; P.body.append(bar);
 }
 
 /** The page's first line: is it working, with whom, and what did it make. */

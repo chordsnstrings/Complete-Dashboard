@@ -218,5 +218,15 @@ console.log('\nrule 4: a trip leads to its telemetry');
     && /const isDay = /.test(data), 'the router no longer validates dates in one place');
 }
 
+/* A LINK TAKES ITS OWN PARAMETERS THROUGH href(). Typed after it, they follow a
+   query that is already there: with a period chosen, a car's "Record a handover"
+   read #handover/new?period=month?plate=…, so the form opened with no car
+   (bin/link-audit.mjs on production, 2026-12-27). The phone's modules count too. */
+{
+  const files = [...UI.map((f) => `api/public/${f}`), ...readdirSync('api/public/m').filter((f) => f.endsWith('.js')).map((f) => `api/public/m/${f}`)];
+  const bad = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/\$\{(?:esc\()?href(?:Filter)?\([^`]*?\)\}\?[a-z]+=/g)].map((m) => `${f}: ${m[0].slice(-60)}`));
+  check('no address has its parameters typed after href()', bad.length === 0, bad.join(' | '));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

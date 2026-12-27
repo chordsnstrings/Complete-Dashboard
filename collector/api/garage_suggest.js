@@ -198,7 +198,7 @@ export function buildSuggestions({ cars, visits, tesla, facts, today, now = Date
     if (t.in_service && !teslaStay.has(c.plate)) {
       const since = dubaiDayOf(t.in_service_since);
       add('tesla_in_service', c.plate, since || 'unknown', { source: 'Tesla', at: t.in_service_since || t.read_at,
-        title: 'Tesla says this car is in service', do: 'open_visit',
+        title: 'Tesla is servicing this car', do: 'open_visit',
         detail: `${since ? `We first saw it on ${dayText(since)}. ` : ''}No garage visit is open.`,
         prefill: { reason: 'In service at Tesla', in_at: iso(t.in_service_since), garage_id: facts.teslaGarage } });
     }

@@ -283,7 +283,9 @@ if (want('vehicle-overview')) {
        there is no file instead of an error. */
     const { ctx, page } = await open('arkiv', 'vehicle/T90909');
     const t = await txtOf(page, '#view');
-    check('a plate not on our list of cars: no file, said plainly, no error', /not on our list of cars, so it has no statement/i.test(t) && /not on our list of cars, so it has no file/i.test(t) && !/404|not_found/.test(t), t.slice(0, 200));
+    /* The words of an error, not the digits: a made-up car with "404 journeys
+       filed by FMS" failed this one run in forty (2026-12-27). */
+    check('a plate not on our list of cars: no file, said plainly, no error', /not on our list of cars, so it has no statement/i.test(t) && /not on our list of cars, so it has no file/i.test(t) && !/not_found|could not be read|[:(] ?404\b/i.test(t), t.slice(0, 200));
     await ctx.close();
   }
   {

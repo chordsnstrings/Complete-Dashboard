@@ -3717,3 +3717,24 @@ of the day had passed; Today's Top drivers is a month beside `/api/day`'s one da
 Looked at in the browser on the practice server at 1500, 820 and 390 px, light and dark. **Not looked at on production:**
 the pages read answers the live server does not give yet. After the deploy: every row of FIX-STATUS AUTO-AB's table of
 moved figures, then the whole sweep.
+
+## Production sweep after PR 105 — 2026-12-27
+
+Read-only, through `bin/prod-mirror.mjs`, 00:40 to 02:00 UTC (before Dubai's working day), on `bb5753b`. Production was
+watched and did not restart; the API stood at 36–58% of its memory throughout.
+
+| Pass | Result |
+|---|---|
+| Main totals before and after the deploy | the same to the fils, but for new trips |
+| Every GET address once, 287 | none failed; 49 need a parameter, 20 an id, 4 a sign-in |
+| Endpoints (`page-audit`), 7, 30 and 90 days, 113 views | no failure of the product: the 46 listed take only a POST, or need an id |
+| Live invariants (`live-audit`) | 46 hold, 5 do not, all of the known kinds |
+| Figures against the API, 181 routes at 1500 and 390 px | no wrong figure. Phone numbers are printed with spaces; Top performers was compared with the week before (90 of 90 right by hand) |
+| Every page drawn: 1500 px light, 390 px light, 820 px dark | 543 renders, none broken. The 404s are made-up ids in the route list |
+| Links, 181 routes | one kind of broken link, on a car’s page: fixed (SWEEP105) |
+
+**Found and fixed, not deployed yet:** FIX-STATUS SWEEP105. **Moved as expected:** alerts per 100 km went up, because km
+driven with a silent tracker no longer count; Where the money is counts the cash carried in.
+
+**Checked and right:** the round-number tables (20 and 30 rows) are whole, their total rows say so; a driver's Pay tab
+says why it is closed.

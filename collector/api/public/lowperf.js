@@ -952,7 +952,7 @@ export async function watchListPage(outer, param = null, sub = null) {
   if (!alive(gen)) return null;
   if (w._err) {
     const msg = `<p class="tg-absent">${esc(`The watch list could not be read: ${w._err.message || 'no answer'}`)}</p>`;
-    head.innerHTML = msg; mem.body.innerHTML = ''; grid.body.innerHTML = '';
+    head.innerHTML = msg; mem.panel.remove(); grid.panel.remove();   // two headings with nothing under them (2026-12-27)
     return { name: 'Watch list' };
   }
   const editor = canEditWatch() && !w.watch.archived;

@@ -1119,13 +1119,17 @@ export const SOURCE_LABEL = {
 };
 /* What each source brings, in the reader's words: the feed bar says what is
    missing while one is down, and Today vs yesterday lists the late ones. */
-export const FEED_BRINGS = {
+const FEED_BRINGS = {
   uber: 'bookings from Uber', bolt: 'bookings from Bolt', yango: 'bookings from Yango', hotel: 'hotel bookings',
-  fms: 'car positions and tracker trips', cabman: 'car positions and seat sensors', yocharge: 'charging sessions',
+  fms: ['car positions', 'tracker trips'], cabman: ['car positions', 'seat sensors'], yocharge: 'charging sessions',
   uber_fleet: 'Uber\u2019s statements', uber_transactions: 'Uber fares, trip by trip', uber_timeline: 'when Uber drivers were online',
   uber_profile: 'Uber driver photos and details', network_cards: 'card-machine payments', ni_reports: 'the bank\u2019s card reports',
   ledger: 'the imported statement ledger', events: 'city events', external: 'weather and calendar', opensky: 'flight arrivals',
 };
+/* What is missing while these are down, each thing once: with both trackers
+   silent the bar read "car positions and seat sensors and car positions and
+   tracker trips" (production, 2026-12-27). */
+export const feedsBring = (providers) => [...new Set(providers.flatMap((p) => FEED_BRINGS[p] || []))];
 /* One threshold for "how did this go", used by every surface that judges it.
    ─────────────────────────────────────────────────────────────────────────
    The driver page's Completion TILE has judged at 95 and 85 since it was

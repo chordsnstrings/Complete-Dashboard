@@ -87,7 +87,7 @@ function one(root, d, redraw, { waits, sheets, sales }) {
     { label: 'Price', key: 'price', num: true, render: (c) => (c.price != null ? esc(aed(c.price)) : ['leased', 'investor'].includes(c.held_as) ? '<span class="dim">not our price</span>' : '<span class="ent-off">not recorded</span>') },
     { label: 'Contracts', key: 'contracts', num: true }, { label: 'Papers typed', key: 'papers', num: true },
     { label: 'Still missing', key: 'missing', render: (c) => (c.left ? `Left us on ${esc(dayY(c.left))}` : c.missing ? esc(MISSING[c.missing] || c.missing) : 'nothing') },
-    { label: '', key: 'go', render: (c) => `<a class="btn g-act" href="${href('record-car')}?plate=${encodeURIComponent(c.plate)}&do=${c.missing === 'no_contract' ? 'contract' : 'holding'}">Record</a>` },
+    { label: '', key: 'go', render: (c) => `<a class="btn g-act" href="${esc(href('record-car', null, null, { plate: c.plate, do: c.missing === 'no_contract' ? 'contract' : 'holding' }))}">Record</a>` },
   ], { cards: true, cardLead: 'plate', sortable: true, sortId: 'record-car' }), { shown: 15, total: rows.length, noun: 'car', key: 'record-car' });
 }
 

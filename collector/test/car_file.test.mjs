@@ -294,7 +294,7 @@ console.log('\n11. the garage and the card machine, each on its car once');
   const [im] = await q(`INSERT INTO card_import (status, rows_read, rows_kept) VALUES ('ok', 1, 1) RETURNING id`); const d = plus(M, 1);
   await q(`INSERT INTO card_payment (import_id, row_no, txn_day, terminal_id, amount, bank_ref, emirates_id) VALUES ($1, 1, $2, 'TERM1', 100, 'R1', $3)`, [im.id, d, EID]);
   const [rep] = await q(`INSERT INTO ni_report (merchant_no, fleet_id, day_from, day_to, txns, gross, status) VALUES ('MADEUP', 'egari', $1, $2, 2, 300, 'ok') RETURNING id`, [M, E]);
-  for (const [ref, amount, fee] of [['R1', 100, 2], ['R2', 200, 4]]) await q(`INSERT INTO ni_card_txn (merchant_no, bank_ref, report_id, report_day, txn_day, terminal_id, txn_type, amount, msf, vat) VALUES ('MADEUP',$1,$2,$3,$3,'TERM1','sale',$4,$5,0)`, [ref, rep.id, d, amount, fee]);
+  for (const [ref, amount, fee] of [['R1', 100, -2], ['R2', 200, -4]] /* the bank prints its fee with a minus */) await q(`INSERT INTO ni_card_txn (merchant_no, bank_ref, report_id, report_day, txn_day, terminal_id, txn_type, amount, msf, vat) VALUES ('MADEUP',$1,$2,$3,$3,'TERM1','sale',$4,$5,0)`, [ref, rep.id, d, amount, fee]);
   const p2 = await profit(); const f = col(p2, 'card_fees');
   check('the bank\u2019s fee is on the car its driver drove that day', close(L(carOf(p2, 'T10002'), 'card_fees').value, -2), [L(carOf(p2, 'T10002'), 'card_fees'), f]);
   check('a payment nobody is named on is on no car, with why, and the three add up', close(f.not_placed, -4) && close(f.company, -6) && /no driver on them/.test(JSON.stringify(f.why)) && adds(p2), f);
