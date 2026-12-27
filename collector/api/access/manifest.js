@@ -18,7 +18,7 @@
    Entry fields:
      subject   class the caller must hold for the route to answer at all
      carries   every class in the answer
-     grain     record | list | aggregate | none
+     grain     record | list | aggregate | none | self (one driver, his own: api/me_routes.js)
      fields    [{ class, paths }] — removed or masked for a caller below F
      whole     classes that cannot be separated: lacking one refuses the route
      fleet     param | rows | global | mixed | narrow  (+ fleetRows, fleetKey)

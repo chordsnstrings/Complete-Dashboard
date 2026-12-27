@@ -16,10 +16,13 @@
    driver holds: that is phase 3 (FIX-STATUS CARD-3), after the operator has
    seen a before-and-after per driver. A negative amount is a chargeback and
    is labelled as one; the operator: the fare "usually comes back". */
-import { el, esc, note, tableFrom, kpiRow, dtStr, fmt, entity } from './ui.js';
+import { el, esc, note, tableFrom, kpiRow, dtStr, dateStr, dayStr, countOf, fmt, entity } from './ui.js';
 import { api } from './data.js';
 import { aed } from './deposit_core.js';
 import { post } from './access.js';
+import { dubaiDay } from './tz.js';
+
+const dayBefore = () => dubaiDay(Date.now() - 864e5);
 
 /* Why a payment has no driver, in words that are true: the sheet's own words
    quoted where it wrote some ("Not Found", "N/A"), and ours where it wrote a
@@ -27,10 +30,14 @@ import { post } from './access.js';
    said "the sheet says" over a label the sheet never wrote). */
 const WHY_LABEL = { 'unreadable Emirates ID': 'an Emirates ID too short or long to read', 'no driver named': 'left blank' };
 const whyNoDriver = (labels) => (labels || []).map((l) => WHY_LABEL[l] || `the sheet says \u201c${l}\u201d`).join('; ') || '—';
-const span = (a, b) => (a && b && a !== b ? `${a} – ${b}` : (a || b || '—'));
+const span = (a, b) => (a && b && a !== b ? `${dateStr(a)} to ${dateStr(b)}` : (a || b ? dateStr(a || b) : '—'));
+/* A refund is stored as a negative payment. Under a heading that already says
+   refunded, the minus sign said it twice (audit of 2026-12-24). */
+const refunded = (v) => (v == null ? v : Math.abs(Number(v)));
+const monthOf = (ym) => (/^\d{4}-\d{2}$/.test(ym || '') ? dateStr(`${ym}-01`).replace(/^\d+ /, '') : (ym || '—'));
 const money = (v) => (v == null ? '<span class="ent-off" title="Not shown to your role">—</span>' : esc(aed(v)));
 const amountCell = (r) => (r.amount == null ? money(null)
-  : r.amount < 0 ? `${esc(aed(r.amount))} <span class="dim">· chargeback</span>` : esc(aed(r.amount)));
+  : r.amount < 0 ? `${esc(aed(r.amount))} <span class="dim">· refunded to cardholder</span>` : esc(aed(r.amount)));
 
 function readNotes(host, c) {
   if (c.failed) {
@@ -62,7 +69,7 @@ const cashCell = (r) => (r.cash == null ? money(null)
    person opens at p<id>. */
 
 const sourceLine = (c) => `From the Network International card-payments sheet, last read ${c.read_at ? dtStr(c.read_at) : '—'}`
-  + `${c.covers_to ? `; it runs to ${c.covers_to}` : ''}. From 1 Aug 2026, what card paid of this driver's cash fares is taken off their cash-taken tiles and the ceiling; before then it is shown beside them.`;
+  + `${c.covers_to ? `; it runs to ${c.covers_to}` : ''}. From 1 Aug 2026 these payments are taken off the cash he holds.`;
 
 export async function cardMachineDriver(host, prof) {
   host.innerHTML = '';
@@ -79,8 +86,8 @@ export async function cardMachineDriver(host, prof) {
   const t = c.totals || {};
   host.append(kpiRow([
     { label: 'Card payments', value: t.net == null ? '—' : aed(t.net), sub: `${fmt(t.payments)} payments, ${span(t.first_day, t.last_day)}` },
-    { label: 'Chargebacks', value: t.chargebacks == null ? '—' : aed(t.chargebacks),
-      sub: t.chargeback_n ? `${fmt(t.chargeback_n)} taken back; the fare usually comes back` : 'none on record' },
+    { label: 'Refunded to cardholders', value: t.chargebacks == null ? '—' : aed(refunded(t.chargebacks)),
+      sub: t.chargeback_n ? `${countOf(t.chargeback_n, 'payment')} taken back` : 'none on record' },
     { label: 'Terminals used', value: fmt((c.terminals || []).length), sub: (c.terminals || []).slice(0, 3).map((x) => x.terminal_id).join(', ') || '—' },
   ]));
   if ((c.terminals || []).length) {
@@ -89,8 +96,8 @@ export async function cardMachineDriver(host, prof) {
       { label: 'Terminal', key: 'terminal_id' },
       { label: 'Payments', key: 'payments', num: true },
       { label: 'Amount', key: 'net', num: true, render: (r) => money(r.net) },
-      { label: 'First day', key: 'first_day' },
-      { label: 'Last day', key: 'last_day' },
+      { label: 'First day', key: 'first_day', render: (r) => esc(dayStr(r.first_day)) },
+      { label: 'Last day', key: 'last_day', render: (r) => esc(dayStr(r.last_day)) },
     ], { cards: true, cardLead: 'terminal_id' }));
   }
   if ((c.payments || []).length) {
@@ -99,7 +106,7 @@ export async function cardMachineDriver(host, prof) {
     if ((c.days || []).some((d) => d.status)) {
       host.append(el('h4', 'subhead', 'By day — against the fares collected'));
       host.append(tableFrom(c.days, [
-        { label: 'Day', key: 'day' },
+        { label: 'Day', key: 'day', render: (r) => esc(dayStr(r.day)) },
         { label: 'Card', key: 'net', num: true, render: (r) => money(r.net) },
         { label: 'Fares collected', key: 'cash', num: true, render: cashCell },
         { label: 'Check', key: 'status', render: statusCell },
@@ -108,7 +115,7 @@ export async function cardMachineDriver(host, prof) {
         /* Booked on the fare's day (the review of 2026-11-24): fares − paid
            by card = in notes on every row; card that paid the day before's
            fares is said as such, never as paying this day's. */
-        { label: 'In notes', key: 'notes', num: true, render: (r) => (r.notes == null ? money(null)
+        { label: 'Paid in cash', key: 'notes', num: true, render: (r) => (r.notes == null ? money(null)
           : `${esc(aed(r.notes))}${r.on_cash ? ` <span class="dim">· ${esc(aed(r.on_cash))} paid by card`
             + `${r.paid_next_day ? ` (${esc(aed(r.paid_next_day))} of it the next day)` : ''}</span>` : ''}`
             + (r.paid_prev_day ? `<br><span class="dim">${esc(aed(r.paid_prev_day))} of this day's card paid the day before's fares</span>` : '')) },
@@ -116,14 +123,14 @@ export async function cardMachineDriver(host, prof) {
     }
     host.append(el('h4', 'subhead', 'Payments'));
     host.append(tableFrom(c.payments, [
-      { label: 'Day', key: 'day' },
+      { label: 'Day', key: 'day', render: (r) => esc(dayStr(r.day)) },
       { label: 'Terminal', key: 'terminal_id' },
       { label: 'Amount', key: 'amount', num: true, render: amountCell },
     ], { cards: true, cardLead: 'day' }));
   }
   host.append(el('p', 'cap', esc(`${sourceLine(c)} `
     + `${(c.payments || []).length < (t.payments || 0) ? `The ${fmt(c.payments.length)} most recent of ${fmt(t.payments)} payments. ` : ''}`
-    + `Placed on this driver by ${c.placed_by?.linked ? 'a person’s link of their Emirates ID' : 'the Emirates ID on the HR export'}.`)));
+    + `Matched to this driver by ${c.placed_by?.linked ? 'a person’s link of their Emirates ID' : 'the Emirates ID on the HR export'}.`)));
 }
 
 export async function cardMachineFleet(host) {
@@ -136,19 +143,19 @@ export async function cardMachineFleet(host) {
   const t = s.totals || {};
   host.append(kpiRow([
     { label: 'Card payments on record', value: t.net == null ? '—' : aed(t.net), sub: `${fmt(t.payments)} payments, ${span(s.covers_from, s.covers_to)}` },
-    { label: 'Placed on a driver', value: t.placed == null ? '—' : aed(t.placed), sub: `${fmt(t.people)} drivers, by Emirates ID` },
-    { label: 'No driver named', value: t.no_driver == null ? '—' : aed(t.no_driver),
-      sub: `${fmt(t.no_driver_payments)} payments with no readable driver, on ${fmt(s.no_driver_terminals_total)} terminals` },
-    { label: 'Emirates ID not placed', value: t.unplaced == null ? '—' : aed(t.unplaced), sub: `${fmt(t.unplaced_ids)} IDs, ${fmt(t.unplaced_payments)} payments` },
+    { label: 'Matched to a driver', value: t.placed == null ? '—' : aed(t.placed), sub: `${countOf(t.people, 'driver')}, by Emirates ID` },
+    { label: 'Unmatched: no driver on the terminal', value: t.no_driver == null ? '—' : aed(t.no_driver),
+      sub: `${countOf(t.no_driver_payments, 'payment')}, ${countOf(s.no_driver_terminals_total, 'terminal')}` },
+    { label: 'Emirates ID not linked to a driver', value: t.unplaced == null ? '—' : aed(t.unplaced), sub: `${fmt(t.unplaced_ids)} IDs, ${fmt(t.unplaced_payments)} payments` },
   ]));
   if ((s.months || []).length) {
     host.append(el('h4', 'subhead', 'By month'));
     host.append(tableFrom(s.months, [
-      { label: 'Month', key: 'month' },
-      { label: 'Fleet', key: 'fleet_id' },
+      { label: 'Month', key: 'month', render: (r) => esc(monthOf(r.month)) },
+      { label: 'Fleet', key: 'fleet_id', render: (r) => esc(r.fleet_id ? r.fleet_id[0].toUpperCase() + r.fleet_id.slice(1) : '—') },
       { label: 'Payments', key: 'payments', num: true },
       { label: 'Amount', key: 'net', num: true, render: (r) => money(r.net) },
-      { label: 'Chargebacks', key: 'chargebacks', num: true, render: (r) => money(r.chargebacks) },
+      { label: 'Refunded to cardholders', key: 'chargebacks', num: true, render: (r) => money(refunded(r.chargebacks)) },
       { label: 'Terminals', key: 'terminals', num: true },
     ], { cards: true, cardLead: 'month' }));
   }
@@ -173,7 +180,7 @@ export async function cardMachineFleet(host) {
   const rev = el('div'); host.append(rev);
   await reviewList(rev);
   host.append(el('p', 'cap', esc(`From the Network International card-payments sheet, last read ${s.read_at ? dtStr(s.read_at) : '—'}. `
-    + 'A negative amount is a chargeback, and never puts cash back. From 1 Aug 2026, what card paid of the cash fares is taken off the cash-fare ceiling and the driver tiles; before then it is shown beside them.')));
+    + 'From 1 Aug 2026 the card payments are taken off the cash each driver holds.')));
 }
 
 /* THE REVIEW: IDs not placed, and a link for whoever decides same-person
@@ -190,7 +197,7 @@ async function reviewList(host) {
     return;
   }
   if (!(r.rows || []).length) { host.append(note('Every Emirates ID on the card payments is placed on a driver.', 'ok')); return; }
-  host.append(el('h4', 'subhead', `Emirates IDs not placed on a driver (${fmt(r.rows.length)})`));
+  host.append(el('h4', 'subhead', `Emirates IDs not linked to a driver (${fmt(r.rows.length)})`));
   let people = null;
   const loadPeople = async () => {
     if (people) return people;
@@ -242,15 +249,15 @@ async function crossCheck(host, coversTo) {
   let x;
   try { x = await api(`/api/card/crosscheck${from ? `?from=${from}` : ''}`); }
   catch (e) { host.append(note(`The cross-check with cash trips could not be read: ${e.message}`, 'bad')); return; }
-  host.append(el('h4', 'subhead', `Against the fares collected${from ? ` — the last 90 days (from ${from})` : ''}`));
+  host.append(el('h4', 'subhead', `Card payments against the fares collected${from ? `, the last 90 days (from ${dateStr(from)})` : ''}`));
   if (x.why) { host.append(note(x.why, 'warn')); return; }
   const t = x.totals || {};
   host.append(kpiRow([
-    { label: 'Driver-days checked', value: fmt(t.driver_days), sub: `${aed(t.card)} on card` },
+    { label: 'Days checked', value: fmt(t.driver_days), sub: `one driver on one day; ${aed(t.card)} on card` },
     { label: 'Covered by the fares', value: fmt((t.covered || 0) + (t.covered_with_day_before || 0)),
       sub: `${fmt(t.covered_with_day_before)} only with the day before (after midnight)` },
-    { label: 'Over the fares', value: t.over_aed == null ? '—' : aed(t.over_aed), sub: `${fmt(t.over)} driver-days` },
-    { label: 'No fare collected at all', value: t.no_cash_aed == null ? '—' : aed(t.no_cash_aed), sub: `${fmt(t.no_cash_trips)} driver-days` },
+    { label: 'Over the fares', value: t.over_aed == null ? '—' : aed(t.over_aed), sub: countOf(t.over, 'day') },
+    { label: 'No fare collected at all', value: t.no_cash_aed == null ? '—' : aed(t.no_cash_aed), sub: countOf(t.no_cash_trips, 'day') },
   ]));
   if ((x.drivers || []).length) {
     host.append(tableFrom(x.drivers, [
@@ -264,10 +271,13 @@ async function crossCheck(host, coversTo) {
     ], { cards: true, cardLead: 'name' }));
     if (x.drivers_flagged > x.drivers.length) host.append(el('p', 'cap', esc(`The ${fmt(x.drivers.length)} with the most, of ${fmt(x.drivers_flagged)} drivers flagged.`)));
   }
-  host.append(el('p', 'cap', esc(`A card payment settles a fare the driver collects — a cash trip, or a hotel fare filed "pos-driver" (paid on the driver's own card machine) — `
-    + `so a driver's card total for a day should not run past those fares (allowing ${money(x.allowance_aed)} a day for tips and rounding, `
-    + 'and the day before\'s leftover for a fare taken before midnight). Over, or no such fare at all, means the sheet put the payment on '
-    + 'the wrong driver, or a ride on no platform was paid by card.')));
+  /* What "over" means: a driver's card total for a day should not run past the
+     fares he collects (cash trips, and hotel fares paid on his own card
+     machine), allowing for tips and rounding and for the day before's leftover.
+     Past them, the sheet put the payment on the wrong driver, or a ride on no
+     platform was paid by card. */
+  host.append(el('p', 'cap', esc(`Over: a driver’s card payments passed the fares he collected that day by more than ${money(x.allowance_aed)}.`)),
+    el('p', 'cap', 'The payment is on the wrong driver, or the ride was on no platform.'));
 }
 
 /* CASH IN NOTES — THE PREVIEW (CARD-3). The operator chose "net card off
@@ -279,25 +289,24 @@ async function notesPreview(host) {
   let n;
   try { n = await api('/api/card/notes'); }
   catch (e) { host.append(note(`The cash-in-notes preview could not be read: ${e.message}`, 'bad')); return; }
-  host.append(el('h4', 'subhead', `Cash in notes, ${n.from || '—'} to ${n.to || '—'}`));
+  host.append(el('h4', 'subhead', `Cash fares paid in cash, ${span(n.from, n.to)}`));
   if (n.why) { host.append(note(n.why, 'warn')); return; }
   const t = n.totals || {};
   host.append(kpiRow([
     { label: 'Cash fares', value: t.cash == null ? '—' : aed(t.cash), sub: `${fmt(t.drivers)} drivers with card payments` },
-    { label: 'Paid by card', value: t.on_cash == null ? '—' : aed(t.on_cash), sub: 'of those cash fares, settled by card that day or the next' },
-    { label: 'Cash in notes', value: t.notes == null ? '—' : aed(t.notes), sub: 'cash fares less the part paid by card' },
-    { label: 'Not taken off', value: t.unexplained == null ? '—' : aed(t.unexplained),
-      sub: `card money beyond the fares; ${t.on_pos == null ? '—' : aed(t.on_pos)} paid hotel card-machine fares (never cash)` },
+    { label: 'Paid by card', value: t.on_cash == null ? '—' : aed(t.on_cash), sub: 'that day or the next' },
+    { label: 'Cash fares paid in cash', value: t.notes == null ? '—' : aed(t.notes), sub: 'cash fares less those paid by card' },
+    { label: 'Card payments above that driver’s cash fares (not applied)', value: t.unexplained == null ? '—' : aed(t.unexplained),
+      sub: 'it lowers nobody’s cash held' },
   ]));
   /* The true reasons a figure is not the whole of it (the review of
      2026-11-24): trips with no fare on record are counted, not valued; card
      on the first day that paid the day before's fares is in neither column. */
   if (t.cash_unvalued) {
-    host.append(note(`${fmt(t.cash_unvalued)} cash trips in this window have no fare on record yet, so Cash fares and Cash in notes are floors: `
-      + 'those trips\' cash is not counted, and card that paid them shows under Not taken off.', 'warn'));
+    host.append(note(`${countOf(t.cash_unvalued, 'cash trip')} ${t.cash_unvalued === 1 ? 'has' : 'have'} no fare yet, so the real cash is higher.`, 'warn'));
   }
   if (t.paid_before_window) {
-    host.append(note(`${aed(t.paid_before_window)} of card on ${n.from} paid fares from the day before this window, so it is in neither Paid by card nor Not taken off.`));
+    host.append(note(`${aed(t.paid_before_window)} of card on ${dateStr(n.from)} paid the day before’s fares, so it is not in this table.`));
   }
   if ((n.drivers || []).length) {
     host.append(tableFrom(n.drivers, [
@@ -305,18 +314,20 @@ async function notesPreview(host) {
       { label: 'Cash fares', key: 'cash', num: true, render: (r) => `${money(r.cash)}${r.cash_unvalued
         ? ` <span class="dim">+ ${fmt(r.cash_unvalued)} trips with no fare</span>` : ''}` },
       { label: 'Paid by card', key: 'on_cash', num: true, render: (r) => money(r.on_cash) },
-      { label: 'In notes', key: 'notes', num: true, render: (r) => money(r.notes) },
+      { label: 'Paid in cash', key: 'notes', num: true, render: (r) => money(r.notes) },
       { label: 'Share by card', key: 'cash', num: true, render: (r) => (r.cash ? esc(`${Math.round((100 * r.on_cash) / r.cash)}%`) : '<span class="dim">—</span>') },
-      { label: `On ${n.latest_day || 'the latest day'}`, key: 'latest', num: true, render: (r) => (r.latest?.cash
-        ? `${esc(aed(r.latest.notes))} <span class="dim">in notes of ${esc(aed(r.latest.cash))}</span>`
+      { label: n.latest_day ? (n.latest_day === dayBefore() ? 'Yesterday' : dateStr(n.latest_day)) : 'The latest day', key: 'latest', num: true, render: (r) => (r.latest?.cash
+        ? `${esc(aed(r.latest.notes))} <span class="dim">in cash of ${esc(aed(r.latest.cash))} fares</span>`
         : r.latest?.cash_unvalued ? `<span class="dim">${fmt(r.latest.cash_unvalued)} cash trips with no fare on record yet</span>`
           : '<span class="dim">no cash fares</span>') },
-      { label: 'Not taken off', key: 'unexplained', num: true, render: (r) => money(r.unexplained) },
+      { label: 'Card above his cash fares (not applied)', key: 'unexplained', num: true, render: (r) => money(r.unexplained) },
     ], { cards: true, cardLead: 'name' }));
   }
-  host.append(el('p', 'cap', esc('Approved from August (24 Nov 2026): the cash-fare ceiling above and each driver\'s cash-taken tile take off what card paid of the fares from 1 Aug 2026; this view also shows any earlier window, for reference only. '
-    + 'Card payments pay the hotel\'s pos-driver fares first (those were never cash), then that day\'s cash fares, then the day before\'s (a fare paid after midnight). '
-    + 'Card money beyond the fares is not taken off anything, and a chargeback does not put cash back (the fare comes back). '
-    + `Over this window, ${t.on_cash == null ? '—' : aed(t.on_cash)} of cash fares were paid by card; the ceiling takes off the part of it from 1 Aug 2026 on.`)));
+  /* The order the card money is used in, and what it never does (approved
+     24 Nov 2026): hotel card-machine fares first, which were never cash, then
+     that day's cash fares, then the day before's; the rest is applied to
+     nothing, and a refund does not put cash back. */
+  host.append(el('p', 'cap', 'A card payment settles that day’s fares first, then the day before’s.'),
+    t.on_pos ? el('p', 'cap', `${esc(aed(t.on_pos))} of it paid hotel card-machine fares, which were never cash.`) : '');
 }
 

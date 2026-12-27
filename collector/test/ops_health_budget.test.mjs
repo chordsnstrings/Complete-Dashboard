@@ -25,6 +25,7 @@ import {
   makeRateLimiter, makeHealth, refusalBody, BUDGETS,
 } from '../api/ops.js';
 import { internalHeaders } from '../api/access/internal.js';
+import { driverDoor } from '../api/driver_door.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -63,9 +64,13 @@ const block = SRC.slice(a, b + 'app.use(requestBudget);'.length);
 
 const warned = [];
 const log = { info() {}, warn: (_c, m) => warned.push(m), error() {} };
-const mountShipped = (app, { shell = 'abcdef012345' } = {}) => new Function('app', 'makeHealth', 'makeRateLimiter', 'log',
+/* The drivers' own door stands in this block too (Stage 6). It is the shipped
+   one, over a database that never answers: a door that asked the database about
+   a health probe would leave every check below waiting. */
+const stuck = { query: () => new Promise(() => {}), connect: () => new Promise(() => {}) };
+const mountShipped = (app, { shell = 'abcdef012345' } = {}) => new Function('app', 'makeHealth', 'makeRateLimiter', 'log', 'driverDoor', 'pool', 'pgTx', 'payPractice', 'sendSms',
   `let migrationsDone = false; let shellHash = ${JSON.stringify(shell)};\n${block}\n`
-  + 'return { done: () => { migrationsDone = true; }, budget: requestBudget };')(app, makeHealth, makeRateLimiter, log);
+  + 'return { done: () => { migrationsDone = true; }, budget: requestBudget };')(app, makeHealth, makeRateLimiter, log, driverDoor, stuck, () => () => new Promise(() => {}), () => true, null);
 
 const listen = (app) => new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
 const getJson = async (base, path, headers = {}, timeoutMs = 3000) => {

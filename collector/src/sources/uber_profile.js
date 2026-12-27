@@ -35,7 +35,7 @@
    A RATING IS NOT A JUDGEMENT WE MAKE. It is stored as the platform's own
    number, on the platform's own row, and NULL means we did not ask or Uber did
    not answer — never that the driver is unrated. See sql/schema_v45.sql. */
-import { config, normPlate } from '../config.js';
+import { normPlate } from '../config.js';
 import { http } from '../http.js';
 import { upsertMany, pool, logRun } from '../db.js';
 import { uberWebHeaders, UBER_WEB_HOST } from '../auth/uber.js';

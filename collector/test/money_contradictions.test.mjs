@@ -167,6 +167,27 @@ check('…and so are the 320 of a partial channel’s 400 that nothing priced',
 check('…and the 80 it DID price are not called money-less and income at once',
   tAbsent.dark_bookings === 618 + (400 - 80) && tAbsent.accounted_fares === 5100,
   `dark=${tAbsent.dark_bookings} fares=${tAbsent.accounted_fares}`);
+/* A booking canceled without a charge could not carry a fare, so it is not a
+   booking with money missing. Proved by counting r.bookings again in darkOf
+   (api/income_sql.js): 76 comes back, against the table's 225 - 177. */
+{
+  const row = { platform: 'hotel', bookings: 253, chargeable_bookings: 225, uncharged_bookings: 28, priced_bookings: 177, fares: 10721.13,
+    payouts: null, payout_days: 0, booking_days: 25 };
+  const tot = fleetIncome([row], 25);
+  check('a booking canceled without a charge is not one with no fare: 48 missing, not 76', row.basis === 'partial_fares' && tot.dark_bookings === 48
+    && /177 of 225 bookings that could carry one/.test(row.basis_note), `dark=${tot.dark_bookings} ${row.basis_note}`);
+}
+/* Production, 1-20 December: "Bookings with no fare or statement: 0" stood
+   above "592 of 597 eligible". Proved by filtering no_fare_bookings on
+   partial_fares and none alone: 0 comes back. */
+{
+  const tot = fleetIncome([
+    { platform: 'hotel', bookings: 597, chargeable_bookings: 597, priced_bookings: 592, fares: 60000, payouts: null, payout_days: 0, booking_days: 20 },
+    { platform: 'bolt', bookings: 749, chargeable_bookings: 364, priced_bookings: 363, fares: 9000, payouts: null, payout_days: 0, booking_days: 20 },
+    { platform: 'uber', bookings: 100, chargeable_bookings: 90, priced_bookings: 80, fares: 4000, statement_net: 3000, statement_days: 20, payouts: null, payout_days: 0, booking_days: 20 }], 20);
+  check('a few bookings with no fare are counted, though the platform is counted on its fares; one on a statement is not', tot.no_fare_bookings === 6 && tot.dark_bookings === 0,
+    `no fare ${tot.no_fare_bookings}, dark ${tot.dark_bookings}`);
+}
 
 /* The July window, where the same channel's report clears 80% coverage, takes
    the full basis and is neither dark nor under-covered. The split has to be a
@@ -300,11 +321,14 @@ const assetsBody = async () => {
   const rows = [...earning, ...still];
   const sum = (f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0);
   return { ...base, window_days: 2, rows,
-    totals: { ...base.totals,
+    /* These are production's own totals of a day before the counts of cars in
+       service were sent (2026-12-26): the page then counts every row. */
+    totals: { ...base.totals, in_service: undefined,
       vehicles: rows.length, earning: earning.length, moved_unpaid: 0, still: still.length,
       earning_vehicle_days: earning.length,
       idle_vehicle_days: sum((r) => r.idle_days),
       forgone_at_own_rate: sum((r) => r.forgone_at_own_rate) || null,
+      idle_days_priced: rows.reduce((n, r) => n + (r.forgone_at_own_rate != null ? r.idle_days : 0), 0),
       money: sum((r) => r.money) || null,
       aed_per_earning_day: Math.round((sum((r) => r.money) / earning.length) * 100) / 100 } };
 };
@@ -370,178 +394,81 @@ const tiles = async () => {
   return JSON.parse(prev);
 };
 
-/* ── 2. the two tiles, on the rendered page ──────────────────────────────── */
+/* ── 2. the tiles, on the rendered page ─────────────────────────────────────
+   Until 2026-12-25 the page led with "Accounted for", one figure per platform
+   on whichever basis that platform files, added together; six checks here held
+   its sub-line to its three halves and their denominators. The figure is gone:
+   the page leads with Net Revenue, one basis for every platform, the Income
+   Statement's own. What this section is about stays: no booking is printed as
+   counted and as uncounted, and a report that reaches part of the dates says
+   which part. */
 console.log('\n#revenue no longer prints the same bookings as accounted and as dark');
 await open('#revenue?days=365',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Accounted for/.test(l.textContent)));
+  () => !!document.querySelector('[data-kpi="rev-dark"]'));
 const revTiles = await tiles();
-const accTile = revTiles.find((k) => k.label === 'Accounted for');
-const darkTile = revTiles.find((k) => k.label === 'Bookings with no money value');
+const netTile = revTiles.find((k) => k.key === 'rev-net');
+const darkTile = revTiles.find((k) => k.key === 'rev-dark');
 
-check('both tiles are on the page', !!accTile && !!darkTile,
-  revTiles.map((k) => k.label).join(' | '));
-check('the dark tile no longer claims uber\'s 232,832 bookings',
-  darkTile.value === '0', `reads "${darkTile.value}"`);
-/* The sentence names the report the row was COUNTED on, which is the statement
-   now. It had to change with the basis: written against the payout it read
-   "232,832 more are covered by a report that reaches  — money we hold", a
-   blank where the days should be, because the row carries no payout coverage
-   to read once it is counted on its statement. The count and the list that
-   explains it come from one filter now. */
+check('both tiles are on the page', netTile?.label === 'Net Revenue' && !!darkTile, revTiles.map((k) => k.label).join(' | '));
+check('no tile adds two bases together: "Accounted for" is not on the page',
+  !revTiles.some((k) => /accounted for/i.test(k.label)) && !(await page.evaluate(() => /accounted for/i.test(document.querySelector('#view').textContent))));
+check('the tile of bookings with no money no longer claims uber\'s 232,832 bookings: 1,631 less 1,616 of the hotels, 15',
+  darkTile.value === '15', `reads "${darkTile.value}"`);
+/* The sentence names the report the row was COUNTED on. Written against the
+   payout it left a blank where the days should be. */
 check('…and says where those bookings actually went',
-  /232,832 more are covered by a report that reaches Uber’s statement over 206 of the 365 days it worked/
-    .test(darkTile.sub),
+  /232,832 more are covered for part of the dates: Uber’s statement covers 206 of the 365 days it worked/.test(darkTile.sub),
   `sub was "${darkTile.sub}"`);
-check('…with no blank left where the coverage should be',
-  !/reaches\s+—/.test(darkTile.sub), `sub was "${darkTile.sub}"`);
-check('…and is amber rather than critical, because the money is held',
-  darkTile.tone === 't-warn', `tone ${darkTile.tone}`);
-check('the accounted tile no longer says "across 234,499 of 234,499 bookings"',
-  !/across 234,499 of 234,499 bookings/.test(accTile.sub), `sub was "${accTile.sub}"`);
-/* The denominator moves with the numerator. 1,616 and not 1,652: Yango's 36
-   priced bookings are counted on Yango's payout now, so naming them under a
-   fares figure they contribute nothing to would describe a different
-   measurement from the one above them. */
-/* Whole dirhams until the operator's money ruling of 2026-09-23 (every money
-   figure to the fils); the fixture's own cents are what the page prints now. */
-check('…it names the fare base and its own denominator',
-  /AED 130,218\.92 in fares over 1,616 priced bookings/.test(accTile.sub), `sub was "${accTile.sub}"`);
-/* Three halves now, and the largest of them is the statement. The payout half
-   is Yango alone — the only channel left that is counted on what it wired
-   rather than on what it reported earning. */
-check('…and the statement base, which is where most of the money now is',
-  // was 2,279,335 (fils ruling)
-  /AED 2,279,334\.52 in statement net from Uber/.test(accTile.sub), `sub was "${accTile.sub}"`);
-check('…and the payout base and ITS denominator, which is days',
-  // was 17,611 (fils ruling)
-  /AED 17,611\.22 in net payout over 14 of the 14 days Yango worked/.test(accTile.sub),
-  `sub was "${accTile.sub}"`);
-check('…and stays amber while 99.3% of the work sits on a part-window payout',
-  accTile.tone === 't-warn', `tone ${accTile.tone}`);
 
 /* ── the reconciliation claim ────────────────────────────────────────────── */
 console.log('\n…and it claims only the reconciliation it can show');
-const caps = await page.evaluate(() => [...document.querySelectorAll('p.cap')].map((p) => p.textContent));
-const recon = caps.find((c) => /Three views of the same money/.test(c)) || '';
-check('the caption is there', !!recon, caps.join('\n---\n').slice(0, 400));
-check('it no longer claims a 0.7% agreement between two columns 29% apart',
-  !/0\.7%/.test(recon), recon);
-/* uber is the only channel with both sides: 2,279,334.52 + 25,057.87 + 1,837.65
-   − 450,325.88 = 1,855,904.16 expected against 2,401,822.21 wired. */
-/* Whole dirhams until the operator's money ruling of 2026-09-23 (every money
-   figure to the fils); the fixture's own cents are what the page prints now. */
-check('…it prints the gap these two columns actually leave',
-  /AED 1,855,904\.16 expected against AED 2,401,822\.21 wired/.test(recon), recon);
-check('…with the size of it, and which side is ahead',
-  /AED 545,918\.05 apart \(29\.4%, the bank ahead\)/.test(recon), recon);
+const read = () => page.evaluate(() => {
+  const x = (n) => (n ? n.textContent.replace(/\s+/g, ' ').trim() : '');
+  return { rows: Object.fromEntries([...document.querySelectorAll('[data-panel="rev-uber-weekly"] tr')].map((r) => [x(r.children[0]), [x(r.children[1]), x(r.children[2])]])),
+    text: x(document.querySelector('#view')),
+    fares: Object.fromEntries([...document.querySelectorAll('[data-panel="rev-fares"] tbody tr')].map((r) => [x(r.children[0]), x(r.children[3])])) };
+});
+const wk = await read();
+check('it claims no 0.7% agreement between two columns 29% apart', !/0\.7%/.test(JSON.stringify(wk.rows)));
+/* uber is the only platform with both sides: 2,279,334.52 + 25,057.87 + 1,837.65
+   − 450,325.88 = 1,855,904.16 expected against 2,401,822.21 paid. */
+check('the two sides are printed one under the other',
+  wk.rows['Payment the statements lead to']?.[0] === 'AED 1,855,904.16' && wk.rows['Uber’s driver reports say it paid']?.[0] === 'AED 2,401,822.21', JSON.stringify(wk.rows));
+check('…with the size of the difference, positive because more was paid',
+  wk.rows.Difference?.[0] === 'AED 545,918.05' && /^29\.4% of/.test(wk.rows.Difference[1]), JSON.stringify(wk.rows.Difference));
 check('…and the two denominators, which are not the same days',
-  /206 statement days and 209 payout days on Uber/.test(recon), recon);
+  /The payments cover 209 days and the statements 206\./.test(wk.rows.Difference?.[1] || ''), JSON.stringify(wk.rows.Difference));
 
-/* ── 2b. the caption about the payout channels, against those channels' rows ──
-   "<channels> carry no fare per booking and are accounted for by payout
-   instead" was printed for every row on a payout basis, from the basis alone.
-   The two are different facts. Measured on production 2026-09-05T18:51Z: yango
-   is on basis payout at every window the page offers and prices 100% of its
-   bookings in all of them, and uber joins the list at 300 and 365 days now
-   that the payouts == null guard holds a real payout — pricing 94.4% and 94.9%
-   of the bookings that could carry a fare. Nothing pinned the string, so
-   nothing caught it.
-
-   The assertions below compare the CLAIM to the FIGURES on the same rows: the
-   percentages are computed from the fixture's own priced/chargeable counts, so
-   a caption that states a number the row does not support fails here. */
-console.log('\n…and the payout caption describes the same rows the table does');
-await open('#revenue?days=300',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Accounted for/.test(l.textContent))
-    || !!document.querySelector('#view .rev-dropped'));
+/* ── 2b. how many trips carry a fare, against those platforms' rows ──────────
+   "<channels> carry no fare per booking" was printed for every row counted on
+   a payout, from the basis alone: on production 2026-09-05T18:51Z yango priced
+   100% of its bookings on every window the page offers. The table says how
+   many of the eligible trips carry a fare, platform by platform, so the claim
+   is the row's own count. */
+console.log('\n…and what it says about fares is what the rows carry');
+await open('#revenue?days=300', () => !!document.querySelector('[data-kpi="rev-dark"]'));
 const tiles300 = await tiles();
-const caps300 = await page.evaluate(() => [...document.querySelectorAll('p.cap')].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
-const flip = caps300.find((c) => /accounted for by what the platform reports/.test(c)) || '';
-/* Built from the fixture rows the same way api/income_sql.js coverage() builds
-   them — priced over the bookings that COULD carry a fare — so this is the
-   row's own figure and not a number typed twice. */
+const at300 = await read();
 const rows300 = platformRows300();
-const covOf = (p) => {
-  const r = rows300.find((x) => x.platform === p);
-  return `${(Math.round((r.priced_bookings / r.chargeable_bookings) * 1000) / 10).toFixed(1)}%`;
-};
-
-check('the caption is on the page', !!flip, caps300.join('\n---\n').slice(0, 400));
-check('it no longer says the payout channels carry no fare per booking',
-  !/carr(y|ies) no fare per booking/.test(flip), flip);
-/* THE CHANNELS, AND WHICH FIGURE EACH IS COUNTED ON — two different figures
-   now. api/income_sql.js prefers a channel's statement net to its payout, so
-   this caption saying "by payout" over Uber would name the bank side of the
-   money for a figure that is the earnings side. Uber is on its statement,
-   Yango on its payout, and the sentence says so per channel. */
-check('…it names which channels are not counted on their fares',
-  /Uber and Yango are accounted for by what the platform reports rather than by the fares/
-    .test(flip), flip);
-check('…and which figure each of them is counted on',
-  /Uber on its own statement of what the work earned and Yango on its net payout/.test(flip),
-  flip);
-check(`…and states Uber's fare coverage as Uber's own row reports it (${covOf('uber')})`,
-  flip.includes(`Uber prices ${covOf('uber')} of the bookings that could carry a fare`), flip);
-check(`…and Yango's (${covOf('yango')}), on the same window`,
-  flip.includes(`Yango prices ${covOf('yango')} of the bookings that could carry a fare`), flip);
-check('…and says outright that neither basis is the absence of a fare',
-  /can be accounted on what the platform reports and still price its bookings/.test(flip), flip);
-/* And that the three figures are one flow of money seen at three points, which
-   is the whole reason only one of them may be counted. */
-check('…and why only one of the three may be counted',
-  /one flow of money seen at three points/.test(flip)
-    && /only one of the three can be counted as income/.test(flip), flip);
-/* The claim and the table cannot disagree: whatever the caption says about a
-   channel's pricing, the row four columns to the left says the same. */
-const priceCells = await page.evaluate(() => [...document.querySelectorAll('table tbody tr')]
-  .map((tr) => tr.textContent.replace(/\s+/g, ' ').trim()));
-const uberCell = priceCells.find((c) => /^Uber/.test(c)) || '';
-const uberRow300 = rows300.find((r) => r.platform === 'uber');
-check('…and the table row below it reports the same pricing, to its own rounding',
-  uberCell.includes(uberRow300.priced_bookings.toLocaleString('en-US'))
-  && uberCell.includes(`· ${Math.round(Number(covOf('uber').replace('%', '')))}%`),
-  uberCell.slice(0, 160));
+const n0 = (v) => Number(v).toLocaleString('en-US');
+for (const [name, key] of [['Uber', 'uber'], ['Yango', 'yango']]) {
+  const r = rows300.find((x) => x.platform === key);
+  check(`${name}: ${n0(r.priced_bookings)} of ${n0(r.chargeable_bookings)} eligible, and how many are not`,
+    at300.fares[name]?.startsWith(`${n0(r.priced_bookings)} of ${n0(r.chargeable_bookings)} eligible`)
+      && (!r.uncharged_bookings || at300.fares[name].includes(`(${n0(r.uncharged_bookings)} not eligible)`)), JSON.stringify(at300.fares));
+}
+check('it says of no platform that it carries no fare per booking', !/carr(y|ies) no fare per booking/.test(at300.text));
 
 /* ── 2c. the fares beside a payout of exactly zero ───────────────────────────
-   Bolt's row in this fixture holds a payout summing to exactly zero beside AED
-   519,818.70 of charged fares. Before it was answered the row took basis
-   partial_payout with best 0, which put it in the measured set and turned
-   every total the function returns null — the fares appeared in no tile and no
-   sentence. They are set aside now, and the tile says so. */
-console.log('\n…and money beside a zero payout is set aside in words, not dropped');
-const income300 = fleetIncome(platformRows300(), 300);
-/* To the fils, as the page prints it since the money ruling of 2026-09-23 —
-   this was Math.round() to the dirham. */
-const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-/* RULING 7 ON THE ARKIV PAGE. Over these 300 days no channel is dark or
-   fare-less, so 00's verdict IS the accounted total, and the "Accounted for"
-   tile that would print it a second time is folded into the verdict; its
-   sub-line is kept in words under the band, as ".rev-dropped" — "Accounted
-   for — <the sub-line>" (api/public/revenue.js). On the Classic page this
-   file used to open, the tile was drawn. So the figure is read off the
-   verdict and the sub-line off that caption when the tile is not drawn; what
-   the three checks below assert about them is unchanged. */
-const folded300 = await page.evaluate(() => ({
-  fig: document.querySelector('#view .cband .vdct-fig b')?.textContent.trim() || null,
-  cap: document.querySelector('#view .rev-dropped')?.textContent.replace(/\s+/g, ' ').trim() || '' }));
-const accTile300 = tiles300.find((k) => k.label === 'Accounted for')
-  || (folded300.cap.startsWith('Accounted for — ')
-    ? { label: 'Accounted for', value: folded300.fig, sub: folded300.cap.slice('Accounted for — '.length) } : null);
-const boltRow = rows300.find((r) => r.platform === 'bolt');
-check('the accounted figure is the one fleetIncome computes, without those fares',
-  accTile300?.value === aed(income300.accounted),
-  `tile "${accTile300?.value}" vs ${aed(income300.accounted)}`);
-check('…and the AED 519,819 of fares beside the zero payout is named, not missing',
-  accTile300?.sub.includes(`${aed(boltRow.fares)} of fares on Bolt counted in neither half`),
-  `sub "${accTile300?.sub}"`);
-check('…with the reason, so it reads as excluded rather than as an error',
-  /payout statement sums to exactly zero/.test(accTile300?.sub || '')
-  && /neither was taken/.test(accTile300?.sub || ''), `sub "${accTile300?.sub}"`);
-/* And it is not counted twice by being called dark as well: the bookings it
-   carries are money we cannot settle, not money nothing reports. */
-const darkTile300 = tiles300.find((k) => k.label === 'Bookings with no money value');
-check('…and those 22,180 bookings are not also filed as having no money value',
-  darkTile300?.value === '0', `reads "${darkTile300?.value}"`);
+   Bolt's row holds a payout summing to exactly zero beside AED 519,818.70 of
+   fares. fleetIncome sets those fares aside (section 1 above); on this page
+   they are Bolt's Gross Revenue like any other fare, so there is nothing to
+   set aside and nothing to say. What must still hold: its bookings are not
+   filed as having no money. */
+console.log('\n…and a zero payout does not make its bookings money-less');
+const darkTile300 = tiles300.find((k) => k.key === 'rev-dark');
+check('the 22,180 bookings beside the zero payout are not filed as having no fare or statement: 11 of them have none, and 16 of the hotels',
+  darkTile300?.value === '27', `reads "${darkTile300?.value}"`);
 
 /* ── 3. the idle tile names the base its money was measured over ─────────── */
 console.log('\n#unit pairs its idle days with the base the cost was measured over');
@@ -556,22 +483,16 @@ const idleTile = unitTiles.find((k) => k.key === 'unit-idle-days');
 const perDay = unitTiles.find((k) => k.key === 'unit-aed-per-earning-day');
 check('the tile is there and counts every idle day', idleTile?.value === '289',
   `value "${idleTile?.value}"`);
-check('…and does not pair that count with a bare figure',
-  !/^AED [\d,]+ at each asset’s own daily rate/.test(idleTile.sub), `sub was "${idleTile.sub}"`);
-check('…it says the money was measured over 7 of the 289',
-  // Was "AED 2,056" — to the fils since the money ruling of 2026-09-23.
-  /AED 2,056\.00 over the 7 of them held by a car that has earned/.test(idleTile.sub),
-  `sub was "${idleTile.sub}"`);
-check('…and why the other 282 carry nothing',
-  /the other 282 belong to cars that have never earned/.test(idleTile.sub),
-  `sub was "${idleTile.sub}"`);
-/* The reading the old tile invited: 2056 / 289 = AED 7.11 a day, against the
-   per-earning-day tile three places above it. The sub-line has to make the
-   division impossible to make by accident. */
-// Was 'AED 294': this tile passed `'AED', 0` until the money ruling of 2026-09-23.
-check('…so the tile cannot be read as AED 7 a day beside a AED 293.71 one',
-  /over the 7 of them/.test(idleTile.sub) && perDay?.value === 'AED 293.71',
-  `per-day tile "${perDay?.value}", idle sub "${idleTile.sub}"`);
+/* Two figures over two bases are two tiles (docs/MASTER-PLAN.md stage 2): the
+   money no longer sits in the idle count's sub-line, where 2,056 beside 289
+   read as AED 7 a day. Its own tile says the 7 days it was measured over. */
+const forgone = unitTiles.find((k) => k.label === 'Revenue forgone');
+check('…and carries no money of its own', !/AED/.test(idleTile.sub), `sub was "${idleTile.sub}"`);
+check('Revenue forgone is its own tile, over the 7 days it was measured on',
+  forgone?.value === 'AED 2,056.00' && /over 7 days of cars that earn/.test(forgone?.sub || ''), JSON.stringify(forgone));
+check('…so neither can be read as AED 7 a day beside a AED 293.71 one', perDay?.value === 'AED 293.71', `per-day tile "${perDay?.value}"`);
+const pageText = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('…and the page says why the other 282 carry nothing', /The other 282 Idle Car-Days belong to cars that earned nothing here/.test(pageText), '');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await browser.close(); server.close(); mockServer.close();

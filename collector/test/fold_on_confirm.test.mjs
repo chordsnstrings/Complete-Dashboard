@@ -135,5 +135,34 @@ const no = await decide('F-2', 'different');
 check('ruling two records apart folds nobody', await people() === n3);
 check('and reports no spine action at all', no.body.spine == null, JSON.stringify(no.body.spine));
 
+/* ── 4. TAKING A MERGE APART IS NOT THE MIRROR OF MAKING ONE ───────────────
+   The spine folds and never detaches (src/persons.js), so a pair ruled "two
+   drivers" after it was folded is still ONE person row. The answer said "They
+   stay apart" all the same; it now looks, and says who has to separate them.
+   And the answer that splits a pair carries its date and its name, which until
+   schema_v156 it did not. REVERSIONS (run 2026-12-25): `stillOne` never set ->
+   the first two checks fail; rejected_at and rejected_by left out of the
+   UPDATE -> the last two fail. */
+const split = await decide('W-YANGO', 'different', 'tester');
+check('splitting a pair the spine has folded says it is still one driver record', split.body.still_one_record === true, JSON.stringify(split.body));
+check('…in words, with who has to act', /still filed under one driver record/.test(split.body.effect || '') && /an admin has to separate them/.test(split.body.effect || ''), split.body.effect);
+/* F-1 and F-2 carry one name, so every total that groups by name joins them
+   whatever this page says; that half of the sentence stays true for them. */
+check('a pair that was never folded is not said to be', no.body.still_one_record === false && !/one driver record/.test(no.body.effect || '')
+  && /totals still count them as one driver/.test(no.body.effect || ''), no.body.effect);
+{
+  const [r] = await q(`SELECT rejected_at, rejected_by, confirmed_at FROM driver_identity_link WHERE alias_ext_id='W-YANGO'`);
+  check('the answer keeps its date and who gave it', r.rejected_at != null && r.rejected_by === 'tester' && r.confirmed_at == null, JSON.stringify(r));
+  const page = await (await fetch(`http://127.0.0.1:${port}/api/same-person`)).json();
+  const p = page.decided.find((x) => x.alias_ext_id === 'W-YANGO');
+  check('…and the review page is sent both', p?.verdict === 'different' && p.decided_at && p.decided_by === 'tester', JSON.stringify(p && [p.verdict, p.decided_at, p.decided_by]));
+  const links = await (await fetch(`http://127.0.0.1:${port}/api/drivers/identity-links`)).json();
+  check('the two pages print one sum', JSON.stringify(page.reconcile) === JSON.stringify(links.reconcile)
+    && links.reconcile.merged === links.links.length, JSON.stringify([page.reconcile, links.reconcile]));
+  const undo = await decide('W-YANGO', 'undecided');
+  const [u] = await q(`SELECT rejected, rejected_at, rejected_by FROM driver_identity_link WHERE alias_ext_id='W-YANGO'`);
+  check('reopening takes both away again', undo.status === 200 && u.rejected === false && u.rejected_at == null && u.rejected_by == null, JSON.stringify(u));
+}
+
 console.log(`\n${fail ? '✗' : '✓'} fold_on_confirm: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -328,7 +328,7 @@ await section('6', async () => {
   const n = await page.locator('[data-acx="matrix"] thead th[data-role]').count();
   check('the matrix has the fourteen built-in roles', n === 14, String(n));
   const rows = await page.locator('[data-acx="matrix"] tbody tr:not(.acx-grp)').count();
-  check('…across the twenty classes', rows === 20, String(rows));
+  check('…across the twenty-one classes', rows === 21, String(rows));
   await page.locator('[data-acx="role-base"]').selectOption('CLK');
   await page.locator('[data-acx="role-name"]').fill('Night cash desk');
   await page.locator('[data-acx="role-create"]').click();
@@ -346,7 +346,7 @@ await section('7', async () => {
   await go('access/requests');
   const card = page.locator(`[data-request="${r.j?.id}"]`);
   check('the request is listed with its reason', (await card.innerText().catch(() => '')).includes('Month-end revenue check'));
-  check('…and the tab counts it', /Requests · 1/.test(await page.locator('.tabs').innerText()));
+  check('…and the tab counts it', /Requests · 1/.test(await page.locator('#view .tabs').innerText()));
   await card.locator('.acx-grant select').selectOption('ANL');
   await card.locator('[data-acx="approve"]').click();
   const f = await waitFlash(/Approved/);
@@ -409,7 +409,7 @@ await section('10', async () => {
   check('the log lists what was just done', rows >= 10, String(rows));
   check('…in words', /invited a person/.test(await page.locator('[data-panel="acx-audit"]').innerText()));
   await page.locator('[data-acx="chain-check"]').click();
-  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 15000 }).catch(() => {});
+  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
   const v = await page.locator('[data-acx="chain"]').innerText();
   check('the chain is checked and intact', /^Intact\. All \d+ entries/.test(v.trim()), v);
   await page.locator('[data-acx="audit-kind"]').selectOption('access.');

@@ -139,16 +139,16 @@ check('…the evening before was read: there since at least 17:00 (the nearest f
   JSON.stringify([P.from, P.from_day, P.since_at_least, P.to, P.to_day]));
 const Q = car('QCAR');
 check('QCAR: parked at Home Quarter, INFERRED — the lost lock and the Uber row did not break the quiet night',
-  Q.status === 'parked' && Q.area === 'Home Quarter' && Q.basis === 'inferred' && Q.inferred_min === 300 && /inferred/.test(Q.how)
+  Q.status === 'parked' && Q.area === 'Home Quarter' && Q.basis === 'inferred' && Q.inferred_min === 300 && /estimated/.test(Q.how)
   && Q.from === '20:00' && Q.to === '07:00', JSON.stringify(Q));
 const S = car('SCAR');
-check('SCAR: silent, not parked, with since when', S.status === 'silent' && S.area === null && /No reading since 2026-10-06 14:20/.test(S.reason), JSON.stringify(S));
+check('SCAR: silent, not parked, with since when', S.status === 'silent' && S.area === null && /No reading since 6 Oct, 14:20/.test(S.reason), JSON.stringify(S));
 const V = car('VCAR');
 check('VCAR: Uber’s positions are not the tracker — silent since the 8th, not parked at work',
-  V.status === 'silent' && V.source === 'cabman' && /No reading since 2026-10-08 14:00/.test(V.reason || ''), JSON.stringify([V.status, V.source, V.area, V.reason]));
+  V.status === 'silent' && V.source === 'cabman' && /No reading since 8 Oct, 14:00/.test(V.reason || ''), JSON.stringify([V.status, V.source, V.area, V.reason]));
 const U = car('UCAR');
 check('UCAR: unknown — moved while the tracker was silent', U.status === 'unknown' && /Moved while the tracker was silent/.test(U.reason)
-  && /Home Quarter at (2026-10-10 )?23:00/.test(U.reason) && /Work Quarter at 04:30/.test(U.reason), U.reason);
+  && /Home Quarter at (10 Oct, )?23:00/.test(U.reason) && /Work Quarter at 04:30/.test(U.reason), U.reason);
 const Wc = car('WILDCAR');
 check('WILDCAR: parked, area null, with the reason — never a guessed name', Wc.status === 'parked' && Wc.area === null
   && /ground the fleet has never driven near has no name/i.test(Wc.reason) && Math.abs(Wc.lat - WILD.lat) < 0.001, JSON.stringify(Wc));

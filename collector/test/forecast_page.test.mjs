@@ -138,12 +138,12 @@ console.log('\nno comparison with last month, anywhere');
 const head = await page.$$eval('[data-panel="fc-yoy"] table thead th',
   (th) => th.map((e) => e.textContent.trim()));
 check('every month is compared with the same month a year earlier',
-  head.includes('Month') && head.includes('vs') && head.filter((h) => h === 'Then').length >= 2,
+  head.includes('Month') && head.includes('A year earlier') && head.includes('Change in bookings'),
   JSON.stringify(head));
 check('active vehicles then and now are both on screen',
-  head.includes('Vehicles') && head.includes('Fleet'), JSON.stringify(head));
+  head.includes('Active cars') && head.includes('Cars a year earlier') && head.includes('Change in cars'), JSON.stringify(head));
 check('and bookings per active vehicle, both sides',
-  head.includes('Per vehicle') && head.includes('Each car'), JSON.stringify(head));
+  head.includes('Bookings per car') && head.includes('Per car a year earlier') && head.includes('Change per car'), JSON.stringify(head));
 check('the page names which of the two moved the number',
   head.includes('What moved it'), JSON.stringify(head));
 
@@ -167,27 +167,26 @@ const rows = await page.$$eval('[data-panel="fc-yoy"] table', (ts) =>
    is 17% SMALLER, each vehicle doing 26% MORE. A page showing only the total
    says nothing about either. */
 {
-  const jun = rows.find((r) => /Jun 26/.test(r[0]));
+  const jun = rows.find((r) => /Jun\s2026/.test(r[0]));
   check('a month that looks flat in total shows both halves moving hard',
     jun && /\+4\.7%/.test(jun.join(' ')) && /\u221217\.1%/.test(jun.join(' '))
     && /\+26\.3%/.test(jun.join(' ')), JSON.stringify(jun));
   check('and says which half moved it',
-    jun && /work per vehicle/.test(jun.join(' ')), JSON.stringify(jun));
-  const may = rows.find((r) => /May 26/.test(r[0]));
+    jun && /bookings per car/.test(jun.join(' ')), JSON.stringify(jun));
+  const may = rows.find((r) => /May\s2026/.test(r[0]));
   check('a month where the FLEET moved says that instead',
-    may && /fleet size/.test(may.join(' ')), JSON.stringify(may));
+    may && /the number of cars/.test(may.join(' ')), JSON.stringify(may));
 }
 check('the caption says active vehicles are plates that carried a booking',
-  /distinct plates that carried a booking that month/.test(body), '');
+  /An active car is one with at least one booking that month/.test(body), '');
 check('and that the three columns multiply out to the change',
-  /multiply out to the Change column/.test(body), '');
+  /the change in cars times the change per car is the change in bookings/.test(body), '');
 
 /* ── 3. the refusals ────────────────────────────────────────────────── */
 check('a pair that is not a comparison is refused, with the reason',
-  /cannot be compared with their year-ago month/.test(body)
-  || /cannot be compared with its year-ago month/.test(body), body.slice(0, 200));
+  /months? cannot be compared with the year before/.test(body), body.slice(0, 200));
 check('and the refusal names the channel that differs',
-  /uber carried 86\.1% of this month and carried nothing in 2025-01/.test(body), '');
+  /Uber carried 86\.1% of this month and carried nothing in Jan 2025/.test(body), '');
 /* The refusals panel is built inside renderForecast's own body, so an early
    `return` there — which is what the first version of the "say the
    start-of-record fact once" change used — abandons every panel below it. This
@@ -202,10 +201,10 @@ check('and the refusal names the channel that differs',
     JSON.stringify(panels));
 }
 check('and the start-of-record refusals are stated once, not as a row each',
-  /are at the start of the record, where the year before them was never collected at all/.test(body),
+  /For \d+ of them \(.+\) nothing was collected a year earlier/.test(body),
   '');
-check('the page says what the number it refused to print would have been',
-  /481% rise that is a fact about the month we started collecting Uber/.test(body), '');
+check('the page says what a change between those months would have shown',
+  /would show when collecting began, not how the fleet did/.test(body), '');
 /* The refusal must not read as permanent. A channel missing from the earlier
    month can be one we had not started collecting OR a collection gap under
    repair — Bolt's is being fixed separately as this lands — and the verdict is
@@ -213,18 +212,18 @@ check('the page says what the number it refused to print would have been',
    said "Uber's record starts in April 2025" would be a fixed date that goes
    stale the day the gap closes. */
 check('and says the refusal lifts by itself when the earlier month gains the channel',
-  /the refusal lifts by itself/.test(body) && /nothing here is a fixed list of dates/.test(body), '');
+  /platforms of both months are checked every time/.test(body) && /joins the table above by itself/.test(body), '');
 /* The refused months must NOT appear as a ratio in the comparison table. */
 check('a refused month is not in the comparable table at all',
-  !rows.some((r) => /Jan 26|Feb 26/.test(r[0])), JSON.stringify(rows.map((r) => r[0])));
+  !rows.some((r) => /Jan\s2026|Feb\s2026/.test(r[0])), JSON.stringify(rows.map((r) => r[0])));
 
 /* ── 4. tourism, with its fit and its gaps ──────────────────────────── */
 console.log('\ntourism as a regressor, with its fit stated');
 const tour = await page.$eval('[data-panel="fc-tourism"]', (e) => e.innerText);
-check('the r² leads, rather than the relationship being implied',
-  /r² 0\.668/.test(tour), tour.slice(0, 260));
+check('how much of the movement visitors explain leads, in words and as a share',
+  /67%/.test(tour) && /a clear link/.test(tour) && !/r²/.test(tour), tour.slice(0, 260));
 check('the fit that is SUPPOSED to be weak is printed too',
-  /r² 0\.281/.test(tour) && /fleet size is a decision, not a season/.test(tour), '');
+  /28%/.test(tour) && /low, as it should be: you decide it/.test(tour), '');
 check('a month Dubai did not publish renders "not published", never a number',
   /not published/.test(tour), '');
 check('and the aggregate it WAS published inside is kept as an aggregate',
@@ -239,22 +238,24 @@ check('and the break has a cause that is the city’s, not the fleet’s',
 console.log('\nthe scoreboard, printed whichever way it falls');
 const sc = await page.$eval('[data-panel="fc-scores"]', (e) => e.innerText);
 check('the page names the most accurate method, even when it is not the new one',
-  /the straight line is the most accurate/.test(sc), sc.slice(0, 300));
+  /the trend method has been the closest/.test(sc), sc.slice(0, 300));
 check('and prints every method’s error, including the new model’s',
-  /Year on year 13\.8%/.test(sc) && /straight line 12\.7%/.test(sc), sc.slice(0, 400));
-check('and refuses to tell the reader which to believe',
-  /does not tell you which to believe, because it cannot demonstrate it/.test(sc), '');
+  /same month last year 13\.8%/.test(sc) && /Trend 12\.7%/.test(sc), sc.slice(0, 400));
+check('and says how few months that is, and why both methods stay',
+  /are few, so both methods stay on the page/.test(sc), '');
 
 /* ── 6. the model-written calendar is labelled ──────────────────────── */
 console.log('\na model may name an event and may not move a number');
 const cal = await page.$eval('[data-panel="fc-calendar"]', (e) => e.innerText);
-check('the model-written calendar says it is not a measurement',
-  /This panel is not a measurement/.test(cal), cal.slice(0, 220));
-check('and names the model that wrote it', /GLM 5\.2/.test(cal), cal.slice(0, 220));
+check('the calendar says it was researched automatically and is not a measurement',
+  /Researched automatically, not measured/.test(cal), cal.slice(0, 220));
+/* It named the model that wrote it ("GLM 5.2 (glm-5-2-260617) on BytePlus
+   ModelArk") until 2026-12-25: a code name on an operator's screen. */
+check('and leaves the model\'s code name off the screen', !/GLM|ModelArk/.test(cal), cal.slice(0, 220));
 check('and states that no figure on the page is adjusted by it',
-  /none of them is multiplied, shifted or weighted by anything below/.test(cal), '');
+  /No figure on this page uses it/.test(cal), '');
 check('where it disagrees with the record, the record is said to win',
-  /Where the two disagree the measurement wins/.test(cal), '');
+  /Go by the record: it is a measurement/.test(cal), '');
 
 /* ── 7. the interval is DRAWN, not mentioned ────────────────────────── */
 console.log('\nthe interval is drawn');
@@ -268,23 +269,23 @@ check('forecast bars carry a whisker rather than being solid points',
 check('the month-by-month table carries BOTH models side by side',
   (await page.$$eval('[data-panel="fc-months"] table thead th',
     (th) => th.map((e) => e.textContent.trim())))
-    .filter((h) => /Year on year|Straight line|Same month last year/.test(h)).length === 3,
+    .filter((h) => /^(Trend method|Trend range|Same-month-last-year method|Last-year range)$/.test(h)).length === 4,
   '');
 check('a forecast month with no honest base renders absent, not short',
-  /absent/.test(await page.$eval('[data-panel="fc-months"]', (e) => e.innerText)), '');
+  /no figure/.test(await page.$eval('[data-panel="fc-months"]', (e) => e.textContent)), '');
 check('and a base month inside the current regime is flagged',
-  /base post-break/.test(await page.$eval('[data-panel="fc-months"]', (e) => e.innerText)), '');
+  /counts the drop twice/.test(await page.$eval('[data-panel="fc-months"]', (e) => e.textContent)), '');
 
 /* ── the month in progress, and the day still being collected ───────── */
 const ipTxt = await page.$eval('[data-panel="fc-inprogress"]', (e) => e.innerText);
 check('the run rate says it was taken over whole days only',
-  /whole days only/.test(ipTxt), ipTxt.slice(0, 400));
-check('and the larger, wrong denominator is named rather than hidden',
-  /which is the larger number and the wrong denominator/.test(ipTxt), '');
+  /Whole days only/.test(ipTxt), ipTxt.slice(0, 400));
+check('and that today is left out',
+  /Today is still being collected and is not counted/.test(ipTxt), '');
 /* Case-insensitive: a .kpi label is uppercased by the stylesheet, and
    innerText reports what the reader sees rather than what the template wrote. */
 check('the month in progress is also scored against the same days last year',
-  /Against the same 21 days of Aug 25/i.test(ipTxt), ipTxt.slice(0, 500));
+  /Against the same 21 days of Aug 2025/i.test(ipTxt), ipTxt.slice(0, 500));
 
 /* ── nothing threw ──────────────────────────────────────────────────── */
 check('the page rendered with no script error', errs.length === 0, errs.join(' | '));

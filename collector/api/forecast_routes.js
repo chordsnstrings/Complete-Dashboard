@@ -16,12 +16,11 @@
    silently, never mixed into a measured total, and always beside the
    assumption that produced it. */
 
-import { forecastMonths, weekdayShares, forecastDays, regimeWindow } from '../src/forecast.js';
+import { forecastMonths, weekdayShares, forecastDays } from '../src/forecast.js';
 import { yearOnYear, seasonalForecast, scoreModels, tourismFit, decompose,
   sameDaysYearAgo, lastYear } from '../src/seasonal.js';
 import { VISITORS, NOT_PUBLISHED, AGGREGATES, CHECKS, reconcile, CONTEXT,
   CALENDAR, CALENDAR_SOURCE, CALENDAR_DISAGREEMENTS } from '../src/dubai_tourism.js';
-import { peopleCount } from './custody_sql.js';
 import { rollupGrainSql } from '../src/rollup.js';
 import { dubaiIso } from '../src/util.js';
 

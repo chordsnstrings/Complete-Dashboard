@@ -108,13 +108,17 @@ export function wholeWeekWhy({ net, cash, tips, salik, kept, residual }) {
       + `so for this week he owed Uber ${aed(-kept)} rather than Uber owing him; `
     : '';
   if (residual > 1) {
+    /* Only what the week carries, each with its currency: "tips (0), Salik
+       (4.2)" listed a nought as if it had been paid (2026-12-26). */
+    const parts = [['tips', tips], ['Salik', salik]].filter(([, v]) => r2(v)).map(([w, v]) => `${w} (${aed(v)})`);
+    const carried = parts.length ? `${parts.join(', ')} and Uber's own adjustments` : "Uber's own adjustments";
     /* With a debt the week's payout rows are often negative, and "the
        payout carries tips" would describe money paid that was not; the
        arithmetic is said instead, with the same three terms behind it. */
     return owed
       ? `${owed}Uber\u2019s payout rows come to ${aed(residual)} more than the net less the cash kept \u2014 `
-        + `tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, which the statement\u2019s net leaves out`
-      : `the payout carries tips (${r2(tips) ?? 0}), Salik (${r2(salik) ?? 0}) and Uber's own adjustments, `
+        + `${carried}, which the statement\u2019s net leaves out`
+      : `the payout also carries ${carried}, `
         + 'which the statement\u2019s net leaves out';
   }
   if (residual < -1) {
@@ -277,10 +281,10 @@ export function earningsBreakdownRoutes(app, { q, wrap }) {
           ? 'Uber has not filed this week\u2019s statement yet: it is still running, and what its payments surface files meanwhile is only what is unpaid since the last daily payout, not the week\u2019s net. Its payouts so far are here'
           : w.net == null && w.whole ? 'no Uber statement for this week has arrived'
           : !w.whole
-          ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in the window: the statement\u2019s share of it is here, `
+          ? `only ${w.days_in} of this week\u2019s 7 days ${w.days_in === 1 ? 'is' : 'are'} in these dates: the statement\u2019s share of it is here, `
             + (weeklyReport != null && !w.paid_days
               ? `and Uber reported this week\u2019s pay as one 7-day figure, AED ${weeklyReport.toFixed(2)} for the whole week, which has no share by day`
-              : `its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}in the window that holds the rest of the week`)
+              : `its payout rows are dated ${w.paid_days ? `here on ${w.paid_days} day${w.paid_days === 1 ? '' : 's'} and ` : ''}outside these dates, with the rest of the week`)
           : paid == null ? 'no payout for this week has arrived \u2014 neither a daily nor a 7-day report'
             : `${weekly && !w.paid_days ? 'Uber reported this week\u2019s pay as one 7-day figure, not day by day; ' : ''}`
               + wholeWeekWhy({ net: w.net, cash: w.cash, tips: w.tips, salik: w.salik, kept, residual }) };

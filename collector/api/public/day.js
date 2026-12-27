@@ -247,7 +247,7 @@ export async function renderDay(root, day, onDetail) {
     add('Uber product tier', null, (b) => (hbars(b, [...d.tiers].sort((x, y) => y.n - x.n).map((r) => ({ label: tierLabel(r.tier), n: r.n })), { signed: false, color: '--mk-fill' })));
   }
   if (d.alerts.length) {
-    add('Harsh-driving events', 'From the telematics layer, on this day only.', (b) => {
+    add('Driving alerts', 'From the tracker, on this day. The tracker\u2019s own faults, such as power lost, are not counted.', (b) => {
       hbars(b, d.alerts.map((r) => ({ label: r.alert_type, n: r.n })), {
         onClick: () => { location.hash = href('safety'); } });
       b.append(el('p', 'cap', `${fmt(d.alerts.reduce((a, r) => a + r.n, 0))} events across `
@@ -320,8 +320,8 @@ export async function renderDay(root, day, onDetail) {
      and attributed to whoever held that vehicle on this day, it is a list of
      conversations — which is what the page is for. */
   if ((d.alertsByVehicle || []).length) {
-    const ap = panel('Harsh driving, by vehicle and driver',
-      'Telematics events on this day, against whoever held the car that day.');
+    const ap = panel('Driving alerts, by vehicle and driver',
+      'Against whoever held the car that day.');
     ap.body.append(tableFrom(d.alertsByVehicle, [
       { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       { label: 'Driver that day', key: 'drivers', render: (r) => custody(r) },

@@ -9,6 +9,7 @@
    product behaves exactly as it always has: every page opens, nothing is
    withheld. Signed in, the page follows the person's role. */
 import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, holdersOf } from './access_model.js';
+import { sendOnce } from './data.js';
 
 export const who = {
   loaded: false, signedIn: false, kind: 'anonymous', mode: 'open',
@@ -163,17 +164,17 @@ export const canDo = (cap) => !gated() || (who.access?.capsAny || []).includes(c
    B). A page opens when the reader holds its subject at any level on at least
    one of their fleets; everything else on it follows their levels. */
 export const VIEW_SUBJECT = Object.freeze({
-  action: 'ID', advances: 'CASH', analyst: 'REV', 'analyst/rules': 'ID', cancellations: 'ID', capacity: 'BK',
+  action: 'ID', advance: 'CASH', advances: 'CASH', analyst: 'REV', 'analyst/rules': 'ID', cancellations: 'ID', capacity: 'BK',
   causes: 'BK', charging: 'CASH', cohort: 'ID', 'cohort/settlement-cash': 'CASH', compare: 'BK', compliance: 'ID',
   corporate: 'REV', 'corporate/approach': 'LOC', 'corporate/guests': 'PAX', corridors: 'LOC', coverage: 'SYS',
   day: 'BK', demand: 'BK', deposits: 'CASH', where: 'CASH', income: 'REV', driver: 'ID', 'driver/earnings': 'EARN', 'driver/money': 'CASH',
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
-     places, Trips is bookings, Unexplained trips names a likely culprit. */
-  'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE',
-  'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
-  'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
-  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID',
+     places, Trips is bookings, Unauthorized trips names a likely driver. */
+  'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE', 'driver/pay': 'PAY',
+  'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', accidents: 'VEH', accident: 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
+  'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
+  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'LOC', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'PAY', contracts: 'HR', 'end-of-service': 'PAY',
   performer: 'ID', platforms: 'BK', 'platforms/funnel': 'COND', 'platforms/tiers': 'BK', playbook: 'REV',
   policy: 'CASH', property: 'REV', 'property/drivers': 'ID', 'property/guests': 'PAX', provenance: 'REV',
   providers: 'SYS', receipts: 'PAY', reconcile: 'PAY', retention: 'BK', revenue: 'REV', roster: 'ID',
@@ -192,6 +193,11 @@ export const VIEW_SUBJECT = Object.freeze({
      against their share of the target — earnings, so EARN; names follow ID. */
   watchlist: 'EARN', trips: 'BK', unauthorized: 'COND', unit: 'REV', 'unit/assets': 'VEH',
   'unit/drivers': 'ID', vehicle: 'VEH', 'vehicle/drivers': 'ID', 'vehicle/earnings': 'REV',
+  /* An unauthorized trip followed as a case (2026-12-25): the list is
+     about conduct, as #unauthorized is; the month is money received; taking it
+     is the cash desk's. Each page's subject is its route's own subject
+     (api/access/manifest.json). */
+  'to-review': 'COND', 'money-recovered': 'REV', 'recovered-trip': 'CASH',
   'vehicle/movement': 'LOC', 'vehicle/safety': 'COND', 'vehicle/trips': 'BK', vehicles: 'VEH',
   /* Flights landing and the fleet's airport trips (2026-11-16): bookings
      counted by hour — /api/airport answers totals only, no names. */
@@ -382,7 +388,11 @@ export async function getJson(path) {
 
 /* ── sending a change ─────────────────────────────────────────────────── */
 export async function post(path, body = {}, { method = 'POST', retry = true } = {}) {
-  const r = await fetch(path, {
+  /* sendOnce: a dropped connection is said in words, and the same change sent
+     again is never written twice (./data.js). Signing in is not a record: it
+     goes as it always did, with its own words for a server out of reach, and
+     no answer of it is kept for a second send. */
+  const r = await (path.startsWith('/api/auth/') ? fetch : sendOnce)(path, {
     method, credentials: 'same-origin', cache: 'no-store',
     headers: { 'content-type': 'application/json', ...csrfHeaders() },
     body: JSON.stringify(body ?? {}),

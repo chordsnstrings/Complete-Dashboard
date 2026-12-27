@@ -20,7 +20,7 @@ await q(`INSERT INTO vehicle_document (platform,vehicle_ext_id,doc_type,plate,fl
                 ('uber','v3','Vehicle Registration Form','L99999','ecosine','ACTIVE',$3)`,
         [day(5), day(-10), day(200)]);
 
-const due = await q(`SELECT plate,(expires_at::date - now()::date) AS days_left FROM vehicle_document
+const due = await q(`SELECT plate,((expires_at AT TIME ZONE 'Asia/Dubai')::date - (now() AT TIME ZONE 'Asia/Dubai')::date) AS days_left FROM vehicle_document
                      WHERE expires_at < now() + interval '45 days' ORDER BY expires_at`);
 check('only near/expired documents surface', due.length === 2, JSON.stringify(due));
 check('expired one is negative days', Number(due[0].days_left) < 0, JSON.stringify(due[0]));

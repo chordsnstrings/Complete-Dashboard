@@ -48,6 +48,7 @@ const mockPort = mockServer.address().port;
 const WIN = 'from=2026-08-01&to=2026-08-31';
 const ARGS = {
   '/api/driver/profile': 'id=u-khalid', '/api/driver/kpis': 'id=u-khalid',
+  '/api/costs/who-had': `plate=${PLATES[0]}&day=2026-08-05`,
   '/api/driver/daily': 'id=u-khalid', '/api/driver/heatmap': 'id=u-khalid',
   '/api/driver/standing': 'id=u-khalid', '/api/driver/territory': 'id=u-khalid',
   '/api/driver/mix': 'id=u-khalid', '/api/driver/earnings': 'id=u-khalid',

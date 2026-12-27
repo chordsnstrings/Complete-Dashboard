@@ -234,11 +234,13 @@ const ns = Object.fromEntries(rn.people.map((p) => [p.name, p]))['Never Stated']
 check('cash trips alone do NOT make a position', ns?.owes.cash === null,
   JSON.stringify(ns?.owes.cash));
 check('the basis is absent rather than half-built', ns?.owes.cash_basis === null);
-check('and the reason says the accounts team states it and from when',
-  /accounts team states the position and the date it is as of/i.test(
+check('and the reason says a count and its date have to be entered',
+  /Once a count and its date are entered/i.test(
     ns?.owes.cash_absent_reason || ''), ns?.owes.cash_absent_reason);
-check('naming why the statement ledger cannot supply it either',
-  /16\.3%/.test(ns?.owes.cash_absent_reason || ''), ns?.owes.cash_absent_reason);
+/* It used to name driver_statement_day.unremitted and a 16.3% measured once:
+   words of the database on a supervisor's screen (the audit of 2026-12-25). */
+check('in plain words: no table of the database is named to the reader',
+  !/driver_|_day|unremitted/.test(ns?.owes.cash_absent_reason || ''), ns?.owes.cash_absent_reason);
 
 /* ── 3. NO REVENUE IS NOT A ZERO RATIO ───────────────────────────────────── */
 await person(4, 'No Revenue');
@@ -320,7 +322,7 @@ await trip('U-40', '2026-09-09', 300, false);   // card — must not count
     p.owes.cash_taken_from === '2026-09-06' && p.owes.cash_taken_to === '2026-09-08',
     `${p.owes.cash_taken_from} .. ${p.owes.cash_taken_to}`);
   check('while what they STILL hold stays absent, with its own reason',
-    p.owes.cash === null && /no opening cash position/.test(p.owes.cash_absent_reason || ''),
+    p.owes.cash === null && /no opening cash count/.test(p.owes.cash_absent_reason || ''),
     JSON.stringify({ cash: p.owes.cash, why: (p.owes.cash_absent_reason || '').slice(0, 60) }));
   check('and the response calls the taken figure a ceiling, not a balance',
     /CEILING on what they could still be holding/.test(p.owes.cash_taken_means || ''),

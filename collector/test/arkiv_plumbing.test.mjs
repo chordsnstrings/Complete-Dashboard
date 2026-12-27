@@ -44,6 +44,18 @@
        Arkiv's paper" fails; drop the pre-paint collapse → "…a chosen dark
        theme on a light OS: the bar is dark from the first paint" fails.
      · messages.js: `const ak = false` → "4 · #messages: 00 leads" fails.
+   And for #messages after the side stage, each made, run and seen to fail on
+   2026-12-25:
+     · messages.js: take out `await run('cash')` → "…opens with the cash
+       reminder already worked out" fails.
+     · messages.js holdsCell: print the key instead of `why[k]` → "…the daily
+       run is a table of days" and "…the trip-target run" fail.
+     · messages.js: take out the STAFF_KINDS test on the address → "a kept
+       link to a staff code's list" fails.
+     · messages.js absence: count the missing reports from the rows on the page
+       → "…the texts with no report are the server's count" fails.
+     · data.js: take 'messages' off NO_FILTER → "…the platform and fleet
+       controls, which change nothing here, are not offered" fails.
 
    Synthetic data only (mockapi.mjs, plus fixtures for a signed-in reader). */
 import { readFileSync } from 'node:fs';
@@ -160,7 +172,7 @@ await (async () => {
   {
     const { ctx, page } = await open('arkiv', 'trips');
     const r = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll('#view table tbody tr')];
+      const rows = [...document.querySelectorAll('[data-panel="trips-list"] table tbody tr')];
       const ch = rows.map((t) => t.dataset.ch || '');
       const uber = rows.find((t) => t.dataset.ch === 'uber');
       const td = uber?.querySelector('td');
@@ -226,12 +238,13 @@ await (async () => {
     await ctx.close();
   }
   {
-    const { ctx, page } = await open('arkiv', 'drivers');
-    const ch = await page.evaluate(() => {
-      const p = [...document.querySelectorAll('#view .panel')].find((x) => /Platform performance records/.test(x.querySelector('h3')?.textContent || ''));
-      return p ? [...p.querySelectorAll('tbody tr')].map((t) => t.dataset.ch || '') : null;
-    });
-    check('#drivers §06 performance records: each record names its platform', ch && ch.length > 0 && ch.every(Boolean), JSON.stringify(ch));
+    /* Only statements that cover a day another one covers are listed now, so
+       one is given to the page: 2,400 on it, 1,600 of it counted. */
+    const { ctx, page } = await open('arkiv', 'drivers', { fixtures: { '/api/drivers/performance': { totals: { total: 2, people: 1, earnings: '3600.00', payout_days: 9, platforms: ['uber'] }, rows: [
+      { platform: 'uber', driver_name: 'Test Driver One', driver_ext_id: 'drv-0', period_start: '2026-08-14', period_end: '2026-08-20', trips: 44, earnings: 2400, counted: 1600 },
+      { platform: 'uber', driver_name: 'Test Driver One', driver_ext_id: 'drv-0', period_start: '2026-08-12', period_end: '2026-08-15', trips: 20, earnings: 2000, counted: 2000 }] } } });
+    const ch = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-payouts"] tbody tr')].map((t) => t.dataset.ch || ''));
+    check('#drivers payout statements: the one that overlaps is listed, and it names its platform', ch.length === 1 && ch.every(Boolean), JSON.stringify(ch));
     await ctx.close();
   }
 
@@ -324,41 +337,79 @@ await (async () => {
   };
   {
     const { ctx, page } = await open('arkiv', 'messages', { fixtures: SIGNED });
-    const s = await contractChecks('#messages', page, { hero: 'Texted to drivers', tiles: 5,
-      abs: ['Older messages', 'Delivered to the phone', 'The charge’s currency', 'What a staff code said'], colophon: /The SMS outbox/i });
-    check('#messages: the gateway charge is a figure when the gateway reported one', /0\.190/.test(s.values['Gateway charge'] || ''), JSON.stringify(s.values));
-    check('#messages: "Older messages" counts what the list counts — 4 messages, not the 05:00 run’s line',
-      /listed above — 4 messages\./.test(s.abs.find((c) => c.label === 'Older messages')?.why || ''), JSON.stringify(s.abs[0]));
+    const s = await contractChecks('#messages', page, { hero: 'Sent (last 7 days)', tiles: 5,
+      abs: ['Messages not listed', 'Sent with no delivery report', 'SMS cost in AED'], colophon: /The SMS log/i });
+    /* THE SIDE STAGE (2026-12-25). The charge is a number the SMS provider
+       gives without a currency: never printed as money, and the bare number
+       kept in the band with that reason. */
+    check('#messages: the SMS cost is absent as money, with the true reason, and the bare number is kept',
+      /currency not recorded in FleetMirror/.test(s.na['SMS cost (operating expense)'] || '')
+        && /0\.190, no currency/.test(s.abs.find((c) => c.label === 'SMS cost in AED')?.fig || ''), JSON.stringify({ na: s.na, abs: s.abs }));
+    const m = await page.evaluate(() => {
+      const V = document.querySelector('#view'), at = (k) => V.querySelector(`[data-panel="${k}"]`)?.innerText || '';
+      return { answer: V.parentElement.querySelector('.answer, [data-answer]')?.innerText || V.parentElement.innerText.slice(0, 1500), log: at('msg-log'), runs: at('msg-runs'), target: at('msg-target-runs'), held: at('msg-held'),
+        shown: V.querySelector('[data-msg="shown"]')?.innerText || '',
+        chips: [...V.querySelectorAll('[data-msg="range"] button')].map((b) => [b.innerText.replace('✓ ', ''), b.getAttribute('aria-pressed')]),
+        heldTone: [...V.querySelectorAll('[data-panel="msg-log"] .pill')].filter((p) => /held back/i.test(p.textContent)).map((p) => p.className),
+        money: [...V.querySelectorAll('[data-panel="msg-log"] a')].filter((a) => /all the cash they hold/.test(a.textContent)).map((a) => a.getAttribute('href')),
+        bar: [...document.querySelectorAll('#filters select, #filters .chip')].filter((x) => x.offsetParent).length };
+    });
+    check('…the first line answers it: the days, sent, delivered, held and why',
+      /From \d+ \w+ \d{4} to \d+ \w+ \d{4}, 2 texts went to drivers; 1 is confirmed delivered\. 1 is queued\. None failed and 1 was held back\. The most common reason \(1\): this number is also on another person’s record/.test(m.answer), m.answer.slice(0, 500));
+    check('…the tile says sent AND delivered', /delivered 1 \(report received\)/.test(await page.locator('#view .kpis.glance').innerText()));
+    check('…the daily run is a table of days, its reasons in words and never a code key',
+      /Drivers who took cash/i.test(m.runs) && /AED 61\.50/.test(m.runs) && /also on another person’s record/.test(m.runs)
+        && /Not sent: at 20:00 the card payments sheet runs to/.test(m.runs) && /Total, 2 days/.test(m.runs)
+        && !/number shared|channel not collected|card sheet not ready/i.test(m.runs), m.runs.slice(0, 700));
+    check('…the trip-target run has its own table', /Active drivers/i.test(m.target) && /Dry run/.test(m.target), m.target.slice(0, 300));
+    check('…a held text is a warning with its reason as the main text, not grey',
+      m.heldTone.length === 1 && /warn/.test(m.heldTone[0]) && /This number is also on another person’s record/.test(m.log), JSON.stringify(m.heldTone));
+    check('…the list says how many it shows, over its own days', m.shown === 'Showing all 4 messages.'
+      && JSON.stringify(m.chips) === JSON.stringify([['Last 7 days', 'true'], ['Last 30 days', 'false'], ['Everything', 'false']]), JSON.stringify([m.shown, m.chips]));
+    check('…a cash reminder names cash held by the driver, for its day, and links to all the cash they hold',
+      /Cash held by driver \(\d+ \w+\), to hand in: AED 110\.50/.test(m.log) && /^#driver\/p2\/money\b/.test(m.money[0] || ''), JSON.stringify(m.money));
+    check('…the rule on numbers is a visible line', /Number used: Uber’s, else HR’s; never a number shared by two people\./.test(m.log));
+    check('…no staff code among the driver texts', !/owner@example\.test|password code|mobile check/i.test(m.log), m.log.slice(0, 300));
+    check('…the platform and fleet controls, which change nothing here, are not offered', m.bar === 0, String(m.bar));
     check('…the rules stay this page’s source line, so the shell stamps no "Built from"', await page.evaluate(() =>
       document.querySelectorAll('#view .srcline').length === 1 && !/Built from/.test(document.querySelector('#pageFoot .pf-basis')?.textContent || '')));
+    const [ask] = await Promise.all([page.waitForRequest((r) => /\/api\/sms\/log/.test(r.url())), page.click('[data-msg="range"] button:nth-of-type(2)')]);
+    await settle(page);
+    check('…another choice of days asks for them, and the tile names them', /group=driver/.test(ask.url()) && /days=30/.test(ask.url())
+      && /Sent \(last 30 days\)/.test(await page.locator('#view .kpis.glance').innerText()), ask.url());
     await ctx.close();
   }
   {
-    const fx = { ...SIGNED, '/api/sms/log': { rows: [], last7days: { sent: 0, held: 0, queued: 0, failed: 0, cost: 0 }, switches: {}, hold_why: {} } };
-    const { ctx, page } = await open('arkiv', 'messages', { fixtures: fx });
+    const { ctx, page } = await open('arkiv', 'messages/log/reset_code', { fixtures: SIGNED });
     const s = await shape(page);
-    check('#messages, nothing charged: the charge is ABSENT with its reason, never 0', /no text went to a driver/.test(s.na['Gateway charge'] || ''), JSON.stringify(s.na));
-    check('…and a measured nought on a count is a figure', s.values['Texted to drivers'] === '0', JSON.stringify(s.values));
+    const t = await page.locator('#view').innerText();
+    check('#messages, a kept link to a staff code’s list: the Staff codes tab, and only staff codes',
+      /Staff password code/.test(t) && /owner@example\.test/.test(t) && !/Test Driver/.test(t)
+        && s.abs.some((c) => c.label === 'What a staff code said'), t.slice(0, 300));
+    await ctx.close();
+  }
+  const NONE = { rows: [], total: 0, range: { from: '2026-11-05', to: '2026-11-11', days: 7 }, by_kind: [], held_by: [], runs: [], left_out: null, switches: {}, hold_why: {},
+    counts: { sent: 0, delivered: 0, no_report: 0, held: 0, queued: 0, failed: 0, interrupted: 0, cost: 0 } };
+  {
+    const { ctx, page } = await open('arkiv', 'messages', { fixtures: { ...SIGNED, '/api/sms/log': NONE } });
+    const s = await shape(page);
+    check('#messages, nothing charged: the cost is ABSENT with its reason, never 0', /no text was sent/.test(s.na['SMS cost (operating expense)'] || ''), JSON.stringify(s.na));
+    check('…and a measured nought on a count is a figure', s.values['Sent (last 7 days)'] === '0', JSON.stringify(s.values));
     await ctx.close();
   }
   {
-    /* The trip-goal run's own line (target_run) is written 'sent' when the
-       run finishes and is never a text, so it never has a delivery report:
-       counted as a text, "Delivered to the phone" read "1 of 2 sent" here
-       (the ARK review, 2026-11-12). One delivered cash text and one run line:
-       every TEXT reported. */
-    const base0 = { id: 0, status: 'sent', hold_reason: null, person_id: null, person_name: null, user_id: null, user_email: null,
-      fleet_id: 'ecosine', destination: null, sender: null, message_text: null, not_before: null, cost: null, error: null,
-      plate: null, trip_start: null, trip_end: null, business_day: '2026-11-11', detail: null, why: null };
-    const fx = { ...SIGNED, '/api/sms/log': { rows: [
-      { ...base0, id: 7, kind: 'target_run', provider_status: null, detail: { finished: true, slot: '13:00', mode: 'dry' }, created_at: iso(3), sent_at: null },
-      { ...base0, id: 8, kind: 'cash_deposit', person_id: 2, person_name: 'Test Driver 2', destination: '971500000002',
-        message_text: 'Test text', provider_status: 'Delivered', cost: 0.1, created_at: iso(5), sent_at: iso(5) },
-    ], last7days: { sent: 1, held: 0, queued: 0, failed: 0, cost: 0.1 }, switches: {}, hold_why: {} } };
+    /* The counts are the server's over the whole range, so a list cut at its
+       newest rows says so, and a missing report is never counted from the rows
+       that fitted (before 2026-12-25 it was: "Delivered to the phone" was
+       worked out over the 300 rows on the page). */
+    const one = { id: 8, kind: 'cash_deposit', status: 'sent', hold_reason: null, person_id: 2, person_name: 'Test Driver 2', user_id: null, user_email: null,
+      fleet_id: 'ecosine', destination: '971500000002', sender: null, message_text: 'Test text', not_before: null, provider_status: 'Delivered', cost: 0.1, error: null,
+      plate: null, trip_start: null, trip_end: null, business_day: '2026-11-11', detail: null, why: null, created_at: iso(5), sent_at: iso(5) };
+    const fx = { ...SIGNED, '/api/sms/log': { ...NONE, rows: [one], total: 512, counts: { ...NONE.counts, sent: 500, delivered: 480, no_report: 20, failed: 12, cost: 50 } } };
     const { ctx, page } = await open('arkiv', 'messages', { fixtures: fx });
     const s = await shape(page);
-    const cell = s.abs.find((c) => c.label === 'Delivered to the phone');
-    check('#messages: a run’s own line is not a text with no delivery report', cell && cell.none && /^Every one reported$/.test(cell.fig), JSON.stringify(cell));
+    check('#messages, a list cut short says so', /Showing the newest 1 of 512/.test(await page.locator('[data-msg="shown"]').innerText()));
+    check('…and the texts with no report are the server’s count', s.abs.find((c) => c.label === 'Sent with no delivery report')?.fig === '20 of 500', JSON.stringify(s.abs));
     await ctx.close();
   }
   {
@@ -366,6 +417,9 @@ await (async () => {
     const s = await shape(page);
     check('#messages/next: the dry run says what it cannot know, and has its colophon',
       s.abs.some((c) => c.label === 'Whether the real run will do this') && /A dry run/i.test(s.colophon), JSON.stringify({ abs: s.abs, col: s.colophon }));
+    check('…and opens with the cash reminder already worked out',
+      /2 drivers took cash\. 1 would be texted, 1 held back/.test(await page.locator('[data-msg-out]').innerText())
+        && await page.locator('[data-panel="msg-next"] button[data-k="cash"]').getAttribute('aria-pressed') === 'true');
     await ctx.close();
   }
   /* "#messages in Classic: the old tile row" — deleted: The Classic screen was removed (2026-12-25). */

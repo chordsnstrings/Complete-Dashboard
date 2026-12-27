@@ -92,7 +92,7 @@ export const HOLD_WHY = Object.freeze({
   no_account: 'This driver has no platform account on the register.',
   amount_not_final: 'Every cash trip this driver took yesterday is on a channel with no amount yet, so there is nothing certain to ask for.',
   hotel_account_by_name: 'The only cash yesterday is on a hotel account keyed by a name rather than an id, which a spelling change can move to someone else.',
-  channel_not_collected: 'Every channel this driver took cash on yesterday failed to collect, so there is no certain amount to ask for. Cash on a channel that did collect is always sent.',
+  channel_not_collected: 'The bookings of every platform this driver took cash on yesterday could not be read, so there is no certain amount to ask for. Cash on a platform that was read is always asked for.',
   driver_not_certain: 'The trip does not name exactly one driver with evidence the strict rule accepts.',
   /* No longer applied (the operator, 2026-09-29: "We send to the last driver
      of the vehicle"); kept so a message held under it before then still
@@ -115,11 +115,11 @@ export const HOLD_WHY = Object.freeze({
   card_sheet_not_ready: 'The card payments sheet still did not include the day by 20:00 Dubai, so no reminder was sent: an amount with that day’s card payments left in would ask drivers for cash they no longer hold.',
   under_threshold: 'After the card payments that paid the day’s cash fares, AED 99 or less was left in cash, so no reminder was sent (only over AED 99 is asked for).',
   /* The goal texts, src/target_sms.js. */
-  dry_run: 'Dry run: decided and written here, not sent. Switch the goal texts to On in Access → Settings to send them.',
+  dry_run: 'Dry run: decided and written here, not sent. Set “today’s trip goal” to On in Access → Settings to send them.',
   channel_not_fresh: 'An app this driver used in the last 8 days has not collected in the last 90 minutes, so today’s trip count may be short.',
   run_cap: 'This run had already sent its 300 messages, the brake on a wrong reading texting the whole fleet.',
   no_target_curve: 'The Target page has no trips target for today, so nobody can be judged behind it.',
-  data_stale: 'The last collection was over 45 minutes old at :30, so this slot’s goal texts were not sent.',
+  data_stale: 'The last collection was over 45 minutes old at :30, so this run’s trip-target nudges were not sent.',
 });
 
 /* ── who a mobile belongs to ─────────────────────────────────────────────── */
@@ -438,7 +438,7 @@ export async function cashDepositRun({ q, now = new Date(), send = sendSms, cfg 
    least two hours ago — the reconciler withholds a verdict for 120 minutes
    after a ride ends. Passed through the operator's STRICT filter; everything
    that fails it is held with its reason. */
-const OK_TIERS = new Set(['bracketed', 'last_trip', 'sole_custodian']);
+const OK_TIERS = new Set(['handover', 'bracketed', 'last_trip', 'sole_custodian']);
 /* THE TWO RULINGS OF 2026-09-29 (the operator, over a held row reading "The
    driver is named only by an Uber trip more than 24.9 hours before this
    journey"): "this is fine. We send to the last driver of the vehicle. But

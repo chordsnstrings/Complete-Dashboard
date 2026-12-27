@@ -22,7 +22,13 @@ export const WORK_TYPES = Object.freeze([
   { code: 'srs', label: 'Airbags and safety systems' },
   { code: 'exterior', label: 'Exterior and underbody parts, lamps' },
   { code: 'excess', label: 'Insurance excess', accidentOnly: true },
+  /* Only the old records carry this (src/garage_history.js workOf): their words
+     name no kind of work. Nobody can choose it for a visit they record. */
+  { code: 'not_named', label: 'Work not named', historyOnly: true },
 ]);
+/* An old invoice that names no car (a stock of tyres, a job on several cars) is
+   still a cost. It is held under this, which no plate can be. */
+export const NO_CAR = 'NO CAR NAMED';
 export const WORK_TYPE = Object.freeze(Object.fromEntries(WORK_TYPES.map((t) => [t.code, t])));
 
 export const VISIT_KINDS = Object.freeze([

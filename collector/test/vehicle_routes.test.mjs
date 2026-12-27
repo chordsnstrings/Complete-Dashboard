@@ -506,6 +506,17 @@ console.log('\na car the alert feed never covered is not a car with a clean reco
     JSON.stringify([t?.telematics_journeys, t?.alerts, t?.alerts_per_100km]));
 }
 
+/* TODAY IS NOT AN IDLE DAY (2026-12-26). At 01:11 the car page already listed
+   the day as seen by the tracker with no booking. Tried without the
+   `day < today` in /api/vehicle/kpis: it answers 2 and this fails. */
+{
+  await q(`INSERT INTO telemetry_snapshot (source,plate,captured_at,lat,lng,speed,status)
+           VALUES ('fms','TSTIDLE',now(),25.2,55.3,0,'Idle'), ('fms','TSTIDLE',now() - interval '1 day',25.2,55.3,0,'Idle')`);
+  const iso = (n) => new Date(Date.now() + 4 * 36e5 - n * 864e5).toISOString().slice(0, 10);
+  const idle = (await get(`/api/vehicle/kpis?plate=TSTIDLE&from=${iso(3)}&to=${iso(0)}`)).body;
+  check('today is not counted as an idle day before it has ended', idle.idle_days === 1, String(idle.idle_days));
+}
+
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

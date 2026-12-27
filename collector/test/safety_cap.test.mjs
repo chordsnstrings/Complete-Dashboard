@@ -12,7 +12,8 @@
    the page said something and the something was wrong.
 
    Both directions are here: under the cap the claim must be made, and over it
-   the claim must be withdrawn and the real total named. */
+   the claim must be withdrawn and the real total named. The page's words
+   changed on 2026-12-25 ("Every driver with an alert: 77"); the rule did not. */
 import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import { applySchema } from './schema.mjs';
@@ -61,14 +62,14 @@ const safety = async () => {
     { waitUntil: 'domcontentloaded' });
   for (let i = 0; i < 60; i++) {
     const ready = await page.evaluate(() => [...document.querySelectorAll('.panel h3')]
-      .some((h) => /driver.? with an event/i.test(h.textContent)));
+      .some((h) => /drivers? with an alert/i.test(h.textContent)));
     if (ready) break;
     await page.waitForTimeout(500);
   }
   await page.waitForTimeout(700);
   return page.evaluate(() => {
     const pn = [...document.querySelectorAll('.panel')]
-      .find((x) => /driver.? with an event/i.test(x.querySelector('h3')?.textContent || ''));
+      .find((x) => /drivers? with an alert/i.test(x.querySelector('h3')?.textContent || ''));
     return {
       head: pn?.querySelector('h3')?.textContent.trim(),
       rows: pn?.querySelectorAll('tbody tr').length,
@@ -81,10 +82,10 @@ console.log('\nunder the cap, the page may say every — and does');
 for (let i = 1; i <= 6; i++) await driver(i, 7 - i);
 const few = await safety();
 check('the table holds all six', few.rows === 6, `${few.rows} rows — ${few.head}`);
-check('the heading claims every driver', /^Every driver with an event/.test(few.head || ''), few.head);
-check('…and prints the count beside the claim', /6 rows/.test(few.head || ''), few.head);
+check('the heading claims every driver', /^Every driver with an alert/.test(few.head || ''), few.head);
+check('…and prints the count beside the claim', /: 6$/.test(few.head || ''), few.head);
 check('and nothing tells the reader rows are missing',
-  !few.caps.some((c) => /Showing \d+ of/.test(c)), JSON.stringify(few.caps));
+  !few.caps.some((c) => /with the most alerts of/.test(c)), JSON.stringify(few.caps));
 
 console.log('\nover the cap, it withdraws the claim and names the real total');
 /* 104 people with an event; the endpoint ranks and keeps a hundred. */
@@ -93,14 +94,14 @@ const many = await safety();
 check('the table stops at the endpoint’s hundred', many.rows === 100,
   `${many.rows} rows — ${many.head}`);
 check('the heading no longer says every', !/Every/.test(many.head || ''), many.head);
-check('…and names both figures', /100 rows of 104/.test(many.head || ''), many.head);
+check('…and names both figures', /: 100 of 104$/.test(many.head || ''), many.head);
 check('a caption under the table says the same in words',
-  many.caps.some((c) => /Showing 100 of 104 drivers with an event/.test(c)),
+  many.caps.some((c) => /The 100 with the most alerts of 104/.test(c)),
   JSON.stringify(many.caps));
 /* Sorting a capped table re-orders the rows it holds and reaches none of the
    others, which is the thing a reader assumes wrongly. */
 check('…and warns that sorting does not reach the rest',
-  many.caps.some((c) => /Sorting re-orders those rows/.test(c)), JSON.stringify(many.caps));
+  many.caps.some((c) => /Sorting re-orders these and does not reach the rest/.test(c)), JSON.stringify(many.caps));
 
 await browser.close();
 server.close();

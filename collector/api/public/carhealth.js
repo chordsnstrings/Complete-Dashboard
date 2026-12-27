@@ -82,12 +82,15 @@ const factAge = ({ car, need }) => {
 
 function needList(rows) {
   /* Rows, not <li>: the fold layer (focus.js) reads a list item over fifteen
-     words as an explanation and hid the car, its fact and its button. */
+     words as an explanation and hid the car, its fact and its button. The fact
+     itself is kept for the same reason: a car with three very low tyres names
+     them in sixteen words, and on the first real reading that one line, the
+     worst car on the page, was the one printed blank. */
   const list = el('div', 'th-needs');
   list.setAttribute('role', 'list');
   list.innerHTML = rows.map((x) => `<div class="th-need" role="listitem"><div class="th-n-car">${x.car.plate ? carHtml(x.car) : esc(carText(x.car))}`
     + `<div class="dim">${esc([spec(x.car), x.car.driver].filter(Boolean).join(', '))}</div></div>`
-    + `<div class="th-n-what">${esc(x.need.text)}</div><div class="th-n-age dim">${factAge(x)}</div>`
+    + `<div class="th-n-what" data-fx="keep">${esc(x.need.text)}</div><div class="th-n-age dim">${factAge(x)}</div>`
     + `<div class="th-n-act">${garageAction(x.car, { need: x.need.code })}</div></div>`).join('');
   return list;
 }

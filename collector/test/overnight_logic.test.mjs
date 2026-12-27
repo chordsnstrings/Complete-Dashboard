@@ -116,7 +116,7 @@ console.log('\n§2 an FMS unit quiet all night at one spot is inferred');
   check('parked at A', r.status === 'parked' && r.area === 'Al Barsha 1', JSON.stringify(r));
   check('the window is inferred — not one of its minutes was watched',
     r.basis === 'inferred' && r.inferred_min === 300 && r.watched_min === 0, JSON.stringify([r.basis, r.watched_min, r.inferred_min]));
-  check('and it says so in words', /inferred/.test(r.how) && /nothing reported between/.test(r.how), r.how);
+  check('and it says so in words', /estimated/.test(r.how) && /nothing reported between/.test(r.how), r.how);
   check('the stay still says when it began and ended', r.from === '20:00' && r.to === '06:30', `${r.from}–${r.to}`);
   /* OVN11's other side: the 06:30 fix is followed five minutes later by a
      moving one — a watched drive — so 06:30 is when it left, not a bound. */
@@ -141,7 +141,7 @@ console.log('\n§3 a unit silent over a day is silent, not parked');
   const r = night(sliceNight([], NIGHT, { before }));
   check('silent', r.status === 'silent', JSON.stringify(r));
   check('…with no area, no stay times, and the WHR sentence as its reason',
-    r.area === null && r.from === null && /No reading since 2026-11-07 14:20/.test(r.reason) && /not called parked/.test(r.reason), r.reason);
+    r.area === null && r.from === null && /No reading since 7 Nov, 14:20/.test(r.reason) && /not called parked/.test(r.reason), r.reason);
   /* One fix either side, at one spot, 28 hours apart: past a day, not parked. */
   const r2 = night([fix(NIGHT, '10:00', 'A', 'fms'), fix(ON, '14:00', 'A', 'fms')]);
   check('one spot either side of 28 hours of silence is silent too, never parked', r2.status === 'silent', JSON.stringify([r2.status, r2.reason]));
@@ -157,14 +157,14 @@ console.log('\n§3b a silence after the last fix is measured to now, not to the 
   const at = (iso) => carNight({ plate: 'L1', night: NIGHT, points: pts, nowMs: Date.parse(iso) });
   const evening = at(`${ON}T17:40:00+04:00`);
   check('the afternoon after: not known, "has not reported since" — never "the day is still running"',
-    evening.status === 'unknown' && /No fix since 2026-11-10 22:56: the tracker has not reported since\./.test(evening.reason)
+    evening.status === 'unknown' && /No fix since 10 Nov, 22:56: the tracker has not reported since\./.test(evening.reason)
     && !/still running/.test(evening.reason), evening.reason);
   const later = at('2026-11-13T09:00:00+04:00');
   check('…past a day of it: silent, in WHR’s words, never parked', later.status === 'silent'
-    && /No reading since 2026-11-10 22:56\. Past a day/.test(later.reason), JSON.stringify([later.status, later.reason]));
+    && /No reading since 10 Nov, 22:56\. Past a day/.test(later.reason), JSON.stringify([later.status, later.reason]));
   const during = at(`${ON}T03:00:00+04:00`);
   check('…and while the night is running: "the night is still running"', during.status === 'unknown'
-    && /No fix since 2026-11-10 22:56 — the night is still running\./.test(during.reason), during.reason);
+    && /No fix since 10 Nov, 22:56 — the night is still running\./.test(during.reason), during.reason);
 }
 
 console.log('\n§4 no tracker');

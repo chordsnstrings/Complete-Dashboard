@@ -112,12 +112,12 @@ check('a model proposal is still tested against the provider before it is stored
    driving the real page against production, not by any test here, so here is
    the test. */
 {
-  const ui = readFileSync('api/public/app.js', 'utf8');
-  const start = ui.indexOf('function pastePanel(root) {');
+  const ui = readFileSync('api/public/settings.js', 'utf8');
+  const start = ui.indexOf('function pastePanel(root, authBanner) {');
   /* Comments stripped first — this one quotes the very declaration it is
      checking for, and a test that matches its own explanation is a test that
      can never pass. */
-  const body = ui.slice(start, ui.indexOf('V.settings = async (root) => {'))
+  const body = ui.slice(start, ui.indexOf('export async function renderSettings('))
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   check('the paste panel does not shadow the note() helper it calls',
     !/\bconst note\s*=/.test(body) && /out\.append\(note\(/.test(body),

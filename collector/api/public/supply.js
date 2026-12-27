@@ -2,22 +2,36 @@
    Every page in this product measures demand. Nothing measured supply, because
    until the availability collector landed there was nothing to measure it
    with — and the number turns out to be the largest in the business: across
-   the six busiest drivers on production, 78–83% of their online time is spent
-   available and not dispatched.
+   the six busiest drivers on production, 78–83% of their online time was spent
+   available with no booking.
 
-   Those are the best people. The fleet is paying for supply it is not selling,
-   four hours in five, and until now that fact lived only on individual driver
-   pages, one person at a time.
+   The page answers one question — how much of the time drivers are online on
+   Uber carries a trip, and when is the rest lost? — and is laid out as the
+   audit's mockup of 2026-12-24 draws it (side stage, 2026-12-25):
 
-   Two questions, because the finding is only useful as a decision:
-     WHEN  online driver-hours against jobs, so an over-supplied slot is
-           visible as one rather than as a quiet hour
-     WHERE how long the wait is after a dropoff in each area — the
-           repositioning question, in the only geography this data has */
-import { el, esc, panel, loading, note, tableFrom, fmt, empty, verdict, foldRows,
-  plural, countOf, dayStr, sourceLabel, glance, secHead, absenceBand, pageFoot } from './ui.js';
+     the answer line and what to do about it (answers.js)
+     00  Utilization (with the online hours under it), Idle Time, Bookings per
+         Online Hour, the driver wait, and the cost of idle time — which
+         nothing records
+     01  bookings per online hour, by weekday and hour
+     02  online hours against hours on a trip, by hour of day
+     03  the same rate, by hour of day alone
+     04  where drivers wait after a drop-off
+     05  how all of this is measured
+     †   what the page cannot say
+
+   WHEN is this page's half. WHERE, per car, is #optimise's ("Where cars
+   wait"), which drew the same heat map until 2026-12-25 and now links here.
+   The two pages also printed a wait under one name with two values —
+   13,874.7 h here (per driver, gaps under 6 h) and 5,811 h there (per car,
+   gaps up to 4 h). They are two measures, so terms.js gives them two names
+   and each page says which it is and links to the other. */
+import { el, esc, panel, loading, note, tableFrom, fmt, empty, foldRows,
+  plural, countOf, dayStr, sourceLabel, glance, secHead, absenceBand, pageFoot, legendHtml } from './ui.js';
 import { gapBars } from './charts.js';
-import { q, href, windowLabel } from './data.js';
+import { q, href, windowLabel, state } from './data.js';
+import { OPS, OPS_DEF, areaName } from './terms.js';
+import { hourEnds } from './hourrates.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 
@@ -25,101 +39,100 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
 
 /* The grid. Not the existing heatmap with a second colour bolted on: this
-   draws the RATIO — jobs per online hour — because that is the thing a rota
-   can act on, and because the two raw counts are on scales that cannot share a
-   legend (driver-hours run to hundreds, jobs to tens).
+   draws the RATIO — bookings per online hour — because that is the thing a
+   shift plan can act on, and because the two raw counts are on scales that
+   cannot share a legend (driver-hours run to hundreds, bookings to tens).
 
    A cell with no supply data is not a cell with no supply. Uber serves 31 days
    of availability; before the collector started there is demand and nothing to
    compare it against, and those cells are left blank rather than drawn as an
-   infinitely under-supplied hour. */
+   infinitely under-supplied hour.
+
+   ROUND BANDS (side stage, 2026-12-25). The cuts were the quintiles of the
+   window's own hours, so the legend read "< 0.48 < 0.65 < 0.74 < 0.83": exact,
+   different in every window, and nothing a person can hold in his head. The
+   quintiles existed because 0.5 and 1 times the median had drawn the grid in
+   one colour, at a spread of 0.21 to 0.73. The spread is wider now: production,
+   26 Nov to 25 Dec 2026, runs 0.13 to 1.24 with quarters at 0.54, 0.68 and
+   0.81, so four fixed bands split the week and mean the same thing in every
+   window. */
+const BANDS = [[0.5, 'under 0.5'], [0.75, '0.5 to 0.75'], [1, '0.75 to 1'], [Infinity, '1 or more']];
+const bandOf = (r) => (r === 0 ? 0 : 1 + BANDS.findIndex(([top]) => r < top));
 function balanceGrid(host, cells) {
   const by = new Map(cells.map((c) => [`${c.dow}|${c.h}`, c]));
-  const rates = cells.filter((c) => c.jobs_per_online_h != null && c.online_h >= 1)
-    .map((c) => c.jobs_per_online_h).sort((a, b) => a - b);
-  if (!rates.length) return empty(host, 'No hour in this window has both supply and demand.');
-  const med = rates[Math.floor(rates.length / 2)];
-  /* QUINTILES of the observed distribution, not fixed multiples of the median.
-     ─────────────────────────────────────────────────────────────────────────
-     Banding at 0.5×, 1× and the 90th percentile put almost every cell in two
-     bands and drew a grid of one colour — because sell-through barely varies:
-     across 168 hours the median is 0.51 jobs per online hour and the maximum
-     0.73, a spread of 1.4×. That flatness is itself the finding (supply tracks
-     demand's SHAPE well and is uniformly too large), and a grid that cannot
-     show the difference between its own best and worst hour hides the hours
-     that are genuinely bad — Sat 08:00 sells 0.22 against Fri 23:00 at 0.73,
-     which is 3.3× and was invisible.
-
-     Cutting at the quintiles guarantees each band holds about a fifth of the
-     hours, so the grid always has contrast and the contrast always means
-     "relative to this fleet's own week". */
-  const qAt = (f) => rates[Math.min(rates.length - 1, Math.floor(rates.length * f))];
-  const cuts = [qAt(0.2), qAt(0.4), qAt(0.6), qAt(0.8)];
-  const bandOf = (r) => (r === 0 ? 0 : r < cuts[0] ? 1 : r < cuts[1] ? 2 : r < cuts[2] ? 3
-    : r < cuts[3] ? 4 : 5);
-
+  if (!cells.some((c) => c.jobs_per_online_h != null && c.online_h >= 1)) {
+    return empty(host, 'No hour of the week has an online hour on a typical day in these dates.');
+  }
   const wrap = el('div', 'sup-grid');
   const head = el('div', 'sup-row sup-head');
   head.innerHTML = '<i></i>' + Array.from({ length: 24 }, (_, h) =>
     `<b>${h % 3 === 0 ? String(h).padStart(2, '0') : ''}</b>`).join('');
   wrap.append(head);
+  /* b1..b4 are the ramp's four steps after "none"; b5 is its darkest. */
+  const step = [0, 1, 2, 3, 5];
   for (let d = 0; d < 7; d++) {
     const row = el('div', 'sup-row');
     row.innerHTML = `<i>${DOW[d]}</i>` + Array.from({ length: 24 }, (_, h) => {
       const c = by.get(`${d}|${h}`);
+      /* Two blanks, two reasons: nobody was recorded online in this hour, or
+         too little for a rate. Both said "no availability collected". */
       if (!c || c.online_h < 1) {
-        return `<span class="sup-c none" title="${DOW[d]} ${hh(h)} — no availability collected"></span>`;
+        return `<span class="sup-c none" title="${DOW[d]} ${hh(h)}: ${c && c.online_h > 0 ? `${fmt(c.online_h, 1)} of an online hour on a typical one, too little for a rate`
+          : 'no online time recorded'}"></span>`;
       }
       const r = c.jobs_per_online_h ?? 0;
-      return `<span class="sup-c b${bandOf(r)}" title="${DOW[d]} ${hh(h)} — on a typical one: `
-        + `${fmt(c.online_h, 1)} online h, ${fmt(c.jobs, 1)} jobs, ${fmt(c.idle_h, 1)} h idle `
-        + `· ${fmt(r, 2)} jobs per online hour · measured over ${c.occurrences} `
-        + `${plural(c.occurrences, 'occurrence')}"></span>`;
+      return `<span class="sup-c b${step[bandOf(r)]}"${bandOf(r) === 0 ? ' aria-label="no bookings"' : ''} data-slot="${d}/${h}" title="${DOW[d]} ${hh(h)}: ${Number(r).toFixed(2)} bookings per online hour. `
+        + `On a typical one, ${fmt(c.online_h, 1)} hours online, ${fmt(c.jobs, 1)} bookings, ${fmt(c.idle_h, 1)} hours idle `
+        + `(over ${c.occurrences} ${plural(c.occurrences, 'week')})"></span>`;
     }).join('');
     wrap.append(row);
   }
+  /* A cell opens the hour itself (#slot), as the heat map this replaced on
+     #optimise did. One listener on the grid, not 168. */
+  wrap.addEventListener('click', (e) => {
+    const c = e.target.closest?.('[data-slot]');
+    if (c) location.hash = href('slot', ...c.dataset.slot.split('/'));
+  });
   host.append(wrap);
   const lg = el('div', 'lgnd sup-lgnd');
-  /* The legend names the CUTS, not adjectives. "under" means nothing without
-     the number it is under, and this fleet's whole week fits between 0.21 and
-     0.73 jobs an online hour. */
-  lg.innerHTML = '<span><i class="sw b0"></i>sold nothing</span>'
-    + `<span><i class="sw b1"></i>&lt; ${fmt(cuts[0], 2)}</span>`
-    + `<span><i class="sw b2"></i>&lt; ${fmt(cuts[1], 2)}</span>`
-    + `<span><i class="sw b3"></i>&lt; ${fmt(cuts[2], 2)}</span>`
-    + `<span><i class="sw b4"></i>&lt; ${fmt(cuts[3], 2)}</span>`
-    + `<span><i class="sw b5"></i>${fmt(cuts[3], 2)}+ jobs per online hour</span>`
-    + '<span><i class="sw none"></i>no availability collected</span>';
+  lg.innerHTML = '<span><i class="sw b0"></i>none (▾)</span>'
+    + BANDS.map(([, words], i) => `<span><i class="sw b${step[i + 1]}"></i>${words}</span>`).join('')
+    + '<span><i class="sw none"></i>under one online hour</span>';
   host.append(lg);
 }
 
+const NO_WAITS = (areas) => (areas.failed ? 'The waits by area did not load.'
+  : 'No area has five waits in these dates. A wait runs from a drop-off to the same driver account\u2019s next request, under six hours later.');
+
 export async function renderSupply(root) {
   root.innerHTML = '';
-  /* Under the page contract (plan §4 supply): the verdict in a 00 band with
-     the idle, online and waiting tiles; the rate heatmap as the hero chart
-     (its measure and its bins unchanged; arkiv.css recolours it); a typical
-     week hour by hour; what an online hour buys; the area table unchanged;
-     a † band; the links and the srcline as the colophon. */
+  /* The 00 band holds tiles and no statement: the answer line above #view is
+     the page's sentence, and printing "77% of the hours drivers are online,
+     nobody is in the car" under "3,103 of 4,036 online driver-hours carried
+     nobody (77%)" said it twice before any figure (the audit's second row).
+     Where nothing was collected the reason stands here in full. */
   const band = el('section', 'cband');
-  band.append(secHead('00', 'At a glance', windowLabel())); root.append(band);
-  const vHost = el('div'); (band).append(vHost);
+  band.append(secHead('00', 'At a glance', `${windowLabel()} \u00b7 Uber`)); root.append(band);
+  const vHost = el('div'); band.append(vHost);
   const tilesHost = el('div');
   band.append(tilesHost);
-  const gridP = panel('Which hours sell the drivers you are paying for',
-    'Jobs per online hour. Two slots with ten jobs are the same colour on a demand heatmap and '
-    + 'opposite problems here — one had four drivers online and one had forty.', 'supply-grid');
+  const gridP = panel('Bookings per online hour, by weekday and hour',
+    'The stronger the shade, the more bookings an online hour brought.', 'supply-grid');
   root.append(gridP.panel);
-  const weekP = panel('A typical week, hour by hour', 'Online hours in each hour of the day across a typical week — bars — and the part of them with a rider in the car — the line.', 'supply-week');
-  const buyP = panel('What an online hour actually buys', 'Jobs per hundred online hours in each hour of the day, against the window\u2019s own mean.', 'supply-buys');
+  const weekP = panel('Online hours and hours on a trip, by hour of day', 'The space above the line is idle time.', 'supply-week');
+  const buyP = panel('Bookings per 100 online hours, by hour of day', 'Each hour against the average of all these dates.', 'supply-buys');
   const g = el('div', 'grid g2'); g.append(weekP.panel, buyP.panel); root.append(g);
-  const areaP = panel('Where the waiting happens',
-    'How long a driver waits after finishing a job in each area, before their next request.');
+  const areaP = panel('Where drivers wait after a drop-off',
+    /* The wait follows the chips like everything else; "all platforms" was
+       printed over Bolt's waits alone (review, 2026-12-25). */
+    `From the drop-off to the next request on the same driver account, ${state.platform ? `${sourceLabel(state.platform)} only` : 'all platforms'}.`, 'supply-areas');
   root.append(areaP.panel);
   [gridP.body, areaP.body].forEach(loading);
 
   const [bal, areas] = await Promise.all([
     q('/api/supply/balance'),
-    q('/api/supply/areas').catch(() => ({ areas: [] })),
+    /* A request that failed is not a fleet that waited nowhere. */
+    q('/api/supply/areas').catch(() => ({ areas: [], failed: true })),
   ]);
   answer(root, 'supply', { bal, areas });
 
@@ -162,191 +175,124 @@ export async function renderSupply(root) {
   const uncoveredWhy = why?.reason === 'no-feed'
     ? (why.feed_empty
       ? 'Driver availability has never been collected on this instance. No channel files it, so '
-        + 'there is no supply here to be busy or idle — an unmeasured window rather than a quiet '
-        + 'one. The jobs on the other pages are real; the online hours they would be divided by '
-        + 'were never recorded.'
+        + 'there are no online hours to measure: the window is not quiet, it was not recorded. The '
+        + 'bookings on the other pages are real; the hours they would be divided by were never '
+        + 'recorded.'
       : 'Driver availability is not collected for this selection at all. The availability feed '
         + `carries ${feedList} and nothing else, so there is no supply here to be busy or idle — `
         + 'this is an unmeasured window rather than a quiet one, and no backfill will fill it in. '
         + 'The jobs on the other pages are real; the online hours they would be divided by were '
         + 'never recorded.')
     : why?.reason === 'not-yet'
-      ? 'This window is in the future, so there is nothing collected for it yet — not a gap in '
+      ? 'These dates are in the future, so there is nothing collected for it yet — not a gap in '
         + 'the record, just days that have not happened.'
       : why?.reason === 'no-span'
-        ? 'Availability events were recorded in this window but none of them close a shift — a '
+        ? 'Availability events were recorded in these dates but none of them close a shift — a '
           + 'driver who went online and has not gone offline, or a single event with nothing to '
-          + 'pair it with. There is no online-hours figure to divide the jobs by, and widening '
+          + 'pair it with. There is no online-hours figure to divide the bookings by, and widening '
           + 'the range is what usually resolves it.'
-        : 'Driver availability has not been collected for this window. Uber serves the last 31 '
-          + 'days and nothing older, so this page fills in going forward and cannot be '
-          + 'backfilled past that.';
+        : 'Driver availability has not been collected for these dates. Uber serves the last 31 '
+          + 'days and nothing older, so this page fills in from the day collection '
+          + 'started and cannot reach further back.';
   if (!bal.covered) vHost.append(note(uncoveredWhy, 'warn'));
-
-  const t = bal.totals;
-  /* The worst slot that is actually a slot: enough supply for the ratio to
-     mean something. One driver online for an hour with no job is not an
-     over-supplied hour, it is one person. */
-  /* The worst hour is the one that SELLS worst with real supply behind it, not
-     the one with the most idle hours — the most idle hours is Thursday
-     evening, which is also the busiest hour of the week, and telling an
-     operator to cut their peak is the wrong instruction.
-
-     Ranked on the ratio, floored at three online hours per occurrence: one
-     driver online with no job is not an over-supplied hour, it is one person. */
-  const real = bal.cells.filter((c) => c.online_h >= 3 && c.jobs_per_online_h != null);
-  const worst = [...real].sort((a, b) => a.jobs_per_online_h - b.jobs_per_online_h)[0];
-  const best = [...real].sort((a, b) => b.jobs_per_online_h - a.jobs_per_online_h)[0];
-  const medRate = bal.totals.jobs_per_online_h;
-  /* The gap stated in JOBS, which is a decision, rather than in ratio points,
-     which is not. "0.08 more jobs per online hour" is arithmetically true and
-     operationally meaningless; "those hours would sell 36 more jobs at the
-     fleet's own average rate" is the same fact somebody can act on. */
-  const shortfall = worst && medRate
-    ? Math.round((medRate - worst.jobs_per_online_h) * worst.online_h * worst.occurrences)
-    : null;
-
-  /* ── the headline when nothing was measured ─────────────────────────────
-     The fallback under the idle rate was `${fmt(t.jobs)} jobs in this window`
-     over `fmt(t.jobs)` as the big figure, written when the only way to reach
-     it was a window with supply but no idle arithmetic. The chip fix made it
-     reachable with no supply at all, and totals.jobs is reduced over the
-     supply cells — so a Bolt chip landed here with jobs 0 and the page
-     headlined "0 jobs in this window" at 48px, under a warning note saying
-     availability had not been collected. Two statements about the same
-     selection, one of them false: Bolt sold 614 rides in the window that
-     printed it, and none of them were zero.
-
-     The route now sends every total as null rather than 0 in that case, which
-     fmt() renders as an em dash on its own — correct and mute. So the claim
-     and the figure say what is absent instead: the dash stays the figure, the
-     unit names the absence, and the note directly above carries the reason.
-     No new markup, no new panel — the same verdict block, told to say the true
-     thing. */
-  /* The verdict's short form of the same four reasons. It read `noFeed`, a
-     boolean that no longer exists now that 'no-feed' is one of four states —
-     and a stale reference to it is what put "COULD NOT LOAD THIS VIEW ·
-     noFeed is not defined" on #supply?platform=bolt, which is the page the
-     whole chip fix was for. Driven off the reason itself, so the next state
-     added here cannot leave a dangling name behind. */
-  const uncoveredClaim = {
-    'no-feed': 'This selection has no availability feed, so there is no supply to measure',
-    'not-yet': 'This window is in the future, so there is nothing collected for it yet',
-    'no-span': 'Availability was recorded here but no shift closes, so there are no online hours',
-  }[why?.reason] || 'No driver availability was collected inside this window';
-  const uncoveredUnit = {
-    'no-feed': 'never collected here',
-    'not-yet': 'these days have not happened',
-    'no-span': 'no shift closes in this window',
-  }[why?.reason] || 'not collected for these days';
-  verdict(vHost, {
-    claim: !bal.covered
-      ? uncoveredClaim
-      : t.idle_pct != null
-        ? `${t.idle_pct}% of the hours drivers are online, nobody is in the car`
-        : `${fmt(t.jobs)} jobs in this window`,
-    figure: !bal.covered ? '—'
-      : t.jobs_per_online_h != null ? fmt(t.jobs_per_online_h, 2) : fmt(t.jobs),
-    unit: !bal.covered ? uncoveredUnit
-      : t.jobs_per_online_h != null ? 'jobs per online hour' : 'jobs',
-    tone: t.idle_pct != null && t.idle_pct >= 70 ? 'warn' : null,
-    /* The span the rate is actually over. Uber serves about 31 days of
-       availability and nothing older, so on a 12-month range this figure
-       describes a month of it — and said without that, widening the range
-       looked like the fleet getting busier. */
-    /* Nothing to caption when there are no hours: "— online h · — on job" is
-       three dashes pretending to be a measurement. */
-    meta: !bal.covered ? null
-      : `${fmt(t.online_h)} online h · ${fmt(t.on_job_h)} on job`
-      + (bal.measured && bal.measured.narrower_than_window
-        ? ` · over the ${countOf(bal.measured.days, 'day')} availability covers, not the whole range`
-        : ''),
-    /* The note directly above already carries the reason in full, so this says
-       the consequence instead of repeating it: every figure on this page is a
-       division by online hours, and there are none. */
-    sub: !bal.covered
-      ? 'Every figure on this page divides by online hours, so none of them exist for this '
-        + 'selection — they are absent rather than zero, for the reason above. The grid below is '
-        + 'empty for the same reason, not because those hours sold nothing.'
-      : `${fmt(t.idle_h)} driver-hours were available and not dispatched.`
-      + (bal.measured && bal.measured.narrower_than_window
-        ? ` Availability is only reported from ${dayStr(bal.measured.from)}, so every hour figure `
-          + 'here is over that span rather than the range above — the two halves of the rate have '
-          + 'to describe the same days or widening the range would simply lower it.'
-        : '')
-      + (worst ? ` The worst-selling hour with real supply behind it is ${DOW[worst.dow]} `
-        + `${hh(worst.h)} — ${fmt(worst.online_h, 1)} online hours on a typical one, selling `
-        + `${fmt(worst.jobs, 1)} jobs.` : '')
-      + (best ? ` The best is ${DOW[best.dow]} ${hh(best.h)}, at `
-        + `${fmt(best.jobs_per_online_h, 2)} against ${fmt(worst.jobs_per_online_h, 2)}.` : ''),
-    recommend: shortfall && shortfall > 0
-      ? `${DOW[worst.dow]} ${hh(worst.h)} sells ${fmt(worst.jobs_per_online_h, 2)} jobs an online `
-        + `hour against the fleet's own ${fmt(medRate, 2)}. Bringing just that hour up to average `
-        + `is about ${fmt(shortfall)} more ${plural(shortfall, 'job')} over this window — or the `
-        + 'same supply moved somewhere it sells.'
-      : null,
-  });
+  /* The span the rate is actually over. Uber serves about 31 days of
+     availability and nothing older, so on a 12-month range these figures
+     describe a month of it — and said without that, widening the range looked
+     like the fleet getting busier. */
+  else if (bal.measured && bal.measured.narrower_than_window) {
+    vHost.append(note(`Uber reports online time only from ${dayStr(bal.measured.from)}, so every figure in hours here `
+      + `covers ${countOf(bal.measured.days, 'day')}, not the whole range chosen above.`));
+  }
 
   gridP.body.innerHTML = '';
   balanceGrid(gridP.body, bal.cells);
-  gridP.body.append(el('p', 'cap', esc(bal.basis)));
-  supplyContract({ bal, areas, tilesHost, weekP, buyP });
+  /* Ranked on the RATIO, not on idle hours: the most idle hours are on
+     Thursday evening, which is also the busiest of the week, and telling an
+     operator to cut his peak is the wrong instruction. */
+  const { best, worst } = hourEnds(bal.cells);
+  if (best && worst && best !== worst) {
+    const ends = el('p', 'cap', esc(`Best, of hours with 3 or more online hours on a typical day: ${DOW[best.dow]} ${hh(best.h)}, ${Number(best.jobs_per_online_h).toFixed(2)} bookings per online hour. `
+      + `Weakest: ${DOW[worst.dow]} ${hh(worst.h)}, ${Number(worst.jobs_per_online_h).toFixed(2)}. `
+      + 'Click an hour to see who worked it.'));
+    ends.dataset.fx = 'keep'; gridP.body.append(ends);
+  }
+  supplyBlocks({ bal, areas, tilesHost, weekP, buyP });
 
   areaP.body.innerHTML = '';
-  if (!areas.areas?.length) {
-    areaP.body.append(note('Not enough completed jobs with a dropoff address to measure waiting by area.'));
+  const A = areas.areas || [];
+  if (!A.length) {
+    empty(areaP.body, NO_WAITS(areas));
   } else {
-    const tbl = tableFrom(areas.areas, [
-      { label: 'Area', key: 'area' },
+    /* The waits whose drop-off names no area were the table's TOP row
+       ("(unrecorded)", 1,232.2 h): the largest place on the list was no place.
+       They are still counted, in the table's foot, under the named areas and
+       above the total they belong to. */
+    const named = A.filter((r) => areaName(r.area) !== OPS.NO_AREA);
+    const un = A.find((r) => areaName(r.area) === OPS.NO_AREA);
+    const S = (k) => A.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+    const cell = (r) => ({ waits: fmt(r.waits), median_wait_min: `${fmt(r.median_wait_min)} min`,
+      mean_wait_min: `${fmt(r.mean_wait_min)} min`, waiting_h: `${fmt(r.waiting_h, 1)} h` });
+    const tbl = tableFrom(named.length ? named : A, [
+      { label: 'Area', key: 'area', render: (r) => esc(areaName(r.area)) },
       { label: 'Waits', key: 'waits', num: true },
-      { label: 'Median wait', key: 'median_wait_min', num: true,
-        render: (r) => `${fmt(r.median_wait_min)} min` },
-      { label: 'Mean wait', key: 'mean_wait_min', num: true,
-        render: (r) => `${fmt(r.mean_wait_min)} min` },
-      { label: 'Hours waited', key: 'waiting_h', num: true,
-        render: (r) => `${fmt(r.waiting_h, 1)} h` },
-    ], { sortable: true, sortId: 'suparea', defaultSort: { key: 'waiting_h', dir: 'desc' } });
-    foldRows(areaP.body, tbl, { shown: 12, total: areas.areas.length, noun: 'area', key: 'supply-areas' });
-    areaP.body.append(el('p', 'cap', esc(areas.basis)));
+      { label: 'Median wait', key: 'median_wait_min', num: true, render: (r) => `${fmt(r.median_wait_min)} min` },
+      { label: 'Average wait', key: 'mean_wait_min', num: true, render: (r) => `${fmt(r.mean_wait_min)} min` },
+      { label: 'Hours waited', key: 'waiting_h', num: true, render: (r) => `${fmt(r.waiting_h, 1)} h` },
+    ], { sortable: true, sortId: 'suparea', defaultSort: { key: 'waiting_h', dir: 'desc' },
+      foot: [un && named.length ? { area: OPS.NO_AREA, ...cell(un) } : null,
+        { area: `All ${countOf(named.length || A.length, 'area')}${un && named.length ? ' and the unnamed' : ''}`, waits: fmt(S('waits')),
+          /* The average of all of them is their hours over their count; a
+             median of medians is not a median, so that cell stays empty. */
+          median_wait_min: '', mean_wait_min: S('waits') ? `${fmt((S('waiting_h') * 60) / S('waits'))} min` : '',
+          waiting_h: `${fmt(S('waiting_h'), 1)} h` }] });
+    foldRows(areaP.body, tbl, { shown: 12, total: named.length || A.length, noun: 'area', key: 'supply-areas' });
   }
+
+  const how = panel('How this is measured', null, 'supply-how');
+  root.append(how.panel);
+  how.body.append(...[
+    `${OPS.UTILIZATION}: ${OPS_DEF[OPS.UTILIZATION]}`, `${OPS.IDLE_TIME}: ${OPS_DEF[OPS.IDLE_TIME]}`,
+    `${OPS.PER_ONLINE_HOUR}: ${OPS_DEF[OPS.PER_ONLINE_HOUR]}`, bal.basis,
+    A.length ? `${OPS.DRIVER_WAIT}: ${areas.basis}` : null,
+  ].filter(Boolean).map((t) => el('p', 'cap', esc(t))));
 
   supplyAbsence(root, bal, areas);
   const links = el('p', 'cap');
-  links.innerHTML = `<a class="lnk" href="${href('demand')}">Demand</a> shows when the work arrives; `
-    + `<a class="lnk" href="${href('capacity')}">Driver cover</a> sizes the hours that need more people. `
-    + 'This page is the two of them against each other.'
-    + (` <a class="lnk" href="${href('optimise')}">Optimise</a> ranks the idle per car.`);
+  links.dataset.fx = 'keep';
+  links.innerHTML = `See also: <a class="lnk" href="${href('optimise')}">Where cars wait</a>, per car and with moves to make; `
+    + `<a class="lnk" href="${href('demand')}">When bookings come in</a>; `
+    + `<a class="lnk" href="${href('capacity')}">Driver cover</a> for next month.`;
   root.append(links);
   pageFoot({ colophon: [windowLabel(), bal.covered ? `${fmt(bal.totals.online_h)} online hours` : 'no availability collected'] }, root);
 }
 
-/* ── #supply under the page contract ───────────────────────────────────────
-   00: the verdict (unchanged) as the statement — its figure, jobs per online
-   hour, is not repeated (ruling 7) — then the idle hours (the hero), the
-   online hours with the part on a job, and the waiting between jobs from the
-   area answer. Every tile is ABSENT with the verdict's own reason when no
-   availability was collected. 02 and 03 read the same per-occurrence cells
-   the heatmap does, summed by hour of day.
-   DEVIATION: the plan's §02 is 24 STACKED columns; charts.js has no stacked
-   column, so the online hours are the bars and the on-job hours the line
-   over them — the gap between is online and waiting. */
-function supplyContract({ bal, areas, tilesHost, weekP, buyP }) {
+/* ── the tiles and the two hour-of-day charts ──────────────────────────────
+   Every tile built on online hours is ABSENT with the reason when none were
+   collected. The charts read the same per-occurrence cells the heat map does,
+   summed by hour of day: 02's online hours are bars and the hours on a trip a
+   line over them, because charts.js has no stacked column. */
+function supplyBlocks({ bal, areas, tilesHost, weekP, buyP }) {
   const t = bal.totals || {};
   const A = areas.areas || [];
   const waited = A.reduce((a, r) => a + (+r.waiting_h || 0), 0);
   const waits = A.reduce((a, r) => a + (+r.waits || 0), 0);
-  const off = 'no availability was collected for this selection — the reason is above';
+  const off = 'no online time was collected for this selection; the reason is above';
+  /* A tenth where a whole hour would round a figure away: 4 of 27 hours was 3.6 of 27.1. */
+  const hrs = (v) => `${fmt(v, +t.online_h < 100 ? 1 : 0)} h`;
+  const ok = bal.covered && t.online_h != null;
+  /* On-job over online, one decimal: the server's idle_pct is rounded to a
+     whole number, and 100 less a rounded share is not the share. */
+  const util = ok && +t.online_h > 0 && t.on_job_h != null ? (100 * t.on_job_h) / t.online_h : null;
   glance(tilesHost, [
-    bal.covered && t.idle_h != null
-      ? { label: 'Idle hours', value: `${fmt(t.idle_h)} h`, hero: true,
-        sub: `driver-hours online and not dispatched${t.idle_pct != null ? ` — ${t.idle_pct}% of the hours online` : ''}` }
-      : { label: 'Idle hours', hero: true, na: off },
-    bal.covered && t.online_h != null
-      ? { label: 'Online hours', value: `${fmt(t.online_h)} h`, sub: `${fmt(t.on_job_h)} h of them with a rider in the car` }
-      : { label: 'Online hours', na: off },
-    A.length ? { label: 'Waiting between jobs', value: `${fmt(waited, 1)} h`,
-      sub: `over ${countOf(waits, 'wait')} across ${countOf(A.length, 'area')}, dropoff to the next request` }
-      : { label: 'Waiting between jobs', na: 'not enough completed jobs with a dropoff address to measure a wait' },
+    util != null ? { label: OPS.UTILIZATION, value: `${util.toFixed(1)}%`, hero: true, sub: `${hrs(t.on_job_h)} on a trip of ${hrs(t.online_h)} online` }
+      : { label: OPS.UTILIZATION, hero: true, na: off },
+    ok && t.idle_h != null ? { label: OPS.IDLE_TIME, value: hrs(t.idle_h), sub: util != null ? `${(100 - util).toFixed(1)}% of the hours online` : null }
+      : { label: OPS.IDLE_TIME, na: off },
+    ok && t.jobs_per_online_h != null ? { label: OPS.PER_ONLINE_HOUR, value: Number(t.jobs_per_online_h).toFixed(2), sub: `${fmt(t.jobs)} Uber bookings` }
+      : { label: OPS.PER_ONLINE_HOUR, na: off },
+    A.length ? { label: OPS.DRIVER_WAIT, value: `${fmt(waited, 1)} h`, sub: `${countOf(waits, 'wait')} under 6 hours each` }
+      : { label: OPS.DRIVER_WAIT, na: areas.failed ? 'the waits did not load' : 'no area has five waits in these dates' },
+    { label: 'Cost of idle time', na: 'no wage, fuel or charging cost per online hour is recorded' },
   ]);
   const cells = bal.cells || [];
   const byHour = Array.from({ length: 24 }, (_, h) => {
@@ -357,37 +303,41 @@ function supplyContract({ bal, areas, tilesHost, weekP, buyP }) {
     return { x: hh(h), online: online || null, job, none: !online, per100: online >= 1 ? (100 * jobs) / online : null };
   });
   if (!bal.covered || !cells.length) {
-    empty(weekP.body, 'No availability was collected for this selection, so there are no hours to draw.');
-    empty(buyP.body, 'No availability was collected for this selection, so there is nothing to divide by.');
+    empty(weekP.body, 'No online time was collected for this selection, so there are no hours to draw.');
+    empty(buyP.body, 'No online time was collected for this selection, so there is nothing to divide by.');
     return;
   }
-  gapBars(weekP.body, byHour, { x: 'x', y: 'online', label: 'online hours', color: '--grey', gapKey: 'none',
-    gapLabel: 'no availability collected for this hour', bucketNoun: 'hours', inProgress: false,
-    secondary: 'job', secondaryLabel: 'hours with a rider in the car', secondaryLine: { color: '--ink', label: 'on a job' },
+  gapBars(weekP.body, byHour, { x: 'x', y: 'online', label: 'hours online', color: '--grey', gapKey: 'none',
+    gapLabel: 'no online time collected for this hour', bucketNoun: 'hours', inProgress: false,
+    secondary: 'job', secondaryLabel: 'hours on a trip', secondaryLine: { color: '--ink', label: 'on a trip' },
     valueFmt: (v) => `${fmt(v, 1)} h` });
-  weekP.body.append(el('p', 'cap', esc('Per occurrence of each weekday, summed across the seven: a typical week. The space between the line and the top of a bar is online and waiting.')));
+  weekP.body.insertAdjacentHTML('beforeend', legendHtml([['lg-grey', 'hours online'], ['lg-ink', 'hours on a trip']]));
+  const gap = byHour.filter((r) => r.online).sort((a, b) => (b.online - b.job) - (a.online - a.job))[0];
+  weekP.body.append(el('p', 'cap', esc(`One typical week, its seven days added together.${gap
+    ? ` Most idle time at ${gap.x}: ${fmt(gap.online, 1)} hours online, ${fmt(gap.job, 1)} on a trip.` : ''}`)));
   const mean = t.jobs_per_online_h != null ? 100 * t.jobs_per_online_h : null;
   gapBars(buyP.body, byHour.map((r) => ({ ...r, per100: r.per100 == null ? null : +r.per100.toFixed(1), mean, gone: r.per100 == null })),
-    { x: 'x', y: 'per100', label: 'jobs per 100 online hours', color: '--ink', gapKey: 'gone',
-      gapLabel: 'fewer than one online hour — no rate', bucketNoun: 'hours', inProgress: false,
-      secondary: mean != null ? 'mean' : null, secondaryLabel: 'the window mean', secondaryLine: mean != null ? { color: '--grey', label: 'mean' } : null,
+    { x: 'x', y: 'per100', label: 'bookings per 100 online hours', color: '--ink', gapKey: 'gone',
+      gapLabel: 'fewer than one online hour, so no rate', bucketNoun: 'hours', inProgress: false,
+      secondary: mean != null ? 'mean' : null, secondaryLabel: 'average of these dates', secondaryLine: mean != null ? { color: '--grey', label: 'average' } : null,
       valueFmt: (v) => fmt(v, 1) });
-  if (mean != null) buyP.body.append(el('p', 'cap', esc(`The window mean is ${fmt(mean, 1)} jobs per hundred online hours.`)));
+  if (mean != null) {
+    buyP.body.insertAdjacentHTML('beforeend', legendHtml([['lg-ink', 'bookings per 100 online hours'], ['lg-grey', `average of these dates, ${fmt(mean, 1)}`]]));
+  }
 }
 function supplyAbsence(root, bal, areas) {
-  const unnamed = (areas.areas || []).find((r) => /unrecorded/i.test(String(r.area)));
+  const unnamed = (areas.areas || []).find((r) => areaName(r.area) === OPS.NO_AREA);
   const feeds = (bal.uncovered?.platforms || []).map(sourceLabel);
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
-    { label: 'Availability off Uber', hl: true, fig: null, none: 'Not collected',
-      why: feeds.length ? `The availability feed carries ${feeds.join(', ')} and nothing else, so no other channel\u2019s idle can be measured.`
-        : 'Availability comes from Uber\u2019s driver timeline, the only availability feed this product collects; no other channel files one, so its idle cannot be measured.' },
-    { label: 'Why a car sat idle', fig: null, none: 'Not reported',
-      why: 'No feed says whether a job was offered and refused or never offered, so an idle hour has no cause attached.' },
-    { label: 'Waits in an unnamed area', fig: unnamed ? `${fmt(+unnamed.waiting_h, 1)} h` : 'None',
-      why: unnamed ? `${countOf(unnamed.waits, 'wait')} ended where the last job left no area on record; they stay in the table as "(unrecorded)".`
-        : 'Every wait in this window has an area.' },
-    { label: 'What an idle hour cost', fig: null, none: 'Not measurable',
-      why: 'An online hour has no cost figure on any feed — no wage, fuel or charge per hour — so idle is counted in hours, never in money.' },
+    { label: 'Idle time off Uber', hl: true, fig: null, none: 'Not collected',
+      /* Not "only Uber reports it": Bolt's state log says when a driver goes on
+         and off too (COVERAGE, getFleetStateLogs), and nothing here reads it. */
+      why: `Only ${feeds.length ? feeds.join(', ') : 'Uber'}\u2019s online times are collected here.` },
+    { label: 'Why a driver was idle', fig: null, none: 'Not reported',
+      why: 'No platform says whether a trip was offered and refused.' },
+    { label: 'Waits with no area', fig: unnamed ? `${fmt(+unnamed.waiting_h, 1)} h` : (areas.areas || []).length ? 'None' : null, none: 'No wait to count',
+      why: unnamed ? `${countOf(unnamed.waits, 'wait')}. The drop-off address names no area. Counted in the table.`
+        : (areas.areas || []).length ? 'Every wait counted in these dates has an area.' : NO_WAITS(areas) },
   ]);
 }

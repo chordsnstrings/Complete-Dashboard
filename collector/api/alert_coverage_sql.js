@@ -163,13 +163,20 @@ export async function alertCoverage(q, from, to, { fleet = null } = {}) {
   /* to_char rather than a bare date column: node-postgres hands a `date` back
      as a JS Date in the server's zone, and formatting one of those later is
      how a Dubai day becomes the day before. The string is the value. */
+  /* EACH DAY IS ASKED FOR ITS FIRST EVENT, not every event for its day. This
+     grouped the whole window to list its dates: 1.0 to 1.1 s on a year at
+     production's size (1.15 million events, 2026-12-25), before the first
+     figure of seven different pages was even begun. One look into
+     alert_occurred_idx per day of the window answers the same list in
+     milliseconds (test/reads_at_size.test.mjs holds the two together). */
   const rows = await q(
-    `SELECT to_char((occurred_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day
-       FROM alert
-      WHERE occurred_at IS NOT NULL
-        AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND occurred_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND occurred_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
-        AND ($3::text IS NULL OR fleet_id = $3)
-      GROUP BY 1 ORDER BY 1`,
+    `SELECT to_char(d.day, 'YYYY-MM-DD') AS day
+       FROM generate_series($1::date::timestamp, $2::date::timestamp, interval '1 day') AS d(day)
+      WHERE EXISTS (SELECT 1 FROM alert
+                     WHERE occurred_at >= (d.day AT TIME ZONE 'Asia/Dubai')
+                       AND occurred_at < ((d.day + interval '1 day') AT TIME ZONE 'Asia/Dubai')
+                       AND ($3::text IS NULL OR fleet_id = $3))
+      ORDER BY 1`,
     [from, to, fleet]);
   /* Read through the same cached horizon the page notes use, so the basis and
      the banner can never disagree about where retention stopped. */
@@ -223,12 +230,18 @@ export const DRIVING_EVENT_SQL = (col = 'alert_type') =>
 /** The same test in JS, for rows already fetched. */
 export const isDeviceFault = (t) => RE.test(String(t == null ? '' : t));
 
-/** A count expression for the driving half, for a SELECT list. */
-export const drivingCount = (col = 'alert_type') =>
-  `count(*) FILTER (WHERE ${DRIVING_EVENT_SQL(col)})::int`;
+/** A count expression for the driving half, for a SELECT list. `n` is for a
+    query whose rows are already counted per type (`sum(n)` in place of
+    `count(*)`): the pattern is then matched once per kind of event and not once
+    per event, and the feed has five kinds in over a million events — 2.2 s of
+    the year's KPIs were this one regular expression. */
+export const drivingCount = (col = 'alert_type', n = null) => (n
+  ? `coalesce(sum(${n}) FILTER (WHERE ${DRIVING_EVENT_SQL(col)}), 0)::int`
+  : `count(*) FILTER (WHERE ${DRIVING_EVENT_SQL(col)})::int`);
 /** And for the hardware half, so a page can say why a rate is absent. */
-export const deviceCount = (col = 'alert_type') =>
-  `count(*) FILTER (WHERE ${DEVICE_FAULT_SQL(col)})::int`;
+export const deviceCount = (col = 'alert_type', n = null) => (n
+  ? `coalesce(sum(${n}) FILTER (WHERE ${DEVICE_FAULT_SQL(col)}), 0)::int`
+  : `count(*) FILTER (WHERE ${DEVICE_FAULT_SQL(col)})::int`);
 
 /**
  * alerts per 100 km, over the covered days only.
@@ -280,9 +293,6 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
   if (!cov || !cov.measured) {
     return 'not measured — the alert feed covered none of the days in this window';
   }
-  if (!(Number(km) > 0)) {
-    return 'no distance was measured on the days the alert feed covered';
-  }
   /* Said in full, because "no driving events" alone reads as a clean record
      and this is the opposite: the box reported, and everything it reported was
      about itself. */
@@ -302,5 +312,46 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
     return 'not measured — no telematics journey was recorded on the vehicles here in this '
       + 'window, so the feed that raises these events never saw them being driven';
   }
+  /* Last, because the two above say more. The distance is only the watched
+     cars' (WATCHED_PLATES_SQL below), so none can mean either thing and the
+     words hold for both. */
+  if (!(Number(km) > 0)) {
+    return 'no distance was measured in a car the alert feed watched, on the days it covered';
+  }
   return null;
 }
+
+
+/* THE CARS THE ALERT FEED WATCHED (UI audit S7B, 2026-12-25).
+   ─────────────────────────────────────────────────────────────────────────
+   THE DEFECT. The fleet's rate divided the alerts by the distance of EVERY
+   booking, also in cars that have no tracker of the kind that raises an
+   alert. Measured on production over 30 days on 2026-12-25: 138,922 driving
+   alerts over 290,132 km is 47.9 per 100 km. But 36 cars drove 63,080 of those
+   km, and the feed has not one alert and not one journey from any of them. They
+   could not raise an alert. Over the 227,053 km in the 74 cars the feed did
+   watch, the rate is 61.2. That is why the page showed a fleet rate well below
+   its own median driver (64.8) and could not say why.
+
+   The rule is the one at the top of this file, about cars in place of days:
+   distance the feed could not see belongs in neither half of the rate.
+   alertRate()'s `tracked` already does it for one car; this does it for a
+   total. A car counts as watched when, on the days the feed covered, the feed
+   sent a driving alert from it or a journey by it.
+
+   The events are counted per car and kind first, so the pattern is asked of a
+   few hundred rows and not of every event of the window (1.15 million a year;
+   test/reads_at_size.test.mjs).
+
+   It is also in every DRIVER's distance (review, 2026-12-25). A driver who
+   changes cars had the km of the car the feed cannot see under his alerts, so
+   half a month in one halved his rate, on a page that says every rate is over
+   the cars the feed watched, beside a fleet rate that is.
+
+   `days` is the placeholder of the covered-day array. */
+export const WATCHED_PLATES_SQL = (days) => `(SELECT w.plate FROM (SELECT plate, alert_type, count(*) AS n FROM alert
+        WHERE plate IS NOT NULL AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[])
+        GROUP BY 1, 2) w WHERE ${DRIVING_EVENT_SQL('w.alert_type')}
+    UNION SELECT j.plate FROM trip j
+      WHERE j.platform = 'fms' AND j.plate IS NOT NULL
+        AND (j.requested_at AT TIME ZONE 'Asia/Dubai')::date = ANY(${days}::date[]))`;

@@ -11,7 +11,7 @@
      · a date and time typed in a form is Dubai's, whatever the browser's.
    Made-up cars only. */
 import assert from 'node:assert/strict';
-import { offRoadLine, suggestionHref, inOrder } from '../api/public/offroad.js';
+import { offRoadLine, suggestionHref, inOrder, isLong, LONG_DAYS } from '../api/public/offroad.js';
 import { stepsOf, visitSays, invoiceSays, vatOf, repeatSays, promiseOf, teslaPrefill, eventSays, isOpen } from '../api/public/garagevisit.js';
 import { localBox, fromBox, digits, dueHtml, today, addDays, batteryHtml } from '../api/public/garage_ui.js';
 
@@ -19,6 +19,19 @@ import { localBox, fromBox, digits, dueHtml, today, addDays, batteryHtml } from 
    never prints, so a green file was counted as failing. */
 const cases = []; const test = (name, fn) => cases.push([name, fn]);
 
+/* Watched failing: with the old order (longest first) the car that stopped
+   yesterday comes last of the unexplained. */
+test('among the unexplained the newest stop comes first, elsewhere the longest', () => {
+  const r = (plate, why, days, visit = null) => ({ plate, why, days, visit });
+  const rows = [r('A', 'no_reason', 474), r('B', 'no_reason', 1), r('C', 'garage', 3, {}), r('D', 'garage', 9, {}), r('E', 'out_of_service', 50), r('F', 'no_reason', 31), r('G', 'garage', 2, { days_late: 1 })];
+  assert.deepEqual(inOrder(rows).map((x) => x.plate), ['B', 'F', 'A', 'G', 'D', 'C', 'E']);
+});
+test('only an unexplained car can be long-standing, from the day after the limit', () => {
+  assert.equal(LONG_DAYS, 30);
+  assert.equal(isLong({ why: 'no_reason', days: 30 }), false); assert.equal(isLong({ why: 'no_reason', days: 31 }), true);
+  assert.equal(isLong({ why: 'out_of_service', days: 400 }), false); assert.equal(isLong({ why: 'garage', days: 90 }), false);
+  assert.equal(isLong({ why: 'no_reason', days: null }), false, 'an unknown age is not a long one');
+});
 test('the sentence answers the morning question', () => {
   assert.equal(offRoadLine({ cars: 139, off_road: 9, no_reason: 2 }), '9 of 139 cars are not working. 2 have no reason.');
   assert.equal(offRoadLine({ cars: 139, off_road: 1, no_reason: 1 }), '1 of 139 cars is not working. 1 has no reason.');

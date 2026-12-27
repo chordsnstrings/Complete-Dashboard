@@ -78,7 +78,7 @@ export const LIVE_HOURS_SQL = `
      WHERE s.status IN ('online', 'ontrip')
        AND ($3::text IS NULL OR s.fleet_id = $3)),
   sliced AS (
-    SELECT c.driver_ext_id, c.fleet_id, g AS h_local,
+    SELECT c.driver_ext_id, c.fleet_id, g AS h_local, c.a, c.b,
            extract(epoch FROM (least(c.b AT TIME ZONE 'Asia/Dubai', g + interval '1 hour')
                                - greatest(c.a AT TIME ZONE 'Asia/Dubai', g))) / 60 AS mins
       FROM cut c,
@@ -86,7 +86,48 @@ export const LIVE_HOURS_SQL = `
                                    c.b AT TIME ZONE 'Asia/Dubai', interval '1 hour') AS g
      WHERE c.b > c.a)
   SELECT driver_ext_id, max(fleet_id) AS fleet_id, extract(hour FROM h_local)::int AS hour,
-         round(sum(greatest(0, mins))::numeric, 2)::float8 AS online_min
+         round(sum(greatest(0, mins))::numeric, 2)::float8 AS online_min,
+         min(a) AS first_at, max(b) AS last_at
     FROM sliced
    GROUP BY 1, 3
   HAVING sum(greatest(0, mins)) >= 0.005`;
+
+/* When each account first came online and was last online, to the minute, for
+   the Dubai day [$1, $2) and fleet $3 — from the same spans the stored hours
+   are cut from, clipped to the day. The page had "06:00–23:00", the hours the
+   first and last minutes fell in. A span that crosses midnight opened the day
+   before, so the events are read one day out on each side. */
+export const FIRST_LAST_SQL = `
+  WITH ${onlineSpansSql({
+    where: `at >= ($1::timestamptz - interval '1 day') AND at < ($2::timestamptz + interval '1 day')`,
+    keep: '($3::text IS NULL OR fleet_id = $3)' })}
+  SELECT driver_ext_id, min(greatest(span_start, $1::timestamptz)) AS first_at, max(least(span_end, $2::timestamptz)) AS last_at
+    FROM spans WHERE span_end > $1::timestamptz AND span_start < $2::timestamptz
+   GROUP BY 1`;
+
+/* WHAT THE ONLINE TIME WAS USED FOR, per account and hour of the Dubai day $1,
+   fleet $2, up to the instant $3 (the last moment the timeline reached: hours
+   on a trip after it would be divided by online hours that are not in yet).
+   The definition is /api/supply/balance's — a booking's own time from its
+   request to its drop-off, Uber's bookings only, cut at the hour and at the
+   end of the day — so one whole day is one figure on both pages
+   (test/online_hours.test.mjs holds the two together). */
+export const ON_TRIP_SQL = `
+  WITH b AS (
+    SELECT driver_ext_id, requested_at AS s, local_hour, outcome,
+           least(ended_at, (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai'), $3::timestamptz) AS e
+      FROM trip_norm
+     WHERE is_booking AND platform = 'uber' AND local_day = $1::date
+       AND ($2::text IS NULL OR fleet_id = $2)),
+  cut AS (
+    SELECT b.driver_ext_id, extract(hour FROM g)::int AS hour,
+           extract(epoch FROM (least(b.e AT TIME ZONE 'Asia/Dubai', g + interval '1 hour')
+                               - greatest(b.s AT TIME ZONE 'Asia/Dubai', g))) / 60 AS mins
+      FROM b, LATERAL generate_series(date_trunc('hour', b.s AT TIME ZONE 'Asia/Dubai'),
+                                      b.e AT TIME ZONE 'Asia/Dubai', interval '1 hour') AS g
+     WHERE b.e > b.s)
+  SELECT driver_ext_id, hour, round(sum(greatest(0, mins))::numeric, 2)::float8 AS trip_min, 0 AS trips
+    FROM cut GROUP BY 1, 2
+  UNION ALL
+  SELECT driver_ext_id, local_hour, 0, count(*)::int
+    FROM b WHERE outcome = 'completed' AND s < $3::timestamptz GROUP BY 1, 2`;

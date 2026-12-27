@@ -76,8 +76,8 @@ await rebuildCustody({ from: FROM, to: TO, db });
 const { get, server } = await mountAll(db, { serverRoutes: true });
 const W = `from=${FROM}&to=${TO}`;
 
-const people = (await get(`/api/economics/drivers?${W}`)).body;
-const assets = (await get(`/api/economics/assets?${W}`)).body;
+const people = (await get(`/api/economics/drivers?${W}&basis=mixed`)).body;
+const assets = (await get(`/api/economics/assets?${W}&basis=mixed`)).body;
 
 console.log('\nthe fixture reproduces the shape: one channel reporting both');
 

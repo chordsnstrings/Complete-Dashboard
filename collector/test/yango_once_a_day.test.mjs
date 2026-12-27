@@ -132,14 +132,18 @@ check('a session saved after today’s refusal gets its own try', afterPaste.ope
 
 console.log('\n   …through collect()');
 reset();
-consoleRow = { checked_at: new Date(Date.now() - 3600e3).toISOString(), state: 'blocked', saved_at: null };
+/* An hour ago, or this Dubai day's first second when the day is younger: an
+   hour before 00:01 in Dubai was yesterday, and CI failed on it at 20:01 UTC
+   (2026-12-25). */
+const EARLIER_TODAY = () => new Date(Math.max(Date.now() - 3600e3, Math.floor((Date.now() + 4 * 3600e3) / 864e5) * 864e5 - 4 * 3600e3)).toISOString();
+consoleRow = { checked_at: EARLIER_TODAY(), state: 'blocked', saved_at: null };
 haveWeeks = [];
 await collect({ ...WINDOW, mode: 'catchup' });
 check('asked earlier today and refused: not asked again', consoleCalls() === 0, `${consoleCalls()} calls`);
 check('…and the run says so, as partial, in a sentence',
   runs[0]?.status === 'partial' && /not asked — \d+ closed weeks? missing/.test(runs[0]?.error || ''), j(runs[0]));
 reset();
-consoleRow = { checked_at: new Date(Date.now() - 3600e3).toISOString(), state: 'ok', saved_at: null };
+consoleRow = { checked_at: EARLIER_TODAY(), state: 'ok', saved_at: null };
 await collect({ ...WINDOW, mode: 'catchup' });
 check('answered today: not asked again either, and nothing is failing',
   consoleCalls() === 0 && runs[0]?.status === 'ok', j(runs[0]));

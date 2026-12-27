@@ -108,6 +108,8 @@ const utcAt = (daysAgo, h, m) => {
   return d;
 };
 const utcDay = (d) => d.toISOString().slice(0, 10);
+/* A day in words, as the sentence prints it: 2 Sep 2026. */
+const words = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
 const dubaiClock = (d) => new Date(d.getTime() + 4 * 36e5).toISOString().slice(11, 16);
 
 /* Five fixes across the day, three of them inside the 20:00–24:00Z band where
@@ -146,8 +148,8 @@ console.log(`\nthe CLOCK arm — process clock ${process.env.TZ}, rules driven o
   for (const [plate, at] of FIXES) {
     const row = await detailOf('stale_tracker', plate);
     if (!row) { wrong.push(`${plate}: no finding`); continue; }
-    const want = `at ${dubaiIso(at)} ${dubaiClock(at)}.`;
-    const was = `at ${utcDay(at)} ${at.toISOString().slice(11, 16)}.`;
+    const want = `at ${words(dubaiIso(at))}, ${dubaiClock(at)}.`;
+    const was = `at ${words(utcDay(at))}, ${at.toISOString().slice(11, 16)}.`;
     if (!row.detail.includes(want)) wrong.push(`${plate}: want "${want}" got "${row.detail.slice(0, 60)}"`);
     if (row.detail.includes(was) && was !== want) wrong.push(`${plate}: still prints the UTC form "${was}"`);
     if (dubaiIso(at) !== utcDay(at)) crossings.push(plate);
@@ -162,17 +164,36 @@ console.log(`\nthe CLOCK arm — process clock ${process.env.TZ}, rules driven o
      the case a fix that simply added a day to everything would get wrong. */
   const edge = await detailOf('stale_tracker', 'L-1959');
   check('…and 19:59Z, one minute short of the band, keeps its date at 23:59',
-    edge.detail.includes(`at ${utcDay(FIXES[2][1])} 23:59.`), edge.detail.slice(0, 60));
+    edge.detail.includes(`at ${words(utcDay(FIXES[2][1]))}, 23:59.`), edge.detail.slice(0, 60));
   const noon = await detailOf('stale_tracker', 'L-0815');
   check('…while a midday fix keeps its date and only shifts four hours',
-    noon.detail.includes(`at ${utcDay(FIXES[1][1])} 12:15.`), noon.detail.slice(0, 60));
+    noon.detail.includes(`at ${words(utcDay(FIXES[1][1]))}, 12:15.`), noon.detail.slice(0, 60));
 }
 {
   const row = await detailOf('vehicle_dormant', 'L-DORMANT');
   check('a last position at 21:15 UTC is dated on the Dubai day it happened',
-    row.detail.startsWith(`Last position ${dubaiIso(dormantAt)}.`), row.detail.slice(0, 60));
+    row.detail.startsWith(`Last position ${words(dubaiIso(dormantAt))}.`), row.detail.slice(0, 60));
   check('…and not on the UTC day before it',
-    !row.detail.includes(`Last position ${utcDay(dormantAt)}`), row.detail.slice(0, 60));
+    !row.detail.includes(`Last position ${words(utcDay(dormantAt))}`), row.detail.slice(0, 60));
+}
+
+/* ── 2b. a tracker fault is not bad driving ──────────────────────────────────
+   The finding counted every row of the alert table, so a car whose tracker lost
+   power forty times headed the list a manager coaches drivers from (found on
+   2026-12-27, when the pages were given one name for it). Four cars, 100 km
+   each: three with two driving alerts, one of them with forty more faults, and
+   one that really drives badly. */
+{
+  const at = utcAt(3, 9, 0).toISOString();
+  const cars = [['W-CALM', 2, 0], ['W-FAULT', 2, 40], ['W-OTHER', 2, 0], ['W-BAD', 20, 0]];
+  for (const [plate, drives, faults] of cars) {
+    await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, requested_at, distance_km, status) VALUES ('fms', $1, 'ecosine', $2, $3, 100, 'completed')`, [`w-${plate}`, plate, at]);
+    for (let i = 0; i < drives + faults; i++) await q(`INSERT INTO alert (platform, external_id, fleet_id, plate, alert_type, occurred_at) VALUES ('fms', $1, 'ecosine', $2, $3, $4)`, [`w-${plate}-${i}`, plate, i < drives ? 'Harsh Brake' : 'Main Power Lost', at]);
+  }
+  await computeInsights({});
+  const got = await q(`SELECT DISTINCT entity_id, title, detail FROM insight WHERE code = 'unsafe_driving'`);
+  check('forty power faults do not make a car an unsafe one; twenty driving alerts do', got.length === 1 && got[0].entity_id === 'W-BAD', JSON.stringify(got.map((r) => r.title)));
+  check('…and the sentence calls them driving alerts, with its dates in words', /^W-BAD: 20\.0 driving alerts per 100 km, 10\.0x the median of 2\.0 from \d{1,2} [A-Z][a-z]{2} \d{4} to \d{1,2} [A-Z][a-z]{2} \d{4}$/.test(got[0]?.title || ''), got[0]?.title);
 }
 
 /* ── 3. and the shape that shipped cannot come back ──────────────────────

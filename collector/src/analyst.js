@@ -74,31 +74,36 @@ export const METRICS = {
     kind: 'rate', label: 'share booked in advance',
     num: `is_scheduled`,
     den: `is_scheduled IS NOT NULL`,
-    where: 'is_scheduled IS NOT NULL',
+    where: 'is_booking AND is_scheduled IS NOT NULL',
     unit: '%',
   },
   avg_fare: {
     kind: 'mean', label: 'average fare',
     val: 'price',
-    where: 'is_booking AND price IS NOT NULL AND NOT is_complimentary',
+    /* An Uber adjustment (a split fare or a credit, payment type derivative)
+       is a correction to another booking, not a fare. */
+    where: `is_booking AND price IS NOT NULL AND NOT is_complimentary AND settlement_class IS DISTINCT FROM 'adjustment'`,
     unit: 'AED',
   },
   avg_km: {
     kind: 'mean', label: 'average trip distance',
     val: 'distance_km',
-    where: 'has_distance',
+    /* Bookings only (2026-12-25, sql/schema_v153.sql): the GPS tracker's
+       journeys have a distance too, and were 19,900 of the 39,606 rows
+       "Uber trips are longer than the rest" was confirmed against. */
+    where: 'is_booking AND has_distance',
     unit: 'km',
   },
   avg_minutes: {
     kind: 'mean', label: 'average trip duration',
     val: 'duration_s / 60.0',
-    where: 'duration_s IS NOT NULL AND duration_s BETWEEN 60 AND 43200',
+    where: 'is_booking AND duration_s IS NOT NULL AND duration_s BETWEEN 60 AND 43200',
     unit: 'min',
   },
   avg_deadhead_km: {
     kind: 'mean', label: 'unpaid approach distance',
     val: 'deadhead_km',
-    where: 'deadhead_km IS NOT NULL',
+    where: 'is_booking AND deadhead_km IS NOT NULL',
     unit: 'km',
   },
 };
@@ -106,7 +111,8 @@ export const METRICS = {
 export const DIMENSIONS = {
   platform: 'platform',
   fleet: 'fleet_id',
-  settlement: 'settlement_class',
+  /* Without 'adjustment': see avg_fare. A claim about it finds no rows. */
+  settlement: `nullif(settlement_class, 'adjustment')`,
   tier: 'uber_tier',
   daypart: 'daypart',
   /* btrim, because to_char's 'Day' pads to nine characters — 'Monday   '.
@@ -154,6 +160,18 @@ export const MATERIALITY = {
   minAbsEffect: { '%': 3, AED: 5, km: 0.5, min: 2 },
   maxP: 0.05,             // where a test applies at all
 };
+
+/* Why a stored finding does not compare like with like, or null.
+   A row written before 2026-12-25 has no `compared_with`; its distances and
+   durations were set against a rest of the fleet that held the GPS tracker's
+   journeys. Two segments are not bookings at all, whenever they were written. */
+const TRACKER_MIXED = new Set(['avg_km', 'avg_minutes']);
+export function notComparable(f) {
+  if (f.dimension === 'platform' && f.segment === 'fms') return 'tracker_segment';
+  if (f.dimension === 'settlement' && f.segment === 'adjustment') return 'adjustment_segment';
+  if (TRACKER_MIXED.has(f.metric) && f.compared_with !== 'bookings') return 'tracker_in_rest';
+  return null;
+}
 
 /* Two-proportion z-test. Returns a two-sided p-value. Pure. */
 export function twoProportionP(x1, n1, x2, n2) {
@@ -453,12 +471,12 @@ export async function buildBrief([from, to, fleet], { db = pool, coverageFleet =
               round(100.0 * count(*) FILTER (WHERE outcome = 'completed')
                     / nullif(count(*) FILTER (WHERE outcome IS NOT NULL), 0), 1) completion_pct,
               round(avg(distance_km) FILTER (WHERE has_distance)::numeric, 1) avg_km
-       FROM trip_ext WHERE ${W} GROUP BY 1 ORDER BY n DESC`),
+       FROM trip_ext WHERE ${W} AND is_booking GROUP BY 1 ORDER BY n DESC`),
     q(`SELECT uber_tier AS tier, daypart, count(*)::int n
        FROM trip_ext WHERE ${W} AND uber_tier IS NOT NULL GROUP BY 1, 2 ORDER BY n DESC LIMIT 25`),
     q(`SELECT settlement_class, count(*)::int n,
               round(avg(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::numeric, 2) avg_fare
-       FROM trip_ext WHERE ${W} AND settlement_class IS NOT NULL GROUP BY 1 ORDER BY n DESC`),
+       FROM trip_ext WHERE ${W} AND settlement_class IS NOT NULL AND settlement_class <> 'adjustment' GROUP BY 1 ORDER BY n DESC`),
     q(`SELECT partner_name, count(*)::int n,
               round(avg(price) FILTER (WHERE price IS NOT NULL AND NOT is_complimentary)::numeric, 2) avg_fare,
               round(avg(deadhead_km)::numeric, 2) avg_deadhead_km,
@@ -468,7 +486,7 @@ export async function buildBrief([from, to, fleet], { db = pool, coverageFleet =
               round(100.0 * count(*) FILTER (WHERE outcome = 'not_completed')
                     / nullif(count(*) FILTER (WHERE outcome IS NOT NULL), 0), 1) cancel_pct,
               round(avg(distance_km) FILTER (WHERE has_distance)::numeric, 1) avg_km
-       FROM trip_ext WHERE ${W} GROUP BY 1 ORDER BY n DESC`),
+       FROM trip_ext WHERE ${W} AND is_booking GROUP BY 1 ORDER BY n DESC`),
     (coverageFleet
       ? db.query(
         `SELECT source, count(*)::int days, sum(rows)::int rows
@@ -516,7 +534,7 @@ export async function buildBrief([from, to, fleet], { db = pool, coverageFleet =
   const candidates = await Promise.all(Object.entries(DIMENSIONS).map(async ([name, expr]) => {
     const rows = await q(
       `SELECT (${expr})::text AS segment, count(*)::int AS n
-         FROM trip_ext WHERE ${W} AND (${expr}) IS NOT NULL
+         FROM trip_ext WHERE ${W} AND is_booking AND (${expr}) IS NOT NULL
         GROUP BY 1 HAVING count(*) >= ${MATERIALITY.minSegmentN}
         ORDER BY 2 DESC LIMIT ${CANDIDATES_PER_DIMENSION}`).catch(() => []);
     return [name, rows];
@@ -716,6 +734,8 @@ export async function runAnalyst({ from, to, fleet = null } = {}) {
       effect, effect_pct: effect != null && m.baseline_value ? (effect / m.baseline_value) * 100 : null,
       p_value: m.p_value ?? null,
       verdict: decision.verdict, verdict_reason: decision.verdict_reason, model,
+      /* What `measure` counted: bookings, never tracker journeys. */
+      compared_with: 'bookings',
     };
     const cols = Object.keys(row);
     await pool.query(

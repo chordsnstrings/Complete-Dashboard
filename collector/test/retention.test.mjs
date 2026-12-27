@@ -17,6 +17,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import express from 'express';
 import { retentionRoutes } from '../api/retention_routes.js';
+import { clearPersonMapCache } from '../api/person_map.js';
 
 const db = new PGlite();
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
@@ -166,6 +167,54 @@ check('and the page says why they are not averaged together',
   check('an empty record refuses rather than reporting a cohort of nobody',
     r2.ok === false && /names a driver/.test(r2.reason), JSON.stringify(r2));
   s2.close(); await bare.close();
+}
+
+/* ── one person under two names (side stage, 2026-12-25) ──────────────────
+   A pair confirmed on Same person is one driver on the Drivers page and was
+   two here: on production November 2026 read 8 new and 13 leavers, and by
+   person it was 3 and 10. PROVED by taking it out: byPerson() answering its
+   rows unchanged fails the four checks marked (person). */
+{
+  const two = new PGlite();
+  await applySchema(two);
+  const tq = (t, p = []) => two.query(t, p).then((r) => r.rows);
+  let k = 0;
+  const go = (id, name, day, platform = 'uber') => tq(
+    `INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, distance_km, status, price)
+     VALUES ($1, $2, 'ecosine', 'T1', $3, $4, $5, 10, 'completed', 40)`, [platform, `p${k++}`, id, name, `${day}T10:00:00+04:00`]);
+  /* One: February under a short name, March under the full one. Not a leaver,
+     not new. */
+  for (const d2 of ['2026-01-05', '2026-02-05']) await go('u-1', 'Test Driver One', d2);
+  await go('b-1', 'Test Driver One Fullname', '2026-03-05', 'bolt');
+  /* Two: two records in the SAME month is one month active. */
+  await go('u-2', 'Test Driver Two', '2026-02-06');
+  await go('b-2', 'Test Driver Two Fullname', '2026-02-07', 'bolt');
+  /* Three is new in March, and a record that looks like Four, who worked in
+     January and is somebody else until a person says otherwise. */
+  await go('u-3', 'Sample Person Three', '2026-03-09');
+  await go('u-3', 'Sample Person Three', '2026-03-31');   // March runs to its last day, so it is counted
+  await go('u-4', 'Sample Person Three Longname', '2026-01-09');
+  for (const [id, name, acc] of [[1, 'Test Driver One Fullname', ['u-1', 'b-1']], [2, 'Test Driver Two Fullname', ['u-2', 'b-2']],
+    [3, 'Sample Person Three', ['u-3']], [4, 'Sample Person Three Longname', ['u-4']]]) {
+    await tq('INSERT INTO driver (id, full_name) VALUES ($1,$2)', [id, name]);
+    for (const x of acc) await tq(`INSERT INTO driver_platform_id (driver_id, platform, external_id, basis) VALUES ($1,$2,$3,'test')`, [id, x[0] === 'b' ? 'bolt' : 'uber', x]);
+  }
+  const a3 = express();
+  retentionRoutes(a3, { q: tq, wrap });
+  const s3 = a3.listen(0);
+  clearPersonMapCache();
+  const p = await (await fetch(`http://127.0.0.1:${s3.address().port}/api/retention`)).json();
+  const mar3 = p.flow.at(-1), feb3 = p.flow.at(-2);
+  check('(person) a driver whose second record started working is not new', mar3.joined === 1 && p.started_last_month.length === 1, JSON.stringify([mar3, p.started_last_month]));
+  check('(person) …and has not left', mar3.left === 1 && p.stopped_last_month.length === 1 && /Two/.test(p.stopped_last_month[0].name), JSON.stringify(p.stopped_last_month));
+  check('(person) two records in one month are one active driver, one month', feb3.active === 2 && p.stopped_last_month[0].months_active === 1 && p.stopped_last_month[0].lifetime_bookings === 2, JSON.stringify([feb3, p.stopped_last_month]));
+  check('(person) the people and the records behind them are both given', p.people_total === 4 && p.records_total === 6, JSON.stringify([p.people_total, p.records_total]));
+  check('the platforms a leaver worked on come with the answer', JSON.stringify(p.stopped_last_month[0].platforms) === '["bolt","uber"]', JSON.stringify(p.stopped_last_month[0].platforms));
+  check('a look-alike nobody has confirmed is marked, and still counted as its own person',
+    p.started_last_month[0].possible_duplicate_of?.name === 'Sample Person Three Longname' && p.flow[0].active === 2, JSON.stringify(p.started_last_month));
+  check('a leaver with no look-alike carries none', p.stopped_last_month[0].possible_duplicate_of === null);
+  check('every month adds up: active before + new + returning − left', p.flow.slice(1).every((f, i) => p.flow[i].active + f.joined + f.returning - f.left === f.active), JSON.stringify(p.flow));
+  s3.close(); await two.close(); clearPersonMapCache();
 }
 
 server.close(); await db.close();

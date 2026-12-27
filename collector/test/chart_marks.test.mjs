@@ -38,7 +38,7 @@
    branches go when the modules lose theirs (docs/REVAMP-PLAN.md R9).
 
    Synthetic data only. The browser half renders against mockapi.mjs. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 
@@ -445,14 +445,18 @@ const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).
    and --s2, which the skin now paints differently from the bars: the key
    must name the job tokens the bars are drawn with. */
 {
-  const keys = ['app.js', 'driver.js', 'revenue.js'].flatMap((f) =>
+  const keys = readdirSync(new URL('../api/public/', import.meta.url)).filter((f) => f.endsWith('.js')).flatMap((f) =>
     [...read(f).matchAll(/legend: \[\['(--[a-z0-9-]+)', '[^']*'\], \['(--[a-z0-9-]+)'/g)].map((m) => `${f} ${m[1]} ${m[2]}`));
-  /* At least the five STEP 2 found — a floor, so the check is known to be
+  /* Every page is read, so a new caller is held to the rule without being
+     listed here. One is left: the driver page's two sets came out with its
+     eight rebuilt tabs (2026-12-25). Before that, three of the five STEP 2 found (#finance's two sets of
+     bars became statements with a total, #reconcile's came out of app.js, and
+     #safety's driving-and-faults bars became two tables, all 2026-12-25) — a floor, so the check is known to be
      looking at something. Not an exact count: the page phase adds callers
      (#platforms' completion bars were the sixth), and each new one is held to
      the same rule rather than turning this red for existing. */
   check(`every hbars key over default bars names --mk-fill and --mk-neg (${keys.length})`,
-    keys.length >= 5 && keys.every((k) => / --mk-fill --mk-neg$/.test(k)), keys.join(' · '));
+    keys.length >= 1 && keys.every((k) => / --mk-fill --mk-neg$/.test(k)), keys.join(' · '));
 }
 
 /* ── 5 · donut: colour by name, distinct slots, and the `as` option ─────── */
@@ -568,16 +572,16 @@ const PINS = async () => {
   host.style.cssText = 'width:400px;height:300px;position:absolute;left:0;top:0';
   document.body.append(host);
   const map = await m.makeMap(host);
-  m.renderLive(map, [
-    { plate: 'SYN1', lat: 25.2, lng: 55.3, stale: true, speed: 0, seat_occupied: null, source: 'fms' },
-    { plate: 'SYN2', lat: 25.25, lng: 55.35, stale: false, speed: 30, seat_occupied: null, source: 'fms' },
-  ]);
+  const { carsOf } = await import('/live_model.js');
+  const car = (plate, lat, lng, age, speed) => ({ plate, position: { source: 'fms', lat, lng, at: null, age_min: age }, platform_status: null,
+    tracker: { source: 'fms', status: 'x', at: null, age_min: age, checked_min: 1, lock: true, speed, seat_occupied: null } });
+  m.renderLive(map, carsOf([car('SYN1', 25.2, 55.3, 900, 0), car('SYN2', 25.25, 55.35, 4, 30)]));
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim().toLowerCase();
   const p = [...host.querySelectorAll('path.leaflet-interactive')].map((x) => ({
     stroke: String(x.getAttribute('stroke')).toLowerCase(), fillOpacity: x.getAttribute('fill-opacity'),
-    fill: String(x.getAttribute('fill')).toLowerCase(), dash: x.getAttribute('stroke-dasharray') }));
+    fill: String(x.getAttribute('fill')).toLowerCase(), width: x.getAttribute('stroke-width') }));
   return { p, grey: css('--grey'), ring: css('--pin-ring'), b300: css('--b300'), outline: css('--abs-outline'),
-    fmsMoving: css('--c-fms-available'), ink: css('--ink') };
+    fms: css('--c-fms-engaged'), ink: css('--ink') };
 };
 /* "old skin: a stale pin keeps its faded fill and its white ring" —
    deleted: the Classic screen was removed (2026-12-25). */
@@ -585,21 +589,19 @@ const PINS = async () => {
   const { ctx, page } = await open('arkiv');
   const r = await page.evaluate(PINS);
   const [stale, moving] = r.p;
-  /* The page contract's #map (P72, plan §4): a stale pin is the ABSENCE
-     outline, hollow; a moving pin with no seat reading is its feed's moving
-     step (FMS here), filled, with a dashed ink ring — no longer the graphite
-     --b300, which is what made a stale fill and it indistinguishable in the
-     first place. */
+  /* A stale pin is the ABSENCE outline, hollow. A moving one is a thick ring in
+     its feed's own color over the paper (2026-12-25, S7B: the states were three
+     steps of one hue, which half the readers could not tell apart). */
   check('Arkiv: a stale pin is a hollow ring in the absence outline',
     stale && stale.fillOpacity === '0' && stale.stroke === r.outline, JSON.stringify(r));
-  check('Arkiv: …while "moving, no seat reading" stays a filled pin — its feed\'s moving step, a dashed ink ring', moving && moving.fillOpacity === '0.95'
-    && moving.fill === r.fmsMoving && moving.stroke === r.ink && !!moving.dash, JSON.stringify([moving, r.fmsMoving]));
+  check('Arkiv: …while a moving one is a ring in its feed\'s color, filled with the paper', moving && moving.fillOpacity === '1'
+    && moving.stroke === r.fms && moving.fill === r.ring && moving.width === '3', JSON.stringify([moving, r.fms, r.ring]));
   await ctx.close();
 }
 {
-  const appSrc = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
-  check('the #live legend draws the stale swatch the way the map draws the pin',
-    /box-shadow:inset 0 0 0 2px var\(--abs-outline\)"><\/i>Stale fix/.test(appSrc));
+  /* The legend is drawn by the function that draws the pins, so the two cannot part. */
+  const mapSrc = readFileSync(new URL('../api/public/map.js', import.meta.url), 'utf8');
+  check('the map\'s legend draws each swatch with the pin\'s own rule', /const dot = \(state\) => \{ const m = markOf\(\{ state, source: one \}\)/.test(mapSrc) && /circleMarker\(at, \{ \.\.\.markOf\(c\)/.test(mapSrc));
 }
 
 /* ── 6 · heatmap ───────────────────────────────────────────────────────── */
@@ -832,9 +834,11 @@ console.log('\n1b · #forecast says what it draws');
   });
   check(`${skin}: the observed-and-forecast panel is on the page`, !!got);
   check('Arkiv: the forecast bars are hatched, and the caption says so',
-    !!got && got.hatched > 0 && got.hatched < got.bars && /^Hatched bars are forecast\./.test(got.cap),
+    !!got && got.hatched > 0 && got.hatched < got.bars && /^Hatched bars are forecast: /.test(got.cap),
     got ? `${got.hatched} of ${got.bars} · ${got.cap}` : 'no panel');
-  check(`${skin}: the key marks the projected series`, got?.swProj === 2, String(got?.swProj));
+  /* One, since 2026-12-25: the nine months past the forecast are no longer
+     drawn, so their swatch went with them. */
+  check(`${skin}: the key marks the projected series`, got?.swProj === 1, String(got?.swProj));
   await ctx.close();
 }
 
@@ -863,11 +867,26 @@ const capOf = async (page, route, re) => {
   const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url), 'utf8');
   check(`${skin}: #overview's legend names a day nobody collected, when there is one`,
     /daily\.some\(\(d\) => d\.uncollected\) \? \['lg-now', `Nothing was collected \$\{inPer\}: not zero`\] : null/.test(ovSrc));
-  const dm = await capOf(page, `skin=${skin}#demand`, /^Daily volume/);
-  check(`${skin}: #demand says the same`, new RegExp(`collected is ${word} rather than drawn as zero`).test(dm || ''), dm);
-  const cz = await capOf(page, `skin=${skin}#causes`, /^Trips per month/);
+  /* #demand's own chart prints the words under itself (gapBars), so the page no
+     longer says them a second time in the panel's caption. */
+  await page.goto('about:blank');
+  await page.goto(`${base}/?ui=desktop#demand`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => /days: nothing was collected/.test(document.querySelector('[data-panel="demand-daily"]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+  const dm = await page.evaluate(() => document.querySelector('[data-panel="demand-daily"]')?.textContent.replace(/\s+/g, ' ') || '');
+  check(`${skin}: #demand says the same`, /nothing was collected — drawn as an empty outline, not as zero/.test(dm), dm.slice(0, 300));
+  /* #causes draws the same component, so the chart itself names both marks. The
+     practice record has no hole in it, so one of its months is made one here. */
+  await page.goto('about:blank');
+  await page.route('**/api/trend/monthly*', async (route) => {
+    const r = await route.fetch(), t = await r.json();
+    Object.assign(t.months[4], { no_data: true, trips: 0, drivers: null, drivers_known: false, booking_platforms: [] });
+    await route.fulfill({ response: r, json: t });
+  });
+  await page.goto(`${base}/?ui=desktop#causes`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => /no booking is held for this month/.test(document.querySelector('[data-panel="causes-trend"]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+  const cz = await page.evaluate(() => document.querySelector('[data-panel="causes-trend"]')?.textContent.replace(/\s+/g, ' ') || '');
   check(`${skin}: #causes names its outline and its hatch, the marks it draws`,
-    /Outlined columns are months we hold no data for; hatched ones are partial months/.test(cz || ''), cz);
+    /no booking is held for this month — drawn as an empty outline, not as zero/.test(cz) && /Hatched: only part of the month is held\./.test(cz), cz.slice(0, 400));
   await ctx.close();
 }
 

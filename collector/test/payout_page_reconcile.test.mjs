@@ -1,54 +1,30 @@
-/* WHAT THE PAYOUTS PAGE IS ALLOWED TO SAY ABOUT A DIFFERENCE IT CANNOT MAKE.
+/* WHAT THE SETTLEMENTS PAGE MAY SAY ABOUT A VARIANCE IT CANNOT MAKE, and the
+   page beside it that asks Uber about a day (#payouts/ask).
    ═══════════════════════════════════════════════════════════════════════════
-   The panel this file guards exists because of a false comparison, so the
-   assertions are mostly about the shapes a false comparison takes.
+   A Variance column has one tempting wrong answer for a payout that states no
+   week, and it is 0: a number that sorts, sums and reads as agreement over a
+   comparison nobody made. Production holds 205 such Bolt payouts.
 
-   The retracted claim, which this page printed in its own header: "measured on
-   Ecosine's closed week of Mon 7 to Sun 13 September 2026, the dashboard says
-   AED 110,962.09 and Uber's own books say the transfer was AED 103,567.54.
-   7.1% apart." The arithmetic is sound and the two figures are different
-   weeks. 103,567.54 was wired on Monday 2026-09-07 and a Monday wire settles
-   the week that ENDED THE DAY BEFORE, 31 Aug – 6 Sep. The wire that settles
-   7–13 Sep is 111,179.66, paid Monday 2026-09-14, and against it our own
-   110,962.09 is out by 217.57 — 0.20%, not 7.1%.
-
-   That is one comparison, made by hand, in a comment, once. The panel makes it
-   per transfer, from the server, against the week each transfer itself names.
-   Which raises the failure this file is really here for: the panel now has a
-   Difference column with a row in it for every transfer, INCLUDING the 175
-   Bolt transfers that state no period and can never be compared at all. A
-   Difference column has exactly one tempting wrong answer for those rows, and
-   it is 0 — a number that sorts, sums, colours green and reads as agreement,
-   over a comparison nobody made.
-
-   FOUR THINGS ARE ASSERTED, and each one is the page's half of the house rule
-   that a figure which cannot be measured renders absent WITH A REASON:
-
-     1. a row with no comparison prints WHY, and prints no zero, and takes no
-        verdict colour — an absence painted green is a lie with a tick beside
-        it.
-     2. the unchecked band states HOW MANY days nobody has asked Uber about
-        and says, in the page's own words, that such a day is not a day with
-        no transfer. This is the whole reason the register can be trusted:
-        Uber's statement is a per-day document and on 2026-09-17 uber/ecosine
-        held 4 statement days out of a record running to hundreds.
-     3. a day the live ask could not learn anything about prints the provider's
-        reason VERBATIM. "The limiter is shut" is a fact about this minute and
-        "Uber has no statement for this day" is a fact about the day, and a row
-        of dashes says neither.
+   FOUR THINGS ARE ASSERTED:
+     1. a settlement that cannot be checked prints WHY, in one form ("Not
+        checkable: …"), and prints no zero;
+     2. #payouts/ask states HOW MANY days no Uber statement is held for, and
+        that such a day is not a day with no payout;
+     3. a day the live ask could not learn anything about prints the reason
+        VERBATIM;
      4. "an ask is already running" is a refusal, not a failure, and is toned
-        as one — the correct response to it is to wait a minute, and a red box
-        tells an operator something is broken.
+        as one.
 
-   Run in a real browser against the shipped module, for the reason
-   test/unauthorized_attribution_page.test.mjs gives: tableFrom builds elements
-   and sets innerHTML, foldChildren reads localStorage, and a hand-rolled
-   document shim would be testing the shim. No server and no database are
-   involved — window.fetch is replaced and the fixtures below are this file's
-   own, taken from the production measurements of 2026-09-17.
+   REWRITTEN 2026-12-25 with the page (UI audit, payouts 1–13): the register
+   leads with one period, the comparison's columns sit on the settlement's own
+   row, and the form that asks Uber is a page of its own.
 
-   Each assertion was proved by REVERSION rather than by passing; the reversion
-   that proves it is written beside it. */
+   Run in a real browser against the shipped modules. No server and no
+   database: window.fetch is replaced and the fixtures are this file's own.
+
+   TAKEN OUT, AND WATCHED FAIL (2026-12-25): varianceCell printing
+   `signedMoney(r.delta || 0)` (two checks of section 1); the reasons loop in
+   payout_ask.js run() (section 3); its 409 branch (section 4). */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
 
@@ -113,18 +89,17 @@ const REC = {
       why: 'Uber publishes a one-day organisation statement for egari and no statement row is '
         + 'stored for these 3 days, so nobody has asked.' },
   ],
-  note: 'Each row is one transfer that reached the bank, beside our own figure for the week '
+  note: 'Each row is one settlement a platform reports, beside Uber’s payout report for the week '
     + 'that transfer settles. On the one week where both sides are known, Ecosine 7–13 Sep '
     + '2026: ours 110,962.09, wire 111,179.66 paid on Monday 14 Sep, delta +217.57 — 0.20%.',
 };
 
-/* The register endpoint the page already read before this pass. Deliberately
-   EMPTY of transfers: empty() begins host.innerHTML = '' and this branch used
-   to hand it `root`, which wiped the tiles and would have wiped the panel this
-   file asserts on. An empty register is therefore also the case that proves
-   the new panel survives it. */
+/* The register endpoint: the settlements themselves. */
 const REGISTER = {
-  payouts: [],
+  payouts: [
+    { platform: 'uber', fleet_id: 'ecosine', paid_on: '2026-09-14T00:00:00.000Z', amount: '111179.66', period_start: '2026-09-07T00:00:00.000Z', period_end: '2026-09-13T00:00:00.000Z', source: 'uber_payments_org', collected_at: '2026-09-14T20:00:00.000Z' },
+    { platform: 'bolt', fleet_id: 'ecosine', paid_on: '2026-09-07T00:00:00.000Z', amount: '3184.22', period_start: null, period_end: null, source: 'bolt_payouts', collected_at: '2026-09-10T08:00:00.000Z' },
+  ],
   coverage: [
     { platform: 'uber', publishes_payouts: true, how: 'one-day organisation statement',
       in_window: [], record_span: [], cadence: 'Monday', absent: null },
@@ -178,7 +153,7 @@ const browser = await launchChromium();
    serves it immediately on the next read — so a second render with a different
    fixture would paint the FIRST fixture's numbers and the assertions would be
    about a page nobody built. */
-async function render(fixtures) {
+async function render(fixtures, param = '2026-09') {
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'domcontentloaded' });
   /* WAIT FOR THE SHELL'S OWN FIRST RENDER BEFORE RENDERING THE PROBE.
@@ -200,7 +175,7 @@ async function render(fixtures) {
      the shell's render has begun, and every generation the probe takes is
      later than it. */
   await page.waitForFunction(() => document.querySelectorAll('#nav a').length > 0, null, { timeout: 15000 });
-  await page.evaluate(async (fx) => {
+  await page.evaluate(async ([fx, sub]) => {
     try { localStorage.clear(); } catch { /* nothing cached, nothing to clear */ }
     const orig = window.fetch.bind(window);
     window.fetch = async (url, opts) => {
@@ -217,8 +192,8 @@ async function render(fixtures) {
     document.body.append(host);
     const m = await import('/payouts.js');
     window.__mod = m;
-    await m.renderPayouts(host);
-  }, fixtures);
+    await m.renderPayouts(host, sub);
+  }, [fixtures, param]);
   return page;
 }
 
@@ -227,129 +202,49 @@ const BASE = {
   '/api/finance/payouts/reconcile': { body: REC },
 };
 
-/* ══ 1. A ROW WITH NO COMPARISON PRINTS ITS REASON, NOT A ZERO ════════════ */
-console.log('a transfer with no stated period renders an absence with its reason');
+/* ══ 1. A SETTLEMENT THAT CANNOT BE CHECKED PRINTS ITS REASON, NOT A ZERO ══ */
+console.log('a settlement with no stated period is not checkable, with the reason');
 {
   const page = await render(BASE);
-  const r = await page.evaluate((boltWhy) => {
+  const r = await page.evaluate(() => {
     const p = document.querySelector('[data-panel="payout-reconcile"]');
     if (!p) return { missing: true };
-    const heads = [...p.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-    const diff = heads.findIndex((h) => h === 'Difference');
-    const ours = heads.findIndex((h) => h === 'Our figure');
-    const rows = [...p.querySelectorAll('tbody tr')].map((tr) => ({
-      first: tr.children[0].textContent.replace(/\s+/g, ' ').trim(),
-      diffText: tr.children[diff].textContent.replace(/\s+/g, ' ').trim(),
-      diffClass: tr.children[diff].className,
-      diffTitle: (tr.children[diff].querySelector('[title]') || {}).title || '',
-      oursText: tr.children[ours].textContent.replace(/\s+/g, ' ').trim(),
-      strongTag: (tr.children[diff].querySelector('b.dl') || {}).tagName || null,
-    }));
-    return {
-      heads,
-      rows,
-      panelText: p.textContent.replace(/\s+/g, ' ').trim(),
-      reasonPrinted: p.textContent.includes(boltWhy),
-    };
-  }, BOLT_WHY);
-
-  check('the panel is on the page at all', !r.missing);
-  check('it carries a Difference column', (r.heads || []).includes('Difference'), (r.heads || []).join(' | '));
-  /* checked_at is filled only by the live ask, so until somebody presses the
-     button every row is null — a whole column of identical absences, and on a
-     phone it is the column that pushes Difference off the right-hand edge of a
-     table opened to read Difference. tableFrom drops a column that is empty in
-     every row and prints the sentence under the table instead.
-     REVERSION THAT PROVES THIS: remove `absent:` from the Asked live column.
-     The column comes back full of dashes and both of these fail. */
-  check('a column no row can fill is dropped rather than filled with dashes',
-    !(r.heads || []).includes('Asked live'), (r.heads || []).join(' | '));
-  check('…and the reason it is missing is printed under the table',
-    /nobody has asked Uber live about any of these days/.test(r.panelText || ''));
-
-  /* dateStr() renders "14 Sep · Mon" (one date style since 2026-12-25). The
-     Bolt transfer arrived on 7 Sep and the Uber wire on 14 Sep — so the two rows are told apart by the date they arrived,
-     which is the column the whole page is organised on. */
-  const bolt = (r.rows || []).find((x) => x.first.startsWith('7 Sep'));
-  const uber = (r.rows || []).find((x) => x.first.startsWith('14 Sep'));
-
-  /* THE ASSERTION THIS FILE EXISTS FOR.
-     REVERSION THAT PROVES IT: in api/public/payouts.js, change the Difference
-     column's render to `money(r.delta || 0, 'AED', 2)`. The cell reads
-     "AED 0.00", these three go red, and the page reports that Bolt's books
-     agree with ours perfectly over a comparison nobody made. */
-  check('the uncomparable row shows no figure at all',
-    !!bolt && !/\d/.test(bolt.diffText), bolt && bolt.diffText);
-  check('…and specifically not a zero',
-    !!bolt && !/0(\.00)?/.test(bolt.diffText), bolt && bolt.diffText);
-  check('…and not a bare dash either — it names which absence it is',
-    !!bolt && /no period stated/.test(bolt.diffText), bolt && bolt.diffText);
-  /* REVERSION: drop the `title` from absent(). The cell still reads "no period
-     stated" and the provider's sentence is gone from the element. */
-  check('the cell carries the provider’s own reason on the element',
-    !!bolt && bolt.diffTitle === BOLT_WHY, bolt && bolt.diffTitle.slice(0, 60));
-  /* REVERSION: delete the grouped `byReason` loop at the foot of
-     drawReconcile(). This fails and the reason survives only as a tooltip,
-     which a screenshot, a printout and a phone all lose. */
-  check('…and the same reason is printed in full under the table',
-    r.reasonPrinted === true);
-  /* REVERSION: change cellCls to `(r) => deltaTone(r.delta, r.delta_pct) || 'v-good'`.
-     The Bolt cell goes green — an absence with a tick beside it. */
-  check('an absence takes no verdict colour',
-    !!bolt && !/v-(good|warn|serious|critical)/.test(bolt.diffClass), bolt && bolt.diffClass);
-
-  /* The measured row, for contrast: a real comparison DOES print, does carry
-     the sign, and does take the agreeing colour. */
-  check('the measured difference prints with its sign and two decimals',
-    !!uber && /\+AED 217\.57/.test(uber.diffText), uber && uber.diffText);
-  check('…with the percentage beside it',
-    !!uber && /\+0\.20%/.test(uber.diffText), uber && uber.diffText);
-  /* REVERSION: drop `cellCls` from the Difference column. The strongest number
-     in the row loses its colour and its rule, and this fails. */
-  check('…and takes the agreeing colour, because 0.20% is agreement',
-    !!uber && /v-good/.test(uber.diffClass), uber && uber.diffClass);
-  /* REVERSION: render the figure as a bare string instead of <b class="dl">.
-     The column loses tabular numerals and weight and stops being the strongest
-     number in the row. */
-  check('…and is the strongest mark in the row',
-    !!uber && uber.strongTag === 'B', String(uber && uber.strongTag));
-  check('our own figure prints beside it, to the fils',
-    !!uber && /AED 110,962\.09/.test(uber.oursText), uber && uber.oursText);
-
-  /* The bands, asserted against the exported function rather than inferred
-     from two rows — 7.14% is the shape of the retracted claim and must stop a
-     reader, 0.20% is agreement. */
-  const tones = await page.evaluate(() => {
-    const m = window.__mod;
-    return {
-      agree: m.deltaTone(217.57, 0.2),
-      wide: m.deltaTone(7394.55, 7.14),
-      middling: m.deltaTone(2000, 2),
-      none: m.deltaTone(null, null),
-      noDenominator: m.deltaTone(500, null),
-    };
+    const tx = (x) => x.textContent.replace(/\s+/g, ' ').trim();
+    const heads = [...p.querySelectorAll('thead th')].map(tx);
+    const at = (h) => heads.indexOf(h);
+    return { heads, title: tx(p.querySelector('h3')), text: tx(p),
+      rows: [...p.querySelectorAll('tbody tr')].map((tr) => ({ day: tx(tr.children[0]), variance: tx(tr.children[at('Variance')]), cls: tr.children[at('Variance')].className,
+        report: tx(tr.children[at('Payout per Uber report, same days')]), period: tx(tr.children[at('Period settled')]) })),
+      foot: [...p.querySelectorAll('tfoot tr > *')].map(tx), view: document.querySelector('#probe').innerText };
   });
-  check('0.20% is agreement', tones.agree === 'v-good', tones.agree);
-  check('2% is worth a look', tones.middling === 'v-warn', tones.middling);
-  check('7.14% — the retracted claim’s own figure — stops the reader',
-    tones.wide === 'v-critical', tones.wide);
-  check('a difference that does not exist gets no tone', tones.none === null, String(tones.none));
-  check('a difference against a zero wire is not a small disagreement',
-    tones.noDenominator === 'v-critical', tones.noDenominator);
-
-  /* The empty-register branch handed `root` to empty(), which begins
-     host.innerHTML = ''. REVERSION: restore `empty(root, …)` — this panel, and
-     the four tiles above it, vanish from a window with no transfer. */
-  check('an empty register does not wipe the panel off the page',
-    !r.missing && (r.panelText || '').includes('217.57'));
-
+  check('the period’s settlements are on the page, named for the period', !r.missing && r.title === 'Settlements paid in Sep 2026', r.title);
+  check('one name for the report figure, and a Variance column', ['Payout per Uber report, same days', 'Variance'].every((h) => (r.heads || []).includes(h)), (r.heads || []).join(' | '));
+  check('“Asked live” and “Against the opening balance” are not columns here', !/Asked live|opening balance/i.test((r.heads || []).join(' ')));
+  const bolt = (r.rows || []).find((x) => x.day.startsWith('7 Sep')), uber = (r.rows || []).find((x) => x.day.startsWith('14 Sep'));
+  check('the uncheckable row shows no figure at all, and certainly no zero', !!bolt && !/\d/.test(bolt.variance), bolt && bolt.variance);
+  check('…it says which absence it is, in the one form', !!bolt && bolt.variance === 'Not checkable: Bolt states no period', bolt && bolt.variance);
+  check('…and takes no verdict color', !!bolt && !/v-(good|warn|serious|critical)/.test(bolt.cls), bolt && bolt.cls);
+  check('…and one line says what that means, once', (r.text.match(/is not a variance of zero/g) || []).length === 1, r.text);
+  check('the checked one prints its sign, two decimals and its share', !!uber && uber.variance === '+AED 217.57 (+0.20%)', uber && uber.variance);
+  check('Uber’s payout report prints beside it, to the fils', !!uber && uber.report === 'AED 110,962.09', uber && uber.report);
+  check('the foot adds the settlements, and the variance over the checkable ones only', (r.foot || []).includes('AED 114,363.88') && (r.foot || []).some((x) => x === '+AED 217.57 over the 1 checkable'), JSON.stringify(r.foot));
+  check('nothing on the page says the bank was read, and the † band says it is not', !/reached the bank|to the bank|wired?\b/i.test(r.view) && /Bank statement\s+Not read/i.test(r.view), (r.view.match(/.{0,60}(reached the bank|to the bank|\bwired?\b).{0,40}/i) || [''])[0]);
+  check('no fleet in lower case, no database word', !/\b(ecosine|egari)\b|driver_payout_day|delta|REPORT_TYPE/.test(r.view), (r.view.match(/.{0,40}\b(ecosine|egari|driver_payout_day|delta)\b.{0,40}/) || [''])[0]);
+  check('there is no form on the page', await page.evaluate(() => !document.querySelector('#probe button[data-ask], #probe .chips button, #probe form')));
+  check('…only the count and the way to it', (r.view.match(/28\s+A day with no statement is not a day with no payout\. Ask Uber about a day/) || []).length === 1
+    && await page.evaluate(() => [...document.querySelectorAll('#probe a')].some((a) => /#payouts\/ask$/.test(a.getAttribute('href')))));
   await page.close();
+
+  const fail2 = await render({ ...BASE, '/api/finance/payouts/reconcile': { status: 500, body: { error: 'x' } } });
+  const f = await fail2.evaluate(() => document.querySelector('#probe').innerText);
+  check('the comparison failed: the settlements still print, and no variance is invented', /AED 111,179\.66/.test(f) && /not loaded/.test(f) && !/Not checkable/.test(f), f.slice(0, 300));
+  await fail2.close();
 }
 
 /* ══ 2. THE DAYS NOBODY ASKED ABOUT ══════════════════════════════════════ */
 console.log('\nthe unchecked band states the count and says what such a day is not');
 {
-  const page = await render(BASE);
+  const page = await render(BASE, 'ask');
   const r = await page.evaluate(() => {
     const p = document.querySelector('[data-panel="payout-unchecked"]');
     if (!p) return { missing: true };
@@ -373,19 +268,18 @@ console.log('\nthe unchecked band states the count and says what such a day is n
   /* REVERSION: delete the sentence. The band becomes a list of dates with a
      button, and the whole reason this page can be trusted goes with it. */
   check('…and says, in the page’s own words, what such a day is NOT',
-    (r.text || '').includes('cannot be reported as a day with no transfer'));
+    (r.text || '').includes('A day with no statement is not a day with no payout'));
   /* Matched on the CLAIM rather than on one phrasing of it. The sentence around
      it changed when "nobody has asked" was corrected to "we hold no statement —
      either nobody asked, or the ask was refused", and an assertion pinned to
      the old wording fails on a copy fix while the property it cares about is
      still true. The property is: the page says these days are not zeros. */
   check('…and that none of them is shown as a zero',
-    /shown anywhere on this page as a zero/.test(r.text || ''), (r.text || '').slice(0, 200));
+    /none of them is counted as zero/.test(r.text || ''), (r.text || '').slice(0, 200));
   check('the count is broken down per fleet',
     (r.text || '').includes(`${ECOSINE_UNASKED.length} days`)
     && (r.text || '').includes(`${EGARI_UNASKED.length} days`));
-  check('the provider’s own reason is printed too',
-    (r.text || '').includes(UNCHECKED_WHY));
+  check('…and both ways a day lands here are named, neither asserted', /never asked for, or Uber refused/.test(r.text || ''));
 
   /* Every unasked day gets a button — none is dropped by the fold, which only
      hides them. */
@@ -419,7 +313,7 @@ console.log('\nthe unchecked band states the count and says what such a day is n
      nothing until after they have waited for it. */
   check('a sixth day cannot be picked', capped.picked === 5, String(capped.picked));
   check('…and the page says why, naming the limiter',
-    /limiter/.test(capped.said) && /cap for one ask/.test(capped.said), capped.said.slice(0, 120));
+    /5 days is the most for one request/.test(capped.said) && /report limit/.test(capped.said), capped.said.slice(0, 120));
   check('the button counts what is picked',
     capped.label === 'Ask Uber about 5 days', capped.label);
 
@@ -430,7 +324,7 @@ console.log('\nthe unchecked band states the count and says what such a day is n
 console.log('\na live ask that learned nothing prints the reason, verbatim');
 {
   const page = await render({ ...BASE,
-    '/api/finance/payouts/verify': { body: VERIFY_FAILED } });
+    '/api/finance/payouts/verify': { body: VERIFY_FAILED } }, 'ask');
 
   await page.evaluate(() => {
     const p = document.querySelector('[data-panel="payout-unchecked"]');
@@ -446,7 +340,7 @@ console.log('\na live ask that learned nothing prints the reason, verbatim');
   const r = await page.evaluate(() => {
     const p = document.querySelector('[data-panel="payout-verify"]');
     const heads = [...p.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-    const wire = heads.findIndex((h) => /wire/i.test(h));
+    const wire = heads.indexOf('Uber payout');
     const tr = p.querySelector('tbody tr');
     return {
       text: p.textContent.replace(/\s+/g, ' ').trim(),
@@ -493,7 +387,7 @@ console.log('\na live ask that learned nothing prints the reason, verbatim');
 /* ══ 4. "ALREADY RUNNING" IS A REFUSAL, NOT A FAILURE ════════════════════ */
 console.log('\nan ask that is already running is its own message');
 {
-  const page = await render({ ...BASE, '/api/finance/payouts/verify': VERIFY_BUSY });
+  const page = await render({ ...BASE, '/api/finance/payouts/verify': VERIFY_BUSY }, 'ask');
 
   await page.evaluate(() => {
     const p = document.querySelector('[data-panel="payout-unchecked"]');
@@ -604,46 +498,6 @@ console.log('\nthe retracted 7.1% comparison survives only as a retraction');
     (shown.match(/.{0,140}balance.{0,60}to the fils/) || [''])[0]);
 }
 
-/* ══ 5. THE PANEL AND ITS NOTES NAME WHAT THEY HOLD ══════════════════════
-   Measured on production 2026-09-23, the morning Bolt's 21 Sep payout first
-   reached this page: the first row of a panel titled "Uber’s wire against our
-   own figure" was Bolt · Ecosine AED 1,275.14. Bolt rows had sat under that
-   Uber title since the register began holding them. And the two notes under
-   it read "No comparison is made for 91 transfers (Bolt)" and "…88 transfers
-   (Bolt)" — split by fleet, as the grouping key is, and printed without the
-   fleet, so nobody could tell which number was Ecosine's. The rows here carry
-   calculated_absent, as production's do, so the notes split the same way. */
-console.log('\nthe panel and its notes name what they hold');
-{
-  const noPeriod = { calculated_absent: 'provider_states_no_period' };
-  const REC2 = { ...REC, rows: [
-    ...REC.rows.map((r) => (r.platform === 'bolt' ? { ...r, ...noPeriod } : r)),
-    { platform: 'bolt', fleet_id: 'egari', paid_on: '2026-09-07',
-      wire: 1290.15, period_start: null, period_end: null,
-      calculated: null, calculated_basis: BOLT_WHY, ...noPeriod,
-      delta: null, delta_pct: null, opening_balance: null, balance_delta: null,
-      checked_at: null, source: 'bolt_payouts' },
-  ] };
-  const page = await render({ ...BASE, '/api/finance/payouts/reconcile': { body: REC2 } });
-  const r = await page.evaluate(() => {
-    const p = document.querySelector('[data-panel="payout-reconcile"]');
-    if (!p) return { missing: true };
-    return {
-      title: (p.querySelector('h3')?.textContent || '').replace(/\s+/g, ' ').trim(),
-      notes: [...p.querySelectorAll('.note')].map((n) => n.textContent.replace(/\s+/g, ' ').trim())
-        .filter((t) => t.startsWith('No comparison is made')),
-    };
-  });
-  /* REVERSION: restore the title 'Uber’s wire against our own figure'. */
-  check('the panel holds Bolt transfers too, so its title names no one provider',
-    !r.missing && !!r.title && !/^Uber/.test(r.title), r.title);
-  /* REVERSION: print `(${who})` again. Both notes read "(Bolt)". */
-  check('one note per fleet, and each names its fleet',
-    (r.notes || []).length === 2 && r.notes.some((t) => /\(Bolt · Ecosine\)/.test(t))
-    && r.notes.some((t) => /\(Bolt · Egari\)/.test(t)), JSON.stringify(r.notes));
-  await page.close();
-}
-
 /* ══ 6. MONTH BY MONTH, UNDER THE WIRES ══════════════════════════════════
    The operator, 2026-10-21: "this should have monthly reconciliation at the
    bottom for a quick overview which will help us understand actual monthly
@@ -671,35 +525,25 @@ console.log('\nmonth by month, under the wires');
     days: 3, from: '2026-10-19', through: '2026-10-21' }] };
   const page = await render({ ...BASE, '/api/finance/payouts/reconcile': { body: REC3 } });
   const r = await page.evaluate(() => {
-    const panels = [...document.querySelectorAll('[data-panel]')].map((x) => x.dataset.panel);
     const p = document.querySelector('[data-panel="payout-monthly"]');
-    if (!p) return { missing: true, panels };
-    const heads = [...p.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-    const rows = [...p.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')]
-      .map((td) => td.textContent.replace(/\s+/g, ' ').trim()));
-    const notes = [...p.querySelectorAll('.note')].map((n) => n.textContent.replace(/\s+/g, ' ').trim());
-    return { panels, heads, rows, notes };
+    if (!p) return { missing: true };
+    const tx = (x) => x.textContent.replace(/\s+/g, ' ').trim();
+    return { heads: [...p.querySelectorAll('thead th')].map(tx), rows: [...p.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map(tx)),
+      foot: [...p.querySelectorAll('tfoot tr > *')].map(tx), notes: [...p.querySelectorAll('.note')].map(tx), links: [...p.querySelectorAll('tbody a')].map((a) => a.getAttribute('href')) };
   });
-  check('a "Month by month" panel is drawn directly below the wire table',
-    !r.missing && r.panels.indexOf('payout-monthly') === r.panels.indexOf('payout-reconcile') + 1,
-    JSON.stringify(r.panels));
-  check('…with the money, our figure, the difference and what was earned',
-    ['Month', 'Reached the bank', 'Our figure, same transfers', 'Difference', 'Earned in the month']
+  check('the month table holds the money, the checkable count, the report, the variance and the month’s own days',
+    ['Month', 'Total received', 'Checkable', 'Payout per Uber report, same days', 'Variance', 'Payout per Uber report, the month’s own days']
       .every((h) => (r.heads || []).includes(h)), JSON.stringify(r.heads));
-  check('the month in progress says it is to date', /Oct 2026 · to (21 Oct 2026|Oct 21, 2026)/.test((r.rows || [])[0]?.[0] || ''),
-    JSON.stringify((r.rows || [])[0]));
-  check('a month far outside ±1% is marked unusual in its row', (r.rows || [])[1]?.some((c) => /unusual/.test(c)),
-    JSON.stringify((r.rows || [])[1]));
+  check('the month in progress has its date in a footnote, not in the cell', (r.rows || [])[0]?.[0] === 'Oct 2026 *' && r.notes.some((t) => /^\* Oct 2026 is counted to 21 Oct 2026/.test(t)),
+    JSON.stringify([(r.rows || [])[0], r.notes]));
+  check('…and each month opens its own settlements', (r.links || []).includes('#payouts/2026-02'), JSON.stringify(r.links));
+  check('a month far outside the others is marked in its row', (r.rows || [])[1]?.some((c) => /\+49\.67%\) ?check/i.test(c)), JSON.stringify((r.rows || [])[1]));
   check('…and a warning names the week that carries it', (r.notes || []).some((t) => /Feb 2026/.test(t)
-    && /Uber · Ecosine paid (16 Feb 2026|Feb 16, 2026)/.test(t) && /\+80\.35%/.test(t)
-    && /\+49\.67%/.test(t)), JSON.stringify(r.notes));
-  check('the live part: what was earned since the last settled week, and that it is our figure',
-    (r.notes || []).some((t) => /Oct 2026 so far/.test(t) && /AED 18,234\.40 earned (19 Oct 2026 – 21 Oct 2026|Oct 19, 2026 – Oct 21, 2026)/.test(t)
-      && /next Monday wire/.test(t) && /not the provider’s/.test(t)), JSON.stringify(r.notes));
-  check('why transfers were not compared is said once per kind, never as a zero',
-    (r.notes || []).some((t) => /^1 transfer \(AED 163,093\.27\) is counted/.test(t) && /only part of the week/.test(t)
-      && /not a difference of zero/.test(t))
-    && (r.notes || []).some((t) => /does not say which week/.test(t)), JSON.stringify(r.notes));
+    && /Uber · Ecosine paid 16 Feb 2026/.test(t) && /\+80\.35%/.test(t) && /\+49\.67%/.test(t)), JSON.stringify(r.notes));
+  check('what is not paid yet, and that it is Uber’s report', (r.notes || []).some((t) => /^Not paid yet: Uber · Ecosine AED 18,234\.40 for 19 Oct 2026 – 21 Oct 2026/.test(t) && /Uber’s payout report/.test(t)), JSON.stringify(r.notes));
+  check('why settlements are not checkable is one line, never a zero', (r.notes || []).filter((t) => /not a variance of zero/.test(t)).length === 1
+    && r.notes.some((t) => /1 settlement \(AED 163,093\.27\), Uber’s payout report holds only part of the week/.test(t) && /does not say which week/.test(t)), JSON.stringify(r.notes));
+  check('the foot adds the months', (r.foot || []).includes('1,185,183.03') && r.foot.includes('5 of 7') && r.foot.some((x) => /^\+219,871\.25/.test(x)), JSON.stringify(r.foot));
   await page.close();
 
   /* A Bolt-only selection: no Uber money, nothing earned — those columns go. */
@@ -710,8 +554,8 @@ console.log('\nmonth by month, under the wires');
   const pb = await render({ ...BASE, '/api/finance/payouts/reconcile': { body: BOLT } });
   const h = await pb.evaluate(() => [...document.querySelectorAll('[data-panel="payout-monthly"] thead th')]
     .map((x) => x.textContent.trim()));
-  check('a Bolt-only selection drops the Uber and Earned columns rather than printing dashes',
-    h.includes('Bolt') && !h.includes('Uber') && !h.includes('Earned in the month'), JSON.stringify(h));
+  check('a Bolt-only selection drops the Uber and report columns rather than printing dashes',
+    h.includes('Bolt') && !h.includes('Uber') && !h.includes('Payout per Uber report, the month’s own days'), JSON.stringify(h));
   await pb.close();
 }
 

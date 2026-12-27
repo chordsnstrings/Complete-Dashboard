@@ -193,7 +193,7 @@ await q(`DELETE FROM source_state WHERE source = 'movement_rollup' AND key = $1`
 await q(`DELETE FROM driver_move_day WHERE person_id = $1 AND day = $2::date`, [PID, D]);
 const mid = (await get(`/api/driver/movement?id=${K}&from=${D}&to=${D}`)).body;
 check('read mid-pass, before his row and before the day is complete: "not built yet", never "no booking"',
-  /not been built yet/.test(mid.coverage.absent || '') && !/no booking/.test(mid.coverage.absent || ''), JSON.stringify(mid.coverage));
+  /not worked out yet/.test(mid.coverage.absent || '') && !/no booking/.test(mid.coverage.absent || ''), JSON.stringify(mid.coverage));
 await buildDay(q, { day: D, now: Date.parse(`${D}T23:30:00+04:00`) + 86400000 });
 const [doneRow] = await q(`SELECT value FROM source_state WHERE source = 'movement_rollup' AND key = $1`, [`day:${D}`]);
 check('…and a completed pass records the day as built', !!doneRow?.value);
@@ -222,7 +222,7 @@ check('an unresolvable person-day is counted as failed and written with its reas
   JSON.stringify({ failedBuild, frow }));
 const fv = (await get(`/api/driver/movement?id=${K}&from=${D2}&to=${D2}`)).body;
 check('…and the range view says the day could not be built, not that he did not work',
-  /could not be built/.test(fv.coverage.absent || '') && !/no booking and no working status/.test(fv.coverage.absent || ''), JSON.stringify(fv.coverage));
+  /could not be worked out/.test(fv.coverage.absent || '') && !/no booking and no working status/.test(fv.coverage.absent || ''), JSON.stringify(fv.coverage));
 
 /* The writes are one transaction: a failure part-way leaves the old day whole. */
 const pgTx = async (fn) => { await q('BEGIN'); try { const r = await fn(q); await q('COMMIT'); return r; } catch (e) { await q('ROLLBACK'); throw e; } };

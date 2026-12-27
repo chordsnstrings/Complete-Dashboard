@@ -106,7 +106,9 @@ for (const skin of ['', 'classic']) {
           areas: p.querySelector('.ovn-areas')?.innerText || '',
           chips: [...p.querySelectorAll('.ovn-chip[data-k]')].map((c) => [c.dataset.k, Number(c.querySelector('b')?.textContent)]),
           rows: rows.map((r) => [...r.cells].map((c) => c.innerText.replace(/\s+/g, ' ').trim()).join(' | ')),
-          offs: [...p.querySelectorAll('tbody .ent-off.ovn-why')].map((s) => s.innerText),
+          legend: p.querySelector('.ovn-legend')?.innerText || '',
+          shut: p.querySelector('.ovn-each')?.open === false,
+          offs: [...p.querySelectorAll('.ovn-each tbody tr')].map((s) => s.textContent.replace(/\s+/g, ' ').trim()),
           link: p.querySelector('tbody a.lnk[href*="L45235"]')?.getAttribute('href') || null,
           /* Not cut: the Arkiv fold layer reads "No reading" as an absence
              line and clamps it to one line (seen at 390 before the counts
@@ -118,19 +120,23 @@ for (const skin of ['', 'classic']) {
       check(`${tag}: titled for what it is`, /Where cars spent the night/i.test(g.title), g.title);
       check(`${tag}: the by-area line and the counts are whole, not cut to a line`, g.clipped.length === 0, g.clipped.join(' '));
       check(`${tag}: where the fleet slept, by area, with the unnamed counted and why`, /Where the fleet slept:/.test(g.areas)
-        && /\d+ International City/.test(g.areas) && /on unnamed ground/.test(g.areas)
-        && /ground the fleet has never driven near has no name/.test(g.areas), g.areas);
+        && /\d+ International City/.test(g.areas) && /in an unnamed area/.test(g.areas)
+        && /no trip of the fleet has ever named the place/.test(g.areas), g.areas);
       const total = g.chips.reduce((a, [, v]) => a + v, 0);
       check(`${tag}: five counts — parked seen, inferred, not known, no reading, on the move — over the 20 cars`,
         g.chips.length === 5 && total === 20 && g.chips.every(([, v]) => Number.isFinite(v)), JSON.stringify(g.chips));
-      check(`${tag}: the cars the night does not account for come first, each with its reason as an absent value`,
-        /^L\d+ \| no reading — No reading since/.test(g.rows[0] || '') && g.offs.some((t) => /Moved while the tracker was silent/.test(t))
-        && g.offs.some((t) => /^on the move — It drove for/.test(t)), JSON.stringify(g.rows.slice(0, 4)));
+      /* PROVED BY REVERTING, 2026-12-25: with the reason back in the cell the
+         first of these fails; without the legend line the second does. */
+      check(`${tag}: the cars the night does not account for come first, a word in each row and no sentence`,
+        /^L\d+ \| no reading \| — \|/i.test(g.rows[0] || '') && g.rows.every((t) => t.length < 90), JSON.stringify(g.rows.slice(0, 4)));
+      check(`${tag}: one line says what each word means`, /No reading: no position for over 24 hours/.test(g.legend) && /Not known: /.test(g.legend) && /On the move: /.test(g.legend), g.legend);
+      check(`${tag}: what is known of each car is kept, folded, car by car`, g.shut && g.offs.some((t) => /no readingNo reading since/.test(t))
+        && g.offs.some((t) => /Moved while the tracker was silent/.test(t)) && g.offs.some((t) => /on the moveIt drove for/.test(t)), JSON.stringify(g.offs.slice(0, 4)));
       check(`${tag}: a plate opens that car’s "Where it was" on the morning after`,
         new RegExp(`^#vehicle/L45235/whereabouts\\?(.*&)?day=${TODAY}(&|$)`).test(g.link || ''), g.link);
       check(`${tag}: a parked row says where, from–to with days, and seen or inferred`,
-        g.rows.some((r) => /^L45235 \| Al Barsha 1 \| \d\d:\d\d \d+ \w+–\d\d:\d\d \d+ \w+ \| seen \| FMS$/.test(r))
-        && g.rows.some((r) => /^L12615 \| International City \| .* \| inferred \| FMS$/.test(r)), JSON.stringify(g.rows.filter((r) => /L45235|L12615/.test(r))));
+        g.rows.some((r) => /^L45235 \| Al Barsha 1 \| \d\d:\d\d \d+ \w+–(still there at )?\d\d:\d\d \d+ \w+ \| seen \| FMS$/.test(r))
+        && g.rows.some((r) => /^L12615 \| International City \| .* \| estimated \| FMS$/.test(r)), JSON.stringify(g.rows.filter((r) => /L45235|L12615/.test(r))));
       check(`${tag}: nothing wider than the screen`, wide.doc <= wide.win, JSON.stringify(wide));
       if (width === 1280 && !skin) {
         /* The picker: the night before, through the panel alone. */
@@ -144,8 +150,8 @@ for (const skin of ['', 'classic']) {
           .find((b) => /show the other/i.test(b.textContent || ''))?.click(); });
         await page.waitForTimeout(300);
         const un = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-ovn"] tbody tr')]
-          .map((r) => [...r.cells].map((c) => c.innerText.replace(/\s+/g, ' ').trim()).join(' | ')).find((t) => /^L76098/.test(t)) || '');
-        check('unnamed ground is "unnamed ground", with why — never a guessed name', /^L76098 \| unnamed ground — Ground the fleet has never driven near has no name/.test(un), un);
+          .map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim()).join(' | ')).filter((t) => /^L76098/.test(t)).join(' // '));
+        check('unnamed ground is "Unnamed area", with why — never a guessed name', /^L76098 \| Unnamed area \| \d/.test(un) && /L76098 \| Unnamed area \| Ground the fleet has never driven near has no name/.test(un), un);
       }
       await ctx.close();
     }
@@ -158,7 +164,7 @@ for (const skin of ['', 'classic']) {
       const a = await page.evaluate(() => {
         const rows = [...document.querySelectorAll('.shift[data-day]')];
         return rows.map((r) => ({ day: r.dataset.day, h: Math.round(r.getBoundingClientRect().height),
-          line: r.querySelector('.sh-n')?.textContent || '', lineH: Math.round(r.querySelector('.sh-n')?.getBoundingClientRect().height || 0),
+          line: r.querySelector('.sh-n')?.textContent || '', full: r.querySelector('.sh-n')?.title || '', lineH: Math.round(r.querySelector('.sh-n')?.getBoundingClientRect().height || 0),
           off: r.querySelector('.sh-n')?.classList.contains('ent-off') }));
       });
       /* The mock's shift days are UTC days (mockapi.mjs dayISO), so from 20:00
@@ -171,19 +177,19 @@ for (const skin of ['', 'classic']) {
         asked.length === 1 && asked[0].includes('plates=L44251') && asked[0].includes(`from=${days[0]}`) && asked[0].includes(`to=${lastAsked}`),
         asked.join(' '));
       const unbegun = a.filter((x) => x.day > YDAY);
-      check(`${tag}: a day whose night has not begun says so`, unbegun.every((x) => /night after this day has not begun yet/.test(x.line) && x.off),
+      check(`${tag}: a day whose night has not begun says so`, unbegun.every((x) => x.line === 'Not begun' && /night after this day has not begun yet/.test(x.full) && x.off),
         JSON.stringify(unbegun));
-      check(`${tag}: a parked night says where and when`, a.some((x) => /^Parked overnight at [A-Z][\w ]+ \(\d\d:\d\d–\d\d:\d\d\)/.test(x.line) && !x.off),
+      check(`${tag}: a parked night says where and when`, a.some((x) => /^Parked, [A-Z][\w ]+$/.test(x.line) && /^Parked overnight at [A-Z][\w ]+ \(\d\d:\d\d–\d\d:\d\d\)/.test(x.full) && !x.off),
         JSON.stringify(a.map((x) => x.line.slice(0, 60))));
-      check(`${tag}: a night that was not a stay says why, as an absent value`, a.some((x) => /^Overnight: (not known|on the move|no reading) — /.test(x.line) && x.off),
+      check(`${tag}: a night that was not a stay says why, as an absent value`, a.some((x) => /^(Not known|Moving|No tracker reading)$/.test(x.line) && /^Overnight: (not known|on the move|no reading) — /.test(x.full) && x.off),
         JSON.stringify(a.map((x) => x.line.slice(0, 60))));
       /* OVN12: the line is cut with an ellipsis, so "inferred" must sit where
          it is never cut — the first draft put it last, and at 390 in Classic
          an inferred night read exactly like a watched one. */
       const basisSeen = await page.evaluate(() => [...document.querySelectorAll('.shift[data-day] .sh-n')]
-        .filter((ln) => /inferred/.test(ln.textContent)).map((ln) => {
-          const t = ln.firstChild; const i = t.textContent.indexOf('inferred');
-          const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 8);
+        .filter((ln) => /estimated/.test(ln.textContent)).map((ln) => {
+          const t = ln.firstChild; const i = t.textContent.indexOf('estimated');
+          const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 9);
           return { day: ln.closest('.shift').dataset.day, seen: rg.getBoundingClientRect().right <= ln.getBoundingClientRect().right + 0.5 };
         }));
       check(`${tag}: "inferred" is inside the visible line on every inferred night (${basisSeen.length} drawn)`,
@@ -242,11 +248,12 @@ console.log('\n§2b two cars in one day');
   asked.length = 0;
   const { ctx, page, errors, ok } = await open('driver/drv-0/activity', { shift: SHIFT, until: actDone });
   const line = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.textContent || '', YDAY);
+  const full = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.title || '', YDAY);
   check('the line follows the car driven last, names it, and says the night was inferred — first, where the ellipsis cannot cut it', ok && !errors.length
-    && /^Parked overnight \(inferred\) at International City \(.*\) \(car L12615\) — the tracker was quiet/.test(line) && asked.some((u) => /plates=L12615/.test(u))
+    && /^L12615: Parked, International City \(estimated\)(, so far)?$/.test(line) && /^Parked overnight \(estimated\) at International City \(.*\) \(car L12615\) — the tracker was quiet/.test(full) && asked.some((u) => /plates=L12615/.test(u))
     && !asked.some((u) => /L94178/.test(u)), `${line} ${asked.join(' ')} ${errors.join(' | ')}`);
   const todayLine = await page.evaluate((d) => document.querySelector(`.shift[data-day="${d}"] .sh-n`)?.textContent || '', TODAY);
-  check('today’s night has not begun, says so, and is not asked for', todayLine === 'Overnight: the night after this day has not begun yet.'
+  check('today’s night has not begun, says so, and is not asked for', todayLine === 'Not begun'
     && asked.every((u) => !u.includes(`to=${TODAY}`)), `${todayLine} ${asked.join(' ')}`);
   await ctx.close();
   /* OVN12, held on a fixed fixture: L12615 is inferred every night. At 390
@@ -257,9 +264,9 @@ console.log('\n§2b two cars in one day');
     const n = await open('driver/drv-0/activity', { shift: SHIFT, until: actDone, skin, width });
     const seen = await n.page.evaluate((d) => {
       const ln = document.querySelector(`.shift[data-day="${d}"] .sh-n`);
-      const t = ln?.firstChild; const i = t ? t.textContent.indexOf('inferred') : -1;
+      const t = ln?.firstChild; const i = t ? t.textContent.indexOf('estimated') : -1;
       if (i < 0) return { i, text: ln?.textContent || '' };
-      const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 8);
+      const rg = document.createRange(); rg.setStart(t, i); rg.setEnd(t, i + 9);
       return { i, right: rg.getBoundingClientRect().right, box: ln.getBoundingClientRect().right };
     }, YDAY);
     check(`${skin || 'arkiv'} ${width}: the inferred night says "inferred" inside the visible line`, !n.errors.length && seen.i >= 0
@@ -288,7 +295,7 @@ console.log('\n§2c more cars than one read takes, over more nights than one rea
     ok && !errors.length && calls.length >= 4 && calls.every((c) => c.get('plates').split(',').length <= 10 && nightsIn(c) <= 31)
     && new Set(calls.flatMap((c) => c.get('plates').split(','))).size === 12, asked.join(' ') + errors.join(' | '));
   check('every row answered — none "could not be read"', lines.length === 28
-    && lines.every((t) => /^(Parked overnight|Overnight: (not known|on the move|no reading|no tracker))/.test(t)), JSON.stringify(lines.slice(0, 4)));
+    && lines.every((t) => /^(Parked, |Not known|Moving|No tracker)/.test(t)), JSON.stringify(lines.slice(0, 4)));
   await ctx.close();
 }
 
@@ -303,10 +310,13 @@ console.log('\n§4 a role without locations is told the server’s reason');
   await v.ctx.close();
   const a = await open('driver/drv-0/activity', { until: actDone });
   const lines = await a.page.evaluate(() => [...document.querySelectorAll('.shift[data-day]')]
-    .map((r) => [r.dataset.day, r.querySelector('.sh-n')?.textContent || '']));
+    .map((r) => [r.dataset.day, r.querySelector('.sh-n')?.textContent || '', r.querySelector('.sh-n')?.title || '']));
+  const caps = await a.page.evaluate(() => [...document.querySelectorAll('.cap')].map((c) => c.innerText).join(' | '));
   const past = lines.filter(([d]) => d <= YDAY);
-  check('Activity: each past day’s line carries the refusal', !a.errors.length && past.length > 1
-    && past.every(([, t]) => t === `Overnight: ${why}`), JSON.stringify(lines.slice(0, 3)));
+  /* The reason once, in view, under the days: a phone has no hover. REVERSION:
+     drop the caption activityNights writes and this fails. */
+  check('Activity: each past day’s line carries the refusal, and the reason is said once in view', !a.errors.length && past.length > 1
+    && past.every(([, t, f]) => t === 'Not shown' && f === why) && caps.split(why).length === 2, JSON.stringify(lines.slice(0, 3)));
   await a.ctx.close();
   const d = await open(`driver/drv-0/day?on=${YDAY}`, { until: dayDone });
   const dt = await d.page.evaluate(() => document.querySelector('[data-panel="dday-ovn"]')?.innerText || '');

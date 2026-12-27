@@ -41,13 +41,19 @@ access.who.fleets = [];
 console.log('\n3. the sinks the review named escape what they write');
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8');
 const hr = src('hrroster.js');
-/* The three innerHTML sinks by their exact text. The fourth use of
-   fleetLabel on that page is written with textContent, where escaping would
-   print "&amp;" — so it is deliberately not asked for. */
-check('the HR roster escapes the fleet names it writes into HTML',
-  ['esc(fleetLabel(f) || f)', 'esc(fleetLabel(d.fleet_id) || d.fleet_id)', 'esc(fleetLabel(f))'].every((x) => hr.includes(x)));
+/* The innerHTML sinks: every use of fleetLabel on that page is inside esc(),
+   but for two tiles' sub-lines, which ui.js's kpiRow() escapes itself
+   (escaping it twice printed "&amp;amp;"; fixed when the page was rewritten,
+   2026-12-25). Counted rather than listed, so a new sink cannot slip in. */
+const uses = hr.split('\n').filter((l) => /fleetLabel\(/.test(l) && !/^\s*(\/\*|\*|import)/.test(l) && !/\/\* The fleets/.test(l));
+const bare = uses.filter((l) => (l.match(/fleetLabel\(/g) || []).length !== (l.match(/esc\(fleetLabel\(/g) || []).length);
+check('the HR roster escapes the fleet names it writes into HTML', uses.length >= 6 && bare.length === 2
+  && /^\s*sub: Object\.entries\(p\.fleet_split/.test(bare[0]) && /const fleets = /.test(bare[1]), bare.join(' | '));
+check('…and the two it does not are tiles\' sub-lines, which the tile escapes',
+  /sub: fleets \}/.test(hr) && /t-sub' : ''\}">\$\{esc\(k\.sub\)\}/.test(src('ui.js')));
 check('…and the employee id beside it', /esc\(d\.employee_id\)/.test(hr));
-check('the Overview\'s fleet caption escapes the names', /esc\(fleetNames\(' vs '\)\)/.test(src('app.js')));
+/* The caption moved to the masthead with the page header (2026-12-25). */
+check('the masthead\'s fleet caption escapes the names', /esc\(fleetNames\(\)\)/.test(src('shell.js')) && !/[^(]fleetNames\(/.test(src('app.js').replace(/^import.*$/gm, '')));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

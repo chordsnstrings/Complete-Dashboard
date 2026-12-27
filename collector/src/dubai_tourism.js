@@ -93,8 +93,8 @@ export const AGGREGATES = [
     label: 'February to July 2026, together',
     note: 'Not published as such. It is the published January-to-August total of 6.97 million '
       + 'less the two months inside it that were published individually (January 1.995m, '
-      + 'August 869k). It is therefore a measured aggregate of six months and says nothing '
-      + 'about any one of them.' },
+      + 'August 869k). So it is one total for six months, not a figure '
+      + 'for each month.' },
 ];
 
 /* ── the reconciliation, which is what makes the table trustworthy ──────── */
@@ -144,13 +144,16 @@ export function reconcile() {
    the level is set by how far Dubai's visitor numbers come back. */
 export const CONTEXT = [
   { m: '2026-03', kind: 'shock',
+    /* One line for a table cell (#causes); `detail` is the whole of it. */
+    short: 'Regional conflict closed airspace from late February 2026. Dubai hotels were about 36% full in March, against over 71% a year earlier.',
     headline: 'Dubai tourism collapsed, and the fleet went with it',
     detail: 'Regional conflict from late February 2026 closed airspace and cut travel across the '
       + 'Gulf. Dubai hotel occupancy fell to about 36% in March 2026 against over 71% in March '
       + '2025, and Dubai airport handled 18.6 million passengers in Q1 2026 against 23.4 million '
-      + 'a year earlier. This fleet’s bookings fell 77% in the same month. The break this '
-      + 'page refuses to fit across is a city-wide event, not a fleet one.' },
+      + 'a year earlier. This fleet’s bookings fell 77% in the same month. The drop '
+      + 'was the city’s, not this fleet’s alone.' },
   { m: '2026-08', kind: 'recovery',
+    short: 'Dubai had 869,000 overnight visitors in August 2026, the most since February.',
     headline: 'The recovery is the city’s, too',
     detail: 'DET reported 869,000 international overnight visitors in August 2026, the strongest '
       + 'month since February, after month-on-month growth in double digits since March, and '
@@ -189,7 +192,10 @@ export const CALENDAR_SOURCE = {
   generated: '2026-09-22',
   checked: 'The Islamic dates were checked against UAE press reporting of the expected 2027 dates '
     + '(Ramadan from 8 February, Eid al-Fitr 9-10 March, Eid al-Adha 16-17 May, each subject to '
-    + 'the moon sighting). An earlier run on a different model returned dates a year stale.',
+    + 'the moon sighting).',
+  /* Why the check above is not boilerplate. Off the screen since 2026-12-25:
+     it is about how the list was made, not about any month in it. */
+  earlier_run: 'An earlier run on a different model returned dates a year stale.',
   warning: 'Named by a language model, not measured. No figure on this page is adjusted by it.',
 };
 

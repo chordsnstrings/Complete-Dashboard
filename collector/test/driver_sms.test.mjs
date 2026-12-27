@@ -511,6 +511,39 @@ check('the gateway id stays text, not a rounded number', g.body.rows.filter((x) 
 check('the switches are what Settings holds', g.body.switches.sms_cash === 'on' && g.body.switches.sms_trip === 'off');
 g = await get('/api/sms/log?kind=trip_register&status=held', 'user');
 check('filtered by kind and status', g.body.rows.length > 0 && g.body.rows.every((x) => x.kind === 'trip_register' && x.status === 'held'));
+/* ONE RANGE FOR THE TILES, THE REASONS AND THE LIST (side stage, 2026-12-25).
+   The tiles counted a rolling 168 hours and the list was the newest rows of
+   all time. Counted here a second way, straight from the table. */
+const days = async (from, to, kinds) => (await q(
+  `SELECT status, provider_status, hold_reason, kind FROM sms_outbox
+    WHERE kind = ANY($3::text[]) AND to_char(created_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') BETWEEN $1 AND $2`, [from, to, kinds]));
+const TEXTS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge'];
+/* One old text, one just before Dubai midnight and one just after it, and a staff code. */
+await q(`INSERT INTO sms_outbox (kind, dedupe_key, fleet_id, destination, status, hold_reason, provider_status, created_at) VALUES
+  ('cash_deposit', 'rng-old', 'ecosine', '971500000091', 'sent', NULL, 'Delivered', '2026-08-01T10:00:00Z'),
+  ('cash_deposit', 'rng-before', 'ecosine', '971500000092', 'sent', NULL, 'Delivered', '2026-08-04T19:59:59Z'),
+  ('cash_deposit', 'rng-after', 'ecosine', '971500000093', 'sent', NULL, NULL, '2026-08-04T20:00:00Z'),
+  ('trip_register', 'rng-held', 'ecosine', NULL, 'held', 'number_shared', NULL, '2026-08-05T10:00:00Z'),
+  ('phone_code', 'rng-staff', NULL, '971500000094', 'sent', NULL, NULL, '2026-08-05T10:00:00Z')`);
+g = (await get('/api/sms/log?group=driver&from=2026-08-05&to=2026-08-05', 'user')).body;
+check('one Dubai day: midnight in Dubai is the edge, not midnight in London',
+  g.total === 2 && g.rows.length === 2 && g.counts.sent === 1 && g.counts.no_report === 1 && g.counts.delivered === 0 && g.counts.held === 1,
+  JSON.stringify({ total: g.total, c: g.counts }));
+check('…its reasons are counted, in words, and no staff code is among the driver texts',
+  g.held_by.length === 1 && g.held_by[0].why === HOLD_WHY.number_shared && g.rows.every((x) => TEXTS.includes(x.kind)));
+g = (await get('/api/sms/log?group=staff&from=2026-08-05&to=2026-08-05', 'user')).body;
+check('…and the staff group is staff codes alone, with no runs', g.rows.length === 1 && g.rows[0].kind === 'phone_code' && g.counts.sent === 1 && g.runs.length === 0);
+g = (await get('/api/sms/log?group=driver&limit=1', 'user')).body;
+const everyText = await days('2000-01-01', '2100-01-01', TEXTS);
+check('a list cut at one row still counts them all', g.rows.length === 1 && g.total === everyText.length
+  && g.counts.sent === everyText.filter((x) => x.status === 'sent').length && g.counts.held === everyText.filter((x) => x.status === 'held').length
+  && g.by_kind.reduce((a, x) => a + x.n, 0) === everyText.length && g.held_by.reduce((a, x) => a + x.n, 0) === g.counts.held,
+  JSON.stringify({ total: g.total, n: everyText.length, c: g.counts }));
+check('…and what the daily runs did is told apart from the texts', g.runs.length > 0 && g.runs.every((x) => ['cash_run', 'target_run'].includes(x.kind) && x.business_day));
+g = (await get('/api/sms/log?group=driver&from=2026-08-09&to=2026-08-01', 'user')).body;
+check('days typed the wrong way round are read the right way round', g.range.from === '2026-08-01' && g.range.to === '2026-08-09' && g.total === 4, JSON.stringify(g.range));
+g = (await get('/api/sms/log?group=driver&from=2026-02-31', 'user')).body;
+check('a day that does not exist is not a day: nothing is narrowed by it, and the answer says so', g.range.from === null && g.total === everyText.length);
 const [{ n: before_ }] = await q(`SELECT count(*)::int AS n FROM sms_outbox`);
 g = await get('/api/sms/preview?kind=trip', 'user');
 const [{ n: after_ }] = await q(`SELECT count(*)::int AS n FROM sms_outbox`);

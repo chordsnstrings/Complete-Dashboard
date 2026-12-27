@@ -15,7 +15,7 @@
    last copy and redraws the page when the live answer differs (swr.js). On a
    page with a form that would paint yesterday's garage first and then wipe
    what a person was typing, so every read here says no-store. */
-import { el, esc, note, countOf, dayStr } from './ui.js';
+import { el, esc, note, countOf, dayStr, dayField } from './ui.js';
 import { api } from './data.js';
 import { post, canDo, levelOf } from './access.js';
 import { withheldSentence } from './access_model.js';
@@ -49,7 +49,9 @@ export async function send(path, body) {
   try { return { ok: true, ...(await post(path, body)) }; } catch (e) {
     const b = e.body || {};
     const said = [].concat(b.refused || [], b.detail || b.why || []).filter(Boolean).join(' ');
-    return { error: said || e.message || 'It was not saved. Try again.' };
+    /* `lost`: no answer came, so nobody knows if it was written. The same change
+       may be sent again and is answered by the first (data.js sendOnce). */
+    return { error: said || e.message || 'It was not saved. Try again.', ...(e.lost ? { lost: true } : {}) };
   }
 }
 
@@ -80,7 +82,7 @@ export function field(form, label, { hint = null, wide = false, key = null } = {
   if (hint) w.append(el('div', 'depnote', esc(hint)));
   form.append(w);
   /* A label a finger can press, and a name a screen reader can say. */
-  w.bind = (input) => { seq += 1; input.id = `g-f${seq}`; l.htmlFor = input.id; w.append(input); return input; };
+  w.bind = (input) => { seq += 1; input.id = `g-f${seq}`; l.htmlFor = input.id; w.append(input.type === 'date' ? dayField(input) : input); return input; };
   return w;
 }
 export function input(form, label, { type = 'text', value = '', mode = null, placeholder = '', max = null, min = null, list = null, ...o } = {}) {

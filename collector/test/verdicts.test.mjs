@@ -8,7 +8,7 @@
    page failed to conclude anything and printed the fallback". So the decision
    is a pure function and the branch is asserted here — against the SHAPES the
    endpoints really return, which is the half the bug lived in. */
-import { fleetVerdict, driversVerdict, shareOf, revenueVerdict, platformMoney } from '../api/public/verdicts.js';
+import { fleetVerdict, shareOf, revenueVerdict, platformMoney } from '../api/public/verdicts.js';
 import { dubaiDay } from '../api/public/tz.js';
 
 let pass = 0, fail = 0;
@@ -99,34 +99,6 @@ check('the share reader accepts every spelling the endpoints use',
   check('an empty window concludes nothing rather than dividing by zero',
     v.perDay === 0 && v.leadPct === 0 && v.branch === 'plain', JSON.stringify(v));
 }
-
-/* ── drivers ─────────────────────────────────────────────────────────────── */
-const person = (o = {}) => ({ driver_ext_id: 'x', platform_state: '', ...o });
-{
-  const rows = Array.from({ length: 100 }, () => person());
-  const v = driversVerdict({ rows, expired: rows.slice(0, 3), idle: rows.slice(0, 10), never: [] });
-  check('an expired licence outranks an idle roster — one is illegal, one is slack',
-    v.branch === 'expired' && v.tone === 'bad', v.branch);
-}
-{
-  const rows = Array.from({ length: 100 }, (_, i) =>
-    person({ platform_state: i < 24 ? 'SUSPENDED' : 'ACTIVE' }));
-  const v = driversVerdict({ rows, expired: [], idle: rows.slice(0, 40), never: rows.slice(40, 60) });
-  check('a majority not earning is the headline',
-    v.branch === 'idle' && v.idlePct === 60, `${v.branch} ${v.idlePct}%`);
-  check('and the ones the platform has blocked are counted separately',
-    v.blocked === 24, String(v.blocked));
-  check('active is the total less those not earning, not a fourth count',
-    v.active === 40, String(v.active));
-}
-{
-  const rows = Array.from({ length: 10 }, () => person());
-  const v = driversVerdict({ rows, expired: [], idle: rows.slice(0, 2), never: [] });
-  check('a working roster gets no tone — nothing needs doing',
-    v.branch === 'working' && v.tone === null, v.branch);
-}
-check('an empty roster does not divide by zero',
-  driversVerdict({}).idlePct === 0 && driversVerdict({}).total === 0);
 
 /* ── revenue: the third field-name bug of this shape ─────────────────────
    There is no `accounted` field on a platform row. The first draft tested it,

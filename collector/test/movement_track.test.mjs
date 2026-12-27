@@ -169,7 +169,7 @@ check('the place he waited is a parking spot with its minutes split', dso && dso
 const nobody = await get(`/api/driver/movement/track?id=no-such-driver&from=2026-10-01&to=2026-10-31`);
 check('an unknown driver is a 404, not an empty map', nobody.status === 404, String(nobody.status));
 const empty = (await get(`/api/driver/movement/track?id=${K}&from=2026-07-01&to=2026-07-31`)).body;
-check('a window with nothing built says so, never an empty route as if he never moved', empty.days.length === 0 && /no day in this window/.test(empty.absent || ''),
+check('a window with nothing built says so, never an empty route as if he never moved', empty.days.length === 0 && /no day of these dates has a car of theirs/.test(empty.absent || ''),
   JSON.stringify(empty));
 
 /* A day the tracker never saw (review, 2026-11-24): a booking names the car,
@@ -191,7 +191,7 @@ await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id
 await buildDay(q, { day: D2, resolve: async () => ({ unresolvable: 'spine-unreadable' }) });
 const ft = (await get(`/api/driver/movement/track?id=${K}&from=${D2}&to=${D2}`)).body;
 check('a day that could not be built says so, with its reason — never an empty map as if he did not move',
-  ft.days[0]?.failed === true && /could not be built/.test(ft.absent || '') && /person register/.test(ft.absent || ''), JSON.stringify(ft).slice(0, 300));
+  ft.days[0]?.failed === true && /could not be worked out/.test(ft.absent || '') && /person register/.test(ft.absent || ''), JSON.stringify(ft).slice(0, 300));
 /* A day built before the granular view: positions, no log yet. */
 await q(`DELETE FROM driver_move_segment WHERE person_id = $1`, [PID]);
 const pre = (await get(`/api/driver/movement/track?id=${K}&from=2026-10-01&to=2026-10-31`)).body;

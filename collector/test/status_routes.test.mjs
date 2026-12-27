@@ -31,8 +31,8 @@ await q(`INSERT INTO fleet (id, name) VALUES ('ecosine','Ecosine') ON CONFLICT D
 /* The day under test is YESTERDAY, so every span is closed and the arithmetic
    is not a moving target — `now()` clamps an open span, and a test whose
    expected minutes depend on the clock is a test that fails at midnight. */
-const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-const prev = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+const day = new Date(Date.now() + 4 * 3600e3 - 864e5).toISOString().slice(0, 10);
+const prev = new Date(Date.now() + 4 * 3600e3 - 2 * 864e5).toISOString().slice(0, 10);
 /* DUBAI WALL-CLOCK IN, UTC OUT — and the helper takes the Dubai time because
    the first version of this fixture did the conversion by hand and got it
    backwards. Dubai is UTC+4 all year, so 03:00 Dubai is 23:00Z on the day
@@ -97,7 +97,7 @@ const q2 = await J(`/api/status/driver?id=dayshift&day=${day}`);
 check('no driver_status_now row means status null, not "offline"',
   q2.status === null, String(q2.status));
 check('…and the reason names the channel that publishes one',
-  /Only Uber publishes one/.test(q2.absent || ''), String(q2.absent).slice(0, 80));
+  /Only Uber sends one, so this does not mean the driver is offline/.test(q2.absent || ''), String(q2.absent).slice(0, 80));
 
 console.log('\nthe two clocks');
 await q(`INSERT INTO driver_status_now

@@ -1768,7 +1768,7 @@ a.kpi:hover .kpi-who,a.kpi:focus-visible .kpi-who{opacity:1;transform:translateX
    (FIX-STATUS CXA) a day reads "12 +3✕", and at 32px that wrapped onto a
    second line, so a day with a cancellation drew taller than a day without —
    seen on production on the operator's driver, 2026-11-16. */
-.shift{display:grid;grid-template-columns:62px 1fr 96px 48px 60px 80px 56px;align-items:center;gap:11px;font-size:var(--t5)}
+.shift{display:grid;grid-template-columns:62px 1fr 96px 62px 56px 56px 60px minmax(120px,190px);align-items:center;gap:11px;font-size:var(--t5)}
 .sh-d{color:var(--grey);font-family:"IBM Plex Mono",monospace;font-size:var(--t4);white-space:nowrap}
 .sh-track{position:relative;height:13px;background:var(--surface-2);border-radius:4px}
 /* THREE STATES, THREE COLOURS.
@@ -1911,6 +1911,10 @@ a.kpi:hover .kpi-who,a.kpi:focus-visible .kpi-who{opacity:1;transform:translateX
 /* A table inside a half-width panel: let it shrink rather than scroll. */
 table.compact{min-width:0}
 table.compact th,table.compact td{padding:8px 10px;font-size:var(--t5)}
+/* A heading that sorts is a button with its own padding: the same as the cell
+   under it, or the heading stands out of line with its figures. */
+table.compact thead th.sortable{padding:0}
+table.compact thead th.sortable button{padding:8px 10px}
 
 /* A licence plate is wider than it is tall, so it gets its own badge rather
    than being squeezed into the square avatar the driver pages use. */
@@ -2166,22 +2170,6 @@ a.card-link .cap{margin:8px 0 0;color:var(--accent-ink)}
   box-shadow:inset 0 0 0 1px var(--critical);opacity:1;
 }
 
-/* ── diverging wave bars ─────────────────────────────────────────────────
-   A share that sits between 35% and 53% everywhere is unreadable as a plain
-   bar, because the bar scales to the largest value and a five-point spread
-   fills the panel. Against a fixed centre line the same numbers read as what
-   they are. */
-.wave{display:flex;flex-direction:column;gap:6px}
-.wv{display:grid;grid-template-columns:minmax(90px,150px) 1fr 92px;align-items:center;gap:10px}
-.wv .k{font-size:var(--t5);color:var(--grey-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.wv-track{position:relative;height:14px;background:var(--surface-2);border-radius:3px;overflow:hidden}
-.wv-mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--rule-strong)}
-.wv i{position:absolute;top:2px;bottom:2px;border-radius:2px}
-.wv i.am{background:var(--s1)}
-.wv i.pm{background:var(--s2)}
-.wv .v{font-size:var(--t4);text-align:right;color:var(--grey-strong)}
-.wv .v .sep{color:var(--grey)}
-
 /* ── analyst findings ────────────────────────────────────────────────────
    A claim, then immediately the four numbers that decided it. The numbers are
    not a detail behind a disclosure — they are the reason the claim is on the
@@ -2269,6 +2257,15 @@ a.insight-row:hover{border-color:var(--accent)}
 /* A date picker that reads as a label with a control in it, so the two day
    choices on #compare look like one sentence rather than two form fields. */
 .pick{display:inline-flex;align-items:center;gap:6px;font-size:var(--t5);color:var(--grey-strong)}
+.datefield{position:relative;display:inline-flex;align-items:center}
+.datefield>input[type=date]{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
+.datefield:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.datefield-t{white-space:nowrap}
+.datefield:has(>input:disabled){opacity:.55}
+.datefield.depinput{display:flex}
+.rp-dates .datefield{flex:1;min-width:0;justify-content:center;padding:0 6px}
+.tbl .datefield.depinput{min-width:13em}
+.pick .datefield,label>.datefield,.rp-dates .datefield,.datefield.inp,.datefield.btn{min-height:36px;padding:0 12px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font-size:var(--t6)}
 .pick input[type=date]{
   font:inherit;font-size:var(--t6);color:var(--ink);background:var(--surface);
   border:1px solid var(--rule);border-radius:7px;padding:5px 8px}
@@ -2339,6 +2336,9 @@ a.insight-row:hover{border-color:var(--accent)}
    The sticky heading marks the top; this marks the other edge. */
 .panel .tscroll{border:none;border-radius:0;box-shadow:none}
 .panel .tscroll.tall{border-bottom:1px solid var(--rule)}
+/* The total of a search stays in sight while its hundred rows scroll (#trips). */
+[data-panel="trips-list"] .tscroll tfoot td{position:sticky;bottom:0;z-index:1;background:var(--surface);white-space:nowrap}
+[data-panel="trips-list"] .tscroll tfoot td:first-child{z-index:3}
 .tblock{min-width:0}
 .tblock > .tsbox{position:relative;min-width:0}
 .tblock > .tsbox > .tscroll{margin-bottom:0}
@@ -2643,12 +2643,15 @@ button.domb-key:focus-visible{outline:2px solid var(--accent);outline-offset:1px
 .whr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:var(--t2);color:var(--grey-strong)}
 
 /* Where each car spent the night (OVN, 2026-11-16; api/public/overnight.js).
-   The Activity row's overnight line spans the track and the figures, ONE
-   line in every row (ellipsis, the whole sentence in its title) — so a day
-   with a long reason is not drawn taller than a day without
+   A column of the Activity row on a desktop, a line under the track on a
+   phone. ONE line in every row (ellipsis, the whole sentence in its title),
+   so a day with a long reason is not drawn taller than a day without
    (test/activity_cancellations.test.mjs holds the rows uniform). */
-.sh-n{grid-column:2 / -1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  font-size:var(--t3);line-height:1.35;color:var(--grey-strong);margin-top:-6px}
+.sh-n{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:var(--t3);line-height:1.35;color:var(--grey-strong)}
+@media(max-width:1000px){.shift>.sh-n{grid-column:2 / -1;margin-top:-6px}.sh-head>.sh-n{display:none}
+  .shift{grid-template-columns:62px 1fr 96px 62px 56px 56px 60px}}
+@media(max-width:760px){.shift{grid-template-columns:54px 1fr 42px 56px 52px}}
 .sh-n.ent-off{color:var(--grey)}
 .ovn-nav{flex-wrap:wrap;gap:8px;align-items:center}
 .ovn-nav .ovn-when{flex:1 1 220px;min-width:0}
@@ -3081,11 +3084,24 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-range input{font:inherit;padding:2px 4px}
 .lp-acts{margin-left:auto}
 .lp-t td,.lp-t th{vertical-align:top}
-.lp-t .lp-meta{display:block;font-size:var(--t3);font-weight:400;color:var(--grey);white-space:nowrap}
+.lp-t .lp-meta,.lp-weeks .lp-meta,.csub{display:block;font-size:var(--t3);font-weight:400;color:var(--grey);white-space:nowrap}
 .lp-t .lp-read{white-space:normal;min-width:22ch;max-width:46ch;color:var(--grey-strong)}
 /* Narrow: the written line goes (its trend is in the cell beside it, its days
    off in the days column), or every row stands a phone-screen tall. */
-@media (max-width:760px){.lp-t .lp-read{display:none}}
+@media (max-width:760px){.lp-t .lp-read{display:none}
+/* At 390 px the line under a name held the name's column open, so the first
+   figure was off the screen and only the start of its bar showed: a red line
+   that looked full for a driver at 41% as for one at 90%. */
+.lp-t .lp-meta,.lp-weeks .lp-meta,.lp-t thead th{white-space:normal}
+.lp-t tbody th.l{max-width:19ch}
+.lp-t .lp-bar{min-width:52px}}
+/* Every car and Every driver: thirteen to sixteen columns. The headings took
+   one line each and the room came out of the driver's name, which stood on
+   three to five lines at 1500 px and made every row that tall. The headings
+   wrap, the name keeps the width of a name. */
+.wide-list thead th,.wide-list thead th.num{white-space:normal;vertical-align:bottom}
+.wide-list .wl-name{display:inline-block;min-width:17ch}
+@media (max-width:760px){.wide-list .wl-name{min-width:12ch}}
 .lp-t tr.lp-band th{padding-top:14px;border-top:1.5px solid var(--ink);color:var(--ink)}
 .lp-bar{display:block;height:3px;margin-top:3px;background:var(--rule)}
 .lp-bar i{display:block;height:3px;background:var(--critical)}
@@ -3108,12 +3124,14 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-grid .lp-nc{background-image:repeating-linear-gradient(135deg,transparent 0 4px,var(--rule) 4px 5px)}
 .lp-grid .lp-saved{border-left:2px solid var(--ink)}
 .lp-weeks td,.lp-weeks th{white-space:normal}
+.lp-page .lp-head .stmt{margin:0 0 18px}
+.lp-morebar{margin:0 0 8px}
 .lp-lists{margin:0 0 10px;padding-left:18px}
 .lp-lists li{margin:3px 0}
 .lp-save{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .lp-save input{font:inherit;padding:3px 6px;min-width:28ch}
 .lp-save .mt-xmsg{flex-basis:auto;text-align:left}
-[data-panel="lp-list"] .tablewrap,[data-panel="lp-members"] .tablewrap,[data-panel="lp-why"] .tablewrap,[data-panel="lp-when"] .tablewrap,.lp-detail .tablewrap{overflow-x:auto}
+[data-panel="lp-list"] .tablewrap,[data-panel="lp-members"] .tablewrap,[data-panel="lp-why"] .tablewrap,[data-panel="lp-when"] .tablewrap,[data-panel="lp-weeks"] .tablewrap,.lp-detail .tablewrap{overflow-x:auto}
 /* The grid's row ends, reference rows and cell switch; a figure in a cell
    is a link to that driver's day, so it keeps the cell's colour. */
 .lp-metric{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
@@ -3121,7 +3139,6 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .lp-grid td a:hover,.lp-grid td a:focus-visible{text-decoration:underline}
 .lp-grid .lp-avg{border-left:1px solid var(--rule);font-weight:600;color:var(--ink);min-width:7ch;white-space:normal}
 .lp-grid .lp-avg small{display:block;font-size:var(--t1);font-weight:400;color:var(--grey)}
-.lp-grid .lp-avg small.tg-under{color:var(--critical)}
 .lp-grid thead th.lp-avg{font-size:var(--t2);line-height:1.15;max-width:10ch}
 .lp-grid .lp-ref td,.lp-grid .lp-ref th{color:var(--grey);font-style:italic;text-align:center}
 .lp-grid .lp-ref th{text-align:left}
@@ -3129,7 +3146,7 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 @media (max-width:760px){.lp-grid .lp-who{max-width:14ch}}
 /* Causes: a chip per measured cause beside a name; the detail row under it. */
 .lp-chips{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
-.lp-chip{display:inline-block;padding:0 5px;font-size:var(--t2);font-weight:500;line-height:1.5;color:var(--critical);background:var(--critical-bg);white-space:nowrap}
+.lp-chip{display:inline-block;padding:0 5px;font-size:var(--t2);font-weight:500;line-height:1.5;color:var(--ink);background:var(--critical-bg);white-space:nowrap}
 .lp-chip-none{color:var(--grey);background:transparent;border:1px solid var(--rule)}
 .lp-open{display:block;margin-top:4px;padding:0 4px;font:inherit;font-size:var(--t2);color:var(--ink);background:transparent;border:1px solid var(--rule);cursor:pointer;white-space:nowrap}
 .lp-open:hover,.lp-open:focus-visible{border-color:var(--ink)}
@@ -3373,6 +3390,10 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
      so the border and shadow move to the cards and the box gets out of the
      way. visible, not auto — `auto` on one axis resolves the other to auto
      too, which would leave a stray vertical scrollport around the stack. */
+  /* As cards on a phone, a line that only says "not in a garage", "nobody yet" or
+     "not a Tesla" is a line about nothing, 48 times over. The wide table keeps it,
+     and the count of cars with nobody responsible stands at the foot of the page. */
+  .tcards.g-roadlist td:has(>.cardval>.g-none:only-child){display:none}
   .tcards .tsbox{overflow:visible}
   .tcards .tscroll{
     overflow:visible;border:0;background:none;box-shadow:none;max-height:none;
@@ -3388,6 +3409,11 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
     clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;
   }
   .tcards tbody{display:block}
+  /* A total row under cards is a card too: without this it shrank to its words
+     and stood at the left edge, half the width (2026-12-25, every page with a
+     total under cards; the garage and car pages had said it for themselves). */
+  .tcards tfoot,.tcards tfoot tr{display:block;width:100%}
+  .tcards .tsbox .tscroll table tfoot td:not(.cardlead){border-top:0}
   .tcards tbody tr{
     display:block;margin:0 0 10px;padding:11px 13px 9px;
     background:var(--surface);border:1px solid var(--rule);
@@ -3547,7 +3573,27 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
   background: var(--sunken, rgba(127,127,127,.06)); border-radius: 0 8px 8px 0;
   font-size: var(--t8); line-height: 1.5; }
 .depactions { display: flex; flex-wrap: wrap; gap: 10px; }
+/* The Record pages (2026-12-25): kinds in groups under a heading, a link line
+   to another form, the tick that says "a second, separate one", and the boxes
+   inside a list of drivers (Monthly payroll, Opening cash balances). */
+.depkinds { display: flex; flex-direction: column; gap: 10px; }
+/* Why a cash figure is "at most". Its own class and not .stack: a line folded
+   into the note count left the next one pulled up over the table above it. */
+.held-why > .cap { margin: 4px 0 0; }
+.depgrp { font-size: var(--t5); color: var(--muted); }
+.depcheck { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: var(--t6); cursor: pointer; }
+.depcheck input { width: 20px; height: 20px; }
+.depactions .btn:disabled { opacity: .42; cursor: not-allowed; }
+/* The floating chat button covers the right edge of a wide table: the hotel
+   accounts page keeps that strip free. */
+@media (min-width: 900px) { .chat-gutter { padding-right: 64px; } }
+.corp-leak .k { white-space: normal; overflow: visible; }
+.form-link { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.pay-filter, .pay-add { max-width: 340px; margin: 10px 0; }
+.tbl .depinput { min-width: 9em; }
+.tbl .opencell, .tbl .salcell { text-align: right; font-variant-numeric: tabular-nums; }
 .depactions .btn { min-height: 44px; padding: 0 18px; }
+.depactions a.btn { display: inline-flex; align-items: center; justify-content: center; }
 
 @media (max-width: 560px) {
   /* The form fills the column and the actions become full-width, because a
@@ -3585,11 +3631,24 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .terr-days{margin:0 0 6px}
 .terr-days button.chip{cursor:pointer}
 @media (max-width:720px){.terr-big .mapnode{height:min(62vh,520px);min-height:360px}}
+/* A date or a pair of times that must not break over two lines. */
+.nb{white-space:nowrap}
+/* A link that opens something in place, and the spots an area opens into. */
+button.lnk{background:none;border-width:0 0 1px;border-style:solid;padding:0;font:inherit;cursor:pointer}
+.spotlist{margin:2px 0 6px;padding-left:20px;color:var(--grey-strong);display:grid;gap:3px}
+.timebar{margin:2px 0 10px}
 /* Charging by car, day by day (api/public/charging.js drawCarDays, CCD):
    one narrow column a day, so the count and its low-battery mark sit tight. */
 .cd-n{white-space:nowrap}
-.cd-low{color:var(--bad, #b3261e);font-weight:700;margin-left:1px}
+.cd-low{color:var(--ink);font-weight:700;margin-left:1px}
 .cd-head{margin:18px 0 6px;font-size:var(--t6)}
+/* The grid fits the page: thirty days at the ordinary cell padding ran 200px
+   past a 1500px screen, and the last four days were off the edge (the UI
+   audit, 2026-12-24). The day stands over its letter, two lines a head. */
+.cd-grid table th,.cd-grid table td{padding-left:3px;padding-right:3px}
+.cd-grid table th{white-space:normal;vertical-align:bottom}
+.cd-grid table th:nth-child(2){min-width:74px}
+.cd-grid table td:first-child,.cd-grid table th:first-child{padding-left:0;padding-right:8px;white-space:nowrap}
 
 /* Driver category (drivercategory.js, FIX-STATUS DCT): the set form, the flag
    row. Both skins read these. */
@@ -3599,8 +3658,13 @@ a.chip:hover{border-color:var(--rule-strong);color:var(--ink)}
 .dcat-form .dcf-grid label.wide{flex:1 1 320px}
 .dcat-form .dcf-grid select,.dcat-form .dcf-grid input{min-height:30px}
 .dcat-form .dcf-act{display:flex;gap:8px;margin-top:6px}
-.dcat-flagrow{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
-.dcat-flagrow a.on{outline:2px solid currentColor;outline-offset:1px}
+/* The list's own choices, then its search, then the table. */
+[data-panel="dcat-people"]>.chips{margin:10px 0}
+[data-panel="dcat-people"]>.toolbar{margin:0 0 10px}
+/* Off the edge of a narrow screen this column was squeezed to one word a
+   line, and every row grew as tall as its reason. */
+.dcat-why{display:inline-block;min-width:24ch}
+.dcat-month{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 14px;font-size:var(--t5)}
 
 /* ── TESLA HEALTH ──────────────────────────────────────────────────────────
    Tesla health (carhealth.js), the car page's Garage tab (vehgarage.js) and
@@ -3662,8 +3726,7 @@ summary.th-group-h{cursor:pointer;padding:10px 0;margin:0}
   .gv-why{max-width:none}
   /* A total row under cards is a card too: without this it shrank to its words
      and stood at the left edge (measured at 390px, 162px of 354). */
-  [data-panel^="garage-"] .tcards tfoot,[data-panel^="garage-"] .tcards tfoot tr,
-  [data-panel^="car-"] .tcards tfoot,[data-panel^="car-"] .tcards tfoot tr{display:block;width:100%}
+  .tcards tfoot,.tcards tfoot tr{display:block;width:100%}
   .tcards td .btn{min-height:44px;padding:12px 16px}
 }
 a.btn{text-decoration:none;display:inline-block}
@@ -3731,6 +3794,9 @@ a.btn{text-decoration:none;display:inline-block}
 
 /* The row's own buttons, and the form that opens under the row. */
 .g-acts{display:flex;gap:6px;flex-wrap:wrap}
+.g-long>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.g-long>summary::before{content:'\25B8';margin-right:8px;text-decoration:none}
+.g-long[open]>summary::before{content:'\25BE'}
 .btn.g-act{display:inline-flex;align-items:center;min-height:32px;padding:0 10px;text-decoration:none;white-space:nowrap}
 .g-formrow>td{padding:14px 12px 18px;white-space:normal}
 
@@ -3780,4 +3846,124 @@ a.btn{text-decoration:none;display:inline-block}
   .g-grid,.g-acc{grid-template-columns:minmax(0,1fr)}
   .tcards tr.g-formrow>td{display:block;padding:0}
   .tcards .g-acts{justify-content:flex-end}
+}
+
+/* THE COST FORMS (cost_ui.js): what the check said, above the save button. */
+.c-check:empty{display:none}
+.c-check{display:flex;flex-direction:column;gap:8px;max-width:620px}
+.c-head{margin:10px 0 0;font-size:var(--t6);font-weight:600}
+.c-checks{margin:0;padding:0;list-style:none;font-size:var(--t5);line-height:1.5}
+.c-checks li{padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.c-checks li.ok{color:var(--grey-strong)}
+.c-wide{max-width:100%;overflow-x:auto}
+.g-grid>.c-check,.g-grid>.depactions,.g-grid>.g-acc,.g-grid>.c-head{grid-column:1/-1}
+/* Garage, Old records (garagehistory.js): the rows a person ticks, and the
+   long lists folded under one line. */
+.g-ticks{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:4px;font-size:var(--t6)}
+.g-ticks legend{padding:0 0 6px;max-width:620px;line-height:1.5}
+.g-ticks label{display:flex;gap:8px;align-items:center;min-height:32px}
+.c-fold>summary{cursor:pointer;padding:6px 0}
+.c-fold[open]>*+*{margin-top:12px}
+/* ── unauthorized trips as cases (unbooked.js, recovered.js) ─────────────
+   Built from the garage's form pieces; only what those do not have is here. */
+/* A button that cannot be pressed yet looks like it: "Save" was drawn exactly
+   as when it works, before "Preview" had been pressed. */
+.depactions .btn:disabled { opacity: .42; cursor: not-allowed; }
+.ub-fleets,.ub-months{margin:4px 0 0}
+a.depchip{text-decoration:none;display:inline-flex;align-items:center}
+.ub-say{margin:0}
+.ub-facts{margin:0;max-width:920px}
+.ub-facts>div{display:grid;grid-template-columns:230px minmax(0,1fr);gap:2px 20px;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--t6);line-height:1.5}
+.ub-facts>div:first-child{border-top:0}
+.ub-facts dt{color:var(--grey-strong)}
+.ub-facts dd{margin:0}
+.ub-facts dd .dim{display:block;font-size:var(--t5)}
+.ub-facts .ub-total{border-top-color:var(--ink)}
+.ub-facts .ub-total dt,.ub-facts .ub-total dd{font-weight:600;color:var(--ink)}
+.ub-facts .ub-total .dim{font-weight:400}
+@media (max-width:560px){.ub-facts>div{grid-template-columns:minmax(0,1fr)}}
+.mr-why{margin-top:14px}
+.mr-look{margin:0;padding-left:18px;line-height:1.7;font-size:var(--t6)}
+.mr-cars{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 16px;font-size:var(--t6)}
+/* The table of journeys (segments.js): the reason and the evidence under a
+   name keep a readable width instead of one word a line. */
+.seg-why{display:inline-block;min-width:16ch;max-width:26ch;white-space:normal}
+.seg-ev{display:block;min-width:24ch;white-space:normal;color:var(--grey-strong);font-size:var(--t5)}
+.seg-when{white-space:nowrap}
+/* The number is shown when it is asked for (feeds.js), so the control reads as a
+   link inside the table and not as a form button. */
+.fd-ph { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 24px; }
+.fd-at { font-variant-numeric: tabular-nums; }
+
+/* ── Fleet right now (rightnow.js, map.js): the map, its legend, one car's day ── */
+.lv-map{height:min(560px,68vh);width:100%}
+.panel.lv-wrap{padding:0;overflow:hidden}
+.lv-under{display:flex;flex-direction:column;gap:8px}
+.lv-under>.cap,.lv-under>.legend{margin:0}
+.lv-chips:empty{display:none}
+.legend.lg-map svg{flex:none}
+.lv-ctl{display:flex;flex-wrap:wrap;gap:12px 20px}
+.lv-f{display:flex;flex-direction:column;gap:4px;min-width:0;flex:0 1 240px}
+.lv-f[hidden]{display:none}
+.lv-f select{width:100%;min-height:40px;text-align:left}
+.lv-l{font-size:var(--t5);color:var(--grey-strong)}
+.stack .lv-strip svg,.panel .lv-strip svg{display:block;width:100%;height:32px}
+.lv-range{background:transparent;width:100%;height:32px;margin:0;accent-color:var(--ink)}
+.lv-say{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.lv-say .btn{min-height:40px;min-width:88px}
+.lv-now{margin:0;font-size:var(--t7);flex:1 1 220px;min-height:1.5em}
+.lv-st[data-s="silent"],.lv-st[data-s="none"],.lv-st[data-s="stale"]{color:var(--grey-strong)}
+.lv-st[data-s="trip"]{font-weight:600}
+/* A handover (handover.js): pictures side by side, a box to sign in, and one
+   framed group for each mark so its four questions read as one mark. */
+.ho-pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
+.ho-pics figure{margin:0}
+.ho-pics figcaption{margin-top:4px;font-size:var(--t5);color:var(--grey-strong)}
+/* The paper under a signature and behind a photo: white in both themes, because
+   the picture that is kept is dark ink on white whatever the reader chose. */
+.ho-pic,.ho-sign{--picture-paper:#ffffff}
+.ho-pic{display:block;width:100%;max-width:260px;height:130px;object-fit:cover;border:1px solid var(--rule);background:var(--picture-paper)}
+.ho-sign{display:block;width:100%;max-width:420px;height:126px;border:1px solid var(--grey-strong);background:var(--picture-paper);touch-action:none;cursor:crosshair}
+.ho-mark{border-left:2px solid var(--rule);padding:4px 0 10px 14px;margin-bottom:12px}
+/* ── pay by driver (pay_ui.js and the pages that use it) ─────────────────── */
+.pay-month{max-width:320px;margin:4px 0 0}
+/* What a driver wrote, and the words of his page in two languages (driverquestions.js). */
+.dq-note{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:46ch}
+.dq-word{text-align:start;font-size:var(--t8);line-height:1.7;overflow-wrap:anywhere}
+.dq-words summary{min-height:44px;display:flex;align-items:center;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+/* Where his base can end: a thin line for the month so far, a taller block for
+   where it is likely to end, a stroke where a higher share starts. Told apart
+   by height as well as by shade. */
+.pay-range{margin:0 0 14px;max-width:720px}
+.pay-range svg{display:block;width:100%;height:44px;overflow:visible}
+.pr-all{fill:var(--rule)}
+.pr-far{fill:var(--grey-strong)}
+.pr-may{fill:var(--accent)}
+.pr-mark{stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.pr-words{position:relative;height:38px;margin-top:4px;font-size:var(--t4);color:var(--grey-strong)}
+.pr-words span{position:absolute;top:2px;white-space:nowrap;padding-left:0;transform:translateX(-2px)}
+.pr-words span.end{transform:translateX(calc(-100% + 2px))}
+:root[data-skin="arkiv"] .pay-range .lg-s{border:0;height:6px}
+:root[data-skin="arkiv"] .pay-range .lg-s.pr-k-far{background:var(--grey-strong)}
+:root[data-skin="arkiv"] .pay-range .lg-s.pr-k-may{background:var(--accent);height:12px}
+:root[data-skin="arkiv"] .pay-range .lg-s.pr-k-mark{background:var(--ink);width:2px;height:14px}
+/* Words beside amounts that never wrap: at 820 px they were one word a line. */
+@media (min-width:761px){td .pay-why{min-width:190px;max-width:46ch}}
+.pay-tick{display:inline-flex;min-width:44px;min-height:32px;align-items:center;cursor:pointer}
+.pay-tick input{width:20px;height:20px;accent-color:var(--accent)}
+@media (max-width:760px){.pay-tick{min-height:44px;justify-content:flex-end}.pay-month{max-width:none}}
+/* ── hotel invoices (hotelinvoices.js, makeinvoice.js) ──────────────────────
+   On paper only the document is printed: the page's name, the steps and the
+   history are the app's, and the hotel has no use for them. */
+.hi-head{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:0 0 16px}
+.hi-head dl{margin:0;font-size:var(--t5);line-height:1.5}
+.hi-pair{padding:4px 0}
+.hi-pair dt{color:var(--grey-strong);font-size:var(--t4)}
+.hi-pair dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+.hi-tick{display:inline-flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}
+.hi-tick input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+@media (max-width:760px){.hi-head{grid-template-columns:minmax(0,1fr);gap:6px}.hi-tick{min-height:44px}}
+@media print{
+  .hi-noprint,body:has([data-panel="invoice-document"]) :is(.topbar,.pagefoot,.mast,.authbanner,.m-head,.m-tabs,#tt){display:none !important}
+  .hi-head{grid-template-columns:repeat(3,minmax(0,1fr))}
 }

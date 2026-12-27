@@ -29,7 +29,7 @@ import { seedFleet, DAY0, DAY1 } from './fixture.mjs';
 import { rebuildCustody } from '../src/custody.js';
 import { mountAll } from './mount.mjs';
 import { JOIN_TRIP } from '../api/custody_sql.js';
-import { drivingCount, deviceCount } from '../api/alert_coverage_sql.js';
+import { drivingCount, deviceCount, WATCHED_PLATES_SQL } from '../api/alert_coverage_sql.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -52,8 +52,8 @@ const lit = route.slice(route.indexOf('`'), route.lastIndexOf('`') + 1);
    the same two helpers the route imports have to be in scope here — passed in,
    not re-implemented, because a copy of the classifier in the test is exactly
    the drift the classifier exists to prevent. */
-const NEW = new Function('DAYWIN', 'JOIN_TRIP', 'drivingCount', 'deviceCount',
-  `return ${lit};`)(DAYWIN, JOIN_TRIP, drivingCount, deviceCount);
+const NEW = new Function('DAYWIN', 'JOIN_TRIP', 'drivingCount', 'deviceCount', 'WATCHED_PLATES_SQL',
+  `return ${lit};`)(DAYWIN, JOIN_TRIP, drivingCount, deviceCount, WATCHED_PLATES_SQL);
 
 /* What shipped before: the list, and the population underneath it, as two
    separate round trips to the database. */

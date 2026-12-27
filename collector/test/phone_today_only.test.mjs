@@ -36,19 +36,24 @@ const dubaiDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA',
 
 const browser = await launchChromium();
 const read = async (hash) => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  /* No service worker: on a first visit the new worker takes control and the
+     page reloads itself once (m/app.js), in the middle of the reading. That is
+     what crashed this file: "Execution context was destroyed". */
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  /* The window's own statement: the day's answer stands above it since
+     2026-12-25, in `.m-day`. */
   try {
     await page.goto(`${BASE}/?ui=phone#${hash}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForFunction(() => {
-      const d = document.querySelector('.m-lede b');
-      return d && d.textContent.trim().length > 0;
+      const d = document.querySelector('.m-then .m-lede b');
+      return d && d.textContent.trim().length > 0 && !document.querySelector('.m-then .m-skel');
     }, { timeout: 25000 }).catch(() => {});
     /* AWAITED before the finally closes the page. `return page.evaluate(...)`
        returns the promise, the finally runs immediately, and the evaluate then
        resolves against a closed target. */
     const got = await page.evaluate(() => {
       const t = (sel) => document.querySelector(sel)?.textContent?.trim() || '';
-      const all = [...document.querySelectorAll('.m-stat')].map((s) => ({
+      const all = [...document.querySelectorAll('.m-then .m-stat')].map((s) => ({
         label: s.querySelector('.l')?.textContent?.trim() || '',
         value: s.querySelector('.n')?.textContent?.trim() || '',
         sub: s.querySelector('.s')?.textContent?.trim() || '',
@@ -58,7 +63,7 @@ const read = async (hash) => {
         cap: c.querySelector('.m-cap')?.textContent?.trim() || '',
         hasChart: !!c.querySelector('svg, canvas'),
       }));
-      return { claim: t('.m-lede b'), sub: t('.m-lede p'), stats: all, cards,
+      return { claim: t('.m-then .m-lede b'), sub: t('.m-then .m-lede p'), stats: all, cards,
         body: document.body.innerText };
     });
     return got;
@@ -123,9 +128,14 @@ const bookings = todayOnly.stats.find((s) => /^Bookings$/i.test(s.label));
 check('the Bookings tile exists', !!bookings, JSON.stringify(todayOnly.stats.map((s) => s.label)));
 check('and its sub-line does not read "0 a day"',
   bookings && !/^0 a day/.test(bookings.sub), JSON.stringify(bookings));
+/* The tile is /api/kpis over the same window, so it is held to that answer: the
+   practice server's kpis are one fixed answer for every window, while its daily
+   series is built for today, and comparing the tile with the series compared
+   the two halves of the mock. */
+const kpiToday = await fetch(`${BASE}/api/kpis?from=${today}&to=${today}&_=${Math.random()}`).then((r) => r.json()).then((d) => Number(d.trips)).catch(() => null);
 check('the tile value is the real total, unchanged',
-  bookings && apiToday != null && digits(bookings.value) === apiToday,
-  `tile ${JSON.stringify(bookings?.value)} against /api/trips/daily = ${apiToday}`);
+  bookings && kpiToday != null && digits(bookings.value) === kpiToday,
+  `tile ${JSON.stringify(bookings?.value)} against /api/kpis = ${kpiToday}`);
 /* And the precondition, stated rather than assumed: with no bookings today the
    two checks above agree on zero and prove nothing about the defect this file
    exists for. Named loudly, because the answer is to point it at the right

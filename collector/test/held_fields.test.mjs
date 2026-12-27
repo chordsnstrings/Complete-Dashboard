@@ -46,7 +46,7 @@ await q(`INSERT INTO fleet (id,name) VALUES ('ecosine','Ecosine'),('egari','Egar
    proportion (6 of 8) is what the detector keys on — one date on at least half
    the dated rows, over at least five of them. One real date is in the future
    and one is genuinely in the past, so "expired" has something true to find. */
-const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+const day = (n) => new Date(Date.now() + 4 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
 for (let i = 0; i < 6; i++) {
   await q(`INSERT INTO driver_compliance (platform, fleet_id, driver_ext_id, full_name, licence_no,
              licence_expires, state) VALUES ('uber','ecosine',$1,$2,'123456','2026-01-01','working')`,

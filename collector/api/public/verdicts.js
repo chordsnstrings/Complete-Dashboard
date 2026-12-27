@@ -71,26 +71,6 @@ export function fleetVerdict({ kpis = {}, daily = [], byPlatform = [] } = {}) {
 }
 
 /**
- * The drivers directory. The question an operator opens it with is "who is on
- * the books and not earning", which was previously reachable only by scrolling
- * past everyone who is.
- */
-export function driversVerdict({ rows = [], expired = [], idle = [], never = [], notFilled = [] } = {}) {
-  const total = rows.length;
-  const notEarning = idle.length + never.length;
-  const idlePct = total ? Math.round((notEarning / total) * 100) : 0;
-  const blocked = rows.filter((r) => /suspend|deact|block|reject/i.test(r.platform_state || '')).length;
-  const branch = expired.length ? 'expired' : idlePct >= 50 ? 'idle' : 'working';
-  return {
-    branch,
-    tone: branch === 'expired' ? 'bad' : branch === 'idle' ? 'warn' : null,
-    total, notEarning, idlePct, blocked,
-    expired: expired.length, idle: idle.length, never: never.length, notFilled: notFilled.length,
-    active: total - notEarning,
-  };
-}
-
-/**
  * Revenue by channel. Two different silences, which the first draft conflated
  * and shipped: there is no `accounted` field on a platform row, so testing it
  * was true for every channel and the page announced "Uber and Hotel and Yango

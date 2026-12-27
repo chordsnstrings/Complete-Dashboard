@@ -130,17 +130,17 @@ for (let i = 0; i < 30; i++) {
 }
 const seen = await page.evaluate(() => {
   const th = [...document.querySelectorAll('th')];
-  const t = th.find((x) => /Request|Avg minutes/i.test(x.textContent))?.closest('table');
+  const t = th.find((x) => /Request|Average minutes/i.test(x.textContent))?.closest('table');
   return { cols: [...(t?.querySelectorAll('thead th') || [])].map((x) => x.innerText.trim()),
     body: document.body.innerText.replace(/\s+/g, ' ') };
 });
 check('the timing column is on the page at all',
-  (seen?.cols || []).some((c) => /Request|Avg minutes/i.test(c)), (seen?.cols || []).join(' | '));
-/* "Avg minutes" beside a figure that contains the approach and the rider's
+  (seen?.cols || []).some((c) => /Request|Average minutes/i.test(c)), (seen?.cols || []).join(' | '));
+/* "Average minutes" beside a figure that contains the approach and the rider's
    wait would be a different claim from the one the data supports. */
 check('…named as request-to-dropoff rather than as a drive time',
   (seen?.cols || []).some((c) => /Request/i.test(c))
-  && !(seen?.cols || []).some((c) => /^Avg minutes$/i.test(c)), (seen?.cols || []).join(' | '));
+  && !(seen?.cols || []).some((c) => /^Average minutes$/i.test(c)), (seen?.cols || []).join(' | '));
 check('…and the page says the figure is derived, not filed by a channel',
   /contains the approach/i.test(seen?.body || ''), (seen?.body || '').slice(0, 200));
 check('the old sentence claiming no timing exists at all is gone',

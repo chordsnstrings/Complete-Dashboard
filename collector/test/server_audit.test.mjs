@@ -540,7 +540,7 @@ const WIN = 'from=2026-08-01&to=2026-08-31';
 {
   await q(`DELETE FROM vehicle_document`);
   await q(`DELETE FROM driver_compliance`);
-  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const day = (n) => new Date(Date.now() + 4 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
   for (let i = 0; i < 6; i++) {
     await q(`INSERT INTO vehicle_document (platform,vehicle_ext_id,doc_type,plate,fleet_id,status,expires_at)
              VALUES ('uber',$1,'registration',$2,'ecosine','ACTIVE',$3::date)`,

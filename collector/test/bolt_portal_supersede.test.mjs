@@ -267,7 +267,7 @@ for (const [name, src] of [['src/sources/bolt.js', bolt], ['src/settings.js', se
     asserted.length === 0, asserted.join(' | ').slice(0, 200));
 }
 check('src/settings.js still warns that a token can die early, which is the part that bites',
-  /signing that owner in again kills whatever is pasted here/.test(settings));
+  /signing that owner in again ends the old one, so paste it, then leave the portal alone/i.test(settings));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

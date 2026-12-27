@@ -632,7 +632,7 @@ check('an idle-client failure is logged, not fatal',
    while it was being added (2026-12-25) — a full collection run, and no Tesla
    read. */
 {
-  const srvSrc = readFileSync('api/server.js', 'utf8'); const page = readFileSync('api/public/app.js', 'utf8');
+  const srvSrc = readFileSync('api/server.js', 'utf8'); const page = readFileSync('api/public/settings.js', 'utf8');
   const known = [...(srvSrc.match(/const JOB_MODES = \[([^\]]*)\]/)?.[1] || '').matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
   const run = page.slice(page.indexOf('const RUN = {'), page.indexOf('};', page.indexOf('const RUN = {')));
   const asked = [...run.matchAll(/^\s*run\w+: \['([\w-]+)'/gm)].map((m) => m[1]);

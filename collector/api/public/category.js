@@ -4,9 +4,9 @@
    the badge on the driver page (desktop, and read-only on the phone driver
    screen) and the Category column on the Drivers list all say a category the
    same way, from here: "Company · Commissioned", "Investor",
-   "Cancelled · 12 Dec · Resigned", "Not yet set".
+   "Cancelled · 12 Dec · Resigned", "Not yet categorized".
 
-   NOT YET SET IS A STATE, NOT A BLANK. A person with no row is shown as such,
+   NOT YET CATEGORIZED IS A STATE, NOT A BLANK. A person with no row is shown as such,
    in amber, never as an empty cell that reads like "nothing to say".
 
    WHERE A BADGE CANNOT BE READ. The badge and the column are decorations of
@@ -14,7 +14,7 @@
    a server that has no categories, which is what the frozen classic and phone
    harnesses serve — they draw nothing at all. Any OTHER failure is said in
    plain words where the badge would be (catFailure), because a missing badge
-   on a server that has categories reads as "not yet set", which is false. */
+   on a server that has categories reads as "not yet categorized", which is false. */
 import { esc, pill } from './ui.js';
 import { dayMonth } from './tz.js';
 
@@ -30,7 +30,20 @@ export const CAT_KEYS = Object.freeze(['company', 'company.new', 'company.commis
   'investor', 'cancelled', 'unset']);
 export const CAT_KEY_LABEL = Object.freeze({
   company: 'Company (all)', 'company.new': 'Company · New Driver', 'company.commissioned': 'Company · Commissioned',
-  'company.fixed_salary': 'Company · Fixed Salary', investor: 'Investor', cancelled: 'Cancelled', unset: 'Not yet set',
+  'company.fixed_salary': 'Company · Fixed Salary', investor: 'Investor', cancelled: 'Cancelled', unset: 'Not yet categorized',
+});
+/* What each one means, and how the driver is paid: the operator, 2026-12-25
+   (docs/COMPANY-SYSTEM-PLAN.md): "Hotel Drivers have basic salary, Investor
+   Drivers need to pay the company one fixed monthly money, and company
+   drivers are on commission." The badge says it on hover, and the Category
+   page prints the list. Keys are catKey()'s. */
+export const CAT_MEANS = Object.freeze({
+  'company.new': 'The first 90 days. Moves to Commissioned on day 91 by itself.',
+  'company.commissioned': 'Paid a commission on what they bring in.',
+  'company.fixed_salary': 'Hotel drivers, on a basic salary.',
+  investor: 'Keeps their own fares and pays the company a fixed amount a month.',
+  cancelled: 'The contract has ended, with its date and reason.',
+  unset: 'Nobody has set a category for this person yet.',
 });
 
 /** 'company.new' | 'investor' | 'cancelled' | 'unset' */
@@ -46,7 +59,7 @@ export const shortDay = (d) => (d
 
 /** The words: "Company · Commissioned", "Cancelled · 12 Dec · Resigned". */
 export function catText(r) {
-  if (!r?.category) return 'Not yet set';
+  if (!r?.category) return 'Not yet categorized';
   if (r.category === 'company') return `Company · ${SUB_LABEL[r.subcategory] || r.subcategory}`;
   if (r.category === 'cancelled') {
     return ['Cancelled', shortDay(r.cancelled_on), REASON_LABEL[r.cancel_reason] || ''].filter(Boolean).join(' · ');
@@ -63,6 +76,7 @@ export function catBadge(r, { next = null } = {}) {
     if (r.set_by) bits.push(`set by ${r.set_by}`);
     if (r.source === 'auto_90_day') bits.push('moved by the 90-day rule');
     if (r.category === 'cancelled' && r.last_working_day) bits.push(`last working day ${shortDay(r.last_working_day)}`);
+    if (CAT_MEANS[catKey(r)]) bits.unshift(CAT_MEANS[catKey(r)].replace(/\.$/, ''));
   } else bits.push('nobody has set this person\u2019s category yet');
   const n = next || r?.next;
   if (n?.category) bits.push(`from ${shortDay(n.effective_from)}: ${catText(n)}`);

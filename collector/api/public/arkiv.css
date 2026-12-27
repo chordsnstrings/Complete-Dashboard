@@ -1066,6 +1066,11 @@
 :root[data-skin="arkiv"] .pchip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink)}
 :root[data-skin="arkiv"] .pchip.dim{color:var(--grey)}
 :root[data-skin="arkiv"] .lic-d{display:block;margin-top:2px}
+/* A person's name in a wide table: on one line where there is room for it. With
+   every column on, the Drivers table squeezed names to one word a line, six
+   lines a row. Only above 820px: on a phone the name column is the frozen one
+   and must leave room for the figures beside it. */
+@media (min-width:821px){:root[data-skin="arkiv"] td .rkw{display:flex;align-items:baseline;min-width:25ch;max-width:36ch}}
 /* #roster's table (plan §4): driver names wrapped to four lines at 1440 in a
    column squeezed by seventeen others; a floor on its width keeps a name to
    one or two. The frame scrolls sideways inside itself at a phone width. */
@@ -1354,6 +1359,7 @@
   color:var(--ink-2);white-space:normal;letter-spacing:0}
 :root[data-skin="arkiv"] .kpi .t-d{margin-top:7px}
 :root[data-skin="arkiv"] .kpi .t-s{margin-top:8px;height:30px}
+:root[data-skin="arkiv"] .kpi .t-s-cap{margin-top:2px;font-size:var(--t4);line-height:1.45;color:var(--grey)}
 :root[data-skin="arkiv"] .kpi .t-s-na{height:auto;font-size:var(--t4);line-height:1.45;color:var(--grey)}
 :root[data-skin="arkiv"] .tspark path{stroke-width:2}
 @media(max-width:820px){
@@ -1510,28 +1516,17 @@
 :root[data-skin="arkiv"] .cmp-stale::before{content:"";content:"" / "warning: ";display:inline-block;box-sizing:border-box;
   width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:.05em;border:1.5px solid var(--sem-neg)}
 
-/* #analyst: a verdict is not better or worse, so its chip is ink with the
-   tab's glyph; each card names the window and pass that measured it; a
-   value the database could not measure says so in the value slot; a claim's
-   earlier judgements fold beneath it, each a full card. */
-:root[data-skin="arkiv"] .an-chip{background:var(--w-ink);color:var(--ink);gap:6px}
-:root[data-skin="arkiv"] .an-when{font-family:var(--mono);font-size:var(--t2);letter-spacing:.06em;
-  color:var(--grey);margin:4px 0 0}
-:root[data-skin="arkiv"] .an-na{font-family:var(--sans);font-size:var(--t5);font-weight:600;color:var(--ink-2)}
-:root[data-skin="arkiv"] .an-claim+.an-claim{margin-top:18px}
-:root[data-skin="arkiv"] .an-times{margin:6px 0 0}
-:root[data-skin="arkiv"] .an-older{margin-top:6px}
-:root[data-skin="arkiv"] .an-older>summary{cursor:pointer;font-family:var(--mono);font-size:var(--t2);
-  letter-spacing:.12em;text-transform:uppercase;color:var(--ink-2);padding:6px 0}
-:root[data-skin="arkiv"] .an-older .finding{margin-top:10px;padding-left:14px;border-left:1px solid var(--hair)}
-
-/* #revenue: Money by channel's Basis and Why as a full-width second line
-   under each channel's row. On a phone the table scrolls sideways and the
-   line would scroll off with it, so its text holds to the visible width. */
-:root[data-skin="arkiv"] tr.rev-why>td{white-space:normal;padding-top:2px}
-@media(max-width:820px){
-  :root[data-skin="arkiv"] tr.rev-why .rev-why-in{position:sticky;left:0;max-width:calc(100vw - 64px)}
-}
+/* #analyst: a finding's name in a table is a button that opens it in full
+   below, drawn as the link it reads as; the folded findings sit close, as the
+   list they are. */
+:root[data-skin="arkiv"] .an-open{appearance:none;background:none;border:0;border-radius:0;padding:0;font:inherit;color:inherit;text-align:left;
+  cursor:pointer;text-decoration:underline;text-decoration-color:var(--grey-2);text-decoration-thickness:1px;text-underline-offset:4px}
+:root[data-skin="arkiv"] .an-open:hover{text-decoration-color:var(--ink)}
+:root[data-skin="arkiv"] .fold.an-one{margin-top:0;padding:10px 0}
+:root[data-skin="arkiv"] .an-one>.acx-dl{margin:10px 0 0}
+/* Between a phone's cards and a wide table the name fell to a word a line. */
+@media (min-width:641px){:root[data-skin="arkiv"] .an-open{min-width:190px}}
+@media (max-width:640px){:root[data-skin="arkiv"] .an-open{min-height:44px}:root[data-skin="arkiv"] .an-one>summary{padding:10px 0}}
 
 /* #corporate/leakage: the counters as a ranked check list — count, then
    label, one to a line — each still the address of its bookings. A measured
@@ -1584,6 +1579,14 @@
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="absent"]:not(.fx-open *),
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="clamp"]:not(.fx-open *){
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;line-clamp:1;overflow:hidden}
+/* Two lines, not one, for what explains a figure (UI audit where 5,
+   settlement 6: "Uber's transfers AED 696,152.81 · …"). One line cut most
+   sentences of the rebuilt pages in the middle of a word; two hold nearly all
+   of them whole. A warning still folds to its one line with its dot. */
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="lead"]:not(.fx-open *),
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="absent"]:not(.fx-open *),
+:root[data-skin="arkiv"][data-focus="on"] [data-fx="clamp"]:not(.fx-open *){
+  -webkit-line-clamp:2;line-clamp:2}
 :root[data-skin="arkiv"][data-focus="on"] [data-fx="flag"]::before{content:"";content:"" / "warning: ";display:inline-block;width:7px;height:7px;
   border-radius:50%;background:var(--sem-neg);margin-right:8px;vertical-align:1px}
 :root[data-skin="arkiv"][data-focus="off"] .fx-more{display:none}
@@ -1654,6 +1657,7 @@
 
 /* ══ THE STATEMENT AND THE LEGEND (ui.js statement, legendHtml) ═══════════ */
 :root[data-skin="arkiv"] .stmt{width:100%;max-width:920px;border-collapse:collapse;font-size:var(--t6)}
+:root[data-skin="arkiv"] .stmt caption{text-align:left;color:var(--grey);font-size:var(--t5);padding:0 0 8px}
 :root[data-skin="arkiv"] .stmt th,:root[data-skin="arkiv"] .stmt td{padding:9px 0;border-bottom:1px solid var(--hair);
   text-align:left;font-weight:400;vertical-align:baseline;color:var(--ink)}
 :root[data-skin="arkiv"] .stmt td.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;
@@ -1682,6 +1686,7 @@
 :root[data-skin="arkiv"] .lg-s.lg-todo{background:var(--w-ink)}
 :root[data-skin="arkiv"] .lg-s.lg-ink{background:var(--ink)}
 :root[data-skin="arkiv"] .lg-s.lg-grey{background:var(--grey)}
+:root[data-skin="arkiv"] .lg-s.lg-hatch{border-color:var(--ink);background:repeating-linear-gradient(45deg,var(--ink) 0 1px,transparent 1px 4px)}
 :root[data-skin="arkiv"] .lg-s.lg-line{height:2px;background:var(--c-fms)}
 :root[data-skin="arkiv"] .fold{border-top:1px solid var(--hair);margin-top:18px;padding-top:10px}
 :root[data-skin="arkiv"] .fold>summary{cursor:pointer;font-size:var(--t6);color:var(--ink-2);width:max-content;max-width:100%}
@@ -1723,6 +1728,7 @@
 :root[data-skin="arkiv"] .tscroll .tg-over{color:var(--sem-pos)}
 :root[data-skin="arkiv"] .tscroll .tg-under{color:var(--sem-neg)}
 @media(max-width:700px){:root[data-skin="arkiv"] .tcards td.foot-none{display:none}}
+:root[data-skin="arkiv"] .lg-s.lg-gap{border-color:var(--abs-outline)}
 :root[data-skin="arkiv"] .lg-s.lg-hatch{border-color:var(--ink);background:repeating-linear-gradient(45deg,var(--ink) 0 1px,transparent 1px 4px)}
 :root[data-skin="arkiv"] .cmp-step{white-space:nowrap;font-family:var(--mono)}
 :root[data-skin="arkiv"] .authbanner .ab-why{margin:9px 0 0;color:var(--ink-2)}
@@ -1775,3 +1781,35 @@
 }
 /* A link to a panel lands with its title below the sticky bar, not under it. */
 :root[data-skin="arkiv"] #view [data-panel]{scroll-margin-top:76px}
+/* Records and set-up (sources.js, settings.js), 2026-12-25. A source's name
+   opens its runs: a link's look on a real button. On a phone the settings form
+   stacks: three columns left the box 20px wide between its name and its chip. */
+:root[data-skin="arkiv"] .src-open{background:none;border:0;border-bottom:1px solid var(--rule-strong);padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+:root[data-skin="arkiv"] .src-under>td{padding:0 0 12px 18px}
+:root[data-skin="arkiv"] .set-takes,:root[data-skin="arkiv"] .set-admin{margin:10px 0}
+:root[data-skin="arkiv"] .set-takes>summary,:root[data-skin="arkiv"] .set-admin>summary{cursor:pointer;font-size:var(--t5)}
+@media (max-width:700px){
+:root[data-skin="arkiv"] .setrow{grid-template-columns:minmax(0,1fr);gap:6px}
+:root[data-skin="arkiv"] [data-panel^="src-"] .hb .k,
+:root[data-skin="arkiv"] [data-panel="set-left"] .hb .k{white-space:normal}
+}
+/* Provider fields: one closed line per endpoint, its field table inside. */
+:root[data-skin="arkiv"] .pv-ep{border-top:1px solid var(--hair);padding:8px 0}
+:root[data-skin="arkiv"] .pv-ep>summary{cursor:pointer}
+/* Possible duplicates and Driver records (2026-12-25). What an answer did is
+   printed above the pairs; the card a row opens sits in the table, without a
+   second frame; the evidence of a merge opens inside its own cell. */
+:root[data-skin="arkiv"] .sp-said:not(:empty){margin:14px 0 0;padding:10px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:var(--t3);color:var(--ink)}
+:root[data-skin="arkiv"] .sp-against{margin:10px 0 0;padding-left:10px;border-left:2px solid var(--ink);font-size:var(--t3);line-height:1.55;color:var(--ink)}
+:root[data-skin="arkiv"] tr.sp-open>td{white-space:normal;padding:0 0 14px}
+:root[data-skin="arkiv"] tr.sp-open .sp-pair{border-left:0;border-right:0;margin:0}
+:root[data-skin="arkiv"] .sp-why{margin-top:10px}
+:root[data-skin="arkiv"] .id-ev summary{cursor:pointer}
+:root[data-skin="arkiv"] .id-ev p{margin:6px 0 0;text-align:left;max-width:46ch;white-space:normal;color:var(--grey-strong)}
+:root[data-skin="arkiv"] .sp-flow{display:contents}
+
+/* The driver page beside the fleet (driver.js compareTable, Stage 5): the bar
+   and its words in one cell, so a row reads left to right. */
+:root[data-skin="arkiv"] .cmp-c{display:inline-flex;align-items:center;gap:10px;justify-content:flex-end;white-space:nowrap}
+:root[data-skin="arkiv"] .cmp-t{display:inline-block;width:72px;height:6px;background:var(--w-ink)}
+:root[data-skin="arkiv"] .cmp-t i{display:block;height:6px}

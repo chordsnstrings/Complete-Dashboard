@@ -7,6 +7,11 @@
    looking at a 2 September ride can be told the driver earned AED 73.78
    across four Uber trips that day.
 
+   Stage 5 (2026-12-25) renamed the column Gross Revenue and the dash of a
+   completed Uber trip "awaiting Uber", the words the fleet's own list uses; a
+   cancelled booking says "no charge" and is no longer called a part of a day's
+   money. What is asserted did not change.
+
    Three things are asserted, and the second is the one that matters most.
 
      1. the day IS shown where it is known
@@ -147,11 +152,11 @@ await page.waitForTimeout(7000);
    should not silently move this test onto Status. */
 const cells = await page.evaluate(() => {
   const tbl = [...document.querySelectorAll('table')]
-    .find((t) => [...t.querySelectorAll('th')].some((h) => /^Fare$/i.test(h.textContent.trim())));
-  if (!tbl) return { error: 'no table with a Fare column' };
+    .find((t) => [...t.querySelectorAll('th')].some((h) => /^Gross Revenue$/i.test(h.textContent.trim())) && t.querySelector('tbody'));
+  if (!tbl) return { error: 'no table with a Gross Revenue column' };
   const heads = [...tbl.querySelectorAll('th')].map((h) => h.textContent.trim());
-  const fi = heads.findIndex((h) => /^Fare$/i.test(h));
-  const ri = heads.findIndex((h) => /^Requested$/i.test(h));
+  const fi = heads.findIndex((h) => /^Gross Revenue$/i.test(h));
+  const ri = heads.findIndex((h) => /^Requested/i.test(h));
   return {
     rows: [...tbl.querySelectorAll('tbody tr')].map((tr) => {
       const td = tr.querySelectorAll('td');
@@ -168,7 +173,7 @@ check('the Fare column is on the page', !cells.error, String(cells.error));
 const all = cells.rows || [];
 check('every trip drew a row', all.length === 11, String(all.length));
 
-const part = all.filter((c) => /part of/.test(c.text));
+const part = all.filter((c) => /^part of/.test(c.text));
 check('the four trips of the day Uber priced by day say what they are part of',
   part.length === 4, `${part.length} cells: ${JSON.stringify(all.map((c) => c.text))}`);
 check('…and they say it to the cent',
@@ -177,10 +182,10 @@ check('…and they say it to the cent',
    commission, which on Uber is a quarter. A cell that prints one under a
    heading meaning the other invites exactly the misreading this product spends
    its captions preventing, so the cell names it and the tooltip says why. */
-check('…and name it as earnings rather than letting it read as a fare',
-  part.every((c) => /earned that day/.test(c.text)), JSON.stringify(part.map((c) => c.text)));
+check('…and name it as what the day paid rather than letting it read as a fare',
+  part.every((c) => /paid that day/.test(c.text)), JSON.stringify(part.map((c) => c.text)));
 check('…and the tooltip says it is after the commission',
-  part.every((c) => /AFTER the platform.s commission/.test(c.title)),
+  part.every((c) => /after its commission/.test(c.title)),
   JSON.stringify(part[0]?.title || '').slice(0, 160));
 
 /* THE ONE THAT MATTERS. 73.78 / 4 = 18.445. Any appearance of it — 18.45,
@@ -191,11 +196,11 @@ check('the day is NEVER divided into a per-trip fare',
   JSON.stringify(all.filter((c) => quotient.test(c.text) || quotient.test(c.title))));
 
 check('the tooltip says why it cannot be divided',
-  part.every((c) => /not a share of one/.test(c.title) && /never stated a per-trip figure/.test(c.title)),
+  part.every((c) => /not split between the trips/.test(c.title) && /states no figure per trip/.test(c.title)),
   JSON.stringify(part[0]?.title || '').slice(0, 160));
 
-const dash = all.filter((c) => c.text === '—');
-check('the superseded day and the unreported day still show a dash',
+const dash = all.filter((c) => c.text === 'awaiting Uber');
+check('the superseded day and the unreported day show no money, and say what they wait for',
   dash.length === 5, `${dash.length}: ${JSON.stringify(all.map((c) => c.text))}`);
 check('…and the superseded one explains itself rather than blaming the export',
   dash.some((c) => /would state the same money twice/.test(c.title)),
@@ -229,9 +234,9 @@ const fareCells = async (who) => {
   await page.waitForTimeout(6000);
   return page.evaluate(() => {
     const tbl = [...document.querySelectorAll('table')]
-      .find((t) => [...t.querySelectorAll('th')].some((h) => /^(Fare|Requested)$/i.test(h.textContent.trim())));
+      .find((t) => [...t.querySelectorAll('th')].some((h) => /^(Gross Revenue|Requested)\b/i.test(h.textContent.trim())));
     const heads = tbl ? [...tbl.querySelectorAll('th')].map((h) => h.textContent.trim()) : [];
-    const fi = heads.findIndex((h) => /^Fare$/i.test(h));
+    const fi = heads.findIndex((h) => /^Gross Revenue$/i.test(h));
     return {
       hasFare: fi >= 0,
       cells: fi < 0 ? [] : [...tbl.querySelectorAll('tbody tr')]
@@ -245,7 +250,7 @@ const u = await fareCells(UNPRICED);
 check('a driver with no priced trip at all keeps the Fare column',
   u.hasFare, 'the column was pruned before its renderer could run');
 check('…and every cell says what the trip is part of',
-  u.cells.length === 3 && u.cells.every((c) => /part of AED 210\.50 earned that day/.test(c)),
+  u.cells.length === 3 && u.cells.every((c) => /part of AED 210\.50 paid that day/.test(c)),
   JSON.stringify(u.cells));
 
 const none = await fareCells(NOTHING);

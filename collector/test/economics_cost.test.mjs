@@ -132,7 +132,7 @@ for (const ep of ['assets', 'drivers']) {
 console.log('\nno scan of trip escapes the window');
 
 {
-  const c = await costOf(`/api/economics/drivers?${NARROW}`);
+  const c = await costOf(`/api/economics/drivers?${NARROW}&basis=mixed`);
   /* Sum the actual rows of every node that touches `trip` by any name. Under
      JOIN_TRIP one of them reported the whole table at every window; that is
      the number this pins, and it is a count, not a clock. */
@@ -155,7 +155,7 @@ console.log('\nno scan of trip escapes the window');
       : 'could not find the work query among the statements issued');
 }
 {
-  const c = await costOf(`/api/economics/drivers?${NARROW}`);
+  const c = await costOf(`/api/economics/drivers?${NARROW}&basis=mixed`);
   const alertRows = c.plans.flatMap((p) => p.nodes)
     .filter((n) => n['Relation Name'] === 'alert')
     .reduce((a, n) => a + (n['Actual Rows'] || 0) * (n['Actual Loops'] || 1), 0);

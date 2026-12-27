@@ -1,473 +1,403 @@
-/* The analyst's findings — and, just as importantly, what it got wrong.
+/* #analyst, Automated findings: what the nightly check found in the bookings,
+   and which of it is worth acting on.
    ──────────────────────────────────────────────────────────────────────────
-   A model proposed each claim on this page. The database then measured it
-   against the rest of the fleet in the same window and decided whether it
-   survived. Four verdicts are possible and all four are shown, because a page
-   that only ever displays what the model got right teaches nobody how much to
-   trust it:
+   Each night a model proposes patterns. The database measures each one against
+   the rest of the fleet and decides: confirmed, rejected, true but too small,
+   or not measurable. All four are here, because a page that only shows what
+   the model got right teaches nobody how much to trust it.
 
-     confirmed    true, large enough to act on, and larger than the sample size
-                  would produce by chance
-     refuted      the measurement points the other way
-     immaterial   true, but about too few records or too small a difference
-     unsupported  the measurement could not be made at all
+   Rebuilt 2026-12-25 to the approved mockup (the audit, Analyst 0 to 9). What
+   was measured on production that day:
 
-   Every row carries the two numbers that decided it, the row counts on both
-   sides, and the p-value where a test applied. Nothing here has to be taken on
-   the model's word. */
+   1. 336 CHECKS ARE 28 FINDINGS. "228 judgements survived the check" was the
+      same claims made again every night. A finding is counted once, under its
+      latest check, in every tile; how many nights confirmed it is a column.
+   2. FOUR OF THE CONFIRMED ONES COMPARED TRIPS WITH TRACKER JOURNEYS. Half of
+      "the rest of the fleet" behind every distance was GPS tracker journeys
+      of 11 km, so "Uber trips are longer than the rest" was confirmed eleven
+      times and is not so among bookings. Those stand apart, with the reason,
+      until a new check measures them on bookings (sql/schema_v153.sql).
+   3. GOOD AND BAD IN ONE LIST. Bolt's cancellations "+452.9%" stood beside
+      Uber's completions "+23.1%". Problems and strengths are two tables, with
+      both rates and the difference in points or AED. A longer trip is
+      neither, and has its own.
+   4. THE MODEL'S ADVICE READ AS OURS. Only the number is checked. Advice is
+      under "Suggested by the model, not checked", and who took it up is
+      recorded for signed-in people, by the same means as #insights
+      (findingowner.js, api/access/findings.js).
 
+   No filter applies: every check covers the whole fleet (data.js NO_FILTER). */
 import { empty, fmt, hbars, barChart } from './charts.js';
-import { el, esc, panel, loading, tableFrom, tabBar, note, pill, pct, dtStr, dayStr, countOf,
-  sentence, sourceLabel, sourceToken, swatch, glance, secHead, absenceBand, pageFoot, money } from './ui.js';
-import { q, api, href, state, currentGen, alive, windowLabel } from './data.js';
-/* ANS: the page's answer line and Act-on strip (answers.js). */
+import { el, esc, panel, loading, tableFrom, tabBar, note, dtStr, dayStr, countOf, plural, sentence, sourceLabel, swatch, pct, money,
+  glance, glanceBand, verdict, bandTiles, absenceBand, pageFoot } from './ui.js';
+import { api, href, state, currentGen, alive } from './data.js';
+import { dayMonth, dubaiDay } from './tz.js';
 import { answer } from './answers.js';
+import { who, getJson } from './access.js';
+import { MEASURE, NOT_COMPARABLE, bookingsLost, chanceOf, countsOf, findingSentence, findingsWindow, foundLine, gapOf, groupOf, inUnit, sideOf } from './findingwords.js';
 
 export const ANALYST_TABS = [
-  { id: 'confirmed', label: 'Survived the check', ic: '✓' },
-  { id: 'refuted', label: 'Contradicted', ic: '✗' },
+  { id: 'confirmed', label: 'Confirmed', ic: '✓' },
+  { id: 'refuted', label: 'Rejected', ic: '✗' },
   { id: 'immaterial', label: 'True but too small', ic: '·' },
-  { id: 'unsupported', label: 'Not measurable', ic: '?' },
-  { id: 'rules', label: 'How this is judged', ic: '❑' },
+  { id: 'unsupported', label: 'Could not be checked', ic: '?' },
+  { id: 'rules', label: 'How this is checked', ic: '❑' },
 ];
+const DASH = '\u2014';
+const keep = (n) => { n.dataset.fx = 'keep'; return n; };
+const cap = (words) => keep(el('p', 'cap', esc(words)));
+const off = (why, words = DASH) => `<span class="ent-off" title="${esc(why)}">${esc(words)}</span>`;
+const D = (v) => dayMonth(v);
 
-const TONE = { confirmed: 'ok', refuted: 'err', immaterial: 'warn', unsupported: '' };
-/* The tab bar's own glyphs, on the contract's neutral verdict chips. */
-const VERDICT_GLYPH = { confirmed: '✓', refuted: '✗', immaterial: '·', unsupported: '?' };
-
-/* Ask for a pass now.
+/* Ask for a check now.
    ─────────────────────────────────────────────────────────────────────────
-   The analyst runs on the collector's nightly schedule, which is the right
-   default and the wrong loop to debug in: a fix to the prompt could only be
-   checked the next morning, and on this fleet every pass for weeks had failed
-   without anybody being able to try again. The endpoint queues one job and
+   The check runs on the collector's nightly schedule, which is the right
+   default and the wrong loop to debug in. The endpoint queues one job and
    refuses a second while one is in flight, so the button cannot be leaned on.
    No credential: see the note on POST /api/analyst/run. */
 function runButton() {
   const wrap = el('div', 'toolbar');
-  const b = el('button', 'btn', 'Run a pass now');
+  const b = el('button', 'btn', 'Run a check now');
   const said = el('span', 'cap');
   b.onclick = async () => {
-    b.disabled = true; said.textContent = 'queueing…';
+    b.disabled = true; said.textContent = 'Asking…';
     try {
       const j = await api('/api/analyst/run', { method: 'POST', body: '{}' });
-      said.textContent = j?.ok
-        ? `queued as job ${j.job_id} — a pass takes about a minute; reload to see it`
-        : (j?.detail || 'could not queue a pass');
-      /* Left disabled where a retry is the wrong move: a 409 means a pass is
+      said.textContent = j?.ok ? 'Queued. A check takes about a minute; reload the page to see it.' : (j?.detail || 'The check could not be queued.');
+      /* Left disabled where a retry is the wrong move: a 409 means a check is
          already in flight, and pressing again queues nothing twice. */
       if (!j?.ok && !j?.already) b.disabled = false;
-    } catch (e) { said.textContent = 'could not reach the API'; b.disabled = false; }
+    } catch (e) { said.textContent = 'The server could not be reached.'; b.disabled = false; }
   };
   wrap.append(b, said);
   return wrap;
 }
 
-/* ── shared by both orders of the page ─────────────────────────────────────
-   The verdict counts, the three empty states and the card: the old skin and
-   the contract read one /api/analyst/findings answer through these, so they
-   cannot disagree about a figure. */
-function analystTiles(d) {
-  return [
-    { label: 'Survived the check', value: fmt(d.confirmed), tone: 'good' },
-    { label: 'Contradicted by the data', value: fmt(d.refuted), tone: d.refuted ? 'critical' : null },
-    { label: 'True but too small to act on', value: fmt(d.immaterial), tone: d.immaterial ? 'warn' : null },
-    { label: 'Not measurable', value: fmt(d.unsupported) },
-    { label: 'Passes', value: fmt(d.runs), sub: d.model ? `judged against ${d.model}` : null },
-  ];
-}
-
-/* Three different nothings, and the page told one story for all of them —
-   see the notes inside. Renders the right one into `host`. */
-function emptyStates(host, d) {
-  /* Three different nothings, and the page told one story for all of them.
-     "Has not run yet" is a scheduling delay somebody waits out; a model
-     credential that is not set is a configuration nobody is going to wait
-     into existence, and this fleet has the second — every pass count is
-     zero because ARK_API_KEY is unset on the API. Read from a `configured`
-     flag where the endpoint supplies one, and inferred from "no pass has
-     ever run" where it does not. */
-  /* The endpoint records what the last pass actually did now, so the page
-     no longer has to infer three states from two counts. A pass that
-     reached the model and failed is the case this never had a word for —
-     production ran nightly into a 429 and a timeout while this page said
-     "the analyst has not run yet", which reads as something you wait out. */
+/* Three different nothings, each said: the last check could not reach the
+   model; no model is set up, so none can run; a check ran and nothing of this
+   kind came out of it. "Has not run yet" is a delay somebody waits out, and
+   production once sat in the first while the page said the third. */
+function emptyStates(host, d, tab) {
+  const links = (words) => { const p = el('p', 'cap'); p.innerHTML = words; host.append(keep(p)); };
   if (d.last_pass && d.last_pass.outcome === 'failed') {
-    host.append(note(`The analyst ran and could not reach the model. It last tried ${
-      dtStr(d.last_pass.finished_at)} and the call failed: ${d.last_pass.error
-      || 'no reason was recorded'}. This page stays empty until that is fixed — `
-      + 'it is not a scheduling delay.', 'warn'));
-    const link = el('p', 'cap');
-    link.innerHTML = `The model is called from the COLLECTOR, not from this page. `
-      + `<a class="lnk" href="${href('sources')}">Collection health</a> shows what that process `
-      + `can reach, and <a class="lnk" href="${href('insights')}">the action list</a> is the `
-      + 'rule-based findings, which need no model at all and are running.';
-    host.append(link);
+    host.append(note(`The last check, ${dtStr(d.last_pass.finished_at)}, could not reach the model: ${d.last_pass.error || 'no reason was recorded'}. `
+      + 'Nothing new appears until that is fixed.', 'warn'));
+    links(`<a class="lnk" href="${href('sources')}">Collection health</a> shows what the collector can reach. `
+      + `<a class="lnk" href="${href('insights')}">Needs action</a> holds the findings of fixed rules, which need no model.`);
     return;
   }
-  const unconfigured = d.configured === false
-    || d.last_pass?.outcome === 'no_model'
-    || (!d.runs && !d.last_pass && !d.model
-      && !(d.confirmed || d.refuted || d.immaterial || d.unsupported));
-  if (unconfigured) {
-    host.append(note('The analyst is not configured on this deployment. It needs a model credential — '
-      + 'the pass is a model call, so with no key nothing can run, and this page will stay empty '
-      + 'however long you wait. It is not a scheduling delay.', 'warn'));
-    const link = el('p', 'cap');
-    link.innerHTML = `The key is set in the API environment, not in the database — `
-      + `<a class="lnk" href="${href('settings')}">Settings</a> lists what the collector holds, and `
-      + `<a class="lnk" href="${href('insights')}">the action list</a> is the rule-based findings, `
-      + 'which need no model at all and are running.';
-    host.append(link);
+  const n = countsOf(d) || {};
+  if (d.configured === false || d.last_pass?.outcome === 'no_model'
+    || (!d.runs && !d.last_pass && !d.model && !(n.confirmed || n.refuted || n.immaterial || n.unsupported))) {
+    host.append(note('No model is set up for these checks, so none can run. This page stays empty until one is.', 'warn'));
+    links(`The key is set on the server. <a class="lnk" href="${href('settings')}">Settings</a> lists what the collector holds. `
+      + `<a class="lnk" href="${href('insights')}">Needs action</a> holds the findings of fixed rules, which need no model.`);
     return;
   }
-  /* The endpoint composes this sentence, so every surface that shows it
-     says the same thing rather than each inferring its own. */
-  host.append(note(d.empty_reason
-    || (d.runs
-      ? 'No finding in this category for this window. Widen the range above, or look at the other '
-        + 'tabs — a pass that produced nothing here still produced something.'
-      : 'The analyst has not run over this window yet. It runs from the collector schedule rather '
-        + 'than from a page load, because each pass costs a model call.')));
+  const NONE = { confirmed: 'No finding is confirmed at its latest check.', refuted: 'The data rejected none of the model\u2019s claims in the last 30 nights.',
+    immaterial: 'No finding was true but too small in the last 30 nights.', unsupported: 'Every claim the model made in the last 30 nights could be checked.' };
+  /* Kept open: a plain note is folded behind "1 note", and this one IS the tab. */
+  host.append(keep(note(d.runs ? NONE[tab] : 'No check has run in the last 30 nights.')));
   if (d.last_pass) {
-    host.append(el('p', 'cap', `Last pass ${dtStr(d.last_pass.finished_at)}`
-      + `${d.last_pass.model ? ` · ${d.last_pass.model}` : ''}`
-      + ` · ${d.last_pass.proposed} proposed, ${d.last_pass.confirmed} confirmed`
-      + `${d.last_pass.dropped ? `, ${d.last_pass.dropped} dropped` : ''}`));
+    host.append(cap(`Last check ${dtStr(d.last_pass.finished_at)}: ${countOf(d.last_pass.proposed, 'claim')} made, ${fmt(d.last_pass.confirmed)} confirmed`
+      + `${d.last_pass.dropped ? `, ${fmt(d.last_pass.dropped)} not usable` : ''}.`));
   }
-  host.append(runButton());
-  return;
-}
-/* One judgement. `neutral` is the contract's: a verdict is not a better or
-   worse delta under the colour law, so its chip is ink with the verdict's
-   glyph (✓ ✗ · ?) and the card wears no tone; the card also says which
-   window and which pass measured it, because each pass measures its own
-   trailing span. A value the database could not measure prints "not
-   measured" with the verdict's reason beside it, never a bare dash. */
-function findingCard(f, { neutral = false } = {}) {
-  const card = el('div', neutral ? 'finding' : `finding t-${TONE[f.verdict] || 'flat'}`);
-  // The unit comes from the metric definition on the server. Deriving it
-  // from the column name here printed a distance difference as a bare number.
-  const u = f.unit || '';
-  const unit = u === '%' ? '%' : u ? ` ${u}` : '';
-  /* Under the contract a value the database could not measure says so in
-     the value slot, and its reason is the verdict's, printed above it. */
-  /* Ruling 2, money to the fils: an AED metric printed fmt(v, 1) + " AED" —
-     "116 AED" beside "59.8 AED", neither a money figure (found by scanning
-     the rendered text for AED amounts with no fils, 2026-09-24). Under the
-     contract it is money(), as every other amount on the dashboard is; the
-     old skin keeps its own rendering. */
-  const isAed = neutral && u === 'AED';
-  const val = (v) => (neutral && (v == null || v === '')
-    ? '<span class="an-na">not measured</span>' : isAed ? money(v) : `${fmt(v, 1)}${unit}`);
-  const chip = neutral
-    ? `<span class="pill an-chip" data-verdict="${esc(f.verdict)}"><span aria-hidden="true">${esc(VERDICT_GLYPH[f.verdict] || '')}</span>${esc(f.verdict)}</span>`
-    : pill(f.verdict, TONE[f.verdict]);
-  card.innerHTML = `
-      <div class="fh">
-        ${chip}
-        <b>${esc(f.claim)}</b>
-      </div>
-      <p class="fw">${esc(f.verdict_reason)}</p>${neutral ? `
-      <p class="an-when">Measured over ${esc(dayStr(f.window_start))} → ${esc(dayStr(f.window_end))} · pass of ${esc(dtStr(f.created_at))}${f.run_id ? ` · ${esc(f.run_id)}` : ''}</p>` : ''}
-      <div class="fnums">
-        <div><span>${esc(f.segment)}</span><b class="num">${val(f.measured_value)}</b>
-             <i>${fmt(f.segment_n)} records</i></div>
-        <div><span>everything else</span><b class="num">${val(f.baseline_value)}</b>
-             <i>${fmt(f.baseline_n)} records</i></div>
-        <div><span>difference</span><b class="num">${f.effect == null ? (neutral ? '<span class="an-na">not measured</span>' : '—')
-          : isAed ? (f.effect > 0 ? '+' : '') + money(f.effect) : (f.effect > 0 ? '+' : '') + fmt(f.effect, 1) + unit}</b>
-             <i>${f.effect_pct == null ? 'not comparable' : pct(f.effect_pct, 1) + ' of baseline'}</i></div>
-        <div><span>by chance?</span><b class="num">${f.p_value == null ? 'no test'
-          : f.p_value < 0.001 ? 'p &lt; 0.001' : 'p = ' + Number(f.p_value).toFixed(3)}</b>
-             <i>${f.p_value == null ? 'no test applies to this comparison' : 'two-sided'}</i></div>
-      </div>
-      ${f.why ? `<p class="fwhy"><b>Why it matters</b> ${esc(f.why)}</p>` : ''}
-      ${f.action && f.verdict === 'confirmed' ? `<p class="fact"><b>What to do</b> ${esc(f.action)}</p>` : ''}
-      ${f.claimed_value != null && f.measured_value != null
-        && Math.abs(f.claimed_value - f.measured_value) > 1
-        ? `<p class="fcap">The model said ${fmt(f.claimed_value, 1)}${unit}; the measurement says ${fmt(f.measured_value, 1)}${unit}.</p>`
-        : ''}`;
-  return card;
+  if (!d.runs) host.append(runButton());
 }
 
-/* Two orders of one page until the operator flips the default skin: the old
-   skin's (analystClassic) and the page contract (analystContract, below),
-   sharing the tiles, the empty states and the card. */
+/* The key a finding is taken and closed under (api/access/findings.js). */
+const ownerKey = (f) => ({ code: `analyst:${f.metric}:${f.direction}`, entity_type: String(f.dimension ?? ''), entity_id: String(f.segment ?? '') });
+const sameKey = (o, f) => { const k = ownerKey(f); return o.code === k.code && o.entity_type === k.entity_type && o.entity_id === k.entity_id; };
+
+/* One finding in full, folded: what the model said, why, how sure, on how many
+   nights, and the identifiers an audit asks for. */
+function detailOf(f) {
+  const box = el('details', 'fold an-one');
+  box.dataset.id = f.id;
+  const u = (v) => inUnit(f, v) ?? 'not measured';
+  /* A rejected claim read on its own must not read as true. */
+  box.append(el('summary', null, esc(`${{ refuted: 'Claimed, and wrong: ', unsupported: 'Claimed, not checked: ' }[f.verdict] || ''}${findingSentence(f)}`)));
+  const rows = [
+    ['The model\u2019s words', f.claim],
+    ['Measured over', `${dayStr(f.window_start)} to ${dayStr(f.window_end)}`],
+    ['This group', `${u(f.measured_value)} over ${countOf(f.segment_n, 'booking')}`],
+    ['Rest of the fleet', `${u(f.baseline_value)} over ${countOf(f.baseline_n, f.not_comparable === 'tracker_in_rest' ? 'booking and tracker journey' : 'booking', f.not_comparable === 'tracker_in_rest' ? 'bookings and tracker journeys' : 'bookings')}`],
+    ['Could this be chance?', chanceOf(f.p_value)],
+    f.nights_confirmed ? [`Confirmed on ${countOf(f.nights_confirmed, 'night')}`, f.nights_confirmed > 1
+      ? `${D(f.first_confirmed)} to ${D(f.last_confirmed)}, between ${u(f.measured_min)} and ${u(f.measured_max)}` : D(f.last_confirmed)] : null,
+    f.claimed_value != null && f.measured_value != null && Math.abs(f.claimed_value - f.measured_value) > 1
+      ? ['What the model expected', `${u(f.claimed_value)}; measured ${u(f.measured_value)}`] : null,
+    f.why ? ['Why the model raised it', f.why] : null,
+    f.action && f.verdict === 'confirmed' ? ['Suggested by the model, not checked', f.action] : null,
+    ['For an audit', [`check of ${dtStr(f.created_at)}`, f.run_id, f.model, f.p_value != null ? `p ${Number(f.p_value) < 0.001 ? '< 0.001' : `= ${Number(f.p_value).toFixed(3)}`}, two-sided` : null].filter(Boolean).join(' · ')],
+  ].filter(Boolean);
+  const dl = el('dl', 'acx-dl');
+  rows.forEach(([k, v]) => dl.append(el('dt', null, esc(k)), el('dd', null, esc(v))));
+  box.append(dl);
+  /* Who took it up: the #insights panel, asked for when the finding opens. */
+  if (f.verdict === 'confirmed' && !f.not_comparable) {
+    const slot = el('div'); box.append(slot);
+    box.addEventListener('toggle', () => {
+      if (!box.open || slot.childElementCount) return;
+      import('./findingowner.js').then((m) => slot.replaceChildren(m.ownerPanel(ownerKey(f)))).catch(() => {});
+    });
+  }
+  return box;
+}
+
+const COL = {
+  finding: { label: 'Finding', key: '_s', render: (f) => `<button type="button" class="an-open" data-id="${esc(f.id)}">${esc(findingSentence(f))}</button>` },
+  group: { label: 'This group', key: 'measured_value', num: true, render: (f) => inUnit(f, f.measured_value) ?? off('the group has no figure for this measure') },
+  rest: { label: 'Rest of the fleet', key: 'baseline_value', num: true, render: (f) => inUnit(f, f.baseline_value) ?? off('the rest has no figure for this measure') },
+  gap: { label: 'Difference', key: 'effect', num: true, render: (f) => { const g = gapOf(f); return g == null ? off('one side was not measured') : g; } },
+  n: { label: 'Bookings in the group', key: 'segment_n', num: true, render: (f) => fmt(f.segment_n) },
+};
+const checkedCol = (label, field, lastNight) => ({ label, key: field, render: (f) => {
+  if (!f[field]) return DASH;
+  const day = dubaiDay(new Date(f[field])), old = lastNight ? Math.round((Date.parse(lastNight) - Date.parse(day)) / 864e5) : 0;
+  return `<span style="white-space:nowrap">${esc(D(f[field]))}${old > 0 ? ` <span class="dim" title="The model has not raised it again since">${esc(`${countOf(old, 'night')} ago`)}</span>` : ''}</span>`;
+} });
+
 export async function renderAnalyst(root) {
-  return analystContract(root);
-}
-
-/* ── #analyst under the page contract (plan §4, the five analyst entries,
-   with the review's correction) ────────────────────────────────────────────
-   The tab bar, every number on every card, the three empty states and the
-   Run-a-pass button are kept. What changes:
-
-     00  AT A GLANCE — five tiles, the tab's own verdict the hero, counted in
-         DISTINCT CLAIMS (a claim is its dimension, segment, metric and
-         direction: the nightly pass restates the same claim, 151 judgements
-         were 31 claims on production), the judgements under it; no tile
-         wears a tone — a verdict is not better or worse under the colour law.
-     01  What became of every claim — the four verdicts as bars, each the
-         address of its tab.
-     02… per tab: confirmed — the segments above and below the rest of the
-         fleet (the relative gap per distinct claim, a channel's marker only
-         where the cut IS a platform), then judgements per pass and by cut;
-         refuted — how far the model was off (claimed against measured, as a
-         share of the claim); immaterial — each claim's effect against the
-         materiality floor and its records against the minimum.
-     —   the cards, ONE PER DISTINCT CLAIM: the latest judgement in full with
-         its own window and pass, "judged N times, D1–D2, measured X–Y", and
-         every older judgement folded beneath it AS A FULL CARD (the review's
-         correction: a table of run/window/n/p would drop each one's reason,
-         why and what-to-do — rule 1). Verdict chips are ink with the tab's
-         glyph.
-     †   four cells: claims measured over the window shown, the property rows
-         in the model's pack, whether anyone acted, what a claim is worth.
-
-   NOT ADOPTED: "what the model had to work with" (brief.by_platform —
-   #platforms owns completion by channel); "what the model was allowed to
-   measure" (brief.metric_coverage — the Rules tab already carries it); the
-   absence cell "refuted and immaterial claims: counted, never listed" (false:
-   each has its tab); the mockup's counts (15-Sep data). */
-const claimKey = (f) => [f.dimension, f.segment, f.metric, f.direction].map((x) => String(x ?? '')).join('|');
-const dayOf = (v) => String(v ?? '').slice(0, 10);
-function groupClaims(findings) {
-  const by = new Map();
-  findings.forEach((f) => {
-    const k = claimKey(f);
-    if (!by.has(k)) by.set(k, []);
-    by.get(k).push(f);
-  });
-  return [...by.values()].map((list) => list.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))));
-}
-async function analystContract(root) {
   const gen = currentGen();
   const tab = ANALYST_TABS.some((t) => t.id === state.param) ? state.param : 'confirmed';
   root.innerHTML = '';
   root.append(tabBar(ANALYST_TABS, tab, (id) => href('analyst', id === 'confirmed' ? null : id)));
   const host = el('div', 'stack'); root.append(host);
-  if (tab === 'rules') return analystRulesContract(host, gen);
-
   loading(host);
-  const [d, brief, rules] = await Promise.all([
-    q('/api/analyst/findings', { verdict: tab }),
-    q('/api/analyst/brief').catch(() => null),
-    tab === 'immaterial' ? api('/api/analyst/rules').catch(() => null) : Promise.resolve(null),
+  const w = new URLSearchParams({ ...findingsWindow(), view: 'claims', verdict: tab === 'rules' ? 'confirmed' : tab });
+  const [d, rules, owned] = await Promise.all([
+    api(`/api/analyst/findings?${w}`),
+    api('/api/analyst/rules').catch(() => null),
+    /* Who is on a finding is recorded for signed-in people and shown to them;
+       a visitor's page does not ask. */
+    who.signedIn && who.kind === 'user' ? getJson('/api/access/findings').catch(() => null) : Promise.resolve(null),
   ]);
   if (!alive(gen)) return;
-  answer(root, 'analyst', d);
   host.innerHTML = '';
-  const groups = groupClaims(d.findings || []);
-  const TILE_OF = { confirmed: 'Survived the check', refuted: 'Contradicted by the data',
-    immaterial: 'True but too small to act on', unsupported: 'Not measurable' };
+  const all = d.claims || [];
+  let n = countsOf(d) || {};
+  answer(root, 'analyst', { ...d, found: foundLine(d), problems: all.filter((f) => f.verdict === 'confirmed' && !f.not_comparable && sideOf(f) === 'problem').length });
+  if (tab === 'rules') { howItIsChecked(host, root, d, rules, gen); return; }
+  const mixed = all.filter((f) => f.not_comparable), like = all.filter((f) => !f.not_comparable);
+  /* Problems first, then the strengths, the widest gap first: the tables' order. */
+  const SIDE = { problem: 0, strength: 1, other: 2 };
+  const mine = like.filter((f) => f.verdict === tab).sort((a, b) => SIDE[sideOf(a)] - SIDE[sideOf(b)]
+    || String(a.unit).localeCompare(String(b.unit)) || Math.abs(b.effect) - Math.abs(a.effect));
+  const lastNight = d.last_run ? dubaiDay(new Date(d.last_run)) : null;
+  const W = findingsWindow();
 
-  /* ── 00 ──────────────────────────────────────────────────────────────── */
-  const band = el('section', 'cband');
-  const tiles = el('div');
-  band.append(secHead('00', 'At a glance', windowLabel()), tiles);
-  host.append(band);
-  const base = analystTiles(d).map((t) => ({ ...t, tone: null }));
-  const heroLabel = TILE_OF[tab];
-  glance(tiles, [
-    ...base.filter((t) => t.label === heroLabel).map((t) => ({ ...t, hero: true,
-      label: `${t.label} — distinct claims`, value: fmt(groups.length),
-      sub: `${countOf(d.findings.length, 'judgement')}: a nightly pass restates a claim it has made before` })),
-    ...base.filter((t) => t.label !== heroLabel),
-  ]);
-  if (!d.findings.length) {
-    emptyStates(host, d);
-    pageFoot({ colophon: [windowLabel(), `${fmt(d.runs)} passes`, d.model ? `judged against ${d.model}` : null] }, root);
-    return;
+  /* ── the first line and the counts, each in distinct findings ─────────── */
+  const { vHost, tilesHost } = glanceBand(host, `Nightly checks, ${D(`${W.from}T12:00:00Z`)} to ${D(`${W.to}T12:00:00Z`)}, both fleets, every channel`);
+  const ok = like.filter((f) => f.verdict === 'confirmed'), problems = ok.filter((f) => sideOf(f) === 'problem');
+  /* The widest gap among the rates: points compare with points. */
+  const worst = problems.filter((f) => f.unit === '%').reduce((a, f) => (!a || Math.abs(f.effect) > Math.abs(a.effect) ? f : a), null);
+  if (tab === 'confirmed' && all.length) {
+    /* The answer line above already says how many (answers.js), so this one
+       says which matters most. */
+    const sub = [];
+    const apart = mixed.filter((f) => f.verdict === 'confirmed').length;
+    if (apart) sub.push(`${countOf(apart, 'more claim', 'more claims')} ${apart === 1 ? 'is' : 'are'} not counted: ${apart === 1 ? 'it sets' : 'they set'} bookings beside something that is not a booking.`);
+    const v = verdict(vHost, { claim: worst ? `The widest gap: ${groupOf(worst)} ${MEASURE[worst.metric][worst.direction]}, ${inUnit(worst, worst.measured_value)} against ${inUnit(worst, worst.baseline_value)}.`
+      : ok.length ? 'None of the confirmed findings is a problem.' : 'No finding is confirmed.', sub: sub.join(' ') || null });
+    const s = v.querySelector('.vdct-sub'); if (s) keep(s);
   }
+  const acted = owned?.findings ? owned.findings.filter((o) => o.state !== 'open' && ok.some((f) => sameKey(o, f))) : null;
+  const T = (id, label, value, sub) => ({ label, value: value == null ? null : fmt(value), hero: id === tab, sub, who: false, to: id === tab || !id ? null : href('analyst', id === 'confirmed' ? null : id) });
+  /* No night has run: nought findings would be a result nobody has. */
+  const none = !all.length && !(d.nights ?? d.runs);
+  if (none) n = {};
+  const { tiles } = bandTiles([
+    T('confirmed', 'Findings confirmed', n.confirmed, `${fmt(problems.length)} ${plural(problems.length, 'problem')}, over ${countOf(d.nights ?? d.runs, 'night')}`),
+    T('refuted', 'Findings rejected', n.refuted, 'the data says otherwise'),
+    T('immaterial', 'True but too small to matter', n.immaterial, null),
+    T('unsupported', 'Could not be checked', n.unsupported, null),
+    { label: 'Findings acted on', value: acted ? fmt(acted.length) : null, sub: acted ? 'taken or closed by a person' : null },
+  ], { reasons: { ...(none ? Object.fromEntries(['Findings confirmed', 'Findings rejected', 'True but too small to matter', 'Could not be checked'].map((k) => [k, 'no check has run in these dates'])) : {}), 'Findings acted on': who.signedIn && who.kind === 'user' ? 'who is on a finding is not shown to your role' : 'recorded for signed-in people, and shown to them' } });
+  glance(tilesHost, tiles);
 
-  /* ── 01 · what became of every claim ─────────────────────────────────── */
-  const fate = panel('What became of every claim', 'Judgements by verdict. Click a bar for its tab.', 'an-fate');
-  host.append(fate.panel);
-  hbars(fate.body, ANALYST_TABS.filter((t) => t.id !== 'rules').map((t) => ({ label: `${t.ic} ${t.label}`, id: t.id, n: Number(d[t.id]) || 0 })),
-    { signed: false, onClick: (x) => { location.hash = href('analyst', x.id === 'confirmed' ? null : x.id); } });
+  const open = (id) => { const x = host.querySelector(`details[data-id="${CSS.escape(String(id))}"]`); if (x) { x.open = true; x.scrollIntoView({ block: 'center', behavior: 'smooth' }); x.querySelector('summary').focus({ preventScroll: true }); } };
+  host.addEventListener('click', (e) => { const b = e.target.closest('.an-open'); if (b) open(b.dataset.id); });
+  const list = (title, sub, key, rows, cols, words = []) => {
+    const p = panel(title, sub, key); host.append(p.panel);
+    p.body.append(tableFrom(rows, cols, { compact: true, cards: true, cardLead: '_s' }));
+    words.filter(Boolean).forEach((x) => p.body.append(cap(x)));
+  };
 
-  /* ── 02… · the tab's own charts ──────────────────────────────────────── */
-  const latest = groups.map((g) => g[0]);
-  const labelOf = (f) => `${String(f.dimension) === 'platform' ? sourceLabel(f.segment) : f.segment} · ${f.metric_label || f.metric}`;
-  const chanOf = (f) => (String(f.dimension) === 'platform' ? sourceToken(f.segment) : null);
-  if (tab === 'confirmed') {
-    const withPct = latest.filter((f) => f.effect_pct != null && Number.isFinite(Number(f.effect_pct)));
-    const g2 = el('div', 'grid g2'); host.append(g2);
-    const up = panel('Segments above the rest of the fleet', null, 'an-above');
-    const dn = panel('Segments below the rest of the fleet', null, 'an-below');
-    g2.append(up.panel, dn.panel);
-    const draw = (p, rows, word) => {
-      if (!rows.length) { empty(p.body, `No confirmed claim puts a segment ${word} the rest of the fleet.`); return; }
-      hbars(p.body, rows.map((f) => ({ label: labelOf(f), n: Math.abs(Number(f.effect_pct)), f })),
-        { signed: false, valueFmt: (v) => `${word === 'above' ? '+' : '−'}${fmt(v, 1)}%`, colorFor: (x) => chanOf(x.f) });
-      p.body.append(el('p', 'cap', esc(`The segment's value against the rest of the fleet, as a share of the rest — `
-        + `${countOf(rows.length, 'distinct claim')}, the latest judgement of each. A channel's marker only where the cut is a platform.`)));
-    };
-    draw(up, withPct.filter((f) => Number(f.effect_pct) > 0).sort((a, b) => b.effect_pct - a.effect_pct), 'above');
-    draw(dn, withPct.filter((f) => Number(f.effect_pct) < 0).sort((a, b) => a.effect_pct - b.effect_pct), 'below');
-    const g3 = el('div', 'grid g2'); host.append(g3);
-    const runs = panel('Confirmed judgements per pass', null, 'an-runs');
-    const cuts = panel('Which cut the model found things in', null, 'an-cuts');
-    g3.append(runs.panel, cuts.panel);
-    const perRun = new Map();
-    d.findings.forEach((f) => { const k = dayOf(f.created_at); perRun.set(k, (perRun.get(k) || 0) + 1); });
-    barChart(runs.body, [...perRun.entries()].sort().map(([day, n]) => ({ day, n })),
-      { x: 'day', y: 'n', color: '--ink', label: 'judgements', aria: 'Confirmed judgements per pass' });
-    runs.body.append(el('p', 'cap', esc(`${countOf(perRun.size, 'pass day')}, ${countOf(d.findings.length, 'judgement')}.`)));
-    const perCut = new Map();
-    latest.forEach((f) => perCut.set(f.dimension, (perCut.get(f.dimension) || 0) + 1));
-    hbars(cuts.body, [...perCut.entries()].sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label: sentence(label), n })),
-      { signed: false });
-    cuts.body.append(el('p', 'cap', 'Distinct confirmed claims by the dimension the model cut the fleet on.'));
-  } else if (tab === 'refuted') {
-    const off = panel('How far the model was off', null, 'an-off');
-    host.append(off.panel);
-    const rows = latest.filter((f) => f.claimed_value != null && f.measured_value != null && Number(f.claimed_value) !== 0)
-      .map((f) => ({ label: labelOf(f), n: ((Number(f.measured_value) - Number(f.claimed_value)) / Math.abs(Number(f.claimed_value))) * 100, f }))
-      .sort((a, b) => Math.abs(b.n) - Math.abs(a.n));
-    if (!rows.length) empty(off.body, 'No refuted claim carries both the value the model claimed and the one measured.');
-    else {
-      hbars(off.body, rows, { valueFmt: (v) => `${fmt(v, 1)}%`, colorFor: (x) => chanOf(x.f),
-        legend: [['--mk-fill', 'measured above the claim'], ['--mk-neg', 'measured below it']] });
-      off.body.append(el('p', 'cap', esc(`The measured value against the value the model claimed, as a share of the claim — `
-        + `${countOf(rows.length, 'distinct claim')}. ${latest.length > rows.length ? `${fmt(latest.length - rows.length)} carry no claimed figure and are not drawn.` : ''}`)));
-    }
+  if (!mine.length) emptyStates(host, d, tab);
+  else if (tab === 'confirmed') await confirmed(list, mine, lastNight, gen, owned?.findings || null);
+  else if (tab === 'refuted') {
+    list('Claims the data rejects', 'They stay on this page: how often the model is wrong is worth knowing', 'an-off', mine, [
+      { ...COL.finding, label: 'What the model claimed' }, COL.group, COL.rest, COL.gap, COL.n,
+      { label: 'The model expected', key: 'claimed_value', num: true, absent: 'the model gave no figure', render: (f) => inUnit(f, f.claimed_value) ?? off('it gave no figure') },
+      checkedCol('Last checked', 'created_at', lastNight)]);
   } else if (tab === 'immaterial') {
-    const small = panel('Why each claim is too small', null, 'an-small');
-    host.append(small.panel);
-    const m = rules?.materiality || {};
-    const rows = latest.filter((f) => f.effect_pct != null).map((f) => ({ label: labelOf(f), n: Math.abs(Number(f.effect_pct)), f }))
-      .sort((a, b) => b.n - a.n);
-    if (!rows.length) empty(small.body, 'No immaterial claim carries a relative effect.');
-    else {
-      hbars(small.body, rows, { signed: false, colorFor: (x) => chanOf(x.f),
-        valueFmt: (v) => `${fmt(v, 1)}%` });
-      small.body.append(el('p', 'cap', esc([
-        m.minRelEffect != null ? `The floor is a ${fmt(m.minRelEffect * 100, 0)}% difference, ${fmt(m.minSegmentN)} records in the segment and p < ${m.maxP}.` : 'The materiality rules did not load.',
-        `Of ${countOf(rows.length, 'distinct claim')}: ${fmt(rows.filter((x) => m.minRelEffect != null && x.n < m.minRelEffect * 100).length)} under the difference floor, `
-          + `${fmt(rows.filter((x) => m.minSegmentN != null && Number(x.f.segment_n) < m.minSegmentN).length)} under the records floor, `
-          + `${fmt(rows.filter((x) => m.maxP != null && x.f.p_value != null && Number(x.f.p_value) >= m.maxP).length)} a difference chance would produce.`,
-      ].join(' '))));
-    }
+    const m = rules?.materiality || null;
+    const small = (f) => {
+      if (!m) return off('the rules did not load');
+      const rel = Math.abs(Number(f.effect_pct)), abs = m.minAbsEffect?.[f.unit];
+      if (Number(f.segment_n) < m.minSegmentN) return `Under ${fmt(m.minSegmentN)} bookings in the group`;
+      if (f.p_value != null && Number(f.p_value) >= m.maxP) return 'The difference could be chance';
+      if (abs != null && Math.abs(Number(f.effect)) < abs) return `Under ${f.unit === 'AED' ? money(abs) : f.unit === '%' ? `${fmt(abs)} points` : `${fmt(abs, 1)} ${f.unit}`}`;
+      return `${pct(rel, 0)} of the rest; ${pct(m.minRelEffect * 100, 0)} is needed`;
+    };
+    list('True, but too small to matter', null, 'an-small', mine, [COL.finding, COL.group, COL.rest, COL.gap, COL.n,
+      { label: 'Why it is too small', key: '_w', render: small }, checkedCol('Last checked', 'created_at', lastNight),
+      { label: 'Confirmed before', key: 'last_confirmed', absent: 'none of these was ever confirmed', render: (f) => (f.last_confirmed ? D(f.last_confirmed) : 'never') }]);
+  } else {
+    list('Claims that could not be checked', null, 'an-un', mine, [{ ...COL.finding, label: 'What the model claimed' },
+      { label: 'Why', key: 'verdict_reason', render: (f) => esc(f.segment_n === 0 || f.segment_n == null ? 'No booking in the group carries this figure' : f.baseline_n === 0 ? 'No other booking carries this figure' : 'The measurement did not run') },
+      checkedCol('Last checked', 'created_at', lastNight)]);
   }
 
-  /* ── the cards, one per distinct claim ───────────────────────────────── */
-  const cards = panel(tab === 'unsupported' ? 'Every claim the database could not measure' : 'Every claim, latest judgement first',
-    'One card per distinct claim; earlier judgements of the same claim are folded under it, each in full.', 'an-cards');
-  host.append(cards.panel);
-  groups.forEach((g) => {
-    const f = g[0];
-    const wrap = el('div', 'an-claim');
-    wrap.append(findingCard(f, { neutral: true }));
-    if (g.length > 1) {
-      const ms = g.map((x) => Number(x.measured_value)).filter(Number.isFinite);
-      const u = f.unit === '%' ? '%' : f.unit ? ` ${f.unit}` : '';
-      wrap.append(el('p', 'cap an-times', esc(`Judged ${fmt(g.length)} times, ${dayStr(g[g.length - 1].created_at)} – ${dayStr(f.created_at)}`
-        + (ms.length ? `; measured ${fmt(Math.min(...ms), 1)}${u} – ${fmt(Math.max(...ms), 1)}${u}` : '') + '.')));
-      const more = el('details', 'an-older');
-      more.innerHTML = `<summary>The ${countOf(g.length - 1, 'earlier judgement')}, in full</summary>`;
-      g.slice(1).forEach((x) => more.append(findingCard(x, { neutral: true })));
-      wrap.append(more);
-    }
-    cards.body.append(wrap);
-  });
-  if (tab === 'refuted') {
-    host.append(note('These are claims the model made that the data contradicts. They are kept rather '
-      + 'than hidden: how often a model is wrong about this fleet is itself worth knowing, and it is the '
-      + 'only honest basis for deciding how much weight to give the tab next door.'));
+  /* ── each finding in full ──────────────────────────────────────────────── */
+  if (mine.length) {
+    const p = panel('Each finding in full', tab === 'confirmed' ? 'The model\u2019s words, its suggestion, and who is on it' : 'The model\u2019s words, and the check behind them', 'an-cards');
+    mine.forEach((f) => p.body.append(detailOf(f)));
+    host.append(p.panel);
+  }
+  const left = mixed.filter((f) => f.verdict === tab);
+  if (left.length) {
+    const p = panel('Not comparable, so not counted', 'These set bookings beside something that is not a booking', 'an-mixed');
+    p.body.append(tableFrom(left, [{ label: 'What the model claimed', key: '_s', render: (f) => esc(findingSentence(f)) }, COL.group, COL.rest,
+      { label: 'Why it is left out', key: 'not_comparable', render: (f) => esc(NOT_COMPARABLE[f.not_comparable] || '') }, checkedCol('Last checked', 'created_at', lastNight)],
+    { compact: true, cards: true, cardLead: '_s' }));
+    host.append(p.panel);
   }
 
-  /* ── † ───────────────────────────────────────────────────────────────── */
   const absHost = el('div'); host.append(absHost);
-  const w = Array.isArray(brief?.window) ? brief.window.map(dayOf) : null;
-  const inWin = w ? latest.filter((f) => dayOf(f.window_start) === w[0] && dayOf(f.window_end) === w[1]).length : null;
   absenceBand(absHost, [
-    { label: 'Claims measured over the window shown', hl: true,
-      fig: inWin == null ? null : `${fmt(inWin)} of ${fmt(latest.length)}`, none: 'Not known',
-      why: inWin == null ? 'The brief did not load, so the window this page asked for is not known here.'
-        : `Each pass measures its own trailing span, so a claim can be over a different ${dayStr(w[0])} → ${dayStr(w[1])} than the one above; `
-          + 'every card says which it was measured over.' },
-    { label: 'Property rows in the model\'s pack', fig: brief ? fmt((brief.properties || []).length) : null, none: 'Not known',
-      why: brief ? ((brief.properties || []).length ? 'The model was shown these corporate properties to cut on.'
-        : 'The pack the model is shown holds no property rows, so it cannot propose a claim about one hotel.')
-        : 'The brief did not load.' },
-    { label: 'Whether anyone acted', fig: null, none: 'Not recorded',
-      why: 'A judgement carries no acknowledgement and no owner: nothing records whether a confirmed claim was acted on.' },
-    { label: 'What a claim is worth', fig: null, none: 'Not priced',
-      why: 'A judgement carries a measured value and a baseline, never an AED figure, so no claim here is sized in money.' },
+    { label: 'Whether a suggestion is right', fig: null, none: 'Not checked', why: 'The data confirms the number, never the model\u2019s advice.' },
+    { label: 'Why a group differs', fig: null, none: 'Not measured', why: 'A check compares two groups. It does not look for the reason.' },
+    { label: 'Whether acting on one helped', fig: null, none: 'Not recorded', why: 'Who took a finding is recorded. What changed because of it is not.' },
+    { label: 'One fleet on its own', fig: null, none: 'Not checked', why: 'Each check covers Ecosine and Egari together.' },
   ]);
-  pageFoot({ colophon: [windowLabel(), `${countOf(latest.length, 'distinct claim')} · ${countOf(d.findings.length, 'judgement')}`,
-    `${fmt(d.runs)} passes${d.model ? ` · ${d.model}` : ''}`] }, root);
+  pageFoot({ colophon: [countOf(all.length, 'finding'), countOf(d.nights ?? d.runs, 'nightly check'), d.last_run ? `last check ${dtStr(d.last_run)}` : null] }, root);
 }
 
-/* The rules tab under the contract: reference material, restyled only — the
-   note, the three thresholds as the 00 band, the four tables; a metric
-   carried by one platform names it with its swatch. */
-async function analystRulesContract(host, gen) {
-  loading(host);
-  const r = await api('/api/analyst/rules');
-  if (!alive(gen)) return;
-  host.innerHTML = '';
+/* ── the confirmed tab ─────────────────────────────────────────────────── */
+async function confirmed(list, ok, lastNight, gen, owned) {
+  const W = findingsWindow(), when = checkedCol('Last confirmed', 'last_confirmed', lastNight);
+  const nights = { label: 'Nights confirmed', key: 'nights_confirmed', num: true, render: (f) => fmt(f.nights_confirmed) };
+  const by = (side) => ok.filter((f) => sideOf(f) === side);
+  const bad = by('problem'), good = by('strength'), rest = by('other');
+  if (bad.length) {
+    /* What the lost bookings would have brought, at what a booking of the same
+       channel brings: /api/kpis answers Gross Revenue over the bookings with a
+       fare, the product's own Revenue per Trip. Bolt's for Bolt; the whole
+       fleet's for a group that is not one channel. An estimate, and named. */
+    const chans = [...new Set(bad.filter((f) => bookingsLost(f) != null).map((f) => (f.dimension === 'platform' ? f.segment : '')))];
+    const rate = new Map(await Promise.all(chans.map(async (c) => {
+      const k = await api(`/api/kpis?${new URLSearchParams({ ...W, ...(c ? { platform: c } : {}) })}`).catch(() => null);
+      return [c, k];
+    })));
+    if (!alive(gen)) return;
+    const perTrip = (f) => { const k = rate.get(f.dimension === 'platform' ? f.segment : ''); return k?.avg_fare == null ? null : Number(k.avg_fare); };
+    const stake = (f) => {
+      const lost = bookingsLost(f), p = lost == null ? null : perTrip(f);
+      if (lost == null) return off(f.metric === 'avg_fare' ? 'the bookings were made; each brought less' : 'no booking is lost by it');
+      return p == null ? off('Revenue per Trip is not available, or not shown to your role') : `<span title="${esc(`${fmt(lost)} bookings at ${money(p)} Revenue per Trip`)}">${money(lost * p)}</span>`;
+    };
+    const twice = new Map();
+    bad.filter((f) => bookingsLost(f) != null).forEach((f) => twice.set(groupOf(f), (twice.get(groupOf(f)) || 0) + 1));
+    const both = [...twice].filter(([, k]) => k > 1).map(([g]) => g);
+    list('Problems confirmed', 'Where a group of bookings does worse than the rest of the fleet', 'an-problems', bad, [COL.finding, COL.group, COL.rest, COL.gap, COL.n,
+      { label: 'Bookings lost (est.)', key: '_l', num: true, render: (f) => { const l = bookingsLost(f); return l == null ? off('no booking is lost by it') : fmt(l); } },
+      { label: 'Gross Revenue at stake (est.)', key: '_g', num: true, render: stake }, nights, when],
+    ['Bookings lost: how many more would have been completed at the rest of the fleet\u2019s rate.',
+      'Gross Revenue at stake: those bookings at Revenue per Trip, the channel\u2019s own where the group is a channel.',
+      both.length ? `${both.join(' and ')}: cancelled and not completed are nearly the same bookings, so do not add the two rows.` : null]);
+  }
+  if (good.length) list('Strengths confirmed', 'Where a group of bookings does better than the rest of the fleet', 'an-strengths', good, [COL.finding, COL.group, COL.rest, COL.gap, COL.n, nights, when]);
+  if (rest.length) list('Other differences', 'Neither good nor bad on their own', 'an-other', rest, [COL.finding, COL.group, COL.rest, COL.gap, COL.n, nights, when]);
+  /* Who is on each, and how it ended (finding_owner). No due date is asked for
+     when a finding is taken, so none is shown. */
+  const on = (f) => {
+    const o = (owned || []).find((x) => sameKey(x, f));
+    return !o || o.state === 'open' ? 'nobody yet' : o.state === 'closed' ? `Closed: ${o.outcome_text || 'done'}` : o.owner?.name || 'taken';
+  };
+  const said = [...bad, ...good, ...rest].filter((f) => f.action).map((f) => ({ ...f, _on: owned ? on(f) : null }));
+  if (said.length) {
+    list('Suggested by the model, not checked', 'The numbers are checked; the advice is not', 'an-advice', said, [
+      { ...COL.finding, render: (f) => esc(findingSentence(f)) }, { label: 'Suggestion', key: 'action', render: (f) => esc(f.action) },
+      { label: 'Who is on it', key: '_on', absent: 'who is on each is recorded for signed-in people, and shown to them', render: (f) => esc(f._on) }]);
+  }
+}
+
+/* ── how this is checked ───────────────────────────────────────────────── */
+async function howItIsChecked(host, root, d, r, gen) {
+  if (!r) { empty(host, 'The rules did not load.'); return; }
   const m = r.materiality;
-  const band = el('section', 'cband');
-  const tiles = el('div');
-  band.append(secHead('00', 'At a glance', 'How a judgement is decided'), note(r.note), tiles);
-  host.append(band);
-  glance(tiles, [
-    { label: 'Minimum records in a segment', value: fmt(m.minSegmentN), sub: 'below this the estimate is noise', hero: true },
-    { label: 'Minimum difference', value: pct(m.minRelEffect * 100, 0), sub: 'against the rest of the fleet' },
-    { label: 'Significance threshold', value: `p < ${m.maxP}`, sub: 'where a test applies at all' },
-  ]);
-  const { panel: p1, body: b1 } = panel('Numbers the model can check',
-    'A claim about anything not on this list cannot be checked, so it is never shown as a finding.', 'an-metrics');
-  b1.append(tableFrom(r.metrics, [
-    { label: 'Metric', key: 'label' },
-    { label: 'Key', key: 'metric', render: (x) => `<code>${esc(x.metric)}</code>` },
-    { label: 'Kind', key: 'kind' },
-    { label: 'Unit', key: 'unit' },
-    { label: 'Defined over', key: 'defined_over', render: (x) => `<code>${esc(x.defined_over)}</code>` },
-  ]));
-  host.append(p1);
-  const { panel: p2, body: b2 } = panel('Groups the model can compare',
-    'The model names one of these and one value of it. It never writes a query.', 'an-dims');
-  b2.innerHTML = `<div class="chips">${r.dimensions.map((d) => `<span class="chip">${esc(d)}</span>`).join('')}</div>`;
-  host.append(p2);
-  const { panel: pc, body: bc } = panel('What the model could pick from, this window',
-    'Every segment with at least the minimum records behind it, and where each metric is defined '
-    + 'at all. A metric carried by one platform alone has no complement to compare against, so a '
-    + 'claim about that platform cannot be settled and is never shown.', 'an-pick');
-  host.append(pc);
-  const { panel: p3, body: b3 } = panel('Minimum absolute difference, by unit', null, 'an-abs');
-  b3.append(tableFrom(Object.entries(m.minAbsEffect).map(([unit, v]) => ({ unit, v })), [
-    { label: 'Unit', key: 'unit' },
-    { label: 'A difference smaller than this is not a finding', key: 'v', num: true },
-  ]));
-  host.append(p3);
-  loading(bc);
-  const brief = await q('/api/analyst/brief').catch(() => null);
+  const { vHost, tilesHost } = glanceBand(host, 'The same rules every night');
+  const v = verdict(vHost, { claim: 'A model proposes; the database decides.',
+    sub: 'Each night the model picks a group of bookings and a measure from fixed lists. The database compares that group with every other booking of the same 30 days.' });
+  const s = v.querySelector('.vdct-sub'); if (s) keep(s);
+  const { tiles } = bandTiles([
+    { label: 'Fewest bookings in a group', value: fmt(m.minSegmentN), hero: true, sub: 'fewer could differ by chance' },
+    { label: 'Smallest difference, rates', value: `${fmt(m.minAbsEffect['%'])} points` },
+    { label: 'Smallest difference, Revenue per Trip', value: money(m.minAbsEffect.AED), sub: `and at least ${pct(m.minRelEffect * 100, 0)}` },
+    { label: 'Could it be chance?', value: `under 1 in ${fmt(Math.round(1 / m.maxP))}`, sub: 'or it is not confirmed' },
+    { label: 'Checks in the last 30 nights', value: fmt(d.nights ?? d.runs), sub: d.last_run ? `last ${dtStr(d.last_run)}` : null },
+  ], {});
+  glance(tilesHost, tiles);
+
+  const what = panel('What can be measured', 'A claim about anything else cannot be checked, so it is never shown', 'an-metrics');
+  host.append(what.panel);
+  what.body.append(tableFrom(r.metrics.map((x) => ({ ...x, name: MEASURE[x.metric]?.name || sentence(x.label) })), [
+    { label: 'Measure', key: 'name' },
+    { label: 'Compared as', key: 'kind', render: (x) => (x.kind === 'rate' ? 'a share of bookings' : 'an average') },
+    { label: 'In', key: 'unit', render: (x) => ({ '%': 'percent', AED: 'AED', km: 'km', min: 'minutes' }[x.unit] || esc(x.unit)) },
+    { label: 'Smallest difference that counts', key: '_m', num: true, render: (x) => { const a = m.minAbsEffect[x.unit]; return a == null ? DASH : x.unit === '%' ? `${fmt(a)} points` : `${x.unit === 'AED' ? money(a) : `${fmt(a, 1)} ${esc(x.unit)}`} and ${pct(m.minRelEffect * 100, 0)}`; } },
+  ], { compact: true }));
+  const GROUP = { platform: 'platform', fleet: 'fleet', settlement: 'how it was paid', tier: 'Uber type', daypart: 'part of the day', weekday: 'weekday', hour: 'hour',
+    property: 'hotel or company', zone: 'pickup area', booking_type: 'booking type', vehicle: 'car', driver: 'driver' };
+  what.body.append(cap(`Groups that can be compared, one at a time: ${r.dimensions.map((x) => GROUP[x] || x.replace(/_/g, ' ')).join(', ')}.`));
+
+  /* Counts of the model's own output: no decision rests on them, so they are
+     here and not on the first tab. */
+  const claims = d.claims || [];
+  if (claims.length) {
+    const g = el('div', 'grid g2'); host.append(g);
+    const nightP = panel('Findings by the night last checked', null, 'an-runs'), cutP = panel('Findings by group', null, 'an-cuts');
+    g.append(nightP.panel, cutP.panel);
+    const per = new Map();
+    claims.forEach((f) => { const k = dubaiDay(new Date(f.created_at)); per.set(k, (per.get(k) || 0) + 1); });
+    barChart(nightP.body, [...per].sort().map(([day, k]) => ({ day: D(`${day}T12:00:00Z`), k })), { x: 'day', y: 'k', color: '--ink', label: 'findings', aria: 'Findings by the night they were last checked' });
+    nightP.body.append(cap('A finding far to the left has not been raised by the model since.'));
+    const cut = new Map();
+    claims.forEach((f) => cut.set(f.dimension, (cut.get(f.dimension) || 0) + 1));
+    hbars(cutP.body, [...cut].sort((a, b) => b[1] - a[1]).map(([k, c]) => ({ label: sentence(GROUP[k] || k), n: c })), { signed: false });
+  }
+
+  const pick = panel('What the model could pick from', 'Over the last 30 days: every group with enough bookings, and where each measure exists', 'an-pick');
+  host.append(pick.panel);
+  loading(pick.body);
+  const brief = await api(`/api/analyst/brief?${new URLSearchParams(findingsWindow())}`).catch(() => null);
   if (!alive(gen)) return;
-  bc.innerHTML = '';
-  const cand = brief?.candidates || {};
-  const cov = brief?.metric_coverage || {};
-  if (!brief) empty(bc, 'Could not read the brief');
-  else if (!Object.keys(cand).length) empty(bc, 'No window to build a brief from');
+  pick.body.innerHTML = '';
+  const cand = brief?.candidates || {}, cov = brief?.metric_coverage || {};
+  if (!brief) empty(pick.body, 'What the model was shown did not load.');
+  else if (!Object.keys(cand).length) empty(pick.body, 'No booking falls in the last 30 days.');
   else {
-    bc.append(tableFrom(Object.entries(cov).map(([metric, v]) => ({
-      metric, rows: v.rows, unit: v.unit, plats: v.platforms || [], platforms: (v.platforms || []).join(', ') })), [
-      { label: 'Metric', key: 'metric', render: (x) => `<code>${esc(x.metric)}</code>` },
-      { label: 'Rows it is defined on', key: 'rows', num: true },
-      { label: 'Carried by', key: 'platforms',
-        render: (x) => (x.plats.length === 1
-          ? `<span class="chn">${swatch(x.plats[0])}${esc(sourceLabel(x.plats[0]))}</span> <span class="dim">— one platform, so no complement</span>`
-          : x.plats.map((pl) => `<span class="chn">${swatch(pl)}${esc(sourceLabel(pl))}</span>`).join(' ')) },
-    ]));
+    pick.body.append(tableFrom(Object.entries(cov).map(([metric, x]) => ({ metric, rows: x.rows, plats: x.platforms || [] })), [
+      { label: 'Measure', key: 'metric', render: (x) => esc(MEASURE[x.metric]?.name || sentence(x.metric.replace(/_/g, ' '))) },
+      { label: 'Bookings that carry it', key: 'rows', num: true, render: (x) => fmt(x.rows) },
+      { label: 'Platforms that carry it', key: 'plats', render: (x) => x.plats.map((pl) => `<span class="chn">${swatch(pl)}${esc(sourceLabel(pl))}</span>`).join(' ')
+        + (x.plats.length === 1 ? ' <span class="dim">only one, so it cannot be compared by platform</span>' : '') },
+    ], { compact: true }));
     for (const [dim, rows] of Object.entries(cand)) {
-      const line = el('p', 'cap');
-      line.innerHTML = `<b>${esc(dim)}</b> — ` + rows
-        .map((x) => `${esc(x.segment)} <span class="dim">${fmt(x.n)}</span>`).join(' · ');
-      bc.append(line);
+      const f = el('details', 'fold');
+      f.append(el('summary', null, esc(`${sentence(GROUP[dim] || dim)}: ${countOf(rows.length, 'group')}`)),
+        tableFrom(rows, [{ label: 'Group', key: 'segment', render: (x) => esc(groupOf({ dimension: dim, segment: x.segment })) }, { label: 'Bookings', key: 'n', num: true, render: (x) => fmt(x.n) }], { compact: true }));
+      pick.body.append(f);
     }
   }
-  pageFoot({ colophon: [windowLabel(), `${countOf(r.metrics.length, 'metric')} · ${countOf(r.dimensions.length, 'dimension')}`] }, host);
+  const audit = el('details', 'fold');
+  audit.append(el('summary', null, 'For an audit: the exact definitions'), tableFrom(r.metrics, [
+    { label: 'Measure', key: 'label', render: (x) => esc(MEASURE[x.metric]?.name || x.label) },
+    { label: 'Name in the database', key: 'metric', render: (x) => `<code>${esc(x.metric)}</code>` },
+    { label: 'Counted over', key: 'defined_over', render: (x) => `<code>${esc(x.defined_over)}</code>` }], { compact: true }),
+  cap(`${d.model ? `Model ${d.model}. ` : ''}Rates use a two-proportion test and averages a Welch test, both two-sided.`));
+  host.append(audit, runButton());
+  pageFoot({ colophon: [countOf(r.metrics.length, 'measure'), countOf(r.dimensions.length, 'way of grouping', 'ways of grouping')] }, root);
 }

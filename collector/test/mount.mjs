@@ -28,6 +28,11 @@ import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from '../api/cancellation_sql.
 import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS, PERIODS,
   isPeriod, periodPartial } from '../api/window.js';
 import { rollupGrainSql } from '../src/rollup.js';
+/* #causes: which months are one business, the city's own figures, and one row an event. */
+import { yearOnYear, sameChannels } from '../src/seasonal.js';
+import { CONTEXT as CITY_CONTEXT } from '../src/dubai_tourism.js';
+import { foldEvents, isEnglish, isAboutHere } from '../src/event_fold.js';
+import { canonicalName, idsNamed } from '../api/identity_map.js';
 /* server.js prints the idle-cost assumption through aedText, to the fils. */
 import { aedText } from '../src/util.js';
 /* The real redaction, not a stub: GET /api/settings now answers a
@@ -80,7 +85,7 @@ import { log } from '../src/log.js';
    source_day_coverage does not cover, and a stub here would let a regression
    in that computation pass while the page silently went back to saying "not a
    dated source" about the longest feed the product holds. */
-import { spanGaps } from '../api/coverage_gaps.js';
+import { spanGaps, lastWholeDay } from '../api/coverage_gaps.js';
 /* The ledger source's own module, real rather than stubbed for the same reason
    spanGaps is: the statement-import route records its run through these, and a
    stub here would let the count(*)-over-the-whole-table form come back without
@@ -121,6 +126,16 @@ import { makeHealth, makeRateLimiter } from '../api/ops.js';
    that ever calls it resolves (CLAUDE.md: a server.js import goes here too). */
 import { historyRoutes } from '../api/history_routes.js';
 import { teslaFleetRoutes } from '../api/tesla_fleet_routes.js';
+/* The seat-sensor table reads the "in doubt" threshold from the rules kept on
+   To review → Places and rules (sql/schema_v161.sql). */
+import { loadRules } from '../src/unbooked_cases.js';
+/* The drivers' own page: server.js imports these for the lines above and below
+   the slice. The sender is a stand-in here and never the real one: no test may
+   hold a function that sends a text. */
+import { driverDoor } from '../api/driver_door.js';
+import { meRoutes } from '../api/me_routes.js';
+import { driverPageRoutes } from '../api/driver_page_routes.js';
+import { practice as payPractice } from '../api/pay_gate.js';
 
 export const START = "/* ───────────────────────── overview ───────────────────────── */";
 export const END = '/* ───────────────── per-driver detail pages ───────────────── */';
@@ -175,14 +190,14 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
     q, wrap, range, F, FB, W, DAYWIN, CANON, quote, endOfDay, requireAdmin, win, winDays,
     dubaiSpanSql, CANCEL_CASE, DROPPED_SQL, DECLINED_SQL,
     grainOf, previousWindow, foldGrain, GRAINS, PERIODS, isPeriod, periodPartial,
-    isAdmin, redactSettings, secretField, redactSampleValue, RAW_ALIASES, spanGaps,
+    isAdmin, redactSettings, secretField, redactSampleValue, RAW_ALIASES, spanGaps, lastWholeDay,
     IDENTITY_DOCS, stripIdentity, withheldNote, photoHref, withPhotos, personMap,
     hrForCompliance, fleetRoster, rosterFor, excludedPlates, exclusionNote,
     refIds, peopleFor, attachPeople, log,
     recordImport, spanOf, tallyBatch, takeTally,
     LEDGER_CADENCE, ledgerSilence, aedText,
     FIX_FRESH: "interval '30 minutes'",
-    rollupGrainSql, rollupState: async () => [],
+    rollupGrainSql, rollupState: async () => [], yearOnYear, sameChannels, CITY_CONTEXT, foldEvents, isEnglish, isAboutHere, canonicalName, idsNamed,
     /* The response cache object server.js closes over. The harness mounts a
        slice of that file, so anything the slice references has to be here —
        and a stub is right rather than the real cache: these tests assert what
@@ -214,7 +229,8 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
     /* The credential paste queue, real. A route that is mounted but throws
        ReferenceError the first time it is called is a route no test can
        reach, and /api/settings/paste was in exactly that state. */
-    recognise, unrecognised, checkAll, proposeKeys, SETTING_DEFS, envOnlyReason, recordSaved, historyRoutes, teslaFleetRoutes,
+    recognise, unrecognised, checkAll, proposeKeys, SETTING_DEFS, envOnlyReason, recordSaved, historyRoutes, teslaFleetRoutes, loadRules,
+    driverDoor, meRoutes, driverPageRoutes, payPractice, sendSms: stub,
     normaliseFiles, crossFile, silentFiles, fileReport, boltFollowUp,
     makeHealth, makeRateLimiter,
     /* LAST, so a test can replace any of the above.

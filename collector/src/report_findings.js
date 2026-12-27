@@ -27,6 +27,8 @@
    cashToCollect) and the email says how many hand-ins were recorded, because
    an empty hand-in book makes every cash driver look as if they owe it all. */
 import { personKey } from '../api/custody_sql.js';
+import { DRIVING_EVENT_SQL } from '../api/alert_coverage_sql.js';
+import { leftBy } from './car_left.js';
 import { cashToCollect } from '../api/money_workbook.js';
 
 export const THRESHOLDS = Object.freeze({
@@ -44,7 +46,7 @@ export const THRESHOLDS = Object.freeze({
   hourlyShare: 0.5,      // …earning under this share of the fleet's median per online hour
   cashToHandIn: 500,     // AED to hand in over the last 7 days
   hourMinDiff: 15,       // a 3-hour window this many bookings off its usual
-  alertsMin: 3,          // a car with at least this many safety alerts in the day
+  alertsMin: 3,          // a car with at least this many driving alerts in the day
 });
 
 const addDays = (day, n) => {
@@ -254,7 +256,7 @@ export async function reportFindings(q, day, { facts = null } = {}) {
             (SELECT mode() WITHIN GROUP (ORDER BY t.driver_name) FROM trip_ext t
               WHERE t.plate = l.plate AND t.local_day = l.last_day AND t.is_booking) AS last_driver,
             (SELECT count(*)::int FROM trip_ext t WHERE t.plate = l.plate AND t.local_day = $1::date AND NOT t.is_booking) AS journeys_yesterday
-       FROM last l WHERE ($1::date - l.last_day) >= $3::int
+       FROM last l WHERE ($1::date - l.last_day) >= $3::int AND NOT ${leftBy('l.plate', '$1::date')}
       ORDER BY idle_days DESC, l.plate`, [day, T.idleLookbackDays, T.idleDays]);
   /* The cars laid up LONGER than the lookback (FIXLIST V7, 2026-10-14). The
      list above needs a booking inside the last ${T.idleLookbackDays} days, so a
@@ -263,7 +265,7 @@ export async function reportFindings(q, day, { facts = null } = {}) {
      with a VIN), and said beside the list rather than named one by one. */
   const [{ n: laidUp } = { n: 0 }] = await q(
     `SELECT count(*)::int n FROM vehicle_plate v
-      WHERE v.vin IS NOT NULL
+      WHERE v.vin IS NOT NULL AND NOT ${leftBy('v.plate', '$1::date')}
         AND NOT EXISTS (SELECT 1 FROM trip_ext t WHERE t.plate = v.plate AND t.is_booking
                           AND t.local_day BETWEEN $1::date - $2::int AND $1::date)`, [day, T.idleLookbackDays]);
   if (idle.length || laidUp) {
@@ -338,14 +340,14 @@ export async function reportFindings(q, day, { facts = null } = {}) {
         journeys: u.journeys, km: r1(u.km) })) });
   }
 
-  /* ── safety alerts ─────────────────────────────────────────────────────── */
+  /* ── driving alerts ─────────────────────────────────────────────────────── */
   const alerts = await q(
     `SELECT plate, count(*)::int AS n, mode() WITHIN GROUP (ORDER BY alert_type) AS most
-       FROM alert WHERE plate IS NOT NULL AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date = $1::date
+       FROM alert WHERE plate IS NOT NULL AND ${DRIVING_EVENT_SQL('alert_type')} AND (occurred_at AT TIME ZONE 'Asia/Dubai')::date = $1::date
       GROUP BY 1 HAVING count(*) >= $2 ORDER BY n DESC LIMIT 5`, [day, T.alertsMin]).catch(() => []);
   if (alerts.length) {
     add({ kind: 'safety', owner: 'Fleet', severity: 1,
-      title: `${alerts.length} car${alerts.length === 1 ? '' : 's'} with ${T.alertsMin} or more safety alerts`,
+      title: `${alerts.length} car${alerts.length === 1 ? '' : 's'} with ${T.alertsMin} or more driving alerts`,
       numbers: { cars: alerts.length },
       evidence: [],
       items: alerts.map((a) => ({ ref: tk.car(a.plate), plate: a.plate, alerts: a.n, most_often: a.most })) });

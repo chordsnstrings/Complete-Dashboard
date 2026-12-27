@@ -179,7 +179,7 @@ const rm = text(all.file, 'Read me');
 check('the notes give the definition in words', /To hand in = cash from trips − what card payments paid of them \+ advances recorded − hand-ins recorded/.test(rm));
 check('…name the platform whose trips are not priced, and why', /Uber: 2 cash trips have no amount yet — Uber publishes a trip’s amount on its payments report hours after the ride/.test(rm) && /read every hour/.test(rm));
 check('…say a failed collection by name', /Bolt — Ecosine \| The latest collection \(2026-09-07 23:55\) FAILED; the last good one was 2026-09-06 00:00/.test(rm), rm.split('\n').filter((l) => /Bolt —/.test(l)).join(' / '));
-check('…say payouts are by the day they arrived', /Listed by the day the money ARRIVED/.test(rm) && /Yango \| Yango does not publish a transfer/.test(rm));
+check('…say payouts are by the day the platform says it paid, and claim no bank', /Listed by the day the platform says it PAID; no bank statement is read/.test(rm) && /Yango \| Yango does not publish a payout to the company/.test(rm), rm.split('\n').filter((l) => /^Yango|Listed by/.test(l)).join(' / '));
 check('…and carry the summary total to hand in', (sheetNamed(all.file, 'Read me').rows.find((r) => r[0] === 'To hand in (AED)') || [])[1] === 67 + 77.5 + 16.25 + 12 + 60);
 
 const cd = table(all.file, 'Cash by day').filter((r) => r.Driver === 'Test Driver A');
@@ -264,9 +264,11 @@ console.log('\n4. the Drivers sheet is the Drivers page (DR1-DR3, 2026-10-20)');
   check('A\u2019s Money and Paid are the page\u2019s columns', A?.['Money (AED)'] === 123.45 && A?.['Paid (AED)'] === 98.76
     && /7-day statements/.test(A?.['Money is'] || ''), JSON.stringify(A));
   check('A\u2019s cash is still the operator\u2019s cash taken', A?.['Cash trips'] === 4 && A?.['Cash from trips (AED)'] === 45 + 30 + 22, JSON.stringify(A));
-  check('E is named as the page names them, on every sheet', listed.some((r) => r.Driver === 'Test Driver E Ehsan Longname')
-    && !listed.some((r) => r.Driver === 'Test Driver E')
-    && table(all.file, 'Every trip').some((r) => r.Driver === 'Test Driver E Ehsan Longname'));
+  /* One name a person since stage 2 (2026-12-25): the driver record's own, on
+     every page and every sheet, not the longest spelling a platform files. */
+  const eNames = (rows, k) => [...new Set(rows.map((r) => r[k]).filter((n) => /^Test Driver E/.test(n || '')))].join();
+  check('E is named as the page names them, on every sheet', eNames(page, 'driver_name') === 'Test Driver E' && eNames(listed, 'Driver') === 'Test Driver E'
+    && eNames(table(all.file, 'Every trip'), 'Driver') === 'Test Driver E', [eNames(page, 'driver_name'), eNames(listed, 'Driver'), eNames(table(all.file, 'Every trip'), 'Driver')].join(' | '));
   check('F: 10.4 + 10.4 km is 21 for the person, rounded once', listed.find((r) => r.Driver === 'Test Driver F')?.Km === 21
     && page.find((r) => r.driver_name === 'Test Driver F')?.km === 21, JSON.stringify(page.find((r) => r.driver_name === 'Test Driver F')));
   const loose = sheet.filter((r) => /not on the Drivers page/.test(r.Driver));

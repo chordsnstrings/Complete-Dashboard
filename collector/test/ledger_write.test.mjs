@@ -135,6 +135,28 @@ check('and the refusal names who entered the first one and when',
 const dupOk = await post({ ...base, dry_run: false, allow_duplicate: true });
 check('allow_duplicate lets a genuine second one through', dupOk.body.ok === true);
 
+/* WHAT COUNTS AS THE SAME ENTRY (2026-12-25). The refusal carries the standing
+   entry's own facts, so the form can say them without reading them out of a
+   sentence. Two salaries for one month are a duplicate whatever the amounts:
+   the old check compared amounts, so a second figure typed for one month was
+   added to the first. And an entry that was corrected no longer stands, so it
+   must not block the right one. REVERSIONS TRIED: `OR l.type_code = 'salary'`
+   dropped, 1 fails; `STANDING('l')` dropped from the read, 1 fails. */
+check('the refusal hands over the standing entry: number, who, day and amount', dup.body.duplicate?.entered_by === 'ahsan'
+  && dup.body.duplicate.amount === 4500 && dup.body.duplicate.on === '2026-09-15' && dup.body.duplicate.id > 0, JSON.stringify(dup.body.duplicate));
+const pay = { ...base, type_code: 'salary', effective_on: '2026-08-01', period_start: '2026-08-01', period_end: '2026-08-31',
+  settles_via: undefined, receipt_sha: undefined, note: 'August salary' };
+const pay1 = await post({ ...pay, amount: 3000, dry_run: false });
+const pay2 = await post({ ...pay, amount: 3200, dry_run: false });
+check('a second salary for the same month is refused even at another amount', pay1.body.ok === true && pay2.status === 400
+  && pay2.body.duplicate?.amount === 3000, JSON.stringify([pay1.body.refused, pay2.body]).slice(0, 300));
+const two = { ...base, ext_id: 'U-777', person_name: 'Test Driver Two', amount: 777, effective_on: '2026-09-02', dry_run: false };
+const wrong = await post(two);
+const undo = await post({ ...two, type_code: 'writeoff', settles_via: undefined, receipt_sha: undefined, reverses_id: wrong.body.entry?.id, note: 'entered against the wrong day' });
+const right = await post(two);
+check('an entry that was corrected no longer blocks the right one', undo.body.ok === true && right.body.ok === true,
+  JSON.stringify([undo.body, right.body.refused]).slice(0, 500));
+
 /* ── a database refusal reaches the operator, not a 500 ──────────────────── */
 const badPeriod = await post({ ...base, period_start: '2026-09-30', period_end: '2026-09-01' });
 check('an inverted period is refused with the reason, not a 500',
@@ -150,10 +172,10 @@ check('a verification entry can be written', ver.body.ok === true);
    point of it. So the live advance book is 9,000, and the 99,999 verification
    row must not appear in it. */
 const bal = (await q(`SELECT round(sum(amount)::numeric,2) AS b FROM driver_ledger
-                       WHERE book='advance' AND entry_source <> 'verification'`))[0].b;
+                       WHERE book='advance' AND person_name = 'Tariq Afzal' AND entry_source <> 'verification'`))[0].b;
 check('and does not reach a balance that excludes it', Number(bal) === 9000, String(bal));
 const withVer = (await q(`SELECT round(sum(amount)::numeric,2) AS b FROM driver_ledger
-                           WHERE book='advance'`))[0].b;
+                           WHERE book='advance' AND person_name = 'Tariq Afzal'`))[0].b;
 check('while a sum that forgets to exclude it is visibly wrong',
   Number(withVer) === 108999, String(withVer));
 

@@ -1,268 +1,162 @@
-/* THE OPENING CASH POSITION — the one figure this ledger cannot derive.
-   ─────────────────────────────────────────────────────────────────────────
-   The operator: "we will ask the accountant team to update each driver's cash
-   position as of the date that they will input. The new ones will take into
-   account since that day."
+/* RECORD › OPENING CASH BALANCES — the cash each driver holds, counted once.
+   ─────────────────────────────────────────────────────────────────────
+   Everything else in the driver books is an event recorded as it happens. This
+   is a count on a day, and a driver's cash held runs from it: cash fares since,
+   plus advances, less card and hand-ins. No platform report can give it: none
+   says what a driver handed back (measured 2026-09-21, docs/COVERAGE.md).
 
-   Everything else on these screens is an event somebody records as it happens.
-   This is a STATEMENT about a moment already past, and it is the term that
-   makes the other two mean anything: without a starting balance there is
-   nothing for collections to accumulate onto, so until a driver has one their
-   cash reads as unknown and their exposure is refused rather than shown low.
+   What was wrong on 2026-12-25: 323 boxes each printed "0.00", which reads as
+   counted and nothing there; the page led with AED 4,073,079.44, every cash
+   fare since December 2024; a database table was named to the reader; and the
+   list was alphabetical, with people who never took cash in it. An empty box
+   now says "not counted" and a typed 0 is stored as counted, AED 0.00; the
+   count leads, the 30-day figure stands beside the all-dates upper limit; the
+   largest limit is first; and drivers with no cash fare are one line that
+   opens.
 
-   ── WHY IT CANNOT BE DERIVED, MEASURED RATHER THAN ASSUMED ───────────────
-   driver_statement_day.unremitted is the obvious source and is not a balance:
-   on production 2026-09-21 the sum of every daily figure is AED 1,935,693
-   against AED 6,243 for the latest-per-person, 146 of 217 people carry a
-   latest of exactly zero, and nothing in this database records a remittance,
-   so it cannot be accumulated. It also cannot be joined to a person for most
-   of its value — it is keyed on a NAME, and only 236 of 405 people on it carry
-   an id at all, AED 315,771 of AED 1,935,693, 16.3%.
-
-   So a human counts it and says so. This screen is where they say it.
-
-   ── A DATE PER PERSON, DEFAULTED, NOT ASSUMED ───────────────────────────
-   The accounts team almost certainly counts on one day, so there is one date
-   at the top. But the operator said "as of the date that they will input", and
-   a driver counted on Tuesday when the rest were counted on Monday is an
-   ordinary thing — so each row carries its own date, pre-filled from the top
-   and editable. Getting that wrong by a day silently moves which trips count
-   as collected since. */
-import { el, esc, panel, note, loading, tableFrom, entity, glance, absenceBand, pageFoot } from './ui.js';
+   EACH ROW HAS ITS OWN DATE, filled from the top. A driver counted a day later
+   is ordinary, and a day out moves which trips are counted since. */
+import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr, dayField, dayFields } from './ui.js';
 import { fmt } from './charts.js';
-import { ledgerBand, ceiling, ceilingWho, ceilingCol, monthBars, runningBars, exposureBars,
-  firstReason, daysSince, booksRecorded } from './ledger_ak.js';
-import { submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount, pooled, loadPeople,
-  personRef } from './deposit_core.js';
+import { api, currentGen, alive } from './data.js';
+import { ceiling, daysSince } from './ledger_ak.js';
+import { submitEntry, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
+import { driverLink, heldText, formLine, formLink } from './money_parts.js';
+import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
+import { T } from './terms.js';
 import { dubaiDay } from './tz.js';
 
-let SUP = null;
+const counted = (p) => p.owes?.cash_basis?.opening_on || null;
+const limitOf = (p) => (p.owes?.cash_taken == null ? null : Number(p.owes.cash_taken));
+const nameKey = (n) => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export async function renderOpening(root) {
   root.innerHTML = '';
-  /* Under the page contract (plan §4 #opening) a 00 band of ONE row goes
-     first, so the form still starts above the fold at 1440; the form and the
-     grid are unchanged; the charts and the † band follow the grid. */
-  const AK = ledgerBand();
-  const head = panel('State a starting balance', 'What each driver was holding on the day it '
-    + 'was counted. Everything after that date is counted from here — so this is the figure '
-    + 'that turns an exposure from “not measurable” into a number.', 'opening');
-  const gridPanel = panel('Every driver', null, 'opening-grid');
-  root.append(...([AK.band]), head.panel, gridPanel.panel);
-  loading(gridPanel.body);
-  loading(AK.tiles);
+  const gen = currentGen();
+  const top = el('div');
+  const form = panel('Enter the counts', 'Count the cash with each driver, then enter it in the list.', 'opening');
+  const grid = panel('Drivers with cash fares', 'Not counted yet first, then by the upper limit.', 'opening-grid');
+  const tail = el('div');
+  root.append(top, form.panel, grid.panel, tail);
+  loading(top); loading(grid.body);
 
-  /* THE ROSTER, not the people who already have a ledger row. This screen's
-     whole job is to state the FIRST figure for somebody, so reading a list of
-     people who already have entries would offer precisely the drivers who
-     least need it — and on a fresh ledger, nobody at all. */
-  const d = await loadPeople();
-  if (!d.ok) {
-    gridPanel.body.innerHTML = '';
-    gridPanel.body.append(note(esc(d.error), 'bad'));
-    return;
-  }
-  const people = (d.people || []).filter((p) => p.name);
-  if (!d.exposure_ok) head.body.append(note(esc(d.exposure_absent_reason), 'warn'));
-  openingGlance(AK, people);
+  const bar = el('div', 'depform'); form.body.append(bar);
+  const when = field(bar, 'Counted on', inputOf('date', dubaiDay()), 'It fills every row. A row can have its own date.');
+  const who = recorderField(bar);
+  const ui = twoButtons(form.body, { save: 'Save opening balances' });
+  form.body.append(formLine(formLink('import-sheet', 'Bring the counts in from a spreadsheet')));
 
-  const bar = el('div', 'depform');
-  const dW = el('div', 'depfield');
-  dW.append(el('label', 'deplabel', 'Counted on'));
-  const when = el('input', 'depinput');
-  when.type = 'date'; when.value = dubaiDay();
-  dW.append(when, el('div', 'depnote', 'Pre-fills every row. A driver counted on a different '
-    + 'day can be given their own date in the row — the date decides which trips count as '
-    + 'collected since, so a day out is a real difference.'));
-  const wW = el('div', 'depfield');
-  wW.append(el('label', 'deplabel', 'Recorded by'));
-  const who = el('div', 'depchips');
-  if (defaultRecorder()) SUP = defaultRecorder();
-  recorders().forEach((s) => {
-    const b = el('button', `depchip${SUP === s ? ' on' : ''}`, esc(recorderLabel(s)));
-    b.type = 'button';
-    b.onclick = () => { SUP = s; [...who.children].forEach((c) => c.classList.toggle('on', c === b)); };
-    who.append(b);
-  });
-  wW.append(who);
-  bar.append(dW, wW);
-  head.body.append(bar);
+  const [d, held] = await Promise.all([loadPeople(), api('/api/money/cash-held').catch(() => null)]);
+  if (!alive(gen)) return;
+  top.innerHTML = ''; grid.body.innerHTML = '';
+  if (!d.ok) { grid.body.append(note(d.error, 'bad')); return; }
+  const now = new Map((held?.people || []).map((x) => [String(x.person_id), x]));
+  const names = new Map();
+  (d.people || []).forEach((p) => names.set(nameKey(p.name), (names.get(nameKey(p.name)) || 0) + 1));
+  const people = (d.people || []).filter((p) => p.name)
+    .map((p) => ({ ...p, held: now.get(String(p.person_id))?.with_driver ?? (held && !held.failed ? 0 : null), limit: limitOf(p), same: (names.get(nameKey(p.name)) || 1) - 1 }))
+    .sort((a, b) => Number(!!counted(a)) - Number(!!counted(b)) || (b.limit ?? -1) - (a.limit ?? -1) || a.name.localeCompare(b.name));
+  if (!d.exposure_ok) grid.body.append(note('The cash fares could not be read. The counts can still be entered.', 'warn'));
 
-  const verdict = el('div', 'depverdict');
-  const actions = el('div', 'depactions');
-  const checkBtn = el('button', 'btn', 'Check them');
-  const saveBtn = el('button', 'btn primary', 'State these balances');
-  checkBtn.type = 'button'; saveBtn.type = 'button'; saveBtn.disabled = true;
-  actions.append(checkBtn, saveBtn);
-  head.body.append(verdict, actions);
-
+  drawTop(top, people, held);
   const amounts = new Map(); const dates = new Map();
-
-  function draw() {
-    gridPanel.body.innerHTML = '';
-    const stated = people.filter((p) => p.owes?.cash_basis?.opening_on);
-    gridPanel.body.append(note(stated.length
-      ? `${stated.length} of ${people.length} already have a starting balance. Stating a second `
-        + 'one replaces which date the count runs from — it does not add to the first.'
-      : `Nobody has one yet, so every exposure on this fleet reads as not measurable. That is `
-        + 'the honest answer and not a useful one.', stated.length ? 'ok' : 'warn'));
-
-    amounts.clear(); dates.clear();
-    gridPanel.body.append(tableFrom(people, [
-      { label: 'Driver', key: 'name', render: (p) => entity('driver', p.ext_id, p.name) },
-      { label: 'Stated', key: 'stated',
-        render: (p) => (p.owes?.cash_basis?.opening_on
-          ? `${esc(aed(p.owes.cash_basis.opening))} <span class="dim">on `
-            + `${esc(p.owes.cash_basis.opening_on)}</span>`
-          : '<span class="dash" title="no starting balance has been stated, so this driver’s '
-            + 'cash is unknown and their exposure is refused rather than shown low">—</span>') },
-      /* Under the contract the person counting sees who holds cash: every
-         cash fare on record, a ceiling and not a balance (plan §4). */
-      ...([ceilingCol()]),
-      /* KEYED ON THE ROW, NOT ON person_id. Half this list is roster accounts
-         nobody has recorded against yet, and their person_id is null by
-         design — so data-person="null" would collide every one of them onto a
-         single cell and post the last typed figure against whichever of them
-         the lookup happened to find. The index is unique by construction. */
-      { label: 'Counted now', key: 'amt', num: true,
-        render: (p) => `<input class="depinput opencell" inputmode="decimal" `
-          + `data-row="${people.indexOf(p)}" placeholder="0.00">` },
-      { label: 'On', key: 'on',
-        render: (p) => `<input class="depinput opendate" type="date" `
-          + `data-row="${people.indexOf(p)}">` },
-    ], { cards: true, cardLead: 'name' }));
-
-    gridPanel.body.querySelectorAll('.opencell').forEach((i) => {
-      amounts.set(Number(i.dataset.row), i);
-      i.oninput = () => { verdict.innerHTML = ''; saveBtn.disabled = true; };
-    });
-    gridPanel.body.querySelectorAll('.opendate').forEach((i) => {
-      i.value = when.value;
-      dates.set(Number(i.dataset.row), i);
-    });
+  const withCash = people.filter((p) => p.limit != null || p.held > 0 || counted(p));
+  const none = people.filter((p) => !withCash.includes(p));
+  if (withCash.length) grid.body.append(rowsOf(withCash));
+  else grid.body.append(note('No driver has a cash fare on record.'));
+  if (none.length) {
+    const f = el('details', 'fold opening-none');
+    f.append(el('summary', '', `${countOf(none.length, 'driver')} with no cash fare on record`));
+    let drawn = false;
+    f.addEventListener('toggle', () => { if (f.open && !drawn) { drawn = true; f.append(rowsOf(none)); } });
+    grid.body.append(f);
   }
 
-  when.onchange = () => {
-    /* Only the rows nobody has touched. Overwriting a date somebody typed
-       because the header changed is how a considered exception is lost. */
-    dates.forEach((i) => { if (!i.dataset.touched) i.value = when.value; });
-  };
+  /* KEYED ON THE ROW, not on person_id: a driver with nothing recorded yet can
+     have none, and every such row would share one cell. */
+  function rowsOf(list) {
+    const t = tableFrom(list, [
+      { label: 'Driver', key: 'name', render: (p) => driverLink(p.person_id, p.name)
+        + (p.same ? ` <span class="dim">same name as ${p.same} other ${plural(p.same, 'record', 'records')}</span>` : '') },
+      { label: 'Last count', key: 'count', render: (p) => (counted(p)
+        ? `${esc(money(p.owes.cash_basis.opening))} <span class="dim">${esc(dateStr(counted(p)))}</span>` : '<span class="dim">not counted</span>') },
+      { label: 'Cash held now', key: 'held', num: true, render: (p) => (p.held == null ? '<span class="dim" title="the cash read did not load">\u2014</span>' : esc(money(p.held))) },
+      { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (p) => (p.limit == null ? '<span class="dim">no cash fare</span>'
+        : `${esc(money(p.limit))}${p.owes.cash_taken_card == null && p.owes.cash_taken_card_absent_reason
+          ? `<br><span class="dim" title="${esc(p.owes.cash_taken_card_absent_reason)}">card payments not known</span>` : ''}`) },
+      { label: 'Cash fares since', key: 'from', render: (p) => (p.owes?.cash_taken_from ? esc(dateStr(p.owes.cash_taken_from)) : '<span class="dim">—</span>') },
+      { label: 'Cash counted, AED', key: 'amt', num: true,
+        render: (p) => `<input class="depinput opencell" inputmode="decimal" data-row="${people.indexOf(p)}" aria-label="Cash counted for ${esc(p.name)}" placeholder="not counted">` },
+      { label: 'Count date', key: 'on', render: (p) => `<input class="depinput opendate" type="date" data-row="${people.indexOf(p)}" aria-label="Count date for ${esc(p.name)}">` },
+    ], { cards: true, cardLead: 'name' });
+    t.querySelectorAll('.opencell').forEach((i) => { amounts.set(Number(i.dataset.row), i); i.addEventListener('input', () => ui.clear()); });
+    t.querySelectorAll('.opendate').forEach((i) => {
+      i.value = when.value; dates.set(Number(i.dataset.row), i);
+      i.addEventListener('input', () => { i.dataset.touched = '1'; ui.clear(); });
+    });
+    dayFields(t);
+    return t;
+  }
+  /* Only the rows nobody has touched: a date typed for one driver stays. */
+  when.onchange = () => { ui.clear(); dates.forEach((i) => { if (!i.dataset.touched) i.value = when.value; }); };
 
-  const filled = () => [...amounts.entries()]
-    .map(([row, i]) => ({ row, p: people[row], v: parseAmount(i.value), raw: i.value.trim(),
-      on: dates.get(row)?.value }))
-    .filter((r) => r.raw && r.p);
-
-  /* A minted person by id, a roster account by account — personRef decides,
-     and the server resolves the second inside the same transaction as the
-     entry. Stating an opening balance is very often the FIRST thing recorded
-     against somebody, which is exactly when person_id is null. */
-  const entryFor = (r) => ({
-    ...personRef(r.p), person_name: r.p.name,
-    type_code: 'cash_opening', amount: r.v, settles_via: 'none',
-    effective_on: r.on, entered_by: SUP,
-    note: `counted on ${r.on}, stated by the accounts team`,
-  });
+  const filled = () => [...amounts.entries()].map(([row, i]) => ({ p: people[row], v: parseAmount(i.value, { zero: true }), raw: i.value.trim(), on: dates.get(row)?.value })).filter((r) => r.raw && r.p);
+  const entryFor = (r) => ({ ...personRef(r.p), person_name: r.p.name, type_code: 'cash_opening', amount: r.v, settles_via: 'none',
+    effective_on: r.on, entered_by: who(), note: `counted on ${r.on}, stated by the accounts team` });
 
   async function run(commit) {
-    verdict.innerHTML = '';
+    ui.clear();
     const rows = filled();
-    if (!SUP) { verdict.append(note('Say who is recording this.', 'warn')); return; }
-    if (!rows.length) { verdict.append(note('No balances have been entered.', 'warn')); return; }
+    if (!who()) { ui.say('Say who is recording this.'); return; }
+    if (!rows.length) { ui.say('No counts have been entered.'); return; }
     const bad = rows.filter((r) => r.v == null || !r.on);
-    if (bad.length) {
-      verdict.append(note(`${bad.length} row${bad.length === 1 ? '' : 's'} need an amount and a `
-        + 'date this form can read.', 'bad'));
+    if (bad.length) { ui.say(`These need an amount and a date: ${bad.map((r) => r.p.name).join(', ')}.`, 'bad'); return; }
+    loading(ui.verdict);
+    const out = await pooled(rows, (r) => submitEntry(entryFor(r), { commit }));
+    const no = out.map((o, k) => (o.error ? { name: rows[k].p.name, why: o.error } : null)).filter(Boolean);
+    const ok = rows.filter((_, k) => !out[k].error);
+    const nought = ok.filter((r) => r.v === 0).length;
+    const total = `${money(ok.reduce((a, r) => a + r.v, 0))} in total${nought ? `, ${countOf(nought, 'driver')} counted at AED 0.00` : ''}`;
+    if (commit) {
+      await renderOpening(root);
+      const line = root.querySelector('[data-panel="opening"] .depverdict');
+      line?.append(note(`${countOf(ok.length, 'opening balance')} saved: ${total}.`, no.length ? 'warn' : 'ok'), ...no.map((x) => note(`${x.name}: ${x.why}`, 'bad')));
       return;
     }
-    loading(verdict);
-    const out = await pooled(rows, (r) => submitEntry(entryFor(r), { commit }));
-    verdict.innerHTML = '';
-    const refused = out.map((o, k) => (o.error ? { r: rows[k], why: o.error } : null)).filter(Boolean);
-    const total = rows.reduce((a, r) => a + r.v, 0);
-    if (commit) {
-      verdict.append(note(`${rows.length - refused.length} starting balances stated, `
-        + `${aed(total)} in total.`, refused.length ? 'warn' : 'ok'));
-    } else {
-      verdict.append(el('div', 'depsentence',
-        `${esc(String(rows.length - refused.length))} of ${esc(String(rows.length))} balances `
-        + `would be stated, ${esc(aed(total))} in total. Nothing has been written — each of `
-        + 'those ran against the real constraints inside a transaction that was rolled back.'));
-      saveBtn.disabled = refused.length === rows.length;
-    }
-    refused.forEach((x) => verdict.append(note(`${x.r.p.name}: ${x.why}`, 'bad')));
-    if (commit) { await renderOpening(root); }
+    ui.clear();
+    ui.sentence(`${ok.length} of ${rows.length} counts can be saved: ${total}.`);
+    no.forEach((x) => ui.say(`${x.name}: ${x.why}`, 'bad'));
+    ui.say('Nothing is saved yet. A new count takes the place of an older one.', 'ok');
+    ui.commit.disabled = !ok.length;
   }
+  ui.check.onclick = () => run(false);
+  ui.commit.onclick = () => { ui.commit.disabled = true; run(true); };
 
-  checkBtn.onclick = () => run(false);
-  saveBtn.onclick = () => { saveBtn.disabled = true; run(true); };
-  draw();
-  openingAfter(root, people);
-  gridPanel.body.addEventListener('input', (e) => {
-    if (e.target.classList.contains('opendate')) e.target.dataset.touched = '1';
-  });
+  const left = people.filter((p) => !counted(p)).length;
+  const abs = el('div'); tail.append(abs);
+  absenceBand(abs, [
+    { label: 'Drivers not counted', hl: true, fig: `${fmt(left)} of ${fmt(people.length)}`,
+      why: left ? 'No platform reports cash handed back. Count it once and enter it here.' : people.length ? 'Every driver has an opening count.' : 'No driver is on record yet.' },
+    ...(people.some((p) => p.same) ? [{ label: 'Records with the same name', fig: fmt(people.filter((p) => p.same).length),
+      why: 'They may be one person. Settle them on Possible duplicates before counting.' }] : []),
+  ]);
+  pageFoot({ colophon: ['All dates', countOf(people.length, 'driver'), `${fmt(people.length - left)} counted`] }, tail);
 }
 
-/* ── #opening under the page contract ──────────────────────────────────────
-   00 (one row): opening balances stated, the hero · the exposures an
-   unstated opening blocks · the cash ceiling of the people still to count ·
-   the people to be counted and their accounts · how far back a count
-   reaches. After the grid: the month each driver's first cash fare was
-   taken, how long each driver's cash has been running, and what the
-   exposure read could judge. † the opening position, what each driver
-   owes, the date each count is as of — the route's own reasons.
-   NOT ADOPTED: the mockup's 347-cell stated/not-stated grid (it repeats the
-   hero and the Stated column, ~350px above the form); "the daily figure that
-   looks like it: 16.3%" as a figure (a dated measurement from a comment, not
-   a payload field — the route's reason sentence quotes it instead). */
-const blocked = (p) => p.exposure_pct == null && (p.owes == null || p.owes.cash == null);
-function openingGlance(AK, people) {
-  const stated = people.filter((p) => p.owes?.cash_basis?.opening_on);
-  const unstated = people.filter((p) => !p.owes?.cash_basis?.opening_on);
-  const c = ceiling(unstated);
+function drawTop(host, people, held) {
+  const c = ceiling(people.filter((p) => !counted(p)));
   const all = ceiling(people);
-  const back = daysSince(all.from);
-  glance(AK.tiles, [
-    { label: 'Opening balances stated', value: `${fmt(stated.length)} of ${fmt(people.length)}`, hero: true,
-      sub: stated.length ? 'the rest read as unknown cash — not nought'
-        : 'nobody has one yet, so every cash position reads as unknown' },
-    { label: 'Exposures it blocks', value: fmt(people.filter(blocked).length),
-      sub: 'not measurable, because with no opening the cash term is unknown' },
-    c.n ? { label: 'Unstated, at its ceiling', value: aed(c.sum), sub: ceilingWho(c) }
-      : { label: 'Unstated, at its ceiling', na: [
-        c.measured ? `none of the ${fmt(c.measured)} on the exposure read has a cash fare on record` : null,
-        c.unmeasured ? `${fmt(c.unmeasured)} ${c.unmeasured === 1 ? 'is' : 'are'} not on it, so no cash fare has been measured for them` : null,
-      ].filter(Boolean).join('; ') },
-    { label: 'People to be counted', value: fmt(unstated.length),
-      sub: `across ${fmt(unstated.reduce((a, p) => a + (+p.accounts || 0), 0))} platform accounts` },
-    back != null
-      ? { label: 'How far back a count reaches', value: `${fmt(back)} days`, sub: `from ${all.from}, the first cash fare on record` }
-      : { label: 'How far back a count reaches', na: 'no cash fare is on record, so a count reaches back over nothing' },
+  const done = people.filter(counted).length;
+  const cash = people.filter((p) => !counted(p) && p.limit != null).length;
+  const b = pageBand(host, all.from ? `All dates (since ${dateStr(all.from)})` : 'All dates');
+  headline(b, { claim: done ? `${fmt(done)} of ${countOf(people.length, 'driver')} counted` : 'No driver has been counted yet',
+    figure: `${fmt(done)} of ${fmt(people.length)}`, unit: 'drivers counted',
+    sub: done === people.length ? 'Each driver’s cash held runs from his count.' : 'Count the cash with each driver and enter it here.' });
+  pageTiles(b, [
+    { label: 'Drivers to count', value: fmt(people.length - done), hero: true, sub: `${fmt(cash)} of them ${plural(cash, 'has', 'have')} cash fares on record` },
+    held ? { label: T.CASH_DRIVERS, value: heldText(held), sub: `${countOf(held.holders, 'driver')}, last 30 days or since a count` } : { label: T.CASH_DRIVERS, na: 'the cash read did not load' },
+    c.n ? { label: 'Upper limit of cash held (all dates)', value: money(c.sum), sub: `${countOf(c.n, 'uncounted driver')}, hand-ins not taken off` }
+      : { label: 'Upper limit of cash held (all dates)', na: 'no uncounted driver has a cash fare on record' },
+    all.from ? { label: 'Cash fares on record since', value: dateStr(all.from), sub: countOf(daysSince(all.from), 'day') } : { label: 'Cash fares on record since', na: 'no cash fare is on record' },
   ]);
-}
-function openingAfter(root, people) {
-  const g = el('div', 'grid g3'); root.append(g);
-  const first = panel('The month each driver’s first cash fare was taken', null, 'opening-first');
-  const run = panel('How long each driver’s cash has been running', 'From the first cash fare on record to the last.', 'opening-run');
-  const ex = panel('What the exposure read could judge', 'Counts of people, never a fleet ratio — the route refuses one.', 'opening-exposure');
-  g.append(first.panel, run.panel, ex.panel);
-  monthBars(first.body, people, 'cash_taken_from', { aria: 'Drivers by the month of their first cash fare' });
-  runningBars(run.body, people);
-  exposureBars(ex.body, people);
-  const stated = people.filter((p) => p.owes?.cash_basis?.opening_on).length;
-  const books = people.filter(booksRecorded).length;
-  const absHost = el('div'); root.append(absHost);
-  absenceBand(absHost, [
-    { label: 'Opening positions unknown', hl: true, fig: `${fmt(people.length - stated)} of ${fmt(people.length)}`,
-      why: firstReason(people, (p) => p.owes?.cash_absent_reason)
-        || 'Nobody on the exposure read is missing one.' },
-    { label: 'What each driver owes', fig: books ? `${fmt(books)} of ${fmt(people.length)} recorded` : null, none: 'Nothing recorded',
-      why: books === people.length ? 'Every driver here has an advance or deduction row on the ledger.'
-        : `${fmt(people.length - books)} of ${fmt(people.length)} have nothing on the advance or deduction books — `
-          + (firstReason(people, (p) => p.owes?.books_absent_reason)
-            || 'what they owe is a balance nobody has written down, not a balance of nought.') },
-    { label: 'The date each count is as of', fig: 'Per row',
-      why: 'Each row carries its own date, pre-filled from "Counted on" — the date decides which trips count as collected since, so a day out is a real difference.' },
-  ]);
-  pageFoot({ colophon: ['The whole record', `${fmt(people.length)} people`, `${fmt(stated)} with an opening stated`] }, root);
 }

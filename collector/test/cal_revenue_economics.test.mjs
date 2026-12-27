@@ -202,7 +202,7 @@ check('…so Yango is counted on its fares, as the asset ledger and driver_day c
 
 /* ── R2/K3: one person, one row ──────────────────────────────────────────── */
 console.log('R2/K3 — who is one person');
-const D = await get(`/api/economics/drivers?${NOV}`);
+const D = await get(`/api/economics/drivers?${NOV}&basis=mixed`);
 const rows = D.rows || [];
 const gam = rows.filter((r) => (r.ids || []).some((id) => id === 'u-s1' || id === 'b-s1'));
 check('two accounts the spine holds as one person are one row, however their names are spelled',
@@ -221,7 +221,7 @@ console.log('K4 — set-aside fares on the people ledger');
 const y1 = rows.find((r) => (r.ids || []).includes('y-1'));
 check('a Yango driver whose summary reported no money is counted on his fares and is earning',
   y1 && Number(y1.money) === 100 && y1.band === 'earning', JSON.stringify(y1 && { m: y1.money, b: y1.band }));
-const DO = await get('/api/economics/drivers?from=2026-10-01&to=2026-10-31&fleet=ecosine');
+const DO = await get('/api/economics/drivers?from=2026-10-01&to=2026-10-31&fleet=ecosine&basis=mixed');
 const y2r = (DO.rows || []).find((r) => (r.ids || []).includes('y-2'));
 check('a genuine zero payout beside a priced booking returns the fares it set aside',
   y2r && Number(y2r.set_aside_fares) === 80 && y2r.money == null,
@@ -293,10 +293,16 @@ const ovSrc = readFileSync(new URL('../api/public/overview.js', import.meta.url)
 check('REV1: the overview prints the Income Statement\u2019s own lines', /rev\.body\.append\(statement\(revenueLines\(inc\)\)\)/.test(ovSrc));
 check('REV1: \u2026and never reads the mixed-basis total, under any name', !/accounted|Net earnings/.test(ovSrc.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('REV1: \u2026Net Revenue not measured carries the statement\u2019s own reason', /amt\(inc\?\.net_revenue, inc\?\.net_revenue_absent_reason\)/.test(ovSrc));
-const fin = live('app.js', 'financeTiles')({ k: { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 } });
-const avg = (fin.find((t) => t.label === 'Average fare') || {}).sub || '';
-check('R10: the Average fare caption says priced BOOKINGS and how many are fees',
-  /25181 priced bookings/.test(avg) && /576 of them a cancellation/.test(avg) && !/trips/.test(avg), avg);
+/* The caption moved to finance.js tiersPanel (2026-12-25). It is read by
+   running the panel function: the first kpiRow it draws carries the tile. */
+let tiles10 = [];
+const panel10 = { body: { innerHTML: '', append() {} } };
+Object.assign(stubs, { kpiRow: (t) => { tiles10 = t; return {}; }, productName: (r) => r.label, T: { GROSS_REVENUE: 'Gross Revenue', REVENUE_PER_TRIP: 'Revenue per Trip', REVENUE_PER_KM: 'Revenue per km' },
+  tableFrom: () => ({}), el: () => ({ append() {} }), foldRows: () => {} });
+live('finance.js', 'tiersPanel')(panel10, [{ label: 'uber: UberX', n: 25181, priced_n: 25181, revenue: 64.03 * 25181 }], [], { avg_fare: 64.03, priced_trips: 25181, priced_fee_bookings: 576 });
+const avg = (tiles10.find((t) => t.label === 'Revenue per Trip') || {}).sub || '';
+check('R10: the Revenue per Trip caption says priced BOOKINGS and how many are fees',
+  /25181 bookings that carry a fare/.test(avg) && /576 of them a cancellation/.test(avg) && !/trips/.test(avg), avg);
 const K10 = await get(`/api/kpis?${NOV}`);
 check('R10: /api/kpis counts the priced bookings that did not complete', K10.priced_fee_bookings === 1,
   String(K10.priced_fee_bookings));
@@ -338,13 +344,13 @@ check('R10: a priced ride with outcome other is a priced booking but not a cance
 /* R1's sibling on #unit: the people ledger carries everyone with a payout
    ROW, and a zero row is not a payment — the caption must not call them paid
    (u-p2 filed only zero rows and never drove). */
-const ED = await get(`/api/economics/drivers?${NOV}`);
+const ED = await get(`/api/economics/drivers?${NOV}&basis=mixed`);
 const p2 = (ED.rows || []).find((r) => (r.ids || []).includes('u-p2')) || {};
 check('a person with only zero payout rows is on the people ledger under No trip, not earning',
   p2.band === 'idle', String(p2.band));
 const econSrc = readFileSync(new URL('../api/public/economics.js', import.meta.url), 'utf8');
-check('…and #unit never says the ledger\'s people "were paid" — it says they had a payout row',
-  !/who drove or were paid/.test(econSrc) && (econSrc.match(/who drove or had a platform payout row/g) || []).length === 2);
+check('…and #unit never says the ledger\'s people "were paid" — it says they were in a payout file, in both places',
+  !/who drove or were paid|(?:and|or) (?:was|were) paid/.test(econSrc) && /was in a payout file for them/.test(econSrc) && /who drove or were in a payout file/.test(econSrc));
 /* R3: the Overview prints no change on this money any more (overview.js,
    2026-12-25), so there is no caption to name its basis; the answer still
    carries it for whoever asks. */

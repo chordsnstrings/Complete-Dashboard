@@ -209,12 +209,14 @@ console.log('\nthe derived half is never reported as a statement');
     'otherwise money the fleet derived from its own trips is reported under a '
     + 'figure whose caption says Uber filed it');
   check('…and names it in its own right', named.accounted_derived === r.fill.total, String(named.accounted_derived));
-  const app = (await import('node:fs')).readFileSync(
-    new URL('../api/public/app.js', import.meta.url), 'utf8');
-  check('the panel subtracts it before saying "reported earning on its own statements"',
-    /t\.money_statement_part - \(t\.money_derived_part \|\| 0\)/.test(app));
-  check('…and gives the open week its own clause',
-    /is the open week, worked out from those/.test(app));
+  /* The sentence these two checks read left Today when the Income Statement
+     took over (MASTER-PLAN stage 1). What must stay true: a page that prints
+     the statement part takes the derived part out of it first. */
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../api/public/', import.meta.url);
+  const bare = readdirSync(dir).filter((f) => f.endsWith('.js'))
+    .filter((f) => { const s = readFileSync(new URL(f, dir), 'utf8'); return /money_statement_part/.test(s) && !/money_derived_part/.test(s); });
+  check('no page prints the statement part without taking the derived money out of it', bare.length === 0, bare.join(', '));
 }
 
 /* A CLOSED WEEK UBER HAS NOT FILED YET (independent review of CAL-M1b).

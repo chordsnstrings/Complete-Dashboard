@@ -1,1053 +1,553 @@
-/* Where the money is, and where it is missing.
+/* FINANCE › REVENUE BY PLATFORM
    ─────────────────────────────────────────────────────────────────────────
-   The fleet page's Revenue tile is the most misread number in this product,
-   and it was misread for a reason: it is the sum of the fares reported on
-   about a tenth of the trips, printed against all of them. Uber's trip export
-   has no fare column at all and Uber is most of the fleet's work.
+   For each platform: Gross Revenue, Platform Commission, Tips & Adjustments,
+   Net Revenue, and how much of it is settled, in cash, or still owed.
 
-   This page exists so the question "what did we take?" has an answer with its
-   working shown. Two kinds of money, never added together — gross fares
-   charged to riders, and net payouts the platforms report after commission —
-   and, per channel, which of the two we hold and how much of that channel's
-   work it covers.
+   WHAT IT WAS. The page read one address, /api/revenue, and led with
+   "Accounted for": one figure per platform, whichever that platform files
+   (Uber's statement net, after its fee; Bolt's, Yango's and the hotel's fares,
+   before any fee), added together. For 25 Nov to 24 Dec 2026 that was
+   AED 1,031,946.29 where Where the money is and the Income Statement say
+   AED 1,063,226.48, and its Bolt row said the platform's commission "is not
+   published to us" and its payout "not reported", on dates for which the
+   other two pages print both (audit of 2026-12-19: fourteen issues, four
+   money figures that do not add up to one another).
 
-   The most useful row here is the one with nothing in it. A channel with
-   thousands of bookings and no money is not an accounting problem, it is a
-   collector that needs a credential, and naming it is the point. */
+   WHAT IT IS. Nothing about revenue is worked out here:
+     GET /api/finance/income-statement  Gross Revenue to Net Revenue, by
+                                        platform: the one function every
+                                        finance page reads (whereStatement);
+     GET /api/money/where               what became of each platform's Net
+                                        Revenue (`platform_places`): settled,
+                                        cash with drivers, still owed;
+     GET /api/revenue                   what the platforms FILE: bookings, how
+                                        many carry a fare, Uber's weekly
+                                        statements, line by line, and the
+                                        platforms that filed nothing.
+   A reader who may not see where the money is gets the first and the third,
+   and the reason in place of the second. */
 import { empty, fmt, hbars } from './charts.js';
-import { el, esc, panel, loading, tableFrom, note, pill, money, pct,
-  dayStr, dateStr, dtStr, sourceLabel, countOf, plural, verdict, andList, glance, secHead, absenceBand, pageFoot, swatch, sourceToken, notRepeated, fareMoneyWord, inFaresWord } from './ui.js';
-import { channelKey } from './tokens.js';
+import { el, esc, panel, loading, tableFrom, note, pill, money, fils, pct, dateStr, dayStr, dtStr, sourceLabel, countOf, plural,
+  andList, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, sourceToken, statement } from './ui.js';
 import { q, href, hrefFilter, state, currentGen, alive, windowLabel } from './data.js';
-import { revenueVerdict } from './verdicts.js';
-/* ANS: the page's answer line and Act-on strip (answers.js). */
+import { T, DEF } from './terms.js';
+import { linesTree } from './uber_lines.js';
+/* ANS: the page's lead sentence and its Act-on box (answers.js). */
 import { answer } from './answers.js';
 
-const BASIS = {
-  /* THE BASIS THIS PRODUCT NOW PREFERS, and the pill that says so.
-     api/income_sql.js takes a channel's statement net ahead of its payout,
-     because the payout is Uber's netOutstanding — the amount wired to the bank
-     — and the statement's net is what the work earned. Tone 'ok': unlike the
-     payout, it is not a figure that has already had the drivers' cash taken
-     out of it, and unlike the fares it is not gross of a commission the fleet
-     never sees. */
-  statement: { label: 'statement', tone: 'ok',
-    means: 'the platform files a statement for this channel, and this is the net it reports — the '
-      + 'gross the riders were charged less the commission the platform takes out of it, before '
-      + 'any of it is split between cash the drivers keep and a transfer to the bank' },
-  /* The same figure over only part of the days this channel worked. It rides
-     with partial_payout in the under-covered set, not with the dark ones: this
-     is present money over a stated fraction of the window. Measured on
-     production over 365 days, uber's statement covers 212 of the 365 days it
-     worked (58.1%) — almost exactly the payout's 215. */
-  partial_statement: { label: 'part-window', tone: 'warn',
-    means: 'the platform files statements for this channel but only over part of the window — the '
-      + 'figure is right about the days it covers and silent about the others, and the rest of '
-      + 'this channel’s money has not been reported yet' },
-  fares: { label: 'measured', tone: 'ok',
-    means: 'the provider reports a fare on essentially every booking, so this is what riders were charged' },
-  payout: { label: 'payout', tone: 'warn',
-    means: 'the provider reports no usable fare, so this is the net amount it says it paid the fleet — '
-      + 'after its commission, and therefore smaller than what riders paid' },
-  partial_fares: { label: 'partial', tone: 'warn',
-    means: 'a fare on some bookings and nothing on the rest — this figure covers only the priced ones' },
-  partial_payout: { label: 'part-window', tone: 'warn',
-    means: 'a real payout covering only part of the window — the rest of this channel’s money has not '
-      + 'been collected yet, so the figure is right about the days it covers and silent about the others' },
-  /* A payout statement that exists and sums to exactly zero, beside trips that
-     do report fares. Neither figure is taken — see the zero-payout branch of
-     api/income_sql.js — so the pill says which row this is rather than letting
-     it render as a bare basis string. */
-  zero_payout: { label: 'no net', tone: 'critical',
-    means: 'a payout statement covers this channel and sums to exactly zero, so no net figure can '
-      + 'be taken from it, and the fares beside it are set aside rather than counted as income' },
-  none: { label: 'dark', tone: 'critical',
-    means: 'no fare on any booking and no payout reported: this channel’s money is not collected at all' },
-};
+const r2 = (v) => Math.round(v * 100) / 100;
+const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const amt = (v) => esc(fils(v));
+const aed = (v) => money(v, 'AED');
+const absent = (why) => `<span class="ent-off" title="${esc(why)}">—</span>`;
+const NOT_YOURS = 'not shown to your role';
 
-/* Two orders of one page until the operator flips the default skin. One
-   function, one fetch and one set of figures, with the contract's order
-   (plan §4 #revenue) taken where `ak` is true; the old skin's path is
-   byte-for-byte the page it was (test/arkiv_classic_frozen). */
 export async function renderRevenue(root) {
-  return revenuePage(root);
-}
-
-async function revenuePage(root) {
   const gen = currentGen();
   root.innerHTML = '';
   const host = el('div', 'stack'); root.append(host); loading(host);
-  const d = await q('/api/revenue');
+  const caught = (e) => ({ _err: e });
+  const [d, inc, where] = await Promise.all([q('/api/revenue'),
+    q('/api/finance/income-statement').catch(caught), q('/api/money/where').catch(caught)]);
   if (!alive(gen)) return;
   host.innerHTML = '';
-  answer(root, 'revenue', d);
 
-  /* A channel with no booking is not the same as a channel that is not there.
-     The endpoint returns only the channels with rows, so a filter that matches
-     nothing produced a phantom row — `uber`, 0 bookings, tips 528 — because
-     the tips query carries no platform predicate. The population this page
-     describes is the channels that actually carry bookings. */
-  const live = d.platforms.filter((r) => (+r.bookings || 0) > 0);
-  if (!live.length) {
-    const box = el('div', 'empty');
-    box.innerHTML = state.platform
-      ? `<b>No booking on ${esc(sourceLabel(state.platform))} in this window</b>`
-        + 'That is a statement about this channel, not about the range: it either has no collector '
-        + 'running or is being refused at the door.'
-      : '<b>No booking on any channel in this window</b>Widen the range above, or check Collection health.';
-    const links = el('p', 'cap');
-    links.innerHTML = `<a class="lnk" href="${href('sources')}">Which collector is failing and why</a>`
-      + (state.platform ? ` · <a class="lnk" href="${hrefFilter('revenue', { platform: '' })}">every channel</a>` : '');
-    box.append(links);
-    host.append(box);
+  /* A platform with no booking is not the same as a platform that is not
+     there: the endpoint returns the platforms with rows. */
+  const live = (d.platforms || []).filter((r) => (+r.bookings || 0) > 0);
+  if (!live.length) { noBooking(host); return; }
+
+  const rows = platformRows(d, inc, where, live);
+  const S = sums(rows, inc, where);
+  answer(root, 'revenue', { ...d, income: inc._err ? null : inc, income_error: inc._err || null, where: where._err ? null : where, sums: S });
+
+  band(host, d, inc, S, live);
+  byPlatform(host, inc, rows, S);
+  const g = el('div', 'grid g2'); host.append(g);
+  netChart(g, rows, S);
+  bookingsChart(g, live, d.totals);
+  bookingsTable(host, d, live, rows, S);
+  const uber = rows.find((r) => r.platform === 'uber');
+  if (uber) uberPanels(host, d, inc, where, uber, live.find((r) => r.platform === 'uber'));
+  notCollected(host, d, live, rows);
+  silentPlatforms(host, d);
+  breakdown(host, d);
+  doors(host, d);
+  absences(host, d, live, S);
+}
+
+function noBooking(host) {
+  const box = el('div', 'empty');
+  box.innerHTML = state.platform
+    ? `<b>No booking on ${esc(sourceLabel(state.platform))} in these dates</b>`
+      + 'That is about this platform, not about the dates: either nothing collects from it, or it is refusing our requests.'
+    : '<b>No booking on any platform in these dates</b>Choose a longer range above, or check Collection health.';
+  const links = el('p', 'cap');
+  links.innerHTML = `<a class="lnk" href="${href('sources')}">Which collector is failing and why</a>`
+    + (state.platform ? ` · <a class="lnk" href="${hrefFilter('revenue', { platform: '' })}">every platform</a>` : '');
+  box.append(links);
+  host.append(box);
+}
+
+/* ── one row per platform, from the three answers ──────────────────────────
+   Every money figure is the endpoint's own. The one thing worked out is Tips
+   & Adjustments, the sum of the three lines the Income Statement prints. */
+export function platformRows(d, inc, where, live) {
+  const by = new Map((inc.by_platform || []).map((b) => [b.platform, b]));
+  const at = new Map((where.platform_places || []).map((b) => [b.platform, b]));
+  const names = [...new Set([...(inc.by_platform || []).map((b) => b.platform), ...live.map((r) => r.platform)])];
+  return names.map((platform) => {
+    const b = by.get(platform) || {}, w = at.get(platform) || {}, f = live.find((r) => r.platform === platform) || {};
+    const parts = [b.tips, b.tolls, b.refunds].map(num).filter((v) => v != null);
+    const gross = num(b.gross_revenue);
+    return { platform, bookings: num(f.bookings), trips: num(f.completed_trips), km: num(f.km),
+      gross, commission: num(b.platform_commission), parts: b.commission_parts || null,
+      commission_pct: gross && num(b.platform_commission) != null ? (Math.abs(b.platform_commission) / gross) * 100 : null,
+      tips: num(b.tips), tolls: num(b.tolls), refunds: num(b.refunds),
+      adjustments: parts.length ? r2(parts.reduce((a, v) => a + v, 0)) : null,
+      adjustments_why: b.tips_tolls_absent_reason || null, at_least: b.tips_tolls_at_least_reason || null, tolls_why: b.tolls_absent_reason || null,
+      net: num(b.net_revenue), why: b.absent_reason || (!inc.by_platform || b.gross_revenue != null ? null
+        : `no trip in these dates carries a fare${f.statement_gross != null ? '; its weekly driver statements, further down, do' : ''}`), basis: b.basis || null,
+      settled: num(w.settled), settled_why: w.settled_absent_reason || null, cash: num(w.cash), owed: num(w.owed), owed_why: w.owed_absent_reason || null, other: num(w.other) };
+  }).sort((a, b) => (b.net ?? -1) - (a.net ?? -1) || (b.bookings || 0) - (a.bookings || 0));
+}
+/* The totals, each from the answer that owns it. `placed` is why the last four
+   columns are absent when they are: the reader's role, or a failed read. */
+export function sums(rows, inc, where) {
+  const add = (k) => { const v = rows.map((r) => r[k]).filter((x) => x != null); return v.length ? r2(v.reduce((a, x) => a + x, 0)) : null; };
+  const inv = inc.investors || null;
+  const placed = where._err ? (where._err.name === 'WithheldError' ? NOT_YOURS : `Where the money is could not be read: ${String(where._err.message || where._err)}`)
+    : (where.platform_places || []).length && add('cash') == null ? NOT_YOURS : null;
+  return { gross: num(inc.gross_revenue), commission: num(inc.platform_commission), adjustments: add('adjustments'),
+    tips: num(inc.tips), tolls: num(inc.tolls), refunds: num(inc.refunds),
+    net: num(inc.net_revenue), net_all: inv ? num(inv.net_revenue_all_drivers) : num(inc.net_revenue), investors: inv,
+    net_why: inc._err ? (inc._err.name === 'WithheldError' ? NOT_YOURS : `the ${T.INCOME_STATEMENT} could not be read: ${String(inc._err.message || inc._err)}`)
+      : inc.net_revenue_absent_reason || 'not measured for these dates',
+    trips: add('trips'), bookings: add('bookings'), km: add('km'),
+    settled: add('settled'), cash: add('cash'), owed: add('owed'), other: add('other'), placed_why: placed,
+    settled_by: rows.filter((r) => r.settled != null).map((r) => r.platform),
+    unsettled: rows.filter((r) => r.settled == null && r.settled_why), unowed: rows.filter((r) => r.owed == null && r.owed_why) };
+}
+
+/* ── 00 At a glance ────────────────────────────────────────────────────── */
+function band(host, d, inc, S, live) {
+  const t = d.totals || {};
+  const noFare = t.no_fare_bookings ?? t.dark_bookings;
+  /* Six of 14,997 is not "0.0%". */
+  const share1 = (n, of) => (n > 0 && n / of < 0.001 ? 'under 0.1%' : pct((n / of) * 100, 1));
+  const share = S.gross && S.commission != null ? `${pct((Math.abs(S.commission) / S.gross) * 100, 1)} of ${T.GROSS_REVENUE}` : '';
+  const place = (label, key, v, sub) => (v == null ? { label, value: null, na: S.placed_why || S.net_why, who: false, key }
+    : { label, value: aed(v), sub, who: false, key });
+  const none = live.filter((r) => r.basis === 'none').length;
+  const under = partCovered(d, live);
+  const tiles = [
+    S.net == null ? { label: T.NET_REVENUE, value: null, na: S.net_why, hero: true, who: false, key: 'rev-net' }
+      : { label: T.NET_REVENUE, value: aed(S.net), hero: true, who: false, key: 'rev-net', to: href('income'),
+        sub: S.investors ? `${T.NET_REVENUE_ALL} ${aed(S.net_all)}, less ${aed(S.investors.net_revenue)} that ${countOf(S.investors.people, 'investor driver')} ${plural(S.investors.people, 'keeps', 'keep')}`
+          : `the same figure as the ${T.INCOME_STATEMENT} and Where the money is` },
+    S.gross == null ? { label: T.GROSS_REVENUE, value: null, na: S.net_why, who: false, key: 'rev-gross' }
+      : { label: T.GROSS_REVENUE, value: aed(S.gross), who: false, key: 'rev-gross',
+        sub: S.trips != null ? `${countOf(S.trips, 'completed trip')} on ${countOf((inc.by_platform || []).length, 'platform')}` : DEF[T.GROSS_REVENUE] },
+    S.commission == null ? { label: T.PLATFORM_COMMISSION, value: null, na: S.net_why, who: false, key: 'rev-commission' }
+      : { label: T.PLATFORM_COMMISSION, value: aed(S.commission), who: false, key: 'rev-commission', sub: share },
+    S.adjustments == null ? { label: T.TIPS_ADJUSTMENTS, value: null, na: 'no platform states tips, tolls or refunds for these dates', who: false, key: 'rev-adjustments' }
+      : { label: T.TIPS_ADJUSTMENTS, value: aed(S.adjustments), who: false, key: 'rev-adjustments',
+        sub: `${T.TIPS} ${aed(S.tips)} · ${T.TOLLS} ${aed(S.tolls)} · ${T.REFUNDS} ${aed(S.refunds)}` },
+    place(T.SETTLEMENTS_FOR_TRIPS, 'rev-settled', S.settled, S.unsettled.length
+      ? `${S.settled_by.length ? `${andList(S.settled_by.map(sourceLabel))}, without the card machines` : 'for the trips of these dates'}; no payment record from ${andList(S.unsettled.map((r) => sourceLabel(r.platform)))}` : 'the platforms only, without the card machines'),
+    place(T.CASH_FARES, 'rev-cash', S.cash, 'fares riders paid in cash; Cash held by drivers lists who has it'),
+    place(T.STILL_OWED, 'rev-owed', S.owed, S.unowed.length ? `not known for ${andList(S.unowed.map((r) => sourceLabel(r.platform)))}`
+      : 'by the platforms and the hotels, for these dates'),
+    /* Bookings with NO money are one thing and bookings whose statement
+       reaches only part of the dates are another (measured 2026-09-02: both
+       were counted here, 232,832 of 234,499 of them, under a money figure that
+       included them). Two clauses, two counts. */
+    { label: 'Bookings with no fare or statement', value: fmt(noFare), who: false, key: 'rev-dark',
+      sub: [t.bookings ? `${share1(noFare, t.bookings)} of ${fmt(t.bookings)} bookings` : null,
+        none ? `${countOf(none, 'platform')} of ${fmt(live.length)} ${plural(none, 'reports', 'report')} no money at all` : null,
+        t.undercovered_bookings ? `${fmt(t.undercovered_bookings)} more are covered for part of the dates: ${under}` : null].filter(Boolean).join(' · ') },
+  ];
+  const A = glanceBand(host, windowLabel());
+  const cash = tiles.find((x) => x.key === 'rev-cash');
+  if (cash.value) cash.to = href('settlement', 'cash');
+  glance(A.tilesHost, bandTiles(tiles).tiles);
+  if (d.caveat) A.band.append(note(caveatWords(d, live), 'warn'));
+}
+/* Which report covers only part of the dates, and how much of them. Each
+   platform is described by the coverage of the report it is counted on. */
+function partCovered(d, live) {
+  return live.filter((r) => r.basis === 'partial_payout' || r.basis === 'partial_statement').map((r) => {
+    const stmt = r.basis === 'partial_statement';
+    const days = stmt ? r.statement_coverage_days : r.payout_coverage_days;
+    const base = (stmt ? r.statement_coverage_base : r.payout_coverage_base) ?? d.window_days;
+    const what = stmt ? 'statement' : 'payment report';
+    return days == null ? `${sourceLabel(r.platform)}’s ${what}, over an unstated number of days`
+      : `${sourceLabel(r.platform)}’s ${what} covers ${fmt(days)} of the ${fmt(base)} days it worked`;
+  }).join(', ');
+}
+function caveatWords(d, live) {
+  const t = d.totals || {};
+  const dark = live.filter((r) => r.basis === 'none' || r.basis === 'partial_fares').map((r) => sourceLabel(r.platform));
+  if (!dark.length) return esc(d.caveat);
+  return esc(`${andList(dark)} ${plural(dark.length, 'has', 'have')} bookings with no fare and no statement: ${fmt(t.dark_bookings)} of ${fmt(t.bookings)} in these dates. `
+    + 'Every revenue figure in this product leaves them out, so each one is less than the fleet took.');
+}
+
+/* ── 01 Every platform, line by line ────────────────────────────────────────────── */
+function byPlatform(host, inc, rows, S) {
+  const p = panel('Every platform, line by line', 'In AED. Settled, cash, owed and the last column add up to Net Revenue.', 'revenue-channels');
+  host.append(p.panel);
+  if (inc._err) { empty(p.body, `Not shown: ${S.net_why}.`); return; }
+  const cell = (k, why) => (r) => (r[k] == null ? absent(why(r) || S.placed_why || S.net_why) : amt(r[k]));
+  const net = S.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE;
+  const named = (r) => `<span class="chn">${swatch(r.platform)}<a class="ent" href="${hrefFilter('platforms', { platform: r.platform })}">${esc(sourceLabel(r.platform))}</a></span>`;
+  const cols = [
+    { label: 'Platform', key: 'platform', render: named },
+    { label: 'Trips', key: 'trips', num: true, render: (r) => fmt(r.trips) },
+    { label: T.GROSS_REVENUE, key: 'gross', num: true, render: cell('gross', (r) => r.why) },
+    { label: T.PLATFORM_COMMISSION, key: 'commission', num: true, render: cell('commission', (r) => r.why) },
+    { label: 'Commission %', key: 'commission_pct', num: true, render: (r) => (r.commission_pct == null ? absent(r.why || 'no fare to measure it against') : pct(r.commission_pct, 1)) },
+    { label: T.TIPS_ADJUSTMENTS, key: 'adjustments', num: true,
+      render: (r) => (r.adjustments == null ? absent(r.adjustments_why || r.why || 'not stated by the platform') : `${r.at_least ? '<span class="dim">at least</span> ' : ''}${amt(r.adjustments)}`) },
+    { label: net, key: 'net', num: true, render: (r) => (r.net == null ? absent(r.why || S.net_why) : `<b>${amt(r.net)}</b>`) },
+    { label: 'Settled', key: 'settled', num: true, render: cell('settled', (r) => r.settled_why) },
+    { label: T.CASH_FARES, key: 'cash', num: true, render: cell('cash', () => null) },
+    { label: T.STILL_OWED, key: 'owed', num: true, render: cell('owed', (r) => r.owed_why) },
+    { label: 'Other or not matched', key: 'other', num: true, render: cell('other', (r) => r.why) },
+  ];
+  const tot = (v) => (v == null ? '' : amt(v));
+  p.body.append(tableFrom(rows, cols, { sortable: true, sortId: 'chan', defaultSort: { key: 'net', dir: 'desc' }, cards: true,
+    foot: { trips: fmt(S.trips), gross: tot(S.gross), commission: tot(S.commission),
+      commission_pct: S.gross && S.commission != null ? pct((Math.abs(S.commission) / S.gross) * 100, 1) : '',
+      adjustments: tot(S.adjustments), net: S.net_all == null ? '' : `<b>${amt(S.net_all)}</b>`,
+      settled: tot(S.settled), cash: tot(S.cash), owed: tot(S.owed), other: tot(S.other) } }));
+  /* The footnotes: how each platform's figures are measured, and the reason
+     for each dash, in words rather than on hover only. */
+  const ul = el('ul', 'where-basis');
+  const say = (r, text) => ul.append(el('li', 'dim', `${esc(sourceLabel(r.platform))}: ${esc(text)}`));
+  for (const r of rows) {
+    if (r.net == null && r.why) say(r, r.why);
+    if (r.basis) say(r, r.basis);
+    if (r.settled == null && r.settled_why && r.settled_why !== r.why) say(r, r.settled_why);
+    const tips = r.adjustments_why || r.at_least || r.tolls_why;
+    if (tips) say(r, tips);
+    if (r.other) say(r, OTHER[r.platform] || 'the part no payment record explains');
+  }
+  if (S.placed_why) ul.append(el('li', 'dim', esc(`Settled, cash and still owed: ${S.placed_why}`)));
+  if (S.investors) ul.append(el('li', 'dim', esc(`This table is about every driver. ${T.NET_REVENUE} above leaves out the ${aed(S.investors.net_revenue)} investor drivers keep.`)));
+  if (ul.children.length) p.body.append(ul);
+}
+/* What the last column holds, by platform (api/where_money_routes.js
+   platform_places). */
+const OTHER = {
+  uber: 'the last column is the difference between Uber’s trips and Uber’s daily statement; Where the money is lists the reasons',
+  hotel: 'the last column is fares a guest paid by card, or in cash to a supervisor',
+  bolt: 'the last column is tips and tolls Bolt has not paid with its weekly payment, and rounding',
+  yango: 'the last column is rounding',
+};
+
+function netChart(g, rows, S) {
+  const p = panel(`${S.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE} by platform`, null, 'rev-net-chart');
+  g.append(p.panel);
+  const have = rows.filter((r) => r.net != null);
+  if (!have.length) { empty(p.body, `Not measured: ${S.net_why}.`); return; }
+  hbars(p.body, have.map((r) => ({ label: sourceLabel(r.platform), n: r.net, platform: r.platform })),
+    { signed: false, colorFor: (x) => sourceToken(x.platform), valueFmt: (v) => aed(v),
+      shareOf: (x) => (S.net_all > 0 ? `${((x.n / S.net_all) * 100).toFixed(1)}%` : null) });
+  const lost = rows.filter((r) => r.net == null);
+  if (lost.length) p.body.append(el('p', 'cap', esc(lost.map((r) => `${sourceLabel(r.platform)}: ${r.why || S.net_why}`).join('; ') + '.')));
+}
+function bookingsChart(g, live, t) {
+  const p = panel('Bookings by platform', null, 'rev-bookings');
+  g.append(p.panel);
+  hbars(p.body, [...live].sort((a, b) => b.bookings - a.bookings).map((r) => ({ label: sourceLabel(r.platform), n: +r.bookings || 0, platform: r.platform })),
+    { signed: false, colorFor: (x) => sourceToken(x.platform),
+      shareOf: (x) => (t.bookings ? `${((x.n / t.bookings) * 100).toFixed(1)}%` : null) });
+}
+
+/* ── Bookings and fares by platform ──────────────────────────────────────
+   "Report a fare 19,279 · 100%" beside 20,823 bookings (audit): the share was
+   over the bookings that COULD carry a fare, and nothing said so. The words
+   are now the arithmetic. */
+function bookingsTable(host, d, live, rows, S) {
+  const p = panel('Bookings and fares by platform', 'A booking cancelled without a charge cannot carry a fare, so it is not eligible for one.', 'rev-fares');
+  host.append(p.panel);
+  const net = new Map(rows.map((r) => [r.platform, r.net]));
+  const sum = (k) => live.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const list = live.map((r) => ({ ...r, per_km: net.get(r.platform) != null && Number(r.km) > 0 ? r2(net.get(r.platform) / r.km) : null }));
+  const priced = list.filter((r) => r.per_km != null);
+  const perKm = priced.length && priced.length === list.length && S.net_all != null ? r2(S.net_all / sum('km')) : null;
+  p.body.append(tableFrom(list, [
+    { label: 'Platform', key: 'platform', render: (r) => `<span class="chn">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` },
+    { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
+    { label: 'Trips', key: 'completed_trips', num: true, render: (r) => fmt(r.completed_trips) },
+    { label: 'Trips with a fare', key: 'priced_bookings', num: true,
+      render: (r) => `${fmt(r.priced_bookings)} of ${fmt(r.chargeable_bookings)} eligible${r.uncharged_bookings ? ` <span class="dim">(${fmt(r.uncharged_bookings)} not eligible)</span>` : ''}` },
+    { label: 'Drivers', key: 'drivers', num: true, render: (r) => fmt(r.drivers) },
+    { label: 'Cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
+    { label: 'Booked km', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: `${T.NET_REVENUE} per booked km (AED)`, key: 'per_km', num: true,
+      render: (r) => (r.per_km == null ? absent(net.get(r.platform) == null ? `${T.NET_REVENUE} is not measured for this platform` : 'no booking carries a distance') : amt(r.per_km)) },
+  ], { sortable: true, sortId: 'revfares', defaultSort: { key: 'bookings', dir: 'desc' }, cards: true,
+    foot: { bookings: fmt(sum('bookings')), completed_trips: S.trips == null ? '' : fmt(S.trips),
+      priced_bookings: `${fmt(sum('priced_bookings'))} of ${fmt(sum('chargeable_bookings'))} eligible${sum('uncharged_bookings') ? ` <span class="dim">(${fmt(sum('uncharged_bookings'))} not eligible)</span>` : ''}`,
+      km: fmt(sum('km')), per_km: perKm == null ? '' : amt(perKm) } }));
+  p.body.append(el('p', 'cap', 'Drivers and Cars have no total: one driver or one car can work on two platforms. '
+    + 'Revenue per car and driver divides by the trips placed on a car, so its figure per km can differ a little.'));
+}
+
+/* ── Uber: the same money, step by step ────────────────────────────────── */
+function uberPanels(host, d, inc, where, u, f) {
+  const g = el('div', 'grid g2'); host.append(g);
+  const a = panel(`Uber: from ${T.GROSS_REVENUE} to what it paid`, null, 'rev-six');
+  const b = panel('Uber: what its weekly driver statements say', null, 'rev-uber-weekly');
+  g.append(a.panel, b.panel);
+  if (u.net == null) empty(a.body, `Not measured: ${u.why || 'no Uber trip in these dates carries a fare'}.`);
+  else {
+    const w = u.cash == null ? null : (where.platform_places || []).find((x) => x.platform === 'uber');
+    const why = (((where.places || []).find((x) => x.key === 'unexplained') || {}).reasons || []).find((x) => x.key === 'uber_statement');
+    a.body.append(statement([
+      { label: T.GROSS_REVENUE, value: aed(u.gross), note: u.trips != null ? `the fares of ${countOf(u.trips, 'completed trip')}, and of bookings cancelled with a charge` : '' },
+      { label: `Less ${T.PLATFORM_COMMISSION}`, value: aed(u.commission), note: u.commission_pct != null ? `${pct(u.commission_pct, 1)} of ${T.GROSS_REVENUE}` : '' },
+      ...(u.parts ? [{ kind: 'of', label: 'Uber’s service fee', value: aed(u.parts.service_fee) }, { kind: 'of', label: 'VAT on commission', value: aed(u.parts.vat_on_fee) }] : []),
+      { label: `Plus ${T.TIPS}`, value: aed(u.tips) },
+      { label: `Plus ${T.REFUNDS}`, value: aed(u.refunds), note: u.tolls_why ? 'Salik and toll refunds are inside it; Uber’s daily statement does not separate them' : '' },
+      { kind: 'sub', label: inc?.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, value: aed(u.net) },
+      ...(w ? [
+        { label: `Less ${T.CASH_FARES.toLowerCase()}`, value: aed(-w.cash) },
+        { label: 'Less not paid out yet', value: aed(-w.owed), note: 'Uber pays each Monday for the week before' },
+        ...(Math.abs(w.other) >= 0.01 ? [{ label: 'Difference from Uber’s daily statement', value: aed(-w.other), note: why ? why.why : 'Uber’s trips and Uber’s daily statement do not agree to this amount' }] : []),
+        { kind: 'total', label: T.SETTLEMENTS_FOR_TRIPS, value: aed(w.settled), note: 'Uber’s transfers for these days' },
+      ] : [{ kind: 'total', label: T.SETTLEMENTS_FOR_TRIPS, na: sums([u], inc, where).placed_why || 'not measured for these dates' }]),
+    ]));
+  }
+  weeklyStatement(b.body, d, u, f);
+}
+/* Uber's second report: one statement per driver per week. It is a different
+   report from the daily fleet statement Net Revenue is built on, and it stops
+   where Uber has filed. For 25 Nov to 24 Dec 2026 its gross was AED 131,568.44
+   under the fares of the trips and nothing said why: four of the thirty days
+   were not filed yet. The last line says it. */
+function weeklyStatement(body, d, u, f) {
+  if (!f || f.statement_gross == null && f.statement_net == null && f.payouts == null) {
+    empty(body, 'Uber has filed no weekly driver statement for these dates.'); return;
+  }
+  const n = (v) => num(v) || 0;
+  const open = n(f.open_week_derived);
+  const filedNet = f.statement_net == null ? null : r2(n(f.statement_net) - open);
+  const filedDays = Math.max(0, n(f.statement_days) - n(f.open_week_days));
+  const other = filedNet == null || f.statement_gross == null ? 0 : r2(filedNet - n(f.statement_gross) + n(f.statement_fees));
+  const expected = filedNet == null ? null : r2(filedNet + n(f.statement_tips) + n(f.statement_salik) - n(f.statement_cash));
+  const gap = expected == null || f.payouts == null ? null : r2(n(f.payouts) - expected);
+  const rw = (d.running_week || []).filter((w) => w && w.from && w.platform === 'uber');
+  const span = f.first_period ? weeksNote(f, d.window) : '';
+  const grossGap = u.gross == null || f.statement_gross == null ? null : r2(u.gross - n(f.statement_gross));
+  body.append(statement([
+    f.statement_gross != null ? { label: `${T.GROSS_REVENUE} on the statements`, value: aed(f.statement_gross),
+      note: `${countOf(f.statement_drivers ?? 0, 'driver')}, ${fmt(filedDays)} of ${countOf(d.window_days, 'day')}` } : null,
+    f.statement_fees != null ? { label: `Less ${T.PLATFORM_COMMISSION}, before VAT`, value: aed(-n(f.statement_fees)),
+      note: f.statement_gross ? `${pct((f.statement_fees / f.statement_gross) * 100, 1)} of the line above` : '' } : null,
+    Math.abs(other) >= 1 ? { label: 'Other lines on the statements', value: aed(other) } : null,
+    filedNet != null ? { kind: 'sub', label: 'Net on the statements', value: aed(filedNet) } : null,
+    f.statement_tips != null ? { label: `Plus ${T.TIPS}`, value: aed(f.statement_tips) } : null,
+    f.statement_salik != null ? { label: 'Plus Salik and toll refunds', value: aed(f.statement_salik) } : null,
+    f.statement_cash != null ? { label: `Less ${T.CASH_FARES.toLowerCase()}`, value: aed(-n(f.statement_cash)) } : null,
+    expected != null ? { kind: 'sub', label: 'Payment the statements lead to', value: aed(expected) } : null,
+    f.payouts != null ? { label: 'Uber’s driver reports say it paid', value: aed(f.payouts),
+      note: `${f.payout_drivers != null ? `${countOf(f.payout_drivers, 'driver')}, ` : ''}${fmt(f.payout_days || 0)} of ${countOf(d.window_days, 'day')}` } : null,
+    gap != null ? { kind: 'total', label: 'Difference', value: aed(gap),
+      note: Math.abs(gap) < 1 ? 'the two agree' : `${expected ? `${pct(Math.abs(gap / expected) * 100, 1)} of what the statements lead to. ` : ''}${gapWhy(f, filedDays, d, n)} Payout check lists it by month.` } : null,
+  ]));
+  if (open) {
+    body.append(el('p', 'cap', esc(`${rw.length ? `${dateStr(rw[0].from)} to ${dateStr(rw[0].to)} is` : 'The running week is'} not filed yet and is not in these lines. `
+      + `The rest of this product values it at ${aed(open)} net: each day’s own fares less the commission measured on the weeks before.`)));
+  } else if (rw.length) {
+    body.append(el('p', 'cap', esc(`Not in these lines: ${dateStr(rw[0].from)} to ${dateStr(rw[0].to)}, which Uber has not filed yet.`)));
+  }
+  if (grossGap != null && Math.abs(grossGap) >= 1) {
+    body.append(el('p', 'cap rev-grossgap', `<b>${esc(aed(Math.abs(grossGap)))}</b> ${esc(`${grossGap > 0 ? 'less' : 'more'} than the ${T.GROSS_REVENUE} of the trips. `
+      + (filedDays < Number(d.window_days)
+        ? `The statements cover ${fmt(filedDays)} of the ${countOf(d.window_days, 'day')}; the trips cover them all.`
+        : 'Both cover every day of these dates; Uber does not itemize the difference between its trips and its statements.'))}`));
+  }
+  if (span) body.append(el('p', 'cap', esc(span)));
+}
+function gapWhy(f, filedDays, d, n) {
+  const paid = n(f.payout_days);
+  if (paid !== filedDays) return `The payments cover ${countOf(paid, 'day')} and the statements ${fmt(filedDays)}.`;
+  return 'Both cover the same days; Uber does not itemize it.';
+}
+/* Why a report of 25 Nov to 24 Dec starts on 23 Nov: Uber files whole weeks.
+   Only the days inside the dates are counted (driver_payout_day is one row a
+   day, api/revenue_routes.js). */
+function weeksNote(f, w = []) {
+  const from = String(w[0] || '').slice(0, 10), to = String(w[1] || '').slice(0, 10);
+  const a = String(f.first_period).slice(0, 10), b = String(f.last_period || '').slice(0, 10);
+  if (!from || !b || (a >= from && b <= to)) return '';
+  return `Uber files whole weeks: the ones that touch these dates run from ${dateStr(a)} to ${dateStr(b)}. Only their days inside these dates are counted.`;
+}
+
+/* ── what is missing, and what would fix it ────────────────────────────── */
+const MISSING = {
+  by_day: 'No booking carries a fare. Its money comes from the platform’s own statement, so it cannot be split by trip.',
+  none: 'No fare is on any booking and no statement is filed, so none of its money is known.',
+  partial_fares: 'Some bookings carry a fare and the rest carry nothing, so its figures cover only part of its work.',
+};
+/* A platform whose Net Revenue stands in the table above HAS its money: Uber's
+   comes by the day, on its statement. The panel read the bookings alone and said
+   "none of its money is known" under AED 767,050.00 of it. */
+function notCollected(host, d, live, rows) {
+  const net = new Map(rows.map((r) => [r.platform, r.net]));
+  const missing = live.filter((r) => MISSING[r.basis]);
+  const said = (r) => (r.basis === 'none' && net.get(r.platform) != null ? MISSING.by_day : MISSING[r.basis]);
+  if (!missing.length) return;
+  const p = panel('Platforms with bookings that carry no fare', 'What is missing on the bookings, and where the money comes from if it does.', 'rev-missing');
+  const all = d.totals.bookings || 1;
+  p.body.append(tableFrom(missing, [
+    { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
+    { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
+    { label: 'Share of all bookings', key: '_s', num: true, render: (r) => pct((r.bookings / all) * 100, 1) },
+    { label: 'Drivers', key: 'drivers', num: true, render: (r) => fmt(r.drivers) },
+    { label: 'Cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
+    { label: 'What is missing', key: 'basis', render: (r) => `<span class="wrap">${esc(said(r))}</span>` },
+  ], { cards: true }));
+  const l = el('p', 'cap');
+  l.innerHTML = `<a class="lnk" href="${href('sources')}">Collection health</a> shows which collector is failing and why.`;
+  p.body.append(l);
+  host.append(p.panel);
+}
+/* A platform that returned NOTHING has no row above at all: configured, tried,
+   and refused. Without this panel a reader counts three platforms and
+   concludes the fleet has three. The platform's own words stay on hover. */
+const RUN = { ok: 'finished', partial: 'finished in part', error: 'failed', failed: 'failed' };
+const said = (e) => (/not[_ ]?(authori|allow|entitl)|unauthori|forbidden|\b40[13]\b/i.test(e) ? 'It refused our sign-in.'
+  : /time?d? ?out|timeout|ETIMEDOUT/i.test(e) ? 'It did not answer in time.'
+    : /\b5\d\d\b|unavailable/i.test(e) ? 'Its service was not working.' : 'The collection stopped with an error.');
+function silentPlatforms(host, d) {
+  const silent = d.silent_platforms || [];
+  if (!silent.length) return;
+  const p = panel('Platforms that reported nothing at all', 'Set up for this fleet, with no booking in these dates. What they carry is unknown, not zero.', 'rev-silent');
+  p.body.append(tableFrom(silent, [
+    { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
+    { label: 'Last collection', key: 'collection_status', render: (r) => pill(RUN[r.collection_status] || (r.collection_status ? 'failed' : 'never run'),
+      r.collection_status === 'ok' ? 'ok' : r.collection_status ? 'bad' : 'warn') },
+    { label: 'When', key: 'collection_at', render: (r) => (r.collection_at ? esc(dtStr(r.collection_at)) : absent('no collection has ever been recorded for this platform')) },
+    { label: 'What happened', key: 'collection_error', render: (r) => (r.collection_error
+      ? `<span class="wrap" title="${esc(r.collection_error)}">${esc(said(r.collection_error))}</span>`
+      : r.collection_at ? 'It finished without an error and returned no booking.' : absent('it has never run')) },
+  ], { cards: true }));
+  const l = el('p', 'cap');
+  l.innerHTML = `<a class="lnk" href="${href('sources')}">Which collector is failing and why →</a>`;
+  p.body.append(l);
+  host.append(p.panel);
+}
+
+/* ── Uber's statement, line by line ──────────────────────────────────────
+   Built from the statement weeks wholly inside the dates, which is why every
+   panel here wears its weeks (audit: AED 517,571.67 over 21 days stood beside
+   AED 776,358.35 over 30 with only small print to say so). */
+export function weeksBadge(d) {
+  const sp = d.components_span;
+  if (!sp || !sp.from) return null;
+  return `Statement weeks ${dayStr(sp.from)} – ${dateStr(sp.to)} (${fmt(sp.days)} of ${countOf(sp.window_days ?? d.window_days, 'day')})`;
+}
+function breakdown(host, d) {
+  const tree = linesTree(d.components);
+  if (!tree.lines.length && !tree.apart.length) {
+    host.append(note('No statement line has been collected for these dates. The lines are where surge, wait time, airport fees and toll refunds are listed one by one.'));
     return;
   }
+  const badge = weeksBadge(d);
+  const main = tree.lines.length ? tree : { ...tree, lines: tree.apart, apart: [] };
+  const many = new Set(main.lines.map((l) => l.platform)).size > 1;
+  const nm = (l) => (many ? `${sourceLabel(l.platform)}: ${l.name}` : l.name);
+  const only = many ? 'the platform statements' : `${sourceLabel(main.lines[0].platform)}’s statement`;
 
-  const t = d.totals;
-  /* THE RUNNING UBER WEEK, absent from the statement cash and tips (CAL-M1b).
-     The endpoint leaves the week's REST tail out of them — it is only what is
-     unpaid since each driver's last daily payout — and names the days here, so
-     a smaller figure is not read as a quieter week. */
-  const rw = (d.running_week || []).filter((w) => w && w.from);
-  const runningNote = rw.length
-    ? ` Not in it: ${rw.map((w) => `${sourceLabel(w.platform)} ${dateStr(w.from)} → ${dateStr(w.to)}`).join(', ')} — `
-      + `${rw[0].why}.`
-    : '';
-
-  /* What the accounted total is actually measured OVER, per channel.
-     ─────────────────────────────────────────────────────────────────────────
-     A fare is measured over BOOKINGS and a payout is measured over DAYS, and
-     "Accounted for" is a sum of both. Its sub-line read "across 234,499 of
-     234,499 bookings", which is true of the population and false about the
-     measurement: on production 2026-09-02T13:16Z, /api/revenue?days=365 puts
-     AED 2,401,822.21 of that AED 2,533,853.13 on uber's net payout, which was
-     never measured per booking at all and covers 209 of the 365 days uber
-     worked. So the tile names both bases, and each one's own denominator.
-
-     Built from the channel rows rather than from a total, because the
-     denominator differs per channel — payout_coverage_base is the days THAT
-     channel worked, not the length of the window (see api/income_sql.js
-     coverage()). */
-  const paidRows = live.filter((r) => r.basis === 'payout' || r.basis === 'partial_payout');
-  /* `?? 0` printed "0 of the 31 days Uber worked" for a channel whose coverage
-     is UNKNOWN rather than nil — a measured zero standing in for an absence,
-     which is the one substitution this product does not make. A row that
-     reaches the payout branch always has a payout; what it can lack is the day
-     count behind it, and when it does the honest sentence names the payout
-     without a span it cannot support. */
-  const payoutSpan = paidRows
-    .map((r) => {
-      const days = r.payout_coverage_days ?? r.payout_days ?? null;
-      return days == null
-        ? `an unstated number of the days ${sourceLabel(r.platform)} worked`
-        : `${fmt(days)} of the ${fmt(r.payout_coverage_base ?? d.window_days)} `
-          + `days ${sourceLabel(r.platform)} worked`;
-    })
-    .join(', and ');
-  /* Both kinds of part-window coverage, matching api/income_sql.js's own
-     underRows. Filtering on partial_payout alone left this list EMPTY the
-     moment a channel was counted on a part-window statement instead, while
-     totals.undercovered_bookings — computed server-side from both — still said
-     232,832: the tile then rendered "232,832 more are covered by a report that
-     reaches  — money we hold", with nothing between "reaches" and the dash.
-     A count and the list that explains it must come from the same filter. */
-  const underRows = live.filter((r) => r.basis === 'partial_payout'
-    || r.basis === 'partial_statement');
-  /* The contract's own nodes, created as the page reaches them. */
-  const AK = {};
-
-  /* This page exists to say which channels report money and which do not, and
-     it opened on six tiles of totals. The single most misread figure in the
-     product is "money in", and the reason it is misread is DARK bookings — work
-     that happened and that no channel has told us the price of. */
-  {
-    const v = revenueVerdict({ platforms: d.platforms, totals: t });
-    const { dark0, payoutOnly, lead, leadPct } = { dark0: v.dark, payoutOnly: v.payoutOnly, lead: v.lead, leadPct: v.leadPct };
-    let claim, figure, unit, tone = null, recommend = null;
-    if (v.branch === 'dark') {
-      tone = 'bad';
-      const n = v.darkBookings;
-      claim = `${andList(dark0.map((r) => sourceLabel(r.platform)))} `
-        + `${dark0.length === 1 ? 'reports' : 'report'} work and no money anywhere`;
-      figure = fmt(n); unit = 'bookings, no money';
-      recommend = 'Neither a fare nor a payout statement covers them, so nothing this product '
-        + 'reports about revenue includes that work.';
-    } else if (v.branch === 'payout-only') {
-      tone = 'warn';
-      const n = v.payoutOnlyBookings;
-      claim = `${andList(payoutOnly.map((r) => sourceLabel(r.platform)))} `
-        + `${payoutOnly.length === 1 ? 'reports' : 'report'} no fare on the trip itself`;
-      figure = fmt(n); unit = 'bookings, no fare';
-      recommend = 'Their money arrives in the weekly payout statement instead — which is what '
-        + '"Payout check" and "On-trip revenue" above are reading. Any figure divided by '
-        + 'a booking count is over the minority of trips that carry a price.';
-    } else {
-      claim = leadPct >= 80
-        ? `${sourceLabel(lead.platform)} is ${leadPct}% of the work and ${
-          t.accounted ? money(t.accounted) : 'no money'} of the money`
-        : `${fmt(live.length)} channels reported money this window`;
-      figure = t.accounted != null ? money(t.accounted) : '—'; unit = 'accounted for';
-    }
-    AK.band = el('section', 'cband');
-    AK.band.append(secHead('00', 'At a glance', windowLabel()));
-    host.append(AK.band);
-    AK.vfig = figure;
-    verdict(AK.band, {
-      claim, figure, unit, tone, recommend,
-      meta: `${fmt(t.bookings)} bookings`,
-      /* "have a price behind them" was the same overclaim as the tile below:
-         accounted_bookings is every booking on a channel whose money we hold,
-         and on production 232,832 of those 234,499 are held as a weekly payout
-         with no per-booking price anywhere. The sentence now says which. */
-      sub: `${fmt(t.accounted_bookings)} of ${fmt(t.bookings)} bookings are on a channel whose money `
-        + 'we hold'
-        + `${t.priced_bookings != null
-          ? `, and ${fmt(t.priced_bookings)} of them carry a fare on the trip itself — the rest are `
-            + 'covered by a payout, which is measured over days'
-          : ''}.`,
-    });
-  }
-
-  const TILES = [
-    { label: 'Accounted for', value: t.accounted != null ? money(t.accounted) : '—',
-      sub: [
-        /* accounted_fare_bookings, not the fleet's priced_bookings: a channel
-           that prices every booking can still be counted on its payout, and
-           its bookings do not belong under a fares figure they are not in. */
-        t.accounted_fares
-          ? `${money(t.accounted_fares)} ${inFaresWord(t)} over `
-            + `${fmt(t.accounted_fare_bookings ?? t.priced_bookings)} priced bookings`
-          : null,
-        /* The statement half, named beside the other two. It is the largest of
-           the three on this fleet — AED 158,185.46 of AED 182,778.38 over
-           2026-09-01..09-07 — and before it existed the whole of it was being
-           reported under "net payout", which is the bank side. */
-        t.accounted_statements
-          ? `${money(t.accounted_statements)} in statement net`
-            + ((t.accounted_statement_platforms || []).length
-              ? ` from ${t.accounted_statement_platforms.map(sourceLabel).join(', ')}` : '')
-          : null,
-        /* THE OPEN WEEK'S PART, named where the halves are named (CAL-M1b
-           review). /api/revenue now fills the Uber week not filed yet as
-           /api/kpis does and moves that money out of accounted_statements
-           into accounted_derived; unread, the parts of this tile stopped
-           adding up to it — 14–17 Dec 2026 on production: 104,786.62 of
-           118,748.25 unnamed, the CAL-R4 defect the Overview was cured of. */
-        t.accounted_derived
-          ? `${money(t.accounted_derived)} worked out from the Uber week not filed yet — each day’s `
-            + 'own fares less the commission measured on the weeks before'
-          : null,
-        t.accounted_payouts
-          ? `${money(t.accounted_payouts)} in net payout over ${payoutSpan || 'the days it covers'}`
-          : null,
-        /* Money that is in neither half, named where the halves are named.
-           ─────────────────────────────────────────────────────────────────
-           A channel whose payout statement sums to exactly zero is counted
-           nowhere: its payout states no net figure and its fares are gross of
-           a commission, so income_sql sets it aside instead of choosing one.
-           Measured by calling fleetIncome on one such row — 8,500 priced
-           bookings, AED 500,000 of fares, a payout of 0 over 10 of 30 days —
-           every total came back null and the AED 500,000 appeared in no tile
-           and no sentence on this page. It is not in the figure above, and
-           this line is what stops it being missing rather than excluded. */
-        t.set_aside_fares
-          ? `${money(t.set_aside_fares)} of fares on `
-            + `${andList((t.set_aside_platforms || []).map((pl) => sourceLabel(pl)))} counted in `
-            + 'neither half — that payout statement sums to exactly zero, so which of its two '
-            + 'figures is income is unsettled and neither was taken'
-          : null,
-      ].filter(Boolean).join(' · ')
-        || `across ${fmt(t.accounted_bookings)} of ${fmt(t.bookings)} bookings`,
-      /* An under-covered payout is not dark, so dark_pct alone now reads this
-         tile green on the 365-day window where 99.3% of the bookings sit on a
-         payout covering 57.3% of the days. The second clause keeps that amber
-         rather than letting the honest split quietly upgrade the tone. */
-      tone: t.dark_pct == null ? null
-        : t.dark_pct >= 50 ? 'critical'
-          : (t.dark_pct >= 10 || (t.undercovered_pct || 0) >= 10) ? 'warn' : 'good' },
-    { label: 'Fares charged', value: t.fares != null ? money(t.fares) : '—',
-      sub: `gross, over the ${fmt(t.priced_bookings)} bookings that report one` },
-    { label: 'Paid into the bank', value: t.payouts != null ? money(t.payouts) : '—',
-      sub: 'what the platforms wired to the bank — net of commission AND of cash already collected' },
-    { label: 'On-trip revenue', value: t.statement_net != null ? money(t.statement_net) : '—',
-      sub: t.statement_net != null
-        ? 'gross minus commission, from the platform statement reports'
-          /* CAL-M1b: the open week's part is not from a report. */
-          + (t.statement_derived ? ` — ${money(t.statement_derived)} of it worked out from the Uber `
-            + 'week not filed yet: each day’s own fares less the commission measured on the weeks before' : '')
-        : 'not yet collected for this window — comes from the platform statement reports' },
-    /* Two sources of cash, added, with both named. This tile was `t.cash`
-       alone — Yango's, because Uber's cash_earnings is null — so it read
-       AED 1,505 on a window whose statements report AED 5,754 more. Three
-       pages of this product carry a "cash" figure and no two of them agreed. */
-    { label: 'Cash the platforms report',
-      value: (t.cash != null || t.statement_cash != null)
-        ? money((+t.cash || 0) + (+t.statement_cash || 0)) : '—',
-      html: (t.cash != null || t.statement_cash != null)
-        ? `<a class="ent" href="${href('settlement', 'cash')}">${esc(money((+t.cash || 0) + (+t.statement_cash || 0)))}</a>`
-        : null,
-      sub: [t.cash != null ? `${money(t.cash)} in the payout tree` : null,
-        t.statement_cash != null ? `${money(t.statement_cash)} in the statements` : null]
-        .filter(Boolean).join(' · ')
-        + ' — already in a driver’s hand. Cash in hand lists who holds it.' + runningNote },
-    { label: 'Tips', value: t.tips != null ? money(t.tips) : '—',
-      sub: 'never appears in a trip feed — it comes from the channel’s own statement' + runningNote },
-    /* Bookings with NO money, and separately bookings whose money does not
-       reach across the window. These were one number and it contradicted the
-       tile four places to its left.
-       ─────────────────────────────────────────────────────────────────────
-       Measured 2026-09-02T13:16Z on /api/revenue?days=365: this tile read
-       "232,832 — 99.3% of the window" while "Accounted for" read "AED
-       2,533,853 across 234,499 of 234,499 bookings". The same 232,832 uber
-       rows were in both, because fleetIncome counted a partial_payout channel
-       as measured AND as dark. They are not dark: uber's payout is AED
-       2,401,822.21 of real money, and what is wrong with it is that it covers
-       209 of the 365 days uber worked. api/income_sql.js now splits the two,
-       so this tile counts only absent money — basis `none` and the unpriced
-       half of `partial_fares` — and the under-covered channels get the second
-       clause instead of being reported as having nothing.
-
-       Which is why the tile no longer flips from 0 to 99% as the range widens
-       past the statements. The flip moves to the clause below, where it is
-       described rather than counted as darkness. */
-    { label: 'Bookings with no money value', value: fmt(t.dark_bookings),
-      sub: [
-        (t.dark_pct != null ? `${pct(t.dark_pct, 1)} of the window · ` : '')
-          /* "1 channel of 4 report no money at all" — the verb agrees with the
-             count, not with the denominator. */
-          + `${countOf(live.filter((r) => r.basis === 'none').length, 'channel')} of `
-          + `${fmt(live.length)} ${plural(live.filter((r) => r.basis === 'none').length,
-            'reports', 'report')} no money at all`,
-        /* UNDER-COVERAGE NOW COMES IN TWO KINDS, and this sentence knew only
-           one of them. It read the payout coverage off every under-covered
-           row, so once api/income_sql.js started counting a channel on its
-           statement net the row had no payout coverage to read and the tile
-           rendered "232,832 more are covered by a payout that reaches  — money
-           we hold" — a blank where the days should be, and the wrong noun
-           besides. Measured over 365 days: uber is partial_statement, its
-           statement reaching 212 of the 365 days it worked.
-
-           Each row is described by the coverage of the figure it was actually
-           counted on, and the noun follows the basis. */
-        t.undercovered_bookings
-          ? `${fmt(t.undercovered_bookings)} more are covered by a report that reaches `
-            + `${underRows.map((r) => {
-              const stmt = r.basis === 'partial_statement';
-              const days = stmt ? r.statement_coverage_days : r.payout_coverage_days;
-              const base = (stmt ? r.statement_coverage_base : r.payout_coverage_base)
-                ?? d.window_days;
-              const what = stmt ? 'statement' : 'payout';
-              return days == null
-                ? `${sourceLabel(r.platform)}’s ${what}, over an unstated number of days`
-                : `${sourceLabel(r.platform)}’s ${what} over ${fmt(days)} of the `
-                  + `${fmt(base)} days it worked`;
-            }).join(', ')} — money we hold, not money missing`
-          : null,
-      ].filter(Boolean).join(' · '),
-      tone: t.dark_bookings ? 'critical' : t.undercovered_bookings ? 'warn' : 'good' },
-  ];
-  const tl = el('div'); AK.band.append(tl);
-  /* RULING 7: the verdict's figure is not repeated as a tile. On production
-     the verdict IS the accounted total whenever no channel is dark or
-     fare-less, and "Accounted for" printed it a second time beneath; on a
-     dark window the verdict's count can be the no-money tile's. The tile
-     that repeats it is dropped and its sub-line — the split by basis, or the
-     coverage sentence — is kept in words under the band. */
-  const { tiles: shown, dropped } = notRepeated(TILES.map((x, i) => ({ ...x, hero: i === 0 })), AK.vfig);
-  glance(tl, shown);
-  if (dropped?.sub) {
-    const c = el('p', 'cap rev-dropped');
-    c.innerHTML = `<b>${esc(dropped.label)}</b> — ${esc(dropped.sub)}`;
-    AK.band.append(c);
-  }
-  revenueCharts(host, AK, d, live, t);
-  /* What widening the range actually does to the tiles above.
-     ─────────────────────────────────────────────────────────────────────────
-     This paragraph used to end "widening the range past the statements we hold
-     flips those bookings from accounted to dark in one step — the 'no money
-     value' tile moves by tens of thousands without anything changing in the
-     fleet". That flip was the double-count in api/income_sql.js, and it is
-     gone: a part-window payout is measured money now, so widening the range
-     moves those bookings into the under-covered clause, not into darkness.
-     What still moves — and what a reader still has to compare across two
-     ranges before reading it as a trend — is the COVERAGE, because a payout
-     is measured over days and the window is not. */
-  /* "carry no fare per booking" was a claim about the CHANNELS, printed from
-     the fact that they are counted on a payout.
-     ─────────────────────────────────────────────────────────────────────────
-     The two are not the same thing and the sentence is false wherever they
-     differ. Measured on production 2026-09-05T18:51Z: yango is on basis payout
-     at every window read — 7, 14, 240, 300 and 365 days — and prices 13 of 13
-     bookings at days=7, 28 of 28 at days=14 and 36 of 36 at days=300, 100% on
-     all of them, while this caption named it as carrying no fare per booking. Uber joins
-     the list at 300 and 365 days now that the payouts == null guard in
-     api/income_sql.js stops a real payout being thrown away for gross fares,
-     and Uber prices 139,499 of the 147,780 bookings that could carry a fare at
-     300 days (94.4%) and 196,848 of 207,319 at 365 (94.9%). Both readings are
-     on the same rows this caption is built from, four columns to the left in
-     the table below it.
-
-     What is actually true is the thing the page exists to say: which channels
-     are accounted BY PAYOUT, and that being accounted by payout is a choice
-     between two kinds of money rather than the absence of one of them. The
-     channels that genuinely price nothing in the window still get that said
-     about them, because it is still true of them — separately, and only of
-     them. */
-  /* "Accounted by something other than the fares on the trips" is what this
-     section is about, and a channel counted on its statement net belongs to it
-     for the same reason a payout-counted one does: the fare is the gross the
-     rider paid and neither the statement net nor the payout is that. Without
-     the statement arm, the paragraph explaining why the fleet's largest
-     channel is not counted on its fares stopped mentioning that channel at
-     all — it named Yango and went silent about Uber. */
-  const flipped = live.filter((r) => r.basis === 'payout' || r.basis === 'partial_payout'
-    || r.basis === 'statement' || r.basis === 'partial_statement');
-  const flippedPriced = flipped.filter((r) => (+r.priced_bookings || 0) > 0);
-  const flippedBare = flipped.filter((r) => !(+r.priced_bookings || 0));
-  if (flipped.length) {
-    (AK.acc.body).append(el('p', 'cap',
-      `${andList(flipped.map((r) => sourceLabel(r.platform)))} `
-      + `${plural(flipped.length, 'is', 'are')} accounted for by what the platform reports rather `
-      + 'than by the fares on the trips themselves — '
-      /* Named per channel, because there are two ways to not be counted on your
-         fares now and they are different figures. Saying "by payout" over a
-         channel counted on its statement net would name the bank side of the
-         money for a figure that is the earnings side. */
-      + andList(flipped.map((r) => `${sourceLabel(r.platform)} on its `
-        + (/statement/.test(r.basis || '') ? 'own statement of what the work earned'
-          : 'net payout'))) + '. '
-      + (flippedBare.length
-        ? `${andList(flippedBare.map((r) => sourceLabel(r.platform)))} `
-          + `${plural(flippedBare.length, 'carries', 'carry')} no fare on any booking in this window. `
-        : '')
-      + (flippedPriced.length
-        ? `${andList(flippedPriced.map((r) => `${sourceLabel(r.platform)} prices `
-          + `${pct(r.fare_coverage_pct, 1)} of the bookings that could carry a fare`))} — a channel `
-          + 'can be accounted on what the platform reports and still price its bookings: on a '
-          + 'channel that takes a commission the fare is the gross the rider paid, the statement '
-          + 'net is what is left after that commission and the payout is what reached the bank '
-          + 'after the drivers\u2019 cash came out of it — one flow of money seen at three points, '
-          + 'and only one of the three can be counted as income. '
-        : '')
-      + 'A statement and a payout both cover DAYS, '
-      + 'not bookings, so widening the range past the statements we hold does not add money to the '
-      + 'total — it lowers the share of the window that total was measured over. The figure stays '
-      + 'right about the days it covers and silent about the others; compare the coverage across two '
-      + 'ranges before reading either number as a trend.'));
-  }
-
-  if (d.caveat) (AK.band).append(el('div', 'note err', esc(d.caveat)));
-
-  /* The door to the audit trail. This page states which basis each channel is
-     on and why; the provenance page states which API CALL each figure came
-     from, and what was held out of the total. They answer the two halves of
-     the same question and neither was reachable from the other. */
-  const trail = el('p', 'cap');
-  trail.innerHTML = `<a class="lnk" href="${href('provenance')}">Money sources</a>`
-    + ' lists every API call behind these figures — what each one returned, at what grain, and '
-    + 'which of them this page counted.';
-  host.append(trail);
-
-  /* ── per channel ─────────────────────────────────────────────────────── */
-  const p = panel('Money by channel',
-    'Two kinds of money, kept apart. "Basis" is which one this row is, and how far it can be trusted.',
-    'revenue-channels');
-  const CHAN_COLS = [
-    /* The channel name carries which channel it is, and the link discarded it
-       — all three names opened the same unfiltered #platforms, whose own
-       caption then invited the reader to click a slice to filter by platform. */
-    { label: 'Channel', key: 'platform',
-      render: (r) => `${`<span class="chn">${swatch(r.platform)}`}<a class="ent" href="${hrefFilter('platforms', { platform: r.platform })}">${esc(sourceLabel(r.platform))}</a>${'</span>'}` },
-    { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
-    { label: 'Report a fare', key: 'priced_bookings', num: true,
-      render: (r) => (r.bookings
-        ? `${fmt(r.priced_bookings)}<span class="dim"> · ${pct(r.fare_coverage_pct, 0)}</span>`
-        : '—') },
-    /* Uber prices no booking, so this column read "none reported" for the
-       channel that is 95% of the work — over AED 1,535,180 of gross that its
-       weekly statement files and that nothing had ever written into
-       driver_statement_day. Same rule as #driver and #roster: the trips win
-       where they carry a fare, the statement fills in where they do not, and
-       the cell says which of the two it is. */
-    { label: 'Fares (gross)', key: 'fares', num: true,
-      render: (r) => {
-        if (r.fares != null) return money(r.fares);
-        if (r.statement_gross != null) {
-          return `${money(r.statement_gross)}<span class="dim" title="no booking on this channel carries a fare; this is the gross its weekly statement reports"> stmt</span>`;
-        }
-        return '<span class="dim">none reported</span>';
-      } },
-    { label: 'Payout (net)', key: 'payouts', num: true,
-      /* With the share of the WINDOW it covers, the population it was paid to,
-         and the period it actually spans. A payout is over DAYS, not over
-         bookings: three days of it on a thirty-day window is not the month,
-         and a weekly period straddling the edge reaches past it — the payout
-         column ran to 2026-08-30 on a window ending 08-25, over 217 paid
-         drivers against 83 who drove. */
-      /* The coverage on its own line. This cell is the widest on the table —
-         "AED 1,135,725 · 90 of 90 days · 234 drivers paid" on production — and
-         the table is nine columns of dense text: measured at 1750px it was cut
-         by 322px with Per km, Basis and Why unreachable, and Why is the column
-         that explains which money the row is even reporting. A line break
-         costs a row of height and buys back the width of everything after the
-         figure. */
-      render: (r) => (r.payouts == null ? '<span class="dim">not reported</span>'
-        : `${money(r.payouts)}<span class="dim"><br>${r.payout_days || 0} of ${d.window_days} days`
-          + `${r.payout_drivers != null ? ` · ${fmt(r.payout_drivers)} drivers paid` : ''}`
-          + `${r.first_period ? `<br>${esc(dateStr(r.first_period))} → ${esc(dateStr(r.last_period))}` : ''}</span>`) },
-    { label: 'On-trip (net)', key: 'statement_net', num: true,
-      /* The statement view of the money, from the platform's own reports.
-         Differs from the bank payout by the cash drivers hold plus tips and
-         tolls; a 13% difference in a heavy-cash month is normal, not a bug.
-
-         With the coverage it rests on. This column is identical at 7, 30 and
-         365 days for Uber, because the statements we hold span nine days —
-         so widening the window does not widen this figure and nothing said so. */
-      /* And what the channel kept, which is the other half of the same
-         statement and the most obvious question an operator has about a
-         channel. It rides in this cell rather than in a column of its own: the
-         table is already ten columns and a tenth pushed four of them off the
-         edge of a 1750px screen.
-
-         The rate is fees over gross and NOT (gross − net) / gross — the
-         component tree carries taxes, surcharges and promotions the fold does
-         not name, so only one of those two is a commission. */
-      /* The open week's derived money is named under the figure it sits in
-         (CAL-M1b, api/revenue_routes.js): Uber has not filed that week, so
-         this much of the cell is each day's own fares less the commission
-         measured on the weeks before, not a statement. */
-      render: (r) => (r.statement_net == null ? '<span class="dim">not collected</span>'
-        : `${money(r.statement_net)}<span class="dim">`
-          + `${r.open_week_derived ? `<br>${money(r.open_week_derived)} of it worked out from the week Uber has not filed yet` : ''}`
-          + `<br>cash ${r.statement_cash != null ? money(r.statement_cash) : '—'}`
-          + `${r.statement_days != null ? ` · ${r.statement_days} of ${d.window_days} days` : ''}`
-          + `${r.statement_drivers != null ? `, ${fmt(r.statement_drivers)} drivers` : ''}`
-          + `${r.statement_fees != null
-            ? `<br>channel took ${money(r.statement_fees)}${r.statement_gross
-              ? ` · ${pct((r.statement_fees / r.statement_gross) * 100, 1)} of the gross` : ''}`
-            : ''}</span>`) },
-
-    /* The denominator is named, because it is not the same one on every row.
-       A fares row divides gross fares by the distance of the bookings that
-       carried a fare; a payout row divides the net payout by every booking
-       with a distance. Both answer "what did a kilometre earn", and printing
-       them under one heading without saying which money it was would invite
-       a reader to compare AED 4.12 of gross hotel fare against AED 2.71 of
-       net Uber payout as though they were the same thing. */
-    { label: 'Per km', key: 'revenue_per_km', num: true,
-      /* Same treatment as the two cells above, and for the same reason: the
-         basis and its denominator are what make this figure checkable, and
-         they do not have to sit on the same LINE as it to do that. */
-      render: (r) => (r.revenue_per_km != null
-        ? `${money(r.revenue_per_km, 'AED', 2)}<span class="dim"><br>${
-          r.per_km_basis === 'payout' ? 'net payout'
-            : r.per_km_basis === 'statement' ? 'statement net' : fareMoneyWord(r)} over ${
-          fmt(r.per_km_km ?? r.priced_km)} km</span>`
-        : '—') },
-    { label: 'Basis', key: 'basis',
-      render: (r) => pill(BASIS[r.basis]?.label || r.basis, BASIS[r.basis]?.tone) },
-    { label: 'Why', key: 'basis_note', render: (r) => `<span class="wrap dim">${esc(r.basis_note)}</span>` },
-  ];
-  /* Under the contract Basis and Why are the second, full-width line of each
-     channel's row, so a row is one line of figures and nothing is cut off at
-     1440 (the plan measured Per km, Basis and Why off the edge, and a row
-     ~500px tall from Why wrapping in its narrow column). All nine facts stay;
-     the line is re-laid after every sort (tableFrom's `table:sorted`). */
-  const chanTbl = tableFrom(live, CHAN_COLS.filter((c) => c.key !== 'basis' && c.key !== 'basis_note'),
-    { sortable: true, sortId: 'chan', defaultSort: { key: 'bookings', dir: 'desc' } });
-  p.body.append(chanTbl);
-  const lay = () => {
-    chanTbl.querySelectorAll('tr.rev-why').forEach((x) => x.remove());
-    const n = chanTbl.querySelector('thead tr')?.children.length || 7;
-    /* By the row's own channel. tableFrom writes each re-ordered array
-       back onto `live`, so an index would hold today too; keyed by name,
-       the second line does not depend on that. */
-    [...chanTbl.querySelectorAll('tbody tr')].forEach((tr) => {
-      const name = tr.querySelector('td')?.textContent.trim();
-      const r = live.find((x) => sourceLabel(x.platform) === name);
-      if (!r) return;
-      const w = document.createElement('tr');
-      w.className = 'rev-why';
-      w.innerHTML = `<td colspan="${n}"><div class="rev-why-in">${pill(BASIS[r.basis]?.label || r.basis, BASIS[r.basis]?.tone)} `
-        + `<span class="dim">${esc(r.basis_note)}</span></div></td>`;
-      tr.after(w);
-    });
-  };
-  lay();
-  chanTbl.addEventListener('table:sorted', lay);
-  /* The identity, and then the gap it actually leaves on THIS window.
-     ───────────────────────────────────────────────────────────────────────
-     This caption used to end "Reconciled on July 2026 these agree to 0.7%
-     once the cash is accounted for", printed under the two columns it named.
-     Those two columns do not agree to 0.7%. Measured 2026-09-02T13:16Z,
-     /api/revenue?from=2026-07-01&to=2026-07-31: uber statement_net 382,915.61
-     + tips 4,219.36 + salik 0 − statement_cash 75,805.92 = 311,329.05
-     expected, against payouts 355,419.78 — AED 44,090.73 apart, 14.2%. The
-     July row of /api/reconcile agrees to the fils (expected_payout
-     311,329.05, bank_covered 355,419.78, delta 44,090.73, delta_pct 14.2),
-     and August is 28.0%.
-
-     The 0.7% is real but it is a different comparison. It is the July 2026
-     reconciliation against the OPERATOR'S OWN LEDGER — the imported workbook
-     in driver_statement_day where source='ledger', which api/income_sql.js
-     platformStatements() deliberately excludes from everything this page
-     renders (see api/reconcile_routes.js, which carries the same provenance).
-     Naming a counterparty the page never shows, as though it were an
-     agreement between two columns the page does show, is the whole fault.
-
-     So the sentence is computed instead of written: the same identity, over
-     whatever window is on screen, using only the channels that report both
-     sides. The claim can then never be older than the figures beside it. */
-  const nn = (v) => (Number.isFinite(+v) ? +v : 0);
-  const bothSides = live.filter((r) => r.statement_net != null && r.payouts != null);
-  const round2 = (v) => Math.round(v * 100) / 100;
-  /* THE FILED STATEMENT ONLY (CAL-M1b). Since /api/revenue fills the open
-     Uber week, statement_net carries that week's derived money; the identity
-     below is about what the statements FILED, so it is taken back out, and
-     the open week's days come off the statement-day count with it. Its cash,
-     tips and Salik are already left out by the endpoint. */
-  const filedNet = (r) => nn(r.statement_net) - nn(r.open_week_derived);
-  const filedDays = (r) => Math.max(0, nn(r.statement_days) - nn(r.open_week_days));
-  const openOnWired = bothSides.filter((r) => nn(r.open_week_days) > 0);
-  const expected = round2(bothSides.reduce((a, r) => a + filedNet(r) + nn(r.statement_tips)
-    + nn(r.statement_salik) - nn(r.statement_cash), 0));
-  const wired = round2(bothSides.reduce((a, r) => a + nn(r.payouts), 0));
-  const gap = round2(wired - expected);
-  const gapPct = expected ? Math.abs(gap / expected) * 100 : null;
-  p.body.append(el('p', 'cap',
-    'Three views of the same money, never added together. A fare is what the rider was charged. '
-    + 'On-trip revenue is gross minus the platform’s commission — what the fleet EARNED, from the '
-    + 'platform’s own statement reports. Paid into the bank is what actually reached the '
-    + 'account: on-trip net minus cash the drivers already collected, plus tips and toll '
-    + 'reimbursements. '
-    + (bothSides.length && expected
-      ? `On this window ${andList(bothSides.map((r) => sourceLabel(r.platform)))} `
-        + `${plural(bothSides.length, 'reports', 'report')} both sides: `
-        + `${money(expected)} expected against ${money(wired)} wired, `
-        + `${money(Math.abs(gap))} apart (${pct(gapPct, 1)}${gap > 0 ? ', the bank ahead' : ', the bank behind'})`
-        /* Both sides are sums over their own days, and on production they are
-           not the same days — 206 statement days against 209 payout days on
-           the 365-day window at 2026-09-02T13:16Z. A reader owed the gap is
-           owed the two denominators with it, or a coverage difference reads
-           as money. */
-        + `, over ${andList(bothSides.map((r) => `${fmt(filedDays(r))} statement days and `
-          + `${fmt(r.payout_days ?? 0)} payout days on ${sourceLabel(r.platform)}`))}. `
-        + (openOnWired.length
-          ? `The ${andList(openOnWired.map((r) => sourceLabel(r.platform)))} week still running is on the wired `
-            + 'side only: it has no filed statement to set against its payouts yet. '
-          : '')
-        + (gapPct >= 1
-          ? 'That is a gap to explain, not a rounding — '
-          : 'They close to within a percent here — ')
-        + 'Reconciliation breaks it down by month, and over the driver-days both sides actually '
-        + 'describe rather than over the whole window. '
-      : 'No channel on this window reports both an on-trip statement and a bank payout, so the two '
-        + 'cannot be compared here at all. ')
-    + 'A payout below the on-trip figure is drivers holding cash, not missing money. '
-    /* Three, not two, since api/income_sql.js began preferring a channel's
-       statement net. A sentence describing the rule from memory drifts from the
-       rule, and this one had. */
-    + '"Accounted for" takes one figure per channel — its statement net where it files one, '
-    + 'else its payout, else its fares — and says which.'));
-  /* And the way to the month-by-month version of the same subtraction, which
-     is the only place the gap above can be attributed to a period. */
-  const rl = el('p', 'cap');
-  rl.innerHTML = `<a class="lnk" href="${href('reconcile')}">Reconciliation</a>`
-    + ' puts the two sides in one row for every month on record, and states which driver-days '
-    + 'each side actually covers.';
-  p.body.append(rl);
-  host.append(p.panel);
-  revenueLeaves(host, d);
-
-  /* ── what is missing, and what would fix it ──────────────────────────── */
-  const missing = live.filter((r) => r.basis === 'none' || r.basis === 'partial_fares');
-  if (missing.length) {
-    const mp = panel('Channels whose money is not collected',
-      'Each of these is a credential or an endpoint away from being measured, not an accounting problem.');
-    mp.body.append(tableFrom(missing, [
-      { label: 'Channel', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Bookings it carries', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
-      { label: 'Share of the window', key: '_s', num: true,
-        render: (r) => pct((r.bookings / (d.totals.bookings || 1)) * 100, 1) },
-      { label: 'Drivers affected', key: 'drivers', num: true },
-      { label: 'Vehicles affected', key: 'vehicles', num: true },
-      { label: 'What is missing', key: 'basis_note',
-        render: (r) => `<span class="wrap">${esc(BASIS[r.basis]?.means || r.basis_note)}</span>` },
-    ]));
-    mp.body.append(note('Until these are collected, every fleet-wide revenue figure in this product — '
-      + 'here, on the overview, on each vehicle and each driver — is over what did land, and understates '
-      + 'what the fleet actually took. The Collection health page shows which collector is failing and why.'));
-    host.append(mp.panel);
-  }
-
-  /* ── a channel that reported NOTHING ─────────────────────────────────── */
-  /* The panel above is built from `live`, which is d.platforms filtered to
-     bookings > 0 — and the endpoint returns a row only for a channel that has
-     rows. So a channel whose collector is being REFUSED produces no row at
-     all, matches no filter, and disappears from the money page entirely.
-
-     Measured live: bolt is configured on both fleets and has never delivered a
-     booking, because the FI roster answers 503 NOT_AUTHORIZED for ecosine and
-     egari's portal token is invalid. /api/revenue has been returning that in
-     `silent_platforms` — platform, status, the error text and when it was last
-     tried — and this page showed none of it. A reader saw three channels and
-     concluded the fleet has three.
-
-     Zero and absent are different facts, and on the page that totals the money
-     the difference is whether a channel is small or shut. */
-  const silent = d.silent_platforms || [];
-  if (silent.length) {
-    const sp = panel('Channels that reported nothing at all',
-      'Configured on this fleet, carrying no booking in this window, and failing at the door. '
-      + 'These are not small channels — they are channels nothing is reaching.');
-    sp.body.append(tableFrom(silent, [
-      { label: 'Channel', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
-      { label: 'Collector', key: 'collection_status',
-        render: (r) => pill(r.collection_status || 'never run',
-          r.collection_status === 'ok' ? 'ok' : r.collection_status ? 'bad' : 'warn') },
-      { label: 'Last attempt', key: 'collection_at',
-        render: (r) => (r.collection_at ? esc(dtStr(r.collection_at))
-          : '<span class="ent-off" title="no collection run has ever been recorded for this channel">never</span>') },
-      { label: 'What the channel said', key: 'collection_error',
-        render: (r) => (r.collection_error
-          ? `<span class="wrap dim">${esc(r.collection_error)}</span>`
-          : '<span class="ent-off" title="the run finished without an error and still returned nothing">nothing — it simply returned no rows</span>') },
-    ]));
-    sp.body.append(note(`${countOf(silent.length, 'channel')} on this fleet ${
-      plural(silent.length, 'is', 'are')} configured and silent. Nothing on this page counts `
-      + 'them, so every total here is the fleet MINUS whatever they carry — which is unknown '
-      + 'rather than zero. The Collection health page shows the credential or endpoint behind each.', 'warn'));
-    const l = el('p', 'cap');
-    l.innerHTML = `<a class="lnk" href="${href('sources')}">Which collector is failing and why →</a>`;
-    sp.body.append(l);
-    host.append(sp.panel);
-  }
-
-  /* ── the payout tree ─────────────────────────────────────────────────── */
-  const top = (d.components || []).filter((c) => c.parent == null);
-  const kids = (d.components || []).filter((c) => c.parent != null);
-  if (top.length || kids.length) {
-    const cp = panel('The payout, broken down',
-      'What the platform actually paid and took back. Tips and tolls never appear in a trip feed at all.');
-    if (top.length) {
-      /* Negative amounts are drawn as deductions and not as magnitudes. The
-         AED −10,248 cash clawback rendered an 886px bar beside the AED +33,905
-         earnings bar at 899px, because a negative width is an invalid CSS
-         declaration and the fill then filled its whole track. */
-      /* Under the contract a bar is its channel's colour (the review's
-         correction: components come per platform), and direction is the
-         sign and the words — not a blue for paid and an orange for taken
-         back, which under the colour law would read as good and bad. */
-      const one = new Set(top.map((c) => c.platform)).size === 1 ? channelKey(top[0].platform) : null;
-      hbars(cp.body, top.map((c) => ({ label: `${sourceLabel(c.platform)}: ${String(c.category).replace(/_/g, ' ')}`,
-        n: Number(c.amount), platform: c.platform })), {
-        valueFmt: (v) => money(v), colorFor: (x) => sourceToken(x.platform),
-        ...(one ? { negColor: `--c-${one}` } : {}),
-        legend: [[one ? `--c-${one}` : '--mk-fill', one ? `${sourceLabel(one)} — a − is money taken back: cash already collected, fees`
-          : 'paid to the fleet'], ...(one ? [] : [['--mk-neg', 'taken back — cash already collected, fees']])] });
-      const net = top.reduce((a, c) => a + (Number(c.amount) || 0), 0);
-      /* The span the tree describes, when it is not the window (CAL-R9): it is
-         built from report weeks wholly inside the window, so a month shows
-         the weeks inside it and not the two that straddle its ends — while
-         the Payout and On-trip figures above cover every day. */
-      cp.body.append(el('p', 'cap',
-        `${countOf(top.length, 'top-level component')} netting to ${money(net)}. `
-        + 'Everything in the table below is INSIDE one of these and is not added again.' + treeSpanNote(d)));
-    }
-    if (kids.length) {
-      /* Every component, not just the roots.
-         ─────────────────────────────────────────────────────────────────────
-         This map was built from `top` — the rows whose parent IS NULL — so a
-         GRANDCHILD could never find its parent and its share came out null.
-         Uber's supplier tree is three deep: `little_fare` sits inside `fare`
-         which sits inside `your_earnings`, and `fare` is not a root. On
-         production that left 16 of 30 rows on this table blank, and 17 of 31
-         on the same table on #finance — including `little_fare`, which is the
-         single largest component the fleet has.
-
-         Keyed on the whole list instead, so a share is against the row's OWN
-         parent at whatever depth it sits. A parent that is genuinely absent
-         from the window still yields null, which is the case the dash was
-         written for. */
-      /* Summed, not last-write-wins. One category can hang under two parents
-         — Uber reports `taxes_earnings` inside both `earnings` (the REST tree)
-         and `your_earnings` (the GraphQL one) — and a plain Map would keep
-         whichever came last, so a share could be measured against half its
-         denominator. Summing is the only reading that is never wildly wrong
-         when the same name means the same money on two surfaces. */
-      const byCat = new Map();
-      for (const c of [...top, ...kids]) {
-        const k = `${c.platform}|${c.category}`;
-        byCat.set(k, (byCat.get(k) || 0) + (Number(c.amount) || 0));
-      }
-      cp.body.append(tableFrom(kids.slice(0, 30).map((c) => ({ ...c,
-        _share: byCat.get(`${c.platform}|${c.parent}`)
-          ? (Number(c.amount) / byCat.get(`${c.platform}|${c.parent}`)) * 100 : null })), [
-        { label: 'Channel', key: 'platform', render: (c) => esc(sourceLabel(c.platform)) },
-        { label: 'Within', key: 'parent', render: (c) => esc(String(c.parent).replace(/_/g, ' ')) },
-        { label: 'Component', key: 'category', render: (c) => esc(String(c.category).replace(/_/g, ' ')) },
-        /* money() writes the sign now, so the amount goes in as it stands.
-             This used to hand-write the minus and pass Math.abs, which is why
-             this table looked right while every other negative money figure in
-             the product carried an ASCII hyphen. */
-        { label: 'Amount', key: 'amount', num: true,
-          render: (c) => money(Number(c.amount), 'AED', 2) },
-        { label: 'Share of its parent', key: '_share', num: true,
-          render: (c) => (c._share == null
-            ? '<span class="ent-off" title="the parent component was not returned for this window">—</span>'
-            : pct(c._share, 1)) },
-        /* ACCOUNTS, because that is what the figure is.
-           ──────────────────────────────────────────────────────────────
-           This column read "Drivers" over a count of DISTINCT
-           driver_ext_id from driver_earnings_component — a table with no
-           person_key, so one man holding an Uber, a Bolt and a hotel record
-           was three "drivers". The count cannot be folded without a schema
-           change (api/revenue_routes.js records what that would take), so
-           the honest fix is the label rather than the arithmetic: a figure
-           that genuinely counts platform accounts keeps counting them and
-           says so. */
-        /* Rendered through a span carrying the explanation, because tableFrom
-           has no per-column tooltip and a column whose unit differs from every
-           other "driver" figure on this page has to be able to say so. */
-        { label: 'Accounts', key: 'driver_accounts', num: true,
-          render: (c) => `<span title="platform accounts this component was filed against, `
-            + `not people — driver_earnings_component carries no person key, so one driver `
-            + `with three platform records counts three times here">`
-            + `${fmt(c.driver_accounts ?? c.drivers)}</span>` },
-      ], { compact: true, sortable: true, sortId: 'payoutkids' }));
-      if (kids.length > 30) {
-        cp.body.append(el('p', 'cap',
-          `Showing 30 of ${countOf(kids.length, 'nested component')}, largest first.`));
-      }
-
-      /* Why a share can read 100.9%, and what the children do not add up to.
-         ─────────────────────────────────────────────────────────────────────
-         Measured on this fleet: `earnings` is AED 33,905.19 and its children
-         are net fare AED 34,198.82, taxes −AED 600.59 and tips AED 528.00. So
-         the largest child is 100.9% of its parent, which reads as arithmetic
-         that has gone wrong, and it has not — the parent is a NET, and a
-         positive child can exceed it once a negative sibling is taken off.
-
-         The children also sum to AED 34,126.23 against a parent of 33,905.19:
-         a remainder of AED 221.04 that the platform does not itemise. That is
-         a real fact about the statement and it was on no page. A reader adding
-         the column up and landing 221 short had no way to tell whether the
-         product had lost it. */
-      const parents = [...new Set(kids.map((c) => `${c.platform}|${c.parent}`))];
-      const gaps = parents.map((key) => {
-        const total = byCat.get(key);
-        if (!total) return null;
-        const sum = kids.filter((c) => `${c.platform}|${c.parent}` === key)
-          .reduce((a, c) => a + (Number(c.amount) || 0), 0);
-        const diff = total - sum;
-        /* A dirham of rounding is not a finding. */
-        return Math.abs(diff) < 1 ? null : { name: String(key.split('|')[1]).replace(/_/g, ' '), diff };
-      }).filter(Boolean);
-
-      const anyOver = kids.some((c) => {
-        const t = byCat.get(`${c.platform}|${c.parent}`);
-        return t && Math.abs(Number(c.amount)) > Math.abs(t);
-      });
-      if (anyOver || gaps.length) {
-        cp.body.append(el('p', 'cap',
-          (anyOver
-            ? 'A share above 100% is not an error: a parent here is a NET of its children, so a '
-              + 'positive component can exceed it once a negative sibling — a tax, a clawback — is '
-              + 'taken off. '
-            : '')
-          + (gaps.length
-            ? `${gaps.map((g) => `<b>${esc(g.name)}</b> is ${money(Math.abs(g.diff))} `
-              + `${g.diff > 0 ? 'more' : 'less'} than the components listed under it`).join('; ')}. `
-              + 'The platform reports the parent and the parts separately and does not itemise the '
-              + 'difference, so the column will not add up to the row above it.'
-            : '')));
-      }
-    }
-    host.append(cp.panel);
-  } else {
-    host.append(note('No payout breakdown has been collected for this window. It is the only place tips, '
-      + 'tolls and cash clawbacks appear — the trip feeds carry none of them.'));
-  }
-
-  /* With the year. At 365 days this footer read "Window Aug 25 – Aug 25" for a
-     range covering 2025-08-25 to 2026-08-25: two dates a year apart printed
-     identically, on the line whose only job is to say which period the page is
-     about. */
-  host.append(el('p', 'cap',
-    `Window ${dateStr(`${d.window[0]}T12:00:00`)} – ${dateStr(`${d.window[1]}T12:00:00`)}, `
-    + `${countOf(d.window_days, 'Dubai day')} inclusive.`));
-  revenueAbsence(host, d, live, t, underRows);
-}
-
-/* ── #revenue under the page contract (plan §4 #revenue, the review's
-   correction) — the parts the old skin does not draw ─────────────────────
-     01  What each channel is accounted on — one bar per channel, its `best`
-         figure labelled with the basis it was counted on; a channel with no
-         figure is the absence OUTLINE with its reason. The "accounted for by
-         what the platform reports" paragraph (text unchanged, still p.cap)
-         sits under it.
-     02  How many bookings each channel filed, beside 03 Uber's money six
-         ways — fares, statement gross and net, the bank payout, the service
-         fee and the cash taken — the figure it is counted on marked.
-     05/06  What Uber added and what it took out — the leaf lines of the
-         payout tree, the eight largest each way.
-     †   four cells from the CURRENT payload.
-   NOT ADOPTED: a hero "net on the statement" (Uber only — Accounted for
-   covers every channel); "channels filing money 1 of 4" and a "files no
-   money" row (false today); a bank-transfer tile saying none is filed (Paid
-   into the bank is measured from the payout register); "trip value booked,
-   week on week" (Uber-only fares and two more calls); "cash the drivers
-   hold" (the figure is cash the platforms report, not cash held now). */
-const REV_BASIS_WORD = { statement: 'statement net', partial_statement: 'statement net, part-window',
-  fares: 'fares', partial_fares: 'fares, part of the bookings', payout: 'net payout',
-  partial_payout: 'net payout, part-window', zero_payout: 'no net', none: 'nothing reported' };
-function revenueCharts(host, AK, d, live, t) {
-  AK.acc = panel('What each channel is accounted on', null, 'rev-accounted');
-  host.append(AK.acc.panel);
-  const withBest = live.filter((r) => r.best != null && Number.isFinite(Number(r.best)));
-  const max = Math.max(...withBest.map((r) => Number(r.best)), 1);
-  const wrap = el('div', 'hbars');
-  live.forEach((r) => {
-    const row = el('div', 'hb');
-    const ch = channelKey(r.platform);
-    const has = r.best != null && Number.isFinite(Number(r.best));
-    const w = has ? Math.max(Number(r.best) / max * 100, 0.6) : 24;
-    row.innerHTML = `${ch ? `<i class="hb-mk" style="background:var(--c-${ch})"></i>` : ''}`
-      + `<div class="k">${esc(sourceLabel(r.platform))} · ${esc(REV_BASIS_WORD[r.basis] || r.basis)}</div>`
-      + `<div class="track"><div class="fill${has ? '' : ' hb-outline'}" style="width:${w.toFixed(1)}%;${has
-        ? `background:var(${ch ? `--c-${ch}` : '--ink'})` : ''}"></div></div>`
-      + `<div class="v num">${has ? esc(money(r.best)) : `<span class="ak-why">${esc(r.basis_note || 'no figure')}</span>`}</div>`;
-    wrap.append(row);
-  });
-  AK.acc.body.append(wrap);
-  AK.acc.body.append(el('p', 'cap', esc(`${money(t.accounted)} accounted for over ${countOf(live.length, 'channel')}, `
-    + 'each on one basis — never two added together.')));
   const g = el('div', 'grid g2'); host.append(g);
-  const bk = panel('How many bookings each channel filed', null, 'rev-bookings');
-  const six = panel('Uber’s money, six ways', null, 'rev-six');
-  g.append(bk.panel, six.panel);
-  hbars(bk.body, [...live].sort((a, b) => b.bookings - a.bookings).map((r) => ({ label: sourceLabel(r.platform), n: +r.bookings || 0, platform: r.platform })),
-    { signed: false, colorFor: (x) => sourceToken(x.platform),
-      shareOf: (x) => (t.bookings ? `${(x.n / t.bookings * 100).toFixed(1)}%` : null) });
-  const u = live.find((r) => r.platform === 'uber');
-  if (!u) empty(six.body, 'Uber carries no booking in this window.');
-  else {
-    const counted = { statement: 'statement_net', partial_statement: 'statement_net', payout: 'payouts',
-      partial_payout: 'payouts', fares: 'fares', partial_fares: 'fares' }[u.basis];
-    /* THE OPEN WEEK IS NOT A STATEMENT LINE (CAL-M1b review). /api/revenue
-       fills the Uber week not filed yet, so u.statement_net carries that
-       week's derived money — 104,786.62 of 118,748.25 for 14–17 Dec 2026 on
-       production — and this bar printed all of it as "Statement net", the
-       caption nameDerived exists to keep derived money out from under, beside
-       gross, fees and cash that leave the same week out. The bar says how
-       much of it is worked out, and the caption which days and why. */
-    const derived = Number(u.open_week_derived) || 0;
-    const rw = (d.running_week || []).filter((w) => w && w.from && w.platform === 'uber');
-    const ways = [
-      ['fares', 'Fares on the trips'], ['statement_gross', 'Statement gross'],
-      ['statement_net', derived
-        ? `Statement net, ${money(derived)} of it worked out from the week not filed yet`
-        : 'Statement net'],
-      ['payouts', 'Paid into the bank'], ['statement_fees', 'Service fee Uber kept'], ['statement_cash', 'Cash taken at the kerb'],
-    ];
-    const have = ways.filter(([k]) => u[k] != null && Number.isFinite(Number(u[k])));
-    if (!have.length) empty(six.body, 'Uber filed no fare, statement or payout in this window.');
-    else {
-      hbars(six.body, have.map(([k, label]) => ({ label: `${label}${k === counted ? ' · counted' : ''}`, n: Number(u[k]) })),
-        { signed: false, color: '--c-uber', valueFmt: (v) => money(v) });
-      const missing = ways.filter(([k]) => !have.some(([h]) => h === k)).map(([, l]) => l.toLowerCase());
-      six.body.append(el('p', 'cap', esc(`One flow of money seen at six points; only the one marked "counted" is in Accounted for. `
-        + (missing.length ? `Not filed in this window: ${andList(missing)}.` : '')
-        + (rw.length
-          ? ` ${dateStr(rw[0].from)} → ${dateStr(rw[0].to)} is `
-            + (derived ? 'in the net only, worked out from its own fares less the commission measured on the '
-              + 'weeks before; every other statement line leaves it out' : 'left out of every statement line')
-            + `: ${rw[0].why}.`
-          : ''))));
-    }
+  const leaves = main.lines.filter((l) => l.leaf);
+  const draw = (p, list, word) => {
+    g.append(p.panel);
+    if (!list.length) { empty(p.body, `No line of ${only} ${word} money in these weeks.`); return; }
+    hbars(p.body, list.slice(0, 8).map((l) => ({ label: nm(l), n: Math.abs(l.amount), platform: l.platform })),
+      { signed: false, colorFor: (x) => sourceToken(x.platform), valueFmt: (v) => `${word === 'took off' ? '−' : ''}${aed(v)}` });
+    if (list.length > 8) p.body.append(el('p', 'cap', esc(`The 8 largest of ${list.length}; the table below has every line.`)));
+  };
+  draw(panel('Revenue lines on the platform statement', badge, 'rev-added'), leaves.filter((l) => l.amount > 0).sort((a, b) => b.amount - a.amount), 'added');
+  draw(panel('Deductions on the platform statement', badge, 'rev-took'), leaves.filter((l) => l.amount < 0).sort((a, b) => a.amount - b.amount), 'took off');
+
+  const p = panel(`${only[0].toUpperCase()}${only.slice(1)}, line by line`, badge, 'rev-tree');
+  /* `accounts`, not drivers: the table behind it carries no person key, so
+     one driver with two platform records is two. */
+  const line = (l) => ({ kind: l.depth === 0 ? 'sub' : l.depth === 1 ? 'line' : 'of', label: nm(l), value: aed(l.amount),
+    note: l.accounts != null ? `${countOf(l.accounts, 'driver account')}` : '' });
+  const table = statement([...main.lines.map(line), ...(tree.lines.length ? [{ kind: 'total', label: 'Total of the statement', value: aed(tree.total) }] : [])]);
+  main.lines.forEach((l, i) => { table.rows[i].cells[0].style.paddingLeft = `${l.depth * 22}px`; });
+  p.body.append(table);
+  if (main.lines.some((l) => l.depth > 0)) p.body.append(el('p', 'cap', 'An indented line is part of the line above it and is not added again.'));
+  if (main.apart.length) {
+    p.body.append(el('p', 'cap', esc(`Uber’s payments feed also shows ${aed(main.apart[0].amount)} earned and not yet paid out when it was read. It is part of the same weeks, so it is not added here.`)));
   }
+  const why = treeSpanNote(d).trim();
+  if (why) p.body.append(el('p', 'cap', esc(why)));
+  host.append(p.panel);
 }
-/* The span the payout tree describes, when it is not the window (CAL-R9).
-   The tree is built from report weeks wholly inside the window, so a month
-   shows the weeks inside it and not the two that straddle its ends — while
-   the Payout and On-trip figures on this page cover every day. Empty when the
-   tree covers the whole window or there is no tree. */
+/* The span the lines describe, when it is not the window (CAL-R9). They are
+   built from report weeks wholly inside the window, so a month shows the weeks
+   inside it and not the two that straddle its ends, while the figures above
+   cover every day. Empty when the weeks cover the whole window. */
 function treeSpanNote(d) {
   const sp = d.components_span;
   if (!sp || sp.whole_window) return '';
   /* `days` is the days the weeks COVER, not first to last (SIB7): a week
-     missing from the middle is named as missing, not counted — and the edge
-     sentence is said only where an edge is cut, because a window whose first
-     and last weeks reach its edges is short for the gap alone. A response
-     without the window keeps the edge sentence, as before. */
+     missing from the middle is named as missing, not counted, and the edge
+     sentence is said only where an edge is cut. */
   const w = d.window || [];
   const cut = !(w[0] && w[1]) || sp.from > String(w[0]).slice(0, 10) || sp.to < String(w[1]).slice(0, 10);
-  /* What is HELD, not why (review of SIB7): driver_earnings_component
-     missing a week means Uber did not file it OR the collector did not reach
-     it, and nothing on this response says which — "No statement week is
-     filed" named the first. And no "either": with no edge cut there is no
-     sentence before it for the word to lean on. */
+  /* What is HELD, not why (review of SIB7): a missing week means Uber did not
+     file it OR the collector did not reach it, and nothing says which. */
   const gap = Number(sp.gap_days) > 0
     ? ` This breakdown holds no statement week for ${fmt(sp.gap_days)} of the days between ${dayStr(sp.from)} `
       + `and ${dayStr(sp.to)}, so those days are not in it.` : '';
   return ` These are the statement weeks wholly inside this window, ${dayStr(sp.from)} to ${dayStr(sp.to)} — `
     + `${fmt(sp.days)} of its ${fmt(sp.window_days)} days.`
     + (cut ? ' A week that runs across either edge of the window '
-      + 'cannot be cut at a day, so it is not in this breakdown, though the payout and on-trip figures count its days.' : '')
+      + 'cannot be cut at a day, so it is not in this breakdown, though the figures above count its days.' : '')
     + gap;
 }
-function revenueLeaves(host, d) {
-  const comps = d.components || [];
-  if (!comps.length) return;
-  const parents = new Set(comps.filter((c) => c.parent != null).map((c) => `${c.platform}|${c.parent}`));
-  const leaves = comps.filter((c) => !parents.has(`${c.platform}|${c.category}`) && Number.isFinite(Number(c.amount)));
-  const g = el('div', 'grid g2'); host.append(g);
-  const add = panel('What the platforms added', null, 'rev-added');
-  const took = panel('What the platforms took out', null, 'rev-took');
-  g.append(add.panel, took.panel);
-  const draw = (p, rows, word) => {
-    if (!rows.length) { empty(p.body, `No leaf line of the payout ${word} money in this window.`); return; }
-    hbars(p.body, rows.slice(0, 8).map((c) => ({ label: `${sourceLabel(c.platform)}: ${String(c.category).replace(/_/g, ' ')}`,
-      n: Math.abs(Number(c.amount)), platform: c.platform })),
-    { signed: false, colorFor: (x) => sourceToken(x.platform), valueFmt: (v) => `${word === 'took out' ? '−' : ''}${money(v)}` });
-    p.body.append(el('p', 'cap', esc(`The ${rows.length > 8 ? `8 largest of ${rows.length}` : fmt(rows.length)} lines with nothing nested `
-      + `under them, so none is counted twice. The table below carries every component and where it sits.${treeSpanNote(d)}`)));
-  };
-  draw(add, leaves.filter((c) => Number(c.amount) > 0).sort((a, b) => b.amount - a.amount), 'added');
-  draw(took, leaves.filter((c) => Number(c.amount) < 0).sort((a, b) => a.amount - b.amount), 'took out');
+
+/* ── where to go next, and the dates ───────────────────────────────────── */
+function doors(host, d) {
+  const p = el('p', 'cap');
+  p.innerHTML = `<a class="lnk" href="${href('income')}">${esc(T.INCOME_STATEMENT)}</a> takes this ${esc(T.NET_REVENUE)} down to ${esc(T.GROSS_PROFIT)} · `
+    + `<a class="lnk" href="${href('where')}">Where the money is</a> places it · `
+    + `<a class="lnk" href="${href('reconcile')}">Payout check</a> sets the statements beside the payments, month by month · `
+    + `<a class="lnk" href="${href('provenance')}">Audit trail</a> lists every request behind these figures.`;
+  host.append(p);
+  /* With the year: at 365 days this read "Aug 25 – Aug 25". */
+  host.append(el('p', 'cap', esc(`${dateStr(`${String(d.window[0]).slice(0, 10)}T12:00:00`)} – ${dateStr(`${String(d.window[1]).slice(0, 10)}T12:00:00`)}, both days included: ${countOf(d.window_days, 'day')}.`)));
 }
-function revenueAbsence(host, d, live, t, underRows) {
-  const absHost = el('div'); host.append(absHost);
+function absences(host, d, live, S) {
+  const t = d.totals || {};
+  const slot = el('div'); host.append(slot);
   const noBank = live.filter((r) => r.statement_net != null && r.statement_bank == null);
   const neither = live.filter((r) => r.payouts == null && r.statement_net == null);
+  const filed = live.some((r) => r.payouts != null || r.statement_net != null);
   const silent = d.silent_platforms || [];
-  absenceBand(absHost, [
-    { label: 'Bookings under-covered', hl: true, fig: fmt(t.undercovered_bookings || 0),
-      why: underRows.length
-        ? `${andList(underRows.map((r) => {
-          const stmt = r.basis === 'partial_statement';
-          const days = stmt ? r.statement_coverage_days : r.payout_coverage_days;
-          const base = (stmt ? r.statement_coverage_base : r.payout_coverage_base) ?? d.window_days;
-          return days == null ? `${sourceLabel(r.platform)}’s report over an unstated number of days`
-            : `${sourceLabel(r.platform)}’s ${stmt ? 'statement' : 'payout'} over ${fmt(days)} of the ${fmt(base)} days it worked`;
-        }))} — money we hold over part of the window, silent about the rest.`
-        : 'Every channel’s money reaches across the days it worked in this window.' },
-    { label: 'The statement’s bank line', fig: noBank.length ? null : 'Filed', none: 'Not filed',
-      why: noBank.length
-        ? `${andList(noBank.map((r) => sourceLabel(r.platform)))} ${plural(noBank.length, 'files', 'file')} a statement with no bank `
-          + 'figure, so Paid into the bank comes from the separate payout register, not from the statement.'
-        : 'Every channel that files a statement files its bank line too.' },
-    { label: 'No payout and no statement', fig: `${fmt(neither.length)} of ${fmt(live.length)}`,
-      why: neither.length
-        ? `${andList(neither.map((r) => sourceLabel(r.platform)))} ${plural(neither.length, 'reports', 'report')} neither a payout nor a `
-          + 'statement here, so their money is only what the trips were charged.'
-        : 'Every channel reports a payout or a statement.' },
-    { label: 'Channels that reported nothing', fig: fmt(silent.length),
-      why: silent.length
-        ? `${andList(silent.map((r) => sourceLabel(r.platform)))} ${plural(silent.length, 'is', 'are')} configured and returned no booking — `
-          + 'every total here is the fleet minus whatever they carry, which is unknown rather than zero.'
-        : 'Every configured channel returned bookings in this window.' },
+  const names = (l) => andList(l.map((r) => sourceLabel(r.platform)));
+  absenceBand(slot, [
+    { label: 'Bookings a statement covers in part', hl: true, fig: fmt(t.undercovered_bookings || 0),
+      why: t.undercovered_bookings ? `${partCovered(d, live)}. The other days are not on it.`
+        : filed ? 'Every statement a platform files reaches across the days it worked in these dates.' : 'No platform has filed a weekly statement for these dates.' },
+    { label: 'The bank line on the statement', fig: filed && !noBank.length ? 'Filed' : null, none: filed ? 'Not filed' : 'No statement yet',
+      why: noBank.length ? `${names(noBank)} ${plural(noBank.length, 'files', 'file')} a statement with no bank figure, so what it paid comes from its separate payment reports.`
+        : filed ? 'Every platform that files a statement files its bank line too.' : 'No platform has filed a weekly statement for these dates, so there is no bank line to read.' },
+    { label: 'No weekly statement of its own', fig: `${fmt(neither.length)} of ${fmt(live.length)}`,
+      why: neither.length ? `${names(neither)} ${plural(neither.length, 'files', 'file')} no weekly driver statement, so ${plural(neither.length, 'its figures come', 'their figures come')} from the trips, the orders and the payments.`
+        : 'Every platform files a statement or a payment report.' },
+    { label: 'Platforms that reported nothing', fig: fmt(silent.length),
+      why: silent.length ? `${names(silent)} ${plural(silent.length, 'is', 'are')} set up and returned no booking. What ${plural(silent.length, 'it carries', 'they carry')} is unknown, not zero.`
+        : 'Every platform that is set up returned bookings in these dates.' },
   ]);
-  pageFoot({ colophon: [windowLabel(), `${fmt(t.bookings)} bookings · ${countOf(live.length, 'channel')}`,
-    t.accounted != null ? `${money(t.accounted)} accounted for` : null] }, host);
+  pageFoot({ colophon: [windowLabel(), `${fmt(t.bookings)} bookings · ${countOf(live.length, 'platform')}`,
+    S.net != null ? `${aed(S.net)} ${T.NET_REVENUE}` : null] }, host);
 }

@@ -19,9 +19,18 @@
    necessarily after going online — a median 68 to 73 minutes after it,
    measured over two days on production — so a lateness mark built on it would
    be systematically too kind, and a page that quietly did that would send
-   nobody the calls it is for. */
-import { el, esc, panel, loading, tableFrom, entity, sourceLabel, timeStr,
-  dialable, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, delta, dayStr } from './ui.js';
+   nobody the calls it is for.
+
+   NOT "LATE" (side stage, 2026-12-25). One start time is applied to everybody,
+   because no driver's own shift start is recorded anywhere: on 24 Dec a driver
+   who began an afternoon shift at 18:31 read "+751 min late ▲ worse", which is
+   an accusation the data cannot support. The page now says what it knows —
+   who came online after the time you set, and how long after — and never calls
+   it late. Every group is one line of one table that adds up to the number of
+   drivers with an Uber account, because "77 cannot be judged" was three groups
+   in one figure and the four tiles counted three different sets of people. */
+import { el, esc, panel, loading, tableFrom, entity, sourceLabel, timeStr, verdict, foldRows, countOf, plural,
+  dialable, glance, glanceBand, bandTiles, absenceBand, pageFoot, swatch, dayStr, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { empty, fmt, hbars } from './charts.js';
 import { CHANNEL_ORDER } from './tokens.js';
@@ -56,41 +65,77 @@ const saveStart = (v) => { try { localStorage.setItem(KEY, v); } catch { /* priv
    calling the same absence "not asked" on one screen and "no data" on the
    other, over the same driver, on the same morning. */
 export const GREY = {
-  already_online: 'already on',
+  already_online: 'on since before midnight',
   awaiting_feed: 'not in yet',
-  not_asked: 'not asked',
-  cannot_earn: 'cannot earn',
-  absent: 'no event',
+  not_asked: 'not checked yet',
+  cannot_earn: 'not allowed to work',
+  absent: 'not online this day',
   /* A sixth, and it is the only one of these that is not an absence: the
-     person was demonstrably working, on a channel that reports finished trips
-     and never reports when somebody came online. It sits in this map because
-     the Online column has no time to print for them — but the row is not grey,
-     and where the first trip lands before the start time the chip goes green
-     and says "driving by 06:19" instead of any of these words. */
-  worked_elsewhere: 'drove, no timeline',
+     person was demonstrably working, on a channel that sends bookings and
+     never says when somebody came online. It sits in this map because the
+     Came online column has no time to print for them — but where the first
+     booking lands before the start time the row reads "online by 05:10"
+     instead of any of these words. */
+  worked_elsewhere: 'worked another channel only',
 };
+/* The same states, a line each, in the order a caller cares about them. */
+const MEANS = {
+  cannot_earn: 'Uber does not let this account take trips.',
+  absent: 'Uber was asked, and has no online time for them.',
+  worked_elsewhere: 'Took bookings on a channel whose online times are not collected, the first after the start time.',
+  awaiting_feed: 'Took an Uber booking; the online time has not arrived yet.',
+  already_online: 'The shift began the day before, so this day has no start.',
+  not_asked: 'Uber has not been asked about this day yet.',
+};
+
+/* Shared with the phone (m/screens.js), so the two builds cannot word one
+   morning two ways. "751 min" is a number nobody converts while dialling. */
+export const spanWords = (m) => {
+  const n = Math.round(Math.abs(Number(m)));
+  const h = Math.floor(n / 60), r = n % 60;
+  return h ? (r ? `${h} h ${r} min` : `${h} h`) : `${r} min`;
+};
+/** What a driver's own row says about the start time. */
+/* Today, before the start time: nobody can be late yet, so an empty call list is
+   no praise. At 01:11 with a start of 06:00 both screens said that nobody came
+   online after 06:00 (the second reading of the audit, 2026-12-26). */
+export const beforeStart = (d, at = new Date()) => d.expected_start != null && d.day === dubaiDay(at) && !(d.totals?.late > 0) && timeStr(at) < d.expected_start;
+export const startWords = (r) => (r.late == null ? 'not judged' : r.late ? spanWords(r.minutes_late) : 'on time');
+/** The chip where Uber has no online time: what the first booking proves, or the reason. */
+export const onlineWords = (r) => (r.online_local ? r.online_local
+  : r.judged_by === 'first_trip' ? `online by ${r.worked_first_local}` : (GREY[r.online_basis] || '\u2014'));
+/** A plate the roster names and nobody saw this driver in is not proof. */
+export const probableCar = (r) => /not a car/.test(r.plate_basis || '');
+/** People no check has reached for this day: unmeasured, and why. */
+export const notChecked = (d) => {
+  const t = d.totals || {};
+  if (!t.not_asked) return null;
+  return [`${countOf(t.not_asked, 'driver')} not checked for this day yet.`,
+    `They are unmeasured, not late, and are among the ${fmt(t.people - (t.cannot_earn || 0))} who could work. Every driver is checked every three hours for the last two days, so a recent day fills in by itself. `
+    + (d.feed?.roster_swept_at
+      /* A check runs per fleet, and these people are on the one it missed.
+         Said outright: without it the two facts read as a contradiction. */
+      ? `A full check reached this day at ${timeStr(d.feed.roster_swept_at)}, but not for their fleet.`
+      : 'No check has reached this day yet.')];
+};
+export const notCheckedLine = (d) => notChecked(d)?.join(' ') ?? null;
+/** When Uber's record was last read. */
+export const feedLine = (d) => `${d.feed?.note || ''}${d.feed?.last_run_at ? ` It was last read at ${timeStr(d.feed.last_run_at)}.` : ''}`.trim();
 
 export async function renderOnlineTime(root) {
   root.innerHTML = '';
   let day = dubaiDay();
   let start = readStart();
 
-  /* NOT 'Online time' again. The shell already prints the view's label and its
-     one-line description above this panel, from the VIEWS register in app.js —
-     a panel repeating them put the same heading and the same sentence on the
-     screen twice, 300px apart, which is the defect the platforms page was
-     fixed for. This heading names what the panel actually holds: the two
-     settings every figure below is measured against. */
-  /* Under the page contract (plan §4 #online-time): a 00 band — Late the
-     hero, then on time, cannot be judged, drove, and the wait to a first
-     job — ABOVE the panel holding the day and the start, which stay in the
+  /* Under the page contract (plan §4 #online-time): a 00 band — who came
+     online after the start the hero, then on time, not judged, took a
+     booking, and the wait for it — ABOVE the panel holding the day and the start, which stay in the
      page (the review's correction) and still govern every figure; the call
      list keeps its seven columns, its order and its sort, with the online
      cell a worded gap instead of a pink pill; two new sections from the same
      rows; a † band. Everything is redrawn with the rest on every change. */
   const AKB = glanceBand(root, null);
-  const head = panel('The day, and the time you expect them to start',
-    'Both apply to every number and every colour below');
+  const head = panel('Day and start time', 'One start time for every driver: their own shift times are not recorded.');
   root.append(head.panel);
 
   const controls = el('div', 'btnrow');
@@ -101,7 +146,7 @@ export async function renderOnlineTime(root) {
     const w = el('label'); w.style.cssText = 'display:flex;gap:6px;align-items:center';
     w.append(el('span', 'note', t), node); return w;
   };
-  controls.append(lab('Day', dayIn), lab('Expected start', startIn));
+  controls.append(lab('Day', dayField(dayIn)), lab('Expected start', startIn));
   head.body.append(controls);
 
   /* WHO IS ONLINE AT THIS MOMENT, which is a different question from every
@@ -125,23 +170,34 @@ export async function renderOnlineTime(root) {
       if (day !== dubaiDay()) return;
       liveHost.innerHTML = '';
       const t = f.totals || {};
+      /* A list that has never answered counted nobody: "Online now 0" would be
+         a measurement (review, 2026-12-25). */
+      if (f.stale && f.feed_age_min == null) {
+        const none = el('div', 'lstat off');
+        none.innerHTML = '<span class="lstat-dot"></span><b>Live count not available</b>';
+        none.append(el('span', 'lstat-why', 'Uber\u2019s live list has not answered yet. This says nothing about how many drivers are working.'));
+        liveHost.append(none);
+        return;
+      }
       const box = el('div', `lstat${f.stale ? ' stale' : t.working ? ' on' : ' off'}`);
-      box.innerHTML = `<span class="lstat-dot"></span><b>${fmt(t.working || 0)} working right now</b>`;
+      /* One sentence with its separators inside it: the count and the parts
+         were two flex items, so copied or read aloud they ran together as
+         "69 working right now12 on a trip". And the share it always implied. */
+      const share = t.working ? ` (${fmt(((t.ontrip || 0) / t.working) * 100, 0)}%)` : '';
+      box.innerHTML = `<span class="lstat-dot"></span><b>Online now ${fmt(t.working || 0)}</b>`;
       box.append(el('span', 'lstat-sum',
-        `${fmt(t.ontrip || 0)} on a trip · ${fmt(t.online || 0)} online and waiting · `
-        + `${fmt(t.offline || 0)} offline`
+        ` · on a trip ${fmt(t.ontrip || 0)}${share} · waiting ${fmt(t.online || 0)} · offline ${fmt(t.offline || 0)}`
         /* The unknowns are named rather than folded into offline. Without this
            the three figures above do not add up to the roster and the reader
            closes the gap themselves, in the only direction available. */
-        + (t.unknown ? ` · ${fmt(t.unknown)} not reported on` : '')));
+        + (t.unknown ? ` · not reported ${fmt(t.unknown)}` : '')));
       if (f.unknown_note) box.append(el('span', 'lstat-why', f.unknown_note));
       /* The feed's own age, always. A live count off a feed that stopped
          answering an hour ago is a claim about an hour ago and looks
          identical to one about now. */
       box.append(el('span', 'lstat-why', f.stale
-        ? `The live feed last answered ${f.feed_age_min == null ? 'we do not know when' : `${f.feed_age_min} minutes ago`}`
-          + ` and answers every two minutes when healthy, so this is the last it said — not `
-          + 'necessarily what is true now.'
+        ? `Uber\u2019s live list last answered ${f.feed_age_min} minutes ago. `
+          + 'It normally answers every two minutes, so this may no longer be true.'
         : `${f.basis} Refreshed ${f.feed_age_min === 0 ? 'less than a minute'
           : `${f.feed_age_min} minute${f.feed_age_min === 1 ? '' : 's'}`} ago.`));
       liveHost.append(box);
@@ -154,8 +210,8 @@ export async function renderOnlineTime(root) {
       liveHost.innerHTML = '';
       const box = el('div', 'lstat off');
       box.innerHTML = '<span class="lstat-dot"></span><b>Live count unavailable</b>';
-      box.append(el('span', 'lstat-why', 'The request for the live feed failed. This says '
-        + 'nothing about how many drivers are working — the figures below are unaffected.'));
+      box.append(el('span', 'lstat-why', 'The request for Uber\u2019s live list failed. This says '
+        + 'nothing about how many drivers are working. The figures below are not affected.'));
       liveHost.append(box);
     });
   };
@@ -166,13 +222,14 @@ export async function renderOnlineTime(root) {
      minute descending, so the LATEST starter is the first row — which is the
      right order for a call list and the opposite of what the caption said. A
      caption that contradicts the sort teaches the reader to distrust the sort. */
-  const list = panel('Every driver',
-    'Latest first, so the call list is the top of this table');
+  const list = panel('Every driver on this day',
+    'Whoever came online after the start time is first: call from the top', 'ot-list');
   root.append(list.panel);
-  const wait = panel('Online to a first job', 'How long after coming online each person\u2019s first booking came, on this day', 'ot-wait');
-  const chan = panel('Could work it, and drove it', 'Per channel: people with a portal on it, and people who took a booking on it this day', 'ot-chan');
+  const div = panel('Every driver, counted once', 'How the drivers with an Uber account divide on this day.', 'ot-groups');
+  const wait = panel('Wait from coming online to a first booking', 'Drivers, by how long the first booking took to come.', 'ot-wait');
+  const chan = panel('Accounts and bookings, by channel', 'Who has an account, and who took a booking on this day.', 'ot-chan');
   const absHost = el('div');
-  root.append(wait.panel, chan.panel, absHost);
+  root.append(div.panel, wait.panel, chan.panel, absHost);
 
   let gen = 0;
   const draw = async () => {
@@ -209,67 +266,46 @@ export async function renderOnlineTime(root) {
        back and `start_why` says which of the two absences this is. */
     const judged = d.expected_start != null;
     if (!judged) tiles.append(el('p', 'note warn', d.start_why || 'No start time is set.'));
+    /* Today is "today"; any other day is its date. "Drove today" under a past
+       date was a sentence about the wrong day. */
+    const isToday = day === dubaiDay();
+    const when = isToday ? 'today' : `on ${dayStr(`${day}T12:00:00`)}`;
+    const could = t.people - (t.cannot_earn || 0);
+    const worked = t.worked ?? t.drove;
+    const AFTER = judged ? `Came online after ${d.expected_start}` : 'Came online after the start time';
+    const w = waits(d.rows);
+    const med = median(w.mins);
     const OT_TILES = [
-      { label: 'Late', value: judged ? fmt(t.late ?? 0) : '—',
-        tone: judged && t.late ? 'bad' : null,
-        sub: judged ? `came online after ${esc(d.expected_start)}` : 'no start time to judge against' },
+      { label: AFTER, value: judged ? fmt(t.late ?? 0) : '—',
+        sub: judged ? 'latest first in the list below' : 'no start time to judge against' },
       /* Two strengths of claim under one number, and the sub-line says so.
-         Most of these came off Uber's own ONLINE transition. The rest are
-         people with no timeline at all who were already driving a job by the
-         start time — which proves they were online, because a job cannot be
-         given to a driver who is not, but does not say when. Merging the two
-         silently would let a reader take a bound for a measurement. */
-      { label: 'On time', value: judged ? fmt(t.on_time ?? 0) : '—',
-        tone: judged && t.on_time ? 'good' : null,
-        sub: judged
-          ? `online by ${esc(d.expected_start)}`
-            + (t.on_time_by_trip
-              ? ` · ${fmt(t.on_time_by_trip)} of them proved by a trip, not a timeline`
-              : '')
-          : 'no start time to judge against' },
-      /* The grey number is a first-class figure and not a remainder. It is the
-         count of people this page REFUSES to judge, and an operator who cannot
-         see it will read the two numbers beside it as the whole fleet. */
-      /* The breakdown is the breakdown of the GREY STATES, and it adds up to
-         the figure above it only while there is a start time to judge against.
-         With none, every person is unjudged — including the five whose online
-         time we know perfectly well — and the sub-line went on naming three
-         states under a figure of eight. A caption that does not add up to its
-         own figure is the same defect the trip-value tile shipped with once
-         and was pinned for. */
-      { label: 'Cannot be judged', value: judged ? fmt(t.unjudged ?? 0) : fmt(t.people),
-        /* Built from `unjudged_by_basis`, which counts only the rows that are
-           actually grey. The flat per-basis totals count judged rows too, and
-           the moment a basis became clearable — a driver with no online stamp
-           who was demonstrably driving before the start — this caption named 4
-           states under a figure of 5. */
-        sub: judged
-          ? Object.entries(t.unjudged_by_basis || {})
-            .filter(([, n]) => n > 0)
-            .map(([b, n]) => `${fmt(n)} ${GREY[b] || b}`)
-            .join(' · ')
-            /* The slice of the grey an operator can still act on: they drove,
-               so the question is not whether they worked but when they
-               started, and their first trip landed too late to answer it. */
-            + (t.unjudged_but_worked
-              ? ` — ${fmt(t.unjudged_but_worked)} of these did drive, just not before `
-                + `${esc(d.expected_start)}`
-              : '')
-          : `everyone, for want of a start time · ${fmt(t.already_online + t.awaiting_feed
-            + t.not_asked + t.cannot_earn + t.absent + (t.worked_elsewhere || 0))} would be `
-            + 'grey anyway' },
-      /* The denominator is people who COULD have driven. Counting the 30
-         suspended and deactivated standings into "of 157 with an Uber account"
-         made the fleet look a third idler than it is. */
-      /* `worked`, not `drove`: the latter counts Uber bookings alone, which on
-         a page that now reads every channel would print a smaller number than
-         the table beside it shows first trips for. */
-      { label: 'Drove', value: fmt(t.worked ?? t.drove),
-        sub: `of ${fmt(t.people - (t.cannot_earn || 0))} allowed to take work on Uber`
-          + ((t.worked ?? t.drove) > t.drove
-            ? ` · ${fmt((t.worked ?? t.drove) - t.drove)} of them on another channel only` : '') },
+         Most of these came off Uber's own online time. The rest have none and
+         were given a booking by the start time — which proves they were
+         online, because a booking cannot be given to a driver who is not, but
+         does not say when. */
+      { label: 'Started on time', value: judged ? fmt(t.on_time ?? 0) : '—',
+        sub: !judged ? 'no start time to judge against'
+          : t.on_time_by_trip ? `${fmt(t.on_time_by_trip)} of them known from a booking` : `online by ${d.expected_start}` },
+      /* A first-class figure and not a remainder: the people this page
+         REFUSES to judge. Its parts are a table of their own below — as a
+         sub-line they were cut off after the second one. */
+      { label: 'Not judged', value: judged ? fmt(t.unjudged ?? 0) : fmt(t.people),
+        sub: judged ? 'each reason is counted below' : 'everyone, for want of a start time' },
+      /* `worked`, not `drove`: the latter counts Uber bookings alone. And "took
+         a booking", not "drove": a booking that was cancelled is counted. */
+      { label: `Took a booking ${when}`, value: fmt(worked), sub: `of ${fmt(could)} who could work` },
+      med == null ? { label: 'Median wait to first booking', na: !t.reported ? 'no online time is held for this day' : `nobody who came online on this day has a booking after it${isToday ? ' yet' : ''}` }
+        : { label: 'Median wait to first booking', value: spanWords(med), sub: `${countOf(w.mins.length, 'driver')} with a booking after coming online` },
     ];
     {
+      AKB.vHost.innerHTML = '';
+      const waited = med == null ? '' : `. The median wait for a first booking was ${spanWords(med)}`;
+      /* "No driver came online after 06:00" over an empty list is praise for
+         nobody. */
+      verdict(AKB.vHost, { claim: !(d.rows || []).length ? 'No driver with an Uber account is on record for this day' : !judged ? `Nobody is judged ${when}: there is no start time to judge against`
+        : beforeStart(d) ? `It is not ${d.expected_start} yet, so nobody can be late`
+        : `${t.late ? countOf(t.late, 'driver') : 'No driver'} came online after ${d.expected_start} ${when}, ${fmt(t.on_time ?? 0)} started on time `
+          + `and ${fmt(t.unjudged ?? 0)} cannot be judged${waited}` });
       /* Awaited with the day's own answer, the way #performer awaits its
          economics row: the two requests run side by side, and the history
          reads a few small roll-up tables where /api/online-time reads the
@@ -293,64 +329,49 @@ export async function renderOnlineTime(root) {
       const line = !hist ? {}
         : lib ? lib.lineFor(hist, 'late')
           : { spark: 'No line. The history did not load for this tile just now — the figure above is unaffected.' };
+      /* A line with no words under it was a squiggle: what it counts and over
+         which days is printed, and the rest of the note is on hover. */
+      if (Array.isArray(line.spark)) line.sparkCap = `${AFTER.toLowerCase()}, last ${line.spark.length} days`;
       AKB.tilesHost.innerHTML = '';
-      glance(AKB.tilesHost, bandTiles([...OT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true, ...line } : x)), otWaitTile(d.rows)],
-        { reasons: { Late: d.start_why || 'no start time to judge against', 'On time': d.start_why || 'no start time to judge against' } }).tiles);
-      otWait(wait.body, d.rows); otChannels(chan.body, d.rows);
+      glance(AKB.tilesHost, bandTiles(OT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true, ...line } : x)),
+        { reasons: { [AFTER]: d.start_why || 'no start time to judge against', 'Started on time': d.start_why || 'no start time to judge against' } }).tiles);
+      otGroups(div.body, d, { judged, could, worked, when });
+      otWait(wait.body, w, isToday); otChannels(chan.body, d.rows, { worked, when });
       absHost.innerHTML = ''; otAbsence(absHost, { ...d, day }, root);
     }
 
-    if (t.not_asked) {
-      /* This said the state "does not fix itself: the roster sweep has no
-         schedule", which was true when it was written. The sweep has one now —
-         the three-hourly tick covers the whole roster, and a thirty-day pass
-         runs weekly — so the warning has to stop telling a reader to give up
-         on a number that is about to arrive. It is still a warning: a day
-         nothing has reached is a day nobody can be judged on. */
-      tiles.append(el('p', 'note warn',
-        `${fmt(t.not_asked)} of these ${fmt(t.people - (t.cannot_earn || 0))} people who could `
-        + 'have worked have not been asked about for this day, so they are unmeasured rather '
-        + 'than late. The timeline tick covers the whole roster every three hours over a '
-        + 'two-day window, so a recent day fills in by itself'
-        /* If a pass HAS covered this day and somebody is still unasked, the two
-           facts sit next to each other and look like a contradiction. They are
-           not: a sweep runs per fleet, and these people are on one it did not
-           reach. Said outright, because a reader who spots the tension and is
-           not given the reason concludes the page is confused. */
-        + (d.feed?.roster_swept_at
-          ? `. A whole-roster pass last covered this day at ${timeStr(d.feed.roster_swept_at)}`
-            + ' — those run per fleet, and these people are on one it did not reach.'
-          : ' — none has reached this day yet.')));
-    }
+    /* Two paragraphs: a warning is drawn on one line, and as one sentence the
+       reason was cut off at the edge of the page. */
+    const unread = notChecked(d);
+    if (unread) tiles.append(el('p', 'note warn', esc(unread[0])), el('p', 'cap', esc(unread[1])));
 
     if (!d.rows.length) { empty(list.body, 'Nobody is on the books for that day'); return; }
 
-    list.body.append(tableFrom(d.rows, [
+    if (judged && !(t.late > 0)) {
+      const nobody = el('p', 'cap', `Nobody to call: no driver is known to have come online after ${esc(d.expected_start)}.`);
+      nobody.dataset.fx = 'keep'; list.body.append(nobody);
+    }
+    const shown = Math.max(25, judged ? t.late || 0 : 0);
+    foldRows(list.body, tableFrom(d.rows, [
       { label: 'Driver', key: 'name',
         render: (r) => (r.driver_ext_id
           ? entity('driver', r.driver_ext_id, r.name || r.driver_ext_id)
           : esc(r.name || '—')) },
-      /* The figure, and the colour that makes the page scannable. A grey chip
-         carries the endpoint's own sentence in its title — the reason is the
-         product here, and burying it would leave a reader guessing which of the
-         four it is. */
-      { label: 'Online', key: 'online_minute', num: true,
-        render: (r) => (r.online_local
-          /* The gap in words, with glyph and sign (L3), in place of the pink
-             "+234m" pill; an on-time row carries no colour at all. */
-          ? `<span title="${esc(r.online_why)}">${esc(r.online_local)}</span>`
-            + (r.late ? ` ${delta(r.minutes_late, { kind: 'gap', invert: true, unit: 'min', of: 'late', d: 0 })}` : '')
-          : r.online_local
-          ? `<span class="tag ${r.late ? 'bad' : 'ok'}" title="${esc(r.online_why)}">`
-            + `${esc(r.online_local)}</span>`
-            + (r.late ? `<span class="dim" title="after the ${esc(d.expected_start)} you set">`
-              + ` +${fmt(r.minutes_late)}m</span>` : '')
-          : `<span class="tag ${r.judged_by === 'first_trip' ? 'ok' : 'dim'}" `
-            + `title="${esc(r.online_why)}">${esc(r.judged_by === 'first_trip'
-              ? `driving by ${r.worked_first_local}` : (GREY[r.online_basis] || '—'))}</span>`) },
+      /* The figure. Where Uber has none, the endpoint's own sentence is on
+         hover and the cell says the reason in a few words: burying it would
+         leave a reader guessing which of the five it is. */
+      { label: 'Came online', key: 'online_minute', num: true,
+        render: (r) => (r.online_local ? `<span title="${esc(r.online_why)}">${esc(r.online_local)}</span>`
+          : `<span class="tag dim" title="${esc(r.online_why)}">${esc(onlineWords(r))}</span>`) },
+      /* How long after, in hours, in red text and in words. No arrow and no
+         "late": see the head of this file. */
+      { label: judged ? `After ${d.expected_start}` : 'After the start', key: 'minutes_late', num: true,
+        sortValue: (r) => (r.late ? r.minutes_late : null),
+        render: (r) => (r.late ? `<b class="ot-after" style="color:var(--sem-neg)">${startWords(r)}</b>`
+          : `<span class="dim">${startWords(r)}</span>`) },
       /* Evidence, never a verdict — see the endpoint's header. Shown for every
-         row that has one, including the green ones, because "online 06:12,
-         first job 07:30" is the gap an operator actually acts on.
+         row that has one, including the ones on time, because "online 06:12,
+         first booking 07:30" is the gap an operator actually acts on.
 
          EVERY EARNING CHANNEL, not just Uber. This column read
          `first_trip_local`, which is Uber's own first trip, so it was empty for
@@ -360,43 +381,43 @@ export async function renderOnlineTime(root) {
          72 unjudged rows carried a value here and 4 of them were driving hotel
          jobs. The channel is named beside the time, because "07:25" means
          something different when Uber never saw it. */
-      { label: 'First trip', key: 'worked_first_local', num: true,
+      { label: 'First booking', key: 'worked_first_local', num: true,
         absent: 'A blank here is a driver who took no booking on any channel that day.',
         render: (r) => (r.worked_first_local
           ? `${esc(r.worked_first_local)}`
             + `<span class="dim" title="${esc(`first booking of ${r.worked_trips} on `
               + `${(r.worked_platforms || []).map(sourceLabel).join(' and ')}`)}"> `
-            + `${esc(sourceLabel(r.worked_first_platform))} · ${fmt(r.worked_trips)}</span>`
-          : '<span class="ent-off" title="no booking on any channel on this day — not '
-            + 'Uber, not the hotel channel, not Bolt or Yango">—</span>') },
+            + `${esc(sourceLabel(r.worked_first_platform))} · ${isToday ? `${fmt(r.worked_trips)} so far` : countOf(r.worked_trips, 'booking')}</span>`
+          : `<span class="ent-off" title="no booking on any channel on this day — not Uber, not the hotel channel, not Bolt or Yango">${isToday ? 'none yet' : 'none'}</span>`) },
       { label: 'Phone', key: 'phone',
         render: (r) => (r.phone
           ? `<a href="tel:${esc(dialable(r.phone))}">${esc(dialable(r.phone))}</a>`
-          : '<span class="ent-off" title="no phone on this driver’s compliance record">—</span>') },
+          : '<span class="ent-off" title="no phone on this driver’s compliance record">no number</span>') },
       { label: 'Car', key: 'plate',
         render: (r) => (r.plate
-          ? `${entity('vehicle', r.plate, r.plate)}`
-            + (/not a car/.test(r.plate_basis || '')
-              ? `<span class="dim" title="${esc(r.plate_basis)}"> ?</span>` : '')
-          : '<span class="ent-off">—</span>') },
-      { label: 'Where', key: 'where',
+          ? `${entity('vehicle', r.plate, r.plate)}${probableCar(r) ? ` <span class="dim" title="${esc(r.plate_basis)}">(probable)</span>` : ''}`
+          : '<span class="ent-off" title="no car on record for this driver on this day">—</span>') },
+      /* The audit asked for "Last known area". It is not that: it is where the
+         car was at the moment the driver came online, from the position
+         nearest to it. */
+      { label: 'Area when they came online', key: 'where',
         render: (r) => (r.where?.area
           ? `<span title="${esc(`${r.where.area} — ${r.where_why}`)}">${esc(r.where.area)}</span>`
           : `<span class="ent-off" title="${esc(r.where_why || 'no online moment to place')}">—</span>`) },
-      { label: 'Portals', key: 'portals',
+      { label: 'Platform accounts', key: 'portals',
         render: (r) => (chips(r.portals)) },
     ], { sortable: true, sortId: 'online-time',
-      defaultSort: { key: 'online_minute', dir: 'desc' } }));
+      defaultSort: { key: 'online_minute', dir: 'desc' } }), { shown, total: d.rows.length, noun: 'driver', key: 'online-time' });
+    if (d.rows.some((r) => r.plate && probableCar(r))) {
+      list.body.append(el('p', 'cap', '(probable): the car Uber lists for this driver. Nobody saw them in it that day.'));
+    }
 
     /* Dubai, like every other clock on this page. The reader's expected start
        is a Dubai wall time and the online moments are compared against it, so
        printing the feed's last run on any other clock invites the reader to
        subtract four hours from the one number on the page that is already
        right. timeStr is ui.js's shared formatter; this page owns no clock. */
-    list.body.append(el('p', 'cap', d.feed.note
-      + (d.feed.last_run_at
-        ? ` The timeline last ran at ${timeStr(d.feed.last_run_at)}.`
-        : '')));
+    list.body.append(el('p', 'cap', esc(feedLine(d))));
   };
 
   /* paintLive() as well as draw(), because the live line renders only for
@@ -433,58 +454,84 @@ function waits(rows) {
   out.mins.sort((a, b) => a - b);
   return out;
 }
-function otWaitTile(rows) {
-  const w = waits(rows);
-  if (!w.mins.length) {
-    return { label: 'Wait to a first job', na: 'nobody who came online on this day has a booking after it yet' };
-  }
-  const n = w.mins.length;
-  const med = n % 2 ? w.mins[(n - 1) / 2] : (w.mins[n / 2 - 1] + w.mins[n / 2]) / 2;
-  return { label: 'Wait to a first job', value: `${fmt(med, 1)} min`,
-    sub: `median over ${countOf(n, 'person', 'people')} with a booking after coming online`
-      + (w.waiting ? ` · ${fmt(w.waiting)} online with none yet` : '') };
+const median = (xs) => { const n = xs.length; return !n ? null : n % 2 ? xs[(n - 1) / 2] : (xs[n / 2 - 1] + xs[n / 2]) / 2; };
+
+/* EVERY DRIVER WITH AN UBER ACCOUNT, IN ONE GROUP EACH, and the total at the
+   foot. The tiles above are three different sets of people: those judged, those
+   not, and those who took a booking. This is where they are reconciled. */
+export function startGroups(d) {
+  const t = d.totals || {};
+  const judged = d.expected_start != null;
+  const by = judged ? t.unjudged_by_basis || {} : Object.fromEntries(Object.keys(MEANS).map((b) => [b, t[b] || 0]));
+  return [
+    ...(judged ? [
+      { g: `Came online after ${d.expected_start}`, n: t.late ?? 0, m: `Their first online time on Uber was later than ${d.expected_start}.` },
+      { g: 'Started on time', n: t.on_time ?? 0, m: t.on_time_by_trip
+        ? `Online by ${d.expected_start}. ${fmt(t.on_time_by_trip)} of them ${plural(t.on_time_by_trip, 'has', 'have')} no online time, only a booking before it.` : `Online by ${d.expected_start}.` },
+    ] : [{ g: 'Online time known', n: t.reported ?? 0, m: 'Uber has the time they came online. There is no start time to set it against.' }]),
+    ...Object.keys(MEANS).filter((b) => by[b] > 0).map((b) => ({ g: `Not judged: ${GREY[b]}`, n: by[b], m: !judged && b === 'worked_elsewhere' ? 'Took bookings on a channel whose online times are not collected.' : MEANS[b] })),
+  ];
 }
-const countOf = (n, one, many = `${one}s`) => `${fmt(n)} ${n === 1 ? one : many}`;
-function otWait(host, rows) {
+function otGroups(host, d, { judged, could, worked, when }) {
   host.innerHTML = '';
-  const w = waits(rows);
+  const t = d.totals || {};
+  const rows = startGroups(d);
+  host.append(tableFrom(rows, [
+    { label: 'Group', key: 'g' },
+    { label: 'Drivers', key: 'n', num: true, render: (r) => fmt(r.n) },
+    { label: 'What it means', key: 'm' },
+  ], { compact: true, foot: { g: 'Drivers with an Uber account', n: fmt(t.people), m: '' } }));
+  const line = el('p', 'cap', `${fmt(t.people)} with an Uber account → ${fmt(could)} who could work → ${fmt(worked)} took a booking ${esc(when)}.`);
+  line.dataset.fx = 'keep';
+  host.append(line);
+  if (worked > t.drove) {
+    host.append(el('p', 'cap', `${countOf(worked - t.drove, 'driver')} took bookings on another channel only.`));
+  }
+  if (judged && t.unjudged_but_worked) {
+    host.append(el('p', 'cap', `${countOf(t.unjudged_but_worked, 'driver')} who ${plural(t.unjudged_but_worked, 'is', 'are')} not judged did take a booking, but after ${esc(d.expected_start)}. `
+      + 'That does not make them late: they may have been online and offered nothing.'));
+  }
+}
+
+function otWait(host, w, isToday) {
+  host.innerHTML = '';
   const B = [['0–15 min', 0, 15], ['15–30 min', 15, 30], ['30–60 min', 30, 60], ['1–2 h', 60, 120], ['2–3 h', 120, 180], ['3 h or more', 180, Infinity]];
   const bars = B.map(([label, lo, hi]) => ({ label, n: w.mins.filter((m) => m >= lo && m < hi).length }));
   if (!w.mins.length && !w.waiting && !w.before) { empty(host, 'Nobody came online on this day, so there is no wait to measure.'); return; }
   hbars(host, bars, { signed: false, color: '--mk-fill' });
-  host.append(el('p', 'cap', `${countOf(w.mins.length, 'person', 'people')} came online and then took a booking`
-    + (w.waiting ? `; ${fmt(w.waiting)} came online and have none yet, and are not drawn as a wait` : '')
-    + (w.before ? `; ${fmt(w.before)} carry a booking before their online stamp, so the stamp is late and no wait is measured` : '')
-    + '.'));
-}
-function otChannels(host, rows) {
-  host.innerHTML = '';
-  const could = new Map(), drove = new Map();
-  for (const r of rows || []) {
-    for (const p of r.portals || []) could.set(p, (could.get(p) || 0) + 1);
-    for (const p of r.worked_platforms || []) drove.set(p, (drove.get(p) || 0) + 1);
+  const sum = el('p', 'cap', `Total ${fmt(w.mins.length)} · online with no booking ${isToday ? 'yet ' : ''}${fmt(w.waiting)}`);
+  sum.dataset.fx = 'keep';
+  host.append(sum);
+  if (w.before) {
+    host.append(el('p', 'cap', `${countOf(w.before, 'driver')} ${plural(w.before, 'has', 'have')} a booking before the online time Uber gave, so that time is late and no wait is counted.`));
   }
-  const ch = [...new Set([...could.keys(), ...drove.keys()])].sort((a, b) => order(a) - order(b));
-  if (!ch.length) { empty(host, 'No one on the books for this day carries a portal or a booking.'); return; }
-  host.append(tableFrom(ch.map((p) => ({ p, could: could.get(p) || 0, drove: drove.get(p) || 0 })), [
+}
+function otChannels(host, rows, { worked, when }) {
+  host.innerHTML = '';
+  const has = new Map(), took = new Map();
+  for (const r of rows || []) {
+    for (const p of r.portals || []) has.set(p, (has.get(p) || 0) + 1);
+    for (const p of r.worked_platforms || []) took.set(p, (took.get(p) || 0) + 1);
+  }
+  const ch = [...new Set([...has.keys(), ...took.keys()])].sort((a, b) => order(a) - order(b));
+  if (!ch.length) { empty(host, 'No driver on the books for this day has a platform account or a booking.'); return; }
+  host.append(tableFrom(ch.map((p) => ({ p, has: has.get(p) || 0, took: took.get(p) || 0 })), [
     { label: 'Channel', key: 'p', render: (r) => chips([r.p]) },
-    { label: 'Could work it', key: 'could', num: true },
-    { label: 'Drove it', key: 'drove', num: true },
-  ], { compact: true }));
-  host.append(el('p', 'cap', 'A person is counted once per channel on each side; somebody with two portals is in two rows.'));
+    { label: 'Drivers with an account', key: 'has', num: true },
+    { label: `Took a booking ${when}`, key: 'took', num: true },
+  ], { compact: true, foot: { p: 'Any channel, each driver once', has: fmt((rows || []).filter((r) => (r.portals || []).length).length), took: fmt(worked) } }));
+  host.append(el('p', 'cap', 'A driver with two accounts is in two rows, so the rows add up to more than the last line.'));
 }
 function otAbsence(host, d, root) {
   const t = d.totals || {};
   absenceBand(host, [
-    { label: 'Coming online after the last pass', fig: null, none: 'Not yet seen',
-      why: d.feed?.last_run_at ? `The timeline last ran at ${timeStr(d.feed.last_run_at)}; anyone who came online since is not in these rows yet.`
-        : 'The timeline has not run for this day yet.' },
-    { label: 'People with no online event', hl: !!t.absent, fig: t.absent ? countOf(t.absent, 'person', 'people') : null, none: 'None',
-      why: 'On the books and allowed to work, and the timeline holds no online moment for them on this day.' },
-    { label: 'Start times on the other channels', fig: t.worked_elsewhere ? countOf(t.worked_elsewhere, 'person', 'people') : null, none: 'Not sent',
-      why: 'Bolt, Yango and the hotel channel report finished trips and never when somebody came online; only Uber sends a start.' },
-    { label: 'Why somebody was late', fig: null, none: 'Not recorded',
-      why: 'Nothing this product reads says why a start was late — traffic, a handover and a lie-in look the same here.' },
+    { label: 'Online since the last check', fig: null, none: 'Not yet seen',
+      why: d.feed?.last_run_at ? `Uber was last read at ${timeStr(d.feed.last_run_at)}. Anyone online since is not here yet.`
+        : 'Uber has not been read for this day yet.' },
+    { label: 'Each driver\u2019s own shift start', fig: null, none: 'Not recorded', why: 'No rota is kept, so one time is used for everyone.' },
+    { label: 'Online times on the other channels', fig: t.worked_elsewhere ? countOf(t.worked_elsewhere, 'driver') : null, none: 'Not collected',
+      why: 'Only Uber\u2019s online times are collected here.' },
+    { label: 'Why a driver started later', fig: null, none: 'Not recorded', why: 'Traffic, a handover and a late shift look the same here.' },
   ]);
   pageFoot({ colophon: [d.day ? dayStr(`${d.day}T12:00:00`) : '', d.expected_start ? `start ${d.expected_start}` : 'no start set'] }, root);
 }

@@ -23,6 +23,7 @@ import * as tesla from './sources/tesla.js';
 import * as networkCards from './sources/network_cards.js';
 import * as flights from './sources/flights.js';
 import { reconcile } from './reconcile.js';
+import { unbookedCasesRun } from './unbooked_cases.js';
 import { computeInsights } from './insights.js';
 import { runAnalyst } from './analyst.js';
 import { probeAll } from './probe.js';
@@ -288,6 +289,13 @@ async function runWindowInner(mode, from, to, onProgress, fleet = null, jobId = 
   try {
     await refreshPersons();
   } catch (e) { log.error('run', 'person spine', { err: String(e) }); }
+  /* The unauthorized trips a person will look at (src/unbooked_cases.js):
+     after the reconciler has judged this window, whose verdicts it copies, and
+     after the person spine, so a case can name one person rather than one
+     account. It sends nothing. */
+  try {
+    await unbookedCasesRun({ q: (t, p) => pool.query(t, p).then((r) => r.rows), from, to });
+  } catch (e) { log.error('run', 'unauthorized trip cases', { err: String(e) }); }
   /* And the pairs the directory used to fold on a NAME, written down so
      somebody can answer them. AFTER the spine, because it asks the spine which
      pairs are already one person and therefore not a question. Measured on

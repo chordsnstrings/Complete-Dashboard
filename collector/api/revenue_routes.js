@@ -203,10 +203,10 @@ export function receiptRoutes(app, { q, wrap, range }) {
               bool_and(superseded) AS superseded,
               round(sum(amount) FILTER (WHERE superseded)::numeric, 2) AS superseded_amount,
               round(sum(amount) FILTER (WHERE NOT superseded)::numeric, 2) AS counted_amount,
-              /* WHEN IT ARRIVED, which is a different date from the period it
-                 covers and the one that answers "why did last week's figure
-                 change overnight". A provider files late; the money is dated
-                 to the work, the knowledge is dated to the file. */
+              /* NOT when it arrived, though this was written to be that: the
+                 money rollup deletes these rows and writes them again on every
+                 pass (src/rollup.js refreshMoneyEvents), so ingested_at is the
+                 last rebuild's time. No page prints it as an arrival. */
               min(ingested_at) AS first_seen, max(ingested_at) AS last_seen,
               /* The month it is booked to — the convention has to be stated
                  somewhere and this is the only place that can state it with
@@ -260,8 +260,8 @@ export function receiptRoutes(app, { q, wrap, range }) {
       truncated: rows.length >= 2000,
       note: 'One row per document a provider filed, at the grain the provider filed it. '
         + 'A weekly statement is one row covering seven days — it is never divided into daily '
-        + 'figures here, because nobody measured those. "First seen" is when the document '
-        + 'reached us, which is a different date from the period it covers.',
+        + 'figures here, because nobody measured those. first_seen is the time these rows were '
+        + 'last rebuilt, not the time the document reached us: that is not kept.',
       restated_note: 'A provider that re-files an overlapping period sends the same money '
         + 'twice, and the two filings mark each other — neither row can say on its own which '
         + 'is the truth. So one wins by a stated rule: the longest period, being the '
@@ -434,6 +434,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
                    this route has its own copy of the query and the two must
                    agree, or #revenue and #overview report different coverage
                    for the same month. */
+                count(*) FILTER (WHERE n.outcome = 'completed')::int completed_trips,
                 count(*) FILTER (WHERE n.outcome = 'completed' OR n.has_fare)::int chargeable_bookings,
                 count(*) FILTER (WHERE n.outcome <> 'completed' AND NOT n.has_fare)::int uncharged_bookings,
                 round(sum(n.price) FILTER (WHERE n.has_fare)::numeric,2) fares,
@@ -629,7 +630,7 @@ export function revenueRoutes(app, { q, wrap, range }) {
     for (const f of fares) Object.assign(row(f.platform), {
       bookings: f.bookings, booking_days: f.booking_days, priced_bookings: f.priced_bookings, fares: num(f.fares),
       ...uberFeeFields(feeOf.get(f.platform)),
-      chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
+      completed_trips: f.completed_trips, chargeable_bookings: f.chargeable_bookings, uncharged_bookings: f.uncharged_bookings,
       priced_km: num(f.priced_km), km: num(f.km), drivers: f.drivers, vehicles: f.vehicles,
       first_at: f.first_at, last_at: f.last_at,
     });

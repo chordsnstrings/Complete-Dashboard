@@ -48,7 +48,7 @@ check('coverage starts its geo count before the nine counts, and marks it handle
   /* `rolled ? q(…) : q(…)` since the coverage_day roll-up (AUD-2a): either
      read is started here, before the nine counts. */
   /const geoP = (rolled \? )?q\(/.test(srv) && /geoP\.catch\(\(\) => \{\}\);/.test(srv) && /const geo = await geoP;/.test(srv)
-  && srv.indexOf('const geoP = ') < srv.indexOf("earnDays] = await Promise.all(["));
+  && srv.indexOf('const geoP = ') < srv.indexOf('earnDays, priced, cards] = await Promise.all([') && srv.includes('earnDays, priced, cards] = await'));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

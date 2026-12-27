@@ -16,40 +16,42 @@
    Pure: no DOM, no fetch, no imports. api/public/cohort.js renders it and
    test/cohorts.test.mjs checks every predicate against real payload shapes. */
 
-/* Rows of the endpoint named by `source`. `pick` says where in the response
-   they are — a bare array for the directories, `.rows` for the ledgers. */
+/* Rows of the endpoint named by `source`, asked with `query` where the page
+   asks that way too (the two ledgers need none: they answer in Net Revenue).
+   `pick` says where in the response they are — a bare
+   array for the directories, `.rows` for the ledgers. */
 export const COHORTS = {
-  /* ── Unit economics · the driver ledger ──────────────────────────────── */
+  /* ── Revenue per car and driver · the driver ledger ──────────────────────────────── */
   'unit-drove-unpaid': {
     kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Drove and was paid nothing',
-    question: 'Who took bookings in this window and has no money against their name?',
-    why: 'Work happened and no channel has paid for it. Either the payout has not landed '
-      + 'yet, or the account it landed in is not the one that drove.',
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'Drove, no fare',
+    question: 'Who completed trips in these dates with no fare on any of them?',
+    why: 'The trips happened and the platform sent no fare for them, or the account that '
+      + 'carries the fares is not the one that drove.',
     test: (r) => r.band === 'drove_unpaid',
   },
   'unit-earned-nothing': {
     kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Earned nothing',
-    question: 'Who is on the books, took no booking and was paid nothing?',
-    why: 'Every rate on Money per car per day divides by the people who earned. These are the '
-      + 'people left out of that divide, and the reason the two per-driver figures differ.',
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'No completed trip',
+    question: 'Who is on the books and completed no trip in these dates?',
+    why: 'The revenue per driver divides by the people who earned. These are the people left '
+      + 'out of it. Uber lists every account it holds, so many of them do not work here now.',
     test: (r) => r.band === 'idle',
   },
   'unit-no-hours': {
     kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
+    from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Earning, with no measured hours',
     question: 'Who earned money in a window where nothing measured how long they were online?',
     why: 'The money-per-online-hour rate can only count people whose availability was '
       + 'collected. These earned and are not in it.',
-    test: (r) => (Number(r.money) || 0) > 0 && !(Number(r.measured_hours_online) > 0),
+    test: (r) => r.band === 'earning' && !(Number(r.measured_hours_online) > 0),
   },
   'unit-licence-due': {
     kind: 'driver', source: '/api/economics/drivers', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
+    from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Licence expiring',
     question: 'Whose licence runs out within 30 days?',
     why: 'A driver whose licence lapses stops earning on the day it does, and the fleet '
@@ -57,32 +59,30 @@ export const COHORTS = {
     test: (r) => r.licence_days_left != null && r.licence_days_left < 30,
   },
 
-  /* ── Unit economics · the asset ledger ───────────────────────────────── */
+  /* ── Revenue per car and driver · the car ledger ───────────────────────────────── */
   'unit-idle-documented': {
     kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Insured and idle',
-    question: 'Which cars earned nothing while their papers were still current?',
-    why: 'The fleet is paying to keep these road-legal and getting nothing back. This is '
-      + 'as close to "losing money" as the record honestly gets.',
-    test: (r) => !r.money && r.doc_days_left != null && r.doc_days_left >= 0,
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'Insured cars with no revenue',
+    question: 'Which cars had no paid trip while their documents were still in date?',
+    why: 'The fleet pays to keep these on the road and gets nothing back.',
+    test: (r) => r.band !== 'earning' && r.doc_days_left != null && r.doc_days_left >= 0,
   },
   'unit-moved-unpaid': {
     kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
-    label: 'Moved without earning',
-    question: 'Which cars drove in this window with no money against them?',
-    why: 'The tracker logged the kilometres and no channel reported a booking that pays '
-      + 'for them.',
-    test: (r) => r.band === 'moved_unpaid',
+    from: 'unit', fromLabel: 'Revenue per car and driver',
+    label: 'Moved, no revenue',
+    question: 'Which cars drove in these dates with no paid trip?',
+    why: 'The tracker saw them drive and no platform reported a trip that pays for it.',
+    test: (r) => r.in_service !== false && r.band === 'moved_unpaid',
   },
   'unit-still': {
     kind: 'vehicle', source: '/api/economics/assets', pick: 'rows', chips: true,
-    from: 'unit', fromLabel: 'Unit economics',
+    from: 'unit', fromLabel: 'Revenue per car and driver',
     label: 'Never moved',
     question: 'Which cars did not move at all in this window?',
     why: 'No booking and no journey. An asset with a cost and no output.',
-    test: (r) => r.band === 'still',
+    test: (r) => r.in_service !== false && r.band === 'still',
   },
 
   /* ── Vehicles · the directory ────────────────────────────────────────── */
@@ -118,17 +118,18 @@ export const COHORTS = {
   'vehicles-stale': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
     from: 'vehicles', fromLabel: 'Vehicles',
-    label: 'Tracker gone quiet',
-    question: 'Which cars have a tracker that has gone quiet — no fix in 30 minutes (FMS) or 2 hours (CABMAN)?',
-    why: 'A tracker that stops reporting looks exactly like a car that stopped moving, '
-      + 'and only one of those is a fleet problem.',
-    test: (r) => !!r.vin && !!r.stale && !!r.last_fix,
+    label: 'Tracker silent over 24 h',
+    question: 'Which cars have a tracker that has sent no position for 24 hours or more?',
+    why: 'A dead tracker looks the same as a parked car. Only one of the two needs a repair.',
+    /* Live fleet's rule for "silent over a day" (app.js V.live). This list
+       had a third rule of its own: any car past its tracker's rhythm. */
+    test: (r) => !!r.vin && !!r.last_fix && r.fix_age_min != null && r.fix_age_min >= 1440,
   },
   'vehicles-docs-due': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
     from: 'vehicles', fromLabel: 'Vehicles',
     label: 'Documents due',
-    question: 'Which cars have a document expiring within 30 days?',
+    question: 'Which cars have a document that has expired, or expires within 30 days?',
     why: 'A lapsed registration or insurance takes the car off the road on the day it '
       + 'expires, whatever it was earning.',
     test: (r) => !!r.vin && (r.doc_expired_undated || (r.doc_days_left != null && r.doc_days_left < 30)),
@@ -142,54 +143,49 @@ export const COHORTS = {
   'roster-idle': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Able to earn, earning nothing',
-    question: 'Who may legally drive on some platform and took no booking in this window?',
-    why: 'Capacity the fleet already carries. A licence and a slot standing still.',
+    label: 'Idle: allowed to work, no booking',
+    question: 'Who is allowed to work on a platform and took no booking in these dates?',
+    why: 'They can work today and did not. A driver on leave and a driver who quietly stopped look the same here.',
     test: (r) => r.category === 'idle_this_window',
   },
   'roster-never-started': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Recruited, never driven',
-    question: 'Who has a roster record and has never taken a booking on any channel, ever?',
-    why: 'Recruitment that never converted. The window does not matter for these — they '
-      + 'have no trip in any window.',
+    label: 'Never driven',
+    question: 'Who is on a platform’s list of drivers and has never taken a booking on any platform?',
+    why: 'They were taken on and never started. The dates above do not change this list.',
     test: (r) => r.category === 'never_started',
   },
   'roster-pipeline': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Still waiting to start',
-    question: 'Who is onboarding or waitlisted?',
-    why: 'Nobody here can earn yet. How long each has been waiting is the number that '
-      + 'decides whether onboarding is working.',
+    label: 'Onboarding or refused',
+    question: 'Who is waiting to start, or was refused or made inactive by every platform they hold?',
+    why: 'Nobody here is allowed to work today.',
     test: (r) => r.category === 'in_pipeline',
   },
   'roster-blocked': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Stopped everywhere',
-    question: 'Who is not permitted to work on any platform they hold?',
-    why: 'A leaver the fleet may not have recorded as one — and some of them are still '
-      + 'holding a car.',
+    label: 'Blocked on every platform',
+    question: 'Who is refused work by every platform they hold an account on?',
+    why: 'A driver who may have left without the fleet recording it. Some still hold a car.',
     test: (r) => r.category === 'blocked',
   },
   'roster-blocked-holding': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Holding a car while stopped',
-    question: 'Who cannot drive on any platform and still has a vehicle attached to them?',
-    why: 'The car earns nothing and still depreciates, insures and parks. This is the '
-      + 'shortest list on the product with the clearest action behind it.',
+    label: 'Blocked but holding a car',
+    question: 'Who is blocked on every platform and still has a car?',
+    why: 'The car cannot work with this driver. What an idle car costs is not recorded in FleetMirror.',
     test: (r) => !!r.holding_vehicle_while_blocked,
   },
   'roster-unclassified': {
     kind: 'driver', source: '/api/roster', pick: 'people', chips: true,
     from: 'roster', fromLabel: 'Headcount and status',
-    label: 'Standing not reported',
-    question: 'Whose standing did no provider describe in a word we recognise?',
-    why: 'A gap in what we know, not a fact about the person. Filing them anywhere else '
-      + 'would assert something no provider said.',
+    label: 'Status not reported',
+    question: 'Whose status did no platform give in a word we know?',
+    why: 'This is a gap in what we know, not a fact about the driver.',
     test: (r) => r.category === 'unclassified',
   },
 
@@ -202,20 +198,18 @@ export const COHORTS = {
      same rows. */
   'retention-stopped': {
     kind: 'driver', source: '/api/retention', pick: 'stopped_last_month', chips: true,
-    from: 'retention', fromLabel: 'Retention',
-    label: 'Stopped last month',
-    question: 'Who worked the month before last and took no booking last month?',
-    why: 'A leaver the fleet may not have recorded as one. Some are still holding a car, '
-      + 'and some have a licence the fleet is still renewing.',
+    from: 'retention', fromLabel: 'Joiners and leavers',
+    label: 'Leavers, last complete month',
+    question: 'Who drove the month before and took no booking in the last complete month?',
+    why: 'Call them and ask why. No platform records the reason.',
     test: () => true,
   },
   'retention-started': {
     kind: 'driver', source: '/api/retention', pick: 'started_last_month', chips: true,
-    from: 'retention', fromLabel: 'Retention',
-    label: 'Started last month',
-    question: 'Who took their first booking anywhere last month?',
-    why: 'The recruits whose first month decides whether they stay. What each of them was '
-      + 'given to drive, and how much of their time was idle, is what predicts it.',
+    from: 'retention', fromLabel: 'Joiners and leavers',
+    label: 'New drivers, last complete month',
+    question: 'Who took a first booking ever, on any platform, in the last complete month?',
+    why: 'New drivers, so somebody can check how their first weeks went.',
     test: () => true,
   },
 
@@ -261,18 +255,20 @@ export const COHORTS = {
     test: (r) => (Number(r.cash_trips) || 0) > 0,
   },
 
-  /* ── Product tiers · which cars carry the premium work ───────────────────
+  /* ── Car types · which cars carry the premium work ───────────────────
      The benchmark here is one car per model — the best of them — so almost
      every other car is behind it by construction. That is a distance, not a
      failing, and the set is worth opening precisely to see WHICH cars and by
      how much, beside what else is true of them. */
   'tiers-behind': {
     kind: 'vehicle', source: '/api/tiers/by-vehicle', pick: 'vehicles', chips: true,
-    from: 'platforms', fromLabel: 'Product tiers',
-    label: 'Behind the best car of their own model',
-    question: 'Which cars carry a smaller share of premium work than the best car of the same model?',
-    why: 'The benchmark is one car per model, so most are behind it by construction — what matters '
-      + 'is the size of the gap and who has been driving the ones at the bottom of it.',
+    from: 'platforms', fromLabel: 'Car types',
+    /* Five points is the endpoint's own line (analytics_routes.js
+       premium_gap_pct): a car nearer than that has no gap and is not here. */
+    label: 'Cars more than 5 points below their model\u2019s highest share of premium trips',
+    question: 'Which cars carry a share of Black and Comfort trips more than 5 points under the highest car of the same model?',
+    why: 'One car sets the mark for each model, so most of the others stand below it and that is no failing. '
+      + 'What matters is how many points below, and who has been driving the lowest ones.',
     /* Not `> 0`: the page's own tile counts every car that HAS a gap, and a
        car level with the benchmark is still behind none. Matching the tile is
        the contract; a stricter test here is a second definition. */

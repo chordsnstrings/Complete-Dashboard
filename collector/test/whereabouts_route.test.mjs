@@ -165,7 +165,7 @@ console.log('\n§3 a dead tracker, no tracker, a week');
 {
   const dead = (await get(`/api/vehicle/whereabouts?plate=DEAD&day=${D}`)).body.days[0];
   check('a tracker silent for days: the whole day is "no reading since"', dead.segments.length === 1
-    && dead.segments[0].quiet === 'silent' && /No reading since 2026-10-05 14:20/.test(dead.segments[0].say),
+    && dead.segments[0].quiet === 'silent' && /No reading since 5 Oct, 14:20/.test(dead.segments[0].say),
   JSON.stringify(dead.segments));
   const none = (await get(`/api/vehicle/whereabouts?plate=NOFIX&day=${D}`)).body.days[0];
   check('a car whose tracker never reported says so', none.segments[0]?.quiet === 'no_tracker'

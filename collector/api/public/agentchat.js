@@ -161,7 +161,11 @@ function renderFile(f) {
 
 /* ── the widget ───────────────────────────────────────────────────────── */
 let mounted = false;
-export function mountAssistant() {
+/* `dock`: where the button stands instead of floating over the page. The phone
+   gives its header (m/app.js): floating, the button sat on the figures of
+   every screen, on a driver's amount and on a form's own button (the audit of
+   2026-12-24 found it on six of eleven screens). */
+export function mountAssistant({ dock = null } = {}) {
   if (mounted || typeof document === 'undefined') return;
   mounted = true;
   /* BEFORE arkiv.css, never after it: the Arkiv skin wins every tie by being
@@ -204,7 +208,7 @@ export function mountAssistant() {
   form.append(box, send);
   const foot = h('div', 'asst-foot', 'It reads only what your access already shows. Check “How I got this” under any answer.');
   panel.append(head, chips, log, form, foot);
-  document.body.append(fab, panel);
+  if (dock) { fab.classList.add('asst-docked'); dock.append(fab); document.body.append(panel); } else document.body.append(fab, panel);
 
   let context = {};
   let clear = new Set();

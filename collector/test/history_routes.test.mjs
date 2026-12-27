@@ -164,7 +164,7 @@ for (const start of ['06:00', '07:00', '05:45']) {
   check('8 Oct: an OFFLINE at 04:00 starts nothing, so Ali\'s 08:30 is his first online → Ali and Badr late → 2',
     pts[D[3]].v === 2, JSON.stringify(pts[D[3]]));
   check('a day no account came online is a gap with that reason, not a morning nobody was late',
-    pts[QUIET].v === null && /no Uber account has an online event/.test(pts[QUIET].why), JSON.stringify(pts[QUIET]));
+    pts[QUIET].v === null && /Uber gave no online time for anybody/.test(pts[QUIET].why), JSON.stringify(pts[QUIET]));
   check('it names the expected start it judged against', h.body.series.late.expected_start === '06:00');
 
   const t = await H(`page=online-time&from=${addDays(TODAY, -2)}&to=${TODAY}&start=06:00`);
@@ -187,8 +187,8 @@ for (const start of ['06:00', '07:00', '05:45']) {
       `${a.body.series.late.absent} | ${ot.body.start_why}`);
   }
   const bolt = await H(`page=online-time&from=${D[0]}&to=${D[4]}&start=06:00&platform=bolt`);
-  check('a channel filter other than Uber: absent, because only Uber reports coming online',
-    /only feed here that reports anybody coming online/.test(bolt.body.series.late.absent || ''), bolt.body.series.late.absent);
+  check('a channel filter other than Uber: absent, because only Uber’s online times are collected',
+    /online times are collected from Uber only, so with only Bolt chosen/.test(bolt.body.series.late.absent || ''), bolt.body.series.late.absent);
 
   /* THE FLEET CHIP. Egari holds Cyrus (late on the 6th) and the dropped driver
      (late on the 6th); Ecosine holds Ali and Badr. */

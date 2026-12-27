@@ -1,9 +1,14 @@
 # Vehicles off the road, and garage management — audit and plan
 
 **Built 2026-12-25, not deployed (FIX-STATUS GAR):** garages, visits, work lines, invoices, photos and papers, costs,
-work done twice, who is responsible, Off the road, and the questions Tesla, the trackers and the bookings ask. **Still to
-build:** ruling 13 (a car off the road leaves that day's target), the 239 old invoices as history, claims, a page for
-accidents. What follows is the plan as it was written.
+work done twice, who is responsible, Off the road, and the questions Tesla, the trackers and the bookings ask.
+**Built after it, the same day, not deployed:** ruling 13 (`api/off_road.js`: a car off the road leaves that day's
+target and "cars available"), the page for accidents with the police paper, the claim and the driver's part
+(`api/accident_routes.js`, ruling 16), and Garage › Old records, which loads the old invoices and the team's log once
+each (`src/garage_history.js`, `api/garage_history_routes.js`). **Still to do:** a person has to choose the two files:
+they hold plates, so they are not in the repository. The 239 invoices and AED 423,841.96 below are what the page asks to
+be typed, and it refuses anything else. The reader was checked against the live log (373 rows, 357 jobs) and never
+against the audit workbook, which was not found in the operator's Drive. What follows is the plan as it was written.
 
 2026-10-14. **Nothing here was built then.** The operator asked: *"the vehicle
 section needs work. let's audit and understand what granular level data we can

@@ -55,7 +55,7 @@ const build = (rows) => page.evaluate(async (rs) => {
   const seg = await import('/segments.js');
   const t = seg.segmentTable(rs);
   const heads = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-  const who = heads.findIndex((h) => h === 'Who the evidence names' || h === 'Driver that day');
+  const who = heads.findIndex((h) => h === 'Likely driver' || h === 'Driver that day');
   const cells = [...t.querySelectorAll('tbody tr')].map((tr) => {
     const td = tr.children[who];
     return {
@@ -135,14 +135,14 @@ const sole = base({
 console.log('\nevery name carries the rung that produced it');
 
 const four = await build([bracketed, sole, ambiguous, unknown]);
-check('the column is headed for the evidence, not for the day',
-  four.whoHead === 'Who the evidence names', four.whoHead);
+check('the column is headed for the likely driver, not for the day',
+  four.whoHead === 'Likely driver', four.whoHead);
 /* REVERSION: drop `tag` from attributionCell's return and every one of these
    cells still prints the right name — with nothing saying how sure we are. */
 check('every attributed row leads with a tier tag',
   four.cells.every((c) => c.tag), JSON.stringify(four.cells.map((c) => c.tag)));
-check('the four rungs render as four different words',
-  new Set(four.cells.map((c) => c.tag)).size === 4, JSON.stringify(four.cells.map((c) => c.tag)));
+check('the four rungs render as four different words, each its strength',
+  JSON.stringify(four.cells.map((c) => c.tag)) === '["Proven","Inferred","Several possible","No driver on record"]', JSON.stringify(four.cells.map((c) => c.tag)));
 /* REVERSION: pass `r.attribution_evidence` to the cell without putting it in a
    title and the sentence that makes a tier checkable disappears silently. */
 check('the tier carries the evidence sentence a reader can check',
@@ -179,8 +179,8 @@ check('…and the distinction is carried in the words instead',
    REVERSION THAT PROVES THIS: key the branch on `!cands.length` again and
    return `${tag} …nobody can be named`. This assertion fails. */
 console.log('\nthe row where nobody can be named says it once');
-check('the unknown cell does not print the word "nobody" twice',
-  (four.cells[3].text.match(/nobody/gi) || []).length === 1, four.cells[3].text);
+check('the unknown cell says "No driver on record", once and nothing else',
+  four.cells[3].text === 'No driver on record', four.cells[3].text);
 
 /* ── THE OPERATOR'S OWN RULE HAS A LABEL ──────────────────────────────────
    REVERSION THAT PROVES THIS: remove `last_trip` from TIER_SHORT in
@@ -189,7 +189,7 @@ console.log('\nthe operator’s rule is a rung with words, not a raw key');
 const five = await build([lastTrip]);
 check('a last_trip row renders a label rather than its own database key',
   five.cells[0].tag && five.cells[0].tag !== 'last_trip'
-  && /trip/i.test(five.cells[0].tag), five.cells[0].tag);
+  && five.cells[0].tag === 'Rule' && /Last Uber trip on the car 44 minutes earlier/.test(five.cells[0].text), five.cells[0].text);
 check('…and the name it produced is still printed and still linked',
   five.cells[0].links.length === 1
   && five.cells[0].links[0].href.includes('#driver/u-zain'),
@@ -220,7 +220,7 @@ check('an unknown row names nobody at all', unk.links.length === 0, unk.text);
 check('…not even the nearest booking, whose driver is on the row',
   !unk.text.includes(WASEEM.name) && !unk.html.includes(WASEEM.id), unk.text);
 check('and it says so in words rather than showing a dash',
-  /nobody can be named/i.test(unk.text), unk.text);
+  /no driver on record/i.test(unk.text), unk.text);
 check('the true reason travels with it',
   /No booking on any channel names a driver/.test(unk.title), unk.title);
 
@@ -230,7 +230,7 @@ console.log('\nbracketed: both gaps, stated rather than summarised');
    take on trust, when the whole claim is that it can be checked against the
    car's own trip list. */
 check('the gap before and the gap after are both on the row',
-  /54m/.test(four.cells[0].text) && /75m/.test(four.cells[0].text), four.cells[0].text);
+  /Own trips 54 minutes before and 75 minutes after/.test(four.cells[0].text), four.cells[0].text);
 
 console.log('\nevery name is a link to that person, never a string');
 
@@ -256,8 +256,8 @@ const mixed = await build([bracketed, matched]);
    booking explains. */
 check('it keeps the day-custody name it always had',
   mixed.cells[1].text.includes(WASEEM.name), mixed.cells[1].text);
-check('…labelled as day custody, so it cannot be read as a narrowed name',
-  /day custody/i.test(mixed.cells[1].tag || ''), mixed.cells[1].tag);
+check('…labelled as who had the car that day, so it cannot be read as a narrowed name',
+  /had the car that day/i.test(mixed.cells[1].tag || ''), mixed.cells[1].tag);
 check('…with the reason the ladder did not run on it',
   /only run on unexplained journeys/.test(mixed.cells[1].title), mixed.cells[1].title);
 
@@ -278,7 +278,8 @@ check('and both custodians are still printed and still linked',
   plain.cells[0].links.length === 2, plain.cells[0].text);
 
 /* ── THE OTHER SURFACE'S EVIDENCE CELL MUST NOT NAME THE NEAREST BOOKING ──
-   api/public/driver.js segEvidence() used to end `… The booking is on Uber,
+   The driver page's evidence cell (then in driver.js, now evidenceCell() in
+   api/public/driver_unauthorized.js) used to end `… The booking is on Uber,
    driven by <name>.` The server's own `means` string, printed immediately
    before it, ends "…so this name is deliberately absent from the candidate
    list above" — so the UI printed the name the sentence had just said was
@@ -296,11 +297,11 @@ check('and both custodians are still printed and still linked',
    REVERSION THAT PROVES THIS: restore `driven by ${esc(nb.name)}` in
    segEvidence(). Both assertions fail. */
 console.log('\nthe driver page’s evidence cell never names the nearest booking’s driver');
-const driverSrc = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
+const driverSrc = await (await fetch(`http://127.0.0.1:${port}/driver_unauthorized.js`)).text();
 check('segEvidence does not interpolate the nearest booking’s name',
-  !/nb\.name/.test(driverSrc), 'api/public/driver.js still reads nb.name');
+  driverSrc.length > 5000 && !/nearest_booking/.test(driverSrc), 'api/public/driver_unauthorized.js reads the nearest booking’s record');
 check('…and no rendered line says "driven by"',
-  !/driven by \$\{/.test(driverSrc), 'api/public/driver.js still prints "driven by"');
+  !/driven by \$\{/.test(driverSrc), 'api/public/driver_unauthorized.js prints "driven by"');
 
 await browser.close();
 server.close();

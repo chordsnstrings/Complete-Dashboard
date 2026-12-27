@@ -1137,6 +1137,17 @@ coordinate, id, plate or name. Results are as measured at 12:36 UTC on deploy `7
 
 ## Traps that have cost time more than once
 
+* **A guard mounted at a path does not guard `express.static`** (2026-12-26, AUTO-D). `app.use('/me', guard)` compares
+  the address as written; `express.static` decodes it first. With the driver page switched off, `/%6de/` and six other
+  spellings still served its files. A guard that must hold is mounted for every path and compares the DECODED one
+  (`api/driver_door.js`).
+* **From 20:00 to 24:00 UTC, Dubai is already on tomorrow** (2026-12-26, AUTO-C). Whatever takes "today" from the
+  UTC clock is a day behind for those four hours: `now()::date` in SQL, `toISOString().slice(0, 10)` in a test or in
+  the practice server. Days left on licences and papers, "expired", and the age of a hotel's debt were counted from
+  the UTC date in five route files, so each was a day wrong every night. In SQL use
+  `(now() AT TIME ZONE 'Asia/Dubai')::date`, in JS `dubaiToday()`. A suite that is green in the daytime and red at
+  night, or the other way round, is this until proved otherwise. The first hours of a Dubai day have a second form
+  of it: nothing has been earned yet, so "what changed today" is truly empty (`pay_pages`, `online_hours`).
 * **An audit can take production down** (2026-12-25, XLS). Asking for every file over a year in the working day
   coincided with an API restart. Sweep production one or two pages at a time, with something watching
   `/api/health` `started_at` that stops the run when it changes; keep the long windows and the downloads for outside
@@ -12031,12 +12042,12 @@ rollup pass: `driver_first_online` (each Uber account's first ONLINE event per D
 * **A running total from a part-built table is wrong at every point, not just the early ones.**
   The ceiling and carrier lines are drawn only once `history_rollup_build.built_from` is
   1900-01-01 — after the first full pass (boot, or 22:40).
-* **`/api/cancellations` ignores `platform` and `fleet`.** The #cancellations page shows the
-  channel chips and sends them, and the route reads the window alone (`api/cancellation_routes.js:16`),
-  so the page's figures do not move with the chips. The page's sparkline therefore asks
-  `/api/history` for the same scope as its tile (the window, no chips) so the two agree; the
-  endpoint itself honours both chips for any caller that sends them. Not fixed here — it is the
-  route's defect, and a fix changes every figure on the page.
+* **`/api/cancellations` ignored `platform` and `fleet` until 2026-12-25.** The page showed the
+  chips and sent them, and the route read the window alone. It now narrows by both, and the page's
+  sparkline asks `/api/history` with the same chips, so the line and its figure cover the same
+  bookings. The same answer carries `all`, the counts over every driver with a booking: a rate
+  divided by the listed drivers' bookings alone (only drivers with a cancellation are listed) read
+  11.5% where the fleet's was 11.1%.
 * **A glance tile whose value is a bare dash keeps nothing but its label and reason.**
   `bandTiles()` (`api/public/ui.js`) rebuilds such a tile as `{label, na}` (plus key and hero), so a
   `spark`, a `delta` or a `sub` attached to it is dropped without a word. That is what keeps a line
@@ -13237,6 +13248,9 @@ These belong with "Traps that have cost time more than once".
   2026-12-18 every step finished. At 10:19 UTC the same day, five steps (`rollup_day`, `rollup_month`, `rollup_week`,
   `rollup_person_month`, `driver_online_hour`) hit the 120 s `statement_timeout` and recorded `error`. Prefer
   roughly 22:00–04:00 UTC, which is also clear of the PowerDrive read windows at :17–:40 past 02, 08, 14 and 20.
+  **Again on 2026-12-25**, after the deploy of 10:24 UTC and on the bigger database: `driver_online_hour` alone was
+  cancelled, and its next narrow pass took 4 s and turned the row green, so only `/api/rollups` read at the right
+  minute shows it. Its full pass has the 600 s allowance now (`refreshOnlineHours`), as `driver_day` had.
 
 ### The database was too small, and was resized (2026-12-18)
 
@@ -13289,6 +13303,26 @@ These belong with "Traps that have cost time more than once".
   asks again with `cut` = the minute of the last run. Any new caller must do the same.
 - **A share of a whole number is not whole.** Judge it on the figure the page prints, or it says "under by 0".
 
+### Traps learned 2026-12-25 — people pages (side stage)
+
+These belong with "Traps that have cost time more than once".
+
+- **Two ways of counting people give two headcounts.** `person_key` (the register in `api/identity_map.js`) counts a
+  record HR linked, or one merged on the person list, as a second person. The person list (`driver` +
+  `driver_platform_id`, what the Drivers page shows) does not. Production, 25 December 2026: 341 records on
+  `/api/roster` were 305 people; the last 30 days had 126 drivers by `/api/kpis` and 121 by the Drivers page; of
+  November's eight "new drivers" three were one man and three more had 900 to 4,500 bookings behind them. Headcount and
+  Joiners now fold by the person list (`api/roster_people.js`, `byPerson` in `api/retention_routes.js`).
+  **`/api/kpis` still counts by `person_key`**, so its driver count is higher than the Drivers page's.
+- **HR's own label is as old as its export.** "Compliant" in HR's file means on the day it was exported. On 25 December
+  2026 the newest export was 93 days old: 71 of its 86 expired documents had expired after it. Compare the label with a
+  document date only as of the export day (4 real contradictions, not 15).
+- **`hbars()` and `donut()` empty the element they are given.** Anything put there before them is gone without a word.
+  Give each chart its own element.
+- **A driver's daily cash text and "Cash held by Drivers" are two figures.** The text asks for ONE day's cash, less that
+  day's card payments; the money pages show everything still held. Link from the first to the second, never print one
+  under the other's name.
+
 ## Hotel bookings: the hotel itself is no longer in the feed (measured 2026-12-25)
 
 - **No hotel booking since July 2026 says which hotel it was for.** The booking's `hotel` field is gone and `partner_id`
@@ -13334,6 +13368,12 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
   52 were fresh. Every reading is stored under the car's own time and every page shows its age.
 - **Tyres: 62 of 79 carried a soft warning and 13 a hard one.** Among the 52 fresh cars it was 41 soft. The usual cold
   pressure is about 2.9 bar. A soft warning is therefore counted, never listed as something to do.
+- **A warning addressed to `service-fix` is not a request for service.** Of 75 such warnings in one week, 48 told the
+  driver what to do: "Unable to charge / Disconnect and retry" 36 times, "Charge port door must be closed to drive" 11
+  times. And one belt fault warns once for each seat, so 25 real ones sat on 17 cars. The rule is `alertAsksService()`
+  (`api/tesla_fleet_routes.js`): the sentence decides, and the address counts only when no driver's remedy is named.
+- **`in_service` comes with the list of cars, so it is of now even when the car's own reading is 338 days old.** Four cars
+  carried it on 2026-12-25, all four without a booking for days or months.
 - **The level on the screen is not always the level the car can use:** `usable_battery_level` was 1 or 2 points lower on
   6 cars, and Tesla's range follows the usable one. Range is learned and predicted on that one.
 - **Warranties show as EXPIRED years before their date**, because the 80,000 km was reached first. `expirationDate` is
@@ -13383,3 +13423,207 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - Until then the figure shown is Tesla's and is called Tesla's. `range_check` on `/api/tesla/fleet` is the middle error
   when each stretch is predicted from the car's others. It is null until 10 can be tested. **Nothing may call the
   prediction accurate before that number exists.**
+
+## Records and set-up pages — what was measured on production, 2026-12-25 (side stage, lane SD)
+
+### Provider facts
+
+- **FMS serves about 90 days of safety alerts, and refuses an older date with
+  "Authentication failed".** The full-history run of 20 December asked 131 alert
+  ranges per fleet with one login: the 41 before 22 September were refused with
+  that sentence, the 90 from 22 September on were answered. The login is fine;
+  do not change it. `source_health.js refusedAsTooOld()` tells the two apart by
+  the evidence (later ranges of the same kind came back), not by the sentence.
+- **CABMAN stopped sending positions on 11 December 2026, 09:55 Dubai**, while
+  its collector kept running and finishing; the daily check cannot connect to
+  either fleet's endpoint (timeout).
+- **Bolt's `getCompanyEarnings` answers 404 for both fleets**, and its
+  `getDrivers` / `getFleetOrders` answer "not entitled" for Ecosine INSIDE a
+  200. An answer whose only keys are error words is a refusal
+  (`src/provider_fields.js isErrorOnly`).
+- **Yango's 23 empty trip days were asked for and answered with nothing.** The
+  weekly full-history run re-reads them without an error. The same for FMS on
+  28 December 2024 and 4 January 2025.
+- **Yango's statements carry an amount up to 11 October 2026.** Weekly rows after
+  that arrive with no amount in them, and a row with no money is not a day of
+  earnings.
+
+### Traps
+
+- **"Is either record in the merge register" is not "do the totals count them
+  as one".** A record can be in the register as part of ANOTHER pair. By the key
+  both records carry (`personOf`), 463 of 543 merged pairs are one driver in the
+  totals; the register test said 499, and was wrong in both directions (51 and
+  15 pairs). `api/merge_words.js countsAsOne()` is the one test.
+- **The spine folds and never detaches, so "Different drivers" on a pair already
+  folded separates nothing by itself.** The answer says so now and names who has
+  to act; a split is a recorded change like `sql/schema_v101.sql`.
+- **A run that finishes is not data that arrives.** Judge a source by its newest
+  row as well as by its runs, and count a daily feed's missing days up to
+  yesterday, not up to its last row: CABMAN read "113 of 113" for a fortnight.
+- **A source that writes its whole sheet again on every run has "written"
+  just now, always.** The card sheet does (9,046 rows a run). Its age is its
+  newest PAYMENT day (`/api/coverage` `cards.to_day`), never
+  `last_wrote_at` of `network_cards`.
+- **Tesla's access token is always about to expire.** It lasts eight hours and a
+  GitHub job saves a new one every four, so it is not a person's work until it
+  has lapsed (`src/settings.js RENEWS_ITSELF`). `BOLT_REFRESH_TOKEN` lapsed long
+  ago and is not needed: each fleet has its own (`MAY_BE_EMPTY`).
+- **A page test that reloads to see a failed read sees the saved answer
+  instead.** `swr.js` keeps the last answers; clear `localStorage` and
+  `sessionStorage` before the reload (`test/records_edges.test.mjs`).
+- **`focus.js` folds any `p`, `li` or `.sub` over fifteen words.** Text a person
+  must read to answer a question goes in short sentences, table cells, or a
+  container on its keep list (`.sp-pair`, `.sp-said`, `.err`, `[role="alert"]`).
+- **`bandTiles` prints `na` even when a value is given.** Pass `na` only when the
+  value is null.
+- **Tests that read `app.js` as text fail when a page moves to its own file.**
+  Four did on 2026-12-25 without a word on screen having changed; test what the
+  page draws.
+
+### Traps learned 2026-12-25 — the review of the cost book (Stage 3)
+
+- **An absent cost has to be on the "missing" list too.** Driver pay with nothing
+  ever recorded had a true reason on the Income Statement and no item on What is
+  missing, so that page said "Gross Profit has everything it needs" and the month
+  could be closed. The practice server's made-up answer did list it, so every
+  picture looked right. Compare the made-up answer with the real route's before
+  believing a screen (`test/cost_pages_real.test.mjs` does it).
+- **A month's figure is judged month by month, never over the window.** Pay entered
+  for November made October and November "complete"; half of November carried the
+  whole month's pay (`payEntries` in `api/cost_statement.js`).
+- **"At most" is only true when every day is in.** Charging is an upper limit because
+  a driver may have paid a session himself. With a day not read it is no limit at all.
+- **A closed month moves through the back door.** Voiding a garage invoice drops its
+  lines to the day the car went in; undoing a policy or dating a rule back changes
+  what an older month needs. Ask the month lock about the date the money lands ON
+  after the change, not only the date of the row being changed.
+- **A unique index on "undone once" must leave out an undoing that was turned down,**
+  or the first refusal keeps a wrong total for ever.
+- **A script that puts a line back must not be stopped half way.** A reversion proof
+  killed by the two-minute limit left the reversion in the source file. Look at
+  `git diff` after every such run.
+## Traps found by the review of Stage 2 (2026-12-25)
+
+These belong with "Traps that have cost time more than once".
+
+- **`person_key` alone is not one person.** It is the merge register's stored key; the person spine
+  (`driver_platform_id`) joins accounts the register never will. Fold in this order: the spine, `person_key`, the
+  account. In SQL use `PERSON_SPINE` (`api/person_names.js`), in JavaScript `personKeyer` (`api/net_split.js`). Week on
+  week folded on `person_key` and counted 108 drivers for 14 to 20 December 2026 where Drivers counted 106; the hours
+  between drivers called one man's two accounts a change of driver. Counts of drivers per car (`api/custody_sql.js`
+  `personKey`, `/api/vehicles/directory` `drivers`) still fold on `person_key`.
+- **`platform_commission` already holds the VAT on it**, on every answer that has both. `vat_on_commission` says how much
+  of it is VAT and is never added to it. Cars did, and its commission came out above the whole fleet's.
+- **A sum over the measured platforms is not a total.** When no Bolt order (or no Yango fee) has arrived for the dates,
+  the fleet has no Net Revenue, and neither has any total, rate or ranking made from it: null with
+  `fleet.absent_reason`. The test for it is one Bolt trip on a day with no `bolt_fi_order`.
+- **A correlated subquery over a CTE is run once a row.** `/api/economics/drivers` took 24.9 s on a year of made-up trips
+  (324,870 trips, 1,429 accounts) because its platform list was one; grouped once and joined it takes 4.7 s.
+
+### Traps found while building the phone (2026-12-25)
+
+- **A page can fit the screen and still be crushed.** Two parts of the phone shared the class `.m-day`; Today's tiles stood
+  30 px wide, one letter a line, while the checks of width, text size and tap size all passed. A picture showed it.
+  `test/phone_menu.test.mjs` now measures how wide a figure is, not only how wide the page is.
+- **A first visit to the phone reloads itself once**, when its service worker takes control (`m/app.js`). A browser test that
+  reads the page during it fails with "Execution context was destroyed": open the context with `serviceWorkers: 'block'`.
+- **A second tap is a second record unless the server knows it is the same one.** A form sends through `sendOnce()`
+  (`api/public/data.js`), which gives each press one id; `api/once_only.js` answers a repeat with the first answer.
+
+### Traps found while joining stages 2 to 4 (2026-12-25)
+
+- **A suite that CI allows to fail hides real defects.** `access_pages` had 6 to 8 failures for days, put down to the
+  missing Postgres. With one running they were real: headings over folded text. Run an allowed suite by hand before trusting
+  the allowance: `/usr/lib/postgresql/16/bin/pg_ctl` and port 55432 are all it needs.
+- **The fold rule (`focus.js`) takes any sentence over fifteen words.** It has now emptied a Tesla panel, a role card and a
+  level list. A text that is the CONTENT of its box needs `data-fx="keep"` or one of the kept places (`dd`, `.acx-list`,
+  `.acx-link`, `.acx-msg`, `.acx-flash`); a text that explains a figure does not.
+- **"ON CONFLICT DO UPDATE command cannot affect row a second time" is a grouping fault, never a data fault.** Every step of
+  a roll-up keyed on (account, day) has to group by exactly that; grouping by the name as well makes two rows of one
+  account the day a provider changes its spelling.
+- **A pre-load that names a bare path warms nothing.** The response cache keys on the whole address: the page asked with its
+  dates and the pre-load without, so each deploy's first reader waited in full.
+- **A month lock covers corrections too.** A second entry dated in a closed month changes it as much as a first one.
+- **`:where(…)` is the same scope at no weight.** The skin's scope checks accept both spellings; without the zero-weight one
+  a phone rule beats the page's own.
+
+### Traps found on a database at production's size (2026-12-25)
+
+Every address was timed on a made-up database as large as production's (460,000 bookings, 312,000 FMS journeys, 1.15
+million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code beside the new. Held by
+`test/reads_at_size.test.mjs`.
+
+- **A CTE named once is folded into its reader; named twice it is built whole.** `COMMISSION_CTES` filtered every
+  booking of the window for the 5% that are Bolt's or Yango's, because `jb` had two readers: 1.5 s of a year, four
+  times a page. Its own read of the two platforms takes 0.2 s. Taking the second reader away then folded `jb` into
+  `own` and made the tier pass 4 times slower, so it is MATERIALIZED. After changing a shared CTE, time every
+  statement that uses it.
+- **`x = a OR y = b` in a LATERAL reads the whole table once per row.** Who holds cash asked `driver_statement_day`
+  for a name or an account, 577 people, 577 full reads, 8.6 s. Two joins and a UNION ALL, the second leaving out what
+  the first met, give the same rows from one read.
+- **Count first, then join, then match the text.** The alert lists carried 1.15 million events through a join, a sort
+  and eight patterns; there are five kinds of event. Grouped by car, day and kind first, the year went from 7.3 to
+  1.5 s, and the KPIs' one regular expression from 2.2 to 0.3 s.
+- **To ask which days have a row, look for one row a day.** Grouping the window to list its dates took 1.1 s.
+- **`trip_norm` cannot show `person_key`; `JOIN_TRIP` can.** The computed fold is a CASE of 506 branches and two
+  regular expressions, 17 µs a row: 1.4 s for twelve weeks of bookings.
+- **An answer that depends on row order needs an order.** `toFils` gives a column's spare fils to the first of equal
+  remainders, and a float sum depends on the order it is added in. Two reads of the same year printed Net Revenue
+  3 fils apart. Sort before sharing, and add decimals, not floats, before rounding.
+- **Do not round before adding.** The split rounded each day's kilometres to 100 m, so 20 of 140 cars were 1 km out
+  over 30 days and a platform's total up to 16 km.
+- **A day alone can differ from the same day inside a month by some fils, or read "not measured".** A Bolt trip whose
+  order has not come is valued at the share Bolt kept over the dates asked for, and one day may hold no order. The
+  Income Statement, Where the money is and the split always agree with each other for the same dates.
+- **PGlite answers a whole request before the next one is read.** A test of what two requests share needs a turn of
+  the event loop before each statement.
+
+### Traps learned 2026-12-25 — the garage, accidents and the old records (Stage 8)
+
+- **The team's log writes the day first and its spreadsheet reads the month first.** From row 288 on, 37 date cells of
+  the exported .xlsx are stored month-first (11/08/2026 is held as 8 November) and 211 are right; nothing in a cell says
+  which. A CSV keeps the date as it is written, so the reader refuses a sheet that holds both kinds and asks for the CSV
+  (`readLog` in `src/garage_history.js`).
+- **Two neighbouring rows that look the same are not always one job.** Of four such pairs in the real log, three are one
+  job (rows 53, 109, 126) and one is two (289 and 290). The page shows them and a person ticks.
+- **The log has 12 rows with no car, not 11, and one month's total (row 255):** 373 − 13 − 3 = 357 jobs, the plan's count.
+- **"It still counts" and "it is an open visit" are two questions.** Five queries asked `voided_at IS NULL` and meant "our
+  own record of today": work done twice, the garage's usual stay, a car's state by day, Tesla's unanswered warnings and
+  the suggestions. Each now leaves out `import_id IS NOT NULL`; the cost queries keep it, because an old invoice is a cost.
+- **A list joined to the car list loses the cars that left it.** Garage › Costs was `JOIN`ed and the Income Statement
+  `LEFT JOIN`ed, so an invoice of a car no longer listed was in one total and not in the other.
+
+- **A time read into JavaScript and sent back does not equal its own row on the real database.** Postgres keeps
+  microseconds and a JS `Date` keeps milliseconds, so `added_at <> $1` was true of every line of a load: each read as
+  added to by hand, and no load of the old records could be undone. PGlite's clock stops at the millisecond, so the
+  suite was green. Compare inside SQL, and prove such a query on PostgreSQL (`test/garage_pg.test.mjs`).
+- **A driver's or a car's km counts for the alert rate only in a car the feed watched.** The fleet's rate left the 36
+  unwatched cars out and the drivers' rates did not, so a driver of two cars looked safer than he was. One list decides:
+  `WATCHED_PLATES_SQL` in `api/alert_coverage_sql.js`.
+
+### Where the cars are, and the driving alerts — measured on production 2026-12-25 (Stage 7, GET only)
+
+- **`/api/live` is a list of what each feed said last, not a list of positions.** 136 rows: FMS 75, Uber 40, CABMAN 21.
+  Uber's rows never carry a position (0 of 40): the feed gives a driver's status. The page called them "no satellite
+  lock"; one tracker had none, and it wrote 0,0. The answer took the NEWEST row of each car, so an Uber status written
+  a minute after a tracker's report also hid that car's place. Each row now carries `position`, `tracker` and
+  `platform_status`, each with its own age, and `api/public/live_model.js` alone counts them.
+- **A feed that is down looks like many silent cars.** All 21 CABMAN cars were silent, and nobody had read the feed for
+  20,789 minutes (14 days). `checked_min` (when WE last read it) tells our side from theirs: over an hour, look at the
+  connection and not at the cars.
+- **A tracker sends speeds no car reaches** (about 300 km/h, for one report). Above 200 km/h is left out of the top speed
+  and counted beside it (`max_plausible_kmh`). Distance is the straight lines between reports, so it is "at least", and
+  a gap of over 20 minutes is said and is nobody's trip.
+- **Uber's status is indexed by plate now** (`telemetry_uber_status_idx`, schema v170): the newest per car read every row
+  of the feed before.
+- **The alert feed watches only some cars, and a fleet rate over every car is too low.** In 30 days, 138,922 driving
+  alerts came from 74 cars that drove 227,053 booked km on the covered days; 36 more drove 63,080 km that the feed
+  never saw. Over all of them the rate read 47.9 per 100 km, over the watched ones 61.2. The rates of a driver and of a
+  car use booked km too (6,335 = 6,335 for one driver and the only car he drove), so all three now share one base.
+- **Sharp turns are 70% of the driving alerts** (97,941 of 138,922; harsh braking 38,545, harsh acceleration 1,769, over
+  speed 667). One kind that large says the box's limit is low before it says the drivers are bad: ask FMS for it.
+  "Main power lost" (4,856) is the box losing power and is no driving alert.
+- **Traps.** `api/server.js /api/alerts/by-driver` answers people with no km (`per_100km` null) beside rated ones: a rate
+  under 200 km is a dash with its reason, never a worst driver. A chart whose bars are weeks must say
+  `bucketNoun: 'weeks'`, or its caption calls them days.

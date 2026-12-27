@@ -175,16 +175,16 @@ check('an address naming an old week ranks that week',
    printed that alphabetical list under "X earned most per day worked — AED 0".
    A leaderboard whose every row reads AED 0 is not a leaderboard. */
 check('a week with no money does not print a money ranking of zeroes',
-  !/earned most per day worked/.test(oldText) && !/AED 0\b/.test(oldText),
+  !/Net Revenue per day worked/.test(oldText) && !/AED 0\b/.test(oldText),
   (oldText.match(/.{0,60}AED 0.{0,40}/) || ['—'])[0].replace(/\n/g, ' '));
 check('…it says so, in words, above the ranking',
-  /no channel reported money for this week/i.test(oldText),
+  /no fare is on record for this week/i.test(oldText),
   oldText.slice(0, 300).replace(/\n/g, ' '));
 check('…and ranks on the work the week does carry',
-  /bookings per day worked/i.test(oldText) && /drove most/i.test(oldText),
+  /bookings per day worked/i.test(oldText) && /took the most bookings/i.test(oldText),
   oldText.slice(0, 300).replace(/\n/g, ' '));
 check('the week that HAS money still ranks on money',
-  /earned most per day worked/.test(nowText) && !/drove most/.test(nowText),
+  /brought in the most/.test(nowText) && /Net Revenue per day worked/.test(nowText) && !/took the most bookings/.test(nowText),
   nowText.slice(0, 200).replace(/\n/g, ' '));
 
 const link = await page.evaluate(() => {

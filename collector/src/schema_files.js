@@ -503,4 +503,64 @@ export const SCHEMA_FILES = [
   /* The garage: visits, lines, invoices, who is responsible for each car, and
      what each car did each day (docs/GARAGE-PLAN.md). */
   'schema_v150.sql',
+  /* A wrong entry in a driver's account undone by a second entry that names it
+     (the correction types and the driver_ledger_standing view), and the fixed
+     monthly amount an investor driver pays (investor_fee). */
+  'schema_v151.sql',
+  /* What an automated finding was compared with: bookings only, from
+     2026-12-25 (src/analyst.js METRICS). */
+  'schema_v153.sql',
+  /* When a pair was ruled two drivers, and by whom (Possible duplicates). */
+  'schema_v156.sql',
+  /* The cost book: types of cost, suppliers, every cost with who bears it, the
+     Salik statement and its crossings, what is set aside, and closed months
+     (docs/MASTER-PLAN.md Stage 3). */
+  'schema_v157.sql',
+  /* An opening cash count of 0 is a count, not a blank: the two checks that
+     refused an amount of nought now allow it for that one entry type. */
+  'schema_v160.sql',
+  /* Unauthorized trips that become money: cases, their history, what was
+     received, known places, the rules, and a book of its own in the driver's
+     account (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
+  'schema_v161.sql',
+  /* Driver pay by the operator's rules, the daily estimate, the pay run, whose
+     each Salik crossing was, leave, and traffic fines
+     (docs/COMPANY-SYSTEM-PLAN.md section 5). */
+  'schema_v164.sql',
+  /* A month of no pay, and a deduction given back: what a pay run could not
+     write on a driver's account. */
+  'schema_v165.sql',
+  /* The car file: a car by its VIN, its plates over time, how it is held, its
+     contract and payments, its papers and their exceptions, its sale
+     (docs/MASTER-PLAN.md Stage 7). No cost is kept in it. */
+  'schema_v167.sql',
+  /* Handing a car over: who gave it to whom, when, in what state. */
+  'schema_v168.sql',
+  /* Accidents: who drove, the paper, the claim and its money; and the day from
+     which a car off the road leaves that day's target (GARAGE-PLAN ruling 13). */
+  'schema_v169.sql',
+  /* The garage's old invoices and the team's log, loaded once as history. */
+  'schema_v170.sql',
+  /* Company money: what is owed to suppliers and paid, what is expected every
+     month, the bank's own statements and what each line is, and the month
+     close with its second person and its frozen figures (docs/MASTER-PLAN.md
+     Stage 9). */
+  'schema_v171.sql',
+  /* The kinds of cost, set by a person, with every change kept. */
+  'schema_v172.sql',
+  /* The driver's own page: its one setting, who may use it, the languages a
+     person has confirmed, sign-in codes, driver sessions, and the questions
+     drivers ask about a line of their pay (docs/MASTER-PLAN.md Stage 6). */
+  'schema_v174.sql',
+  /* Invoices to hotels: the account, the ride on one invoice only, numbers
+     without a gap, VAT by date, credit notes (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v176.sql',
+  /* The sale of a car: a second person for the price, a correction that keeps
+     the row it replaces, and a line of its own (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v177.sql',
+  /* Leave days earned, end of service, and the salary bank file: the law's
+     numbers dated with their source, each driver's contract facts, a month of
+     end of service in the cost book, and every file made for the bank with what
+     the bank answered (docs/MASTER-PLAN.md Stage 10). */
+  'schema_v179.sql',
 ];

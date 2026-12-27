@@ -113,8 +113,21 @@ export function decide(b, view, foot) {
      its own words, and a fold would read as "no data"); an empty state
      (charts.js empty(): "Nothing to show", with the reason); the person's identity
      card at the head of a driver page; and a line that only exists at the
-     width where it is true (.phone-only, e.g. "scroll the chart"). */
-  if (b.closest('.err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, [role="alert"]')) return 'keep';
+     width where it is true (.phone-only, e.g. "scroll the chart"); and the
+     card of a pair somebody is asked to judge (.sp-pair, #same-person), with
+     what their answer did (.sp-said): the sentences there ARE the evidence.
+     The merge HR's list contradicts stood folded behind "1 note" in a panel
+     that looked empty, on the day it was the only pair to settle (2026-12-25);
+     and the answer to a button a person just pressed (.depverdict). Check the
+     month on Monthly payroll folded "2 of 2 rows would be recorded, totalling
+     AED 7,700.00. Nothing has been written": the page looked as if nothing
+     had happened (2026-12-25, test/ledger_ui.test.mjs).
+     And the account pages: a role, what a role is not shown, how to send an
+     invitation and "saved" were folded, so "Your roles" and "Not shown" were
+     headings with nothing under them (found 2026-12-25 by
+     test/access_pages.test.mjs). A <dd> is the answer to its <dt>, so none
+     is folded on any page. */
+  if (b.closest('dd, .acx-list, .acx-link, .acx-msg, .acx-flash, .err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, .depverdict, .depsentence, [role="alert"]')) return 'keep';
   const warn = b.matches('.note.warn, .note.err, .warn') || !!b.closest('.note.warn, .note.err');
   if (w <= LEAD_WORDS) return 'keep';
   if (warn) return 'flag';
@@ -259,7 +272,7 @@ export function focusView() {
     The footer may sit INSIDE the container (the phone's inline footer), so
     every host is looked up with the footer known — on the desktop #pageFoot
     is outside #view and nothing changes. */
-export function focusIn(view, foot, { looseHost = true } = {}) {
+export function focusIn(view, foot, { looseHost = true, pays = 0 } = {}) {
   const hosts = new Set();
   const loose = (b) => !looseHost && hostOf(b, view, foot) === view;
   for (const root of [view, foot].filter(Boolean)) {
@@ -286,6 +299,18 @@ export function focusIn(view, foot, { looseHost = true } = {}) {
     const said = [...h.querySelectorAll('[data-fx]')].some((m) => m.dataset.fx !== 'fold' && words(clean(m.textContent)) >= 4);
     const first = h.querySelector('[data-fx="fold"]');
     if (!said && first) first.dataset.fx = 'lead';
+  }
+  /* `pays` (the phone only): the words a panel's marks must hide before a 44px
+     toggle is shorter than the words. The phone's own screens had this rule
+     (m/focus-m.js PAYS) and the desktop tabs shown on the phone did not, so a
+     driver's Earnings tab grew 5664 -> 5704px for one line cut under "ⓘ more"
+     (Stage 5, 2026-12-25; test/phone_focus_motion.test.mjs section 3). */
+  if (pays) {
+    for (const h of hosts) {
+      const marks = [...h.querySelectorAll('[data-fx]:not([data-fx="keep"])')].filter((m) => hostOf(m, view, foot) === h);
+      const hidden = marks.reduce((n, m) => n + Math.max(0, words(clean(m.textContent)) - (m.dataset.fx === 'fold' ? 0 : SUB_WORDS)), 0);
+      if (hidden < pays) for (const m of marks) m.dataset.fx = 'keep';
+    }
   }
   // Re-count every host that holds a mark, not only the new ones: a panel
   // whose body re-rendered may have lost marks and must say so. The footer is

@@ -63,7 +63,7 @@ console.log('\nthe pages whose range control is hidden do not send a range');
     && !/q\('\/api\/platforms'\)/.test(cap),
     'the projection is 84 days; the provenance line quoted thirty');
   check('…and the sentence beneath names that number rather than implying one',
-    /days it was fitted over/.test(cap) && /\$\{fmt\(fitted\)\}/.test(cap));
+    /reported over the last \$\{fmt\(fitted\)\} days/.test(cap));
 
   const cmp = blank(readFileSync('api/public/compare.js', 'utf8'));
   check('#compare sends its channels and no window',

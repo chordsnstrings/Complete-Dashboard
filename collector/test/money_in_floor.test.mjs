@@ -2,7 +2,7 @@
    ───────────────────────────────────────────────────────────────────────
    The operator, 2026-11-16: "fix the Money in 'at least' bug".
 
-   moneyInTile (api/public/ui.js) printed "at least … this is a floor rather
+   A tile printed "at least … this is a floor rather
    than the total" whenever trips > priced_trips. That counts two kinds of
    booking whose money is NOT missing:
      · a ride nobody took — no fare, and never will be one;
@@ -13,35 +13,15 @@
    502, 43 never completed, the statement on 31 of 31 days, nothing missing —
    and the Overview said "at least" with a reason that was not true.
 
-   /api/driver/kpis now returns `unpriced_unstated` (completed, no fare, and —
-   for Uber — on a day no statement reaches) and `unpriced_unstated_uber`, and
-   both tiles that print this figure (Money in on the Overview and phone,
-   Actual earnings — on the Earnings tab until WTM1b, 2026-12-24, which put
-   the money statement's Earned there; the module and its rule stand) gate
-   "at least" on it. Held here:
-
-     1. the route, on PGlite: an Uber booking inside a statement day is not
-        counted; one on a day no statement reaches is; a cancelled one is not;
-        an unpriced Bolt booking is, statement or not; a priced one is not;
-     2. the tiles: no floor when the count is 0 however many bookings are
-        unpriced; a floor with the parts named when it is not; a response from
-        before the field falls back to dark_bookings, never to the old rule;
-     3. Money in and Actual earnings agree on whether it is a floor.
-
-   REVERSIONS (each run, each failing as named):
-     · the route's EXISTS clause removed (every unpriced Uber booking counted)
-       → §1 "inside a statement day" fails
-     · the COMPLETED filter removed → §1 "a cancelled booking" fails
-     · moneyInTile back on trips - priced_trips → §2 "no floor" and "old
-       response" fail
-     · actualEarningsTile back on dark_bookings alone → §3 fails
-
-   Synthetic people only. */
+   /api/driver/kpis returns `unpriced_unstated` (completed, no fare, and — for
+   Uber — on a day no statement reaches) and `unpriced_unstated_uber`. Held here,
+   on PGlite: an Uber booking inside a statement day is not counted; one on a day
+   no statement reaches is; a cancelled one is not; an unpriced Bolt booking is,
+   statement or not; a priced one is not. The two tiles that printed it left every
+   page with Stage 5 (2026-12-25) and their modules on 2026-12-26. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
-import { moneyInTile } from '../api/public/moneytiles.js';
-import { actualEarningsTile } from '../api/public/actualearnings.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -81,34 +61,6 @@ check('two completed bookings carry no fare that any statement covers — the Ub
 check('…one of them waits on Uber\'s weekly statement', k.unpriced_unstated_uber === 1, String(k.unpriced_unstated_uber));
 check('the two Uber bookings inside a statement day are not counted (5 unpriced, 2 missing)',
   k.trips - k.priced_trips === 5 && k.unpriced_unstated === 2, JSON.stringify([k.trips, k.priced_trips, k.unpriced_unstated]));
-
-console.log('\n2. the tiles gate "at least" on that count, never on unpriced trips');
-const OCT = { trips: 502, priced_trips: 472, completed: 459, not_completed: 43, dark_bookings: 0,
-  day_money: 21699.83, day_money_days: 31, day_money_period_days: 7, day_money_source: 'mixed',
-  day_stmt_net: 20951.83, day_stmt_days: 31, window_days: 31 };
-const none = moneyInTile({ ...OCT, unpriced_unstated: 0, unpriced_unstated_uber: 0 });
-check('no floor when nothing is missing, however many bookings are unpriced (the October driver)',
-  !/at least/.test(none.value) && !/floor/.test(none.sub), JSON.stringify([none.value, none.sub.slice(0, 120)]));
-const wait = moneyInTile({ ...OCT, unpriced_unstated: 9, unpriced_unstated_uber: 9 });
-check('nine Uber bookings before the week\'s statement: "at least", and why',
-  /^at least /.test(wait.value) && /^9 completed bookings here carry no fare that any statement or booking reports, so this is a floor rather than the total — 9 on Uber, whose weekly payments report has not reached their days yet\./.test(wait.sub),
-  JSON.stringify([wait.value, wait.sub.slice(0, 220)]));
-const mix = moneyInTile(k);
-check('the route\'s own answer: 1 on Uber, 1 on a channel that sent no fare',
-  /^at least /.test(mix.value) && /1 on Uber, whose weekly payments report has not reached its day yet, 1 on a channel that sent no fare for it\./.test(mix.sub),
-  JSON.stringify([mix.value, mix.sub.slice(0, 220)]));
-const old = moneyInTile({ ...OCT });
-check('a response from before the field falls back to dark_bookings (0 here) — never to trips minus priced',
-  !/at least/.test(old.value) && !/floor/.test(old.sub), JSON.stringify([old.value, old.sub.slice(0, 120)]));
-
-console.log('\n3. Money in and Actual earnings agree');
-const W = { worked: true, bookingsN: 502 };
-for (const [label, pay] of [['nothing missing', { ...OCT, unpriced_unstated: 0, dark_bookings: 3 }],
-  ['two missing', { ...OCT, unpriced_unstated: 2, unpriced_unstated_uber: 1 }]]) {
-  const a = moneyInTile(pay), b = actualEarningsTile(pay, W);
-  check(`${label}: both say "at least", or neither does`, /^at least/.test(a.value) === /^at least/.test(b.value),
-    JSON.stringify([a.value, b.value]));
-}
 
 server.close();
 await db.close();

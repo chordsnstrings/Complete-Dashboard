@@ -22,6 +22,36 @@
    one before. The month in progress is excluded entirely: a driver who has not
    worked yet this week has not left. */
 
+import { personMap } from './person_map.js';
+import { maybeSamePerson } from './public/name_twin.js';
+
+/* ONE PERSON, WHATEVER HE IS CALLED (MASTER-PLAN side stage, 2026-12-25).
+   The monthly table is keyed on person_key: the folded name plus the register.
+   A pair somebody confirmed on the Same person page is one person on the
+   Drivers page and was two here, so a driver whose second record started
+   working was "new" and one whose first record went quiet had "left".
+
+   MEASURED on production for November 2026, by the Drivers page's people:
+
+                    by name key    by person
+     active Oct         126           120
+     new                  8             3      three of the eight were one man,
+     returning            4             4      three more had 900 to 4,500 bookings
+     left                13            10
+     active Nov         125           117
+
+   Both columns add up, which is why nothing looked wrong. Records are joined
+   by the person spine (api/person_map.js), as every other list of people is;
+   an account the spine has not placed keeps its own key. */
+export function byPerson(rows, spine) {
+  const pidOf = new Map();
+  for (const r of rows) {
+    const pid = spine.ok && r.driver_ext_id ? spine.byAccount.get(r.driver_ext_id) : null;
+    if (pid != null && !pidOf.has(r.person)) pidOf.set(r.person, pid);
+  }
+  return rows.map((r) => ({ ...r, record: r.person, person: pidOf.has(r.person) ? `person:${pidOf.get(r.person)}` : r.person }));
+}
+
 export function retentionRoutes(app, { q, wrap }) {
   app.get('/api/retention', wrap(async (req, res) => {
     const maxAge = Math.min(24, Math.max(3, Number(req.query.months) || 13));
@@ -47,7 +77,7 @@ export function retentionRoutes(app, { q, wrap }) {
        stored fold, so retention now counts the same humans the rest of the
        pages do. */
     let activity = await q(
-      `SELECT person_key AS person, name, to_char(month,'YYYY-MM') AS m, bookings, driver_ext_id
+      `SELECT person_key AS person, name, to_char(month,'YYYY-MM') AS m, bookings, driver_ext_id, platforms
        FROM rollup_person_month
        WHERE ($1::text IS NULL OR platforms @> ARRAY[$1]::text[])
          AND ($2::text IS NULL OR fleets @> ARRAY[$2]::text[])
@@ -57,7 +87,8 @@ export function retentionRoutes(app, { q, wrap }) {
         `SELECT t.person_key AS person, max(n.driver_name) AS name,
                 to_char(date_trunc('month', n.local_day), 'YYYY-MM') AS m,
                 count(*)::int bookings,
-                (array_agg(DISTINCT n.driver_ext_id) FILTER (WHERE n.driver_ext_id IS NOT NULL))[1] AS driver_ext_id
+                (array_agg(DISTINCT n.driver_ext_id) FILTER (WHERE n.driver_ext_id IS NOT NULL))[1] AS driver_ext_id,
+                array_agg(DISTINCT n.platform) AS platforms
          FROM trip_norm n JOIN trip t ON t.platform = n.platform AND t.external_id = n.external_id
          WHERE n.is_booking AND t.person_key IS NOT NULL AND t.person_key <> ''
            AND ($1::text IS NULL OR n.platform = $1) AND ($2::text IS NULL OR n.fleet_id = $2)
@@ -87,17 +118,35 @@ export function retentionRoutes(app, { q, wrap }) {
     const monthSet = new Set(months);
     const idx = Object.fromEntries(months.map((m, i) => [m, i]));
 
+    const spine = await personMap(q);
     const people = new Map();
-    for (const r of activity) {
+    const records = new Set();
+    for (const r of byPerson(activity, spine)) {
       if (!monthSet.has(r.m)) continue;
+      records.add(r.record);
       const p = people.get(r.person)
-        || { person: r.person, name: r.name, id: r.driver_ext_id, months: [], bookings: 0 };
-      p.months.push(r.m);
+        || { person: r.person, name: r.name, id: r.driver_ext_id, seen: new Set(), bookings: 0, by: new Map(), platforms: new Set() };
+      /* A SET of months: two records of one person can work the same month. */
+      p.seen.add(r.m);
       p.bookings += r.bookings;
-      if (!p.id && r.driver_ext_id) p.id = r.driver_ext_id;
+      p.by.set(r.driver_ext_id, (p.by.get(r.driver_ext_id) || 0) + r.bookings);
+      for (const x of r.platforms || []) p.platforms.add(x);
+      /* The longest name is printed, the Drivers page's own rule. */
+      if ((r.name || '').length > (p.name || '').length) p.name = r.name;
       people.set(r.person, p);
     }
-    for (const p of people.values()) p.months.sort();
+    for (const p of people.values()) {
+      p.months = [...p.seen].sort();
+      p.id = [...p.by].filter(([id]) => id).sort((a, b) => b[1] - a[1])[0]?.[0] || p.id || null;
+    }
+    /* A record that may be the same person as another one, by name, for
+       somebody to check. For a joiner, anybody else who has worked; for a
+       leaver, only somebody who worked in either of the last two months: a
+       look-alike who stopped a year ago changes neither count. */
+    const lookAlike = (p, among) => {
+      const o = among.find((x) => x.person !== p.person && maybeSamePerson(p.name, x.name));
+      return o ? { name: o.name, driver_ext_id: o.id } : null;
+    };
 
     /* ── cohorts ────────────────────────────────────────────────────────
        The first cohort is not a cohort. Everybody active in the first month of
@@ -151,10 +200,14 @@ export function retentionRoutes(app, { q, wrap }) {
       [...people.values()].filter((p) => p.months.includes(m)).map((p) => p.person));
     const nowSet = activeIn(last), prevSet = activeIn(prev);
 
+    const everybody = [...people.values()].sort((a, b) => b.bookings - a.bookings);
+    const recent = everybody.filter((p) => nowSet.has(p.person) || prevSet.has(p.person));
     const stopped = [...people.values()]
       .filter((p) => prevSet.has(p.person) && !nowSet.has(p.person))
       .map((p) => ({
         name: p.name, driver_ext_id: p.id,
+        platforms: [...p.platforms].sort(),
+        possible_duplicate_of: lookAlike(p, recent),
         months_active: p.months.length,
         first_month: p.months[0], last_month: p.months[p.months.length - 1],
         lifetime_bookings: p.bookings,
@@ -163,7 +216,8 @@ export function retentionRoutes(app, { q, wrap }) {
 
     const started = [...people.values()]
       .filter((p) => p.months[0] === last)
-      .map((p) => ({ name: p.name, driver_ext_id: p.id, bookings: p.bookings }))
+      .map((p) => ({ name: p.name, driver_ext_id: p.id, bookings: p.bookings,
+        platforms: [...p.platforms].sort(), possible_duplicate_of: lookAlike(p, everybody) }))
       .sort((a, b) => b.bookings - a.bookings);
 
     /* ── tenure, kept apart because one half is not finished ────────────── */
@@ -214,13 +268,17 @@ export function retentionRoutes(app, { q, wrap }) {
         median_months_so_far_stayers: median(stayers.map(tenureOf)),
         leavers: leavers.length,
         stayers: stayers.length,
-        note: 'Tenure for people still working is a lower bound — they have not finished. Averaging the two '
-          + 'together counts an unfinished span as a finished one, so they are reported apart.',
+        note: 'For drivers still working this is a lower bound: they have not finished. The two are kept apart '
+          + 'because one average of both would count an unfinished run as a finished one.',
       },
       people_total: people.size,
-      caveat: 'A driver counts as active in a month when they took at least one booking in it. Platform '
-        + '"active" status is deliberately not used: a platform can keep somebody nominally active for a year '
-        + 'after their last trip, and on this fleet it does.',
+      /* How many records were joined to make those people, and whether the
+         join could be read at all. */
+      records_total: records.size,
+      people_basis: spine.ok ? null
+        : 'The list of confirmed same people could not be read, so somebody with two records is counted twice here.',
+      caveat: 'A driver is active in a month when they took at least one booking in it. A platform’s own '
+        + '"active" is not used: it can stay on for a year after the last trip.',
     });
   }));
 }

@@ -153,10 +153,10 @@ console.log('\n/api/kpis — the fleet headline');
 console.log('\n/api/economics/assets — per vehicle');
 {
   const row = (b) => b.rows.find((r) => r.plate === PLATE);
-  const a = row(await rateOf(`/api/economics/assets?${COVERED_ONLY}`));
-  const b = row(await rateOf(`/api/economics/assets?${WIDENED}`));
-  const c = row(await rateOf(`/api/economics/assets?${SPANS_HOLE}`));
-  const d = row(await rateOf(`/api/economics/assets?${ALL_DARK}`));
+  const a = row(await rateOf(`/api/economics/assets?${COVERED_ONLY}&basis=mixed`));
+  const b = row(await rateOf(`/api/economics/assets?${WIDENED}&basis=mixed`));
+  const c = row(await rateOf(`/api/economics/assets?${SPANS_HOLE}&basis=mixed`));
+  const d = row(await rateOf(`/api/economics/assets?${ALL_DARK}&basis=mixed`));
   check(`the covered window reads the true rate (${TRUE_RATE})`,
     near(a.alerts_per_100km, TRUE_RATE), String(a.alerts_per_100km));
   check('widening across dark days does not move it',
@@ -171,9 +171,9 @@ console.log('\n/api/economics/assets — per vehicle');
 console.log('\n/api/economics/drivers — per driver');
 {
   const row = (b) => b.rows.find((r) => r.driver_name === NAME);
-  const a = row(await rateOf(`/api/economics/drivers?${COVERED_ONLY}`));
-  const b = row(await rateOf(`/api/economics/drivers?${WIDENED}`));
-  const c = row(await rateOf(`/api/economics/drivers?${SPANS_HOLE}`));
+  const a = row(await rateOf(`/api/economics/drivers?${COVERED_ONLY}&basis=mixed`));
+  const b = row(await rateOf(`/api/economics/drivers?${WIDENED}&basis=mixed`));
+  const c = row(await rateOf(`/api/economics/drivers?${SPANS_HOLE}&basis=mixed`));
   check(`the covered window reads the true rate (${TRUE_RATE})`,
     near(a?.alerts_per_100km, TRUE_RATE), String(a?.alerts_per_100km));
   check('widening across dark days does not move it',

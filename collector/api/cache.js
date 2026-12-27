@@ -76,7 +76,19 @@ export const VERSION_SQL =
           /* d: a salary entry moves Driver pay on the Income Statement
              (REV1), and no collection run or rollup does — count and newest
              id, so a reversal moves it too. */
-          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d`;
+          (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_ledger) AS d,
+          /* i: an investor marked, moved on or given a fee moves Net Revenue
+             and Investor fees on the Income Statement (api/investor.js).
+             Only people who were ever an Investor count, so setting any other
+             category moves nothing. */
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM investor_fee) || ',' ||
+                  (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_category_change
+                    WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i,
+          /* u: a decision about an unauthorized trip moves the recovered trips
+             on the Income Statement without an entry in the ledger — choosing
+             the trip or the booking lets its money count, or stops it. Every
+             decision writes one history line, and none is ever removed. */
+          (SELECT coalesce(max(id), 0)::text FROM unbooked_case_event) AS u`;
 
 /* Bounded by bytes, not by entry count.
    400 entries was the first guess and it was wrong in both directions: the
@@ -118,7 +130,7 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
    see, the people they manage). Cached by URL they would be served to the next
    person to ask — measured in development on 2026-09-28: a cash-desk session
    was handed the Owner's whole Access overview as an x-cache: hit. */
-export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).
@@ -154,6 +166,12 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      garage visit, and the readings land as 'realtime' runs, which are outside
      the version on purpose. */
   '/api/garage/', '/api/tesla/',
+  /* …and the accidents (api/accident_routes.js): recorded, claimed on, paid,
+     decided, and the page read again straight after each. */
+  '/api/accidents',
+  /* …and the unauthorized trips people decide about (api/unbooked_routes.js):
+     every page of them is read again straight after a save. */
+  '/api/unbooked/',
   /* …and PowerDrive's wallets (api/charging_routes.js, 2026-11-03), whose
      "Wallets to confirm" queue is answered by a click on the Charging page —
      the same failure, a confirmed pair redrawn as still waiting. The four
@@ -187,6 +205,12 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      cached list would redraw the driver as Not yet set straight after the
      save. One read over 323 person records; live. Covers the history too. */
   '/api/driver-category',
+  /* EACH CAR'S FILE (api/car_routes.js, api/car_handover.js): a plate, a
+     contract, a paper or a handover saved on the page moves no version, so the
+     page's own redraw came back as it stood before the save (the review of
+     2026-12-25; the routes answer no-store, which this middleware does not
+     read). */
+  '/api/cars/',
   /* THE CREDENTIAL BANNER, which a Settings save changes.
      ───────────────────────────────────────────────────────────────────────
      A save tests the value it stored and rewrites the banner rows
@@ -220,7 +244,11 @@ export const NEVER = ['/api/auth/', '/api/access/', '/api/fleets', '/api/live', 
      payment moves none of VERSION_SQL's inputs, so a cached statement redrew
      the driver still holding the cash after "Received" — and invited the desk
      to record it again (review of 2026-12-24). Read fresh every time. */
-  '/api/money/', '/api/driver/money-statement'];
+  '/api/money/', '/api/driver/money-statement',
+  /* HOTEL INVOICES (api/hotel_invoices.js): the page opens the draft, the number
+     or the payment a person saved a moment ago, and none of them moves the
+     version. */
+  '/api/hotel-invoices'];
 
 /* ONE DAY OF ONE DRIVER, WHEN THE DAY IS TODAY (2026-10-13).
    /api/driver/day for a past day only changes when a collection lands, which
@@ -295,14 +323,68 @@ const neverToday = (req, path) => (path === '/api/driver/day'
 
    Read on every request, unlike the version: a save must show on the very
    next read, which is the whole reason the route was on NEVER. One
-   round-trip over three tables of a few hundred rows.
+   round-trip over a few tables of a few hundred rows.
    test/cache.test.mjs "the low performers". */
 export const TARGET_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || coalesce(max(set_at)::text, '-') FROM revenue_target) AS t,
   (SELECT count(*)::text || '/' || coalesce(max(set_at)::text, '-') FROM class_target) AS k,
   (SELECT count(*)::text || '/' || coalesce(max(created_at)::text, '-') FROM target_weights) AS w,
-  (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '-') FROM access_config) AS c`;
-const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL]]);
+  (SELECT count(*)::text || '/' || coalesce(max(updated_at)::text, '-') FROM access_config) AS c,
+  /* A car put in a garage, marked back or put out of service leaves or joins
+     the day's cars (api/off_road.js), so every share on the page moves. */
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM garage_visit_event) AS g,
+  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o`;
+/* THE INCOME STATEMENT AND THE COST BOOK (docs/MASTER-PLAN.md Stage 3). A
+   person who saves the month's pay looks at the statement next; an answer kept
+   from before the save would still say it is missing. Everything a person can
+   change under it is in the key: costs and who approved or turned them down,
+   a driver's part decided, a statement loaded or taken out, a gap set aside, a
+   month closed, a garage line. The collected figures move with the version, as
+   everywhere. */
+export const COST_SALT_SQL = `SELECT
+  /* A car sold, corrected, or approved by the second person: the gain or the
+     loss is a line of the statement (api/car_sales.js). */
+  (SELECT count(*)::text || '/' || count(undone_at)::text || '/' || count(approved_by)::text FROM car_end) AS se,
+  (SELECT count(*)::text || '/' || count(approved_by)::text || '/' || count(refused_by)::text FROM cost_entry) AS e,
+  (SELECT count(decided_by)::text FROM cost_share) AS s,
+  (SELECT string_agg(status || n, ',' ORDER BY status) FROM (SELECT status, count(*)::text AS n FROM statement_import GROUP BY 1) x) AS i,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM expected_exception) AS x,
+  (SELECT count(*)::text FROM period_lock_event) AS l,
+  (SELECT count(*)::text FROM cost_setting) AS t,
+  (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_invoice) AS gi,
+  (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,
+  (SELECT count(*)::text || '/' || count(ends_on)::text || '/' || coalesce(max(ends_on)::text, '-') FROM overhead) AS o,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_bill) AS ob,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM overhead_skip) AS os,
+  /* A type renamed or put out of use: the statement prints its name. */
+  (SELECT count(*)::text FROM cost_type_change) AS ty,
+  /* The car file: a price and how a car is held make its loss of value, a
+     contract and a sale say which months ask for a bill, a plate says whose
+     car a bill is. */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_plate) AS cp,
+  (SELECT count(*)::text || '/' || count(undone_at)::text || '/' || count(approved_by)::text FROM car_holding) AS ch,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_contract) AS cc,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM car_end) AS ce,
+  (SELECT count(*)::text FROM car_setting) AS cs,
+  /* What the pay run took from drivers for tolls lessens the Salik line, and
+     a fine nobody has decided is on What is missing (Stage 5). */
+  (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salik') AS ts,
+  (SELECT count(*)::text || '/' || count(decision)::text || '/' || count(withdrawn_at)::text FROM fine_notice) AS fi,
+  /* A month of end of service that came to nothing writes no cost, and still
+     answers "End of service for November is not in". */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM service_month) AS sm`;
+/* SETTLEMENTS RECEIVED says "the bank has it" for a matched bank line
+   (api/bank_book.js). Whoever matches a line looks there next. */
+export const BANK_SALT_SQL = `SELECT
+  (SELECT string_agg(status || n, ',' ORDER BY status) FROM (SELECT status, count(*)::text AS n FROM bank_statement GROUP BY 1) x) AS s,
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM bank_match) AS m`;
+/* HOTELS OWED is the balance Hotel invoices opens with. A payment kept there and
+   not here made the two pages of one balance say two sums until the next
+   collection. */
+export const OWED_SALT_SQL = `SELECT count(*)::text || '/' || coalesce(max(id), 0)::text AS p FROM hotel_payment`;
+const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL], ['/api/settlement/receivables', OWED_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
   maxBytes = MAX_BYTES, dayOf = dubaiIso } = {}) {
@@ -389,7 +471,10 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
     try {
       const { rows } = await pool.query(VERSION_SQL);
       const iso = (v) => (v?.toISOString ? v.toISOString() : String(v ?? '-'));
-      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}`;
+      /* Every input, d, i and u included: d was read and never used until
+         2026-12-25, so a salary typed on Monthly payroll left the Income
+         Statement on its old answer until the next collection run. */
+      version = `${iso(rows[0]?.c)}|${iso(rows[0]?.r)}|${rows[0]?.l ?? '-'}|${rows[0]?.d ?? '-'}|${rows[0]?.i ?? '-'}|${rows[0]?.u ?? '-'}`;
     } catch {
       /* If we cannot tell whether the data moved, assume it did. Serving a
          known-good answer would be faster and might be wrong, and no cache is
@@ -431,7 +516,7 @@ export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refre
       let salt;
       try {
         const { rows } = await pool.query(SALTED.get(path));
-        salt = createHash('sha1').update(`${dayOf()}|${rows[0]?.t}|${rows[0]?.k}|${rows[0]?.w}|${rows[0]?.c}`).digest('hex').slice(0, 16);
+        salt = createHash('sha1').update(`${dayOf()}|${Object.values(rows[0] || {}).join('|')}`).digest('hex').slice(0, 16);
       } catch { stats.skip++; return next(); }
       key = `${key}#t=${salt}`;
     }

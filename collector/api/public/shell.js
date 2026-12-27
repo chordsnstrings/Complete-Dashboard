@@ -46,7 +46,7 @@
    is the common case, it costs a microtask. */
 import { $, el, esc } from './ui.js';
 import { fleetNames } from './access.js';
-import { state, windowLabel, windowDates, hidesRange, hidesChannel, MONTH_SHORT } from './data.js';
+import { state, windowLabel, windowDates, hidesRange, hidesChannel, oneRecord, MONTH_SHORT } from './data.js';
 
 export function shellContract() {
   try {
@@ -178,8 +178,12 @@ export function spanLabel(from, to) {
        here could disagree with the ones the page was actually built over.
    A page that takes no window says so rather than naming the one the
    controls happen to hold. */
+export const NO_DATES = 'The dates do not change this page';
+/* Pages that choose their own days or week: "do not change" is true of them too,
+   but the reader is looking at two date boxes. */
+const OWN_DATES = new Set(['compare', 'payouts', 'online-time', 'online-hours', 'top-performers', 'performer', 'performance', 'low-performers', 'watchlist']);
 export function windowWords(view = state.view) {
-  if (view === 'notfound' || hidesRange(view)) return { main: 'No window applies here', sub: '' };
+  if (view === 'notfound' || hidesRange(view) || oneRecord(view)) return { main: OWN_DATES.has(view) ? 'This page has its own dates' : NO_DATES, sub: '' };
   if (state.from && state.to) return { main: windowLabel(), sub: '' };
   if (state.period) return { main: windowLabel(), sub: '' };
   const [from, to] = windowDates();
@@ -218,28 +222,61 @@ export const APPLIES_WHY = {
   day: 'the day it shows is in its address, and every source that saw that day is on it',
   providers: 'it is the inventory of what each provider sends',
   action: 'it is one finding and the evidence it was raised on',
-  'online-time': 'it has its own day picker, only Uber reports time online, and the call list covers '
+  'online-time': 'it has its own day picker, only Uber\u2019s online times are collected, and the call list covers '
     + 'every driver we hold data for',
-  'online-hours': 'it has its own day picker and fleet choice, and only Uber reports time online',
+  'online-hours': 'it has its own day picker and fleet choice, and only Uber\u2019s online times are collected',
   airport: 'it has its own day, airport and window, and the landings are the same whatever the fleet or channel',
   'same-person': 'a pair is a pair whenever either record drove',
+  identity: 'two joined records are one driver whenever either of them drove',
+  performance: 'it is one whole week or month, chosen on the page, over both fleets and every platform',
   'driver-category': 'a category is a fact about a person on a date, set by HR, not a figure over a window',
   'off-road': 'it is every car as it stands today, whichever platform it works on',
   garage: 'a visit belongs to a car, not to a platform, and Costs chooses its own months',
   'garage-visit': 'it is one visit',
+  accidents: 'an accident belongs to a car, not to a platform, and an open claim counts until it is paid',
+  accident: 'it is one accident',
+  'to-review': 'it is what waits for a decision now, and a trip with no booking has no platform',
+  'money-recovered': 'it chooses its own month, and a trip with no booking has no platform',
+  'recovered-trip': 'it is what is still to be received now',
   'car-health': 'it is what each Tesla last reported of itself',
   deposits: 'a cash position is a position against a person, not a window or a channel',
-  advances: 'an exposure is a position against a person, not a window',
+  advances: 'what a driver owes is as of today, not over a window',
+  advance: 'it records one entry for one driver',
+  'hotel-payment': 'it records one payment, and what is owed is as of today',
   salary: 'the month is chosen on the page itself, and the pay book takes no platform or fleet',
   opening: 'the position is stated as of a date chosen on the page',
+  'monthly-totals': 'the month is chosen on the page, and it shows both fleets side by side',
+  'salik-statement': 'a statement says its own days and its own fleet',
+  'driver-pay': 'pay is worked out for one whole month, chosen on the page, over every platform',
+  'pay-run': 'a run is one finished month, chosen on the page, for both fleets together',
+  'pay-rules': 'a rule is in force from its own month, for every fleet and platform',
+  leave: 'the month is chosen on the page, and leave belongs to a driver, not to a platform',
+  'driver-questions': 'it lists every question a driver has asked, open ones first',
+  contracts: 'a contract is a driver\u2019s own, as it stands today',
+  'end-of-service': 'it is counted from the day each driver joined, for both fleets together',
+  salik: 'the month is chosen on the page, because a Salik statement and a pay run are whole months',
+  fine: 'it lists every fine, and a fine belongs to a car and a driver, not to a platform',
+  'profit-driver': 'pay is a whole month, so the month is chosen on the page, over every platform',
+  'record-cost': 'a cost says its own day, and the month listed is chosen on the page',
+  'record-car': 'it is each car\u2019s file as it stands today',
+  missing: 'the month is chosen on the page, and a month closes for both fleets together',
+  suppliers: 'what is owed is as of today, for both fleets together',
+  'cost-types': 'it is one list for the whole company, as it stands today',
+  'hotel-invoices': 'what hotels owe is as of today, for both fleets together',
+  'hotel-invoice': 'it is one invoice',
+  'make-invoice': 'the hotel and the month are chosen on the page',
+  'bank-match': 'the month is chosen on the page, and a bank account can hold both fleets’ money',
+  'month-close': 'the month is chosen on the page, and a month closes for both fleets together',
   'import-sheet': 'it is a file and a review queue',
   policy: 'each figure is in force from its own date, not over a window',
-  forecast: 'it fits whole months since the last regime change',
-  capacity: 'it fits a rota to demand from every channel, over its own trailing window, and names it',
-  map: 'it has its own car-and-day picker',
+  forecast: 'it uses whole months since the last sharp change',
+  capacity: 'it shares next month\u2019s forecast over the hours of its own last 84 days, on every platform',
   segment: 'it is one occupancy segment, addressed by plate and time',
+  analyst: 'each nightly check covers the whole fleet and every channel, over its own last 30 days',
   trip: 'it is one booking, addressed by the provider’s own id',
   feeds: 'it is every car Uber lists as active now, judged on the last day — and under it every car on CABMAN\u2019s list, over the last 7 days',
+  'hr-roster': 'it is HR’s latest export, counted against today, and it has its own fleet choice',
+  messages: 'it lists texts by the day they were decided, and it has its own choice of days',
   /* The first page (./targetpage.js): the month's target is set for the
      calendar month and both fleets together, and the hours are today's. */
   target: 'it is this month and today against the target set for both fleets on every channel',
@@ -254,18 +291,18 @@ export const APPLIES_WHY = {
   'low-performers': 'it carries its own period, hotel drivers and fleet, chosen on the page',
   watchlist: 'it follows a saved list over its own two spans, chosen on the page',
   performer: 'it is a fixed Monday-to-Sunday week, chosen on the page',
-  payouts: 'it is the register of every transfer that ever reached the bank',
+  payouts: 'it leads with the last 30 days and lists every settlement on record',
   /* NO_PLATFORM_FLEET: the platform and the fleet */
   driver: 'it answers for this person on every channel',
   vehicle: 'it answers for this car on every channel',
   property: 'it answers for this property on every channel',
   coverage: 'what it reads is not split by channel or fleet yet',
-  charging: 'an advance is recorded against a person, not a channel',
+  charging: 'a charging session belongs to a car and a wallet, not to a booking platform',
 };
 
 export function appliesSentence(view = state.view) {
   if (view === 'notfound') return 'No control applies: this address names no page.';
-  const range = hidesRange(view), chan = hidesChannel(view);
+  const one = oneRecord(view); const range = one || hidesRange(view), chan = one || hidesChannel(view);
   if (!range && !chan) return '';
   const names = [...(range ? ['date range', 'grouping'] : []), ...(chan ? ['platform', 'fleet'] : [])];
   const list = names.length === 2 ? names.join(' and ')

@@ -7,29 +7,35 @@
    belongs: "anyone who is earning less than the target per day".
 
    #low-performers[/FROM..TO[/HOTEL[.FLEET]]], top to bottom:
-     00  BELOW TARGET — how many, by how far (under half, half to 80%, 80% to
-         target), what they were asked and earned, everyone else beside them,
-         and who is improving or slipping. The period, the hotel switch and
-         the fleet are this page's own controls, carried in its address.
-     01  THE LIST — furthest behind first, grouped by how far; per person the
-         fares against the target, days active / driven / off, AED a day
-         driven against the target a day, trips against the minimum, cash,
-         Uber hours, the three weeks, and a written line.
-     02  DAY BY DAY — the bottom-45 report's grid: every day's fares, shaded
-         against THAT day's own target: at or above, half to target, under
-         half; "off" for a day they were active and did not drive.
-     03  WATCH LISTS — save this list on a day and follow it (#watchlist/ID).
+     00  GROSS REVENUE AGAINST TARGET — a statement (the target, what was
+         achieved, the total shortfall), then who is below, by how far, the
+         on-target drivers beside them, and who moved last week. The period,
+         the hotel switch and the fleet are this page's own controls, carried
+         in its address.
+     01  WHY — each measured cause, how many carry it, its rule and the median
+         of the on-target drivers.
+     02  THE LIST — furthest behind first, grouped by how far, with a totals
+         row; ten columns, the rest behind "More columns"; "Days ▸" opens one
+         driver: the causes in words, the figures, a line a day, weekdays and
+         hours against the fleet.
+     03  DAY BY DAY — the bottom-45 report's grid, closed until asked for
+         (109 drivers × 23 days was most of the page's height) and opened by
+         itself for a print: every day's gross revenue, shaded against THAT
+         day's own target; "off" for a day available and not worked; the row's
+         two averages; every figure a link to that driver's day.
+     04  WHEN — the list and the on-target drivers by weekday and by hour.
+     05  WEEK BY WEEK — whole weeks, Monday to Sunday, each saying whether
+         every platform has delivered and priced it.
+     06  WATCH LISTS — save this list on a day and follow it (#watchlist/ID).
 
-   More granular, the same day ("this should have average of all the days
-   shown for the driver as well. and more granular data on the page"): WHY
-   THEY ARE BELOW TARGET above the list (each measured cause, how many carry
-   it, its rule and everyone else's middle value); each name with its causes
-   and a "Days ▸" that opens the driver (the causes in words, ten figures, a
-   line a day, weekdays, hours against the fleet); the grid ending each row in
-   both averages — a day active (a day off as nothing) and a day driven — with
-   the day's asked, the list's and everyone else's figures under its head, a
-   switch for the figure the cells print, and every figure a link to that
-   driver's day; WHEN, the list and everyone else by weekday and by hour.
+   ONE BASIS, ON EVERY FIGURE (the audit of 2026-12-24): this page is Gross
+   Revenue against Gross Revenue target — fares before commission. Drivers and
+   Top earners rank Net Revenue, after it. Both are right and they are not the
+   same figure, so each says which it is.
+
+   "AVAILABLE" is the target's own rule, not a platform's permission: a driver
+   with a completed trip in the 8 days up to that day is asked a share of it,
+   whether they drive or not.
 
    #watchlist/ID[/A_B]: one list followed — the members before and after the
    save (or any two days or spans), each against everyone else's move, and
@@ -48,8 +54,9 @@
    the first PDF was the shell's header and the credentials banner stretched
    over a whole page, the list starting on the second. */
 import { api, alive, currentGen, href } from './data.js';
-import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading } from './ui.js';
+import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, dateStr, statement, dayFields } from './ui.js';
 import { fmt } from './charts.js';
+import { T } from './terms.js';
 import { withheldSentence } from './access_model.js';
 import { downloadFile } from './target.js';
 import { who, canDo, post } from './access.js';
@@ -57,18 +64,23 @@ import { dubaiDay } from './tz.js';
 
 export const HOTEL_MODES = ['hide', 'mostly', 'show'];
 export const HOTEL_WORD = {
-  hide: 'Hotel-only drivers left out',
-  mostly: 'Mostly-hotel drivers left out',
-  show: 'Hotel drivers included',
+  hide: 'Hotel-only drivers not counted',
+  mostly: 'Mostly-hotel drivers not counted',
+  show: 'Hotel drivers counted',
 };
 const HOTEL_CHIP = { hide: 'Hide hotel-only', mostly: 'Hide mostly hotel', show: 'Show everyone' };
 const FLEETS = ['ecosine', 'egari'];
-const BAND_WORD = { lt50: 'Under half of target', lt80: 'Half to 80% of target', lt100: '80% to target' };
+const BAND_WORD = { lt50: 'Under half of target', lt80: 'Half to 80% of target', lt100: '80% of target or more' };
 const TREND = {
-  improving: { mark: '▲', word: 'improving', tone: 'tg-over' },
-  slipping: { mark: '▼', word: 'slipping', tone: 'tg-under' },
-  steady: { mark: '–', word: 'steady', tone: '' },
+  improving: { mark: '▲', word: 'up', tone: 'tg-over' },
+  slipping: { mark: '▼', word: 'down', tone: 'tg-under' },
+  steady: { mark: '', word: 'steady', tone: '' },
 };
+/* The name every figure on this page carries. */
+const ACHIEVED = `${T.GROSS_REVENUE} achieved`;
+const TARGET = `${T.GROSS_REVENUE} target`;
+/** "−1.6 pts": a move in points of target, its sign always said. */
+export const pts = (x) => (x == null ? '—' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${fmt(Math.abs(x), 1)} pts`);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isDay = (d) => DAY_RE.test(String(d || ''));
 const aed = (v) => (v == null ? '—' : money(v));
@@ -82,6 +94,14 @@ export const shortDay = (d) => {
   const t = new Date(`${d}T12:00:00Z`);
   return `${WD[t.getUTCDay()]} ${t.getUTCDate()} ${MON[t.getUTCMonth()]}`;
 };
+/** "1–23 Dec 2026", "28 Nov – 4 Dec 2026": a span of days, its year said once. */
+export function spanWords(a, b) {
+  if (!isDay(a) || !isDay(b)) return '';
+  if (a === b) return dateStr(`${a}T12:00:00`);
+  const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
+  const left = y1 !== y2 ? `${d1} ${MON[m1 - 1]} ${y1} – ` : m1 !== m2 ? `${d1} ${MON[m1 - 1]} – ` : `${d1}–`;
+  return `${left}${d2} ${MON[m2 - 1]} ${y2}`;
+}
 /* The page's content sits in its own stack: the router clones #view's
    attributes onto the next page's root (app.js freshView), so a class put on
    #view itself would follow the reader to the next page. */
@@ -180,74 +200,137 @@ const cell = (key, label, value, subs, t2 = null) => `<div class="tg-cell${t2 ? 
 
 /** The period in words, for the caption and the print header. */
 export function periodWords(v) {
-  const span = v.from === v.to ? shortDay(v.from) : `${shortDay(v.from)} – ${shortDay(v.to)}`;
-  return `${span} · ${v.fleet ? sourceLabel(v.fleet) : 'both fleets'} · ${HOTEL_WORD[v.hotel] || ''}`;
+  return `${spanWords(v.from, v.to)} · ${v.fleet ? sourceLabel(v.fleet) : 'both fleets'} · ${HOTEL_WORD[v.hotel] || ''}`;
 }
+/** What the listed drivers were asked, brought in and are short by. Counted
+    from the rows this reader was sent where a fleet is withheld, so a
+    one-fleet reader never reads a total the list under it cannot add up to. */
+export function sumsOf(v) {
+  const rows = v.rows || [];
+  const t = v.totals || {};
+  const scoped = Number(v._withheld?.FLEET) > 0;
+  const sum = (k) => Math.round(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100;
+  const target = scoped ? sum('gross_target') : t.below_target ?? null;
+  const achieved = scoped ? sum('gross') : t.below_gross ?? null;
+  return { scoped, target, achieved, short: target == null || achieved == null ? null : Math.round((target - achieved) * 100) / 100,
+    pct: target ? Math.round((1000 * achieved) / target) / 10 : null,
+    hotel: (t.hidden_hotel_only || 0) + (t.hidden_mostly_hotel || 0) };
+}
+/** The last week against the one before it, and why it cannot be read if one
+    of them has not settled. */
+const lastTwo = (v) => {
+  const [, a, b] = v.weeks || [];
+  return a && b ? { a, b, open: [b, a].find((w) => w.provisional) || null } : { a: null, b: null, open: null };
+};
 
 export function headHtml(v) {
-  const wh = v._withheld || {};
   if (v.why) return `<p class="tg-absent">${esc(v.why)}</p>`;
   const rows = v.rows || [];
-  /* Counted from the rows this reader was sent, so a one-fleet reader reads
-     their fleet's list, not a total the list under it cannot add up to. */
   const n = rows.length;
   const band = (k) => rows.filter((r) => r.band === k).length;
   const tr = (k) => rows.filter((r) => r.trend?.verdict === k).length;
   const t = v.totals || {};
-  const scoped = Number(wh.FLEET) > 0;
-  const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
-  const asked = scoped ? sum('gross_target') : t.below_target;
-  const earned = scoped ? sum('gross') : t.below_gross;
+  const S = sumsOf(v);
   const rest = v.yardstick?.rest;
-  const hid = (t.hidden_hotel_only || 0) + (t.hidden_mostly_hotel || 0);
+  const { a, b, open } = lastTwo(v);
+  const few = rows.filter((r) => !r.trend?.verdict).length;
   return '<div class="targetnow tg-page"><div class="tg-cells">' + [
-    cell('below', 'Below target', scoped ? n0(n) : `${n0(n)} of ${n0(t.population)}`, [
-      `${n0(band('lt50'))} under half · ${n0(band('lt80'))} half to 80% · ${n0(band('lt100'))} at 80% or more`,
-      `${countOf(v.counted_days, 'day')} counted${hid ? ` · ${countOf(hid, 'hotel driver')} left out` : ''}`]),
-    cell('short', 'Short of their targets', aed(asked == null || earned == null ? null : Math.round((asked - earned) * 100) / 100), [
-      `earned ${aed(earned)} of ${aed(asked)}`,
-      asked ? { text: `${pc(Math.round((1000 * earned) / asked) / 10)} of what they were asked`, tone: 'under' } : null], 'under'),
-    cell('rest', 'Everyone else', rest?.pct == null ? '—' : pc(rest.pct), [
+    cell('below', 'Below target', S.scoped ? n0(n) : `${n0(n)} of ${n0(t.population)}`, [
+      `${countOf(v.counted_days, 'day')} counted${S.hotel ? ` · ${countOf(S.hotel, 'hotel driver')} not counted` : ''}`]),
+    cell('half', 'Under half of target', n0(band('lt50')), [
+      `${n0(band('lt80'))} half to 80% · ${n0(band('lt100'))} at 80% or more`]),
+    cell('rest', 'On-target drivers', rest?.pct == null ? '—' : pc(rest.pct), [
       rest ? `${countOf(rest.people, 'driver')} on or over target` : null,
       'of their own targets, the same days']),
-    cell('trend', 'Last week against the one before', `${n0(tr('improving'))} ▲ · ${n0(tr('slipping'))} ▼`, [
-      `${countOf(tr('steady'), 'steady', 'steady')}${tr(null) ? ` · ${n0(rows.filter((r) => !r.trend?.verdict).length)} too few days to say` : ''}`,
-      'held against everyone else’s move']),
+    open ? cell('trend', 'Last week, own change', 'Not compared', [`${open.label} is provisional`, open.provisional])
+      : cell('trend', 'Last week, own change', `${n0(tr('improving'))} ▲ up · ${n0(tr('slipping'))} ▼ down`, [
+        a && b ? `by 10 points of target or more, ${b.label} against ${a.label}` : null,
+        `${countOf(tr('steady'), 'steady', 'steady')}${few ? ` · ${n0(few)} too few days to judge` : ''}`]),
   ].join('') + '</div></div>';
+}
+/** The page's statement: the target, what came in, what is missing. */
+export function statementOf(v) {
+  if (v.why || !v.rows?.length) return null;
+  const S = sumsOf(v);
+  const said_ = v._withheld?.EARN != null ? said('EARN', v._withheld.EARN) : null;
+  const val = (x) => (x == null ? { na: said_ || 'not measured' } : { value: money(x) });
+  return statement([
+    { label: TARGET, ...val(S.target), note: `each driver’s own daily targets, added up over ${countOf(v.counted_days, 'day')}` },
+    { label: ACHIEVED, ...val(S.achieved), note: S.pct == null ? '' : `${pc(S.pct)} of target` },
+    { label: 'Total shortfall', kind: 'total', ...val(S.short), note: `${countOf(v.rows.length, 'driver')} below target` },
+  ]);
 }
 
 /* ── 01 the list ─────────────────────────────────────────────────────────── */
 /** A person's written line: what the columns beside it do not say — the
-    days off and the trend in words, against everyone else's move. */
+    days not worked, and their own move last week, then the on-target
+    drivers' move over the same two weeks. */
 export function readingOf(r) {
   const out = [];
-  if (r.days_off) out.push(`${countOf(r.days_off, 'day')} off while active — each still asks its share`);
-  else if (r.days_active) out.push('drove every day they were active');
+  if (r.days_off) out.push(`${countOf(r.days_off, 'available day')} not worked`);
+  else if (r.days_active) out.push('worked every available day');
   const t = r.trend || {};
   if (t.verdict && t.change != null) {
-    /* The verdict is against everyone else's move, so the sentence says so:
-       on production the first draft read "improving last week: down 7.1
-       points" for a driver who fell less than everyone else's 21.5. */
     const me = t.change === 0 ? 'no change' : `${t.change > 0 ? 'up' : 'down'} ${fmt(Math.abs(t.change), 1)} points`;
-    const them = !t.rest_change ? 'everyone else held' : `everyone else ${t.rest_change > 0 ? 'rose' : 'fell'} ${fmt(Math.abs(t.rest_change), 1)}`;
-    const how = { improving: 'better than everyone else', slipping: 'worse than everyone else', steady: 'in step with everyone else' }[t.verdict];
-    out.push(`${how} last week: ${me} while ${them}`);
-  } else if (t.why) out.push(t.why.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase()));
+    const them = t.rest_change == null ? '' : ` (on-target drivers ${t.rest_change === 0 ? 'no change' : `${t.rest_change > 0 ? 'up' : 'down'} ${fmt(Math.abs(t.rest_change), 1)}`})`;
+    out.push(`last week ${me}${them}`);
+  } else if (t.why) out.push(/provisional/.test(t.why) ? 'last week is provisional' : 'too few days to judge last week');
   const s = out.join('; ');
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 }
 
 const who_ = (r) => (r.name ? (r.driver_ext_id ? `<a href="${esc(href('driver', r.driver_ext_id))}">${esc(r.name)}</a>` : esc(r.name))
   : '<span class="mt-dim">(withheld)</span>');
+/* A name nobody filed is no use alone: the platform account says which record
+   to put a name on. */
+const accountOf = (r) => (r.name === 'Name not on roster' ? `account ${r.driver_ext_id || (r.ids || [])[0] || 'not given'}` : '');
+/** Their OWN change first, the arrow on it; the on-target drivers' second. */
 const trendCell = (t) => {
   const k = TREND[t?.verdict];
-  if (!k) return `<span class="mt-dim" title="${esc(t?.why || '')}">— too few days</span>`;
-  return `<span class="${k.tone}">${k.mark} ${esc(k.word)}</span>`
-    + (t.relative != null ? ` <span class="mt-dim">${t.relative >= 0 ? '+' : '−'}${esc(fmt(Math.abs(t.relative), 1))}</span>` : '');
+  if (!k) return `<span class="mt-dim" title="${esc(t?.why || '')}">${/provisional/.test(t?.why || '') ? 'Provisional' : 'Too few days'}</span>`;
+  return `<span class="${k.tone}">${k.mark ? `${k.mark} ` : ''}${esc(pts(t.change))}</span>`
+    + `<span class="lp-meta">${k.word === 'steady' ? 'steady · ' : ''}${t.rest_change == null ? '' : `on-target ${esc(pts(t.rest_change))}`}</span>`;
 };
-const weeksCell = (r) => (r.weeks || []).map((w) => (w.pct == null ? '<span class="mt-dim">—</span>' : esc(fmt(w.pct, 0)))).join('<span class="mt-dim"> · </span>');
 
-export function listHtml(v) {
+/* The list's columns. The first ten are the answer; `more` ones are behind the
+   button. One number a cell, its unit in the head — "85.7% / no Uber hours"
+   and "2 · 0 · 4" were two and three figures in one. */
+const COLS = (v) => {
+  const wk = v.weeks || [];
+  const Y = v.yardstick?.below;
+  const S = sumsOf(v);
+  const rows = v.rows || [];
+  const sum = (k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+  const dash = '<span class="mt-dim">—</span>';
+  const f = (x) => (x == null ? dash : esc(fils(x)));
+  const n = (x, d) => (x == null ? dash : esc(fmt(x, d)));
+  const cash = rows.filter((r) => r.cash_bookings != null && r.bookings != null);
+  const cashB = cash.reduce((s, r) => s + r.bookings, 0);
+  const hasH = rows.some((r) => r.online_h != null);
+  return [
+    /* Everybody on this list is below target, so red on every row said
+       nothing the list's own name had not, and said it in colour alone. */
+    { h: `% of ${TARGET}`, cell: (r) => `<b>${esc(pc(r.gross_pct))}</b><span class="lp-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, r.gross_pct || 0))}%"></i></span>`, foot: esc(pc(S.pct)) },
+    { h: `${ACHIEVED} (AED)`, cell: (r) => f(r.gross), foot: f(S.achieved) },
+    { h: `${TARGET} (AED)`, cell: (r) => f(r.gross_target), foot: f(S.target) },
+    { h: 'Shortfall (AED)', cell: (r) => f(r.gross_short), foot: f(S.short) },
+    { h: 'Days available', t: 'Counted days with a completed trip in the 8 days up to them: each asks its share', cell: (r) => n(r.days_active), foot: n(sum('days_active')) },
+    { h: 'Days worked', t: 'Available days with a completed trip', cell: (r) => n(r.days_driven), foot: n(sum('days_driven')) },
+    ...wk.map((w, i) => ({ h: `${w.label}, %`, t: `% of ${TARGET} in this week${w.provisional ? `. Provisional: ${w.provisional}` : ''}`, sub: w.provisional ? 'provisional' : null,
+      cell: (r) => (r.weeks?.[i]?.pct == null ? dash : esc(pc(r.weeks[i].pct))), foot: S.scoped ? dash : esc(pc(Y?.weeks?.[i]?.pct)) })),
+    { h: 'Own change last week', t: 'Points of target, the last week against the one before', cell: (r) => trendCell(r.trend),
+      foot: S.scoped || lastTwo(v).open || Y?.weeks?.[1]?.pct == null || Y.weeks[2]?.pct == null ? dash : esc(pts(Math.round((Y.weeks[2].pct - Y.weeks[1].pct) * 10) / 10)) },
+    { more: 1, h: `${T.GROSS_REVENUE} per day worked (AED)`, cell: (r) => f(r.per_day_driven), foot: sum('days_driven') && S.achieved != null ? f(S.achieved / sum('days_driven')) : dash },
+    { more: 1, h: 'Target per day (AED)', cell: (r) => f(r.per_day_target), foot: sum('days_active') && S.target != null ? f(S.target / sum('days_active')) : dash },
+    { more: 1, h: 'Trips completed', cell: (r) => n(r.trips), foot: rows.some((r) => r.trips != null) ? n(sum('trips')) : dash },
+    { more: 1, h: 'Trips target', cell: (r) => n(r.trips_target), foot: n(sum('trips_target')) },
+    { more: 1, h: 'Hours on trip, per day worked', t: 'From the request to the drop-off, added up', cell: (r) => n(r.job_h_day, 1), foot: dash },
+    { more: 1, h: 'Hours online (Uber)', t: 'Only Uber sends hours online', cell: (r) => n(r.online_h, 1), foot: hasH ? n(sum('online_h'), 1) : dash },
+    { more: 1, h: 'Cash share of bookings, %', cell: (r) => (r.cash_pct == null ? dash : esc(pc(r.cash_pct))), foot: cashB ? esc(pc(Math.round((1000 * cash.reduce((s, r) => s + r.cash_bookings, 0)) / cashB) / 10)) : dash },
+    { more: 1, h: 'In words', cls: 'l lp-read', cell: (r) => esc(readingOf(r)), foot: '' },
+  ];
+};
+export function listHtml(v, { more = false } = {}) {
   const wh = v._withheld || {};
   if (v.why) return `<p class="tg-absent">${esc(v.why)}</p>`;
   const rows = v.rows || [];
@@ -258,43 +341,34 @@ export function listHtml(v) {
   }
   if (Number(wh.FLEET) > 0) notes.push(`${countOf(Number(wh.FLEET), 'driver')} of a fleet your role does not see ${Number(wh.FLEET) === 1 ? 'is' : 'are'} not listed.`);
   for (const c of ['ID', 'CASH', 'COND', 'BK', 'VEH']) if (wh[c] != null) notes.push(said(c, wh[c]));
-  const wk = v.weeks || [];
+  const cols = COLS(v).filter((c) => more || !c.more);
   let i = 0;
   const body = ['lt50', 'lt80', 'lt100'].map((b) => {
     const list = rows.filter((r) => r.band === b);
     if (!list.length) return '';
-    return `<tr class="lp-band"><th scope="rowgroup" colspan="11" class="l">${esc(BAND_WORD[b])} <span class="mt-dim">· ${esc(countOf(list.length, 'driver'))}</span></th></tr>`
+    return `<tr class="lp-band"><th scope="rowgroup" colspan="${cols.length + 2}" class="l">${esc(BAND_WORD[b])} <span class="mt-dim">· ${esc(countOf(list.length, 'driver'))}</span></th></tr>`
       + list.map((r) => {
         i += 1;
-        const plat = (r.platforms || []).map(sourceLabel).join(', ');
-        const car = r.plate ? ` · ${esc(r.plate)}` : '';
+        const meta = [accountOf(r), r.fleet ? sourceLabel(r.fleet) : '', r.plate || '', (r.platforms || []).map(sourceLabel).join(', '),
+          r.hotel_share ? `hotel ${fmt(r.hotel_share, 0)}%` : ''].filter(Boolean).join(' · ');
         return `<tr data-pk="${esc(r.pk || '')}"><td class="mt-dim">${i}<button type="button" class="lp-open lp-noprint" data-open="${esc(r.pk || '')}" aria-expanded="false"`
-          + ` title="Each day, the causes, the weekdays and the hours">Days ▸</button></td>`
-          + `<th scope="row" class="l">${who_(r)}<span class="lp-meta">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}${car}${plat ? ` · ${esc(plat)}` : ''}`
-          + `${r.hotel_share ? ` · hotel ${esc(fmt(r.hotel_share, 0))}%` : ''}</span>${r.causes ? `<span class="lp-chips">${causeChips(r)}</span>` : ''}</th>`
-          + `<td><b class="tg-under">${esc(pc(r.gross_pct))}</b><span class="lp-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, r.gross_pct || 0))}%"></i></span></td>`
-          + `<td>${esc(aed(r.gross))}<span class="lp-meta">of ${esc(aed(r.gross_target))}</span></td>`
-          + `<td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))}</span>` : '—'}</td>`
-          + `<td>${esc(n0(r.days_active))}<span class="lp-meta">drove ${esc(n0(r.days_driven))}${r.days_off ? ` · <b class="tg-under">${esc(n0(r.days_off))} off</b>` : ''}</span></td>`
-          + `<td>${esc(aed(r.per_day_driven))}<span class="lp-meta">asked ${esc(aed(r.per_day_target))}</span></td>`
-          + `<td>${esc(n0(r.trips))}<span class="lp-meta">of ${esc(n0(r.trips_target))}</span></td>`
-          + `<td>${r.cash_pct == null ? '—' : esc(pc(r.cash_pct))}<span class="lp-meta">${r.online_h == null ? 'no Uber hours' : `${esc(fmt(r.online_h, 1))} h on Uber`}</span></td>`
-          + `<td>${weeksCell(r)}<span class="lp-meta">${trendCell(r.trend)}</span></td>`
-          + `<td class="l lp-read">${esc(readingOf(r))}</td></tr>`;
+          + ' title="Each day, the causes, the weekdays and the hours">Days ▸</button></td>'
+          + `<th scope="row" class="l">${who_(r)}<span class="lp-meta">${esc(meta)}</span>${r.causes ? `<span class="lp-chips">${causeChips(r)}</span>` : ''}</th>`
+          + cols.map((c) => `<td${c.cls ? ` class="${c.cls}"` : ''}>${c.cell(r)}</td>`).join('') + '</tr>';
       }).join('');
   }).join('');
-  const head = '<thead><tr><th scope="col">#</th><th scope="col" class="l">Driver</th><th scope="col">% of target</th>'
-    + '<th scope="col">Fares</th><th scope="col">Short by</th><th scope="col">Days active</th><th scope="col">AED a day driven</th>'
-    + '<th scope="col">Trips</th><th scope="col">Cash · hours</th>'
-    + `<th scope="col" title="${esc(wk.map((w) => w.label).join(' · '))}">3 weeks, % · trend</th><th scope="col" class="l lp-read">In words</th></tr></thead>`;
-  return `${notes.map((x) => `<p class="mt-note">${esc(x)}</p>`).join('')}`
-    + `<div class="tablewrap"><table class="mt-t lp-t">${head}<tbody>${body}</tbody></table></div>`
+  const head = '<thead><tr><th scope="col">#</th><th scope="col" class="l">Driver</th>'
+    + cols.map((c) => `<th scope="col"${c.cls ? ` class="${c.cls}"` : ''}${c.t ? ` title="${esc(c.t)}"` : ''}>${esc(c.h)}${c.sub ? `<span class="lp-meta">${esc(c.sub)}</span>` : ''}</th>`).join('') + '</tr></thead>';
+  const foot = `<tfoot><tr class="lp-total"><td></td><th scope="row" class="l">All ${esc(fmt(rows.length))} below target</th>${cols.map((c) => `<td${c.cls ? ` class="${c.cls}"` : ''}>${c.foot}</td>`).join('')}</tr></tfoot>`;
+  return `<p class="lp-noprint lp-morebar"><button type="button" class="chip${more ? ' on' : ''}" data-more="1" aria-pressed="${more}">${more ? 'Fewer columns' : 'More columns'}</button></p>`
+    + `${notes.map((x) => `<p class="mt-note">${esc(x)}</p>`).join('')}`
+    + `<div class="tablewrap"><table class="mt-t lp-t">${head}<tbody>${body}</tbody>${foot}</table></div>`
     + `<p class="cap mt-rule">${esc(RULE(v))}</p>`;
 }
-const RULE = (v) => 'How a driver’s target is set — the Month target page’s rule: each settled day’s plan (its share of the month’s target) '
-  + 'is divided equally among the drivers active that day (a completed trip in the 8 days to it). A day they were active and did not drive still '
-  + `asks its share. Gross is their fares on every platform, before commission. Trips: the day’s minimum (${v.trips_min} on an average day). `
-  + 'The three weeks end on the last settled day; improving or slipping means at least 10 points more, or less, than everyone else moved.';
+const RULE = (v) => `Every figure here is ${T.GROSS_REVENUE} against ${TARGET}: fares on every platform, before commission. `
+  + 'A day’s target is its share of the month’s target, divided among the drivers available that day (a completed trip in the 8 days up to it). '
+  + `A day available and not worked still asks its share. Trips target: the day’s minimum (${v.trips_min} on an average day). `
+  + 'Up or down means 10 points of their own target or more, one whole week against the week before.';
 
 /* ── 02 day by day ──────────────────────────────────────────────────────── */
 /** One grid cell: the day's fares, shaded against that day's own target. The
@@ -311,10 +385,10 @@ export const hhmm = (m) => (m == null ? '—' : `${String(Math.floor(m / 60)).pa
 /* What a grid cell can print. The shade stays the fares' verdict in every one,
    so a short day reads short whatever is printed in it. */
 export const GRID_METRICS = [
-  { key: 'fares', label: 'Fares, AED' },
+  { key: 'fares', label: `${T.GROSS_REVENUE}, AED` },
   { key: 'pct', label: '% of that day’s target' },
-  { key: 'trips', label: 'Trips' },
-  { key: 'hours', label: 'Hours on jobs' },
+  { key: 'trips', label: 'Trips completed' },
+  { key: 'hours', label: 'Hours on trip' },
   { key: 'start', label: 'First request' },
 ];
 /* The grid's fares are to the fils, like every other money figure (ruling 2).
@@ -359,7 +433,7 @@ export function rowAverages(r, metric = 'fares') {
 }
 /** Under the fares averages, each as a share of the target a day. */
 const avgPct = (r, metric) => (metric !== 'fares' ? ['', ''] : [r.avg_active_pct, r.avg_driven_pct]
-  .map((x) => (x == null ? '' : `<small class="${x < 100 ? 'tg-under' : ''}">${esc(fmt(Math.round(x)))}%</small>`)));
+  .map((x) => (x == null ? '' : `<small>${esc(fmt(Math.round(x)))}%</small>`)));
 const dayHref = (r, day) => (r.driver_ext_id ? href('driver', r.driver_ext_id, 'day', { on: day }) : null);
 export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
   const rows = v.rows || [];
@@ -367,12 +441,12 @@ export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
   const days = v.days;
   const col = (d) => `${d.counted ? '' : 'lp-nc'}${saved && d.day === saved ? ' lp-saved' : ''}`.trim();
   const avgHead = metric === 'hours' || metric === 'start'
-    ? '<th scope="col" class="lp-avg"></th><th scope="col" class="lp-avg">Typical day driven</th>'
-    : '<th scope="col" class="lp-avg">Average a day active</th><th scope="col" class="lp-avg">Average a day driven</th>';
+    ? '<th scope="col" class="lp-avg"></th><th scope="col" class="lp-avg">Typical day worked</th>'
+    : '<th scope="col" class="lp-avg">Average per day available</th><th scope="col" class="lp-avg">Average per day worked</th>';
   /* The rows under the head print the same figure as the cells: what each
      driver was asked, then the list's and everyone else's day (the server's
      list_* and rest_*), so a quiet day for everyone reads as one. */
-  const unit = { fares: 'AED', pct: '% of target', trips: 'trips', hours: 'h on jobs', start: 'start' }[metric] || 'AED';
+  const unit = { fares: 'AED', pct: '% of target', trips: 'trips', hours: 'h on trip', start: 'start' }[metric] || 'AED';
   const refOf = (d, who) => {
     if (who === 'ask') {
       if (metric === 'fares') return d.share;
@@ -405,12 +479,12 @@ export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
     + days.map((d) => `<td class="${col(d)}">${esc(refText(refOf(d, who)))}</td>`).join('') + `${endCols(who)}</tr>`;
   const asks = metric === 'fares' || metric === 'pct' || metric === 'trips';
   const head = '<thead><tr><th scope="col" class="l lp-who">Driver</th>'
-    + days.map((d) => `<th scope="col" class="${col(d)}" title="${esc(d.counted ? `${d.label}: an active driver was asked ${money(d.share)} on average — each by the class of car they drove, under daily targets by vehicle class` : `${d.label}: not counted — ${d.why || ''}`)}">`
+    + days.map((d) => `<th scope="col" class="${col(d)}" title="${esc(d.counted ? `${d.label}: target per driver ${money(d.share)} on average — each by the class of car they drove, under daily targets by vehicle class` : `${d.label}: not counted — ${d.why || ''}`)}">`
       + `${esc(d.label.split(' ')[0].slice(0, 2))}<br>${esc(d.label.split(' ')[1])}</th>`).join('') + `${avgHead}</tr>`
-    + (asks ? `<tr class="lp-share"><th scope="row" class="l lp-who">${esc(`Asked of each, ${unit}`)}</th>`
+    + (asks ? `<tr class="lp-share"><th scope="row" class="l lp-who">${esc(`Target per driver, ${unit}`)}</th>`
       + days.map((d) => `<td class="${col(d)}">${esc(refText(refOf(d, 'ask')))}</td>`).join('') + `${endCols('ask')}</tr>` : '')
-    + (days.some((d) => d.list_avg != null) ? refRow('Their average', 'list', 'lp-ref-list') : '')
-    + (days.some((d) => d.rest_avg != null) ? refRow('Everyone else', 'rest', 'lp-ref-rest') : '')
+    + (days.some((d) => d.list_avg != null) ? refRow(v.watch ? 'This list, average' : 'Below target, average', 'list', 'lp-ref-list') : '')
+    + (days.some((d) => d.rest_avg != null) ? refRow(v.watch ? 'Everyone else, average' : 'On-target drivers, average', 'rest', 'lp-ref-rest') : '')
     + '</thead>';
   const body = rows.map((r) => {
     const avgs = rowAverages(r, metric);
@@ -419,37 +493,37 @@ export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
       + (r.days || []).map((c, i) => {
         const t = cellText(c, metric);
         const link = t && t !== '' ? dayHref(r, days[i].day) : null;
-        const tip = c.share != null || c.fares ? ` title="${esc(`${days[i].label}: ${money(c.fares)}${c.share != null ? ` of ${money(c.share)}` : ''}, ${c.trips} trips`
-          + `${c.job_min != null ? `, ${fmt(Math.round(c.job_min / 6) / 10, 1)} h on jobs` : ''}${c.first != null ? `, ${hhmm(c.first)}–${hhmm(c.last)}` : ''}`)}"` : '';
+        const tip = c.share != null || c.fares ? ` title="${esc(`${days[i].label}: ${money(c.fares)}${c.share != null ? ` of ${money(c.share)}` : ''}, ${c.trips} trips completed`
+          + `${c.job_min != null ? `, ${fmt(Math.round(c.job_min / 6) / 10, 1)} h on trip` : ''}${c.first != null ? `, ${hhmm(c.first)}–${hhmm(c.last)}` : ''}`)}"` : '';
         return `<td class="${cellClass(c)} ${col(days[i])}"${tip}>${link ? `<a href="${esc(link)}">${esc(t)}</a>` : esc(t)}</td>`;
       }).join('')
       + `<td class="lp-avg">${esc(avgs[0])}${pcs[0]}</td><td class="lp-avg">${esc(avgs[1])}${pcs[1]}</td></tr>`;
   }).join('');
   const key = '<p class="lp-key"><span class="lp-k lp-c-over">812.40</span>at or above that day’s target'
     + '<span class="lp-k lp-c-mid">402.15</span>half to target<span class="lp-k lp-c-low">96.80</span>under half'
-    + '<span class="lp-k lp-c-off">off</span>active and did not drive<span class="lp-k lp-c-blank"></span>not active — the day asked nothing'
+    + '<span class="lp-k lp-c-off">off</span>available, not worked<span class="lp-k lp-c-blank"></span>not available: no target that day'
     + (saved ? '<span class="lp-k lp-k-saved"></span>the day the list was saved' : '')
-    + '<span>The shade is always the day’s fares against its target; a figure opens that driver’s day.</span></p>';
+    + '<span>The shade is always the day’s Gross Revenue against its target. A figure opens that driver’s day.</span></p>';
   const pick = `<div class="chips lp-metric lp-noprint" role="group" aria-label="What each day shows">${GRID_METRICS.map((m) => `<button type="button" class="chip${m.key === metric ? ' on' : ''}" data-metric="${m.key}" aria-pressed="${m.key === metric}">${esc(m.label)}</button>`).join('')}</div>`;
-  const rule = '<p class="cap mt-rule">Average a day active: their fares over the counted days they were active, a day off counting as nothing — the base their target is judged on. '
-    + 'Average a day driven: over the days they drove. Their average and everyone else: each day among the people active on it, on the list and off it — '
-    + 'fares and trips with a day off as nothing; hours on jobs and the first request over those who drove, the start as the middle value. '
-    + 'Hours on jobs: request to drop-off, summed. First request: the day’s first booking.</p>';
+  const rule = '<p class="cap mt-rule">Average per day available: their Gross Revenue over the counted days they were available, a day not worked counting as nothing. '
+    + 'Average per day worked: over the days they worked. The two average rows take the drivers available on each day in the same way; '
+    + 'hours on trip and the first request are over those who worked it, the first request as the middle value. '
+    + 'Hours on trip: from the request to the drop-off, added up. First request: the day’s first booking.</p>';
   return `${pick}${key}<div class="tablewrap lp-gridwrap"><table class="lp-grid">${head}<tbody>${body}</tbody></table></div>${rule}`;
 }
 
 /* ── why below target ─────────────────────────────────────────────────────── */
-const CAUSE_LABEL = { days_off: 'Days off', short_days: 'Short days', low_rate: 'Low AED an hour', late_start: 'Late starts', few_trips: 'Few trips', abandons: 'Abandoned jobs' };
-/** One cause in words: their figure and everyone else's. */
+const CAUSE_LABEL = { days_off: 'Days off', short_days: 'Short days', low_rate: 'Low revenue per hour on trip', late_start: 'Late starts', few_trips: 'Few trips', abandons: 'Driver cancellations after accepting' };
+/** One cause in words: their figure and the on-target median. */
 export function causeWords(key, c, r) {
   const n1 = (x) => fmt(x, 1);
-  if (key === 'days_off') return r.days_driven === 0 ? `did not drive on any of their ${r.days_active} active days`
-    : `${r.days_off} of ${r.days_active} active days not driven (${n1(c.value)}%; everyone else ${c.rest == null ? '—' : `${n1(c.rest)}%`})`;
-  if (key === 'short_days') return `${n1(c.value)} h on jobs a day driven; everyone else ${n1(c.rest)} h`;
-  if (key === 'low_rate') return `${money(c.value)} an hour on jobs; everyone else ${money(c.rest)}`;
-  if (key === 'late_start') return `first request typically ${hhmm(c.value)}; everyone else ${hhmm(c.rest)}`;
-  if (key === 'few_trips') return `${n1(c.value)} trips a day driven; everyone else ${n1(c.rest)}`;
-  if (key === 'abandons') return `${r.abandoned} accepted jobs abandoned (${n1(c.value)}%); everyone else ${c.rest == null ? '—' : `${n1(c.rest)}%`}`;
+  if (key === 'days_off') return r.days_driven === 0 ? `worked none of their ${countOf(r.days_active, 'available day')}`
+    : `${r.days_off} of ${countOf(r.days_active, 'available day')} not worked (${n1(c.value)}%; on-target median ${c.rest == null ? '—' : `${n1(c.rest)}%`})`;
+  if (key === 'short_days') return `${n1(c.value)} h on trip per day worked; on-target median ${n1(c.rest)} h`;
+  if (key === 'low_rate') return `${money(c.value)} per hour on trip; on-target median ${money(c.rest)}`;
+  if (key === 'late_start') return `first request typically ${hhmm(c.value)}; on-target median ${hhmm(c.rest)}`;
+  if (key === 'few_trips') return `${n1(c.value)} trips per day worked; on-target median ${n1(c.rest)}`;
+  if (key === 'abandons') return `${countOf(r.abandoned, 'booking')} cancelled after accepting (${n1(c.value)}%); on-target median ${c.rest == null ? '—' : `${n1(c.rest)}%`}`;
   return '';
 }
 const causeChips = (r) => {
@@ -461,18 +535,19 @@ export function causesHtml(v) {
   const t = v.totals || {};
   if (!t.causes || !v.rows?.length) return '';
   const md = v.medians || {};
-  const restOf = { days_off: md.off_share == null ? '—' : `${fmt(md.off_share, 1)}% of active days off`,
-    short_days: md.job_h_day == null ? '—' : `${fmt(md.job_h_day, 1)} h on jobs a day driven`,
-    low_rate: md.aed_per_job_h == null ? '—' : `${money(md.aed_per_job_h)} an hour on jobs`,
+  const restOf = { days_off: md.off_share == null ? '—' : `${fmt(md.off_share, 1)}% of available days off`,
+    short_days: md.job_h_day == null ? '—' : `${fmt(md.job_h_day, 1)} h on trip per day worked`,
+    low_rate: md.aed_per_job_h == null ? '—' : `${money(md.aed_per_job_h)} per hour on trip`,
     late_start: md.start_med == null ? '—' : `first request ${hhmm(md.start_med)}`,
-    few_trips: md.trips_day == null ? '—' : `${fmt(md.trips_day, 1)} trips a day driven`,
-    abandons: md.abandon_pct == null ? '—' : `${fmt(md.abandon_pct, 1)}% of accepted jobs abandoned` };
+    few_trips: md.trips_day == null ? '—' : `${fmt(md.trips_day, 1)} trips per day worked`,
+    abandons: md.abandon_pct == null ? '—' : `${fmt(md.abandon_pct, 1)}% of accepted bookings` };
   const rows = (v.cause_rules || []).map((c) => `<tr><th scope="row" class="l">${esc(c.label)}</th><td>${esc(fmt(t.causes[c.key] || 0))}</td>`
     + `<td class="l">${esc(c.rule)}</td><td class="l">${esc(restOf[c.key])}</td></tr>`).join('');
-  return `<p class="mt-lede">${esc(`Each cause is a measurement held against everyone else’s middle value — the ${md.people ?? 0} drivers on or over target, the same days and settings. A driver can carry several; ${countOf(t.no_cause || 0, 'driver')} carr${(t.no_cause || 0) === 1 ? 'ies' : 'y'} none, so their gap is spread thin.`)}</p>`
+  return `<p class="mt-lede">${esc(`Each cause is measured against the median of the ${countOf(md.people ?? 0, 'on-target driver')}.`)}</p>`
     + '<div class="tablewrap"><table class="mt-t lp-causes"><thead><tr><th scope="col" class="l">Cause</th><th scope="col">Drivers</th>'
-    + '<th scope="col" class="l">Named when</th><th scope="col" class="l">Everyone else’s middle value</th></tr></thead>'
-    + `<tbody>${rows}</tbody></table></div>`;
+    + '<th scope="col" class="l">Named when</th><th scope="col" class="l">Median of on-target drivers</th></tr></thead>'
+    + `<tbody>${rows}</tbody></table></div>`
+    + `<p class="cap">${esc(`A driver can carry several. ${countOf(t.no_cause || 0, 'driver')} carr${(t.no_cause || 0) === 1 ? 'ies' : 'y'} none.`)}</p>`;
 }
 
 /* ── one driver in detail ─────────────────────────────────────────────────── */
@@ -492,51 +567,56 @@ export function hoursStrip(rowsOf) {
 export function weekdayBars(list, rest = null) {
   return '<div class="tablewrap"><table class="mt-t lp-wd"><thead><tr><th scope="col" class="l"></th>'
     + list.map((w) => `<th scope="col">${esc(w.label)}</th>`).join('') + '</tr></thead><tbody>'
-    + `<tr><th scope="row" class="l">${esc(rest ? 'Below target' : 'Share of target')}</th>${list.map((w) => `<td>${w.pct == null ? '—' : `<b class="${w.pct < 50 ? 'tg-under' : ''}">${esc(fmt(Math.round(w.pct)))}%</b>`}${w.days != null ? `<span class="lp-meta">${esc(countOf(w.days, 'day'))}</span>` : ''}</td>`).join('')}</tr>`
-    + (rest ? `<tr><th scope="row" class="l">Everyone else</th>${rest.map((w) => `<td>${w.pct == null ? '—' : `${esc(fmt(Math.round(w.pct)))}%`}</td>`).join('')}</tr>` : '')
+    + `<tr><th scope="row" class="l">${esc(rest ? 'Below target' : '% of target')}</th>${list.map((w) => `<td>${w.pct == null ? '—' : `<b>${esc(fmt(Math.round(w.pct)))}%</b>`}${w.days != null ? `<span class="lp-meta">${esc(countOf(w.days, 'day'))}</span>` : ''}</td>`).join('')}</tr>`
+    + (rest ? `<tr><th scope="row" class="l">On-target drivers</th>${rest.map((w) => `<td>${w.pct == null ? '—' : `${esc(fmt(Math.round(w.pct)))}%`}</td>`).join('')}</tr>` : '')
     + '</tbody></table></div>';
 }
 export function detailHtml(r, v) {
   const days = v.days || [];
   const ks = Object.keys(r.causes || {});
   const causes = r.causes ? `<ul class="lp-why">${ks.length ? ks.map((k) => `<li><b>${esc(CAUSE_LABEL[k] || k)}</b> — ${esc(causeWords(k, r.causes[k], r))}</li>`).join('')
-    : '<li>No single cause stands out against everyone else: the gap is spread across days, hours and rate.</li>'}</ul>` : '';
+    : '<li>No single cause stands out against the on-target drivers.</li>'}</ul>` : '';
+  const cancelled = r.abandoned == null ? '—' : `${fmt(r.abandoned)}${r.abandon_pct != null ? ` (${fmt(r.abandon_pct, 1)}% of accepted)` : ''}`;
   const facts = [
-    ['Average a day active', r.avg_active == null ? '—' : `${money(r.avg_active)} (${pc(r.avg_active_pct)})`],
-    ['Average a day driven', r.avg_driven == null ? '—' : `${money(r.avg_driven)} (${pc(r.avg_driven_pct)})`],
-    ['Asked a day', aed(r.per_day_target)],
-    ['Hours on jobs a day driven', r.job_h_day == null ? '—' : `${fmt(r.job_h_day, 1)} h`],
-    ['AED an hour on jobs', aed(r.aed_per_job_h)],
-    ['AED a trip', r.trips ? money(r.gross / r.trips) : '—'],
-    ['Trips a day driven', r.trips_day == null ? '—' : fmt(r.trips_day, 1)],
+    [`${T.GROSS_REVENUE} per day available`, r.avg_active == null ? '—' : `${money(r.avg_active)} (${pc(r.avg_active_pct)} of target)`],
+    [`${T.GROSS_REVENUE} per day worked`, r.avg_driven == null ? '—' : `${money(r.avg_driven)} (${pc(r.avg_driven_pct)} of target)`],
+    ['Target per day', aed(r.per_day_target)],
+    ['Hours on trip, per day worked', r.job_h_day == null ? '—' : `${fmt(r.job_h_day, 1)} h`],
+    [`${T.GROSS_REVENUE} per hour on trip`, aed(r.aed_per_job_h)],
+    [`${T.GROSS_REVENUE} per trip completed`, r.trips && r.gross != null ? money(r.gross / r.trips) : '—'],
+    ['Trips completed per day worked', r.trips_day == null ? '—' : fmt(r.trips_day, 1)],
     ['First request, last drop-off', r.start_med == null ? '—' : `${hhmm(r.start_med)} – ${hhmm(r.finish_med)} typically`],
-    ['Uber online a day', r.online_h_day == null ? 'no Uber hours' : `${fmt(r.online_h_day, 1)} h`],
-    ['Km a day driven', r.km_day == null ? '—' : fmt(r.km_day, 1)],
-    ['Abandoned · declined', `${fmt(r.abandoned ?? 0)} · ${fmt(r.declined ?? 0)}${r.abandon_pct != null ? ` (${fmt(r.abandon_pct, 1)}% of accepted abandoned)` : ''}`],
+    ['Hours online (Uber), per day', r.online_h_day == null ? 'none sent by Uber' : `${fmt(r.online_h_day, 1)} h`],
+    ['Booked km per day worked', r.km_day == null ? '—' : fmt(r.km_day, 1)],
+    ['Driver cancellations after accepting', cancelled],
+    ['Offers declined (Bolt sends these)', r.declined == null ? '—' : fmt(r.declined)],
   ];
   const factList = `<dl class="lp-facts">${facts.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>`;
   const lines = (r.days || []).map((c, i) => ({ c, d: days[i] })).filter(({ c }) => c.share != null || c.trips || c.bookings);
-  const table = '<div class="tablewrap"><table class="mt-t lp-dt"><thead><tr><th scope="col" class="l">Day</th><th scope="col">Asked</th><th scope="col">Fares</th><th scope="col">%</th>'
-    + '<th scope="col">Trips / bookings</th><th scope="col">First – last</th><th scope="col">On jobs</th><th scope="col">Uber online</th><th scope="col">Km</th>'
-    + '<th scope="col">AED an hour</th><th scope="col">AED a trip</th><th scope="col">Abandoned · declined</th><th scope="col" class="l">Platforms · car</th></tr></thead><tbody>'
+  const table = '<div class="tablewrap"><table class="mt-t lp-dt"><thead><tr><th scope="col" class="l">Day</th><th scope="col">Target per day (AED)</th>'
+    + `<th scope="col">${T.GROSS_REVENUE} (AED)</th><th scope="col">% of target</th><th scope="col">Trips completed</th><th scope="col">Bookings</th>`
+    + '<th scope="col">First request</th><th scope="col">Last drop-off</th><th scope="col">Hours on trip</th><th scope="col">Hours online (Uber)</th><th scope="col">Booked km</th>'
+    + `<th scope="col">${T.GROSS_REVENUE} per hour on trip (AED)</th><th scope="col">${T.GROSS_REVENUE} per trip (AED)</th><th scope="col">Cancelled after accepting</th><th scope="col">Declined</th>`
+    + '<th scope="col" class="l">Platforms</th><th scope="col" class="l">Car</th></tr></thead><tbody>'
     + lines.map(({ c, d }) => {
       const link = dayHref(r, d.day);
-      const rate = c.job_min ? money(c.fares / (c.job_min / 60)) : '—';
+      const dim = '<span class="mt-dim">—</span>';
+      const f = (x) => (x == null ? dim : esc(fils(x)));
+      const h = (m) => (m == null ? dim : esc(fmt(Math.round(m / 6) / 10, 1)));
       return `<tr class="${cellClass(c)}-row"><th scope="row" class="l">${link ? `<a href="${esc(link)}">${esc(d.label)}</a>` : esc(d.label)}${d.counted ? '' : ' <span class="mt-dim">not counted</span>'}</th>`
-        + `<td>${c.share == null ? '<span class="mt-dim">—</span>' : esc(aed(c.share))}</td>`
-        + `<td class="${cellClass(c)}">${c.share != null && !c.trips && !c.fares ? 'off' : esc(aed(c.fares))}</td>`
-        + `<td>${c.share ? esc(`${Math.round((100 * c.fares) / c.share)}%`) : '—'}</td>`
-        + `<td>${esc(fmt(c.trips))} / ${esc(fmt(c.bookings))}</td>`
-        + `<td>${c.first == null ? '—' : esc(`${hhmm(c.first)} – ${hhmm(c.last)}`)}</td>`
-        + `<td>${c.job_min == null ? '—' : esc(`${fmt(Math.round(c.job_min / 6) / 10, 1)} h`)}</td>`
-        + `<td>${c.online_min == null ? '—' : esc(`${fmt(Math.round(c.online_min / 6) / 10, 1)} h`)}</td>`
-        + `<td>${c.km == null ? '—' : esc(fmt(c.km, 1))}</td><td>${esc(rate)}</td><td>${c.trips ? esc(money(c.fares / c.trips)) : '—'}</td>`
-        + `<td>${esc(`${fmt(c.abandoned)} · ${fmt(c.declined)}`)}</td>`
-        + `<td class="l">${esc([(c.platforms || []).map(sourceLabel).join(', '), c.plate].filter(Boolean).join(' · ') || '—')}</td></tr>`;
+        + `<td>${f(c.share)}</td>`
+        + `<td class="${cellClass(c)}">${c.share != null && !c.trips && !c.fares ? 'off' : f(c.fares)}</td>`
+        + `<td>${c.share && c.fares != null ? esc(`${Math.round((100 * c.fares) / c.share)}%`) : dim}</td>`
+        + `<td>${c.trips == null ? dim : esc(fmt(c.trips))}</td><td>${c.bookings == null ? dim : esc(fmt(c.bookings))}</td>`
+        + `<td>${c.first == null ? dim : esc(hhmm(c.first))}</td><td>${c.last == null ? dim : esc(hhmm(c.last))}</td>`
+        + `<td>${h(c.job_min)}</td><td>${h(c.online_min)}</td>`
+        + `<td>${c.km == null ? dim : esc(fmt(c.km, 1))}</td><td>${c.job_min && c.fares != null ? f(c.fares / (c.job_min / 60)) : dim}</td><td>${c.trips && c.fares != null ? f(c.fares / c.trips) : dim}</td>`
+        + `<td>${c.abandoned == null ? dim : esc(fmt(c.abandoned))}</td><td>${c.declined == null ? dim : esc(fmt(c.declined))}</td>`
+        + `<td class="l">${esc((c.platforms || []).map(sourceLabel).join(', ') || '—')}</td><td class="l">${esc(c.plate || '—')}</td></tr>`;
     }).join('') + '</tbody></table></div>';
   const fleetH = v.hours?.fleet || Array(24).fill(0);
   return `<div class="lp-detail">${causes}${factList}${table}`
-    + `<p class="lp-sub">Share of target by weekday, over the counted days</p>${weekdayBars(r.weekdays || [])}`
+    + `<p class="lp-sub">% of target by weekday, over the counted days</p>${weekdayBars(r.weekdays || [])}`
     + `<p class="lp-sub">When they work, against when the fleet is booked</p>${hoursStrip([['Their completed trips', r.hours || Array(24).fill(0), 'trips'], ['Fleet bookings', fleetH, 'bookings']])}</div>`;
 }
 
@@ -544,24 +624,36 @@ export function detailHtml(r, v) {
 export function patternsHtml(v) {
   if (!v.weekdays || !v.rows?.length) return '';
   const h = v.hours || {};
-  return `<p class="lp-sub">Share of their own targets by weekday, over the counted days</p>${weekdayBars(v.weekdays.below, v.weekdays.rest)}`
+  return `<p class="lp-sub">% of their own ${esc(TARGET)} by weekday, over the counted days</p>${weekdayBars(v.weekdays.below, v.weekdays.rest)}`
     + `<p class="lp-sub">Completed trips by the hour they were requested, against the fleet’s bookings</p>`
-    + hoursStrip([['Below target', h.below || [], 'trips'], ['Everyone else', h.rest || [], 'trips'], ['Fleet bookings', h.fleet || [], 'bookings']])
-    + '<p class="cap mt-rule">Each row is shaded against its own busiest hour, so the three can be read for shape side by side; hover an hour for its count.</p>';
+    + hoursStrip([['Below target', h.below || [], 'trips'], ['On-target drivers', h.rest || [], 'trips'], ['Fleet bookings', h.fleet || [], 'bookings']])
+    + '<p class="cap mt-rule">Each row is shaded against its own busiest hour. Hover an hour for its count.</p>';
 }
 
-/* ── the weeks against everyone else ────────────────────────────────────── */
+/* ── the weeks, below target beside on target ────────────────────────────
+   Each week's share, and under it the two figures the share is made of: the
+   on-target drivers went from 138.2% to 102.4% in one week, and nothing said
+   whether fewer fares had arrived or fewer had been earned. The row under the
+   head answers the first half: every platform delivered and priced, or not. */
 export function weeksHtml(v) {
   const y = v.yardstick;
   if (!y || !v.weeks?.length) return '';
+  const { open } = lastTwo(v);
+  const move = (s) => (open || s.weeks[1].pct == null || s.weeks[2].pct == null ? null : Math.round((s.weeks[2].pct - s.weeks[1].pct) * 10) / 10);
   const row = (label, s) => `<tr><th scope="row" class="l">${esc(label)}</th>`
-    + s.weeks.map((w) => `<td>${esc(pc(w.pct))}</td>`).join('')
-    + `<td>${s.weeks[1].pct == null || s.weeks[2].pct == null ? '—' : esc(`${s.weeks[2].pct - s.weeks[1].pct >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round((s.weeks[2].pct - s.weeks[1].pct) * 10) / 10), 1)}`)}</td></tr>`;
-  return '<div class="tablewrap"><table class="mt-t lp-weeks"><thead><tr><th scope="col" class="l">Share of their own targets</th>'
-    + v.weeks.map((w) => `<th scope="col">${esc(w.label)}${w.counted_days < 7 ? `<br><span class="mt-dim">${esc(countOf(w.counted_days, 'day'))} counted</span>` : ''}</th>`).join('')
-    + '<th scope="col">Last week’s move, points</th></tr></thead><tbody>'
-    + row(`Below target (${y.below.people})`, y.below) + row(`Everyone else (${y.rest.people})`, y.rest)
-    + '</tbody></table></div>';
+    + s.weeks.map((w) => `<td>${esc(pc(w.pct))}${w.gross == null || !w.target ? '' : `<span class="lp-meta">${esc(money(w.gross))} of ${esc(money(w.target))}</span>`}</td>`).join('')
+    + `<td>${move(s) == null ? (open ? '<span class="mt-dim">Provisional</span>' : '—') : esc(pts(move(s)))}</td></tr>`;
+  /* One late day says its reason. Several say which days, or a week that
+     nothing priced filled its cell with seven copies of one sentence. */
+  const late = (w) => (w.open_days || []);
+  const state = (w) => (w.provisional ? (late(w).length > 1 ? `Provisional. ${late(w).length} days are not fully priced or not over: ${late(w).join(', ')}` : `Provisional. ${w.provisional}`)
+    : w.counted_days < 7 ? `${countOf(w.counted_days, 'day')} of 7 counted: no target was set for the others` : 'Yes, all 7 days');
+  return `<div class="tablewrap"><table class="mt-t lp-weeks"><thead><tr><th scope="col" class="l">% of their own ${esc(TARGET)}</th>`
+    + v.weeks.map((w) => `<th scope="col">${esc(w.label)}</th>`).join('')
+    + '<th scope="col">Change, last week</th></tr></thead><tbody>'
+    + row(`Below target (${fmt(y.below.people)})`, y.below) + row(`On target (${fmt(y.rest.people)})`, y.rest)
+    + `<tr class="lp-settled"><th scope="row" class="l">Every platform delivered and priced</th>${v.weeks.map((w) => `<td${late(w).length > 1 ? ` title="${esc(w.provisional)}"` : ''}>${esc(state(w))}</td>`).join('')}<td></td></tr>`
+    + '</tbody></table></div><p class="cap">Weeks run Monday to Sunday.</p>';
 }
 
 /* ── the page ────────────────────────────────────────────────────────────── */
@@ -595,7 +687,7 @@ function toggleDetail(btn, v, byPk, open = null) {
   if (!r) return false;
   const d = document.createElement('tr');
   d.className = 'lp-drow';
-  d.innerHTML = `<td colspan="11">${detailHtml(r, v)}</td>`;
+  d.innerHTML = `<td colspan="${tr.children.length}">${detailHtml(r, v)}</td>`;
   tr.after(d);
   /* The list is wider than a narrow screen and scrolls inside its frame; the
      detail is held to the frame's width and pinned to its left edge, so it
@@ -641,18 +733,18 @@ export async function lowPerformersPage(outer, param = null, sub = null) {
   const head = el('div');
   const ctl = el('div');
   const band = el('section', 'cband lp-head');
-  band.append(secHead('00', 'Below target', note), ctl, head);
+  band.append(secHead('00', `${T.GROSS_REVENUE} against ${TARGET}`, note), ctl, head);
   root.append(band);
   const why = panel('Why they are below target', null, 'lp-why');
-  const list = panel('The list — furthest behind first', null, 'lp-list');
+  const list = panel('Furthest behind first', null, 'lp-list');
   const grid = panel('Day by day, against each day’s own target', null, 'lp-grid');
-  const when = panel('When — weekdays and hours, against everyone else', null, 'lp-when');
-  const weeks = panel('Week by week, against everyone else', null, 'lp-weeks');
+  const when = panel('When they work, beside the on-target drivers', null, 'lp-when');
+  const weeks = panel('Week by week', null, 'lp-weeks');
   const saved = panel('Watch lists', null, 'lp-watch');
   saved.panel.classList.add('lp-noprint');
   root.append(why.panel, list.panel, grid.panel, when.panel, weeks.panel, saved.panel);
   [head, why.body, list.body, grid.body, when.body, weeks.body, saved.body].forEach((b) => loading(b));
-  ctl.innerHTML = controlsHtml(r, null);
+  ctl.innerHTML = controlsHtml(r, null); dayFields(ctl);
 
   const [v, lists] = await Promise.all([
     api(listUrl(r)).catch((e) => ({ _err: e })),
@@ -663,28 +755,67 @@ export async function lowPerformersPage(outer, param = null, sub = null) {
      from the list just fetched, its failure included. Imported when used:
      this module is on the phone's static import graph (m/screens.js), which
      never draws an answer (see targetpage.js for the whole argument). */
-  import('./answers.js').then((m) => m.answer(outer, 'low-performers', { v, hotelWord: HOTEL_WORD[v.hotel] || null })).catch(() => {});
+  import('./answers.js').then((m) => m.answer(outer, 'low-performers', { v, hotelWord: HOTEL_WORD[v.hotel] || null, span: spanWords(v.from, v.to) })).catch(() => {});
   if (v._err) {
     const msg = `<p class="tg-absent">${esc(`The list could not be read: ${v._err.message || 'no answer'}`)}</p>`;
     head.innerHTML = msg; list.body.innerHTML = msg;
     for (const b of [why.body, grid.body, when.body, weeks.body, saved.body]) b.innerHTML = '';
     return null;
   }
-  note.textContent = `${periodWords(v)} · as of ${v.today}`;
-  ctl.innerHTML = controlsHtml(r, v) + (v.notes || []).map((x) => `<p class="mt-note">${esc(x)}</p>`).join('');
+  note.textContent = `${periodWords(v)} · read on ${dateStr(`${v.today}T12:00:00`)}`;
+  ctl.innerHTML = controlsHtml(r, v) + (v.notes || []).map((x) => `<p class="mt-note">${esc(x)}</p>`).join(''); dayFields(ctl);
   head.innerHTML = headHtml(v);
+  const st = statementOf(v);
+  if (st) head.prepend(st);
   why.body.innerHTML = causesHtml(v) || '<p class="mt-note">Nobody below target to explain.</p>';
+  let more = false;
   list.body.innerHTML = listHtml(v);
-  grid.body.innerHTML = gridHtml(v) || '<p class="mt-note">Nobody to show.</p>';
+  /* Closed until asked for: 109 drivers by 23 days was most of the page. The
+     same days are one driver at a time under "Days ▸". */
+  let metric = 'fares';
+  const drawGrid = (open) => {
+    grid.body.innerHTML = !v.rows?.length ? '<p class="mt-note">Nobody to show.</p>'
+      : open ? `<p class="lp-noprint"><button type="button" class="btn sec" data-grid="0">Hide the days</button></p>${gridHtml(v, { metric })}`
+        : `<p><button type="button" class="btn sec" data-grid="1">Show ${esc(countOf(v.days.length, 'day'))} for ${esc(countOf(v.rows.length, 'driver'))}</button></p>`;
+  };
+  drawGrid(false);
+  /* On paper there is nothing to click, so a print opens the days and closes
+     them again after it. */
+  let forPrint = false;
+  const before = () => {
+    if (!root.isConnected) { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); return; }
+    if (v.rows?.length && !grid.body.querySelector('.lp-grid')) { forPrint = true; drawGrid(true); fitGrids(root); }
+  };
+  const after = () => { if (forPrint) { forPrint = false; drawGrid(false); } };
+  window.addEventListener('beforeprint', before);
+  window.addEventListener('afterprint', after);
   when.body.innerHTML = patternsHtml(v) || '<p class="mt-note">Nobody to show.</p>';
   weeks.body.innerHTML = weeksHtml(v);
   saved.body.innerHTML = watchListsHtml(lists?.lists, v);
   const byPk = new Map((v.rows || []).map((x) => [x.pk, x]));
   list.body.addEventListener('click', (e) => {
+    if (e.target.closest('[data-more]')) {
+      const open = [...list.body.querySelectorAll('.lp-open[aria-expanded="true"]')].map((x) => x.dataset.open);
+      more = !more;
+      list.body.innerHTML = listHtml(v, { more });
+      for (const x of list.body.querySelectorAll('[data-open]')) if (open.includes(x.dataset.open)) toggleDetail(x, v, byPk, true);
+      list.body.querySelector('[data-more]')?.focus();
+      return;
+    }
     const b = e.target.closest('[data-open]');
     if (b) toggleDetail(b, v, byPk);
   });
-  metricSwitch(grid.body, (metric) => gridHtml(v, { metric }));
+  grid.body.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-grid]');
+    if (g) { drawGrid(g.dataset.grid === '1'); return; }
+    const b = e.target.closest('[data-metric]');
+    if (!b) return;
+    const x = grid.body.querySelector('.lp-gridwrap')?.scrollLeft || 0;
+    metric = b.dataset.metric;
+    drawGrid(true);
+    const w = grid.body.querySelector('.lp-gridwrap');
+    if (w) w.scrollLeft = x;
+  });
 
   ctl.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -735,7 +866,7 @@ export const watchUrl = (id, s = {}) => `/api/lowperf/watch/${encodeURIComponent
 const moveCell = (m) => {
   const k = TREND[m?.verdict];
   if (!k) return `<span class="mt-dim">${esc(m?.why || '—')}</span>`;
-  return `<span class="${k.tone}">${k.mark} ${esc(k.word)}</span> <span class="mt-dim">${m.change >= 0 ? '+' : '−'}${esc(fmt(Math.abs(m.change), 1))} against ${m.rest_change >= 0 ? '+' : '−'}${esc(fmt(Math.abs(m.rest_change), 1))}</span>`;
+  return `<span class="${k.tone}">${k.mark ? `${k.mark} ` : ''}${esc(pts(m.change))}</span> <span class="mt-dim">${k.word === 'steady' ? 'steady · ' : ''}${m.rest_change == null ? '' : `everyone else ${esc(pts(m.rest_change))}`}</span>`;
 };
 
 export function watchHeadHtml(w) {
@@ -746,8 +877,8 @@ export function watchHeadHtml(w) {
     cell('list', 'The list', `${pc(w.list.a.pct)} → ${pc(w.list.b.pct)}`, [`${w.a.label} → ${w.b.label}`,
       { text: ch(w.list.change), tone: w.list.change == null ? null : w.list.change >= 0 ? 'over' : 'under' }]),
     cell('rest', 'Everyone else', `${pc(w.rest.a.pct)} → ${pc(w.rest.b.pct)}`, [countOf(w.rest.people, 'driver'), ch(w.rest.change)]),
-    cell('moves', 'Against everyone else', `${n0(w.moves.improving)} ▲ · ${n0(w.moves.slipping)} ▼`,
-      [`${n0(w.moves.steady)} steady · ${n0(w.moves.unknown)} too few days to say`]),
+    cell('moves', 'Own change', `${n0(w.moves.improving)} ▲ up · ${n0(w.moves.slipping)} ▼ down`,
+      ['by 10 points of target or more', `${n0(w.moves.steady)} steady · ${n0(w.moves.unknown)} too few days to judge`]),
   ].join('') + '</div></div>';
 }
 
@@ -759,14 +890,14 @@ export function membersHtml(w, { editor = false } = {}) {
   const body = rows.map((r) => `<tr data-pk="${esc(r.pk || '')}"><th scope="row" class="l">${who_(r)}`
     + `<span class="lp-meta">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}${r.plate ? ` · ${esc(r.plate)}` : ''}${r.rekeyed ? ' · found by an account' : ''}</span></th>`
     + `<td>${r.at_save?.pct == null ? '<span class="mt-dim">joined later</span>' : esc(pc(r.at_save.pct))}</td>`
-    + `<td>${esc(pc(r.a.pct))}<span class="lp-meta">${esc(aed(r.a.gross))} of ${esc(aed(r.a.target))} · ${esc(n0(r.a.days_active))} days</span></td>`
-    + `<td>${esc(pc(r.b.pct))}<span class="lp-meta">${esc(aed(r.b.gross))} of ${esc(aed(r.b.target))} · ${esc(n0(r.b.days_active))} days</span></td>`
+    + `<td>${esc(pc(r.a.pct))}<span class="lp-meta">${esc(aed(r.a.gross))} of ${esc(aed(r.a.target))} · ${esc(countOf(r.a.days_active, 'day'))} available</span></td>`
+    + `<td>${esc(pc(r.b.pct))}<span class="lp-meta">${esc(aed(r.b.gross))} of ${esc(aed(r.b.target))} · ${esc(countOf(r.b.days_active, 'day'))} available</span></td>`
     + `<td class="l">${moveCell(r.move)}</td>`
     + (editor ? `<td class="lp-noprint"><button type="button" class="btn sec lp-rm" data-rm="${esc(r.pk || '')}">Remove</button></td>` : '')
     + '</tr>').join('');
   return notes.map((x) => `<p class="mt-note">${esc(x)}</p>`).join('')
     + '<div class="tablewrap"><table class="mt-t lp-t"><thead><tr><th scope="col" class="l">Driver</th><th scope="col">At the save</th>'
-    + `<th scope="col">${esc(w.a.label)}</th><th scope="col">${esc(w.b.label)}</th><th scope="col" class="l">Moved, against everyone else</th>`
+    + `<th scope="col">% of target, ${esc(w.a.label)}</th><th scope="col">% of target, ${esc(w.b.label)}</th><th scope="col" class="l">Own change, and everyone else’s</th>`
     + (editor ? '<th scope="col" class="lp-noprint"></th>' : '') + `</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
@@ -813,7 +944,7 @@ export async function watchListPage(outer, param = null, sub = null) {
   const band = el('section', 'cband lp-head');
   band.append(secHead('00', 'The list, followed', note), ctl, head);
   root.append(band);
-  const mem = panel('Each member, against everyone else', null, 'lp-members');
+  const mem = panel('Each member, before and after', null, 'lp-members');
   const grid = panel('Day by day, from two weeks before the save', null, 'lp-grid');
   root.append(mem.panel, grid.panel);
   [head, mem.body, grid.body].forEach((b) => loading(b));
@@ -827,7 +958,7 @@ export async function watchListPage(outer, param = null, sub = null) {
   const editor = canEditWatch() && !w.watch.archived;
   note.textContent = `${w.watch.name} · saved ${shortDay(w.watch.saved_day)} · ${HOTEL_WORD[w.watch.hotel] || ''} · `
     + `${w.watch.fleet ? sourceLabel(w.watch.fleet) : 'both fleets'}${w.watch.archived ? ' · archived' : ''}`;
-  ctl.innerHTML = spanControls(param, w);
+  ctl.innerHTML = spanControls(param, w); dayFields(ctl);
   head.innerHTML = watchHeadHtml(w);
   mem.body.innerHTML = membersHtml(w, { editor });
   grid.body.innerHTML = gridHtml(w, { saved: w.watch.saved_day });

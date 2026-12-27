@@ -190,3 +190,68 @@ understandability pass after each phase, to measure the issue count falling.
 The house rules in CLAUDE.md: absent with the true reason; never edit an old schema file; identity is the reviewed
 register; credentials outside the repository; verify on production with screenshots. The Arkiv look stays; the
 revamp is wording, order and structure, not a new style.
+
+## 9. Where the figure per driver and per car lives (built 2026-12-25, MASTER-PLAN stage 2, first half)
+
+**One calculation: `api/net_split.js`.** It takes the fleet's Net Revenue as `whereStatement` gives it and places every
+fils of it on a driver and on a car. So, on any dates and under any filter:
+
+- every driver + "Not placed on any driver" = the fleet's Net Revenue, to the fils;
+- every car + "Not placed on any car" = the same.
+
+Do not compute a driver's or a car's money anywhere else. `test/net_split.test.mjs` holds the sums.
+
+**How a page reads it.**
+
+| address | what it gives |
+|---|---|
+| `/api/money/split/drivers`, `/api/money/split/cars` | one row each: Gross Revenue, Platform Commission, tips, tolls, refunds, Net Revenue; `not_placed` with each part and its reason; `fleet` with the figure they add up to. `?daily=1` adds each row's days. |
+| `/api/economics/drivers`, `/api/economics/assets` | the two ledgers with days, km, hours and rates, all on Net Revenue (`api/net_ledgers.js`). The same money as the split. |
+| `/api/money/where` → `platform_places` | what became of each platform's Net Revenue: settled, cash, owed, other. Revenue by platform reads it. |
+
+**What to know before using it.**
+
+- One person is one row, by the rule the product already has (the person spine, then the merge register, then the
+  account). The split has no rule of its own.
+- One driver's statement (`/api/driver/money-statement`) does not take the VAT off Uber's fee, because Uber files VAT per
+  fleet. The split takes his share off. For one driver: `net_revenue − vat_on_commission` = the statement's Earned.
+- Bolt and Yango send a commission for some trips only. The others are valued at the share the platform kept over the
+  dates asked for. So one day read alone (`from` = `to`) can differ by a little from the same day inside a month.
+- `net_revenue` is null, with `net_revenue_absent_reason`, where a platform's commission is not measured. Never print
+  the gross in its place.
+
+**Done in the second half (2026-12-25).** Drivers, Top earners, one driver's ranking page and the assistant read the
+ledgers, so all of them show the same drivers and the same figure for the same dates. Below target
+judges Gross Revenue, because the operator's targets are set on it; Week on week compares trips and Gross Revenue of
+whole weeks. Both name that basis on the page. The two ledgers answer in Net
+Revenue without being asked: `net=1` is no longer needed (it is still understood).
+
+`?basis=mixed` gives the older answer, with `payouts` and `fares` added up as `money`. No screen and no part of the
+server asks for it, and `test/net_split.test.mjs` holds that. It stays because nine suites use it to check how a payout
+finds its driver and its car, and the net answer still takes its days, hours and documents from the same queries.
+To remove it: move those suites onto `/api/revenue` and the split, then take the money columns out of the two big
+queries in `api/economics_routes.js`. That is also the faster answer: the queries still work out money nobody reads.
+
+One driver has one name (`api/person_names.js`): the fullest name on any of their accounts. Drivers, Top earners, Category, Below target and Week on week all take it from there.
+
+**Investor drivers (`api/investor.js`, `sql/schema_v151.sql`).** A driver whose category is Investor keeps his fares and
+pays the company one fixed amount a month. The amount is entered on Driver category, with a start and an end date. A
+correction is a new entry that names the one it replaces; nothing is overwritten. While somebody is an investor:
+
+- the Income Statement, Where the money is, Revenue by platform and Revenue per car and driver show "Net Revenue, all
+  drivers", then what investors keep, then the company's Net Revenue. The old total stays on screen beside the new one;
+- Investor fees is an income line of its own on the Income Statement;
+- the split (drivers and cars) still covers every driver, so its rows add up to "Net Revenue, all drivers"; a row
+  an investor has a part in carries `investor_net_revenue`, and the answer carries `investors`.
+
+While nobody is an investor the answers have no such key and the pages no such line: `test/investor_fee.test.mjs` compares
+the answers whole.
+
+**Corrections in a driver's account (`api/ledger_routes.js`).** A wrong entry is reversed by a second entry that names the
+first (`reverses_id`, a column since `schema_v78.sql`; `schema_v151.sql` is what lets the opposite entry be written).
+Both stay in the list, and the balance is right at every date (`test/ledger_correction.test.mjs`).
+
+**The names used.** `Settled to the bank`, `Cash collected by drivers`, `Still owed` and `Tips & Adjustments` are in
+`api/public/terms.js`. The plain names of the lines on Uber's statement are in `api/public/uber_lines.js` (`lineName`); a
+page that lists those lines should read them there. The reasons for a cost that is not measured per car are in
+`api/public/carcosts.js`.

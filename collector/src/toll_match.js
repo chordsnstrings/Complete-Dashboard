@@ -1,0 +1,156 @@
+/* WHO HAD THE CAR AT THAT MINUTE — one ladder for a Salik crossing and a fine.
+   ─────────────────────────────────────────────────────────────────────────
+   docs/COMPANY-SYSTEM-PLAN.md 4.3; sql/schema_v164.sql toll_match. A line of a
+   Salik statement and a traffic fine both carry a plate and a time. The first
+   step that answers is used, stored and shown:
+
+     0  a signed handover says who had the car            strong
+     1  one driver's booking was running at that minute   strong
+     2  the same driver had the booking before and after  strong, when the two
+        are at most a day apart; further apart he may have given the car back
+        between them, so then it is only suggested
+     3  only one driver had bookings on the car that day  suggested
+     4  two or more did                                   a person chooses
+     5  nobody did                                        the fleet's cost
+
+   NO STEP CHARGES A DRIVER BY ITSELF. A strong answer is worked into his
+   month's tolls, which a second person approves with the pay run; a suggested
+   one waits for a person (api/salik_routes.js); a fine always does.
+
+   A booking whose driver is on no person record names somebody the pay run
+   cannot pay, so it is put to a person and says so.
+
+   `whoHad` is pure; `matchTolls` runs it over the crossings of the statements
+   in use, again and again until a person has decided or a run has charged one,
+   because a booking can arrive after the statement. The statement writes a
+   plate its own way (the crossing keeps it as written), so it is read here the
+   way the trips are. */
+import { log } from './log.js';
+import { normPlate } from './config.js';
+
+const DAY_MS = 864e5;
+export const APART_MS = DAY_MS;
+export const STRONG = 'strong';
+const dubaiClock = (ms) => new Date(ms + 4 * 3600e3).toISOString().slice(11, 16);
+export const dubaiDayOf = (ms) => new Date(ms + 4 * 3600e3).toISOString().slice(0, 10);
+const PF = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'hotel' };
+export const platformWord = (p) => PF[p] || p || 'a platform';
+const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+
+/** `at` in ms; `bookings` of that car around it: { platform, id, person_id,
+    name, from, to, done }, times in ms; `held`: signed handovers { person_id,
+    name, from, to }. Answers { step, strength, person_id, how, candidates,
+    platform, booking_id }. */
+export function whoHad({ at, bookings = [], held = [] }) {
+  const who = (b) => (b.person_id != null ? `p${b.person_id}` : `n${b.name || '?'}`);
+  const people = (list1) => { const m = new Map(); for (const b of list1) { const c = m.get(who(b)) || { person_id: b.person_id ?? null, name: b.name || null, bookings: 0, first: b.from, last: b.to }; c.bookings += 1; c.first = Math.min(c.first, b.from); c.last = Math.max(c.last, b.to); m.set(who(b), c); } return [...m.values()].sort((a, b) => b.bookings - a.bookings || (a.name || '').localeCompare(b.name || '')); };
+  const say = (step, strength, person, how, list1, extra = {}) => ({ step, strength, person_id: person?.person_id ?? null, name: person?.name ?? null, how, platform: null, booking_id: null, ...extra,
+    candidates: people(list1).map((c) => ({ person_id: c.person_id, name: c.name, bookings: c.bookings, first: dubaiClock(c.first), last: dubaiClock(c.last) })) });
+  const one = (step, strength, b, how, list1, extra) => (b.person_id != null ? say(step, strength, b, how, list1, extra)
+    : say(step, 'choose', null, `${how}. That booking\u2019s driver is on no person record, so a person has to say who it was`, list1, extra));
+
+  const h = held.filter((x) => x.from <= at && (x.to == null || x.to >= at));
+  if (h.length && new Set(h.map(who)).size === 1) return one(0, STRONG, h[0], 'He had signed for the car', bookings);
+
+  const done = bookings.filter((b) => b.done && b.from != null && b.to != null && b.to >= b.from).sort((a, b) => a.from - b.from);
+  const on = done.filter((b) => b.from <= at && b.to >= at);
+  if (on.length && new Set(on.map(who)).size === 1) {
+    const b = on[0];
+    return one(1, STRONG, b, `${b.platform === 'uber' ? 'An' : 'A'} ${platformWord(b.platform)} booking was running, ${dubaiClock(b.from)} to ${dubaiClock(b.to)}`, on, { platform: b.platform, booking_id: b.id });
+  }
+  if (on.length) return say(1, 'choose', null, `Bookings of ${list(people(on).map((p) => p.name || 'a driver with no name'))} overlap at that minute`, on);
+
+  const before = done.filter((b) => b.to < at).sort((a, b) => b.to - a.to)[0];
+  const after = done.filter((b) => b.from > at)[0];
+  if (before && after && who(before) === who(after)) {
+    const near = after.from - before.to <= APART_MS;
+    /* The day is said when it is another day: "ended 13:02, began 08:11, more
+       than a day apart" over a crossing at 04:15 read as nonsense. */
+    const when = (t) => (dubaiDayOf(t) === dubaiDayOf(at) ? dubaiClock(t) : `${dubaiClock(t)} on ${new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short' })}`);
+    const span = `the booking before, which ended ${when(before.to)}, and the one after, which began ${when(after.from)}`;
+    if (near) return one(2, STRONG, before, `The same driver had ${span}`, [before, after]);
+    return one(2, 'suggested', before, `The same driver had ${span}, but they are more than a day apart`, [before, after]);
+  }
+  const day = dubaiDayOf(at);
+  const that = bookings.filter((b) => b.from != null && (dubaiDayOf(b.from) === day || (b.to != null && dubaiDayOf(b.to) === day))).map((b) => ({ ...b, to: b.to ?? b.from }));
+  const had = people(that);
+  if (had.length === 1) return one(3, 'suggested', that[0], `Only one driver had bookings on this car that day, ${had[0].bookings} of them`, that);
+  if (had.length > 1) return say(4, 'choose', null, `${had.length} drivers had bookings on this car that day`, that);
+  return say(5, 'nobody', null, 'Nobody had a booking on this car that day', []);
+}
+
+/* The bookings of some cars around some days, with the person each account is
+   on. A booking with no end is given its length, or is not used for "running". */
+const BOOKINGS_SQL = `SELECT t.plate, t.platform, t.external_id AS id, p.driver_id::text AS person_id, coalesce(d.full_name, t.driver_name) AS name,
+       (extract(epoch FROM t.requested_at) * 1000)::bigint AS from_ms,
+       (extract(epoch FROM coalesce(t.ended_at, t.requested_at + make_interval(secs => t.duration_s))) * 1000)::bigint AS to_ms, t.status = 'completed' AS done
+  FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
+  LEFT JOIN driver d ON d.id = p.driver_id
+ WHERE t.platform <> 'fms' AND t.plate = ANY($1::text[]) AND t.requested_at >= $2::timestamptz AND t.requested_at < $3::timestamptz
+   AND (coalesce(btrim(t.driver_ext_id), '') <> '' OR coalesce(btrim(t.driver_name), '') <> '')`;
+const N = (v) => (v == null ? null : Number(v));
+async function around(q, plates, lo, hi) {
+  const rows = await q(BOOKINGS_SQL, [plates, new Date(lo - 7 * DAY_MS).toISOString(), new Date(hi + 7 * DAY_MS).toISOString()]);
+  const by = new Map();
+  for (const r of rows) by.set(r.plate, [...(by.get(r.plate) || []), { platform: r.platform, id: r.id, person_id: N(r.person_id), name: r.name, from: N(r.from_ms), to: N(r.to_ms), done: r.done === true }]);
+  /* Signed handovers, once the car file records them (Stage 7): a view
+     `car_held` of plate, person_id, name, from_at, to_at. Until it exists there
+     are none, and the bookings answer. */
+  const [has] = await q(`SELECT to_regclass('car_held') IS NOT NULL AS yes`);
+  const held = new Map();
+  if (has?.yes) {
+    for (const r of await q(`SELECT h.plate, h.person_id::text AS person_id, d.full_name AS name, (extract(epoch FROM h.from_at) * 1000)::bigint AS a, (extract(epoch FROM h.to_at) * 1000)::bigint AS b
+        FROM car_held h LEFT JOIN driver d ON d.id = h.person_id WHERE h.plate = ANY($1::text[]) AND h.from_at <= $3::timestamptz AND (h.to_at IS NULL OR h.to_at >= $2::timestamptz)`, [plates, new Date(lo).toISOString(), new Date(hi).toISOString()])) {
+      held.set(r.plate, [...(held.get(r.plate) || []), { person_id: N(r.person_id), name: r.name, from: N(r.a), to: N(r.b) }]);
+    }
+  }
+  return { by, held };
+}
+
+/** One car at one minute: the answer a fine's form shows. */
+export async function whoHadCar(q, { plate, at }) {
+  const t = new Date(at).getTime();
+  const { by, held } = await around(q, [plate], t, t);
+  return whoHad({ at: t, bookings: by.get(plate) || [], held: held.get(plate) || [] });
+}
+
+/** Platforms that state no toll refund for a fleet: the hotels, and Bolt where
+    it refuses us the fleet's orders (docs/COVERAGE.md). From what is held. */
+export async function noRefundOn(q) {
+  const seen = new Set((await q(`SELECT DISTINCT fleet_id FROM bolt_fi_order`)).map((r) => r.fleet_id));
+  return (platform, fleet) => platform === 'hotel' || (platform === 'bolt' && !seen.has(fleet));
+}
+
+/** Look at the crossings of the statements in use that nobody has decided and
+    no run has charged. `importId` for one statement, or `since` a day. */
+export async function matchTolls(q, { importId = null, since = null } = {}) {
+  const rows = await q(`SELECT c.id::text AS id, c.fleet_id, c.plate, (extract(epoch FROM c.crossed_at) * 1000)::bigint AS at
+      FROM toll_crossing c JOIN statement_import i ON i.id = c.import_id AND i.status = 'ok' LEFT JOIN toll_match m ON m.crossing_id = c.id
+     WHERE c.live AND ($1::bigint IS NULL OR c.import_id = $1) AND ($2::date IS NULL OR c.crossed_day >= $2::date)
+       AND NOT EXISTS (SELECT 1 FROM toll_decision d WHERE d.crossing_id = c.id)
+       AND NOT EXISTS (SELECT 1 FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id
+             WHERE rp.person_id = m.person_id AND r.month = date_trunc('month', c.crossed_day)::date)
+     ORDER BY c.crossed_at`, [importId, since]);
+  const tally = { looked: rows.length, strong: 0, suggested: 0, choose: 0, nobody: 0 };
+  if (!rows.length) return tally;
+  const none = await noRefundOn(q);
+  for (let i = 0; i < rows.length; i += 2000) {
+    const part = rows.slice(i, i + 2000).map((r) => ({ ...r, at: Number(r.at), plate: r.plate ? normPlate(String(r.plate)) || null : null }));
+    const plates = [...new Set(part.map((r) => r.plate).filter(Boolean))];
+    const { by, held } = await around(q, plates, part[0].at, part[part.length - 1].at);
+    const out = part.map((r) => {
+      const w = r.plate ? whoHad({ at: r.at, bookings: by.get(r.plate) || [], held: held.get(r.plate) || [] })
+        : { step: 5, strength: 'nobody', person_id: null, how: 'The statement gives no plate for this crossing', candidates: [], platform: null, booking_id: null };
+      tally[w.strength] += 1;
+      return { crossing_id: r.id, fleet_id: r.fleet_id, person_id: w.person_id, step: w.step, strength: w.strength, platform: w.platform, booking_id: w.booking_id,
+        no_refund: w.step === 1 && none(w.platform, r.fleet_id), how: w.how, candidates: w.candidates };
+    });
+    await q(`INSERT INTO toll_match (crossing_id, fleet_id, person_id, step, strength, platform, booking_id, no_refund, how, candidates)
+        SELECT x.crossing_id, x.fleet_id, x.person_id, x.step, x.strength, x.platform, x.booking_id, x.no_refund, x.how, x.candidates
+          FROM jsonb_to_recordset($1::jsonb) AS x(crossing_id bigint, fleet_id text, person_id bigint, step int, strength text, platform text, booking_id text, no_refund boolean, how text, candidates jsonb)
+        ON CONFLICT (crossing_id) DO UPDATE SET person_id = EXCLUDED.person_id, step = EXCLUDED.step, strength = EXCLUDED.strength, platform = EXCLUDED.platform,
+          booking_id = EXCLUDED.booking_id, no_refund = EXCLUDED.no_refund, how = EXCLUDED.how, candidates = EXCLUDED.candidates, matched_at = now()`, [JSON.stringify(out)]);
+  }
+  log.info('salik', 'who had the car', tally);
+  return tally;
+}

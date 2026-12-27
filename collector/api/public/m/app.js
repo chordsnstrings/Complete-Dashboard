@@ -17,13 +17,14 @@
                    because a service worker that caches the phone shell for a
                    desktop reader would be caching an app they never see.
 */
-import { state, parseHash, href, q, qAll, hidesRange, hidesChannel,
-  applyWindow, setFilter } from '../data.js';
+import { state, parseHash, href, q, qAll, hidesRange, hidesChannel, oneRecord,
+  applyWindow, setFilter, newRender } from '../data.js';
 import { rangePanel } from '../daterange.js';
 /* timeStr, not a formatter of this file's own: it is the same function the
    desktop shell renders every clock through, and it names timeZone: TZ. */
 import { el, esc, sourceLine, timeStr, pageFoot } from '../ui.js';
-import { SCREENS, TABS, titleFor } from './screens.js';
+import { TABS, tabOf, titleFor, screenFor } from './screens.js';
+import { framed } from './frame.js';
 /* Sign-in and access, the same library the desktop uses (../access.js): the
    server decides, the phone draws what it decided. */
 import { mountAssistant } from '../agentchat.js';
@@ -36,7 +37,7 @@ import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanne
    desktop beside it would be another pair of pages disagreeing. shell.js
    builds nothing on import — its moves run only when the desktop calls
    buildShell() — so the phone takes the words and not the shell. */
-import { windowWords, appliesSentence } from '../shell.js';
+import { NO_DATES, windowWords, appliesSentence } from '../shell.js';
 /* FOCUS and MOTION, the Arkiv skin's two desktop layers, on the phone's own
    shell (m/focus-m.js, m/motion-m.js): both inert under the old skin, motion
    inert unless index.html stamped data-motion. Static imports, because the
@@ -60,17 +61,24 @@ const head = el('div', 'm-head');
 const backBtn = el('button', 'm-ico');
 backBtn.type = 'button'; backBtn.innerHTML = '‹'; backBtn.title = 'Back';
 backBtn.style.display = 'none';
-backBtn.onclick = () => history.back();
+/* Back, and never out of the app: opened from a link, the page before this one
+   is somebody's message, so the arrow goes to the page's own tab instead. */
+backBtn.onclick = () => { if (moved) history.back(); else location.hash = href(tabOf(parseHash().view, parseHash().param)?.route || 'today'); };
+let moved = false;
+addEventListener('hashchange', () => { moved = true; });
 const titleWrap = el('div');
 titleWrap.style.cssText = 'flex:1 1 auto;min-width:0';
 const titleEl = el('h1', null, 'Today');
 const subEl = el('span', 'm-sub', '');
 titleWrap.append(titleEl, subEl);
 const filterBtn = el('button', 'm-ico');
-filterBtn.type = 'button'; filterBtn.innerHTML = '⋮'; filterBtn.title = 'Window and channels';
+filterBtn.type = 'button'; filterBtn.innerHTML = '⋮'; filterBtn.title = 'Dates, platform and fleet';
 const refreshBtn = el('button', 'm-ico');
 refreshBtn.type = 'button'; refreshBtn.innerHTML = '⟳'; refreshBtn.title = 'Refresh';
-head.append(backBtn, titleWrap, filterBtn, refreshBtn);
+/* Where the assistant's button stands (agentchat.js `dock`): in the header,
+   over nothing. */
+const chatDock = el('div', 'm-chat');
+head.append(backBtn, titleWrap, filterBtn, chatDock, refreshBtn);
 
 const deck = el('div', 'm-deck');
 const tabs = el('nav', 'm-tabs');
@@ -108,7 +116,7 @@ head.insertBefore(word, titleWrap);
    flee…" was the first draft at 390px, a default that could not be read. */
 ctl = el('button', 'ak-ctl');
 ctl.type = 'button';
-ctl.title = 'Window, channel and fleet';
+ctl.title = 'Dates, platform and fleet';
 ctl.setAttribute('aria-haspopup', 'dialog');
 ctlParts = el('span', 'ak-ctl-parts');
 ctl.append(ctlParts, el('span', 'ak-ctl-caret', '▾'));
@@ -139,9 +147,8 @@ TABS.forEach((t) => {
 });
 
 const currentTab = () => {
-  const v = parseHash().view || 'today';
-  const t = TABS.find((x) => x.owns.includes(v));
-  return t ? t.id : null;
+  const r = parseHash();
+  return tabOf(r.view || 'today', r.param)?.id || null;
 };
 
 /* ── the window / channel sheet ─────────────────────────────────────────── */
@@ -152,7 +159,7 @@ const currentTab = () => {
 
    Prefixed `p:` so a period and a day-count cannot be confused for one
    another, matching the desktop's control. */
-const PLATFORMS = [['', 'All channels'], ['uber', 'Uber'], ['yango', 'Yango'],
+const PLATFORMS = [['', 'All platforms'], ['uber', 'Uber'], ['yango', 'Yango'],
   ['bolt', 'Bolt'], ['hotel', 'Hotel'], ['fms', 'FMS telematics']];
 /* The fleets by the names the platforms give them (access.js fleetList). */
 const FLEETS = () => [['', allFleetsLabel()], ...fleetList().map((f) => [f.id, f.name])];
@@ -167,8 +174,8 @@ function openSheet() {
      Egari chosen on #live read as an Egari #live. */
   {
     sheet.setAttribute('role', 'dialog');
-    sheet.setAttribute('aria-label', 'Window, channel and fleet');
-    sheet.append(el('h2', 'ak-sheet-h', 'Window, channel and fleet'));
+    sheet.setAttribute('aria-label', 'Dates, platform and fleet');
+    sheet.append(el('h2', 'ak-sheet-h', 'Dates, platform and fleet'));
     const why = appliesSentence(state.view);
     if (why) sheet.append(el('p', 'ak-applies', esc(why)));
   }
@@ -195,7 +202,7 @@ function openSheet() {
      because where a control appears is a placement decision and not a
      different control — and a phone that answers "how did August go"
      differently from the desktop is another pair of pages disagreeing. */
-  sheet.append(el('h3', null, 'Window'));
+  sheet.append(el('h3', null, 'Dates'));
   sheet.append(rangePanel({
     onPick: (pick) => {
       /* Exactly one kind survives a pick. A screen headed "August 2026" while
@@ -215,7 +222,7 @@ function openSheet() {
     },
     close: () => { close(); render(); },
   }));
-  group('Channel', PLATFORMS, state.platform, (v) => setFilter({ platform: v }));
+  group('Platform', PLATFORMS, state.platform, (v) => setFilter({ platform: v }));
   group('Fleet', FLEETS(), state.fleet, (v) => setFilter({ fleet: v }));
   scrim.onclick = close;
   document.body.append(scrim, sheet);
@@ -243,7 +250,7 @@ deck.addEventListener('touchend', (e) => {
   deck.style.transition = 'transform .3s var(--ease-out)';
   deck.style.transform = '';
   setTimeout(() => { deck.style.transition = ''; }, 320);
-  if (dy > 96) refresh();
+  if (dy > 96 && !typed()) refresh();
   pulling = false;
 }, { passive: true });
 
@@ -297,16 +304,18 @@ async function render() {
   deck.classList.add(depth < lastDepth ? 'pop' : 'push');
   lastDepth = depth;
 
-  /* A detail page has a phone screen; its TABS do not. `#driver/x` is the
-     person, and `#driver/x/earnings` is one of the desktop's tabs about them —
-     which the fallback renders from the real module rather than this app
-     reimplementing seven of them badly. */
-  const screen = (sub && (id === 'driver' || id === 'vehicle'))
-    ? SCREENS.fallback : SCREENS[id];
+  /* The phone's own screen, or the page's own module in the one frame
+     (./frame.js). A new render ends the one before it for the desktop modules
+     too: they ask data.js alive(), and until 2026-12-25 nothing on the phone
+     ever moved that on, so a page the reader had left kept its minute timer. */
+  newRender();
+  const screen = screenFor(id, sub, param);
   const t = titleFor(id, param, sub);
   titleEl.textContent = t.title;
   subEl.textContent = t.sub || '';
-  backBtn.style.display = depth > 1 || !currentTab() ? '' : 'none';
+  /* A way back from everything but a tab's own first screen. A page opened from
+     More had none: one segment deep, it read as a root. */
+  backBtn.style.display = TABS.some((x) => x.route === id && !param) ? 'none' : '';
   document.title = `${t.title} · FleetMirror`;
   [...tabs.children].forEach((b) => b.classList.toggle('on', b.dataset.tab === currentTab()));
   akFrame(id, backBtn.style.display !== 'none');
@@ -316,26 +325,14 @@ async function render() {
   resetWithheld();
   resetRetention();
   /* A screen this role does not open says so, with the reason and a way to
-     ask — the same rule as the desktop (ULM-DESIGN §7). */
+     ask — the same rule as the desktop (ULM-DESIGN §7). A framed page is the
+     desktop's page and is asked about as the desktop asks. */
+  const how = { phone: Boolean(screen) };
   if (gated() && !['account', 'access', 'fleet-names', 'more'].includes(id)
-    && !canOpenView(id, sub || '', param || '', { phone: true })) {
-    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', { phone: true }), view: location.hash.slice(1),
+    && !canOpenView(id, sub || '', param || '', how)) {
+    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', how), view: location.hash.slice(1),
       title: `${t.title} is not open to your role` }));
     if (g === gen) freshness();
-    return;
-  }
-  /* The account, Access and fleet-names pages are the desktop's own modules,
-     which lay themselves out for a phone width. */
-  const PAGES = { account: ['../account.js', 'accountPage'], access: ['../accessadmin.js', 'accessPage'],
-    'fleet-names': ['../fleetsadmin.js', 'fleetsPage'] };
-  if (PAGES[id]) {
-    try {
-      const m = await import(PAGES[id][0]);
-      const d = await m[PAGES[id][1]](deck, param, sub);
-      if (d?.title && g === gen) { titleEl.textContent = d.title; document.title = `${d.title} · FleetMirror`; }
-    } catch (e) {
-      if (g === gen) deck.append(closedBlock({ title: 'This page did not open', detail: e.message }));
-    }
     return;
   }
   try {
@@ -348,7 +345,7 @@ async function render() {
       if (title) { titleEl.textContent = title; document.title = `${title} · FleetMirror`; }
       if (sub2 != null) subEl.textContent = sub2;
     };
-    await (screen || SCREENS.fallback)(deck,
+    await (screen || framed)(deck,
       { view: id, param, sub, alive: () => g === gen, setTitle });
     akApplies(g, id);
     await (akFoot(g, id));
@@ -388,7 +385,7 @@ const NO_SOURCE = new Set(['more', 'sources', 'credentials', 'settings']);
    masthead's words (shell.js windowWords): a rolling window's two Dubai
    days, a calendar period by its name alone (the server's calendar resolves
    it, so dates worked out here could disagree with the ones the screen was
-   built over), and "No window applies here" where none does. A channel or
+   built over), and "The dates do not change this page" where none does. A channel or
    fleet the screen ignores is said to be ignored — never claimed as covered:
    #online-time ignores the platform chip because only Uber reports time
    online, so "every channel" there would be false. */
@@ -400,7 +397,7 @@ const fleetWord = (k) => Object.fromEntries(FLEETS())[k];
    so the bar is told here rather than naming a window neither is read over. */
 const PHONE_ONLY_UNWINDOWED = new Set(['more', 'credentials']);
 /* One answer for the bar AND the footer's colophon. The first draft asked
-   windowWords() in the footer, so More read "No window applies here" in the
+   windowWords() in the footer, so More named no window in the
    bar and "This month · Dubai time" at its foot — two claims about one
    screen. */
 /* A phone screen that reads a FIXED window of its own, whatever the bar is
@@ -408,18 +405,28 @@ const PHONE_ONLY_UNWINDOWED = new Set(['more', 'credentials']);
    so the bar and the footer name that — never "This month" over a screen
    that is not reading the month. */
 const PHONE_FIXED_WINDOW = { charging: { main: 'Yesterday and today', sub: '' } };
+/* A menu and the forms that record one thing have no dates to speak of, so their
+   foot says only which clock the product keeps. */
+const NO_DATE_WORDS = new Set(['more', 'credentials', 'deposits', 'advance']);
 const windowOf = (id) => (PHONE_ONLY_UNWINDOWED.has(id)
-  ? { main: 'No window applies here', sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
+  ? { main: NO_DATES, sub: '' } : PHONE_FIXED_WINDOW[id] || windowWords(id));
 function akFrame(id, deep) {
-  const none = PHONE_ONLY_UNWINDOWED.has(id);
+  const none = PHONE_ONLY_UNWINDOWED.has(id) || oneRecord(id);
   const w = windowOf(id);
   const part = (text, cls = '') => el('span', `ak-ctl-p${cls}`, esc(text));
   ctlParts.replaceChildren(
-    part(w.sub ? `${w.main} · ${w.sub}` : w.main, ' ak-ctl-win'),
+    /* The first screen opens with the day and then gives the bar's dates
+       (phone-today 8): "This month" alone read as the date of the day's own
+       figures standing above it. */
+    part(id === 'today' ? `Today, then ${w.main.replace(/^(This|Last)/, (x) => x.toLowerCase())}` : w.sub ? `${w.main} · ${w.sub}` : w.main, ' ak-ctl-win'),
     ...(none || hidesChannel(id)
-      ? [part('Channel and fleet not applied', ' ak-ctl-off')]
+      ? [part('Platform and fleet not applied', ' ak-ctl-off')]
       : [part(PLATFORM_WORD[state.platform || ''] || state.platform),
         part(fleetWord(state.fleet || '') || state.fleet)]));
+  /* A bar that only says it does not apply is a line of noise above a form
+     (phone-deposits 30, phone-more 48): where no window and no filter is read,
+     there is no bar. */
+  ctl.hidden = (none || hidesRange(id) || Boolean(PHONE_FIXED_WINDOW[id])) && (none || hidesChannel(id));
   word.style.display = deep ? 'none' : '';
   word.href = href('today');
 }
@@ -445,7 +452,7 @@ async function akFoot(g, id) {
   if (g !== gen) return;
   if (deck.querySelector('.pf-inline, .pagefoot')) return;
   const w = windowOf(id);
-  const colophon = [`${w.main} · Dubai time`, fleetNames()];
+  const colophon = [NO_DATE_WORDS.has(id) ? 'Dubai time' : `${w.main} · Dubai time`, fleetNames()];
   let line = null;
   if (!NO_SOURCE.has(id) && !deck.querySelector('.srcline')
     && deck.querySelector('.m-card, .m-stat, .m-row, .m-lede')) {
@@ -479,6 +486,20 @@ function akChrome() {
 akChrome();
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', akChrome);
 
+/* A FORM HALF FILLED IS NOT REDRAWN UNDER THE PERSON FILLING IT.
+   This screen draws itself again when the phone comes back online, and when it
+   is pulled down. Both emptied a hand-in that was typed and photographed at the
+   car, the first one at the very moment the signal returned and he could have
+   sent it. While something typed in a form is still there, neither happens; the
+   refresh button asks first. A list's search box is not a form. */
+const touched = new Set();
+for (const ev of ['input', 'change']) {
+  deck.addEventListener(ev, (e) => { if (e.target.closest?.('.depform, .m-form')) touched.add(e.target); });
+}
+const typed = () => {
+  for (const i of touched) if (!i.isConnected) touched.delete(i);
+  return [...touched].some((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked : i.type === 'file' ? i.files.length > 0 : i.value !== ''));
+};
 function refresh() {
   navigator.serviceWorker?.controller?.postMessage('skip-waiting');
   /* And ASK whether there is a new one, rather than only telling the current
@@ -489,10 +510,10 @@ function refresh() {
   navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => {});
   render();
 }
-refreshBtn.onclick = () => { refreshBtn.classList.add('on'); refresh(); setTimeout(() => refreshBtn.classList.remove('on'), 600); };
+refreshBtn.onclick = () => { if (typed() && !confirm('What you typed is not saved yet. Draw the page again and lose it?')) return; refreshBtn.classList.add('on'); refresh(); setTimeout(() => refreshBtn.classList.remove('on'), 600); };
 
 addEventListener('hashchange', render);
-addEventListener('online', render);
+addEventListener('online', () => { if (!typed()) render(); });
 /* Who is signed in, before the first screen: which tabs show, which screen is
    home, and whether sign-in is required at all depend on it. */
 installFetchGuard();
@@ -507,9 +528,9 @@ loadWho().then(() => {
   const home = TABS.find((t) => canOpenView(t.route, '', '', { phone: true }))?.route || 'more';
   if (!location.hash) location.hash = href(gated() ? home : 'today');
   render();
-  /* The chat assistant, the whole screen when open, a button above the tabs
+  /* The chat assistant: the whole screen when open, a button in the header
      when not (agentchat.js). */
-  mountAssistant();
+  mountAssistant({ dock: chatDock });
 });
 
 /* ── the worker ─────────────────────────────────────────────────────────
@@ -532,7 +553,9 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloading) return;
     reloading = true;
-    location.reload();
+    /* The same rule: the new version waits until the form is saved or left. */
+    const go = () => { if (typed()) setTimeout(go, 5000); else location.reload(); };
+    go();
   });
   addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* http, or blocked */ });

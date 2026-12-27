@@ -30,11 +30,13 @@
 import {
   periodsSql, PERF_GRAINS, isPerfGrain, BASELINE_PERIODS, RATE_GATES,
   position, splitChange, fleetFactor, surprise, band, wilson,
-  bonferroniZ, SINGLE_Z, valueCoverage, valueRankable, VALUE_COVERAGE_MIN,
+  bonferroniZ, SINGLE_Z, onceIn, valueCoverage, valueRankable, VALUE_COVERAGE_MIN,
   periodSeries, periodEnd, periodProgress,
 } from './performance_sql.js';
 import { OFFER_CHANNELS } from './cancellation_sql.js';
 import { dubaiIso } from '../src/util.js';
+import { personNames, PERSON_SPINE } from './person_names.js';
+import { loadSettled, settledness, pairName } from './revenue_target.js';
 import { currentFleetScope, outsideFleetScope } from '../src/fleet_scope.js';
 
 /* Thirteen weeks is a quarter and a bit — long enough to hold four baseline
@@ -154,6 +156,9 @@ export function shape(rows, { grain, show, today = dubaiIso() } = {}) {
       active_days: active.reduce((a, r) => a + r.active_days, 0),
       value: valueSet.length ? r2(valueSet.reduce((a, r) => a + (r.value || 0), 0)) : null,
       value_drivers: valueSet.length,
+      /* The trips behind that sum, so revenue per trip divides the two halves
+         of one set. */
+      value_trips: valueSet.reduce((a, r) => a + (r.priced_completed || 0), 0),
       jobs_median: med(jobsVals),
       intensity_median: med(active.map((r) => r.intensity)),
       value_median: valueVals.length ? med(valueVals) : null,
@@ -274,7 +279,9 @@ async function load(q, { grain, show, fleet }) {
     const params = [w.from, w.to];
     let where = 'n.local_day BETWEEN $1::date AND $2::date';
     if (fleet) { params.push(fleet); where += ` AND n.fleet_id = $${params.length}`; }
-    const rows = await q(periodsSql({ grain, where }), params);
+    /* One name per person, on every page (api/person_names.js). */
+    const [read, names] = await Promise.all([q(periodsSql({ grain, where }), params), personNames(q)]);
+    const rows = read.map((r) => ({ ...r, driver_name: names.ofAccount(r.driver_ext_id) || r.driver_name }));
     const ctx = shape(rows, { grain, show, today: w.today });
     CTX.set(key, { version, ctx });
     /* Anything for a version the data has moved past can never be read again,
@@ -287,6 +294,13 @@ async function load(q, { grain, show, fleet }) {
 
   CTX_INFLIGHT.set(key, run);
   return run;
+}
+
+/** This period, their normal, and the gap in two parts, in whole trips that
+    add up (judge() says why). */
+export function wholeGap({ now, usual, daysPart }) {
+  const normal = Math.round(usual), days = Math.round(daysPart);
+  return { now, normal, total: now - normal, days, pace: now - normal - days };
 }
 
 /* ── WAS IT THEM, OR WAS IT THE WEEK? ────────────────────────────────────
@@ -390,12 +404,31 @@ function judge(ctx, pk, periodIso, { nTested = 1 } = {}) {
      returned and the page labels them apart. */
   const split = splitChange({ days0, rate0, days1, rate1 });
 
+  /* THE ROW THAT ADDS UP (2026-12-25). The fleet page printed Jobs 12,
+     Expected 41, Difference −56: "expected" was their pace for the days they
+     worked, "difference" was against their whole usual period, and no reader
+     could make 12 − 41 into −56. One chain, in whole trips:
+       now − normal = gap,  and  gap = days + pace.
+     The pace takes the rounding, so the parts always add to the gap. */
+  const gap = wholeGap({ now: jobs1, usual: rate0 * days0, daysPart: split.days_part });
+
+  /* Their normal Gross Revenue: the average of the same earlier periods, a
+     period not worked counting nothing, exactly as the trips are averaged.
+     Only where every earlier period they worked is priced well enough to be
+     ranked: a week whose fares never arrived would make the normal too low
+     and this period look like a rise. */
+  const unpriced = base.filter((r) => r && r.active_days > 0 && r.completed > 0 && !r.value_rankable).length;
+  const valueNow = row?.value_rankable ? row.value || 0 : null;
+  const valueNormal = unpriced ? null : r2(base.reduce((a, r) => a + (r?.value || 0), 0) / baseIso.length);
+
   out.verdict = {
     jobs: jobs1,
     expected: r1(expected),
     /* Their own usual, before the fleet term, so a reader can see what the
        adjustment did rather than being handed only its output. */
     own_usual: r1(rate0 * days0),
+    gap,
+    once_in: onceIn(s.z),
     z: s.z == null ? null : Math.round(s.z * 100) / 100,
     sd: r1(s.sd),
     sd_basis: s.sd_basis,
@@ -428,6 +461,10 @@ function judge(ctx, pk, periodIso, { nTested = 1 } = {}) {
        quantity, and four periods of money is too few to estimate one from. */
     value: {
       value: row?.value ?? null,
+      normal: valueNormal,
+      gap: valueNow == null || valueNormal == null ? null : r2(valueNow - valueNormal),
+      gap_absent: valueNow == null ? (row?.value_position_absent || 'no completed trip in this period')
+        : unpriced ? `fares are missing for ${unpriced} of their earlier ${PERF_GRAINS[grain].plural}` : null,
       band: band(row?.value ?? null, base.map((r) => (r?.value == null ? NaN : r.value))),
       per_job_now: r2(row?.value_per_job),
       per_job_then: r2((() => {
@@ -527,6 +564,10 @@ export function driverRecord(ctx, pk, { id = null, keys = [] } = {}) {
       offered_only_days: row?.offered_only_days ?? 0,
       intensity: r2(row?.intensity),
       value: row?.value ?? null,
+      /* How many completed trips the value is over. It was left out of this
+         answer, so the page printed "0 of 6 completed trips priced" beside
+         AED 1,199.99 (the UI audit, driver-record 1). */
+      priced_completed: row?.priced_completed ?? 0,
       value_per_job: r2(row?.value_per_job),
       value_coverage: row?.value_coverage ?? null,
       value_rankable: !!row?.value_rankable,
@@ -626,6 +667,13 @@ export function fleetRecord(ctx, { period: wanted = null } = {}) {
     direction: j.verdict?.direction ?? null,
     changed: j.verdict?.z == null ? null : Math.abs(j.verdict.z) >= threshold,
     expected: j.verdict?.expected ?? null,
+    own_usual: j.verdict?.own_usual ?? null,
+    /* now, normal, total, days, pace: whole trips that add up (judge()). */
+    gap: j.verdict?.gap ?? null,
+    once_in: j.verdict?.once_in ?? null,
+    value_normal: j.verdict?.value.normal ?? null,
+    value_gap: j.verdict?.value.gap ?? null,
+    value_gap_absent: j.verdict ? j.verdict.value.gap_absent : j.absent,
     split: j.verdict?.split ?? null,
     baseline: j.verdict?.baseline ?? null,
     no_verdict: j.verdict ? null : j.absent,
@@ -660,6 +708,7 @@ export function fleetRecord(ctx, { period: wanted = null } = {}) {
         active_days: m?.active_days ?? 0,
         value: m?.value ?? null,
         value_drivers: m?.value_drivers ?? 0,
+        value_trips: m?.value_trips ?? 0,
         jobs_median: m?.jobs_median ?? null,
         intensity_median: m ? r2(m.intensity_median) : null,
         value_median: m?.value_median == null ? null : r2(m.value_median),
@@ -672,6 +721,7 @@ export function fleetRecord(ctx, { period: wanted = null } = {}) {
       active_days: pm.active_days,
       value: pm.value,
       value_drivers: pm.value_drivers,
+      value_trips: pm.value_trips,
       jobs_median: pm.jobs_median,
       intensity_median: r2(pm.intensity_median),
       value_median: pm.value_median == null ? null : r2(pm.value_median),
@@ -683,10 +733,13 @@ export function fleetRecord(ctx, { period: wanted = null } = {}) {
       untested: table.length - testable.length,
       threshold: Math.round(threshold * 100) / 100,
       single_threshold: SINGLE_Z,
-      why: `${table.length} drivers were active and ${testable.length} of them have enough of `
-        + 'their own history to be compared with. Testing that many people at the usual '
-        + 'one-in-twenty bar would flag several every period for no reason, so the bar here is '
-        + `|z| ${Math.round(threshold * 100) / 100}, which is one-in-twenty spread across all of them.`,
+      /* How rare a period must be before it is flagged, in words a reader
+         has: chance alone would do it about once in this many periods. */
+      once_in: onceIn(threshold),
+      why: `${testable.length} of the ${table.length} active drivers have enough earlier `
+        + `${PERF_GRAINS[grain].plural} to compare. With so many people, some always have an odd `
+        + `${PERF_GRAINS[grain].label}, so a driver is named only when chance alone would do it less `
+        + `than about once in ${onceIn(threshold).toLocaleString('en-US')} ${PERF_GRAINS[grain].plural}.`,
     },
     movers,
     rows: table,
@@ -694,6 +747,48 @@ export function fleetRecord(ctx, { period: wanted = null } = {}) {
     value_coverage_min: VALUE_COVERAGE_MIN,
     rate_gates: RATE_GATES,
   };
+}
+
+/* IS THIS PERIOD FULLY COLLECTED, AND WHICH CHANNEL IS NOT?
+   ──────────────────────────────────────────────────────────────────────────
+   A fall of 24.7% in trips and 31.9% in fares stood on the page with nothing
+   to say whether the work fell or the data was late. The rule is the revenue
+   target's (settledness, api/revenue_target.js): every channel that has been
+   collecting delivered the day after it ended, and 99% of its bookings carry
+   a fare. Asked for this period and for the one it is compared with, because
+   a hole in either makes the change between them wrong. */
+export function collectedOf(facts, { from, to, today }) {
+  const days = [];
+  for (let t = Date.parse(`${from}T12:00:00Z`); t <= Date.parse(`${to}T12:00:00Z`); t += 864e5) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (day < today) days.push(day);
+  }
+  const read = days.map((day) => ({ day, ...settledness(facts, day) }));
+  const names = new Map();
+  for (const d of read) for (const p of d.expected) names.set(`${p.source}:${p.fleet}`, p);
+  const channels = [...names.entries()].map(([key, p]) => ({ source: p.source, fleet: p.fleet, name: pairName(p),
+    missing: read.filter((d) => d.missing.some((m) => `${m.source}:${m.fleet}` === key)).map((d) => d.day) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const sum = (k) => days.reduce((a, d) => a + (Number(facts.days.get(d)?.[k]) || 0), 0);
+  const chargeable = sum('chargeable');
+  return { from, to, days: days.length, settled: read.filter((d) => d.settled).length,
+    /* No channel on record is not "every channel delivered". */
+    complete: days.length && names.size ? read.every((d) => d.settled) : null, channels,
+    priced_pct: chargeable ? Math.floor(1000 * sum('priced') / chargeable) / 10 : null,
+    open: read.filter((d) => !d.settled).map((d) => ({ day: d.day, why: d.why })) };
+}
+/** The answer with `collected` for its period and for the finished one before it. */
+export async function withCollected(answer, read) {
+  const at = answer.periods.findIndex((p) => p.period === answer.period);
+  const prev = at > 0 ? answer.periods[at - 1] : null;
+  const span = { from: answer.period, to: answer.period_end, today: answer.today };
+  try {
+    const facts = await read((prev || span).period || (prev || span).from, answer.period_end);
+    return { ...answer, collected: collectedOf(facts, span),
+      collected_before: prev ? collectedOf(facts, { from: prev.period, to: prev.end, today: answer.today }) : null };
+  } catch (e) {
+    return { ...answer, collected: null, collected_before: null, collected_absent: `the collection record could not be read: ${String(e?.message || e)}` };
+  }
 }
 
 export function performanceRoutes(app, { q, wrap }) {
@@ -705,20 +800,22 @@ export function performanceRoutes(app, { q, wrap }) {
       return res.status(400).json({ error: 'id or person required' });
     }
     /* Resolve the requested platform id to the person key everything here
-       groups on. person_key on `trip` already carries the verified merge
-       register (sql/schema_v53.sql, generated from api/identity_map.js), so
-       both records of a merged person answer the same key — which is what
-       makes opening either account show one record rather than two halves. */
+       groups on: the person spine, then the merge register's stored key, then
+       the account (PERSON_SPINE, api/person_names.js), so every account of
+       one person answers the same key — which is what makes opening any of
+       them show one record rather than two halves. */
+    const keysOf = async (column, v) => (await q(
+      `WITH ${PERSON_SPINE}
+       SELECT DISTINCT coalesce(s.person, nullif(t.person_key, ''), t.driver_ext_id) AS pk
+         FROM trip t LEFT JOIN spine s ON s.external_id = t.driver_ext_id
+        WHERE t.${column} = $1`, [v])).map((r) => r.pk).filter(Boolean);
     let keys = [];
     if (personQ) {
-      keys = [personQ];
+      keys = [...new Set([personQ, ...await keysOf('person_key', personQ)])];
     } else if (String(id).startsWith('name:')) {
       keys = [String(id).slice(5)];
     } else {
-      const found = await q(
-        `SELECT DISTINCT coalesce(nullif(person_key, ''), driver_ext_id) AS pk
-           FROM trip WHERE driver_ext_id = $1`, [id]);
-      keys = found.map((r) => r.pk).filter(Boolean);
+      keys = await keysOf('driver_ext_id', id);
     }
     if (!keys.length) {
       return res.status(404).json({ error: 'unknown driver', id });
@@ -747,6 +844,8 @@ export function performanceRoutes(app, { q, wrap }) {
     const show = showOf(req, grain);
     const ctx = await load(q, { grain, show, fleet: req.query.fleet || null });
 
-    return res.json(fleetRecord(ctx, { period: req.query.period || null }));
+    const fleet = req.query.fleet || null;
+    return res.json(await withCollected(fleetRecord(ctx, { period: req.query.period || null }),
+      (from, to) => loadSettled(q, from, to, fleet)));
   }));
 }

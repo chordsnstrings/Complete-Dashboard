@@ -186,7 +186,7 @@ check('and the dropped column is still dropped', !sorted.hasRating);
 console.log('\nabsent columns: the live directory declares one');
 
 const { readFileSync } = await import('node:fs');
-const drv = readFileSync('api/public/driver.js', 'utf8');
+const drv = readFileSync('api/public/drivers.js', 'utf8');
 check('the drivers directory says why a rating is missing rather than showing '
   + '360 dashes', /label: 'Rating'[\s\S]{0,300}absent:/.test(drv));
 /* The property, not one wording of it. This pinned the phrase "roster returns
@@ -199,7 +199,7 @@ check('the drivers directory says why a rating is missing rather than showing '
    does, rather than saying no data. */
 check('and the reason names what was actually checked, not just "no data"',
   /label: 'Rating'[\s\S]{0,700}absent:[\s\S]{0,600}Uber publishes a rating/.test(drv)
-  && /label: 'Rating'[\s\S]{0,700}absent:[\s\S]{0,900}Bolt publishes one/.test(drv),
+  && /label: 'Rating'[\s\S]{0,700}absent:[\s\S]{0,900}Bolt, Yango and the hotel channel have sent none/.test(drv),
   'the sentence has to name the channels and what each of them does');
 
 await browser.close();

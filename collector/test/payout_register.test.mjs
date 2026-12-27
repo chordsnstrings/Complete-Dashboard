@@ -270,8 +270,10 @@ console.log('\nYango is absent WITH THE REASON, and never as a zero');
     y.in_window.length === 0 && y.record_span.length === 0, JSON.stringify(y));
   /* The exact failure this product exists to prevent: a reason that is not the
      true one. "No data" and "not collected yet" would both be false here. */
-  check('the reason names the group Yango itself puts those categories in',
-    /Payouts from account balance to contractors/.test(y.absent || ''), y.absent);
+  /* In plain words since 2026-12-25; the ledger group's own name is in the
+     comment beside the sentence (api/payout_routes.js). */
+  check('the reason is that Yango publishes none, and says what its ledger does hold',
+    /does not publish a payout to the company/.test(y.absent || '') && /drivers’ accounts/.test(y.absent || ''), y.absent);
   check('…and does not claim it is a collection gap',
     !/gap in collection|check the credential/i.test(y.absent || ''), y.absent);
   /* And the other half of the same distinction: a provider that DOES publish

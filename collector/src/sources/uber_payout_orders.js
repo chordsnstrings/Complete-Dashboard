@@ -42,7 +42,7 @@ import { log } from '../log.js';
 import { dubaiIso } from '../util.js';
 import { uberWebHeaders, UBER_WEB_HOST } from '../auth/uber.js';
 import { uberOrgs } from './uber.js';
-import { pathKey, COLUMNS, money } from './uber_payout.js';
+import { pathKey, money } from './uber_payout.js';
 import { parse } from 'csv-parse/sync';
 
 const SRC = 'uber';

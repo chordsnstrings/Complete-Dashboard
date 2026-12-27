@@ -41,6 +41,8 @@
       figure, because yango is counted on its fares. The exclusion is right and
       the label was wrong.
 
+      (2026-12-25: the tile itself was the defect, see section 3 below.)
+
    4. Any unknown hash silently rendered Unit economics under the Unit
       economics title. Verified live: #hotels and #zzznotarealpage both drew
       the full Unit economics page with no banner and nothing saying the
@@ -124,9 +126,6 @@ const PROD_PAYOUTS = {
   payout_platforms: ['uber', 'yango'],
   payout_coverage_pct: 100,
 };
-/* To the fils since the money ruling of 2026-09-23 — was Math.round(), 89. The
-   fixture's own uncounted_payouts is 88.86, and that is what the page prints. */
-const EXCLUDED = (PROD_PAYOUTS.payouts - PROD_PAYOUTS.accounted_payouts).toFixed(2);  // 88.86
 
 /* ── the fixture server ─────────────────────────────────────────────────── */
 const { app: mockApp } = await import('../mockapi.mjs');
@@ -187,87 +186,61 @@ const tiles = async () => {
   return JSON.parse(prev);
 };
 
-/* ── 1. #unauthorized says one thing about `partial`, and it is the dictionary's ── */
+/* ── 1. #unauthorized says one thing about `partial`, and it is the dictionary's ──
+   The page was rewritten on 2026-12-25 (Stage 4): the 71 stood in the headline
+   AND in a tile, which is how they came to disagree. They are one line of the
+   statement now, and the rule is the same: the words beside the 71 are the
+   dictionary's (api/public/unauthorized_words.js VERDICT.partial), with the
+   kilometres under them, and never "a booking covers part of it". */
 console.log('\n#unauthorized describes its 71 partials the way the verdict dictionary does');
-await open('#unauthorized',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Inconclusive/.test(l.textContent)));
+await open('#unauthorized', () => !!document.querySelector('[data-panel="un-statement"] table.stmt'));
 const unTiles = await tiles();
-const headline = await page.evaluate(() =>
-  (document.querySelector('.vdct .vdct-sub')?.textContent || '').replace(/\s+/g, ' ').trim());
-
-check('the headline mentions the 71 partials at all', /71/.test(headline), headline.slice(0, 300));
-check('it no longer calls them partial MATCHES',
-  !/partial match/i.test(headline), headline.slice(0, 400));
-check('…nor claims a booking covered part of the movement',
-  !/booking covers some of the movement/i.test(headline), headline.slice(0, 400));
-check('it names the reason the dictionary and the reconciler both give',
-  /telemetry gap fall|gap fall inside the interval/i.test(headline)
-  && /cannot claim to have observed the whole/i.test(headline), headline.slice(0, 400));
-check('…and says outright that no booking was compared against them',
-  /no booking was compared against them/i.test(headline), headline.slice(0, 400));
-check('it states their km beside the 154 the headline gives',
-  /2,227 km/.test(headline) && /against the 154 above/.test(headline), headline.slice(0, 400));
-
-const inconclusive = unTiles.find((k) => k.label === 'Inconclusive');
-check('the KPI tile still carries the same 71', inconclusive && inconclusive.value === '71',
-  JSON.stringify(inconclusive));
-check('…and the two now agree rather than contradicting each other',
-  /telemetry/i.test(headline) && /telemetry/i.test(inconclusive?.sub || ''),
-  `tile "${inconclusive?.sub}"`);
+const lines = await page.evaluate(() => [...document.querySelectorAll('[data-panel="un-statement"] table.stmt tr')].map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+const partial = lines.filter((l) => /(^|\D)71(\D|$)/.test(l));
+const wholePage = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('the 71 partials are on the page once, as one line of the statement', partial.length === 1 && /^Less: Not judged: gap in tracker data/.test(partial[0]), JSON.stringify(lines));
+check('nowhere are they called partial MATCHES', !/partial match/i.test(wholePage));
+check('…nor does anything claim a booking covered part of the movement', !/booking covers some of the movement/i.test(wholePage));
+check('the line gives the reason the dictionary and the reconciler both give', /tracker went quiet during the journey, so part of it was not seen/.test(partial[0] || ''), partial[0]);
+check('…and says outright that they are not judged, rather than that a booking was compared', /Not judged/.test(partial[0] || '') && !/booking/i.test(partial[0] || ''), partial[0]);
+check('it states their km, beside the 154 of the unauthorized trips', /2,227 km/.test(partial[0] || '') && unTiles.some((k) => k.value === '154 km'), JSON.stringify([partial, unTiles]));
+check('no tile repeats them, so nothing can contradict the line', !unTiles.some((k) => /(^|\D)71(\D|$)/.test(`${k.value} ${k.sub}`)), JSON.stringify(unTiles));
 
 /* ── 2. the sensor tile counts the fault it can see AND the one it cannot ── */
-console.log('\n…and the seat-pad tile names the dead pads its own table is flagging');
-const suspect = unTiles.find((k) => /stuck/.test(k.value) || k.label === 'Sensor suspect'
-  || /pad/i.test(k.label));
-check('there is a seat-pad tile', !!suspect, unTiles.map((k) => k.label).join(' | '));
-check('it no longer reads a bare 0 under "likely hardware"',
-  !(suspect?.value === '0' && /likely hardware/i.test(suspect?.sub || '')),
-  `${suspect?.value} — ${suspect?.sub}`);
-check('it carries the stuck-segment count, which is 0 in this window',
-  /(^|\D)0(\D|$)/.test(suspect?.value || ''), `value "${suspect?.value}"`);
-check(`…and the ${DEAD_PADS} dead pads beside it`,
-  new RegExp(`(^|\\D)${DEAD_PADS}(\\D|$)`).test(suspect?.value || ''), `value "${suspect?.value}"`);
-check('…and explains why a dead pad can never raise the stuck count',
-  /never (fires|reported)/i.test(suspect?.sub || '') && /no interval to exclude/i.test(suspect?.sub || ''),
-  `sub "${suspect?.sub}"`);
-const flaggedRows = await page.evaluate(() => [...document.querySelectorAll('table tbody tr')]
-  .filter((tr) => /never triggers/i.test(tr.textContent)).length);
+console.log('\n…and the seat-sensor tile names the dead sensors its own table is flagging');
+const suspect = unTiles.find((k) => k.label === 'Seat sensor faults');
+check('there is a seat-sensor tile', !!suspect, unTiles.map((k) => k.label).join(' | '));
+check('it does not read 0 over a table of dead sensors', suspect?.value === String(DEAD_PADS), `${suspect?.value}: ${suspect?.sub}`);
+check('the two faults are told apart: always "passenger", and never',
+  new RegExp(`(^|\\D)0 sensors that say “passenger” almost always, ${DEAD_PADS} that never do`).test(suspect?.sub || ''), `sub "${suspect?.sub}"`);
+check('…and it says where they are listed', /See Seat sensor health below/.test(suspect?.sub || ''), `sub "${suspect?.sub}"`);
+const flaggedRows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="un-health"] table tbody tr')]
+  .filter((tr) => /never says “passenger”/i.test(tr.textContent)).length);
 check('…and that count is the one the table below actually flags',
   flaggedRows === DEAD_PADS, `table flags ${flaggedRows}, tile says ${DEAD_PADS}`);
 
-/* ── 3. #finance's payout tile ───────────────────────────────────────────── */
-console.log('\n#finance no longer names two platforms over a figure holding one');
-await open('#finance',
-  () => [...document.querySelectorAll('.kpi .l')].some((l) => /Bank collection/.test(l.textContent)));
+/* ── 3. #finance's payout tile ─────────────────────────────────────────────
+   THE TILE IS GONE (2026-12-25, UI audit, finance 3 and 4). "Bank collection"
+   added what the platforms paid to the fleet to the card-machine settlements,
+   and stood beside Net Revenue as if the three were one kind of money; each
+   caption written for it since September explained a sum that should not have
+   been made. The two are lines of their own now, in the statement of where the
+   money is. Reverted (the tile put back from /api/kpis): the first check below
+   fails. */
+console.log('\n#finance adds no payout to a card-machine settlement, and names no platform over a mixed figure');
+await open('#finance', () => [...document.querySelectorAll('.kpi .l')].some((l) => /Net Revenue/.test(l.textContent)));
 const finTiles = await tiles();
-const payTile = finTiles.find((k) => k.label === 'Bank collection');
-check('the tile is on the page', !!payTile, finTiles.map((k) => k.label).join(' | '));
-/* THE DEFECT IS FIXED BY THE FIGURE NOW, NOT BY THE CAPTION.
-   ─────────────────────────────────────────────────────────────────────────
-   This block was written because the tile named two platforms over a figure
-   holding one. The answer then was to caption the names as "statements held".
-   The tile shows what the platforms WIRED now — which really is both of them —
-   so naming both is simply correct, and the caption's job is the smaller one
-   of saying how much of it is counted as income here. The rule the block
-   defends is unchanged: every name and number in the caption must describe the
-   figure above it. */
-/* Since 2026-11-24 Bank collection adds the POS payments, which come into
-   the bank (the operator): the AED 38,194.57 the platforms wired plus the
-   AED 22,600 of POS payments in the mock's settlement mix, and its caption
-   names both parts. */
-check('the figure is what the platforms wired, across every channel that wired, plus the POS payments',
-  // Was 'AED 38,195'; every money figure now carries its fils (ruling of 2026-09-23).
-  payTile?.value === 'AED 60,794.57' && /plus AED 22,600\.00 of POS payments/.test(payTile?.sub || ''), `reads "${payTile?.value}" / "${payTile?.sub}"`);
-check('…so naming both platforms over it is correct rather than misleading',
-  /Uber, Yango/.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
-check('…and the caption says what that figure is',
-  /wired by/i.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
-check(`…and names the AED ${EXCLUDED} of it that is not counted as income here`,
-  new RegExp(`AED ${EXCLUDED}`).test(payTile?.sub || '')
-  && /not counted as income here/i.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
-check('…with the reason, so the exclusion reads as correct rather than missing',
-  /counted on their fares/i.test(payTile?.sub || '')
-  && /not counted twice/i.test(payTile?.sub || ''), `sub "${payTile?.sub}"`);
+const finText = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('no tile and no line holds the payouts and the card machines added up, or the payouts under another name',
+  !finTiles.some((k) => /Bank collection/i.test(k.label)) && !finText.includes('60,794.57') && !finText.includes('38,194.57'),
+  finTiles.map((k) => `${k.label} ${k.value}`).join(' | '));
+const incNow = await (await fetch(`http://127.0.0.1:${mockPort}/api/finance/income-statement?period=month`)).json();
+check('the first tile is Net Revenue, the Income Statement\'s own', finTiles[0]?.label === 'Net Revenue'
+  && Number((finTiles[0].value || '').replace(/[^\d.]/g, '')) === incNow.net_revenue, JSON.stringify([finTiles[0], incNow.net_revenue]));
+/* The Cash position is printed once, on Where the money is, since 2026-12-26. */
+await open('#where', () => /Card-machine settlements/.test(document.querySelector('#view')?.textContent || ''));
+const whereText = await page.evaluate(() => document.querySelector('#view').textContent.replace(/\s+/g, ' '));
+check('card-machine settlements are a line of their own', /Card-machine settlements \(Network International\)/.test(whereText), whereText.slice(0, 200));
 
 /* ── 4. an address that names nothing says so ────────────────────────────── */
 console.log('\nan unrecognised address renders a not-found page, not Unit economics');
@@ -300,7 +273,7 @@ const hotels = await headerOf();
 check('#hotels is not silently answered by Unit economics either',
   /not found/i.test(hotels.title), `title "${hotels.title}"`);
 check('…and it points at the page that does hold the hotel channel',
-  /Hotels and companies/.test(hotels.body), hotels.body.slice(0, 300));
+  /Hotel and corporate accounts/.test(hotels.body), hotels.body.slice(0, 300));
 
 /* The address is quoted back into innerHTML, and a hash is reader-supplied. */
 await open('#%3Cimg%20src=x%20onerror=window.__x=1%3E',

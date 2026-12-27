@@ -54,8 +54,8 @@ const { dayMonth } = await import('../api/public/tz.js');
     JSON.stringify(a && [a.from, a.to]));
   check('…its figures are that answer\'s: cars charged, worked with no PowerDrive charge, charges on no car',
     a && new RegExp(`Cars charged, ${dayMonth(a.from)}\\s*${a.totals.cars_charged}`).test(t)
-    && new RegExp(`Worked, no PowerDrive charge\\s*${a.totals.cars_worked_never_charged}`).test(t)
-    && new RegExp(`On no car\\s*${a.totals.off_car}`).test(t), t.slice(0, 500));
+    && new RegExp(`Cars worked with no session\\s*${a.totals.cars_worked_never_charged}`).test(t)
+    && new RegExp(`Not linked to a car\\s*${a.totals.off_car}`).test(t), t.slice(0, 500));
   await ctx.close();
 }
 /* Found on production 2026-12-14, the day 61 wallets were confirmed: "On no
@@ -68,7 +68,7 @@ const { dayMonth } = await import('../api/public/tz.js');
   await page.waitForSelector('[data-panel="charging-yesterday"] .kpi', { timeout: 20000 }).catch(() => {});
   const t = await page.evaluate(() => (document.querySelector('[data-panel="charging-yesterday"]')?.textContent || '').replace(/\s+/g, ' '));
   check('…the charges on no car give every reason with its count, so they add up',
-    /On no car\s*15\s*6 by a customer linked to none of our drivers, 1 by a driver who drove no car within 12 hours, 8 not yet worked out/.test(t), t.slice(-300));
+    /Not linked to a car\s*15\s*6 by a customer linked to none of our drivers, 1 by a driver who drove no car within 12 hours, 8 not yet worked out/.test(t), t.slice(-300));
   await ctx.close();
 }
 
@@ -76,28 +76,31 @@ const { dayMonth } = await import('../api/public/tz.js');
   const skin = 'arkiv';
   console.log(`\n#vehicles — PowerDrive charges per car — ${skin}`);
   const { ctx, page, answer } = await open(skin, 'vehicles');
-  await page.waitForSelector('table th', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('[data-panel="veh-list"] table th', { timeout: 20000 }).catch(() => {});
+  /* The column says what the charging COST since 2026-12-25: it printed the
+     number of sessions under "PowerDrive charges", which read as money. The
+     sessions and the kWh are on hover. */
   const g = await page.evaluate(() => {
-    /* The directory: the table with a Make & model column (the page has others with a Plate column). */
-    const t = [...document.querySelectorAll('table')].find((x) => [...x.querySelectorAll('thead th')].some((h) => /^Make & model/i.test(h.textContent.trim())));
+    const t = document.querySelector('[data-panel="veh-list"] table');
     if (!t) return null;
     const ths = [...t.querySelectorAll('thead th')].map((h) => h.textContent.trim());
-    const at = ths.findIndex((h) => /PowerDrive charges/i.test(h));
+    const at = ths.findIndex((h) => /^Charging cost \(AED\)/i.test(h));
     const rows = [...t.querySelectorAll('tbody tr')].map((tr) => {
       const td = tr.querySelectorAll('td');
-      return { plate: td[0]?.textContent.trim(), cell: at < 0 ? null : td[at]?.textContent.trim(), title: at < 0 ? null : td[at]?.querySelector('[title]')?.getAttribute('title') || '' };
+      return { plate: td[0]?.querySelector('a')?.textContent.trim(), cell: at < 0 ? null : td[at]?.textContent.trim(), title: at < 0 ? null : td[at]?.querySelector('[title]')?.getAttribute('title') || '' };
     });
     return { at, rows };
   });
   {
     const s = answer('/api/charging/sessions');
-    const by = new Map((s?.vehicles || []).map((v) => [v.plate, v.charges]));
-    const charged = g?.rows.filter((r) => by.has(r.plate)) || [];
+    const by = new Map((s?.vehicles || []).map((v) => [v.plate, v]));
+    const charged = g?.rows.filter((r) => by.get(r.plate)?.cost != null) || [];
     const none = g?.rows.filter((r) => r.plate && !by.has(r.plate)) || [];
-    check('a car PowerDrive charged shows its count in the window, as /api/charging/sessions gives it',
-      g && g.at > 0 && charged.length > 0 && charged.every((r) => r.cell === String(by.get(r.plate))), JSON.stringify(charged.slice(0, 3)));
+    check('a car PowerDrive charged shows what it cost in the window, with the charges and the kWh on hover',
+      g && g.at > 0 && charged.length > 0 && charged.every((r) => r.cell === (+by.get(r.plate).cost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        && new RegExp(`^${by.get(r.plate).charges} charges?, .* kWh$`).test(r.title)), JSON.stringify(charged.slice(0, 3)));
     check('…a car with none reads a dash with why — never 0', none.length > 0
-      && none.every((r) => r.cell === '—' && /no PowerDrive charge put on this car/.test(r.title)), JSON.stringify(none.slice(0, 2)));
+      && none.every((r) => r.cell === '—' && /no PowerDrive charge on this car/.test(r.title)), JSON.stringify(none.slice(0, 2)));
   }
   await ctx.close();
 }
@@ -144,14 +147,14 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   check('not "built for a bigger screen": the screen reads yesterday and today from the route', !/Built for a bigger screen/i.test(text)
     && a && a.days.length === 2, text.slice(0, 300));
   check('…yesterday first: how many cars charged, and each charged car a row that opens the car',
-    new RegExp(`${cars.length} cars? charged at PowerDrive`).test(text)
+    new RegExp(`Cars charged ?${cars.length}(?!\\d)`).test(text)
     && (await page.$$eval('.m-row[href^="#vehicle/"]', (x) => x.length)) >= cars.length, text.slice(0, 400));
-  check('…the cars that worked with no PowerDrive charge, and why one may be missing', /Worked, no PowerDrive charge/.test(text)
-    && /charged elsewhere, or by a driver whose wallet is not linked/.test(text), text.slice(0, 600));
+  check('…the cars that worked with no PowerDrive charge, and why one may be missing', /Worked, no PowerDrive session/.test(text)
+    && /may have charged elsewhere, or a driver used a wallet that is not linked to him/.test(text), text.slice(0, 600));
   await page.click('.m-seg button[data-id="today"]');
   await page.waitForTimeout(400);
   const t2 = await page.evaluate(() => document.body.textContent.replace(/\s+/g, ' '));
-  check('…and today so far, one tap away', /Today so far — PowerDrive is read every three hours/.test(t2), t2.slice(0, 300));
+  check('…and today so far, one tap away', /Charging cost today so far|Nothing read yet today/.test(t2), t2.slice(0, 300));
   const w = await page.evaluate(() => document.documentElement.scrollWidth);
   check('…at 390px the screen does not slide sideways', w <= 391, String(w));
   const bar = await page.evaluate(() => document.querySelector('.ak-ctl-win')?.textContent || '');
@@ -164,7 +167,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const { ctx, text } = await phone('charging', 'arkiv', (real) => ({ ...real,
     off_car: real.off_car.map((o, i) => (i === 0 ? { ...o, charges: 15, no_link: 6, no_trip: 1, not_yet: 8 } : o)) }));
   check('phone: the charges on no car give every reason with its count, so they add up',
-    /On no car\s*15\s*6 by unlinked customers, 1 by a driver with no trip, 8 not yet worked out/.test(text), text.slice(0, 700));
+    /Sessions not linked to a car\s*15\s*6: the wallet belongs to none of our drivers, 1: the driver was in no car within 12 hours, 8: /.test(text), text.slice(0, 700));
   await ctx.close();
 }
 /* REVERSION (run 2026-12-14): the reasons without not_yet -> both "add
@@ -177,7 +180,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const { ctx, text, answers } = await phone('vehicle/L45235');
   const a = [...answers].reverse().find((x) => x.path === '/api/charging/car-days' && x.query.plate === 'L45235')?.body;
   check('the car screen asks for this car\'s days and lists them under Charging', a && /Charging/.test(text)
-    && (!a.rows.length || /charges?/.test(text)) && (!a.worked_only.length || /no PowerDrive charge on record/.test(text)), text.slice(-600));
+    && (!a.rows.length || /sessions?/.test(text)) && (!a.worked_only.length || /no PowerDrive session on record/.test(text)), text.slice(-600));
   await ctx.close();
 }
 
@@ -186,7 +189,7 @@ const phone = async (route, skin = 'arkiv', override = null) => {
   const t = await phone('today');
   const a = [...t.answers].reverse().find((x) => x.path === '/api/charging/car-days')?.body;
   check('Today: a Charging row with yesterday\'s figures, opening the screen',
-    a && new RegExp(`yesterday: ${a.totals.cars_charged} cars? charged, ${a.totals.cars_worked_never_charged} worked with no PowerDrive charge`).test(t.text)
+    a && new RegExp(`yesterday: ${a.totals.cars_charged} cars? charged, ${a.totals.cars_worked_never_charged} worked with no PowerDrive session`).test(t.text)
     && (await t.page.$$eval('a.m-row[href^="#charging"]', (x) => x.length)) === 1, t.text.slice(-500));
   await t.ctx.close();
   const m = await phone('more');

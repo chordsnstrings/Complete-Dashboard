@@ -40,7 +40,16 @@
        because the requeue nulls started_at on the rows it abandons.
 
    Rendered through the real views in a browser: every one of these sentences
-   is computed in api/public/app.js and no JSON assertion can see it. */
+   is computed in the front end (api/public/source_health.js, sources.js and
+   settings.js since 2026-12-25; app.js before) and no JSON assertion can see it.
+
+   REWORDED 2026-12-25 (side stage). The paragraphs these checks read became
+   tables and one-line answers, so each check now reads the same FACT where it
+   is said today; none was dropped. One fact was added: a day of trips or money
+   is told apart from a day of anything else, because of 2,774 days owed on
+   production 0 were either. Tried by putting `isTripsOrMoney` to always-true
+   (the two checks on days of trips or money fail) and by taking the "every request refused" line out
+   of runState (the run reads Partly collected, and that check fails). */
 import express from 'express';
 import { launchChromium } from './browser.mjs';
 
@@ -202,10 +211,10 @@ const flat = (s) => String(s).replace(/\s+/g, ' ');
 console.log('\ncollection debt is counted in days, not in retries');
 await open('sources');
 const debt = await page.evaluate(async (rows) => {
-  const m = await import('/app.js');
+  const m = await import('/source_health.js');
   return typeof m.collectionDebt === 'function' ? m.collectionDebt(rows) : null;
 }, STATUS);
-check('app.js exports the count so it can be checked', !!debt);
+check('source_health.js exports the count so it can be checked', !!debt);
 check('the raw retry rows are still reported as 111', debt?.entries === 111, String(debt?.entries));
 check('…but the debt itself is 362 distinct source/fleet/days', debt?.days === 362, String(debt?.days));
 check('the seven windows past Uber retention are held out of the count',
@@ -228,27 +237,23 @@ check('…and the dead Uber session is one entry per fleet at 37 days, not 44 ro
 check('every group names its fleet', (debt?.groups || []).every((g) => g.fleet),
   JSON.stringify((debt?.groups || []).map((g) => g.fleet)));
 
-/* ── Settings: what a backfill would recover ───────────────────────────── */
-console.log('\nSettings says how much is owed, from whom, and what is gone for good');
+check('…and how many of the days are trips or money: not the two vehicle lists',
+  debt?.coreDays === 300 && debt?.otherDays === 62, `${debt?.coreDays} and ${debt?.otherDays}`);
+
+/* ── Settings: what a full re-collection would bring back ──────────────── */
+console.log('\nSettings says how much is owed, and from whom');
 await open('settings');
-const setTxt = flat(await settle('outstanding across|Every collection window'));
+const setTxt = flat(await settle('refused when asked for|No refused date range'));
 check('the sentence no longer calls 111 retries 111 outstanding windows',
   !/111 windows did not land/.test(setTxt), setTxt.slice(0, 200));
-check('it states the debt in days', /362 days of collection are outstanding/.test(setTxt),
-  (setTxt.match(/[^.]*outstanding[^.]*/) || [''])[0].slice(0, 220));
-check('…and still says how many times they were asked for', /refused 111 times/.test(setTxt),
-  (setTxt.match(/[^.]*refused[^.]*/) || [''])[0].slice(0, 160));
+check('it states the debt in days of trips or money', /300 days of trips or money refused when asked for \(some may already be held from another run\)/.test(setTxt),
+  (setTxt.match(/[^.]*refused when asked for[^.]*/) || [''])[0].slice(0, 220));
 check('the fleet is printed, so the two FMS entries are distinguishable',
-  /FMS telematics · Ecosine/.test(setTxt) && /FMS telematics · Egari/.test(setTxt), setTxt.slice(0, 400));
-check('…and the two are no longer the identical string twice over',
-  !/(FMS telematics 1?4? ?[A-Za-z]* 2026 → 31 Aug 2026,? ?){2}/.test(setTxt));
+  /FMS telematics · Ecosine 113/.test(setTxt) && /FMS telematics · Egari 113/.test(setTxt), (setTxt.match(/refused when asked for[^.]*/) || [''])[0]);
 check('no collector is named at the reader by its database key',
   !/uber_fleet/.test(setTxt), (setTxt.match(/[^:]*uber_fleet[^,]*/) || [''])[0]);
-check('the permanently unservable days are separated out and named as such',
-  /past the provider’s retention horizon/.test(setTxt)
-    && /cannot serve these again/.test(setTxt), (setTxt.match(/A further[^.]*\./) || [''])[0].slice(0, 220));
-check('…with their size, so the reader knows what pressing the button will not fix',
-  /A further 217 days/.test(setTxt), (setTxt.match(/A further[^.]*/) || [''])[0].slice(0, 120));
+check('the missing trip days are the same count Missing days gives', /13 trip days are missing from the whole record/.test(setTxt),
+  (setTxt.match(/[^.]*trip day[^.]*/) || [''])[0].slice(0, 160));
 
 /* ── Settings: a row with progress never claims it never started ───────── */
 console.log('\na job that made progress does not say it never started');
@@ -256,7 +261,7 @@ console.log('\na job that made progress does not say it never started');
 // fetch and the heading is on the page before it lands.
 const jobTxt = flat(await settle('35,829 rows so far'));
 check('job 8 no longer says "never started" beside its five restarts and 35,829 rows',
-  !/never started/.test(jobTxt.split('probe')[0]), jobTxt.slice(0, 300));
+  !/never started/.test(jobTxt.split('Check of every provider')[0]), jobTxt.slice(0, 300));
 const cell = await page.evaluate(() => {
   const tr = [...document.querySelectorAll('tr')].find((r) => /35,829 rows so far/.test(r.innerText));
   return tr ? tr.innerText.replace(/\s+/g, ' ') : null;
@@ -267,40 +272,48 @@ check('…and the waited cell says the start time is not recorded',
 check('a job that genuinely never ran still says so',
   /never started/.test(jobTxt), jobTxt.slice(-400));
 
-/* ── Data sources: "partial" has to be true of both shapes ─────────────── */
-console.log('\n"partial" no longer promises that rows were written');
+/* ── Collection health: a run that stored nothing is not "partly" ──────── */
+console.log('\na run whose every request was refused is not called partly collected');
 await open('sources');
-const srcTxt = flat(await settle('A "partial" run is one'));
-check('no caption claims a partial run wrote rows',
-  !/"partial" means the run wrote rows AND left windows unfetched/.test(srcTxt)
-    && !/A "partial" run is one that wrote rows AND left windows unfetched/.test(srcTxt),
-  (srcTxt.match(/[^.]*partial[^.]*/) || [''])[0].slice(0, 220));
-check('the caption sends the reader to the column that would show it',
-  /read the Rows column/.test(srcTxt), (srcTxt.match(/Last run per source[^]{0,300}/) || [''])[0]);
-check('the two runs that wrote nothing at all are counted and named',
-  /2 of these wrote nothing whatever/.test(srcTxt),
-  (srcTxt.match(/A "partial" run[^]{0,260}/) || [''])[0]);
+const srcTxt = flat(await settle('Date ranges refused'));
+await page.waitForSelector('[data-panel="src-runs"] .src-open');
+const stateOf = (name) => page.evaluate((n) => {
+  const b = [...document.querySelectorAll('[data-panel="src-runs"] .src-open')].find((x) => x.textContent.trim() === n);
+  return b ? b.closest('tr').innerText.replace(/\s+/g, ' ') : null;
+}, name);
+check('no caption claims a partial run wrote rows', !/wrote rows AND left windows/.test(srcTxt));
+check('the source whose latest runs stored rows and lost some is partly collected', /partly collected/i.test(await stateOf('Uber fleet') || ''),
+  String(await stateOf('Uber fleet')));
+check('a source with nothing new since 2 September is down, whatever its runs stored', /down/i.test(await stateOf('FMS telematics') || ''),
+  String(await stateOf('FMS telematics')));
+await page.click('[data-panel="src-runs"] .src-open[data-src="uber"]');
+const uberRuns = await page.evaluate(() => [...document.querySelectorAll('.src-under tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' ')));
+check('the two runs that stored nothing at all say Down, 0 rows and 0 of 44 ranges',
+  uberRuns.filter((r) => /Last 30 days/.test(r) && /down/i.test(r) && /\b0 0 of 44\b/.test(r)).length === 2, JSON.stringify(uberRuns));
+check('…beside a run that stored 107,437 rows and lost eight of 156', uberRuns.some((r) => /Full history/.test(r) && /107,437 148 of 156/.test(r)),
+  JSON.stringify(uberRuns));
 
-/* ── Data sources: the holes table and its arithmetic ──────────────────── */
-console.log('\nthe windows table says what it is a table of');
-const holeTxt = flat(await settle('refusals on record'));
-check('the table reports both numbers rather than only the 111',
-  /111 refusals on record, describing 362 days still owed/.test(holeTxt),
-  (holeTxt.match(/[0-9]+ refusals[^.]*\./) || [''])[0]);
-check('…and accounts for the rows that are not debt',
-  /7 rows cannot be served again/.test(holeTxt) && /8 rows end after the run/.test(holeTxt),
-  (holeTxt.match(/refusals on record[^]{0,300}/) || [''])[0]);
+/* ── Collection health: the refused ranges and their arithmetic ────────── */
+console.log('\nthe refused ranges say what they are a table of');
+const tot = await page.evaluate(() => {
+  const t = document.querySelector('[data-panel="src-why"] table');
+  return t ? [...t.querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent.trim())) : null;
+});
+const line = (re) => (tot || []).find((r) => re.test(r[0])) || [];
+check('fetchable by a re-run: 96 requests, 362 different days', line(/Can be fetched/)[1] === '96' && line(/Can be fetched/)[2] === '362', JSON.stringify(tot));
+check('…the seven past retention apart, with their 217 days', line(/Too old/)[1] === '7' && line(/Too old/)[2] === '217', JSON.stringify(tot));
+check('…the eight that end after their run apart', line(/Not due/)[1] === '8', JSON.stringify(tot));
+check('…and the three add up to every refusal on record', line(/^All/)[1] === '111', JSON.stringify(tot));
+await page.evaluate(() => document.querySelectorAll('[data-panel="src-why"] .foldmore, [data-panel="src-why"] .fold-more').forEach((b) => b.click()));
 const standing = await page.evaluate(() => {
-  // innerText applies the header's text-transform, so the cell reads "STANDING".
-  const t = [...document.querySelectorAll('table')].find((x) => /standing/i.test(x.innerText));
+  const t = [...document.querySelectorAll('[data-panel="src-why"] table')].find((x) => /can it be fetched/i.test(x.innerText));
   if (!t) return null;
-  const rows = [...t.querySelectorAll('tbody tr')].map((r) => r.innerText.replace(/\s+/g, ' '));
-  // .tag is upper-cased by the stylesheet, and innerText reports it that way.
-  return { gone: rows.filter((r) => /gone for good/i.test(r)).length,
-    notdue: rows.filter((r) => /not yet due/i.test(r)).length,
+  const rows = [...t.querySelectorAll('tbody tr')].map((r) => r.textContent.replace(/\s+/g, ' '));
+  return { n: rows.length, gone: rows.filter((r) => /No, too old/i.test(r)).length,
+    notdue: rows.filter((r) => /not due yet/i.test(r)).length,
     fleets: [...new Set(rows.map((r) => (/Ecosine/.test(r) ? 'Ecosine' : /Egari/.test(r) ? 'Egari' : '—')))] };
 });
-check('every unservable row is marked gone for good, and every widened one as not yet due',
+check('every unservable row is marked too old, and every widened one as not due yet',
   standing && standing.gone === 7 && standing.notdue === 8, JSON.stringify(standing));
 check('…and the fleet is a column, so two identical-looking rows are told apart',
   standing && standing.fleets.includes('Ecosine') && standing.fleets.includes('Egari'),
@@ -317,9 +330,9 @@ check('the event-driven alerts feed is not called a hole',
   !/is missing 73 days/.test(covTxt), (covTxt.match(/[^.]*73 days[^.]*/) || [''])[0].slice(0, 200));
 check('…and the table still says of it that it is not a daily feed',
   /not a daily feed/.test(covTxt));
-check('a real hole is still named, and by the name the table printed for it',
-  /trips · FMS telematics is missing 13 days/.test(covTxt),
-  (covTxt.match(/[^.]*is missing[^.]*/) || [''])[0].slice(0, 200));
+const fmsRow = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-held"] tbody tr')]
+  .map((r) => r.innerText.replace(/\s+/g, ' ')).find((r) => /^FMS telematics trips/.test(r)) || '');
+check('a real hole is still named, on the row it is a hole in', /100 of 113 13 days 6 Jun 2026 → 18 Jun 2026/.test(fmsRow), fmsRow);
 
 await browser.close();
 server.close();

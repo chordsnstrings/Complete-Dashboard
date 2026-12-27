@@ -177,6 +177,17 @@ check('an empty window is zeros, not nulls',
     && empty.totals.still_out === 0 && empty.totals.still_out_days === 0,
   JSON.stringify(empty.totals));
 
+/* One person's own two accounts, joined on the person spine and not in the
+   register: no change of driver. Proved by taking `spine.person` out of the
+   stint: one changeover, 1.5 hours. */
+await q(`INSERT INTO driver (id, full_name) VALUES (901, 'Test Driver One')`);
+await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber','SPINE-U',901,'human'), ('bolt','SPINE-B',901,'human')`);
+await trip('H9', 'SPINE-U', 'Test Driver One', '2026-09-20T08:00:00+04:00');
+await trip('H9', 'SPINE-B', 'T. D. One', '2026-09-20T10:00:00+04:00', { platform: 'bolt' });
+await rebuildCustody({ from: '2026-09-20', to: '2026-09-20', db });
+const self = (await get('/api/vehicles/handover?from=2026-09-20&to=2026-09-20')).body;
+check('one driver on two of his own accounts is no change of driver', self.totals.handovers === 0 && self.plates.length === 0, JSON.stringify(self.totals));
+
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -54,6 +54,10 @@ import { mergedIds, canonicalName } from '../api/identity_map.js';
 import { identityLinks, linkedIds, clearIdentityLinkCache } from '../api/identity_links.js';
 import { followPersonFold } from './charging_links.js';
 import { followCategoryFold } from './driver_category.js';
+import { followCaseFold } from './unbooked_cases.js';
+import { followAccidentFold } from './accident_links.js';
+import { followCarFold } from './car_file.js';
+import { followPayFold } from './pay/fold.js';
 
 /* Every account this fleet knows of, from the three tables that file one.
    trip is included because 302 accounts appear ONLY there — a driver who took
@@ -154,6 +158,12 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
        SELECT person_id FROM driver_ledger WHERE person_id = ANY($1::bigint[])
        UNION
        SELECT person_id FROM driver_ledger_audit WHERE person_id = ANY($1::bigint[])
+       UNION
+       SELECT person_id FROM cost_entry WHERE person_id = ANY($1::bigint[])
+       UNION
+       SELECT person_id FROM cost_share WHERE person_id = ANY($1::bigint[])
+       UNION
+       SELECT person_id FROM accident_share WHERE person_id = ANY($1::bigint[])
      ) x`, [persons]);
   if (withMoney > 0) {
     return { folded: 0, persons: persons.length, needs_merge: true,
@@ -172,6 +182,14 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
   await followPersonFold(q, survivor, gone);
   /* …and his category history, overrides and tier months (FIX-STATUS DCT/TIER). */
   await followCategoryFold(q, survivor, gone);
+  /* …and the unauthorized-trip cases that name him (src/unbooked_cases.js). */
+  await followCaseFold(q, survivor, gone);
+  /* …and his accidents and accident visits (src/accident_links.js). */
+  await followAccidentFold(q, survivor, gone);
+  /* …and the handovers and licence exceptions with his name (src/car_file.js). */
+  await followCarFold(q, survivor, gone);
+  /* …and his terms, leave, pay runs, crossings and fines (src/pay/fold.js). */
+  await followPayFold(q, survivor, gone);
   await q(`DELETE FROM driver WHERE id = ANY($1::bigint[])`, [gone]);
   return { folded: gone.length, persons: persons.length, survivor,
     accounts: mapped.length };
@@ -283,6 +301,15 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
            SELECT person_id FROM driver_ledger WHERE person_id = ANY($1::bigint[])
            UNION
            SELECT person_id FROM driver_ledger_audit WHERE person_id = ANY($1::bigint[])
+           /* …and the cost book, whose two foreign keys refuse the DELETE
+              exactly as the ledger's does (sql/schema_v157.sql). */
+           UNION
+           SELECT person_id FROM cost_entry WHERE person_id = ANY($1::bigint[])
+           UNION
+           SELECT person_id FROM cost_share WHERE person_id = ANY($1::bigint[])
+           /* …and the part of an accident he was asked to pay. */
+           UNION
+           SELECT person_id FROM accident_share WHERE person_id = ANY($1::bigint[])
          ) x`, [persons]);
       if (withMoney === 0) {
         const survivor = persons[0];
@@ -295,6 +322,14 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
         /* …and his driver category, overrides and tier months, which point
            at the person too (src/driver_category.js followCategoryFold). */
         await followCategoryFold(q, survivor, gone);
+        /* …and the unauthorized-trip cases that name him. */
+        await followCaseFold(q, survivor, gone);
+        /* …and his accidents and accident visits. */
+        await followAccidentFold(q, survivor, gone);
+        /* …and the handovers and licence exceptions with his name (src/car_file.js). */
+        await followCarFold(q, survivor, gone);
+        /* …and his terms, leave, pay runs, crossings and fines (src/pay/fold.js). */
+        await followPayFold(q, survivor, gone);
         /* Safe to remove: it now holds no account and has never held an
            entry, both just checked. A person row nothing references is a
            duplicate of the survivor, and leaving it would put the count this

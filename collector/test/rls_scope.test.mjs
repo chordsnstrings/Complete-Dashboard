@@ -462,10 +462,16 @@ console.log('\n10. a shared memo inside a scope (api/performance_routes.js)');
   const versions = [], periods = [];
   const q = async (text) => {
     const s = currentFleetScope();
+    /* Whether the period is fully collected (2026-12-25) is read per request
+       and never held, so it is not one of the two reads counted here. */
+    if (/window_start/.test(String(text)) || /AS chargeable/.test(String(text))) return [];
     if (/FROM collection_run/.test(String(text))) {
       versions.push(s ? s.fleets.join(',') : null);
       return [{ c: s && olderInScope ? '2026-11-12T05:00:00Z' : '2026-11-12T06:00:00Z', r: '2026-11-12T06:00:00Z' }];
     }
+    /* The people's names (api/person_names.js) are read beside the periods,
+       in the same scope; what is counted here is the period query. */
+    if (/driver_lifetime/.test(String(text))) return [];
     periods.push(s ? s.fleets.join(',') : null);
     return [];
   };

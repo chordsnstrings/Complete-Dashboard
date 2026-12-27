@@ -147,3 +147,34 @@ export const QUIET_SQL = (a = '') => `(now() - ${a}captured_at > CASE ${a}source
       THEN interval '${QUIET_MIN.cabman} minutes' ELSE interval '${QUIET_MIN.fms} minutes' END)`;
 export const TRACKER_STATE_SQL = (a = '') => `CASE WHEN ${QUIET_SQL(a)} THEN 'quiet'
       WHEN coalesce(${a}speed, 0) > ${CABMAN_MOVING_KMH} THEN 'moving' ELSE 'standing' END`;
+
+
+/* A CAR'S NEWEST POSITION, BESIDE ITS NEWEST STATUS (UI audit S7B, 2026-12-25).
+   ─────────────────────────────────────────────────────────────────────────
+   /api/live keeps one row a car: the newest row of ANY source. Uber's rows
+   carry the driver's status (ONLINE, ONTRIP, OFFLINE) and no coordinate, and
+   for a busy car Uber's row is usually the newest. So the page said "no
+   satellite lock" of a car whose tracker had placed it four minutes before.
+   Measured on production on 2026-12-25 at 16:24 UTC: 40 of 136 rows were
+   Uber's and had no position; one row, not 41, was a tracker at 0,0.
+
+   Three questions, three rows, each with its own age:
+     the tracker's newest row, with or without a satellite lock;
+     the newest row that really has a position (REAL_FIX);
+     the newest status Uber sent for the car.
+   A row dated in the future is a clock that runs ahead, not a newer reading,
+   so none of the three takes one. `keep` is ROSTER_KEEP, as in LATEST_FIX. */
+const NEWEST = (plateExpr, pred, keep) => `(SELECT t.* FROM telemetry_snapshot t
+     WHERE t.plate = ${plateExpr} AND ${pred} AND t.captured_at <= now()${keep ? ` AND ${keep}` : ''}
+     ORDER BY t.captured_at DESC, t.polled_at DESC LIMIT 1)`;
+export const NEWEST_TRACKER = (plateExpr, keep = null) => NEWEST(plateExpr, `t.source IN ${TRACKER_SOURCES_SQL}`, keep);
+export const NEWEST_POSITION = (plateExpr, keep = null) =>
+  NEWEST(plateExpr, `t.source IN ${TRACKER_SOURCES_SQL} AND ${REAL_FIX('t.')}`, keep);
+export const NEWEST_PLATFORM_STATUS = (plateExpr) => NEWEST(plateExpr, `t.source = 'uber' AND t.status IS NOT NULL`, null);
+
+/* A SPEED NO CAR HERE DRIVES. The day view's chart of top speeds was drawn to
+   a 300 km/h scale by a few tracker readings, and every real day was a short
+   bar. A reading above this is a fault in the reading: it is left out of a top
+   speed and COUNTED, so the page can say that it left one out. The limit on
+   Dubai's fastest roads is 140. */
+export const MAX_PLAUSIBLE_KMH = 200;

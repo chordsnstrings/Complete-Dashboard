@@ -262,8 +262,9 @@ if (document.documentElement.dataset.skin === 'arkiv' && document.documentElemen
     <header class="topbar">
       <div>
         <nav id="crumb" class="crumb" style="display:none"></nav>
-        <h1 id="viewTitle">Money per car and driver</h1>
-        <p id="viewSub" class="sub">What each car and driver earned per day, per km and per trip, including zero earners</p>
+        <!-- Empty until setHeader() names the page: it carried one page's old title over every address. -->
+        <h1 id="viewTitle"></h1>
+        <p id="viewSub" class="sub"></p>
       </div>
       <div class="filters" id="filters">
         <!-- One control, three ways to answer it: a relative period, a month

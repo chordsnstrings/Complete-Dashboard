@@ -558,6 +558,46 @@ export function barChart(host, data, opts = {}) {
   host.append(svg);
 }
 
+/* PARTS OF A DAY ON ONE BAR, with the day's total as its height.
+   ─────────────────────────────────────────────────────────────────────────
+   "Completed and cancelled, day by day" was the caption of a chart of one bar
+   a day (the UI audit, driver-overview 12): the two were never drawn. `parts`
+   go bottom to top, each { key, name, color, hatch }. A hatched part is told
+   apart without colour, and the caller prints the legend (ui.js legendHtml). */
+export function stackBars(host, data, { x, parts, valueFmt = (v) => fmt(v), onClick, aria = null } = {}) {
+  host.innerHTML = '';
+  if (!data.length) return empty(host);
+  const form = markForm();
+  whenLaidOut(host, form, () => stackBars(host, data, { x, parts, valueFmt, onClick, aria }));
+  const { W, H } = chartBox(host);
+  const total = (d) => parts.reduce((a, p) => a + (+d[p.key] || 0), 0);
+  const raw = Math.max(...data.map(total)) || 1;
+  const pl = axisGutter(yTicks({ hi: raw }).map((v) => fmt(v)));
+  const pr = 14, pt = 18, pb = 34, iw = W - pl - pr, ih = H - pt - pb, step = iw / data.length;
+  const bw = barWidth(step, data.length <= 12 ? 0.28 : data.length <= 40 ? 0.18 : 0.10, form);
+  const svg = name(mk('svg', { viewBox: `0 0 ${W} ${H}` }), aria);
+  const { max } = yAxis(svg, { hi: raw, pl, pr, pt, ih, W, fmt });
+  const xAt = new Set(xTickIndices(data.length, tickTarget(data.map((d) => shortLabel(d[x])), iw, form)));
+  const hatchOf = hatches(svg, form);
+  data.forEach((d, i) => {
+    const bx = pl + step * i + (step - bw) / 2;
+    let y = pt + ih;
+    const tip = `${esc(d[x])} \u2014 <b>${valueFmt(total(d))}</b><br>${parts.map((p) => `${esc(p.name)}: ${valueFmt(+d[p.key] || 0)}`).join('<br>')}`;
+    for (const p of parts) {
+      const v = +d[p.key] || 0;
+      if (!v) continue;
+      const h = Math.max(1, ih * v / max);
+      y -= h;
+      const r = mk('rect', { x: bx, y, width: bw, height: h, 'data-rise': '', 'data-part': p.key,
+        ...(p.hatch ? { fill: hatchOf(p.color), stroke: `var(${p.color})`, 'stroke-width': 1 } : { fill: `var(${p.color})` }) });
+      interactive(r, tip, onClick && (() => onClick(d)));
+      svg.append(r);
+    }
+    if (xAt.has(i)) svg.append(txt(bx + bw / 2, H - 10, shortLabel(d[x]), 'axis', 'middle'));
+  });
+  host.append(svg);
+}
+
 /* ── a bar chart that can say "we did not look" ──────────────────────────
    A bar chart plots by array index, so a series that omits uncollected days
    draws a 124-day hole as two touching bars, and a series that returns 0 for
@@ -592,6 +632,8 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
   // under Arkiv). "nothing was collected" is right for a trip series and wrong
   // for a seat sensor, where the honest statement is narrower.
   gapLabel = 'nothing was collected',
+  /* A short mark on the axis instead of the full height: beside money a full outline stood taller than every real day. */
+  gapShort = false,
   /* A day that has not finished yet.
      ─────────────────────────────────────────────────────────────────────
      TODAY is six hours old when somebody opens this at breakfast, and it was
@@ -713,6 +755,7 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
   data.forEach((d, i) => {
     const bx = pl + step * i;
     if (d[gapKey]) {
+      const gy = gapShort ? ih - 8 : 0;
       /* NOT MEASURED. The old skin: a hatched band across the step, the full
          height of the plot. SPEC §5 (Arkiv): an OUTLINE — 1px grey-2, no fill,
          the same 4px data end as a real bar, the full height, because the
@@ -723,10 +766,10 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
       const band = form.absent === 'hatch'
         ? mk('rect', { x: bx, y: pt, width: Math.max(step, 1), height: ih, fill: `url(#${hid})` })
         : ended
-          ? mk('path', { d: endedBar(bx + (step - bw) / 2 + 0.5, pt + 0.5, bw - 1, ih - 0.5, form.end),
+          ? mk('path', { d: endedBar(bx + (step - bw) / 2 + 0.5, pt + gy + 0.5, bw - 1, ih - gy - 0.5, form.end),
             fill: 'none', stroke: 'var(--abs-outline)', 'stroke-width': 1, 'pointer-events': 'all',
             'data-absent': '' })
-          : mk('rect', { x: bx + (step - bw) / 2 + 0.5, y: pt + 0.5, width: bw - 1, height: ih - 0.5,
+          : mk('rect', { x: bx + (step - bw) / 2 + 0.5, y: pt + gy + 0.5, width: bw - 1, height: ih - gy - 0.5,
             rx: form.end, fill: 'none', stroke: 'var(--abs-outline)', 'stroke-width': 1,
             'pointer-events': 'all', 'data-absent': '' });
       interactive(band, `${esc(d[x])} — <b>${esc(gapLabel)}</b>${
@@ -1359,8 +1402,8 @@ export function heatmap(host, rows, opts = {}) {
     const leg = document.createElement('div'); leg.className = 'legend';
     leg.innerHTML = `<span><i class="sw" style="background:var(--surface-2);border:1px solid var(--rule)"></i>none</span>`
       + `<span class="dim">0</span>${buckets}`
-      + `<span class="dim">${esc(unit)} — shaded against this window's own busiest hour `
-      + `(${valueFmt(max)}), so the colours are relative and not comparable between ranges.</span>`;
+      + `<span class="dim">${esc(unit)}. The darkest shade is the busiest hour of these dates `
+      + `(${valueFmt(max)}), so shades of two ranges cannot be compared.</span>`;
     host.append(leg);
   } else if (legend) {
     /* One strip, the steps abutting, labelled at its two ends; the outline
@@ -1382,8 +1425,8 @@ export function heatmap(host, rows, opts = {}) {
       + `<span class="hm-end">${esc(valueFmt(max))}</span></span>`
       + (zeros ? `<span><i class="sw hm-zero"></i>none, measured</span>` : '')
       + (unseen && outline ? `<span><i class="sw hm-none"></i>${esc(gapLabel || 'nothing recorded')}</span>` : '')
-      + `<span class="dim">${esc(unit)} — shaded against this window's own busiest hour `
-      + `(${esc(valueFmt(max))}), so the shades are relative and not comparable between ranges.</span>`;
+      + `<span class="dim">${esc(unit)}. The darkest shade is the busiest hour of these dates `
+      + `(${esc(valueFmt(max))}), so shades of two ranges cannot be compared.</span>`;
     host.append(leg);
   }
 }
@@ -1407,7 +1450,14 @@ export function heatmap(host, rows, opts = {}) {
    on .sc-dot and .sc-ref; the old skin draws exactly what it drew. */
 export function scatter(host, data, opts = {}) {
   const { x, y, label, xLabel, yLabel, onClick,
-    xFmt = (v) => fmt(v), yFmt = (v) => fmt(v), refLine = null, aria = null } = opts;
+    xFmt = (v) => fmt(v), yFmt = (v) => fmt(v), refLine = null, aria = null,
+    /* tag(d) → a number or a letter printed on a disc beside that dot, or
+       nothing. For the few a reader must be able to name without hovering; the
+       caller picks them and prints the key. */
+    tag = null,
+    /* The name to print beside a dot, or null for a dot whose name is in its
+       tooltip only (2026-12-25: #performance names its outliers). */
+    annotate = null } = opts;
   host.innerHTML = '';
   if (!data.length) return empty(host);
   const form = markForm();
@@ -1454,6 +1504,7 @@ export function scatter(host, data, opts = {}) {
       x2: over > 1 ? pl + iw / over : pl + iw, y2: pt + ih - ih * Math.min(1, over),
       stroke: 'var(--grey)', 'stroke-width': 1, 'stroke-dasharray': '4 3', class: 'sc-ref' }));
   }
+  const tags = [];
   data.forEach((d) => {
     if (!Number.isFinite(+d[x]) || !Number.isFinite(+d[y])) return;
     const cx = pl + iw * (+d[x]) / xTop, cy = pt + ih - ih * (+d[y]) / yTop;
@@ -1461,7 +1512,52 @@ export function scatter(host, data, opts = {}) {
       class: 'sc-dot' });
     interactive(c, `${esc(d[label])} — ${xLabel}: <b>${xFmt(d[x])}</b>, ${yLabel}: <b>${yFmt(d[y])}</b>`, onClick && (() => onClick(d)));
     svg.append(c);
+    if (tag && tag(d)) tags.push({ cx, cy, words: String(tag(d)) });
   });
+  /* Each tag is a numbered disc joined to its dot by a hairline, put at the
+     nearest place clear of the dots and of the other discs: beside a dot in a
+     crowd, a bare digit was lost among its neighbours. */
+  const spots = data.filter((d) => Number.isFinite(+d[x]) && Number.isFinite(+d[y]))
+    .map((d) => ({ cx: pl + iw * (+d[x]) / xTop, cy: pt + ih - ih * (+d[y]) / yTop }));
+  const put = [];
+  const clear = (px, py, list, r) => list.every((p) => Math.hypot(p.cx - px, p.cy - py) >= r);
+  tags.forEach(({ cx, cy, words }) => {
+    let best = null;
+    for (const far of [18, 28, 40, 54, 70]) {
+      for (const deg of [-90, -60, -120, -30, -150, 0, 180, 30, 60, 90, 120, 150]) {
+        const px = cx + far * Math.cos(deg * Math.PI / 180), py = cy + far * Math.sin(deg * Math.PI / 180);
+        if (px < pl + 10 || px > W - pr - 10 || py < pt + 10 || py > pt + ih - 10) continue;
+        if (!clear(px, py, put, 19) || !clear(px, py, spots, 13)) continue;
+        best = { cx: px, cy: py }; break;
+      }
+      if (best) break;
+    }
+    if (!best) return;
+    put.push(best);
+    const n = txt(best.cx, best.cy + 3.5, words, 'axis sc-tag', 'middle');
+    n.style.fill = 'var(--surface)';
+    svg.append(mk('line', { x1: cx, y1: cy, x2: best.cx, y2: best.cy, stroke: 'var(--grey)', 'stroke-width': 1 }),
+      mk('circle', { cx: best.cx, cy: best.cy, r: 8, fill: 'var(--ink)', class: 'sc-tag-disc' }), n);
+  });
+  /* On the side of the dot that is free of other dots and other names; left
+     out where neither side is, because a name printed over a dot names
+     nobody. Its tooltip still does. */
+  if (annotate) {
+    const at = data.filter((d) => Number.isFinite(+d[x]) && Number.isFinite(+d[y]))
+      .map((d) => ({ d, cx: pl + iw * (+d[x]) / xTop, cy: pt + ih - ih * (+d[y]) / yTop }));
+    const put = [];
+    for (const me of at) {
+      const t = annotate(me.d);
+      if (!t) continue;
+      const w = String(t).length * 6.2;
+      const free = (a, b) => a >= pl && b <= W - 2 && !put.some((p) => Math.abs(p.cy - me.cy) < 13 && a < p.b && b > p.a)
+        && !at.some((o) => o !== me && Math.abs(o.cy - me.cy) < 10 && o.cx > a - 4 && o.cx < b + 4);
+      const right = free(me.cx + 9, me.cx + 9 + w), left = !right && free(me.cx - 9 - w, me.cx - 9);
+      if (!right && !left) continue;
+      put.push({ a: right ? me.cx + 9 : me.cx - 9 - w, b: right ? me.cx + 9 + w : me.cx - 9, cy: me.cy });
+      svg.append(txt(right ? me.cx + 9 : me.cx - 9, me.cy + 4, t, 'axis sc-name', right ? 'start' : 'end'));
+    }
+  }
   svg.append(txt(pl + iw / 2, H - 8, xLabel, 'axis', 'middle'));
   if (yLabel) {
     const yt = txt(0, 0, yLabel, 'axis', 'middle');

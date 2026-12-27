@@ -62,6 +62,12 @@ export const onlyFleet = (req) => {
 const ASK = ' Ask the Owner or an Access admin if you need it for every fleet.';
 
 const WHY = {
+  pay: 'A driver\'s pay is one sum over every trip he made in the month, in both fleets, and one line on '
+    + 'his account. Half of it is nobody\'s pay, so it is not split by fleet.' + ASK,
+  salik: 'What a driver owes for tolls is his crossings in every car he drove, less what the platforms '
+    + 'refunded him, in both fleets together. It is not split by fleet.' + ASK,
+  driverspage: 'A driver has one page of his own for all his work, in both fleets, and what he says is wrong is '
+    + 'about his one pay. So who may sign in, and the drivers\' questions, are not split by fleet.' + ASK,
   hotels: 'A hotel payment settles bookings by their dates across the hotel channel — the bookings name no '
     + 'hotel and no fleet the payment could be cut by (the feed leaves the property blank), so recording '
     + 'one is not split by fleet.' + ASK,
@@ -124,6 +130,15 @@ const WHY = {
   lowperf: 'The low-performer workbook is built from every driver in both fleets: with one fleet chosen it '
     + 'still counts the other fleet\'s drivers it leaves out, and a file cannot be trimmed after it is '
     + 'built. A one-fleet workbook is not built yet.' + ASK,
+  /* api/cost_routes.js: a month closes for the company, and the figures the
+     cost book works by are one set. */
+  month: 'A month is closed or reopened for the whole company, both fleets together, and the approval limit is one figure '
+    + 'for both. Somebody whose access covers every fleet does this.' + ASK,
+  /* api/supplier_book.js, overheads.js, bank_book.js, month_close.js: one
+     supplier bills both fleets, one bank account can hold both fleets' money,
+     and a month has one Operating Profit. */
+  company: 'This is the company\'s own money: suppliers, office costs, the bank and the month close are kept for both '
+    + 'fleets together. Somebody whose access covers every fleet can open it.' + ASK,
   day: 'This page reads one Dubai day of both fleets\' records together; filtering every part of it '
     + 'by fleet is not built for this page yet.' + ASK,
   compare: 'This compares the drivers or cars you choose across their whole records in both fleets; '
@@ -158,8 +173,19 @@ const BY_ROUTE = {
     'GET /api/driver/unauthorized', 'GET /api/driver/vehicles', 'GET /api/performer', 'GET /api/status/driver',
     'GET /api/driver/money-breakdown'],
   hotels: ['POST /api/money/hotel-payment'],
+  pay: ['GET /api/pay/drivers', 'GET /api/pay/driver', 'GET /api/pay/terms', 'POST /api/pay/term', 'POST /api/pay/term/answer',
+    'GET /api/pay/leave', 'POST /api/pay/leave', 'GET /api/pay/profit', 'GET /api/pay/run', 'POST /api/pay/run/prepare',
+    'POST /api/pay/run/decide', 'POST /api/pay/run/approve', 'POST /api/pay/run/drop', 'POST /api/pay/run/paid',
+    'POST /api/pay/run/undo',
+    /* Stage 10: contracts and leave days, end of service, the salary bank file. */
+    'GET /api/pay/contracts', 'POST /api/pay/contract', 'POST /api/pay/contract/company', 'POST /api/pay/contract/answer', 'GET /api/pay/leave/days',
+    'GET /api/pay/service', 'POST /api/pay/service/month', 'POST /api/pay/service/paid', 'POST /api/pay/service/answer', 'POST /api/pay/service/undo',
+    'GET /api/pay/bank-file', 'GET /api/pay/bank-file/text', 'POST /api/pay/bank-file', 'POST /api/pay/bank-file/answers'],
+  driverspage: ['GET /api/driver-page/people', 'POST /api/driver-page/person', 'GET /api/driver-questions',
+    'POST /api/driver-questions/answer', 'POST /api/driver-questions/pass'],
+  salik: ['GET /api/salik', 'GET /api/salik/crossings'],
   cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
-    'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/receipt/:sha',
+    'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/advance-book', 'GET /api/ledger/payroll', 'GET /api/ledger/import/history', 'GET /api/ledger/receipt/:sha',
     'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],
   identity: ['GET /api/drivers/identity-links', 'GET /api/person/merge', 'GET /api/same-person',
     'POST /api/person/merge', 'POST /api/same-person/decide'],
@@ -185,9 +211,20 @@ const BY_ROUTE = {
     'GET /api/charging/wallets', 'GET /api/charging/review', 'POST /api/charging/link'],
   tesla: ['GET /api/tesla/status', 'GET /api/tesla/vehicles'],
   lowperf: ['GET /api/export/lowperf.xlsx'],
-  category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category', 'POST /api/driver-category/tier-override'],
+  category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category', 'POST /api/driver-category/tier-override',
+    'GET /api/driver-category/investor-fees', 'POST /api/driver-category/investor-fees'],
   watch: ['POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
+  month: ['POST /api/costs/month/close', 'POST /api/costs/month/reopen', 'POST /api/costs/setting'],
+  company: [
+    'GET /api/costs/suppliers', 'GET /api/costs/supplier', 'POST /api/costs/payment', 'POST /api/costs/payment/approve',
+    'POST /api/costs/payment/undo', 'POST /api/costs/bill/due', 'POST /api/costs/supplier/terms', 'POST /api/costs/supplier/statement',
+    'GET /api/costs/types', 'POST /api/costs/type', 'GET /api/costs/overheads', 'POST /api/costs/overhead', 'POST /api/costs/overhead/end', 'POST /api/costs/overhead/bill',
+    'GET /api/costs/bank', 'GET /api/costs/bank/line', 'POST /api/costs/bank/account', 'POST /api/costs/bank/statement',
+    'POST /api/costs/bank/statement/withdraw', 'POST /api/costs/bank/match', 'POST /api/costs/bank/unmatch', 'GET /api/costs/month', 'GET /api/costs/month/packs',
+    'POST /api/costs/month/ask', 'POST /api/costs/month/leave', 'GET /api/export/accountant.xlsx',
+    'GET /api/hotel-invoices', 'GET /api/hotel-invoices/rides', 'GET /api/hotel-invoices/one', 'POST /api/hotel-invoices/account', 'POST /api/hotel-invoices/setting',
+    'POST /api/hotel-invoices/draft', 'POST /api/hotel-invoices/step', 'GET /api/export/hotel-invoice.xlsx'],
   day: ['GET /api/day', 'GET /api/slot', 'GET /api/online-time'],
   trip: ['GET /api/trip'],
   segment: ['GET /api/segment'],

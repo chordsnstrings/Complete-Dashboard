@@ -243,6 +243,21 @@ console.log('\n3. who is on a finding (act:finding.own)');
     JSON.stringify(au.map((r) => r.action)) === JSON.stringify(['finding.taken', 'finding.taken', 'finding.assigned', 'finding.closed', 'finding.reopened'])
       && Number(au[3].actor_id) === people.opsegari.id, JSON.stringify(au));
 
+  /* An automated finding (#analyst) is taken by the same means, while the last
+     check of it still confirms it. REVERSION: drop the 'analyst' branch of
+     currentFinding (api/access/findings.js) and the take answers 404. */
+  const chk = (verdict, at) => db.query(`INSERT INTO analyst_finding (run_id, window_start, window_end, claim, metric, dimension, segment, direction, verdict, created_at, check_kind, verdict_reason)
+    VALUES ($1, '2026-12-01', '2026-12-24', 'a claim', 'cancel_pct', 'platform', 'bolt', 'higher', $2, $3, 'rate_gap', 'r')`, [`r-${at}`, verdict, at]);
+  await chk('confirmed', '2026-12-23T23:10:00Z');
+  const auto = { code: 'analyst:cancel_pct:higher', entity_type: 'platform', entity_id: 'bolt' };
+  const an1 = await people.ops.b.post('/api/access/findings/take', auto);
+  const an2 = await people.ops.b.get(`/api/access/findings?code=${encodeURIComponent(auto.code)}&entity_type=platform&entity_id=bolt`);
+  check('an automated finding can be taken, and reads who is on it', an1.status === 200 && an2.json.findings[0]?.owner?.name === 'Test Ops', JSON.stringify([an1.json, an2.json]).slice(0, 300));
+  await chk('immaterial', '2026-12-24T23:10:00Z');
+  const an3 = await people.ops.b.post('/api/access/findings/assign', { ...auto, userId: people.ops.id });
+  const an4 = await people.ops.b.post('/api/access/findings/close', { ...auto, outcome: 'acted', note: 'Talked to Bolt.' });
+  check('…once the data no longer confirms it, it can be closed, not given on', an3.status === 409 && an4.status === 200, `${an3.status} ${an4.status}`);
+
   await owner.post('/api/auth/preview', { role: 'OPS' });
   const pv = await owner.post('/api/access/findings/take', egari);
   check('an Owner previewing a role cannot act', pv.status === 403 && pv.json.error === 'preview', JSON.stringify(pv.json));

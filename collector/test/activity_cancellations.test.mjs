@@ -20,7 +20,7 @@
         of them as the hatched "no dropoff reported";
      2. a completed booking whose dropoff is genuinely missing still is;
      3. the words: each mark's title, the legend (only the forms drawn), the
-        day's jobs column, the Jobs tile and the caption under the bars;
+        day's trips column, the Trips Completed tile and the caption under the bars;
      4. a red bar names a cancellation on THE SAME CAR inside it, and is drawn
         beneath it; a cancellation on another car is not named;
      5. an older response with outcome 'not_completed' and no party is still
@@ -116,13 +116,14 @@ const got = await p.page.evaluate(([d1, d2]) => {
   const marks = (d) => [...document.querySelectorAll(`.shift[data-day="${d}"] .sh-track > i`)]
     .map((i) => ({ cls: i.className, s: i.dataset.s ? Number(i.dataset.s) : null, title: i.title, z: getComputedStyle(i).zIndex }));
   const row = (d) => document.querySelector(`.shift[data-day="${d}"]`);
-  const jobsTile = [...document.querySelectorAll('.kpis.glance > *')].find((t) => /^\s*jobs/i.test(t.innerText || ''));
+  const tileOf = (re) => { const t = [...document.querySelectorAll('.kpis.glance > *')].find((x) => re.test(x.innerText || '')); return t ? t.innerText.replace(/\s+/g, ' ') : ''; };
   return {
     m1: marks(d1), m2: marks(d2),
-    legend: (document.querySelector('.lgnd')?.innerText || ''),
+    /* The key of the days, not the one of the time bar above them. */
+    legend: (document.querySelector('.shift[data-day]')?.closest('.pbody, .panel')?.querySelector('.lgnd')?.innerText || ''),
     col1: row(d1)?.querySelector('.sh-t')?.innerText || '',
     rowTitle1: row(d1)?.title || '',
-    jobsTile: jobsTile ? jobsTile.innerText.replace(/\s+/g, ' ') : null,
+    doneTile: tileOf(/^\s*trips completed/i), tripTile: tileOf(/^\s*hours on a trip/i),
     caps: [...document.querySelectorAll('.cap')].map((c) => c.innerText).join(' | '),
     /* Every line box in the day's jobs cell, by its top. One line puts them
        within a pixel or two of each other (the dim suffix sits a pixel off the
@@ -153,21 +154,24 @@ console.log('\n3. the words');
 const t = (s) => by(got.m1, s).title || '';
 check('each mark\'s title says what happened', /rider cancelled/.test(t(1256)) && /driver cancelled after accepting/.test(t(800))
   && /offer declined by the driver/.test(t(860)) && /the rider did not show/.test(t(900))
-  && /does not say by whom/.test(t(960)) && /20:56/.test(t(1256)) && /no ride/.test(t(1256)),
+  && /does not say by whom/.test(t(960)) && /20:56/.test(t(1256)) && /no ride/i.test(t(1256)),
   JSON.stringify([t(1256), t(800), t(860), t(900), t(960)]));
-check('the legend names each form drawn, and "no dropoff reported" because one is drawn',
+check('the legend names each form drawn, and "no drop-off time" because one is drawn',
   /cancelled by the rider/i.test(got.legend) && /cancelled by the driver after accepting/i.test(got.legend)
-  && /offer the driver declined/i.test(got.legend) && /does not say by whom/i.test(got.legend) && /no dropoff reported/i.test(got.legend),
+  && /offer the driver declined/i.test(got.legend) && /does not say by whom/i.test(got.legend) && /no drop-off time/i.test(got.legend),
   got.legend);
 check('the day\'s jobs column counts the three jobs and marks the five cancelled apart', /^3\s*\+5✕/.test(got.col1.trim()), got.col1);
 check('…on one line, so a day with a cancellation is not drawn taller than one without',
   got.colTops.length > 0 && Math.max(...got.colTops) - Math.min(...got.colTops) < 6, JSON.stringify(got.colTops));
-check('the row\'s title says the same in words', /3 jobs and 5 cancelled/.test(got.rowTitle1) && /2 by the rider/.test(got.rowTitle1), got.rowTitle1);
-check('the Jobs tile counts jobs, and says the cancellations by party — not "with no dropoff"',
-  got.jobsTile && /jobs 4\b/i.test(got.jobsTile) && /7 more cancelled/i.test(got.jobsTile) && /by the rider/.test(got.jobsTile)
-  && /1 with no dropoff reported/.test(got.jobsTile), got.jobsTile);
+check('the row\'s title says the same in words', /3 trips and 5 cancelled/.test(got.rowTitle1) && /2 by the rider/.test(got.rowTitle1), got.rowTitle1);
+/* Since Stage 5 the tile is Trips Completed, from /api/driver/kpis like every
+   other tab's, with the cancellations by party beside it; the trip whose
+   drop-off is missing is said on the hours it is left out of. */
+check('the Trips Completed tile says the cancellations by party — not "with no dropoff"',
+  /of \d+ bookings/i.test(got.doneTile) && /by the rider/i.test(got.doneTile) && !/drop-?off/i.test(got.doneTile), got.doneTile);
+check('…and the one trip with no drop-off time is said on Hours on a trip, which leaves it out', /1 trip with no drop-off time left out/i.test(got.tripTile), got.tripTile);
 check('the caption under the bars says what a cancellation is on this chart',
-  /7 bookings in these days were cancelled/.test(got.caps) && /not counted as a job/.test(got.caps), got.caps.slice(0, 300));
+  /7 bookings cancelled: 3 by the rider/.test(got.caps) && /not counted as a trip/.test(got.caps), got.caps.slice(0, 600));
 
 console.log('\n4. a red bar names the cancellation on the same car inside it');
 const red1 = got.m1.find((m) => m.cls === 'x') || {};

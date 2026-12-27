@@ -105,20 +105,21 @@ const routed = screensSrc.slice(screensSrc.indexOf('export const SCREENS = {'));
 for (const t of tabIds) {
   check(`the ${t} tab has a screen behind it`, new RegExp(`\\b${t}\\b`).test(routed));
 }
-/* Every `owns` entry claims a route for a tab, and a route claimed by no tab
-   leaves the bar with nothing lit — which reads as "you are nowhere". */
-const owned = [...screensSrc.matchAll(/owns: \[([^\]]+)\]/g)]
-  .flatMap((m) => [...m[1].matchAll(/'([a-z-]+)'/g)].map((x) => x[1]));
-check('every tab route is owned by its own tab', tabIds.every((t) => owned.includes(t)));
-check('the detail pages are owned', ['driver', 'vehicle'].every((v) => owned.includes(v)));
-check('so are the screens behind More',
-  ['corporate', 'analyst', 'live', 'safety', 'unauthorized', 'sources'].every((v) => owned.includes(v)));
+/* The tab a page lights comes from the menu's own sections (../menu.js) since
+   2026-12-25: five lists typed by hand had left sixteen pages with no tab lit,
+   which reads as "you are nowhere". So EVERY page of the menu is asked, and
+   the drill-downs with them. */
+const { tabOf, SCREENS: LIVE, screenFor } = await import('../api/public/m/screens.js');
+const { VIEWS } = await import('../api/public/menu.js');
+check('every tab route is owned by its own tab', tabIds.every((t) => tabOf(t)?.id === t), tabIds.map((t) => `${t}:${tabOf(t)?.id}`).join(' '));
+check('the detail pages are owned', tabOf('driver')?.id === 'people' && tabOf('vehicle')?.id === 'fleet');
+check('every page of the menu lights a tab', VIEWS.every((v) => tabOf(v.id)), VIEWS.filter((v) => !tabOf(v.id)).map((v) => v.id).join(', '));
 
-/* A detail page has a phone screen; its tabs go to the fallback. Both halves
-   of that rule have to be present or `#driver/x/earnings` renders the person
-   again under the wrong title. */
-check('a sub-page of a detail page goes to the fallback',
-  /sub && \(id === 'driver' \|\| id === 'vehicle'\)[\s\S]{0,60}SCREENS\.fallback/.test(appSrc));
+/* A detail page has a phone screen; its tabs are the desktop's own, in the
+   frame. Both halves of that rule have to be present or `#driver/x/earnings`
+   renders the person again under the wrong title. */
+check('a sub-page of a detail page goes to the frame',
+  LIVE.driver && LIVE.vehicle && screenFor('driver', undefined, 'x') === LIVE.driver && screenFor('driver', 'earnings', 'x') === null && screenFor('vehicle', 'trips', 'x') === null);
 
 check('every screen the table names is defined', (() => {
   const body = bare(routed).slice(bare(routed).indexOf('{') + 1);
@@ -261,10 +262,10 @@ check('activate retires every cache that is not this version',
   check('…and asked for both, it gives both',
     custodyText({ driver_refs: [{ name: 'A One' }, { name: 'B Two' }] }, { max: 2 })
       === 'A One, B Two');
-  check('a row with no custodian says the custodian is unknown, not that '
+  check('a row with no driver on record says the driver is not known, not that '
     + 'nobody drove it',
-    custodyText({ drivers: null, driver_refs: null }) === 'custodian unknown'
-    && custodyText({}) === 'custodian unknown');
+    custodyText({ drivers: null, driver_refs: null }) === 'driver not known'
+    && custodyText({}) === 'driver not known');
   check('the comma-joined string alone is enough, without the ref pairs',
     custodyText({ drivers: 'Solo Name Only' }) === 'Solo Name Only',
     'older rows and the same-day table hand over drivers without driver_refs');
@@ -273,7 +274,7 @@ check('activate retires every cache that is not this version',
      explains the bug by naming it — the same way the shell-file lint above
      read an apostrophe in its own prose as a path. */
   const seg = screensSrc
-    .slice(screensSrc.indexOf("deck.append(el('p', 'm-sec', 'Every one of them'))"))
+    .slice(screensSrc.indexOf("deck.append(el('p', 'm-sec', 'The latest unauthorized trips'))"))
     .replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('the phone list reads the fields the endpoint returns',
     /custodyText\(r\)/.test(seg.slice(0, 600)) && !/driver_name/.test(seg.slice(0, 600)),
@@ -347,8 +348,9 @@ check('activate retires every cache that is not this version',
      re-evaluate modules the page has already run, so without a reload the new
      shell sits in the cache until the reader cold-starts the app. */
   const m = readFileSync(`${PUB}/m/app.js`, 'utf8');
-  check('the page reloads once when a new worker takes control',
-    /controllerchange[\s\S]{0,200}location\.reload\(\)/.test(m));
+  /* …and never under a half-filled form: the new version waits for it. */
+  check('the page reloads once when a new worker takes control, and not under a form being filled in',
+    /controllerchange[\s\S]{0,300}if \(typed\(\)\) setTimeout\(go, 5000\); else location\.reload\(\)/.test(m));
   check('…guarded, because the reload brings up a worker that fires it again',
     /let reloading = false;[\s\S]{0,260}if \(reloading\) return;/.test(m),
     'an unguarded reload here is a boot loop on a screen a reader cannot leave');
@@ -452,14 +454,13 @@ check('splitToday finds today whichever key the rows use',
   /isToday\(last\?\.d \?\? last\?\.day\)/.test(mui),
   'the Today module keys on d, /api/driver/daily on day');
 check('the driver and vehicle charts drop the part-day as the other two do',
-  (scr.match(/splitToday\(daily\)/g) || []).length >= 4,
+  (scr.match(/splitToday\(daily(?: \|\| \[\])?\)/g) || []).length >= 4,
   'four charts on this phone, four exclusions');
 check('…and say what they dropped and how far it has got',
-  /today excluded, it is still filling — \$\{countOf\(n\(partialTripDay\.trips\)/.test(scr),
+  /today excluded, it is still filling: \$\{countOf\(n\(partialTripDay\.trips\)/.test(scr),
   'a chart that silently drops a day is a chart with a hole in it');
 /* Read as "countOf is in an import from ../ui.js", not as its neighbours on
-   the import line: the tiles beside it moved to ../moneytiles.js
-   (FIX-STATUS LAZY10) and the literal neighbours went with them. */
+   the import line: its neighbours have moved more than once. */
 check('…with countOf in scope, since it is the shared helper',
   /import \{[^}]*\bcountOf\b[^}]*\} from '\.\.\/ui\.js'/.test(scr),
   'it was used in the caption before it was imported, which throws at render');
@@ -480,21 +481,22 @@ check('…with countOf in scope, since it is the shared helper',
 
    So both are shown, and the test pins the thing that actually matters — that
    neither can be read as a second opinion about the other. */
-check('the phone shows what the fleet is credited with',
-  /label: 'Net earnings'/.test(scr));
-check('…sourced from accounted, each channel counted once on its own report',
-  /k\.accounted/.test(scr) && /each channel counted once, on its own report/.test(scr));
+/* 2026-12-25, one name for one idea: `accounted` is a platform's statement
+   where one was filed and a fare where none was, so it is on no phone screen
+   any more. What the fleet keeps is Net Revenue, from the Income Statement,
+   on both builds (test/phone_figures.test.mjs holds the two equal). */
+check('the phone shows what the fleet keeps, by its one name',
+  /label: T\.NET_REVENUE, key: 'w-net'/.test(scr) && !/label: 'Net earnings'/.test(scr));
+check('…from the Income Statement, and never from `accounted`',
+  /q\('\/api\/finance\/income-statement'\)/.test(scr) && !/\bk\.accounted\b/.test(scr.replace(/\/\*[\s\S]*?\*\//g, '')));
 check('…and no tile is labelled Revenue over the fares figure',
   !/label: 'Revenue', value: money\(n\(k\.revenue\)\)/.test(scr));
 /* Each screen pinned by the sub-line only IT carries. A bare
    /label: 'Trip value'/ passed against a renamed overview tile because the
    Today card three hundred lines above carries the same label — proved by
    reverting the overview tile alone and watching the suite stay green. */
-check('…while gross trip value is shown beside it on the window overview',
-  /label: 'Gross revenue'[\s\S]{0,240}no booking in this range carries a price/.test(scr),
-  'AED 744,136 of work against AED 585,058 credited is two facts, not one figure twice');
-check('…and on the money screen, which is where a reader goes to reconcile it',
-  /label: 'Gross revenue'[\s\S]{0,200}what riders paid on \$\{fmt\(priced\)\}/.test(scr));
+check('…while Gross Revenue is shown beside it on Today’s month card',
+  /label: T\.GROSS_REVENUE, key: 'w-gross'/.test(scr), 'what riders were charged and what the fleet keeps are two facts, not one figure twice');
 check('…and it always carries the share of bookings that carry a price',
   /of \$\{fmt\(k\.trips\)\} bookings priced/.test(scr),
   'a window that includes today is understated here by construction and has to say so');
@@ -509,10 +511,8 @@ check('…and it always carries the share of bookings that carry a price',
   check('no screen claims money in is a part of trip value',
     !/of that is net earnings/.test(rendered) && !/gap is what the platforms keep/.test(rendered),
     'money in exceeded trip value on 2026-09-08 and the sentence would have been nonsense');
-  check('…each is stated with the base it was measured over instead',
-    /Gross revenue is \$\{money\(total\)\}/.test(rendered)
-    && /Net earnings is \$\{money\(inAll\)\}/.test(rendered)
-    && /counted once on the best report it files/.test(rendered));
+  check('…the two are the first and the last line of one statement instead',
+    /statement\(/.test(rendered) && /T\.INCOME_STATEMENT/.test(rendered));
 }
 
 /* The stale sentence itself, pinned so it cannot come back: a screen telling
@@ -542,7 +542,7 @@ check('…and it always carries the share of bookings that carry a price',
    already computes the rate over the trips reporting both, and names its
    base. */
 check('per km comes from the server’s own rate, not a client division',
-  /label: 'Per km', value: money\(n\(k\.revenue_per_km\)/.test(scr));
+  /label: 'Revenue per km', key: 'per-km', value: n\(k\.revenue_per_km\) != null \? money\(n\(k\.revenue_per_km\)/.test(scr));
 check('…to two decimals, because a rate under one dirham rounds to nothing',
   /revenue_per_km\), 'AED', 2\)/.test(scr));
 check('…and no money figure on this screen is Math.round-ed into a whole',

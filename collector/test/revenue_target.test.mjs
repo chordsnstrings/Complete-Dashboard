@@ -351,7 +351,7 @@ check('yesterday over and settled: green, with ▲ and the word', cellOf(vOver, 
    AED 51,998.57 under for the day the desktop called 17,684.22 under. */
 const caught = (earned) => cellOf(view(m3, { ...sep('2026-09-11'), settled: true, plan: 100, needed: 200, earned, diff: earned - 200, verdict: 'under', pct: earned / 2 }), 'yesterday');
 check('yesterday is judged against its plan as set, not the catch-up target: 90 of 100 is 10 under, 110 is over',
-  caught(90).value === '▼ Under by AED 10.00' && /^90\.00 of 100\.00 planned · 90\.0%$/.test(caught(90).subs[0].text) && caught(110).value === '▲ Over by AED 10.00' && caught(110).tone === 'over', j([caught(90), caught(110)]));
+  caught(90).value === '▼ Under by AED 10.00' && /^AED 90\.00 of AED 100\.00 planned · 90\.0%$/.test(caught(90).subs[0].text) && caught(110).value === '▲ Over by AED 10.00' && caught(110).tone === 'over', j([caught(90), caught(110)]));
 const vWait = view(m3, sep('2026-09-13'));
 check('yesterday not settled: neither colour, and what it waits for', cellOf(vWait, 'yesterday').tone === 'wait'
   && cellOf(vWait, 'yesterday').value === 'Not settled yet'

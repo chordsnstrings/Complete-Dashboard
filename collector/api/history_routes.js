@@ -61,6 +61,7 @@
    simply never send them. */
 import { winDays } from './window.js';
 import { dubaiIso } from '../src/util.js';
+import { channelLabel } from '../src/channels.js';
 import { onCashByDay, cardSheet, NET_FROM } from '../src/card_notes.js';
 import { startMinutes } from './online_routes.js';
 import { TIMELINE_FROM } from './online_hours_routes.js';
@@ -122,8 +123,11 @@ export const METRICS = {
     basis: 'Booked distance per Dubai day over the bookings that carry one, from the day roll-up. Complete days only.' },
   revenue: { grain: 'day', cls: 'REV', label: 'Gross revenue', unit: 'AED', source: 'rollup_day', col: 'revenue',
     basis: 'Fares on priced bookings per Dubai day, from the day roll-up. Complete days only.' },
-  late: { grain: 'day', cls: 'COND', label: 'Late', unit: 'people', source: 'driver_first_online',
-    basis: 'People whose first ONLINE event on Uber’s timeline that day came after the expected start — counted the way /api/online-time counts its Late tile: everyone holding an Uber account on the roster plus anyone who drove Uber that day, folded to the person, judged on the minute. From driver_first_online, built after each collection. Complete days only.' },
+  late: { grain: 'day', cls: 'COND', label: 'Came online after the start time', unit: 'people', source: 'driver_first_online',
+    /* Counted the way /api/online-time counts the tile, from
+       driver_first_online, built after each collection
+       (test/history_routes.test.mjs compares the two day by day). */
+    basis: 'Drivers whose first online time on Uber that day was later than the start time: everyone with an Uber account on the books, plus anyone who drove for Uber that day, each counted once. Complete days only.' },
   money: { grain: 'week', cls: 'EARN', label: 'Money', unit: 'AED', source: 'driver_day',
     basis: 'This person’s money per Monday-to-Sunday week from the driver-day record (driver_day.money): the platform statement’s net where a statement covers the day, the trip fares where none does (an Uber trip’s less Uber’s own fee on it, from Uber’s payments report) — every account folded into the person. The hero figure above is the economics ledger’s choice per channel, so a week it counts on a payout can differ from this line. Whole weeks only.' },
   cash_ceiling: { grain: 'week', cls: 'CASH', label: 'Ceiling on cash outstanding', unit: 'AED', source: 'cash_fare_day',
@@ -291,11 +295,11 @@ async function lateSeries(q, { from, to, today, fleet, platform, startRaw }) {
   const start = startMinutes(startRaw);
   if (start == null) return absentSeries('late', START_WHY(startRaw));
   if (platform && platform !== 'uber') {
-    return absentSeries('late', `Late is judged on Uber's timeline — the only feed here that reports anybody coming online — so a ${platform} filter leaves nobody to judge`);
+    return absentSeries('late', `online times are collected from Uber only, so with only ${channelLabel(platform)} chosen there is nobody to judge`);
   }
   const build = await buildOf(q, 'driver_first_online');
   if (!build) {
-    return absentSeries('late', 'the first-online roll-up has not been built yet — the collector builds it after each collection run, and in full at boot and every night');
+    return absentSeries('late', 'the daily count of first online times has not been made yet; it is made after each collection and every night');
   }
   /* HOW FAR THE TIMELINE HAD BEEN READ when the roll-up last read it. A day is
      final only once every fleet's timeline run has passed its end: Uber's
@@ -349,19 +353,19 @@ async function lateSeries(q, { from, to, today, fleet, platform, startRaw }) {
 
   const points = rows.map((r) => {
     const p = { d: r.d, v: null, why: null };
-    if (r.d >= today) p.why = `${TODAY_WHY} — Uber's timeline arrives every three hours, so today's figure is the tile's, not a finished day`;
-    else if (r.d < TIMELINE_FROM) p.why = `Uber's timeline record here begins on ${ddmmm(TIMELINE_FROM)}; nothing before it was kept, and Uber's own window is 31 days`;
-    else if (r.d < build.built_from) p.why = `the first-online roll-up has been built back to ${ddmmm(build.built_from)} so far; the nightly full pass builds the days before it`;
+    if (r.d >= today) p.why = `${TODAY_WHY} — Uber’s record arrives every three hours, so today’s figure is the one above, not a finished day`;
+    else if (r.d < TIMELINE_FROM) p.why = `the record of online times here begins on ${ddmmm(TIMELINE_FROM)}; Uber itself keeps only 31 days, so nothing before it can be filled`;
+    else if (r.d < build.built_from) p.why = `the daily count has been made back to ${ddmmm(build.built_from)} so far; the days before it are made overnight`;
     else if (!readDay || r.d >= readDay) {
       p.why = readTo
-        ? `Uber's timeline had been read only to ${ddmmm(readDay)} when the roll-up last ran, so this day's last online events may still be arriving`
-        : 'no Uber timeline run had finished when the roll-up last ran, so this day has not been read';
-    } else if (!r.accounts_seen) p.why = 'no Uber account has an online event on this day — the timeline did not reach it, so nobody can be judged late or on time';
+        ? `Uber’s record had been read only to ${ddmmm(readDay)} when this was last counted, so this day may still be filling in`
+        : 'Uber’s record had not been read when this was last counted, so this day is not in it';
+    } else if (!r.accounts_seen) p.why = 'Uber gave no online time for anybody, so nobody can be judged';
     else { p.v = r.late; p.reported = r.reported; }
     return p;
   });
   const hh = `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`;
-  return finish('late', points, { expected_start: hh, built: { driver_first_online: build.read_at, timeline_read_to: readTo } });
+  return finish('late', points, { label: `Came online after ${hh}`, expected_start: hh, built: { driver_first_online: build.read_at, timeline_read_to: readTo } });
 }
 
 /* ── #performer: one person's money, week by week ───────────────────────── */

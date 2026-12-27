@@ -41,11 +41,35 @@ export const AIRPORT_WINDOW = { dflt: 28, min: 7, max: 90 };
 export const MIN_DAYS = 7;
 export const MIN_PICKUPS = 20;
 export const LAGS = [0, 1, 2, 3];
+/* A DAY WHOSE LIST LOOKS INCOMPLETE is not compared (audit of 2026-12-25).
+   ─────────────────────────────────────────────────────────────────────────
+   OpenSky's list was COLLECTED for 7, 8 and 9 December 2026 and carried 111,
+   90 and 77 landings at DXB, where the 25 other days of the same window ran
+   from 349 to 509. A collected list and a complete one are not the same
+   thing, and the relationship read those three days as quiet days: the fleet
+   took 60 airport pickups on them, so they pulled "pickups per 10 landings"
+   from 0.30 up to 0.35.
+
+   The rule: a confirmed day under half of the window's middle day (the
+   median of its confirmed days), with at least MIN_DAYS confirmed days to
+   take a middle from. Half, because the 25 ordinary days of that window never
+   fell under three quarters of the middle one, and the other three sat at a
+   quarter of it or less. The count is still printed; it is marked, and it stays
+   out of the comparison. The page says the list LOOKS incomplete, because
+   nothing here can tell a receiver outage from a closed runway. */
+export const LOW_DAY_SHARE = 0.5;
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
+};
 /* An hour counts as WATCHED live when at least two thirds of its polls
    answered: 20 of the 30 a two-minute watch makes. */
 const WATCHED_SHARE = 2 / 3;
-export const CAVEAT = 'Correlation is not causation: landings and airport pickups both follow the time of day and '
-  + 'the day of the week, so a strong figure here says the two rise and fall together, not that more '
+/* '2026-12-25' as a reader writes it: '25 Dec'. The reason a day has no
+   confirmed landings printed the machine's form (test/plain_words.test.mjs). */
+const utcDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const CAVEAT = 'Rising together is not the same as causing: landings and airport pickups both follow the time of day '
+  + 'and the day of the week, so a strong link here says the two rise and fall together, not that more '
   + 'landings caused more pickups.';
 export const COVERAGE_NOTE = 'Landings OpenSky’s receivers saw, not every landing: on 15 Nov 2026 they saw 438 at DXB '
   + 'against roughly 550–600 a day in public traffic figures, so about three in four — an estimate, and it varies by day.';
@@ -66,6 +90,23 @@ export const ORIGIN_NAMES = {
   LOWW: 'Vienna', KJFK: 'New York JFK', KORD: 'Chicago', KMIA: 'Miami', YSSY: 'Sydney', YMML: 'Melbourne',
   RKSI: 'Seoul Incheon', RJBB: 'Osaka Kansai', ZGGG: 'Guangzhou', OPKC: 'Karachi', OPIS: 'Islamabad', OERK: 'Riyadh',
   OEJN: 'Jeddah', OKKK: 'Kuwait', OOMS: 'Muscat', HECA: 'Cairo', OMAA: 'Abu Dhabi', OMSJ: 'Sharjah',
+  /* Added 2026-12-25: the codes the audit found printed bare (EGPF, FACT,
+     UUDD), OEDF — thirteenth of December's origins — and the next commonest
+     on the lists read since. */
+  EGPF: 'Glasgow', FACT: 'Cape Town', UUDD: 'Moscow Domodedovo', OEDF: 'Dammam', UUWW: 'Moscow Vnukovo',
+  OEMA: 'Medina', VOHS: 'Hyderabad', VOTV: 'Thiruvananthapuram', VOTR: 'Tiruchirappalli', VOCL: 'Kozhikode', VECC: 'Kolkata',
+  VCBI: 'Colombo', VRMM: 'Malé', VNKT: 'Kathmandu', OPPS: 'Peshawar', OPST: 'Sialkot', OPMT: 'Multan',
+  WIII: 'Jakarta', WADD: 'Bali Denpasar', VVTS: 'Ho Chi Minh City', VVNB: 'Hanoi', RCTP: 'Taipei',
+  RJAA: 'Tokyo Narita', RJTT: 'Tokyo Haneda', ZBAA: 'Beijing', ZSPD: 'Shanghai Pudong', YPPH: 'Perth',
+  YBBN: 'Brisbane', HKJK: 'Nairobi', HAAB: 'Addis Ababa', FIMP: 'Mauritius', FSIA: 'Seychelles',
+  HTDA: 'Dar es Salaam', DNMM: 'Lagos', GMMN: 'Casablanca', DTTA: 'Tunis', DAAG: 'Algiers', EGPH: 'Edinburgh',
+  EGNT: 'Newcastle', EGSS: 'London Stansted', EKCH: 'Copenhagen', ESSA: 'Stockholm Arlanda', ENGM: 'Oslo',
+  EFHK: 'Helsinki', EPWA: 'Warsaw', LHBP: 'Budapest', LPPT: 'Lisbon', LFMN: 'Nice', LIPZ: 'Venice',
+  LIML: 'Milan Linate', LIPE: 'Bologna', EDDH: 'Hamburg', EDDB: 'Berlin', LYBE: 'Belgrade', LBSF: 'Sofia',
+  UGTB: 'Tbilisi', UBBB: 'Baku', UDYZ: 'Yerevan', UTTT: 'Tashkent', UAAA: 'Almaty', UACC: 'Astana',
+  OIIE: 'Tehran', ORBI: 'Baghdad', ORER: 'Erbil', OSDI: 'Damascus', KIAD: 'Washington Dulles', KBOS: 'Boston',
+  KLAX: 'Los Angeles', KSFO: 'San Francisco', KIAH: 'Houston', KDFW: 'Dallas', KSEA: 'Seattle', KEWR: 'Newark',
+  CYYZ: 'Toronto', SAEZ: 'Buenos Aires', SBGL: 'Rio de Janeiro',
 };
 
 const isDay = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
@@ -178,10 +219,18 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
   const atAirport = (code) => code != null && (airport === 'both' ? APS.includes(code) : code === airport);
   const B = new Map();   // d|h → {pickups, dropoffs, bookings, by_platform}
   const dayB = new Map();
+  const NO_BOOKINGS = Object.freeze({ pickups: 0, dropoffs: 0, bookings: 0, completed_pickups: 0, revenue: 0, priced: 0, revenue_all: 0, priced_all: 0 });
+  /* Absent, never 0, where no booking carries a fare: a pickup Uber has not
+     priced yet is not a free ride. */
+  const cash = (sum, n) => (n ? r2(sum) : null);
   const platforms = new Map();
   for (const r of bookings) {
     const n = Number(r.n);
     const k = `${r.d}|${r.h}`;
+    /* The fares: the same Gross Revenue /api/kpis adds up (price where the
+       booking HAS a fare), so "revenue per airport trip" and the fleet's
+       Revenue per Trip beside it are one calculation. */
+    const rev = Number(r.revenue || 0), priced = Number(r.priced || 0);
     const cellB = B.get(k) || { pickups: 0, dropoffs: 0, bookings: 0, by_platform: {} };
     cellB.bookings += n;
     const p = cellB.by_platform[r.platform] || { pickups: 0, dropoffs: 0 };
@@ -189,15 +238,15 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
     if (atAirport(r.dr)) { cellB.dropoffs += n; p.dropoffs += n; }
     cellB.by_platform[r.platform] = p;
     B.set(k, cellB);
-    const db = dayB.get(r.d) || { pickups: 0, dropoffs: 0, bookings: 0, completed_pickups: 0 };
-    db.bookings += n;
-    if (atAirport(r.pu)) { db.pickups += n; db.completed_pickups += Number(r.done || 0); }
+    const db = dayB.get(r.d) || { ...NO_BOOKINGS };
+    db.bookings += n; db.revenue_all += rev; db.priced_all += priced;
+    if (atAirport(r.pu)) { db.pickups += n; db.completed_pickups += Number(r.done || 0); db.revenue += rev; db.priced += priced; }
     if (atAirport(r.dr)) db.dropoffs += n;
     dayB.set(r.d, db);
     if (r.d === day) {
-      const pl = platforms.get(r.platform) || { platform: r.platform, bookings: 0, pickups: 0, dropoffs: 0, no_address: 0 };
+      const pl = platforms.get(r.platform) || { platform: r.platform, bookings: 0, pickups: 0, dropoffs: 0, no_address: 0, revenue: 0, priced: 0 };
       pl.bookings += n;
-      if (atAirport(r.pu)) pl.pickups += n;
+      if (atAirport(r.pu)) { pl.pickups += n; pl.revenue += rev; pl.priced += priced; }
       if (atAirport(r.dr)) pl.dropoffs += n;
       pl.no_address += Number(r.noaddr || 0);
       platforms.set(r.platform, pl);
@@ -213,7 +262,7 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
   });
   const past = hours.filter((x) => x.basis !== 'future');
   const measured = past.filter((x) => x.n != null);
-  const dayTot = dayB.get(day) || { pickups: 0, dropoffs: 0, bookings: 0, completed_pickups: 0 };
+  const dayTot = dayB.get(day) || NO_BOOKINGS;
   const landingsTotal = past.length && measured.length === past.length ? measured.reduce((s, x) => s + x.n, 0) : null;
   const firstAbsent = past.find((x) => x.n == null);
 
@@ -222,31 +271,54 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
   const complete = (d) => APS.every((a) => cov.get(`${a}|${addDays(d, -1)}`)?.status === 'collected' && cov.get(`${a}|${d}`)?.status === 'collected');
   const landingsOf = (d, h) => APS.reduce((s, a) => s + (L.get(key(a, d, h)) || 0), 0);
   const pickupsOf = (d, h) => (B.get(`${d}|${h}`)?.pickups) || 0;
-  const completeDays = winDays.filter(complete);
+  const dayLandings = (d) => Array.from({ length: 24 }, (_, h) => landingsOf(d, h)).reduce((s, v) => s + v, 0);
+  const confirmedDays = winDays.filter(complete);
+  const usual = confirmedDays.length >= MIN_DAYS ? median(confirmedDays.map(dayLandings)) : null;
+  const looksIncomplete = (d) => usual != null && dayLandings(d) < usual * LOW_DAY_SHARE;
+  const lowDays = confirmedDays.filter(looksIncomplete);
+  const completeDays = confirmedDays.filter((d) => !looksIncomplete(d));
   const daily = winDays.map((d) => {
-    const b = dayB.get(d) || { pickups: 0, dropoffs: 0, bookings: 0 };
+    const b = dayB.get(d) || NO_BOOKINGS;
     const done = complete(d);
     let why = null;
     if (!done) {
       const bad = [];
       for (const a of APS) for (const ud of [addDays(d, -1), d]) {
-        if (cov.get(`${a}|${ud}`)?.status !== 'collected') bad.push(`${APS.length > 1 ? `${AIRPORT_NAMES[a].iata} ` : ''}UTC ${ud}: ${confirmedWhy(a, ud)}`);
+        if (cov.get(`${a}|${ud}`)?.status !== 'collected') bad.push(`${APS.length > 1 ? `${AIRPORT_NAMES[a].iata} ` : ''}the list for ${utcDay(ud)} (UTC): ${confirmedWhy(a, ud)}`);
       }
       why = bad[0] || null;
     }
     const future = d > today;
-    return { day: d, landings: done ? Array.from({ length: 24 }, (_, h) => landingsOf(d, h)).reduce((s, v) => s + v, 0) : null,
+    /* A day not confirmed yet is not a day with no figure: its watched hours
+       have a live estimate, and the tile at the top prints it. The row said
+       "—" beside a tile reading 316 (audit of 2026-12-25). `landings` stays
+       what the nightly list confirmed; the estimate is its own field, with
+       how many of the day's past hours it covers. */
+    let est = null;
+    if (!done && !future) {
+      const cells = Array.from({ length: 24 }, (_, h) => hourRow(d, h)).filter((c) => c.basis !== 'future');
+      const seen = cells.filter((c) => c.n != null);
+      if (seen.length) est = { n: seen.reduce((s, c) => s + c.n, 0), hours: seen.length, hours_past: cells.length };
+    }
+    const low = done && looksIncomplete(d);
+    return { day: d, landings: done ? dayLandings(d) : null, landings_est: est,
       landings_why: done ? null : (future ? 'a day still to come' : why),
+      incomplete: low, incomplete_why: low ? `OpenSky’s list holds ${dayLandings(d)} landings for this day, against ${Math.round(usual)} on a usual day here. `
+        + 'The list looks incomplete, so this day is left out of the comparison' : null,
       pickups: future ? null : b.pickups, dropoffs: future ? null : b.dropoffs, bookings: future ? null : b.bookings,
-      share_pct: !future && b.bookings ? r2((b.pickups / b.bookings) * 100) : null };
+      share_pct: !future && b.bookings ? r2((b.pickups / b.bookings) * 100) : null,
+      revenue: future ? null : cash(b.revenue, b.priced), priced: future ? null : b.priced };
   });
   const winBookings = daily.reduce((s, x) => s + (x.bookings || 0), 0);
   const winPickups = daily.reduce((s, x) => s + (x.pickups || 0), 0);
+  const winMoney = [...dayB.entries()].filter(([d]) => d >= from && d <= day)
+    .reduce((s, [, b]) => ({ revenue: s.revenue + b.revenue, priced: s.priced + b.priced, revenue_all: s.revenue_all + b.revenue_all, priced_all: s.priced_all + b.priced_all }),
+      { revenue: 0, priced: 0, revenue_all: 0, priced_all: 0 });
   const pickupsInComplete = completeDays.reduce((s, d) => s + (dayB.get(d)?.pickups || 0), 0);
   let absentWhy = null;
   if (completeDays.length < MIN_DAYS) {
-    absentWhy = `only ${completeDays.length} of these ${days} days ${completeDays.length === 1 ? 'has' : 'have'} every hour of landings `
-      + `at ${label} confirmed by OpenSky's nightly list; the relationship needs at least ${MIN_DAYS}`
+    absentWhy = `${completeDays.length ? `only ${completeDays.length}` : 'none'} of these ${days} days ${completeDays.length === 1 ? 'has' : 'have'} every hour of landings `
+      + `at ${label} confirmed by OpenSky's nightly list${lowDays.length ? ` (${lowDays.length} more looked incomplete)` : ''}; the relationship needs at least ${MIN_DAYS}`
       + (completeDays.length ? '' : ` (${daily.find((x) => x.landings_why && x.landings_why !== 'a day still to come')?.landings_why || 'nothing collected yet'})`);
   } else if (pickupsInComplete < MIN_PICKUPS) {
     absentWhy = `only ${pickupsInComplete} airport ${pickupsInComplete === 1 ? 'pickup' : 'pickups'} at ${label} in the ${completeDays.length} complete days — `
@@ -288,7 +360,7 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
       top: known.sort((a, b) => Number(b.n) - Number(a.n)).slice(0, 15).map((r) => ({
         origin: r.origin, name: ORIGIN_NAMES[r.origin] || null, n: Number(r.n),
         share_pct: total ? r2((Number(r.n) / total) * 100) : null,
-        note: APS.includes(r.origin) ? 'left and landed at the same airport — a go-around, a test or positioning flight, or OpenSky’s estimate of where it started' : null })) };
+        note: APS.includes(r.origin) ? 'left and landed at the same airport: a return to the stand, a test flight, or a start OpenSky guessed wrong' : null })) };
   };
   const dayHasConfirmed = APS.some((a) => cov.get(`${a}|${day}`)?.status === 'collected' || cov.get(`${a}|${addDays(day, -1)}`)?.status === 'collected');
 
@@ -312,8 +384,9 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
     bookings: {
       hours: hours.map(({ hour, pickups, dropoffs, bookings: b, by_platform }) => ({ hour, pickups, dropoffs, bookings: b, by_platform })),
       totals: { bookings: dayTot.bookings, pickups: dayTot.pickups, completed_pickups: dayTot.completed_pickups, dropoffs: dayTot.dropoffs,
-        share_pickups_pct: dayTot.bookings ? r2((dayTot.pickups / dayTot.bookings) * 100) : null },
-      platforms: [...platforms.values()].sort((a, b) => b.pickups - a.pickups || b.dropoffs - a.dropoffs || b.bookings - a.bookings),
+        share_pickups_pct: dayTot.bookings ? r2((dayTot.pickups / dayTot.bookings) * 100) : null,
+        revenue: cash(dayTot.revenue, dayTot.priced), priced: dayTot.priced },
+      platforms: [...platforms.values()].map((p) => ({ ...p, revenue: cash(p.revenue, p.priced) })).sort((a, b) => b.pickups - a.pickups || b.dropoffs - a.dropoffs || b.bookings - a.bookings),
       rule: AIRPORT_RULE,
     },
     origins: { day: dayHasConfirmed ? originRows(originsDay) : null,
@@ -321,6 +394,7 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
       window: originRows(originsWindow) },
     impact: {
       from, to: day, days, days_complete: completeDays.length, days_needed: MIN_DAYS,
+      days_incomplete: lowDays, usual_landings: usual == null ? null : Math.round(usual),
       absent_why: absentWhy,
       lags, best_lag: best ? best.lag : null, r: best ? best.r : null,
       pickups_per_10_landings: best ? best.pickups_per_10_landings : null,
@@ -328,6 +402,9 @@ export function airportShape({ day, airport, days, fleet = null, nowMs, coverage
       daily,
       share_pickups_pct: winBookings ? r2((winPickups / winBookings) * 100) : null,
       pickups: winPickups, bookings: winBookings,
+      revenue: cash(winMoney.revenue, winMoney.priced), priced: winMoney.priced,
+      revenue_per_pickup: winMoney.priced ? r2(winMoney.revenue / winMoney.priced) : null,
+      fleet_revenue_per_trip: winMoney.priced_all ? r2(winMoney.revenue_all / winMoney.priced_all) : null,
       complete_days: completeDays,
       caveat: CAVEAT,
     },
@@ -373,9 +450,9 @@ export function airportRoutes(app, { q, wrap }) {
       q(`SELECT airport, ${dayLabel('landed_at')} AS d,
                 extract(hour FROM landed_at AT TIME ZONE 'Asia/Dubai')::int AS h, count(*)::int AS n
            FROM flight_live_landing WHERE airport = ANY($3::text[]) AND superseded_at IS NULL AND ${between('landed_at')}
-          GROUP BY 1, 2, 3`, [day, day, aps]),
+          GROUP BY 1, 2, 3`, [from, day, aps]),
       q(`SELECT ${dayLabel('hour_start')} AS d, extract(hour FROM hour_start AT TIME ZONE 'Asia/Dubai')::int AS h,
-                polls, polls_ok, last_error FROM flight_live_hour WHERE ${between('hour_start')}`, [day, day]),
+                polls, polls_ok, last_error FROM flight_live_hour WHERE ${between('hour_start')}`, [from, day]),
       /* The window's bookings, by Dubai day, hour, platform and the airport
          each end names (NULL for neither) — a few thousand groups at most.
          The day bounds are also written on requested_at so the planner can
@@ -383,7 +460,8 @@ export function airportRoutes(app, { q, wrap }) {
       q(`SELECT local_day::text AS d, local_hour AS h, platform,
                 ${airportOfSql('pickup_addr')} AS pu, ${airportOfSql('dropoff_addr')} AS dr,
                 count(*)::int AS n, count(*) FILTER (WHERE outcome = 'completed')::int AS done,
-                count(*) FILTER (WHERE pickup_addr IS NULL OR btrim(pickup_addr) = '')::int AS noaddr
+                count(*) FILTER (WHERE pickup_addr IS NULL OR btrim(pickup_addr) = '')::int AS noaddr,
+                sum(price) FILTER (WHERE has_fare) AS revenue, count(*) FILTER (WHERE has_fare)::int AS priced
            FROM trip_norm
           WHERE is_booking AND local_day BETWEEN $1::date AND $2::date AND ${between('requested_at')}
             AND ($3::text IS NULL OR fleet_id = $3)
@@ -409,9 +487,18 @@ export function airportRoutes(app, { q, wrap }) {
          of the confirmed landings in watched hours, how many it caught. */
       q(`SELECT count(*)::int AS checked, count(confirmed_id)::int AS matched FROM flight_live_landing
           WHERE airport = ANY($3::text[]) AND superseded_at IS NOT NULL AND ${between('landed_at')}`, [from, day, aps]),
-      q(`SELECT count(*)::int AS confirmed_watched,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM flight_live_landing l WHERE l.confirmed_id = f.id))::int AS caught
+      /* A JOIN on the matched ids, not an EXISTS per landing (2026-12-25).
+         The EXISTS had no index on confirmed_id to use, so it read the whole
+         live table once per confirmed landing: 13,000 landings against 11,500
+         estimates took 6.7 s in a local PGlite and 0.02 s written this
+         way, for the same two counts. /api/airport took 45 s on the audit and
+         72 s for 28 days on 2026-12-25 (44 s for 7). */
+      q(`SELECT count(*)::int AS confirmed_watched, count(l.confirmed_id)::int AS caught
            FROM flight_landing f
+           LEFT JOIN (SELECT DISTINCT confirmed_id FROM flight_live_landing
+                       WHERE airport = ANY($3::text[]) AND confirmed_id IS NOT NULL
+                         AND landed_at >= (($1::date - 1)::timestamp AT TIME ZONE 'Asia/Dubai')
+                         AND landed_at < (($2::date + 2)::timestamp AT TIME ZONE 'Asia/Dubai')) l ON l.confirmed_id = f.id
            JOIN flight_live_hour h ON h.hour_start = date_trunc('hour', f.landed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
                                   AND h.polls_ok >= 20
           WHERE f.airport = ANY($3::text[]) AND ${between('f.landed_at')}`, [from, day, aps]),

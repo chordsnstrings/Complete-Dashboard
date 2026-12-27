@@ -48,6 +48,11 @@ console.log('\n2. every entry is well formed');
    test/tesla_keeper.test.mjs). Named one by one, so any other write marked
    public, or left with no action, still fails below. */
 const JOB_ONLY = ['/api/tesla/keeper/key', '/api/tesla/keeper/token'];
+/* The drivers' own page (api/driver_door.js). A driver has no account and no role
+   here: his session is a cookie of its own that opens these addresses and nothing
+   else, and he writes only these four. His whole answer is about himself, so the
+   grain is `self`. Both are named one by one, for the same reason as above. */
+const DRIVER_WRITES = ['/api/me/code', '/api/me/sign-in', '/api/me/sign-out', '/api/me/questions'];
 const bad = [];
 for (const e of allEntries()) {
   const k = `${e.method} ${e.path}`;
@@ -59,13 +64,13 @@ for (const e of allEntries()) {
     for (const p of f.paths) if (!parsePath(p).length) bad.push(`${k}: path "${p}"`);
   }
   for (const c of e.whole) if (!CLASS_CODES.includes(c)) bad.push(`${k}: whole ${c}`);
-  if (!['record', 'list', 'aggregate', 'none'].includes(e.grain)) bad.push(`${k}: grain ${e.grain}`);
+  if (!['record', 'list', 'aggregate', 'none'].includes(e.grain) && !(e.grain === 'self' && e.path.startsWith('/api/me/'))) bad.push(`${k}: grain ${e.grain}`);
   /* 'narrow' (2026-11-12, api/access/one_fleet.js): mixed for an
      unrestricted reader, narrowed in the handler for a one-fleet reader. */
   if (!['param', 'rows', 'global', 'mixed', 'narrow'].includes(e.fleet)) bad.push(`${k}: fleet ${e.fleet}`);
   if (e.fleet === 'rows' && !e.fleetRows.length) bad.push(`${k}: rows without paths`);
   if (e.cap && !CAP_CODES.includes(e.cap)) bad.push(`${k}: cap ${e.cap}`);
-  if (e.method !== 'GET' && !e.cap && !JOB_ONLY.includes(e.path)) bad.push(`${k}: a write with no action`);
+  if (e.method !== 'GET' && !e.cap && !JOB_ONLY.includes(e.path) && !DRIVER_WRITES.includes(e.path)) bad.push(`${k}: a write with no action`);
   if (e.search && (!e.search.param || !Array.isArray(e.search.classes)
     || !e.search.classes.every((c) => CLASS_CODES.includes(c)))) bad.push(`${k}: search ${JSON.stringify(e.search)}`);
   if (e.capBy) for (const c of [e.capBy.default, ...Object.values(e.capBy.map)]) if (!CAP_CODES.includes(c)) bad.push(`${k}: capBy ${c}`);
@@ -107,7 +112,10 @@ check('only the assistant\'s stored conversation shapes tables by their source r
    other route marked public still fails this check. */
 const PUBLIC_OK = ['/api/health', '/api/ready', '/api/public/v1/drivers', '/api/public/v1/drivers/:id', '/api/public/v1/drivers/:id/photo', ...JOB_ONLY];
 check('only the health checks, the public driver API and the Tesla job answer without signing in', pub.every((p) => PUBLIC_OK.includes(p)), pub.join(', '));
-check('every change needs an action', allEntries().filter((e) => e.method !== 'GET' && !JOB_ONLY.includes(e.path)).every((e) => e.cap));
+check('every change needs an action', allEntries().filter((e) => e.method !== 'GET' && !JOB_ONLY.includes(e.path) && !DRIVER_WRITES.includes(e.path)).every((e) => e.cap));
+check('a driver\'s own page: these four writes and no other, every address of it his own, none of them public',
+  JSON.stringify(allEntries().filter((e) => e.path.startsWith('/api/me/') && e.method !== 'GET').map((e) => e.path).sort()) === JSON.stringify([...DRIVER_WRITES].sort())
+  && allEntries().filter((e) => e.path.startsWith('/api/me/')).every((e) => e.self === true && e.grain === 'self' && !e.public && !e.cap));
 check('the two addresses of the Tesla job: exactly these, and a person\'s role never reaches them',
   JSON.stringify(allEntries().filter((e) => e.method !== 'GET' && e.public).map((e) => e.path)) === JSON.stringify(JOB_ONLY));
 check('raw records and query plans are the Owner’s alone (subject RAW)',

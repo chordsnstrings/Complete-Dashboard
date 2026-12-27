@@ -81,7 +81,6 @@
    across both fleets, and never runs on the half-hourly incremental. A day
    already stored is never asked again — which is what makes it affordable:
    after the first backfill it is one report per fleet per day, for ever. */
-import { config } from '../config.js';
 import { http } from '../http.js';
 import { upsertMany, logRun, pool } from '../db.js';
 import { log } from '../log.js';

@@ -6,8 +6,8 @@
    chat button at the bottom with chat window in desktop and a whole complete
    chat on phone with minimize option". */
 .asst-fab{
-  position:fixed; right:24px; bottom:24px; z-index:940;
-  width:56px; height:56px; border-radius:50%; border:0; cursor:pointer;
+  position:fixed; right:12px; bottom:20px; z-index:940;
+  width:48px; height:48px; border-radius:50%; border:0; cursor:pointer;
   display:grid; place-items:center;
   background:var(--accent, #2f6f9f); color:var(--on-accent, #fff);
   box-shadow:0 6px 18px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.12);
@@ -17,6 +17,9 @@
 .asst-fab:focus-visible{ outline:3px solid var(--accent-line, #2f6f9f66); outline-offset:3px; }
 .asst-fab svg{ width:26px; height:26px; }
 .asst-fab[hidden]{ display:none; }
+/* The computer's page keeps a gutter for the button: it stood over the figures at
+   the right edge of every table that scrolled past it. */
+@media(min-width:821px){ :root:not([data-ui="phone"]) body:has(> .asst-fab:not([hidden])) #view{ padding-right:max(var(--shell-x, 36px), 72px); } }
 .asst-dot{ position:absolute; top:6px; right:6px; width:12px; height:12px; border-radius:50%;
   background:var(--critical, #c0392b); border:2px solid var(--surface, #fff); }
 .asst-dot[hidden]{ display:none; }
@@ -127,4 +130,9 @@
 @media (max-width:520px){
   :root:not([data-ui="phone"]) .asst-panel{ right:8px; left:8px; width:auto; bottom:84px; height:calc(100vh - 100px); }
 }
+/* On the phone the button stands in the header (agentchat.js `dock`), square
+   like the two beside it, and never over a figure. */
+:root[data-skin="arkiv"][data-ui="phone"] .asst-fab.asst-docked{position:relative;right:auto;bottom:auto;width:44px;height:44px;
+  border-radius:0;border:1px solid var(--hair);background:var(--paper);color:var(--ink);box-shadow:none}
+:root[data-skin="arkiv"][data-ui="phone"] .asst-docked svg{width:22px;height:22px}
 @media print{ .asst-fab, .asst-panel{ display:none !important; } }

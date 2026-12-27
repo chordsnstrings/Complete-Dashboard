@@ -1624,7 +1624,7 @@ console.log('\nthe driver endpoint keeps "you were named" and "you are one of tw
   check('the driver page states coverage over the cars THIS person held, not the fleet',
     w.body.coverage.plates_held === 2
     && w.body.coverage.days_with_data < all.body.coverage.days_with_data
-    && /car\(s\) this person held/.test(w.body.coverage.note || ''),
+    && /(one car|\d+ cars) this person held/.test(w.body.coverage.note || ''),
     JSON.stringify(w.body.coverage));
   check('…and it says whose cars it is a count over, rather than leaving it to the page',
     /this person held/.test(w.body.coverage.scope || ''), w.body.coverage.scope);
@@ -1779,7 +1779,7 @@ console.log('\nthe value of the distance carries the rate that priced it');
   const r = rowAt('L45243', '2026-08-24T05:33');
   check('with no priced booking in the window, the value is absent rather than zero',
     r.forgone_aed === null && r.aed_per_km === null, String(r.forgone_aed));
-  check('…and the row says why', /no rate to value this at/.test(r.rate_basis), r.rate_basis);
+  check('…and the row says why', /there is no rate to value it at/.test(r.rate_basis), r.rate_basis);
 }
 
 console.log('\nUber’s status feed corroborates and never attributes');
@@ -2493,7 +2493,7 @@ console.log('\n37. the response says what its own aggregate spans, and what its 
      operator's rule. The membership is data now, and the obligation is stated. */
   check('the list declares which rungs it holds, as data rather than as prose',
     Array.isArray(d.body.attributed.tiers)
-    && d.body.attributed.tiers.join() === 'bracketed,last_trip,sole_custodian',
+    && d.body.attributed.tiers.join() === 'handover,bracketed,last_trip,sole_custodian',
     JSON.stringify(d.body.attributed.tiers));
   check('…and says outright that these rows are not things this person did',
     /NO booking, placed beside this person by an inference/

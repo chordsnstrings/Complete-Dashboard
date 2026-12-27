@@ -110,7 +110,7 @@ check('a channel that prices its trips still reports its own fares',
 check('…and has no statement fare to fall back to',
   !h.statement_fares, String(h.statement_fares));
 
-console.log('\nthe page: two tiles that read “—” over six figures of fare');
+console.log('\nthe page: the fare the statement reports, kept where it is true');
 
 const shell = express();
 shell.use(express.static('api/public'));
@@ -134,54 +134,47 @@ const num = (s) => { const m = String(s).replace(/,/g, '').match(/-?\d+(\.\d+)?/
 const find = (list, re) => list.find((t) => re.test(t.l));
 
 const ov = await tiles(`#driver/${RIDE}?${W}`);
-const fares = find(ov, /^Fares$/i);
-check('the overview Fares tile is no longer a dash', fares && !/^—$/.test(fares.v), JSON.stringify(fares));
-check('…it is the figure the statement reported', num(fares?.v) === 1200, JSON.stringify(fares));
-/* The intent of this check is unchanged and the words are not: the tile must
-   say WHOSE figure it is and how it relates to the money beside it. It used to
-   say "the platform's own figure … the payout beside it came out of this",
-   because Money in was then the payout basis. The operator has since settled
-   that Money in is the all-platform gross, so the relationship the tile has to
-   state is the commission, not the payout. */
-check('…and it says whose figure it is and how it relates to the money beside it',
-  /platform's own fare line/i.test(fares?.s || '')
-    && /before the commission that makes it the Net earnings beside it/i.test(fares?.s || ''),
-  (fares?.s || '').slice(0, 220));
+/* SINCE STAGE 5 (2026-12-25) there is one Gross Revenue on every tab, and no
+   "Fares", "Cash on hand" or "Bank deposit" beside it. Rania's bookings carry
+   no fare and her account is on no person, so she has no money statement: the
+   AED 1,200 of Uber's own statement must not be put in a row that has to add
+   up, and must not be lost either. It is ABSENT with its reason, and the
+   reason keeps the statement's figure, which is the fact this file exists to
+   keep on the page. REVERSION: drop the statementFares clause from the absent
+   Gross Revenue in earnglance.js and "still says" fails on both tabs. */
+const absent = () => page.evaluate(() => [...document.querySelectorAll('#view .absb-cell')].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+const viewText = () => page.evaluate(() => document.querySelector('#view').innerText.replace(/\s+/g, ' '));
+const grossNa = (list) => list.find((t) => /^Gross Revenue/.test(t)) || '';
+const SAYS = /own statement reports AED 1,200\.00 of fares over 1 period/;
+check('the overview has no Gross Revenue tile for bookings that carry no fare, and no nought in its place',
+  !find(ov, /^Gross Revenue$/i) && !ov.some((t) => /AED 0\.00/.test(t.s)), JSON.stringify(ov.map((t) => [t.l, t.v])));
+const ovAbsent = await absent();
+check('…it is absent with its reason, and still says the platform’s statement reports the fare, AED 1,200.00', SAYS.test(grossNa(ovAbsent)), grossNa(ovAbsent) || JSON.stringify(ovAbsent));
 /* The tile next door is the money in. If the two were added it would read
-   2,060; it must still read what the day rows actually hold. */
-const moneyIn = find(ov, /^Net earnings$/i);
-check('the Money in tile did not absorb the gross', num(moneyIn?.v) !== 2060, JSON.stringify(moneyIn));
-/* And the two cards the operator asked for are on the same strip, adding to
-   it. A fixture driver whose channel files no statement has no cash line, so
-   both of them must be present and both must be honest about that. */
-const cash = find(ov, /^Cash on hand$/i);
-const bank = find(ov, /^Bank deposit$/i);
-check('the cash card is on the overview', !!cash, JSON.stringify(ov.map((t) => t.l)));
-check('the bank card is on the overview', !!bank, JSON.stringify(ov.map((t) => t.l)));
-check('…and the bank card never claims the money was received',
-  !/paid into the bank|paid out/i.test(bank?.s || ''), (bank?.s || '').slice(0, 200));
+   2,060. */
+const ovText = await viewText();
+check('no figure on the tab absorbed the gross', !/2,060/.test(ovText) && !/1,980/.test(ovText));
+check('none of the four retired tiles is back', !ov.some((t) => /^(Fares|Net earnings|Cash on hand|Bank deposit)$/i.test(t.l)), JSON.stringify(ov.map((t) => t.l)));
+/* A FALSE NOUGHT the same tab printed until 2026-12-25: "Gross Revenue AED
+   0.00, Least of 2" for a driver whose platform sent no fare. REVERSION: fold
+   the revenue from 0 again in /api/driver/standing and this fails. */
+const st = (await get(`/api/driver/standing?id=${RIDE}&${W}`)).body;
+check('compared with the fleet: a measure he has no figure for is not a nought at the bottom, and the page says why',
+  !st.metrics.some((m) => m.key === 'revenue') && /Not compared: Gross Revenue \(no booking of these dates reports a fare\)/.test(ovText), JSON.stringify(st.metrics.map((m) => [m.key, m.value])));
+const st2 = (await get(`/api/driver/standing?id=${HOTEL}&${W}`)).body.metrics.find((m) => m.key === 'revenue');
+check('…and he is not a nought in anybody else’s median', st2.value === 2400 && st2.median === 2400 && st2.population === 1, JSON.stringify(st2));
 
 const hv = await tiles(`#driver/${HOTEL}?${W}`);
-check('a priced channel still shows its trip fares, unchanged',
-  num(find(hv, /^Fares$/i)?.v) === 2400, JSON.stringify(find(hv, /^Fares$/i)));
+check('a priced channel still shows its trip fares, unchanged, and says what they are',
+  num(find(hv, /^Gross Revenue$/i)?.v) === 2400 && /the fares of 20 of 20 bookings on this account/.test(find(hv, /^Gross Revenue$/i)?.s || ''), JSON.stringify(find(hv, /^Gross Revenue$/i)));
 
 const earn = await tiles(`#driver/${RIDE}/earnings?${W}`);
-/* SINCE WTM1b the Earnings tab's money is the money statement
-   (api/public/earnglance.js), built from the bookings' own fares so that its
-   row adds up to Earned. Rania's bookings carry none, and her account is not
-   placed on a person here, so there is no statement — Riders paid there
-   cannot be AED 1,200 (a figure from another record, in a row that must
-   sum), and must not be a dash or a nought either: it is ABSENT, with its
-   reason in the value slot (Arkiv), and the reason keeps the statement's
-   fare line, AED 1,200.00, which is the fact this file exists to keep on the
-   page. REVERSION: drop the statementFares clause from the absent Riders
-   paid in earnglance.js and the second check fails. */
-/* Riders paid became Gross Revenue (REV1, api/public/terms.js, 2026-12-25). */
-const booked = find(earn, /^Gross Revenue$/i);
-check('the Earnings tab\u2019s Gross Revenue is not a figure the bookings do not carry',
-  booked && !/^AED/.test(booked.v) && !/^(—|\u2014)$/.test(booked.v), JSON.stringify(booked));
-check('…and still says the platform\u2019s statement reports the fare, AED 1,200.00',
-  /own statement reports AED 1,200\.00 of fares over 1 period/.test(booked?.s || ''), (booked?.s || '').slice(0, 300));
+const enAbsent = await absent();
+check('the Earnings tab’s Gross Revenue is not a figure the bookings do not carry', !find(earn, /^Gross Revenue$/i) && /^Gross Revenue/.test(grossNa(enAbsent)), JSON.stringify([earn.map((t) => t.l), enAbsent]));
+check('…and still says the platform’s statement reports the fare, AED 1,200.00', SAYS.test(grossNa(enAbsent)), grossNa(enAbsent));
+/* No tips line in the statement read "Tips, % of fares 0.0%". */
+check('…and the answer itself says null, not 0', (await get(`/api/driver/earnings?id=${RIDE}&${W}`)).body.tip_pct === null);
+check('tips the statement has no line for are absent, not 0.0%', !find(earn, /^Tips/i) && enAbsent.some((t) => /^Tips, % of fares|Tips/.test(t)) && !/(?<!\d)0\.0%/.test(await viewText()), JSON.stringify(earn.map((t) => [t.l, t.v])));
 
 await browser.close();
 server.close();

@@ -127,8 +127,12 @@ console.log('\n4 · every page still draws, and fetches its module only then');
   page.on('pageerror', (e) => errs.push(`${page.url().split('#')[1]}: ${e.message}`));
   await page.goto(`${base}/?ui=desktop#overview`, { waitUntil: 'domcontentloaded' });
   await drawn(page);
+  /* 28, not 24, since 2026-12-25: the menu is a module of its own (menu.js, one
+     list for both shells) and the words of every figure are another (terms.js).
+     Both are small and shared; what this line guards is that no PAGE arrives
+     with the first screen, and the size limit of part 1 stands unchanged. */
   const first = [...new Set(js)];
-  check(`#overview fetched ${first.length} modules and none but overview.js of the pages’`, first.every((f) => !pageFiles.has(f) || f === 'overview.js') && first.length <= 24,
+  check(`#overview fetched ${first.length} modules and none but overview.js of the pages’`, first.every((f) => !pageFiles.has(f) || f === 'overview.js') && first.length <= 28,
     first.filter((f) => pageFiles.has(f)).join(' ') || first.join(' '));
   /* The pages routes_list.mjs does not reach, at their plain address —
      #airport (2026-11-16, FIX-STATUS FLT) among them, kept out of that list

@@ -10,5 +10,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY . .
+# Node keeps three spaces of 16 MB for young objects and glibc one arena a core;
+# the API runs in 512 MB. A run through the year's pages peaked at 434 MB, and
+# at 319 with these two, for 2% more time (2026-12-27, docs/FIX-STATUS.md).
+ENV NODE_OPTIONS=--max-semi-space-size=4 MALLOC_ARENA_MAX=2
 # default: long-running scheduler (cron incrementals + realtime polling)
 CMD ["node", "src/index.js", "schedule"]

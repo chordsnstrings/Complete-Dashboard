@@ -57,14 +57,15 @@ console.log('\nthe page asks for cards and folds the long tables');
 {
   const page = readFileSync(new URL('../api/public/payouts.js', import.meta.url), 'utf8');
   const asks = (page.match(/cards:\s*true/g) || []).length;
-  /* Five since 2026-10-21: "Month by month" under the wires (api/public/payouts.js
-     drawMonthly), a table like the others. */
-  check('all five of its tables ask for cards', asks === 5, `${asks} of 5`);
+  /* Seven since 2026-12-25: the period's settlements, the weeks far from the
+     report, the months, every settlement, the platforms, the account by day,
+     and Uber's two reports where they disagree. */
+  check('every table it draws asks for cards', asks === (page.match(/\btableFrom\(/g) || []).length && asks === 7, `${asks} of 7`);
   /* A lead names the field the card is ABOUT — the same column .tscroll pins
      on the left at desktop width. Without one the first column is used, which
      is right by luck here and not a thing to rely on. */
   check('…and each names the column that heads the card',
-    (page.match(/cardLead:\s*'/g) || []).length === 5,
+    (page.match(/cardLead:\s*'/g) || []).length === 7,
     String((page.match(/cardLead:\s*'/g) || []).length));
   check('the four long tables are folded, never truncated',
     (page.match(/foldRows\(/g) || []).length === 4,
@@ -97,7 +98,9 @@ const look = async (width, height) => {
   const p = await browser.newPage({ viewport: { width, height } });
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
-  await p.goto(`${base}/#payouts`, { waitUntil: 'networkidle' });
+  /* One month of the record: the mock's payouts are of Aug and Sep 2026, and
+     the page leads with the last 30 days of the real clock. */
+  await p.goto(`${base}/#payouts/2026-09`, { waitUntil: 'networkidle' });
   await p.waitForTimeout(1200);
   const out = await p.evaluate(() => {
     const vw = document.documentElement.clientWidth;
@@ -176,7 +179,7 @@ const ph = await look(390, 844);
    first experience of this page: the whole document slid. */
 check('the document does not scroll sideways', ph.docScroll <= ph.vw,
   `scrollWidth ${ph.docScroll} against a ${ph.vw} viewport`);
-check('all five tables are in card mode', ph.blocks === 5, String(ph.blocks));
+check('all six tables the mock can fill are in card mode', ph.blocks === 6, String(ph.blocks));
 check('every card fits inside the page', ph.labelled.every((b) => b.rowW <= ph.vw),
   JSON.stringify(ph.labelled.map((b) => b.rowW)));
 check('the rows are laid out as blocks, not table rows',
@@ -229,20 +232,23 @@ check('no JS errors', dk.errs.length === 0, dk.errs.join(' ; '));
    would silently assert the same thing §2 does. */
 console.log('\nthe PWA has a payouts screen of its own, not the fallback');
 {
-  const { SCREENS, TABS, titleFor } = await import('../api/public/m/screens.js');
+  const { SCREENS, tabOf, titleFor } = await import('../api/public/m/screens.js');
   check('the phone bundle registers a payouts screen',
     typeof SCREENS.payouts === 'function', String(typeof SCREENS.payouts));
   /* Without this it renders and is unreachable — the router would find it only
      from a typed address. */
   check('…and the Money tab owns the route, so the tab bar lights up on it',
-    (TABS.find((t) => t.id === 'money')?.owns || []).includes('payouts'),
-    JSON.stringify(TABS.find((t) => t.id === 'money')?.owns));
+    tabOf('payouts')?.id === 'money', String(tabOf('payouts')?.id));
   /* A header reading "payouts" is the router's word for the page. And not
      "Payouts": everywhere else in this product a payout is a DRIVER's payout,
      and this screen is the wire that reached the company's bank. */
   const t = titleFor('payouts');
   check('…and it is named for the reader, not for the router',
     t.title === 'Settlements received' && !/bigger screen/.test(t.sub), JSON.stringify(t));
+  /* Taken out, and watched fail (2026-12-25): the three lines of titleFor()
+     put "finance", "reconcile" and "provenance" back in the header. */
+  const named = ['finance', 'where', 'reconcile', 'receipts', 'provenance', 'charging'].map((v) => [v, titleFor(v).title]);
+  check('and no statement page is headed by its address word', named.every(([v, x]) => x !== v && x.toLowerCase() !== v || v === 'charging'), JSON.stringify(named));
 
   const ctx = await browser.newContext({ ...devices['iPhone 13'] });
   const p = await ctx.newPage();
@@ -286,8 +292,10 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
     `${m.shell} / coarse=${m.coarse}`);
   check('it no longer refuses the screen', !/Built for a bigger screen/.test(m.text),
     'the fallback is still rendering');
-  check('…it leads with the last wire and what it was compared against',
-    /Our own figure for the week it settles/.test(m.text), m.text.slice(0, 120));
+  /* The whole last payout DAY since 2026-12-25, and Uber's part of it against
+     Uber's own payout report. */
+  check('…it leads with the last payout day and what Uber’s part was compared against',
+    /The last payout day: \d+ settlements? from /.test(m.lede) && /received, AED [\d,.]+ expected, a difference of/.test(m.lede) && /Expected is Uber’s payout report/.test(m.text), m.lede);
   /* THE FILS. The claim is a difference of 217.57 against 111,179.66, and
      money() rounds to whole dirhams unless asked not to — rounded, the
      difference survives and the check a reader could do by hand does not. */
@@ -304,7 +312,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
      than one per row — the desktop printed fifty identical notes before the
      route learned to name the kind. */
   check('…and says why a transfer could not be compared, without a zero',
-    /cannot be compared, and that is not a difference of zero/.test(m.text),
+    /cannot be checked: /.test(m.text) && !/difference of zero/.test(m.text),
     'the absence sentence is missing');
   check('no JS errors', errs.length === 0, errs.join(' ; '));
 
@@ -324,7 +332,7 @@ console.log('\nthe PWA has a payouts screen of its own, not the fallback');
   {
     const src = readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8');
     check('…and the register passes cut() the order it really used',
-      /'transfers', 'most recent'/.test(src), 'cut() is left on its default');
+      /'settlements', 'most recent'/.test(src), 'cut() is left on its default');
   }
   /* "every one a Mon" is a shorthand of the finding; the finding is that every
      transfer on record landed on a Monday. */
