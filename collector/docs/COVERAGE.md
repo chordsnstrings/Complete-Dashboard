@@ -13627,3 +13627,19 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **Traps.** `api/server.js /api/alerts/by-driver` answers people with no km (`per_100km` null) beside rated ones: a rate
   under 200 km is a dash with its reason, never a worst driver. A chart whose bars are weeks must say
   `bucketNoun: 'weeks'`, or its caption calls them days.
+
+### Traps learned 2026-12-27 — the first morning of stages 2 to 10 on real data
+
+- **Network International prints its fee and its VAT as what they take off: with a minus.** `ni_card_txn.msf` and `vat`
+  are below nought for a sale. A cost is `-(msf + vat)`. A made-up report in a test must carry the sign the bank prints.
+- **`fleet.name` is not a name while `name_basis` is `disagree`:** it is every platform's name joined with " / ". Print it
+  only for `brand` or `chosen` (`api/access/service.js`, `api/cost_statement.js`).
+- **Two answers on one page can be minutes apart.** An answer is kept until the collector next writes, and Uber's live
+  fares do not count as a write. With today in the dates, two correct figures of the same name differ.
+- **A parameter typed after `href()` is lost** as soon as a period is chosen: the address then has two question marks. Pass
+  it as `href(view, param, sub, { key })`; `test/interlinking.test.mjs` holds it.
+- **The API's memory is set in the image:** `--max-semi-space-size=4` and `MALLOC_ARENA_MAX=2`. Without them a year of every
+  page came within 3% of the 512 MB the service has.
+- **FMS stopped answering on 26 December 2026 at 19:37 in Dubai** (its server gives no reply; the credential is good), nine
+  hours before the deploy. CABMAN has sent nothing since about 11 December. Until one is back no car has a live position, and
+  no unauthorized trip can be seen.

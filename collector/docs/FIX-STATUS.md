@@ -9345,7 +9345,7 @@ fixes were taken out to see their test fail; the few that were not are wording, 
 
 ## AUTO-AB – Stages 2, 3, 4 and the side stage (2026-12-25)
 
-**Written and joined in PR 105. Not deployed.** Built in separate copies, each reviewed by a second reader, joined, and
+**DEPLOYED `bb5753b` (PR 105), 2026-12-27 00:34 UTC; read again on production the same morning (AUDIT, "Production sweep after PR 105").**  Built in separate copies, each reviewed by a second reader, joined, and
 tested as one. None of it has been seen over production's database: the new addresses exist only after a deploy, so every
 figure marked "expected" below must be read again then.
 
@@ -9406,8 +9406,8 @@ figure marked "expected" below must be read again then.
 
 ## AUTO-C – Stages 5, 7, 8 and 9, the staff phone, the speed pass (2026-12-25)
 
-Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **Written and tested on
-made-up data; not deployed; nothing here has read a real driver's pay, a real bank file or the old garage workbook.**
+Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **DEPLOYED `bb5753b` (PR 105), 2026-12-27 00:34 UTC; read again on production the same morning (AUDIT, "Production sweep after PR 105").** 
+**Nothing here has read a real driver's pay, a real bank file or the old garage workbook.**
 
 **What is new**
 
@@ -9470,8 +9470,8 @@ made-up data; not deployed; nothing here has read a real driver's pay, a real ba
 
 ## AUTO-D – the driver's own page, and Stage 10 (2026-12-26)
 
-Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **Written and tested on
-made-up drivers; not deployed; no real text was sent and no real driver's pay was read.**
+Built in separate copies, each reviewed by a second reader who had to break it, then joined on PR 105. **DEPLOYED `bb5753b` (PR 105), 2026-12-27 00:34 UTC; read again on production the same morning (AUDIT, "Production sweep after PR 105").** 
+**No real text was sent and no real driver's pay was read.**
 
 **What is new**
 
@@ -9540,7 +9540,7 @@ made-up drivers; not deployed; no real text was sent and no real driver's pay wa
 The 873 issues of the first audit (UIA, 2026-12-25) were checked again on the rebuilt screens at 1500 and 390 px: **834
 fixed, 21 no longer apply, 18 open**. The reading found **170 new ones** (8 high, 58 medium, 104 low). Four builders took
 all 181 that were not duplicates; **177 are fixed**, two are half done, one waits for
-the operator and one was wrong. PR 105, not deployed.
+the operator and one was wrong. PR 105, live since 2026-12-27.
 
 **Figures that change on the deploy**
 
@@ -9582,3 +9582,17 @@ fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes`
 | Marking a company account by hand | accounts under the company's name are found by themselves; one under a person's name needs a form |
 | "Not signed in" on Same person's Yes and No | the server accepts those answers without a sign-in; security work is postponed by the operator |
 | One "Settlements" total on two pages | they differ by the card machines; which platform a card payment belongs to is undecided. Both pages now say so |
+
+## SWEEP105 – what only production's own data showed (2026-12-27)
+
+Written and tested; **not deployed**: it waits for the operator's OK. The sweep itself is in AUDIT.
+
+| Fault | What it was | Proof |
+|---|---|---|
+| **The bank's card fee, wrong sign** | the bank prints its fee as what it takes off, with a minus. The Income Statement and Profit per car added it as it stands, so a cost read as income. No profit is shown yet (costs are missing), so no profit was wrong. The tests had typed it as a positive number; they type it as the bank does now | `monthly_packs`, `car_file`; reverted, 2 fail |
+| **"Record a handover" from a car lost the car** | the plate was typed after `href()`, which already carried the period. Cars sold and Record a car were built the same way | `interlinking`: no address has its parameters typed after `href()`; reverted, fails on all three |
+| A fleet with three names | where the platforms disagree the stored name is every name at once. Month close and the lists of what is missing use the short name now, the masthead's rule | `cost_book_review` 1e; reverted, fails |
+| The banner, with both trackers silent | "car positions" twice in one sentence: each thing once (`ui.js feedsBring()`) | `second_reading` |
+| Two Net Revenues on Where the money is | with today in the dates its two answers are minutes apart; the page says so, with the difference | `second_reading` |
+| Unauthorized trips | the last column was one word a line and every row 150 px tall; on a phone the list was 33 px too wide | `segments`; seen at 1500 and 390 px |
+| Words | dates as 25 Nov 2026 in the bank report's notes; "Tesla is servicing this car", because "in service" means a working car elsewhere; "at least" on the total of Tips and Tolls where a part is a floor; a watch list that does not exist leaves no empty headings | read |

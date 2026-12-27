@@ -559,7 +559,7 @@ export function segmentTable(rows, opts = {}) {
         ? '<span class="ent-off" title="no distance was measured on this journey">—</span>'
         : `${fmt(r.distance_km, 1)} km`) },
     ...(anyPlace ? [{ label: 'From \u2192 to', key: 'start_place',
-      render: (r) => '<span style="white-space:nowrap">'
+      render: (r) => '<span class="seg-way">'
         + `${placeCell(r.start_place, r.start_lat, r.start_lng)}`
         + '<span class="dim"> \u2192 </span>'
         + `${placeCell(r.end_place, r.end_lat, r.end_lng)}</span>` }] : []),
@@ -568,8 +568,10 @@ export function segmentTable(rows, opts = {}) {
     /* WHICH SENSOR SAW IT, and how many. The FMS live count and the FMS trip
        are two records of one device; CABMAN is another (seenBy). */
     { label: 'Seen by', key: 'source', render: (r) => { const s = r.seen_by ? seenBy(r) : { sensors: 1, text: segSourceLabel(r), of: null };
-      return `${s.sensors > 1 ? `<span class="tag" title="${esc(s.of)}">seen by 2 sensors</span>` : `<span${s.of ? ` title="${esc(s.of)}"` : ''}>${esc(s.text)}</span>`}`
-        + (r.passengers != null ? `<span class="dim"> · ${fmt(r.passengers)} aboard</span>` : ''); } },
+      /* Its own width: the last column was squeezed to one word a line, and
+         every row stood 150 px tall on production's names (2026-12-27). */
+      return `<div style="min-width:16ch">${s.sensors > 1 ? `<span class="tag" title="${esc(s.of)}">seen by 2 sensors</span>` : `<span${s.of ? ` title="${esc(s.of)}"` : ''}>${esc(s.text)}</span>`}`
+        + `${r.passengers != null ? `<span class="dim"> · ${fmt(r.passengers)} aboard</span>` : ''}</div>`; } },
     ...(most(rows, 'top_speed') ? [{ label: 'Top speed', key: 'top_speed', num: true,
       render: (r) => (r.top_speed == null ? '<span class="ent-off" title="no speed was recorded on this journey">—</span>' : `${fmt(r.top_speed)} km/h`) }] : []),
     ...(most(rows, 'fixes') ? [{ label: 'Readings', key: 'fixes', num: true,

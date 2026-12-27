@@ -77,7 +77,10 @@ const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maxi
 const N = (v) => (v == null ? null : Number(v));
 const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5) + 1;
-const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const some = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en-US')} ${n === 1 ? one : many}`;
+/* 25 Nov 2026, as the pages write it. */
+const dayName = (d) => `${Number(d.slice(8, 10))} ${monthName(`${d.slice(0, 7)}-01`).replace(/^(\p{L}{3})\p{L}*/u, '$1')}`;
+const cap1 = (t) => t && t[0].toUpperCase() + t.slice(1);
 const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 
 export const COST_OF_REVENUE = Object.freeze(['charging', 'driver_pay', 'salik_paid']);
@@ -112,8 +115,12 @@ export async function costSetting(q, key, day, fleet = null) {
 
 /* Fleet names as the business has them, falling back to the id. */
 export async function fleetNames(q) {
-  const rows = await q(`SELECT id, name FROM fleet`).catch(() => []);
-  const m = new Map(rows.map((r) => [r.id, r.name || r.id]));
+  /* The masthead's rule (api/access/service.js): a name the platforms agree on
+     or an admin chose. Where they disagree the stored name is every name at
+     once, and Month close called a fleet by three names in a row (production,
+     2026-12-27). */
+  const rows = await q(`SELECT to_jsonb(f) AS f FROM fleet f`).catch(() => []);
+  const m = new Map(rows.map(({ f }) => [f.id, [undefined, null, 'brand', 'chosen'].includes(f.name_basis) ? f.name : null]));
   return (id) => (id ? m.get(id) || `${String(id)[0].toUpperCase()}${String(id).slice(1)}` : 'the company');
 }
 
@@ -264,7 +271,7 @@ async function chargingLine(ctx) {
       /* A session names a car, not whether an investor drove it, so his part
          is still inside the line: said, not guessed (api/investor.js). */
       + (ctx.anyInvestor ? '; charging by investor drivers, which they bear, is still in this figure' : '')
-      + (missing.length ? `. ${missing.map((m) => m.text).join('; ')}` : '') });
+      + (missing.length ? `. ${cap1(missing.map((m) => m.text).join('; '))}` : '') });
 }
 
 /* ── one total a fleet a month ─────────────────────────────────────────── */
@@ -556,8 +563,12 @@ async function cardFees(ctx) {
   const accounts = await q(`SELECT merchant_no, max(fleet_id) AS fleet_id, to_char(min(day_from), 'YYYY-MM-DD') AS first FROM ni_report
       WHERE status = 'ok' AND ($1::text IS NULL OR fleet_id = $1) GROUP BY 1 ORDER BY 1`, [fleet]);
   if (!accounts.length) return { value: null, absent: 'no card-machine report from the bank has been read', missing: [], aside: 0 };
-  /* A payment read twice (a report sent again) counts once: the newest report. */
-  const [f] = await q(`SELECT count(*)::int AS payments, coalesce(sum(coalesce(msf, 0) + coalesce(vat, 0)), 0)::float AS fees, coalesce(sum(vat), 0)::float AS vat,
+  /* A payment read twice (a report sent again) counts once: the newest report.
+     THE BANK PRINTS ITS FEE AS WHAT IT TAKES OFF: 100.00 -1.90 -0.10 98.00
+     (src/sources/ni_reports.js, test/ni_reports.test.mjs). Added as it stands,
+     the fee was a cost below nought, which is income (production, 2026-12-27;
+     the tests had typed it as a positive number). */
+  const [f] = await q(`SELECT count(*)::int AS payments, coalesce(-sum(coalesce(msf, 0) + coalesce(vat, 0)), 0)::float AS fees, coalesce(-sum(vat), 0)::float AS vat,
         count(*) FILTER (WHERE msf IS NULL)::int AS unknown FROM (
       SELECT DISTINCT ON (t.merchant_no, t.bank_ref) t.msf, t.vat FROM ni_card_txn t JOIN ni_report r ON r.id = t.report_id
        WHERE r.status = 'ok' AND t.report_day BETWEEN $1::date AND $2::date AND ($3::text IS NULL OR r.fleet_id = $3)
@@ -582,9 +593,9 @@ async function cardFees(ctx) {
     if (ctx.closed.has(s.month)) continue;
     missing.push({ kind: 'days', category: 'card_fees', month: s.month, fleet_id: a.fleet_id, count: gone, of,
       text: `the bank's card report for ${ctx.nameOf(a.fleet_id)} is not in for ${some(gone, 'day')} of ${monthName(s.month)}`
-        + (a.first > s.from ? ` (the reports start on ${a.first})` : '') });
+        + (a.first > s.from ? ` (the reports start on ${dayName(a.first)})` : '') });
   }
-  if (!held) return { value: null, absent: `no card-machine report from the bank covers these dates; the reports start on ${accounts.map((a) => a.first).sort()[0]}`, missing, aside };
+  if (!held) return { value: null, absent: `no card-machine report from the bank covers these dates; the reports start on ${dayName(accounts.map((a) => a.first).sort()[0])}`, missing, aside };
   return { value: Number(f.fees), vat: Number(f.vat), payments: Number(f.payments), missing, aside, absent: null };
 }
 
@@ -683,7 +694,7 @@ async function operatingLines(ctx, only = OPERATING) {
     if (r2(undecided)) say.push(`AED ${f2(undecided)} may be a driver\u2019s to pay: nobody has decided, so it is counted here`);
     if (aside) say.push(`${aside} set aside with a reason`);
     const gaps = missing.filter((m) => m.kind !== 'not_closed');
-    if (gaps.length) say.push(gaps.map((m) => m.text).join('; '));
+    if (gaps.length) say.push(cap1(gaps.map((m) => m.text).join('; ')));
     if (service?.say) say.push(service.say);
     out.push(line(key, { value: rows || complete ? -value : null, absent: rows || complete ? null : absent, missing, aside, parts,
       others: r2(others), undecided: r2(undecided), note: `${say.join('. ')}` }));

@@ -122,7 +122,7 @@ export async function payOnCars(q, { slices, company, days, gate = null }) {
    Emirates ID. A payment nobody is named on, and one by a driver with no trip
    that day, is on no car. */
 const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce(cp.txn_day, t.txn_day), 'YYYY-MM-DD') AS day, m.person_id::text AS person_id,
-       (coalesce(t.msf, 0) + coalesce(t.vat, 0))::float AS fee
+       (-coalesce(t.msf, 0) - coalesce(t.vat, 0))::float AS fee /* the bank prints it as what it takes off: minus */
      FROM ni_card_txn t JOIN ni_report r ON r.id = t.report_id
      LEFT JOIN card_payment cp ON cp.bank_ref = t.bank_ref AND cp.terminal_id = t.terminal_id AND cp.amount = t.amount
      LEFT JOIN card_id_person m ON m.emirates_id = cp.emirates_id

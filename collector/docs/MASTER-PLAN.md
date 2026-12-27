@@ -440,7 +440,7 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 
 ### 9.3 What waits, whatever is built
 
-- **The deploy.** The operator, 25 December, evening: "Let's complete everything and go for update". So nothing after PR 104 goes live until every stage is built and green; then it goes live once, as a whole, outside Dubai's working hours.
+- ~~**The deploy.**~~ **Done:** the whole went live once, `bb5753b`, on 27 December at 04:34 in Dubai, on the operator's "Let's complete everything and go for update".
 - **Real names with pay, the driver's own page, IDs, bank details.** Built and tested with made-up drivers. They stay switched off until sign-in is on. The security work itself stays postponed, as the operator ruled.
 - **Real totals.** The first payroll and Salik totals, the spreadsheet of cars, the overheads, the bank file. The app shows them as missing until they come.
 
@@ -448,8 +448,8 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 
 | Wave | State |
 |---|---|
-| A | **Built, reviewed and joined** 25 December. Stage 2 and the side stage. PR 105, not deployed. What is left of their issues: FIX-STATUS AUTO-AB |
-| B | **Built, reviewed and joined** 25 December. Stages 3 and 4. PR 105, not deployed |
-| C | **Built, reviewed and joined** 25 and 26 December: stages 5, 7, the rest of 8, and 9, with Vehicle costs and Cost types. PR 105, not deployed. FIX-STATUS AUTO-C |
-| D | **Stages 6 and 10 built, reviewed and joined** 26 December: the staff phone, the driver's own page (off by default), leave, contracts, end of service and the salary bank file. Hotel invoices, the sale of cars and the accountant's and tax adviser's files too. PR 105, not deployed. FIX-STATUS AUTO-D |
+| A | **Built, reviewed and joined** 25 December. Stage 2 and the side stage. PR 105, live since 27 December. What is left of their issues: FIX-STATUS AUTO-AB |
+| B | **Built, reviewed and joined** 25 December. Stages 3 and 4. PR 105, live since 27 December |
+| C | **Built, reviewed and joined** 25 and 26 December: stages 5, 7, the rest of 8, and 9, with Vehicle costs and Cost types. PR 105, live since 27 December. FIX-STATUS AUTO-C |
+| D | **Stages 6 and 10 built, reviewed and joined** 26 December: the staff phone, the driver's own page (off by default), leave, contracts, end of service and the salary bank file. Hotel invoices, the sale of cars and the accountant's and tax adviser's files too. PR 105, live since 27 December. FIX-STATUS AUTO-D |
 | E | **Done** 26 December. The 873 issues were checked again on the rebuilt screens: 834 fixed, 21 no longer apply, 18 open; 170 new ones found (8 high, 58 medium, 104 low). 177 of the 181 left are fixed. FIX-STATUS AUTO-E |

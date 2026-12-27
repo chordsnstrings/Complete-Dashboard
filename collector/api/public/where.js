@@ -245,6 +245,13 @@ export async function renderWhere(root) {
   const p7 = panel(`From ${T.NET_REVENUE} to ${T.GROSS_PROFIT}`, DEF[T.COST_OF_REVENUE], 'where-profit');
   if (inc.failed) p7.body.append(note(`The costs could not be read: ${inc.failed}`));
   else p7.body.append(statement(incomeLines(inc, { fromNet: true })), go(`The whole statement: ${linkTo('income', T.INCOME_STATEMENT)}.`));
+  /* TWO READINGS, ONE PAGE. Each answer is kept until the collector next
+     writes, and Uber's live fares do not count as a write (api/cache.js), so
+     with today in the dates the two are minutes apart: production printed two
+     Net Revenues on this page, a few trips apart (2026-12-27). */
+  const net7 = inc.investors?.net_revenue_all_drivers ?? inc.net_revenue;
+  const apart = inc.failed || net7 == null || top.earned == null ? 0 : r2(top.earned - net7);
+  if (apart) p7.body.append(el('p', 'cap where-apart', esc(`This part and the top of the page were read at different minutes: ${T.NET_REVENUE} is ${money(Math.abs(apart))} ${apart > 0 ? 'less' : 'more'} here.`)));
   root.append(p7.panel);
 
   /* The line itself is in the statement above, with what is agreed and not

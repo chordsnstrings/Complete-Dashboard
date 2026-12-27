@@ -78,6 +78,21 @@ const text = (page, sel) => page.evaluate((s) => (document.querySelector(s)?.tex
   await ctx.close();
 }
 
+/* WITH BOTH TRACKERS SILENT the bar read "car positions and seat sensors and
+   car positions and tracker trips"; and the two halves of Where the money is,
+   read minutes apart, showed two Net Revenues and no word about it (production,
+   2026-12-27). REVERSION: the feeds' lists joined as they stand -> the first
+   fails; where.js without .where-apart -> the second. */
+{
+  const row = (provider) => ({ provider, fleet_id: '*', credential: 'SYNTHETIC', detail: 'a synthetic reason', surface: 'synthetic', last_ok_at: null, saved_at: null, superseded: false, still_collecting: true, checked_at: new Date().toISOString(), last_ok_age_h: 40, run_age_h: 0, state: 'expired', severity: 'stopped' });
+  const { ctx, page } = await open('arkiv', 'where', { fixtures: { '/api/auth': { observed: true, stopped: 2, at_risk: 0, degraded: 0, pending: 0, rows: [row('cabman'), row('fms')] },
+    '/api/finance/income-statement': (q, real) => ({ ...real, net_revenue: Math.round((real.net_revenue - 12.34) * 100) / 100 }) } });
+  const t = await text(page, '#authBanner .ab-head'); const apart = await text(page, '.where-apart');
+  check('the banner names each missing thing once', /Out of date: car positions, seat sensors and tracker trips\./.test(t), t);
+  check('two parts of a page read at different minutes say so, with the difference', /Net Revenue is AED 12\.34 less here/.test(apart), apart);
+  await ctx.close();
+}
+
 /* At 01:09 "no data since 05:39". REVERSION: the clock time alone -> fails. */
 {
   const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
