@@ -119,8 +119,8 @@ export async function fleetNames(q) {
      or an admin chose. Where they disagree the stored name is every name at
      once, and Month close called a fleet by three names in a row (production,
      2026-12-27). */
-  const rows = await q(`SELECT to_jsonb(f) AS f FROM fleet f`).catch(() => []);
-  const m = new Map(rows.map(({ f }) => [f.id, [undefined, null, 'brand', 'chosen'].includes(f.name_basis) ? f.name : null]));
+  const rows = await q(`SELECT f.id, f.name, to_jsonb(f)->>'name_basis' AS name_basis FROM fleet f`).catch(() => []);
+  const m = new Map(rows.map((f) => [f.id, [undefined, null, 'brand', 'chosen'].includes(f.name_basis) ? f.name : null]));
   return (id) => (id ? m.get(id) || `${String(id)[0].toUpperCase()}${String(id).slice(1)}` : 'the company');
 }
 

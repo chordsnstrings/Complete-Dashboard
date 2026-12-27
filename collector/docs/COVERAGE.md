@@ -13643,3 +13643,9 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **FMS stopped answering on 26 December 2026 at 19:37 in Dubai** (its server gives no reply; the credential is good), nine
   hours before the deploy. CABMAN has sent nothing since about 11 December. Until one is back no car has a live position, and
   no unauthorized trip can be seen.
+- **A test must look for an error's words, not its digits.** `!/404/` over a whole page failed one run in forty, when a
+  made-up car had 404 journeys. And a query's shape is read by the sample server too: `fleetNames()` answers `id`, `name`
+  and `name_basis` as plain columns, because `mock_company.mjs` answers it with `id` and `name`.
+- **The `*_pg`, `access_pages` and `signin_page` suites need a Postgres at 127.0.0.1:55432** (`ACCESS_PAGES_PG`). Without
+  it the first kind pass with nothing checked; `rls_pg` also wants a throwaway cluster (`RLS_PG`). Read the count, not the
+  tick.
