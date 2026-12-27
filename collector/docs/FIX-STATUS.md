@@ -9565,6 +9565,12 @@ the operator and one was wrong. PR 105, not deployed.
 sets itself. `NO_DATES` and `OWN_DATES` in `shell.js` say what the date range does on a page. "In no total until approved"
 is the one phrase for a cost that waits.
 
+**Memory (2026-12-27).** The API may use 512 MB. On a made-up database at production's size, one run through every
+address for a whole year peaked at **499 MB** on this code against 333 on the live code. The split of Net Revenue over
+drivers and cars held the year four times over; it holds it once now (121 → 97 MB a reading, the same answer to the fils,
+50,196 rows compared). The image sets `--max-semi-space-size=4` and `MALLOC_ARENA_MAX=2`: the same run peaks at **319 MB**
+for 2% more time. A year of any page answers in under 4 s on that database; the daily jobs take 64 s, as before.
+
 **Proof.** `test/second_reading.test.mjs` and `test/second_reading_people.test.mjs`, each rule taken out once and seen to
 fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes` and `cohort_routes`, proved the same way.
 

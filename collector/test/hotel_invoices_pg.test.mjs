@@ -71,7 +71,7 @@ try {
   const d = await get('/api/hotel-invoices'); check('and the parts still add up to what the hotels owe', d.agrees === true && d.owed.hotels === 240 - (await q('SELECT sum(amount)::float AS a FROM hotel_payment'))[0].a, [d.owed, d.split]);
 
   const count = async () => (await q(`SELECT (SELECT count(*) FROM hotel_invoice)::int AS i, (SELECT count(*) FROM hotel_invoice_line WHERE live)::int AS l, (SELECT count(*) FROM hotel_credit_note)::int AS c, (SELECT count(*) FROM cost_category)::int AS k`))[0];
-  const was = await count(); let again = null; try { for (const f of ['schema_v176.sql', 'schema_v177.sql']) await pool.query(readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')); } catch (e) { again = String(e.message); }
+  const was = await count(); let again = null; try { for (const f of SCHEMA_FILES.filter((x) => /_v17[67]\./.test(x))) await pool.query(readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8')); } catch (e) { again = String(e.message); }
   check('the two schemas run a second time over their rows and change none', again === null && JSON.stringify(was) === JSON.stringify(await count()), [again, was]);
   srv.close();
 } catch (e) { check('ran to the end', false, String(e.stack || e)); } finally {

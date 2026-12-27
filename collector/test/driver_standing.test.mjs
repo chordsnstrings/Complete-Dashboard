@@ -153,7 +153,7 @@ console.log('\nwhat a percentile is allowed to be called');
 
 console.log('\nboth shells ask the same helper, so they cannot drift');
 {
-  const desk = readFileSync('api/public/driver.js', 'utf8');
+  const desk = readFileSync('api/public/driver.js', 'utf8') + readFileSync('api/public/metric_unit.js', 'utf8');
   const phone = readFileSync('api/public/m/screens.js', 'utf8');
   check('the phone no longer hand-rolls the sentence',
     !/lowest in the fleet/.test(phone) || /standingNote/.test(phone));

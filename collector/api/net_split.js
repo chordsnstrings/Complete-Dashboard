@@ -145,12 +145,14 @@ const REST_WHY = {
     lines    [{platform, fleet, day, acct, plate?, tips, tolls}] a driver's own
     vatDays  [{fleet, day, taxes}] Uber's, for the days its statement covers
     keyOf    personKeyer(spine) */
+/* A trip, tip or toll's own place: platform, fleet, day, account and car. */
+const seatKey = (x) => [x.platform, x.fleet, x.day, x.acct || '', x.plate || ''].join('|');
+const into = (map, k, v) => { const l = map.get(k); if (l) l.push(v); else map.set(k, [v]); };
 export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf = personKeyer([]), names = new Map() }) {
   const atoms = [];
   const at = new Map();
-  const K = (c) => [c.platform, c.fleet, c.day, c.acct || '', c.plate || ''].join('|');
   const atom = (c) => {
-    const k = K(c);
+    const k = c.k || seatKey(c);
     let a = at.get(k);
     if (!a) {
       a = { platform: c.platform, fleet: c.fleet, day: c.day, acct: c.acct || null, plate: c.plate || null,
@@ -172,19 +174,19 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
     for (const c of list) if (c.acct && c.person_key && !acctKey.has(c.acct) && c.person_key > (here.get(c.acct) || '')) here.set(c.acct, c.person_key);
     for (const [k, v] of here) acctKey.set(k, v);
   }
-  const rows = cells.map((c) => ({ c, a: atom(c) }));
-  for (const { c, a } of rows) { a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.no_fare += c.no_fare || 0; a.no_fee += c.no_fee || 0; a.km += Number(c.km) || 0; }
+  const own = cells.map(atom);
+  for (let i = 0; i < cells.length; i++) { const c = cells[i]; const a = own[i]; a.bookings += c.bookings || 0; a.trips += c.trips || 0; a.no_fare += c.no_fare || 0; a.no_fee += c.no_fee || 0; a.km += Number(c.km) || 0; }
   /* fares, Uber's fee, Bolt's and Yango's commission: each a column rounded
      as a whole per platform, so the column adds up to its own total. */
   const platforms = [...new Set([...cells.map((c) => c.platform), ...(top.by_platform || []).map((b) => b.platform)])];
   for (const p of platforms) {
-    const mine = rows.filter((r) => r.c.platform === p);
-    toFils(mine.map((r) => r.c.fares)).forEach((v, i) => { mine[i].a.gross += v; });
-    toFils(mine.map((r) => (p === 'uber' ? r.c.fee : -(Number(r.c.off) || 0)))).forEach((v, i) => { mine[i].a.fee += v; });
+    const mine = []; for (let i = 0; i < cells.length; i++) if (cells[i].platform === p) mine.push(i);
+    toFils(mine.map((i) => cells[i].fares)).forEach((v, j) => { own[mine[j]].gross += v; });
+    toFils(mine.map((i) => (p === 'uber' ? cells[i].fee : -(Number(cells[i].off) || 0)))).forEach((v, j) => { own[mine[j]].fee += v; });
   }
   /* Uber's VAT, fleet-day by fleet-day, by the fee on each trip. */
   const uberFD = new Map();
-  for (const a of atoms) if (a.platform === 'uber') uberFD.set(`${a.fleet}|${a.day}`, [...(uberFD.get(`${a.fleet}|${a.day}`) || []), a]);
+  for (const a of atoms) if (a.platform === 'uber') into(uberFD, `${a.fleet}|${a.day}`, a);
   const vat = toFils(vatDays.map((v) => v.taxes));
   vatDays.forEach((v, i) => {
     const mine = uberFD.get(`${v.fleet}|${v.day}`) || [];
@@ -195,8 +197,7 @@ export function assembleSplit({ top, cells = [], lines = [], vatDays = [], keyOf
   const byDriverDay = new Map();
   for (const a of atoms) {
     if (!a.acct) continue;
-    const k = `${a.platform}|${a.fleet}|${a.day}|${a.acct}`;
-    byDriverDay.set(k, [...(byDriverDay.get(k) || []), a]);
+    into(byDriverDay, `${a.platform}|${a.fleet}|${a.day}|${a.acct}`, a);
   }
   for (const p of platforms) {
     /* Tips and tolls the fleet's figure does not hold are not in it, so there
@@ -382,12 +383,27 @@ export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
     q(`SELECT external_id, driver_id::text AS person FROM driver_platform_id WHERE detached_at IS NULL`),
     personNames(q),
   ]);
-  const K = (x) => [x.platform, x.fleet_id, x.day, x.acct || '', x.plate || ''].join('|');
-  const offBy = new Map(off.map((x) => [K(x), num(x.off)]));
-  const cells = trips.map((t) => ({ platform: t.platform, fleet: t.fleet_id, day: t.day, acct: t.acct, plate: t.plate,
-    person_key: t.person_key, name: t.name, bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, no_fee: t.no_fee, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(K(t)) || 0 }));
-  const line = (pl) => (x) => ({ platform: pl, fleet: x.fleet_id, day: x.day, acct: x.acct, plate: x.plate || null,
-    person_key: x.person_key, name: x.name, tips: num(x.tips), tolls: num(x.tolls) });
+  /* A YEAR IS HELD ONCE. The API may use 512 MB and a year of this is some
+     50,000 rows. Each was kept as the database's row, a second object, a pair
+     for the sort, a pair for the sum and three copies of its key, with its
+     day, account and plate as new text every time; and a fleet-day's list was
+     copied whole for every row added to it. One reading of a year took 121 MB
+     and a run through the year's pages 499 MB, against 333 for the code before
+     it (2026-12-27, a made-up database at production's size). Now a row is
+     replaced where it stands, equal texts are one text, and the key is made
+     once and kept: 97 MB, and the same answer to the fils (docs/FIX-STATUS.md AUTO-E). */
+  const texts = new Map();
+  const one = (t) => { if (t == null || t === '') return t; const had = texts.get(t); if (had !== undefined) return had; texts.set(t, t); return t; };
+  const offKey = (x) => [x.platform, x.fleet_id, x.day, x.acct || '', x.plate || ''].join('|');
+  const offBy = new Map(off.map((x) => [offKey(x), num(x.off)]));
+  const cells = trips;
+  for (let i = 0; i < trips.length; i++) {
+    const t = trips[i]; const k = offKey(t);
+    cells[i] = { k, platform: one(t.platform), fleet: one(t.fleet_id), day: one(t.day), acct: one(t.acct), plate: one(t.plate),
+      person_key: one(t.person_key), name: one(t.name), bookings: t.bookings, trips: t.trips, no_fare: t.no_fare, no_fee: t.no_fee, km: num(t.km), fares: num(t.fares), fee: num(t.fee), off: offBy.get(k) || 0 };
+  }
+  const line = (pl) => (x) => ({ platform: pl, fleet: one(x.fleet_id), day: one(x.day), acct: one(x.acct), plate: one(x.plate) || null,
+    person_key: one(x.person_key), name: one(x.name), tips: num(x.tips), tolls: num(x.tolls) });
   /* IN ONE ORDER, WHATEVER ORDER POSTGRES SENT THEM IN. A line's spare fils go
      to the rows with the largest remainder and, on a tie, to the first of
      them; none of these statements has an ORDER BY, so which row came first
@@ -396,8 +412,7 @@ export async function readSplit(q, p, fleetTop, today = dubaiToday()) {
      company's: the same page printed Net Revenue as 7,796,423.25 and then
      7,796,423.28 (2026-12-25, test/reads_at_size.test.mjs). Sorted here
      and not in SQL, so the database's own alphabet has no say either. */
-  const seat = (list) => list.map((x) => [[x.platform, x.fleet, x.day, x.acct || '', x.plate || ''].join('|'), x])
-    .sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0)).map((x) => x[1]);
+  const seat = (list) => { for (const x of list) x.k ||= seatKey(x); return list.sort((x, y) => (x.k < y.k ? -1 : x.k > y.k ? 1 : 0)); };
   return assembleSplit({ top, cells: seat(cells), keyOf: personKeyer(spine), names: people.byId,
     lines: seat([...uberLines.map(line('uber')), ...boltLines.map(line('bolt')), ...yangoLines.map(line('yango'))]),
     vatDays: seat(vat.map((v) => ({ fleet: v.fleet_id, day: v.day, taxes: num(v.taxes) }))) });

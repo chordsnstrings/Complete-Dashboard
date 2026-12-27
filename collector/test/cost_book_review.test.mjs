@@ -92,7 +92,7 @@ console.log('\n1. driver pay: every month answers for itself');
   check('1c. no pay at all is on the list, a line for each fleet', d.gross.filter((i) => i.category === 'payroll_total').length === 2 && cor(s, 'driver_pay').missing.length === 2, d.gross);
   for (const i of [...d.gross, ...d.operating]) if (i.category !== 'payroll_total' && i.may_set_aside) await w.save('set-aside', { category: i.category, month: M, fleet_id: i.fleet_id, why: 'made up' });
   d = await w.missing(); const c = await w.post('month/close', { month: M });
-  check('1d. …and a month with no pay in it cannot be closed', !d.can_close && c.status === 409 && /Driver pay for/.test(why(c)), [d.can_close, c]);
+  check('1d. …and a month with no pay in it cannot be closed', !d.can_close && c.status === 409 && /Driver pay/.test(why(c)), [d.can_close, c]);
   for (const f of ['ecosine', 'egari']) await w.save('set-aside', { category: 'payroll_total', month: M, fleet_id: f, why: 'made up' });
   s = await w.statement();
   check('…set aside for both fleets, pay and Salik are complete at nothing, and Gross Profit is shown', cor(s, 'driver_pay').state === 'complete' && cor(s, 'salik_paid').state === 'complete' && close(s.gross_profit.value, 1500 - 1.05 * DAYS), [cor(s, 'driver_pay'), s.gross_profit]);

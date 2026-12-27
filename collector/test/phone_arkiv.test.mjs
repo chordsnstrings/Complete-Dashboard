@@ -839,8 +839,8 @@ console.log('\n4.6 · Fleet right now: 00, the way to the map, and each car with
     m.silent.split('|')[1] === f0(k.silent) && (k.silent ? /warn/.test(m.silent) && /solid$/.test(m.silent) : /good/.test(m.silent)), `${k.silent} ${m.silent}`);
   const byPlate = new Map(cars.map((c) => [c.plate, c]));
   check('each car carries the mark of the feed that saw it, its plate in ink',
-    m.marks.length === feed.length && m.marks.every((r) => r.ch === byPlate.get(r.plate).source && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
-    JSON.stringify(m.marks.slice(0, 3)));
+    m.marks.length === feed.length && m.marks.every((r) => r.ch === (byPlate.get(r.plate).source || 'uber') && /3px 0px 0px 0px/.test(r.mark) && r.ink === 'rgb(10, 10, 11)'),
+    JSON.stringify(m.marks.filter((r) => r.ch !== byPlate.get(r.plate)?.source).concat(m.marks.length)));
   check('…and every row with a place begins with how old that place is', m.marks.every((r) => (byPlate.get(r.plate).position ? /^(.+ old|Position of unknown age)/.test(r.sub) : /no satellite lock|no position/i.test(r.sub))), JSON.stringify(m.marks.map((r) => r.sub).slice(0, 4)));
   const named = await p.page.evaluate(() => import('/m/ui.js').then(({ rowMark }) => [
     rowMark(document.createElement('div'), 'Uber').dataset.ch || null,
@@ -852,7 +852,7 @@ console.log('\n4.6 · Fleet right now: 00, the way to the map, and each car with
   await p.close();
   /* No seat sensor in any report (one fleet, or a dead feed): the reason, not
      "0 of 0". REVERSION, run 2026-12-25: the tile without its reason → fails. */
-  const bare = { ...fixture, answers: { ...fixture.answers, '/api/live': { status: 200, type: 'application/json', body: JSON.stringify(feed.map((v) => ({ ...v, seat_occupied: null }))) } } };
+  const bare = { ...fixture, answers: { ...fixture.answers, '/api/live': { status: 200, type: 'application/json', body: JSON.stringify(feed.map((v) => ({ ...v, seat_occupied: null, ...(v.tracker ? { tracker: { ...v.tracker, seat_occupied: null } } : {}) }))) } } };
   const q = await phonePage(browser, { skin: 'arkiv', fixture: bare });
   await q.open('live');
   const seat = await q.page.evaluate(() => [...document.querySelectorAll('.m-stat')].find((x) => x.querySelector('.l').textContent === 'Passenger on board')?.textContent.replace(/\s+/g, ' '));
@@ -1187,7 +1187,10 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   /* Not "late" (side stage, 2026-12-25): one start time is applied to every
      driver, and no driver's own shift is recorded. */
   const lede = await p.page.evaluate(() => document.querySelector('.m-lede').textContent);
-  check('the statement says what is known, and never "late"', new RegExp(t.late ? `(^|\\D)${t.late} drivers? came online after 06:00` : 'Nobody came online after 06:00').test(lede) && !/late|chase/i.test(lede), lede);
+  /* An answer recorded before the start time judges nobody (second reading, 2026-12-26). */
+  const early = new Date(Date.parse(fixture.at) + 4 * 36e5).toISOString().slice(11, 16) < '06:00';
+  check('the statement says what is known, and never "late"', early ? /^It is not 06:00 yet, so nobody can be late/.test(lede)
+    : new RegExp(t.late ? `(^|\\D)${t.late} drivers? came online after 06:00` : 'Nobody came online after 06:00').test(lede) && !/late|chase/i.test(lede), lede);
   check(`Started on time: ${t.on_time}, and ${t.on_time_by_trip} of them known from a booking — /api/online-time’s own totals`,
     tl['Started on time']?.v === f0(t.on_time) && (!t.on_time_by_trip || (tl['Started on time']?.s || '').includes(`${f0(t.on_time_by_trip)} of them known from a booking`)),
     JSON.stringify(tl['Started on time']));

@@ -117,6 +117,12 @@ console.log('\n1. Net Revenue: one read of each thing');
 
   const base = await readSplit(q, [...D.slice(0, 2), null, null], Promise.resolve((await get(`/api/money/where?${W}`)).body.top));
   const back = await readSplit((s, p) => q(s, p).then((r) => r.reverse()), [...D.slice(0, 2), null, null], Promise.resolve((await get(`/api/money/where?${W}`)).body.top));
+  /* A year of this is 50,000 rows in a process that may hold 512 MB: the
+     database's own row goes as soon as it is read, and no second list is made.
+     REVERSION, 2026-12-27: cells built with trips.map() -> fails. */
+  let first = null;
+  await readSplit((s, p) => q(s, p).then((r) => { if (r.length && 'no_fee' in r[0] && 'fares' in r[0]) first = { list: r, row: r[0] }; return r; }), [...D.slice(0, 2), null, null], Promise.resolve((await get(`/api/money/where?${W}`)).body.top));
+  check('the split lets go of each database row as it takes it', first && !first.list.includes(first.row) && first.list[0].k?.startsWith(first.list[0].platform), JSON.stringify(first?.list[0]));
   const lines = (s) => s.drivers.rows.map((r) => [r.key, r.gross, r.fee, r.vat]).sort();
   check('in whatever order the rows come, the spare fils is on the same driver', eq(lines(base), lines(back)), JSON.stringify([lines(base), lines(back)]));
   const fees = base.atoms.filter((a) => a.day === '2026-12-08' && a.platform === 'uber').map((a) => a.fee).sort();

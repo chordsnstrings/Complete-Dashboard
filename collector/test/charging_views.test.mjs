@@ -26,6 +26,9 @@ import { harness, settle } from './arkiv_pages.mjs';
 import { whySuggested } from '../api/public/charging_review.js';
 import { CLASSES } from '../api/public/access_model.js';
 
+/* The window as the page writes it: 28 Nov to 27 Dec 2026, the year twice only when it differs. */
+const dayW = (d, year) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' }).replace('Sept', 'Sep');
+const spanWords = (a, b) => `${dayW(a, a.slice(0, 4) !== b.slice(0, 4))} to ${dayW(b, true)}`;
 const ALL = Object.fromEntries(CLASSES.map((c) => [c.code, 'F']));
 const ME = { signedIn: true, kind: 'user', mode: 'open', loaded: true, user: { id: 1, email: 'owner@example.test', name: 'Test Owner' }, owner: true, preview: null, restricted: null,
   roles: ['OWN'], fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }],
@@ -189,7 +192,7 @@ for (const skin of ['arkiv', 'classic']) {
     const { ctx, page, answer } = await open(skin, 'vehicle/L45235');
     const t = await txt(page, '[data-panel="veh-charging"]');
     const a = answer('/api/charging/vehicle');
-    check('a car\'s charges in the window, with the window the route answered', /Charges\s*11/.test(t) && a && t.includes(`${a.from} to ${a.to}`), t.slice(0, 300));
+    check('a car\'s charges in the window, with the window the route answered', /Charges\s*11/.test(t) && a && t.includes(spanWords(a.from, a.to)), t.slice(0, 300));
     check('…how they reached the car, in a line and on every row', /Matched to this car: by the nearest booking 1, by the only car its driver drove within 12 hours 8, by its own plate 2\./.test(t)
       && /its own plate/.test(t) && /the only car driven within 12 hours/.test(t), t.slice(0, 500));
     /* The recent charges' table (the first); the day-by-day table below it
@@ -203,7 +206,7 @@ for (const skin of ['arkiv', 'classic']) {
     const { ctx, page } = await open(skin, 'vehicle/L12615');
     const t = await txt(page, '[data-panel="veh-charging"]');
     check('a car with no charge: says so, and why one might be missing — never a nought',
-      /No PowerDrive charge was put on L12615 between/.test(t) && /another network/.test(t) && !/Charges\s*0/.test(t), t);
+      /No PowerDrive charge was put on L12615 from \d{1,2} [A-Z][a-z]{2}/.test(t) && /another network/.test(t) && !/Charges\s*0/.test(t), t);
     await ctx.close();
   }
 }

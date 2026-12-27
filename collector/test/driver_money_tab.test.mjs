@@ -214,7 +214,7 @@ console.log('\na driver who has a record');
   check('what they owe is built up: advances, deductions, repaid, then Net owed',
     /Advances\s+AED [\d,.]+[\s\S]*Deductions\s+AED [\d,.]+[\s\S]*Net owed\s+AED [\d,.]+/.test(stand), stand.slice(0, 400));
   check('the cash held says from when it is counted', /Cash held by driver\s+(at most )?AED [\d,.]+\s+(since the count on|cash since|over the last 30 days)/.test(stand), stand.slice(0, 500));
-  check('the exposure stands against the limit, with the way it is worked out', /Exposure\s+[\d.]+%/.test(stand) && /Exposure = \(Net owed \+ Cash held\) ÷ Net Revenue/.test(stand), stand.slice(0, 600));
+  check('the exposure stands against the limit, with the way it is worked out', /Exposure\s+[\d.]+%/.test(stand) && /Exposure = \(Net owed \+ cash fares held\) ÷ Net Revenue/.test(stand), stand.slice(0, 600));
   check('and Net Revenue says which days it covers', /Net Revenue, last 90 days/.test(stand), stand.slice(0, 400));
 
   /* ONE PERSON'S ENTRIES, NOT THE FLEET'S. */

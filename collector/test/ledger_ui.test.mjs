@@ -62,7 +62,7 @@ console.log('\nthe advances report');
   const body = await page.evaluate(() => document.querySelector('#view').innerText);
   check('the first line says what drivers owe, in dirhams', body.includes(`Drivers owe the fleet ${aed(book.summary.net_owed)}`), body.slice(0, 200));
   check('the limit is stated with the date it started and who set it', /30%/.test(body) && /since 1 Jun 2026, recorded by Management/.test(body), body.slice(0, 600));
-  check('the exposure formula is on the page', /Exposure = \(Net owed \+ Cash held\) ÷ Net Revenue/.test(body));
+  check('the exposure formula is on the page', /Exposure = \(Net owed \+ cash fares held\) ÷ Net Revenue/.test(body));
   const t = await page.evaluate(() => {
     const p = document.querySelector('[data-panel="advances"]');
     const at = (cells) => [...cells].map((c) => c.textContent.trim());
