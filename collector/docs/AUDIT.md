@@ -3733,7 +3733,7 @@ watched and did not restart; the API stood at 36–58% of its memory throughout.
 | Every page drawn: 1500 px light, 390 px light, 820 px dark | 543 renders, none broken. The 404s are made-up ids in the route list |
 | Links, 181 routes | one kind of broken link, on a car’s page: fixed (SWEEP105) |
 
-**Found and fixed, not deployed yet:** FIX-STATUS SWEEP105. **Moved as expected:** alerts per 100 km went up, because km
+**Found, fixed and deployed the same morning (`28ace52`):** FIX-STATUS SWEEP105. **Moved as expected:** alerts per 100 km went up, because km
 driven with a silent tracker no longer count; Where the money is counts the cash carried in.
 
 **Checked and right:** the round-number tables (20 and 30 rows) are whole, their total rows say so; a driver's Pay tab

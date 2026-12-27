@@ -9585,7 +9585,7 @@ fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes`
 
 ## SWEEP105 – what only production's own data showed (2026-12-27)
 
-Written and tested; **not deployed**: it waits for the operator's OK. The sweep itself is in AUDIT.
+**DEPLOYED `28ace52` (PR 106), 2026-12-27 03:41 UTC**, and asked again on production: the bank's fee is a cost, its note reads in words with the short fleet name, the link from a car keeps the car, the Unauthorized trips list fits a phone (most rows 100 px, was 150). The sweep that found them is in AUDIT.
 
 | Fault | What it was | Proof |
 |---|---|---|
