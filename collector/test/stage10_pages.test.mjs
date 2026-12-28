@@ -134,8 +134,16 @@ console.log('Who left: what is owed, and what he was paid');
   await page.fill(box('taken_off'), '100'); await page.fill(box('taken_off_why'), 'An advance'); await press(page, R, 'See what it records'); await press(page, R, 'Send it for approval'); const Q = P('service-paid');
   check('what was taken off for what he owed stands beside it', /−AED 100\.00 An advance/.test(await words(page, Q)) && /Waits for a second person/.test(await words(page, Q)), await words(page, Q));
   await row(page, Q, g.name).getByRole('button', { name: 'Approve', exact: true }).click(); await settle(page); await who(page, R, 'Ahsan'); await press(page, R, 'Approve');
-  check('approved by another person: it counts, and nobody is owed', /Counts/.test(await words(page, Q)) && /Everybody who left has his payment recorded/.test(await words(page)), await words(page)); await shot(page, 'left-paid');
+  /* Driver 41 left too, with nothing on file (mock_leavers.mjs, 2026-12-28): he
+     stays on the page with the reason, so "everybody" is read without him. */
+  const now = (await api('/api/pay/service')).leavers; const other = now.filter((x) => !x.payment);
+  check('approved by another person: it counts, and only the driver with nothing on file is still open', /Counts/.test(await words(page, Q)) && now.find((x) => x.name === g.name)?.payment != null && other.length === 1 && other[0].total == null && /1 driver left, and what is owed cannot be worked out yet/.test(await words(page)) && /something is not on file/.test(await words(page)), [other.map((x) => [x.name, x.total]), await words(page)]); await shot(page, 'left-paid');
   await close();
+  /* The service worker is kept out: a request it answers never reaches a route. */
+  const paid = await (await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' })).newPage();
+  await paid.route('**/api/pay/service*', async (r) => { const res = await r.fetch(); const j = await res.json(); return r.fulfill({ response: res, json: { ...j, leavers: j.leavers.filter((x) => x.payment) } }); });
+  await paid.goto(`${base}/?ui=desktop#end-of-service/left`, { waitUntil: 'networkidle' }); await settle(paid);
+  check('and with every payment recorded, nobody is owed', /Everybody who left has his payment recorded/.test(await words(paid)), await words(paid)); await paid.context().close();
 }
 
 console.log('The rules: dated, with where each was read, and confirmed by a person');
