@@ -15338,5 +15338,233 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "GET",
+  "path": "/api/leavers",
+  "subject": "ID",
+  "carries": [
+   "COND",
+   "ID",
+   "VEH",
+   "SYS"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "rows",
+  "fleetRows": [
+   "rows[]"
+  ],
+  "fleetKey": "fleet_id",
+  "cap": null,
+  "notes": "api/leaver_routes.js (docs/RUN-PLAN.md; findings P22, P23). Drivers who leave or left in the last 60 days, each with the steps of the list: whose step it is, done, not needed or open, by whom and when, and what the app sees (a handover, the state of a platform account). Never a figure of money."
+ },
+ {
+  "method": "GET",
+  "path": "/api/leavers/one",
+  "subject": "ID",
+  "carries": [
+   "CASH",
+   "COND",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "name",
+     "ext_id"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "cash_held",
+     "cash_since"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/leaver_routes.js. ?person=. One driver who leaves: the steps, what was said about each, and the cash of rides still held (CASH)."
+ },
+ {
+  "method": "GET",
+  "path": "/api/leavers/money",
+  "subject": "PAY",
+  "carries": [
+   "CASH",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "name"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "last_day",
+     "now.joined",
+     "current.joined"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "PAY"
+   }
+  },
+  "notes": "api/leaver_routes.js, api/last_money.js. ?person=. The last money in one figure, line by line with where each comes from: last pay, end of service, leave not taken, less tolls, deductions, the advance and the cash of rides still held. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/open",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/leaver_routes.js. Starts the list for a driver who leaves: the last day and why. For a driver not marked Cancelled it writes that change of category too, which needs drivers.categorise and signing in; for one who is, it writes the list alone. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/step",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cash.record",
+   "garage.record",
+   "finding.own",
+   "hr.import",
+   "cost.record"
+  ],
+  "notes": "api/leaver_routes.js. Says one step is done with the day, not needed with the reason, or open again. The route checks whose step it is (STEPS). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/leaver_routes.js. Takes a list back that was started by mistake. Refused once the last money is prepared. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/prepare",
+  "subject": "PAY",
+  "carries": [
+   "CASH",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/leaver_routes.js. Works the last money out and keeps it for a second person. Refused, with the reason, while a part of it is not known. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/answer",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/leaver_routes.js. A second person approves the last money, which writes the pay, the repayment, the deductions and the cash kept back on the driver's account in one transaction, or turns it down. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/paid",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/leaver_routes.js. The day the last money was paid and the bank's reference. Writes the end of service in it on End of service. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/undo",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/leaver_routes.js. Takes the last money back, with every line it wrote on the account and the end of service in it. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  }
 ]

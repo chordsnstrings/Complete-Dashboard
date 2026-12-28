@@ -5,6 +5,7 @@
 import { signedInActor } from './access/actor.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { payGate } from './pay_gate.js';
+import { closedMonthRefusal, holdOpen } from './period_lock.js';
 
 const CODE = { 400: 'invalid', 403: 'not_open', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -101,4 +102,20 @@ export async function accountLine(tq, { person, type, amount, on, from = null, t
       VALUES ($1, $2, 'pay', $3, $4, $5, $6::numeric, $7, $8::date, $9::date, $10::date, $11, $12, $13, $14, $15) RETURNING id`,
   [person.id, person.name, t.code, t.direction, t.book, r2(Math.abs(amount) * t.direction), settles, on, from, to, by, ip, note, ref, sha]);
   return Number(row.id);
+}
+/** Every line that still stands under one source_ref, undone by a line of its
+    own: the lines of one approval stand or fall together. */
+export async function undoLines(tq, { person, ref, note, by, ip }) {
+  const lines = await tq(`SELECT id, book, direction, to_char(effective_on, 'YYYY-MM-DD') AS on, type_code FROM driver_ledger_standing WHERE person_id = $1 AND source_ref = $2 ORDER BY id`, [person, ref]);
+  if (!lines.length) return lines;
+  const [later] = await tq(`SELECT 1 AS x FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE k.ledger_entry_id = ANY($1::bigint[]) AND s.source_ref <> $2
+      UNION ALL SELECT 1 FROM account_take t JOIN driver_ledger_standing s ON s.id = t.taken_entry_id WHERE t.ledger_entry_id = ANY($1::bigint[]) AND s.source_ref <> $2 LIMIT 1`, [lines.map((l) => l.id), ref]);
+  if (later) clash('Something later already took part of these lines. Take that back first.');
+  await holdOpen(tq); const closed = await closedMonthRefusal(tq, [...new Set(lines.map((l) => l.on))]); if (closed) clash(closed);
+  for (const l of lines) {
+    const [t] = await tq(`SELECT code, direction FROM ledger_type WHERE code = $1`, [`correction_${l.book}_${Number(l.direction) > 0 ? 'down' : 'up'}`]);
+    await tq(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, settles_via, effective_on, period_start, period_end, entered_by, entered_ip, note, source_ref, entry_source, reverses_id)
+        SELECT person_id, person_name, 'entry:' || id, $2, $3, book, -amount, 'none', effective_on, period_start, period_end, $4, $5, $6, source_ref, 'manual', id FROM driver_ledger WHERE id = $1`, [l.id, t.code, t.direction, by, ip, note]);
+  }
+  return lines;
 }

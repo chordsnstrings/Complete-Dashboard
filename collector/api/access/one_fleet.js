@@ -166,7 +166,7 @@ const WHY = {
    generic sentence, which may not be its true reason) or when a route listed
    here is no longer mixed (a stale reason nobody would ever read). */
 const BY_ROUTE = {
-  person: ['GET /api/driver/custody', 'GET /api/driver/daily', 'GET /api/driver/day', 'GET /api/driver/days',
+  person: ['GET /api/leavers/one', 'POST /api/leavers/open', 'POST /api/leavers/step', 'POST /api/leavers/undo','GET /api/driver/custody', 'GET /api/driver/daily', 'GET /api/driver/day', 'GET /api/driver/days',
     'GET /api/driver/earnings', 'GET /api/driver/heatmap', 'GET /api/driver/kpis', 'GET /api/driver/mix',
     'GET /api/driver/photo/:platform/:id', 'GET /api/driver/profile', 'GET /api/driver/quality',
     'GET /api/driver/shift', 'GET /api/driver/standing', 'GET /api/driver/territory', 'GET /api/driver/movement', 'GET /api/driver/movement/track', 'GET /api/driver/trips',
@@ -177,6 +177,7 @@ const BY_ROUTE = {
     'GET /api/pay/leave', 'POST /api/pay/leave', 'GET /api/pay/profit', 'GET /api/pay/run', 'POST /api/pay/run/prepare',
     'POST /api/pay/run/decide', 'POST /api/pay/run/approve', 'POST /api/pay/run/drop', 'POST /api/pay/run/paid',
     'POST /api/pay/run/undo',
+    'GET /api/leavers/money', 'POST /api/leavers/money/prepare', 'POST /api/leavers/money/answer', 'POST /api/leavers/money/paid', 'POST /api/leavers/money/undo',
     /* Stage 10: contracts and leave days, end of service, the salary bank file. */
     'GET /api/pay/contracts', 'POST /api/pay/contract', 'POST /api/pay/contract/company', 'POST /api/pay/contract/answer', 'GET /api/pay/leave/days',
     'GET /api/pay/service', 'POST /api/pay/service/month', 'POST /api/pay/service/paid', 'POST /api/pay/service/answer', 'POST /api/pay/service/undo',

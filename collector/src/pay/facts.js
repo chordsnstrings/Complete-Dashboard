@@ -46,7 +46,7 @@
 import { netOf } from '../../api/net_split.js';
 import { recoveredReceived, recoveredByPerson } from '../../api/unbooked_sql.js';
 import { LINK_SQL } from '../../api/charging_routes.js';
-import { feesDue, investorDays } from '../../api/investor.js';
+import { feesDue, investorDays, FEE_COUNTS } from '../../api/investor.js';
 import { salikCover } from '../../api/cost_statement.js';
 import { mergedIds } from '../../api/identity_map.js';
 import { identityLinks, linkedIds } from '../../api/identity_links.js';
@@ -119,6 +119,9 @@ export function planOver(changes, from, to, { drove = true } = {}) {
     cur = upTo.filter((r) => r.category !== 'cancelled').at(-1) || cur;
   }
   if (!cur) return { category: null, subcategory: null, plan: 'none' };
+  /* Cancelled is the only category ever set: what applied before the last day
+     is not on file, and that is what the reason says. */
+  if (cur.category === 'cancelled') return { category: 'cancelled', subcategory: null, plan: 'none', left: left || null };
   const plan = planOf(cur.category, cur.subcategory);
   const changed = upTo.filter((r) => r.effective_from > from && r.category !== 'cancelled')
     .find((r) => { const before = upTo.filter((x) => x.effective_from < r.effective_from && x.category !== 'cancelled').at(-1); return before && planOf(before.category, before.subcategory) !== planOf(r.category, r.subcategory); });
@@ -186,6 +189,13 @@ export function backOf(lines, taken) {
    that have been (`paid` is up to `now`, `ahead` the rest). */
 const leaveSoFar = (o, now) => { const all = leaveInMonth(o); if (o.to <= now) return { ...all, ahead: 0 }; const paid = now < o.from ? 0 : leaveInMonth({ ...o, to: now }).paid; return { ...all, paid, ahead: all.paid - paid }; };
 
+/** What was already taken of each charge, and still stands: by a pay run, by a
+    leaver's last money, or by an end of service paid on its own page. The one
+    answer: until 2026-12-28 only a run's takes were read, so what was kept back
+    from a leaver could have been taken again. `month` is the run's. */
+export const OPEN_TAKES = `SELECT k.ledger_entry_id AS entry, k.amount, rp.person_id, r.month FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id
+    UNION ALL SELECT t.ledger_entry_id, t.amount, s.person_id, NULL::date FROM account_take t JOIN driver_ledger_standing s ON s.id = t.taken_entry_id`;
+
 /** Everybody's facts for `month` (YYYY-MM-01) as they stand on `today`.
     `history` also reads the 8 weeks the projection draws from. */
 export async function readFacts({ q, netSplit, month, today, history = false }) {
@@ -214,8 +224,8 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     q(`SELECT l.id::text AS id, l.person_id::text AS person_id, l.type_code, l.book, l.amount::text AS amount, l.source_ref, ${D('l.effective_on')} AS day, l.note, t.label
          FROM driver_ledger_standing l LEFT JOIN ledger_type t ON t.code = l.type_code WHERE (l.book IN ('deduction', 'advance') OR l.type_code = 'given_back_in_pay') AND (l.effective_on <= $1::date OR l.type_code IN ('deduction_given_back', 'given_back_in_pay'))
           AND (l.source_ref IS NULL OR l.source_ref NOT LIKE 'pay_run:%' OR NOT ${OWN}) ORDER BY l.effective_on, l.id`, [end, month]),
-    q(`SELECT k.ledger_entry_id::text AS id, min(rp.person_id)::text AS person_id, sum(k.amount)::text AS amount, max(abs(e.amount))::text AS of, bool_or(o.book = 'unbooked') AS trip FROM pay_run_take k JOIN driver_ledger o ON o.id = k.ledger_entry_id JOIN pay_run_person rp ON rp.id = k.run_person_id JOIN pay_run r ON r.id = rp.run_id AND r.month <> $1::date
-         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id LEFT JOIN driver_ledger_standing e ON e.id = k.ledger_entry_id GROUP BY 1`, [month]),
+    q(`SELECT k.entry::text AS id, min(k.person_id)::text AS person_id, sum(k.amount)::text AS amount, max(abs(e.amount))::text AS of, bool_or(o.book = 'unbooked') AS trip FROM (${OPEN_TAKES}) k JOIN driver_ledger o ON o.id = k.entry
+         LEFT JOIN driver_ledger_standing e ON e.id = k.entry WHERE k.month IS DISTINCT FROM $1::date GROUP BY 1`, [month]),
     q(`SELECT DISTINCT ON (person_id, kind) person_id::text AS person_id, kind, amount::text AS amount FROM pay_person_term
         WHERE approved_by IS NOT NULL AND from_month <= $1::date ORDER BY person_id, kind, from_month DESC, id DESC`, [month]),
     q(`SELECT person_id::text AS person_id, kind, ${D('from_day')} AS a, ${D('to_day')} AS b FROM person_absence WHERE undone_at IS NULL AND to_day >= $1::date - 63 AND from_day <= $2::date`, [month, end]),
@@ -228,7 +238,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
        when it stands, is the answer and not a part of the question. */
     q(`SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
          JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE r.month <> $1::date GROUP BY 1`, [month]),
-    q(`SELECT id, person_id::text AS person_id, monthly_aed::float AS monthly_aed, ${D('starts_on')} AS starts_on, ${D('ends_on')} AS ends_on, replaces_id FROM investor_fee`),
+    q(`SELECT id, person_id::text AS person_id, monthly_aed::float AS monthly_aed, ${D('starts_on')} AS starts_on, ${D('ends_on')} AS ends_on, replaces_id FROM investor_fee WHERE ${FEE_COUNTS}`),
     q(`SELECT yc_user_id, ${D('day')} AS day, first_balance::text AS first, last_balance::text AS last, using_fleet_wallet FROM charging_wallet_day WHERE day IN ($1::date, $2::date)`, [month, to]),
     salikCover(q, [{ month, from: month, to: end }]),
     /* From the first month the rules pay: before it payroll took it by hand. */
@@ -346,7 +356,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const startW = wd(month); const endW = wd(to); const w = contract.get(id);
     const plan = p.plan === 'gone' ? 'none' : p.plan;
     const unmeasured = x ? [...x.platforms].filter((f) => split.unmeasured.has(f)).map((f) => split.unmeasured.get(f)) : [];
-    people.push({ person_id: Number(id), name: byId.get(id) || null, ext_id: x ? top(x.acct) : null, fleet_id: x ? top(x.fleets) : null, category: p.category, subcategory: p.subcategory, plan, gone_on: p.plan === 'gone' ? p.left : null, changed_on: p.changed_on || null,
+    people.push({ person_id: Number(id), name: byId.get(id) || null, ext_id: x ? top(x.acct) : null, fleet_id: x ? top(x.fleets) : null, category: p.category, subcategory: p.subcategory, plan, gone_on: p.plan === 'gone' ? p.left : null, left_on: p.category === 'cancelled' ? p.left || null : null, changed_on: p.changed_on || null,
       other_records: (twins.get(id) || []).filter((o) => ids.has(o)).length,
       over, unmeasured, net: { net: x?.net || 0, tips: x?.tips || 0, tolls: x?.tolls || 0, hotel: x?.hotel || 0 }, trips: x?.trips || 0, no_fare: x?.no_fare || 0, no_fee: x?.no_fee || 0, not_filed: x?.open.size || 0, days_worked: x?.days.size || 0,
       recovered: found.share_found === false ? { amount: 0, trips: 0, note: 'The rule for unauthorized trips says a driver earns no share on them' }

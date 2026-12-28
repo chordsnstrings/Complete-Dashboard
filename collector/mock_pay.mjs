@@ -15,6 +15,7 @@
    before signing in is required. */
 import { dubaiDay } from './api/public/tz.js';
 import { seedDriverPage, mountDriverPage } from './mock_me.mjs';
+import { seedLeavers } from './mock_leavers.mjs';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const first = (d) => `${d.slice(0, 7)}-01`;
@@ -95,11 +96,17 @@ export async function buildPractice(people, { access = null } = {}) {
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_pay]', e.message.slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: e.message.slice(0, 200) }); });
   const deps = { q, wrap, tx: pgliteTx(pg), F: facts.F, W: facts.W };
   /* The drivers' own page, before the staff's routes: its door stands in front. */
+  await seedLeavers(q, P, { today, led });
   await seedDriverPage(q, P, { today });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
-  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['leaver_routes', 'leaverRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
   return { app, pg, q, P, today, THIS, M, ...me };
 }
+
+/* The part of RUN that owns the leavers answers from the same made-up company
+   (mock_leavers.mjs), so a last money and a pay run read one account. */
+let handler = null;
+export const practice = (req, res, next) => (handler ? handler(req, res, next) : next());
 
 export function mountPayMocks(app, { people = [] } = {}) {
   if (process.env.PAY_BY_DRIVER == null) process.env.PAY_BY_DRIVER = 'practice';
@@ -108,6 +115,7 @@ export function mountPayMocks(app, { people = [] } = {}) {
     made = made || buildPractice(people);
     made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
   };
+  handler = real;
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);

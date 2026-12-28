@@ -81,7 +81,7 @@ export const VERSION_SQL =
              and Investor fees on the Income Statement (api/investor.js).
              Only people who were ever an Investor count, so setting any other
              category moves nothing. */
-          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM investor_fee) || ',' ||
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') || ':' || count(approved_by)::text FROM investor_fee) || ',' ||
                   (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_category_change
                     WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i,
           /* u: a decision about an unauthorized trip moves the recovered trips
@@ -130,7 +130,7 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
    see, the people they manage). Cached by URL they would be served to the next
    person to ask — measured in development on 2026-09-28: a cash-desk session
    was handed the Owner's whole Access overview as an x-cache: hit. */
-export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+export const NEVER = ['/api/costs/', '/api/pay/', '/api/leavers', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).

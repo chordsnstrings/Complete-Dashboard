@@ -93,6 +93,7 @@ import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_
 import { advanceBook, overLimit } from './driver_accounts.js';
 import { makeNetSplit } from './net_split.js';
 import { cashHeld, STANDING } from './cash_held.js';
+import { OPEN_TAKES } from '../src/pay/facts.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 /* A DATE column arrives as a JS Date at local midnight; its calendar day. */
@@ -855,6 +856,8 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* The lines of one payslip stand or fall together (api/pay_run_routes.js):
            his salary corrected alone would leave his tolls charged twice. */
         if (String(e.source_ref || '').startsWith('pay_run:')) return { refused: [`entry ${id} is part of a pay run. Undo his line on Pay run, which undoes all of it.`] };
+        if (String(e.source_ref || '').startsWith('last_money:')) return { refused: [`entry ${id} is part of a leaving driver\u2019s last money. Take that back on Leaving drivers, which takes back all of it.`] };
+        if (String(e.source_ref || '').startsWith('service_payment:')) return { refused: [`entry ${id} was kept back from an end of service. Undo that payment on End of service, which undoes both.`] };
         const size = Math.abs(Number(e.amount));
         if (amount != null && Math.abs(amount - size) >= 0.005) {
           return { refused: [`entry ${id} is for ${aedText(size)}, not ${aedText(amount)}`] };
@@ -876,8 +879,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         const after = await balance();
         /* A pay run may have taken it already: his next run gives it back
            (src/pay/facts.js backOf), and the person correcting it is told. */
-        const [took] = await tq(`SELECT coalesce(sum(k.amount), 0)::float AS a FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id
-            JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE k.ledger_entry_id = $1`, [id]);
+        const [took] = await tq(`SELECT coalesce(sum(k.amount), 0)::float AS a FROM (${OPEN_TAKES}) k WHERE k.entry = $1`, [id]);
         await tq(`INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, entry_id, person_id, payload)
            VALUES ($1,$2,$3,'accepted',$4,$5,$6,$7::jsonb)`,
         [by, req.ip || null, dryRun ? 'dry_run' : 'insert', dryRun ? 'previewed and rolled back' : null,
@@ -892,7 +894,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
           sentence: `${by} is correcting entry ${id}: ${String(e.label || e.type_code).toLowerCase()} of ${aedText(size)} for ${e.person_name}, `
             + `dated ${e.day}. Their ${e.book} book moves from ${aedText(before[e.book] || 0)} to ${aedText(after[e.book] || 0)}, `
             + 'on that date and every date after it. Both entries stay on record.'
-            + (Number(took.a) ? ` A pay run already took ${aedText(Number(took.a))} of it from his pay. His next pay run gives that back.` : ''),
+            + (Number(took.a) ? ` A pay run or a last money already took ${aedText(Number(took.a))} of it. The next one gives that back.` : ''),
         };
       }, { rollback: dryRun });
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });

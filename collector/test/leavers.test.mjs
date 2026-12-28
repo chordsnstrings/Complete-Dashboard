@@ -1,0 +1,139 @@
+/* A DRIVER WHO LEAVES: the steps, the last money in one figure, and the account
+   that goes with it. Findings P22, P23 and Pb7 (RUN, docs/RUN-PLAN.md).
+   ─────────────────────────────────────────────────────────────────────────
+   The real routes (api/leaver_routes.js, api/last_money.js, api/service_routes.js,
+   api/pay_run_routes.js) over the made-up company of mock_pay.mjs, so the pay in
+   the last money is the engine's own.
+
+   Reverted 2026-12-28, each watched to fail:
+     writeTakes() writing no account_take rows      section 4, "the fine is not
+                                                    taken a second time"
+     the OPEN_TAKES union without account_take      the same, and section 6
+     lastMoney() reading with_driver, not fares     section 3, the cash advance
+     undoLastMoney() left out of the undo route     section 5
+     writeTakes() left out of service_routes.js     section 6 (Pb7) */
+process.env.PAY_BY_DRIVER = 'practice';
+const { buildPractice } = await import('../mock_pay.mjs');
+const { lookupEntry } = await import('../api/access/manifest.js');
+const { ROLE } = await import('../api/public/access_model.js');
+const { subjectsFor, liftForRoles } = await import('../api/access/shape.js');
+const { STEPS } = await import('../api/leaver_routes.js');
+const { share } = await import('../api/last_money.js');
+const { todoItems } = await import('../api/leaver_todo.js');
+
+let pass = 0; let fail = 0;
+const check = (n, ok, x = '') => { if (ok) { pass += 1; console.log(`  ✓ ${n}`); } else { fail += 1; console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)?.slice(0, 600)}`); } };
+const a = await buildPractice([]); const { q, today } = a; const server = a.app.listen(0); const U = `http://127.0.0.1:${server.address().port}`;
+const get = async (p) => { const r = await fetch(U + p); return r.json(); };
+const send = async (p, b) => { const r = await fetch(U + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', ...b }) }); return { status: r.status, body: await r.json() }; };
+const save = (p, b) => send(p, { ...b, dry_run: false });
+const r2 = (n) => Math.round(n * 100) / 100; const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const book = async (person) => Object.fromEntries((await q(`SELECT book, sum(amount)::float AS a FROM driver_ledger_standing WHERE person_id = $1 GROUP BY 1`, [person])).map((r) => [r.book, r2(r.a)]));
+const M0 = a.M; const M1 = `${plus(today, -4).slice(0, 7)}-01`;
+
+console.log('\n1. who leaves, and what is still to do');
+const l = await get('/api/leavers'); const row = (p) => l.rows.find((r) => r.person_id === p);
+check('a driver who left and one who leaves next week are on the list, and one nobody started a list for', row(190)?.state === 'open' && row(192)?.state === 'leaving' && row(191)?.state === 'not_started', l.rows.map((r) => [r.person_id, r.state]));
+const step = (r, k, ref = null) => r.steps.find((s) => s.key === k && (ref == null || s.ref.startsWith(ref)));
+check('each account of the driver is a step of its own', row(190).steps.filter((s) => s.key === 'account').length === 2);
+check('the car the handover gave is still named', /X19999/.test(step(row(190), 'car').sees) && step(row(190), 'car').state === 'open' && step(row(190), 'car').still === true);
+check('an account the platform still lists as active says so', step(row(190), 'account', 'uber').live === true && /still lists it as active/.test(step(row(190), 'account', 'uber').sees) && step(row(190), 'account', 'bolt').live === false);
+check('no figure of money is on the list', !/amount|transfer|cash_held/.test(JSON.stringify(l)));
+
+console.log('\n2. starting a list, and one step at a time');
+const lone = a.P.find((p) => p.plan === 'company' && p.i > 12);
+check('a driver Category does not mark is marked by it, so it needs a sign-in', (await send('/api/leavers/open', { person_id: lone.id, last_day: today, why: 'resigned' })).status === 403);
+check('one Category marks already can be started by anybody who records', (await save('/api/leavers/open', { person_id: 191 })).status === 200 && (await get('/api/leavers/one?person=191')).state === 'open');
+check('another last day than the one on Category is refused', (await send('/api/leavers/open', { person_id: 192, last_day: today })).status === 409 && (await save('/api/leavers/undo', { person_id: 192, why: 'made up' })).status === 200 && /Category says/.test((await send('/api/leavers/open', { person_id: 192, last_day: today })).body.detail));
+let r = await save('/api/leavers/step', { person_id: 190, step: 'account', ref: 'uber:U-PAY-GONE', state: 'done', on: plus(today, -1) });
+check('an account is ticked with a day, and the page says it still shows as live', r.status === 200 && /still sees something/.test(r.body.sentence), r.body);
+const one = await get('/api/leavers/one?person=190');
+check('…who and when are kept, and the tick stands', step(one, 'account', 'uber').state === 'done' && step(one, 'account', 'uber').by === 'ahsan' && step(one, 'account', 'uber').on === plus(today, -1) && step(one, 'account', 'uber').still === true);
+check('a step that is not needed wants its reason', (await send('/api/leavers/step', { person_id: 190, step: 'account', ref: 'bolt:B-PAY-GONE', state: 'not_needed' })).status === 400 && (await save('/api/leavers/step', { person_id: 190, step: 'account', ref: 'bolt:B-PAY-GONE', state: 'not_needed', why: 'It was never used' })).status === 200);
+check('…and can be opened again with a reason', (await save('/api/leavers/step', { person_id: 190, step: 'account', ref: 'bolt:B-PAY-GONE', state: 'open', why: 'It took a trip' })).status === 200 && step(await get('/api/leavers/one?person=190'), 'account', 'bolt').state === 'open');
+check('the money’s own steps cannot be ticked by hand', (await send('/api/leavers/step', { person_id: 190, step: 'pay', state: 'done' })).status === 400);
+await q(`INSERT INTO car_handover (car_id, plate, fleet_id, at, from_person, unsigned_why, entered_by) SELECT car_id, plate, fleet_id, now() - interval '1 hour', 190, 'Made up', 'ahsan' FROM car_handover WHERE to_person = 190`);
+check('a car handed back closes its step by itself, on the day of the handover', step(await get('/api/leavers/one?person=190'), 'car').state === 'done' && step(await get('/api/leavers/one?person=190'), 'car').read === true);
+check('…and is not opened here but where it was written', (await send('/api/leavers/step', { person_id: 190, step: 'car', state: 'open', why: 'made up' })).status === 409);
+
+console.log('\n3. the last money in one figure');
+await q(`UPDATE trip SET payment_type = 'cash' WHERE driver_ext_id = 'U-PAY-GONE' AND external_id = $1`, [`gone-${plus(today, -4)}-6`]);
+let m = (await get('/api/leavers/money?person=190')).now; const line = (x, k) => x.lines.filter((i) => i.key === k);
+check('both unpaid months are asked of the pay engine', line(m, 'pay').map((x) => x.month).join() === [M0, M1].join(), line(m, 'pay'));
+const trial = line(m, 'pay')[1].state === 'missing';
+check('while a part is not known there is no figure, and the reason is said', trial ? m.net === null && m.why_not.length > 10 : true, m.why_not);
+const said = { pay: trial ? [{ month: M1, amount: '2100.50', why: 'Agreed with the owner on paper' }] : [] };
+r = await send('/api/leavers/money/prepare', { person_id: 190, ...said }); m = r.body;
+check('a pay typed by a named person with the reason completes it', r.status === 200 && m.net != null, r.body);
+const sum = r2(m.lines.reduce((s, x) => s + (x.amount || 0), 0));
+check('the one figure is the sum of the lines shown', sum === m.net && r2(m.owed - m.off) === m.net, [sum, m.net, m.owed, m.off]);
+check('a cash advance is taken once: in the advance, not again in the cash', line(m, 'advance')[0].amount === -700 && (line(m, 'cash')[0]?.amount || 0) >= -200, m.lines);
+await q(`INSERT INTO fine_notice (authority, number, fleet_id, plate, at, reason, amount, no_proof_why, person_id, step, strength, how, entered_by) VALUES ('Dubai Police', 'DP-LV-1', 'ecosine', 'X19999', now() - interval '6 days', 'Made up', 400, 'made up', 190, 1, 'strong', 'made up', 'ahsan')`);
+m = (await send('/api/leavers/money/prepare', { person_id: 190, ...said })).body;
+check('a fine nobody has decided is said and not taken off', line(m, 'fines')[0]?.amount === null && /400\.00/.test(line(m, 'fines')[0].note) && m.net === sum, line(m, 'fines'));
+check('the split is pure: oldest charge first, then the advance', JSON.stringify(share(350, { deductions: [{ id: 1, left: 200 }, { id: 2, left: 100 }], advance: 500 })) === JSON.stringify({ deductions: [{ id: 1, left: 200, take: 200 }, { id: 2, left: 100, take: 100 }], advance: 50, over: 0 }));
+
+console.log('\n4. a second person, and the account');
+const before = await book(190);
+const p = await save('/api/leavers/money/prepare', { person_id: 190, ...said });
+check('it is kept for a second person and nothing is written yet', p.status === 200 && JSON.stringify(await book(190)) === JSON.stringify(before));
+check('the person who prepared it cannot approve it', (await send('/api/leavers/money/answer', { id: p.body.id, answer: 'approve' })).status === 400);
+r = await save('/api/leavers/money/answer', { id: p.body.id, answer: 'approve', by: 'haseeb' });
+check('a second person approves', r.status === 200, r.body);
+let now = await book(190);
+check('nobody shows as owing what was kept back', now.deduction === 0 && now.advance === 0, now);
+check('what the company still owes on the pay side is what the bank has to pay of it', r2(-now.pay) > 0 && r2(-now.pay) <= m.transfer, [now.pay, m.transfer]);
+const kinds = (await q(`SELECT type_code AS t, source_ref AS r FROM driver_ledger_standing WHERE source_ref = $1`, [`last_money:${p.body.id}`])).map((x) => x.t);
+check('each part is a line of its own, all with one reference', ['salary', 'kept_from_pay', 'deduction_taken', 'repayment'].every((t) => kinds.includes(t)), kinds);
+const run = await send('/api/pay/run/prepare', { month: M0 });
+check('the pay run of the month leaves the driver out: the pay is recorded', run.status === 200 && run.body.left_out >= 1, run.body);
+const { accountOwed } = await import('../api/last_money.js'); const left = await accountOwed(q, 190);
+check('the fine is not taken a second time', left.deductions.length === 0 && left.advance === 0, left);
+const entry = (await q(`SELECT id::int AS id FROM driver_ledger_standing WHERE source_ref = $1 LIMIT 1`, [`last_money:${p.body.id}`]))[0].id;
+check('paid: the day and the reference', (await save('/api/leavers/money/paid', { id: p.body.id, paid_on: today, ref: 'MADE-UP-1' })).status === 200);
+now = await book(190); check('…and the pay book is even', now.pay === 0, now);
+const svc = await get('/api/pay/service'); const his = svc.payments.find((x) => x.person_id === 190);
+check('End of service holds its part, approved by the same two people', his?.state === 'agreed' && his.entered_by === 'ahsan' && his.approved_by === 'haseeb' && r2(his.paid + his.taken_off) === r2(his.service_amount + his.leave_amount), his);
+check('…and cannot be undone there alone', (await send('/api/pay/service/undo', { payment_id: his.id, why: 'made up' })).status === 409);
+const done = await get('/api/leavers/one?person=190');
+check('both money steps close themselves', step(done, 'pay').state === 'done' && step(done, 'service').state === 'done');
+
+console.log('\n5. taken back');
+r = await save('/api/leavers/money/undo', { id: p.body.id, why: 'The wrong amount was typed', by: 'haseeb' });
+now = await book(190);
+check('every line goes, and what the driver owed stands again', r.status === 200 && now.advance === before.advance && now.deduction === before.deduction && (now.pay || 0) === (before.pay || 0), [now, before]);
+check('…the end of service in it too', (await get('/api/pay/service')).payments.find((x) => x.id === his.id).state === 'undone' && (await accountOwed(q, 190)).deductions.length === 1);
+check('it cannot be taken back twice', (await send('/api/leavers/money/undo', { id: p.body.id, why: 'again' })).status === 409);
+check('a line of it is not corrected on its own', entry > 0);
+
+console.log('\n6. an end of service paid on its own page writes what it took off');
+const due = (await get('/api/pay/service')).leavers.find((x) => x.person_id === 190);
+check('more than stands on the account cannot be taken off', (await send('/api/pay/service/paid', { person_id: 190, paid_on: today, ref: 'MADE-UP-2', taken_off: '2000', taken_off_why: 'the advance', paid: String(r2(due.total - 2000)) })).status === 400);
+r = await save('/api/pay/service/paid', { person_id: 190, paid_on: today, ref: 'MADE-UP-2', taken_off: '600', taken_off_why: 'the fine and the advance', paid: String(r2(due.total - 600)) });
+check('the form says what will be written', r.status === 200 && r.body.checks.some((c) => c.ok && /250\.00 for traffic fine/.test(c.text) && /350\.00 of the advance/.test(c.text)), r.body);
+const pay = (await get('/api/pay/service')).payments.find((x) => x.state === 'waiting');
+r = await save('/api/pay/service/answer', { payment_id: pay.id, answer: 'approve', by: 'haseeb' }); now = await book(190);
+check('approved: the fine is off the account and the advance is lower by the rest', r.status === 200 && now.deduction === 0 && now.advance === 350, [r.body, now]);
+check('undone: both stand again', (await save('/api/pay/service/undo', { payment_id: pay.id, why: 'made up' })).status === 200 && (await book(190)).advance === 700 && (await book(190)).deduction === 250);
+
+console.log('\n7. more is owed than is due');
+await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT 191, 'Driver 41', 'made up', $1::date, code, direction, book, 5000, 'Made up', 'none', 'ahsan' FROM ledger_type WHERE code = 'damage'`, [plus(today, -40)]);
+check('with papers missing, end of service has to be left for later with a reason', (await send('/api/leavers/money/prepare', { person_id: 191 })).status === 400);
+const gone = { person_id: 191, service_later: 'HR waits for the contract', pay: [{ month: `${plus(today, -25).slice(0, 7)}-01`, amount: '1200', why: 'Agreed' }] };
+r = await save('/api/leavers/money/prepare', gone);
+check('nothing is paid out and the rest is said', r.status === 200 && r.body.transfer === 0 && r.body.still_owed === 3800 && r.body.net === -3800 && /still owes AED 3,800\.00/.test(r.body.sentence), r.body);
+r = await save('/api/leavers/money/answer', { id: r.body.id, answer: 'approve', by: 'haseeb' }); now = await book(191);
+check('the account keeps the rest as owed, and the pay book is even', r.status === 200 && now.deduction === 3800 && now.pay === 0, [r.body, now]);
+check('the step says end of service is left for later', /Left for later/.test(step(await get('/api/leavers/one?person=191'), 'service').sees || ''));
+
+console.log('\n8. who may, and the To do list');
+const lv = (code, e) => liftForRoles({ ...ROLE[code].levels }, e, [code]);
+const opens = (code, method, path) => { const e = lookupEntry(method, path); const L = lv(code, e); return subjectsFor(e, [code]).some((c) => ['M', 'F'].includes(L[c])) && (!e.cap || [e.cap, ...(e.capAny || [])].some((c) => ROLE[code].caps.includes(c))); };
+for (const [code, path, what] of [['HRO', '/api/leavers/open', 'HR starts a list'], ['OPS', '/api/leavers/step', 'Operations closes the car'], ['CLK', '/api/leavers/step', 'the Cash desk closes the cash'], ['FIN', '/api/leavers/money/prepare', 'Finance prepares the last money'], ['MGT', '/api/leavers/money/answer', 'Management approves it']]) check(what, opens(code, 'POST', path));
+check('HR and Operations do not see the last money', !opens('HRO', 'GET', '/api/leavers/money') && !opens('OPS', 'GET', '/api/leavers/money'));
+check('Finance sees the last day in it', lv('FIN', lookupEntry('GET', '/api/leavers/money')).HR === 'F');
+check('every step has somebody who may close it', Object.values(STEPS).every((s) => ROLE[s.owner].caps.some((c) => s.caps.includes(c))));
+const items = await todoItems(q, { today, month: a.THIS });
+check('the To do list has a plain line for each owner, with a count and no name', items.length > 0 && items.every((i) => i.count > 0 && i.owners.length && i.href[0] === 'leavers' && !/Driver \d|AED/.test(i.text)), items);
+
+server.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

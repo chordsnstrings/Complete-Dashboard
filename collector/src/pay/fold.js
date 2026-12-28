@@ -7,6 +7,17 @@ export async function followPayFold(q, survivor, gone) {
   for (const t of ['pay_person_term', 'person_absence', 'pay_run_person', 'fine_notice', 'toll_match', 'toll_decision', 'work_fact', 'service_month_person', 'service_payment', 'bank_file_person']) {
     await q(`UPDATE ${t} SET person_id = $1 WHERE person_id = ANY($2::bigint[])`, [survivor, gone]);
   }
+  /* A driver who leaves and the last money (sql/schema_v183.sql), a month with
+     nothing due and a target typed for one driver (v190). Where both records say
+     the same thing for the same month, the one that stays is kept and the other
+     is taken back, or the move would meet the one-a-month rule. */
+  for (const [t, key] of [['leaver', 'last_day'], ['pay_nothing_due', 'month'], ['driver_target', 'from_month']]) {
+    await q(`UPDATE ${t} x SET undone_by = 'the app', undone_at = now(), undone_why = 'Two records of one person were joined, and the other had it too' WHERE x.person_id = ANY($2::bigint[]) AND x.undone_at IS NULL
+        AND (EXISTS (SELECT 1 FROM ${t} y WHERE y.person_id = $1 AND y.${key} = x.${key} AND y.undone_at IS NULL) OR EXISTS (SELECT 1 FROM ${t} y WHERE y.person_id = ANY($2::bigint[]) AND y.id < x.id AND y.${key} = x.${key} AND y.undone_at IS NULL))`, [survivor, gone]);
+  }
+  for (const t of ['leaver', 'last_money', 'pay_nothing_due', 'driver_target']) {
+    await q(`UPDATE ${t} SET person_id = $1 WHERE person_id = ANY($2::bigint[])`, [survivor, gone]);
+  }
   /* His own page (sql/schema_v174.sql): what he asked and whether he may use the
      page follow him. A phone signed in as the record that goes is signed out,
      and a code sent to it no longer opens anything: he signs in again and sees
