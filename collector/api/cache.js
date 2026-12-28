@@ -169,6 +169,10 @@ export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/'
      garage visit, and the readings land as 'realtime' runs, which are outside
      the version on purpose. */
   '/api/garage/', '/api/tesla/',
+  /* …and the drivers HR writes down (api/people_routes.js, 2026-12-28): the
+     mobile, the fleet and the accounts of a driver are typed on the very page
+     that reads them again. */
+  '/api/people/',
   /* …and the accidents (api/accident_routes.js): recorded, claimed on, paid,
      decided, and the page read again straight after each. */
   '/api/accidents',

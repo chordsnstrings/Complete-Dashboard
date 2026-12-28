@@ -95,21 +95,6 @@ const EXEMPT = {
      for an <img>". It was always used — as `/api/ledger/receipt/${sha}` — and
      only looked unused because this file matched a `:param` route literally.
      Found when the fleet-names routes (called the same way) read as orphans. */
-  /* BUILD THE SCREEN THE FIRST TIME src/persons.js REPORTS needs_merge > 0.
-     Until then this route has no work: the spine folds two person rows by
-     itself while NEITHER carries a ledger entry, and it only stops — leaving
-     the pair for this — once money is on one of them. The money ledger holds
-     no entries at all today, so that has never happened.
-
-     When it does, the screen belongs on #same-person: confirming a pair whose
-     two people both carry a balance is exactly the moment somebody needs to
-     say "yes, and move the money", with the preview this route already
-     returns shown beside the two balances before they commit. */
-  '/api/person/merge': 'folds two person records into one and re-points the ledger rows, '
-    + 'with a permanent audit row naming every entry that moved so it can be undone by '
-    + 'reading it. Built before the screen because src/persons.js needs somewhere to send '
-    + 'the pairs it refuses to fold — see the note above for the condition that makes the '
-    + 'screen due.',
   /* The chat assistant's (2026-10-13). Its tools live in api/agent_tools.js,
      which this file does not scan — every other route a tool reads is also a
      page's, so this never came up until a route existed for the assistant

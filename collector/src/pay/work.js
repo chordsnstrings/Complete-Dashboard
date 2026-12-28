@@ -25,6 +25,12 @@
    unpaid days typed for the time before leave was recorded here, count only
    when their day is in the service they are read for.
 
+   HIS FLEET is the one somebody set from a day (driver_fleet, sql/schema_v181.sql)
+   on the day asked about. Where nobody did, it is read off the last pay
+   estimate, which follows the car he booked in: a driver lent to the other
+   fleet for a week moved there on Contracts, Leave and End of service.
+   `fleet_from` says which of the two it was.
+
    Accounts and worker numbers leave here as their last four only. The bank file
    is the one place that opens a sealed one (api/bank_file_routes.js). */
 import { planOver, monthStart, ruleVersions } from './facts.js';
@@ -63,7 +69,8 @@ export async function readWork(q, { on, also = [] }) {
   const [cats, names, facts, terms, absences, versions, settled] = await Promise.all([
     q(`SELECT person_id::text AS person_id, category, subcategory, ${D('effective_from')} AS effective_from, ${D('new_since')} AS new_since, ${D('last_working_day')} AS last_working_day, row_number() OVER (ORDER BY set_at, id)::int AS set_order FROM driver_category_change WHERE effective_from <= $1::date`, [on]),
     q(`SELECT d.id::text AS id, d.full_name AS name, (SELECT min(p.external_id) FROM driver_platform_id p WHERE p.driver_id = d.id AND p.detached_at IS NULL) AS ext_id,
-         (SELECT e.fleet_id FROM pay_estimate_day e WHERE e.person_id = d.id AND e.fleet_id IS NOT NULL ORDER BY e.month DESC, e.day DESC LIMIT 1) AS fleet_id FROM driver d`),
+         (SELECT f.fleet_id FROM driver_fleet f WHERE f.person_id = d.id AND f.undone_at IS NULL AND f.from_day <= $1::date ORDER BY f.from_day DESC, f.id DESC LIMIT 1) AS fleet_set,
+         (SELECT e.fleet_id FROM pay_estimate_day e WHERE e.person_id = d.id AND e.fleet_id IS NOT NULL ORDER BY e.month DESC, e.day DESC LIMIT 1) AS fleet_seen FROM driver d`, [on]),
     q(`SELECT f.id::int AS id, f.person_id::text AS person_id, f.kind, ${D('f.from_day')} AS day, f.amount::text AS amount, f.last4, f.route_code, f.note, f.entered_by, ${ON('f.entered_at')} AS entered_on, f.approved_by, ${ON('f.approved_at')} AS approved_on, f.refused_by, f.refused_why FROM work_fact f ORDER BY f.id DESC`),
     q(`SELECT DISTINCT ON (person_id) person_id::text AS person_id, amount::text AS amount, ${D('from_month')} AS since FROM pay_person_term WHERE kind = 'basic_salary' AND approved_by IS NOT NULL AND from_month <= $1::date ORDER BY person_id, from_month DESC, id DESC`, [on]),
     q(`SELECT person_id::text AS person_id, kind, ${D('from_day')} AS a, ${D('to_day')} AS b FROM person_absence WHERE undone_at IS NULL ORDER BY from_day`),
@@ -89,7 +96,7 @@ export async function readWork(q, { on, also = [] }) {
     const basic = term ? { fils: toFils(term.amount), from: 'pay_rules', since: term.since } : wage ? { fils: toFils(wage.amount), from: 'contract', since: wage.day, note: wage.note } : null;
     const first = of('joined', false); const paid_to = first && paidTo.has(n.id) && paidTo.get(n.id) >= first.day ? paidTo.get(n.id) : null; const joined = paid_to && !left ? null : first;
     const inIt = (kind) => (joined ? good.find((f) => f.kind === kind && f.day <= on && f.day >= joined.day) || null : null); const opening = inIt('leave_left'); const before = inIt('unpaid_before');
-    const person = { person_id: Number(n.id), name: n.name || `driver ${n.id}`, ext_id: n.ext_id, fleet_id: n.fleet_id, category: last?.category || null, subcategory: last?.subcategory || null, hotel: isHotel, left, paid_to,
+    const person = { person_id: Number(n.id), name: n.name || `driver ${n.id}`, ext_id: n.ext_id, fleet_id: n.fleet_set || n.fleet_seen, fleet_from: n.fleet_set ? 'set' : n.fleet_seen ? 'accounts' : null, category: last?.category || null, subcategory: last?.subcategory || null, hotel: isHotel, left, paid_to,
       joined: joined?.day || null, joined_note: joined?.note || null, basic, opening: opening ? { day: opening.day, days: Number(opening.amount) } : null, before: before ? { day: before.day, days: Number(before.amount) } : null,
       worker_no: of('worker_no', false), bank: of('bank_account', false), absences: (absBy.get(n.id) || []).map((a) => ({ kind: a.kind, a: a.a, b: a.b })), waiting: all.filter((f) => !f.approved_by && !f.refused_by), history: all };
     person.came_back = !!paid_to && !left; person.joined_before = person.came_back ? first.day : null;

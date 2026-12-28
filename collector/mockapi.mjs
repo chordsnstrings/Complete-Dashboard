@@ -2241,7 +2241,10 @@ const spPlateNote = (p) => (p.shared_plates.length
 const spLink = (p) => ({ alias_ext_id: p.alias_ext_id, alias_platform: p.alias.platform, alias_name: p.alias.name,
   canonical_ext_id: p.canonical.driver_ext_id, canonical_platform: p.canonical.platform, canonical_name: p.canonical.name,
   basis: p.basis, evidence: spEvidence(p), phone_tail: null });
-const spOut = (p) => ({ ...p, evidence: spEvidence(p), why: mergeEvidence(spLink(p)), plate_note: spPlateNote(p),
+/* The record each account is on: the numbers mountPayMocks gives the same eight
+   drivers, so "Join these records" opens on two that are there. */
+const spRecord = (side) => { const m = /^(?:drv|y)-(\d)$/.exec(side.driver_ext_id); return { ...side, person_id: m ? 401 + Number(m[1]) : null }; };
+const spOut = (p) => ({ ...p, alias: spRecord(p.alias), canonical: spRecord(p.canonical), evidence: spEvidence(p), why: mergeEvidence(spLink(p)), plate_note: spPlateNote(p),
   phone_tail: null, proposed_at: '2026-09-14T06:00:00.000Z', decided_by: p.decided_by || null, decided_at: p.decided_at || null,
   decided_note: p.decided_note || null, in_totals: countsAsOne(spLink(p)), hr_contradiction: hrAgainst(p.alias_ext_id) });
 /* Every merge the two pages count: the phone pairs, and the names confirmed. */
@@ -2285,8 +2288,8 @@ app.get('/api/same-person', (_req, r) => {
         + 'a person confirmed it.' });
   }
   return r.json({
-  pending: [...SP.filter((p) => !p.verdict).map(spOut), ...HR_SP.filter((p) => !p.verdict)],
-  decided: [...SP.filter((p) => p.verdict).map(spOut), ...HR_SP.filter((p) => p.verdict)],
+  pending: [...SP.filter((p) => !p.verdict).map(spOut), ...HR_SP.filter((p) => !p.verdict).map((p) => ({ ...p, alias: spRecord(p.alias), canonical: spRecord(p.canonical) }))],
+  decided: [...SP.filter((p) => p.verdict).map(spOut), ...HR_SP.filter((p) => p.verdict).map((p) => ({ ...p, alias: spRecord(p.alias), canonical: spRecord(p.canonical) }))],
   hr_contradictions: HR_CONTRA.filter((c) => SP.find((p) => p.alias_ext_id === c.link.alias_ext_id)?.verdict !== 'different'),
   reconcile: mockReckoning(),
   hr_roster: { upload_id: HR_UPLOADS[0].id, export_date: HR_UPLOADS[0].export_date,
@@ -9845,7 +9848,7 @@ const LEDGER_PEOPLE_ANSWER = {
 };
 app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
 /* RUN: the names every form chooses from, over the same made-up people. */
-app.get('/api/people/names', (_, r) => r.json({ people: LEDGER_PEOPLE_ANSWER.people.filter((p) => p.name).map((p) => ({ person_id: p.person_id, name: p.name })) }));
+app.get('/api/people/names', (_, r) => r.json({ people: [...LEDGER_PEOPLE_ANSWER.people.filter((p) => p.name).map((p) => ({ person_id: p.person_id, name: p.name })), ...drivers.map((name, i) => ({ person_id: 401 + i, name }))] }));
 for (const kind of ['car', 'person']) {
   app.post(`/api/picture/${kind}`, (_, r) => r.json({ ok: true, sha256: 'c'.repeat(64), byte_len: 84210, content_type: 'image/jpeg', expires_on: '2027-12-28', already_held: false }));
   app.get(`/api/picture/${kind}/:sha`, (_, r) => r.status(404).json({ error: 'No record here points at that picture.' }));

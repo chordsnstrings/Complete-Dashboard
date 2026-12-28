@@ -87,7 +87,7 @@ export const HOLD_WHY = Object.freeze({
   identity_held: 'One of this driver’s accounts is in a same-person pair the register refused or holds back, so whose mobile is whose is not settled.',
   several_uber_numbers: 'Uber has more than one mobile for this driver.',
   several_hr_numbers: 'No Uber mobile, and HR’s roster has more than one.',
-  no_number: 'No mobile on Uber or on HR’s roster for this driver.',
+  no_number: 'No UAE mobile set by HR, on Uber or on HR’s roster for this driver.',
   number_shared: 'This mobile is also on another driver’s or employee’s record, so it may not be this driver’s.',
   no_account: 'This driver has no platform account on the register.',
   amount_not_final: 'Every cash trip this driver took yesterday is on a channel with no amount yet, so there is nothing certain to ask for.',
@@ -135,7 +135,7 @@ export const HELD_IDS = new Set([
 
 /* Everything the number choice reads, loaded once per run. */
 export async function loadPhoneBook(q) {
-  const [accounts, comp, hr] = await Promise.all([
+  const [accounts, comp, hr, set] = await Promise.all([
     q(`SELECT driver_id::text AS person, platform, external_id FROM driver_platform_id
         WHERE detached_at IS NULL AND driver_id IS NOT NULL`),
     q(`SELECT platform, driver_ext_id, phone FROM driver_compliance
@@ -144,6 +144,8 @@ export async function loadPhoneBook(q) {
        older export uploaded late is history (src/hr_roster.js). */
     q(`SELECT fleet_id, employee_id, phone, matched_accounts FROM hr_roster_row
         WHERE upload_id = (SELECT id FROM hr_roster_upload ORDER BY export_date DESC, id DESC LIMIT 1)`),
+    /* The number HR set on the driver's own record (sql/schema_v181.sql). */
+    q(`SELECT person_id::text AS person, phone, shared_ok FROM driver_phone WHERE ended_at IS NULL`),
   ]);
   const personAccounts = new Map();
   const accountPerson = new Map();
@@ -172,19 +174,32 @@ export async function loadPhoneBook(q) {
     if (!persons.size) own(num, `hr:${r.fleet_id}:${r.employee_id}`);
     for (const p of persons) { own(num, `p:${p}`); addTo(hrNums, p, num); }
   }
-  return { personAccounts, uberNums, hrNums, owners };
+  /* HR's word on whose number it is. With shared_ok the person who typed it was
+     told another record files it too and said it is this driver's: it is his
+     alone from then on, and the other record is held as shared. A row of the HR
+     export with no account, or an account nobody has placed yet, is not another
+     driver: it is the same one, seen before his first trip was joined to him. */
+  const setNums = new Map();
+  for (const s of set) {
+    setNums.set(s.person, s.phone);
+    owners.set(s.phone, new Set([`p:${s.person}`, ...(s.shared_ok ? [] : [...(owners.get(s.phone) || [])].filter((o) => o.startsWith('p:')))]));
+  }
+  return { personAccounts, uberNums, hrNums, setNums, owners };
 }
 
-/** The mobile for one person — Uber's first, then HR's — or why none. */
+/** The mobile for one person — the one HR set, then Uber's, then the HR
+    export's — or why none. A driver HR typed before his first account has a
+    number to text and no account, so only the number set for him counts then. */
 export function phoneFor(book, person) {
   const key = String(person);
   const accts = book.personAccounts.get(key) || [];
-  if (!accts.length) return { hold: 'no_account' };
+  const set = book.setNums?.get(key) || null;
+  if (!accts.length && !set) return { hold: 'no_account' };
   if (accts.some((a) => HELD_IDS.has(a.id))) return { hold: 'identity_held' };
   let phone; let source;
   const uber = [...(book.uberNums.get(key) || [])];
-  if (uber.length > 1) return { hold: 'several_uber_numbers' };
-  if (uber.length === 1) { [phone] = uber; source = 'uber'; } else {
+  if (set) { phone = set; source = 'set'; } else if (uber.length > 1) return { hold: 'several_uber_numbers' };
+  else if (uber.length === 1) { [phone] = uber; source = 'uber'; } else {
     const hr = [...(book.hrNums.get(key) || [])];
     if (hr.length > 1) return { hold: 'several_hr_numbers' };
     if (!hr.length) return { hold: 'no_number' };

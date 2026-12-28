@@ -704,6 +704,29 @@ export async function commitRoster(tq, bytes, { filename, exportDate, by, ip, ex
     wrote: { rows: matched.length, proposals: props.pairs.length, proposals_new: proposalsNew } };
 }
 
+/* ── AN ACCOUNT CAME IN AFTER THE FILE DID ────────────────────────────────
+   RUN (docs/RUN-PLAN.md), 2026-12-28. The rows above are matched once, when the
+   file is loaded. HR lists a driver before his first trip, so his row said "no
+   account" until the next upload, and Papers due held him twice: once as HR's
+   unmatched employee and once as the account. Run by src/persons.js after each
+   pass, over the latest list only: the rows matched by no platform id, and those
+   that name an account the pass just placed. What HR wrote is not touched, only
+   which accounts the row is. Returns how many rows changed. */
+export async function rematchLatest(q, placed = []) {
+  const rows = await q(`SELECT upload_id::text AS upload_id, fleet_id, employee_id, full_name, phone, uber_id, careem_id, bolt_id, yango_id, yay_id, match_basis, matched_accounts FROM hr_roster_row
+      WHERE upload_id = (SELECT id FROM hr_roster_upload ORDER BY export_date DESC, id DESC LIMIT 1)
+        AND (match_basis <> 'platform_id' OR lower(uber_id) = ANY($1::text[]) OR lower(bolt_id) = ANY($1::text[]) OR lower(yango_id) = ANY($1::text[]))`, [placed.map((x) => String(x).toLowerCase())]);
+  if (!rows.length) return 0;
+  const key = (l) => (l || []).map((a) => `${a.platform}:${a.ext_id}`).sort().join('|');
+  const moved = (await matchRows(q, rows)).filter((r) => r.accounts.length && (r.match_basis !== rows.find((x) => x.fleet_id === r.fleet_id && x.employee_id === r.employee_id).match_basis || key(r.accounts) !== key(accountsOf(r.matched_accounts))));
+  if (!moved.length) return 0;
+  const done = await q(`UPDATE hr_roster_row r SET match_basis = x.match_basis, matched_accounts = x.accounts
+      FROM jsonb_to_recordset($1::jsonb) AS x(fleet_id text, employee_id text, match_basis text, accounts jsonb)
+     WHERE r.upload_id = $2::bigint AND r.fleet_id = x.fleet_id AND r.employee_id = x.employee_id RETURNING r.employee_id`,
+  [JSON.stringify(moved.map((r) => ({ fleet_id: r.fleet_id, employee_id: r.employee_id, match_basis: r.match_basis, accounts: r.accounts.map((a) => ({ platform: a.platform, ext_id: a.ext_id, via: a.via, fleet_id: a.fleet_id, name: a.name })) }))), rows[0].upload_id]);
+  return done.length;
+}
+
 /* ── READING IT BACK ──────────────────────────────────────────────────────
    Every column the pages may see, and for each document number only whether
    one is on file. */

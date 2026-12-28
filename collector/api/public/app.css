@@ -3974,3 +3974,13 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
   .hi-noprint,body:has([data-panel="invoice-document"]) :is(.topbar,.pagefoot,.mast,.authbanner,.m-head,.m-tabs,#tt){display:none !important}
   .hi-head{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* RUN: what one row of the driver sheet changes is a list, read from the left on a phone too. */
+@media (max-width:760px){.tcards.ds-rows td:not(.cardlead){display:block}.tcards.ds-rows .cardval{text-align:left;margin-top:4px}}
+/* RUN: the driver sheet's steps take the whole page; its boxes stay in columns. */
+.ds-steps{margin-top:14px}
+.ds-last,.ds-last .c-check{max-width:none}
+/* RUN: the answers for many contract lines at once (contracts.js), and joining
+   two records on Possible duplicates (sameperson.js). */
+.ct-many{align-items:center;margin:0 0 14px}
+.sp-records{margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)}
+.sp-records .btn{min-height:44px;margin-top:6px}

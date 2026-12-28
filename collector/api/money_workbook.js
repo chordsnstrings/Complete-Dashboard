@@ -93,7 +93,7 @@ export const dialFormat = (n) => (/^9715\d{8}$/.test(String(n || ''))
    would not, as long as the doubt is written next to it. */
 function mobileFor(book, person) {
   const ph = phoneFor(book, person);
-  if (ph.phone) return { mobile: dialFormat(ph.phone), note: ph.source === 'hr' ? 'HR’s number (Uber has none)' : 'Uber’s number' };
+  if (ph.phone) return { mobile: dialFormat(ph.phone), note: ph.source === 'set' ? 'The number HR set' : ph.source === 'hr' ? 'HR’s number (Uber has none)' : 'Uber’s number' };
   const key = String(person);
   const all = [...new Set([...(book.uberNums.get(key) || []), ...(book.hrNums.get(key) || [])])];
   return { mobile: all.map(dialFormat).join(' / '), note: HOLD_WHY[ph.hold] || ph.hold || '' };

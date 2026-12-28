@@ -31,6 +31,8 @@
    survivor's entries used to belong to somebody else. */
 import { signedInActor } from './access/actor.js';
 import { mergedIds } from './identity_map.js';
+import { clearIdentityLinkCache } from './identity_links.js';
+import { clearPersonMapCache } from './person_map.js';
 import { followPersonFold } from '../src/charging_links.js';
 import { followCategoryFold } from '../src/driver_category.js';
 import { followCaseFold } from '../src/unbooked_cases.js';
@@ -140,6 +142,10 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
       return { moved: moving.length,
         amount: moving.reduce((a, m) => a + Number(m.amount), 0) };
     }, { rollback: dryRun });
+    /* The page is read again straight after: the two caches of who is who still
+       held the record that is gone (RUN, 2026-12-28, the first page that calls
+       this). */
+    if (!dryRun) { clearPersonMapCache(); clearIdentityLinkCache(); }
 
     return res.json({
       ok: true,

@@ -1829,10 +1829,13 @@ export async function renderDriver(root, addr, tab = 'overview') {
        would be DOM the old skin's frozen record never had. */
     const card = head.lastElementChild;
     const put = (html) => { if (alive(gen) && card?.isConnected) card.after(el('p', 'cap dcat-badge', html)); };
+    /* The mobile HR set, the fleet and which accounts are whose: Add drivers,
+       "One driver's record" (RUN, 2026-12-28). It had no way in from here. */
+    const record = ` \u00b7 <a class="lnk" href="${href('driver-sheet', 'one', String(prof.person_id))}">mobile, fleet and accounts</a>`;
     qAll(`/api/driver-category/${encodeURIComponent(prof.person_id)}/history`)
       .then((h) => put(h.current?.category
-        ? `Category ${catBadge(h.current, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''} \u00b7 <a class="lnk" href="${href('driver-category')}">every driver\u2019s category</a>`
-        : `Category: not set. <a class="lnk" href="${href('driver-category')}">Set it on Driver category</a>`))
+        ? `Category ${catBadge(h.current, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''} \u00b7 <a class="lnk" href="${href('driver-category')}">every driver\u2019s category</a>${record}`
+        : `Category: not set. <a class="lnk" href="${href('driver-category')}">Set it on Driver category</a>${record}`))
       .catch((e) => { if (!noCategories(e)) put(`Category: ${catFailure(e)}`); });
   }
   /* A PERSON WITH NO LIVE PLATFORM ACCOUNT stops here, and the card has

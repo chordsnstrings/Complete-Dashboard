@@ -12,8 +12,10 @@
 
    ── THE FLEET IS READ FROM THE DAYS, NOT THE PERSON ROW ─────────────────
    driver.fleet_id is NULL on every one of the 323 rows on production
-   (measured 2026-12-17), so a person's fleet is the fleet his accounts' most
-   recent driver_day says, and failing that his platform accounts'. A person
+   (measured 2026-12-17), so a person's fleet is the one HR set for the day
+   (driver_fleet, sql/schema_v181.sql, 2026-12-28; the Contracts page reads the
+   same), then the fleet his accounts' most recent driver_day says, and failing
+   that his platform accounts'. A person
    with neither has no fleet and the page says so; a one-fleet reader never
    receives him (the gate filters rows by fleet_id), because nothing shows he
    is theirs.
@@ -127,6 +129,10 @@ const LIST_SQL = `
            (array_agg(dd.fleet_id ORDER BY dd.day DESC) FILTER (WHERE dd.fleet_id IS NOT NULL AND dd.day <= t.today))[1] AS fleet_id
       FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')} CROSS JOIN t
      GROUP BY a.person_id),
+  setfleet AS (
+    SELECT DISTINCT ON (f.person_id) f.person_id, f.fleet_id
+      FROM driver_fleet f CROSS JOIN t WHERE f.undone_at IS NULL AND f.from_day <= t.today
+     ORDER BY f.person_id, f.from_day DESC, f.id DESC),
   stfleet AS (
     SELECT DISTINCT ON (a.person_id) a.person_id, s.fleet_id
       FROM acct a JOIN driver_platform_state s ON s.platform = a.platform AND s.driver_ext_id = a.external_id
@@ -168,7 +174,7 @@ const LIST_SQL = `
       FROM canc k LEFT JOIN driver_ledger_standing l ON l.person_id = k.person_id
      GROUP BY k.person_id)
   SELECT d.id AS person_id, d.full_name AS name,
-         coalesce(act.fleet_id, stfleet.fleet_id) AS fleet_id,
+         coalesce(setfleet.fleet_id, act.fleet_id, stfleet.fleet_id) AS fleet_id,
          coalesce(plat.platforms, '{}') AS platforms, hr.ids AS hr_employee_ids,
          to_char(act.last_trip, 'YYYY-MM-DD') AS last_trip, coalesce(act.trips_recent, 0) AS trips_recent,
          cur.id AS change_id, cur.category, cur.subcategory, to_char(cur.effective_from, 'YYYY-MM-DD') AS since,
@@ -193,6 +199,7 @@ const LIST_SQL = `
     LEFT JOIN plat ON plat.person_id = d.id
     LEFT JOIN act ON act.person_id = d.id
     LEFT JOIN stfleet ON stfleet.person_id = d.id
+    LEFT JOIN setfleet ON setfleet.person_id = d.id
     LEFT JOIN hr ON hr.person_id = d.id
     LEFT JOIN canc ON canc.person_id = d.id
     LEFT JOIN after ON after.person_id = d.id

@@ -14318,7 +14318,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. {ids: []} answers many facts at once: all of them or none. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  },
  {
   "method": "GET",
@@ -15394,5 +15394,295 @@
   "cap": "export",
   "auditRead": true,
   "notes": "api/list_export_routes.js + api/list_workbook.js (2026-12-28). The rows a person has on the screen, sent back by the page and written into an .xlsx: papers due, off the road, late starts, joiners and leavers, handovers, accidents, headcount. Body {list, sheets: [{name, said, cols: [{label, kind}], rows}]}, at most 8 sheets of 5,000 rows. Reads nothing from the database, so it can hold nothing the page was not sent; it asks for the right to download and is stamped and audited like every other file."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/added",
+  "subject": "ID",
+  "carries": [
+   "CT",
+   "ID",
+   "MRG"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "people[].phone"
+    ]
+   },
+   {
+    "class": "MRG",
+    "paths": [
+     "splits"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Drivers somebody typed before an account came for them: people[{person_id, ext_id, name, phone (CT), fleet_name, category, since, accounts, expected[], entered_by, entered_on}], the accounts said to be on the wrong driver that wait for a second person (splits, MRG), the current drivers no mobile is known for (no_mobile: names and the reason, no number), with the fleets and categories the form offers."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/driver",
+  "subject": "ID",
+  "carries": [
+   "CT",
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Makes the record of a driver before the first trip: name, mobile, fleet, joining date, category, platform ids to expect. Refuses a mobile or an account another driver has; asks (same_name) for a name that is here. The category needs a signed-in person. The joining date waits on Contracts for a second person. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/one",
+  "subject": "ID",
+  "carries": [
+   "BK",
+   "CT",
+   "ID",
+   "MRG"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "phone.phone",
+     "phones[].phone"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "accounts[].trips",
+     "accounts[].last_trip"
+    ]
+   },
+   {
+    "class": "MRG",
+    "paths": [
+     "splits"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "liftForRoles": {
+   "HRO": {
+    "BK": "ID"
+   }
+  },
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). ?person=. One driver’s mobile, fleet and accounts, each with its history, and the accounts taken off the record or asked to be (splits, MRG)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/phone",
+  "subject": "ID",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Sets the mobile HR has for one driver, used first by the texts and the sign-in code, or takes it back. The number before it is ended, never deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/fleet",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Sets the fleet one driver works for, from a day. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/fleet/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Takes one fleet line back, with a reason. It stays in the history. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/account",
+  "subject": "MRG",
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "money.lines_total"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "identity.decide",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). “This account is not theirs”: asks to take one platform account off a driver, with a reason. Answers how many trips go with it and how many lines of the account stay. Counts once a second person agrees. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/account/answer",
+  "subject": "MRG",
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "money.lines_total"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "identity.decide",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). A second person agrees or not. Agreed, the account moves to the driver named or to a record of its own; no line of driver_ledger moves. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/driver-sheet.xlsx",
+  "subject": "HR",
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "liftForRoles": {
+   "HRO": {
+    "PAY": "HR"
+   }
+  },
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Every current driver and what is already known, to fill in: an .xlsx file, not JSON, so the shaper never sees inside it. The handler writes “not shown to your role” for a wage or a mobile the reader does not hold, and only the last four of a worker number or an account."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/sheet",
+  "subject": "HR",
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Loads the filled driver sheet: a raw body, with {by, name, sheet, map, leave_day, dry_run} as JSON in ?about=. No map: the columns proposed. With one: every row checked, and held for a second person when it is not a dry run. Worker numbers and accounts are sealed and never repeated. Behind api/pay_gate.js, and a signed-in person only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/sheet",
+  "subject": "HR",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "PAY"
+   },
+   "HRO": {
+    "PAY": "HR"
+   }
+  },
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). The driver sheets loaded, and the rows of the waiting one or of ?id= with what each changes: worker numbers and accounts by their last four. A mobile is masked in the handler for a reader who holds contact details masked. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/sheet/answer",
+  "subject": "HR",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
+  "carries": [
+   "HR",
+   "ID",
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). One second person approves the whole driver sheet or turns it down with a reason. Approved, every row is written at once: drivers, mobiles, fleets, categories, contract facts, and the basic salary of a hotel driver. Behind api/pay_gate.js, and a signed-in person only."
  }
 ]
