@@ -620,7 +620,9 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'hr-roster',
   /* #messages has its own days (Last 7 days, Last 30 days, Everything, from
      and to): /api/sms/log reads none of the bar's window, platform or fleet. */
-  'messages'];
+  'messages',
+  /* #to-do is what waits now, in every fleet the reader may see. */
+  'to-do'];
 
 export const hidesRange = (v) => NO_FILTER.includes(v) || NO_RANGE.includes(v);
 export const hidesChannel = (v) => NO_FILTER.includes(v) || NO_PLATFORM_FLEET.includes(v);

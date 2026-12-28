@@ -217,8 +217,10 @@ export const SOURCES = Object.freeze([
   }],
   ['off_road', 'Cars off the road', async ({ ask, fleet, today }) => {
     const d = await ask('/api/garage/off-road', fleet ? { fleet } : {}); const own = ['OPS', 'TEC'];
-    const none = d.rows.filter((r) => r.why === 'no_reason'); const late = d.rows.filter((r) => r.visit?.days_late > 0);
-    return [{ key: 'garage_late', kind: 'late', count: late.length, owners: own, href: ['garage'], due: minDay(late.map((r) => r.visit.expected_back)), oldest: minDay(late.map((r) => r.visit.in_at)), text: `${say(late.length, 'car is', 'cars are')} still at a garage past the day ${late.length === 1 ? 'it was' : 'they were'} expected back.` },
+    /* Late back is counted from the Garage page's own list: Off the road leaves a
+       car out that made a trip while its visit was still open. */
+    const none = d.rows.filter((r) => r.why === 'no_reason'); const late = (await ask('/api/garage/visits', { state: 'open', ...(fleet ? { fleet } : {}) })).rows.filter((v) => !v.voided && v.days_late > 0);
+    return [{ key: 'garage_late', kind: 'late', count: late.length, owners: own, href: ['garage'], due: minDay(late.map((v) => v.expected_back)), oldest: minDay(late.map((v) => v.in_at)), text: `${say(late.length, 'car is', 'cars are')} still at a garage past the day ${late.length === 1 ? 'it was' : 'they were'} expected back.` },
       { key: 'off_road_no_reason', kind: 'waiting', count: none.length, owners: own, href: ['off-road'], due: null, oldest: minDay(none.map((r) => r.since)), text: `${say(none.length, 'car is', 'cars are')} not working and nobody has said why.` }];
   }],
   ['accidents', 'Accidents and insurers', async ({ ask, fleet, today }) => {
@@ -272,12 +274,17 @@ export function clean(x, from) {
   const text = String(x.text || '').trim(); if (!x.key || text.length < 5) throw new Error('gave a line without words');
   const owners = [...new Set(x.owners || [])].filter((r) => ROLE[r]); if (!owners.length) throw new Error(`gave "${x.key}" without saying whose job it is`);
   const list = (h) => (Array.isArray(h) && h[0] ? h.slice(0, 3).map((p) => (p == null ? null : String(p))) : null);
-  const day = (d) => (/^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(0, 10) : null);
+  const day = (d) => (d instanceof Date ? dubaiIso(d) : /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(0, 10) : null);
   const split = (Array.isArray(x.split) ? x.split : []).map((p) => ({ text: String(p.text || ''), count: Number(p.count) || 0, href: list(p.href) || list(x.href), ask: p.ask || null })).filter((p) => p.text && p.count > 0);
   if (!list(x.href)) throw new Error(`gave "${x.key}" without the page it opens`);
   return { key: String(x.key), kind: x.kind, text, count, owners, href: list(x.href), ask: x.ask && typeof x.ask === 'object' ? x.ask : null, split: split.length > 1 ? split : null,
     href_for: x.href_for ? Object.fromEntries(Object.entries(x.href_for).filter(([r, h]) => ROLE[r] && list(h)).map(([r, h]) => [r, list(h)])) : null, due: day(x.due), oldest: day(x.oldest), from };
 }
+
+/* One matter under two names: the line here, and the keys of the part that says
+   it from its own list. HR counts papers, those typed by hand among them; the
+   line here counts people, from the export alone. */
+const SAID_BETTER = { papers_drivers_out: /^driver-papers/, papers_drivers_soon: /^driver-papers/ };
 
 const limited = (work, ms) => new Promise((ok, bad) => {
   const t = setTimeout(() => bad(Object.assign(new Error('did not answer in time'), { slow: true })), ms);
@@ -303,9 +310,9 @@ export async function collectTodo(q, { now = new Date(), today = dubaiIso(now), 
   /* A part that keeps its own list says it better than the general line here.
      The parts come first, and a line with the same key, or the same list opened
      for the same reason with the same count, is said once. */
-  const items = []; const seen = new Set(); const at = (x) => `${x.kind}|${x.href.join('/')}|${x.count}`;
+  const said = jobs.filter((j) => j.part).flatMap((j) => got.get(j) || []).map((x) => x.key); const items = []; const seen = new Set(); const at = (x) => `${x.kind}|${x.href.join('/')}|${x.count}`;
   for (const j of jobs) for (const x of got.get(j) || []) {
-    if (seen.has(x.key) || (!j.part && seen.has(at(x)))) continue;
+    if (seen.has(x.key) || (!j.part && (seen.has(at(x)) || said.some((k) => SAID_BETTER[x.key]?.test(k))))) continue;
     items.push(x); seen.add(x.key); if (j.part) seen.add(at(x));
   }
   items.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || String(a.due || '9').localeCompare(String(b.due || '9')) || String(a.oldest || '9').localeCompare(String(b.oldest || '9')) || b.count - a.count);
