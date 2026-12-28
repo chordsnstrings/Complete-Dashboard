@@ -35,7 +35,7 @@ import { monthYear, dubaiDay } from './tz.js';
 import { answer } from './answers.js';
 import { excelButton } from './listexcel.js';
 import { hbars, gapBars } from './charts.js';
-import { gated, levelOf, hides, NOT_SHOWN } from './access.js';
+import { gated, levelOf, hides, NOT_SHOWN, withheldNow } from './access.js';
 import { withheldSentence } from './access_model.js';
 import { dueHtml, dueWords, low, dayY, PAPER, paperForm, exceptionForm, undoForm, openUnder, mustRead, mayPaper, mayExcept, plainDays, whoName, today } from './car_ui.js';
 
@@ -353,6 +353,6 @@ function known(root, { due, drv, byPerson, unknown, hid }) {
     drv._err ? null : { label: 'Who is one driver', none: byPerson ? 'Joined' : 'Not joined', why: { spine: 'Every record here is joined to a driver, so each driver is counted once.', 'spine-partial': 'Records not joined to a driver yet are counted one by one, so the number of drivers can be a little high.' }[drv.person_basis] || 'The list that joins records into drivers could not be used, so these are records and not drivers.' },
     drv._err || (drv.people || []).some((x) => (x.accounts || []).some((y) => String(y.platform || '').toLowerCase() === 'bolt')) ? null : { label: 'Bolt', none: 'Sends nothing', why: 'Bolt sends no licence record for any driver, so somebody who works on Bolt alone cannot be checked here.' },
     (drv.identity_withheld || []).length ? { label: 'Licence and Emirates ID numbers', none: 'Hidden', why: 'Licence and Emirates ID numbers are hidden unless you sign in.' } : null,
-    drv.hr_roster || drv._err || hides('HR') ? null : { label: 'HR\u2019s own dates', none: 'Not loaded', why: drv.hr_absent_reason || 'No HR list has been loaded.' },
+    drv.hr_roster || drv._err || (!drv.hr_absent_reason && withheldNow().some(([c]) => c === 'HR')) ? null : { label: 'HR\u2019s own dates', none: 'Not loaded', why: drv.hr_absent_reason || 'No HR list has been loaded.' },
   ]);
 }

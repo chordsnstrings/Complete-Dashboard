@@ -1025,7 +1025,8 @@ async function tabOverview(root, id, prof) {
 
   /* 00. The verdict is the page's answer; its figure is not a tile again. */
   AKB.vHost.innerHTML = '';
-  const done = k.outcome_n ? +k.completed : null;
+  /* Finished trips are the driver's conduct, which Finance is not shown: null read as "0 trips over 27 days brought in this". */
+  const done = k.outcome_n && k.completed != null ? +k.completed : null;
   verdict(AKB.vHost, !worked
     ? { claim: `No booking ${inDates()}`, sub: F.cash.v ? `${T.CASH_DRIVER}: ${F.cash.text} (${F.cash.note}).` : null }
     : { claim: `${done == null ? countOf(bookingsN, 'booking') : countOf(done, 'trip')} over ${countOf(+k.days_worked, 'day')}${

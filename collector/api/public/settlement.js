@@ -20,7 +20,7 @@ import { hbars, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, tabBar, note, entity, tripTime,
   dateStr, money, sourceLabel, countOf, plural, verdict, asList,
   UBER_FARE_WHY, glance, secHead, absenceBand, pageFoot, notRepeated } from './ui.js';
-import { unread, hides } from './access.js';
+import { unread, hides, nameless } from './access.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { T } from './terms.js';
 import { heldText, heldFrom, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
@@ -268,7 +268,7 @@ async function settleReceivables(host) {
     host.append(p.panel);
     if (!rows.length) { empty(p.body, 'Nothing is owed here.'); continue; }
     p.body.append(tableFrom(rows, [
-      { label: 'Debtor', key: 'counterparty', render: (d) => (!d.named ? `<b>${esc(d.counterparty)}</b>`
+      { label: 'Debtor', key: 'counterparty', render: (d) => (d.counterparty == null ? `<span class="ent-off">${esc(nameless('no name on record', 'ID', 'CASH'))}</span>` : !d.named ? `<b>${esc(d.counterparty)}</b>`
         : x.key === 'salary' ? entity('driver', d.driver_ext_id, d.counterparty)
           : d.partner_id ? entity('property', d.partner_id, d.counterparty) : esc(d.counterparty)) },
       { label: 'Billed to', key: 'label', render: (d) => esc(d.label) },

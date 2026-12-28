@@ -43,7 +43,7 @@ import { answer } from './answers.js';
    not. */
 import { q, href, windowLabel } from './data.js';
 import { lineFor, historyFailed } from './history.js';
-import { hides, NOT_SHOWN } from './access.js';
+import { hides, nameless, NOT_SHOWN } from './access.js';
 
 /* The names of the five figures, once (terms.js "Bookings and trips", audit
    2026-12-25): the tile, the table and the chart must say the same words. */
@@ -233,7 +233,7 @@ function cancTable(root, d, t, rows, up) {
     /* driver_ext_id, not driver_ext_ids[0]: the endpoint returns a stable
        singular id for exactly this, so the link does not move between
        refreshes when array_agg happens to reorder. */
-    render: (r) => entity('driver', r.driver_ext_id, r.driver_name || '(unnamed)') };
+    render: (r) => entity('driver', r.driver_ext_id, r.driver_name || nameless()) };
   /* The car MOST of their cancelled bookings were in — "which car were you
      in" is the next question after "why did you cancel" — and how many more. */
   const car = { label: 'Main car', key: 'main_plate',
@@ -318,7 +318,7 @@ const CHART_MIN = 2, CHART_MAX = 15;
 function cancByDriver(root, d, rows) {
   const fleet = (d.all || {}).rate_pct;
   const all = rows.filter((r) => r.accepted && r.dropped >= CHART_MIN)
-    .map((r) => ({ id: r.driver_ext_id, label: r.driver_name || '(unnamed)', n: (r.dropped / r.accepted) * 100, a: r.dropped, b: r.accepted }))
+    .map((r) => ({ id: r.driver_ext_id, label: r.driver_name || nameless(), n: (r.dropped / r.accepted) * 100, a: r.dropped, b: r.accepted }))
     .sort((x, y) => y.n - x.n);
   const p = panel('Driver cancellation rate by driver',
     'Cancelled by the driver after accepting, out of the bookings they accepted. Highest first.', 'canc-rate');

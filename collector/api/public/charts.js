@@ -1835,7 +1835,7 @@ export function empty(host, msg = 'No data for this range yet', { html = false }
   const d = document.createElement('div'); d.className = 'empty';
   const cls = hiddenHere(host, msg);
   d.innerHTML = cls ? `<b>Not shown to your role</b>${esc(withheldSentence(cls, { level: new Map(withheldNow()).get(cls) }).replace(/^Not shown to your role: [^.]*\. ?/, ''))}`
-    : `<b>Nothing to show</b>${html ? msg : esc(msg)}`;
+    : `${/not shown to your role/i.test(msg) ? '' : '<b>Nothing to show</b>'}${html ? msg : esc(msg)}`;
   host.append(d); return d;
 }
 /* WHAT THE PANEL IS ABOUT decides why it is empty (access.js hiddenIn, 2026-12-28):

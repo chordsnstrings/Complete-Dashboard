@@ -30,7 +30,7 @@ import { el, esc, panel, loading, note, entity, pill, sourceLabel, tableFrom, fo
   dateStr, fmt, glance, glanceBand, bandTiles, absenceBand, pageFoot, countOf, chanChip } from './ui.js';
 import { hbars } from './charts.js';
 import { api, href } from './data.js';
-import { fleetLabel, hides } from './access.js';
+import { fleetLabel, hides, withheldNow, NOT_SHOWN } from './access.js';
 import { answer } from './answers.js';
 import { readReview, drawReview, reviewCounts } from './charging_review.js';
 import { mergeStatement, pairAcross } from './merge_statement.js';
@@ -324,7 +324,7 @@ function glanceTiles(root, band, d, review) {
   band.tilesHost.innerHTML = '';
   glance(band.tilesHost, bandTiles([
     { key: 'sp-hr', label: 'Merges HR disagrees with', hero: !!merges,
-      ...(merges == null ? { value: null, na: /could not be read/.test(d.hr_note || '') ? 'HR’s list could not be read just now' : 'no HR list has been uploaded' } : { value: fmt(merges) }),
+      ...(merges == null ? { value: null, na: withheldNow().some(([c]) => c === 'HR') ? NOT_SHOWN : /could not be read/.test(d.hr_note || '') ? 'HR’s list could not be read just now' : 'no HR list has been uploaded' } : { value: fmt(merges) }),
       sub: merges == null ? null : merges ? 'review first' : 'HR’s list agrees with every merge' },
     { key: 'sp-pending', label: 'Pairs to review', value: fmt(d.pending.length), hero: !merges, sub: d.pending.length ? 'only a person can settle them' : 'nothing waiting' },
     { key: 'sp-charging', label: 'Charging accounts to match', ...(c ? { value: fmt(c.accounts) }

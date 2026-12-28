@@ -21,7 +21,7 @@ import { el, esc, panel, note, loading, tableFrom, entity, countOf, plural, pct,
   absenceBand, pageFoot, foldRows, bandTiles } from './ui.js';
 import { fmt, hbars, gapBars } from './charts.js';
 import { api, state, href, qAll, currentGen, alive, windowLabel } from './data.js';
-import { unlessWithheld, hides } from './access.js';
+import { unlessWithheld, hides, nameless } from './access.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
 import { asideSay } from './live_model.js';
@@ -66,7 +66,7 @@ function glanceOf(host, S, weekly) {
   glance(B.tilesHost, bandTiles([
     S.rate != null ? { key: 'fleet', label: 'Fleet alerts per 100 km', value: fmt(S.rate, 1), hero: true, sub: S.median != null ? `the median rated driver is at ${fmt(S.median, 1)}` : 'no driver has enough km to rate' }
       : { key: 'fleet', label: 'Fleet alerts per 100 km', needs: 'BK', hero: true, na: S.rateWhy || 'the alert feed covered no day in these dates' },
-    w ? { key: 'worst', label: 'Highest alert rate', value: `${fmt(w.rate, 1)} per 100 km`, sub: `${w.driver_name}${S.rate ? `, ${timesFleet(w.rate, S.rate)}` : ''}, over ${fmt(w.km)} km` }
+    w ? { key: 'worst', label: 'Highest alert rate', value: `${fmt(w.rate, 1)} per 100 km`, sub: `${w.driver_name ?? nameless()}${S.rate ? `, ${timesFleet(w.rate, S.rate)}` : ''}, over ${fmt(w.km)} km` }
       : { key: 'worst', label: 'Highest alert rate', needs: 'BK', na: `no driver has alerts and at least ${fmt(S.floor)} booked km` },
     { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, needs: 'BK', value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more cannot be rated` : ''}` },
     { key: 'alerts', label: 'Driving alerts', value: fmt(S.drivingN), sub: 'braking, acceleration, turns, speeding' },
@@ -92,13 +92,13 @@ function drivers(host, S, page) {
       { label: 'Alerts per 100 km', key: 'rate', num: true, render: (r) => `<b>${fmt(r.rate, 1)}</b>${S.rate ? `<div class="dim">${esc(timesFleet(r.rate, S.rate))}</div>` : ''}` },
       { label: 'Most of them', key: '_m', render: (r) => esc(mostOf(r)) },
       { label: 'Driving alerts', key: 'n', num: true, render: (r) => fmt(r.n) }, { label: 'Booked km', key: 'km', num: true, render: (r) => fmt(r.km) },
-      { label: 'Action', key: '_a', render: (r) => (r.driver_ext_id ? `<a class="btn" href="${href('driver', r.driver_ext_id, 'quality')}">Open alerts</a>` : none('no page')) },
+      { label: 'Action', key: '_a', render: (r) => (r.driver_ext_id ? `<a class="btn" href="${href('driver', r.driver_ext_id, 'quality')}">Open alerts</a>` : none(nameless('no page'))) },
     ], { cards: true, cardLead: 'driver_name' }), { shown: 8, noun: 'driver', key: 'saf-coach' });
   }
 
   const r = panel('Highest alert rate', `The 12 highest, for drivers with ${fmt(S.floor)} booked km or more.`, 'saf-rate'); host.append(r.panel);
   if (S.rated.length) {
-    hbars(r.body, S.rated.slice(0, 12).map((x) => ({ label: `${x.driver_name}, ${fmt(x.km)} km`, n: x.rate, id: x.driver_ext_id })), { signed: false, color: FMS(), valueFmt: (v) => fmt(v, 1),
+    hbars(r.body, S.rated.slice(0, 12).map((x) => ({ label: `${x.driver_name ?? nameless()}, ${fmt(x.km)} km`, n: x.rate, id: x.driver_ext_id })), { signed: false, color: FMS(), valueFmt: (v) => fmt(v, 1),
       onClick: (d) => { if (d.id) location.hash = href('driver', d.id, 'quality'); } });
     if (S.rate != null) r.body.append(mustRead(`The fleet as a whole runs at ${fmt(S.rate, 1)} per 100 km.`));
   } else r.body.append(note(`No driver in these dates has both an alert and ${fmt(S.floor)} booked km to rate it over.`));

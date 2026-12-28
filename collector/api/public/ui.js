@@ -6,7 +6,7 @@ import { fmt, empty, spark } from './charts.js';
 import { href, params } from './data.js';
 import { TZ, TZ_LABEL, dubaiDay, dayMonth } from './tz.js';
 import { CHANNEL_ORDER, channelKey, semanticOf } from './tokens.js';
-import { fleetLabel, isFleetId, trueTile, trueWhy, trueLine, hiddenColumns, hiddenIn, isNought, gated } from './access.js';
+import { fleetLabel, isFleetId, trueTile, trueWhy, trueLine, hiddenColumns, hiddenIn, isNought, gated, hides, nameless } from './access.js';
 /* The principle line lives in pagemeta.js, which imports nothing, so the
    sign-in page can print it without loading this module. */
 import { PRINCIPLE } from './pagemeta.js';
@@ -502,8 +502,8 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
       if (!byReason.has(reason)) byReason.set(reason, []);
       byReason.get(reason).push({ label, count });
     };
-    dead.forEach((c) => add(c.label, c.absent, null));
-    sparse.forEach(({ col, n }) => add(col.label, col.absent, n));
+    dead.forEach((c) => add(c.label, trueWhy(c.absent), null));
+    sparse.forEach(({ col, n }) => add(col.label, trueWhy(col.absent), n));
 
     const d = el('div', 'cap tabsent');
     d.innerHTML = [...byReason.entries()].map(([reason, cols]) => {
@@ -849,7 +849,7 @@ export function tabBar(tabs, active, hrefFor) {
    property a real address, so a finding always leads somewhere. */
 export const entity = (view, id, text) => (id
   ? `<a class="ent" href="${href(view, id)}">${esc(text ?? id)}</a>`
-  : `<span class="ent-off">${esc(text ?? '—')}</span>`);
+  : `<span class="ent-off">${esc(text ?? (view === 'driver' ? nameless('—') : '—'))}</span>`);
 
 /* The people who held a vehicle on the day a vehicle-level fact happened.
    ─────────────────────────────────────────────────────────────────────────
@@ -1253,6 +1253,12 @@ export function sourceLine(platforms = [], { only = null, fleet = null, note = n
          fleet is being viewed rather than to neither. */
       || !r.fleet_id);
   if (!rows.length) return null;
+  /* Counts the reader is not shown arrive as null, and null added up to "Uber
+     and Bolt and Hotel contributed nothing to this window" (the Technician's
+     phone, 2026-12-28). A platform that collected nothing says 0. */
+  if (hides('BK') && rows.every((r) => r.bookings == null && r.window_bookings == null && r.rows_seen == null)) {
+    return el('p', 'cap srcline', `How much each platform contributed is not shown to your role.${note ? ` ${esc(note)}` : ''}`);
+  }
 
   /* One entry per CHANNEL, with the fleets folded in: two Uber rows are two
      businesses on one provider, and a reader counting sources should see one

@@ -15,7 +15,7 @@
    true sentence and is dropped, and what is left is read by a person.
 
    It also lists: "Could not load this view", a script error, a menu page that
-   opens on "not open to your role", a page with undefined / NaN / [object, and
+   opens on "not open to your role", a page with undefined / NaN / null / [object, and
    a code word (garage.record) in a sentence.
 
        node bin/role-sweep.mjs --base http://127.0.0.1:8413 --full http://127.0.0.1:8423 --jar jar.json
@@ -144,7 +144,7 @@ for (const ui of UIS) {
       const text = p.lines.join('\n');
       if (/could not load this (view|screen)|could not load/i.test(text)) out.push(['CRASH', p.lines.find((l) => /could not load/i.test(l)) + ' · ' + (p.lines[p.lines.findIndex((l) => /could not load/i.test(l)) + 1] || '')]);
       for (const e of p.errors) out.push(['ERROR', e]);
-      for (const l of p.lines) if (/\bundefined\b|\bNaN\b|\[object/.test(l)) out.push(['TEXT', l.slice(0, 160)]);
+      for (const l of p.lines) if (/\bundefined\b|\bNaN\b|\bnull\b|\[object/.test(l)) out.push(['TEXT', l.slice(0, 160)]);
       for (const l of p.lines) if (CODE.test(l) || /\bwithheld\b/i.test(l)) out.push(['CODE', l.slice(0, 200)]);
       const n = [...new Set(p.lines.filter((l, i) => NOUGHT.test(l) && !TRUE_WORDS.test(l) && !known(l, i)))];
       for (const l of n) { const i = p.lines.indexOf(l); out.push(['NOUGHT', `${l.length < 24 && i > 0 ? `${p.lines[i - 1].slice(0, 60)} > ` : ''}${l.slice(0, 200)}`]); }

@@ -204,6 +204,10 @@ export function hiddenIn(name) {
     null: for a page whose own arithmetic would count hidden values as none. */
 export const hides = (...classes) => (gated()
   ? classes.find((k) => seen.has(k) && rank(seen.get(k)) < rank('M')) || null : null);
+/** The words for a name that did not come. One kept from the reader is not a
+    person without a name: the Analyst read "null, 1,112 km" for a driver on
+    Driving safety and "(unnamed)" down the whole of Cancellations (2026-12-28). */
+export const nameless = (plain = '(unnamed)', ...classes) => (hides(...(classes.length ? classes : ['ID', 'ACCUSE'])) ? 'name not shown to your role' : plain);
 /* A value that says "none": a dash, a word, or a nought with its unit. */
 const NONE = /^(|[\u2014\u2013-]|n\/a|none( reported)?|nobody|null|(no|not) [a-z]+( [a-z]+)?( yet)?|(AED\s*)?[+\u2212-]?0([.,]0+)?\s*(%|h|km|min|trips?|bookings?|drivers?|cars?|days?)?|(0|\u2014) of [\d,.]+.*|.* of 0)$/i;
 export const isNought = (v) => v == null || NONE.test(String(v).replace(/<[^>]*>/g, '').trim());

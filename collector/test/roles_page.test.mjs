@@ -12,7 +12,8 @@
 
    Taken out 2026-12-28 in a scratch copy, one at a time, each watched to fail
    by name: FIRST_PAGE emptied in access.js; mayJob letting every job through;
-   trueTile giving the tile back as it was; `!st.lines` in car_ui.js; `blind` on
+   trueTile giving the tile back as it was; sourceLine adding up what is not shown;
+   nameless giving the plain word back; `!st.lines` in car_ui.js; `blind` on
    the phone's Drivers; the "Who drove" filter left out of the question;
    mayPaper asking for garage.record alone; the crossings page on LOC again;
    Joiners and leavers judged without HR's own class; the Excel button drawn
@@ -73,6 +74,8 @@ console.log('\n2. a figure that is not shown is not nought');
 { const u = await as('HRO', { phone: true }); await u.go('people'); const t = await u.words('body');
   check('HR on the phone reads the drivers, not that nobody drove', !/No driver took a booking|Active Drivers:? ?0/i.test(t) && /not shown to your role/i.test(t), t.slice(0, 300));
   const tile = await u.page.evaluate(async () => { const x = await import('/access.js'); return [x.trueTile({ label: 'Bookings', value: '0', sub: 'in these dates' }), x.trueTile({ label: 'Bookings', value: '12' }), x.trueTile({ label: 'Drivers on leave', value: '0' })]; });
+  const line = await u.page.evaluate(async () => { const x = await import('/ui.js'); const r = (n) => [{ platform: 'uber', bookings: n, window_bookings: n, rows_seen: n }]; return [x.sourceLine(r(null)).textContent, x.sourceLine(r(0)).textContent]; });
+  check('counts not shown are not platforms that brought nothing', /not shown to your role/.test(line[0]) && !/nothing/.test(line[0]) && /contributed nothing/.test(line[1]), line);
   check('a tile about bookings says so in place of 0, and no other tile changes', tile[0].value === null && /not shown to your role/i.test(tile[0].na) && tile[1].value === '12' && tile[2].value === '0', tile); await u.close(); }
 { const u = await as('SAF'); await u.go('compliance'); const t = await u.words(main); const body = await (await fetch(`${base}/api/compliance/drivers`)).json(); const n = body.papers_by_kind.find((k) => k.kind === 'licence').expired;
   check('Safety reads how many licences have run out', n > 0 && new RegExp(`\\b${n}\\b`).test(t) && !/Nobody on this list holds an expired licence/.test(t), t.slice(0, 500)); check('…and no code word or bullets', !/•••|_/.test(t.replace(/\S+@\S+/g, '')), t.match(/.{20}(•••|_).{20}/)?.[0]); await u.close(); }
@@ -110,6 +113,9 @@ console.log('\n5. Download (Excel)');
 console.log('\n6. the forms, for the role whose job it is');
 { const u = await as('SAF'); await u.go(`vehicle/${car}`); const p = u.page.locator('[data-panel="veh-papers"]'); check('Safety records the paper of a car', await p.getByRole('button', { name: /Record (a renewal|it)/ }).count() > 0, await u.words('[data-panel="veh-papers"]')); check('and is offered no handover or new plate', !/It has a new plate|Record a handover/.test(await u.words(main))); await u.close(); }
 { const u = await as('FIN'); await u.go('salik/doubtful'); const t = await u.words(main); check('Finance opens the crossings it decides', !/not open to your role/i.test(t) && /crossing/i.test(t), t.slice(0, 200)); await u.close(); }
+{ const u = await as('ANL'); await u.go('safety'); const t = await u.words(main); check('the Analyst reads that a driver’s name is not shown, never "null"', !/\bnull\b/.test(t) && /name not shown to your role/.test(t), t.match(/.{60}\bnull\b.{30}/)?.[0] || t.slice(0, 300));
+  await u.go('cancellations'); const c = await u.words(main); check('…and on Cancellations, never "(unnamed)"', !/\(unnamed\)/.test(c) && /name not shown to your role/.test(c), c.slice(0, 300)); await u.close(); }
+{ const u = await as('MGT'); await u.go('compliance'); const t = await u.words(main); check('Management is not told that no HR list was loaded', /Papers due|licence/i.test(t) && !/No HR list has been loaded/.test(t), t.slice(0, 200)); await u.close(); }
 { const u = await as('HRO'); await u.go('retention'); const t = await u.words(main); check('HR opens Joiners and leavers', !/not open to your role/i.test(t) && /Leavers/.test(t) && !u.errs.length, u.errs[0] || t.slice(0, 200)); await u.close(); }
 { const u = await as('FIN'); await u.go('pay-rules/people'); const t = await u.words(main); check('Finance reads who is on the hotel plan', !/No driver is on the hotel plan. 0 of 0/.test(t), t.match(/.{40}hotel plan.{80}/)?.[0]); await u.close(); }
 

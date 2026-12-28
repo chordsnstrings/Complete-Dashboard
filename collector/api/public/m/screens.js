@@ -1905,8 +1905,8 @@ async function vehicle(deck, ctx) {
   rows(deck, [
     t ? { title: 'Tracker', value: t.stale ? 'No signal' : { moving: 'Moving', standing: 'Standing' }[t.tracker_state] || 'Reporting', sub: `${String(t.source || 'tracker').toUpperCase()} \u00b7 last signal ${at(t.last_fix)}`, tone: t.stale ? 'warn' : null }
       : { title: 'Tracker', value: 'none', sub: 'no CABMAN or FMS tracker has ever reported this car', tone: 'warn' },
-    w ? { title: 'Last seen', value: w.place?.area || 'unnamed area',
-      sub: `${at(w.at)} \u00b7 ${ago(w.at)}${w.place?.area ? '' : ' \u00b7 no trip has named this spot'}` }
+    w ? { title: 'Last seen', value: w.place?.area || (hides('LOC') ? 'not shown to your role' : 'unnamed area'),
+      sub: `${at(w.at)} \u00b7 ${ago(w.at)}${w.place?.area || hides('LOC') ? '' : ' \u00b7 no trip has named this spot'}` }
       : { title: 'Last seen', value: '\u2014', sub: 'no fix from its tracker has ever carried a position' },
     b ? { title: 'Last booking', value: ago(b), sub: dayStr(b) }
       : { title: 'Last booking', value: '\u2014', sub: 'no platform has ever filed a booking in this car' },
