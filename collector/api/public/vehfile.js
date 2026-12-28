@@ -17,9 +17,10 @@ import { href, hrefFilter } from './data.js';
 import { dubaiDay } from './tz.js';
 import { gapBars } from './charts.js';
 import { T, DEF } from './terms.js';
+import { pictureHref } from './deposit_core.js';
 import { canOpenView, unread, hides, NOT_SHOWN } from './access.js';
 import { read } from './garage_ui.js';
-import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayExcept, today } from './car_ui.js';
+import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayHandover, mayExcept, today } from './car_ui.js';
 
 const row = (label, value, note0 = '') => ({ label, value, note: note0 });
 /* What riders were charged, down to Net Revenue: the same split of the same
@@ -103,7 +104,7 @@ export function ownershipPanel(host, f, redraw) {
   }
   if (!f.end) {
     if (mayHold()) { act(n ? 'Change the ownership' : 'Record the ownership', (h, o) => holdingForm(h, { ...o, title: `Ownership of ${f.plate}` })); act('Add a lease or a loan', (h, o) => contractForm(h, { ...o, title: `A contract for ${f.plate}`, start: { kind: { leased: 'lease', financed: 'loan' }[n?.held_as] || null } })); }
-    if (mayPaper()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
+    if (mayHandover()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
     if (mayHold()) act('It was sold or left us', (h, o) => endForm(h, { ...o, title: `${f.plate} left us` }));
   }
   if (f.end && mayHold()) {
@@ -126,7 +127,7 @@ export function papersPanel(host, f, redraw) {
   if (!c.may_work) P.body.append(note(`This car cannot legally work today: ${c.stops.map(low).join(' and ')} ${c.stops.length === 1 ? 'has' : 'have'} run out.`, 'err'));
   const t = tableFrom(rows, [{ label: 'Paper', key: 'label', render: (p) => `${esc(p.label)}${p.number ? `<div class="dim" data-fx="keep">number ${esc(p.number)}</div>` : ''}` },
     { label: 'State', key: 'state', render: (p) => `${p.state === 'none' ? '<span class="ent-off">not recorded in FleetMirror</span>' : dueHtml(p)}${p.exception ? `<div class="dim" data-fx="keep">set aside until ${esc(dayY(p.exception.until))} by ${esc(whoName(p.exception.by))}: ${esc(p.exception.why)}</div>` : ''}${p.differs ? `<div class="dim" data-fx="keep">${esc(p.differs)}</div>` : ''}` },
-    { label: 'Valid until', key: 'to', render: (p) => (p.to ? esc(dayY(p.to)) : '\u2014') }, { label: 'From', key: 'by', render: (p) => esc(p.by || (p.state === 'none' ? 'nobody has recorded it' : '')) },
+    { label: 'Valid until', key: 'to', render: (p) => (p.to ? esc(dayY(p.to)) : '\u2014') }, { label: 'From', key: 'by', render: (p) => { const seen = (p.all || []).find((x) => x.receipt_sha && x.to === p.to); return `${esc(p.by || (p.state === 'none' ? 'nobody has recorded it' : ''))}${seen ? `<div><a class="lnk" href="${esc(pictureHref(seen.receipt_sha, 'car'))}" target="_blank" rel="noopener">See the paper</a></div>` : ''}`; } },
     { label: 'Action', key: 'do', render: (p) => `<div class="g-acts">${mayPaper() && !p.other ? `<button type="button" class="btn g-act${p.state === 'expired' || p.state === 'soon' ? ' primary' : ''}" data-do="renew" data-kind="${esc(p.kind)}">${p.state === 'none' ? 'Record it' : 'Record a renewal'}</button>` : ''}${mayExcept() && ['expired', 'soon'].includes(p.state) && !p.exception && !p.other ? `<button type="button" class="btn g-act" data-do="aside" data-kind="${esc(p.kind)}">Set aside</button>` : ''}</div>` },
   ], { cards: true, cardLead: 'label' });
   t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const kind = b.dataset.kind; const title = `${PAPER[kind]} of ${f.plate}`;
@@ -143,7 +144,7 @@ export function historyPanel(host, f, span) {
   else foldRows(P.body, tableFrom(f.history, [{ label: 'Date', key: 'day', render: (h) => esc(dayY(h.day)) }, { label: 'What happened', key: 'what', render: (h) => (h.link ? `<a class="lnk" href="${esc(h.link)}">${esc(h.what)}</a>` : esc(h.what)) }, { label: 'More', key: 'more', render: (h) => esc(plainDays(h.more || '')) }], { cards: true, cardLead: 'day' }), { shown: 8, total: f.history.length, noun: 'line', key: 'veh-history' });
   if (f.history_total > f.history.length) P.body.append(el('p', 'cap', `The newest ${fmt(f.history.length)} of ${fmt(f.history_total)}.`));
   const bar = el('div', 'depactions'); const more = span ? `&from=${span.from}&to=${span.to}` : '';
-  bar.innerHTML = `<a class="btn" href="/api/export/car-file.xlsx?plate=${encodeURIComponent(f.plate)}${more}">Download the whole file (Excel)</a>${mayPaper() && !f.end ? `<a class="btn" href="${esc(href('handover', 'new', null, { plate: f.plate }))}">Record a handover</a>` : ''}`; P.body.append(bar);
+  bar.innerHTML = `<a class="btn" href="/api/export/car-file.xlsx?plate=${encodeURIComponent(f.plate)}${more}">Download the whole file (Excel)</a>${mayHandover() && !f.end ? `<a class="btn" href="${esc(href('handover', 'new', null, { plate: f.plate }))}">Record a handover</a>` : ''}`; P.body.append(bar);
 }
 
 /** The page's first line: is it working, with whom, and what did it make. */

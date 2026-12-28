@@ -17,8 +17,9 @@ import { href, q, windowLabel } from './data.js';
 import { compress, putReceipt, pictureHref } from './deposit_core.js';
 import { read, recorder, localBox } from './garage_ui.js';
 import { excelButton } from './listexcel.js';
+import { canDo } from './access.js';
 import { asked } from './cost_ui.js';
-import { field, input, select, choice, area, digits, whoField, personField, sendCost, checkLine, checksList, mustRead, cap1, plainDays, whoName, heading, undoForm, dayY, mayPaper } from './car_ui.js';
+import { field, input, select, choice, area, digits, whoField, personField, sendCost, checkLine, checksList, mustRead, cap1, plainDays, whoName, heading, undoForm, dayY, mayHandover } from './car_ui.js';
 
 const SIDES = [['front', 'Front'], ['back', 'Back'], ['left', 'Left side'], ['right', 'Right side'], ['inside', 'Inside']];
 const OFFICE = 'The office';
@@ -43,7 +44,7 @@ async function list(root) {
   tilesHost.innerHTML = '';
   glance(tilesHost, [{ key: 'ho-n', label: 'Handovers', value: fmt(rows.length), sub: windowLabel(), hero: true }, { key: 'ho-cars', label: 'Cars that changed hands', value: fmt(new Set(rows.map((h) => h.plate)).size), sub: 'different cars' },
     { key: 'ho-un', label: 'Not signed by both', value: fmt(un.length), sub: un.length ? 'each says why' : rows.length ? 'every one is signed by both' : 'no handover in these dates' }, { key: 'ho-marks', label: 'New marks to decide', value: fmt(open.reduce((a, h) => a + h.undecided, 0)), sub: open.length ? 'who bears each one' : 'nothing waits' }]);
-  if (mayPaper()) { const r = el('div', 'depactions'); r.innerHTML = `<a class="btn primary" href="${href('handover', 'new')}">Record a handover</a>`; root.append(r); }
+  if (mayHandover()) { const r = el('div', 'depactions'); r.innerHTML = `<a class="btn primary" href="${href('handover', 'new')}">Record a handover</a>`; root.append(r); }
   if (!rows.length) return null;
   const P = panel('Handovers', 'The newest first', 'handover-list'); root.append(P.panel);
   excelButton(root, { list: 'handovers', root, panels: ['handover-list'], said: windowLabel(), before: P.panel });
@@ -82,7 +83,7 @@ function signField(form0, label, key) {
 }
 async function form(root) {
   const { band, vHost, tilesHost } = glanceBand(root); tilesHost.remove(); verdict(vHost, { claim: 'Fill this in beside the car, with both drivers there.' });
-  if (!mayPaper()) { band.append(note('Your role can read handovers and not record one.', 'warn')); return { title: 'Record a handover' }; }
+  if (!mayHandover()) { band.append(note('Your role can read handovers and not record one.', 'warn')); return { title: 'Record a handover' }; }
   let d; try { d = await read('/api/cars/form'); } catch (e) { if (e?.name === 'WithheldError') throw e; band.append(note(`The list of cars could not be read: ${e.message}`, 'err')); return { title: 'Record a handover' }; }
   if (!root.isConnected) return null;
   const P = panel('The handover', 'No driver when the office gives or takes it', 'handover-new'); root.append(P.panel); const f = el('div', 'depform g-form g-grid'); P.body.append(f);
@@ -130,7 +131,7 @@ async function one(root, id) {
   const M = panel('Marks and damage', 'A new mark is one that was not there when the last driver took the car', 'handover-marks'); root.append(M.panel);
   if (!h.marks.length) M.body.append(note('No mark was written down.'));
   else {
-    const can = mayPaper() && !gone; const word = Object.fromEntries(h.bears.map((b) => [b.code, b.label]));
+    const can = canDo('garage.assign') && !gone; const word = Object.fromEntries(h.bears.map((b) => [b.code, b.label]));
     const t = tableFrom(h.marks, [{ label: 'Where', key: 'spot' }, { label: 'What', key: 'what', render: (m) => `${esc(m.what)}${m.photo_sha ? `<div>${pic(m.photo_sha, `${m.spot}, ${m.what}`)}</div>` : ''}` }, { label: 'New?', key: 'is_new', render: (m) => (m.is_new ? '<b>New</b>' : 'It was there before') },
       { label: 'Who bears it', key: 'bears', render: (m) => (!m.is_new ? 'nobody now' : m.bears ? `${esc(word[m.bears] || m.bears)}<div class="dim" data-fx="keep">${esc(whoName(m.decided_by))}, ${esc(dayY(m.decided_on))}: ${esc(m.decision_why || '')}</div>` : can ? `<button type="button" class="btn g-act" data-do="bear" data-id="${m.id}">Decide</button>` : 'not decided') }], { cards: true, cardLead: 'spot' });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const m = h.marks.find((x) => String(x.id) === b.dataset.id); import('./car_ui.js').then((u) => u.openUnder(t, b, (host, cancel) => decide(host, m, h, again, cancel))); });
@@ -142,7 +143,7 @@ async function one(root, id) {
   N.body.append(...lines.map((x) => mustRead(esc(x), 'c-says'))); if (h.other_bookings.length) N.body.append(note(plainDays(h.other_bookings.map((o) => `${o.name} took ${countOf(o.bookings, 'booking')} on this car after it, from ${o.day} ${o.time}.`).join(' ')) + ' Check the time or the name.', 'warn'));
   const acts = [{ label: 'Print the signed form', button: true }, { label: 'All handovers', href: href('handover') }]; const row = el('div', 'depactions lp-noprint'); root.append(row);
   for (const a of acts) { const b = el(a.href ? 'a' : 'button', 'btn', esc(a.label)); if (a.href) b.href = a.href; else { b.type = 'button'; b.onclick = () => window.print(); } row.append(b); }
-  if (!gone && mayPaper()) { const u = el('button', 'btn', 'Take it back'); u.type = 'button'; row.append(u); const host = el('div'); root.append(host); u.onclick = () => { host.innerHTML = ''; undoForm(host, { title: 'Take this handover back', what: 'handover', id: h.id, done: again, cancel: () => { host.innerHTML = ''; } }); }; }
+  if (!gone && mayHandover()) { const u = el('button', 'btn', 'Take it back'); u.type = 'button'; row.append(u); const host = el('div'); root.append(host); u.onclick = () => { host.innerHTML = ''; undoForm(host, { title: 'Take this handover back', what: 'handover', id: h.id, done: again, cancel: () => { host.innerHTML = ''; } }); }; }
   return { title: `Handover of ${h.plate}` };
 }
 function decide(host, m, h, done, cancel) {

@@ -16,7 +16,11 @@ import { whoField, field, input, select, choice, digits, today, addDays, area } 
 import { sendCost, proofField, checkLine, checksList, reasonForm, personField, mustRead, aed, cap1, plainDays, whoName, heading, sums, monthName } from './cost_ui.js';
 
 export const mayHold = () => canDo('cost.record');
-export const mayPaper = () => canDo('garage.record');
+/* The paper of a car is recorded by the garage's people AND by Safety: the server
+   took it from Safety and no page offered them the button (2026-12-28). A
+   handover and a new plate stay with the garage's people. */
+export const mayPaper = () => canDo('garage.record') || canDo('finding.own');
+export const mayHandover = () => canDo('garage.record');
 export const mayRule = () => canDo('cost.policy');
 export const mayExcept = () => canDo('finding.own');
 export const mayApproveCar = () => canDo('cost.approve');

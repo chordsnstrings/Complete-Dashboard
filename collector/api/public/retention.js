@@ -22,6 +22,7 @@ import { api, href } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 import { excelButton } from './listexcel.js';
+import { hides } from './access.js';
 
 /* "Aug 25" is how every other page in this product writes a DATE — the 25th of
    August — and this page used the same form to mean August 2025. On a screen
@@ -210,7 +211,7 @@ function people(root, d, M, before) {
   if (gone.length || fresh.length) excelButton(root, { list: 'joiners-leavers', root, panels: ['ret-leavers', 'ret-new'], said: 'On any platform' });
   const g = el('div', 'grid g2'); root.append(g);
   const { panel: sp, body: sb } = panel(`Leavers, ${M}`,
-    `Drove in ${before ? MONTH(before.m) : 'the month before'}, no booking in ${M}. Most bookings first.`, 'ret-leavers');
+    `Drove in ${before ? MONTH(before.m) : 'the month before'}, no booking in ${M}.${hides('BK') ? '' : ' Most bookings first.'}`, 'ret-leavers');
   g.append(sp);
   if (!gone.length) empty(sb, `Everybody who drove the month before drove in ${M} too.`);
   else {

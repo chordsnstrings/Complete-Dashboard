@@ -204,7 +204,7 @@ export async function renderPapersDue(root) {
   if (aside.length) {
     const D = panel('Set aside with a reason', 'Not counted above until the day shown', 'papers-aside'); root.append(D.panel);
     const t = tableFrom(aside, [{ label: 'Car or driver', key: 'plate', render: (r) => (r.plate ? entity('vehicle', r.plate, r.plate) : entity('driver', r.person.driver_ext_id, r.person.name)) }, { label: 'Paper', key: 'paper' }, { label: 'Until', key: 'until', render: (r) => esc(dayY(r.until)) }, { label: 'Why', key: 'why' }, { label: 'By', key: 'by', render: (r) => esc(whoName(r.by)) },
-      { label: 'Action', render: (r) => (mayExcept() || mayPaper() ? `<button type="button" class="btn g-act" data-do="undo" data-id="${r.id}">Take it back</button>` : '') }], { cards: true, cardLead: 'plate' });
+      { label: 'Action', render: (r) => (mayExcept() ? `<button type="button" class="btn g-act" data-do="undo" data-id="${r.id}">Take it back</button>` : '') }], { cards: true, cardLead: 'plate' });
     wire(t, redraw); D.body.append(t);
   }
 

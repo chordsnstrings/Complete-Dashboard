@@ -6883,6 +6883,7 @@
   "subject": "BK",
   "carries": [
    "BK",
+   "HR",
    "ID"
   ],
   "grain": "list",
@@ -6897,6 +6898,13 @@
      "stopped_last_month[].possible_duplicate_of",
      "started_last_month[].possible_duplicate_of"
     ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "stopped_last_month[].lifetime_bookings",
+     "started_last_month[].bookings"
+    ]
    }
   ],
   "whole": [],
@@ -6904,7 +6912,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/retention_routes.js:26-225, body :196-224. Activity from rollup_person_month filtered by fleets @> ARRAY[$2] (:49-54), fallback trip_norm with n.fleet_id = $2 (:56-64); spanTo (:71-72) is a global max(local_day) used only to decide whether the current month is partial. cohorts[], flow[], tenure{} are counts/percentages. stopped_last_month[] {name, driver_ext_id, months_active, first_month, las"
+  "notes": "HR (2026-12-28, P26): who joined and who left is HR's own list, so HR is judged on HR and not on BK; the bookings per person stay BK. api/retention_routes.js:26-225, body :196-224. Activity from rollup_person_month filtered by fleets @> ARRAY[$2] (:49-54), fallback trip_norm with n.fleet_id = $2 (:56-64); spanTo (:71-72) is a global max(local_day) used only to decide whether the current month is partial. cohorts[], flow[], tenure{} are counts/percentages. stopped_last_month[] {name, driver_ext_id, months_active, first_month, las",
+  "subjectFor": {
+   "HRO": "HR"
+  }
  },
  {
   "method": "GET",
