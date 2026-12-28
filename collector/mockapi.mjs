@@ -10529,7 +10529,7 @@ app.post('/api/driver-category', express.json(), (req, r) => {
 });
 
 /* The garage (mock_garage.mjs), before the catch-all below answers for it. */
-const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
+const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); costBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
 /* The car file (mock_cars.mjs): on the same plates as every page above. */
 const carBook = mountCarMocks(app, { plates, drivers });
 /* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */

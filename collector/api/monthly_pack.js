@@ -29,6 +29,7 @@
 import { COUNTED, WAITING, OWN_PART, UNDONE, companyLine, monthSlices } from './cost_statement.js';
 import { hotelBook, NOT_COVERED } from './hotel_invoices.js';
 import { receivables } from './receivables.js';
+import { LINE_COUNTS } from './garage_sql.js';
 import { carOwnCosts, lossOf, lostIn, worthOn, HELD } from './car_cost.js';
 import { SALE_GAIN, SALE_COST, soldIn } from './car_sales.js';
 import { payeesOf } from './supplier_book.js';
@@ -78,7 +79,7 @@ export function appRows(statement, rows) {
 export const garageRows = (q, { month, last }) => q(`SELECT i.id::int AS id, g.name AS garage, i.number, ${ymd('i.invoice_date')} AS day, v.plate, coalesce(v.who_pays, 'company') AS who, sum(l.parts + l.labour)::float AS net, sum(l.vat)::float AS vat, sum(l.parts + l.labour + l.vat)::float AS gross,
         (coalesce(sum(l.parts + l.labour + l.vat) FILTER (WHERE ${companyLine()}), 0))::float AS here, (coalesce(sum(l.vat) FILTER (WHERE ${companyLine()}), 0))::float AS vat_here, i.total_incl::float AS printed
       FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id LEFT JOIN garage g ON g.id = coalesce(i.garage_id, v.garage_id)
-     WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, (v.in_at AT TIME ZONE 'Asia/Dubai')::date) BETWEEN $1::date AND $2::date GROUP BY v.id, i.id, g.name ORDER BY 4 NULLS FIRST, 1`, [month, last]);
+     WHERE ${LINE_COUNTS()} AND v.voided_at IS NULL AND coalesce(i.invoice_date, (v.in_at AT TIME ZONE 'Asia/Dubai')::date) BETWEEN $1::date AND $2::date GROUP BY v.id, i.id, g.name ORDER BY 4 NULLS FIRST, 1`, [month, last]);
 
 /* ── the hotels ──────────────────────────────────────────────────────────
    What each owed at the end of the month, from the one balance there is

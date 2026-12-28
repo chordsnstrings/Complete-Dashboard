@@ -3762,6 +3762,10 @@ a.btn{text-decoration:none;display:inline-block}
 .g-formhead{margin:0;font-weight:600;font-size:var(--t7)}
 /* A button on its own under a panel's list: its own width, not the panel's. */
 .g-add{align-self:flex-start}
+.g-ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 12px;max-height:340px;overflow:auto;border:1px solid var(--rule);padding:8px;margin:10px 0 0}
+.g-tickrow{display:flex;gap:10px;align-items:flex-start;padding:7px 4px;min-height:44px;cursor:pointer;font-size:var(--t9)}
+.g-tickrow input{width:20px;height:20px;margin:1px 0 0;flex:none}
+.g-tickrow .dim{display:block;font-size:var(--t6)}
 .g-under:empty{display:none}
 .g-under:not(:empty){margin:12px 0 4px;padding:14px 0 4px;border-top:1px solid var(--rule)}
 /* The first step at 16px or over: a phone zooms the page into a smaller field. */

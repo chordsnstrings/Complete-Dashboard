@@ -180,7 +180,7 @@ export function accidentSays(a, { costs = true } = {}) {
    them, and for two it is not the reason: a repair somebody else paid straight
    to the garage, and a car written off, whose bill will never come. */
 const writtenOff = (a) => a.visits.some((v) => v.state === 'written_off') && !a.visits.some((v) => v.open || v.cost != null);
-export const noBill = (a) => (a.paid_by_others != null && a.repair == null ? 'somebody else paid the repair' : writtenOff(a) ? 'written off, so no repair bill' : 'no repair bill yet');
+export const noBill = (a) => (a.visits.some((v) => v.cost_waits != null) ? `the repair bill of ${aed(a.visits.reduce((s, v) => s + Number(v.cost_waits || 0), 0))} waits for a second person` : a.paid_by_others != null && a.repair == null ? 'somebody else paid the repair' : writtenOff(a) ? 'written off, so no repair bill' : 'no repair bill yet');
 const STATE = { counts: 'counts', waiting: 'waits for a second person', turned_down: 'turned down', undone: 'undone' };
 const FIELD = { happened_at: 'When', place: 'Where', person_id: 'Driver', no_driver_why: 'Why nobody drove', fault: 'Police report', police_report: 'Report number', what_happened: 'What happened', insurer: 'Insurer', whose: 'Whose insurer', claim_number: 'Claim number', asked: 'Asked', agreed: 'Agreed', refused_on: 'Refused on', refused_why: 'Why it was refused' };
 /** One change in words. An amount and a name travel in fields of their own, so
@@ -377,7 +377,7 @@ function repairPanel(root, d, costs, redraw) {
   if (!a.visits.length) p.body.append(note('No garage visit is joined to this accident.'));
   else p.body.append(tableFrom(a.visits, [{ label: 'Came in', key: 'in_at', render: (v) => `<a class="ent" href="${href('garage-visit', v.id)}">${esc(dayStr(v.in_at))}</a>` }, { label: 'Garage', key: 'garage', render: (v) => or(v.garage, 'not decided yet') },
     { label: 'Work', key: 'work_type', render: (v) => esc(WORK_TYPE[v.work_type]?.label || '') }, { label: 'Now', key: 'state_label', render: (v) => esc(v.state_label || '') }, { label: 'Days', key: 'days', num: true },
-    ...(costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (v) => (v.cost == null ? none('no bill yet') : esc(aed(v.cost))) }] : [])], { cards: true, cardLead: 'in_at' }));
+    ...(costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (v) => (v.cost == null ? none(v.cost_waits != null ? `${aed(v.cost_waits)} waits for a second person` : 'no bill yet') : esc(aed(v.cost))) }] : [])], { cards: true, cardLead: 'in_at' }));
   if (!mayRecord() || a.voided) return;
   const bar = el('div', 'g-next'); let under = null;
   if (d.visits_to_join.length) { const o = opener(p.body, 'Join a garage visit', (f, shut) => { const v = select(f, 'Which visit', d.visits_to_join.map((x) => ({ code: String(x.id), label: `${dayStr(x.in_at)}, ${x.garage || 'garage not decided'}` })), { value: String(d.visits_to_join[0].id), key: 'visit_id' }); whoField(f);

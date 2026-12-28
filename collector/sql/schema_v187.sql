@@ -91,20 +91,29 @@ CREATE UNIQUE INDEX IF NOT EXISTS fine_change_picture_uq ON fine_change (fine_id
 -- stay counted) or when its bill was approved. api/garage_second.js.
 CREATE TABLE IF NOT EXISTS garage_second (
   id           bigserial PRIMARY KEY,
-  visit_id     bigint NOT NULL REFERENCES garage_visit(id),
+  visit_id     bigint REFERENCES garage_visit(id),
   invoice_id   bigint REFERENCES garage_invoice(id),
+  import_id    bigint REFERENCES garage_import(id),   -- the bills above the limit in one load of old invoices
   why          text NOT NULL,
   asked_by     text NOT NULL,               -- who typed the last line of it: never the one who approves
   asked_at     timestamptz NOT NULL DEFAULT clock_timestamp(),
   approved_by  text, approved_at timestamptz,
   refused_by   text, refused_at timestamptz, refused_why text,
   dropped_at   timestamptz,                 -- a line was taken out and the rest is under the limit
+  CHECK (num_nonnulls(visit_id, import_id) = 1),
   CHECK (num_nonnulls(approved_at, refused_at, dropped_at) <= 1),
   CHECK ((refused_by IS NULL) = (refused_why IS NULL))
 );
 CREATE INDEX IF NOT EXISTS garage_second_visit_idx ON garage_second (visit_id);
 CREATE INDEX IF NOT EXISTS garage_second_open_idx ON garage_second (id) WHERE approved_at IS NULL AND refused_at IS NULL AND dropped_at IS NULL;
 ALTER TABLE garage_line ADD COLUMN IF NOT EXISTS second_id bigint REFERENCES garage_second(id);
+-- True on every line that was there before this rule: it stays counted. A line
+-- written from now on is held against the limit.
+ALTER TABLE garage_line ADD COLUMN IF NOT EXISTS before_second boolean NOT NULL DEFAULT true;
+ALTER TABLE garage_line ALTER COLUMN before_second SET DEFAULT false;
+-- A part taken from our own shelf (part_move, sql/schema_v188.sql): its bill was
+-- the supplier's, which had its own second person.
+ALTER TABLE garage_line ADD COLUMN IF NOT EXISTS from_shelf boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS garage_line_second_idx ON garage_line (second_id) WHERE second_id IS NOT NULL;
 
 -- ── off the road: the day it is expected back ─────────────────────────────

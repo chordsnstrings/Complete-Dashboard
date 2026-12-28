@@ -11662,7 +11662,8 @@
    {
     "class": "GAR",
     "paths": [
-     "rows[].visit.who_pays"
+     "rows[].visit.who_pays",
+     "rows[].visit.cost_waits"
     ]
    },
    {
@@ -11697,7 +11698,8 @@
      "totals.cost",
      "rows[].cost",
      "rows[].history.log_amount",
-     "rows[].who_pays"
+     "rows[].who_pays",
+     "rows[].cost_waits"
     ]
    },
    {
@@ -11744,7 +11746,10 @@
      "earlier[].history.log_amount",
      "visit.who_pays",
      "earlier[].cost",
-     "earlier[].who_pays"
+     "earlier[].who_pays",
+     "visit.cost_waits",
+     "earlier[].cost_waits",
+     "lines[].waits"
     ]
    },
    {
@@ -11849,7 +11854,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.cost",
-  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds a work line. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds a work line. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. A bill above the cost book’s limit then waits for a second person (api/garage_second.js)."
  },
  {
   "method": "POST",
@@ -12109,7 +12114,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day."
  },
  {
   "method": "POST",
@@ -12207,7 +12212,9 @@
      "now.visit.history.log_amount",
      "visits[].who_pays",
      "now.visit.cost",
-     "now.visit.who_pays"
+     "now.visit.who_pays",
+     "visits[].cost_waits",
+     "now.visit.cost_waits"
     ]
    },
    {
@@ -12259,7 +12266,8 @@
      "totals.owed",
      "totals.asked_open",
      "totals.received_year",
-     "totals.waiting"
+     "totals.waiting",
+     "rows[].visits[].cost_waits"
     ]
    },
    {
@@ -12581,7 +12589,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The cost book on these days: every entry with its parts, its state, who entered and who approved it, and the Salik statements loaded."
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The cost book on these days: every entry with its parts, its state, who entered and who approved it, and the Salik statements loaded. garage[] holds the garage bills above the limit that wait for the same second person (api/garage_second.js)."
  },
  {
   "method": "GET",
@@ -12742,7 +12750,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The second person approves or turns down a cost or a Salik statement. Never the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The second person approves or turns down a cost or a Salik statement. Never the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. garage_second_id answers a garage bill above the limit."
  },
  {
   "method": "POST",
@@ -15504,5 +15512,24 @@
    "OPS": "VEH"
   },
   "notes": "api/fine_routes.js. Adds the picture to a fine that has none, or to every such fine of one list. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/off-road.xlsx",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [
+   "ID"
+  ],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/RUN-PLAN.md, cars). The list of cars off the road as a file, with the last driver and who is responsible."
  }
 ]

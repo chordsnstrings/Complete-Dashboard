@@ -170,6 +170,25 @@ export function costTable(rows, redraw) {
   });
   return t;
 }
+/* Garage bills above the limit wait here with every other cost (api/garage_second.js). */
+export function garageBills(rows, redraw) {
+  const t = tableFrom(rows, [
+    { label: 'Garage bill', key: 'garage', render: (g) => `<b>${esc(g.garage || (g.import_id ? 'Garage bills from a file' : 'Garage not named'))}</b><div class="dim" data-fx="keep">${esc([g.invoice_number ? `invoice ${g.invoice_number}` : null, g.file_name, g.bills > 1 ? countOf(g.bills, 'bill') : null, g.reason, g.who_pays && g.who_pays !== 'company' ? 'not paid by the company' : null].filter(Boolean).join(', ') || countOf(g.lines, 'work line'))}</div>` },
+    { label: 'For', key: 'plate', render: (g) => (g.plate ? entity('vehicle', g.plate, g.plate) : esc(g.fleet_name || 'several cars')) },
+    { label: 'Date', key: 'a', render: (g) => `<span class="g-nw">${esc(g.a === g.b || !g.b ? dayStr(g.a) : spanWords(g.a, g.b))}</span>` },
+    { label: 'With VAT', key: 'gross', num: true, render: (g) => esc(aed(g.gross)) },
+    { label: 'Where it stands', key: 'state', render: (g) => `<b>Waits for a second person</b><div class="dim" data-fx="keep">${esc(`entered by ${whoName(g.entered_by)}, ${dayStr(g.entered_on)}`)}</div>` },
+    { label: 'Action', render: (g) => `<div class="g-acts">${mayApprove() ? `<button type="button" class="btn g-act primary" data-do="approve" data-id="${g.id}">Approve</button><button type="button" class="btn g-act" data-do="refuse" data-id="${g.id}">Turn down</button>` : ''}${g.visit_id ? `<a class="btn g-act" href="${href('garage-visit', g.visit_id)}">Open the visit</a>` : ''}</div>` },
+  ], { cards: true, cardLead: 'garage' });
+  t.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-do]'); if (!b) return; const g = rows.find((x) => String(x.id) === b.dataset.id); if (!g) return; const name = `the garage bill of ${aed(g.gross)}${g.plate ? ` for ${g.plate}` : ''}`;
+    openUnder(t, b, (host, cancel) => {
+      if (b.dataset.do === 'approve') { approveForm(host, { title: `Approve ${name}, entered by ${whoName(g.entered_by)}`, body: { garage_second_id: g.id }, done: redraw, cancel }); return; }
+      const R = reasonForm(host, { title: `Turn down ${name}`, hint: 'Its work lines stay on the visit, crossed out, with your reason.', save: 'Turn it down', done: redraw, cancel, send: (x) => sendCost('/api/costs/approve', { ...x, garage_second_id: g.id, answer: 'refuse' }) }); whoField(R.who);
+    });
+  });
+  t.dataset.part = 'garage-bills'; return t;
+}
 /* Approving needs a name and nothing else. */
 export const approveForm = (host, { title, body, done, cancel }) => nameForm(host, { title, save: 'Approve', done, cancel, send: (x) => sendCost('/api/costs/approve', { ...body, ...x, answer: 'approve' }) });
 export function nameForm(host, { title, save, send, done, cancel }) {
@@ -195,12 +214,12 @@ export async function renderRecordCost(root) {
   if (!root.isConnected) return;
   const redraw = async (out) => { await renderRecordCost(root); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'center' }); } };
   verdict(vHost, { claim: 'One cost at a time, with its proof. You see what will change before you save.' });
-  const waits = book.entries.filter((e) => e.state === 'waiting'); const live = book.entries.filter((e) => ['counts', 'undone', 'undoes another'].includes(e.state));
+  const waits = book.entries.filter((e) => e.state === 'waiting'); const live = book.entries.filter((e) => ['counts', 'undone', 'undoes another'].includes(e.state)); const garage = book.garage || []; const waiting = waits.length + garage.length;
   tilesHost.innerHTML = ''; tilesHost.classList.add('g-two');
   const sum = live.reduce((a, e) => a + e.gross, 0);
   glance(tilesHost, [
     { key: 'c-in', label: `Bills in ${monthName(month)}`, value: live.filter((e) => e.state === 'counts').length, sub: live.length ? `${aed(sum)} with VAT, the whole of each bill` : 'nothing is recorded yet' },
-    { key: 'c-wait', label: 'Waiting for a second person', value: waits.length, sub: waits.length ? 'not in any total until approved' : 'nothing waits' },
+    { key: 'c-wait', label: 'Waiting for a second person', value: waiting, sub: garage.length ? `${garage.length === waiting ? (waiting === 1 ? 'a garage bill' : 'all garage bills') : countOf(garage.length, 'garage bill')}, in no total until approved` : waits.length ? 'not in any total until approved' : 'nothing waits' },
     { key: 'c-decide', label: 'Costs a driver may have to pay', value: book.to_decide, sub: book.to_decide ? 'the company pays until then' : 'nothing to decide' },
     { key: 'c-limit', label: 'Approval needed above', value: d.settings.second_person_above ? aed(d.settings.second_person_above.value) : null, na: d.settings.second_person_above ? null : 'no limit is set', sub: d.settings.second_person_above ? `since ${dayStr(d.settings.second_person_above.since)}` : null },
   ]);
@@ -212,7 +231,7 @@ export async function renderRecordCost(root) {
     if (A.get('line') && A.get('name')) p.body.prepend(note(`This is the bill for “${A.get('name')}”, ${monthName(month)}. Saving it answers that line.`));
   } else root.append(note('You can read the costs. Recording one needs another permission.'));
   const w = panel('Waiting for a second person', 'In no total until somebody else approves it.', 'cost-waiting'); root.append(w.panel);
-  if (waits.length) w.body.append(costTable(waits, redraw)); else w.body.append(note('Nothing waits.', 'ok'));
+  if (waits.length) w.body.append(costTable(waits, redraw)); if (garage.length) w.body.append(garageBills(garage, redraw)); if (!waiting) w.body.append(note('Nothing waits.', 'ok'));
   const l = panel(`Recorded in ${monthName(month)}`, null, 'cost-list'); root.append(l.panel);
   const pick = el('div', 'depform g-form'); const mi = input(pick, 'Month', { type: 'month', value: month.slice(0, 7), max: now.slice(0, 7), key: 'list-month' }); l.body.append(pick);
   mi.onchange = () => { if (mi.value) location.hash = href('record-cost', null, null, { month: `${mi.value}-01` }); };
@@ -228,5 +247,5 @@ export async function renderRecordCost(root) {
     s.body.append(t);
   }
   pageFoot({ basis: 'Costs are typed by people, once. Charging and card fees are collected by the app, garage work is on the garage visit.',
-    colophon: [monthName(month), countOf(rest.length, 'entry', 'entries'), waits.length ? `${waits.length} waiting for approval` : null, 'Dubai time'].filter(Boolean) }, root);
+    colophon: [monthName(month), countOf(rest.length, 'entry', 'entries'), waiting ? `${waiting} waiting for approval` : null, 'Dubai time'].filter(Boolean) }, root);
 }

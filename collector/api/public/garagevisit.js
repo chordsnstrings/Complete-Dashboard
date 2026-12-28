@@ -23,7 +23,7 @@
 import { el, esc, panel, note, loading, tableFrom, entity, money, countOf, dayStr, dtStr, plural,
   verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
 import { href, personAddr, sendOnce } from './data.js';
-import { fleetLabel, unlessWithheld } from './access.js';
+import { fleetLabel, unlessWithheld, canOpenView } from './access.js';
 import { compress, cameraButton } from './deposit_core.js';
 import { WORK_TYPES, WORK_TYPE, VISIT_KINDS, VISIT_STATES, VISIT_STATE, FAULTS, PAYERS, ATTACHMENT_KINDS, REPEAT_DAYS, labelOf } from './garage_model.js';
 import { read, send, seesCosts, costsWhy, mayRecord, mayCost, recorder, whoField, saveLine, input, area, select, choice, field, digits,
@@ -346,7 +346,7 @@ function stepsPanel(root, d, redraw) {
 function moneyPanels(root, d, redraw) {
   const v = d.visit; const p = panel('The work, line by line', null, 'garage-lines'); root.append(p.panel);
   const live = (d.lines || []).filter((l) => !l.voided); const gone = (d.lines || []).filter((l) => l.voided); const invs = (d.invoices || []).filter((i) => !i.voided);
-  const sum = (k) => r2(live.reduce((s, l) => s + Number(l[k] || 0), 0));
+  const held = live.filter((l) => l.waits); const sum = (k) => r2(live.filter((l) => !l.waits).reduce((s, l) => s + Number(l[k] || 0), 0));
   const line = (l) => `${esc(l.description || labelOf(WORK_TYPES, l.work_type) || 'Work')}${l.description ? `<div class="dim">${esc(labelOf(WORK_TYPES, l.work_type) || '')}</div>` : ''}`;
   const may = mayCost() && !v.voided;
   const promise = (l) => esc([l.warranty_months ? countOf(l.warranty_months, 'month') : null, l.warranty_km ? `${Number(l.warranty_km).toLocaleString('en-US')} km` : null].filter(Boolean).join(' or ') || 'none written down');
@@ -357,18 +357,20 @@ function moneyPanels(root, d, redraw) {
     const n = note(`${live.length ? '' : 'No work line has been entered yet. '}${costsWhy()}`); n.dataset.fx = 'keep'; p.body.append(n); return;
   }
   if (!live.length) p.body.append(note('No work line has been entered yet, so the cost is not known.'));
-  else {
+  /* A bill above the limit waits for a second person (api/garage_second.js). */
+  if (held.length) { const n = note('', 'warn'); n.dataset.fx = 'keep'; n.dataset.waits = '1'; n.innerHTML = `${esc(money(held.reduce((s, l) => s + Number(l.total || 0), 0)))} waits for a second person. It is not in the car\u2019s cost until then.${canOpenView('record-cost') ? ` <a class="lnk" href="${href('record-cost')}">See what waits</a>` : ''}`; p.body.append(n); }
+  if (live.length) {
     const t = tableFrom(live, [
       { label: 'Work', key: 'description', render: line },
       { label: 'Quantity', key: 'quantity', num: true, render: (l) => esc(String(Number(l.quantity ?? 1))) },
       { label: 'Parts', key: 'parts', num: true, render: (l) => esc(money(l.parts)) },
       { label: 'Labour', key: 'labour', num: true, render: (l) => esc(money(l.labour)) },
       { label: 'VAT', key: 'vat', num: true, render: (l) => esc(money(l.vat)) },
-      { label: 'Total', key: 'total', num: true, render: (l) => esc(money(l.total)) },
+      { label: 'Total', key: 'total', num: true, render: (l) => `${esc(money(l.total))}${l.waits ? '<div class="g-bad">waits</div>' : ''}` },
       { label: 'Warranty', key: 'warranty_months', render: promise },
-      { label: 'Invoice', key: 'invoice_number', render: (l) => esc(l.invoice_number || 'not billed yet') },
-      ...(may ? [{ label: 'Action', render: (l) => `<button type="button" class="btn g-act" data-cancel="${esc(String(l.id))}">Cancel the line</button>` }] : []),
-    ], { cards: true, cardLead: 'description', foot: { label: 'Total with VAT', parts: esc(money(sum('parts'))), labour: esc(money(sum('labour'))), vat: esc(money(sum('vat'))), total: esc(money(sum('total'))) } });
+      { label: 'Invoice', key: 'invoice_number', render: (l) => esc(l.from_shelf ? 'from our shelf' : l.invoice_number || 'not billed yet') },
+      ...(may ? [{ label: 'Action', render: (l) => `<button type="button" class="btn g-act" data-cancel="${esc(String(l.id))}">${l.from_shelf ? 'Put back' : 'Cancel the line'}</button>` }] : []),
+    ], { cards: true, cardLead: 'description', foot: { label: held.length ? 'Total with VAT, without what waits' : 'Total with VAT', parts: esc(money(sum('parts'))), labour: esc(money(sum('labour'))), vat: esc(money(sum('vat'))), total: esc(money(sum('total'))) } });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('[data-cancel]'); if (!b) return; const tr = b.closest('tr'); const had = tr.nextElementSibling?.classList.contains('g-formrow'); t.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (had) return;
       const fr = el('tr', 'g-formrow'); const td = el('td'); td.colSpan = tr.children.length; const f = el('div', 'depform g-form'); td.append(f); fr.append(td); tr.after(fr); cancelForm('/api/garage/line/void', Number(b.dataset.cancel), 'Cancel the line', { redraw })(f, () => fr.remove()); });
     p.body.append(t);
@@ -602,7 +604,7 @@ export async function renderGarageVisit(root, id, sub) {
     { key: 'days', label: isOpen(v) ? 'Days off the road' : 'Days it took', value: v.days === 0 ? (isOpen(v) ? 'Today' : 'Same day') : v.days, ...(v.days == null ? { na: 'not known' } : {}), sub: `came in ${dtStr(v.in_at)}` },
     v.expected_back ? { key: 'due', label: 'Expected back', value: dayStr(v.expected_back), sub: [v.days_late > 0 && isOpen(v) ? `${countOf(v.days_late, 'day')} late` : null, moves ? `moved ${['', 'once', 'twice'][moves] || `${moves} times`}` : null].filter(Boolean).join(', ') || null, tone: v.days_late > 0 && isOpen(v) ? 'critical' : null }
       : { key: 'due', label: 'Expected back', na: 'no date given' },
-    { key: 'cost', label: 'Cost with VAT', ...(!d.costs ? { na: 'not shown to your role' } : c?.total == null ? { na: 'no work line yet' } : { value: money(c.total), sub: `${countOf(c.lines, 'line')}, VAT ${money(c.vat)}` }) },
+    { key: 'cost', label: 'Cost with VAT', ...(!d.costs ? { na: 'not shown to your role' } : c?.total == null ? { na: v.cost_waits != null ? `${money(v.cost_waits)} waits for a second person` : 'no work line yet' } : { value: money(c.total), sub: v.cost_waits != null ? `and ${money(v.cost_waits)} waits for a second person` : `${countOf(c.lines, 'line')}, VAT ${money(c.vat)}` }) },
     { key: 'who', label: 'Responsible', ...(v.responsible ? { value: v.responsible } : { na: noName('nobody named') }) }]);
   tilesHost.classList.add('g-two');
   if (v.repeat_of && !v.voided) band.append(repeatBox(v.repeat_of, v.repeat_of.visit_id));
@@ -618,7 +620,7 @@ export async function renderGarageVisit(root, id, sub) {
   else e.body.append(tableFrom(d.earlier, [
     { label: 'Came in', key: 'in_at', render: (x) => `<a class="ent" href="${href('garage-visit', x.id)}">${esc(dayStr(x.in_at))}</a>` }, { label: 'Garage', key: 'garage', render: (x) => or(x.garage, 'not decided') },
     { label: 'Work', key: 'work_type', render: (x) => esc(labelOf(WORK_TYPES, x.work_type) || '') }, { label: 'Days', key: 'days', num: true },
-    ...(d.costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (x) => (x.cost?.total == null ? '<span class="g-none">not entered</span>' : esc(money(x.cost.total))) }] : [])], { cards: true, cardLead: 'in_at' }));
+    ...(d.costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (x) => (x.cost?.total == null ? `<span class="g-none">${x.cost_waits != null ? esc(`${money(x.cost_waits)} waits`) : 'not entered'}</span>` : esc(money(x.cost.total))) }] : [])], { cards: true, cardLead: 'in_at' }));
 
   const h = panel('Every change', null, 'garage-history'); root.append(h.panel);
   const log = tableFrom(oldestFirst(d.events).reverse(), [{ label: 'When', key: 'at', render: (x) => esc(dtStr(x.at)) }, { label: 'What', key: 'what', render: (x) => `${esc(eventSays(x, garages))}${x.note ? `<div class="dim">${esc(x.note)}</div>` : ''}` }, { label: 'Who', key: 'by', render: (x) => esc(x.by || 'not known') }], { cards: true, cardLead: 'at' });

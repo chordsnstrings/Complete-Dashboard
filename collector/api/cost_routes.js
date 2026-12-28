@@ -52,6 +52,8 @@ import { monthClose } from './month_close.js';
 import { hotelInvoices } from './hotel_invoices.js';
 import { saleInLater } from './car_sales.js';
 import { matchTolls } from '../src/toll_match.js';
+import { garageWaiting } from './garage_sql.js';
+import { answerGarage } from './garage_second.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -593,6 +595,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       await matchTolls(tq, { importId: i.id }); // who had the car at each crossing (src/toll_match.js)
       return { id: Number(i.id), sentence: `Approved: "${i.file_name}", ${aed(i.total)}.${gone}` };
     }
+    if (!blank(b.garage_second_id)) return answerGarage(tq, b, by, { fleet });
     const e = await rowFor(tq, b.id, fleet);
     if (e.refused_by) clash('That cost was already turned down.');
     if (e.approved_by) clash(`That cost was already approved by ${sayWho(e.approved_by)}.`);
@@ -698,10 +701,12 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        WHERE ($1::text IS NULL OR e.fleet_id = $1) AND ((e.book_from <= $3::date AND e.book_to >= $2::date) OR ${WAITING('e')}) ORDER BY e.entered_at DESC, e.id DESC LIMIT 501`, [fleet, from, to]);
     const nameOf = await fleetNames(q);
     const statements = await statementsOf(q, fleet, from, to);
+    /* Garage bills above the limit wait here too (api/garage_second.js). */
+    const garage = (await garageWaiting(q, { fleet })).map((g) => ({ ...g, fleet_name: g.fleet_id ? nameOf(g.fleet_id) : null }));
     const N = (v) => (v == null ? null : Number(v));
     return { from, to, truncated: rows.length > 500, entries: rows.slice(0, 500).map((e) => ({ ...e, id: Number(e.id), person_id: N(e.person_id), reverses_id: N(e.reverses_id), undone_by_id: N(e.undone_by_id), fleet_name: e.fleet_id ? nameOf(e.fleet_id) : null })),
-      waiting: rows.filter((e) => e.state === 'waiting').length + statements.filter((s) => s.status === 'waiting').length,
-      to_decide: rows.filter((e) => e.state === 'counts' && (e.shares || []).some((s) => s.bearer === 'driver' && !s.decision)).length, statements };
+      waiting: rows.filter((e) => e.state === 'waiting').length + statements.filter((s) => s.status === 'waiting').length + garage.length,
+      to_decide: rows.filter((e) => e.state === 'counts' && (e.shares || []).some((s) => s.bearer === 'driver' && !s.decision)).length, statements, garage };
   }));
 
   app.post('/api/costs/supplier/retire', write(async (tq, b, by) => {

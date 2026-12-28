@@ -78,7 +78,7 @@ export function mountGarageMocks(app) {
     visit({ id: 95, plate: plate(60), kind: 'maintenance', work_type: 'glass', garage_id: 1, state: 'repair', in_at: at(-9, '12:00'), voided: { at: at(-9, '12:20'), by: 'hossam', reason: 'Opened on the wrong car.' } }),
   ];
   const line = (id, visit_id, work_type, description, quantity, parts, labour, o = {}) => ({ id, visit_id, work_type, description, quantity, parts, labour, vat: r2((parts + labour) * 0.05),
-    warranty_months: null, warranty_km: null, invoice_id: null, added_by: 'hossam', added_at: at(-2, '12:00'), voided: null, ...o });
+    warranty_months: null, warranty_km: null, invoice_id: null, added_by: 'hossam', added_at: at(-2, '12:00'), waits: false, from_shelf: false, voided: null, ...o });
   const lines = [
     line(201, 101, 'brakes', 'Front brake pads', 1, 280, 0), line(202, 101, 'brakes', 'Brake discs', 2, 640, 0), line(203, 101, 'brakes', 'Labour', 1, 0, 120),
     line(204, 101, 'brakes', 'Brake fluid', 1, 45, 0, { voided: { at: at(-1, '09:00'), by: 'hossam', reason: 'Not used in the end.' } }),
@@ -121,7 +121,33 @@ export function mountGarageMocks(app) {
 
   /* ── the shapes ───────────────────────────────────────────────────────── */
   const isOpen = (v) => !v.voided && !v.back_at && v.state !== 'written_off';
-  const linesOf = (id) => lines.filter((l) => l.visit_id === id && !l.voided);
+  const linesOf = (id) => lines.filter((l) => l.visit_id === id && !l.voided && !l.waits);
+  /* A bill above the limit waits for a second person (api/garage_second.js):
+     lines typed here are held against it, the made-up ones were there before. */
+  const seconds = []; const limit = () => 1000; const size = (l) => l.reduce((s, x) => s + x.parts + x.labour + x.vat, 0); const fresh = new Set();
+  const settle = (id, by) => {
+    let says = null; const live = lines.filter((l) => l.visit_id === id && !l.voided && !l.from_shelf);
+    for (const g of seconds.filter((x) => x.visit_id === id && x.open)) g.keep = false;
+    for (const inv of new Set(live.map((l) => l.invoice_id))) {
+      const bill = live.filter((l) => l.invoice_id === inv); const open = bill.filter((l) => fresh.has(l.id) && (!l.second || l.waits)); if (!open.length) continue;
+      const all = r2(Math.max(size(bill), invoices.find((i) => i.id === inv)?.total_incl || 0)); const wait = all > limit(); let g = null;
+      if (wait) { g = seconds.find((x) => x.open && x.visit_id === id && x.invoice_id === inv); if (!g) { g = { id: next(), visit_id: id, invoice_id: inv, open: true }; seconds.push(g); } Object.assign(g, { keep: true, by, on: today(), why: `The bill is ${money(all)}, above ${money(limit())}.` }); says = `${g.why} It waits for a second person and is not in the car\u2019s cost until then.`; }
+      for (const l of open) { l.waits = wait; l.second = g?.id ?? null; }
+    }
+    for (const g of seconds.filter((x) => x.visit_id === id && x.open && !x.keep)) g.open = false;
+    return says;
+  };
+  const money = (n) => `AED ${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const waitsOf = (id) => { const l = lines.filter((x) => x.visit_id === id && !x.voided && x.waits); return l.length ? r2(size(l)) : null; };
+  /** What waits, for the cost book's one list (mock_costs.mjs), and its answer. */
+  const garageWaiting = () => seconds.filter((g) => g.open).map((g) => { const v = visits.find((x) => x.id === g.visit_id); const l = lines.filter((x) => x.second === g.id && x.waits && !x.voided); const i = invoices.find((x) => x.id === g.invoice_id); const d = i?.invoice_date || dubaiDay(v.in_at);
+    return { id: g.id, visit_id: v.id, import_id: null, second_why: g.why, asked_by: g.by, entered_on: g.on, file_name: null, gross: r2(size(l)), vat: r2(l.reduce((s, x) => s + x.vat, 0)), lines: l.length, bills: i ? 1 : 0, typed_by: [...new Set(l.map((x) => x.added_by))], a: d, b: d, plate: v.plate, fleet_id: carOf(v.plate).fleet_id, garage: gname(v.garage_id), invoice_number: i?.number ?? null, reason: v.reason, who_pays: v.who_pays || 'company', label: 'Garage bill', entered_by: g.by, description: [gname(v.garage_id), v.reason].filter(Boolean).join(': ') || 'Garage visit' }; });
+  const answerGarage = (b) => {
+    const w = garageWaiting().find((x) => x.id === Number(b.garage_second_id)); if (!w) return { status: 409, detail: 'That garage bill was already answered, or no longer waits.' }; const g = seconds.find((x) => x.id === w.id); const mine = lines.filter((x) => x.second === g.id && x.waits && !x.voided);
+    if (b.answer !== 'approve') { if (String(b.why || '').trim().length < 3) return { status: 400, detail: 'Say why it is turned down.' }; if (b.dry_run === false) { g.open = false; for (const l of mine) { l.waits = false; l.voided = { at: new Date().toISOString(), by: b.by, reason: `Turned down by ${b.by}: ${b.why}` }; } log(g.visit_id, b.by, 'note', { note: `The bill was turned down: ${b.why}` }); } return { sentence: `The garage bill of ${money(w.gross)} for ${w.plate} is turned down and is in no total. The lines stay on the visit, crossed out.` }; }
+    if ([...w.typed_by, w.asked_by].includes(b.by)) return { status: 400, detail: 'A second person must approve it: you typed it, or a part of it, yourself.' };
+    if (b.dry_run === false) { g.open = false; for (const l of mine) l.waits = false; log(g.visit_id, b.by, 'note', { note: 'A second person approved the bill.' }); } return { sentence: `Approved: the garage bill of ${money(w.gross)} for ${w.plate}, typed by ${w.asked_by}. It is in the car\u2019s cost now.` };
+  };
   const costOf = (id) => {
     const l = linesOf(id); if (!l.length) return null;
     const net = r2(l.reduce((s, x) => s + x.parts + x.labour, 0)); const vat = r2(l.reduce((s, x) => s + x.vat, 0));
@@ -153,7 +179,7 @@ export function mountGarageMocks(app) {
     const late = isOpen(v) && v.expected_back ? Math.max(0, daysFrom(v.expected_back, today())) : 0;
     const { garage_id, ...rest } = v;
     return { ...c, ...rest, garage_id, garage: gname(garage_id), days: v.history && v.back_at === v.in_at ? null : Math.max(0, daysFrom(dubaiDay(v.in_at), end)), days_late: late,
-      driver: v.driver_id ? drivers[v.driver_id] || `Driver ${v.driver_id - 99}` : null, responsible: responsible(v.plate), ...(cost ? { cost: costOf(v.id) } : {}), repeat_of: repeatOf(v) };
+      driver: v.driver_id ? drivers[v.driver_id] || `Driver ${v.driver_id - 99}` : null, responsible: responsible(v.plate), ...(cost ? { cost: costOf(v.id) } : {}), cost_waits: waitsOf(v.id), repeat_of: repeatOf(v) };
   };
   const openVisit = (p) => visits.find((v) => v.plate === p && isOpen(v)) || null;
   const outOf = (p) => outs.find((o) => o.plate === p && !o.to_day) || null;
@@ -199,19 +225,19 @@ export function mountGarageMocks(app) {
   ].filter((s) => !answered.has(s.key) && s.live()).map(({ live, ...s }) => s);
 
   const offRoad = () => {
-    const row = (p, why, since, o = {}) => ({ ...carOf(p), why, visit: null, out: null, since, days: Math.max(0, daysFrom(since, today())),
+    const row = (p, why, since, o = {}) => ({ ...carOf(p), why, visit: null, out: null, days_late: 0, since, days: Math.max(0, daysFrom(since, today())),
       since_at_least: false,
       /* Idle from the day after the last booking (api/garage_sql.js garageStanding). */
       last_booking_at: at(daysFrom(today(), since) - 1, '19:05'), last_driver: 'Driver 2', last_driver_id: 102, last_seen_at: new Date(Date.now() - 12 * 6e4).toISOString(), tracker: 'reporting', responsible: responsible(p),
       tesla: ((t) => (t ? { read_at: t.read_at, state: t.state, in_service: t.in_service, battery: t.battery.level, tyres_warn: t.tyres.warn } : null))(teslaOf(p)), ...o });
     const rows = [
       ...idle.filter((p) => !openVisit(p) && !outOf(p)).map((p, i) => row(p, 'no_reason', day(i ? -2 : -3), i ? { tracker: 'silent', last_seen_at: at(-2, '20:00') } : {})),
-      ...visits.filter(isOpen).map((v) => row(v.plate, 'garage', dubaiDay(v.in_at), { visit: shape(v, { cost: false }) })),
-      ...outs.filter((o) => !o.to_day && !openVisit(o.plate)).map((o) => row(o.plate, 'out_of_service', o.from_day, { out: { id: o.id, reason: o.reason, note: o.note, from_day: o.from_day }, ...(o.reason === 'for_sale' ? { tracker: 'none', last_seen_at: null } : {}) })),
+      ...visits.filter(isOpen).map((v) => row(v.plate, 'garage', dubaiDay(v.in_at), { visit: shape(v, { cost: false }), days_late: shape(v).days_late })),
+      ...outs.filter((o) => !o.to_day && !openVisit(o.plate)).map((o) => row(o.plate, 'out_of_service', o.from_day, { out: { id: o.id, reason: o.reason, note: o.note, from_day: o.from_day, expected_back: o.expected_back ?? null }, days_late: o.expected_back && o.expected_back < today() ? daysFrom(o.expected_back, today()) : 0, ...(o.reason === 'for_sale' ? { tracker: 'none', last_seen_at: null } : {}) })),
     ];
     const count = (w) => rows.filter((r) => r.why === w).length;
     return { as_of: new Date().toISOString(), day: today(), totals: { cars: TOTAL, working: TOTAL - rows.length, off_road: rows.length, in_garage: count('garage'),
-      late: rows.filter((r) => r.visit?.days_late > 0).length, out_of_service: count('out_of_service'), no_reason: count('no_reason'), dark: 2 }, rows, suggestions: suggestions() };
+      late: rows.filter((r) => r.days_late > 0).length, out_of_service: count('out_of_service'), no_reason: count('no_reason'), dark: 2 }, rows, suggestions: suggestions() };
   };
   const repeats = (win = REPEAT_DAYS) => visits.filter((v) => !v.voided).map((v) => ({ v, r: repeatOf(v) })).filter((x) => x.r && x.r.days_ago <= win).map(({ v, r }) => {
     const p = visits.find((x) => x.id === r.visit_id); const end = (x) => ({ visit_id: x.id, at: x.in_at, garage: gname(x.garage_id), cost: costOf(x.id)?.total ?? null });
@@ -233,7 +259,7 @@ export function mountGarageMocks(app) {
     if (!v) return r.status(404).json({ error: 'not_found', detail: 'There is no visit with this number.' });
     const inv = (l) => invoices.find((i) => i.id === l.invoice_id);
     return r.json({ visit: shape(v),
-      lines: lines.filter((l) => l.visit_id === v.id).map(({ visit_id, ...l }) => ({ ...l, total: r2(l.parts + l.labour + l.vat), invoice_number: inv(l)?.number ?? null })),
+      lines: lines.filter((l) => l.visit_id === v.id).map(({ visit_id, second, ...l }) => ({ ...l, total: r2(l.parts + l.labour + l.vat), invoice_number: inv(l)?.number ?? null })),
       invoices: invoices.filter((i) => i.visit_id === v.id).map((i) => {
         const on = lines.filter((l) => l.invoice_id === i.id && !l.voided); const lt = on.length ? r2(on.reduce((s, l) => s + l.parts + l.labour + l.vat, 0)) : null;
         return { id: i.id, number: i.number, garage: gname(i.garage_id), invoice_date: i.invoice_date, total_incl: i.total_incl, lines_total: lt, difference: i.total_incl == null || lt == null ? null : r2(i.total_incl - lt), voided: i.voided };
@@ -269,12 +295,12 @@ export function mountGarageMocks(app) {
       by_garage: group((v) => v.garage_id).map(([g, vs]) => ({ garage_id: g, garage: gname(g), visits: vs.length, total: sumCost(vs)?.total ?? null })),
       by_payer: group((v) => v.who_pays).map(([w, vs]) => ({ who_pays: w, total: sumCost(vs)?.total ?? null })),
       by_month: group((v) => dubaiDay(v.in_at).slice(0, 7)).map(([m, vs]) => ({ month: m, total: sumCost(vs)?.total ?? null })).sort((a, b) => (a.month < b.month ? -1 : 1)),
-      without_cost: list.filter((v) => !costOf(v.id)).length });
+      without_cost: list.filter((v) => !costOf(v.id) && waitsOf(v.id) == null).length, waits: ((w) => ({ visits: w.length, total: w.length ? r2(w.reduce((a, b) => a + b, 0)) : null }))(list.map((v) => waitsOf(v.id)).filter((x) => x != null)) });
   });
   app.get('/api/garage/car', (req, r) => {
     const p = String(req.query.plate || ''); const mine = visits.filter((v) => v.plate === p).sort((a, b) => (a.in_at < b.in_at ? 1 : -1)); const live = mine.filter((v) => !v.voided);
     const v = openVisit(p); const o = outOf(p); const state = v ? 'garage' : o ? 'out_of_service' : idle.includes(p) ? 'no_reason' : 'working';
-    r.json({ plate: p, now: { state, since: v ? dubaiDay(v.in_at) : o ? o.from_day : state === 'no_reason' ? day(idle.indexOf(p) ? -2 : -3) : null, since_at_least: false, visit: v ? shape(v) : null, out: o ? { id: o.id, reason: o.reason, note: o.note, from_day: o.from_day } : null },
+    r.json({ plate: p, now: { state, since: v ? dubaiDay(v.in_at) : o ? o.from_day : state === 'no_reason' ? day(idle.indexOf(p) ? -2 : -3) : null, since_at_least: false, visit: v ? shape(v) : null, out: o ? { id: o.id, reason: o.reason, note: o.note, from_day: o.from_day, expected_back: o.expected_back ?? null } : null },
       responsible: responsible(p), visits: mine.map((x) => shape(x)), cost: sumCost(live), days_off_30: live.filter((x) => daysFrom(dubaiDay(x.in_at), today()) <= 30).reduce((s, x) => s + shape(x).days, 0),
       days_off_year: live.reduce((s, x) => s + shape(x).days, 0), days_off_why: null, repeats: repeats().filter((x) => x.plate === p) });
   });
@@ -335,9 +361,9 @@ export function mountGarageMocks(app) {
     if (b.parts == null && b.labour == null) return no(r, 'Type the parts or the labour. Type 0 if it was free.');
     if (nums.some((n) => !(n >= 0)) || !(Number(b.quantity || 1) > 0)) return no(r, 'Amounts are digits, never below zero.');
     const l = line(next(), v.id, b.work_type, b.description || null, Number(b.quantity || 1), nums[0], nums[1], { vat: nums[2], warranty_months: b.warranty_months ?? null, warranty_km: b.warranty_km ?? null, invoice_id: b.invoice_id ? Number(b.invoice_id) : null, added_by: b.by, added_at: new Date().toISOString() });
-    lines.push(l); log(v.id, b.by, 'line', { now: WORK_TYPE[l.work_type].label }); return r.json({ ok: true, id: l.id });
+    lines.push(l); fresh.add(l.id); log(v.id, b.by, 'line', { now: WORK_TYPE[l.work_type].label }); return r.json({ ok: true, id: l.id, waits: settle(v.id, b.by) });
   });
-  post('/api/garage/line/void', (b, r) => { const l = lines.find((x) => x.id === Number(b.id)); if (!voidRow(l, b, r)) return undefined; log(l.visit_id, b.by, 'voided', { field: 'line', was: WORK_TYPE[l.work_type].label, note: l.voided.reason }); return r.json({ ok: true }); });
+  post('/api/garage/line/void', (b, r) => { const l = lines.find((x) => x.id === Number(b.id)); if (!voidRow(l, b, r)) return undefined; log(l.visit_id, b.by, 'voided', { field: 'line', was: WORK_TYPE[l.work_type].label, note: l.voided.reason }); settle(l.visit_id, b.by); return r.json({ ok: true }); });
   post('/api/garage/invoice', (b, r) => {
     const v = findVisit(b.visit_id, r); if (!v) return undefined;
     if (!v.garage_id) return no(r, 'Name the garage first: an invoice belongs to a garage.');
@@ -346,7 +372,7 @@ export function mountGarageMocks(app) {
     const i = { id: next(), visit_id: v.id, garage_id: v.garage_id, number, invoice_date: b.invoice_date || null, total_incl: b.total_incl ?? null, voided: null };
     invoices.push(i); log(v.id, b.by, 'invoice'); return r.json({ ok: true, id: i.id });
   });
-  post('/api/garage/invoice/void', (b, r) => { const i = invoices.find((x) => x.id === Number(b.id)); if (!voidRow(i, b, r)) return undefined; for (const l of lines) if (l.invoice_id === i.id) l.invoice_id = null; log(i.visit_id, b.by, 'voided', { field: 'invoice', note: i.voided.reason }); return r.json({ ok: true }); });
+  post('/api/garage/invoice/void', (b, r) => { const i = invoices.find((x) => x.id === Number(b.id)); if (!voidRow(i, b, r)) return undefined; for (const l of lines) if (l.invoice_id === i.id) l.invoice_id = null; log(i.visit_id, b.by, 'voided', { field: 'invoice', note: i.voided.reason }); settle(i.visit_id, b.by); return r.json({ ok: true }); });
   app.post('/api/garage/attachment', express.raw({ type: ['image/*', 'application/pdf'], limit: '5mb' }), (req, r) => {
     const { visit: id, kind, name, by } = req.query; const type = String(req.headers['content-type'] || '').split(';')[0];
     if (!RECORDERS.includes(by) && !/@/.test(String(by || ''))) return no(r, 'Say who is recording this.');
@@ -373,16 +399,24 @@ export function mountGarageMocks(app) {
   });
   post('/api/garage/person', (b, r) => { const list = b.plates?.length ? b.plates : [b.plate].filter(Boolean); if (!list.length) return no(r, 'Choose the car.');
     for (const p of list) owners.push({ plate: p, person: b.person || null, user_id: b.user_id ?? null, from_day: b.from_day || today(), set_by: b.by }); return r.json({ ok: true, written: list.length }); });
+  const putOut = (p, b) => {
+    if (!OUT_REASONS.some((o) => o.code === b.reason)) return [400, 'Choose why the car is not working.'];
+    if (b.reason === 'other' && !String(b.note || '').trim()) return [400, 'Say what the reason is in the note.'];
+    if (b.expected_back && b.expected_back < today()) return [400, 'The day it is expected back is over. Choose today or a later day.'];
+    const o = outOf(p); if (o && o.reason === b.reason && b.expected_back) { o.expected_back = b.expected_back; return [200, 'day']; }
+    if (o) return [409, `${p} is already out of service since ${o.from_day}.`];
+    outs.push({ id: next(), plate: p, from_day: b.from_day || today(), to_day: null, reason: b.reason, note: b.note || null, set_by: b.by, expected_back: b.expected_back || null }); return [200, 'out'];
+  };
   post('/api/garage/out', (b, r) => {
-    if (!b.plate) return no(r, 'Choose the car.');
-    if (!OUT_REASONS.some((o) => o.code === b.reason)) return no(r, 'Choose why the car is not working.');
-    if (b.reason === 'other' && !String(b.note || '').trim()) return no(r, 'Say what the other reason is.');
-    if (outOf(b.plate)) return no(r, `${b.plate} is already marked out of service.`, 409);
-    outs.push({ id: next(), plate: b.plate, from_day: b.from_day || today(), to_day: null, reason: b.reason, note: b.note || null, set_by: b.by }); return r.json({ ok: true });
+    if (!Array.isArray(b.plates)) { if (!b.plate) return no(r, 'Choose the car.'); const [st, say] = putOut(b.plate, b); return st === 200 ? r.json({ ok: true }) : no(r, say, st); }
+    if (!b.plates.length) return no(r, 'Tick the cars first.'); const done = []; const left = []; let dated = 0;
+    for (const p of [...new Set(b.plates)].sort()) { const [st, say] = putOut(p, b); if (st === 400) return no(r, say); if (st === 200) { done.push(p); if (say === 'day') dated += 1; } else left.push({ plate: p, why: say }); }
+    if (!done.length) return r.status(409).json({ error: 'conflict', detail: `Nothing was changed. ${left[0].why}`, left }); const cars1 = (n) => `${n} car${n === 1 ? '' : 's'}`; const out = done.length - dated;
+    return r.json({ ok: true, done, left, sentence: `${[out ? `${cars1(out)} out of service: ${OUT_REASONS.find((o) => o.code === b.reason).label}` : null, dated ? `${cars1(dated)} already out for that reason, with the new day` : null].filter(Boolean).join('. ')}.${left.length ? ` ${cars1(left.length)} left as ${left.length === 1 ? 'it was' : 'they were'}.` : ''}` });
   });
   post('/api/garage/out/end', (b, r) => { const o = outOf(b.plate); if (!o) return no(r, `${b.plate} is not marked out of service.`, 404); const to = b.to_day || day(-1);
     if (to < o.from_day) return no(r, 'The last day cannot be before the first.'); o.to_day = to; return r.json({ ok: true }); });
   post('/api/garage/suggestion', (b, r) => { if (!b.key) return no(r, 'Which question is this an answer to?'); if (!['done', 'dismissed'].includes(b.answer)) return no(r, 'An answer is done or dismissed.'); [b.key, ...(b.also || [])].forEach((k) => answered.add(k)); return r.json({ ok: true }); });
   /* For the accidents (mock_accidents.mjs): one set of visits and costs. */
-  return { visits, costOf, gname, carOf, drivers, garages, invoices, lines, events, base: visit, next };
+  return { visits, costOf, gname, carOf, drivers, garages, invoices, lines, events, base: visit, next, waitsOf, garageWaiting, answerGarage, settle, fresh, line };
 }
