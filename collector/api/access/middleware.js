@@ -23,6 +23,7 @@ import { shapeBody, needsShaping, liftLevels, liftForRoles, subjectsFor } from '
 import { lookupEntry } from './manifest.js';
 import { appendAudit } from './audit.js';
 import * as svc from './service.js';
+import { waitingSentence } from './waiting.js';
 import { isInternal } from './internal.js';
 import { NARROW_PARAM, mixedReason, onlyFleet } from './one_fleet.js';
 import { safeEqual, newToken } from './crypto.js';
@@ -388,8 +389,11 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        fleet rule answered with its own reason ("choose one of your fleets",
        "your access covers only some of them"), and none was the true one. */
     if (fm.kind === 'user' && !(fm.access?.scope || []).length) {
-      return refuse(res, 403, { error: 'no_access',
-        detail: 'Your account has no access to anything yet. Ask the Owner or an Access admin to give you a role.' });
+      /* A role that is given and waits, or starts tomorrow, is the true reason
+         (waiting.js): "ask for a role" sent people to ask for what they had. */
+      const later = await waitingSentence(db, fm.user.id).catch(() => null);
+      return refuse(res, 403, { error: 'no_access', ...(later ? { waiting: later.list } : {}),
+        detail: later?.detail || 'Your account has no access to anything yet. Ask the Owner or an Access admin to give you a role.' });
     }
 
     const access = fm.access;

@@ -201,7 +201,10 @@ const reportHttp = async (url, opt = {}) => {
   }
   return resendAnswer;
 };
-accessRoutes(app, { db, layer, wrap, smsSend, reportHttp });
+/* The emergency code, faked: printed or not (api/access/rescue.js has its own suite). */
+let codePrinted = false;
+const rescue = { state: async () => ({ code: codePrinted, code_made_at: null }), make: async () => ({ code: 'not used here' }) };
+accessRoutes(app, { db, layer, wrap, smsSend, reportHttp, rescue });
 const server = app.listen(0);
 const B = `http://127.0.0.1:${server.address().port}`;
 cache.setPort(server.address().port);   // the stale refresh fetches itself here, as in server.js
@@ -273,8 +276,13 @@ async function signIn(b, email, password, secret = null) {
 console.log('\n6. the Owner invites people; the rules of granting');
 const people = {};
 {
+  /* Cash desk and Finance are always given over every fleet since 2026-12-28
+     (ULM-DESIGN §17.2 point 12), so a grant of one fleet for them can only be an old
+     one. Written past the form here, because old ones still have to be judged. */
   const mk = async (email, role, extra = {}, key = role) => {
-    const r = await owner.post('/api/access/users', { email, name: `Test ${role}`, grants: [{ role, ...extra }], reason: 'test' });
+    const old = extra.fleets && ['FIN', 'CLK'].includes(role);
+    const r = await owner.post('/api/access/users', { email, name: `Test ${role}`, grants: old ? [] : [{ role, ...extra }], reason: 'test' });
+    if (old) await svc.createGrant(db, { userId: r.json.user.id, roleCode: role, fleets: extra.fleets, by: 1 });
     const token = r.json?.link?.split('invite=')[1];
     const acc = await browser().post('/api/auth/link/accept', { token, password: `a long enough pass ${role}` });
     people[key] = { email, id: r.json?.user?.id, password: `a long enough pass ${role}`, b: browser() };
@@ -298,8 +306,6 @@ const people = {};
   check('nobody grants access to themselves', self.status === 403 && /yourself/.test(self.json.detail));
   const up = await people.CLK.b.post('/api/access/grants', { userId: people.CLK.id, role: 'OWN', reason: 'please' });
   check('the cash desk cannot grant anything', up.status === 403);
-  /* An Access admin can manage people but cannot confer what they do not
-     hold. REVERSION: skip covers() in grantDecision — this fails. */
   /* Access admins, like Owners, must use two-step sign-in (the default
      policy): their session is held to setting it up until they do. */
   const accBlocked = await people.ACC.b.get('/api/access/overview');
@@ -309,16 +315,24 @@ const people = {};
   await people.ACC.b.post('/api/auth/totp/enable', { code: hotp(people.ACC.secret, totpStep()) });
   const stepAcc = await people.ACC.b.post('/api/auth/stepup', { code: hotp(people.ACC.secret, totpStep() + 1) });
   check('an Access admin re-confirms with a code', stepAcc.status === 200, JSON.stringify(stepAcc.json));
+  /* An Access admin holds no business record. They PREPARE a sensitive role and an
+     Owner approves it (§17.2 point 7); until then it opens nothing. REVERSION: in
+     grantDecision return { status: 'active' } where it says `if (!owner)`. */
   const accCash = await people.ACC.b.post('/api/access/grants', { userId: people.DSP.id, role: 'CLK', reason: 'cover' });
-  check('an Access admin cannot confer cash they do not hold', accCash.status === 403 && /do not hold/.test(accCash.json.detail));
-  /* …nor TAKE it. A reset link comes back in the answer, and a two-step
+  check('an Access admin only prepares the cash role: it waits for an Owner', accCash.status === 200 && accCash.json.grant.status === 'pending' && /Owner/.test(accCash.json.note), JSON.stringify(accCash.json));
+  check('…and it opens nothing meanwhile', (await svc.effectiveGrants(db, people.DSP.id)).every((g) => g.role_code !== 'CLK'));
+  await people.ACC.b.post(`/api/access/grants/${accCash.json.grant.id}/revoke`, {});
+  /* …nor TAKE an account. A reset link came back in the answer, and a two-step
      reset clears the second factor: an Access admin could sign in as a
      Finance manager and commit cash under their name (security review,
-     2026-09-28). REVERSION: drop the ceiling block in POST
-     /api/access/users/:id — the link comes back and these fail. */
+     2026-09-28). Since 2026-12-28 they may send a cashier a new link, and it goes to
+     the cashier's own address and to nobody else. REVERSION: in issueLink
+     (golive_routes.js) return `link` whoever asks — this fails. */
+  const mails = reportCalls.length;
   const take = await people.ACC.b.post(`/api/access/users/${people.FIN.id}`, { action: 'reset' });
-  check('an Access admin cannot take a Finance manager\'s account with a reset link',
-    take.status === 403 && take.json.error === 'ceiling' && !take.json.link, JSON.stringify(take.json).slice(0, 120));
+  check('an Access admin\'s reset goes to the person, and the link is never in the answer',
+    take.status === 200 && take.json.sent.email === 'sent' && !take.json.link && !/#reset=/.test(take.text)
+      && reportCalls.length === mails + 1 && reportCalls[mails].body.to[0] === people.FIN.email, JSON.stringify(take.json).slice(0, 160));
   const mfaOff = await people.ACC.b.post(`/api/access/users/${people.FIN.id}`, { action: 'reset_mfa' });
   check('…nor clear their two-step', mfaOff.status === 403 && mfaOff.json.error === 'ceiling');
   const own = await people.ACC.b.post(`/api/access/users/${people.ACC.id}`, { action: 'rename', name: 'Access Admin' });
@@ -685,6 +699,13 @@ console.log('\n10. sign-in required');
   ownerUsedCode = hotp(owner.secret, totpStep() + 1);
   const s = await owner.post('/api/auth/stepup', { code: ownerUsedCode });
   check('the Owner re-confirms with a two-step code', s.status === 200, JSON.stringify(s.json));
+  /* One Owner and no other way in: one lost phone would lock the company out
+     (§17.2 point 1). REVERSION: drop the waysIn check in POST /api/access/config —
+     the switch goes through and this fails (test/golive.test.mjs has the rest). */
+  const early = await owner.post('/api/access/config', { mode: 'enforced' });
+  check('with one Owner and no emergency code the switch is refused, with the reason', early.status === 409 && early.json.error === 'not_ready'
+    && /second way in/.test(early.json.detail) && (await svc.getConfig(db, { fresh: true })).mode === 'open', JSON.stringify(early.json));
+  codePrinted = true;
   const m = await owner.post('/api/access/config', { mode: 'enforced' });
   check('the Owner turns sign-in on', m.status === 200 && m.json.config.mode === 'enforced');
   /* The 08:00 low-trips email's minimum (src/low_trips_email.js), which the

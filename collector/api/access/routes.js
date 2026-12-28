@@ -32,14 +32,17 @@ import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePassk
    ownership — each its own module, mounted below. */
 import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
 import { findingRoutes } from './findings.js';
-import { goliveRoutes } from './golive_routes.js';
+import { goliveRoutes, waysIn, switchMode, issueLink, peopleState, planNotice, RESCUE } from './golive_routes.js';
+import { context, decide, save, inTx } from './invite.js';
+import { waitingRoles } from './waiting.js';
+import { wholeCompany } from '../public/golive_words.js';
 
 const MIN_REASON = 3;
 
 /* `smsSend` is the gateway (src/smsala.js sendSms); a test passes a fake. */
 /* `reportHttp` is how the daily report reaches the model and Resend; a test
    passes a fake so nothing is sent. Undefined means the real one. */
-export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {}, error() {} }, smsSend = sendSms, reportHttp }) {
+export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {}, error() {} }, smsSend = sendSms, reportHttp, rescue = RESCUE }) {
   const audit = (req, action, subjectType, subjectId, detail = {}) => appendAudit(db, {
     actorId: req.fm?.user?.id ?? null,
     actorLabel: req.fm?.user?.email || req.fm?.kind || 'anonymous',
@@ -125,7 +128,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const fleets = await svc.allFleets(db);
     if (!req.fmCookies?.[CSRF]) issueCsrf(res, req);
     const base = { mode: fm.mode, fleets, now: new Date().toISOString() };
-    if (fm.kind === 'anonymous') return res.json({ ...base, signedIn: false, kind: 'anonymous' });
+    /* The day from which everybody must sign in, for whoever is not signed in
+       (golive_routes.js): every page shows it until then. */
+    if (fm.kind === 'anonymous') return res.json({ ...base, signedIn: false, kind: 'anonymous', notice: fm.mode === 'enforced' ? null : await planNotice(db) });
     if (fm.kind === 'device') {
       return res.json({ ...base, signedIn: true, kind: 'device', device: fm.device,
         access: summary(fm.access), roles: [fm.device.role] });
@@ -155,6 +160,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       roles: [...new Set((fm.grants || []).map((g) => g.role_code))],
       grants: (fm.grants || []).map((g) => ({ id: g.id, role: g.role_code, name: roleName(g.role_code), fleets: g.fleets, expires_at: g.expires_at,
         via: g.team_id ? 'team' : 'direct', team_id: g.team_id })),
+      waiting: await waitingRoles(db, u.id),
       teams,
       access: summary(fm.access),
       stepupFresh: Boolean(stepupFresh(fm)),
@@ -643,12 +649,17 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const fm = manager(req, res);
     if (!fm) return undefined;
     noStore(res);
-    const [users, teams, grants, custom, requests, devices, cfg, owners, fleets] = await Promise.all([
+    const [users, teams, grants, custom, requests, devices, cfg, owners, fleets, state] = await Promise.all([
       svc.listUsers(db), svc.listTeams(db), svc.listGrants(db, {}), svc.customRoles(db),
       svc.listRequests(db, { status: 'open' }), svc.listDevices(db), svc.getConfig(db, { fresh: true }),
-      svc.activeOwners(db), svc.allFleets(db)]);
+      svc.activeOwners(db), svc.allFleets(db), peopleState(db)]);
+    /* When each role would start if this reader gave it now, so the form can say
+       "starts at once" or "waits for …" before anything is pressed. */
+    const starts = {};
+    const ctx = { owners, cfg, custom, all: fm.access.allFleets };
+    for (const r of [...ROLES, ...Object.values(custom)]) if (!r.device) starts[r.code] = await grantDecision(fm, r, null, { ctx });
     return res.json({
-      users, teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
+      users: users.map((u) => ({ ...u, ...state[u.id] })), starts, teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
       config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off',
@@ -659,34 +670,72 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     });
   }));
 
-  /* The ceiling and the second-Owner rule, in one place. Returns
-     { status, effectiveAt, why } or { refuse }. */
-  async function grantDecision(fm, role, fleets, { targetUserId = null } = {}) {
+  /* The ceiling and the second-Owner rule, in one place: one invitation, a list of
+     a hundred, a grant and an answered request all ask here. Returns
+     { status, effectiveAt, hours, waitsFor, why } or { refuse }.
+
+     AN ACCESS ADMIN HOLDS NO BUSINESS RECORD, so under the ceiling alone they could
+     give nobody but another Access admin anything at all: "You cannot give access you
+     do not hold yourself", for a Dispatcher (measured, 2026-12-28). Decided in §17.2
+     point 7: an ordinary role — one that opens none of the sensitive records and no
+     right over access or logins (access_model.js roleIsSensitive) — starts at once
+     from them; a sensitive one is prepared and an Owner approves it; the Owner role is
+     an Owner's to give. The Owners are told of every role an Access admin gives
+     (golive_routes.js tellOwners). For an Owner the ceiling stands as it was.
+
+     `ctx` (invite.js context) spares a list of people the same three reads each. */
+  async function grantDecision(fm, role, fleets, { targetUserId = null, ctx = null } = {}) {
     if (!role) return { refuse: 'Choose a role.' };
     if (role.device) return { refuse: 'That role is for a screen, not a person. Add it under Screens.' };
-    const grantor = { levels: fm.access.levels, caps: fm.access.caps };
-    if (!covers(grantor, role)) return { refuse: 'You cannot give access you do not hold yourself.' };
+    const owner = isOwner(fm);
+    if (!owner && role.code === 'OWN') return { refuse: 'Only an Owner can make somebody an Owner.' };
+    if (owner && !covers({ levels: fm.access.levels, caps: fm.access.caps }, role)) return { refuse: 'You cannot give access you do not hold yourself.' };
     const all = fm.access.allFleets;
     const want = fleets && fleets.length ? fleets : all;
     if (want.some((f) => !all.includes(f))) return { refuse: 'Unknown fleet.' };
     if (want.some((f) => !fm.access.scope.includes(f))) return { refuse: 'You can only give access to your own fleets.' };
+    /* Their pages count every fleet together and stay shut to a reader of one: a
+       cashier of one fleet could open nothing they were hired for (§17.2 point 12). */
+    if (want.length < all.length && wholeCompany(role)) return { refuse: `The ${role.name} role always covers every fleet: its pages count all fleets together and stay closed to a person of one.` };
     if (targetUserId != null && Number(targetUserId) === Number(fm.user.id)) {
       return { refuse: 'You cannot give access to yourself. Ask another Owner or Access admin.' };
     }
     if (!roleIsSensitive(role)) return { status: 'active' };
-    const owners = await svc.activeOwners(db);
-    const cfg = await svc.getConfig(db, { fresh: true });
-    if (!isOwner(fm)) return { status: 'pending', why: 'This role needs an Owner to approve it.' };
-    if (owners.length > 1) return { status: 'pending', why: 'This role needs a second Owner to approve it.' };
-    /* The only Owner. While sign-in is not yet required everybody can see
-       everything anonymously anyway, so a delay protects nothing; once it is
-       required, the grant waits (§6.4). */
-    const hours = cfg.mode === 'enforced' ? Number(cfg.single_owner_delay_hours ?? 24) : 0;
+    const owners = ctx?.owners || await svc.activeOwners(db);
+    const cfg = ctx?.cfg || await svc.getConfig(db, { fresh: true });
+    const others = owners.filter((o) => o.id !== fm.user.id).map((o) => o.name || o.email);
+    if (!owner) return { status: 'pending', waitsFor: others, why: 'This role needs an Owner to approve it.' };
+    /* While sign-in is optional anybody opens every page without an account, so
+       waiting protects nothing, and it stopped the first Owner from inviting the
+       cash desk before the day (§17.2 point 6). The other Owners are told. */
+    if (cfg.mode !== 'enforced') return { status: 'active' };
+    if (owners.length > 1) return { status: 'pending', waitsFor: others, why: 'This role needs a second Owner to approve it.' };
+    /* The only Owner: once sign-in is required, the grant waits (§6.4). */
+    const hours = Number(cfg.single_owner_delay_hours ?? 24);
     if (hours > 0) {
-      return { status: 'active', effectiveAt: new Date(Date.now() + hours * 3600_000).toISOString(),
+      return { status: 'active', hours, effectiveAt: new Date(Date.now() + hours * 3600_000).toISOString(),
         why: `There is only one Owner, so this role takes effect in ${hours} hours. Add a second Owner to approve grants at once.` };
     }
     return { status: 'active' };
+  }
+
+  /* Being in a team gives a person the team's roles, so putting somebody in one is
+     giving them each role. An invitation put people in teams with no question asked:
+     an Access admin could hand the Finance team's access to an address of their own
+     (measured, 2026-12-28). The same answer now from the invitation and the Teams page. */
+  async function teamsRefusal(fm, teamIds) {
+    if (!teamIds.length) return null;
+    const teams = await svc.listTeams(db);
+    for (const id of teamIds) {
+      const t = teams.find((x) => x.id === id);
+      if (!t) return 'There is no such team.';
+      for (const g of await svc.listGrants(db, { teamId: id, statuses: ['active', 'pending'] })) {
+        const role = await svc.roleByCode(db, g.role_code);
+        const ok = isOwner(fm) ? covers({ levels: fm.access.levels, caps: fm.access.caps }, role || {}) : (await grantDecision(fm, role, g.fleets)).status === 'active';
+        if (!ok) return isOwner(fm) ? 'This team gives access you do not hold yourself.' : `The team ${t.name} gives the ${role?.name || g.role_code} role, so only an Owner can put somebody in it.`;
+      }
+    }
+    return null;
   }
 
   const parseFleets = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : null);
@@ -699,36 +748,25 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   app.post('/api/access/users', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
-    const email = String(req.body?.email || '').trim();
-    if (!svc.validEmail(email)) return fail(res, 400, 'bad_email', 'Enter a real email address.');
-    if (await svc.getUserByEmail(db, email)) return fail(res, 409, 'exists', 'Someone already has an account with that email.');
-    const grants = Array.isArray(req.body?.grants) ? req.body.grants : [];
+    /* The rules, the account and the roles: invite.js, the same for a list. */
     const teamIds = Array.isArray(req.body?.teams) ? req.body.teams.map(Number).filter(Boolean) : [];
     const reason = String(req.body?.reason || '').trim();
-    /* Decide every grant before creating anything, so a refused grant leaves
-       no half-made account behind. */
-    const decided = [];
-    for (const g of grants) {
-      const role = await svc.roleByCode(db, g.role);
-      const exp = parseExpiry(g.expires_at);
-      if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
-      if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', `The ${role.name} role must have an end date.`);
-      const d = await grantDecision(fm, role, parseFleets(g.fleets));
-      if (d.refuse) return fail(res, 403, 'refused', d.refuse);
-      decided.push({ role, fleets: parseFleets(g.fleets), exp, d });
+    const grants = (Array.isArray(req.body?.grants) ? req.body.grants : []).map((g) => ({ role: g.role, fleets: parseFleets(g.fleets), expires_at: g.expires_at }));
+    const who = await decide(db, fm, { n: 1, name: req.body?.name, email: req.body?.email, mobile: req.body?.mobile, grants },
+      { grantDecision, parseExpiry, ctx: await context(db, fm), reason });
+    if (who.problems.length) {
+      return fail(res, who.codes[0] === 'exists' ? 409 : who.codes[0] === 'refused' ? 403 : 400, who.codes[0], who.problems.join(' '));
     }
-    const user = await svc.createUser(db, { email, name: req.body?.name || '', createdBy: fm.user.id });
-    for (const x of decided) {
-      await svc.createGrant(db, { userId: user.id, roleCode: x.role.code, fleets: x.fleets, expiresAt: x.exp,
-        effectiveAt: x.d.effectiveAt || null, status: x.d.status, reason, by: fm.user.id });
-    }
-    for (const t of teamIds) await svc.setMember(db, t, user.id, true, fm.user.id);
-    const token = await svc.createLink(db, user.id, 'invite', fm.user.id, 7 * 24);
+    const refusal = await teamsRefusal(fm, teamIds);
+    if (refusal) return fail(res, 403, 'refused', refusal);
+    const user = await inTx(db, (c) => save(c, who, { by: fm.user.id, reason, teams: teamIds }));
+    layer.cache.clear();
     await audit(req, 'access.user_invited', 'user', user.id, {
-      grants: decided.map((x) => ({ role: x.role.code, fleets: x.fleets, status: x.d.status, expires: x.exp })),
+      grants: who.grants.map((x) => ({ role: x.role.code, fleets: x.fleets, status: x.d.status, expires: x.exp })),
       teams: teamIds, reason });
-    return res.json({ ok: true, user, link: `/signin#invite=${token}`, expiresInDays: 7,
-      notes: decided.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`) });
+    const l = await issueLink(db, { fm, owner: isOwner(fm), target: user, via: Array.isArray(req.body?.send) ? req.body.send : null, mailHttp: reportHttp, smsSend });
+    return res.json({ ok: true, user, link: l.link || null, sent: l.sent || null, detail: l.refuse || null, expiresInDays: 7,
+      notes: who.grants.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`) });
   }));
 
   app.post('/api/access/users/:id', wrap(async (req, res) => {
@@ -762,7 +800,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        Owner holds everything and passes. Suspending and signing out are
        exempt: they only take access away, and are how a compromised
        account is stopped by whoever notices first. */
-    if (!isOwner(fm) && !['suspend', 'signout'].includes(action)) {
+    /* A new link is exempt too since 2026-12-28, because an Access admin no longer
+       sees it: issueLink sends it to the person's own address, refuses an Owner's or
+       an Access admin's account, and leaves two-step on (§17.2 point 7). Before, a
+       cashier who forgot their password needed an Owner. */
+    if (!isOwner(fm) && !['suspend', 'signout', 'reset'].includes(action)) {
       const theirs = computeAccess({ grants: await svc.heldOrWaiting(db, id), roles: await svc.customRoles(db),
         allFleets: fm.access.allFleets });
       if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, { levels: theirs.levelsAny, caps: theirs.capsAny })) {
@@ -797,11 +839,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       await removePasskeys(db, id);
       await unlinkSso(db, id);
     } else if (action === 'reset') {
-      if (target.status === 'offboarded') return fail(res, 409, 'offboarded', 'This person has been offboarded.');
-      const token = await svc.createLink(db, id, target.status === 'invited' ? 'invite' : 'reset', fm.user.id,
-        target.status === 'invited' ? 7 * 24 : 24);
-      await audit(req, 'access.link_issued', 'user', id, { purpose: target.status === 'invited' ? 'invite' : 'reset' });
-      return res.json({ ok: true, link: `/signin#${target.status === 'invited' ? 'invite' : 'reset'}=${token}` });
+      const l = await issueLink(db, { fm, owner: isOwner(fm), target, via: Array.isArray(req.body?.send) ? req.body.send : null, mailHttp: reportHttp, smsSend });
+      if (l.refuse) return fail(res, l.status, l.error, l.refuse);
+      await audit(req, 'access.link_issued', 'user', id, { purpose: l.purpose, email: l.sent.email, text: l.sent.text });
+      noStore(res);
+      return res.json({ ok: true, link: l.link || null, sent: l.sent, hours: l.hours });
     } else if (action === 'signout') {
       const n = await svc.revokeUserSessions(db, id, `signed out by ${fm.user.email}`);
       await audit(req, 'access.sessions_revoked', 'user', id, { n });
@@ -843,8 +885,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const exp = parseExpiry(req.body?.expires_at);
     if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
     if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', 'The Auditor role must have an end date.');
+    /* Why, for a role that opens sensitive records. For a Dispatcher the role says it. */
     const reason = String(req.body?.reason || '').trim();
-    if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say briefly why.');
+    if (role && roleIsSensitive(role) && reason.length < MIN_REASON) return fail(res, 400, 'reason', `Say briefly why: the ${role.name} role opens sensitive records.`);
     /* A grant to a team the grantor is in is a grant to themselves. */
     if (teamId) {
       const teams = await svc.listTeams(db);
@@ -862,22 +905,39 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     return res.json({ ok: true, grant: g, note: d.why || null });
   }));
 
+  /* One role approved by an Owner who did not ask for it: → null, or why not. */
+  const approveOne = async (req, fm, id, teams) => {
+    const g = await svc.getGrant(db, id);
+    if (!g || g.status !== 'pending') return { status: 404, error: 'not_found', why: 'Nothing waiting to approve.' };
+    if (g.granted_by === fm.user.id) return { status: 403, error: 'self', why: 'Someone other than the person who asked must approve it.' };
+    if (g.user_id === fm.user.id) return { status: 403, error: 'self', why: 'You cannot approve access for yourself.' };
+    if (g.team_id && teams.find((x) => x.id === g.team_id)?.members.includes(fm.user.id)) return { status: 403, error: 'self', why: 'You are in this team.' };
+    const out = await svc.approveGrant(db, g.id, fm.user.id);
+    if (!out) return { status: 404, error: 'not_found', why: 'Nothing waiting to approve.' };
+    await audit(req, 'access.grant_approved', 'grant', g.id, { role: g.role_code });
+    return { grant: out };
+  };
   app.post('/api/access/grants/:id/approve', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
     if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
-    const g = await svc.getGrant(db, Number(req.params.id));
-    if (!g || g.status !== 'pending') return fail(res, 404, 'not_found', 'Nothing waiting to approve.');
-    if (g.granted_by === fm.user.id) return fail(res, 403, 'self', 'Someone other than the person who asked must approve it.');
-    if (g.user_id === fm.user.id) return fail(res, 403, 'self', 'You cannot approve access for yourself.');
-    if (g.team_id) {
-      const t = (await svc.listTeams(db)).find((x) => x.id === g.team_id);
-      if (t?.members.includes(fm.user.id)) return fail(res, 403, 'self', 'You are in this team.');
-    }
-    const out = await svc.approveGrant(db, g.id, fm.user.id);
+    const r = await approveOne(req, fm, Number(req.params.id), await svc.listTeams(db));
+    if (r.why) return fail(res, r.status, r.error, r.why);
     layer.cache.clear();
-    await audit(req, 'access.grant_approved', 'grant', g.id, { role: g.role_code });
-    return res.json({ ok: true, grant: out });
+    return res.json({ ok: true, grant: r.grant });
+  }));
+  /* The list, unticked where the Owner was not sure: each one by the rule above, so
+     a line they may not approve is refused by name and the others still go in. */
+  app.post('/api/access/grants/approve', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true, stepup: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Boolean))].slice(0, 200);
+    if (!ids.length) return fail(res, 400, 'nobody', 'Choose at least one.');
+    const teams = await svc.listTeams(db); const approved = []; const refused = [];
+    for (const id of ids) { const r = await approveOne(req, fm, id, teams); if (r.why) refused.push({ id, why: r.why }); else approved.push(id); }
+    layer.cache.clear();
+    return res.json({ ok: true, approved, refused });
   }));
   app.post('/api/access/grants/:id/revoke', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
@@ -922,14 +982,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       if (uid === fm.user.id && req.body.member.on) return fail(res, 403, 'self', 'You cannot add yourself to a team.');
       /* Adding someone to a team gives them the team's grants: the ceiling
          applies exactly as if each grant were given directly. */
-      if (req.body.member.on) {
-        for (const g of await svc.listGrants(db, { teamId: id, statuses: ['active', 'pending'] })) {
-          const role = await svc.roleByCode(db, g.role_code);
-          if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, role || {})) {
-            return fail(res, 403, 'refused', 'This team gives access you do not hold yourself.');
-          }
-        }
-      }
+      if (req.body.member.on) { const no = await teamsRefusal(fm, [id]); if (no) return fail(res, 403, 'refused', no); }
       await svc.setMember(db, id, uid, Boolean(req.body.member.on), fm.user.id);
       await audit(req, req.body.member.on ? 'access.team_member_added' : 'access.team_member_removed', 'team', id, { user: uid });
     } else {
@@ -1046,11 +1099,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   }));
 
   goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, me, manager, isOwner, grantDecision, parseFleets, parseExpiry,
-    smsSend, mailHttp: reportHttp });
-
+    smsSend, mailHttp: reportHttp, rescue });
   /* The sign-in mode and the other company-wide settings: the Owner only,
-     re-confirmed. Turning sign-in on is refused while no Owner could sign in
-     afterwards. */
+     re-confirmed. Requiring sign-in is refused, with the reasons, while no Owner is
+     sure to get back in (golive_routes.js waysIn, §17.2 point 1): until 2026-12-28
+     this comment said so and nothing checked it. Making it optional again is one
+     press for any Owner, whatever the state of anything else. */
   app.post('/api/access/config', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
@@ -1059,6 +1113,15 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (req.body?.mode !== undefined) {
       if (!['open', 'enforced'].includes(req.body.mode)) return fail(res, 400, 'bad_mode', 'Choose open or required.');
       changes.mode = req.body.mode;
+      const was = (await svc.getConfig(db, { fresh: true })).mode;
+      if (changes.mode === 'open' && process.env.ACCESS_MODE === 'enforced') {
+        return fail(res, 409, 'pinned', 'The hosting settings keep sign-in required. Take ACCESS_MODE out there first.');
+      }
+      if (changes.mode === 'enforced' && was !== 'enforced') {
+        const w = await waysIn(db, { rescue });
+        if (!w.can) return fail(res, 409, 'not_ready', w.reasons.join(' '), { reasons: w.reasons });
+      }
+      if (changes.mode === was) delete changes.mode;
     }
     if (req.body?.mfa !== undefined) {
       if (!['admins', 'writers', 'none'].includes(req.body.mfa)) return fail(res, 400, 'bad_mfa', 'Unknown two-step policy.');
@@ -1102,7 +1165,8 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const sm = signinMethodChanges(req.body, { cfg: await svc.getConfig(db, { fresh: true }) });
     if (sm.error) return fail(res, sm.error === 'not_ready' ? 409 : 400, sm.error, sm.detail);
     Object.assign(changes, sm.changes);
-    for (const [k, v] of Object.entries(changes)) await svc.setConfig(db, k, v, fm.user.id);
+    for (const [k, v] of Object.entries(changes)) if (k !== 'mode') await svc.setConfig(db, k, v, fm.user.id);
+    if (changes.mode) await switchMode(db, changes.mode, { by: fm.user.id });
     await svc.getConfig(db, { fresh: true });
     layer.cache.clear();
     await audit(req, 'access.config_changed', 'config', null, changes);
