@@ -84,6 +84,7 @@ console.log('\n3. the pages');
   const words = async (page, sel) => ((await page.locator(sel).first().innerText({ timeout: 4000 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim(); const P = '[data-panel="driver-target"]';
   const mt = await open('month-target'); const all = await words(mt.page, '#view'); check('Month target says whose target was set', /with a target of their own/.test(all), all.slice(0, 600)); await mt.close();
   const lp = await open('low-performers'); check('Below target says it on the row', /set for this driver/.test(await words(lp.page, '#view'))); await lp.close();
+  const lpm = await open('low-performers', 390, true); check('and on the phone\u2019s own list', /of target set for this driver/.test(await words(lpm.page, 'body')), (await words(lpm.page, 'body')).slice(0, 300)); await lpm.close();
   const { page, close } = await open('driver/p402'); const t = await words(page, P);
   check('the driver\u2019s page says what is asked, what was earned, and who worked it out', /AED [\d,.]+ of AED [\d,.]+ from the start of/.test(t) && /Worked out by the app|Set for this driver/.test(t), t);
   const press = async (name) => { await page.locator(P).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(700); };
