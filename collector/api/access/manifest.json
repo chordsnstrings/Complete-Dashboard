@@ -14748,7 +14748,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= narrows."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= narrows. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "GET",
@@ -14782,7 +14785,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/fine_routes.js. ?plate=, ?day= and ?time=. Who had one car at one minute, by the signed handovers and the bookings. ?fleet= refuses a car of another fleet."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. ?plate=, ?day= and ?time=. Who had one car at one minute, by the signed handovers and the bookings. ?fleet= refuses a car of another fleet. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "POST",
@@ -14791,7 +14797,8 @@
   "carries": [
    "ACCUSE",
    "COST",
-   "ID"
+   "ID",
+   "VEH"
   ],
   "grain": "none",
   "fields": [],
@@ -14800,7 +14807,13 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.record",
-  "notes": "api/fine_routes.js. Records a traffic fine as it came. A check unless dry_run is false. It is no cost and no charge until somebody decides. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "capAny": [
+   "garage.record"
+  ],
+  "notes": "api/fine_routes.js. Records a traffic fine as it came. A check unless dry_run is false. It is no cost and no charge until somebody decides. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "POST",
@@ -14825,7 +14838,8 @@
   "path": "/api/fines/withdraw",
   "subject": "COST",
   "carries": [
-   "COST"
+   "COST",
+   "VEH"
   ],
   "grain": "none",
   "fields": [],
@@ -14834,7 +14848,13 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.record",
-  "notes": "api/fine_routes.js. Takes a fine out with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "capAny": [
+   "garage.record"
+  ],
+  "notes": "api/fine_routes.js. Takes a fine out with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "GET",
@@ -15338,5 +15358,151 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "GET",
+  "path": "/api/fleet/cars",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). The cars added by hand with what each still needs, and what the forms draw themselves with: every plate we have, the fleets, the columns of the list of new cars."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). Adds a car no platform has reported. A check unless dry_run is false. Refused on a plate or a VIN of a car we have."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars/sheet",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). The same for a spreadsheet of new cars: read, map, check, save. Reads the seven columns of a new car and no money. Raw body up to 4 MB."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). Takes a car added by hand back with a reason, only while nothing hangs on it. The row stays, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/sheet",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Reads a list of fines from the police or the RTA: the columns, the check with who had each car, the save. Raw body up to 4 MB. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/driver",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Names the driver on an open fine, or puts the name right, with how it is known. Who stood there before is kept. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/picture",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Adds the picture to a fine that has none, or to every such fine of one list. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  }
 ]

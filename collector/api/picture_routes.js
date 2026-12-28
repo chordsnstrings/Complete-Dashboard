@@ -34,6 +34,7 @@ export const POINTS_AT = Object.freeze({
     'SELECT 1 FROM car_handover_mark WHERE photo_sha = $1',
     'SELECT 1 FROM car_paper WHERE receipt_sha = $1',
     'SELECT 1 FROM fine_notice WHERE receipt_sha = $1',
+    'SELECT 1 FROM fine_change WHERE receipt_sha = $1',
   ],
   person: [],
 });
