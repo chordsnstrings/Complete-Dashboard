@@ -876,6 +876,7 @@
     "paths": [
      "cars[].revenue",
      "cars[].by_day",
+     "cars[].net_revenue",
      "cars[].kept_by_investors",
      "income.net_revenue",
      "income.net_revenue_open",
@@ -1006,6 +1007,7 @@
     "paths": [
      "car.revenue",
      "car.by_day",
+     "car.net_revenue",
      "car.kept_by_investors"
     ]
    },

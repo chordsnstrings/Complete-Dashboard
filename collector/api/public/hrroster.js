@@ -33,7 +33,7 @@
 import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, sourceLabel,
   dateStr, fmt, foldRows, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip, dayField } from './ui.js';
 import { api, state, href } from './data.js';
-import { fleetLabel, fleetList, allFleetsLabel, closedBlock, who } from './access.js';
+import { fleetLabel, fleetList, allFleetsLabel, closedBlock, who, NOT_SHOWN } from './access.js';
 /* The page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 
@@ -172,17 +172,17 @@ function notFound(rows) {
     .map((u) => `${countOf(u.n, 'driver')}, ${u.platform === 'yay' ? 'YAY' : sourceLabel(u.platform)} id not matched: ${u.reason}.`);
 }
 
-function rosterTable(people, v) {
+function rosterTable(people, v, shut = false) {
   const at = v.latest.export_date;
   const cell = docCell(at);
   const off = people.some((p) => !p.on_list);
   return tableFrom(people, [
     { label: 'Driver', key: 'name', render: (p) => entity('driver', opens(p), p.name || p.employee_id) + severalPeople(p) },
     { label: 'Fleet', key: 'fleet_id', render: (p) => esc(fleetLabel(p.fleet_id) || p.fleet_id) },
-    { label: 'By HR’s dates, today', key: 'soonest', sortValue: (p) => p.soonest?.days_left ?? null, render: datesCell },
+    ...(shut ? [] : [{ label: 'By HR’s dates, today', key: 'soonest', sortValue: (p) => p.soonest?.days_left ?? null, render: datesCell }]),
     { label: `HR’s own label (${dateStr(at)})`, key: 'hr_compliance_status', render: hrLabelCell(at) },
-    ...DOCS.map(([k, label]) => ({ label, key: `doc_${k}`, sortValue: (p) => p.documents[k]?.days_left ?? null, render: (p) => cell(p.documents[k]) })),
-    { label: 'Numbers held', key: 'numbers', sortValue: (p) => DOCS.filter(([k]) => p.documents[k]?.number_on_file).length, render: numbersCell },
+    ...(shut ? [] : DOCS).map(([k, label]) => ({ label, key: `doc_${k}`, sortValue: (p) => p.documents[k]?.days_left ?? null, render: (p) => cell(p.documents[k]) })),
+    ...(shut ? [] : [{ label: 'Numbers held', key: 'numbers', sortValue: (p) => DOCS.filter(([k]) => p.documents[k]?.number_on_file).length, render: numbersCell }]),
     { label: 'Platform accounts', key: 'accounts', sortValue: (p) => p.accounts.length, render: accountsCell },
     { label: 'HR employee number', key: 'employee_id', render: (p) => `<span class="mono">${esc(p.employee_id)}</span>` },
     /* Only where somebody was removed: with nobody gone it read "on the list"
@@ -446,6 +446,10 @@ export async function renderHrRoster(root, only = null) {
       return;
     }
     const t = v.totals;
+    /* Management reads who is on the list and the totals, and not each person's
+       documents: they come as null, and the page stopped on the first one. */
+    const shut = v.people.length > 0 && v.people.every((p) => p.documents == null);
+    if (shut) v.people.forEach((p) => { p.documents = {}; });
     const c = hrCounts(v);
     const age = exportAge(v);
     const at = dateStr(v.latest.export_date);
@@ -477,6 +481,7 @@ export async function renderHrRoster(root, only = null) {
       v.uploads.length > 1 ? { key: 'hr-off-list', label: 'Removed by a later export', value: fmt(t.off_list), sub: 'kept here, not deleted' }
         : { key: 'hr-off-list', label: 'Removed by a later export', na: 'Only one export uploaded' },
     ];
+    if (shut) HR_TILES.forEach((x, i) => { if (x.key === 'hr-expired' || x.key === 'hr-due') HR_TILES[i] = { key: x.key, label: x.label, hero: x.hero, na: NOT_SHOWN }; });
     AKB.tilesHost.innerHTML = '';
     glance(AKB.tilesHost, bandTiles(HR_TILES).tiles);
 
@@ -486,13 +491,13 @@ export async function renderHrRoster(root, only = null) {
     const exRows = DOCS.map(([k, label]) => ({ doc: label, ...doc(k), total: t.on_list,
       since: on.filter((p) => p.documents[k]?.status === 'expired' && p.documents[k].expires > v.latest.export_date).length }));
     const sum = (k) => fmt(exRows.reduce((a, r) => a + (Number(r[k]) || 0), 0));
-    const cols = [BUCKETS[0], ['since', 'Expired after the export'], ...BUCKETS.slice(1), ['total', 'Total']];
+    const cols = [BUCKETS[0], ...(shut ? [] : [['since', 'Expired after the export']]), ...BUCKETS.slice(1), ['total', 'Total']];
     expiryP.body.append(tableFrom(exRows, [
       { label: 'Document', key: 'doc' },
       ...cols.map(([k, label]) => ({ label, key: k, num: true, render: (r) => fmt(r[k] ?? 0) })),
     ], { compact: true, foot: { doc: 'All documents', ...Object.fromEntries(cols.map(([k]) => [k, sum(k)])) } }));
     const undated = exRows.filter((r) => r.missing).map((r) => `no ${r.doc === 'RTA driver permit' || r.doc === 'Emirates ID' ? r.doc : r.doc.toLowerCase()} date for ${countOf(r.missing, 'person', 'people')}`);
-    expiryP.body.append(el('p', 'cap', `“Expired after the export” is part of “Expired”: HR may have renewed those.${undated.length ? ` HR filed ${undated.join(' and ')}.` : ''}`));
+    expiryP.body.append(el('p', 'cap', `${shut ? '' : '“Expired after the export” is part of “Expired”: HR may have renewed those.'}${undated.length ? ` HR filed ${undated.join(' and ')}.` : ''}`));
     const cmp = el('p', 'cap');
     cmp.dataset.hr = 'compliance';
     expiryP.body.append(cmp);
@@ -505,7 +510,7 @@ export async function renderHrRoster(root, only = null) {
     fleetSel.setAttribute('aria-label', 'Fleet');
     fleetSel.innerHTML = [['', allFleetsLabel()], ...fleetList().map((f) => [f.id, f.name])]
       .map(([k, l]) => `<option value="${esc(k)}"${k === fleetPick ? ' selected' : ''}>${esc(l)}</option>`).join('');
-    const btns = PICKS.map(([k, label]) => { const b = el('button', null, label); b.type = 'button'; b.dataset.filter = k; return b; });
+    const btns = PICKS.filter(([k]) => !shut || k === 'unlinked').map(([k, label]) => { const b = el('button', null, label); b.type = 'button'; b.dataset.filter = k; return b; });
     const offBtn = el('button', null, ''); offBtn.type = 'button'; offBtn.dataset.filter = 'removed';
     bar.append(fleetSel, ...btns, ...(t.off_list ? [offBtn] : []));
     const shown = el('p', 'cap');
@@ -524,7 +529,7 @@ export async function renderHrRoster(root, only = null) {
       offBtn.textContent = `${showOff ? '✓ ' : ''}Show the ${fmt(t.off_list)} removed`;
       tableHost.innerHTML = '';
       if (!rows.length) tableHost.append(note('Nobody in this selection.'));
-      else foldRows(tableHost, rosterTable(rows, v), { shown: 12, total: rows.length, noun: 'driver', key: 'hr-roster' });
+      else foldRows(tableHost, rosterTable(rows, v, shut), { shown: 12, total: rows.length, noun: 'driver', key: 'hr-roster' });
       shown.textContent = `Showing ${fmt(rows.length)} of ${countOf(t.on_list + (showOff ? t.off_list : 0), 'driver')}.`;
       why.innerHTML = '';
       for (const line of notFound(rows)) why.append(el('p', 'cap', esc(line)));

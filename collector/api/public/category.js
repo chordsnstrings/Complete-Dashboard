@@ -17,6 +17,7 @@
    on a server that has categories reads as "not yet categorized", which is false. */
 import { esc, pill } from './ui.js';
 import { dayMonth } from './tz.js';
+import { hides, NOT_SHOWN } from './access.js';
 
 export const CAT_LABEL = Object.freeze({ company: 'Company', investor: 'Investor', cancelled: 'Cancelled' });
 export const SUB_LABEL = Object.freeze({ new: 'New Driver', commissioned: 'Commissioned', fixed_salary: 'Fixed Salary' });
@@ -56,6 +57,13 @@ export const catMatches = (r, k) => !k || k === 'all' || catKey(r) === k || (k =
 export const shortDay = (d) => (d
   ? dayMonth(`${String(d).slice(0, 10)}T12:00:00Z`)
   : '');
+
+/** Why a list has no category to print: null where it has one. On the money pages the
+    category is an HR field, so Finance was sent null for 119 drivers who have one and
+    read "Not yet categorized" on every row; Management was sent it masked. */
+const masked = (r) => /\u2022/.test(r?.category || '');
+export const catWhyNot = (rows) => (rows.length && rows.every((r) => !r.category || masked(r))
+  && (hides('HR') || rows.some(masked)) ? NOT_SHOWN : null);
 
 /** The words: "Company · Commissioned", "Cancelled · 12 Dec · Resigned". */
 export function catText(r) {

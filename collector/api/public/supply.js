@@ -28,6 +28,7 @@
    and each page says which it is and links to the other. */
 import { el, esc, panel, loading, note, tableFrom, fmt, empty, foldRows,
   plural, countOf, dayStr, sourceLabel, glance, secHead, absenceBand, pageFoot, legendHtml } from './ui.js';
+import { unread } from './access.js';
 import { gapBars } from './charts.js';
 import { q, href, windowLabel, state } from './data.js';
 import { OPS, OPS_DEF, areaName } from './terms.js';
@@ -291,7 +292,7 @@ function supplyBlocks({ bal, areas, tilesHost, weekP, buyP }) {
     ok && t.jobs_per_online_h != null ? { label: OPS.PER_ONLINE_HOUR, value: Number(t.jobs_per_online_h).toFixed(2), sub: `${fmt(t.jobs)} Uber bookings` }
       : { label: OPS.PER_ONLINE_HOUR, na: off },
     A.length ? { label: OPS.DRIVER_WAIT, value: `${fmt(waited, 1)} h`, sub: `${countOf(waits, 'wait')} under 6 hours each` }
-      : { label: OPS.DRIVER_WAIT, na: areas.failed ? 'the waits did not load' : 'no area has five waits in these dates' },
+      : { label: OPS.DRIVER_WAIT, na: areas.failed ? unread('/api/supply/areas', 'the waits did not load') : 'no area has five waits in these dates' },
     { label: 'Cost of idle time', na: 'no wage, fuel or charging cost per online hour is recorded' },
   ]);
   const cells = bal.cells || [];

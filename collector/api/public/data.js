@@ -5,7 +5,7 @@
    linkable address rather than a modal that vanishes on reload. */
 import { dubaiDay } from './tz.js';
 import { swr } from './swr.js';
-import { WithheldError, noteWithheld, toSignIn } from './access.js';
+import { WithheldError, noteWithheld, noteRefused, toSignIn } from './access.js';
 
 /* Storage access is guarded, not assumed. A browser with site data blocked
    THROWS on the getter rather than returning null, and this module is also
@@ -294,7 +294,7 @@ export const api = async (path, opts) => {
            load this view" and broke every unlessWithheld() panel (review,
            2026-11-12). */
         if (r.status === 403 && j && ['withheld', 'fleet_scope', 'bad_fleet', 'undeclared', 'not_allowed',
-          'preview', 'no_action', 'no_access'].includes(j.error)) throw new WithheldError(j, r.status);
+          'preview', 'no_action', 'no_access'].includes(j.error)) { noteRefused(path); throw new WithheldError(j, r.status); }
       }
       throw new Error(await failure(r));
     }

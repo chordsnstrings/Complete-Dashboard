@@ -89,7 +89,7 @@ export function joinSplit(rows, S) {
     /* A row of the split with no fare on it has no revenue; it has a reason. */
     const paid = m.gross_revenue || m.net_revenue;
     Object.assign(r, { _joined: true, net: paid || m.net_revenue_absent_reason ? m.net_revenue : null, gross: paid ? m.gross_revenue : null, commission: m.platform_commission, tips: m.tips, tolls: m.tolls,
-      paid_trips: m.trips, no_fare: m.no_fare_trips || 0, net_why: m.net_revenue_absent_reason || (m.trips ? 'no fare has reached any trip of theirs in these dates' : 'no completed trip in these dates') });
+      paid_trips: m.trips, no_fare: m.no_fare_trips || 0, net_why: m.net_revenue_absent_reason || (hides('EARN') ? NOT_SHOWN : m.trips ? 'no fare has reached any trip of theirs in these dates' : 'no completed trip in these dates') });
   }
   const all = [...rows, ...extra];
   for (const r of all) {

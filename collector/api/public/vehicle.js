@@ -22,6 +22,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   trackerState, trackerSpeed, stillNote, alertRateFigure, splitAlerts,
   segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
   verdict } from './ui.js';
+import { unread, NOT_SHOWN } from './access.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { dubaiDay, dayMonth } from './tz.js';
 import { makeMap, fitTo, renderJourney, dayLegend } from './map.js';
@@ -33,12 +34,12 @@ import { typeLabel } from './safety_model.js';
 import { verdictLabel } from './unauthorized_words.js';
 import { paidBy } from './bookingwords.js';
 import { carType } from './cartypes.js';
-import { firstLine, historyPanel, ownershipPanel, papersPanel, revenueByDay, statementPanel } from './vehfile.js';
+import { firstLine, historyPanel, ownershipPanel, papersPanel, paperWords, revenueByDay, statementPanel } from './vehfile.js';
 import { lineOf, low, dueWords, dayY, aed, PAPER } from './car_ui.js';
 
 /* The name Papers due gives the same paper: Uber calls a registration a
    "Vehicle Registration Form". A paper we have no name for keeps its own. */
-const paperName = (t) => (/insur/i.test(t) ? PAPER.insurance : /permit|rta/i.test(t) ? PAPER.rta_permit : /regist/i.test(t) ? PAPER.registration : esc(t));
+const paperName = (t) => (/insur/i.test(t) ? PAPER.insurance : /permit|rta/i.test(t) ? PAPER.rta_permit : /regist/i.test(t) ? PAPER.registration : esc(paperWords(t)));
 
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -349,8 +350,8 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
   const tiles = [
     st === undefined ? { label: T.NET_REVENUE, hero: true, na: 'being worked out' }
       : profit?.value != null ? { label: T.CAR_PROFIT, hero: true, value: aed(profit.value), sub: `of ${aed(net.value)} ${T.NET_REVENUE}` }
-        : net?.value != null ? { label: T.NET_REVENUE, hero: true, value: aed(net.value), sub: waits ? `${T.CAR_PROFIT} waits for ${countOf(waits, 'line')} below` : `${T.CAR_PROFIT} is not known yet` }
-          : { label: T.NET_REVENUE, hero: true, na: st?._err ? 'the statement could not be read' : st?.absent_reason || net?.absent_reason || 'no booking of this car carries money in these dates' },
+        : net?.value != null ? { label: T.NET_REVENUE, hero: true, value: aed(net.value), sub: waits ? `${T.CAR_PROFIT} waits for ${countOf(waits, 'line')} below` : st.car && !st.car.lines ? `${T.CAR_PROFIT}: ${NOT_SHOWN}` : `${T.CAR_PROFIT} is not known yet` }
+          : { label: T.NET_REVENUE, hero: true, na: st?._err ? unread('/api/cars/statement', 'the statement could not be read') : st?.absent_reason || net?.absent_reason || 'no booking of this car carries money in these dates' },
     { label: 'Bookings', value: fmt(k.trips), sub: `on ${countOf(k.days_earning ?? k.days_worked ?? 0, 'day')} with money`
       + (k.telematics_journeys ? ` \u00b7 ${countOf(k.telematics_journeys, 'journey')} filed by FMS` : '') },
     k.measured_trips
@@ -369,7 +370,7 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
       : next ? { label: 'Next paper due', value: dayY(next.to), sub: `${next.label}: ${low(dueWords(next))}` }
         : { label: 'Next paper due', na: 'no paper of this car has a date on record' },
     tt && tt.pct != null ? { label: 'Target attainment, last 7 days', value: pct(tt.pct, 1), sub: `${money(tt.earned)} of ${money(tt.plan)} over ${countOf(tt.days, 'settled day')}` }
-      : { label: 'Target attainment, last 7 days', na: !tg ? 'being read' : tg._err ? 'the target could not be read' : tg.why || 'no settled day of the last 7 asked anything of it' },
+      : { label: 'Target attainment, last 7 days', na: !tg ? 'being read' : tg._err ? unread('/api/target/car', 'the target could not be read') : tg.why || 'no settled day of the last 7 asked anything of it' },
     seen ? { label: 'Idle days', value: fmt(k.idle_days), sub: `of the ${countOf(seen, 'finished day')} the tracker reported: seen, and nothing booked` }
       : { label: 'Idle days', na: 'the tracker reported on no finished day of these dates' },
     k.completion_pct != null
@@ -390,7 +391,7 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
    and the hours a report would carry. The band has the total. */
 function vovUse(host, k, tg, daily) {
   host.innerHTML = '';
-  if (!tg || tg._err) host.append(note('The daily target could not be read.', 'warn'));
+  if (!tg || tg._err) host.append(note(unread('/api/target/car', 'The daily target could not be read.', 'The daily target is not shown to your role.'), 'warn'));
   else if (tg.why) host.append(note(tg.why));
   else {
     const days = tg.days || [];
@@ -511,7 +512,7 @@ function vovHours(host, mix) {
 function vovVerdicts(host, mv, k) {
   host.innerHTML = '';
   const bv = mv?.by_verdict || [];
-  if (!mv) { host.append(note('The movement record could not be read.')); return; }
+  if (!mv) { host.append(note(unread('/api/vehicle/movement', 'The movement record could not be read.', 'The movement record is not shown to your role.'))); return; }
   if (!bv.length) { host.append(note('No journey with somebody in the seat was seen on this car in these dates.')); return; }
   const box = el('div'); host.append(box);
   hbars(box, bv.map((r) => ({ label: verdictLabel(r.verdict), n: +r.n || 0, km: r.km, min: r.minutes, v: r.verdict })), {
@@ -524,7 +525,7 @@ function vovVerdicts(host, mv, k) {
 }
 function vovSafety(kindHost, personHost, sf, plate) {
   kindHost.innerHTML = ''; personHost.innerHTML = '';
-  if (!sf) { kindHost.append(note('The safety record could not be read.')); personHost.append(note('The safety record could not be read.')); return; }
+  if (!sf) { kindHost.append(note(unread('/api/vehicle/safety', 'The safety record could not be read.', 'The safety record is not shown to your role.'))); personHost.append(note(unread('/api/vehicle/safety', 'The safety record could not be read.', 'The safety record is not shown to your role.'))); return; }
   const types = sf.by_type || [];
   if (!types.length) kindHost.append(note('No driving alert on this car in these dates.'));
   else {

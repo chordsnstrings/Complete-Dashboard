@@ -149,7 +149,14 @@ export function noteWithheld(header) {
     if (!seen.has(c)) seen.set(c, levelOf(c));
   }
 }
-export const resetWithheld = () => seen.clear();
+export const resetWithheld = () => { seen.clear(); refused.clear(); };
+/* A READ THE ROLE MAY NOT MAKE DID NOT FAIL. Pages wrote "did not load" and
+   "could not be read" over an address the server refused on purpose, so Finance
+   read that the waits "did not load" and would call somebody (sweep of
+   2026-12-28). data.js notes the address; a page asks with its own words. */
+const refused = new Set();
+export const noteRefused = (path) => { refused.add(String(path || '').split('?')[0]); };
+export const unread = (path, words, instead = NOT_SHOWN) => (refused.has(path) ? instead : words);
 export const withheldNow = () => [...seen.entries()];
 
 /* A HIDDEN FIGURE IS NEVER A NOUGHT (docs/RUN-PLAN.md, ROLES, 2026-12-28).
@@ -198,7 +205,7 @@ export function hiddenIn(name) {
 export const hides = (...classes) => (gated()
   ? classes.find((k) => seen.has(k) && rank(seen.get(k)) < rank('M')) || null : null);
 /* A value that says "none": a dash, a word, or a nought with its unit. */
-const NONE = /^(|[\u2014\u2013-]|n\/a|none|nobody|null|(no|not) [a-z]+( [a-z]+)?( yet)?|(AED\s*)?[+\u2212-]?0([.,]0+)?\s*(%|h|km|min|trips?|bookings?|drivers?|cars?|days?)?|(0|\u2014) of [\d,.]+.*|.* of 0)$/i;
+const NONE = /^(|[\u2014\u2013-]|n\/a|none( reported)?|nobody|null|(no|not) [a-z]+( [a-z]+)?( yet)?|(AED\s*)?[+\u2212-]?0([.,]0+)?\s*(%|h|km|min|trips?|bookings?|drivers?|cars?|days?)?|(0|\u2014) of [\d,.]+.*|.* of 0)$/i;
 export const isNought = (v) => v == null || NONE.test(String(v).replace(/<[^>]*>/g, '').trim());
 /* A sentence that opens by saying there is none. A longer one is an
    explanation, and is the page's own to get right. */
@@ -238,7 +245,7 @@ export const VIEW_SUBJECT = Object.freeze({
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
   /* RUN (docs/RUN-PLAN.md): the pages added so that the company runs here alone. */
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR', 'add-car': 'VEH', leavers: 'ID', 'driver-notes': 'COND', 'send-text': 'CT', 'service-due': 'VEH', parts: 'VEH', complaints: 'ID', 'office-staff': 'HR',
-  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'LOC', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'PAY', contracts: 'HR', 'end-of-service': 'PAY',
+  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'LOC', fine: 'COST', 'profit-driver': 'COST', optimise: 'LOC', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'PAY', contracts: 'HR', 'end-of-service': 'PAY',
   performer: 'ID', platforms: 'BK', 'platforms/funnel': 'COND', 'platforms/tiers': 'BK', playbook: 'REV',
   policy: 'CASH', property: 'REV', 'property/drivers': 'ID', 'property/guests': 'PAX', provenance: 'REV',
   providers: 'SYS', receipts: 'PAY', reconcile: 'PAY', retention: 'BK', revenue: 'REV', roster: 'ID',
@@ -632,7 +639,7 @@ export function trueTile(k) {
     and with nothing but dashes and noughts in every row. */
 export function hiddenColumns(cols, rows, textOf) {
   if (!gated() || !seen.size) return [];
-  return cols.slice(1).filter((c) => c.label && hiddenIn(c.label) && rows.every((r) => isNought(textOf(c, r))));
+  return cols.slice(1).filter((c) => c.label && hiddenIn(c.label) && rows.every((r) => isNought(textOf(c, r)) || (c.key in r && r[c.key] == null)));
 }
 
 export { CLASS, ROLE, ROLES, LEVEL_NAME, rank };

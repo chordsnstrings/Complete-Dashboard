@@ -37,6 +37,7 @@ import { el, esc, panel, loading, tableFrom, note, entity, pill, timeStr, dayStr
          segSourceLabel, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_STRENGTH } from './ui.js';
 import { q, qAll, api, href, state, windowLabel, alive, currentGen } from './data.js';
 import { OPS } from './terms.js';
+import { hides, NOT_SHOWN } from './access.js';
 import { VERDICT, VERDICT_ORDER, verdictLabel, reasonOf, reasonCounts, whyLine, evidenceLine, seenBy, placeText,
          LEVELS, LEVEL_MEANS, ONE_NAME, lostRevenue, blindLine, stuckCars, inDoubt, platformsOf } from './unauthorized_words.js';
 
@@ -119,7 +120,8 @@ const attributionCell = (r) => {
   if (tier === 'unknown') return `<span class="tag dim" title="${esc(why)}">No driver on record</span>`;
   const tag = `<span class="tag" title="${esc(why)}">${esc(TIER_STRENGTH[tier] || 'Several possible')}</span>`;
   if (!cands.length) {
-    return `${tag} <span class="ent-off" title="${esc(why)}">a name was expected here and none `
+    return hides('ACCUSE') ? `${tag} <span class="ent-off">the name is ${NOT_SHOWN}</span>`
+      : `${tag} <span class="ent-off" title="${esc(why)}">a name was expected here and none `
       + 'arrived: this row is faulty, not empty</span>';
   }
   const names = cands.map((c) => entity('driver', c.id, c.name))

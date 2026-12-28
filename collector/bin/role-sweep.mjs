@@ -92,12 +92,18 @@ async function readRole(role, ui) {
   const BASE = role === 'ALL' ? FULL : SIGNED;
   const todo = list(ui).slice(); const got = {}; let home = null, menu = [];
   await Promise.all(Array.from({ length: TABS }, async (_, i) => {
-    const tab = await ctx.newPage(); tab._seen = { api: [], errors: [], out: 0, last: Date.now() };
-    tab.on('request', (r) => { if (r.url().includes('/api/')) { tab._seen.out += 1; tab._seen.last = Date.now(); r._s = tab._seen; } });
-    const done = async (r) => { if (!r._s) return; r._s.out -= 1; r._s.last = Date.now(); const a = await r.response().catch(() => null); if (a && (a.status() >= 400 || a.headers()['x-fm-withheld'])) r._s.api.push({ status: a.status(), path: new URL(r.url()).pathname, withheld: a.headers()['x-fm-withheld'] || '' }); };
-    tab.on('requestfinished', done); tab.on('requestfailed', done);
-    tab.on('pageerror', (e) => tab._seen.errors.push(String(e.message).slice(0, 200)));
-    await tab.goto(`${BASE}/${phone ? '?ui=phone' : ''}`, { waitUntil: 'load' });
+    /* A long table drawn full can end a tab ("Target crashed"): the tab is then
+       replaced and the page read again, once, so the pages after it are read too. */
+    const open = async () => {
+      const tab = await ctx.newPage(); tab._seen = { api: [], errors: [], out: 0, last: Date.now() };
+      tab.on('request', (r) => { if (r.url().includes('/api/')) { tab._seen.out += 1; tab._seen.last = Date.now(); r._s = tab._seen; } });
+      const done = async (r) => { if (!r._s) return; r._s.out -= 1; r._s.last = Date.now(); const a = await r.response().catch(() => null); if (a && (a.status() >= 400 || a.headers()['x-fm-withheld'])) r._s.api.push({ status: a.status(), path: new URL(r.url()).pathname, withheld: a.headers()['x-fm-withheld'] || '' }); };
+      tab.on('requestfinished', done); tab.on('requestfailed', done);
+      tab.on('pageerror', (e) => tab._seen.errors.push(String(e.message).slice(0, 200)));
+      await tab.goto(`${BASE}/${phone ? '?ui=phone' : ''}`, { waitUntil: 'load' });
+      return tab;
+    };
+    let tab = await open(); const again = new Set();
     if (i === 0) {
       await tab.waitForTimeout(2500); home = await tab.evaluate(() => location.hash);
       const m = await tab.evaluate(async () => { const a = await import('/access.js'); const n = await import('/menu.js'); return n.VIEWS.filter((v) => a.canOpenView(v.id)).map((v) => v.id); });
@@ -106,7 +112,9 @@ async function readRole(role, ui) {
     while (todo.length) {
       const addr = todo.shift();
       try { got[addr] = await readPage(tab, addr, ui); if (SHOTS && !got[addr].closed) await tab.screenshot({ path: join(OUT, `${role}-${ui}-${addr.replace(/[^a-z0-9-]/gi, '_').slice(0, 60)}.png`), fullPage: !phone }); }
-      catch (e) { got[addr] = { lines: [], closed: null, api: [], errors: [`sweep: ${String(e.message).slice(0, 160)}`], ms: 0 }; await tab.goto(`${BASE}/${phone ? '?ui=phone' : ''}`).catch(() => {}); }
+      catch (e) { got[addr] = { lines: [], closed: null, api: [], errors: [`sweep: ${String(e.message).slice(0, 160)}`], ms: 0 }; 
+        if (/crash|destroyed|closed/i.test(e.message) && !again.has(addr)) { again.add(addr); todo.push(addr); delete got[addr]; }
+        await tab.close().catch(() => {}); tab = await open(); await tab.waitForTimeout(400); }
     }
   }));
   await ctx.close();

@@ -21,6 +21,7 @@
 import { donut, hbars, areaChart, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, note, entity,
   dayStr, dateStr, money, pct, tripTime, countOf, plural, noneChosen, verdict, glance, secHead, absenceBand, pageFoot, notRepeated, andList } from './ui.js';
+import { unread } from './access.js';
 import { landsCell, methodCols, methodFoot, ageingTable, formLink, formLine, onlyWords } from './money_parts.js';
 import { q, qAll, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
@@ -755,7 +756,7 @@ async function corpOverview(host) {
       : props == null ? { label: 'Which hotel', fig: null, none: 'Not known', why: 'The list of hotels did not load.' } : null,
     s.unpriced_trips || s.zero_fare_trips ? { label: 'Fares not on record', fig: fmt(s.unpriced_trips),
       why: `${countOf(s.unpriced_trips, 'booking')} ${plural(s.unpriced_trips, 'has', 'have')} no fare at all. ${fmt(s.zero_fare_trips)} more ${plural(s.zero_fare_trips, 'has', 'have')} a fare of AED 0.00.` } : null,
-    repeat == null ? { label: 'Repeat business', fig: null, none: 'Not measurable', why: !guests ? 'The passenger records did not load.'
+    repeat == null ? { label: 'Repeat business', fig: null, none: 'Not measurable', why: !guests ? unread('/api/corporate/guests', 'The passenger records did not load.', 'The passenger records are not shown to your role.')
       : guests.id_is_per_booking ? 'Each booking gets a new passenger id, so one guest twice looks like two.' : 'No booking here carries a passenger id.' } : null,
     s.authorized_pct == null ? { label: 'Approvals', fig: null, none: 'Not applicable', why: s.authorized_absent_reason || 'No hotel here needs an approval.' } : null,
     s.foc_trips && !fh ? { label: 'Hours on free rides', fig: null, none: 'Not filed', why: lk ? 'The hotel system files no duration for a free ride.' : 'The checks did not load.' } : null,

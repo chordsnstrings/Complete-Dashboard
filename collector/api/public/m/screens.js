@@ -52,6 +52,7 @@ import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
 import { unitFor } from '../metric_unit.js';
 import { T, OPS, NO_BANK_FEED, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
+import { noDriverWords } from '../trips.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { verdictLabel, seenBy } from '../unauthorized_words.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
@@ -334,6 +335,7 @@ const yesterdayOf = (day) => new Date(Date.parse(`${day}T12:00:00Z`) - 864e5).to
 function namedBy(r) {
   const names = (r.attribution_candidates || []).map((x) => x && x.name).filter(Boolean);
   const tier = r.attribution_tier;
+  if (tier !== 'unknown' && !names.length && hides('ACCUSE')) return 'the driver is not shown to your role';
   if (tier === 'unknown' || !names.length) return 'no driver on record';
   /* A last trip days old is a weaker naming; said in the few words a phone
      row has room for ("that trip 21 days before" was cut by its ellipsis). */
@@ -831,7 +833,7 @@ async function people(deck, ctx) {
   /* Who took a booking is hidden from a role without bookings: nobody then has
      the mark, and the screen opened on "Active Drivers: 0" over "No driver took
      a booking". Everybody is listed, and the reason is said. */
-  const blind = !!hides('BK');
+  const blind = !!hides('BK'), noMoney = !blind && !!hides('EARN');
   const active = blind ? all : all.filter((r) => r.active_in_window);
   const idle = blind ? [] : all.filter((r) => !r.active_in_window);
   /* The claim is the count and what it counts; "People who drove · 120 people"
@@ -843,9 +845,9 @@ async function people(deck, ctx) {
   const rowFor = (r) => row({
     title: r.driver_name || r.driver_ext_id, name: r.driver_name || '?', photo: r.picture_url || null,
     sub: [(r.platforms || []).map(sourceLabel).join(', ') || null, n(r.km) == null ? null : `${fmt(r.km)} km`,
-      blind ? r.plate || null : (sort === 'net' ? r.net : r.gross) == null ? r.net_why : null].filter(Boolean).join(' \u00b7 ') || (blind ? 'no platform on record' : 'no booking in these dates'),
-    wrap: (sort === 'net' ? r.net : r.gross) == null,
-    value: blind ? '' : sort === 'net' ? (r.net == null ? '\u2014' : money(r.net)) : (r.gross == null ? '\u2014' : money(r.gross)),
+      blind ? r.plate || null : noMoney ? null : (sort === 'net' ? r.net : r.gross) == null ? r.net_why : null].filter(Boolean).join(' \u00b7 ') || (blind ? 'no platform on record' : 'no booking in these dates'),
+    wrap: !noMoney && (sort === 'net' ? r.net : r.gross) == null,
+    value: blind || noMoney ? '' : sort === 'net' ? (r.net == null ? '\u2014' : money(r.net)) : (r.gross == null ? '\u2014' : money(r.gross)),
     note: blind ? '' : tripsNote(r.completed),
     to: href('driver', r.driver_ext_id || (r.person_id != null ? `p${r.person_id}` : '')),
   });
@@ -856,7 +858,8 @@ async function people(deck, ctx) {
     const shown = active.filter(hit).sort((a, b) => (KEY[sort](b) ?? -1) - (KEY[sort](a) ?? -1)
       || String(a.driver_name).localeCompare(String(b.driver_name)));
     if (shown.length) {
-      if (!blind) list.append(el('p', 'm-cap', esc(sort === 'net' ? `${T.NET_REVENUE} on the right: after commission, with tips.` : `${T.GROSS_REVENUE} on the right: what riders were charged.`)));
+      if (noMoney) list.append(el('p', 'm-cap', 'What each driver earned is not shown to your role.'));
+      else if (!blind) list.append(el('p', 'm-cap', esc(sort === 'net' ? `${T.NET_REVENUE} on the right: after commission, with tips.` : `${T.GROSS_REVENUE} on the right: what riders were charged.`)));
       rows(list, shown.map(rowFor));
     }
     /* A name typed is a person looked for, whether or not they drove. */
@@ -873,7 +876,7 @@ async function people(deck, ctx) {
     cut(list, book, 'drivers on the books', 'shown');
   };
   search(bar, 'Search drivers', (v) => { term = v; draw(); });
-  if (!blind) seg(bar, [{ id: 'trips', label: 'Trips' }, { id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }, { id: 'km', label: 'Distance' }],
+  if (!blind) seg(bar, [{ id: 'trips', label: 'Trips' }, ...(noMoney ? [] : [{ id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }]), { id: 'km', label: 'Distance' }],
     sort, (id) => { sort = id; draw(); });
   draw();
 }
@@ -1050,13 +1053,13 @@ async function safety(deck, ctx) {
   const w = S.worst;
   const statement = lede(deck, { claim: S.rate != null ? `${fmt(S.rate, 1)} driving alerts per 100 km` : `${fmt(S.drivingN)} driving alerts`,
     sub: S.rate != null ? `${fmt(S.drivingN)} alerts across the fleet${S.median != null ? `; the median rated driver is at ${fmt(S.median, 1)}` : ''}.${S.top ? ` ${typeMakes(S.top.type).replace(/^./, (c) => c.toUpperCase())} ${Math.round(S.topShare)}% of them.` : ''}`
-      : `No rate: ${S.rateWhy || (lost.rate ? 'the fleet\u2019s km could not be fetched' : 'the alert feed covered no day in these dates')}.` });
+      : `No rate: ${S.rateWhy || (lost.rate ? (chWithheld(lost.rate) ? 'the fleet\u2019s km are not shown to your role' : 'the fleet\u2019s km could not be fetched') : 'the alert feed covered no day in these dates')}.` });
   /* The statement IS the glance here (ruling 7: its figure is not repeated
      as a tile), so 00 heads it directly. */
   deck.insertBefore(secHead('00', 'At a glance', windowLabel() + (state.fleet ? ` \u00b7 ${state.fleet}` : '')), statement);
 
   deck.append(el('p', 'm-sec', `Coach these drivers: above ${fmt(S.coachAt)} per 100 km`));
-  if (lost.drv) deck.append(el('p', 'm-cap', 'The alerts by driver could not be fetched.'));
+  if (lost.drv) deck.append(el('p', 'm-cap', chWithheld(lost.drv) ? 'The alerts by driver are not shown to your role.' : 'The alerts by driver could not be fetched.'));
   else if (!S.coach.length) deck.append(el('p', 'm-cap', S.rated.length ? `No rated driver is above it.${w ? ` The highest is ${esc(w.driver_name)}, ${fmt(w.rate, 1)}.` : ''}` : `No driver has ${fmt(S.floor)} booked km to rate.`));
   else rows(deck, S.coach.map((r) => row({ title: r.driver_name, name: r.driver_name, sub: [`${fmt(r.n)} alerts over ${fmt(r.km)} km`, S.rate ? timesFleet(r.rate, S.rate) : null].filter(Boolean).join(' \u00b7 '),
     value: fmt(r.rate, 1), note: 'per 100 km', to: r.driver_ext_id ? href('driver', r.driver_ext_id, 'quality') : null })));
@@ -2401,7 +2404,7 @@ async function onlineTime(deck, ctx) {
     let h;
     try { h = await q('/api/online/hours', { day }); } catch (e) {
       const c = card('Online hours', null); hoursHost.append(c.card);
-      failed(c.body, new Error('The hours could not be fetched.')); return;
+      failed(c.body, chWithheld(e) ? e : new Error('The hours could not be fetched.')); return;
     }
     if (!ctx.alive()) return;
     const past = (h.hours || []).filter((x) => x.state !== 'future');

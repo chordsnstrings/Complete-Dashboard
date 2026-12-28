@@ -29,7 +29,7 @@ import { el, esc, panel, loading, tableFrom, entity, money, sourceLabel, sourceT
   glance, secHead, absenceBand, pageFoot, swatch, statement, legendHtml, UBER_FARE_WHY } from './ui.js';
 import { state, q, api, params, href, hrefFilter, currentGen, alive, windowLabel, dayLabel } from './data.js';
 import { fleetVerdict } from './verdicts.js';
-import { unlessWithheld, canOpenView } from './access.js';
+import { unlessWithheld, canOpenView, unread } from './access.js';
 import { answer } from './answers.js';
 import { T } from './terms.js';
 import { payLines } from './bookingwords.js';
@@ -245,7 +245,7 @@ export async function renderOverview(root) {
 
   /* ── 01 · revenue ────────────────────────────────────────────────────── */
   rev.body.innerHTML = '';
-  if (!inc || inc.failed) empty(rev.body, `The Income Statement did not load: ${inc?.failed || 'no answer'}`);
+  if (!inc || inc.failed) empty(rev.body, unread('/api/finance/income-statement', `The Income Statement did not load: ${inc?.failed || 'no answer'}`, 'The Income Statement is not shown to your role.'));
   else {
     rev.body.append(statement(revenueLines(inc)));
     const go = el('p', 'cap');
