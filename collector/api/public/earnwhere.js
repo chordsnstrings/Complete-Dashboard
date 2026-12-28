@@ -14,6 +14,7 @@
    Bolt line read "0 finished rides at —: some completed Bolt rides ..." */
 import { el, esc, note, tableFrom, statement, money, fmt, countOf, dateStr } from './ui.js';
 import { T } from './terms.js';
+import { hides, NOT_SHOWN } from './access.js';
 
 const day = (iso) => dateStr(`${iso}T12:00:00`).replace(/,? \d{4}$/, '');
 const shortWeek = (a, b) => `${day(a)} \u2013 ${day(b)}`;
@@ -77,8 +78,10 @@ export function drawPlatformStatements(host, b) {
         { label: `Less ${T.PLATFORM_COMMISSION}`, value: money(-o.commission), note: o.commission_pct != null ? `${fmt(o.commission_pct, 1)}% of the prices` : '' },
         fees,
         { label: 'After commission', value: money(o.earned), kind: 'sub' },
-        { label: `Kept by the driver on ${countOf(o.cash.rides, 'cash ride')}`, value: money(o.cash.kept), kind: 'of', note: `the whole fare and the booking fee${o.cash.cash_discount ? ', less the rider\u2019s cash discount' : ''}` },
-        { label: 'Bolt\u2019s commission on them', value: money(-o.cash.commission_owed), kind: 'of', note: 'taken from the fleet\u2019s balance at Bolt' },
+        /* Operations reads what a driver earned and not the cash he held: the
+           whole Earnings tab stopped on this line for them (2026-12-28). */
+        ...(!o.cash ? [{ label: 'Kept by the driver on cash rides', na: hides('CASH') ? NOT_SHOWN : 'Bolt\u2019s orders do not say', kind: 'of' }] : [{ label: `Kept by the driver on ${countOf(o.cash.rides, 'cash ride')}`, value: money(o.cash.kept), kind: 'of', note: `the whole fare and the booking fee${o.cash.cash_discount ? ', less the rider\u2019s cash discount' : ''}` },
+        { label: 'Bolt\u2019s commission on them', value: money(-o.cash.commission_owed), kind: 'of', note: 'taken from the fleet\u2019s balance at Bolt' }]),
         { label: `Held by Bolt for ${countOf(o.in_app.rides, 'ride')} paid in the app`, value: money(o.in_app.net), kind: 'of', note: 'after its commission' },
         { label: 'Bolt owes the fleet for this work', value: money(o.owed_to_fleet), kind: 'total', note: 'paid weekly, in one sum for every driver' },
       ]));

@@ -50,7 +50,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
+  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -1258,7 +1258,7 @@ async function render() {
   /* An action page (#access) says why it is closed itself — signed out,
      previewing a role, or not an admin are three different reasons — so the
      router leaves it to the page; the menu still hides it (canOpenView). */
-  if (gated() && !VIEW_CAP[state.view] && !canOpenView(state.view, state.sub || '', state.param || '')) {
+  if (gated() && state.view !== 'access' && !canOpenView(state.view, state.sub || '', state.param || '')) {
     const cls = closingClass(state.view, state.sub || '', state.param || '');
     const label = (VIEWS.find((v) => v.id === state.view) || {}).label;
     root.append(closedBlock({ cls, view: location.hash.replace(/^#/, ''), detail: VIEW_CAP_WHY[state.view] || null,
@@ -1838,6 +1838,7 @@ async function todayNow() {
        today's bookings gets no strip (it hides below), and that refusal is not
        written into the page's own "not shown to your role" line. */
     const t = await todayLive({ quiet: true });
+    if (t.unread) { host.hidden = true; host.innerHTML = ''; return; }
     const kept = t.started ? await keptShare(t.day, { quiet: true }) : null;
     const f = [];
     const fact = (label, value, why, cls = '') => { if (value != null) f.push(`<span class="tn-f${cls}"${why ? ` title="${esc(why)}"` : ''}><b>${esc(String(value))}</b> <span class="lb-l">${esc(label)}</span></span>`); };
@@ -1984,6 +1985,7 @@ const XLSX_SECTIONS = new Set(['Finance', 'Record']);
 function xlsxTarget() {
   const v = state.view;
   if (v === 'driver' && state.param) {
+    if (!mayExport('CASH')) return null;
     const id = String(state.param);
     return { extra: /^p\d+$/i.test(id) ? { person: id } : { account: id }, label: 'Excel ⤓ this driver' };
   }
@@ -1998,9 +2000,14 @@ function xlsxTarget() {
   /* The Month target page's own workbook — the month on screen, its days and
      every driver against their target — asked before the Today branch it
      would otherwise fall into. */
+  /* Not offered to whoever would be refused it: the Today files are revenue and
+     the money workbook is cash, and HR's To do had the first of them on it
+     (2026-12-28). */
+  if ((v === 'month-target' || sectionOf(v, state.param) === 'Today') && !mayExport('REV')) return null;
   if (v === 'month-target') return { url: monthWorkbookUrl(state.param), label: 'Excel ⤓ month', name: 'month-target.xlsx' };
   if (sectionOf(v, state.param) === 'Today') return { url: '/api/export/today.xlsx', label: 'Excel ⤓ today' };
   if (hidesRange(v)) return null;
+  if (!mayExport('CASH')) return null;
   if (v === 'drivers' || XLSX_SECTIONS.has(sectionOf(v, state.param))) return { extra: {}, label: 'Excel ⤓' };
   return null;
 }
@@ -2250,7 +2257,10 @@ const whoReady = loadWho().then(() => {
     fsel.value = cur;
   }
   /* The landing page, or a page this role cannot open: go to the first one it can. */
-  if (gated() && !location.hash && !canOpenView(state.view)) { location.replace(`#${firstOpenView()}`); return false; }
+  if (gated() && !location.hash) {
+    const first = roleHome() || (canOpenView(state.view) ? null : firstOpenView());
+    if (first) { location.replace(`#${first}`); return false; }
+  }
   return true;
 });
 whoReady.then((go) => {

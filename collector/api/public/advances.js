@@ -15,7 +15,7 @@
 import { el, esc, panel, note, loading, tableFrom, verdict, absenceBand, pageFoot, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
 import { api, href, currentGen, alive } from './data.js';
-import { catText } from './category.js';
+import { catText, catWhyNot } from './category.js';
 import { heldText, driverLink, formLine, formLink, sinceCell, whyNot } from './money_parts.js';
 import { pageBand, pageTiles, entriesTable } from './record_parts.js';
 import { T } from './terms.js';
@@ -69,11 +69,12 @@ export async function renderAdvances(root) {
   const owed = (label, key, get = (r) => r[key]) => ({ label, key, num: true, sortValue: (r) => get(r) ?? -1,
     render: (r) => (get(r) == null ? '<span class="dim">none</span>' : esc(money(get(r)))) });
   if (!some) main.body.append(el('p', 'cap', 'No advance, deduction or repayment is recorded, so those columns are left out.'));
+  if (catWhyNot(rows)) main.body.append(el('p', 'cap', `Each driver\u2019s category is ${catWhyNot(rows)} here.`));
   if (!rows.length) main.body.append(note('No driver is on record yet, so there is nobody to list.'));
   else main.body.append(tableFrom(rows, [
     { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money')
       + (r.same_name ? ` <span class="dim">same name as ${r.same_name} other ${plural(r.same_name, 'record', 'records')}</span>` : '') },
-    { label: 'Category', key: 'subcategory', render: (r) => esc(catText(r)) },
+    ...(catWhyNot(rows) ? [] : [{ label: 'Category', key: 'subcategory', render: (r) => esc(catText(r)) }]),
     ...(some ? [owed('Advances', 'advances'), owed('Deductions', 'deductions'), owed('Repayments', 'repayments'),
       ...(s.written_off ? [owed('Written off', 'written_off')] : []),
       { label: 'Net owed', key: 'net_owed', num: true, sortValue: (r) => r.net_owed ?? -1,

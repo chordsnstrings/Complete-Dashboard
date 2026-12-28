@@ -876,6 +876,7 @@
     "paths": [
      "cars[].revenue",
      "cars[].by_day",
+     "cars[].net_revenue",
      "cars[].kept_by_investors",
      "income.net_revenue",
      "income.net_revenue_open",
@@ -1006,6 +1007,7 @@
     "paths": [
      "car.revenue",
      "car.by_day",
+     "car.net_revenue",
      "car.kept_by_investors"
     ]
    },
@@ -1707,7 +1709,12 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/charging_routes.js. PowerDrive (YoCharge white label) read by src/sources/yocharge.js every six hours. The review queue, on its own route since the review of 2026-11-03: inside /api/charging/wallets (subject CASH) an HR officer — who holds identity.decide, the cap POST /api/charging/link needs — was refused the page holding the buttons. Body {synced_at, status, error, failed, customers, customers_read, wallets_at, why, review[] {yc_user_id, person_id, tier candidate|held, reason, yc_name, yc_phone (last three digits only), yc_fleet_group, our_name}, unplaced[] {yc_user_id, yc_name, yc_phone, yc_fleet_group, stranded (a decision about them named a removed person record)}}. 'held' (sql/schema_v114.sql) is a fold's contradictory decisions, offered first. Read by the Charging page (drawReview)."
+  "notes": "Finance answers this queue (subjectFor), so it reads why each pair is suggested too: without it the page printed \"No reason recorded\" (2026-12-28). api/charging_routes.js. PowerDrive (YoCharge white label) read by src/sources/yocharge.js every six hours. The review queue, on its own route since the review of 2026-11-03: inside /api/charging/wallets (subject CASH) an HR officer — who holds identity.decide, the cap POST /api/charging/link needs — was refused the page holding the buttons. Body {synced_at, status, error, failed, customers, customers_read, wallets_at, why, review[] {yc_user_id, person_id, tier candidate|held, reason, yc_name, yc_phone (last three digits only), yc_fleet_group, our_name}, unplaced[] {yc_user_id, yc_name, yc_phone, yc_fleet_group, stranded (a decision about them named a removed person record)}}. 'held' (sql/schema_v114.sql) is a fold's contradictory decisions, offered first. Read by the Charging page (drawReview).",
+  "liftForRoles": {
+   "FIN": {
+    "MRG": "PAY"
+   }
+  }
  },
  {
   "method": "GET",
@@ -2065,6 +2072,19 @@
      "people[].lifetime_trips",
      "people[].last_ever",
      "people[].days_since_last_trip"
+    ]
+   },
+   {
+    "class": "DOC",
+    "shownTo": [
+     "SAF",
+     "OPS",
+     "DSP",
+     "MGT"
+    ],
+    "paths": [
+     "people[].papers",
+     "papers_by_kind"
     ]
    }
   ],
@@ -6868,6 +6888,7 @@
   "subject": "BK",
   "carries": [
    "BK",
+   "HR",
    "ID"
   ],
   "grain": "list",
@@ -6882,6 +6903,13 @@
      "stopped_last_month[].possible_duplicate_of",
      "started_last_month[].possible_duplicate_of"
     ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "stopped_last_month[].lifetime_bookings",
+     "started_last_month[].bookings"
+    ]
    }
   ],
   "whole": [],
@@ -6889,7 +6917,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/retention_routes.js:26-225, body :196-224. Activity from rollup_person_month filtered by fleets @> ARRAY[$2] (:49-54), fallback trip_norm with n.fleet_id = $2 (:56-64); spanTo (:71-72) is a global max(local_day) used only to decide whether the current month is partial. cohorts[], flow[], tenure{} are counts/percentages. stopped_last_month[] {name, driver_ext_id, months_active, first_month, las"
+  "notes": "HR (2026-12-28, P26): who joined and who left is HR's own list, so HR is judged on HR and not on BK; the bookings per person stay BK. api/retention_routes.js:26-225, body :196-224. Activity from rollup_person_month filtered by fleets @> ARRAY[$2] (:49-54), fallback trip_norm with n.fleet_id = $2 (:56-64); spanTo (:71-72) is a global max(local_day) used only to decide whether the current month is partial. cohorts[], flow[], tenure{} are counts/percentages. stopped_last_month[] {name, driver_ext_id, months_active, first_month, las",
+  "subjectFor": {
+   "HRO": "HR"
+  }
  },
  {
   "method": "GET",
@@ -8826,7 +8857,7 @@
     "VEH"
    ]
   },
-  "notes": "revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
+  "notes": "named=none (2026-12-28) lists the bookings that name no driver; no_driver {n, by_channel[]} counts the finished ones, BK, no name in it. revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
  },
  {
   "method": "GET",
@@ -8904,7 +8935,9 @@
      "rows[].aed_per_km",
      "rows[].rate_basis",
      "distribution.by_tier[].forgone_aed",
-     "value"
+     "value.forgone_aed",
+     "value.aed_per_km",
+     "value.basis"
     ]
    }
   ],
@@ -13910,6 +13943,12 @@
   "liftForRoles": {
    "FIN": {
     "HR": "PAY"
+   },
+   "MGT": {
+    "HR": "PAY"
+   },
+   "ANL": {
+    "HR": "PAY"
    }
   },
   "notes": "api/pay_routes.js. Hotel salaries and what comes off a month for an advance: who agreed, from which month, and who approved it. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
@@ -15338,5 +15377,22 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "POST",
+  "path": "/api/export/list.xlsx",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "export",
+  "auditRead": true,
+  "notes": "api/list_export_routes.js + api/list_workbook.js (2026-12-28). The rows a person has on the screen, sent back by the page and written into an .xlsx: papers due, off the road, late starts, joiners and leavers, handovers, accidents, headcount. Body {list, sheets: [{name, said, cols: [{label, kind}], rows}]}, at most 8 sheets of 5,000 rows. Reads nothing from the database, so it can hold nothing the page was not sent; it asks for the right to download and is stamped and audited like every other file."
  }
 ]

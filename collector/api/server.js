@@ -11,6 +11,7 @@ import { pgTx } from './tx.js';
 import { fleetNameRoutes } from './fleet_names_routes.js';
 import { smsRoutes } from './sms_routes.js';
 import { moneyExportRoutes } from './money_export_routes.js';
+import { listExportRoutes, listBody } from './list_export_routes.js';
 /* The Action list's query, shared with the Today workbook (api/insights_sql.js). */
 import { insightListSql } from './insights_sql.js';
 /* The monthly revenue target and the Today workbook (api/target_routes.js);
@@ -28,6 +29,7 @@ import { importRoutes } from './import_routes.js';
    which slices the same route with its own injection set. */
 import { hrRosterRoutes } from './hr_roster_routes.js';
 import { hrForCompliance } from './hr_roster.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from './driver_papers.js';
 import { describeSettings, setSetting, deleteSetting, loadSettings, recordCredentialVisibility } from '../src/settings.js';
 import { recognise, unrecognised } from '../src/credkit.js';
 import { checkAll } from '../src/credcheck.js';
@@ -310,6 +312,8 @@ app.use((req, res, next) => {
   next();
 });
 
+/* A list on its way to an Excel file is the one body that may be longer. */
+app.use('/api/export/list.xlsx', listBody());
 app.use(express.json({ limit: '256kb' }));
 
 /* Not ready is a state, not a failure — and it must not look like either a
@@ -1378,8 +1382,16 @@ app.get('/api/trips/list', wrap(async (req, res) => {
   const outcome = ['completed', 'not_completed'].includes(req.query.outcome)
     ? `AND outcome = '${req.query.outcome}'` : '';
 
-  const where = `${F} AND ${kind} ${outcome} ${search}`;
-  const [rows, [t]] = await Promise.all([
+  /* NO DRIVER NAMED (2026-12-28). A booking a platform sent without saying who
+     drove is in the fleet's totals and in nobody's pay. They were in this list,
+     one or two among hundreds, with nothing to find them by. `named=none` lists
+     them; `no_driver` counts the finished ones of these dates, channel by
+     channel, whatever is searched for, and only with the first page of a list. */
+  const NOBODY = `coalesce(nullif(btrim(driver_ext_id), ''), nullif(btrim(driver_name), '')) IS NULL`;
+  const named2 = req.query.named === 'none' ? `AND ${NOBODY}` : '';
+  const where = `${F} AND ${kind} ${outcome} ${named2} ${search}`;
+  const nobody = offset ? null : q(`SELECT platform, count(*)::int AS n FROM trip_norm WHERE ${F} AND is_booking AND outcome = 'completed' AND ${NOBODY} GROUP BY 1 ORDER BY 2 DESC, 1`, p);
+  const [rows, [t], missing] = await Promise.all([
     q(`SELECT platform, fleet_id, external_id, requested_at, ended_at, local_day,
               driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr,
               distance_km, duration_s, status, outcome, product, payment_type,
@@ -1443,6 +1455,7 @@ app.get('/api/trips/list', wrap(async (req, res) => {
                                  AND coalesce(outcome, '') NOT IN ('completed', 'not_completed'))::int unpriced_open,
               count(*) FILTER (WHERE (raw->'uber_payments'->>'fare_derived')::bool)::int derived_fares
          FROM trip_norm WHERE ${where}`, args),
+    nobody,
   ]);
   const total = t?.n ?? rows.length;
   /* ONE NAME A PERSON (audit 2026-12-25, cross-cutting 7). Each channel files
@@ -1458,6 +1471,7 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     rows, total, shown: rows.length, offset, limit,
     truncated: offset + rows.length < total,
     window: { from: p[0], to: p[1] },
+    no_driver: missing && { n: missing.reduce((a, r) => a + r.n, 0), by_channel: missing },
     /* Why a fare cell is empty, counted from the rows in hand rather than
        asserted about the provider.
        ─────────────────────────────────────────────────────────────────────
@@ -6946,8 +6960,12 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     /* ACCOUNTS. One row per driver_compliance record, which is what this key
        has always held — see the grouping block above for why it stays. */
     drivers,
-    /* PEOPLE. One row per human, each carrying its accounts' documents. */
-    people,
+    /* PEOPLE. One row per human, each carrying its accounts' documents, and
+       where each of their papers stands, decided here (api/driver_papers.js):
+       the page of a role that is not shown the date counted no date as fine. */
+    people: people.map((p) => ({ ...p, papers: driverPapers(p) })),
+    papers_by_kind: countPapers(people.map((p) => ({ papers: driverPapers(p) }))),
+    papers_warn_days: DRIVER_WARN_DAYS,
     people_totals: pt,
     person_basis: personBasis,
     person_basis_note: personBasisNote,
@@ -7782,6 +7800,7 @@ smsRoutes(app, { q, wrap, access: smsAccess });
    below, which serves the trip CSV and withholds the CSV's own columns — this
    file withholds its own, per sheet. */
 moneyExportRoutes(app, { q, wrap, winDays, log });
+listExportRoutes(app, { wrap, log });
 targetRoutes(app, { q, wrap, log });
 /* The Low performers page and its watch lists (api/lowperf_routes.js). */
 lowperfRoutes(app, { q, wrap, log });

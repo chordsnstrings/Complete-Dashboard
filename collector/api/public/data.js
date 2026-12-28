@@ -5,7 +5,7 @@
    linkable address rather than a modal that vanishes on reload. */
 import { dubaiDay } from './tz.js';
 import { swr } from './swr.js';
-import { WithheldError, noteWithheld, toSignIn } from './access.js';
+import { WithheldError, noteWithheld, noteRefused, toSignIn } from './access.js';
 
 /* Storage access is guarded, not assumed. A browser with site data blocked
    THROWS on the getter rather than returning null, and this module is also
@@ -294,7 +294,7 @@ export const api = async (path, opts) => {
            load this view" and broke every unlessWithheld() panel (review,
            2026-11-12). */
         if (r.status === 403 && j && ['withheld', 'fleet_scope', 'bad_fleet', 'undeclared', 'not_allowed',
-          'preview', 'no_action', 'no_access'].includes(j.error)) throw new WithheldError(j, r.status);
+          'preview', 'no_action', 'no_access'].includes(j.error)) { noteRefused(path); throw new WithheldError(j, r.status); }
       }
       throw new Error(await failure(r));
     }
@@ -305,7 +305,7 @@ export const api = async (path, opts) => {
     if (method === 'GET' && !opts && storable) {
       /* The retention note is kept WITH the answer it came on: a page
          painted from this copy must say what this copy's answer said. */
-      const { changed } = swr.put(path, body, retention);
+      const { changed } = swr.put(path, body, retention, r.headers.get('x-fm-withheld'));
       /* Only when it moved. Redrawing a page that is already correct costs the
          reader their scroll position and their place in a table, which is
          worse than the wait being saved. */
@@ -330,7 +330,7 @@ export const api = async (path, opts) => {
        range rendered without its note and never redrew (the body had not
        changed) — a smaller number shown as complete. The copy carries the
        note its answer had. */
-    if (!opts?.quiet) noteRetention(held.ret, rgen);
+    if (!opts?.quiet) { noteRetention(held.ret, rgen); noteWithheld(held.wh); }
     return held.body;
   }
   return live;

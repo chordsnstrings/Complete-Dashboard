@@ -98,8 +98,11 @@ export function deciderOf(req) {
   const fm = req.fm;
   if (fm?.kind !== 'user') return { status: 401, error: 'signin', detail: 'Sign in to confirm or refuse a charging wallet — it decides whose money a balance is.' };
   const caps = fm.access?.caps || [];
-  if (!caps.includes('identity.decide')) {
-    return { status: 403, error: 'not_allowed', detail: 'Only the Owner, Management and HR officers decide whose a charging wallet is — the people who decide same-person pairs.' };
+  /* Finance too (manifest `capAny`, 2026-12-28): a wallet with no driver holds
+     the pay run it closes. The gate let Finance through and this second check
+     still refused. */
+  if (!caps.includes('identity.decide') && !caps.includes('cost.record')) {
+    return { status: 403, error: 'not_allowed', detail: 'Only the Owner, Management, the Finance manager and HR officers decide whose a charging wallet is.' };
   }
   return { by: fm.user?.email || String(fm.user?.id ?? 'user') };
 }

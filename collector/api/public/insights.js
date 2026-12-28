@@ -29,6 +29,7 @@
 import { empty, fmt, areaChart, barChart, hbars } from './charts.js';
 import { el, esc, panel, loading, tableFrom, foldRows, pill, money, entity, countOf, plural, verdict, glance,
          secHead, pageFoot, statement, sourceLabel, dateStr, dayStr } from './ui.js';
+import { unread } from './access.js';
 import { api, state, href, currentGen, alive } from './data.js';
 import { namesLine } from './people.js';
 
@@ -331,7 +332,7 @@ export async function renderInsights(root) {
   if (!alive(gen)) return;
   rec.body.innerHTML = '';
   const recs = !recRes ? null : Array.isArray(recRes) ? recRes : (recRes.rows || []);
-  if (!recs) empty(rec.body, 'Uber\u2019s targets did not load.');
+  if (!recs) empty(rec.body, unread('/api/recommendations', 'Uber\u2019s targets did not load.', 'Uber\u2019s targets are not shown to your role.'));
   else if (!recs.length) empty(rec.body, 'Uber has published no target for this account yet.');
   else rec.body.append(tableFrom(recs, recColumns(), { sortable: true, sortId: 'recs', cards: true, cardLead: 'rec_type' }));
 

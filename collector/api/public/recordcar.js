@@ -21,7 +21,7 @@ import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, g
 import { href } from './data.js';
 import { read, select, whoField, input } from './garage_ui.js';
 import { sendFile, sendCost, checkLine, mustRead, aed, plainDays, whoName, asked, heading, checksList } from './cost_ui.js';
-import { holdingForm, contractForm, paperForm, plateForm, endForm, approveCar, openUnder, dayY, mayHold, mayRule, mayPaper, mayApproveCar, digits, today } from './car_ui.js';
+import { holdingForm, contractForm, paperForm, plateForm, endForm, approveCar, openUnder, dayY, mayHold, mayRule, mayPaper, mayHandover, mayApproveCar, digits, today } from './car_ui.js';
 import { recorder } from './garage_ui.js';
 
 const TABS = [{ id: 'one', label: 'One car' }, { id: 'sheet', label: 'All cars from a spreadsheet' }, { id: 'settings', label: 'Rules' }];
@@ -60,7 +60,7 @@ function one(root, d, redraw, { waits, sheets, sales }) {
   if (!mayHold() && !mayPaper()) P.body.append(note('Your role can read a car\u2019s file and not write to it.', 'warn'));
   else {
     const bar = el('div', 'depform g-form'); P.body.append(bar); const host = el('div'); P.body.append(host);
-    const jobs = JOBS.filter((j) => (['paper', 'plate'].includes(j.code) ? mayPaper() : mayHold())); const start = jobs.some((j) => j.code === A.get('do')) ? A.get('do') : jobs[0].code;
+    const jobs = JOBS.filter((j) => (j.code === 'paper' ? mayPaper() : j.code === 'plate' ? mayHandover() : mayHold())); const start = jobs.some((j) => j.code === A.get('do')) ? A.get('do') : jobs[0].code;
     const pick = select(bar, 'What do you want to record?', jobs, { key: 'job', value: start });
     const plate = A.get('plate') || ''; const car = d.cars.find((c) => c.plate === plate) || null;
     const draw = () => { host.innerHTML = ''; const o = { plate, pick: true, cars: d.cars, held: d.held, suppliers: d.suppliers, ends: d.ends, kind: null, done: redraw, start: pick.value === 'holding' && car?.held_as ? { held_as: car.held_as, from: car.since, price: car.price } : pick.value === 'contract' && car ? { kind: { leased: 'lease', financed: 'loan' }[car.held_as] || null } : null };

@@ -1206,9 +1206,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     });
   }));
   app.post('/api/access/target', wrap(async (req, res) => {
+    /* The true reason first: "Only the Owner and Access admins manage access"
+       answered a manager who asked about the target (2026-12-28). */
+    if (req.fm?.kind === 'user' && !isOwner(req.fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
-    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const rt = await import('../revenue_target.js');
     const r = await rt.saveTarget(tq, { month: String(req.body?.month || ''), gross: req.body?.gross,
       by: fm.user.id, byLabel: fm.user.email || '' });
@@ -1225,9 +1227,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      The Owner's, re-confirmed, exactly as the month target: a new row and an
      audit entry, never an edit. */
   app.post('/api/access/target/classes', wrap(async (req, res) => {
+    /* The true reason first: "Only the Owner and Access admins manage access"
+       answered a manager who asked about the target (2026-12-28). */
+    if (req.fm?.kind === 'user' && !isOwner(req.fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
-    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const rt = await import('../revenue_target.js');
     const r = await rt.saveClassTarget(tq, { rates: req.body?.rates, other: req.body?.other,
       by: fm.user.id, byLabel: fm.user.email || '' });

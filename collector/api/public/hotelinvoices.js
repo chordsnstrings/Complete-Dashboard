@@ -14,7 +14,7 @@
 import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, plural, verdict, glance, glanceBand, pageFoot, pill } from './ui.js';
 import { href } from './data.js';
 import { T } from './terms.js';
-import { canOpenView } from './access.js';
+import { canOpenView, hides, NOT_SHOWN } from './access.js';
 import { whoField, input, today } from './garage_ui.js';
 import { read, aed, sendCost, mustRead, whoName, plainDays, monthName, checkLine, checksList, heading, sums, reasonForm, mayRecordCost } from './cost_ui.js';
 import { redrawer, lnk, linkBtn, small } from './company_ui.js';
@@ -99,7 +99,7 @@ function documentPanel(i) {
   if (i.credited) { const n = note(`${i.state === 'cancelled' ? 'Cancelled' : 'Partly cancelled'} by credit note ${i.credit_no} of ${whole(i.credited_on)}, ${aed(i.credit)}: ${i.credit_why}`, 'warn'); n.dataset.fx = 'keep'; b.append(n); }
   const head = el('div', 'hi-head'); head.innerHTML = `<dl>${lines({ From: S.legal_name || `${i.fleet_name} (nobody has typed the company\u2019s name yet)`, TRN: S.trn, Address: S.address })}</dl><dl>${lines({ To: B.legal_name || i.account, TRN: B.trn, Address: B.address })}</dl><dl>${lines({ Date: i.invoice_day ? whole(i.invoice_day) : 'none yet', 'For rides of': i.month_name, 'Please pay by': i.due_on ? whole(i.due_on) : '', 'Pay to': S.pay_to })}</dl>`; b.append(head);
   const final = i.number != null; const money2 = (v) => (v == null ? '<span class="g-none">not yet</span>' : esc(aed(v)));
-  b.append(tableFrom(i.lines, [{ label: 'Booking', key: 'external_id', render: (l) => `<b>${esc(l.external_id)}</b>${small(`<span class="g-nw">${esc(whole(l.day))}</span>`)}` }, { label: 'From', key: 'pickup', render: (l) => esc(l.pickup || 'not sent by the feed') }, { label: 'To', key: 'dropoff', render: (l) => esc(l.dropoff || 'not sent by the feed') },
+  b.append(tableFrom(i.lines, [{ label: 'Booking', key: 'external_id', render: (l) => `<b>${esc(l.external_id)}</b>${small(`<span class="g-nw">${esc(whole(l.day))}</span>`)}` }, { label: 'From', key: 'pickup', render: (l) => esc(l.pickup || (hides('LOC') ? NOT_SHOWN : 'not sent by the feed')) }, { label: 'To', key: 'dropoff', render: (l) => esc(l.dropoff || (hides('LOC') ? NOT_SHOWN : 'not sent by the feed')) },
     { label: 'Before VAT', key: 'net', num: true, render: (l) => money2(l.net) }, { label: 'VAT', key: 'vat', num: true, render: (l) => money2(l.vat) }, { label: 'Amount', key: 'gross', num: true, render: (l) => esc(aed(l.gross)) }],
   { cards: true, cardLead: 'external_id', foot: { external_id: `Total, ${bookings(i.lines.length)}`, net: final ? aed(i.net) : '', vat: final ? aed(i.vat) : '', gross: aed(i.gross) } }));
   b.append(mustRead(esc(final ? (i.vat_pct > 0 ? `VAT of ${i.vat_pct}% is inside the price of each booking.` : `No VAT: ${i.vat_why}`) : 'The VAT is worked out when the draft gets its number, by the rate in force on the day of the rides.')));

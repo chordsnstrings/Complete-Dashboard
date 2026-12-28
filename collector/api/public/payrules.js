@@ -166,8 +166,11 @@ function comparePanel(root, d) {
 function drawPeople(root, { vHost, tilesHost, d }, tabs, redraw) {
   const wait = d.terms.filter((t) => t.state === 'waiting'); const hotel = d.people.filter((p) => p.hotel); const has = new Set(d.terms.filter((t) => t.kind === 'basic_salary' && t.state === 'agreed').map((t) => t.person_id));
   const gap = d.hotel_salary != null ? [] : hotel.filter((p) => !has.has(p.person_id)); const owe = d.people.filter((p) => p.advance_left > 0); const pay = new Set(d.terms.filter((t) => t.kind === 'advance_a_month' && t.state === 'agreed' && t.amount > 0).map((t) => t.person_id));
-  lead(vHost, { claim: gap.length ? `${countOf(gap.length, 'hotel driver')} ${gap.length === 1 ? 'has' : 'have'} no basic salary typed, so ${gap.length === 1 ? 'his' : 'their'} pay is missing.` : hotel.length ? 'Every hotel driver has a basic salary.' : 'No driver is on the hotel plan.' });
-  glance(tilesHost, [{ key: 'pt-gap', label: 'Hotel drivers with no salary typed', value: gap.length, sub: `of ${countOf(hotel.length, 'driver')} on the hotel plan` }, { key: 'pt-wait', label: 'Waiting for a second person', value: wait.length, sub: wait.length ? 'in no total until then' : 'nothing waits' },
+  /* Who is on the hotel plan is HR's; the server hides it as null, and a hidden
+     plan is not "no driver is on it" (2026-12-28). */
+  const planHid = d.people.length > 0 && d.people.every((p) => p.hotel == null);
+  lead(vHost, planHid ? { claim: 'Which drivers are on the hotel plan is not shown to your role.' } : { claim: gap.length ? `${countOf(gap.length, 'hotel driver')} ${gap.length === 1 ? 'has' : 'have'} no basic salary typed, so ${gap.length === 1 ? 'his' : 'their'} pay is missing.` : hotel.length ? 'Every hotel driver has a basic salary.' : 'No driver is on the hotel plan.' });
+  glance(tilesHost, [planHid ? { key: 'pt-gap', label: 'Hotel drivers with no salary typed', na: 'not shown to your role' } : { key: 'pt-gap', label: 'Hotel drivers with no salary typed', value: gap.length, sub: `of ${countOf(hotel.length, 'driver')} on the hotel plan` }, { key: 'pt-wait', label: 'Waiting for a second person', value: wait.length, sub: wait.length ? 'in no total until then' : 'nothing waits' },
     { key: 'pt-owe', label: 'Drivers paying back an advance', value: owe.filter((p) => pay.has(p.person_id)).length, sub: `of ${countOf(owe.length, 'driver')} who still ${owe.length === 1 ? 'owes' : 'owe'} one` }]);
   root.append(tabs);
   const p = panel('Type what is agreed', 'It counts from a month, once a second person approves it.', 'pay-term'); root.append(p.panel);

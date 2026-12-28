@@ -97,7 +97,13 @@ function deep(node, rest, fn, depth = 0) {
 const hide = () => null;
 const maskFor = (cls) => (v) => {
   if (v == null) return v;
-  if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' || typeof x === 'number' ? maskValue(x, cls) : null));
+  /* A list of objects has no last characters to show: it is withheld whole. As
+     [null, null, null] it stopped every page that read its rows: Safety could
+     not open one tab of any driver (2026-12-28). */
+  if (Array.isArray(v)) {
+    const out = v.map((x) => (typeof x === 'string' || typeof x === 'number' ? maskValue(x, cls) : null));
+    return out.some((x) => x != null) ? out : null;
+  }
   if (typeof v === 'object') return null;
   return maskValue(v, cls);
 };
@@ -160,12 +166,16 @@ function shapeSourcedTables(body, levels, seen, lookup, skip, depth = 0) {
      fleets   the fleets the caller may see rows of (null = no row filter)
    Returns { body, withheld: { CLASS: level } }. */
 const ROW_FILTERED = new Set(['rows', 'narrow']);
-export function shapeBody(body, entry, levels, { fleets = null, lookup = null } = {}) {
+export function shapeBody(body, entry, levels, { fleets = null, lookup = null, roles = [] } = {}) {
   const withheld = {};
   if (body == null || typeof body !== 'object') return { body, withheld };
   for (const f of entry.fields || []) {
     const l = levels[f.class] || '';
     if (l === 'F') continue;
+    /* `shownTo` (RUN, 2026-12-28): the roles that read these paths whole though
+       they do not hold the class. For what is DERIVED from a class and says less
+       than it: that a licence has run out, never its number or its date. */
+    if (roles.some((r) => (f.shownTo || []).includes(r))) continue;
     const fn = l === 'M' ? maskFor(f.class) : hide;
     let touched = false;
     for (const p of f.paths || []) {

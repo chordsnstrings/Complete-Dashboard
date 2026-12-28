@@ -104,22 +104,25 @@ export const swr = {
     if (!cacheable(url)) return null;
     const hit = load()[url];
     if (!hit || Date.now() - hit.at > MAX_AGE_MS) return null;
-    try { return { body: JSON.parse(hit.body), at: hit.at, ret: hit.ret || null }; } catch { return null; }
+    try { return { body: JSON.parse(hit.body), at: hit.at, ret: hit.ret || null, wh: hit.wh || null }; } catch { return null; }
   },
 
   /* Keep it, and say whether it differs from what we had. The caller re-renders
      only when it does. `ret` is the answer's x-fm-retention header — "this
      range was thinned by retention" — kept beside the body because a page
      painted from the copy must carry the copy's note (data.js api()); a note
-     that moved is a change worth a redraw even when the body did not. */
-  put(url, value, ret = null) {
+     that moved is a change worth a redraw even when the body did not. `wh` is
+     x-fm-withheld, kept for the same reason (2026-12-28): a page painted from
+     the copy added up the hidden figures as noughts, because nothing had told it
+     yet that they were hidden. */
+  put(url, value, ret = null, wh = null) {
     if (!cacheable(url)) return { changed: true };
     let body;
     try { body = JSON.stringify(value); } catch { return { changed: true }; }
     if (body.length > MAX_ENTRY) return { changed: true };
     const store = load();
     const changed = store[url]?.body !== body || (store[url]?.ret || null) !== (ret || null);
-    store[url] = ret ? { body, at: Date.now(), ret } : { body, at: Date.now() };
+    store[url] = { body, at: Date.now(), ...(ret ? { ret } : {}), ...(wh ? { wh } : {}) };
     save(trim(store));
     return { changed };
   },

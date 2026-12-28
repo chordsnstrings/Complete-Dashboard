@@ -1202,6 +1202,9 @@ thead th .sarr{font-style:normal;margin-left:.4em;opacity:.85}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .btn.primary:hover{filter:brightness(1.07)}
 .btnrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* The one download of the lists people work from (listexcel.js). */
+.xl-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.xl-says{font-size:var(--t6);color:var(--grey);overflow-wrap:anywhere}
 
 /* ── the download line ────────────────────────────────────────────────────
    Deliberately quiet. An export is a thing you go looking for, not a thing

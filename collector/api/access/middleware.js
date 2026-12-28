@@ -607,7 +607,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         ? setHeader(name, 'no-store, private') : setHeader(name, value));
     }
 
-    installShaper(req, res, entry, L, j.filterRows);
+    installShaper(req, res, entry, L, j.filterRows, roleCodes);
     if (isWrite || entry.cap || entry.auditRead) auditOnFinish(req, res, entry, fm, isWrite);
     return next();
   }
@@ -671,12 +671,12 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     return true;
   }
 
-  function installShaper(req, res, entry, L, filterRows) {
+  function installShaper(req, res, entry, L, filterRows, roles) {
     if (!needsShaping(entry, L, { fleets: filterRows })) return;
     const origJson = res.json.bind(res);
     const origSend = res.send.bind(res);
     const shapeAndSend = (obj) => {
-      const { body, withheld } = shapeBody(obj, entry, L, { fleets: filterRows, lookup });
+      const { body, withheld } = shapeBody(obj, entry, L, { fleets: filterRows, lookup, roles });
       const keys = Object.keys(withheld);
       if (keys.length) res.set('x-fm-withheld', keys.join(','));
       res.fmShaped = true;

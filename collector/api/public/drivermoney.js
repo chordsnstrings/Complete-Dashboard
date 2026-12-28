@@ -18,6 +18,7 @@ import { driverMoney } from './earnglance.js';
 import { paidBy } from './bookingwords.js';
 import { platformTable, fromWhere, basisList, platformName } from './finlines.js';
 import { T } from './terms.js';
+import { trueTile } from './access.js';
 
 /* What the record says about a person outside any window. */
 export function personRecord(p) {
@@ -121,7 +122,7 @@ export function placesTable(rows) {
 
 /* ── what is not measured, once, by reason ────────────────────────────── */
 export function splitAbsent(tiles) {
-  const list = tiles.filter(Boolean);
+  const list = tiles.filter(Boolean).map(trueTile);
   return { shown: list.filter((t) => !t.na), absent: list.filter((t) => t.na).map((t) => ({ label: t.label, why: t.na })) };
 }
 export function notMeasured(root, list) {

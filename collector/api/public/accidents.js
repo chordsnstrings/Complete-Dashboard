@@ -22,6 +22,7 @@
      so; the server decides again whatever this page shows. */
 import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
 import { href, personAddr } from './data.js';
+import { excelButton } from './listexcel.js';
 import { fleetLabel } from './access.js';
 import { REPORT_COLORS, reportLabel, WHOSE, ACCIDENT_FILES } from './accident_model.js';
 import { WORK_TYPE, labelOf } from './garage_model.js';
@@ -113,6 +114,7 @@ export async function renderAccidents(root) {
     ], { cards: true, cardLead: 'plate' }));
   }
 
+  if (rows.length) excelButton(root, { list: 'accidents', root, panels: ['accidents-all', 'accidents-open'] });
   const a = panel('Every accident', null, 'accidents-all'); root.append(a.panel);
   if (!rows.length) a.body.append(note('No accident is on record yet. An accident that is not recorded here is not known to have happened: nothing else reports one.'));
   else foldRows(a.body, tableFrom(rows, [

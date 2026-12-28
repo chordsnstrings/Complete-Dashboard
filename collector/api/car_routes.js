@@ -280,7 +280,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     const past = await tq(`SELECT k.label, e.gross::float AS gross, ${ymd('e.service_to')} AS to FROM cost_entry e JOIN cost_category k ON k.code = e.category
         WHERE e.plate = ANY($1::text[]) AND e.service_to > $2::date AND e.service_from <= $2::date AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} ORDER BY e.service_to DESC, e.id LIMIT 6`, [c.plates.map((p) => p.plate), on]);
     const checks = [t.n ? { ok: false, text: `${some(t.n, 'booking is', 'bookings are')} on this plate after ${on}, the last on ${t.last}. Check the day.` } : { ok: true, text: 'No booking is on its plate after that day.' },
-      ...(s && worth == null ? [{ ok: false, text: `What it was worth in the books is not known: ${s.missing === 'sale_waits' ? 'record how it was held and what it cost' : s.missing_text}. Without that, what the sale won or lost is not known either.` }] : []),
+      ...(s && worth == null ? [{ ok: false, text: `${((t) => t.charAt(0).toUpperCase() + t.slice(1))(String(s.worth_why || s.missing_text))}. Until it is, what the sale won or lost is not known either.` }] : []),
       ...(!s && worth ? [{ ok: false, text: `In the books it is still worth ${aed(worth)}. ${kind === 'written_off' ? 'What an insurer pays for it is recorded nowhere yet, so that amount is on no line of the Income Statement.' : 'That amount is on no line of the Income Statement.'}` }] : []),
       ...past.map((x) => ({ ok: false, text: `${x.label} of ${aed(x.gross)} covers days until ${x.to}, and those after ${on} still count as a cost. If money comes back, undo that bill and record what was kept.` })),
       ...(need.why ? [{ ok: !need.needs, text: need.why }] : []),

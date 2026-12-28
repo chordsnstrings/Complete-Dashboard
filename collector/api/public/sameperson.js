@@ -30,7 +30,7 @@ import { el, esc, panel, loading, note, entity, pill, sourceLabel, tableFrom, fo
   dateStr, fmt, glance, glanceBand, bandTiles, absenceBand, pageFoot, countOf, chanChip } from './ui.js';
 import { hbars } from './charts.js';
 import { api, href } from './data.js';
-import { fleetLabel } from './access.js';
+import { fleetLabel, hides, withheldNow, NOT_SHOWN } from './access.js';
 import { answer } from './answers.js';
 import { readReview, drawReview, reviewCounts } from './charging_review.js';
 import { mergeStatement, pairAcross } from './merge_statement.js';
@@ -62,7 +62,7 @@ function sideBlock(s, label) {
   const li = (h) => { const x = el('li'); x.innerHTML = h; facts.append(x); };
   li(s.trips
     ? `<b>${fmt(s.trips)}</b> ${s.trips === 1 ? 'trip' : 'trips'}`
-    : '<b>no trips</b> on record');
+    : hides('BK') ? 'trips: not shown to your role' : '<b>no trips</b> on record');
   if (s.first_trip) li(`first ${esc(dateStr(s.first_trip))}, last ${esc(dateStr(s.last_trip))}`);
   li((s.plates || []).length
     ? `drove ${(s.plates || []).slice(0, 3).map(esc).join(', ')}`
@@ -324,7 +324,7 @@ function glanceTiles(root, band, d, review) {
   band.tilesHost.innerHTML = '';
   glance(band.tilesHost, bandTiles([
     { key: 'sp-hr', label: 'Merges HR disagrees with', hero: !!merges,
-      ...(merges == null ? { value: null, na: /could not be read/.test(d.hr_note || '') ? 'HR’s list could not be read just now' : 'no HR list has been uploaded' } : { value: fmt(merges) }),
+      ...(merges == null ? { value: null, na: withheldNow().some(([c]) => c === 'HR') ? NOT_SHOWN : /could not be read/.test(d.hr_note || '') ? 'HR’s list could not be read just now' : 'no HR list has been uploaded' } : { value: fmt(merges) }),
       sub: merges == null ? null : merges ? 'review first' : 'HR’s list agrees with every merge' },
     { key: 'sp-pending', label: 'Pairs to review', value: fmt(d.pending.length), hero: !merges, sub: d.pending.length ? 'only a person can settle them' : 'nothing waiting' },
     { key: 'sp-charging', label: 'Charging accounts to match', ...(c ? { value: fmt(c.accounts) }
@@ -343,7 +343,7 @@ function glanceTiles(root, band, d, review) {
    A row opens its card under itself, with Reopen on it. */
 let spFilter = 'all';
 const recCell = (s) => `${entity('driver', s.driver_ext_id, s.name || 'No name on the record')}<br>${platPill(s.platform)} `
-  + `<span class="dim">${s.trips ? countOf(s.trips, 'trip') : 'no trips'}</span>`;
+  + `<span class="dim">${s.trips ? countOf(s.trips, 'trip') : hides('BK') ? '' : 'no trips'}</span>`;
 function decisions(host, d, onDecide) {
   host.innerHTML = '';
   if (!d.decided.length) { host.append(el('p', 'cap', 'No pair has been answered yet.')); return; }

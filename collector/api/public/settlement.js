@@ -20,6 +20,7 @@ import { hbars, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, tabBar, note, entity, tripTime,
   dateStr, money, sourceLabel, countOf, plural, verdict, asList,
   UBER_FARE_WHY, glance, secHead, absenceBand, pageFoot, notRepeated } from './ui.js';
+import { unread, hides, nameless } from './access.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { T } from './terms.js';
 import { heldText, heldFrom, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
@@ -81,7 +82,7 @@ async function settleMix(host) {
        2026-12-25: the cash is counted from each driver's opening count, so
        AED 1,005.00 "of AED 515.00 in fares" was drawn for a true database. */
     meta: toCollect == null ? countOf(total.trips, 'booking') : `${money(held.value)} in cash, ${money(win.still_owed)} billed`,
-    sub: toCollect == null ? 'What is still to be collected did not load.'
+    sub: toCollect == null ? unread('/api/money/cash-held', 'What is still to be collected did not load.', 'What is still to be collected is not shown to your role.')
       : 'Cash the drivers hold, and rides in these dates that a hotel, a company or a salary still owes.',
   });
   const owes = (k, label) => (grp(k)?.new_still_owed == null ? null
@@ -149,7 +150,7 @@ async function settleCash(host) {
       : `Nobody has held cash for more than ${stale} days.`,
   });
   tiles(b, [
-    { ...lineTile('collected', 'Cash fares collected', `${countOf(c.trips?.total || 0, 'cash trip')}`), hero: true },
+    { ...lineTile('collected', 'Cash fares collected', c.trips == null && hides('BK') ? null : `${countOf(c.trips?.total || 0, 'cash trip')}`), hero: true },
     lineTile('card', 'Paid by card', 'card machine, taken off'),
     lineTile('handins', 'Handed in', 'given to the office'),
     c.oldest ? { label: 'Oldest cash not handed in', value: dateStr(c.oldest.on), sub: `${daysText(c.oldest.days)} ago` } : null,
@@ -203,8 +204,8 @@ async function settleCash(host) {
     ? `${fmt(n)} on Uber: the amount comes later, on its payments report` : `${fmt(n)} on ${sourceLabel(pl)}: it sent no price for them`)).join('; ');
   const absHost = el('div'); host.append(absHost);
   absenceBand(absHost, [
-    { label: 'Cash trips with no amount', hl: noAmt > 0, fig: fmt(noAmt),
-      why: noAmt ? `${why}. Their cash is not in the figure.` : 'Every cash trip in these dates has an amount.' },
+    { label: 'Cash trips with no amount', hl: noAmt > 0, fig: c.trips?.no_amount == null ? null : fmt(noAmt), none: 'Not shown to your role',
+      why: c.trips?.no_amount == null ? null : noAmt ? `${why}. Their cash is not in the figure.` : 'Every cash trip in these dates has an amount.' },
     { label: 'Cash held before the first day', fig: null, none: 'Not known',
       why: c.note ? 'An opening count is recorded against a driver, not a fleet or a platform, so none is used here.' : c.counted ? `${countOf(c.counted, 'driver')} ${plural(c.counted, 'has', 'have')} an opening count. Nobody has counted the others.`
         : 'No driver has an opening count yet. Enter one under Record, Opening cash balances.' },
@@ -213,7 +214,7 @@ async function settleCash(host) {
     running.length ? { label: 'Platform’s own figure, this week', fig: null, none: 'Not filed yet',
       why: `${running.map((w) => `${sourceLabel(w.platform)} ${dateStr(w.from)} to ${dateStr(w.to)}`).join(', ')}: ${running[0].why}` } : null,
   ]);
-  pageFoot({ colophon: [`${dateStr(c.from)} to ${dateStr(c.to)}`, `${fmt(c.trips?.total || 0)} cash trips`, `${heldText(c)} held`] }, host);
+  pageFoot({ colophon: [`${dateStr(c.from)} to ${dateStr(c.to)}`, c.trips == null && hides('BK') ? null : `${fmt(c.trips?.total || 0)} cash trips`, `${heldText(c)} held`].filter(Boolean) }, host);
 }
 
 /* ── what hotels, companies and staff owe ─────────────────────────────── */
@@ -267,7 +268,7 @@ async function settleReceivables(host) {
     host.append(p.panel);
     if (!rows.length) { empty(p.body, 'Nothing is owed here.'); continue; }
     p.body.append(tableFrom(rows, [
-      { label: 'Debtor', key: 'counterparty', render: (d) => (!d.named ? `<b>${esc(d.counterparty)}</b>`
+      { label: 'Debtor', key: 'counterparty', render: (d) => (d.counterparty == null ? `<span class="ent-off">${esc(nameless('no name on record', 'ID', 'CASH'))}</span>` : !d.named ? `<b>${esc(d.counterparty)}</b>`
         : x.key === 'salary' ? entity('driver', d.driver_ext_id, d.counterparty)
           : d.partner_id ? entity('property', d.partner_id, d.counterparty) : esc(d.counterparty)) },
       { label: 'Billed to', key: 'label', render: (d) => esc(d.label) },

@@ -8,7 +8,7 @@
    While sign-in is not yet required ('open' mode) and nobody is signed in, the
    product behaves exactly as it always has: every page opens, nothing is
    withheld. Signed in, the page follows the person's role. */
-import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, holdersOf } from './access_model.js';
+import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, cannotSentence, holdersOf } from './access_model.js';
 import { sendOnce } from './data.js';
 
 export const who = {
@@ -149,8 +149,78 @@ export function noteWithheld(header) {
     if (!seen.has(c)) seen.set(c, levelOf(c));
   }
 }
-export const resetWithheld = () => seen.clear();
+export const resetWithheld = () => { seen.clear(); refused.clear(); };
+/* A READ THE ROLE MAY NOT MAKE DID NOT FAIL. Pages wrote "did not load" and
+   "could not be read" over an address the server refused on purpose, so Finance
+   read that the waits "did not load" and would call somebody (sweep of
+   2026-12-28). data.js notes the address; a page asks with its own words. */
+const refused = new Set();
+export const noteRefused = (path) => { refused.add(String(path || '').split('?')[0]); };
+export const unread = (path, words, instead = NOT_SHOWN) => (refused.has(path) ? instead : words);
 export const withheldNow = () => [...seen.entries()];
+
+/* A HIDDEN FIGURE IS NEVER A NOUGHT (docs/RUN-PLAN.md, ROLES, 2026-12-28).
+   ─────────────────────────────────────────────────────────────────────────
+   WHAT WAS WRONG. A withheld value reaches the page as null (api/access/
+   shape.js), and null added up is 0. On the practice copy the Dispatcher read
+   "Trips completed 0" in a month of 14,730, HR read "No driver took a booking"
+   and the Technician "No car has both revenue and a booked distance": about 40
+   pages, each with the reason that is right for the Owner and false for them.
+
+   WHY IT IS DECIDED BY THE NAME. One idea has one name on every page (./terms.js),
+   so the name of a figure says which class of data it is: Gross Revenue is
+   revenue wherever it stands. So the tile, the table, the note, the empty chart
+   (./ui.js, ./charts.js, m/ui.js) ask here before they print a nought or a
+   reason, and the pages themselves need not.
+
+   TWO THINGS KEEP IT TRUE. It speaks only where an answer of THIS page said it
+   left that class out (`seen`, from the server's own header), so a role that is
+   given the class on one page by a rule of its own keeps its real noughts there.
+   And it replaces a nought or a missing value only: a figure the server did send
+   is always printed. */
+const FIGURE = [
+  [['CASH', 'COST'], /\bcash (held|in hand|handed|on hand|balance|hand-in)|\badvances?\b|\bwallets?\b|\bcharging cost|powerdrive charge/i],
+  [['REV', 'EARN'], /\brevenue\b|\bfares?\b|\bpriced\b|\ba price\b|\bcommission\b|\btips?\b|\btolls?\b|\bearn(ed|s|ings?|er|ers)?\b|\bmoney\b|\bpaid trip|\bAED\b/i],
+  [['PAY'], /\bpayouts?\b|\bsettlements?\b|\bpaid out\b/i],
+  [['COST', 'GAR'], /\bcosts?\b|\bcar profit\b|\bgross profit\b/i],
+  [['BK', 'COND'], /\bcomplet(ed|ion)\b/i],
+  [['COND'], /\bcancel|\bratings?\b|\baccept|\bdeclin|\balerts?\b|\bharsh\b/i],
+  [['BK'], /\bbookings?\b|\bbooked\b|\bpeople who worked\b|\btrips?\b|\bjobs?\b|\bdrove\b|\bdriven\b|\bactive drivers?\b|\btook a booking\b|\bworked\b/i],
+  [['LOC'], /\bpick-?ups?\b|\bdrop-?offs?\b|\bareas?\b|\broutes?\b/i],
+];
+export const NOT_SHOWN = 'not shown to your role';
+/** The class that keeps the figure named here from this reader on this page, or null. */
+export function hiddenIn(name) {
+  if (!gated() || !seen.size) return null;
+  const t = String(name ?? '');
+  for (const [classes, words] of FIGURE) {
+    if (!words.test(t)) continue;
+    const c = classes.find((k) => seen.has(k) && rank(seen.get(k)) < rank('M'));
+    if (c) return c;
+  }
+  return null;
+}
+/** Is this class kept from the reader on this page? The first of them that is, or
+    null: for a page whose own arithmetic would count hidden values as none. */
+export const hides = (...classes) => (gated()
+  ? classes.find((k) => seen.has(k) && rank(seen.get(k)) < rank('M')) || null : null);
+/** The words for a name that did not come. One kept from the reader is not a
+    person without a name: the Analyst read "null, 1,112 km" for a driver on
+    Driving safety and "(unnamed)" down the whole of Cancellations (2026-12-28). */
+export const nameless = (plain = '(unnamed)', ...classes) => (hides(...(classes.length ? classes : ['ID', 'ACCUSE'])) ? 'name not shown to your role' : plain);
+/* A value that says "none": a dash, a word, or a nought with its unit. */
+const NONE = /^(|[\u2014\u2013-]|n\/a|none( reported)?|nobody|null|(no|not) [a-z]+( [a-z]+)?( yet)?|(AED\s*)?[+\u2212-]?0([.,]0+)?\s*(%|h|km|min|trips?|bookings?|drivers?|cars?|days?)?|(0|\u2014) of [\d,.]+.*|.* of 0)$/i;
+export const isNought = (v) => v == null || NONE.test(String(v).replace(/<[^>]*>/g, '').trim());
+/* A sentence that opens by saying there is none. A longer one is an
+   explanation, and is the page's own to get right. */
+const SAYS_NONE = /^\W*(no|none|nobody|not one|not a single|nothing|never|0|AED 0(\.0+)?|of 0)\b|\b(no fare (reported|is on record)|reports? (a|no) fare|carries (a|no) fare)\b/i;
+/** The same words, or the true ones where the reader's role hides what they are about. */
+export function trueWhy(text, { full = false } = {}) {
+  const t = String(text ?? '');
+  if (!t || t.length > 220 || !SAYS_NONE.test(t)) return text;
+  const c = hiddenIn(t);
+  return !c ? text : full ? withheldSentence(c, { level: seen.get(c) }) : NOT_SHOWN;
+}
 
 /* ── levels and pages ─────────────────────────────────────────────────── */
 export function levelOf(cls, { any = true } = {}) {
@@ -159,6 +229,9 @@ export function levelOf(cls, { any = true } = {}) {
   return (any ? a.levelsAny?.[cls] : a.levels?.[cls]) || '';
 }
 export const canDo = (cap) => !gated() || (who.access?.capsAny || []).includes(cap);
+
+/** Is a file about this class theirs to take? Asked before its button is drawn. */
+export const mayExport = (cls) => !gated() || rank(levelOf(cls)) >= rank('M');
 
 /* The class each page is ABOUT (collector/docs/ULM-DESIGN.md §7.1, Appendix
    B). A page opens when the reader holds its subject at any level on at least
@@ -176,7 +249,7 @@ export const VIEW_SUBJECT = Object.freeze({
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
   /* RUN (docs/RUN-PLAN.md): the pages added so that the company runs here alone. */
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR', 'add-car': 'VEH', leavers: 'ID', 'driver-notes': 'COND', 'send-text': 'CT', 'service-due': 'VEH', parts: 'VEH', complaints: 'ID', 'office-staff': 'HR',
-  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'LOC', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'PAY', contracts: 'HR', 'end-of-service': 'PAY',
+  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'COST', fine: 'COST', 'profit-driver': 'COST', optimise: 'LOC', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'PAY', contracts: 'HR', 'end-of-service': 'PAY',
   performer: 'ID', platforms: 'BK', 'platforms/funnel': 'COND', 'platforms/tiers': 'BK', playbook: 'REV',
   policy: 'CASH', property: 'REV', 'property/drivers': 'ID', 'property/guests': 'PAX', provenance: 'REV',
   providers: 'SYS', receipts: 'PAY', reconcile: 'PAY', retention: 'BK', revenue: 'REV', roster: 'ID',
@@ -239,15 +312,16 @@ export function subjectOf(view, sub = '', param = '', { phone = false } = {}) {
 /* Pages that are an ACTION rather than a class of data: open to whoever
    holds the action. #access manages people, so it opens for the Owner and an
    Access admin; everyone else is told so, and it is not in their menu. */
-export const VIEW_CAP = Object.freeze({ access: 'access.manage' });
+export const VIEW_CAP = Object.freeze({ access: 'access.manage', 'make-invoice': 'cost.record' });
 export const VIEW_CAP_WHY = Object.freeze({
+  'make-invoice': cannotSentence(['cost.record']),
   access: 'Deciding who can see what is for the Owner and Access admins. Ask one of them if you need a change.',
 });
 /* ANOTHER DOOR FOR ONE ROLE (RUN, 2026-12-28), as `subjectFor` is for the
    address behind the page (api/access/manifest.json): { page: { role: class } }.
    A driver's joining date and basic wage are HR's to type and Finance's to pay
    by: Finance held the approval and was shown a closed page. */
-export const VIEW_FOR = Object.freeze({ contracts: { FIN: 'PAY' }, 'driver-sheet': { FIN: 'PAY' } });
+export const VIEW_FOR = Object.freeze({ contracts: { FIN: 'PAY' }, 'driver-sheet': { FIN: 'PAY' }, retention: { HRO: 'HR' } });
 /* PAGES BUILT FROM TOTALS. A role may hold a class only as totals (level A:
    the Dispatcher's conduct and passengers, the Technician's bookings, a wall
    screen's places and vehicles). A page opens on A only when every route
@@ -276,14 +350,24 @@ function viewKey(view, sub, param, phone) {
    the menu and then refused it by the server, whole (sweep, 2026-09-28). The
    menu now asks what the server will ask. Measured against the manifest's
    subject and grain for the route each page loads first. */
-export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: 'VEH', 'corporate/leakage': 'BK', 'platforms/tiers': 'VEH' });
+/* More of them, each measured as an empty or an all-nought page (2026-12-28):
+   Profit per car crashed on its cost columns for Operations and the Analyst;
+   Revenue per car and per driver called every car "Moved, no revenue" to four
+   roles that are not shown revenue; Week on week and Top earners were a list of
+   blanks for whoever sees bookings only as totals; Cancellations was refused. A
+   page may need two classes. */
+export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: ['VEH', 'REV'], 'unit/assets': ['VEH', 'REV'], 'unit/drivers': ['EARN', 'REV', 'BK'],
+  'corporate/leakage': 'BK', 'platforms/tiers': 'VEH', 'profit-car': 'COST', 'cars-sold': 'COST', cancellations: 'COND',
+  performance: ['COND', 'BK'], 'top-performers': 'BK', corridors: 'BK' });
 /* The tab comes as `param` from the address (parseHash: view/param/sub —
    `#platforms/tiers` is view platforms, param tiers), or as `sub` from a
    caller naming it; with neither, the page's own default tab. */
 const listNeed = (view, sub, param, phone) => {
   if (phone) return null;
   const tab = sub || param;
-  return VIEW_LIST_NEEDS[tab ? `${view}/${tab}` : view] || null;
+  /* The first of them this reader does not hold, else the first. */
+  const need = [].concat(VIEW_LIST_NEEDS[tab ? `${view}/${tab}` : view] || []);
+  return need.find((c) => rank(levelOf(c)) < rank('M')) || need[0] || null;
 };
 /* The class that keeps a page closed to this reader: its subject, or the list
    it is built on — so the closed page names the true one. */
@@ -305,6 +389,23 @@ export function canOpenView(view, sub = '', param = '', opts = {}) {
   return rank(levelOf(s)) >= (totals ? rank('A') : rank('M'));
 }
 
+/* THE FIRST PAGE AFTER SIGN-IN, for the roles whose work is one list.
+   ─────────────────────────────────────────────────────────────────────────
+   2026-12-28, tried as each role: Today is about revenue, which these four are
+   not shown, so each of them landed on To do, or on the phone on whatever tab
+   came next, and had to find the page the day is worked from. A technician opens
+   the cars that are off the road, a dispatcher who has not started, Safety the
+   trips waiting for an answer, HR what runs out. Somebody who also holds another
+   role opens where that role does, as before. Null: as before. */
+export const FIRST_PAGE = Object.freeze({ TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' });
+export function roleHome() {
+  const mine = (who.preview ? [who.preview] : who.roles) || [];
+  if (!gated() || !mine.length || !mine.every((r) => FIRST_PAGE[r])) return null;
+  return mine.map((r) => FIRST_PAGE[r]).find((v) => canOpenView(v)) || null;
+}
+/** May this reader finish the job a button starts (menu.js JOBS)? */
+export const mayJob = (j) => (!j.cap || canDo(j.cap)) && (!j.cls || !gated() || rank(levelOf(j.cls)) >= rank('M'));
+
 /* ── the closed page, and asking for access ───────────────────────────── */
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
@@ -312,12 +413,17 @@ export function closedBlock({ cls, view = '', title = 'This page is not open to 
   const box = document.createElement('section');
   box.className = 'access-closed';
   const c = CLASS[cls];
-  const holders = cls ? holdersOf(cls).filter((n) => n !== 'Owner') : [];
+  /* Never the reader's own role: a list needs more than totals, so a technician
+     read that the technician can open the page in front of them, closed. And a
+     page closed because the role may not DO the thing names who may do it, and
+     not who reads the class it is about (2026-12-28). */
+  const mine = who.preview ? [ROLE[who.preview]?.name] : roleNames();
+  const holders = cls ? holdersOf(cls, levelOf(cls) === 'A' ? 'M' : 'A').filter((n) => n !== 'Owner' && !mine.includes(n)) : [];
   box.innerHTML = `
     <p class="ac-eyebrow">Not shown to your role</p>
     <h2>${esc(title)}</h2>
     <p class="ac-why">${esc(detail || (cls ? withheldSentence(cls, { level: levelOf(cls) === 'A' ? 'A' : '' }) : 'Your role does not include this.'))}</p>
-    ${c ? `<p class="ac-who">This page is about <b>${esc(c.plain)}</b>. ${holders.length ? `${esc(holders.join(', '))} and the Owner` : 'The Owner'} can open it.</p>` : ''}
+    ${c && !detail ? `<p class="ac-who">This page is about <b>${esc(c.plain)}</b>. ${holders.length ? `${esc(holders.join(', '))} and the Owner` : 'The Owner'} can open it.</p>` : ''}
     ${who.preview ? `<p class="ac-who">You are previewing the <b>${esc(ROLE[who.preview]?.name || who.preview)}</b> role.</p>` : ''}
     ${who.signedIn && who.kind === 'user' && !who.preview ? `
     <form class="ac-ask">
@@ -519,4 +625,30 @@ export const fleetLabel = (id) => fleetList().find((f) => f.id === String(id || 
 /* "Ecosine & Egari"; "Both fleets" while there are two, "Every fleet" after. */
 export const fleetNames = (sep = ' & ') => fleetList().map((f) => f.name).join(sep);
 export const allFleetsLabel = () => (fleetList().length === 2 ? 'Both fleets' : 'Every fleet');
+/** A line of small facts, "0 trips · AED 0.00 · last seen today", without the
+    ones that are noughts only because the role is not shown them. */
+export function trueLine(text) {
+  if (typeof text !== 'string' || !gated() || !seen.size) return text;
+  const kept = text.split(' \u00b7 ').filter((t) => !(NOUGHT_FACT.test(t.trim()) && hiddenIn(t)));
+  return kept.length ? trueWhy(kept.join(' \u00b7 ')) : NOT_SHOWN;
+}
+const NOUGHT_FACT = /^(no|none|nobody|never|0|AED 0(\.0+)?|0 of [\d,]+)\b[^.]{0,40}$/i;
+/** A tile as this reader may read it: a nought, a dash or a reason that stands
+    where the server hid the figure becomes the true reason, and the line under
+    it (written about a figure that is not there) goes with it. `needs` names the
+    class where the label does not. */
+export function trueTile(k) {
+  if (!k || !gated() || !seen.size) return k;
+  const c = k.needs ? (seen.has(k.needs) && rank(seen.get(k.needs)) < rank('M') ? k.needs : null) : hiddenIn(k.label);
+  if (!c && typeof k.na === 'string') return { ...k, na: trueWhy(k.na) };
+  if (!c || !(k.na || isNought(k.html || k.value))) return k;
+  return { ...k, value: null, html: null, na: NOT_SHOWN, notShown: true, sub: null, delta: null, spark: null, tone: null, unit: null, cohort: null };
+}
+/** The columns of a table this reader is not shown: named as something hidden,
+    and with nothing but dashes and noughts in every row. */
+export function hiddenColumns(cols, rows, textOf) {
+  if (!gated() || !seen.size) return [];
+  return cols.slice(1).filter((c) => c.label && hiddenIn(c.label) && rows.every((r) => isNought(textOf(c, r)) || (c.key in r && r[c.key] == null)));
+}
+
 export { CLASS, ROLE, ROLES, LEVEL_NAME, rank };

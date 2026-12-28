@@ -31,7 +31,7 @@ import { gapBars, fmt, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, money, pct, countOf, plural, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, verdict, statement, legendHtml, sourceLabel, dayStr, dateStr, tierLabel, foldRows, nameCase, UBER_FARE_WHY } from './ui.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
-import { canOpenView } from './access.js';
+import { canOpenView, unread } from './access.js';
 import { dubaiDay } from './tz.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
 import { ledgerName } from './statement_feeds.js';
@@ -84,7 +84,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
   const week = (key) => (days.length ? weekOnWeek(days, key, today) : null);
   const gross = inc?.gross_revenue;
   const gp = inc?.gross_profit || {};
-  const place = (p, sub) => (p?.value == null ? { na: whereFailed ? `Where the money is could not be read (${whereFailed.slice(0, 80)})` : p?.absent_reason || 'not measured for these dates' }
+  const place = (p, sub) => (p?.value == null ? { na: whereFailed ? unread('/api/money/where', `Where the money is could not be read (${whereFailed.slice(0, 80)})`) : p?.absent_reason || 'not measured for these dates' }
     : { value: bounded(p), sub });
   const fee = inc?.platform_commission;
   return [

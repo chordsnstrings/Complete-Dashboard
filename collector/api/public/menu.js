@@ -322,17 +322,20 @@ export const drawnBy = (id) => rowOf(id)?.at || DRILL_AT[id] || null;
    supervisor does standing beside a car. Each is one page of the menu above and
    is offered only while that page is ON the menu, so a job appears by itself
    the day its page is added and nobody is sent to a form that does not exist.
-   `to` is the address the job opens: the form, where the page has one of its own. */
+   `to` is the address the job opens: the form, where the page has one of its own.
+   `cap` is the right its Save asks for and `cls` what it cannot be done without
+   (access.js mayJob): until 2026-12-28 a button was offered to whoever could
+   open the page, so Safety was offered a garage visit the server refuses. */
 export const JOBS = [
-  { view: 'deposits', label: 'Take cash', sub: 'from a driver', ic: '⇩', to: ['deposits'] },
-  { view: 'handover', label: 'Hand over a car', sub: 'signed by both', ic: '⇋', to: ['handover', 'new'] },
-  { view: 'garage', label: 'Book a garage visit', sub: 'with photos', ic: '⚒', to: ['garage-visit', 'new'] },
-  { view: 'fine', label: 'Record a fine', sub: 'who had the car', ic: '⚑', to: ['fine'] },
-  { view: 'accidents', label: 'Record an accident', sub: 'on the road', ic: '⚠', to: ['accident', 'new'] },
-  { view: 'to-review', label: 'Answer an unauthorized trip', sub: 'what it was', ic: '☑', to: ['to-review'] },
-  { view: 'online-time', label: 'Call a late starter', sub: 'who has not come online', ic: '☏', to: ['online-time'] },
-  { view: 'record-cost', label: 'Record a bill', sub: 'with its picture', ic: '⊡', to: ['record-cost'] },
-  { view: 'advance', label: 'Give an advance', sub: 'or a deduction', ic: '⊕', to: ['advance'] },
-  { view: 'recovered-trip', label: 'Take money for a trip', sub: 'an agreed unauthorized trip', ic: '↩', to: ['recovered-trip'] },
+  { view: 'deposits', cap: 'cash.record', label: 'Take cash', sub: 'from a driver', ic: '⇩', to: ['deposits'] },
+  { view: 'handover', cap: 'garage.record', label: 'Hand over a car', sub: 'signed by both', ic: '⇋', to: ['handover', 'new'] },
+  { view: 'garage', cap: 'garage.record', label: 'Book a garage visit', sub: 'with photos', ic: '⚒', to: ['garage-visit', 'new'] },
+  { view: 'fine', cap: 'cost.record', label: 'Record a fine', sub: 'who had the car', ic: '⚑', to: ['fine'] },
+  { view: 'accidents', cap: 'garage.record', label: 'Record an accident', sub: 'on the road', ic: '⚠', to: ['accident', 'new'] },
+  { view: 'to-review', cap: 'finding.own', label: 'Answer an unauthorized trip', sub: 'what it was', ic: '☑', to: ['to-review'] },
+  { view: 'online-time', cls: 'CT', label: 'Call a late starter', sub: 'who has not come online', ic: '☏', to: ['online-time'] },
+  { view: 'record-cost', cap: 'cost.record', label: 'Record a bill', sub: 'with its picture', ic: '⊡', to: ['record-cost'] },
+  { view: 'advance', cap: 'cash.record', label: 'Give an advance', sub: 'or a deduction', ic: '⊕', to: ['advance'] },
+  { view: 'recovered-trip', cap: 'cash.record', label: 'Take money for a trip', sub: 'an agreed unauthorized trip', ic: '↩', to: ['recovered-trip'] },
 ];
 export const jobs = (views = VIEWS) => JOBS.filter((j) => views.some((v) => v.id === j.view));

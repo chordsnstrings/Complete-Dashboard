@@ -30,6 +30,8 @@ import { T, DEF } from './terms.js';
 import { maybeSamePerson } from './name_twin.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
+import { excelButton } from './listexcel.js';
+import { hides } from './access.js';
 
 export const ROSTER_TABS = [
   { id: 'all', label: 'Everyone', ic: '◧' },
@@ -199,6 +201,7 @@ export async function renderRoster(root) {
   };
   const [rTitle, rSub] = TITLE[tab] || TITLE.all;
   const rp = panel(`${rTitle}: ${countOf(shown.length, 'driver')}`, `${rSub} Bookings and money: ${windowLabel()}.`, 'roster-table');
+  excelButton(host, { list: 'headcount', root: host, panels: ['roster-table'], said: windowLabel() });
   host.append(rp.panel);
   const rosterTable = tableFrom(shown, columns(shown), { sortable: true, sortId: 'roster', defaultSort: { key: 'trips', dir: 'desc' },
     foot: totalRow(shown) });
@@ -324,11 +327,14 @@ function statusBar(host, people) {
     keyOf[label] = k;
     return { label, n };
   }).filter((x) => x.n);
-  /* Its own box: a redraw after layout clears its host. */
+  /* On the page before it is drawn (2026-12-28): drawn first, the strip had no
+     width yet, was drawn at 720 units and shown on a phone at half size, 6 px
+     words, until the next redraw: 5 of 72 openings still showed it after a
+     second. Its own box: a redraw after layout clears its host. */
+  host.append(p1);
   const box = el('div'); body.append(box);
   donut(box, parts, { as: 'bar100', clickable: (x) => !!to[keyOf[x.label]],
     onClick: (x) => { const go = to[keyOf[x.label]]; if (go) location.hash = href(...go); } });
-  host.append(p1);
 }
 
 /* Days since the last booking, every driver in exactly one row.
@@ -356,6 +362,7 @@ export function lastBookingRows(people) {
 function lastBooking(host, people) {
   const p = panel('Days since last booking', 'On any platform, counted from today.', 'roster-recency');
   host.append(p.panel);
+  if (hides('BK')) { empty(p.body, ''); return; }
   const rows = lastBookingRows(people);
   p.body.append(tableFrom(rows, [
     { label: 'Last booking', key: 'when', render: (r) => `${esc(r.when)}${r.note ? ` <small class="dim">${esc(r.note)}</small>` : ''}` },

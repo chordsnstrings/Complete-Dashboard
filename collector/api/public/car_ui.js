@@ -10,12 +10,17 @@
    Every form is the cost book's: check first, read what it will do, then save
    (cost_ui.js checkLine). The fields are the garage's. */
 import { el, esc, note, dayStr, dateStr, statement, countOf, fmt } from './ui.js';
-import { canDo } from './access.js';
+import { canDo, NOT_SHOWN } from './access.js';
+import { T } from './terms.js';
 import { whoField, field, input, select, choice, digits, today, addDays, area } from './garage_ui.js';
 import { sendCost, proofField, checkLine, checksList, reasonForm, personField, mustRead, aed, cap1, plainDays, whoName, heading, sums, monthName } from './cost_ui.js';
 
 export const mayHold = () => canDo('cost.record');
-export const mayPaper = () => canDo('garage.record');
+/* The paper of a car is recorded by the garage's people AND by Safety: the server
+   took it from Safety and no page offered them the button (2026-12-28). A
+   handover and a new plate stay with the garage's people. */
+export const mayPaper = () => canDo('garage.record') || canDo('finding.own');
+export const mayHandover = () => canDo('garage.record');
 export const mayRule = () => canDo('cost.policy');
 export const mayExcept = () => canDo('finding.own');
 export const mayApproveCar = () => canDo('cost.approve');
@@ -41,12 +46,21 @@ export const dueHtml = (p, o) => { const w = esc(dueWords(p, o)); return p?.stat
    never sits under a profit. */
 const TOTALS = new Set(['net', 'gross_profit', 'profit']);
 export function carStatement(st) {
+  /* Operations and the Analyst read what a car brought in and not what it cost:
+     the server sends them no line, and the whole page stopped here for every car
+     (2026-12-28). The first line is said, and the rest by its true reason. */
+  if (!st.lines) {
+    const net = lineOf(st, 'net');
+    return statement([net ? { kind: 'sub', label: T.NET_REVENUE, value: aed(net.value) } : { label: T.NET_REVENUE, na: 'No booking of this car carries money in these dates' },
+      { label: 'Costs of this car', na: cap1(NOT_SHOWN) }, { kind: 'total', label: T.CAR_PROFIT, na: cap1(NOT_SHOWN) }]);
+  }
   return statement(st.lines.map((l) => ({ kind: TOTALS.has(l.key) ? (l.key === 'profit' ? 'total' : 'sub') : 'line', label: l.label,
     ...(l.value == null ? { na: plainDays(cap1(l.absent_reason || 'Not known')) } : { value: aed(l.value), note: plainDays(l.state === 'incomplete' ? cap1(l.state_text) : l.note || '') }) })));
 }
 /* "charging", but "Salik" and "RTA permit": a name keeps its capital inside a sentence. */
 export const low = (s) => (/^(Salik|RTA|VAT|Uber|Bolt|Yango)\b/.test(String(s)) ? String(s) : String(s).charAt(0).toLowerCase() + String(s).slice(1));
-export const lineOf = (st, key) => (st?.lines || []).find((l) => l.key === key) || null;
+export const lineOf = (st, key) => (st?.lines || []).find((l) => l.key === key)
+  || (key === 'net' && st && !st.lines && st.net_revenue != null ? { key, value: st.net_revenue, state: 'complete', note: '' } : null);
 
 /* ── the forms ─────────────────────────────────────────────────────────── */
 /* The plate is typed once: on a car's own page it is already known. */

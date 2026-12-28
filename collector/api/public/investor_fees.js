@@ -13,7 +13,7 @@
    WHILE NOBODY IS OR WAS AN INVESTOR THERE IS NO PANEL AT ALL. */
 import { el, esc, panel, note, tableFrom, entity, pill, money, countOf, dayFields } from './ui.js';
 import { api, personAddr } from './data.js';
-import { post } from './access.js';
+import { post, hides } from './access.js';
 
 const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 let said = null;
@@ -40,7 +40,7 @@ export async function investorFees(anchor, { editable, live, redraw }) {
   if (!d.people) { p.body.append(note('Investor fees are not shown to your role.')); return p; }
   const now = d.people.filter((x) => x.is_investor);
   const without = now.filter((x) => x.monthly_aed == null);
-  if (without.length) p.body.append(note(`${countOf(without.length, 'investor')} with no fee in force today: ${without.map((x) => x.name).join(', ')}. The Income Statement cannot add it until it is entered.`, 'warn'));
+  if (without.length && !hides('CASH')) p.body.append(note(`${countOf(without.length, 'investor')} with no fee in force today: ${without.map((x) => x.name).join(', ')}. The Income Statement cannot add it until it is entered.`, 'warn'));
 
   const rows = d.people.flatMap((x) => x.fees.map((f) => ({ ...f, person: x })));
   /* The category form's own look, on a box around this one. */

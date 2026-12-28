@@ -345,6 +345,9 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
       const h = (own.held.get(c.id) || []).filter((x) => x.from <= costs.to).at(-1) || null;
       out.push({ key: K(c), id: c.id, plate: c.plate, plates: c.plates.map((p) => p.plate), fleet_id: c.fleet_id, name: c.name, held_as: h ? h.held_as : null, held_name: h ? HELD[h.held_as] : null, end: c.end ? { kind: c.end.kind, on: c.end.on } : null,
         bookings: r.bookings, trips: r.trips, days: r.days.size, km: Math.round(r.km), revenue: Object.fromEntries(LINES.map((k) => [k, aedOf(r.rev[k])])), kept_by_investors: aedOf(r.kept),
+        /* The statement's first line on its own: a role that reads revenue and
+           no cost is sent no `lines`, and still has to read what the car made. */
+        net_revenue: r.unmeasured || (split.fleet.fils == null && !r.bookings) ? null : aedOf(r.net),
         by_day: [...r.byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([day, d]) => ({ day, gross: aedOf(d.gross), net: aedOf(d.net), bookings: d.bookings })), ...statementOf(r) });
     }
 

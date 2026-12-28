@@ -35,7 +35,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, entity, dayStr, dateStr, dt
   foldRows } from './ui.js';
 import { hbars, donut, fmt, empty } from './charts.js';
 import { state, q, qAll, href, hrefFilter, setFilter, windowLabel, windowNote, currentGen, alive } from './data.js';
-import { fleetLabel } from './access.js';
+import { fleetLabel, hides } from './access.js';
 import { shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { carType, carTypeOf } from './cartypes.js';
@@ -373,7 +373,7 @@ function held(host, plats) {
    by its own rule, and a second number beside it would disagree. */
 function shareAbsent(host, { plats, K }) {
   const seen = new Set(plats.filter((r) => num(r.bookings ?? r.trips) > 0).map((r) => r.platform));
-  const dark = CHANNELS.filter((p) => !seen.has(p));
+  const dark = hides('BK') ? [] : CHANNELS.filter((p) => !seen.has(p));
   const state$ = (p) => { const rs = plats.filter((r) => r.platform === p && r.collection_at); return rs.some((r) => r.collection_status === 'error') ? 'failed' : rs.some((r) => r.collection_status === 'partial') ? 'part' : 'ok'; };
   const failed = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'failed'), part = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'part');
   /* "Not collecting" is what a failed run proves. A channel we hold nothing
@@ -421,7 +421,7 @@ async function carTypesTab(root) {
     { label: 'Widest spread in one model', value: wide ? `${fmt(wide.spread, 1)} points` : null, sub: wide ? wide.model : null },
     { label: 'Bookings with a car type', value: kinds.length ? fmt(named) : null, sub: Array.isArray(chans) ? `of ${countOf(chans.reduce((a, r) => a + shareOf(r), 0), 'booking')}` : null },
   ], { reasons: { [`More than ${GAP_POINTS} points below their model\u2019s highest`]: `no car has ${fmt(min)} Uber trips in these dates`,
-    'Widest spread in one model': `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
+    'Widest spread in one model': !wide && hides('BK') ? 'not shown to your role' : `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
 
   const typeP = panel('Car types the riders asked for', 'The class of car; for the hotel, how the car was booked', 'tiers-asked');
   root.append(typeP.panel);

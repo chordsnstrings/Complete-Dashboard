@@ -116,6 +116,8 @@ const SHELL_FILES = [
   /* ui.js imports ./pagemeta.js for the page contract's token (2026-11-12:
      the sign-in page asks it too, and that page loads no ui.js). */
   '/pagemeta.js',
+  /* onlinetime.js and m/screens.js: the Excel button of Late starts (2026-12-28). */
+  '/listexcel.js',
   /* m/screens.js: the unit of each measure on the driver card (2026-12-26). */
   '/metric_unit.js',
   /* ui.js imports ./tokens.js (the colour contract, since the reskin's STEP 0),
