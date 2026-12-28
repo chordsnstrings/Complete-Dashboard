@@ -33,6 +33,7 @@ import { investorBlock } from './investor.js';
 import { monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { signedInActor } from './access/actor.js';
 import { payGate, practice } from './pay_gate.js';
+import { LEAVE, LEAVE_KINDS, recordAbsence, undoAbsence, spanProblem, leaveChecks } from './leave_book.js';
 import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
 import { checkRules, versionFor, ruleLines, changesBetween, bandWords, trialOf, CHOICES } from '../src/pay/rules.js';
 import { readFacts, limitsOn, ruleVersions, prevMonth } from '../src/pay/facts.js';
@@ -42,9 +43,8 @@ import { tollsByPerson, tollsCharged } from './salik_sql.js';
 import { LINK_SQL } from './charging_routes.js';
 import { log } from '../src/log.js';
 
-export const LEAVE_KINDS = Object.freeze([['annual_leave', 'Annual leave'], ['sick', 'Sick'], ['unpaid_leave', 'Unpaid leave'], ['absent', 'Absent without leave'], ['other', 'Other']]);
+export { LEAVE_KINDS };
 export const TERM_KINDS = Object.freeze({ basic_salary: 'Basic salary a month', advance_a_month: 'Comes off each month for his advance' });
-const LEAVE = Object.fromEntries(LEAVE_KINDS);
 const A = (f) => (f == null ? null : Math.round(f) / 100);
 
 /* A stored result is in fils; a page is sent dirhams. Here and nowhere else. */
@@ -276,30 +276,18 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
       const [a] = await tq(`SELECT a.*, to_char(a.from_day, 'YYYY-MM-DD') AS f, to_char(a.to_day, 'YYYY-MM-DD') AS t, d.full_name AS name FROM person_absence a JOIN driver d ON d.id = a.person_id WHERE a.id = $1::bigint FOR UPDATE OF a`, [id(b.undo, 'That line')]);
       if (!a) missing('There is no such line.'); if (a.undone_by) clash('That was already undone.');
       const why = reason(b.why, 'Say why it is undone.');
-      await tq(`UPDATE person_absence SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = $1`, [a.id, by, why]);
-      await audit(tq, { by, ip, action: 'absence', person: Number(a.person_id), why, payload: { undone: Number(a.id) } });
+      await undoAbsence(tq, { row: a.id, person: Number(a.person_id), by, ip, why });
       return { id: Number(a.id), sentence: `${LEAVE[a.kind]} of ${a.name}, ${a.f} to ${a.t}, is undone. The line stays on the list.` };
     }
     const p = await personOf(tq, b.person_id); if (!Object.hasOwn(LEAVE, b.kind)) no('Choose the kind of leave or absence.');
     const from = day(b.from_day, 'The first day'); const to = day(b.to_day, 'The last day');
-    if (to < from) no('The last day is before the first.'); if (Date.parse(to) - Date.parse(from) > 366 * 864e5) no('That is more than a year. Check the days.');
-    const note = text(b.note, 'The note', 300); if (b.kind === 'other' && !note) no('Say what kind of absence it is.');
-    if (b.kind === 'absent' && to > today()) no('An absence without leave is recorded once it has happened. For days to come, choose a kind of leave.');
-    await tq(`SELECT pg_advisory_xact_lock(hashtext('absence:' || $1::text))`, [p.id]);
-    const [o] = await tq(`SELECT kind, to_char(from_day, 'YYYY-MM-DD') AS f, to_char(to_day, 'YYYY-MM-DD') AS t FROM person_absence WHERE person_id = $1 AND undone_at IS NULL AND from_day <= $3::date AND to_day >= $2::date LIMIT 1`, [p.id, from, to]);
-    if (o) clash(`${p.name} already has ${LEAVE[o.kind].toLowerCase()} from ${o.f} to ${o.t}. Undo that line first, or choose other days.`);
-    /* A day he drove is a day he was not away: said, and never refused, because
-       the leave can begin after a morning's work. */
-    const [t] = await tq(`SELECT count(DISTINCT (t.requested_at AT TIME ZONE 'Asia/Dubai')::date)::int AS n FROM trip t JOIN driver_platform_id x ON x.platform = t.platform AND x.external_id = t.driver_ext_id AND x.detached_at IS NULL
-        WHERE x.driver_id = $1 AND t.status = 'completed' AND t.platform <> 'fms' AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [p.id, from, to]);
-    const [row] = await tq(`INSERT INTO person_absence (person_id, kind, from_day, to_day, note, entered_by) VALUES ($1, $2, $3::date, $4::date, $5, $6) RETURNING id`, [p.id, b.kind, from, to, note, by]);
-    await audit(tq, { by, ip, action: 'absence', person: p.id, why: note || LEAVE[b.kind], payload: { kind: b.kind, from, to } });
-    const n = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
-    /* Leave typed after the month was paid changes nothing in it, and nothing
-       said so: the days were lost to his pay at the month's end. */
-    const done = b.kind === 'other' ? [] : await tq(`SELECT DISTINCT to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person x JOIN pay_run r ON r.id = x.run_id JOIN driver_ledger_standing s ON s.id = x.salary_entry_id WHERE x.person_id = $1 AND r.month BETWEEN $2::date AND $3::date ORDER BY 1`, [p.id, monthOf(from), to]);
-    return { id: dry ? null : Number(row.id), days: n, checks: [{ ok: !t.n, text: t.n ? `He completed trips on ${t.n} of these days. Check them.` : 'He completed no trip on these days.' },
-      ...done.map((r) => ({ ok: false, text: `His pay for ${monthName(r.m)} is approved already, so these days change nothing in it. To count them, undo his line on Pay run and work it out again.` }))],
+    const note = text(b.note, 'The note', 300); spanProblem({ kind: b.kind, from, to, note, today: today() });
+    /* Said before the save, as on a request: more days than are left, and how
+       many are away already. The line itself is written in one place for this
+       form and for a request somebody approved (api/leave_book.js). */
+    const said = await leaveChecks(tq, { person: p.id, kind: b.kind, from, to });
+    const { id: row, days: n, checks } = await recordAbsence(tq, { person: p.id, name: p.name, kind: b.kind, from, to, note, by, ip });
+    return { id: dry ? null : row, days: n, checks: [...said, ...checks],
       sentence: `${p.name}: ${LEAVE[b.kind].toLowerCase()}, ${from} to ${to}, ${n} ${n === 1 ? 'day' : 'days'}. The estimate of his month counts no work on them. ${b.kind === 'other' ? 'It changes nothing else in his pay by itself.' : 'What a day of it adds to his pay, or takes off it, is a rule on Pay rules.'}` };
   }, { gate: true }));
 

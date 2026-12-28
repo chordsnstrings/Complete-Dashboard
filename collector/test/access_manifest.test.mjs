@@ -50,9 +50,13 @@ console.log('\n2. every entry is well formed');
 const JOB_ONLY = ['/api/tesla/keeper/key', '/api/tesla/keeper/token'];
 /* The drivers' own page (api/driver_door.js). A driver has no account and no role
    here: his session is a cookie of its own that opens these addresses and nothing
-   else, and he writes only these four. His whole answer is about himself, so the
-   grain is `self`. Both are named one by one, for the same reason as above. */
-const DRIVER_WRITES = ['/api/me/code', '/api/me/sign-in', '/api/me/sign-out', '/api/me/questions'];
+   else, and he writes only these five. His whole answer is about himself, so the
+   grain is `self`. Both are named one by one, for the same reason as above.
+   /api/me/leave (2026-12-28, finding P12): he asks for leave himself, where
+   before he told a supervisor and nothing was written down. It writes one row
+   that waits for a second person, only for the person of his own session, and
+   changes no pay until the office approves it (api/hr_routes.js). */
+const DRIVER_WRITES = ['/api/me/code', '/api/me/sign-in', '/api/me/sign-out', '/api/me/questions', '/api/me/leave'];
 const bad = [];
 for (const e of allEntries()) {
   const k = `${e.method} ${e.path}`;
@@ -124,7 +128,7 @@ check('only the assistant\'s stored conversation shapes tables by their source r
 const PUBLIC_OK = ['/api/health', '/api/ready', '/api/public/v1/drivers', '/api/public/v1/drivers/:id', '/api/public/v1/drivers/:id/photo', ...JOB_ONLY];
 check('only the health checks, the public driver API and the Tesla job answer without signing in', pub.every((p) => PUBLIC_OK.includes(p)), pub.join(', '));
 check('every change needs an action', allEntries().filter((e) => e.method !== 'GET' && !JOB_ONLY.includes(e.path) && !DRIVER_WRITES.includes(e.path)).every((e) => e.cap));
-check('a driver\'s own page: these four writes and no other, every address of it his own, none of them public',
+check('a driver\'s own page: these five writes and no other, every address of it his own, none of them public',
   JSON.stringify(allEntries().filter((e) => e.path.startsWith('/api/me/') && e.method !== 'GET').map((e) => e.path).sort()) === JSON.stringify([...DRIVER_WRITES].sort())
   && allEntries().filter((e) => e.path.startsWith('/api/me/')).every((e) => e.self === true && e.grain === 'self' && !e.public && !e.cap));
 check('the two addresses of the Tesla job: exactly these, and a person\'s role never reaches them',

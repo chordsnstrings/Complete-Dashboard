@@ -35,6 +35,7 @@ import { createHash } from 'node:crypto';
 import { readRoster, exportDateFromName, dayOf, DOCS, PLATFORM_COLUMNS, COMPARED,
   docStatus, expirySummary, daysBetween, STATUS_ORDER } from '../src/hr_roster.js';
 import { phoneKey } from '../src/identity_link.js';
+import { typedPapers, typedOnly, paperThatCounts } from './papers_of_people.js';
 import { personMap } from './person_map.js';
 import { REFUSED, MERGES } from './identity_map.js';
 import { dubaiDay } from './window.js';
@@ -582,6 +583,18 @@ export async function previewOf(q, bytes, { filename = null, exportDate = null, 
   const baseUpload = all.find((u) => u.export_date <= exportDay) || null;
   const diff = baseUpload ? await diffAgainst(q, baseUpload, parsed.rows) : null;
 
+  /* Where this file still has the old date of a paper somebody renewed and typed
+     here (api/papers_of_people.js): the newer date is kept, and HR is told so
+     before the file is loaded, because HR's own system is what is behind. */
+  const typed = await typedPapers(q);
+  const spine = typed.rows.length ? await personMap(q) : null;
+  const typedNewer = !typed.rows.length ? [] : matched.flatMap((r) => {
+    const persons = [...new Set((r.accounts || []).map((a) => (spine.ok ? spine.byAccount.get(a.ext_id) : null)).filter((x) => x != null))];
+    const mine = typed.of({ persons, employees: [r] });
+    return DOCS.filter((d) => mine[d.key] && r[d.expires] && r[d.expires] < mine[d.key].expires)
+      .map((d) => ({ fleet_id: r.fleet_id, employee_id: r.employee_id, name: r.full_name, document: d.key, file_expires: r[d.expires], typed_expires: mine[d.key].expires, typed_on: mine[d.key].entered_on }));
+  });
+
   const fleets = {};
   for (const r of parsed.rows) fleets[r.fleet_id] = (fleets[r.fleet_id] || 0) + 1;
   const count = (b) => matched.filter((r) => r.match_basis === b).length;
@@ -614,6 +627,7 @@ export async function previewOf(q, bytes, { filename = null, exportDate = null, 
     contradictions,
     licence_vs_yango: yango,
     expiry: expirySummary(parsed.rows, day),
+    typed_newer: typedNewer,
     emirates_id_not_15_digits: parsed.notes.eid_not_15_digits || 0,
     against: diff,
     latest_on_file: latest ? { upload_id: Number(latest.id), export_date: latest.export_date } : null,
@@ -789,6 +803,7 @@ export async function rosterView(q, { today = null, fleet = null } = {}) {
       ORDER BY u.export_date, u.id`, fleet ? [fleet] : []);
   const spine = await personMap(q);
   const reason = await unheldReasons(q);
+  const typed = await typedPapers(q);
   const byEmp = new Map();
   for (const r of rows) {
     const k = `${r.fleet_id}\u0000${r.employee_id}`;
@@ -803,6 +818,7 @@ export async function rosterView(q, { today = null, fleet = null } = {}) {
     const onList = Number(last.upload_id) === Number(latest.id);
     const offSince = onList ? null : (order[lastPos + 1]?.export_date || null);
     const documents = {};
+    const hrDay = {};
     const renewals = [];
     for (const doc of DOCS) {
       /* A blank in the latest export is REPORTED, not read as the document
@@ -820,6 +836,7 @@ export async function rosterView(q, { today = null, fleet = null } = {}) {
         absent_reason: expires ? null
           : `no HR export on file carries a ${doc.label.toLowerCase()} expiry for this person`,
       };
+      hrDay[doc.key] = withDate?.export_date || null;
       let prev = null;
       for (const h of hist) {
         const v = h[doc.expires];
@@ -833,6 +850,10 @@ export async function rosterView(q, { today = null, fleet = null } = {}) {
       .filter((a) => !fleet || a.fleet_id === fleet)
       .map((a) => ({ ...a, person_id: spine.ok ? (spine.byAccount.get(a.ext_id) ?? null) : null }));
     const pids = [...new Set(accounts.map((a) => a.person_id).filter((x) => x != null))];
+    /* A date a person typed from a renewed paper: the later of the two counts
+       (api/papers_of_people.js). HR's own row stays as it was exported. */
+    const mine = typed.of({ persons: pids, employees: [last] });
+    for (const doc of DOCS) documents[doc.key] = paperThatCounts(documents[doc.key], mine[doc.key], { today: day, hrDay: hrDay[doc.key] });
     /* Held means matched to an account in ANY fleet — from every match, not
        only the ones shown. Built from the narrowed list, an HR id that
        matched an account filed under the other fleet came back as
@@ -895,8 +916,16 @@ export async function rosterView(q, { today = null, fleet = null } = {}) {
    whether a number is on file, never a number. */
 export async function hrForCompliance(q, { today = null } = {}) {
   const v = await rosterView(q, { today });
-  if (!v.latest) return { latest: null, people: [], absent_reason: v.absent_reason };
-  return { latest: v.latest, people: v.people.filter((p) => p.on_list), absent_reason: null };
+  const people = v.people.filter((p) => p.on_list);
+  /* A driver HR's list does not hold (a Bolt driver, or before the first list)
+     can have a paper typed for him too: his dates come with his person record. */
+  const day = today || dubaiDay(new Date());
+  const typed = await typedPapers(q);
+  const listed = new Set(people.flatMap((p) => p.person_ids));
+  const typed_only = [...new Set(typed.rows.map((r) => r.person_id).filter((id) => id != null && !listed.has(id)))]
+    .map((person_id) => ({ person_id, documents: typedOnly(typed.of({ persons: [person_id] }), day) }));
+  if (!v.latest) return { latest: null, people: [], typed_only, absent_reason: v.absent_reason };
+  return { latest: v.latest, people, typed_only, absent_reason: null };
 }
 
 /* ── THE ONE READ THAT SELECTS NUMBERS ────────────────────────────────────
@@ -923,22 +952,42 @@ export async function hrForProfile(q, ids, { today = null } = {}) {
                        WHERE a ->> 'ext_id' = ANY($1::text[]))
         ORDER BY u.export_date DESC, u.id DESC`, [want]);
   } catch { return null; }
-  if (!rows.length) return null;
+  /* What somebody typed from a renewed paper, by the person these accounts are
+     or by HR's own number of him. The number on it is read here and nowhere
+     else, for the two papers whose number this page shows. */
+  const persons = (await q(`SELECT DISTINCT driver_id::int AS id FROM driver_platform_id WHERE external_id = ANY($1::text[]) AND detached_at IS NULL`, [want])).map((r) => r.id);
+  const typed = (await typedPapers(q)).of({ persons, employees: rows.map((r) => ({ fleet_id: r.fleet_id, employee_id: r.employee_id })) });
+  const numbers = Object.fromEntries((await q(`SELECT kind, number FROM person_paper WHERE id = ANY($1::bigint[]) AND number IS NOT NULL`,
+    [['licence', 'emirates_id'].map((k) => typed[k]?.id).filter(Boolean)])).map((r) => [r.kind, r.number]));
+  const typedSays = (t) => `typed here on ${t.entered_on} from the new paper, by ${t.entered_by}`;
+  if (!rows.length) {
+    const t = typed.licence || typed.emirates_id;
+    if (!t) return null;
+    const own = docStatus(typed.licence?.expires || null, day);
+    return { fleet_id: null, employee_id: null, name: null, hr_compliance_status: null, export_date: null, on_list: false,
+      emirates_id: numbers.emirates_id ? eidText(numbers.emirates_id) : null, licence_no: numbers.licence || null,
+      licence_expires: typed.licence?.expires || null, licence_days_left: own.days_left, licence_status: own.status,
+      licence_source: typed.licence ? 'typed' : null, licence_says: typed.licence ? typedSays(typed.licence) : null, hr_licence_expires: null,
+      other_employees: 0, source: typedSays(t) };
+  }
   const [top] = await q(`SELECT id, to_char(export_date, 'YYYY-MM-DD') AS export_date
                            FROM hr_roster_upload ORDER BY export_date DESC, id DESC LIMIT 1`);
   const first = rows[0];
   const employees = [...new Set(rows.map((r) => `${r.fleet_id}\u0000${r.employee_id}`))];
-  const lic = docStatus(first.licence_expires, day);
+  const own = docStatus(first.licence_expires, day);
+  const lic = paperThatCounts({ expires: first.licence_expires, ...own }, typed.licence, { today: day, hrDay: first.export_date });
+  const newId = typed.emirates_id && numbers.emirates_id;
   return {
     fleet_id: first.fleet_id, employee_id: first.employee_id, name: first.full_name,
     hr_compliance_status: first.hr_compliance_status,
     export_date: first.export_date,
     on_list: Number(first.upload_id) === Number(top?.id),
-    emirates_id: eidText(first.emirates_id),
-    licence_no: first.licence_no || null,
-    licence_expires: first.licence_expires,
+    emirates_id: eidText(newId || first.emirates_id),
+    licence_no: (lic.source === 'typed' && numbers.licence) || first.licence_no || null,
+    licence_expires: lic.expires,
     licence_days_left: lic.days_left,
     licence_status: lic.status,
+    ...(lic.source === 'typed' ? { licence_source: 'typed', licence_says: typedSays(typed.licence), hr_licence_expires: first.licence_expires, licence_hr_disagrees: lic.hr_disagrees } : {}),
     other_employees: employees.length - 1,
     source: `HR roster, ${FLEET[first.fleet_id] || first.fleet_id} employee ${first.employee_id}, `
       + `export of ${first.export_date}`,

@@ -1497,7 +1497,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       ? `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`
       : (/^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')) || [null])[0]);
     const licence = hr?.licence_expires
-      ? { source: 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+      ? { source: hr.licence_source || 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+        /* A later date typed from the renewed licence, and what HR's list still
+           says (api/papers_of_people.js). */
+        ...(hr.licence_source === 'typed' ? { says: hr.licence_says, hr_expires: hr.hr_licence_expires, hr_disagrees: Boolean(hr.licence_hr_disagrees), export_date: hr.export_date } : {}),
         platform: platLic ? { platform: platLic.platform, expires: dayOfDate(platLic.licence_expires),
           days_left: Number(platLic.licence_days_left) } : null,
         disagree: Boolean(platLic && dayOfDate(platLic.licence_expires) !== hr.licence_expires) }

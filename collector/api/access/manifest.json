@@ -2005,7 +2005,9 @@
      "people[].conflict_fields",
      "people[].hr.documents",
      "placeholder_licence_no",
-     "licence_no_caveat"
+     "licence_no_caveat",
+     "people[].typed_documents",
+     "people[].licence_typed"
     ]
    },
    {
@@ -2018,7 +2020,9 @@
      "people[].days_left",
      "people[].licence_status",
      "people[].licence_source",
-     "hr_roster"
+     "hr_roster",
+     "people[].typed_documents",
+     "people[].licence_typed"
     ]
    },
    {
@@ -3166,7 +3170,9 @@
      "licence",
      "identity_held",
      "platform_compliance",
-     "standing[].compliance_status"
+     "standing[].compliance_status",
+     "hr.licence_says",
+     "hr.hr_licence_expires"
     ]
    },
    {
@@ -7011,7 +7017,7 @@
   ],
   "fleetKey": "fleets_worked",
   "cap": null,
-  "notes": "api/roster_routes.js. people[] (one line per person of the spine since 2026-12-25, api/roster_people.js): person, person_id, records, name, driver_ext_ids (ID), fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo"
+  "notes": "api/roster_routes.js. people[] (one line per person of the spine since 2026-12-25, api/roster_people.js): person, person_id, records, name, driver_ext_ids (ID), fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo people[].away {from, to, now}: the days a driver is away, today and the next fourteen, never why (api/away.js)."
  },
  {
   "method": "GET",
@@ -9924,7 +9930,8 @@
      "contradictions[].evidence",
      "licence_vs_yango.rows[].name",
      "licence_vs_yango.rows[].yango_ext_id",
-     "against.dropped[].name"
+     "against.dropped[].name",
+     "typed_newer[].name"
     ]
    },
    {
@@ -9939,7 +9946,9 @@
     "paths": [
      "licence_vs_yango.rows[].hr_expires",
      "licence_vs_yango.rows[].yango_expires",
-     "licence_vs_yango.rows[].days_apart"
+     "licence_vs_yango.rows[].days_apart",
+     "typed_newer[].file_expires",
+     "typed_newer[].typed_expires"
     ]
    }
   ],
@@ -15311,6 +15320,7 @@
   "path": "/api/picture/person",
   "subject": "HR",
   "carries": [
+   "COND",
    "HR"
   ],
   "grain": "none",
@@ -15320,7 +15330,13 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "drivers.categorise",
-  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}."
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}. A supervisor writes notes about drivers and sends their paper and signature here (subjectFor); he cannot read this door.",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "GET",
@@ -15338,5 +15354,339 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hr/papers",
+  "subject": "HR",
+  "carries": [
+   "DOC",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   },
+   {
+    "class": "DOC",
+    "paths": [
+     "rows[].expires",
+     "rows[].hr_expires",
+     "rows[].number_on_file",
+     "documents"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). Every date of a paper a person typed between two HR lists, who typed it, whether it counts and whether HR's list says otherwise. ?person= gives the five papers of one driver as they count today. Never a document number, only whether one is on file."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hr/paper",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). The new last day of a renewed licence, Emirates ID, visa, passport or RTA permit, of a driver, of somebody HR lists only, or of an office person; or takes one back with a reason. The later of HR's date and this one counts (api/papers_of_people.js). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/leave/requests",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id",
+     "staff[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). Leave asked for: who, which days, who asked, who answered, and the set number of drivers away on one day. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/request",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). The office asks for leave for a driver or an office person. It changes no pay until it is approved. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/answer",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/hr_routes.js (RUN). A second person approves or refuses. An approval writes one line of leave, the only thing pay reads. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/take-back",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cost.approve"
+  ],
+  "notes": "api/hr_routes.js (RUN). Takes a request back with a reason; one that was approved, with its days. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/limit",
+  "subject": "HR",
+  "carries": [
+   "HR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/hr_routes.js (RUN). How many drivers may be away on one day before the page warns. It never stops anybody. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-notes",
+  "subject": "HR",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "carries": [
+   "COND",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). Talks, warnings and praise: who, when, what happened, the type and the number of what caused it, who wrote it. ?person= for one driver. Operations reads it as conduct (subjectFor)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-notes",
+  "subject": "HR",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "carries": [
+   "COND",
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/hr_routes.js (RUN). Writes one note about a driver, or takes one back with a reason. The driver does not see it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-notes/picture/:sha",
+  "subject": "HR",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "carries": [
+   "COND",
+   "HR"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/hr_routes.js (RUN). The paper or the signature of a note, only when a note points at it: never a passport or a card."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hr/staff",
+  "subject": "HR",
+  "carries": [
+   "CT",
+   "DOC",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].name",
+     "rows[].changes[].name"
+    ]
+   },
+   {
+    "class": "CT",
+    "paths": [
+     "rows[].phone"
+    ]
+   },
+   {
+    "class": "DOC",
+    "paths": [
+     "rows[].documents"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). The people of the office: name, job, first and last day, phone, the last days of their papers, and, when the pay gate is open, their leave. No wage. They are in no count of drivers."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hr/staff",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). Adds an office person, or writes a new line about one with the reason; the line before stays. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hr/staff/leave",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). Leave or absence of an office person, or undoes a line with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/leave",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "HR",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. The leave he asked for and the answer, and the days he has left."
+ },
+ {
+  "method": "POST",
+  "path": "/api/me/leave",
+  "self": true,
+  "subject": "PAY",
+  "carries": [
+   "HR",
+   "PAY"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. Asks for leave, or takes back what nobody has answered. It changes no pay."
  }
 ]
