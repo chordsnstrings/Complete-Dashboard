@@ -29,17 +29,19 @@ import { whoField, input, digits, today } from './garage_ui.js';
 import { aed, whoName, cap1, sendCost, checkLine, reasonForm, mayApprove, mayRecordCost, mayCharge, mustRead, asked, plainDays } from './cost_ui.js';
 import { openUnder } from './recordcost.js';
 import { bankPanel } from './bankfile.js';
+import { isMonth } from './company_ui.js';
 import { again, askedMonth, begin, closedPage, dayOf, lead, monthPick, near, none, payLink, pct } from './pay_ui.js';
 
 const STATE = { ready: 'Ready', waiting: 'Waits', stopped: 'Stopped by a limit', 'left out': 'Left out of this run', approved: 'Approved, not paid yet', paid: 'Paid', undone: 'Undone' };
 const RUN = { waiting: 'Waits for a second person', approved: 'Approved, not all paid', paid: 'Paid', 'put aside': 'Put aside' };
 const btn = (d, id, label, prime) => `<button type="button" class="btn g-act${prime ? ' primary' : ''}" data-do="${d}" data-id="${id}">${label}</button>`;
 
-export async function renderPayRun(root) {
-  const m = askedMonth(); const at = await begin(root, `/api/pay/run${m ? `?month=${m}` : ''}`, 'The pay run'); if (!at) return;
+export async function renderPayRun(root, param = null) {
+  /* The month in the address itself, as on Month close: the To do page links so. */
+  const m = isMonth(param) ? `${param.slice(0, 7)}-01` : askedMonth(); const at = await begin(root, `/api/pay/run${m ? `?month=${m}` : ''}`, 'The pay run'); if (!at) return;
   const { vHost, tilesHost, d } = at;
   if (d.shown === false) { await closedPage(root, at, d, { title: 'The pay run', shows: ['Every driver\u2019s pay for a finished month, what comes off it, and what to transfer', 'Who waits for something and who is stopped by a limit, with the reason', 'The approval by a second person, and what was paid'], still: `Until then, record what the drivers were paid on <a class="lnk" href="${href('monthly-totals')}">Payroll and Salik totals</a>.` }); return; }
-  const redraw = again(() => renderPayRun(root), root);
+  const redraw = again(() => renderPayRun(root, param), root);
   const live = d.runs.filter((r) => r.state !== 'put aside'); const want = asked().get('run');
   const run = d.runs.find((r) => String(r.id) === want) || live.find((r) => r.state === 'waiting') || live[0] || null;
   if (!run) {
