@@ -376,7 +376,7 @@ check('a telematics journey does not become a trip in the slot',
     && /anyPlace = rows\.some\(\(r\) => r\.start_place/.test(page),
     'the row held start_lat 25.24687004 and rendered nothing');
   check('…and what the distance was worth',
-    /\.\.\.\(anyValue \? \[\{ label: 'Est\. lost revenue', key: 'forgone_aed', num: true, render: lostCell/.test(page)
+    /\.\.\.\(anyValue \? \[\{ label: 'Estimated lost revenue', key: 'forgone_aed', num: true, render: lostCell/.test(page)
     && /anyValue = rows\.some\(\(r\) => r\.forgone_aed != null\)/.test(page));
   /* The audit of 2026-12-24: a pair of raw numbers is not a place. The cell
      says that the place has no name, and the numbers are one hover away. */
