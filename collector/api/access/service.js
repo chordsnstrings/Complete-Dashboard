@@ -29,6 +29,9 @@ export const DEFAULTS = Object.freeze({
      (src/cash_receipt_sms.js). OFF until the operator decides (D5,
      docs/WHERE-THE-MONEY-PLAN.md): every message costs money. */
   sms_receipt: 'off',      // "FleetMirror: we received AED X of cash from you on 24 Dec. Thank you."
+  /* Texts a person writes (api/text_routes.js, RUN 2026-12-28). On, with this
+     switch as the brake: off also stops the ones waiting for 07:00. */
+  sms_person: 'on',
   /* The 13:00 / 18:00 goal texts (src/target_sms.js). Dry run first, by the
      operator's ruling of 2026-10-06: 'dry' decides and records, sends nothing. */
   sms_target: 'dry',       // 'off' | 'dry' | 'on'

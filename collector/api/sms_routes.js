@@ -27,6 +27,9 @@ import { onlyFleet } from './access/one_fleet.js';
 
 const DRIVER_TEXTS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge', 'driver_code'];
 const STAFF_CODES = ['reset_code', 'phone_code'];
+/* Written by a person on Send a text (api/text_routes.js). A group of its own:
+   counted among the automatic texts it would read as one the product decided. */
+const BY_HAND = ['person_text'];
 const RUNS = ['cash_run', 'target_run'];
 const isDay = (v) => {
   const t = /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? Date.parse(`${v}T00:00:00Z`) : NaN;
@@ -57,7 +60,7 @@ export function smsRoutes(app, { q, wrap, access }) {
   app.get('/api/sms/log', wrap(async (req, res) => {
     if (!signedIn(req, res)) return undefined;
     res.set('Cache-Control', 'private, no-store');
-    const kind = ['cash_deposit', 'cash_receipt', 'trip_register', 'reset_code', 'phone_code', 'cash_run', 'target_nudge', 'target_run', 'driver_code'].includes(String(req.query.kind))
+    const kind = ['cash_deposit', 'cash_receipt', 'trip_register', 'reset_code', 'phone_code', 'cash_run', 'target_nudge', 'target_run', 'driver_code', 'person_text'].includes(String(req.query.kind))
       ? String(req.query.kind) : null;
     const status = ['sent', 'queued', 'held', 'failed'].includes(String(req.query.status)) ? String(req.query.status) : null;
     const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
@@ -68,7 +71,7 @@ export function smsRoutes(app, { q, wrap, access }) {
        sign-in code — is not one fleet's and is left out. The switches are
        company settings, not records. Null for everyone else: as before. */
     const only = onlyFleet(req);
-    const group = req.query.group === 'staff' ? STAFF_CODES : req.query.group === 'driver' ? DRIVER_TEXTS : null;
+    const group = req.query.group === 'staff' ? STAFF_CODES : req.query.group === 'driver' ? DRIVER_TEXTS : req.query.group === 'person' ? BY_HAND : null;
     const range = smsRange(req.query);
     /* One WHERE, built once: the range and the reader's fleet on every query,
        the kinds and the status where they belong. $1..$3 are the range and the
@@ -107,7 +110,7 @@ export function smsRoutes(app, { q, wrap, access }) {
     const heldBy = await q(
       `SELECT m.kind, m.hold_reason, count(*)::int AS n FROM sms_outbox m
         WHERE ${IN_RANGE} AND m.status = 'held' GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2`, counted);
-    const runs = group === STAFF_CODES ? [] : await q(
+    const runs = group === STAFF_CODES || group === BY_HAND ? [] : await q(
       `SELECT m.id, m.kind, m.status, m.hold_reason, m.fleet_id, to_char(m.business_day, 'YYYY-MM-DD') AS business_day,
               m.detail, m.created_at
          FROM sms_outbox m WHERE ${IN_RANGE}
@@ -121,10 +124,10 @@ export function smsRoutes(app, { q, wrap, access }) {
       runs: runs.map((x) => ({ ...x, id: Number(x.id), why: x.hold_reason ? HOLD_WHY[x.hold_reason] || x.hold_reason : null })),
       /* What a one-fleet reader does not see here, said rather than shown as
          an empty list: "no staff code was sent" would be untrue. */
-      left_out: !only ? null : group === STAFF_CODES
+      left_out: !only || group === BY_HAND ? null : group === STAFF_CODES
         ? 'Staff codes belong to no one fleet, so they are not shown to a reader of one fleet.'
         : 'The daily runs cover both fleets, so what each run did is not shown to a reader of one fleet.',
-      switches: { sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target || 'dry', sms_receipt: cfg.sms_receipt === 'on' ? 'on' : 'off' },
+      switches: { sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target || 'dry', sms_receipt: cfg.sms_receipt === 'on' ? 'on' : 'off', sms_person: cfg.sms_person === 'off' ? 'off' : 'on' },
       hold_why: HOLD_WHY,
     });
   }));

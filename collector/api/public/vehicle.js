@@ -1381,7 +1381,9 @@ async function tabTrips(root, plate) {
    the other six tabs do not carry it (test/lazy_pages.test.mjs). */
 const tabWhereabouts = async (root, plate, prof) => (await import('./whereabouts.js')).tabWhereabouts(root, plate, prof);
 const TABS = { overview: tabOverview, drivers: tabDrivers, movement: tabMovement, whereabouts: tabWhereabouts,
-  earnings: tabOverview, file: tabOverview, safety: tabSafety, compliance: tabPapers, trips: tabTrips,
+  earnings: tabOverview, file: tabOverview,
+  /* Complaints about this car, last on Safety (RUN, 2026-12-28). */
+  safety: async (root, plate, prof) => { const out = await tabSafety(root, plate, prof); if (root.isConnected) await (await import('./complaints.js')).complaintsPanel(root, { plate }); return out; }, compliance: tabPapers, trips: tabTrips,
   /* The car's visits, costs and, for a Tesla, what the car says of itself. */
   garage: async (root, plate, prof) => (await import('./vehgarage.js')).renderCarGarage(root, plate, prof) };
 

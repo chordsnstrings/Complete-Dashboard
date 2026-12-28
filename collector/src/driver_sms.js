@@ -109,6 +109,8 @@ export const HOLD_WHY = Object.freeze({
   daily_cap: 'This driver has already had three trip messages today.',
   no_longer_unauthorized: 'By the time it was due, the journey was no longer judged unexplained.',
   switched_off: 'Driver messages of this kind were switched off when it was due.',
+  /* A text a person wrote (api/text_routes.js), stopped before it went out. */
+  stopped_by_person: 'Somebody stopped this text before it was sent.',
   not_complete: 'The day’s cash was not complete by the run’s last try (09:00 Dubai until 24 November 2026, 20:00 since), so no reminder was sent.',
   /* CARD-4: the text waits for the card payments sheet to have the day. */
   waiting_for_card_sheet: 'Waiting for the card payments sheet to include the day, so the part paid by card can be taken off before anyone is asked for it.',
@@ -750,7 +752,7 @@ export async function flushQueued({ q, now = new Date(), send = sendSms, cfg = {
        (D5, src/cash_receipt_sms.js): re-checked here, so a receipt queued
        before the switch went off is held rather than sent. */
     const off = (m.kind === 'trip_register' && cfg.sms_trip === 'off') || (m.kind === 'cash_deposit' && cfg.sms_cash === 'off')
-      || (m.kind === 'cash_receipt' && cfg.sms_receipt !== 'on');
+      || (m.kind === 'cash_receipt' && cfg.sms_receipt !== 'on') || (m.kind === 'person_text' && cfg.sms_person === 'off');
     let reason = off ? 'switched_off' : null;
     /* Re-read before sending: a later pass may have found the booking. */
     if (!reason && m.kind === 'trip_register') {
