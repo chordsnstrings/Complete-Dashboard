@@ -286,8 +286,8 @@ is kept, about $30.
 
 Since 2026-12-28 the collector asks the app's public address every five
 minutes and sends one push after three failures in a row, and one when it is
-back (src/app_watch.js; the last answer is on Collection health). The app has
-watched the collector since 2026-08 (api/alerts.js). **Both run on one account
+back (src/app_watch.js; the last answer is on Collection health). The app
+already watched the collector (api/alerts.js). **Both run on one account
 in one region, so neither can say that the platform itself is down.**
 DigitalOcean Uptime can: control panel → Monitoring → Uptime → Create check →
 `https://<the app's address>/api/health`, alert when it is down for two minutes,

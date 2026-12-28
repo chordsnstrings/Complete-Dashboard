@@ -56,7 +56,7 @@ export async function askApp(url, { fetchImpl = fetch, waitMs = WAIT_MS } = {}) 
 }
 
 const clock = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t)).replace(',', '');
-const lasted = (ms) => { const m = Math.max(1, Math.round(ms / 60e3)); return m < 90 ? `${m} minutes` : `${Math.round(m / 6) / 10} hours`; };
+const lasted = (ms) => { const m = Math.max(1, Math.round(ms / 60e3)); return m < 90 ? `${m} ${m === 1 ? 'minute' : 'minutes'}` : `${Math.round(m / 6) / 10} hours`; };
 
 export const downMessage = ({ began, said, fails, url }) => ({ title: 'The dashboard does not answer', priority: 5, tags: ['rotating_light'], click: url || null,
   message: `It was asked ${fails} times since ${clock(began)} (Dubai) and ${said}.\nNobody can open a page or record anything. The collector still runs and data still comes in.\nLook at the last deployment on DigitalOcean first.` });
@@ -69,8 +69,9 @@ const keepers = (q) => q(`SELECT address FROM todo_email WHERE ended_at IS NULL 
 /** Push first; the e-mail only where the push did not go. { how, error } */
 async function tell(m, { q, publish, http, idem }) {
   const p = await publish(m).catch((e) => ({ ok: false, error: String(e?.message || e) })); if (p.ok) return { how: 'push', error: null };
+  if (/NTFY_TOPIC/.test(p.error)) p.error = 'no push topic is set for the collector';
   const key = get('RESEND_API_KEY', ''); const to = key ? await keepers(q).catch(() => []) : [];
-  if (!to.length) return { how: null, error: `${p.error}; ${key ? 'and nobody on the to-do e-mails is an Owner or looks after the logins' : 'and no key for e-mail is set for the collector (RESEND_API_KEY)'}` };
+  if (!to.length) return { how: null, error: `${p.error}; ${key ? 'and nobody on the to-do e-mails is an Owner or looks after the logins' : 'and no key for sending e-mail is set'}` };
   const bad = []; let sent = 0;
   for (const a of to) {
     const r = await resendSend({ http, key, from: get('REPORT_FROM', 'Ecosine Fleet <reports@ecosine.ae>'), to: a, subject: m.title, text: `${m.message}${m.click ? `\n\n${m.click}` : ''}`,
@@ -82,8 +83,8 @@ async function tell(m, { q, publish, http, idem }) {
 /* Who would hear it if it stopped now, said on Collection health before it does. */
 async function couldTell(q) {
   if (String(get('NTFY_TOPIC', '') || '').trim()) return { how: 'push', why: null };
-  if (!get('RESEND_API_KEY', '')) return { how: null, why: 'the collector has no push topic (NTFY_TOPIC) and no key for e-mail (RESEND_API_KEY)' };
-  return (await keepers(q)).length ? { how: 'e-mail', why: null } : { how: null, why: 'the collector has no push topic (NTFY_TOPIC), and nobody who gets the to-do e-mails is an Owner or looks after the logins' };
+  if (!get('RESEND_API_KEY', '')) return { how: null, why: 'no push topic and no key for sending e-mail are set for the collector (Settings)' };
+  return (await keepers(q)).length ? { how: 'e-mail', why: null } : { how: null, why: 'no push topic is set for the collector (Settings), and nobody who gets the to-do e-mails is an Owner or looks after the logins' };
 }
 
 export const newState = () => ({ loaded: false, fails: 0, began: null, told: false, outage: null, tries: 0 });

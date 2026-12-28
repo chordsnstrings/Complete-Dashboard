@@ -2,7 +2,7 @@
    ───────────────────────────────────────────────────────────────────────
    api/public/todo.js, mock_todo.mjs, the driver filter of api/public/trips.js
    and the app's own panel on Collection health (api/public/sources.js): a
-   visitor says which job is his and finds it kept, a line opens the list it
+   visitor says which job to look at and finds it kept, a line opens the list it
    counts, one list that failed is named, an address is added, changed, sent a
    test and taken off. Made-up people and addresses; the practice server sends
    nothing.
@@ -44,7 +44,7 @@ check('before a job is chosen, everybody’s lines by job', /things are waiting 
 await page.locator('.td-look select').selectOption('CLK'); await page.waitForTimeout(700);
 check('the cash desk: three things, one late, and no other job’s', /3 things are waiting for you, 1 of them late\./.test(await words()) && (await page.locator('.td-job').count()) === 0, (await words()).slice(0, 300));
 check('late first, then today, then what waits', (await keys(page, '#view')).join() === 'cash_late,count_today,cards', await keys(page, '#view'));
-check('a line says since when, and who shares it', /4 drivers have held cash for more than 3 days\. the oldest is from .{3,9}, 9 days ago · also the Finance manager/.test(await words('[data-key="cash_late"]')), await words('[data-key="cash_late"]'));
+check('a line says since when, and who shares it', /4 drivers have held cash for more than 3 days\. the oldest is from .{3,9}, 9 days ago · shared with: Finance manager/.test(await words('[data-key="cash_late"]')), await words('[data-key="cash_late"]'));
 check('no line is folded away as an explanation', (await page.locator('.td-row[data-fx="fold"], .td-row [data-fx="fold"]').count()) === 0 && (await page.locator('.td-row').first().getAttribute('data-fx')) === 'keep');
 await go('to-do'); check('the choice is kept on this device', /3 things are waiting for you/.test(await words()) && (await page.locator('.td-look select').inputValue()) === 'CLK');
 

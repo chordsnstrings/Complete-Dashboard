@@ -93,7 +93,7 @@ const note = (q, day, address, kind, r, detail) => q(`INSERT INTO todo_email_sen
     ON CONFLICT (day, address, kind) DO UPDATE SET status = EXCLUDED.status, provider_id = EXCLUDED.provider_id, error = EXCLUDED.error, detail = EXCLUDED.detail, attempts = todo_email_send.attempts + 1, updated_at = now()`,
 [day, address, kind, r.status, r.id || null, r.error || null, JSON.stringify(detail)]);
 const post = async ({ http, to, mail, idem }) => {
-  const key = get('RESEND_API_KEY', ''); if (!key) return { ok: false, error: 'no key for sending e-mail is set (RESEND_API_KEY, on Settings)' };
+  const key = get('RESEND_API_KEY', ''); if (!key) return { ok: false, error: 'no key for sending e-mail is set on Settings' };
   return resendSend({ http, key, from: get('REPORT_FROM', 'Ecosine Fleet <reports@ecosine.ae>'), to, ...mail, idem }).catch((e) => ({ ok: false, error: String(e?.message || e).slice(0, 200) }));
 };
 

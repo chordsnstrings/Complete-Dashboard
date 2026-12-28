@@ -55,7 +55,7 @@ const opens = ([page, param, sub]) => canOpenView(page, sub || '', param || '');
 function row(x, day, mine) {
   const li = el('li', `td-row${x.kind === 'late' ? ' late' : ''}`); li.dataset.key = x.key; li.dataset.fx = 'keep'; /* a job to do is never folded as an explanation (focus.js) */
   const at = placeOf(x, mine); const may = opens(at); const others = x.owners.filter((r) => !mine.includes(r));
-  const shared = !mine.length ? '' : !others.length || !x.owners.some((r) => mine.includes(r)) ? '' : `also the ${and(names(others))}`;
+  const shared = !mine.length ? '' : !others.length || !x.owners.some((r) => mine.includes(r)) ? '' : `shared with: ${names(others).join(', ')}`;
   const when = whenOf(x, day, dayStr);
   li.innerHTML = `<div class="td-what"><b>${esc(x.text)}</b>${when || shared ? `<span>${esc([when, shared].filter(Boolean).join(' · '))}</span>` : ''}${
     x.split && may ? `<span class="td-split">${x.split.map((p) => `<a class="lnk" href="${esc(link(p.href, p.ask))}">${esc(p.text)}: ${p.count.toLocaleString('en-US')}</a>`).join(' ')}</span>` : ''}</div>`;

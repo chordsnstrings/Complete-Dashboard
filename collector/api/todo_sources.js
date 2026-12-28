@@ -56,6 +56,8 @@ import { expiringTokens } from './alerts.js';
 import { dubaiSpanSql } from './window.js';
 import { ROLE } from './public/access_model.js';
 import { KINDS } from './public/todo_words.js';
+import { sourceStates } from './public/source_health.js';
+import { CADENCE as BY_HAND } from '../src/sources/ledger.js';
 import { dubaiIso } from '../src/util.js';
 
 /* The nine parts that hand in their own (docs/RUN-PLAN.md). The label is what a
@@ -257,9 +259,21 @@ export const SOURCES = Object.freeze([
     const list = expiringTokens().filter((t) => t.expires_at > +now && t.expires_at - +now <= LOGIN_DAYS * DAY);
     return [{ key: 'logins', kind: 'expiring', count: list.length, owners: ['CON', 'OWN'], href: ['settings'], due: list.length ? dubaiIso(new Date(Math.min(...list.map((t) => t.expires_at)))) : null, oldest: null, text: `${say(list.length, 'platform login runs out', 'platform logins run out')} within ${LOGIN_DAYS} days: ${some(list.map((t) => t.group))}. Save a new one before then.` }];
   }],
-  ['stopped', 'Platforms that stopped sending', async ({ q }) => {
-    const h = await authHealth(q); const bad = (h.rows || []).filter((r) => ['stopped', 'at-risk'].includes(r.severity));
-    return [{ key: 'stopped', kind: 'late', count: bad.length, owners: ['CON', 'OWN'], href: ['sources'], due: null, oldest: null, text: `${say(bad.length, 'login or data source does', 'logins or data sources do')} not bring anything in: ${some(bad.map((r) => PROVIDER[r.provider] || r.provider), 5)}.` }];
+  ['stopped', 'Platforms that stopped sending', async ({ q, now }) => {
+    /* Two readings: a login the platform refuses, and Collection health's own
+       (source_health.js), which also sees a source whose runs all finish while
+       nothing new arrives. The first alone said nothing about trackers silent
+       for sixteen days on the practice copy. The runs are /api/status's rows. */
+    const [h, runs, trips, telemetry] = await Promise.all([authHealth(q),
+      q(`SELECT DISTINCT ON (source, mode, fleet_id) source, mode, fleet_id, status, rows_written, window_start, window_end, finished_at, error, chunks_total, chunks_failed, detail,
+            max(finished_at) FILTER (WHERE rows_written > 0) OVER (PARTITION BY source, mode, fleet_id) AS last_wrote_at FROM collection_run ORDER BY source, mode, fleet_id, finished_at DESC`),
+      q(`SELECT p.platform, (SELECT max(t.requested_at) FROM trip t WHERE t.platform = p.platform) AS to_ts FROM unnest(ARRAY['uber','bolt','yango','hotel','fms']) AS p(platform)`),
+      q(`SELECT s.source, (SELECT max(t.polled_at) FROM telemetry_snapshot t WHERE t.source = s.source) AS last_poll FROM unnest(ARRAY['fms','cabman']) AS s(source)`)]);
+    const failed = (d) => (typeof d === 'string' ? JSON.parse(d) : d || []).filter((c) => c.error);
+    const down = sourceStates(runs.map((r) => ({ ...r, detail: undefined, cadence: r.source === 'ledger' ? BY_HAND : null, failed_windows: failed(r.detail) })), { trips, telemetry }, +now).filter((x) => x.state === 'down');
+    const bad = (h.rows || []).filter((r) => ['stopped', 'at-risk'].includes(r.severity)).map((r) => r.provider); const name = (k, or) => PROVIDER[k] || or || k;
+    const all = [...new Set([...bad.map((k) => name(k)), ...down.map((x) => name(x.source, x.label))])];
+    return [{ key: 'stopped', kind: 'late', count: all.length, owners: ['CON', 'OWN'], href: ['sources'], due: null, oldest: minDay(down.map((x) => x.lastData && dubaiIso(new Date(x.lastData)))), text: `${say(all.length, 'source brings', 'sources bring')} nothing new in: ${some(all, 5)}.` }];
   }],
 ]);
 

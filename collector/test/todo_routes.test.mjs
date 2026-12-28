@@ -11,6 +11,7 @@
      collectTodo() without limited()                → section 2
      "driver=none" out of api/server.js             → section 3
      forRoles() left out of GET /api/to-do          → section 4
+     sourceStates() left out of 'stopped'           → section 4, silent trackers
      maskAddress() left out                         → section 5
      the "done" set of todoEmailRun()               → section 6
      the wait for a list that failed                → section 6
@@ -86,6 +87,10 @@ check('nothing failed with records in the tables', full.failed.length === 0, ful
 check('a garage visit past its day', by.garage_late?.count === 1 && by.garage_late.due === plus(today, -2) && by.garage_late.owners.includes('OPS'), by.garage_late);
 check('a month somebody asked to close', by['second_month_2026-01']?.owners.join() === 'FIN,OWN', full.items.map((x) => x.key));
 check('a driver’s question past its day is late', by.questions?.kind === 'late' && by.questions.count === 1, by.questions);
+await q(`INSERT INTO collection_run (source, mode, fleet_id, status, rows_written, finished_at) VALUES ('cabman', 'incremental', 'ecosine', 'ok', 0, now()), ('bolt', 'incremental', 'ecosine', 'ok', 5, now())`);
+await q(`INSERT INTO telemetry_snapshot (source, plate, captured_at, polled_at) VALUES ('cabman', 'T00077', now() - interval '6 days', now() - interval '6 days')`);
+const st0 = (await collectTodo(q)).items.find((x) => x.key === 'stopped');
+check('a source whose runs finish while nothing new arrives has stopped, and one that brings data has not', /CABMAN/.test(st0?.text) && !/Bolt/.test(st0?.text) && st0.oldest === dubaiIso(new Date(Date.now() - 6 * 864e5)), st0);
 const said = JSON.stringify(full.items); check('no name, phone or plate is in any line', !/Test Driver|971500|T00077|Made Up/.test(said), said.slice(0, 300));
 
 console.log('\n   …and whoever a line is for can open its page');
@@ -142,7 +147,7 @@ await q(`UPDATE todo_email SET ended_at = now(), ended_by = 'ahsan', ended_why =
 r = await round(MON, '07:31'); check('nobody on the list: nothing is read and nothing is sent', r.due === 0 && asked === 0 && sent.length === 0);
 const put = (a, roles, w = 'morning') => q(`INSERT INTO todo_email (address, person, roles, send_when, added_by) VALUES ($1, 'Test Person', $2::text[], $3, 'ahsan')`, [a, roles, w]);
 await put('clerk@example.test', ['CLK']); await put('hr@example.test', ['HRO']); await put('fin@example.test', ['FIN'], 'late'); await put('owner@example.test', ['OWN']);
-r = await round(MON, '07:31'); check('without a key nothing leaves, and the reason is written down', sent.length === 0 && r.failed === 3 && /RESEND_API_KEY/.test((await q(`SELECT error FROM todo_email_send WHERE address = 'clerk@example.test'`))[0].error), r);
+r = await round(MON, '07:31'); check('without a key nothing leaves, and the reason is written down', sent.length === 0 && r.failed === 3 && /no key for sending e-mail/.test((await q(`SELECT error FROM todo_email_send WHERE address = 'clerk@example.test'`))[0].error), r);
 process.env.RESEND_API_KEY = 'made-up-for-a-test';
 check('Saturday and Sunday send nothing', (await round(SAT, '07:31')).why === 'the weekend' && sent.length === 0);
 await q(`INSERT INTO calendar_day (day, is_holiday, holiday_name) VALUES ('2027-03-02', true, 'A made-up holiday') ON CONFLICT (day) DO UPDATE SET is_holiday = true, holiday_name = 'A made-up holiday'`);

@@ -17,7 +17,9 @@
 
    REVERSION: make keyFrom hash `env.DATABASE_URL || env.SETTINGS_KEY`
    (the wrong precedence) and section 3's "decrypts under SETTINGS_KEY" fails;
-   drop the holes branch in ledgerCheck and "a hole fails" fails. */
+   drop the holes branch in ledgerCheck and "a hole fails" fails; take
+   'between' out of countsCheck and "a backup taken between" fails
+   (2026-12-28). */
 process.env.SETTINGS_KEY = 'drill-test-key-A';   // before src/settings.js computes its key at import
 import { PGlite } from '@electric-sql/pglite';
 import { createHash } from 'node:crypto';
