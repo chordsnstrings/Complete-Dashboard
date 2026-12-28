@@ -356,7 +356,8 @@ console.log('\n6. the Arkiv skin draws the page');
 /* 7. INVESTOR FEES (docs/MASTER-PLAN.md stage 2, api/public/investor_fees.js).
    PROVED BY REVERTING, 2026-12-25: without `replaces_id` in the body the
    correction check fails; without the `!d.people.length` test in investorFees()
-   the "nobody is an investor" check fails. */
+   the "nobody is an investor" check fails. 2026-12-28: with `f.mistake` read off
+   the amount again, "a role that is not shown the amount" fails. */
 console.log('\n7. investor fees');
 {
   const sel = '[data-panel="dcat-investor-fees"]';
@@ -366,6 +367,14 @@ console.log('\n7. investor fees');
 
   /* HR marks a driver Investor and is not shown the amount: no form, and who enters it. */
   const hr = await open('driver-category', { me: HR }); check('who sets categories reads who enters the amount, and has no form', (await hr.page.locator(`${sel} .inf-form, ${sel} button[data-do]`).count()) === 0 && /Finance enters these amounts/.test(await words(hr.page, sel)), await words(hr.page, sel)); await hr.close();
+
+  /* The amounts are emptied for a role without driver cash. The page read empty as
+     "marks a mistake" and "no fee in force", for every investor (walked as the
+     Operations manager, 2026-12-28). */
+  const blind = await (await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' })).newPage(); await blind.route('**/api/auth/me*', (r) => r.fulfill({ json: HR }));
+  await blind.route('**/api/driver-category/investor-fees*', async (r) => { const res = await r.fetch(); const d = await res.json(); return r.fulfill({ response: res, json: { ...d, _withheld: { CASH: '' }, people: d.people.map((x) => ({ ...x, monthly_aed: null, fees: x.fees.map((f) => ({ ...f, monthly_aed: null })) })) } }); });
+  await blind.goto(`${base}/?ui=desktop#driver-category`, { waitUntil: 'networkidle' }); await blind.waitForSelector(sel); const bt = await text(blind, sel);
+  check('a role that is not shown the amount reads that, and no fee is called a mistake or missing', /not shown to your role/.test(bt) && /In force/i.test(bt) && !/mistake|no fee in force/i.test(bt), bt.slice(0, 400)); await blind.context().close();
 
   const h = await open('driver-category', { me: FIN });
   const row = `${sel} tbody tr`; const go = async (scope, name) => { await h.page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await h.page.waitForTimeout(900); };

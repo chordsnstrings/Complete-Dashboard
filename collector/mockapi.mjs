@@ -10468,8 +10468,8 @@ app.get('/api/driver-category/investor-fees', (_, r) => {
   if (inv.length && !INV_FEES.length) INV_FEES.push({ id: 1, person_id: inv[0].person_id, monthly_aed: 2500, starts_on: inv[0].since, ends_on: null, replaces_id: null, note: null, set_by: 'hr@example.test', set_at: `${dayISO(3)}T09:00:00.000Z` });
   const by = (id) => INV_FEES.find((x) => x.replaces_id === id && !x.waits && !x.refused_by)?.id ?? null;
   r.json({ today, people: inv.map((x) => { const fees = INV_FEES.filter((f) => f.person_id === x.person_id)
-    .map(({ person_id: _p, ...f }) => ({ waits: false, approved_by: null, approved_on: null, refused_by: null, refused_why: null, ...f, stands: f.monthly_aed != null && !f.waits && !f.refused_by && by(f.id) == null, replaced_by: by(f.id) }));
-  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, fees }; }) });
+    .map(({ person_id: _p, ...f }) => ({ mistake: f.monthly_aed == null, waits: false, approved_by: null, approved_on: null, refused_by: null, refused_why: null, ...f, stands: f.monthly_aed != null && !f.waits && !f.refused_by && by(f.id) == null, replaced_by: by(f.id) }));
+  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, has_fee: fees.some((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today)), fees }; }) });
 });
 app.post('/api/driver-category/investor-fees', express.json(), (req, r) => {
   const b = req.body || {};

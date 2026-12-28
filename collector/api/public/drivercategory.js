@@ -326,7 +326,8 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   }).join(' ');
   flagsP.body.append(fl);
   flagsP.body.append(el('p', 'cap', judged ? `The last three look at ${countOf(judged, 'driver')} whose contract ended or has an end date.`
-    : 'Nobody is marked Cancelled yet, so the last three have nobody to look at.'));
+    : hidden('CASH') ? 'The last three look at drivers whose contract ended or has an end date. What they owe is not shown to your role.'
+      : 'Nobody is marked Cancelled yet, so the last three have nobody to look at.'));
   flagsP.body.append(note([
     esc(data.notes?.still_live || ''), esc(data.notes?.owes || ''),
     `A New Driver moves to Commissioned on day ${fmt((rules.new_days || 90) + 1)} counted from their \u201cNew since\u201d date, by the daily job, and is listed here ${fmt(rules.nearing_days || 14)} days before.`,

@@ -52,14 +52,16 @@ export function investorRoutes(app, { q, wrap, tx }) {
     const [changes, fees] = await Promise.all([timeline(), read()]);
     const on = investorDays(changes).on;
     const stands = new Set(standingFees(fees.filter(counts)).map((f) => String(f.id)));
-    const by = new Map(changes.map((c) => [c.person_id, { person_id: Number(c.person_id), name: c.name, is_investor: on(c.person_id, today), monthly_aed: null, fees: [] }]));
+    const by = new Map(changes.map((c) => [c.person_id, { person_id: Number(c.person_id), name: c.name, is_investor: on(c.person_id, today), monthly_aed: null, has_fee: false, fees: [] }]));
     for (const f of fees) {
-      const p = by.get(f.person_id) || { person_id: Number(f.person_id), name: f.name, is_investor: false, monthly_aed: null, fees: [] };
+      const p = by.get(f.person_id) || { person_id: Number(f.person_id), name: f.name, is_investor: false, monthly_aed: null, has_fee: false, fees: [] };
       by.set(f.person_id, p);
       const st = stands.has(String(f.id));
-      if (st && f.starts_on <= today && (f.ends_on == null || f.ends_on >= today)) p.monthly_aed = Number(f.monthly_aed);
+      if (st && f.starts_on <= today && (f.ends_on == null || f.ends_on >= today)) { p.monthly_aed = Number(f.monthly_aed); p.has_fee = true; }
       const next = fees.find((x) => counts(x) && x.replaces_id != null && String(x.replaces_id) === String(f.id));
-      p.fees.push({ id: Number(f.id), monthly_aed: f.monthly_aed == null ? null : Number(f.monthly_aed), starts_on: f.starts_on, ends_on: f.ends_on,
+      /* `mistake` and `has_fee` say it without the amount: a role that is not
+         shown amounts read an emptied one as "marks a mistake". */
+      p.fees.push({ id: Number(f.id), mistake: f.monthly_aed == null, monthly_aed: f.monthly_aed == null ? null : Number(f.monthly_aed), starts_on: f.starts_on, ends_on: f.ends_on,
         stands: st, replaces_id: f.replaces_id == null ? null : Number(f.replaces_id), replaced_by: next ? Number(next.id) : null, note: f.note, set_by: f.set_by, waits: waits(f), approved_by: f.approved_by, approved_on: f.approved_on, refused_by: f.refused_by, refused_why: f.refused_why,
         set_at: new Date(f.set_at).toISOString() });
     }

@@ -29,7 +29,7 @@ let said = null;
 export function feeState(f, today) {
   if (f.refused_by) return ['Turned down', 'dim'];
   if (f.waits) return ['Waits for a second person', 'warn'];
-  if (f.monthly_aed == null) return ['Marks a mistake', 'dim'];
+  if (f.mistake) return ['Marks a mistake', 'dim'];
   if (f.replaced_by) return [`Corrected by entry ${f.replaced_by}`, 'dim'];
   if (f.starts_on > today) return ['Starts later', 'warn'];
   if (f.ends_on && f.ends_on < today) return ['Ended', 'dim'];
@@ -48,7 +48,7 @@ export async function investorFees(anchor, { editable, live, redraw }) {
   anchor.after(p.panel);
   if (!d.people) { p.body.append(note('Investor fees are not shown to your role.')); return p; }
   const now = d.people.filter((x) => x.is_investor);
-  const without = now.filter((x) => x.monthly_aed == null);
+  const without = now.filter((x) => !x.has_fee);
   if (without.length) p.body.append(note(`${countOf(without.length, 'investor')} with no fee in force today: ${without.map((x) => x.name).join(', ')}. The Income Statement cannot add it until it is entered.`, 'warn'));
 
   const rows = d.people.flatMap((x) => x.fees.map((f) => ({ ...f, person: x })));
@@ -71,12 +71,12 @@ export async function investorFees(anchor, { editable, live, redraw }) {
       ask: (m) => sendCost(P0, { ...m, person_id: Number(fixing ? fixing.person.person_id : man.value), monthly_aed: Number(digits(aed.value)), starts_on: from.value, ends_on: to.value || null, note: why.value.trim() || null, ...(fixing ? { replaces_id: fixing.id } : {}) }), show, done });
   };
   const act = (r) => (r.waits ? (mayAnswer ? `<div class="g-acts"><button type="button" class="btn g-act primary" data-do="approve" data-id="${r.id}">Approve</button><button type="button" class="btn g-act" data-do="refuse" data-id="${r.id}">Turn it down</button></div>` : '<span class="g-none">waits for a second person</span>')
-    : r.stands && r.monthly_aed != null && mayEnter ? `<div class="g-acts"><button type="button" class="btn g-act" data-do="fix" data-id="${r.id}">Correct</button><button type="button" class="btn g-act" data-do="drop" data-id="${r.id}">It is a mistake</button></div>` : '<span class="g-none">nothing to do</span>');
+    : r.stands && !r.mistake && mayEnter ? `<div class="g-acts"><button type="button" class="btn g-act" data-do="fix" data-id="${r.id}">Correct</button><button type="button" class="btn g-act" data-do="drop" data-id="${r.id}">It is a mistake</button></div>` : '<span class="g-none">nothing to do</span>');
 
   if (rows.length) {
     const t = tableFrom(rows, [
       { label: 'Investor', key: 'name', render: (r) => entity('driver', personAddr(r.person.person_id), r.person.name) },
-      { label: 'Monthly fee (AED)', key: 'monthly_aed', num: true, render: (r) => (r.monthly_aed == null ? '<span class="ent-off" title="this entry only marks another one as a mistake">—</span>' : money(r.monthly_aed).replace('AED ', '')) },
+      { label: 'Monthly fee (AED)', key: 'monthly_aed', num: true, render: (r) => (r.monthly_aed == null && !r.mistake ? '<span class="g-none">not shown to your role</span>' : r.mistake ? '<span class="ent-off" title="this entry only marks another one as a mistake">—</span>' : money(r.monthly_aed).replace('AED ', '')) },
       { label: 'First day', key: 'starts_on', render: (r) => esc(day(r.starts_on)) },
       { label: 'Last day', key: 'ends_on', absent: 'no fee here has a last day yet', render: (r) => (r.ends_on ? esc(day(r.ends_on)) : 'still running') },
       { label: 'State', key: '_state', render: (r) => pill(...feeState(r, d.today)) },
