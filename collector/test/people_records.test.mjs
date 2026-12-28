@@ -12,7 +12,8 @@
    date always (eleven checks of sections 1 and 2, then the suite stops); the
    days away written at the moment of asking (six checks of section 4, then it
    stops); the rule that whoever asked may not approve (one); the table of papers
-   left out of src/pay/fold.js (one). */
+   left out of src/pay/fold.js (one); the typed date in the plan of the day
+   (api/playbook_routes.js, one). */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -183,6 +184,15 @@ const may = (m, p, yesTo, noTo) => check(`${m} ${p}: ${yesTo.join(', ')} and not
 may('POST', '/api/hr/paper', ['HRO', 'OWN'], ['OPS', 'DSP', 'FIN', 'SAF']); may('POST', '/api/pay/leave/request', ['HRO', 'OWN'], ['OPS', 'DSP', 'FIN']); may('POST', '/api/pay/leave/answer', ['MGT', 'OWN'], ['HRO', 'OPS', 'FIN', 'DSP']);
 may('GET', '/api/driver-notes', ['HRO', 'OPS', 'MGT', 'OWN'], ['DSP', 'FIN', 'CLK', 'SAF']); may('POST', '/api/driver-notes', ['HRO', 'OPS', 'MGT', 'OWN'], ['DSP', 'FIN', 'CLK', 'SAF']); may('POST', '/api/picture/person', ['HRO', 'OPS', 'MGT'], ['DSP', 'FIN']); may('GET', '/api/picture/person/:sha', ['HRO', 'MGT'], ['OPS', 'DSP']);
 may('GET', '/api/hr/staff', ['HRO', 'MGT', 'OWN'], ['OPS', 'DSP', 'FIN']); may('POST', '/api/hr/staff', ['HRO', 'OWN'], ['OPS', 'FIN']);
+
+console.log('\n   the plan of the day asks for a renewal once, not after it');
+{
+  await q(`INSERT INTO driver_compliance (platform, driver_ext_id, fleet_id, full_name, licence_expires) VALUES ('yango', 'y-6', 'egari', 'Test Driver Six', $1)`, [day(9)]);
+  const plan = async () => (await get('/api/playbook?days=30')).body.actions.find((a) => a.id === 'renew_licences'); const had = await plan();
+  check('a licence that runs out in nine days is on the plan', had?.size === 1 && had.detail[0].days_left === 9 && had.detail[0].expires_at === day(9), had);
+  const p = await post('/api/hr/paper', { person_id: 6, kind: 'licence', expires: day(600), no_proof_why: 'Seen on the original' });
+  check('\u2026and is off it as soon as the new date is typed', p.status === 200 && (await plan()) === undefined, [p.body, await plan()]);
+}
 
 console.log('\n11. while signing in is optional');
 delete process.env.PAY_BY_DRIVER; const shut = await get('/api/pay/leave/requests');

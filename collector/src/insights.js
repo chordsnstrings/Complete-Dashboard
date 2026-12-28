@@ -8,6 +8,7 @@ import { dubaiIso } from './util.js';
 import { leftBy } from './car_left.js';
 import { leftPlates } from './car_file.js';
 import { isoDay } from './sources/ledger.js';
+import { licenceDays } from '../api/hr_roster.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
 import { aedText } from './util.js';
 import { CABMAN_MOVING_KMH, TRACKER_SOURCES_SQL, REAL_FIX, TELEMETRY_PLATES } from '../api/telemetry_sql.js';
@@ -532,9 +533,13 @@ async function licenceRisk() {
       WHERE c.licence_expires IS NOT NULL AND c.licence_expires < (now() + interval '45 days')
       ORDER BY working DESC, c.licence_expires DESC`);
   const isDefault = new Set(defaults.map((r) => `${r.platform}|${r.day}`));
+  /* HR's date, or a later one typed from the renewed licence, comes before the
+     platform's, as on Papers due. A renewed licence accuses nobody. */
+  const known = await licenceDays(q); const last = dubaiIso(new Date(Date.now() + 45 * 864e5));
   let raised = 0;
   for (const r of rows) {
     if (isDefault.has(`${r.platform}|${isoDay(r.licence_expires)}`)) continue;
+    const other = known.get(r.driver_ext_id); if (other) { if (other.day > last) continue; r.licence_expires = other.day; }
     const exp = new Date(r.licence_expires);
     const gone = exp < new Date();
     const drove = r.last_trip ? `Last drove ${dayYear(r.last_trip)}.` : 'No trip has ever been recorded for this driver.';
@@ -557,7 +562,7 @@ async function licenceRisk() {
          date has passed; the platform says where to go and look, and the
          driver is already named in the title. Nothing an operator needs to act
          on this is lost. */
-      detail: `${drove} Licence on ${r.platform} — the number is held on the driver page. ${gone
+      detail: `${drove} ${other ? (other.from === 'typed' ? 'The date was typed here' : 'The date is HR\u2019s') : `Licence on ${r.platform}`} — the number is held on the driver page. ${gone
         ? 'Every trip driven on an expired licence is uninsured exposure for the company, not just the driver.'
         : 'Renewal windows in the UAE take days, not hours.'}`,
       action: !gone ? `Ask for the renewal now and check again before the date.`

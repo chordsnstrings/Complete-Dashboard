@@ -937,6 +937,26 @@ export async function hrForCompliance(q, { today = null } = {}) {
 const eidText = (d) => (/^\d{15}$/.test(String(d || ''))
   ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7, 14)}-${d.slice(14)}` : (d || null));
 
+/* THE LAST DAY OF A LICENCE, FOR WHO READS A PLATFORM'S RECORD. Papers due has
+   put HR's date before a platform's since 2026-09-23. The alert "stand the
+   driver down" and the plan's "Renew 4 driver licences" (src/insights.js,
+   api/playbook_routes.js) went on reading the platform's alone, so a licence HR
+   had renewed, or somebody typed here as renewed, was accused every night until
+   the platform caught up. Asked for by account: { day, from } or nothing. HR's
+   tables that cannot be read leave the platform's date standing. */
+export async function licenceDays(q, { today = null } = {}) {
+  const by = new Map(); const person = new Map();
+  try {
+    const hr = await hrForCompliance(q, { today });
+    const put = (d, { accounts = [], persons = [] }) => { if (!d?.expires) return; const v = { day: d.expires, from: d.source === 'typed' ? 'typed' : 'hr' };
+      for (const a of accounts) by.set(String(a.ext_id), v); for (const p of persons) person.set(Number(p), v); };
+    for (const p of hr.people) put(p.documents.licence, { accounts: p.accounts, persons: p.person_ids });
+    for (const p of hr.typed_only) put(p.documents.licence, { persons: [p.person_id] });
+    if (person.size) for (const r of await q(`SELECT driver_id::int AS id, external_id FROM driver_platform_id WHERE detached_at IS NULL AND driver_id = ANY($1::bigint[])`, [[...person.keys()]])) if (!by.has(r.external_id)) by.set(r.external_id, person.get(r.id));
+  } catch { return new Map(); }
+  return by;
+}
+
 export async function hrForProfile(q, ids, { today = null } = {}) {
   const day = today || dubaiDay(new Date());
   const want = [...new Set((ids || []).filter(Boolean).map(String))];

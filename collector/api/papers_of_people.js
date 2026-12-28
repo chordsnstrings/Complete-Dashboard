@@ -21,7 +21,8 @@
    A date typed wrong is taken back with a reason, and HR's counts again.
 
    Read by: api/hr_roster.js rosterView (HR documents, Papers due through
-   hrForCompliance, the driver's own page) and hrForProfile (the driver page),
+   hrForCompliance, the driver's own page), hrForProfile (the driver page) and
+   licenceDays (the nightly alert and the plan of the day),
    api/hr_routes.js, api/hr_todo.js. A number is never in an answer from here:
    only whether one is on file. */
 import { DOCS, docStatus } from '../src/hr_roster.js';
