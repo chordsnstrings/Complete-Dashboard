@@ -1846,6 +1846,9 @@ list files only, because three complaint forms accept it as the Dispatcher's sig
 
 ### 17.3 The day it starts
 
+**Not yet chosen.** The operator, 28 December 2026: "keep sign in optional still." The mode stays `open`; only an Owner, on "Ready to
+switch on", requires sign-in or sets a day for it.
+
 1. The Owner signs in and sets two-step. 2. Invites everybody from one list, while sign-in is optional.
 3. Invites the second Owner, or prints the emergency code. 4. Sets up wall screens. 5. Chooses the day: every
 page then tells visitors from when they need an account. 6. Watches who has not signed in and sends new links.
