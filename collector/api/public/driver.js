@@ -1015,7 +1015,10 @@ async function tabOverview(root, id, prof) {
   /* The driver's papers and what is written about them (people_ui.js), for who
      may read either. Fetched after the page: most readers may read neither. */
   const people = el('div', 'stack'); root.append(people);
-  import('./people_ui.js').then((m) => { if (people.isConnected) m.personPanels(people, { person: prof?.person_id ?? null, name: prof?.person_name || prof?.name || 'this driver', read: (path) => api(path, { method: 'GET' }), redraw: () => window.dispatchEvent(new HashChangeEvent('hashchange')) }); });
+  import('./people_ui.js').then((m) => { if (people.isConnected) m.personPanels(people, { person: prof?.person_id ?? null, name: prof?.person_name || prof?.name || 'this driver', read: (path) => api(path, { method: 'GET' }),
+    /* A renewed licence is on the card at the top as well: the card is written
+       again, and nothing else of the page is. */
+    changed: async () => { const p = await api(`/api/driver/profile?person=${encodeURIComponent(prof.person_id)}`, { method: 'GET' }).catch(() => null); const card = document.querySelector('.idcard'); if (p && card && people.isConnected) card.replaceWith(identityCard({ ...prof, hr: p.hr, licence: p.licence })); } }); });
   const absHost = el('div'); root.append(absHost);
   [stand.body, now.body, veh.body, start.body, hm.body, vol.body].forEach(loading);
 

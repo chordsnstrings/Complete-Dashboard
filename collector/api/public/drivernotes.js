@@ -36,9 +36,9 @@ export async function renderDriverNotes(root, param = null) {
 
   if (mayNote()) {
     const A = asked(); const start = { person: A.get('person'), cause: NOTE_CAUSES.some(([k]) => k === A.get('cause')) ? A.get('cause') : null, ref: A.get('ref') };
-    const w = panel('Write a note', null, 'note-form'); root.append(w.panel);
+    const w = panel('A new note', 'A talk, a warning or praise, on the day it happened', 'note-form'); root.append(w.panel);
     const open = () => { w.body.innerHTML = ''; noteForm(w.body, { person: one, start, done: redraw, cancel: shut }); };
-    const shut = () => { w.body.innerHTML = ''; const b = el('button', 'btn primary', one && name ? `Write about ${esc(name)}` : 'Write a note'); b.type = 'button'; b.onclick = open; w.body.append(b); };
+    const shut = () => { w.body.innerHTML = ''; const row = el('div', 'btnrow'); const b = el('button', 'btn g-act primary', one && name ? `Write about ${esc(name)}` : 'Write a note'); b.type = 'button'; b.onclick = open; row.append(b); w.body.append(row); };
     if (start.person || start.cause) open(); else shut();
   }
 

@@ -28,7 +28,10 @@ const readsHr = () => ['M', 'F'].includes(levelOf('HR'));
 export const mayKeepPapers = () => canDo('drivers.categorise') && readsHr();
 export const mayNote = () => canOpenView('driver-notes') && (canDo('drivers.categorise') || canDo('finding.own'));
 export const mayAnswerLeave = () => canDo('cost.approve') && readsHr();
-export const seesPapers = readsHr;
+/* The dates of a paper are kept from a role that reads HR and not documents:
+   it is told so, never "not recorded". */
+export const seesPapers = () => readsHr() && levelOf('DOC') === 'F';
+export const NOT_SHOWN = 'not shown to your role';
 
 /* ── a paper, in the words a car's paper has ─────────────────────────────
    `d` is one document as api/papers_of_people.js answers it. */
@@ -126,15 +129,13 @@ export function notesTable(rows, { named = true, done, sortId = 'driver-notes' }
 }
 
 /** Two panels on a driver's own page: the papers and the notes. Each reads its
-    own address, so one that fails leaves the other. After a save the whole page
-    is drawn again, because the licence at its top may be the one renewed; what
-    was saved is said here once it has been. */
-let told = null;
-export function personPanels(host, { person, name, read, redraw: draw }) {
+    own address, so one that fails leaves the other. A save draws these two again
+    and says what was saved; `changed` lets the page follow with what it shows of
+    the same papers higher up. */
+export function personPanels(host, { person, name, read, changed = null }) {
   if (person == null) return;
-  const redraw = (o) => { told = { person: String(person), text: o?.sentence || null }; draw(); };
-  if (told?.person === String(person) && told.text) { const n = note(plainDays(told.text), 'ok'); n.dataset.fx = 'keep'; host.append(n); setTimeout(() => n.scrollIntoView({ block: 'center' }), 0); }
-  told = null;
+  host.innerHTML = '';
+  const redraw = (o) => { personPanels(host, { person, name, read, changed }); if (o?.sentence) { const n = note(plainDays(o.sentence), 'ok'); n.dataset.fx = 'keep'; host.prepend(n); n.scrollIntoView({ block: 'center' }); } changed?.(); };
   if (seesPapers()) {
     const P = panel('Papers', 'The last day of each. The later of HR\u2019s date and one typed here counts', 'driver-papers'); host.append(P.panel); P.body.append(note('Reading the papers.'));
     read(`/api/hr/papers?person=${encodeURIComponent(person)}`).then((d) => { if (!P.body.isConnected) return; P.body.innerHTML = '';
@@ -146,7 +147,7 @@ export function personPanels(host, { person, name, read, redraw: draw }) {
     const N = panel('Warnings and notes', null, 'driver-notes'); host.append(N.panel); N.body.append(note('Reading the notes.'));
     read(`/api/driver-notes?person=${encodeURIComponent(person)}`).then((d) => { if (!N.body.isConnected) return; N.body.innerHTML = '';
       if (d.rows.length) N.body.append(notesTable(d.rows, { named: false, done: redraw, sortId: 'driver-notes-one' })); else N.body.append(mustRead('Nothing is written about this driver.', 'cap'));
-      if (mayNote()) { const b = el('button', 'btn', 'Write a note'); b.type = 'button'; const box = el('div'); b.onclick = () => { if (box.firstChild) { box.innerHTML = ''; return; } noteForm(box, { title: `A note about ${name}`, person, done: redraw, cancel: () => { box.innerHTML = ''; } }); box.querySelector('button')?.focus({ preventScroll: true }); }; const row = el('div', 'btnrow'); row.append(b); N.body.append(row, box); }
+      if (mayNote()) { const b = el('button', 'btn g-act', 'Write a note'); b.type = 'button'; const box = el('div'); b.onclick = () => { if (box.firstChild) { box.innerHTML = ''; return; } noteForm(box, { title: `A note about ${name}`, person, done: redraw, cancel: () => { box.innerHTML = ''; } }); box.querySelector('button')?.focus({ preventScroll: true }); }; const row = el('div', 'btnrow'); row.append(b); N.body.append(row, box); }
     }).catch((e) => { if (N.body.isConnected) { N.body.innerHTML = ''; N.body.append(note(`The notes could not be read: ${e.message}`, 'err')); } });
   }
 }

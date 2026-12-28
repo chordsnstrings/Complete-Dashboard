@@ -575,12 +575,14 @@ export async function renderHrRoster(root, only = null) {
 /* Compliance counts more expired licences than this page, and neither said why:
    it also reads the date a platform holds for a driver HR has none for (57 on
    production, 6 of them HR's). Its own total is read, not worked out again; it
-   is fetched after the page is drawn, and without it the sentence stands. */
+   is fetched after the page is drawn, and without it the sentence stands. Asked
+   for with a method, so a changed answer after an upload cannot redraw the page
+   and take "what was written" off it. */
 async function complianceLine(host, here) {
   const link = `<a href="${href('compliance')}">Papers due</a>`;
   host.innerHTML = `${link} counts more expired licences: it adds platform dates for drivers without an HR date.`;
   try {
-    const n = (await api('/api/compliance/drivers'))?.people_totals?.expired;
+    const n = (await api('/api/compliance/drivers', { method: 'GET' }))?.people_totals?.expired;
     if (Number.isFinite(Number(n)) && Number(n) > here) {
       host.innerHTML = `${link} counts <b>${fmt(n)}</b> expired licences: it adds platform dates for drivers without an HR date.`;
     } else if (n != null) host.innerHTML = `${link} also uses platform licence dates for drivers without an HR date.`;

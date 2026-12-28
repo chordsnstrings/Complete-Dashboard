@@ -15,10 +15,11 @@ import { el, esc, panel, note, tableFrom, foldRows, glance, pageFoot, statement,
 import { href } from './data.js';
 import { spanWords } from './cost_ui.js';
 import { again, begin, lead, none } from './pay_ui.js';
-import { area, checkLine, checksList, choice, countOf, dayY, input, mayKeepPapers, mustRead, openUnder, papersTable, PAPERS, personPaper, plainDays, renewButton, renewedForm, sendCost, takeBackForm, today, whoField, whoName } from './people_ui.js';
+import { area, checkLine, checksList, choice, countOf, dayY, input, mayKeepPapers, mustRead, openUnder, NOT_SHOWN, papersTable, PAPERS, personPaper, plainDays, renewButton, renewedForm, seesPapers, sendCost, takeBackForm, today, whoField, whoName } from './people_ui.js';
 
-const named = (p) => PAPERS.map(([k, label]) => ({ k, label, d: p.documents[k] })).filter((x) => x.d?.expires);
+const named = (p) => PAPERS.map(([k, label]) => ({ k, label, d: p.documents?.[k] })).filter((x) => x.d?.expires);
 const worst = (p) => named(p).sort((a, b) => a.d.days_left - b.d.days_left)[0] || null;
+const dated = (n, sub) => (seesPapers() ? { value: fmt(n), sub } : { value: null, na: NOT_SHOWN });
 const link = (p) => `<a class="lnk" href="${href('office-staff', p.id)}">${esc(p.name)}</a>`;
 const leftWords = (p) => (!p.balance ? none('not known') : p.balance.missing ? `<span class="g-none">not known</span><div class="dim" data-fx="keep">missing: ${esc(p.balance.missing)}</div>` : `${fmt(p.balance.left, 1)}${p.balance.booked ? `<div class="dim" data-fx="keep">${esc(countOf(p.balance.booked, 'day'))} booked</div>` : ''}`);
 
@@ -29,12 +30,12 @@ export async function renderOfficeStaff(root, param = null) {
   const here = d.rows.filter((p) => !p.left); const gone = d.rows.filter((p) => p.left);
   const papers = here.flatMap((p) => named(p).map((x) => x.d)); const late = papers.filter((x) => x.days_left < 0); const soon = papers.filter((x) => x.days_left >= 0 && x.days_left <= 45); const away = here.filter((p) => p.away);
   const bare = here.filter((p) => !named(p).length);
-  lead(vHost, { claim: !here.length ? 'Nobody of the office is on the list yet.' : `${countOf(here.length, 'person', 'people')} ${here.length === 1 ? 'works' : 'work'} in the office. ${late.length ? `${countOf(late.length, 'paper')} ${late.length === 1 ? 'is' : 'are'} past the last day.` : papers.length ? 'No paper is past its last day.' : 'No date of a paper is recorded yet.'}`,
+  lead(vHost, { claim: !here.length ? 'Nobody of the office is on the list yet.' : `${countOf(here.length, 'person', 'people')} ${here.length === 1 ? 'works' : 'work'} in the office. ${!seesPapers() ? `The dates of their papers are ${NOT_SHOWN}.` : late.length ? `${countOf(late.length, 'paper')} ${late.length === 1 ? 'is' : 'are'} past the last day.` : papers.length ? 'No paper is past its last day.' : 'No date of a paper is recorded yet.'}`,
     sub: 'They are in no count of drivers, and no wage is kept here.' });
   glance(tilesHost, [
-    { key: 'os-late', label: 'Papers past the last day', value: fmt(late.length), sub: late.length ? 'renew them first' : 'none we know of' },
-    { key: 'os-soon', label: 'Runs out in 45 days', value: fmt(soon.length), sub: soon.length ? 'start the renewal' : 'none' },
-    { key: 'os-bare', label: 'No paper recorded', value: fmt(bare.length), sub: `of ${countOf(here.length, 'person', 'people')}` },
+    { key: 'os-late', label: 'Papers past the last day', ...dated(late.length, late.length ? 'renew them first' : 'none we know of') },
+    { key: 'os-soon', label: 'Runs out in 45 days', ...dated(soon.length, soon.length ? 'start the renewal' : 'none') },
+    { key: 'os-bare', label: 'No paper recorded', ...dated(bare.length, `of ${countOf(here.length, 'person', 'people')}`) },
     { key: 'os-away', label: 'Away today', value: d.leave.shown ? fmt(away.length) : null, na: d.leave.shown ? null : 'not shown yet', sub: d.leave.shown ? (away.length ? away.slice(0, 2).map((p) => `${p.name}, until ${dayY(p.away.to)}`).join('; ') : 'nobody on record') : null }]);
   const l = panel('Who works in the office', null, 'staff-list'); root.append(l.panel);
   if (!here.length) l.body.append(note(mayKeepPapers() ? 'Add the first one below.' : 'HR adds them.'));
@@ -42,8 +43,8 @@ export async function renderOfficeStaff(root, param = null) {
     const t = tableFrom(here, [
       { label: 'Name', key: 'name', render: (p) => `${link(p)}<div class="dim" data-fx="keep">${esc(p.job)}</div>` },
       { label: 'Joined', key: 'joined', render: (p) => esc(dayY(p.joined)) }, { label: 'Phone', key: 'phone', render: (p) => (p.phone ? `<span class="plate">${esc(p.phone)}</span>` : none('none recorded')) },
-      { label: 'Next paper', key: 'paper', sortValue: (p) => worst(p)?.d.days_left ?? 1e9, render: (p) => { const w = worst(p); return w ? `${esc(w.label)}<div data-fx="keep">${personPaper(w.d)}</div>` : none('none recorded'); } },
-      ...(d.leave.shown ? [{ label: 'Away', key: 'away', render: (p) => (p.away ? `<b>until ${esc(dayY(p.away.to))}</b>` : none('at work')) }, { label: 'Leave left', key: 'left_days', num: true, sortValue: (p) => p.balance?.left ?? -1, render: leftWords }] : []),
+      { label: 'Next paper', key: 'paper', sortValue: (p) => worst(p)?.d.days_left ?? 1e9, render: (p) => { const w = worst(p); return w ? `${esc(w.label)}<div data-fx="keep">${personPaper(w.d)}</div>` : none(seesPapers() ? 'none recorded' : NOT_SHOWN); } },
+      ...(d.leave.shown ? [{ label: 'Away', key: 'away', render: (p) => (p.away ? `<b>until ${esc(dayY(p.away.to))}</b>` : none('at work')) }, { label: 'Leave left', key: 'left_days', sortValue: (p) => p.balance?.left ?? -1, render: leftWords }] : []),
       ...(mayKeepPapers() ? [{ label: 'Action', render: (p) => `<div class="g-acts">${renewButton(`data-id="${p.id}"`)}<a class="btn g-act" href="${href('office-staff', p.id)}">Open</a></div>` }] : []),
     ], { cards: true, cardLead: 'name', sortable: true, sortId: 'staff' });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do="renewed"]'); if (!b) return; const p = here.find((x) => String(x.id) === b.dataset.id); openUnder(t, b, (host, cancel) => renewedForm(host, { title: `A renewed paper of ${p.name}`, who: { staff_id: p.id }, done: redraw, cancel })); });
@@ -73,18 +74,18 @@ function staffForm(host, { p = null, done, cancel = null }) {
 /* ── one person ─────────────────────────────────────────────────────────── */
 function one(root, { vHost, tilesHost }, d, p, redraw) {
   const w = worst(p); const may = mayKeepPapers();
-  lead(vHost, { claim: p.left ? `${p.name} left on ${dayY(p.last_day)}.` : `${p.name}, ${p.job}, works here since ${dayY(p.joined)}.`, sub: w ? null : 'No date of a paper is recorded yet.' });
+  lead(vHost, { claim: p.left ? `${p.name} left on ${dayY(p.last_day)}.` : `${p.name}, ${p.job}, works here since ${dayY(p.joined)}.`, sub: w || !seesPapers() ? null : 'No date of a paper is recorded yet.' });
   glance(tilesHost, [
-    { key: 'os1-paper', label: 'Next paper to run out', value: w ? dayY(w.d.expires) : null, na: w ? null : 'none is recorded', sub: w ? `${w.label}${w.d.days_left < 0 ? ', past its last day' : ''}` : null },
+    { key: 'os1-paper', label: 'Next paper to run out', value: w ? dayY(w.d.expires) : null, na: w ? null : seesPapers() ? 'none is recorded' : NOT_SHOWN, sub: w ? `${w.label}${w.d.days_left < 0 ? ', past its last day' : ''}` : null },
     { key: 'os1-left', label: 'Days of leave left', value: d.leave.shown && p.balance && !p.balance.missing ? fmt(p.balance.left, 1) : null, na: !d.leave.shown ? 'not shown yet' : p.left ? 'they left' : p.balance?.missing ? `missing: ${p.balance.missing}` : null, sub: p.balance?.booked ? `${countOf(p.balance.booked, 'day')} booked` : null },
     { key: 'os1-away', label: 'Away', value: d.leave.shown ? (p.away ? spanWords(p.away.from, p.away.to) : 'At work today') : null, na: d.leave.shown ? null : 'not shown yet' }]);
   root.append(mustRead(`<a class="lnk" href="${href('office-staff')}">Show everybody</a>`));
   const a = panel('Who it is', null, 'staff-one'); root.append(a.panel);
   a.body.append(statement([{ label: 'Job', value: p.job }, { label: 'Joined on', value: dayY(p.joined) }, { label: 'Last day', ...(p.last_day ? { value: dayY(p.last_day) } : { na: 'they work here' }) }, { label: 'Phone', ...(p.phone ? { value: p.phone } : { na: 'none recorded' }) },
     ...(p.changes.length > 1 ? [{ label: 'Last change', value: dayY(p.entered_on), note: `By ${whoName(p.entered_by)}: ${p.why || 'added'}` }] : [])]));
-  if (may) { const row = el('div', 'btnrow'); const b = el('button', 'btn', 'Change this'); b.type = 'button'; const box = el('div'); b.onclick = () => { if (box.firstChild) { box.innerHTML = ''; return; } staffForm(box, { p, done: redraw, cancel: () => { box.innerHTML = ''; } }); }; row.append(b); a.body.append(row, box); }
+  if (may) { const row = el('div', 'btnrow'); const b = el('button', 'btn g-act', 'Change this'); b.type = 'button'; const box = el('div'); b.onclick = () => { if (box.firstChild) { box.innerHTML = ''; return; } staffForm(box, { p, done: redraw, cancel: () => { box.innerHTML = ''; } }); }; row.append(b); a.body.append(row, box); }
   if (p.changes.length > 1) { const h = panel('What was on record before', null, 'staff-before'); root.append(h.panel); h.body.append(tableFrom(p.changes.slice(1), [{ label: 'Name', key: 'name' }, { label: 'Job', key: 'job' }, { label: 'Joined', key: 'joined', render: (x) => esc(dayY(x.joined)) }, { label: 'Written', key: 'entered_on', render: (x) => `${esc(dayY(x.entered_on))} by ${esc(whoName(x.entered_by))}` }], { cards: true, cardLead: 'job' })); }
-  const q = panel('Papers', 'The last day of each', 'staff-papers'); root.append(q.panel); q.body.append(papersTable(p.documents, { who: { staff_id: p.id }, name: p.name, lines: Object.entries(p.documents).filter(([, x]) => x.typed).map(([kind, x]) => ({ kind, id: x.typed.id, counts: true, undone_by: null, receipt_sha: p.pictures[kind] || null })), done: redraw }));
+  const q = panel('Papers', 'The last day of each', 'staff-papers'); root.append(q.panel); if (!seesPapers()) q.body.append(mustRead(`The dates of papers are ${NOT_SHOWN}.`, 'cap')); else q.body.append(papersTable(p.documents, { who: { staff_id: p.id }, name: p.name, lines: Object.entries(p.documents).filter(([, x]) => x.typed).map(([kind, x]) => ({ kind, id: x.typed.id, counts: true, undone_by: null, receipt_sha: p.pictures?.[kind] || null })), done: redraw }));
   leave(root, d, p, may && !p.left, redraw);
   pageFoot({ basis: 'Typed by a person here. No wage is kept.', colophon: [dayY(d.today), 'Dubai time'] }, root);
   return { title: p.name };

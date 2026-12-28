@@ -15608,7 +15608,8 @@
    {
     "class": "DOC",
     "paths": [
-     "rows[].documents"
+     "rows[].documents",
+     "rows[].pictures"
     ]
    }
   ],

@@ -1494,7 +1494,9 @@ app.get('/api/driver/profile', (req, r) => {
     licence_expires: hrRow.documents.licence.expires, licence_days_left: hrRow.documents.licence.days_left,
     licence_status: hrRow.documents.licence.status, other_employees: 0,
     source: `HR roster, ${hrRow.fleet_id === 'egari' ? 'Egari' : 'Ecosine'} employee ${hrRow.employee_id}, export of ${HR_UPLOADS[0].export_date}` } : null;
-  const licence = hr ? { source: 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+  const L = hrRow?.documents.licence;
+  const licence = hr ? { source: L.source === 'typed' ? 'typed' : 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+    ...(L.source === 'typed' ? { says: 'Typed here from the renewed licence.', hr_expires: L.hr_expires, hr_disagrees: Boolean(L.hr_disagrees), export_date: hr.export_date } : {}),
     platform: { platform: 'hotel', expires: '2026-11-30', days_left: platDays },
     disagree: hr.licence_expires !== '2026-11-30' }
     : { source: 'platform', expires: '2026-11-30', days_left: platDays, platform: null, disagree: false };
@@ -9856,7 +9858,7 @@ mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
    investor, the rest on the company plan. */
 mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))],
   /* Papers due and HR documents name these; api/hr_routes.js must know them to take a renewed paper. */
-  also: [...COMPLIANCE_PEOPLE.filter((p) => p.person_id != null).map((p) => ({ person_id: p.person_id, name: p.name })), ...HR_PEOPLE.filter((p) => p.person_id == null).map((p) => ({ fleet_id: p.fleet_id, employee_id: p.employee_id, name: p.name, licence: p.documents.licence.expires }))] });
+  also: [...COMPLIANCE_PEOPLE.filter((p) => p.person_id != null).map((p) => ({ person_id: p.person_id, name: p.name })), ...HR_PEOPLE.filter((p) => p.on_list).map((p) => ({ ...(p.person_id == null ? { fleet_id: p.fleet_id, employee_id: p.employee_id } : { person_id: p.person_id }), name: p.name, dates: Object.fromEntries(Object.entries(p.documents).map(([k, d]) => [k, d.expires])) }))] });
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

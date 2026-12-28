@@ -18,13 +18,17 @@ const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOS
 export const STAFF = [['Office Person One', 'Accountant', -900, '0500009001'], ['Office Person Two', 'HR officer', -430, '0500009002'], ['Office Person Three', 'Receptionist', -90, null]];
 
 /** `also`: people the fixed answers of mockapi name and the made-up fleet does
-    not, as { person_id, name } or { fleet_id, employee_id, name }. */
+    not, as { person_id, name } or { fleet_id, employee_id, name }. With `dates`
+    HR's list of the made-up fleet says what the fixed answers say of them. */
 export async function seedHr(q, P, { today, also = [] }) {
   const co = P.filter((p) => p.plan === 'company');
   for (const a of also) {
-    if (a.person_id != null) await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [a.person_id, a.name]);
-    else await q(`INSERT INTO hr_roster_row (upload_id, fleet_id, employee_id, full_name, licence_expires, match_basis, matched_accounts) SELECT max(id), $1, $2, $3, $4::date, 'none', '[]'::jsonb FROM hr_roster_upload`, [a.fleet_id, a.employee_id, a.name, a.licence]);
+    const D = a.dates; const dates = D && [D.passport, D.emirates_id, D.licence, D.visa, D.rta_permit];
+    if (D && a.person_id != null) await q(`UPDATE hr_roster_row SET passport_expires = $2::date, emirates_id_expires = $3::date, licence_expires = $4::date, visa_expires = $5::date, rta_permit_expires = $6::date WHERE full_name = $1`, [a.name, ...dates]);
+    else if (a.person_id != null) await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [a.person_id, a.name]);
+    else await q(`INSERT INTO hr_roster_row (upload_id, fleet_id, employee_id, full_name, passport_expires, emirates_id_expires, licence_expires, visa_expires, rta_permit_expires, match_basis, matched_accounts) SELECT max(id), $1, $2, $3, $4::date, $5::date, $6::date, $7::date, $8::date, 'none', '[]'::jsonb FROM hr_roster_upload`, [a.fleet_id, a.employee_id, a.name, ...dates]);
   }
+  if (also.some((a) => a.dates)) await q('UPDATE hr_roster_upload SET export_date = $1::date WHERE id = (SELECT max(id) FROM hr_roster_upload)', [plus(today, -1)]);
   const ask = (p, kind, a, b, note, from, by, days) => q(`INSERT INTO leave_request (person_id, kind, from_day, to_day, note, asked_from, asked_by, asked_at) VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, now() - make_interval(days => $8::int)) RETURNING id`, [p.id, kind, plus(today, a), plus(today, b), note, from, by, days]).then((r) => r[0].id);
   await ask(co[5], 'annual_leave', 20, 33, 'To see my family.', 'driver', co[5].name, 3);
   await ask(co[6], 'unpaid_leave', 8, 9, 'A family matter, told by phone', 'office', 'ahsan', 1);

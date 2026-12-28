@@ -61,16 +61,19 @@ const renews = (p, prime) => (!mayKeepPapers() || (p.person_id == null && !p.hr?
 const lastDrove = (p) => { const d = since(p); return d == null ? (p.lifetime_trips === 0 ? 'has never taken a booking' : 'no booking we can match') : `${dayY(String(p.last_ever).slice(0, 10))}, ${ago(d)}`; };
 const phoneHtml = (n) => (!n ? '<span class="ent-off" title="no record of this driver carries a phone number">\u2014</span>' : gated() ? `<span class="plate">${esc(n)}</span>` : `<span class="dim" title="Sign in to see the whole number">\u2022\u2022\u2022 ${esc(String(n).slice(-3))}</span>`);
 
-export async function renderPapersDue(root) {
+/* `saved`: drawn again after a save. The answers are then asked for with a
+   method, so none comes from this browser's own copy: that one still had the old
+   date, and the second drawing that corrected it took "what was saved" away. */
+export async function renderPapersDue(root, _param = null, { saved = false } = {}) {
   root.innerHTML = '';
   const { band, vHost, tilesHost } = glanceBand(root);
   tilesHost.append(note('Reading the papers of every car and every driver.'));
   const [due, drv] = await Promise.all([
-    api('/api/cars/papers').catch((e) => ({ _err: e, cars: [], counts: {}, licence_exceptions: [] })),
-    api('/api/compliance/drivers').catch((e) => ({ _err: e, people: [], people_totals: {}, totals: {} })),
+    api('/api/cars/papers', ...(saved ? [{ method: 'GET' }] : [])).catch((e) => ({ _err: e, cars: [], counts: {}, licence_exceptions: [] })),
+    api('/api/compliance/drivers', ...(saved ? [{ method: 'GET' }] : [])).catch((e) => ({ _err: e, people: [], people_totals: {}, totals: {} })),
   ]);
   if (!root.isConnected) return;
-  const redraw = async (out) => { await renderPapersDue(root); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'nearest' }); } };
+  const redraw = async (out) => { await renderPapersDue(root, null, { saved: true }); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'nearest' }); } };
 
   const warn = due.warn_days ?? 45;
   const excused = new Map((due.licence_exceptions || []).map((x) => [String(x.person_id), x]));

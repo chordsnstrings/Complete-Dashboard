@@ -88,7 +88,7 @@ async function renderRequests(root) {
     { key: 'lr-wait', label: 'Waiting', value: wait.length, sub: wait.length ? `the first is for ${dayStr(wait[0].from_day)}` : 'nothing to answer' },
     { key: 'lr-most', label: 'Away at once, before a warning', value: d.limit.most, sub: d.limit.set_by ? `drivers, set by ${whoName(d.limit.set_by)}` : 'drivers, a starting value nobody confirmed' },
   ]);
-  const L = panel('Waiting for an answer', 'The nearest first day on top', 'leave-waiting'); root.append(L.panel);
+  const L = panel('Waiting for an answer', mayAnswerLeave() ? 'The nearest first day on top' : 'Management or the Owner answers. The nearest first day on top', 'leave-waiting'); root.append(L.panel);
   if (!wait.length) L.body.append(note('Nothing waits.', 'ok'));
   else {
     const acts = (r) => [mayAnswerLeave() ? `<button type="button" class="btn g-act primary" data-do="approve" data-id="${r.id}">Approve</button><button type="button" class="btn g-act" data-do="refuse" data-id="${r.id}">Refuse</button>` : '', mayLeave() || mayAnswerLeave() ? `<button type="button" class="btn g-act" data-do="back" data-id="${r.id}">Take back</button>` : ''].join('');
