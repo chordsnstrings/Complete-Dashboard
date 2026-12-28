@@ -18,7 +18,8 @@
 
    THE LICENCE IS THE ROUTE'S OWN READING (licence_status, days_left: HR's date
    where HR has one, else the soonest real date on a platform), so this cannot
-   disagree with the page HR sees. The other four come from HR's list alone.
+   disagree with the page HR sees. The other four come from HR's list and from the dates typed here
+   (api/papers_of_people.js).
    Called on the finished rows, just before the answer is sent: whatever a
    renewal changes in them is already in them. */
 /* `id_card` and not `emirates_id`: the gate blanks any field of that name for
@@ -34,13 +35,17 @@ export function paperState(daysLeft) {
   return d < 0 ? { state: 'expired' } : d <= DRIVER_WARN_DAYS ? { state: 'soon', days: d } : { state: 'ok' };
 }
 
+/* HR's row already carries what was typed for that person; a driver HR's list does not know has only the typed date
+   (`typed_documents`). Where both are there the later day counts, as it does for the licence. */
+const later = (...docs) => docs.map((d) => d?.days_left).filter((d) => d != null).reduce((a, d) => (a == null || Number(d) > Number(a) ? d : a), null);
+
 /** The five papers of one row of /api/compliance/drivers `people`. */
 export function driverPapers(p) {
   const out = {};
   for (const k of Object.keys(DRIVER_PAPERS)) {
     out[k] = k === 'licence'
       ? paperState(p.licence_status === 'unknown' ? null : p.days_left)
-      : paperState(p.hr?.documents?.[HR_KEY[k] || k]?.days_left);
+      : paperState(later(p.hr?.documents?.[HR_KEY[k] || k], p.typed_documents?.[HR_KEY[k] || k]));
   }
   return out;
 }

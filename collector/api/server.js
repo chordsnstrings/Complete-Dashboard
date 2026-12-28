@@ -6638,6 +6638,20 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     }
     for (const k of targets) groups.get(k).hr.push(e);
   }
+  /* …and a paper a person typed for somebody HR's list does not hold
+     (api/papers_of_people.js). Where HR does hold him, the later of the two
+     dates is in the HR row above already. */
+  for (const t of hrRoster.typed_only) {
+    const k = `person:${t.person_id}`;
+    if (!groups.has(k)) {
+      const p = spine.person.get(t.person_id);
+      /* Which fleet he is of is known only from a record he does not have. */
+      if (!p || fleet) continue;
+      groups.set(k, { person_id: t.person_id, name: p.name || null, driver_ext_id: p.ext_id || null, platform: p.platform || null,
+        person_placed: true, accounts: [], raws: [], hr: [], hr_only: false });
+    }
+    groups.get(k).typed = t;
+  }
 
   /* Two accounts of one person disagreeing about a document is either a filing
      error or evidence the merge was wrong, and this page is where it should
@@ -6703,7 +6717,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
        that is worth seeing too. The soonest HR date wins when two HR rows
        attach to one person, for the same reason the soonest platform date
        does: one lapsed licence stands the person down. */
-    const hrLic = g.hr.filter((e) => e.documents.licence.expires)
+    const hrLic = [...g.hr, ...(g.typed ? [g.typed] : [])].filter((e) => e.documents.licence.expires)
       .sort((a, b) => a.documents.licence.days_left - b.documents.licence.days_left)[0] || null;
     const platformDays = worst ? daysLeftOf(worst) : null;
     const daysLeft = hrLic ? hrLic.documents.licence.days_left : platformDays;
@@ -6775,8 +6789,10 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
       licence_expires: hrLic ? hrLic.documents.licence.expires
         : worst ? dayOf(worst.licence_expires) : null,
       /* WHERE the date this row is headed by came from: 'hr' when HR's roster
-         carries one (it wins), 'platform' otherwise, null when nobody does. */
-      licence_source: hrLic ? 'hr' : worst ? 'platform' : null,
+         carries one (it wins), 'typed' when a person typed a later one from the
+         renewed licence, 'platform' otherwise, null when nobody does. */
+      licence_source: hrLic ? (hrLic.documents.licence.source === 'typed' ? 'typed' : 'hr') : worst ? 'platform' : null,
+      ...(hrLic?.documents.licence.source === 'typed' ? { licence_typed: { ...hrLic.documents.licence.typed, hr_expires: hrLic.documents.licence.hr_expires, hr_disagrees: hrLic.documents.licence.hr_disagrees } } : {}),
       /* WHICH record carries the expiry this row is headed by. A person row
          that says "expired 247 days ago" and does not say which of three
          records says so gives an operator nothing to act on. With HR's date
@@ -6807,6 +6823,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
         employees: g.hr.length,
       } : null,
       hr_only: g.hr_only,
+      ...(g.typed ? { typed_documents: g.typed.documents } : {}),
       licence_unknown_reason: unknownReason,
       /* Records carrying the source's default date, counted per person: the
          page states this rather than counting them as expiries. */
@@ -6898,6 +6915,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     hr_matched: people.filter((p) => p.hr).length,
     hr_only: hrOnly,
     licence_from_hr: people.filter((p) => p.licence_source === 'hr').length,
+    licence_typed: people.filter((p) => p.licence_source === 'typed').length,
     licence_disagreements: people.filter((p) => p.licence_disagreement).length,
   };
   /* SAID, not merely absent. api/public/app.js rendered a missing licence

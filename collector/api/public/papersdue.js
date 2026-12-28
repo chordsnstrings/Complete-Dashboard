@@ -26,6 +26,12 @@
    stops no car. A date a source writes into an empty box (2026-01-01) is not a
    date either.
 
+   RENEWED (RUN P9, 2026-12-28). HR's list comes about once a month, and a
+   licence renewed the day after it stood here as expired until the next one.
+   Who keeps HR's records types the new last day on the row, of a driver HR
+   alone lists too, and the later of the two dates counts (people_ui.js,
+   api/papers_of_people.js).
+
    SET ASIDE. A named person may say why a car or a driver works all the same,
    until a day. It leaves the count and stays on the page, with the reason. */
 import { el, esc, fmt, countOf, panel, note, tableFrom, foldRows, entity, custodyAsOf, dateStr, sentence, pill,
@@ -37,6 +43,7 @@ import { excelButton } from './listexcel.js';
 import { hbars, gapBars } from './charts.js';
 import { gated, levelOf, hides, NOT_SHOWN, withheldNow } from './access.js';
 import { withheldSentence } from './access_model.js';
+import { hrSays, mayKeepPapers, paperFrom, renewButton, renewedForm } from './people_ui.js';
 import { dueHtml, dueWords, low, dayY, PAPER, paperForm, exceptionForm, undoForm, openUnder, mustRead, mayPaper, mayExcept, plainDays, whoName, today } from './car_ui.js';
 
 const DAY = 864e5;
@@ -60,20 +67,25 @@ const standWords = (x) => (!x ? NOT_SHOWN : x.state === 'expired' ? 'Expired' : 
 const standHtml = (x) => { const w = esc(standWords(x)); return x?.state === 'expired' ? `<b style="color:var(--sem-neg)">${w}</b>` : x?.state === 'soon' ? `<b>${w}</b>` : `<span class="${x && x.state === 'ok' ? 'dim' : 'ent-off'}">${w}</span>`; };
 const licHtml = (p) => (datesShown() ? dueHtml(lic(p)) : standHtml(p.papers?.licence));
 const lic = (p) => ({ state: p.licence_status === 'expired' ? 'expired' : p.licence_status === 'expiring' ? 'soon' : p.licence_status === 'valid' ? 'ok' : 'none', to: p.licence_expires || null, days_left: p.days_left == null ? null : Number(p.days_left), by: whose(p) });
-const whose = (p) => (p.licence_source === 'hr' ? 'HR' : sourceLabel(p.soonest_account?.platform || p.platform));
+const whose = (p) => (p.licence_source === 'typed' ? 'typed here' : p.licence_source === 'hr' ? 'HR' : sourceLabel(p.soonest_account?.platform || p.platform));
+/* The row of a driver, for the form: his record, or HR's number when no platform knows him. */
+const renews = (p, prime, k = 'licence') => (!mayKeepPapers() || (p.person_id == null && !p.hr?.employee_id) ? '' : renewButton(`${p.person_id != null ? `data-person="${esc(p.person_id)}"` : `data-fleet="${esc(p.hr.fleet_id)}" data-emp="${esc(p.hr.employee_id)}"`} data-kind="${k === 'id_card' ? 'emirates_id' : k}" data-name="${esc(p.name)}"`, { prime }));
 const lastDrove = (p) => { const d = since(p); return d == null && hides('BK') ? NOT_SHOWN : d == null ? (p.lifetime_trips === 0 ? 'has never taken a booking' : 'no booking we can match') : `${dayY(String(p.last_ever).slice(0, 10))}, ${ago(d)}`; };
 const phoneHtml = (n) => (!n && hides('CT') ? `<span class="ent-off">${NOT_SHOWN}</span>` : !n ? '<span class="ent-off" title="no record of this driver carries a phone number">\u2014</span>' : gated() ? `<span class="plate">${esc(n)}</span>` : `<span class="dim" title="Sign in to see the whole number">\u2022\u2022\u2022 ${esc(String(n).slice(-3))}</span>`);
 
-export async function renderPapersDue(root) {
+/* `saved`: drawn again after a save. The answers are then asked for with a
+   method, so none comes from this browser's own copy: that one still had the old
+   date, and the second drawing that corrected it took "what was saved" away. */
+export async function renderPapersDue(root, _param = null, { saved = false } = {}) {
   root.innerHTML = '';
   const { band, vHost, tilesHost } = glanceBand(root);
   tilesHost.append(note('Reading the papers of every car and every driver.'));
   const [due, drv] = await Promise.all([
-    api('/api/cars/papers').catch((e) => ({ _err: e, cars: [], counts: {}, licence_exceptions: [] })),
-    api('/api/compliance/drivers').catch((e) => ({ _err: e, people: [], people_totals: {}, totals: {} })),
+    api('/api/cars/papers', ...(saved ? [{ method: 'GET' }] : [])).catch((e) => ({ _err: e, cars: [], counts: {}, licence_exceptions: [] })),
+    api('/api/compliance/drivers', ...(saved ? [{ method: 'GET' }] : [])).catch((e) => ({ _err: e, people: [], people_totals: {}, totals: {} })),
   ]);
   if (!root.isConnected) return;
-  const redraw = async (out) => { await renderPapersDue(root); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'nearest' }); } };
+  const redraw = async (out) => { await renderPapersDue(root, null, { saved: true }); if (out?.sentence) { const n = note(plainDays(out.sentence), 'ok'); n.dataset.fx = 'keep'; root.querySelector('.panel')?.before(n); n.scrollIntoView({ block: 'nearest' }); } };
 
   const warn = due.warn_days ?? 45;
   const excused = new Map((due.licence_exceptions || []).map((x) => [String(x.person_id), x]));
@@ -115,10 +127,11 @@ export async function renderPapersDue(root) {
     if (err) { tilesHost.append(note(`These could not be read: ${err.message || 'no answer'}. Nothing is counted for them.`, 'err')); return; }
     const h = el('div'); tilesHost.append(h); glance(h, tiles);
   };
-  const byHr = expired.filter((p) => p.licence_source === 'hr').length;
-  const whoSays = datesShown() ? `: ${fmt(byHr)} by HR, ${fmt(expired.length - byHr)} by a platform` : '';
+  const byHr = expired.filter((p) => p.licence_source === 'hr').length; const byHand = expired.filter((p) => p.licence_source === 'typed').length;
+  const byWhom = `${fmt(byHr)} by HR, ${fmt(expired.length - byHr - byHand)} by a platform${byHand ? `, ${fmt(byHand)} typed here` : ''}`;
+  const whoSays = datesShown() ? `: ${byWhom}` : '';
   group(byPerson ? 'Drivers' : 'Licence records', drv._err, hid ? [{ key: 'papers-drove', label: 'Drivers\u2019 papers', na: NOT_SHOWN, sub: withheldSentence('DOC').replace(/^Not shown to your role: [^.]*\. ?/, ''), hero: true }] : [
-    driveHid ? { key: 'papers-expired', label: 'Expired licences', value: fmt(expired.length), sub: expired.length ? `${fmt(byHr)} by HR, ${fmt(expired.length - byHr)} by a platform. Who still drives is not shown to your role` : 'nobody', hero: true }
+    driveHid ? { key: 'papers-expired', label: 'Expired licences', value: fmt(expired.length), sub: expired.length ? `${byWhom}. Who still drives is not shown to your role` : 'nobody', hero: true }
       : { key: 'papers-drove', label: 'Drove this week with an expired licence', value: fmt(drove.length), sub: drove.length ? 'they must not work now' : 'nobody', hero: true },
     driveHid ? null : { key: 'papers-idle', label: 'Expired, not driving', value: fmt(idle.length), sub: expired.length ? `of all ${fmt(expired.length)}${whoSays}` : 'nobody' },
     { key: 'papers-soon-d', label: 'Runs out in 45 days', value: fmt(soonD.length), sub: soonD.length ? 'renew before the day' : 'none' },
@@ -172,14 +185,14 @@ export async function renderPapersDue(root) {
         { label: 'Last booking', key: 'last', sortValue: (p) => since(p), render: (p) => (droveThisWeek(p) ? `<b>${esc(lastDrove(p))}</b>` : esc(lastDrove(p))) + byName(p) },
         { label: 'Car', key: 'car', render: (p) => (p.vehicle?.plate ? entity('vehicle', p.vehicle.plate, p.vehicle.plate) : '<span class="ent-off">none on record</span>') },
         { label: 'Phone', key: 'phone', render: (p) => phoneHtml(p.phone) },
-        { label: 'Action', render: (p) => `<div class="g-acts">${mayExcept() && p.person_id != null ? `<button type="button" class="btn g-act" data-do="aside" data-person="${esc(p.person_id)}" data-name="${esc(p.name)}">Set aside</button>` : '<span class="g-none">nothing to do here</span>'}</div>` },
+        { label: 'Action', render: (p) => `<div class="g-acts">${renews(p, true) + (mayExcept() && p.person_id != null ? `<button type="button" class="btn g-act" data-do="aside" data-person="${esc(p.person_id)}" data-name="${esc(p.name)}">Set aside</button>` : '') || '<span class="g-none">nothing to do here</span>'}</div>` },
       ], { cards: true, cardLead: 'name', sortable: true, sortId: 'papers-drivers' });
       wire(t, redraw); foldRows(B.body, t, { shown: 12, total: list.length, noun: what, key: 'papers-drivers' });
       const when = [[(d) => d != null && d <= 7, 'this week'], [(d) => d != null && d > 7 && d <= 30, 'in the 30 days before'], [(d) => d != null && d > 30 && d <= 90, 'in the 90 days before'], [(d) => d != null && d > 90, 'longer ago']]
         .map(([f, w]) => [list.filter((p) => f(since(p))).length, w]).filter(([n]) => n).map(([n, w]) => `${fmt(n)} ${w}`);
       const never = list.filter((p) => since(p) == null).length;
       if (!datesShown()) B.body.append(mustRead(`${driveHid ? '' : `Last booking: ${[...when, never ? `${fmt(never)} with none we can match` : null].filter(Boolean).join(', ')}. `}HR holds the dates and records a renewal.`, 'cap'));
-      else B.body.append(mustRead(`${byPerson && drv.totals?.expired ? `${countOf(list.length, 'driver')}, ${countOf(drv.totals.expired, 'licence record')} past ${drv.totals.expired === 1 ? 'its' : 'their'} date. ` : ''}${driveHid ? '' : `Last booking: ${[...when, never ? `${fmt(never)} with none we can match` : null].filter(Boolean).join(', ')}. `}${drv.hr_roster ? `HR\u2019s list of ${esc(dateStr(drv.hr_roster.export_date))} decides wherever it has a date. ` : ''}A renewed licence is recorded on <a class="lnk" href="${href('hr-roster')}">HR documents</a>, which counts only HR\u2019s own dates, so its number is smaller.`, 'cap'));
+      else B.body.append(mustRead(`${byPerson && drv.totals?.expired ? `${countOf(list.length, 'driver')}, ${countOf(drv.totals.expired, 'licence record')} past ${drv.totals.expired === 1 ? 'its' : 'their'} date. ` : ''}${driveHid ? '' : `Last booking: ${[...when, never ? `${fmt(never)} with none we can match` : null].filter(Boolean).join(', ')}. `}${drv.hr_roster ? `HR\u2019s list of ${esc(dateStr(drv.hr_roster.export_date))} decides wherever it has a date. ` : ''}${mayKeepPapers() ? 'Press Renewed to type the last day of a new one' : 'HR types the last day of a renewed one'}: the later date counts. <a class="lnk" href="${href('hr-roster')}">HR documents</a> counts only the drivers on HR\u2019s list, so its number is smaller.`, 'cap'));
     }
   }
 
@@ -187,7 +200,7 @@ export async function renderPapersDue(root) {
   {
     const C = panel(`Runs out in the next ${warn} days`, 'The nearest day first. Drivers are always warned 45 days before', 'papers-next'); root.append(C.panel);
     const list = [...soonC.flatMap((c) => Object.values(c.papers).filter((p) => p.state === 'soon' && !p.exception).map((p) => ({ who: carName(c), name: c.plate, paper: p.label, p, left: p.days_left, act: carActs(c, p) }))),
-      ...driverSoon(people).map(({ p, k, days }) => ({ who: entity('driver', p.driver_ext_id, p.name), name: p.name, paper: DPAPER[k], p: k === 'licence' && datesShown() ? lic(p) : { state: 'soon', to: datesShown() ? p.hr?.documents?.[k === 'id_card' ? 'emirates_id' : k]?.expires || null : null, by: datesShown() ? 'HR' : null }, left: days, act: '' }))].sort((a, b) => a.left - b.left);
+      ...driverSoon(people).map(({ p, k, days }) => ({ who: entity('driver', p.driver_ext_id, p.name), name: p.name, paper: DPAPER[k], p: k === 'licence' && datesShown() ? lic(p) : { state: 'soon', to: datesShown() ? p.hr?.documents?.[k === 'id_card' ? 'emirates_id' : k]?.expires || null : null, by: datesShown() ? 'HR' : null }, left: days, act: renews(p, false, k) }))].sort((a, b) => a.left - b.left);
     if (hid) C.body.append(note(`The cars only. ${withheldSentence('DOC')}`));
     if (!list.length) C.body.append(note(hid ? 'No car paper we hold a date for runs out in that time.' : 'Nothing we hold a date for runs out in that time.', 'ok'));
     else {
@@ -215,20 +228,23 @@ export async function renderPapersDue(root) {
   else if (!drv._err && !hid) everyDriver(root, people);
   if (!due._err) byMonth(root, due);
   known(root, { due, drv, byPerson, unknown, people, hid });
-  pageFoot({ basis: 'A car\u2019s paper: the date somebody recorded, the platform\u2019s own date, or the days a premium covers, whichever is latest. A driver\u2019s licence: HR\u2019s date where HR has one, otherwise the soonest date on any platform.' }, root);
+  pageFoot({ basis: 'A car\u2019s paper: the date somebody recorded, the platform\u2019s own date, or the days a premium covers, whichever is latest. A driver\u2019s licence: the later of HR\u2019s date and one typed here, otherwise the soonest date on any platform.' }, root);
 }
 
 /* Whose date it is, and the other one when the two differ. */
 function dateFrom(p) {
   const d = p.licence_disagreement;
+  if (p.licence_source === 'typed') { const t = { expires: p.licence_expires, source: 'typed', typed: p.licence_typed, hr_expires: p.licence_typed.hr_expires, hr_disagrees: p.licence_typed.hr_disagrees }; return `${esc(cap(paperFrom(t)))}${hrSays(t) ? `<div class="dim" data-fx="keep">${esc(hrSays(t))}</div>` : ''}`; }
   return `${esc(p.licence_source === 'hr' ? 'HR\u2019s date' : `${whose(p)}\u2019s date`)}${d ? `<div class="dim" data-fx="keep">${esc(sourceLabel(d.platform))} says ${esc(dateStr(d.platform_expires))}</div>` : ''}`;
 }
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const byName = (p) => (p.activity_by_name && p.last_ever ? '<div class="dim" data-fx="keep">matched by name, not by platform id</div>' : '');
 
 function wire(t, redraw) {
   t.addEventListener('click', (ev) => {
     const b = ev.target.closest('button[data-do]'); if (!b) return; const D = b.dataset;
-    if (!['renew', 'aside', 'undo'].includes(D.do)) return;
+    if (!['renew', 'renewed', 'aside', 'undo'].includes(D.do)) return;
+    if (D.do === 'renewed') { openUnder(t, b, (host, cancel) => renewedForm(host, { title: `Renewed paper of ${D.name}`, who: D.person ? { person_id: Number(D.person) } : { fleet_id: D.fleet, employee_id: D.emp }, kind: D.kind, done: redraw, cancel })); return; }
     openUnder(t, b, (host, cancel) => (D.do === 'renew' ? paperForm(host, { title: `${PAPER[D.kind]} of ${D.plate}`, plate: D.plate, kind: D.kind, done: redraw, cancel })
       : D.do === 'aside' ? exceptionForm(host, { title: D.person ? `${D.name}: licence set aside` : `${PAPER[D.kind]} of ${D.plate}: set aside`, plate: D.plate, kind: D.kind, person_id: D.person || null, done: redraw, cancel })
         : undoForm(host, { title: 'Take the exception back', what: 'exception', id: Number(D.id), done: redraw, cancel })));
@@ -285,7 +301,8 @@ function allPeople(root, people, drv, byPerson) {
   if (!people.length) { P.body.append(note('No driver licence date has been collected yet. The hotel channel, Yango and HR give them; Uber does not.')); return; }
   const list = people.slice(0, 120); const hidden = new Set(drv.identity_withheld || []);
   const eid = (p) => (p.hr?.documents?.emirates_id?.number_on_file || (p.accounts || []).some((a) => a.emirates_id || (a.identity_held || []).includes('emirates_id')) ? 'Yes' : 'No');
-  const worst = (p) => { if (!p.hr) return null; const l = Object.entries(p.hr.documents).filter(([, d]) => d.days_left != null).sort((a, b) => a[1].days_left - b[1].days_left)[0]; return l ? { name: HRDOC[l[0]], ...l[1] } : { name: null }; };
+  const docsOf = (p) => p.hr?.documents || p.typed_documents || null;
+  const worst = (p) => { if (!docsOf(p)) return null; const l = Object.entries(docsOf(p)).filter(([, d]) => d.days_left != null).sort((a, b) => a[1].days_left - b[1].days_left)[0]; return l ? { name: HRDOC[l[0]], ...l[1] } : { name: null }; };
   const t = tableFrom(list, [
     { label: 'Driver', key: 'name', render: (p) => `${entity('driver', p.driver_ext_id, p.name)}<div class="dim" data-fx="keep">${esc(p.hr_only ? 'on HR\u2019s list only, no platform record matched' : !p.person_placed ? 'one record, not joined to a driver yet' : p.account_count > 1 ? `${countOf(p.account_count, 'record')}: ${p.platforms.map(sourceLabel).join(', ')}` : p.platforms.map(sourceLabel).join(', '))}</div>` },
     { label: 'Licence', key: 'days_left', sortValue: (p) => (p.licence_status === 'unknown' ? null : Number(p.days_left)), render: (p) => (p.licence_status === 'unknown' ? `<span class="ent-off" title="${esc(p.licence_unknown_reason || 'no record of theirs carries a date')}">cannot be checked</span>` : `${dueHtml(lic(p))}<div class="dim" data-fx="keep">${dateFrom(p)}</div>`) },
@@ -311,6 +328,7 @@ function recordsOf(p, drv, hidden) {
     { label: 'Licence runs out', key: 'licence_expires', render: (a) => { const d = String(a.licence_expires || '').slice(0, 10); return !d ? '<span class="ent-off">no date given</span>' : ph && d === ph ? '<span class="ent-off">never filled in</span>' : dueHtml({ state: a.days_left < 0 ? 'expired' : a.days_left <= 45 ? 'soon' : 'ok', to: d, days_left: Number(a.days_left) }); } },
     { label: 'Licence number', key: 'licence_no', render: (a) => (a.licence_no_placeholder ? '<span class="ent-off">never filled in</span>' : num(a, 'licence_no')) }, { label: 'Emirates ID', key: 'emirates_id', render: (a) => num(a, 'emirates_id') }], { compact: true, cards: true, cardLead: 'platform' }));
   if (p.hr) box.append(el('p', 'sub', `HR\u2019s list, employee ${esc(p.hr.employee_id)}${p.hr.hr_compliance_status ? `, HR calls it ${esc(String(p.hr.hr_compliance_status).toLowerCase())}` : ''}`), tableFrom(Object.entries(HRDOC).map(([k, label]) => ({ label, ...(p.hr.documents[k] || {}) })), [{ label: 'Document', key: 'label' }, { label: 'Runs out', key: 'expires', render: (d) => (d.days_left == null ? `<span class="ent-off">${esc(d.absent_reason || 'no date')}</span>` : dueHtml({ state: d.days_left < 0 ? 'expired' : d.days_left <= 45 ? 'soon' : 'ok', to: d.expires, days_left: d.days_left })) }, { label: 'Number on file', key: 'number_on_file', render: (d) => (d.number_on_file == null ? '\u2014' : d.number_on_file ? 'Yes' : 'No') }], { compact: true }));
+  if (!p.hr && p.typed_documents) box.append(el('p', 'sub', 'Typed here, not on HR\u2019s list'), tableFrom(Object.entries(HRDOC).filter(([k]) => p.typed_documents[k]?.expires).map(([k, label]) => ({ label, ...p.typed_documents[k] })), [{ label: 'Document', key: 'label' }, { label: 'Runs out', key: 'expires', render: (d) => dueHtml({ state: d.days_left < 0 ? 'expired' : d.days_left <= 45 ? 'soon' : 'ok', to: d.expires, days_left: d.days_left }) }, { label: 'Date from', key: 'source', render: (d) => esc(paperFrom(d)) }], { compact: true }));
   for (const c of p.conflicts || []) box.append(note(`The ${WORD[c.field] || c.field} differs between ${countOf(c.accounts.length, 'record')} of this driver: a filing error, or two people joined by mistake.`, 'warn'));
   return box;
 }

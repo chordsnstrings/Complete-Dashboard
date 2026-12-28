@@ -253,6 +253,8 @@ export const APPLIES_WHY = {
   leave: 'the month is chosen on the page, and leave belongs to a driver, not to a platform',
   'driver-questions': 'it lists every question a driver has asked, open ones first',
   contracts: 'a contract is a driver\u2019s own, as it stands today',
+  'driver-notes': 'it lists every note, and a note is about a person, not a platform',
+  'office-staff': 'it is the people of the office as they are today',
   'end-of-service': 'it is counted from the day each driver joined, for both fleets together',
   salik: 'the month is chosen on the page, because a Salik statement and a pay run are whole months',
   fine: 'it lists every fine, and a fine belongs to a car and a driver, not to a platform',

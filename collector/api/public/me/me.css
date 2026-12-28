@@ -62,7 +62,7 @@ button, .btn, select, input, textarea { font: inherit; color: inherit; }
 .row .link.ask { margin: 0; }
 .link:focus-visible, .btn:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, .pick:focus-within { outline: 3px solid #2f6fdd; outline-offset: 2px; }
 label { display: block; margin: 16px 0 6px; font-size: 14px; color: var(--soft); }
-input[type="tel"], input[type="text"], select, textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #84868c; background: var(--paper); border-radius: 0; font-size: 17px; }
+input[type="tel"], input[type="text"], input[type="date"], select, textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #84868c; background: var(--paper); border-radius: 0; font-size: 17px; }
 input.code { letter-spacing: .35em; font-variant-numeric: tabular-nums; }
 textarea { min-height: 110px; resize: vertical; }
 fieldset { border: 0; padding: 0; margin: 16px 0; }

@@ -34,6 +34,7 @@ import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, sourceL
   dateStr, fmt, foldRows, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip, dayField } from './ui.js';
 import { api, state, href } from './data.js';
 import { fleetLabel, fleetList, allFleetsLabel, closedBlock, who, NOT_SHOWN } from './access.js';
+import { mayKeepPapers, openUnder, paperFrom, plainDays, hrSays, renewButton, renewedForm } from './people_ui.js';
 /* The page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
 
@@ -80,7 +81,7 @@ const soon = (d) => (d.days_left == null ? null
       : `due in ${countOf(d.days_left, 'day')}`);
 const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-/* One document, as a cell: what it means today, then HR's date. Expired is a
+/* One document, as a cell: what it means today, then its date. Expired is a
    word and a color; a date inside HR's 90 days is bold; the rest is plain. */
 const docCell = (exportDate) => (d) => {
   if (!d) return '<span class="ent-off">—</span>';
@@ -91,7 +92,10 @@ const docCell = (exportDate) => (d) => {
     d.status === 'expired' && d.expires > exportDate ? 'after the export' : '',
     /* A blank in the latest export is not the document vanishing: this is the
        last date HR filed, and it says which export it came from. */
-    d.expires_from_export ? `from the ${esc(dateStr(d.expires_from_export))} export, blank in the latest` : ''].filter(Boolean).join(' · ');
+    d.expires_from_export ? `from the ${esc(dateStr(d.expires_from_export))} export, blank in the latest` : '',
+    /* A renewed paper typed here (RUN P9): whose date it is, and HR's own when
+       its list still has the old one. */
+    d.source === 'typed' ? esc(paperFrom(d)) : '', hrSays(d) ? esc(hrSays(d)) : ''].filter(Boolean).join(' · ');
   return main + (under ? `<div class="dim">${under}</div>` : '');
 };
 
@@ -179,7 +183,7 @@ function rosterTable(people, v, shut = false) {
   return tableFrom(people, [
     { label: 'Driver', key: 'name', render: (p) => entity('driver', opens(p), p.name || p.employee_id) + severalPeople(p) },
     { label: 'Fleet', key: 'fleet_id', render: (p) => esc(fleetLabel(p.fleet_id) || p.fleet_id) },
-    ...(shut ? [] : [{ label: 'By HR’s dates, today', key: 'soonest', sortValue: (p) => p.soonest?.days_left ?? null, render: datesCell }]),
+    ...(shut ? [] : [{ label: 'By the dates, today', key: 'soonest', sortValue: (p) => p.soonest?.days_left ?? null, render: datesCell }]),
     { label: `HR’s own label (${dateStr(at)})`, key: 'hr_compliance_status', render: hrLabelCell(at) },
     ...(shut ? [] : DOCS).map(([k, label]) => ({ label, key: `doc_${k}`, sortValue: (p) => p.documents[k]?.days_left ?? null, render: (p) => cell(p.documents[k]) })),
     ...(shut ? [] : [{ label: 'Numbers held', key: 'numbers', sortValue: (p) => DOCS.filter(([k]) => p.documents[k]?.number_on_file).length, render: numbersCell }]),
@@ -189,6 +193,7 @@ function rosterTable(people, v, shut = false) {
        143 times. */
     ...(off ? [{ label: 'In latest export', key: 'on_list', sortValue: (p) => (p.on_list ? 1 : 0),
       render: (p) => (p.on_list ? 'Yes' : `No, removed by the export of ${esc(dateStr(p.off_list_since))}`) }] : []),
+    ...(mayKeepPapers() ? [{ label: 'Action', render: (p) => renewButton(`data-fleet="${esc(p.fleet_id)}" data-emp="${esc(p.employee_id)}"`) }] : []),
   ], { sortable: true, sortId: 'hr-roster', defaultSort: { key: 'soonest', dir: 'asc' } });
 }
 
@@ -274,6 +279,15 @@ function renderPreview(host, p) {
       { label: 'Days apart', key: 'days_apart', num: true, render: (x) => fmt(x.days_apart) },
     ], { compact: true, sortable: true, sortId: 'hr-yango', defaultSort: { key: 'days_apart', dir: 'desc' } }));
     host.append(lp.panel);
+  }
+  const newer = p.typed_newer || [];
+  if (newer.length) {
+    const np = panel('Papers renewed here, which this file still has with the old date', `${countOf(newer.length, 'paper')}. The later date goes on counting. Ask HR to correct its list`, 'hr-preview-typed');
+    np.body.append(tableFrom(newer, [
+      { label: 'Name', key: 'name', render: (x) => esc(x.name || x.employee_id) }, { label: 'Paper', key: 'document', render: (x) => esc(NAME[x.document]) },
+      { label: 'In this file', key: 'file_expires', render: (x) => esc(dateStr(x.file_expires)) }, { label: 'Typed here', key: 'typed_expires', render: (x) => esc(dateStr(x.typed_expires)) },
+      { label: 'Typed on', key: 'typed_on', render: (x) => esc(dateStr(x.typed_on)) }], { compact: true }));
+    host.append(np.panel);
   }
   const a = p.against;
   if (a) {
@@ -529,7 +543,15 @@ export async function renderHrRoster(root, only = null) {
       offBtn.textContent = `${showOff ? '✓ ' : ''}Show the ${fmt(t.off_list)} removed`;
       tableHost.innerHTML = '';
       if (!rows.length) tableHost.append(note('Nobody in this selection.'));
-      else foldRows(tableHost, rosterTable(rows, v, shut), { shown: 12, total: rows.length, noun: 'driver', key: 'hr-roster' });
+      else {
+        const table = rosterTable(rows, v, shut);
+        /* A paper renewed between two exports: its new last day, typed here. */
+        table.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do="renewed"]'); if (!b) return;
+          const p = rows.find((x) => x.fleet_id === b.dataset.fleet && String(x.employee_id) === b.dataset.emp); const first = p.soonest?.document || null;
+          openUnder(table, b, (host, cancel) => renewedForm(host, { title: `A renewed paper of ${p.name || p.employee_id}`, who: { fleet_id: p.fleet_id, employee_id: p.employee_id }, kind: first && p.soonest.days_left <= 90 ? first : null, cancel,
+            done: async (o) => { await draw(); const n = note(plainDays(o.sentence), 'ok'); n.dataset.fx = 'keep'; rosterP.panel.before(n); n.scrollIntoView({ block: 'center' }); } })); });
+        foldRows(tableHost, table, { shown: 12, total: rows.length, noun: 'driver', key: 'hr-roster' });
+      }
       shown.textContent = `Showing ${fmt(rows.length)} of ${countOf(t.on_list + (showOff ? t.off_list : 0), 'driver')}.`;
       why.innerHTML = '';
       for (const line of notFound(rows)) why.append(el('p', 'cap', esc(line)));
@@ -558,12 +580,14 @@ export async function renderHrRoster(root, only = null) {
 /* Compliance counts more expired licences than this page, and neither said why:
    it also reads the date a platform holds for a driver HR has none for (57 on
    production, 6 of them HR's). Its own total is read, not worked out again; it
-   is fetched after the page is drawn, and without it the sentence stands. */
+   is fetched after the page is drawn, and without it the sentence stands. Asked
+   for with a method, so a changed answer after an upload cannot redraw the page
+   and take "what was written" off it. */
 async function complianceLine(host, here) {
   const link = `<a href="${href('compliance')}">Papers due</a>`;
   host.innerHTML = `${link} counts more expired licences: it adds platform dates for drivers without an HR date.`;
   try {
-    const n = (await api('/api/compliance/drivers'))?.people_totals?.expired;
+    const n = (await api('/api/compliance/drivers', { method: 'GET' }))?.people_totals?.expired;
     if (Number.isFinite(Number(n)) && Number(n) > here) {
       host.innerHTML = `${link} counts <b>${fmt(n)}</b> expired licences: it adds platform dates for drivers without an HR date.`;
     } else if (n != null) host.innerHTML = `${link} also uses platform licence dates for drivers without an HR date.`;
@@ -577,8 +601,8 @@ function hrAbsence(root, v) {
   const missing = DOCS.reduce((a, [k]) => a + (Number((t.expiring || {})[k]?.missing) || 0), 0);
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
-    { label: 'Renewals since the export', fig: null, none: 'Not known',
-      why: `HR’s dates are of ${dateStr(v.latest.export_date)}. Renewals since then come with the next export.` },
+    { label: 'Renewals since the export', fig: null, none: 'Only those typed here',
+      why: `Other dates are HR\u2019s of ${dateStr(v.latest.export_date)}. Press Renewed for a new paper.` },
     { label: 'Document numbers', fig: null, none: 'Held, not shown',
       why: 'This page counts them and never shows one. Visa numbers are not kept.' },
     { label: 'A date HR did not file', hl: missing > 0, fig: missing ? `${fmt(missing)} documents` : null, none: 'None',

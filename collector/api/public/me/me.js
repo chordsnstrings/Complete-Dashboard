@@ -21,7 +21,7 @@ const ltr = (s) => `<bdi dir="ltr">${esc(s)}</bdi>`;
 const typed = (s) => `<bdi>${esc(s)}</bdi>`;
 
 /* ── words, figures and dates ─────────────────────────────────────────── */
-const st = { start: null, lang: 'en', english: new Set(), number: '', month: null, line: null };
+const st = { start: null, lang: 'en', english: new Set(), number: '', month: null, line: null, told: null };
 const T = (key, vars) => sentence(st.lang, key, vars, st.english);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const plain = (n, d = 2) => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -53,7 +53,8 @@ async function ask(path, opts) {
 }
 const get = (path) => ask(path);
 const send = (path, body, key) => ask(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-fm-driver': '1', ...(key ? { 'x-request-key': key } : {}) }, body: JSON.stringify(body) });
-const WENT_WRONG = { number: 'e_number', code: 'e_code', wrong: 'e_wrong', later: 'e_later', closed: 'e_closed', signed_out: 'e_signed_out', no_line: 'e_no_line', already: 'e_already', too_many: 'e_too_many', reason: 'e_reason', note: 'e_note' };
+const WENT_WRONG = { leave_kind: 'e_leave_kind', leave_days: 'e_leave_days', leave_past: 'e_leave_past', leave_order: 'e_leave_order', leave_far: 'e_leave_far', leave_note: 'e_leave_note', leave_say: 'e_leave_say', leave_have: 'e_leave_have', leave_twice: 'e_leave_twice', leave_many: 'e_leave_many', leave_answered: 'e_leave_answered',
+  number: 'e_number', code: 'e_code', wrong: 'e_wrong', later: 'e_later', closed: 'e_closed', signed_out: 'e_signed_out', no_line: 'e_no_line', already: 'e_already', too_many: 'e_too_many', reason: 'e_reason', note: 'e_note' };
 const why = (e) => T(WENT_WRONG[e?.code] || 'e_net');
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
 
@@ -104,7 +105,7 @@ function code() {
 
 /* ── my pay ───────────────────────────────────────────────────────────── */
 const line = (p, key) => p.lines.find((l) => l.key === key) || p.also?.find((l) => l.key === key);
-const MENU = [['trips', 'trips'], ['charging', 'charging'], ['tolls', 'tolls'], ['account', 'account'], ['fines', 'fines'], ['payslips', 'payslips'], ['papers', 'papers'], ['questions', 'questions']];
+const MENU = [['trips', 'trips'], ['charging', 'charging'], ['tolls', 'tolls'], ['account', 'account'], ['fines', 'fines'], ['payslips', 'payslips'], ['papers', 'papers'], ['leave', 'leave'], ['questions', 'questions']];
 const menu = () => `<ul class="menu">${MENU.map(([to, key]) => `<li><a href="#/${to}">${T(key)}${to === 'questions' && st.start.answers_new ? `<span class="tag wait">${T('q_new', { n: num(st.start.answers_new) })}</span>` : ''}</a></li>`).join('')}</ul>
   <button type="button" class="btn" id="out">${T('sign_out')}</button>`;
 /* Until the Salik statement is in, his tolls are not in the figure, and a figure
@@ -218,9 +219,31 @@ async function payslips(at) {
 }
 async function papers() {
   const d = await get('/api/me/papers');
-  page.innerHTML = `${head('papers')}${d.absent ? `<p>${T(d.absent === 'no_list' ? 'papers_no_list' : 'papers_not_on')}</p>` : `<p class="soft">${T('papers_lead', { date: day(d.asof) })}</p>
+  page.innerHTML = `${head('papers')}${d.absent ? `<p>${T(d.absent === 'no_list' ? 'papers_no_list' : 'papers_not_on')}</p>` : `<p class="soft">${d.asof ? T('papers_lead', { date: day(d.asof) }) : T('papers_lead_typed')}</p>
     ${rows(d.lines.map((l) => row('paper', l, { name: T(`p_${l.key}`), amt: !l.expires ? '' : l.days_left < 0 ? `<span class="tag wait">${T('paper_ended', { date: day(l.expires) })}</span>` : l.days_left <= 45 ? `<span class="tag wait">${T('paper_days', { n: num(l.days_left) })}</span>` : '',
-      sub: !l.expires ? T('paper_no_date') : l.days_left < 0 ? '' : T('paper_ends', { date: day(l.expires) }) })))}`}${missing('paper', d)}`;
+      sub: !l.expires ? T('paper_no_date') : [l.days_left < 0 ? '' : T('paper_ends', { date: day(l.expires) }), l.typed_on ? T('paper_typed', { date: day(l.typed_on) }) : ''].filter(Boolean).join('<br>') })))}`}${missing('paper', d)}`;
+}
+
+/* ── leave ────────────────────────────────────────────────────────────── */
+/* He asks, a person in the office answers, and it is a wish until then. */
+const LEAVE = { annual_leave: 'lv_annual', unpaid_leave: 'lv_unpaid', other: 'lv_other' }; const LEAVE_SAID = { approved: 'lv_approved', refused: 'lv_refused' };
+async function leave() {
+  const d = await get('/api/me/leave'); const told = st.told; st.told = null;
+  page.innerHTML = `${head('leave')}${told ? `<p class="box" role="status">${T(told)}</p>` : ''}<p class="soft">${T('lv_lead')}</p>
+    ${d.left == null ? `<p>${T('lv_unknown')}</p>` : `<p><b>${T('lv_left', { n: num(d.left) })}</b>${d.booked ? `<br>${T('lv_booked', { n: num(d.booked) })}` : ''}</p>`}
+    <h2>${T('lv_ask')}</h2><form id="f" novalidate><fieldset><legend>${T('lv_kind')}</legend>${d.kinds.map((k) => `<label class="pick"><input type="radio" name="kind" value="${k}">${T(LEAVE[k])}</label>`).join('')}</fieldset>
+    <label for="from">${T('lv_from')}</label><input id="from" type="date" min="${d.today}"><label for="to">${T('lv_to')}</label><input id="to" type="date" min="${d.today}">
+    <label for="note">${T('lv_note')}</label><textarea id="note" maxlength="300"></textarea><p class="err" id="e" role="alert"></p><button class="btn main">${T('send')}</button></form><p class="soft">${T('lv_sick')}</p>
+    <h2>${T('lv_list')}</h2>${d.requests.length ? d.requests.map((r) => `<section class="box"><p><b>${T(LEAVE[r.kind] || 'lv_other')}</b>: ${r.from === r.to ? day(r.from) : `${day(r.from)} – ${day(r.to)}`}</p><p class="soft">${T('lv_days', { n: num(r.days) })}. ${T('lv_asked', { date: day(r.asked_on) })}</p>${r.note ? `<p class="quote">${typed(r.note)}</p>` : ''}
+    ${r.state === 'waiting' ? `<p><span class="tag wait">${T('lv_waiting')}</span></p>` : r.state === 'taken_back' ? `<p>${T('lv_back', { date: day(r.back_on) })}</p>` : `<p><b>${T(LEAVE_SAID[r.state])}</b></p><p class="soft">${T('q_answer', { who: typed(r.answered_by), date: day(r.answered_on) })}</p>${r.why ? `<p class="quote">${typed(r.why)}</p>` : ''}`}
+    ${r.can_take_back ? `<button type="button" class="btn" data-back="${esc(r.ref)}">${T('lv_take')}</button>` : ''}</section>`).join('') : `<p>${T('lv_none')}</p>`}`;
+  const f = $('#f'); const from = $('#from'); const to = $('#to'); let busy = false; let sent = null; from.onchange = () => { to.min = from.value || d.today; if (!to.value || to.value < from.value) to.value = from.value; };
+  f.onsubmit = async (ev) => { ev.preventDefault(); if (busy) return; const e = $('#e'); e.textContent = ''; const b = $('.btn', f);
+    const body = { kind: f.kind.value, from: from.value, to: to.value, note: $('#note').value.trim() }; const words = JSON.stringify(body); if (sent?.words !== words) sent = { words, key: newKey() };
+    busy = true; b.disabled = true; try { await send('/api/me/leave', body, sent.key); st.told = 'lv_sent'; await leave(); window.scrollTo(0, 0); $('h1').focus({ preventScroll: true }); return; }
+    catch (x) { if (x.code === 'signed_out' || x.code === 'closed') { failed(x); return; } e.textContent = why(x); b.disabled = false; } busy = false; };
+  for (const b of page.querySelectorAll('[data-back]')) b.onclick = async () => { if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = T('lv_sure'); return; } b.disabled = true;
+    try { await send('/api/me/leave', { take_back: b.dataset.back }, newKey()); await leave(); } catch (x) { if (x.code === 'signed_out' || x.code === 'closed') { failed(x); return; } $('#e').textContent = why(x); $('#e').scrollIntoView({ block: 'center' }); } };
 }
 
 /* ── "this is wrong" ──────────────────────────────────────────────────── */
@@ -258,7 +281,7 @@ async function questions() {
 /* The first page, without the event a change of address fires: begin() draws. */
 function toStart() { history.replaceState(null, '', '#/'); }
 /* ── moving about ─────────────────────────────────────────────────────── */
-const PAGES = { '': home, how, trips, charging, tolls, account, fines, payslips, papers, wrong, questions };
+const PAGES = { '': home, how, trips, charging, tolls, account, fines, payslips, papers, leave, wrong, questions };
 let turn = 0;
 function failed(e) {
   if (e?.code === 'closed') { page.innerHTML = `<h1 tabindex="-1">${T('title')}</h1><p>${T('e_closed')}</p>`; return; }

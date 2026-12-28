@@ -65,5 +65,19 @@ check('…and each finding carries the answer as a field', drove('Y0')?.drove_30
   && drove('Y5')?.last_drove === null && drove('SOON')?.drove_30d === false, JSON.stringify([drove('Y0'), drove('Y2'), drove('Y5'), drove('SOON')]));
 check('…and names no id that would fetch a phone number', !('driver_ext_id' in (drove('Y0') || {})));
 
+/* RUN P9, 2026-12-28: the finding read the platform's date alone. A licence
+   somebody typed here from the renewed card (or HR's list has as renewed) went
+   on saying "stand the driver down" every night. Taken out: licenceDays() in
+   src/insights.js answering nothing, and all three fail. */
+console.log('\n…and a renewed licence accuses nobody');
+await q(`INSERT INTO driver (id, full_name) VALUES (902,'Two Person')`); await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id) VALUES ('yango','Y0',902)`);
+const typed = (person, days) => q(`INSERT INTO person_paper (person_id, kind, expires, no_proof_why, entered_by) VALUES ($1, 'licence', (now() AT TIME ZONE 'Asia/Dubai')::date + ${days}, 'Seen on the card', 'ahsan')`, [person]);
+/* A finding a run no longer raises is closed by its time (api/insights_sql.js); here the table is emptied instead. */
+await typed(901, 400); await typed(902, 20); await q('DELETE FROM insight'); await computeInsights({});
+const again = await q(`SELECT code, entity_id, severity, title, detail, action FROM insight WHERE code LIKE 'licence%'`); const now2 = (id) => again.find((r) => r.entity_id === id);
+check('typed as valid for another year: no finding for that driver', !now2('Y1'), JSON.stringify(now2('Y1')));
+check('typed as valid for twenty days: it runs out, it has not expired', now2('Y0')?.code === 'licence_expiring' && /The date was typed here/.test(now2('Y0').detail), JSON.stringify(now2('Y0')));
+check('nobody else changes', again.filter((r) => r.code === 'licence_expired').length === 108 && now2('SOON')?.code === 'licence_expiring', String(again.filter((r) => r.code === 'licence_expired').length));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

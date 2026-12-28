@@ -254,6 +254,9 @@ function complianceApp() {
        route's redaction is swept in test/hr_roster_numbers.test.mjs against
        a real database holding synthetic documents. */
     if (/hr_roster_/.test(sql)) return [];
+    /* The dates of papers a person typed (schema_v182): none here. No number is
+       in that answer, only whether one is on file. */
+    if (/person_paper/.test(sql)) return [];
     throw new Error(`unexpected SQL in the compliance route: ${sql.slice(0, 80)}`);
   };
   /* THE PERSON SPINE, STUBBED TO PLACE BOTH ACCOUNTS ON ONE HUMAN.

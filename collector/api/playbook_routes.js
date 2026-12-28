@@ -22,6 +22,8 @@
    4. AN ACTION WITH NOTHING BEHIND IT IS NOT SHOWN. A zero is not a to-do. */
 import { custodyLatest, custodyOverWindow, custodyCountOverWindow, peopleCount, peopleCountStored, JOIN_TRIP } from './custody_sql.js';
 import { papersDue, papersToRenew } from './papers.js';
+import { licenceDays } from './hr_roster.js';
+import { dubaiDay } from './window.js';
 import { fleetRoster, setAsidePlates } from './fleet_roster.js';
 import { leftPlates } from '../src/car_file.js';
 
@@ -81,8 +83,8 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
     const rate = Number(req.query.aed_per_trip) > 0 ? Number(req.query.aed_per_trip) : null;
 
     const [
-      [fleet], idle, blocked, thinSlots, [recv], [cash], expiring, [cancel], strand, [licence],
-      recvRows, cashRows, cancelRows, licRows, [measuredRate], aside, left,
+      [fleet], idle, blocked, thinSlots, [recv], [cash], expiring, [cancel], strand, licenceKnown,
+      recvRows, cashRows, cancelRows, licRead, [measuredRate], aside, left,
     ] = await Promise.all([
       /* The reference numbers every size below is expressed against.
 
@@ -274,12 +276,8 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
          GROUP BY 1 HAVING count(*) >= 5
          ORDER BY sum(return_deadhead_km) DESC LIMIT 10`, p),
 
-      q(`SELECT count(*)::int expiring
-         FROM driver_compliance
-         WHERE licence_expires IS NOT NULL
-           AND licence_expires BETWEEN (now() AT TIME ZONE 'Asia/Dubai')::date AND (now() AT TIME ZONE 'Asia/Dubai')::date + 45
-           AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)`,
-        [p[2], p[3]]),
+      /* HR's date, or one typed from a renewed licence, by account. */
+      licenceDays(q),
 
       /* ── the evidence the three money actions were missing ─────────────
          Four of the seven actions carried 8-12 detail rows and expanded into a
@@ -330,7 +328,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
 
       /* Whose licence it is. The action said "4 driver licences expire" and
          named nobody, so the reader had to find the four on another page. The
-         same predicate as the count above. */
+         count is of these rows, once the date that counts is put on each. */
       q(`SELECT coalesce(full_name, driver_ext_id) AS driver, driver_ext_id,
                 to_char(licence_expires,'YYYY-MM-DD') AS expires_at,
                 (licence_expires::date - (now() AT TIME ZONE 'Asia/Dubai')::date)::int AS days_left
@@ -338,7 +336,7 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
          WHERE licence_expires IS NOT NULL
            AND licence_expires BETWEEN (now() AT TIME ZONE 'Asia/Dubai')::date AND (now() AT TIME ZONE 'Asia/Dubai')::date + 45
            AND ($1::text IS NULL OR platform=$1) AND ($2::text IS NULL OR fleet_id=$2)
-         ORDER BY licence_expires, driver LIMIT 12`, [p[2], p[3]]),
+         ORDER BY licence_expires, driver`, [p[2], p[3]]),
 
       /* The measured Revenue per Trip of THIS window: the same average, over
          the same priced bookings, that /api/kpis answers (avg_fare), so the
@@ -700,19 +698,24 @@ export function playbookRoutes(app, { q, wrap, range, DAYWIN }) {
           days_left: d.days_left, expired: d.expired, held_by: d.held_by })),
       });
     }
-    if (Number(licence?.expiring) > 0) {
+    /* The date that counts (api/hr_roster.js licenceDays): a renewed licence is
+       not asked for again because a platform still files the old day. */
+    const dayNow = Date.parse(dubaiDay(new Date()));
+    const licDue = licRead.map((r) => { const o = licenceKnown.get(r.driver_ext_id); return o ? { ...r, expires_at: o.day, days_left: Math.round((Date.parse(o.day) - dayNow) / 864e5) } : r; })
+      .filter((r) => r.days_left >= 0 && r.days_left <= 45).sort((a, b) => a.days_left - b.days_left);
+    if (licDue.length > 0) {
       act({
         id: 'renew_licences', group: 'Protect', horizon: 'within 45 days',
         direction: 'protect',
         due: 'Within 45 days',
-        title: `Renew ${licence.expiring} driver ${s(licence.expiring, 'licence')}`,
+        title: `Renew ${licDue.length} driver ${s(licDue.length, 'licence')}`,
         why: 'A driver must stop working on the day the licence lapses.',
         basis: 'Driving licences with a recorded expiry date inside 45 days. A placeholder date the source writes for '
           + 'an empty field is not an expiry and is left out.',
-        size: Number(licence.expiring), size_unit: s(licence.expiring, 'driver'),
+        size: licDue.length, size_unit: s(licDue.length, 'driver'),
         certainty: 'measured', effort: 'low',
         link: '#compliance',
-        detail: licRows,
+        detail: licDue.slice(0, 12),
       });
     }
 

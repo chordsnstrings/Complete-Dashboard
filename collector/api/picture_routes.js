@@ -12,7 +12,9 @@
    may look:
      car     whoever may record at the car (garage.record), or set a paper aside
              (finding.own, which Safety holds); read by whoever sees cars
-     person  whoever may write an HR fact (drivers.categorise); read by HR
+     person  whoever may write an HR fact (drivers.categorise) or a note about a
+             driver (finding.own, api/hr_routes.js); read by HR. A supervisor reads
+             the paper of a note at /api/driver-notes/picture/ and no other one
 
    A picture is given back only when a record of that kind points at it, so this
    door never opens a bank slip or a photograph of somebody holding money. */
@@ -35,7 +37,10 @@ export const POINTS_AT = Object.freeze({
     'SELECT 1 FROM car_paper WHERE receipt_sha = $1',
     'SELECT 1 FROM fine_notice WHERE receipt_sha = $1',
   ],
-  person: [],
+  person: [
+    'SELECT 1 FROM person_paper WHERE receipt_sha = $1',
+    'SELECT 1 FROM driver_note WHERE receipt_sha = $1 OR signed_sha = $1',
+  ],
 });
 const DOORS = Object.keys(POINTS_AT);
 

@@ -994,7 +994,7 @@ app.get('/api/compliance/drivers', (_, r) => r.json({
     expired: 2, expiring_45: 5, valid: 70, unknown: 52,
     placeholder_only: 6, no_date_at_all: 46,
     with_conflicts: 3, multi_account: 14, accounts: 148,
-    hr_matched: 3, hr_only: 1, licence_from_hr: 3, licence_disagreements: 1 },
+    hr_matched: 3, hr_only: 1, licence_from_hr: 3, licence_typed: 0, licence_disagreements: 1 },
   person_basis: 'spine',
   person_basis_note: 'One row per person, from the reviewed person spine — the same table the '
     + 'driver directory, the money ledger and every other surface in this product count.',
@@ -1501,7 +1501,9 @@ app.get('/api/driver/profile', (req, r) => {
     licence_expires: hrRow.documents.licence.expires, licence_days_left: hrRow.documents.licence.days_left,
     licence_status: hrRow.documents.licence.status, other_employees: 0,
     source: `HR roster, ${hrRow.fleet_id === 'egari' ? 'Egari' : 'Ecosine'} employee ${hrRow.employee_id}, export of ${HR_UPLOADS[0].export_date}` } : null;
-  const licence = hr ? { source: 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+  const L = hrRow?.documents.licence;
+  const licence = hr ? { source: L.source === 'typed' ? 'typed' : 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+    ...(L.source === 'typed' ? { says: 'Typed here from the renewed licence.', hr_expires: L.hr_expires, hr_disagrees: Boolean(L.hr_disagrees), export_date: hr.export_date } : {}),
     platform: { platform: 'hotel', expires: '2026-11-30', days_left: platDays },
     disagree: hr.licence_expires !== '2026-11-30' }
     : { source: 'platform', expires: '2026-11-30', days_left: platDays, platform: null, disagree: false };
@@ -5762,6 +5764,8 @@ app.get('/api/roster', (req, r) => {
       first_trip: category === 'never_started' ? null : dayISO(300),
       last_ever: category === 'never_started' ? null : dayISO(category === 'working' ? i % 5 : 40 + i),
       category, holding_vehicle_while_blocked: blocked,
+      /* Leave or absence, today or in the next fourteen days: the days only (api/away.js). */
+      away: i === 1 ? { from: dayISO(1), to: dayISO(-3), now: true } : i === 4 ? { from: dayISO(-6), to: dayISO(-9), now: false } : null,
       days_since_last_trip: category === 'never_started' ? null : (category === 'working' ? i % 5 : 40 + i) };
   });
   const c = (k) => people.filter((x) => x.category === k).length;
@@ -9859,7 +9863,7 @@ mountShiftMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashboxMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountFleetAddMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountLeaverMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, hr: HR_PEOPLE, compliance: COMPLIANCE_PEOPLE });
 mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountUpkeepMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
@@ -9867,7 +9871,9 @@ mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one
    investor, the rest on the company plan. */
-mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))] });
+mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))],
+  /* Papers due and HR documents name these; api/hr_routes.js must know them to take a renewed paper. */
+  also: [...COMPLIANCE_PEOPLE.filter((p) => p.person_id != null).map((p) => ({ person_id: p.person_id, name: p.name })), ...HR_PEOPLE.filter((p) => p.on_list).map((p) => ({ ...(p.person_id == null ? { fleet_id: p.fleet_id, employee_id: p.employee_id } : { person_id: p.person_id }), name: p.name, dates: Object.fromEntries(Object.entries(p.documents).map(([k, d]) => [k, d.expires])) }))] });
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

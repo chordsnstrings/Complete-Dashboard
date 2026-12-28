@@ -107,9 +107,13 @@ if (!rendered) {
   check('the expiry table counts the people on the list per document',
     /Documents by expiry status/.test(await words('[data-panel="hr-expiry"]')));
   check('the shell offers no window or channel here: nothing on this page reads one', await page.evaluate(() => ![...document.querySelectorAll('#filters select, #filters .chip')].some((x) => x.offsetParent)));
-  /* A tile's link opens the page already narrowed. */
+  /* A tile's link opens the page already narrowed. The panel of before is
+     marked: it is narrowed to the same one person by the click above, so a wait
+     for one row alone was over before the new page was drawn, and the file of
+     the next part went into a form about to be thrown away. */
+  await page.evaluate(() => { document.querySelector('[data-panel="hr-roster"]').dataset.old = '1'; });
   await page.goto(`${base}/#hr-roster/unlinked`, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => document.querySelectorAll('[data-hr="roster-table"] tbody tr').length === 1, null, { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction(() => { const p = document.querySelector('[data-panel="hr-roster"]'); return p && !p.dataset.old && document.querySelectorAll('[data-hr="roster-table"] tbody tr').length === 1; }, null, { timeout: 10000 }).catch(() => {});
   check('#hr-roster/unlinked opens on the people no account is linked to', await rows() === 1, String(await rows()));
 }
 
