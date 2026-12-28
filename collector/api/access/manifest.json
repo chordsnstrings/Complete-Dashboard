@@ -1709,7 +1709,12 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/charging_routes.js. PowerDrive (YoCharge white label) read by src/sources/yocharge.js every six hours. The review queue, on its own route since the review of 2026-11-03: inside /api/charging/wallets (subject CASH) an HR officer — who holds identity.decide, the cap POST /api/charging/link needs — was refused the page holding the buttons. Body {synced_at, status, error, failed, customers, customers_read, wallets_at, why, review[] {yc_user_id, person_id, tier candidate|held, reason, yc_name, yc_phone (last three digits only), yc_fleet_group, our_name}, unplaced[] {yc_user_id, yc_name, yc_phone, yc_fleet_group, stranded (a decision about them named a removed person record)}}. 'held' (sql/schema_v114.sql) is a fold's contradictory decisions, offered first. Read by the Charging page (drawReview)."
+  "notes": "Finance answers this queue (subjectFor), so it reads why each pair is suggested too: without it the page printed \"No reason recorded\" (2026-12-28). api/charging_routes.js. PowerDrive (YoCharge white label) read by src/sources/yocharge.js every six hours. The review queue, on its own route since the review of 2026-11-03: inside /api/charging/wallets (subject CASH) an HR officer — who holds identity.decide, the cap POST /api/charging/link needs — was refused the page holding the buttons. Body {synced_at, status, error, failed, customers, customers_read, wallets_at, why, review[] {yc_user_id, person_id, tier candidate|held, reason, yc_name, yc_phone (last three digits only), yc_fleet_group, our_name}, unplaced[] {yc_user_id, yc_name, yc_phone, yc_fleet_group, stranded (a decision about them named a removed person record)}}. 'held' (sql/schema_v114.sql) is a fold's contradictory decisions, offered first. Read by the Charging page (drawReview).",
+  "liftForRoles": {
+   "FIN": {
+    "MRG": "PAY"
+   }
+  }
  },
  {
   "method": "GET",

@@ -716,6 +716,8 @@ console.log('\n10. sign-in required');
   const accTarget = await people.ACC.b.post('/api/access/target', { month: thisMonth, gross: 1000000 });
   check('an Access admin cannot set the revenue target — the Owner does', accTarget.status === 403
     && /Only the Owner sets the revenue target/.test(accTarget.json?.detail || ''), JSON.stringify(accTarget.json));
+  /* Before 2026-12-28 a manager was answered about an Access admin's rights. */
+  for (const r of ['OPS', 'MGT']) if (people[r]) { const t = await people[r].b.post('/api/access/target', { month: thisMonth, gross: 1000000 }); check(`…and ${r} is told so in the same words`, t.status === 403 && t.json?.detail === 'Only the Owner sets the revenue target.', JSON.stringify(t.json)); }
   const badTarget = await owner.post('/api/access/target', { month: thisMonth, gross: 'a lot' });
   check('…a target that is not an amount is refused', badTarget.status === 400 && badTarget.json.error === 'bad_target', JSON.stringify(badTarget.json));
   const setTarget = await owner.post('/api/access/target', { month: thisMonth, gross: 1240000 });

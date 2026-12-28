@@ -248,8 +248,9 @@ export function rolesThatCan(caps) {
   return ROLES.filter((r) => !r.device && r.code !== 'OWN' && caps.some((c) => r.caps.includes(c))).map((r) => r.name);
 }
 export function cannotSentence(caps, { everyFleet = false } = {}) {
-  const name = CAP[caps[0]]?.name || 'this change';
+  /* Its first letter only: a whole lower-cased name said "import the hr export". */
+  const name = (CAP[caps[0]]?.name || 'this change').replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
   const who = rolesThatCan(caps);
-  if (everyFleet) return `Your role can do this for some fleets only, and this acts on every fleet: ${name.toLowerCase()}. Ask somebody whose access covers every fleet.`;
-  return `Your role cannot do this: ${name.toLowerCase()}. ${who.length ? `${who.join(', ')} and the Owner can.` : 'Only the Owner can.'}`;
+  if (everyFleet) return `Your role can do this for some fleets only, and this acts on every fleet: ${name}. Ask somebody whose access covers every fleet.`;
+  return `Your role cannot do this: ${name}. ${who.length ? `${who.join(', ')} and the Owner can.` : 'Only the Owner can.'}`;
 }

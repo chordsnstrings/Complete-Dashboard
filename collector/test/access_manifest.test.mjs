@@ -107,9 +107,10 @@ const pub = allEntries().filter((e) => e.public).map((e) => e.path);
 const roleLifted = allEntries().filter((e) => e.liftForRoles).map((e) => `${e.method} ${e.path}`).sort();
 /* RUN, 2026-12-28 (docs/RUN-PLAN.md): each of these was a job its own role could
    not do. Finance: the hotel plan and the last day it pays by, the pick-up that
-   says which hotel a ride is, the wage it approves. HR: the wage it typed. */
+   says which hotel a ride is, the wage it approves, why a charging wallet is
+   suggested for a driver (it answers that queue). HR: the wage it typed. */
 check('one role is lifted on these reads and no other, each named with its reason',
-  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/driver-category', 'GET /api/hotel-invoices/rides', 'GET /api/pay/contracts', 'GET /api/pay/service', 'GET /api/pay/terms']), roleLifted.join(', '));
+  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/charging/review', 'GET /api/driver-category', 'GET /api/hotel-invoices/rides', 'GET /api/pay/contracts', 'GET /api/pay/service', 'GET /api/pay/terms']), roleLifted.join(', '));
 const lifted = allEntries().filter((e) => e.lift).map((e) => `${e.method} ${e.path}`).sort();
 check('only the two PowerDrive wallet reads lift a class (contact details, to the reader\'s driver cash)',
   JSON.stringify(lifted) === JSON.stringify(['GET /api/charging/driver', 'GET /api/charging/wallets'])

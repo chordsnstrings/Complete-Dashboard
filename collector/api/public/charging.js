@@ -52,7 +52,7 @@ import { fmt } from './charts.js';
 import { qAll, windowLabel, href, personAddr, currentGen } from './data.js';
 import { dayMonth, dubaiDay } from './tz.js';
 import { aed } from './deposit_core.js';
-import { VIEW_SUBJECT } from './access.js';
+import { VIEW_SUBJECT, canDo, canOpenView } from './access.js';
 import { formLine, formLink } from './money_parts.js';
 import { whoName } from './cost_ui.js';
 import { T } from './terms.js';
@@ -170,7 +170,13 @@ function drawWallets(host, w) {
   ]));
   if (t.review + t.unplaced) {
     const to = formLink('same-person', 'Confirm the wallet matches on Possible duplicates');
-    if (to) host.append(stays(formLine(to)));
+    if (to && canOpenView('same-person')) host.append(stays(formLine(to)));
+    /* Finance answers these too and cannot open Possible duplicates: the pay
+       run sent it here, and here was a count with no way to answer it. */
+    else if (canDo('cost.record')) {
+      host.append(el('h4', 'sub', 'Whose charging account is it')); const queue = el('div'); host.append(queue);
+      import('./charging_review.js').then(({ readReview, drawReview }) => { const read = async () => { const x = await readReview(); if (queue.isConnected) drawReview(queue, x, read); }; return read(); }).catch(() => {});
+    }
   }
   /* Folded to the first twelve (lowest balance first): production's first
      read linked 180 drivers, and the whole list was 15,000px of page — on a
