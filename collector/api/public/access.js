@@ -572,5 +572,10 @@ export const isFleetId = (id) => fleetList().some((f) => f.id === String(id || '
 export const fleetLabel = (id) => fleetList().find((f) => f.id === String(id || '').toLowerCase())?.name || cap1(String(id || ''));
 /* "Ecosine & Egari"; "Both fleets" while there are two, "Every fleet" after. */
 export const fleetNames = (sep = ' & ') => fleetList().map((f) => f.name).join(sep);
-export const allFleetsLabel = () => (fleetList().length === 2 ? 'Both fleets' : 'Every fleet');
+/* A reader whose access covers one fleet read "Both fleets" over that fleet's
+   rows alone, and so did an Owner previewing a role for one (2026-12-28). */
+export const allFleetsLabel = () => {
+  const mine = gated() ? who.access?.scope || [] : [];
+  return mine.length === 1 ? `${fleetLabel(mine[0])} only` : fleetList().length === 2 ? 'Both fleets' : 'Every fleet';
+};
 export { CLASS, ROLE, ROLES, LEVEL_NAME, rank };

@@ -71,6 +71,7 @@ try {
     const band = await text(p, '#previewBand');
     check(`${name}: the band names the role and the fleet and says that nothing can be saved`, /Night desk/.test(band) && /Egari/.test(band) && !/C_/.test(band) && /read|save|change/i.test(band), band);
     check(`${name}: it opens a page of that role, not the account`, !/#(account|access)/.test(p.url()) && (await p.locator('.access-closed').count()) === 0, p.url());
+    check(`${name}: nothing on it says both fleets, for a role in one`, await until(p, 'Egari only') && !/both fleets/i.test(await text(p, 'body')), (await text(p, 'body')).slice(0, 300));
     await Promise.all([p.waitForEvent('load'), p.locator('#previewBand button').click()]);
     check(`${name}: End brings the Owner back`, !(await own.get('/api/auth/me')).json.preview);
     await done(p);

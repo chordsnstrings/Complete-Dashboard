@@ -36,6 +36,7 @@ const DO = {
   'auth.device_signed_in': 'A wall screen signed in',
   'access.housekeeping': 'Daily tidy-up: ended what had reached its end date', 'access.preview_ended': 'Ended a preview',
   'access.review_opened': 'Opened a review of access', 'access.review_closed': 'Closed a review of access', 'access.reveal': 'Asked to see hidden details for ten minutes',
+  'access.ask_handled': 'Answered somebody who asked for help with signing in', 'access.review_attested': 'Confirmed a team in a review',
   'access.mode_day_set': 'Chose the day sign-in becomes required', 'access.mode_day_cancelled': 'Took back the day sign-in becomes required',
   'access.mode_day_stopped': 'The day sign-in becomes required was stopped', 'access.mode_required_on_the_day': 'Sign-in became required, as planned',
   'access.guide_line': 'Ticked a line of the sign-in guide', 'access.ready_line': 'Ticked a line of the sign-in guide', 'access.send_test': 'Sent a test message',

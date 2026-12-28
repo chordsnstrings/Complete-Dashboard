@@ -252,4 +252,7 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
 @media (max-width: 480px) {
   :root[data-skin="arkiv"] .acx-page .kpis.glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :root[data-skin="arkiv"] .acx-page .kpis.glance .kpi.is-hero { grid-column: 1 / -1; }
+  /* The counts are People's there: on the audit log or a review they stood
+     between the tab a person pressed and what they pressed it for. */
+  .acx-page:has(> .acx-tab:not([data-acx-tab="people"], [data-acx-tab="ready"])) > [data-acx="glance"] { display: none; }
 }
