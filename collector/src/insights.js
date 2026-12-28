@@ -212,7 +212,9 @@ async function idleVehicles() {
      for days, or never tracked at all. */
   const rows = await q(
     `WITH cars AS (
-       SELECT plate, fleet_id FROM vehicle_plate WHERE vin IS NOT NULL AND NOT ${leftBy('vehicle_plate.plate', `(now() AT TIME ZONE 'Asia/Dubai')::date`)}),
+       SELECT plate, fleet_id FROM vehicle_plate WHERE vin IS NOT NULL AND NOT ${leftBy('vehicle_plate.plate', `(now() AT TIME ZONE 'Asia/Dubai')::date`)}
+          /* A car added by hand inside the lookback has not had the days to be idle in. */
+          AND NOT EXISTS (SELECT 1 FROM car_added ad WHERE ad.plate = vehicle_plate.plate AND ad.undone_at IS NULL AND ad.first_day > (now() - ($1 || ' days')::interval)::date)),
      earned AS (
        SELECT plate, count(*)::int trips
        FROM trip_norm WHERE requested_at > now() - ($1 || ' days')::interval

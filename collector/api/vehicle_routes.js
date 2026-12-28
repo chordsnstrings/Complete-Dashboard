@@ -175,6 +175,9 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
          SELECT plate FROM driven WHERE plate IS NOT NULL
          UNION SELECT plate FROM tplates WHERE plate IS NOT NULL
          UNION SELECT plate FROM vehicle_document WHERE plate IS NOT NULL
+         /* A car a person added (api/car_add.js) has no trip, tracker or paper
+            on its first day, and is ours all the same. */
+         UNION SELECT plate FROM vehicle_profile WHERE platform = 'typed'
        ),
        by_account AS (
          /* Bookings and telematics journeys counted apart, and distance guarded.

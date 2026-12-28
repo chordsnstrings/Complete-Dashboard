@@ -91,11 +91,15 @@ export async function soldIn(q, { from, to, fleet = null, known = null }) {
     const e = c.end; const b = bookedIn(e, shut);
     if (b.day < from || b.day > to) continue;
     const F = at(b.month); const w = bookWorth(c, F.held.get(c.id), F.rules, b.worth_day, b.late ? null : e.on);
+    /* Why the WORTH is not known, whatever the sale itself waits for: while a
+       sale waited for its second person the form said "record how it was held
+       and what it cost" over a car whose price was there and whose rule was not. */
+    const worthWhy = w.none ? 'not_ours' : w.missing || null;
     const missing = e.waiting ? 'sale_waits' : w.none ? 'not_ours' : w.missing || null;
     const price = Math.round(Number(e.price) * 100);
     out.push({ id: e.id, car_id: c.id, plate: c.plate, plates: c.plates.map((p) => p.plate), fleet_id: c.fleet_id, name: c.name, on: e.on, month: b.month, late: b.late, worth_day: b.worth_day, price, buyer: e.to_whom, note: e.why, by: e.by, entered_on: e.entered_on,
       receipt_sha: e.receipt_sha, no_proof_why: e.no_proof_why, waiting: !!e.waiting, second_why: e.second_why, approved_by: e.approved_by, corrects_id: e.corrects_id, bought_for: w.bought_for ?? null, bought_on: w.bought_on ?? null, worth: w.worth ?? null,
-      gain: missing ? null : price - w.worth, missing, missing_text: missing ? WHY[missing](c, w.h) : null, closed: shut.has(b.month) });
+      gain: missing ? null : price - w.worth, missing, missing_text: missing ? WHY[missing](c, w.h) : null, worth_text: worthWhy ? WHY[worthWhy](c, w.h) : null, closed: shut.has(b.month) });
   }
   return out.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : a.plate < b.plate ? -1 : 1));
 }

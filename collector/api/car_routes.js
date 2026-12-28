@@ -43,6 +43,7 @@ import { COUNTED, UNDONE } from './cost_statement.js';
 import { WORK_TYPE } from './public/garage_model.js';
 import { handoverRoutes, handoversOf } from './car_handover.js';
 import { stampWorkbook, exportStamp } from './access/watermark.js';
+import { addCar, vinOf } from './car_add.js';
 
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const span = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
@@ -280,7 +281,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     const past = await tq(`SELECT k.label, e.gross::float AS gross, ${ymd('e.service_to')} AS to FROM cost_entry e JOIN cost_category k ON k.code = e.category
         WHERE e.plate = ANY($1::text[]) AND e.service_to > $2::date AND e.service_from <= $2::date AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} ORDER BY e.service_to DESC, e.id LIMIT 6`, [c.plates.map((p) => p.plate), on]);
     const checks = [t.n ? { ok: false, text: `${some(t.n, 'booking is', 'bookings are')} on this plate after ${on}, the last on ${t.last}. Check the day.` } : { ok: true, text: 'No booking is on its plate after that day.' },
-      ...(s && worth == null ? [{ ok: false, text: `What it was worth in the books is not known: ${s.missing === 'sale_waits' ? 'record how it was held and what it cost' : s.missing_text}. Without that, what the sale won or lost is not known either.` }] : []),
+      ...(s && worth == null ? [{ ok: false, text: `What it was worth in the books is not known: ${s.worth_text || s.missing_text}. Without that, what the sale won or lost is not known either.` }] : []),
       ...(!s && worth ? [{ ok: false, text: `In the books it is still worth ${aed(worth)}. ${kind === 'written_off' ? 'What an insurer pays for it is recorded nowhere yet, so that amount is on no line of the Income Statement.' : 'That amount is on no line of the Income Statement.'}` }] : []),
       ...past.map((x) => ({ ok: false, text: `${x.label} of ${aed(x.gross)} covers days until ${x.to}, and those after ${on} still count as a cost. If money comes back, undo that bill and record what was kept.` })),
       ...(need.why ? [{ ok: !need.needs, text: need.why }] : []),
@@ -342,6 +343,8 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     if (b.what === 'end' && r.kind === 'sold') { const e = (await readCars(tq)).cars.find((x) => x.end?.id === Number(r.id))?.end; const shut = e ? await saleLocked(tq, e) : null; if (shut) clash(shut); }
     if (b.what === 'plate') {
       if (r.source !== 'typed') no('That plate came from the vehicle records. Type the right plate and day instead.');
+      const [first] = await tq(`SELECT 1 AS yes FROM car_added WHERE car_plate_id = $1 AND undone_at IS NULL`, [r.id]);
+      if (first) no('The car was added with that plate. If the plate was typed wrong, take the car back on Add a car and add it again. If it has a new plate, record the new one.');
       const [before] = await tq(`SELECT id::int AS id FROM car_plate WHERE car_id = $1 AND undone_at IS NULL AND to_day = $2::date - 1`, [r.car_id, r.from_day]);
       await tq(`UPDATE car_plate SET undone_by = $2, undone_at = clock_timestamp(), undone_why = $3 WHERE id = $1`, [r.id, by, why]);
       if (before) {
@@ -367,7 +370,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       await start(tq);
       const sha = fingerprint(bytes); const [held] = await tq(`SELECT file_name, loaded_by, ${ymd(`(loaded_at AT TIME ZONE 'Asia/Dubai')`)} AS on FROM car_sheet WHERE file_sha = $1 ORDER BY id DESC LIMIT 1`, [sha]);
       const [{ id: sheetId }] = await tq(`SELECT nextval(pg_get_serial_sequence('car_sheet', 'id'))::int AS id`);
-      const saved = []; const same = []; const refused = []; const made = []; const seen = new Map(); let worth = 0;
+      const saved = []; const same = []; const refused = []; const made = []; const seen = new Map(); let worth = 0; const fresh = []; const otherVin = [];
       for (const r of got.rows) {
         const say = (why) => refused.push({ row: r.row, plate: r.plate || null, why });
         if (r.bad.length) { say(r.bad.join('; ')); continue; }
@@ -376,6 +379,10 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
         const why = `From the list of all cars, ${name}, row ${r.row}`; const opt = { dry, sheet: { id: sheetId, why } }; const did = []; const mine = []; let kept = 0; let price = 0;
         await tq('SAVEPOINT car_row');
         try {
+          /* A plate we do not have, with a VIN beside it, is a new car. */
+          const have = r.vin || r.make || r.model ? (await readCars(tq)).carNamed(r.plate) : true;
+          if (!have || have.end) { if (!r.vin) no(`${r.plate} is not on our car list. To add it, fill in the VIN, make, model, year, fleet and first day`); await addCar(tq, r, by, { fleet, sheet: why }); did.push('new car'); fresh.push(r.plate); }
+          else if (r.vin && have !== true && vinOf(r.vin) !== have.vin) otherVin.push(r.plate);
           const c = await carFor(tq, r.plate, fleet);
           const put = (x, what) => { if (x.same) kept += 1; else did.push(what); return x; };
           if (r.held_as) {
@@ -409,6 +416,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
         } catch (e) {
           if (!(e instanceof Refusal) && e?.code !== 'P0001') throw e;
           await tq('ROLLBACK TO SAVEPOINT car_row'); await tq('RELEASE SAVEPOINT car_row');
+          if (fresh.at(-1) === r.plate) fresh.pop();
           say(e.message.replace(/\.$/, ''));
         }
       }
@@ -417,13 +425,15 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
         [sheetId, fleet, name, sha, got.rows.length, saved.length, same.length, refused.length, JSON.stringify(refused.slice(0, 500)), JSON.stringify(costs.map((c) => c.id)), by]);
       const { cars } = await readCars(tq, { fleet }); const on = new Set(got.rows.map((r) => r.plate)); const absent = cars.filter((c) => !c.end && !c.plates.some((p) => on.has(p.plate))).map((c) => c.plate);
       const waits = made.filter((c) => c.waits).length; const premiums = r2(costs.reduce((a, c) => a + c.gross, 0));
-      return { step: 'read', file, map, read: got.rows.length, saved, same, refused, absent, checks: [
+      return { step: 'read', file, map, read: got.rows.length, saved, same, refused, absent, fresh, checks: [
         { ok: !refused.length, text: refused.length ? `${some(refused.length, 'row is', 'rows are')} refused, each with its reason below. The other rows ${dry ? 'would go' : 'went'} in.` : 'Every row was understood.' },
         { ok: !absent.length, text: absent.length ? `${some(absent.length, 'car')} of ours ${absent.length === 1 ? 'is' : 'are'} not on this list.` : 'Every car of ours is on the list.' },
+        ...(fresh.length ? [{ ok: true, text: `${some(fresh.length, 'new car')} ${dry ? 'would be' : fresh.length === 1 ? 'was' : 'were'} added to our car list: ${fresh.slice(0, 8).join(', ')}${fresh.length > 8 ? ` and ${fresh.length - 8} more` : ''}.` }] : []),
+        ...(otherVin.length ? [{ ok: false, text: `${some(otherVin.length, 'row has', 'rows have')} another VIN than the one we hold for that plate, and it was not used: ${otherVin.slice(0, 8).join(', ')}.` }] : []),
         ...(held ? [{ ok: false, text: `This same file was loaded before by ${held.loaded_by} on ${held.on}. Rows that are already in change nothing.` }] : []),
         ...(waits ? [{ ok: false, text: `${some(waits, 'amount')} above the limit ${waits === 1 ? 'waits' : 'wait'} for a second person. One answer covers the whole list.` }] : []),
         ...(costs.length ? [{ ok: true, text: `${some(costs.length, 'premium')}, ${aed(premiums)} with VAT, ${dry ? 'would go' : 'went'} into the cost book, spread over the days covered.` }] : [])],
-      sentence: `${some(saved.length, 'car')} ${dry ? 'would be' : saved.length === 1 ? 'was' : 'were'} updated, ${same.length} already the same, ${refused.length} refused, of ${some(got.rows.length, 'row')}.${worth ? ` Prices come to ${aed(worth)}.` : ''}` };
+      sentence: `${fresh.length ? `${some(fresh.length, 'new car')} added. ` : ''}${some(saved.length, 'car')} ${dry ? 'would be' : saved.length === 1 ? 'was' : 'were'} updated, ${same.length} already the same, ${refused.length} refused, of ${some(got.rows.length, 'row')}.${worth ? ` Prices come to ${aed(worth)}.` : ''}` };
     });
   }));
 

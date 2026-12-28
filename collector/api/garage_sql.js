@@ -62,6 +62,12 @@ export const garageCarsSql = `SELECT p.plate, coalesce(nullif(btrim(v.fleet_id),
     LEFT JOIN vehicle v ON v.plate = p.plate
     LEFT JOIN vehicle_plate vp ON vp.plate = p.plate
    WHERE coalesce(nullif(btrim(v.vin), ''), vp.vin) IS NOT NULL`;
+/** The same, and the plates of our cars that the vehicle records do not carry:
+    a new plate typed on the car file, and an old one a car gave up. What was
+    recorded under such a plate (a visit, a fine) is still that car's. */
+export const garagePlatesSql = `SELECT gx.plate, gx.fleet_id, gx.make, gx.model, gx.year, gx.vin FROM (${garageCarsSql}) gx
+    UNION ALL SELECT DISTINCT ON (cp.plate) cp.plate, coalesce(cp.fleet_id, kx.fleet_id), kx.make, kx.model, kx.year, kx.vin FROM car_plate cp JOIN car kx ON kx.id = cp.car_id
+     WHERE cp.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM (${garageCarsSql}) gy WHERE gy.plate = cp.plate)`;
 
 /* Straight-line metres between two points, good to well under a metre at the
    30–2,000 m a garage's circle can be. */
@@ -110,7 +116,7 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
     /* Only a car with no booking on record at all needs this: the first
        finished day the nightly record watched it. Empty until it has run. */
     LEFT JOIN LATERAL (
-      SELECT ${ymd('min(s.day)')} AS first_seen FROM car_day_state s
+      SELECT ${ymd('coalesce((SELECT max(ad.first_day) FROM car_added ad WHERE ad.plate = c.plate AND ad.undone_at IS NULL), min(s.day))')} AS first_seen FROM car_day_state s
        WHERE s.plate = c.plate AND b.requested_at IS NULL) s ON true
    WHERE ($1::text IS NULL OR c.fleet_id = $1) AND ($3::text IS NULL OR c.plate = $3)
      /* A plate the car file says the car has given up is not a second car: the
@@ -131,7 +137,7 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
     back, and must not gather days for ever; nor may a voided one. No LIMIT: the totals beside the
     list are the list's own, and a fleet of 139 makes about a thousand a year. */
 export const garageVisitsSql = (where = 'true') => `
-  WITH c AS (${garageCarsSql})
+  WITH c AS (${garagePlatesSql})
   SELECT v.id, v.plate, c.fleet_id, c.make, c.model, v.kind, v.work_type, v.reason, v.garage_id, g.name AS garage,
          v.state, v.in_at, ${ymd('v.expected_back')} AS expected_back, v.back_at,
          ${ymd(DAY('v.in_at'))} AS in_day, ${ymd('e.last_day')} AS last_day,
