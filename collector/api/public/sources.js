@@ -31,6 +31,11 @@ const agoWords = (h) => (h == null ? '—' : h < 1 ? 'under 1 h' : h < 48 ? `${f
 const issueText = (s) => s.issues.map((i) => `${i.text}${i.fleets.length ? ` (${andList(i.fleets.map(sourceLabel))})` : ''}`).join('. ');
 
 export async function renderSources(root) {
+  /* The key the stored logins and the two-step secrets are locked with was
+     changed or lost: every source then fails with its own reason, and none of
+     them is the true one. Told by the server only to those who can act on it
+     (/api/auth/me `problems`, api/access/rescue.js keyState). */
+  for (const x of who.problems || []) root.append(note(x.detail, 'err'));
   const AKB = glanceBand(root, null);
   /* The longest page in the product to load: an abandoned render must stop
      writing (data.js currentGen). */
@@ -38,11 +43,6 @@ export async function renderSources(root) {
   const mo = panel('How far the money reaches, by channel', 'What a gap here means for the accounts', 'src-money');
   const st = panel('Last run of each source', 'One row per source. Open a row to see its runs.', 'src-runs');
   const cv = panel('What we hold of each data set', 'From its first day up to yesterday', 'src-held');
-  /* The key the stored logins and the two-step secrets are locked with was
-     changed or lost: every source then fails with its own reason, and none of
-     them is the true one. Told by the server only to those who can act on it
-     (/api/auth/me `problems`, api/access/rescue.js keyState). */
-  for (const x of who.problems || []) root.append(note(x.detail, 'err'));
   root.append(mo.panel, st.panel, cv.panel);
   [mo.body, st.body].forEach((h) => loading(h));
   loading(AKB.tilesHost);

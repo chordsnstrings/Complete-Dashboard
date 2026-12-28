@@ -210,8 +210,9 @@ export async function keyState(db, { env = process.env } = {}) {
   if (!people && !logins) return { ok: true, set, people: 0, logins: 0, detail: null };
   const what = [people && `the two-step codes of ${people} ${people === 1 ? 'person' : 'people'}`, logins && `${logins} stored platform ${logins === 1 ? 'login' : 'logins'}`].filter(Boolean).join(' and ');
   return { ok: false, set, people, logins,
-    detail: `${what[0].toUpperCase()}${what.slice(1)} cannot be read: the key they were locked with (SETTINGS_KEY in the hosting settings) ${set ? 'was changed' : 'is missing'}. `
-      + 'Put the old value back and restart the app. If the old value is lost, each of these must be set up again: two-step on the person\u2019s next sign-in with a recovery code or a reset, platform logins on the Settings page.' };
+    detail: `${what[0].toUpperCase()}${what.slice(1)} cannot be read: SETTINGS_KEY in the hosting settings, which locks them, ${set ? 'was changed' : 'is missing'}. `
+      + `Put the old value back and restart the app. Is the old value lost? ${[people && 'Reset two-step for each person on the Access page: they set it up again at the next sign-in.',
+        logins && 'Enter each platform login again on the Settings page.'].filter(Boolean).join(' ')}` };
 }
 export const KEY_SENTENCE = 'Your code cannot be checked, and it is not your mistake: the key the app keeps two-step secrets with (SETTINGS_KEY in the hosting settings) was changed or is missing. '
   + 'Tell an Owner. You can use a recovery code instead.';

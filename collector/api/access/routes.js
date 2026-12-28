@@ -593,6 +593,8 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
     const phone = uaeMobile(req.body?.phone);
     if (!phone) return fail(res, 400, 'bad_phone', 'Enter a UAE mobile number, like 050 123 4567.');
+    /* "Try again in five minutes" is untrue where nothing can ever leave. */
+    if (!canSend().codes) return fail(res, 503, 'cannot_send', 'FleetMirror cannot send text messages yet, so a mobile cannot be checked.');
     const c = await svc.issueCode(db, { userId: fm.user.id, purpose: 'phone', phone, ip: addressOf(req) });
     if (c.wait) return fail(res, 429, 'wait', `A code was sent less than five minutes ago. Try again in ${Math.ceil(c.wait / 60)} minute(s).`, { wait_s: c.wait });
     const r = await smsSend({ to: phone, type: 'otp', ref: `fm-phone-${c.id}`,

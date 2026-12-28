@@ -586,11 +586,11 @@ function actionsPanel(u, ctx, { self, isOwner }) {
     u.status === 'invited'
       ? 'Makes a fresh invitation link for them, for 7 days, and stops the old one working. Use it if they lost the first.'
       : 'Makes a one-time link for them to choose a new password, valid for 24 hours; any earlier link stops working. Their current password keeps working until they use it.',
-    [], plainBtn(u.status === 'invited' ? 'Make a new invitation link' : 'Make a reset link', run('reset', {}, (r) => ctx.showLink(oneTimeLink({
+    [], plainBtn(u.status === 'invited' ? 'Make a new invitation link' : 'Make a reset link', run('reset', {}, (r) => (!r.link ? ctx.say(r.detail || 'Sent to them.') : ctx.showLink(oneTimeLink({
       key: 'reset', heading: `${u.status === 'invited' ? 'Invitation' : 'Password reset'} link for ${who2}`, path: r.link, lines: [
         `Send it to them privately. It works once, for ${u.status === 'invited' ? '7 days' : '24 hours'}.`,
         'It is shown only this once: copy it now.',
-      ] }))), 'reset'));
+      ] })))), 'reset'));
 
   item('Sign them out everywhere', 'Ends every session they have open, on every browser and phone. They can sign straight back in — use Suspend to stop that.',
     [], plainBtn('Sign them out', run('signout', {}, (r) => ctx.say(`Signed ${who2} out of ${plural(r.revoked, 'session', 'sessions')}.`)), 'signout'));
