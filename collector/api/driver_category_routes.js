@@ -60,6 +60,7 @@ import {
   REJUDGE_MONTHS, SAME_PLATFORM,
 } from '../src/driver_tiers.js';
 import { personNames } from './person_names.js';
+import { signedInActor } from './access/actor.js';
 import { companyRecords } from './company_records.js';
 
 /* LAST MONTH'S TIER, for the list, the history and every badge: the computed
@@ -265,7 +266,7 @@ export function categoriserOf(req) {
   if (!(fm.access?.caps || []).includes('drivers.categorise')) {
     return { status: 403, error: 'not_allowed', detail: 'Only the HR officer, the Operations manager and the Owner set driver categories.' };
   }
-  return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
+  return { by: signedInActor(req) || String(fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
 
 /** May this caller set tier thresholds or override a tier? A signed-in
@@ -279,7 +280,7 @@ export function configurerOf(req) {
     return { status: 403, error: 'not_allowed',
       detail: 'Only the Owner and the Access admin set tier thresholds; only the Owner overrides a tier (the Access admin sees no driver).' };
   }
-  return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
+  return { by: signedInActor(req) || String(fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
 
 /** A threshold set from a POST body, or { error } in a sentence. */

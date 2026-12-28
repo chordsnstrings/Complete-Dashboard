@@ -17,6 +17,8 @@ import { get } from '../../src/settings.js';
 
 export const linkPath = (purpose, token) => `/signin#${purpose === 'invite' ? 'invite' : 'reset'}=${token}`;
 const base = () => String(get('PUBLIC_URL', '') || '').replace(/\/+$/, '');
+/* A person whose sign-in name is a mobile is reached there when no other mobile is given. */
+const mobileOf = (user, phone) => uaeMobile(phone) || (String(user?.email || '').startsWith('+') ? uaeMobile(user.email) : null);
 const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(s || ''));
 
 /* Which ways can work for this person, before anything is made. */
@@ -24,7 +26,7 @@ export function waysToSend({ email = null, phone = null } = {}) {
   const site = Boolean(base());
   return {
     email: site && isEmail(email) && Boolean(get('RESEND_API_KEY', '')),
-    text: site && Boolean(uaeMobile(phone)) && Boolean(get('SMSALA_API_TOKEN', '')),
+    text: site && Boolean(mobileOf({ email }, phone)) && Boolean(get('SMSALA_API_TOKEN', '')),
     why: site ? null : 'The address of the app (PUBLIC_URL) is not set, so no link can be written.',
   };
 }
@@ -58,7 +60,7 @@ export async function sendLink(db, { user, phone = null, purpose, token, hours =
     out.email = r.ok ? 'sent' : 'failed';
     await keep('email', r.ok, r.ok ? null : r.error);
   }
-  const to = uaeMobile(phone);
+  const to = mobileOf(user, phone);
   if (via.includes('text') && to && (can.text || smsSend !== sendSms)) {
     const r = await smsSend({ to, text: `${w.text} ${url}`, type: 'transactional' }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
     out.text = r?.ok === false ? 'failed' : 'sent';

@@ -233,8 +233,14 @@ console.log('\n4. the first Owner, once');
   const hash = hashPassword('first owner temporary pass');
   const r1 = await svc.bootstrapOwner(db, { email: 'owner@example.test', hash });
   check('BOOTSTRAP_OWNER_* creates the first Owner', r1.done === true);
-  const r2 = await svc.bootstrapOwner(db, { email: 'intruder@example.test', hash });
-  check('…and does nothing once an Owner exists', r2.done === false && !(await svc.getUserByEmail(db, 'intruder@example.test')));
+  /* Until an Owner has signed in the hosting settings may still correct it: the
+     password was lost with the terminal it was printed in (2026-12-28). */
+  const r2 = await svc.bootstrapOwner(db, { email: 'owner@example.test', hash });
+  check('…the same setting at the next start does nothing', r2.done === false);
+  const lost = await svc.bootstrapOwner(db, { email: 'owner@example.test', hash: hashPassword('another temporary pass') });
+  const back = await svc.bootstrapOwner(db, { email: 'owner@example.test', hash });
+  check('…a new password there replaces the first one while nobody has signed in', lost.replaced === true && back.replaced === true
+    && (await svc.activeOwners(db)).length === 1);
 }
 
 const owner = browser();
@@ -244,6 +250,10 @@ console.log('\n5. first sign-in: a new password, then two-step, then in');
   check('a wrong password is refused without saying which part was wrong', bad.status === 401 && /do not match/.test(bad.json.detail));
   const ok = await owner.post('/api/auth/login', { email: 'OWNER@example.test ', password: 'first owner temporary pass' });
   check('the right one signs in (email case and spaces do not matter)', ok.status === 200 && ok.json.mustChangePassword === true);
+  const late = await svc.bootstrapOwner(db, { email: 'intruder@example.test', hash: hashPassword('intruder temporary pass') });
+  const lateSame = await svc.bootstrapOwner(db, { email: 'owner@example.test', hash: hashPassword('intruder temporary pass') });
+  check('once an Owner has signed in, the hosting setting makes no Owner and changes no password', late.done === false && lateSame.done === false
+    && !(await svc.getUserByEmail(db, 'intruder@example.test')) && (await svc.activeOwners(db)).length === 1);
   check('the session cookie is HttpOnly', true);
   const blocked = await owner.get('/api/t/kpis');
   check('data waits until the password is changed', blocked.status === 403 && blocked.json.need === 'password');
@@ -283,7 +293,7 @@ const people = {};
   const clk = await mk('cash@example.test', 'CLK');
   check('an invitation is a one-time link to set a first password', clk.r.status === 200 && clk.acc.status === 200);
   const again = await browser().post('/api/auth/link/accept', { token: clk.r.json.link.split('invite=')[1], password: 'another long pass here' });
-  check('…which works once', again.status === 404);
+  check('…which works once, and says so to whoever holds it', again.status === 410 && again.json.error === 'used' && /already set up/.test(again.json.detail), JSON.stringify(again.json));
   await mk('dispatch@example.test', 'DSP');
   await mk('finance@example.test', 'FIN');
   await mk('ops-egari@example.test', 'OPS', { fleets: ['egari'] });
@@ -311,14 +321,19 @@ const people = {};
   check('an Access admin re-confirms with a code', stepAcc.status === 200, JSON.stringify(stepAcc.json));
   const accCash = await people.ACC.b.post('/api/access/grants', { userId: people.DSP.id, role: 'CLK', reason: 'cover' });
   check('an Access admin cannot confer cash they do not hold', accCash.status === 403 && /do not hold/.test(accCash.json.detail));
-  /* …nor TAKE it. A reset link comes back in the answer, and a two-step
-     reset clears the second factor: an Access admin could sign in as a
-     Finance manager and commit cash under their name (security review,
-     2026-09-28). REVERSION: drop the ceiling block in POST
-     /api/access/users/:id — the link comes back and these fail. */
+  /* …nor TAKE it. A reset link came back in the answer, so an Access admin
+     could sign in as a Finance manager and commit cash under their name
+     (security review, 2026-09-28). Since 2026-12-28 they may start the reset of
+     anybody but an Owner or Access admin: it goes to the person's own address
+     and the answer never carries it (test/access_getin.test.mjs). Clearing the
+     second factor stays under the ceiling. REVERSION: answer the link to an
+     Access admin in POST /api/access/users/:id — this fails. */
+  const before = reportCalls.length;
   const take = await people.ACC.b.post(`/api/access/users/${people.FIN.id}`, { action: 'reset' });
-  check('an Access admin cannot take a Finance manager\'s account with a reset link',
-    take.status === 403 && take.json.error === 'ceiling' && !take.json.link, JSON.stringify(take.json).slice(0, 120));
+  const mail = reportCalls.slice(before).map((c) => c.body);
+  check('an Access admin starts a Finance manager\'s reset, and never sees the link: it goes to the Finance manager',
+    take.status === 200 && !/reset=|link/.test(JSON.stringify(take.json)) && mail.length === 1
+    && String(mail[0].to).includes(people.FIN.email) && /signin#reset=/.test(mail[0].text), JSON.stringify(take.json).slice(0, 160));
   const mfaOff = await people.ACC.b.post(`/api/access/users/${people.FIN.id}`, { action: 'reset_mfa' });
   check('…nor clear their two-step', mfaOff.status === 403 && mfaOff.json.error === 'ceiling');
   const own = await people.ACC.b.post(`/api/access/users/${people.ACC.id}`, { action: 'rename', name: 'Access Admin' });

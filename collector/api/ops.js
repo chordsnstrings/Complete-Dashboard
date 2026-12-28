@@ -50,7 +50,23 @@
    15-second endpoint takes the pool from everyone; one client looping a probe
    route spends the providers' quotas with the fleet's own credentials.
 
-   Budgets, per client, each env-overridable (a positive integer; anything
+   TWICE, SINCE 2026-12-28, because one address is not one person. The whole
+   office shares one connection, and once people sign in a morning's opening of
+   the app is thirty people inside the same minute: 600 reads and 60 changes
+   between them refused the 31st for being right. So:
+
+     before identify()  a WIDE budget per network address: ten times the table
+                        below (RATE_LIMIT_ADDRESS_TIMES). It costs no query and
+                        only stops a flood.
+     after it           the table itself, per PERSON when somebody is signed in
+                        (a wall screen and a driver on their own page each count
+                        as themselves), and per address, exactly as before, for a
+                        visitor who is not. Signing in itself (/api/auth/, before
+                        there is a person) spends only the wide one: thirty people
+                        choosing a password in one minute are not a flood, and its
+                        own limits count wrong tries (api/access/routes.js).
+
+   Budgets, each env-overridable (a positive integer; anything
    else is ignored with a warning and the default kept):
 
      reads     GET/HEAD/OPTIONS            600 a minute    RATE_LIMIT_READS_PER_MIN
@@ -370,7 +386,15 @@ const wait = (s) => (s < 120 ? `${s} second${s === 1 ? '' : 's'}`
    api/public/data.js shows "429 <error>: <detail>", but the payout
    verification panel (payouts.js) shows `error` alone, and "too many
    requests" with no time in it would leave the reader guessing when to retry. */
-export function refusalBody(name, b, retryAfter) {
+export function refusalBody(name, b, retryAfter, who = 'address') {
+  if (who !== 'address') {
+    return {
+      error: `too many requests — try again in ${wait(retryAfter)}`,
+      budget: name, limit: b.limit, window_s: b.window_s, retry_after_s: retryAfter,
+      detail: `${who === 'person' ? 'One person' : 'One screen'} can make at most ${b.limit} ${b.what} per ${per(b.window_s)}, and you have reached that. `
+        + `Try again in ${wait(retryAfter)}. Nothing is wrong with the figures, and nobody else is held up by it.`,
+    };
+  }
   return {
     error: `too many requests from this address — try again in ${wait(retryAfter)}`,
     budget: name,
@@ -386,9 +410,22 @@ export function refusalBody(name, b, retryAfter) {
 
 /* ── the limiter ────────────────────────────────────────────────────────── */
 
-export function makeRateLimiter({ env = process.env, now = Date.now, log = null } = {}) {
+/* Whose budget a request spends once we know who is asking (req.fm, set by the
+   access layer and the drivers' door): theirs, else their address's. */
+export const ADDRESS_TIMES = 10;
+export function callerKey(req) {
+  const fm = req.fm;
+  if (fm?.kind === 'user' && fm.user?.id != null) return { key: `person:${fm.user.id}`, who: 'person' };
+  if (fm?.kind === 'device' && fm.device?.id != null) return { key: `screen:${fm.device.id}`, who: 'screen' };
+  if (fm?.kind === 'driver' && req.driver?.person_id != null) return { key: `driver:${req.driver.person_id}`, who: 'person' };
+  return null;
+}
+
+/* `wide`: the outer budget, per address, before anybody is identified. */
+export function makeRateLimiter({ env = process.env, now = Date.now, log = null, wide = false } = {}) {
   const enabled = String(env.RATE_LIMIT || '').trim().toLowerCase() !== 'off';
-  const budgets = resolveBudgets(env, log);
+  const times = wide ? positiveInt(env.RATE_LIMIT_ADDRESS_TIMES) ?? ADDRESS_TIMES : 1;
+  const budgets = Object.fromEntries(Object.entries(resolveBudgets(env, wide ? null : log)).map(([k, b]) => [k, { ...b, limit: b.limit * times }]));
   const maxKeys = positiveInt(env.RATE_LIMIT_MAX_KEYS) ?? 10_000;
   if (env.RATE_LIMIT_MAX_KEYS !== undefined && positiveInt(env.RATE_LIMIT_MAX_KEYS) === null) {
     log?.warn?.('ratelimit', 'RATE_LIMIT_MAX_KEYS is not a positive whole number — keeping 10000');
@@ -429,8 +466,13 @@ export function makeRateLimiter({ env = process.env, now = Date.now, log = null 
     /* The assistant's tool calls and any other self-call — see "Exempt:". */
     if (selfCall(req)) { selfCalls += 1; return next(); }
 
+    const mine = wide ? null : callerKey(req);
+    /* Nobody yet, and this is how they become somebody. */
+    if (!wide && !mine && path.startsWith('/api/auth/')) return next();
+
     const t = now();
-    const { key, source, invalid } = clientKey(req);
+    const { key: address, source, invalid } = clientKey(req);
+    const key = mine?.key || address;
     lastSource = source;
     sources[source] += 1;
     invalidHeaders += invalid;
@@ -459,7 +501,7 @@ export function makeRateLimiter({ env = process.env, now = Date.now, log = null 
       const retryAfter = Math.max(1, Math.ceil((w.reset - t) / 1000));
       res.set('Retry-After', String(retryAfter));
       res.set('Cache-Control', 'no-store');
-      return res.status(429).json(refusalBody(name, b, retryAfter));
+      return res.status(429).json(refusalBody(name, b, retryAfter, mine?.who));
     }
     w.n += 1;
     return next();
@@ -503,7 +545,7 @@ export function makeRateLimiter({ env = process.env, now = Date.now, log = null 
    in practice, since nothing listens until the module has finished, but if it
    ever happens the answer is "not known yet", not a crash of the liveness
    probe. COMMIT_SHA cannot change inside a running process, so it is read once. */
-export function makeHealth({ migrating, frontend, limiter = null, env = process.env }) {
+export function makeHealth({ migrating, frontend, limiter = null, people = null, env = process.env }) {
   const commit = commitFrom(env);
   return function health(req, res) {
     let fe;
@@ -520,7 +562,8 @@ export function makeHealth({ migrating, frontend, limiter = null, env = process.
       ...fe,
       started_at: STARTED_AT.toISOString(),
       uptime_s: Math.round(process.uptime()),
-      rate_limit: limiter?.describe ? limiter.describe(req)
+      rate_limit: limiter?.describe ? { ...limiter.describe(req),
+        ...(people?.describe ? { per_person: (({ enabled, budgets, refused_since_boot, clients_tracked }) => ({ enabled, budgets, refused_since_boot, clients_tracked }))(people.describe()) } : {}) }
         : { enabled: false, reason: 'No request budget is mounted in this process.' },
     });
   };
