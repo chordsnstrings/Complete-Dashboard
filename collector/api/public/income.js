@@ -21,6 +21,9 @@ import { dubaiDay } from './tz.js';
 
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const aed = (v) => (v == null ? '—' : money(v, 'AED'));
+/* Said before a profit that is not final: a day Uber never stated is in it, on
+   a named person's word (estimate_reason, api/where_money_routes.js). */
+const sure = (p) => `${p?.estimate ? 'estimate ' : ''}${p?.at_least ? 'at least ' : ''}`;
 const COST = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
 const OPS = { vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES };
 /* A cost line's figure, and beside it whether that is all of it: a line that is
@@ -70,8 +73,8 @@ export async function renderIncome(root) {
         sub: line('charging').sessions ? `${Number(line('charging').sessions).toLocaleString('en-US')} session${line('charging').sessions === 1 ? '' : 's'}, VAT included; who paid is not split` : line('charging').note },
     gp.value == null
       ? { label: T.GROSS_PROFIT, value: null, na: gp.absent_reason, who: false, key: 'inc-gp' }
-      : { label: T.GROSS_PROFIT, value: `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, who: false, key: 'inc-gp',
-        sub: d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] },
+      : { label: T.GROSS_PROFIT, value: `${sure(gp)}${aed(gp.value)}`, who: false, key: 'inc-gp',
+        sub: gp.estimate ? gp.estimate_reason : d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] },
   ];
   const reasons = Object.fromEntries(tiles.filter((t) => t.na).map((t) => [t.label, t.na]));
   const AKB = glanceBand(root, windowLabel());
@@ -176,11 +179,11 @@ export async function renderIncome(root) {
   if (ops.length) {
     const p4 = panel(`${T.OPERATING_COSTS} and ${T.OPERATING_PROFIT}`, `${DEF[T.OPERATING_COSTS]} ${T.OPERATING_PROFIT} is shown once every line is in and the month is closed.`, 'income-operating');
     p4.body.append(costTable([
-      { line: T.GROSS_PROFIT, value: gp.value == null ? '\u2014' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`, why: gp.value == null ? 'not measured: the reason is above' : '', kind: 'total' },
+      { line: T.GROSS_PROFIT, value: gp.value == null ? '\u2014' : `${sure(gp)}${aed(gp.value)}`, why: gp.value == null ? 'not measured: the reason is above' : '', kind: 'total' },
       ...ops.map((l) => ({ line: l.key === 'car_sales' ? T.CAR_SALES : `Less ${OPS[l.key] || l.key}`, value: figure(l), why: [l.incomplete ? '' : share(l.value), standing(l)].filter(Boolean).join('. '), kind: 'line' })),
-      { line: T.OPERATING_PROFIT, value: op.value == null ? '\u2014' : `${op.at_least ? 'at least ' : ''}${aed(op.value)}`,
-        why: op.value == null ? op.absent_reason : (d.operating_margin_pct != null ? `${T.OPERATING_MARGIN} ${d.operating_margin_pct}%` : ''), kind: 'total' },
-      ...(d.ebitda ? [{ line: T.EBITDA, value: d.ebitda.value == null ? '\u2014' : `${d.ebitda.at_least ? 'at least ' : ''}${aed(d.ebitda.value)}`, why: d.ebitda.absent_reason || DEF[T.EBITDA], kind: 'line' }] : []),
+      { line: T.OPERATING_PROFIT, value: op.value == null ? '\u2014' : `${sure(op)}${aed(op.value)}`,
+        why: op.value == null ? op.absent_reason : [d.operating_margin_pct != null ? `${T.OPERATING_MARGIN} ${d.operating_margin_pct}%` : '', op.estimate ? op.estimate_reason : ''].filter(Boolean).join('. It is '), kind: 'total' },
+      ...(d.ebitda ? [{ line: T.EBITDA, value: d.ebitda.value == null ? '\u2014' : `${sure(d.ebitda)}${aed(d.ebitda.value)}`, why: d.ebitda.absent_reason || DEF[T.EBITDA], kind: 'line' }] : []),
     ]));
     const say = (html) => { const p = el('p', 'cap', html); p.dataset.fx = 'keep'; p4.body.append(p); };
     if (ops.some((l) => l.key === 'car_sales') && canOpenView('cars-sold')) say(`Each car that was sold, and how its gain or loss is worked out, is on <a class="lnk" href="${href('cars-sold')}">Cars sold</a>.`);
@@ -193,7 +196,7 @@ export async function renderIncome(root) {
     const cm = d.closed_month; const one = months.length === 1 && d.whole_months && !d.fleet && !d.platform;
     if (cm) { const p5 = panel(`${cm.name} is closed`, cm.kept ? 'The figures on this page are today\u2019s. These were kept on the day it closed.' : null, 'income-closed'); const was = (v) => (v == null ? '\u2014' : aed(v));
       if (!cm.kept) p5.body.append(el('p', 'cap', 'No figures were kept when it closed, so what has moved since cannot be said.'));
-      else { p5.body.append(statement([{ label: T.NET_REVENUE, value: was(cm.net_revenue), note: moved(cm, 'net_revenue') }, { label: T.GROSS_PROFIT, value: was(cm.gross_profit), note: moved(cm, 'gross_profit') }, { label: T.OPERATING_PROFIT, value: was(cm.operating_profit), note: moved(cm, 'operating_profit'), kind: 'total' }]));
+      else { p5.body.append(statement([{ label: T.NET_REVENUE, value: was(cm.net_revenue), note: moved(cm, 'net_revenue') }, { label: T.GROSS_PROFIT, value: was(cm.gross_profit), note: `${cm.estimate_reason ? `${cm.estimate_reason}; ` : ''}${moved(cm, 'gross_profit')}` }, { label: T.OPERATING_PROFIT, value: was(cm.operating_profit), note: `${cm.estimate_reason ? 'an estimate, for the same reason; ' : ''}${moved(cm, 'operating_profit')}`, kind: 'total' }]));
         const p = el('p', 'cap', `${cm.changes.length ? `${cm.changes.length} ${cm.changes.length === 1 ? 'line has' : 'lines have'} moved since` : 'Nothing has moved since'}. <a href="${esc(href('month-close', cm.month.slice(0, 7)))}">Who closed it, and every line that moved \u2192</a>`); p.dataset.fx = 'keep'; p5.body.append(p); }
       root.append(p4.panel, p5.panel); }
     else if (one) say(`This month is not closed. <a href="${esc(href('month-close', months[0].month.slice(0, 7)))}">What is left before it can be closed \u2192</a>`);

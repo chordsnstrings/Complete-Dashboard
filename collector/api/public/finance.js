@@ -96,7 +96,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
     { label: T.PLATFORM_COMMISSION, key: 'fin-fee', ...(fee == null ? { na: why }
       : { value: money(fee), sub: Number(gross) ? `${pct((Math.abs(fee) / gross) * 100, 1)} of ${T.GROSS_REVENUE}` : null }) },
     { label: T.GROSS_PROFIT, who: false, key: 'fin-gp', to: href('income'), ...(gp.value == null ? { na: gp.absent_reason || why }
-      : { value: bounded(gp), sub: inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] }) },
+      : { value: bounded(gp), sub: gp.estimate ? gp.estimate_reason : inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] }) },
     { label: T.CASH_DRIVERS, who: false, key: 'fin-cash', to: canOpenView('deposits') ? href('deposits') : null, ...place(P.drivers, P.drivers?.at_most ? 'an upper limit: why is on Where the money is' : 'cash fares, less hand-ins and card payments') },
     { label: T.UNRECONCILED, who: false, key: 'fin-unrec', to: canOpenView('where') ? href('where') : null,
       ...place(P.unexplained, (P.unexplained?.reasons || []).length ? `${countOf(P.unexplained.reasons.length, 'cause')}, on Where the money is` : 'every dirham is placed') },

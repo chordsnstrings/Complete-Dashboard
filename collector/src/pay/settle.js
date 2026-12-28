@@ -4,7 +4,7 @@
 
    A driver could wait for ever: one trip without a fare, or one day Uber never
    put on its statement, kept him out of the run, and nobody in the company can
-   clear either. Now a named person may pay him on what is known, Uber's own fee
+   clear either (21 of 126 drivers of November on a practice copy, 2026-12-28). Now a named person may pay him on what is known, Uber's own fee
    standing in for the one it has not filed, with a reason and a second person
    (api/pay_run_routes.js). This is the other half: once nothing of that month is
    missing, the month is worked out again and the difference is a line of its own
@@ -45,7 +45,7 @@ export async function fromBefore({ q, netSplit, before, today, person = null, on
       if (!facts.has(r.month)) facts.set(r.month, await readFacts({ q, netSplit, month: r.month, today }));
       const f = facts.get(r.month); const p = f.people.find((x) => x.person_id === r.person_id);
       const now = p ? workOut({ rules: f.rules, facts: p, month: r.month }) : null;
-      const waits = (now?.waits || []).filter((w) => KNOWN_ENOUGH.includes(w.code));
+      const waits = (now?.waits || []).filter((w) => [...KNOWN_ENOUGH, 'no_fee'].includes(w.code));
       const tolls = (r.result.tolls?.charged || 0) - (now?.tolls?.charged ?? r.result.tolls?.charged ?? 0);
       const ready = !!now && now.pay != null && !waits.length;
       Object.assign(one, { ready, now: now?.pay ?? null, amount: ready ? now.pay - one.was + tolls : 0, waits_for: waits[0]?.text || (ready ? null : 'The month cannot be worked out again'),

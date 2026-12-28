@@ -27,7 +27,7 @@
    of the facts his pay is worked out from. */
 import { dubaiIso } from '../src/util.js';
 import { makeNetSplit } from './net_split.js';
-import { makeWhereStatement, incomeStatement, recoveredLine } from './where_money_routes.js';
+import { makeWhereStatement, incomeStatement, estimateAccepted, recoveredLine } from './where_money_routes.js';
 import { costStatement, fleetNames, COUNTED, UNDONE } from './cost_statement.js';
 import { investorBlock } from './investor.js';
 import { monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
@@ -312,7 +312,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
       await tollsByPerson(q, { from: month, to, noRefund: 'driver' }), await tollsCharged(q, { from: month, to: end }), await recordedFor(month),
       new Map((await q(`WITH link AS (${LINK_SQL}) SELECT l.person_id::text AS p, sum(s.cost_incl_vat)::text AS cost, count(*) FILTER (WHERE s.cost_incl_vat IS NULL)::int AS no_cost, count(*)::int AS n FROM charging_session s JOIN link l ON l.yc_user_id = s.yc_user_id WHERE s.kwh > 0 AND (s.started_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date GROUP BY 1`, [month, to])).map((r) => [Number(r.p), r])),
       new Map((await q(`SELECT e.person_id::text AS p, sum(o.own)::text AS own FROM cost_entry e CROSS JOIN LATERAL (SELECT coalesce(sum(s.amount), 0) AS own FROM cost_share s WHERE s.entry_id = e.id AND s.bearer = 'company') o WHERE e.person_id IS NOT NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.reverses_id IS NULL AND e.book_from <= $2::date AND e.book_to >= $1::date AND e.book_from >= $1::date AND e.book_to <= $2::date GROUP BY 1`, [month, end])).map((r) => [Number(r.p), toFils(r.own)]))];
-    const is = incomeStatement(w.top, Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l])), { from: month, to, ops: costs.operating_costs, investors, recovered });
+    const is = incomeStatement(w.top, Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l])), { from: month, to, ops: costs.operating_costs, investors, recovered, accepted: await estimateAccepted(q, w.top) });
     const cor = Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l]));
     const over = end < today(); const nameOf = await fleetNames(q);
     /* `noRefund: 'driver'` above: a crossing during his hotel job is never his to

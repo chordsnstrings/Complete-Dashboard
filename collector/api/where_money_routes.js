@@ -278,7 +278,7 @@ export function assembleWhere(parts) {
       tips: r2(U.tips), tolls: null, refunds: r2(U.refunds),
       tips_tolls_absent_reason: null, tips_tolls_at_least_reason: null,
       tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here',
-      earned: r2(uberEarned), unstated_days: U.unstatedDays,
+      earned: r2(uberEarned), unstated_days: U.unstatedDays, unstated_on: [...openOn].sort(),
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
         + (openOn.size ? ` — ${cnt(openOn.size, 'day')} not on it ${openOn.size === 1 ? 'is' : 'are'} valued from the trips alone` : '')
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet` : '') });
@@ -962,7 +962,23 @@ const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l
 /** `investors` is api/investor.js investorBlock: null while nobody is marked
     Investor, and then this answer is, key for key, what it was before
     investors existed. */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null, whole = true }) {
+/* A MONTH WITH A DAY UBER NEVER STATED (RUN, finding M20). One such day kept
+   Gross Profit and Operating Profit away for good: the check on Month close
+   could be left open with a reason, the month closed, and it had no profit in it
+   (November 2026 on a practice copy, 2026-12-28). A named person who leaves the
+   check open has said that the month stands on what is known. From then on the
+   profits are given, on the same valuing of such a day as everywhere else: its
+   trips, less Uber's own fee. `estimate` and its reason go with them wherever
+   they are read, and nothing is given while any one month of the dates still
+   waits for somebody to say so. */
+export async function estimateAccepted(q, top) {
+  const days = (top?.by_platform || []).flatMap((b) => b.unstated_on || []); if (!days.length) return null;
+  const months = [...new Set(days.map((d) => `${d.slice(0, 7)}-01`))];
+  const said = await q(`SELECT DISTINCT to_char(month, 'YYYY-MM-DD') AS month FROM period_check_exception WHERE check_key = 'statements' AND undone_at IS NULL AND month = ANY($1::date[])`, [months]);
+  return said.length === months.length ? { days: days.length, months } : null;
+}
+const ESTIMATE = (n) => `an estimate: ${cnt(n, 'day')} ${n === 1 ? 'is' : 'are'} not on Uber\u2019s statement, so ${n === 1 ? 'it is' : 'they are'} counted from the trips less Uber\u2019s own fee, without tips, refunds and tax`;
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null, whole = true, accepted = null }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -1003,8 +1019,8 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
   const gp = net == null ? { value: null, absent_reason: why || 'Net Revenue is not measured for these dates' }
     : missing.length ? { value: null, absent_reason: notMeasured(missing, 'Gross Profit') }
-      : netOpen ? { value: null, absent_reason: `${netOpen}, so Net Revenue is not final and Gross Profit is not measured` }
-      : { value: r2(income + cost), at_least: lines.some((l) => l.at_most) || Boolean(investors && (investors.fees.value == null || investors.fees.at_least)) };
+      : netOpen && !accepted ? { value: null, absent_reason: `${netOpen}, so Net Revenue is not final and Gross Profit is not measured` }
+      : { value: r2(income + cost), ...(netOpen ? { estimate: true, estimate_reason: ESTIMATE(unstated) } : {}), at_least: lines.some((l) => l.at_most) || Boolean(investors && (investors.fees.value == null || investors.fees.at_least)) };
   /* BELOW GROSS PROFIT (Stage 3, COMPANY-SYSTEM-PLAN 7.1). The same rule once
      more: one line short and there is no Operating Profit. */
   const opsMissing = ops.filter(NOT_IN);
@@ -1015,7 +1031,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
        on a third of a rent. */
     : !whole ? { value: null, absent_reason: 'Operating Profit is measured for whole months only, and these dates are not whole months' }
     : opsMissing.length || !ops.length ? { value: null, absent_reason: ops.length ? notMeasured(opsMissing, 'Operating Profit') : 'the costs below Gross Profit were not read' }
-      : { value: r2(gp.value + opsCost), at_least: Boolean(gp.at_least) };
+      : { value: r2(gp.value + opsCost), ...(gp.estimate ? { estimate: true, estimate_reason: gp.estimate_reason } : {}), at_least: Boolean(gp.at_least) };
   return {
     from, to, platform, fleet,
     by_platform: by,
@@ -1040,7 +1056,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     /* The figure a bank or a buyer asks for: Operating Profit with the value
        the cars lost put back, and the gain or loss on a car sold, which is the
        last of that loss. Loan interest and tax were never taken off. */
-    ebitda: op.value == null ? { value: null, absent_reason: EBITDA_WHY } : { value: r2(op.value - lostValue(ops)), at_least: op.at_least },
+    ebitda: op.value == null ? { value: null, absent_reason: EBITDA_WHY } : { value: r2(op.value - lostValue(ops)), ...(op.estimate ? { estimate: true, estimate_reason: op.estimate_reason } : {}), at_least: op.at_least },
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed: settled, with drivers, owed or unreconciled.'
       /* The places hold everybody's money, an investor's too, so while somebody
@@ -1266,7 +1282,7 @@ export function makeIncomeStatement({ q, F, W }) {
     const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
     const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
-    return { ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered, whole: costs.whole_months }),
+    return { ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered, whole: costs.whole_months, accepted: await estimateAccepted(q, w.top) }),
       by_day: w.by_day, whole_months: costs.whole_months, months: costs.months,
       ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) };
   };

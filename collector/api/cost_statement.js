@@ -308,6 +308,17 @@ const PAY_ENTRIES = `l.type_code = 'salary'`;
 export const payByPerson = (q, slices) => q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, l.person_id::text AS person_id, sum(abs(l.amount))::float AS amount
     FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b) JOIN driver_ledger_standing l ON ${PAY_ENTRIES} AND l.effective_on BETWEEN m.a AND m.b
    GROUP BY 1, 2 ORDER BY 1, 2`, [slices.map((s) => s.month), slices.map((s) => s.from), slices.map((s) => s.to)]);
+/** Everybody a month's pay is expected for: who completed a booking in it, less
+    who was an investor all through. $1 the first day, $2 the last, $3 the
+    investors. An account nobody is matched to is one of them, by its own name.
+    One rule for the count here and for the names on Month close
+    (api/pay_month_routes.js). */
+export const DROVE_SQL = `SELECT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who, count(*)::int AS trips, max((t.requested_at AT TIME ZONE 'Asia/Dubai')::date) AS last_trip
+          FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
+         WHERE NOT (coalesce(p.driver_id::text, '') = ANY($3::text[])) AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+           AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai') GROUP BY 1`;
+/** Whose pay for the days $1 to $2 is recorded. */
+export const PAID_SQL = `SELECT DISTINCT l.person_id::text AS who FROM driver_ledger_standing l WHERE ${PAY_ENTRIES} AND l.effective_on BETWEEN $1::date AND $2::date`;
 async function payEntries(ctx) {
   const rows = await ctx.q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(l.id)::int AS n, coalesce(sum(abs(l.amount)), 0)::float AS amount,
          count(l.id) FILTER (WHERE least(l.effective_on, coalesce(l.period_start, date_trunc('month', l.effective_on)::date)) < $4::date
@@ -317,16 +328,15 @@ async function payEntries(ctx) {
   const months = [];
   for (const r of rows) {
     const s = ctx.slices.find((x) => x.month === r.month);
-    const e = { month: r.month, n: Number(r.n), amount: Number(r.amount), split: s.whole ? 0 : Number(r.split), drove: 0, paid: 0, short: 0 };
+    const e = { month: r.month, n: Number(r.n), amount: Number(r.amount), split: s.whole ? 0 : Number(r.split), drove: 0, paid: 0, nil: 0, short: 0 };
     if (rows.some((x) => Number(x.n))) {
-      const [w] = await ctx.q(`WITH drove AS (
-        SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
-          FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-         WHERE NOT (coalesce(p.driver_id::text, '') = ANY($3::text[])) AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
-           AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
-      paid AS (SELECT DISTINCT l.person_id::text AS who FROM driver_ledger_standing l WHERE ${PAY_ENTRIES} AND l.effective_on BETWEEN $1::date AND $2::date)
-      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [s.from, s.to, ctx.investorsAll(s.from, s.to)]);
-      e.drove = Number(w.drove); e.paid = Number(w.in_payroll); e.short = Math.max(0, e.drove - e.paid);
+      /* Somebody nothing is due to, because a named person said so with the reason
+         (sql/schema_v190.sql), is not missing: a month could not close over one
+         trip of a driver who left (finding M20). */
+      const [w] = await ctx.q(`WITH drove AS (${DROVE_SQL}), paid AS (${PAID_SQL}),
+      nil AS (SELECT person_id::text AS who FROM pay_nothing_due WHERE month = date_trunc('month', $1::date)::date AND undone_at IS NULL)
+      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll, (SELECT count(*)::int FROM drove JOIN nil USING (who) WHERE who NOT IN (SELECT who FROM paid)) AS nil`, [s.from, s.to, ctx.investorsAll(s.from, s.to)]);
+      e.drove = Number(w.drove); e.paid = Number(w.in_payroll); e.nil = Number(w.nil); e.short = Math.max(0, e.drove - e.paid - e.nil);
     }
     months.push(e);
   }
@@ -345,11 +355,12 @@ async function payLine(ctx) {
     const short = months.filter((m) => m.short);
     const one = months.length === 1;
     const drove = months.reduce((a, m) => a + m.drove, 0); const paid = months.reduce((a, m) => a + m.paid, 0);
-    const said = (m) => `pay is in for ${m.paid} of the ${m.drove} drivers who completed a booking in ${one ? 'these dates' : monthName(m.month)}`;
-    return line('driver_pay', { value: -amount, entries: n, drivers: drove, recorded_for: paid, basis: 'one entry a driver',
+    const said = (m) => `pay is in for ${m.paid} of the ${m.drove} drivers who completed a booking in ${one ? 'these dates' : monthName(m.month)}${m.nil ? `, and nothing is due to ${m.nil}` : ''}`;
+    const nil = months.reduce((a, m) => a + m.nil, 0);
+    return line('driver_pay', { value: -amount, entries: n, drivers: drove, recorded_for: paid, ...(nil ? { nothing_due: nil } : {}), basis: 'one entry a driver',
       missing: short.map((m) => ({ kind: 'drivers', category: 'payroll_total', month: m.month, count: m.short, of: m.drove, text: said(m) })),
       note: `${n} salary entr${n === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
-        + (short.length ? `: ${short.map(said).join('; ')}, so this is only part of it` : '')
+        + (short.length ? `: ${short.map(said).join('; ')}, so this is only part of it` : nil ? `. Nothing is due to ${nil} more who drove, as somebody said on Month close` : '')
         + (totals.length ? `. The monthly total typed for the same dates is not added` : '') });
   };
   const whole = ctx.slices.length > 0 && ctx.slices.every((x) => x.whole);

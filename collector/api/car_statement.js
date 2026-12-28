@@ -50,7 +50,7 @@ import { readCars } from '../src/car_file.js';
 import { makeNetSplit, netOf, fils, aedOf, toFils, shareFils, LINES } from './net_split.js';
 import { costStatement, monthSlices, bookByPlateSql, garageByPlateSql, payByPerson, sayWho } from './cost_statement.js';
 import { carOwnCosts, HELD } from './car_cost.js';
-import { incomeStatement, recoveredLine } from './where_money_routes.js';
+import { incomeStatement, estimateAccepted, recoveredLine } from './where_money_routes.js';
 import { investorBlock } from './investor.js';
 import { monthName } from './period_lock.js';
 
@@ -350,7 +350,7 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
 
     /* ── the company's line beside each, and what is on no car ── */
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, l]));
-    const income = incomeStatement(split.fleet.top, named(costs.cost_of_revenue), { from, to, fleet, ops: costs.operating_costs, investors, recovered });
+    const income = incomeStatement(split.fleet.top, named(costs.cost_of_revenue), { from, to, fleet, ops: costs.operating_costs, investors, recovered, accepted: await estimateAccepted(q, split.fleet.top) });
     const part = (key) => { const f = (vehicle.parts || []).filter((p) => keyOfKind(p.category) === key); return f.length ? aedOf(f.reduce((a, p) => a + fils(p.value), 0)) : vehicle.state === 'complete' ? 0 : null; };
     const COLS = [
       { key: 'net', label: 'Net Revenue', company: income.net_revenue, of: (r) => r.net },

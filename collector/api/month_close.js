@@ -53,10 +53,10 @@ export const SHORT = Object.freeze({ trips: 'Trips and fares', statements: 'Plat
 /** The lines of a statement in the order it is read, each with its figure. */
 export function linesOf(d) {
   const c = Object.fromEntries((d.cost_of_revenue?.lines || []).map((l) => [l.key, l])); const o = Object.fromEntries((d.operating_costs?.lines || []).map((l) => [l.key, l]));
-  const L = (key, label, x, kind = 'line') => ({ key, label, value: x?.value ?? null, why: x?.value == null ? x?.absent_reason || null : x?.note || null, kind, incomplete: Boolean(x?.incomplete), at_most: Boolean(x?.at_most), at_least: Boolean(x?.at_least) });
+  const L = (key, label, x, kind = 'line') => ({ key, label, value: x?.value ?? null, why: x?.value == null ? x?.absent_reason || null : x?.estimate_reason || x?.note || null, kind, ...(x?.estimate ? { estimate: true } : {}), incomplete: Boolean(x?.incomplete), at_most: Boolean(x?.at_most), at_least: Boolean(x?.at_least) });
   const V = (key, label, value, why = null, kind = 'line') => ({ key, label, value: value ?? null, why, kind, incomplete: false });
   return [V('gross_revenue', T.GROSS_REVENUE, d.gross_revenue), V('platform_commission', T.PLATFORM_COMMISSION, d.platform_commission), V('tips', T.TIPS, d.tips, d.tips == null ? 'no platform reports it for this month' : null),
-    V('tolls', T.TOLLS, d.tolls, d.tolls == null ? 'the platforms put it inside refunds for this month' : null), V('refunds', T.REFUNDS, d.refunds), V('net_revenue', T.NET_REVENUE, d.net_revenue, d.net_revenue_absent_reason, 'total'),
+    V('tolls', T.TOLLS, d.tolls, d.tolls == null ? 'the platforms put it inside refunds for this month' : null), V('refunds', T.REFUNDS, d.refunds), { ...V('net_revenue', T.NET_REVENUE, d.net_revenue, d.net_revenue_absent_reason || d.net_revenue_open || null, 'total'), ...(d.net_revenue != null && d.net_revenue_open ? { estimate: true } : {}) },
     ...(d.investors ? [L('investor_fees', T.INVESTOR_FEES, d.investors.fees)] : []), ...(d.recovered_trips ? [L('recovered_trips', T.RECOVERED_TRIPS, d.recovered_trips)] : []),
     L('charging', T.CHARGING_COST, c.charging), L('driver_pay', T.DRIVER_PAY, c.driver_pay), L('salik_paid', T.SALIK_PAID, c.salik_paid), L('gross_profit', T.GROSS_PROFIT, d.gross_profit, 'total'),
     L('vehicle', T.CAR_COSTS, o.vehicle), L('employment', T.EMPLOYMENT_COSTS, o.employment), L('fees', T.FEE_COSTS, o.fees), L('office', T.OFFICE_COSTS, o.office),
@@ -83,8 +83,8 @@ const lateBills = async (q, month) => { const [r] = await q(`SELECT count(*)::in
 export async function closedMonthOf(q, from, to, live) {
   if (!/-01$/.test(from) || monthEnd(from) !== to || !(await closedMonths(q)).some((c) => c.month === from)) return null;
   const s = await lastSnapshot(q, from); if (!s) return { month: from, name: monthName(from), kept: false };
-  const pick = (k) => linesOf(s.statement).find((l) => l.key === k)?.value ?? null;
-  return { month: from, name: monthName(from), kept: true, closed_by: s.by_whom, asked_by: s.asked_by, closed_at: s.taken_at, net_revenue: pick('net_revenue'), gross_profit: pick('gross_profit'), operating_profit: pick('operating_profit'), changes: changesOf(s.statement, live), late: await lateBills(q, from) };
+  const kept = linesOf(s.statement); const pick = (k) => kept.find((l) => l.key === k)?.value ?? null; const est = kept.find((l) => l.key === 'gross_profit' && l.estimate);
+  return { month: from, name: monthName(from), kept: true, closed_by: s.by_whom, asked_by: s.asked_by, closed_at: s.taken_at, net_revenue: pick('net_revenue'), gross_profit: pick('gross_profit'), operating_profit: pick('operating_profit'), ...(est ? { estimate_reason: est.why } : {}), changes: changesOf(s.statement, live), late: await lateBills(q, from) };
 }
 
 /** The checklist. `m` is what What is missing says for the month. */
@@ -201,8 +201,8 @@ export function monthClose(app, kit) {
        complete, and only now is there an Operating Profit to keep. */
     const kept = await makeIncomeStatement({ q: tq, F, W })({ from: month, to: s.m.last }); const { payees } = await payeesOf(tq, s.m.last, s.m.last); const hotels = await hotelsOn(tq, { month, last: s.m.last });
     await tq(`INSERT INTO period_snapshot (month, event_id, statement, checks, suppliers, hotels) VALUES ($1::date, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb)`, [month, e.id, JSON.stringify({ ...kept, by_day: undefined }), JSON.stringify(s.checks), JSON.stringify(payees), JSON.stringify(hotels)]);
-    const op = kept.operating_profit;
-    return { month, operating_profit: op.value ?? null, sentence: `${monthName(month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason. ${op.value == null ? `${T.OPERATING_PROFIT} is not measured: ${op.absent_reason}.` : `${T.OPERATING_PROFIT} is AED ${f2(op.value)}, kept as it stands now.`}` };
+    const op = kept.operating_profit; const about = op.estimate ? ` It is ${op.estimate_reason}.` : '';
+    return { month, operating_profit: op.value ?? null, sentence: `${monthName(month)} is closed. Nothing dated in it can be added until somebody reopens it with a reason. ${op.value == null ? `${T.OPERATING_PROFIT} is not measured: ${op.absent_reason}.` : `${T.OPERATING_PROFIT} is AED ${f2(op.value)}, kept as it stands now.${about}`}` };
   }));
 
   app.post('/api/costs/month/leave', write(async (tq, b, by, { fleet }) => {

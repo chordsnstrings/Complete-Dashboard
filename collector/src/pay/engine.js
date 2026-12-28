@@ -94,10 +94,12 @@ const PLAN = Object.freeze({ 'company:new': 'company', 'company:commissioned': '
     basic salary, investors pay the company, company drivers are on the steps. */
 export const planOf = (category, subcategory = null) => PLAN[category === 'company' ? `company:${subcategory}` : category] || 'none';
 /** What a month can wait for that nobody in the company can clear: Uber has not
-    filed it. The pay is worked out all the same, on Uber's own fee as the
-    estimate, so a named person may pay on it and the next run settles the
-    difference (src/pay/settle.js). */
-export const KNOWN_ENOUGH = Object.freeze(['no_fare', 'no_fee', 'not_filed']);
+    filed it. The pay is worked out all the same: a day without a statement on
+    Uber's own fee of each trip, a trip without a fare at nothing. So a named
+    person may pay on it and the next run settles the difference
+    (src/pay/settle.js). A trip whose COMMISSION is not filed is not in here: it
+    stands in the base with nothing off it, and that would pay too much. */
+export const KNOWN_ENOUGH = Object.freeze(['no_fare', 'not_filed']);
 export const PLAN_WORDS = Object.freeze({ company: 'Company plan', hotel: 'Hotel plan', investor: 'Investor plan', none: 'No plan' });
 
 /** What the law's limits stop: [{ code, text, most, asked }]. Nothing is

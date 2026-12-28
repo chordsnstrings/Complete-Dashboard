@@ -14051,7 +14051,9 @@
     "paths": [
      "runs[].people[].person_id",
      "runs[].people[].name",
-     "runs[].people[].ext_id"
+     "runs[].people[].ext_id",
+     "on_known[].person_id",
+     "on_known[].name"
     ]
    },
    {
@@ -14072,7 +14074,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/pay_run_routes.js. ?month=. The month's pay runs, person by person: ready, waiting with the reason and whose job it is, stopped by a limit, approved, paid and compared. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+  "notes": "api/pay_run_routes.js. ?month=. The month's pay runs, person by person: ready, waiting with the reason and whose job it is, stopped by a limit, approved, paid and compared; and on_known, everybody who was paid on what was known, with what is still to settle. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
   "method": "POST",
@@ -15566,5 +15568,65 @@
   "fleetKey": "",
   "cap": "cost.approve",
   "notes": "api/leaver_routes.js. Takes the last money back, with every line it wrote on the account and the end of service in it. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/nothing-due",
+  "subject": "PAY",
+  "carries": [
+   "ID",
+   "PAY"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "people[].ext_id",
+     "said[].person_id",
+     "said[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_month_routes.js (docs/RUN-PLAN.md, finding M20). ?month=. Who completed a booking in the month and has no pay recorded, and who was said to be due nothing, by whom and why. No amount."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/nothing-due",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_month_routes.js. Says that nothing is due for a month to one driver or many, with one reason. Refused for whoever has pay recorded, and in a closed month. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/nothing-due/undo",
+  "subject": "PAY",
+  "carries": [
+   "PAY"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_month_routes.js. Takes that back, with the reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  }
 ]
