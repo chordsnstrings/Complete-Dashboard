@@ -16404,5 +16404,389 @@
   "fleetKey": "",
   "cap": "watchlist.edit",
   "notes": "api/own_target_routes.js. Takes a target back, with the reason. Nothing is deleted."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/day",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "done[].person_id",
+     "done[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js (docs/RUN-PLAN.md, part CASH). The cash of one day: every driver who holds cash at most how much (api/cash_held.js), and every hand-in recorded for that day with the number of its receipt."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/day",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "doubts[].person_id",
+     "doubts[].name",
+     "bad[].person_id",
+     "bad[].name",
+     "entries[].person_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. The hand-ins of one day saved together, one picture of the signed sheet for all, all or none. Each row is the ordinary entry of POST /api/ledger/entry (ledgerTools.write). A row above what the driver holds, or beside a hand-in of the same day, needs its person_id in `sure`. The sum of the rows is held against the large-entry limit (api/access/middleware.js). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/receipts",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "receipts[].person_id",
+     "receipts[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js. The receipts of one day's hand-ins (?day=) or of one entry (?entry=), as they are printed, each with its own number (cash_receipt, sql/schema_v184.sql). One taken back says so."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/waiting",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "waiting[].person_id",
+     "waiting[].person_name",
+     "answered[].person_id",
+     "answered[].person_name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js, api/ledger_ask.js. Money for a driver above the limit of the cost book that waits for a second person, and what was answered in the last 30 days."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/answer",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/cashbox_routes.js, api/ledger_ask.js. The second person approves or turns down money for a driver ({what: 'ask', id, answer, why}) or cash paid out of the office box ({what: 'move'}). Never the person who typed it. Approved, the ordinary entry is written under the name of the one who typed it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/withdraw",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. The person who typed a request or a payment that still waits takes it back, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/box",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "COST",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "boxes[].lines[].person_id",
+     "boxes[].lines[].name",
+     "boxes[].settled[].person_id",
+     "boxes[].settled[].name",
+     "no_box[].person_id",
+     "no_box[].name"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "moves[].cost.label"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js, api/cash_box.js. The office cash box, or one for each fleet: what should be in it (the last count and everything recorded since), line by line, what was put in, paid out and taken to the bank, and every count with its difference and the reason."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/move",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. Money put in, cash paid out for a purchase or a supplier (with its picture), cash taken to the bank. Paid out above the limit of the cost book it waits for a second person. It is no cost by itself. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/count",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. A count of the box by notes and coins. A difference from what the box should hold is saved only with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/undo",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. Takes back a line of the box, or its last count, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/setting",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.policy",
+  "notes": "api/cashbox_routes.js. One box for the company, or one for each fleet, with a reason. The boxes are counted afresh after it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/box/purchase",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js. One purchase paid from the box, and what it may already be: an open bill, a payment in cash typed on Suppliers, a cost of the same amount."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/cost",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cashbox_routes.js. Finance turns cash paid out into a cost through the cost book's own function (costTools.record), or says which bill, payment or cost it already is, so that it counts once. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/cost/undo",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cashbox_routes.js. Undoes what Finance made of a purchase: the payment, and the cost by its own second line. The purchase waits for Finance again. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/card/machines",
+  "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "machines[].holds[].person_id",
+     "machines[].holds[].name",
+     "machines[].sheet[].person_id",
+     "machines[].sheet[].name"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "net",
+     "machines[].net"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/card_machines.js. The card machines with payments on which the Google Sheet names no driver, who the office wrote down as having each, and whom the sheet names on the same machine."
+ },
+ {
+  "method": "POST",
+  "path": "/api/card/machine",
+  "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence",
+     "checks"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "net"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "identity.decide",
+  "capAny": [
+   "cash.record"
+  ],
+  "notes": "api/card_machines.js. This machine was with this driver from day to day ({terminal_id, person_id, from_day, to_day, note}), or that is taken back ({undo, why}). Asked only where the sheet names nobody (src/card_holder.js). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  }
 ]

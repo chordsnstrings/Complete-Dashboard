@@ -77,6 +77,8 @@ const WHY = {
   cash: 'Cash is kept per person: a deposit, an advance, a salary line or a balance is the person\'s, '
     + 'across every account they drive under in either fleet, and the cash pages total it that way. '
     + 'A one-fleet share of a person\'s balance is not a figure anyone recorded.' + ASK,
+  cashbox: 'The office cash box holds the cash of both fleets together, and a hand-in goes into it whichever fleet the driver '
+    + 'drives for. Somebody whose access covers every fleet can open it.' + ASK,
   identity: 'Who is one person is decided across both fleets — a pair can be one account in each — so '
     + 'this list cannot be cut by fleet without hiding half of a pair, or deciding about an account '
     + 'outside your access.' + ASK,
@@ -193,7 +195,10 @@ const BY_ROUTE = {
   salik: ['GET /api/salik', 'GET /api/salik/crossings'],
   cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/advance-book', 'GET /api/ledger/payroll', 'GET /api/ledger/import/history', 'GET /api/ledger/receipt/:sha',
-    'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],
+    'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview',
+    'GET /api/cash/day', 'POST /api/cash/day', 'GET /api/cash/receipts', 'GET /api/cash/waiting', 'POST /api/cash/answer', 'POST /api/cash/withdraw'],
+  cashbox: ['GET /api/cash/box', 'POST /api/cash/box/move', 'POST /api/cash/box/count', 'POST /api/cash/box/undo', 'POST /api/cash/box/setting',
+    'GET /api/cash/box/purchase', 'POST /api/cash/box/cost', 'POST /api/cash/box/cost/undo'],
   identity: ['GET /api/drivers/identity-links', 'GET /api/person/merge', 'GET /api/same-person',
     'POST /api/person/merge', 'POST /api/same-person/decide',
     /* RUN: one driver's mobile, fleet and accounts, and an account taken off a record. */
@@ -219,7 +224,7 @@ const BY_ROUTE = {
   people: ['GET /api/hr/papers', 'POST /api/hr/paper', 'GET /api/driver-notes', 'POST /api/driver-notes', 'GET /api/hr/staff', 'POST /api/hr/staff', 'POST /api/hr/staff/leave'],
   hr: ['POST /api/hr-roster/commit', 'POST /api/hr-roster/preview'],
   messages: ['GET /api/sms/preview'],
-  cards: ['GET /api/card/driver', 'GET /api/card/summary', 'GET /api/card/review', 'GET /api/card/crosscheck', 'GET /api/card/notes', 'POST /api/card/link'],
+  cards: ['GET /api/card/driver', 'GET /api/card/summary', 'GET /api/card/review', 'GET /api/card/crosscheck', 'GET /api/card/notes', 'POST /api/card/link', 'GET /api/card/machines', 'POST /api/card/machine'],
   charging: ['GET /api/charging/driver', 'GET /api/charging/sessions', 'GET /api/charging/vehicle', 'GET /api/charging/car-days',
     'GET /api/charging/wallets', 'GET /api/charging/review', 'POST /api/charging/link'],
   tesla: ['GET /api/tesla/status', 'GET /api/tesla/vehicles'],

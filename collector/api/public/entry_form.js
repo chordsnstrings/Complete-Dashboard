@@ -25,6 +25,7 @@ import { el, esc, note, loading, dateStr, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   personRef } from './deposit_core.js';
+import { receiptHref } from './cash_receipt.js';
 
 /* The supervisor sticks for the session, across every screen that uses this
    form. Somebody working through a pile should name themselves once — and
@@ -46,6 +47,11 @@ export const currentSupervisor = () => SUP;
  *                  the proof and the save are the same as anywhere else.
  * @param about     (person) => one line about the chosen driver, printed under his
  *                  name: what he holds, what he already owes.
+ *
+ * A type may carry `ways`: [[code, label], …], how the money moved. The office
+ * cash box (api/cash_box.js) knows by itself that an advance paid in cash left
+ * it, and a transfer did not, so the form asks; until 2026-12-28 it did not,
+ * and the entry said nothing. `way` is the one that is chosen to begin with.
  *
  * A type may carry `grp`: the kinds are then listed under those headings. On
  * 2026-12-25 the nine kinds stood in one row, and the four that take money OFF
@@ -97,6 +103,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
       kind = t;
       kinds.querySelectorAll('.depchip').forEach((c) => c.classList.toggle('on', c === b));
       kindHint.textContent = t.hint || '';
+      syncWays();
       reset();
     };
     rowOf(t.grp || '').append(b);
@@ -157,6 +164,20 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   const day = el('input', 'depinput');
   day.type = 'date'; day.value = dubaiDay();
   dayW.append(dayField(day));
+
+  /* ── how the money moved ─────────────────────────────────────────────── */
+  const wayW = field('How it was paid'); wayW.dataset.field = 'way';
+  const wayBox = el('div', 'depchips'); wayW.append(wayBox);
+  let way = null;
+  const syncWays = () => {
+    wayW.style.display = kind.ways ? '' : 'none'; way = kind.ways ? kind.way || null : null; wayBox.innerHTML = '';
+    for (const [code, label] of kind.ways || []) {
+      const b = el('button', `depchip${way === code ? ' on' : ''}`, esc(label)); b.type = 'button'; b.dataset.way = code; b.setAttribute('aria-pressed', String(way === code));
+      b.onclick = () => { way = code; for (const c of wayBox.children) { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', String(c === b)); } reset(); };
+      wayBox.append(b);
+    }
+  };
+  syncWays();
 
   /* ── the proof, shown only when the type needs one ───────────────────── */
   const picW = field('Receipt photo');
@@ -240,6 +261,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     if (!SUP) out.push('Say who is recording this.');
     if (!chosen()) out.push('Pick the driver.');
     if (parseAmount(amt.value) == null) out.push('Enter the amount.');
+    if (kind.ways && !way) out.push('Say how it was paid.');
     if (needsProof() && !shot) out.push('Attach a photograph of the proof.');
     if (noteIn.value.trim().length < 3) out.push('Write a note.');
     return out;
@@ -254,7 +276,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
          hand rather than by this form. */
       ...personRef(p),
       person_name: p.name, type_code: kind.code,
-      amount: parseAmount(amt.value), settles_via: settlesVia,
+      amount: parseAmount(amt.value), settles_via: kind.ways ? way : settlesVia,
       effective_on: day.value, entered_by: SUP,
       note: noteIn.value.trim(), receipt_sha: sha,
       ...(second?.checked ? { allow_duplicate: true } : {}),
@@ -294,7 +316,10 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     if (held) verdict.append(held);
     if (out.error) { refused(out); return; }
     verdict.append(el('div', 'depsentence', esc(out.sentence)));
-    verdict.append(note('Nothing is saved yet. Press Save to record it.', 'ok'));
+    /* Above the cost book's limit a second person says yes first
+       (api/ledger_ask.js), and the button says what it does. */
+    saveBtn.textContent = out.waits ? 'Save and ask a second person' : 'Save';
+    verdict.append(note(out.waits ? `Nothing is saved yet. Above ${aed(out.waits.limit)} a second person must say yes before it is on the driver\u2019s account.` : 'Nothing is saved yet. Press Save to record it.', out.waits ? 'warn' : 'ok'));
     saveBtn.disabled = false;
   };
 
@@ -304,7 +329,9 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     verdict.innerHTML = '';
     if (out.error) { refused(out); saveBtn.disabled = !!out.duplicate; return; }
     second = null;
-    verdict.append(note(`Saved. ${out.sentence}`, 'ok'));
+    saveBtn.textContent = 'Save';
+    if (out.waits) { const w = note('It waits for a second person now, and is not on the driver\u2019s account yet. The list below says when somebody answers.', 'warn'); w.dataset.fx = 'keep'; verdict.append(w); } else verdict.append(note(`Saved. ${out.sentence}`, 'ok'));
+    if (out.entry?.receipt_no != null) { const p = el('p'); p.innerHTML = `<a class="btn" href="${esc(receiptHref(out.entry.id))}">Print receipt ${esc(out.entry.receipt_no)}</a>`; verdict.append(p); }
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
     pic.value = ''; picNote.textContent = ''; prev.style.display = 'none';
     shot = null; sha = null;

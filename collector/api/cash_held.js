@@ -59,6 +59,7 @@
    them off, and says so — the rule the statement's own places follow. It
    used to subtract the whole person's hand-ins from one platform's cash. */
 import { cardNet, dubaiToday, daysBack } from '../src/card_notes.js';
+import { ON_PERSON } from '../src/card_holder.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const sum = (xs, f = (x) => x) => r2(xs.reduce((a, x) => a + (Number(f(x)) || 0), 0));
@@ -314,6 +315,6 @@ export async function cashHeld(q, { from: datesFrom, to, platform = null, fleet 
 export async function unplacedCard(q, net) {
   const [u] = await q(`SELECT coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS amount
       FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id
-     WHERE p.txn_day BETWEEN $1::date AND $2::date AND m.person_id IS NULL`, [net.from, net.card_to]);
+     WHERE p.txn_day BETWEEN $1::date AND $2::date AND ${ON_PERSON('p')} IS NULL`, [net.from, net.card_to]);
   return r2(sum([...net.by.values()], (v) => v.unexplained) + (Number(u?.amount) || 0));
 }

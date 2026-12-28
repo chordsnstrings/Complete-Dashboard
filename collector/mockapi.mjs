@@ -56,6 +56,7 @@ import { METRICS as H_METRICS, PAGES as H_PAGES, historyWindow, addDays as hAddD
    a shape the server stopped returning. */
 import { computeMonth, addDays as tgAddDays, monthOf as tgMonthOf, daysIn as tgDaysIn, monthName as tgMonthName,
   classKey as tgClassKey, classLabel as tgClassLabel } from './api/revenue_target.js';
+import { ASK_TYPES } from './api/ledger_ask.js';
 import { hoursOf, withPeople } from './api/target_hours.js';
 import { monthViewOf, monthWorkbookOf } from './api/target_month.js';
 import { lowperfOf, watchOf, periodOf, spansOf, HOTEL_MODES as LP_HOTEL } from './api/lowperf.js';
@@ -10019,10 +10020,13 @@ app.post('/api/ledger/entry', (req, r) => {
       sentence: `${b.entered_by} is correcting entry ${line.entry_id}: ${line.detail.toLowerCase()} of AED ${size.toFixed(2)} for Tariq Mahmood, dated ${line.on}. Both entries stay on record.` });
   }
   const amt = Number(b.amount) || 0;
+  /* Money given to a driver above the limit waits for a second person, by the
+     server's own list of kinds (api/ledger_ask.js). */
+  const waits = ASK_TYPES.includes(b.type_code) && amt > 1000 ? { id: dry ? null : 72, limit: 1000 } : null;
   return r.json({
-    ok: true, dry_run: dry, wrote: !dry,
-    note: dry ? 'Nothing was written.' : null,
-    entry: { id: dry ? null : 91, person_id: b.person_id, person_name: b.person_name,
+    ok: true, dry_run: dry, wrote: !dry && !waits, ...(waits ? { waits } : {}),
+    note: waits ? 'It waits for a second person and is not on the account yet.' : dry ? 'Nothing was written.' : null,
+    entry: { id: dry || waits ? null : 91, receipt_no: !dry && b.type_code === 'cash_deposit' ? 42 : null, person_id: b.person_id, person_name: b.person_name,
       type: b.type_code, label: 'Cash handed in', book: 'cash', amount: -amt,
       magnitude: amt, direction: -1, settles_via: b.settles_via,
       effective_on: b.effective_on, entered_by: b.entered_by, note: b.note },
@@ -10147,7 +10151,7 @@ app.get('/api/card/driver', (req, r) => {
     { day: '2026-11-18', terminal_id: '10401871', amount: 100, fleet_id: 'ecosine', chargeback: false }] : [];
   r.json({ person_id: person, from: null, to: null, ...CARD_READ(),
     why: has ? null : 'No Emirates ID is known for this driver: it is not on the HR export and nobody has linked one, so no card payment can be placed on them.',
-    currency: 'AED', placed_by: { hr_export: has ? 1 : 0, linked: 0 },
+    currency: 'AED', placed_by: { hr_export: has ? 1 : 0, linked: 0, machine: 0 },
     totals: { payments: payments.length, card: has ? 160 : 0, chargebacks: has ? -25 : 0, chargeback_n: has ? 1 : 0, net: has ? 135 : 0,
       first_day: has ? '2026-11-18' : null, last_day: has ? '2026-11-21' : null },
     days: has ? [{ day: '2026-11-21', payments: 1, net: -25, chargebacks: 1, terminals: ['10389537'], cash_trips: 2, cash: 140.5, cash_unvalued: 0, pos_trips: 0, pos: 0, status: 'covered', over_by: null, pay: 0, on_cash: 0, on_pos: 0, unexplained: 0, notes: 140.5, paid_next_day: 0, paid_prev_day: 0 },
@@ -10183,7 +10187,7 @@ app.get('/api/card/crosscheck', (_req, r) => {
 });
 app.get('/api/card/summary', (_req, r) => {
   r.json({ from: null, to: null, ...CARD_READ(), currency: 'AED',
-    totals: { payments: 8034, net: 542744.8, placed_payments: 6031, placed: 387230, people: 101, no_driver_payments: 572, no_driver: 67306.15,
+    totals: { payments: 8034, net: 542744.8, placed_payments: 6031, placed: 387230, by_machine_payments: 0, by_machine: 0, people: 101, no_driver_payments: 572, no_driver: 67306.15,
       unplaced_payments: 1431, unplaced: 88208.65, unplaced_ids: 45 },
     months: [{ month: '2026-11', fleet_id: 'ecosine', payments: 585, net: 41002.17, chargebacks: -120, ids: 55, terminals: 57 },
       { month: '2026-11', fleet_id: 'egari', payments: 298, net: 21185.93, chargebacks: 0, ids: 28, terminals: 28 }],
@@ -10194,9 +10198,9 @@ app.get('/api/card/summary', (_req, r) => {
 });
 app.get('/api/card/review', (_req, r) => {
   r.json({ ...CARD_READ(),
-    rows: [{ ref: '0a1b2c3d4e5f6071', emirates_id: '784199000000099', why: 'not on the HR export — upload a newer export, or link it to a driver here',
+    rows: [{ ref: '0a1b2c3d4e5f6071', emirates_id: '784199000000099', last4: '0099', why: 'not on the HR export — upload a newer export, or link it to a driver here',
       payments: 14, net: 1210.5, first_day: '2026-09-02', last_day: '2026-11-19', fleets: ['egari'], terminals: ['10397225'] },
-    { ref: '1a2b3c4d5e6f7081', emirates_id: null, why: 'on the HR export, under 2 driver records — fold those records into one person (Same person page) and it places itself',
+    { ref: '1a2b3c4d5e6f7081', emirates_id: null, last4: '0042', why: 'on the HR export, under 2 driver records — fold those records into one person (Same person page) and it places itself',
       payments: 3, net: 140, first_day: '2026-11-01', last_day: '2026-11-03', fleets: ['ecosine'], terminals: ['10389542'] }],
     totals: { ids: 2, payments: 17, net: 1350.5 } });
 });

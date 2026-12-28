@@ -99,7 +99,7 @@ const UNIQUE = {
   bank_account_name_uq: 'There is already an account with that name.',
   bank_account_print_uq: 'That account number is already on the list.',
   bank_statement_file_uq: 'That same file was loaded before.',
-  bank_match_line_uq: 'That bank line is already matched. Undo that match first.',
+  bank_match_line_part_uq: 'That bank line is already matched. Undo that match first.',
   bank_match_target_uq: 'That is already matched to another bank line. One line, one match.',
   period_close_ask_uq: 'Somebody already asked for this month to be closed.',
   period_check_exception_uq: 'That check is already left open with a reason.',
@@ -471,6 +471,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     };
   };
   app.post('/api/costs/entry', write(recordCost));
+  costTools.record = recordCost; // cash paid out of the office box becomes a cost through it (api/cashbox_routes.js)
 
   /* ── the two monthly totals ────────────────────────────────────────── */
   app.post('/api/costs/monthly', write(async (tq, b, by, { dry, fleet, ip }) => {

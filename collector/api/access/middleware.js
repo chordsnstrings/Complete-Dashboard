@@ -484,9 +484,10 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
            asks; a preview changes nothing. */
         /* A hotel payment too (review of 2026-12-24): the same cap, and an
            AED 273,000 settlement is the largest single entry the desk makes. */
-        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment'].includes(req.path) && req.body?.dry_run === false) {
+        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment', '/api/cash/day', '/api/cash/box/move'].includes(req.path) && req.body?.dry_run === false) {
           const limit = Number((await svc.getConfig(db)).cash_stepup_aed);
-          const amount = Math.abs(Number(req.body?.amount));
+          /* The list of one day is one save: the whole of it is the amount. */
+          const amount = req.path === '/api/cash/day' ? (Array.isArray(req.body?.rows) ? req.body.rows : []).reduce((a, r) => a + Math.abs(Number(String(r?.amount ?? '').replace(/,/g, '')) || 0), 0) : Math.abs(Number(String(req.body?.amount ?? '').replace(/,/g, '')));
           if (Number.isFinite(limit) && limit >= 0 && Number.isFinite(amount) && amount > limit && stale()) {
             return refuse(res, 403, { error: 'stepup', limit,
               detail: `An entry above AED ${limit.toLocaleString('en-US')} needs you to confirm it is you first.` });

@@ -7,8 +7,9 @@
    PROVED BY TAKING IT OUT (2026-12-25), each put back after:
      · mayMatch() answering yes to everybody: "bank-match: a reader sees…";
      · the late line left out of stateHtml(): "a late bill says how late";
-     · the `not_checked` lines left out of monthclose.js: "what the app cannot
-       check is said";
+     · the cash box's line left out of mock_company.mjs's checks: "the office
+       cash is a check like the others", and both counts of 12 (2026-12-28,
+       when the app got a count of the office cash and `not_checked` fell empty);
      · section 3 is the review of the same day: against bankmatch.js, payouts.js
        and monthclose.js as they were, every check in it fails;
      · section 4 (2026-12-26): `apart` not said in drawPacks() of monthclose.js:
@@ -31,7 +32,7 @@ console.log('\n1. what each page says');
   const { p, shut } = await open('suppliers'); const s = await words('#view', p); check('the first line is what is owed and what is late', /The company owes suppliers AED [\d,.]+\. AED [\d,.]+ of it is late\./.test(s), s.slice(0, 300)); const b = await words(P('supplier-bills'), p); check('a late bill says how late, and what is already paid', /\d+ days late AED 4,450\.00 of AED 9,450\.00 is paid/i.test(b), b);
   check('a bill whose payment waits is not offered another', await p.locator(`${P('supplier-bills')} tbody tr`, { hasText: 'INV-204' }).getByRole('button', { name: 'Record a payment' }).count() === 0, b); await shut();
   const k = await open('bank-match'); const t = await words('#view', k.p); check('the bank page counts what is matched, suggested and unknown', /4 of 12 bank lines are matched for .*5 lines have no match/.test(t) && /Closing balance AED 619,543\.70 as the bank printed it/.test(t), t.slice(0, 600)); check('a suggestion is not counted as matched, and says so', /Nothing is matched until you confirm it/.test(t)); await k.shut();
-  const m = await open('month-close'); const c = await words('#view', m.p); check('the month page says how many checks are met', new RegExp(`\\d+ of 11 checks are met\\. ${monthName(M)} can close when the last \\d are`).test(c), c.slice(0, 300)); check('what the app cannot check is said, and not counted', /Office cash counted, Cash desk: The app keeps no count/.test(c)); check('a missing cost cannot be left open; another check can', await m.p.locator(`${P('close-checks')} tbody tr`, { hasText: 'Driver pay is all in' }).getByRole('button', { name: 'Leave it open' }).count() === 0 && await m.p.locator(`${P('close-checks')} tbody tr`, { hasText: 'Bank matched' }).getByRole('button', { name: 'Leave it open' }).count() === 1, c); await m.shut();
+  const m = await open('month-close'); const c = await words('#view', m.p); check('the month page says how many checks are met', new RegExp(`\\d+ of 12 checks are met\\. ${monthName(M)} can close when the last \\d are`).test(c), c.slice(0, 300)); check('the office cash is a check like the others: who has to do it, and what stands', /Office cash counted The box was last counted before \d+ \w+, the last day of the month\. NOT DONE Cash desk/i.test(c) && !/The app keeps no count/.test(c), c.slice(c.indexOf('Office cash'), c.indexOf('Office cash') + 200)); check('a missing cost cannot be left open; another check can', await m.p.locator(`${P('close-checks')} tbody tr`, { hasText: 'Driver pay is all in' }).getByRole('button', { name: 'Leave it open' }).count() === 0 && await m.p.locator(`${P('close-checks')} tbody tr`, { hasText: 'Bank matched' }).getByRole('button', { name: 'Leave it open' }).count() === 1, c); await m.shut();
 }
 
 console.log('\n2. who may do what, and how wide it is');
@@ -54,8 +55,8 @@ console.log('\n3. what the review found (2026-12-25)');
     await p.route('**/api/costs/month?*', (r) => r.fulfill({ json: { ...real, ...over(real) } })); await p.goto(`${base}/#month-close/${M.slice(0, 7)}`); await p.locator(P('close-history')).waitFor(); const t = await words('#view', p); await c.close(); return t; };
   const bare = await page((d) => ({ closed: { by: 'ahsan', asked_by: null, at: `${E}`, kept: false }, frozen: false, changes: [], late: { bills: 0, amount: 0 }, close_why: `${d.month_name} is closed.`, can_ask: false, can_close: false }));
   check('a month closed with no figures kept does not say that nothing has moved', /No figures were kept when it closed, so what has moved since cannot be said/.test(bare) && !/Nothing in it has moved|every line is the same|As they stood on the day it closed|It can still change/.test(bare), bare.slice(0, 900));
-  const left = await page((d) => ({ checks: d.checks.map((c, i) => ({ ...c, state: i < 2 ? 'left' : 'done', left: i < 2 ? { id: i, who: 'Test Person', why: 'made up', set_by: 'ahsan', set_on: E } : null })), met: 9, left_open: 2, can_ask: true, close_why: '9 of 11 checks are met and 2 are left open with a reason. One person asks for it to be closed, and another closes it.' }));
-  check('checks that are left open are not called met', /9 of 11 checks are met and 2 are left open with a reason\. \w+ \d{4} can be closed/.test(left) && !/Every check is met/.test(left) && /Checks met 9 of 11 2 left open with a reason/i.test(left), left.slice(0, 600));
+  const left = await page((d) => ({ checks: d.checks.map((c, i) => ({ ...c, state: i < 2 ? 'left' : 'done', left: i < 2 ? { id: i, who: 'Test Person', why: 'made up', set_by: 'ahsan', set_on: E } : null })), met: 9, left_open: 2, can_ask: true, close_why: '9 of 12 checks are met and 2 are left open with a reason. One person asks for it to be closed, and another closes it.' }));
+  check('checks that are left open are not called met', /9 of 12 checks are met and 2 are left open with a reason\. \w+ \d{4} can be closed/.test(left) && !/Every check is met/.test(left) && /Checks met 9 of 12 2 left open with a reason/i.test(left), left.slice(0, 600));
 }
 
 console.log('\n4. the files for the accountant and the tax adviser (MASTER-PLAN Stage 10)');
@@ -64,7 +65,7 @@ console.log('\n4. the files for the accountant and the tax adviser (MASTER-PLAN 
   const a = await open(`month-close/${M.slice(0, 7)}`); await ready(a.p); const t = await words(p0, a.p); const links = await a.p.locator(`${p0} a[download]`).evaluateAll((l) => l.map((x) => x.getAttribute('href')));
   check('one file for each, both of this month', links.length === 2 && links[0] === `/api/export/accountant.xlsx?month=${M}` && links[1] === `/api/export/accountant.xlsx?month=${M}&for=tax`, links);
   check('the app says that it sends them to nobody', /The app sends them to nobody/.test(t), t.slice(0, 300));
-  check('what is not complete is said above the sheets', t.indexOf('What is not complete in them') > 0 && t.indexOf('What is not complete in them') < t.indexOf('Every sheet and its page') && /Gross Profit: Not measured: driver pay/.test(t) && /Office cash counted: The app keeps no count/.test(t), t);
+  check('what is not complete is said above the sheets', t.indexOf('What is not complete in them') > 0 && t.indexOf('What is not complete in them') < t.indexOf('Every sheet and its page') && /Gross Profit: Not measured: driver pay/.test(t) && !/The app keeps no count/.test(t), t);
   check('each sheet has its page beside it', /Costs Counted in the month AED [\d,.]+ Income Statement THE SAME/i.test(t) && /Bank Lines with no match 8 of 12 Bank match/.test(t) && /only in the tax adviser\u2019s/.test(t), t);
   const files = []; for (const u of links) { const r = await fetch(`${base}${u}`); files.push([r.status, r.headers.get('content-disposition')]); } check('both can be saved', files.every(([s]) => s === 200) && /accountant-/.test(files[0][1]) && /tax-adviser-/.test(files[1][1]), files);
   await a.p.locator(`${p0} table a`, { hasText: 'Bank match' }).click(); await a.p.waitForTimeout(300); check('its page opens at the month', /#bank-match\/\d{4}-\d\d/.test(a.p.url()) && a.p.url().includes(M.slice(0, 7)), a.p.url()); await a.shut();

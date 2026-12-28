@@ -3858,6 +3858,75 @@ a.btn{text-decoration:none;display:inline-block}
 .c-check:empty{display:none}
 .c-check{display:flex;flex-direction:column;gap:8px;max-width:620px}
 .c-head{margin:10px 0 0;font-size:var(--t6);font-weight:600}
+/* ── the cash desk: the list of one day, the count, the papers that print ───
+   (cashday.js, cashbox.js, receipts.js). A receipt is 72 mm wide, so it fits a
+   receipt printer and an A6 page; on paper only the paper is printed. */
+.cx-tools{margin-bottom:12px}
+.cx-tools .depfield{max-width:320px}
+.cx-day.g-form{max-width:900px}
+.cx-day>.depfield,.cx-day>.c-check,.cx-day>.depactions{max-width:640px}
+.cx-rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.cx-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 18px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.cx-row[hidden]{display:none}
+.cx-who{min-width:0;overflow-wrap:anywhere;font-size:var(--t7)}
+.cx-who .dim{font-size:var(--t5)}
+.cx-holds{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--t5)}
+.cx-holds .dim{display:block;font-size:var(--t5)}
+.cx-amt{display:flex;gap:8px;justify-content:flex-end}
+.cx-amt .depinput{width:8.5em;text-align:right;font-variant-numeric:tabular-nums}
+.cx-amt .btn{min-height:44px;white-space:nowrap}
+.cx-row .depinput[aria-invalid],.cx-piece .depinput[aria-invalid]{border-color:var(--bad);border-width:2px}
+.cx-day>.cx-sum{position:sticky;bottom:0;z-index:1}
+/* … and the box that is typed into never comes to rest under it. */
+.cx-row input{scroll-margin-block:76px}
+/* The phone's page ends above its tab bar and keeps that room empty at the foot:
+   without this the total stood over a driver's name, 82 px up the list. */
+:root[data-ui="phone"] .cx-day>.cx-sum{bottom:calc(-26px - var(--m-tabs) - var(--m-bot))}
+.cx-sum{margin:0;padding:12px 0;background:var(--paper);border-top:1px solid var(--rule);font-size:var(--t7);line-height:1.5}
+.g-formrow .cx-sum{background:none}
+.cx-doubts{list-style:none;margin:0;padding:0;font-size:var(--t5);line-height:1.5}
+.cx-doubts li{padding:8px 0;border-top:1px solid var(--rule)}
+.cx-doubts p{margin:0}
+.cx-pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 22px}
+.cx-piece{display:grid;grid-template-columns:5.2em 5.5em minmax(0,1fr);gap:8px;align-items:center;font-size:var(--t5)}
+.cx-piece .depinput{width:100%;box-sizing:border-box;text-align:right}
+.cx-sub{color:var(--grey-strong);font-variant-numeric:tabular-nums;font-size:var(--t5);white-space:nowrap}
+.cx-more:empty{display:none}
+.cx-papers{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
+.cx-receipt{width:72mm;max-width:100%;box-sizing:border-box;padding:4mm;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font-size:var(--t5);line-height:1.45}
+.cx-receipt h3,.cx-sheet h3{margin:0;font-size:var(--t9)}
+.cx-for{margin:0}
+.cx-amount{margin:8px 0;font-size:var(--d3);font-weight:700;font-variant-numeric:tabular-nums}
+.cx-receipt dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:0}
+.cx-receipt dt{color:var(--grey-strong)}
+.cx-receipt dd{margin:0;overflow-wrap:anywhere;text-align:right}
+.cx-void{margin:10px 0 0;padding:6px 8px;border:2px solid currentColor}
+.cx-signs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14mm}
+.cx-signs span{border-top:1px solid currentColor;padding-top:4px;font-size:var(--t5)}
+.cx-sheet{margin-top:16px;max-width:190mm;font-size:var(--t5)}
+.cx-sheet table{width:100%;border-collapse:collapse}
+.cx-sheet th,.cx-sheet td{border:1px solid var(--grey);padding:6px 8px;text-align:left;vertical-align:middle}
+.cx-sheet .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cx-sheet tbody td{height:9mm}
+.cx-blank{width:24%}
+.cx-n{color:var(--grey-strong)}
+@media (max-width:760px){
+  .cx-row{grid-template-columns:minmax(0,1fr) auto}
+  .cx-amt{grid-column:1/-1}
+  .cx-amt .depinput{flex:1;width:auto;min-width:0}
+  .cx-pieces{grid-template-columns:minmax(0,1fr)}
+  .cx-piece{grid-template-columns:5.2em 9em minmax(0,1fr)}
+  .cx-sheet{overflow-x:auto}
+}
+@media print{
+  .cx-noprint,body:has(.cx-paper) :is(.topbar,.pagefoot,.mast,.authbanner,.m-head,.m-tabs,#tt){display:none !important}
+  .cx-papers{display:block;margin:0}
+  .cx-paper{border:0;break-after:page;color:#000;background:none}
+  .cx-paper:last-child{break-after:auto}
+  .cx-sheet{max-width:none;margin:0;overflow:visible}
+  .cx-sheet thead{display:table-header-group}
+  .cx-sheet tr{break-inside:avoid}
+}
 .c-checks{margin:0;padding:0;list-style:none;font-size:var(--t5);line-height:1.5}
 .c-checks li{padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
 .c-checks li.ok{color:var(--grey-strong)}

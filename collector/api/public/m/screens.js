@@ -3116,6 +3116,7 @@ async function deposits(deck, ctx) {
     say(`${chosen?.name || 'This driver'} already has this hand-in: ${aed(u.amount)} on ${dayStr(`${u.on}T12:00:00`)}, saved by ${recorderLabel(String(u.entered_by))}.`, true);
     twice.hidden = false;
   };
+  const paper = el('div', 'm-paper'); state1.after(paper);
   let busy = false;
   const alone = (fn) => async () => { if (busy) return; busy = true; try { await fn(); } finally { busy = false; } };
 
@@ -3154,7 +3155,10 @@ async function deposits(deck, ctx) {
     }
     sentence.textContent = out.sentence;
     sentence.style.display = '';
-    state1.textContent = 'Recorded.';
+    /* The receipt's own number, and the paper the desk can print of it
+       (../cash_receipt.js). */
+    const no = out.entry?.receipt_no; state1.textContent = no == null ? 'Recorded.' : `Recorded. Receipt ${no}.`; paper.innerHTML = '';
+    if (no != null) { const a = el('a', 'm-btn', `Open receipt ${esc(String(no))}`); a.href = href('cash-day', 'receipt', out.entry.id); paper.append(a); }
     state1.classList.remove('bad');
     tone(state1, 'ok');
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
@@ -3170,4 +3174,10 @@ async function deposits(deck, ctx) {
      amount he holds, as the desktop form opens. */
   const from = personIdOf(ctx.param);
   if (from != null) pick(from, Number(ctx.sub) || null, holds().get(String(from))?.name || null);
+
+  /* The desktop page's own two: every hand-in of the day on one list, and the
+     card payments that wait for a name (../card_review.js). */
+  if (canOpenView('cash-day')) { const b = el('div', 'm-rows'); b.append(row({ title: 'Cash of one day', sub: 'many drivers at once, with one picture', to: href('cash-day') })); deck.append(b); }
+  const cards = card('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.'); cards.card.dataset.panel = 'cards-no-driver'; cards.body.classList.add('m-page'); deck.append(cards.card);
+  try { const { cardReview } = await import('../card_review.js'); if (ctx.alive()) await cardReview(cards.body); } catch (e) { if (ctx.alive()) cards.body.append(el('p', 'm-cap', esc(`The list could not be opened: ${e.message}`))); }
 }

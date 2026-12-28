@@ -45,6 +45,7 @@
    NO PLATFORM FILTER. A cost belongs to a car, not to one platform, so this
    statement is always about every platform. A fleet filter chooses cars. */
 import { dubaiToday } from '../src/card_notes.js';
+import { ON_PERSON } from '../src/card_holder.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { readCars } from '../src/car_file.js';
 import { makeNetSplit, netOf, fils, aedOf, toFils, shareFils, LINES } from './net_split.js';
@@ -122,9 +123,10 @@ export async function payOnCars(q, { slices, company, days, gate = null }) {
 /* The bank's fee on a card payment goes on the cars its driver drove that day,
    by the fares each one took: the rule a driver's own tips already follow
    (api/net_split.js). The driver is the one the machine's sheet names by
-   Emirates ID. A payment nobody is named on, and one by a driver with no trip
+   Emirates ID, or the one who had the machine that day (src/card_holder.js).
+   A payment nobody is named on, and one by a driver with no trip
    that day, is on no car. */
-const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce(cp.txn_day, t.txn_day), 'YYYY-MM-DD') AS day, m.person_id::text AS person_id,
+const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce(cp.txn_day, t.txn_day), 'YYYY-MM-DD') AS day, ${ON_PERSON('cp')}::text AS person_id,
        (-coalesce(t.msf, 0) - coalesce(t.vat, 0))::float AS fee /* the bank prints it as what it takes off: minus */
      FROM ni_card_txn t JOIN ni_report r ON r.id = t.report_id
      LEFT JOIN card_payment cp ON cp.bank_ref = t.bank_ref AND cp.terminal_id = t.terminal_id AND cp.amount = t.amount

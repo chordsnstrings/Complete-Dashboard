@@ -186,6 +186,23 @@ check('and the good row was NOT written', await rows() === 0, String(await rows(
 check('the refusal says why all-or-nothing is the rule',
   /half-applied/.test(partial.body.note || ''), partial.body.note);
 
+/* ── an advance above the second-person limit ───────────────────────────────
+   One entry of that size waits for a second person since 2026-12-28
+   (api/ledger_ask.js), so a sheet may not carry it past that. A sheet carries no
+   advance at all today, because every kind of advance needs a photograph; that
+   is a switch of the kind (ledger_type.needs_proof), so the limit is asked for
+   by itself. Taken out of the preview, the first check fails; out of the import,
+   the two after it. */
+const overRow = { name: 'Zubair Khan Ali', person_id: 1, type_code: 'cash_advance', amount: '1000.01', effective_on: '2026-09-01', note: 'carried in' };
+const seen = (await post('/api/ledger/import/preview', { rows: [overRow, { ...overRow, amount: '1000' }] })).body.entries.map((r) => r.problems.join(' '));
+check('the preview says that an advance above the limit needs a second person, and one at the limit does not',
+  /above AED 1,000 needs a second person/.test(seen[0]) && !/second person/.test(seen[1]), JSON.stringify(seen));
+await q(`UPDATE ledger_type SET needs_proof = false WHERE code = 'cash_advance'`);
+const over = await post('/api/ledger/import/commit', { batch: 'sheet-over', entered_by: 'ahsan', rows: [{ ...overRow, amount: '100' }, overRow] });
+await q(`UPDATE ledger_type SET needs_proof = true WHERE code = 'cash_advance'`);
+check('…and the import is refused for it', over.body.ok !== true && /row 2: an advance above AED 1,000 needs a second person/.test(JSON.stringify(over.body)), JSON.stringify(over.body));
+check('…whole, the small row too', await rows() === 0, String(await rows()));
+
 /* ── a clean commit ─────────────────────────────────────────────────────── */
 const ok = await post('/api/ledger/import/commit', {
   batch: 'sheet-2026-09', entered_by: 'ahsan',

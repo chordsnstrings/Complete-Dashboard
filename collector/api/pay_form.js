@@ -69,7 +69,8 @@ export function payForms({ q, wrap, tx, unique = {} }) {
     const g = await gate(q, req);
     return g.shown ? { shown: true, ...(await fn(req, res)) } : { shown: false, why: g.why, opens_when: g.opens_when };
   });
-  const write = (fn, { gate = false } = {}) => wrap(async (req, res) => {
+  /* `after` runs once the save is in the database, and never for a check. */
+  const write = (fn, { gate = false, after = null } = {}) => wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const dry = b.dry_run !== false;
@@ -81,6 +82,7 @@ export function payForms({ q, wrap, tx, unique = {} }) {
         await tq('SET CONSTRAINTS ALL IMMEDIATE'); // a check that passes is a save that passes
         return r;
       }, { rollback: dry });
+      if (!dry && after) after(out);
       return res.json({ ok: true, dry_run: dry, ...out });
     } catch (e) { return answer(res, e); }
   });

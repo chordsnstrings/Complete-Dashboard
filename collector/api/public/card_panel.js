@@ -8,9 +8,8 @@
                         be there so that we can trace back"), and each terminal
                         they used with its first and last day;
      cardMachineFleet   the Deposits page: the fleet by month, the payments
-                        with no driver named (by terminal), and the Emirates
-                        IDs not placed on anybody yet, with a link for a person
-                        who decides same-person pairs.
+                        with no driver named (by machine), and the Emirates
+                        IDs not placed on anybody yet: card_review.js, a panel of its own.
 
    Both say, every time, that these payments are NOT yet taken off the cash a
    driver holds: that is phase 3 (FIX-STATUS CARD-3), after the operator has
@@ -19,17 +18,10 @@
 import { el, esc, note, tableFrom, kpiRow, dtStr, dateStr, dayStr, countOf, fmt, entity } from './ui.js';
 import { api } from './data.js';
 import { aed } from './deposit_core.js';
-import { post } from './access.js';
 import { dubaiDay } from './tz.js';
 
 const dayBefore = () => dubaiDay(Date.now() - 864e5);
 
-/* Why a payment has no driver, in words that are true: the sheet's own words
-   quoted where it wrote some ("Not Found", "N/A"), and ours where it wrote a
-   number this reader could not read (the review of 2026-11-23: the column
-   said "the sheet says" over a label the sheet never wrote). */
-const WHY_LABEL = { 'unreadable Emirates ID': 'an Emirates ID too short or long to read', 'no driver named': 'left blank' };
-const whyNoDriver = (labels) => (labels || []).map((l) => WHY_LABEL[l] || `the sheet says \u201c${l}\u201d`).join('; ') || '—';
 const span = (a, b) => (a && b && a !== b ? `${dateStr(a)} to ${dateStr(b)}` : (a || b ? dateStr(a || b) : '—'));
 /* A refund is stored as a negative payment. Under a heading that already says
    refunded, the minus sign said it twice (audit of 2026-12-24). */
@@ -130,7 +122,7 @@ export async function cardMachineDriver(host, prof) {
   }
   host.append(el('p', 'cap', esc(`${sourceLine(c)} `
     + `${(c.payments || []).length < (t.payments || 0) ? `The ${fmt(c.payments.length)} most recent of ${fmt(t.payments)} payments. ` : ''}`
-    + `Matched to this driver by ${c.placed_by?.linked ? 'a person’s link of their Emirates ID' : 'the Emirates ID on the HR export'}.`)));
+    + `Matched to this driver by ${c.placed_by?.linked ? 'a person’s link of their Emirates ID' : c.placed_by?.machine && !c.placed_by?.hr_export ? 'the machine: the office wrote down who had it' : 'the Emirates ID on the HR export'}.`)));
 }
 
 export async function cardMachineFleet(host) {
@@ -144,10 +136,11 @@ export async function cardMachineFleet(host) {
   host.append(kpiRow([
     { label: 'Card payments on record', value: t.net == null ? '—' : aed(t.net), sub: `${fmt(t.payments)} payments, ${span(s.covers_from, s.covers_to)}` },
     { label: 'Matched to a driver', value: t.placed == null ? '—' : aed(t.placed), sub: `${countOf(t.people, 'driver')}, by Emirates ID` },
+    t.by_machine_payments ? { label: 'Matched by the machine', value: t.by_machine == null ? '—' : aed(t.by_machine), sub: `${countOf(t.by_machine_payments, 'payment')}, from who had the machine` } : null,
     { label: 'Unmatched: no driver on the terminal', value: t.no_driver == null ? '—' : aed(t.no_driver),
       sub: `${countOf(t.no_driver_payments, 'payment')}, ${countOf(s.no_driver_terminals_total, 'terminal')}` },
     { label: 'Emirates ID not linked to a driver', value: t.unplaced == null ? '—' : aed(t.unplaced), sub: `${fmt(t.unplaced_ids)} IDs, ${fmt(t.unplaced_payments)} payments` },
-  ]));
+  ].filter(Boolean)));
   if ((s.months || []).length) {
     host.append(el('h4', 'subhead', 'By month'));
     host.append(tableFrom(s.months, [
@@ -159,82 +152,12 @@ export async function cardMachineFleet(host) {
       { label: 'Terminals', key: 'terminals', num: true },
     ], { cards: true, cardLead: 'month' }));
   }
-  if ((s.no_driver_terminals || []).length) {
-    host.append(el('h4', 'subhead', 'Payments with no driver named, by terminal'));
-    host.append(tableFrom(s.no_driver_terminals, [
-      { label: 'Terminal', key: 'terminal_id' },
-      { label: 'Payments', key: 'payments', num: true },
-      { label: 'Amount', key: 'net', num: true, render: (r) => money(r.net) },
-      { label: 'Why no driver', key: 'labels', render: (r) => esc(whyNoDriver(r.labels)) },
-      { label: 'Days', key: 'first_day', render: (r) => esc(span(r.first_day, r.last_day)) },
-      { label: 'Ever mapped', key: 'ever_mapped', render: (r) => esc(r.ever_mapped ? 'yes, on other days' : 'never') },
-    ], { cards: true, cardLead: 'terminal_id' }));
-    if (s.no_driver_terminals_total > s.no_driver_terminals.length) {
-      host.append(el('p', 'cap', esc(`The ${fmt(s.no_driver_terminals.length)} terminals carrying the most, of ${fmt(s.no_driver_terminals_total)}.`)));
-    }
-  }
   const nx = el('div'); host.append(nx);
   await notesPreview(nx);
   const cx = el('div'); host.append(cx);
   await crossCheck(cx, s.covers_to);
-  const rev = el('div'); host.append(rev);
-  await reviewList(rev);
   host.append(el('p', 'cap', esc(`From the Network International card-payments sheet, last read ${s.read_at ? dtStr(s.read_at) : '—'}. `
     + 'From 1 Aug 2026 the card payments are taken off the cash each driver holds.')));
-}
-
-/* THE REVIEW: IDs not placed, and a link for whoever decides same-person
-   pairs. A driver is PICKED from the ledger's list, never typed — the same
-   rule the entry form keeps (./entry_form.js): a name cannot settle who
-   somebody is, and two people sharing one are told apart by their account. */
-async function reviewList(host) {
-  host.innerHTML = '';
-  let r;
-  try { r = await api('/api/card/review'); }
-  catch (e) {
-    host.append(note(e.status === 403 ? 'The Emirates IDs not yet placed are listed for the people who decide same-person pairs.'
-      : `The Emirates IDs not yet placed could not be read: ${e.message}`, e.status === 403 ? 'info' : 'bad'));
-    return;
-  }
-  if (!(r.rows || []).length) { host.append(note('Every Emirates ID on the card payments is placed on a driver.', 'ok')); return; }
-  host.append(el('h4', 'subhead', `Emirates IDs not linked to a driver (${fmt(r.rows.length)})`));
-  let people = null;
-  const loadPeople = async () => {
-    if (people) return people;
-    const d = await api('/api/ledger/people');
-    const list = (Array.isArray(d) ? d : d.people || d.rows || []).filter((p) => p.name && p.person_id != null);
-    const seen = new Map(); list.forEach((p) => seen.set(p.name, (seen.get(p.name) || 0) + 1));
-    people = new Map(list.map((p) => [seen.get(p.name) > 1 ? `${p.name} (${p.ext_id ? `${p.platform || 'account'} ${p.ext_id}` : `person ${p.person_id}`})` : p.name, p]));
-    return people;
-  };
-  const table = tableFrom(r.rows, [
-    { label: 'Emirates ID', key: 'emirates_id', render: (x) => (x.emirates_id ? esc(x.emirates_id) : '<span class="dim">on the HR export</span>') },
-    { label: 'Payments', key: 'payments', num: true },
-    { label: 'Amount', key: 'net', num: true, render: (x) => money(x.net) },
-    { label: 'Days', key: 'last_day', render: (x) => esc(span(x.first_day, x.last_day)) },
-    { label: 'Terminals', key: 'terminals', render: (x) => esc((x.terminals || []).join(', ')) },
-    { label: 'Why', key: 'why', render: (x) => esc(x.why) },
-    { label: '', key: 'ref', render: (x) => `<button class="btn btn-sm" data-card-ref="${esc(x.ref)}">Link to a driver</button>` },
-  ], { cards: true, cardLead: 'emirates_id' });
-  host.append(table);
-  host.querySelectorAll('button[data-card-ref]').forEach((b) => b.addEventListener('click', async () => {
-    const cell = b.parentElement;
-    cell.innerHTML = '';
-    const pick = el('input', 'depinput'); pick.type = 'search'; pick.placeholder = 'Type a driver’s name…';
-    const dl = el('datalist'); dl.id = `card-people-${b.dataset.cardRef}`; pick.setAttribute('list', dl.id);
-    const go = el('button', 'btn btn-sm', 'Link');
-    const msg = el('span', 'dim');
-    cell.append(pick, dl, go, msg);
-    try { const ps = await loadPeople(); dl.innerHTML = [...ps.keys()].map((k) => `<option value="${esc(k)}"></option>`).join(''); }
-    catch (e) { msg.textContent = ` The driver list could not be read: ${e.message}`; return; }
-    go.addEventListener('click', async () => {
-      const p = people.get(pick.value);
-      if (!p) { msg.textContent = ' Pick a driver from the list.'; return; }
-      go.disabled = true;
-      try { await post('/api/card/link', { ref: b.dataset.cardRef, decision: 'link', person_id: Number(p.person_id) }); await reviewList(host); }
-      catch (e) { go.disabled = false; msg.textContent = ` ${e.message}`; }
-    });
-  }));
 }
 
 /* THE FLEET'S CROSS-CHECK (CARD-2): every placed driver-day with card

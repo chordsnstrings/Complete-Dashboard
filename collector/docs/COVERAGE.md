@@ -13649,3 +13649,22 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **The `*_pg`, `access_pages` and `signin_page` suites need a Postgres at 127.0.0.1:55432** (`ACCESS_PAGES_PG`). Without
   it the first kind pass with nothing checked; `rls_pg` also wants a throwaway cluster (`RLS_PG`). Read the count, not the
   tick.
+
+### Who had a card machine, and what the paper taught — 2026-12-28
+
+- **A card payment that names nobody can be placed by its machine.** The Google Sheet stays the first word: a payment with
+  an Emirates ID is that person's, always. For one without, `card_machine_hold` says "this machine was with this driver from
+  day to day" (typed on Cash hand-in or Same person), and `src/card_holder.js` is the one place that reads it: `HOLDER` for
+  the machine alone, `ON_PERSON` for either. Every reader joins through it (the cash a driver holds, the card notes, the
+  driver's card list, the car's statement), so nothing is copied and taking a line back puts its payments back at once.
+  Two people cannot have one machine on one day; the save refuses the overlap.
+- **`@page { size: A6 }` does nothing in Chromium.** A6 is no page size that CSS names (A5, A4, A3, B5, B4, letter, legal and
+  ledger are), and the browser prints a full letter page without a word. Write `105mm 148mm`.
+- **A PDF made in a test takes the media the test left on.** `page.emulateMedia({ media: 'screen' })` before `page.pdf()`
+  prints the screen; put it back with `media: null`.
+- **`api/public/receipts.js` is the platforms' statements, `cash_receipt.js` the paper of a hand-in.** The second was
+  written over the first once, on 2026-12-28; `test/endpoint_coverage.test.mjs` is what noticed.
+- **A count of a driver's cash stands at the end of its day** (`api/cash_held.js`): a hand-in of the same day is before it
+  and lowers nothing. On a first day, when every driver is counted, Cash of one day says so beside each name.
+- **The practice server's `/api/history` stamps the time of the answer.** A page that reads it beside real routes never comes
+  to rest, because each fresh answer differs from the kept one: send it to the real route too.

@@ -38,6 +38,10 @@ const db = new PGlite();
 await applySchema(db);
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
 clearIdentityLinkCache();
+/* Money given to a driver above the cost book's limit waits for a second
+   person since RUN (api/ledger_ask.js, test/cash_box.test.mjs). This suite is
+   about the entry itself, so the limit is out of its way. */
+await q(`INSERT INTO cost_setting (key, value, effective_from, set_by, why) VALUES ('second_person_above', 100000, (now() AT TIME ZONE 'Asia/Dubai')::date, 'test', 'out of the way')`);
 const { get, port } = await mountAll(db);
 const post = async (body) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/ledger/entry`, {

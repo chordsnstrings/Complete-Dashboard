@@ -35,6 +35,7 @@ import { answer } from './answers.js';
 import { readReview, drawReview, reviewCounts } from './charging_review.js';
 import { mergeStatement, pairAcross } from './merge_statement.js';
 import { joinForm, mayJoin, recordHref } from './driver_record_ui.js';
+import { cardReview } from './card_review.js';
 
 /* Each side's channel, as a channel chip (ui.js chanChip): the old skin's
    plain pill exactly (tone null), and under the page contract the channel's
@@ -285,6 +286,10 @@ export async function renderSamePerson(root) {
   loading(done.body);
   const tail = el('div', 'sp-flow');
   root.append(tail);
+  /* Whose a card payment is, is the same question: who is this person. HR may
+     answer it and never opens a cash page (RUN, M3). */
+  const cards = panel('Card payments with no driver', 'An Emirates ID or a card machine that nobody’s name is on yet.', 'sp-cards');
+  root.append(cards.panel); loading(cards.body); cardReview(cards.body);
 
   const onDecide = async (p, verdict) => {
     let r;

@@ -18,6 +18,7 @@ import { api, state, personIdOf, currentGen, alive } from './data.js';
 import { entryForm } from './entry_form.js';
 import { ceiling } from './ledger_ak.js';
 import { cardMachineFleet } from './card_panel.js';
+import { cardReview } from './card_review.js';
 import { loadPeople } from './deposit_core.js';
 import { lineFor, historyFailed } from './history.js';
 import { heldText, heldFrom, heldDays, sinceCell, lastHandIn, driverLink, formLine, formLink } from './money_parts.js';
@@ -36,8 +37,14 @@ export async function renderDeposits(root) {
   const form = panel('Record a hand-in', 'One entry for each time a driver hands cash over.', 'deposits');
   const list = panel('Who to collect from', 'The driver who has held cash longest is first.', 'deposit-list');
   const done = panel('Hand-ins recorded', null, 'deposit-done');
+  /* It was the last thing inside a closed fold: nobody was told that a card
+     payment waits for a name (RUN, M3). */
+  const cards = panel('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.', 'cards-no-driver');
   const tail = el('div');
-  root.append(form.panel, list.panel, done.panel, tail);
+  const many = el('p', 'cap'); many.dataset.fx = 'keep'; many.innerHTML = `Many drivers at once? ${formLink('cash-day', 'Open the cash of one day') || ''}`;
+  root.append(form.panel, list.panel, done.panel, cards.panel, tail);
+  if (formLink('cash-day', 'x')) form.body.before(many);
+  loading(cards.body); cardReview(cards.body);
   loading(form.body); loading(list.body); loading(done.body);
   const preset = { person_id: personIdOf(state.param), amount: Number(state.sub) || null };
   let ui = null;

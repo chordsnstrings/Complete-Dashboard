@@ -12,9 +12,15 @@
    WHERE THIS LEAVES THE MOCKUP. "Lines that overlap an earlier file are
    skipped" there; here the file is refused, because two files that disagree
    about one day cannot both be right, and skipping would hide it. And the
-   mockup's list of cash put into the bank by the office has nothing behind it
-   yet: no page records it, so such a line is named by a person, and the cash
-   the drivers handed in stands beside it. */
+   mockup's list of cash put into the bank by the office comes from the Office
+   cash box since 2026-12-28 (cashbox.js): a trip to the bank written down there
+   is a row of ours like any other, and its line is matched to it.
+
+   ONE LINE CAN BE SEVERAL ROWS. The bank pays the salaries of a month as one
+   amount, a hotel pays two invoices with one transfer: such a line could
+   be matched to nothing (docs/RUN-PLAN.md, M13). A person ticks the rows
+   that make up the line; the salary bank file is one row of its own, with its
+   number and its total. Undoing the line gives every row back. */
 import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, fmt, plural, verdict, glance, glanceBand, pageFoot, pill, statement, foldRows } from './ui.js';
 import { href } from './data.js';
 import { whoField, input, select, choice, today } from './garage_ui.js';
@@ -94,11 +100,22 @@ async function matchForm(host, l, { done, cancel }) {
   loading(host); let c; try { c = await read(`/api/costs/bank/line?id=${l.id}`); } catch (e) { host.innerHTML = ''; host.append(note(e.message, 'err')); return; } if (!host.isConnected) return; host.innerHTML = '';
   const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(`${aed(Math.abs(l.amount))} ${l.amount > 0 ? 'in' : 'out'} on ${dayStr(l.booked_on)}: what is it?`)));
   const opts = c.choices.map((r, i) => ({ code: `r${i}`, label: `${plainDays(r.words)}, ${aed(Math.abs(r.amount))}, ${dayStr(r.on)}${r.difference ? ` (${aed(Math.abs(r.difference))} ${r.difference > 0 ? 'less' : 'more'} than the bank)` : ''}` })); const nm = c.named.map((n) => ({ code: `n${n.code}`, label: n.label }));
+  const bag = new Set(); let many = false; const whole = () => c.choices.filter((r) => bag.has(r)); const sum = () => Math.round(whole().reduce((a, r) => a + r.amount, 0) * 100) / 100; const off = () => Math.round((Math.abs(l.amount) - Math.abs(sum())) * 100) / 100;
   const s = select(f, 'It is', [{ code: '', label: 'Choose' }, ...opts, ...(l.amount > 0 ? [{ code: 'cash', label: 'Cash the office put into the bank' }] : []), ...nm], { key: 'match-to', hint: `${opts.length ? `${countOf(opts.length, 'row')} of ours near it, the nearest amount first${c.more ? `, and ${c.more} further away that are not listed` : ''}. ` : 'No row of ours within 60 days could be this money. '}The last ones on the list are names only: they change no figure.` });
+  /* Several rows of ours that the bank paid as one amount. */
+  const fold = el('div', 'g-wide'); f.append(fold); const list = el('ul', 'cx-doubts bk-rows'); list.dataset.fx = 'keep'; const total = el('p', 'cx-sum'); total.setAttribute('role', 'status'); total.dataset.fx = 'keep';
+  const say = () => { const d = off(); total.innerHTML = bag.size ? `<b>${esc(countOf(bag.size, 'row'))}, ${esc(aed(Math.abs(sum())))}</b>. ${d ? `The bank line is ${esc(aed(Math.abs(d)))} ${d > 0 ? 'more' : 'less'}.` : 'That is the bank line.'}` : 'Tick the rows that make up this line.'; };
+  const several = (rows = []) => { many = true; bag.clear(); for (const r of rows) bag.add(r); s.closest('.depfield').hidden = true; fold.innerHTML = ''; list.innerHTML = '';
+    c.choices.forEach((r, i) => { const li = el('li'); const w = el('label', 'hi-tick'); const box = el('input'); box.type = 'checkbox'; box.dataset.row = i; box.checked = bag.has(r); box.onchange = () => { if (box.checked) bag.add(r); else bag.delete(r); say(); }; w.append(box, el('span', null, `${esc(plainDays(r.words))}<span class="dim">, ${esc(aed(Math.abs(r.amount)))}, ${esc(dayStr(r.on))}</span>`)); li.append(w); list.append(li); });
+    const one = el('button', 'btn', 'It is one row'); one.type = 'button'; one.onclick = () => { many = false; bag.clear(); s.closest('.depfield').hidden = false; offer(); }; const row = el('div', 'depactions'); row.append(one); fold.append(heading('Which rows of ours make up this line'), list, total, row); say(); };
+  const offer = () => { fold.innerHTML = ''; if (c.choices.length < 2) return; const found = (c.adds_up || []).map((x) => c.choices.find((r) => r.kind === x.kind && r.target === x.target)).filter(Boolean); const row = el('div', 'depactions');
+    if (found.length > 1) { fold.append(mustRead(`${esc(countOf(found.length, 'row'))} of ours add up to this line: ${esc(found.map((r) => `${plainDays(r.words)}, ${aed(Math.abs(r.amount))}`).join('; '))}.`)); const yes = el('button', 'btn', 'Take these rows'); yes.type = 'button'; yes.onclick = () => several(found); row.append(yes); }
+    const b = el('button', 'btn', 'It is several rows together'); b.type = 'button'; b.onclick = () => several(); row.append(b); fold.append(row); };
+  offer();
   const why = input(f, 'Why, in a few words', { key: 'match-why', hint: 'Needed when the amounts differ, and for a line that is only named.' }); whoField(f);
-  const need = () => { const r = s.value[0] === 'r' ? c.choices[Number(s.value.slice(1))] : null; return !r || r.difference !== 0; };
-  checkLine(f, { check: 'Check it', save: 'Match it', cancel, missing: () => [s.value ? null : 'Choose what it is.', s.value && need() && why.value.trim().length < 3 ? 'Say why, in a few words.' : null].filter(Boolean),
-    ask: (x) => { const r = s.value[0] === 'r' ? c.choices[Number(s.value.slice(1))] : null; const m = r ? { kind: r.kind, target: r.target } : s.value === 'cash' ? { kind: 'cash' } : { kind: 'named', named: s.value.slice(1) }; return sendCost('/api/costs/bank/match', { ...x, matches: [{ line_id: l.id, ...m, why: why.value.trim() || null }] }); },
+  const need = () => { if (many) return off() !== 0; const r = s.value[0] === 'r' ? c.choices[Number(s.value.slice(1))] : null; return !r || r.difference !== 0; };
+  checkLine(f, { check: 'Check it', save: 'Match it', cancel, missing: () => [many ? (bag.size > 1 ? null : 'Tick at least two rows, or choose one row.') : s.value ? null : 'Choose what it is.', (many ? bag.size > 1 : s.value) && need() && why.value.trim().length < 3 ? 'Say why, in a few words.' : null].filter(Boolean),
+    ask: (x) => { if (many) return sendCost('/api/costs/bank/match', { ...x, matches: [{ line_id: l.id, rows: whole().map((r) => ({ kind: r.kind, target: r.target })), why: why.value.trim() || null }] }); const r = s.value[0] === 'r' ? c.choices[Number(s.value.slice(1))] : null; const m = r ? { kind: r.kind, target: r.target } : s.value === 'cash' ? { kind: 'cash' } : { kind: 'named', named: s.value.slice(1) }; return sendCost('/api/costs/bank/match', { ...x, matches: [{ line_id: l.id, ...m, why: why.value.trim() || null }] }); },
     show: (b, x) => b.append(mustRead(esc(plainDays(x.sentence)), 'depsentence')), done });
   if (l.amount < 0) f.append(mustRead(`Is it a cost nobody has recorded, like a bank charge? ${lnk('record-cost', null, 'Record the cost', { type: 'bank_charges', month: `${l.booked_on.slice(0, 7)}-01` })} first, then match the line to it. A cost recorded with a supplier is paid on ${lnk('suppliers', null, 'Suppliers')}: record the payment there, and match the line to that payment.`));
 }
@@ -157,17 +174,17 @@ export async function renderBankMatch(root, param = null) {
   p4.body.append(mustRead(`${lnk('payouts', null, 'Settlements received')} shows a settlement as at the bank only when its line is matched here. A payout of the last days of a month can be on the next month\u2019s statement.`));
 
   const p5 = panel('Cash handed in against cash put into the bank', null, 'bank-cash'); root.append(p5.panel);
-  p5.body.append(statement([{ label: 'Drivers handed in to the office', value: aed(d.cash.handed_in), note: d.month_name }, good.length || d.cash.banked ? { label: 'Put into the bank', value: aed(d.cash.banked), note: 'the lines a person named as cash' } : { label: 'Put into the bank', value: null, na: `no bank statement is loaded for ${d.month_name}` }]));
-  p5.body.append(mustRead('The two need not be equal: cash can be spent or kept in the office. No page records a trip to the bank yet, so a cash line is named by a person.'));
+  p5.body.append(statement([{ label: 'Drivers handed in to the office', value: aed(d.cash.handed_in), note: d.month_name }, { label: 'Taken to the bank from the office cash', value: aed(d.cash.taken), note: 'written down on Office cash box' }, good.length || d.cash.banked ? { label: 'Put into the bank', value: aed(d.cash.banked), note: 'the bank lines matched as cash' } : { label: 'Put into the bank', value: null, na: `no bank statement is loaded for ${d.month_name}` }]));
+  p5.body.append(mustRead(`They need not be equal: cash can be spent or kept in the office. What should be in the box now is on ${lnk('cash-box', null, 'Office cash box')}.`));
 
   const p6 = panel('Matched', 'What each line is, who said so, and any difference.', 'bank-matched'); root.append(p6.panel);
   if (!d.matched.length) p6.body.append(note('No line is matched yet.'));
   else {
     const t = onAct(tableFrom(d.matched, [
       { label: 'Day', key: 'booked_on', render: (m) => `<b class="g-nw">${esc(dayStr(m.booked_on))}</b>` }, { label: 'The bank says', key: 'words', render: (m) => esc(m.words || 'nothing') }, { label: 'Amount', key: 'amount', num: true, render: (m) => inOut(m.amount) },
-      { label: 'It is', key: 'is', render: (m) => `${esc(plainDays(m.is))}${m.gone ? ` ${pill('our row was undone', 'warn')}` : ''}${small(esc([m.kind_label, m.difference ? `${aed(Math.abs(m.difference))} ${m.difference > 0 ? 'more' : 'less'} at the bank` : null, m.why].filter(Boolean).join(' \u00b7 ')))}` },
+      { label: 'It is', key: 'is', render: (m) => `${m.parts ? esc(`${m.parts.length} rows of ours together`) : esc(plainDays(m.is))}${m.parts ? small(m.parts.map((p) => `${esc(plainDays(p.is))}${p.said_amount == null ? '' : `, ${esc(aed(Math.abs(p.said_amount)))}`}${p.gone ? ` ${pill('undone', 'warn')}` : ''}`).join('<br>')) : ''}${m.gone ? ` ${pill('our row was undone', 'warn')}` : ''}${small(esc([m.kind_label, m.difference ? `${aed(Math.abs(m.difference))} ${m.difference > 0 ? 'more' : 'less'} at the bank` : null, m.why].filter(Boolean).join(' \u00b7 ')))}` },
       { label: 'Said by', key: 'by_whom', render: (m) => `${esc(whoName(m.by_whom))}${small(esc(`${dayStr(m.matched_on)}${m.how === 'suggested' ? ', a suggestion confirmed' : ''}`))}` }, { label: 'Action', render: (m) => acts(m.id, [mayMatch() ? ['undo', 'Undo'] : null], 'view only') },
-    ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-matched' }), d.matched, (m) => m.id, (_w, m, host, cancel) => { const R = reasonForm(host, { title: `This line is not ${plainDays(m.is)}`, hint: 'It goes back to the list. The old match is kept with your reason.', save: 'Undo the match', done: redraw, cancel, send: (x) => sendCost('/api/costs/bank/unmatch', { ...x, line_id: m.id }) }); whoField(R.who); });
+    ], { cards: true, cardLead: 'booked_on', sortable: true, sortId: 'bank-matched' }), d.matched, (m) => m.id, (_w, m, host, cancel) => { const R = reasonForm(host, { title: m.parts ? `This line is not these ${m.parts.length} rows` : `This line is not ${plainDays(m.is)}`, hint: m.parts ? `The line and all ${m.parts.length} rows go back to the list. The old match is kept with your reason.` : 'It goes back to the list. The old match is kept with your reason.', save: 'Undo the match', done: redraw, cancel, send: (x) => sendCost('/api/costs/bank/unmatch', { ...x, line_id: m.id }) }); whoField(R.who); });
     foldRows(p6.body, t, { shown: 12, total: d.matched.length, noun: 'line', key: 'bank-matched' });
   }
   if (d.undone.length) { const ul = el('ul', 'c-checks'); ul.innerHTML = d.undone.map((u) => `<li data-fx="keep">${esc(`${dayStr(u.booked_on)}, ${aed(Math.abs(u.amount))}: it was “${plainDays(u.was)}” (${whoName(u.by_whom)}). ${whoName(u.undone_by)} undid it on ${dayStr(u.undone_on)}: ${u.undone_why}`)}</li>`).join(''); p6.body.append(heading('Matches that were undone'), ul); }

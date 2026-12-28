@@ -6,7 +6,9 @@ export async function followPayFold(q, survivor, gone) {
   await q(`DELETE FROM pay_estimate_day WHERE person_id = ANY($1::bigint[])`, [gone]);
   for (const t of ['pay_person_term', 'person_absence', 'pay_run_person', 'fine_notice', 'toll_match', 'toll_decision', 'work_fact', 'service_month_person', 'service_payment', 'bank_file_person',
     /* papers typed by hand, leave asked for, notes (sql/schema_v182.sql) */
-    'person_paper', 'leave_request', 'driver_note']) {
+    'person_paper', 'leave_request', 'driver_note',
+    /* cash waiting for a second person, and who held a card machine (sql/schema_v184.sql) */
+    'ledger_ask', 'card_machine_hold']) {
     await q(`UPDATE ${t} SET person_id = $1 WHERE person_id = ANY($2::bigint[])`, [survivor, gone]);
   }
   /* What HR wrote about him as a record of our own (sql/schema_v181.sql). One

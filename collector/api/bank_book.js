@@ -10,8 +10,18 @@
    THE RULES.
      · A statement is read whole or not at all (src/bank_statement.js), and is
        refused when the same file, or any of its days, is already in.
-     · One line has one match, and one row on our side answers one line. The
-       database holds both (bank_match_line_uq and bank_match_target_uq).
+     · One row on our side answers one line (bank_match_target_uq). One line may
+       be SEVERAL rows of ours that add up to it (RUN, 2026-12-28): the bank
+       shows one transfer for every salary of a month, and a hotel pays two
+       invoices at once. Such lines could only be called "Something else", so
+       salaries were never seen in the bank. Each row is a match of its own,
+       numbered by `part`, and undoing the line undoes them all.
+     · The file of salaries given to the bank is one row here, with its number
+       and its total (bank_file, sql/schema_v179.sql). The pay of a driver in it
+       is then not offered by itself, and the other way round: one payment is
+       never seen in the bank twice.
+     · Cash the office took to the bank is a row too (cash_box_move), and a cost
+       paid in cash from the box is none: the bank never sees it.
      · A SUGGESTION IS ONLY A SUGGESTION. It is made when the amount is the same
        to the fils, the days fit, and there is exactly one such row for exactly
        one such line. A person confirms it. Nothing is matched by itself.
@@ -31,6 +41,7 @@ import express from 'express';
 import { ALL_PAYOUTS } from './payout_routes.js';
 import { COUNTED, UNDONE, sayWho, fleetNames } from './cost_statement.js';
 import { PAID } from './supplier_book.js';
+import { MOVED } from './cash_box.js';
 import { monthEnd, monthName } from './period_lock.js';
 import { fingerprint } from '../src/salik_statement.js';
 import { formatOf, readMt940, readCamt053, openTable, readTableStatement, amountOf, accountPrint, accountLast4, sameAccount, BANK_FIELDS, MAX_BANK_FILE } from '../src/bank_statement.js';
@@ -54,7 +65,7 @@ const DAYS = { payout: [-1, 5], card: [0, 7], hotel: [-10, 10], supplier: [-3, 1
    above nought and money out below, as the bank writes it. No row here carries
    a driver's name. */
 const registerSql = () => `WITH ${ALL_PAYOUTS}
-  SELECT 'payout' AS kind, platform || ':' || fleet_id || ':' || payout_ext_id AS target, amount::float AS amount, to_char(paid_on, 'YYYY-MM-DD') AS on, fleet_id, platform AS what, NULL::text AS more, NULL::text AS link
+  SELECT *, NULL::bigint[] AS files FROM (SELECT 'payout' AS kind, platform || ':' || fleet_id || ':' || payout_ext_id AS target, amount::float AS amount, to_char(paid_on, 'YYYY-MM-DD') AS on, fleet_id, platform AS what, NULL::text AS more, NULL::text AS link
     FROM allp WHERE paid_on BETWEEN $1::date AND $2::date AND amount > 0
   UNION ALL SELECT 'card', id::text, net::float, to_char(coalesce(report_date, day_to), 'YYYY-MM-DD'), fleet_id, to_char(day_from, 'YYYY-MM-DD'), to_char(day_to, 'YYYY-MM-DD'), NULL
     FROM ni_report WHERE status = 'ok' AND net > 0 AND coalesce(report_date, day_to) BETWEEN $1::date AND $2::date
@@ -62,13 +73,18 @@ const registerSql = () => `WITH ${ALL_PAYOUTS}
   UNION ALL SELECT 'supplier', p.id::text, -p.amount::float, to_char(p.paid_on, 'YYYY-MM-DD'), NULL, coalesce(s.name, g.name), p.reference, NULL
     FROM supplier_payment p LEFT JOIN supplier s ON s.id = p.supplier_id LEFT JOIN garage g ON g.id = p.garage_id WHERE ${PAID('p')} AND p.way <> 'cash' AND p.paid_on BETWEEN $1::date AND $2::date
   UNION ALL SELECT CASE WHEN e.category IN ('payroll_total', 'office_staff') THEN 'pay' ELSE 'cost' END, e.id::text, -e.gross::float, to_char(e.bill_date, 'YYYY-MM-DD'), e.fleet_id, c.label, coalesce(e.plate, ''), NULL
-    FROM cost_entry e JOIN cost_category c ON c.code = e.category WHERE e.supplier_id IS NULL AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.bill_date BETWEEN $1::date AND $2::date
-  UNION ALL SELECT 'pay', 'l' || l.id, -abs(l.amount)::float, to_char(l.effective_on, 'YYYY-MM-DD'), NULL, 'Paid to a driver', 'entry ' || l.id, NULL
-    FROM driver_ledger_standing l WHERE l.settles_via = 'bank' AND l.type_code IN ('pay_out', 'cash_advance', 'salary_advance') AND l.effective_on BETWEEN $1::date AND $2::date
+    FROM cost_entry e JOIN cost_category c ON c.code = e.category WHERE e.supplier_id IS NULL AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.bill_date BETWEEN $1::date AND $2::date AND NOT EXISTS (SELECT 1 FROM cash_box_cost k WHERE k.entry_id = e.id)
+  UNION ALL SELECT 'pay', 'f' || f.id, -f.total::float, to_char(f.made_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD'), NULL, 'Salary bank file ' || f.file_no || ' of ' || to_char(r.month, 'FMMonth YYYY'), f.people || CASE WHEN f.people = 1 THEN ' driver' ELSE ' drivers' END, NULL
+    FROM bank_file f JOIN pay_run r ON r.id = f.run_id WHERE (f.made_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND NOT EXISTS (SELECT 1 FROM bank_file g WHERE g.run_id = f.run_id AND g.file_no > f.file_no AND g.who = 'everybody')
+  UNION ALL SELECT 'cash', 'b' || b.id, (CASE WHEN b.kind = 'to_bank' THEN b.amount ELSE -b.amount END)::float, to_char(b.on_day, 'YYYY-MM-DD'), CASE WHEN b.box <> 'office' THEN b.box END, CASE WHEN b.kind = 'to_bank' THEN 'Cash the office took to the bank' ELSE 'Cash taken out of the bank for the office' END, 'line ' || b.id || ' of the cash box', NULL
+    FROM cash_box_move b WHERE (b.kind = 'to_bank' OR b.from_bank) AND b.undone_by IS NULL AND b.on_day BETWEEN $1::date AND $2::date
   UNION ALL SELECT 'cash', 'l' || l.id, abs(l.amount)::float, to_char(l.effective_on, 'YYYY-MM-DD'), NULL, 'A driver\u2019s cash, put into the bank', 'entry ' || l.id, NULL
     FROM driver_ledger_standing l WHERE l.settles_via = 'bank' AND l.type_code IN ('cash_deposit', 'repayment') AND l.effective_on BETWEEN $1::date AND $2::date
   UNION ALL SELECT 'recovered', m.id::text, m.amount::float, to_char(m.received_on, 'YYYY-MM-DD'), NULL, 'case ' || m.case_id, m.bank_ref, NULL
-    FROM unbooked_money m WHERE m.kind = 'received' AND m.way = 'bank' AND m.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM unbooked_money u WHERE u.reverses_id = m.id) AND m.received_on BETWEEN $1::date AND $2::date`;
+    FROM unbooked_money m WHERE m.kind = 'received' AND m.way = 'bank' AND m.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM unbooked_money u WHERE u.reverses_id = m.id) AND m.received_on BETWEEN $1::date AND $2::date) x
+  UNION ALL SELECT 'pay', 'l' || l.id, -abs(l.amount)::float, to_char(l.effective_on, 'YYYY-MM-DD'), NULL, 'Paid to a driver', 'entry ' || l.id, NULL,
+      (SELECT array_agg(fp.file_id) FROM pay_run_person rp JOIN bank_file_person fp ON fp.run_person_id = rp.id WHERE rp.paid_entry_id = l.id)
+    FROM driver_ledger_standing l WHERE l.settles_via = 'bank' AND l.type_code IN ('pay_out', 'cash_advance', 'salary_advance', 'refund', 'reimbursement') AND l.effective_on BETWEEN $1::date AND $2::date`;
 const wordsFor = (r, nameOf) => {
   const f = r.fleet_id ? `, ${nameOf(r.fleet_id)}` : '';
   if (r.kind === 'payout') return `${PLATFORM[r.what] || r.what} settlement${f}`;
@@ -80,10 +96,22 @@ const wordsFor = (r, nameOf) => {
 };
 async function registerOf(q, from, to) {
   const nameOf = await fleetNames(q); const rows = await q(registerSql(), [from, to]);
-  return rows.filter((r) => r.amount).map((r) => ({ kind: r.kind, target: r.target, amount: r2(r.amount), on: r.on, fleet_id: r.fleet_id, platform: r.kind === 'payout' ? r.what : null, words: wordsFor(r, nameOf) }));
+  return rows.filter((r) => r.amount).map((r) => ({ kind: r.kind, target: r.target, amount: r2(r.amount), on: r.on, fleet_id: r.fleet_id, platform: r.kind === 'payout' ? r.what : null, words: wordsFor(r, nameOf), ...(r.files?.length ? { files: r.files.map(Number) } : {}) }));
+}
+/* Rows of ours that a line can still be. A row matched already is not one of
+   them, nor is the pay of a driver whose bank file was seen, nor a bank file
+   when the bank showed one of its drivers by himself. */
+export function freeOf(regs, held) {
+  const taken = new Set(held.map((m) => `${m.kind}|${m.target}`)); const paid = payoutMatches(held, regs.filter((r) => r.kind === 'payout'));
+  const one = new Set(regs.filter((r) => r.files && taken.has(`pay|${r.target}`)).flatMap((r) => r.files));
+  return regs.filter((r) => !taken.has(`${r.kind}|${r.target}`) && !(r.kind === 'payout' && paid.has(r.target)) && !r.files?.some((f) => taken.has(`pay|f${f}`)) && !(r.kind === 'pay' && r.target[0] === 'f' && one.has(Number(r.target.slice(1)))));
 }
 const standingSql = `SELECT m.id, m.line_id, m.kind, m.target, m.said_amount::float AS said_amount, to_char(m.said_on, 'YYYY-MM-DD') AS said_on, m.words, m.how, m.why, m.by_whom, to_char(m.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS matched_on,
-     l.amount::float AS amount, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.account_id FROM bank_match m JOIN bank_line l ON l.id = m.line_id WHERE m.undone_at IS NULL`;
+     (CASE WHEN n.n = 1 THEN l.amount ELSE m.said_amount + CASE WHEN m.part = n.first THEN l.amount - n.said ELSE 0 END END)::float AS amount, l.amount::float AS line_amount, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.account_id
+   FROM bank_match m JOIN bank_line l ON l.id = m.line_id JOIN LATERAL (SELECT count(*) AS n, sum(x.said_amount) AS said, min(x.part) AS first FROM bank_match x WHERE x.line_id = m.line_id AND x.undone_at IS NULL) n ON true WHERE m.undone_at IS NULL`;
+/* `amount` above is what the bank shows for THAT row: the line itself when it
+   is one row, and otherwise what we said for it, with a difference that was
+   explained on the first of them. The parts always add up to the line. */
 
 /* BOLT LISTS A SETTLEMENT TWICE IN ITS LIFE: first as the day its balance fell,
    and days later as a settlement with an id of its own (ALL_PAYOUTS in
@@ -120,8 +148,10 @@ export async function bankHas(q, rows) {
   } };
 }
 
-/** Lines with no match, each with what it may be. */
-export function propose(lines, regs, accounts) {
+/** Lines with no match, each with what it may be. The pay of a driver who is in
+    a bank file is not suggested by itself: the bank shows the file. */
+export function propose(lines, all, accounts) {
+  const regs = all.filter((r) => !r.files);
   const fits = (l, r) => {
     const f = accounts.get(String(l.account_id))?.fleet_id; if (f && r.fleet_id && r.fleet_id !== f) return false;
     const [a, b] = DAYS[r.kind]; const d = gap(r.on, l.booked_on); return Math.sign(l.amount) === Math.sign(r.amount) && d >= a && d <= b;
@@ -151,9 +181,20 @@ export async function bankMonth(q, month, today) {
   const last = monthEnd(month);
   const accounts = await q(`SELECT id, name FROM bank_account WHERE starts_on <= $2::date AND (retired_on IS NULL OR retired_on >= $1::date) ORDER BY id`, [month, last]);
   const st = await q(`SELECT account_id, to_char(covers_from, 'YYYY-MM-DD') AS a, to_char(covers_to, 'YYYY-MM-DD') AS b FROM bank_statement WHERE status = 'ok' AND covers_from <= $2::date AND covers_to >= $1::date ORDER BY covers_from`, [month, last]);
-  const [n] = await q(`SELECT count(*)::int AS lines, count(m.id)::int AS matched FROM bank_line l JOIN bank_statement s ON s.id = l.statement_id AND s.status = 'ok' LEFT JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL WHERE l.booked_on BETWEEN $1::date AND $2::date`, [month, last]);
+  const [n] = await q(`SELECT count(DISTINCT l.id)::int AS lines, count(DISTINCT m.line_id)::int AS matched FROM bank_line l JOIN bank_statement s ON s.id = l.statement_id AND s.status = 'ok' LEFT JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL WHERE l.booked_on BETWEEN $1::date AND $2::date`, [month, last]);
   const short = accounts.filter((a) => { let need = month; for (const s of st.filter((x) => String(x.account_id) === String(a.id))) if (s.a <= need) need = s.b >= need ? plus(s.b, 1) : need; return need <= last; });
   return { accounts: accounts.length, not_covered: short.map((a) => a.name), lines: n.lines, matched: n.matched, unmatched: n.lines - n.matched, today };
+}
+
+/** Rows that together are exactly the line, when there is one such set: two of
+    a kind, or all of a kind on one day. More than one set is no answer. */
+export function addsUp(amount, rows) {
+  const c = (n) => Math.round(n * 100); const want = c(amount); const sets = [];
+  if (rows.some((r) => c(r.amount) === want)) return null;
+  const days = new Map(); for (const r of rows) { const k = `${r.kind}|${r.on}`; days.set(k, [...(days.get(k) || []), r]); }
+  for (const l of days.values()) if (l.length > 2 && c(l.reduce((a, r) => a + r.amount, 0)) === want) sets.push(l);
+  const by = new Map(); for (const r of rows) { const k = `${r.kind}|${c(r.amount)}`; for (const x of by.get(`${r.kind}|${want - c(r.amount)}`) || []) sets.push([x, r]); by.set(k, [...(by.get(k) || []), r]); if (sets.length > 3) break; }
+  return sets.length === 1 ? sets[0].map((r) => ({ kind: r.kind, target: r.target })) : null;
 }
 
 export function bankBook(app, kit) {
@@ -167,8 +208,7 @@ export function bankBook(app, kit) {
   const proposals = async (rq, accounts) => {
     const open = (await openLines(rq)).map((l) => ({ ...l, id: Number(l.id), amount: r2(l.amount) })); if (!open.length) return { open: [], regs: [] };
     const from = plus(open[0].booked_on, -60); const to = plus(open[open.length - 1].booked_on, 20); const [regs, held] = [await registerOf(rq, from, to), await rq(standingSql)];
-    const taken = new Set(held.map((m) => `${m.kind}|${m.target}`)); const paid = payoutMatches(held, regs.filter((r) => r.kind === 'payout'));
-    const free = regs.filter((r) => !taken.has(`${r.kind}|${r.target}`) && !(r.kind === 'payout' && paid.has(r.target)));
+    const free = freeOf(regs, held);
     return { open: propose(open, free, new Map(accounts.map((a) => [String(a.id), a]))), regs: free };
   };
 
@@ -176,19 +216,24 @@ export function bankBook(app, kit) {
     const now = today(); const accounts = await accountsOf(q); const nameOf = await fleetNames(q);
     const st = await q(`SELECT s.id, s.account_id, a.name AS account, s.format, s.file_name, to_char(s.covers_from, 'YYYY-MM-DD') AS covers_from, to_char(s.covers_to, 'YYYY-MM-DD') AS covers_to, s.opening::float AS opening, s.closing::float AS closing,
         s.money_in::float AS money_in, s.money_out::float AS money_out, s.lines, s.status, s.why, s.loaded_by, to_char(s.loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS loaded_on, s.withdrawn_by, s.withdrawn_why,
-        (SELECT count(*)::int FROM bank_line l WHERE l.statement_id = s.id AND l.amount > 0) AS in_lines, (SELECT count(*)::int FROM bank_line l JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL WHERE l.statement_id = s.id) AS matched
+        (SELECT count(*)::int FROM bank_line l WHERE l.statement_id = s.id AND l.amount > 0) AS in_lines, (SELECT count(DISTINCT l.id)::int FROM bank_line l JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL WHERE l.statement_id = s.id) AS matched
        FROM bank_statement s JOIN bank_account a ON a.id = s.account_id ORDER BY s.covers_from DESC NULLS LAST, s.id DESC`);
     const good = st.filter((s) => s.status === 'ok'); const newest = good.map((s) => s.covers_to).sort().pop();
     const month = blank(req.query.month) ? monthOf(newest || plus(monthOf(now), -1)) : aMonth(req.query.month); const last = monthEnd(month);
     const only = blank(req.query.account) ? null : id(req.query.account, 'That account'); const mine = (x) => !only || String(x.account_id ?? x.id) === only;
     const { open } = await proposals(q, accounts); const here = open.filter((l) => mine(l) && l.booked_on >= month && l.booked_on <= last); const older = open.filter((l) => mine(l) && l.booked_on < month);
-    const matched = (await q(`SELECT l.id, l.account_id, a.name AS account, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.amount::float AS amount, l.words, l.reference, m.id AS match_id, m.kind, m.target, m.said_amount::float AS said_amount, to_char(m.said_on, 'YYYY-MM-DD') AS said_on, m.words AS is, m.how, m.why, m.by_whom, to_char(m.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS matched_on
+    const each = (await q(`SELECT l.id, l.account_id, a.name AS account, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.amount::float AS amount, l.words, l.reference, m.id AS match_id, m.kind, m.target, m.said_amount::float AS said_amount, to_char(m.said_on, 'YYYY-MM-DD') AS said_on, m.words AS is, m.how, m.why, m.by_whom, to_char(m.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS matched_on
         FROM bank_line l JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL JOIN bank_account a ON a.id = l.account_id JOIN bank_statement s ON s.id = l.statement_id AND s.status = 'ok'
-       WHERE l.booked_on BETWEEN $1::date AND $2::date ORDER BY l.booked_on, l.line_no`, [month, last])).filter(mine)
-      .map((m) => ({ ...m, id: Number(m.id), match_id: Number(m.match_id), account_id: Number(m.account_id), kind_label: KIND[m.kind], difference: m.said_amount == null ? null : r2(Math.abs(m.amount) - Math.abs(m.said_amount)) }));
+       WHERE l.booked_on BETWEEN $1::date AND $2::date ORDER BY l.booked_on, l.line_no, l.id, m.part`, [month, last])).filter(mine)
+      .map((m) => ({ ...m, id: Number(m.id), match_id: Number(m.match_id), account_id: Number(m.account_id) }));
     /* A row of ours that was undone somewhere else after a line was matched to
        it: the match still stands, and the page says that it needs a person. */
-    const targets = matched.filter((m) => m.target && m.kind !== 'payout'); if (targets.length) { const on = targets.map((m) => m.said_on).sort(); const alive = new Set((await registerOf(q, on[0], on.at(-1))).map((r) => `${r.kind}|${r.target}`)); for (const m of targets) if (!alive.has(`${m.kind}|${m.target}`)) m.gone = true; }
+    const targets = each.filter((m) => m.target && m.kind !== 'payout'); if (targets.length) { const on = targets.map((m) => m.said_on).sort(); const alive = new Set((await registerOf(q, on[0], on.at(-1))).map((r) => `${r.kind}|${r.target}`)); for (const m of targets) if (!alive.has(`${m.kind}|${m.target}`)) m.gone = true; }
+    /* One line of the bank is one line here, however many rows of ours it is. */
+    const byLine = new Map(); for (const m of each) byLine.set(m.id, [...(byLine.get(m.id) || []), m]);
+    const matched = [...byLine.values()].map((l) => { const m = l[0]; const said = l.some((x) => x.said_amount == null) ? null : r2(l.reduce((a, x) => a + x.said_amount, 0)); const kinds = new Set(l.map((x) => x.kind));
+      return { ...m, said_amount: said, kind_label: kinds.size > 1 ? 'Several rows' : KIND[m.kind], is: l.length === 1 ? m.is : `${l.length} rows on our side: ${l.slice(0, 3).map((x) => x.is).join('; ')}${l.length > 3 ? `; and ${l.length - 3} more` : ''}`, gone: l.some((x) => x.gone) || undefined, difference: said == null ? null : r2(Math.abs(m.amount) - Math.abs(said)),
+        parts: l.length > 1 ? l.map((x) => ({ match_id: x.match_id, kind: x.kind, kind_label: KIND[x.kind], target: x.target, said_amount: x.said_amount, said_on: x.said_on, is: x.is, gone: Boolean(x.gone) })) : null }; });
     const undone = await q(`SELECT m.id, to_char(l.booked_on, 'YYYY-MM-DD') AS booked_on, l.amount::float AS amount, m.words AS was, m.by_whom, m.undone_by, m.undone_why, to_char(m.undone_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS undone_on FROM bank_match m JOIN bank_line l ON l.id = m.line_id WHERE m.undone_at IS NOT NULL AND l.booked_on BETWEEN $1::date AND $2::date ORDER BY m.undone_at DESC LIMIT 50`, [month, last]);
     /* Where one statement stops and the next begins later. */
     const holes = []; for (const a of accounts) { const s = good.filter((x) => String(x.account_id) === String(a.id)).sort((x, y) => x.covers_from.localeCompare(y.covers_from)); for (let i = 1; i < s.length; i += 1) if (gap(s[i - 1].covers_to, s[i].covers_from) > 1) holes.push({ account_id: Number(a.id), account: a.name, from: plus(s[i - 1].covers_to, 1), to: plus(s[i].covers_from, -1), moved: r2(s[i].opening - s[i - 1].closing) }); }
@@ -198,6 +243,7 @@ export function bankBook(app, kit) {
     const groups = new Map();
     for (const p of pays) { const k = p.kind === 'card' ? 'card' : p.platform; const g = groups.get(k) || { key: k, label: k === 'card' ? 'Card machines' : PLATFORM[k] || k, said: 0, rows: 0, bank: 0, found: 0, said_found: 0 }; const m = p.kind === 'card' ? byC.get(p.target) : byP.get(p.target); g.said += p.amount; g.rows += 1; if (m) { g.bank += m.amount; g.found += 1; g.said_found += p.amount; } groups.set(k, g); }
     const [cash] = await q(`SELECT coalesce(sum(abs(amount)), 0)::float AS handed_in FROM driver_ledger_standing WHERE type_code = 'cash_deposit' AND coalesce(settles_via, 'cash') NOT IN ('bank', 'netted_against_pay') AND effective_on BETWEEN $1::date AND $2::date`, [month, last]);
+    const [box] = await q(`SELECT coalesce(sum(m.amount), 0)::float AS taken FROM cash_box_move m WHERE m.kind = 'to_bank' AND ${MOVED('m')} AND m.on_day BETWEEN $1::date AND $2::date`, [month, last]);
     const months = []; for (let m = monthOf(now), i = 0; i < 14; i += 1) { months.push({ month: m, name: monthName(m), loaded: good.some((s) => s.covers_from <= monthEnd(m) && s.covers_to >= m) }); m = monthOf(plus(m, -1)); }
     const sug = here.filter((l) => l.suggestion); const none = here.filter((l) => !l.suggestion);
     return { today: now, month, month_name: monthName(month), months, account: only ? Number(only) : null, ever: good.length,
@@ -205,7 +251,7 @@ export function bankBook(app, kit) {
       statements: st.filter((s) => mine(s) && (s.status === 'refused' ? s.loaded_on >= plus(now, -30) : s.covers_from <= last && s.covers_to >= month)).map((s) => ({ ...s, id: Number(s.id), account_id: Number(s.account_id), format_label: FORMAT[s.format], out_lines: s.lines - s.in_lines })),
       lines: { total: here.length + matched.length, matched: matched.length, suggested: sug.length, none: none.length }, matched, suggested: sug, none, undone: undone.map((u) => ({ ...u, id: Number(u.id) })), older: { lines: older.length, from: older[0]?.booked_on || null }, holes,
       platforms: [...groups.values()].map((g) => ({ ...g, said: r2(g.said), bank: g.found ? r2(g.bank) : null, difference: g.found ? r2(g.bank - g.said_found) : null, said_found: undefined, not_found: g.rows - g.found })).sort((a, b) => b.said - a.said),
-      cash: { handed_in: r2(cash.handed_in), banked: r2(matched.filter((m) => m.kind === 'cash').reduce((a, m) => a + m.amount, 0)) }, named: NAMED.map(([code, label]) => ({ code, label })), columns: BANK_FIELDS.map(({ key, label, need }) => ({ key, label, need })),
+      cash: { handed_in: r2(cash.handed_in), taken: r2(box.taken), banked: r2(matched.filter((m) => m.kind === 'cash' && m.amount > 0).reduce((a, m) => a + m.amount, 0)) }, named: NAMED.map(([code, label]) => ({ code, label })), columns: BANK_FIELDS.map(({ key, label, need }) => ({ key, label, need })),
       fleets: (await q(`SELECT DISTINCT fleet_id AS id FROM vehicle WHERE fleet_id IS NOT NULL ORDER BY 1`)).map((f) => ({ id: f.id, name: nameOf(f.id) })) };
   }));
 
@@ -215,7 +261,7 @@ export function bankBook(app, kit) {
     const f = accounts.find((a) => String(a.id) === String(l.account_id))?.fleet_id;
     const near = regs.filter((r) => Math.sign(r.amount) === Math.sign(l.amount) && Math.abs(gap(r.on, l.booked_on)) <= 60 && (!f || !r.fleet_id || r.fleet_id === f)).map((r) => ({ ...r, kind_label: KIND[r.kind], difference: r2(Math.abs(l.amount) - Math.abs(r.amount)), days: gap(r.on, l.booked_on) }));
     near.sort((a, b) => Math.abs(a.difference) - Math.abs(b.difference) || Math.abs(a.days) - Math.abs(b.days));
-    return { line: l, choices: near.slice(0, 25), more: Math.max(0, near.length - 25), named: NAMED.map(([code, label]) => ({ code, label })) };
+    return { line: l, choices: near.slice(0, 60), more: Math.max(0, near.length - 60), adds_up: addsUp(l.amount, near), named: NAMED.map(([code, label]) => ({ code, label })) };
   }));
 
   app.post('/api/costs/bank/account', write(async (tq, b, by) => {
@@ -311,6 +357,16 @@ export function bankBook(app, kit) {
     for (const x of want) {
       const l = open.find((y) => y.id === Number(x.line_id)); if (!l) clash('That bank line is already matched, or is not on a statement. Load the page again.');
       if (usedL.has(l.id)) no('One line is there twice.'); usedL.add(l.id);
+      if (Array.isArray(x.rows) && x.rows.length > 1) {
+        if (x.rows.length > 300) no('That is more than 300 rows for one line.');
+        const rows = x.rows.map((y) => { const r = regs.find((z) => z.kind === String(y?.kind) && z.target === String(y?.target)); if (!r) clash('One of those rows is already matched to another line, or it was undone. Load the page again.'); if (usedR.has(r)) clash(`${cap1(r.words)} is chosen twice.`); usedR.add(r); return r; });
+        const wrong = rows.find((r) => Math.sign(r.amount) !== Math.sign(l.amount)); if (wrong) no(`The bank line is money ${l.amount > 0 ? 'in' : 'out'} and ${wrong.words} is money ${wrong.amount > 0 ? 'in' : 'out'}.`);
+        const f = rows.find((r) => r.target?.[0] === 'f' && r.kind === 'pay'); if (f && rows.some((r) => r.files?.includes(Number(f.target.slice(1))))) clash(`${cap1(f.words)} already has one of those payments in it. Choose the file or the driver, not both.`);
+        const said = r2(rows.reduce((a, r) => a + r.amount, 0)); const diff = r2(Math.abs(l.amount) - Math.abs(said));
+        if (diff !== 0 && (blank(x.why) || String(x.why).trim().length < 3)) clash(`The bank shows ${aed(Math.abs(l.amount))} and the ${rows.length} rows add up to ${aed(Math.abs(said))}: ${aed(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}. Choose the rows that are missing, or say why they are the same money.`, { ask_why: true, difference: diff });
+        rows.forEach((r, i) => out.push({ l, part: i + 1, of: rows.length, kind: r.kind, target: r.target, said: r.amount, on: r.on, words: r.words, how: 'person', why: text(x.why, 'The reason') })); continue;
+      }
+      if (Array.isArray(x.rows) && x.rows.length === 1) Object.assign(x, { kind: x.rows[0]?.kind, target: x.rows[0]?.target });
       const kind = String(x.kind || ''); if (!KIND[kind]) no('Say what the line is.');
       if (blank(x.target)) {
         if (!['named', 'cash'].includes(kind)) no('Choose the row on our side that this line is.');
@@ -326,12 +382,13 @@ export function bankBook(app, kit) {
       if (diff !== 0 && (blank(x.why) || String(x.why).trim().length < 3)) clash(`The bank shows ${aed(Math.abs(l.amount))} and ${r.words} says ${aed(Math.abs(r.amount))}: ${aed(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}. Say why they are the same money.`, { ask_why: true, difference: diff });
       out.push({ l, kind, target: r.target, said: r.amount, on: r.on, words: r.words, how: as ? 'suggested' : 'person', why: text(x.why, 'The reason') });
     }
-    for (const m of out) await tq(`INSERT INTO bank_match (line_id, kind, target, said_amount, said_on, words, how, why, by_whom) VALUES ($1,$2,$3,$4::numeric,$5::date,$6,$7,$8,$9)`, [m.l.id, m.kind, m.target, m.said, m.on, m.words, m.how, m.why, by]);
-    return { matched: out.length, sentence: out.length === 1 ? `The line of ${out[0].l.booked_on}, ${aed(Math.abs(out[0].l.amount))} ${out[0].l.amount > 0 ? 'in' : 'out'}, is ${out[0].words}.` : `${out.length} lines are matched.` };
+    for (const m of out) await tq(`INSERT INTO bank_match (line_id, kind, target, said_amount, said_on, words, how, why, by_whom, part) VALUES ($1,$2,$3,$4::numeric,$5::date,$6,$7,$8,$9,$10)`, [m.l.id, m.kind, m.target, m.said, m.on, m.words, m.how, m.why, by, m.part || 1]);
+    if (usedL.size === 1 && out.length > 1) return { matched: 1, rows: out.length, sentence: `The line of ${out[0].l.booked_on}, ${aed(Math.abs(out[0].l.amount))} ${out[0].l.amount > 0 ? 'in' : 'out'}, is ${out.length} rows on our side: ${out.slice(0, 4).map((m) => `${m.words}, ${aed(Math.abs(m.said))}`).join('; ')}${out.length > 4 ? `; and ${out.length - 4} more` : ''}.` };
+    return { matched: usedL.size, sentence: out.length === 1 ? `The line of ${out[0].l.booked_on}, ${aed(Math.abs(out[0].l.amount))} ${out[0].l.amount > 0 ? 'in' : 'out'}, is ${out[0].words}.` : `${usedL.size} lines are matched.` };
   }));
   app.post('/api/costs/bank/unmatch', write(async (tq, b, by) => {
     await oneAtATime(tq); const why = reason(b.why, 'Say why the match is undone.');
-    const [m] = await tq(`UPDATE bank_match SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE line_id = $1::bigint AND undone_at IS NULL RETURNING id, words`, [id(b.line_id, 'That line'), by, why]); if (!m) missing('That line has no match.');
-    return { id: Number(m.id), sentence: `The line is no longer "${m.words}". It is on the list of lines with no match again, and the old match is kept in the history.` };
+    const gone = await tq(`UPDATE bank_match SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE line_id = $1::bigint AND undone_at IS NULL RETURNING id, words`, [id(b.line_id, 'That line'), by, why]); const m = gone[0]; if (!m) missing('That line has no match.');
+    return { id: Number(m.id), rows: gone.length, sentence: gone.length > 1 ? `The line is no longer those ${gone.length} rows. It is on the list of lines with no match again, the ${gone.length} rows can be matched again, and the old match is kept in the history.` : `The line is no longer "${m.words}". It is on the list of lines with no match again, and the old match is kept in the history.` };
   }));
 }
