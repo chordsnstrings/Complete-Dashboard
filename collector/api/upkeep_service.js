@@ -117,7 +117,7 @@ export async function serviceState(q, { today, fleet = null }) {
   const out = [...byCar].map(([c, b]) => {
     const d = drove.get(`${c.plate}|now`); const rate = (drove.get(`${c.plate}|month`)?.km || 0) / 30; const now = b.at ? Math.round(b.at.km + (d?.km || 0)) : null;
     const car = { plate: c.plate, name: c.name, fleet_id: c.fleet_id, make: c.make, model: c.model, km: b.at ? { now, read: b.at.km, day: b.at.day, how: b.at.how, by: b.at.by, added: Math.round(d?.km || 0), at_least: Boolean(d?.booked), old_days: daysFrom(b.at.day, today) } : null,
-      read_this_month: Boolean(b.at && b.at.how !== 'tracker' && b.at.day.slice(0, 7) === month), typed_id: b.at?.how === 'typed' ? b.at.id : null, a_day: Math.round(rate), visit_id: b.open?.id ?? null };
+      read_this_month: Boolean(b.at && b.at.how !== 'tracker' && b.at.day.slice(0, 7) === month), typed_id: b.at?.how === 'typed' ? b.at.id : null, a_day: Math.round(rate), visit_id: b.open?.id ?? null, has_rule: work.some((w) => ruleFor(live, w, c)) };
     for (const w of work) {
       const rule = ruleFor(live, w, c); if (!rule || rule.not_needed) continue; const l = b.done.get(w) || null; const s = drove.get(`${c.plate}|${w}`);
       const x = dueOf({ rule, last: l, now, since: l && l.km == null ? s?.km ?? (l.day === today ? 0 : null) : l && !b.at ? s?.km ?? null : null, rate, today });
@@ -130,5 +130,5 @@ export async function serviceState(q, { today, fleet = null }) {
   const rank = { late: 0, soon: 1, in_garage: 2, unknown: 3, ok: 4 };
   due.sort((a, b) => rank[a.state] - rank[b.state] || (b.share ?? 0) - (a.share ?? 0) || a.plate.localeCompare(b.plate) || a.work.localeCompare(b.work));
   const n = (s) => new Set(due.filter((x) => x.state === s).map((x) => x.plate)).size;
-  return { today, month, tracked_to: late[0]?.day || null, rules, cars: out, due, totals: { cars: out.length, late: n('late'), soon: n('soon'), unknown: n('unknown'), in_garage: n('in_garage'), no_km: out.filter((c) => !c.km).length, not_read: out.filter((c) => !c.read_this_month).length } };
+  return { today, month, tracked_to: late[0]?.day || null, rules, cars: out, due, totals: { cars: out.length, late: n('late'), soon: n('soon'), unknown: n('unknown'), in_garage: n('in_garage'), no_km: out.filter((c) => !c.km).length, not_read: out.filter((c) => !c.read_this_month).length, no_rule: out.filter((c) => !c.has_rule).length } };
 }

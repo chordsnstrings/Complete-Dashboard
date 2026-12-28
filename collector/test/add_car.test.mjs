@@ -6,6 +6,8 @@
    on our car list".
 
    Taken out one at a time and watched to fail:
+     · addedPlatesSql in withVehicle          the car's own page says there is no such car
+     · addedPlatesSql in the directory        the reported plate waits for a booking
      · joinTyped() in syncCars            section 4: two cars, and a plate too many
      · the vehicle_profile row            section 2: not on the Cars page
      · leaveRecords() in takeBackCar      section 5: still on every list
@@ -56,6 +58,7 @@ check('added, in one sentence', made.status === 200 && /T00077, 2026 BYD Seal, i
 check('three cars, three VINs, three on the car file', JSON.stringify(await count()) === JSON.stringify({ cars: 3, vins: 3, file: 3 }), await count());
 const dir = (await get('/api/vehicles/directory')).body; const list = dir.rows || dir.vehicles || dir;
 check('the Cars page', (Array.isArray(list) ? list : Object.values(dir).find(Array.isArray)).some((r) => r.plate === 'T00077' && r.make === 'BYD'));
+check('its own page opens: papers and price are recorded there', (await get('/api/vehicle/profile?plate=T00077')).status === 200 && (await get('/api/vehicle/profile?plate=T00777')).status === 404, (await get('/api/vehicle/profile?plate=T00077')).body);
 check('Off the road counts its days from its first day', (await get('/api/garage/off-road')).body && JSON.stringify((await get('/api/garage/off-road')).body).includes('T00077'));
 check('Record a cost', (await get('/api/costs/form')).body.cars.some((c) => c.plate === 'T00077'));
 check('the car file', (await get('/api/cars/file?plate=T00077')).status === 200);
@@ -84,6 +87,8 @@ check('one letter of the VIN was typed wrong: the platform’s VIN is the car’
 await post('/api/fleet/cars', { ...NEW, plate: 'T00091', vin: 'MADEUPVN000000090' });
 await feed('uber', 'u90', 'T00090', 'MADEUPVN000000090'); await tx((t) => syncCars(t));
 const c90 = (await readCars(q)).cars.filter((c) => c.vin === 'MADEUPVN000000090');
+const onDir = async (p) => (await get('/api/vehicles/directory')).body.filter((r) => r.plate === p).length;
+check('the reported plate is on the Cars page before its first booking, the wrong one is not', (await onDir('T00090')) === 1 && (await onDir('T00091')) === 0, [await onDir('T00090'), await onDir('T00091')]);
 check('the plate was typed wrong: the car carries the reported one, and the typed one is on no list', c90.length === 1 && c90[0].plate === 'T00090' && (await count()).cars === 5 && (await count()).vins === 5, [c90.map((c) => c.plates), await count()]);
 await tx((t) => syncCars(t)); check('a second pass changes nothing', (await count()).cars === 5 && (await q(`SELECT count(*)::int AS n FROM car_plate WHERE undone_at IS NULL`))[0].n === 5);
 

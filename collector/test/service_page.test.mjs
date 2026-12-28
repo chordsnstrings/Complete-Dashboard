@@ -5,6 +5,7 @@
    arithmetic).
 
    Taken out one at a time and watched to fail:
+     · no_rule in the first line                    section 1: cars without a rule look fine
      · { w: x.work_type } on "Book it"              section 3: the work is not filled in
      · asked_.get('w') in garagevisit.js            section 3: the same
      · `why` in the rows sent from the km table     section 2: the odd number never saves
@@ -18,7 +19,9 @@ const setDay = (page, sel, v) => page.evaluate(([s, d]) => { const i = document.
 
 console.log('\n1. how often');
 const P = await open(); await P.go('service-due'); let t = await P.words(); check('with no rule it says so, and shows no zero', /Nobody has said yet how often a car needs its service/.test(t) && /no rule is set/.test(t), t.slice(0, 500));
-await P.go('service-due/rules'); const U = '[data-panel="due-rule"]'; await P.page.selectOption(box('work_type'), 'service'); await P.page.fill(box('every_km'), '10,000'); await P.page.fill(box('every_months'), '12'); await P.page.fill(`${U} [data-field="why"] input`, 'The service book'); await P.by('hossam'); await P.page.locator(`${U} button:has-text("See what it will find")`).click(); await P.page.waitForTimeout(500); await P.page.locator(`${U} button:has-text("Save the rule")`).click(); await P.page.waitForTimeout(900);
+const U = '[data-panel="due-rule"]'; const rule = async (model) => { await P.go('service-due/rules'); if (model) await P.page.selectOption(box('model'), { label: model }); await P.page.selectOption(box('work_type'), 'service'); await P.page.fill(box('every_km'), '10,000'); await P.page.fill(box('every_months'), '12'); await P.page.fill(`${U} [data-field="why"] input`, 'The service book'); await P.by('hossam'); await P.page.locator(`${U} button:has-text("See what it will find")`).click(); await P.page.waitForTimeout(500); await P.page.locator(`${U} button:has-text("Save the rule")`).click(); await P.page.waitForTimeout(900); };
+await rule('Make Other (1)');
+t = await P.words(); check('a car no rule holds for is not called fine', /For 2 cars no rule is set, so nothing can be due/.test(t), t.slice(0, 400)); await P.page.locator('[data-do="stop"]').click(); await P.page.fill('.g-formrow input:not([type=hidden])', 'It is for all'); await P.page.locator('.g-formrow [data-by="hossam"]').click(); await P.page.locator('.g-formrow button:has-text("Take it off")').click(); await P.page.waitForTimeout(900); await rule(null);
 t = await P.words('[data-panel="due-rules"]'); check('the rule stands in words', /All cars Every 10,000 km or every 12 months whichever comes first/.test(t), t);
 
 console.log('\n2. the kilometers');

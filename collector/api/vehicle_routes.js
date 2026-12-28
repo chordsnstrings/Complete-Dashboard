@@ -28,6 +28,7 @@ import { whereaboutsBody, dayStartMs, LOOK_AROUND_H, localStamp } from './wherea
 import { parseOvernightQuery, nightWindow, carNights, overnightNight, overnightBody,
   POPULATION_DAYS } from './overnight.js';
 import { dubaiIso } from '../src/util.js';
+import { addedPlatesSql } from '../src/car_join.js';
 import { personNames, PERSON_SPINE } from './person_names.js';
 /* The alerts-per-distance rule, shared with the fleet headline, both economics
    ledgers and the driver page. See api/alert_coverage_sql.js. */
@@ -99,6 +100,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
          UNION ALL SELECT plate FROM telemetry_snapshot WHERE plate = $1
          UNION ALL SELECT plate FROM vehicle_driver_day WHERE plate = $1
          UNION ALL SELECT plate FROM vehicle_document WHERE plate = $1
+         UNION ALL SELECT x.plate FROM (${addedPlatesSql()}) x WHERE x.plate = $1
        ) s LIMIT 1`, [plate]);
     if (!seen) return res.status(404).json({ error: 'vehicle not found' });
     /* winDays, not win: TW compares against a date column now, and win()
@@ -177,7 +179,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
          UNION SELECT plate FROM vehicle_document WHERE plate IS NOT NULL
          /* A car a person added (api/car_add.js) has no trip, tracker or paper
             on its first day, and is ours all the same. */
-         UNION SELECT plate FROM vehicle_profile WHERE platform = 'typed'
+         UNION SELECT x.plate FROM (${addedPlatesSql({ live: true })}) x
        ),
        by_account AS (
          /* Bookings and telematics journeys counted apart, and distance guarded.

@@ -25,6 +25,12 @@
    put right; one that did carry something is history, and is only ended.
    What cannot be settled is returned as a question, as syncCars does. */
 export const TYPED = 'typed';
+/** The plates of the cars a person added: a new car has no trip, no tracker and
+    no paper of a platform, and is ours all the same. `live` for the plate it has
+    now, so a list holds the car once. Read from car_plate and not from the typed
+    vehicle record, which leaves when a platform reports the VIN on another
+    plate: that car has no booking on its first day there either. */
+export const addedPlatesSql = ({ live = false } = {}) => `SELECT cp.plate FROM car_added ca JOIN car_plate cp ON cp.car_id = ca.car_id AND cp.undone_at IS NULL WHERE ca.undone_at IS NULL${live ? ' AND cp.to_day IS NULL' : ''}`;
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const WORD = { uber: 'Uber', yango: 'Yango', bolt: 'Bolt' };
 const word = (p) => WORD[p] || p || 'A platform';

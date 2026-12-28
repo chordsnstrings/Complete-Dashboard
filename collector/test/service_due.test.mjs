@@ -59,7 +59,7 @@ const f = await fetch(`${base}/api/export/car-km.xlsx`); check('the empty list c
 
 console.log('\n3. the rules');
 check('a rule needs a figure and its source', (await post('/api/upkeep/rule', { work_type: 'service', why: 'The book' })).status === 400 && (await post('/api/upkeep/rule', { work_type: 'service', every_km: '10000' })).status === 400);
-r = await post('/api/upkeep/rule', { work_type: 'service', every_km: '10,000', every_months: '12', why: 'The maker’s book' }, true); check('checked first: what it would find is said, nothing is saved', r.status === 200 && /Routine servicing, all cars: every 10,000 km or every 12 months, whichever comes first\. Then 0 of 6 cars are late/.test(r.body.sentence) && !(await service()).rules.length, r.body.sentence);
+r = await post('/api/upkeep/rule', { work_type: 'service', every_km: '10,000', every_months: '12', why: 'The maker’s book' }, true); check('checked first: what it would find is said, nothing is saved', r.status === 200 && /Routine servicing, all cars: every 10,000 km or every 12 months, whichever comes first\. It holds for 6 cars: none late/.test(r.body.sentence) && !(await service()).rules.length, r.body.sentence);
 await post('/api/upkeep/rule', { work_type: 'service', every_km: '10,000', every_months: '12', why: 'The maker’s book' });
 await post('/api/upkeep/rule', { work_type: 'tyres', every_km: '40000', why: 'The maker’s book' }); await post('/api/upkeep/rule', { work_type: 'tyres', make: 'Make B', model: 'Electric', every_km: '30000', why: 'They wear faster' });
 await post('/api/upkeep/rule', { work_type: 'service', make: 'Make B', model: 'Electric', not_needed: true, why: 'No oil' });
