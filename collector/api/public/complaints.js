@@ -142,7 +142,7 @@ function stepsPanel(root, c, lost, redraw) {
 
 /* ── on a driver's page and on a car's page ─────────────────────────────── */
 export async function complaintsPanel(host, { person = null, plate = null }) {
-  const P = panel('Complaints and lost property', null, 'complaints-here'); host.append(P.panel); loading(P.body); let d;
+  const P = panel(`Complaints and lost items: this ${person ? 'driver' : 'car'}`, null, 'complaints-here'); host.append(P.panel); loading(P.body); let d;
   try { d = await read(`/api/desk/complaints?state=all&${person ? `person_id=${encodeURIComponent(person)}` : `plate=${encodeURIComponent(plate)}`}`); } catch (e) { P.body.innerHTML = ''; P.body.append(note(e?.name === 'WithheldError' ? 'Not shown to your role.' : `These could not be read: ${clean(e)}`, 'warn')); return; }
   if (!host.isConnected) return; P.body.innerHTML = ''; const n = d.counts; const about = person ? 'driver' : 'car';
   P.body.append(el('p', 'cap', n.ever ? `${countOf(n.ever, 'case')} about this ${about}, ${fmt(n.open)} open${n.overdue ? `, ${fmt(n.overdue)} late` : ''}.` : `No complaint and no lost item is recorded for this ${about}.`));

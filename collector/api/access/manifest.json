@@ -15492,6 +15492,7 @@
   "path": "/api/shift/times",
   "subject": "ID",
   "carries": [
+   "ID",
    "VEH"
   ],
   "grain": "none",

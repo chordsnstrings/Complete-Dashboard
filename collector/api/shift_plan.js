@@ -264,6 +264,6 @@ export function dayBody(d, { names = null } = {}) {
   const cells = list.flatMap((c) => c.planned); const st = (k) => cells.filter((c) => c.outcome?.state === k).length;
   return { day: d.day, today: d.today, fleet: d.fleet, shifts: d.t.shifts, times: { from: d.t.from, by: d.t.by, why: d.t.why, on: d.t.on, confirmed: d.t.by !== 'starting value' }, cars: list, no_car, cannot,
     counts: { cars: list.length, can_work: list.filter((c) => c.can_work).length, planned_cars: byPlate.size, drivers: new Set(rows.map((r) => r.person_id)).size, rows: cells.length,
-      free: list.filter((c) => c.can_work && !c.planned.length).length, no_car: no_car.filter((p) => p.recent).length, no_car_quiet: no_car.filter((p) => !p.recent).length, away: cannot.length, problems: cells.filter((c) => c.problems.length).length,
+      free: list.filter((c) => c.can_work && !c.planned.length).length, free_ask: list.filter((c) => c.can_work && !c.planned.length && c.asks.length).length, no_car: no_car.filter((p) => p.recent).length, no_car_quiet: no_car.filter((p) => !p.recent).length, away: cannot.length, problems: cells.filter((c) => c.problems.length).length,
       outcome: d.seen ? Object.fromEntries(['here', 'other_car', 'online', 'nothing', 'not_yet', 'to_come', 'unknown'].map((k) => [k, st(k)])) : null } };
 }

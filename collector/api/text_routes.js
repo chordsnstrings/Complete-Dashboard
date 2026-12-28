@@ -104,7 +104,7 @@ export function textRoutes(app, { q, wrap, tx }) {
     const words = plainLetters(text(b.words, 'The text', 2000) || '').trim(); if (words.length < 3) no('Write the text.');
     const len = smsLength(words); if (len.parts > MAX_PARTS) no(`The text is ${len.parts} parts long. Keep it to ${MAX_PARTS} (${len.longest} letters).`);
     const { kind, day, all } = await whoGets(tq, b, fleet); const get = all.filter((p) => p.phone); const none = all.filter((p) => !p.phone);
-    if (!get.length) clash(all.length === 1 ? `No text can go to ${all[0].name}. ${HOLD_WHY[all[0].hold] || ''}`.trim() : 'None of them has a mobile number we can use.', { no_number: none.map((p) => ({ person_id: p.person_id, name: p.name, why: HOLD_WHY[p.hold] || p.hold })) });
+    if (!get.length) clash(all.length === 1 ? `No text can go to ${all[0].name}. ${HOLD_WHY[all[0].hold] || ''}`.trim() : `None of the ${all.length} drivers has a mobile number we can use.${new Set(all.map((p) => p.hold)).size === 1 ? ` ${HOLD_WHY[all[0].hold] || ''}` : ''}`, { no_number: none.map((p) => ({ person_id: p.person_id, name: p.name, why: HOLD_WHY[p.hold] || p.hold })) });
     /* The same words to one of the same drivers in the last day: a button
        pressed twice, or two people who had the same idea. */
     const [dup] = await tq(`SELECT t.written_by AS by, ${ymdhm('t.written_at')} AS at, count(*)::int AS n FROM person_text t JOIN person_text_to r ON r.text_id = t.id WHERE t.undone_at IS NULL AND t.message_text = $1 AND t.written_at > now() - interval '24 hours' AND r.person_id = ANY($2::bigint[]) GROUP BY t.id ORDER BY t.id DESC LIMIT 1`, [words, all.map((p) => p.person_id)]);

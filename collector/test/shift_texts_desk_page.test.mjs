@@ -4,7 +4,15 @@
    ─────────────────────────────────────────────────────────────────────────
    RUN (docs/RUN-PLAN.md), 2026-12-28. Planned for tomorrow and read for yesterday
    by day, so the suite says the same at any hour of the clock.
-   @@REVERTS@@ */
+   REVERSIONS (each run 2026-12-28, failed as named, then put back; 42 passed
+   with everything in place):
+     shift_routes.js, the questions asked only at the save → the check shows no
+       question and the suite stops in section 2 (this is how it was found);
+     shiftplan.js, the handover opened without the names → 1 failed;
+     app.css, the last print rules out → 1 failed;
+     complaints.js, the withheld phone not said → 1 failed; the write buttons
+       for everybody → 1 failed;
+     sendtext.js, my own text offers me the yes → 1 failed. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { shapeBody } from '../api/access/shape.js';

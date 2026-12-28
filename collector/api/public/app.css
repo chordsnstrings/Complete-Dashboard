@@ -4002,6 +4002,7 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 /* ── complaints and lost property (complaints.js) ─────────────────────── */
 .dk-trip{max-width:none;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:14px 0}
 .dk-trip [hidden]{display:none}
+.dk-trip .depform>.btn{justify-self:start;align-self:flex-start}
 .dk-found{display:flex;flex-direction:column}
 .dk-hit{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--t6);line-height:1.5}
 .dk-hit>span{min-width:0;overflow-wrap:anywhere}

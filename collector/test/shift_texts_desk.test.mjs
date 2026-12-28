@@ -4,8 +4,19 @@
    RUN (docs/RUN-PLAN.md), 2026-12-28. Made-up cars and people only. No text is
    ever sent: flushQueued() is given a stand-in that writes down what it was asked.
 
-   REVERSIONS: see the end of this comment.
-   @@REVERTS@@ */
+   REVERSIONS (each run 2026-12-28, failed as named, then put back; 80 passed
+   with everything in place):
+     shift_plan.js, a car's stops not looked at → 3 failed; the away list not
+       asked → the suite stops at the drivers who cannot come;
+     shift_routes.js, the questions asked only at the save → 2 failed;
+     shift_plan.js, a feed read half way taken for read to the end → "did not
+       come" of a driver nobody had read yet, 1 failed; two drivers of one name
+       left alike → 1 failed; Uber's mark refusing whatever its date → 1 failed;
+     text_routes.js, no second person → 4 failed; the writer may say yes → 1;
+     driver_sms.js, the switch in Access not read → 5 failed, two texts sent;
+     sms_routes.js, counted among the automatic texts → 1 failed;
+     desk_routes.js, told twice not asked about → 3 failed;
+     manifest.json, the passenger's name and phone not under PAX → 1 failed. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
