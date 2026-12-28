@@ -196,6 +196,13 @@ const leaveSoFar = (o, now) => { const all = leaveInMonth(o); if (o.to <= now) r
 export const OPEN_TAKES = `SELECT k.ledger_entry_id AS entry, k.amount, rp.person_id, r.month FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id
     UNION ALL SELECT t.ledger_entry_id, t.amount, s.person_id, NULL::date FROM account_take t JOIN driver_ledger_standing s ON s.id = t.taken_entry_id`;
 
+/** THE REFUND KEPT OVER IS A BALANCE: all the runs put in, less all they used.
+    Read from last month's run alone, a man who was in no run that month (on
+    leave, or his salary typed by hand) lost it, although his payslip said "kept
+    for next month"; and two months paid out of order could have used it twice. */
+export const KEPT_OVER = (where) => `SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
+         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE ${where} GROUP BY 1`;
+
 /** Everybody's facts for `month` (YYYY-MM-01) as they stand on `today`.
     `history` also reads the 8 weeks the projection draws from. */
 export async function readFacts({ q, netSplit, month, today, history = false }) {
@@ -230,14 +237,9 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
         WHERE approved_by IS NOT NULL AND from_month <= $1::date ORDER BY person_id, kind, from_month DESC, id DESC`, [month]),
     q(`SELECT person_id::text AS person_id, kind, ${D('from_day')} AS a, ${D('to_day')} AS b FROM person_absence WHERE undone_at IS NULL AND to_day >= $1::date - 63 AND from_day <= $2::date`, [month, end]),
     recoveredReceived(q, { from: month, to }), recoveredByPerson(q, { from: month, to }), unbookedRules(q, to),
-    /* THE REFUND KEPT OVER IS A BALANCE: all the runs put in, less all they
-       used. Read from last month's run alone, a man who was in no run that
-       month (on leave, or his salary typed by hand) lost it, although his
-       payslip said "kept for next month"; and two months paid out of order
-       could have used it twice. The month itself is left out: his run of it,
-       when it stands, is the answer and not a part of the question. */
-    q(`SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
-         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE r.month <> $1::date GROUP BY 1`, [month]),
+    /* The month itself is left out: his run of it, when it stands, is the
+       answer and not a part of the question. */
+    q(KEPT_OVER('r.month <> $1::date'), [month]),
     q(`SELECT id, person_id::text AS person_id, monthly_aed::float AS monthly_aed, ${D('starts_on')} AS starts_on, ${D('ends_on')} AS ends_on, replaces_id FROM investor_fee WHERE ${FEE_COUNTS}`),
     q(`SELECT yc_user_id, ${D('day')} AS day, first_balance::text AS first, last_balance::text AS last, using_fleet_wallet FROM charging_wallet_day WHERE day IN ($1::date, $2::date)`, [month, to]),
     salikCover(q, [{ month, from: month, to: end }]),

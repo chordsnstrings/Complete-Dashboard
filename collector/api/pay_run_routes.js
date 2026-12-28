@@ -248,6 +248,10 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     if (moved.length) clash(`The figures of ${people(moved.length)} changed since this run was worked out: ${moved.slice(0, 5).map((p) => p.name).join(', ')}. Put it aside and work it out again.`, { moved: moved.length });
     const have = await standing(tq, r.m); const twice = go.filter((p) => have.has(Number(p.person_id)));
     if (twice.length) clash(`${twice[0].name} already has a salary for ${monthName(r.m)} on his account. Put this run aside and work it out again.`);
+    /* Said to be due nothing for this month after the run was worked out
+       (review of 2026-12-28): approving it would have paid him all the same. */
+    const nil = await tq(`SELECT person_id::int AS p, said_by FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL AND person_id = ANY($2::bigint[]) ORDER BY 1`, [r.m, go.map((p) => p.person_id)]);
+    if (nil.length) clash(`${people(nil.length)} in this run ${nil.length === 1 ? 'is' : 'are'} due nothing for ${monthName(r.m)}, as was said since: ${nil.slice(0, 5).map((x) => `${go.find((p) => Number(p.person_id) === x.p).name}, said by ${x.said_by}`).join('; ')}. Put this run aside and work it out again.`);
     const on = monthEnd(r.m); let pay = 0; let transfer = 0;
     for (const p of go) {
       const person = { id: Number(p.person_id), name: p.name }; await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [person.id]);

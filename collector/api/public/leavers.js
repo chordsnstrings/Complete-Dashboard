@@ -127,7 +127,7 @@ function steps(root, r, redraw) {
 }
 
 /* ── the last money ─────────────────────────────────────────────────────── */
-const KIND = { missing: 'not known yet', said: 'not taken off', typed: 'typed', estimate: 'on what is known', later: 'later', settled: 'settled' };
+const KIND = { missing: 'not known yet', said: 'not taken off', typed: 'typed', estimate: 'on what is known', later: 'later', settled: 'settled', kept: 'not paid out' };
 const lineRow = (l) => { const to = l.to ? href(l.to[0], l.to[1] ?? null, null, l.to[2] || {}) : null; return { label: l.label, ...(l.amount == null ? { html: none(KIND[l.state] || 'not known') } : { value: aed(l.amount) }), note: plainDays(l.note || ''), to }; };
 /** The lines, each with where it comes from. */
 function lines(x) {
@@ -148,7 +148,7 @@ async function money(root, r, redraw) {
   if (!c) { if (r.leaver_id) prepare(b, r, d, redraw); else b.append(note('Start the steps first, then the last money can be prepared.')); }
   else {
     const who = [`Prepared by ${whoName(c.prepared_by)} on ${dayOf(c.prepared_on)}`, c.approved_by ? `approved by ${whoName(c.approved_by)} on ${dayOf(c.approved_on)}` : null, c.paid_on ? `paid on ${dayStr(c.paid_on)}, reference ${c.paid_ref}` : null].filter(Boolean).join(', ');
-    b.append(mustRead(`<b>${esc({ waiting: 'Waits for a second person', approved: 'Approved, and the payment is not recorded yet', paid: c.transfer ? 'Paid' : 'Approved, with nothing to pay out' }[c.state])}.</b> ${esc(who)}.${c.known_why ? ` Paid on what is known: ${esc(c.known_why)}.` : ''}`, 'depnote'));
+    b.append(mustRead(`<b>${esc({ waiting: 'Waits for a second person', approved: 'Approved, and the payment is not recorded yet', paid: c.transfer ? 'Paid' : 'Approved, with nothing to pay out' }[c.state])}.</b> ${esc(who)}.${c.known_why ? ` Paid on what is known, and final: ${esc(c.known_why)}.` : ''}`, 'depnote'));
     if (d.moved) b.append(note('The figures moved since this was prepared. Turn it down and prepare it again.', 'warn'));
     const say = (host, draw) => { host.innerHTML = ''; draw(host, () => { host.innerHTML = ''; }); };
     const row = el('div', 'g-acts'); const under = el('div'); b.append(row, under);
@@ -183,7 +183,7 @@ function prepare(b, r, d, redraw) {
   const cash = input(g, 'Cash of rides that was counted (AED)', { mode: 'decimal', key: 'cash', hint: `Leave it empty to use what the app says: ${aed(x.cash_app)}.` }); const cashWhy = input(g, 'Why it is not the same', { key: 'cash_why', hint: 'Only when another amount was counted.' });
   const svc = x.blocks.some((k) => k.key === 'service') || x.lines.some((l) => l.key === 'service' && l.state === 'known') ? input(g, 'Leave end of service for later: why', { key: 'service_later', hint: 'Leave it empty to pay it now. Later it is paid on End of service.' }) : null;
   const un = x.lines.find((l) => l.key === 'unpaid' && l.amount == null && /never recorded as paid/.test(l.label)); const unpaid = un ? input(g, 'The pay recorded before never reached the driver: how you know', { key: 'unpaid_why', hint: `${un.note.split('. ')[0]}. Leave it empty if it was paid.` }) : null;
-  const known = x.known.length ? area(f, 'Why the driver is paid on what is known', { key: 'known_why', hint: `${x.known[0].text}. Nobody here can clear that, so it is paid with the estimate the app already uses.` }) : null; whoField(f);
+  const known = x.known.length ? area(f, 'Why the driver is paid on what is known', { key: 'known_why', hint: `${x.known[0].text}. Nobody here can clear that, so it is paid with the estimate the app already uses. The figure is final: it is not worked out again when the rest comes.` }) : null; whoField(f);
   checkLine(f, { check: 'See the last money', save: 'Send it for approval', missing: () => [...typed].flatMap(([m, [a, w]]) => [a.value.trim() && digits(a.value) == null ? `The pay for ${monthName(m)} is not an amount.` : null, a.value.trim() && w.value.trim().length < 3 ? `Say why the pay for ${monthName(m)} is that amount.` : null]).concat([cash.value.trim() && digits(cash.value) == null ? 'The cash is not an amount.' : null]).filter(Boolean),
     ask: (m) => sendCost('/api/leavers/money/prepare', { ...m, person_id: r.person_id, pay: [...typed].filter(([, [a]]) => a.value.trim()).map(([k, [a, w]]) => ({ month: k, amount: a.value.trim(), why: w.value.trim() })), cash: cash.value.trim() || undefined, cash_why: cashWhy.value.trim() || undefined, service_later: svc?.value.trim() || undefined, unpaid_why: unpaid?.value.trim() || undefined, known_why: known?.value.trim() || undefined }), done: redraw,
     show: (box, o) => { box.append(note(plainDays(o.sentence)), lines(o), checksList(o.checks)); } });

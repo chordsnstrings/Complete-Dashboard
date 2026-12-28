@@ -246,6 +246,7 @@ const ROWS = {
   k_damage: ['Damage', 'ضرر', 'نقصان'],
   k_deduction_waived: ['Deduction you no longer have to pay', 'خصم لم يعد عليك دفعه', 'کٹوتی جو اب آپ کو نہیں دینی'],
   k_deduction_given_back: ['Money taken from your pay before, now given back', 'مبلغ خصم من راتبك من قبل وأعيد إليك الآن', 'پہلے آپ کی تنخواہ سے کٹی رقم، اب واپس'],
+  k_repayment_given_back: ['You paid back too much, now given back', 'سددت أكثر من المطلوب وأعيد إليك الآن', 'آپ نے زیادہ واپس کیا تھا، اب واپس دیا گیا'],
   k_deduction_taken: ['Taken from your pay', 'خصم من راتبك', 'آپ کی تنخواہ سے لیا گیا'],
   k_commission: ['Commission for you', 'عمولة لك', 'آپ کا کمیشن'],
   k_incentive: ['Bonus', 'مكافأة', 'بونس'],
