@@ -253,12 +253,12 @@ function checkAuthData(ad, { rpId }) {
    valid RP id). */
 export function rpConfig(env = process.env) {
   const raw = String(env.PUBLIC_URL || '').trim();
-  if (!raw) return { ok: false, why: 'PUBLIC_URL is not set on the platform, so it is not known which address passkeys belong to.' };
+  if (!raw) return { ok: false, why: 'The address of the app (PUBLIC_URL) is not set in the hosting settings, so it is not known which address passkeys belong to.' };
   let u;
-  try { u = new URL(raw); } catch { return { ok: false, why: 'PUBLIC_URL on the platform is not a valid address.' }; }
+  try { u = new URL(raw); } catch { return { ok: false, why: 'The address of the app (PUBLIC_URL) in the hosting settings is not a valid address.' }; }
   const local = u.protocol === 'http:' && u.hostname === 'localhost';
-  if (u.protocol !== 'https:' && !local) return { ok: false, why: 'PUBLIC_URL on the platform is not an https address, and passkeys work only over https.' };
-  if (/^[\d.]+$/.test(u.hostname) || u.hostname.includes(':')) return { ok: false, why: 'PUBLIC_URL on the platform is an IP address, and passkeys need a domain name.' };
+  if (u.protocol !== 'https:' && !local) return { ok: false, why: 'The address of the app (PUBLIC_URL) in the hosting settings is not an https address, and passkeys work only over https.' };
+  if (/^[\d.]+$/.test(u.hostname) || u.hostname.includes(':')) return { ok: false, why: 'The address of the app (PUBLIC_URL) in the hosting settings is an IP address, and passkeys need a domain name.' };
   return { ok: true, origin: u.origin, rpId: u.hostname, name: 'FleetMirror' };
 }
 

@@ -28,7 +28,7 @@ export const PICTURE_TYPES = Object.freeze(['image/jpeg', 'image/webp', 'image/p
 const body = express.raw({ type: PICTURE_TYPES, limit: '4mb' });
 
 /* Every column that may point at a picture, by door. A new kind of record that
-   takes a picture adds its line here; test/pictures.test.mjs tries each. */
+   takes a picture adds its line here; test/names_and_pictures.test.mjs tries the car's. */
 export const POINTS_AT = Object.freeze({
   car: [
     'SELECT 1 FROM car_handover WHERE from_signed = $1 OR to_signed = $1',

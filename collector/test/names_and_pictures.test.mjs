@@ -73,7 +73,7 @@ for (const [code, m, p, what] of [
   ['FIN', 'GET', '/api/salik/doubtful', 'Finance opens the crossings it must decide'], ['FIN', 'GET', '/api/pay/contracts', 'Finance opens the wages it must approve'], ['FIN', 'POST', '/api/pay/contract/answer', 'Finance approves one'],
   ['CLK', 'GET', '/api/card/review', 'the cash desk opens the card payments with no driver'], ['CLK', 'POST', '/api/card/link', 'the cash desk says whose they are'], ['FIN', 'POST', '/api/card/link', 'Finance too'],
   ['FIN', 'GET', '/api/charging/review', 'Finance opens the charging wallets with no driver'], ['FIN', 'POST', '/api/charging/link', 'Finance says whose they are']]) check(what, opens(code, m, p));
-check('Finance sees who is on the hotel plan, the last day it pays by, and the pick-up of a hotel ride', levels('FIN', lookupEntry('GET', '/api/pay/terms')).HR === 'F' && levels('FIN', lookupEntry('GET', '/api/pay/service')).HR === 'F' && levels('FIN', lookupEntry('GET', '/api/hotel-invoices/rides')).LOC === 'F');
+check('Finance sees who is on the hotel plan, the last day it pays by, and the pick-up of a hotel ride', levels('FIN', lookupEntry('GET', '/api/pay/terms')).HR === 'F' && levels('FIN', lookupEntry('GET', '/api/pay/service')).HR === 'F' && ['rides', 'one'].every((x) => levels('FIN', lookupEntry('GET', `/api/hotel-invoices/${x}`)).LOC === 'F'));
 check('…and nowhere else: the HR export stays closed to it', !levels('FIN', lookupEntry('GET', '/api/hr-roster')).HR);
 check('the Analyst, who also sees payouts, does not get in by Finance’s door', !opens('ANL', 'GET', '/api/pay/contracts'));
 check('the Cash desk does not get a car’s pictures', !opens('CLK', 'GET', '/api/picture/car/x'));

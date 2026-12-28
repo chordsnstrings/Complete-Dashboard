@@ -148,7 +148,7 @@ export async function sendOwnerLink(db, name, { mailHttp, smsSend = sendSms, by 
   const to = await svc.ownAddresses(db, user); const can = waysToSend(to);
   const via = [(can.email || (mailHttp && to.email)) && 'email', (can.text || (smsSend !== sendSms && to.phone)) && 'text'].filter(Boolean);
   if (!via.length) {
-    return { ok: false, userId: user.id, why: can.why ? 'PUBLIC_URL is not set on this service, so no link can be written'
+    return { ok: false, userId: user.id, why: can.why ? 'The address of the app (PUBLIC_URL) is not set in the hosting settings, so no link can be written'
       : to.email ? 'RESEND_API_KEY is not set on this service, so no e-mail can leave' : 'SMSALA_API_TOKEN is not set, so no text can leave' };
   }
   const token = await svc.createLink(db, user.id, 'reset', null, 1, { rescue: true });

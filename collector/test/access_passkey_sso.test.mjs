@@ -222,7 +222,7 @@ console.log('\n2. the Owner turns passkeys on');
   await stepUp(ob, owner);
   delete process.env.PUBLIC_URL;
   const notReady = await ob.post('/api/access/config', { passkeys: 'on' });
-  check('…and is refused, with the true reason, while PUBLIC_URL is unset', notReady.status === 409 && /PUBLIC_URL is not set/.test(notReady.json.detail));
+  check('…and is refused, with the true reason, while PUBLIC_URL is unset', notReady.status === 409 && /\(PUBLIC_URL\) is not set/.test(notReady.json.detail));
   process.env.PUBLIC_URL = PUBLIC;
   const bad = await ob.post('/api/access/config', { passkeys: 'maybe' });
   check('a value other than on or off is refused', bad.status === 400 && bad.json.error === 'bad_switch');

@@ -8054,7 +8054,12 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). One invoice as it is printed, with its bookings, what changed since, and its payments."
+  "liftForRoles": {
+   "FIN": {
+    "LOC": "REV"
+   }
+  },
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). One invoice as it is printed, with its bookings, what changed since, and its payments. Finance reads the pick-up: it stands on the paper Finance sends, as on /rides (2026-12-28)."
  },
  {
   "method": "POST",
