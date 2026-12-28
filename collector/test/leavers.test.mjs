@@ -18,7 +18,7 @@ const { lookupEntry } = await import('../api/access/manifest.js');
 const { ROLE } = await import('../api/public/access_model.js');
 const { subjectsFor, liftForRoles } = await import('../api/access/shape.js');
 const { STEPS } = await import('../api/leaver_routes.js');
-const { share } = await import('../api/last_money.js');
+const { share } = await import('../api/last_money.js'); const { mountAll } = await import('./mount.mjs');
 const { todoItems } = await import('../api/leaver_todo.js');
 
 let pass = 0; let fail = 0;
@@ -98,13 +98,15 @@ check('…and cannot be undone there alone', (await send('/api/pay/service/undo'
 const done = await get('/api/leavers/one?person=190');
 check('both money steps close themselves', step(done, 'pay').state === 'done' && step(done, 'service').state === 'done');
 
+const led = await mountAll(a.pg, {}); const fix = await (async () => { const x = await fetch(`http://127.0.0.1:${led.port}/api/ledger/entry`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reverses_id: entry, entered_by: 'ahsan', note: 'made up' }) }); return { status: x.status, body: await x.json() }; })(); led.server.close();
+check('one line of it cannot be corrected alone: the answer names the page', fix.status >= 400 && /Leaving drivers/.test(JSON.stringify(fix.body)), fix);
+
 console.log('\n5. taken back');
 r = await save('/api/leavers/money/undo', { id: p.body.id, why: 'The wrong amount was typed', by: 'haseeb' });
 now = await book(190);
 check('every line goes, and what the driver owed stands again', r.status === 200 && now.advance === before.advance && now.deduction === before.deduction && (now.pay || 0) === (before.pay || 0), [now, before]);
 check('…the end of service in it too', (await get('/api/pay/service')).payments.find((x) => x.id === his.id).state === 'undone' && (await accountOwed(q, 190)).deductions.length === 1);
 check('it cannot be taken back twice', (await send('/api/leavers/money/undo', { id: p.body.id, why: 'again' })).status === 409);
-check('a line of it is not corrected on its own', entry > 0);
 
 console.log('\n6. an end of service paid on its own page writes what it took off');
 const due = (await get('/api/pay/service')).leavers.find((x) => x.person_id === 190);

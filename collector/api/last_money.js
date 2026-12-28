@@ -120,7 +120,7 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
   let pay = months.reduce((a, m) => a + (m.state === 'recorded' ? 0 : m.amount || 0), 0); let tolls = 0; const settle = [];
   for (const m of months) {
     if (m.state === 'recorded') {
-      line('pay', `Pay for ${monthName(m.month)}`, 0, m.note, { month: m.month, state: 'settled', to: ['pay-run', m.month] });
+      line('pay', `Pay for ${monthName(m.month)}`, 0, m.note, { month: m.month, state: 'settled', to: ['pay-run', null, { month: m.month }] });
       if (m.settle) {
         /* It never takes the pay below nothing: the driver is told what is left. */
         const amount = Math.max(m.settle.amount, -pay); const over = m.settle.amount - amount; pay += amount; settle.push({ row: m.settle.row, month: m.month, amount, left: over });
@@ -133,36 +133,36 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
     for (const w of hard) blocks.push({ key: 'pay', month: m.month, text: w.text, whose: w.whose });
     if (m.amount == null && !hard.length) blocks.push({ key: 'pay', month: m.month, text: `The pay for ${monthName(m.month)} cannot be worked out`, whose: 'Finance: type the pay that was agreed' });
     known.push(...soft.map((w) => ({ month: m.month, code: w.code, text: w.text })));
-    line('pay', `Pay for ${monthName(m.month)}`, hard.length ? null : m.amount, m.note, { month: m.month, state: m.state === 'typed' ? 'typed' : hard.length ? 'missing' : soft.length ? 'estimate' : 'known', app: m.app ?? null, to: ['driver-pay', `p${person}`, m.month] });
+    line('pay', `Pay for ${monthName(m.month)}`, hard.length ? null : m.amount, m.note, { month: m.month, state: m.state === 'typed' ? 'typed' : hard.length ? 'missing' : soft.length ? 'estimate' : 'known', app: m.app ?? null, to: ['driver-pay', person, { month: m.month }] });
     tolls += m.tolls;
-    if (m.tolls) line('tolls', `Tolls of ${monthName(m.month)} the platforms did not refund`, -m.tolls, 'The Salik statement, less what was refunded', { month: m.month, state: 'known', to: ['salik'] });
-    if (m.tolls_known === false) line('tolls_said', `Tolls of ${monthName(m.month)}`, null, 'The Salik statement is not in, so they are not taken off', { month: m.month, state: 'said', to: ['salik'] });
+    if (m.tolls) line('tolls', `Tolls of ${monthName(m.month)} the platforms did not refund`, -m.tolls, 'The Salik statement, less what was refunded', { month: m.month, state: 'known', to: ['salik', person, { month: m.month }] });
+    if (m.tolls_known === false) line('tolls_said', `Tolls of ${monthName(m.month)}`, null, 'The Salik statement is not in, so they are not taken off', { month: m.month, state: 'said', to: ['salik', null, { month: m.month }] });
   }
   /* ── end of service and leave ── */
   const later = !!said.service_later; let svc = 0; let leave = 0;
   if (service_paid) line('service', 'End of service', 0, `Paid already, on ${service_paid}`, { state: 'settled', to: ['end-of-service', 'left'] });
   else if (service.missing.length) {
     if (later) line('service', 'End of service', 0, `Left for later: ${said.service_later}`, { state: 'later', to: ['end-of-service', 'left'] });
-    else { line('service', 'End of service and leave', null, `Not on file: ${needWords(service.missing)}`, { state: 'missing', to: ['contracts', `p${person}`] }); blocks.push({ key: 'service', text: `End of service cannot be worked out: ${needWords(service.missing)} ${service.missing.length === 1 ? 'is' : 'are'} not on file`, whose: 'HR, on Contracts' }); }
+    else { line('service', 'End of service and leave', null, `Not on file: ${needWords(service.missing)}`, { state: 'missing', to: ['contracts', null, { person }] }); blocks.push({ key: 'service', text: `End of service cannot be worked out: ${needWords(service.missing)} ${service.missing.length === 1 ? 'is' : 'are'} not on file`, whose: 'HR, on Contracts' }); }
   } else if (later) line('service', 'End of service', 0, `Left for later: ${said.service_later}`, { state: 'later', to: ['end-of-service', 'left'] });
   else {
     svc = service.service.amount; leave = service.leave;
-    line('service', 'End of service', svc, `${service.service.days} days of service${service.service.under ? ', less than a year, so nothing is due' : ''}`, { state: 'known', to: ['end-of-service', 'left'] });
+    line('service', 'End of service', svc, `${Number(service.service.days).toLocaleString('en-US')} days of service${service.service.under ? ', less than a year, so nothing is due' : ''}`, { state: 'known', to: ['end-of-service', 'left'] });
     line('leave', `Leave not taken, ${Math.max(0, service.leave_days)} days`, leave, 'At the basic wage', { state: 'known', to: ['end-of-service', 'left'] });
   }
   /* ── what comes off ── */
   const owes = await accountOwed(q, person); const deductions = [...owes.deductions, ...(pay > 0 ? owes.fromPay : [])];
-  if (!(pay > 0) && owes.fromPay.length) line('from_pay', 'Unauthorized trips, to come from pay', null, `${aed(A(owes.fromPay.reduce((a, d) => a + d.left, 0)))} was to come from pay, and no pay is left to take it from`, { state: 'said', to: ['recovered'] });
+  if (!(pay > 0) && owes.fromPay.length) line('from_pay', 'Unauthorized trips, to come from pay', null, `${aed(A(owes.fromPay.reduce((a, d) => a + d.left, 0)))} was to come from pay, and no pay is left to take it from`, { state: 'said', to: ['money-recovered'] });
   if (owes.back) line('given_back', 'Taken before and corrected since', owes.back, 'An earlier pay run took it for a deduction that was undone after', { state: 'known', to: ['advances'] });
-  for (const d of deductions) line('deduction', d.label, -d.left, d.note, { state: 'known', entry: d.id, on: d.on, to: ['advances', `p${person}`] });
-  if (owes.advance) line('advance', 'Advance not paid back', -owes.advance, 'What stands on the driver\u2019s account', { state: 'known', to: ['advances', `p${person}`] });
+  for (const d of deductions) line('deduction', d.label, -d.left, d.note, { state: 'known', entry: d.id, on: d.on, to: ['advances'] });
+  if (owes.advance) line('advance', 'Advance not paid back', -owes.advance, 'What stands on the driver\u2019s account', { state: 'known', to: ['advances'] });
   const held = await cashHeld(q, { from: addDays(today, -29), to: today, today, person }); const c = held.held.people.find((x) => Number(x.person_id) === person) || null; const app = c ? toFils(c.fares_held) : 0;
   const cash = said.cash == null ? app : toFils(said.cash);
-  if (said.cash != null) line('cash', 'Cash of rides still held', -cash, `Counted, ${said.cash_why}. The app says ${aed(A(app))}`, { state: 'typed', to: ['deposits', `p${person}`] });
-  else if (cash) line('cash', 'Cash of rides still held', -cash, c.start_on ? `Collected since ${c.start_on}, less what was handed in` : 'Collected, less what was handed in', { state: 'known', to: ['deposits', `p${person}`] });
+  if (said.cash != null) line('cash', 'Cash of rides still held', -cash, `Counted, ${said.cash_why}. The app says ${aed(A(app))}`, { state: 'typed', to: ['deposits', person] });
+  else if (cash) line('cash', 'Cash of rides still held', -cash, c.start_on ? `Collected since ${c.start_on}, less what was handed in` : 'Collected, less what was handed in', { state: 'known', to: ['deposits', person] });
   /* ── said, not guessed ── */
   const fines = await q(`SELECT count(*)::int AS n, sum(amount)::float AS a FROM fine_notice WHERE person_id = $1 AND decision IS NULL AND withdrawn_by IS NULL`, [person]);
-  if (fines[0].n) line('fines', `${fines[0].n === 1 ? '1 fine' : `${fines[0].n} fines`} nobody has decided`, null, `${aed(fines[0].a)}. It is not taken off until somebody says who pays`, { state: 'said', to: ['fines'] });
+  if (fines[0].n) line('fines', `${fines[0].n === 1 ? '1 fine' : `${fines[0].n} fines`} nobody has decided`, null, `${aed(fines[0].a)}. It is not taken off until somebody says who pays`, { state: 'said', to: ['fine'] });
   const cross = months.reduce((a, m) => a + (m.crossings || 0), 0);
   if (cross) line('crossings', `${cross} toll ${cross === 1 ? 'crossing' : 'crossings'} that may be this driver\u2019s`, null, 'Nobody has said yet, so nothing is taken off for them', { state: 'said', to: ['salik', 'doubtful'] });
 

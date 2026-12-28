@@ -189,10 +189,15 @@ console.log('\n6. a month of end of service');
   const owed = (await get('/api/pay/service')).leavers.find((p) => p.person_id === 4); const svc = at4(plus(M, 10)) / 100; const lvDays = 10 + (30 * 11) / 365; const lvPay = Math.round(lvDays * 150000 / 30) / 100;
   check('end of service to his last day, and his unused leave on the basic wage', close(owed.service_amount, svc) && close(owed.leave_amount, lvPay) && close(owed.total, svc + lvPay) && owed.last_day === plus(M, 10) && owed.pay_by === plus(M, 24), [owed, svc, lvPay]);
   const less = await save('/api/pay/service/paid', { person_id: 4, paid_on: plus(M, 14), paid: String(owed.total - 100), ref: 'BANK-1' }); check('AED 100 less is refused without a reason', less.status === 400 && less.body.needs_why === true, less.body);
+  /* Until 2026-12-28 any figure could be taken off, and nothing was written on
+     his account, so he still showed as owing it (Pb7, api/last_money.js). */
+  const none200 = await save('/api/pay/service/paid', { person_id: 4, paid_on: plus(M, 14), paid: (owed.total - 200).toFixed(2), taken_off: '200', taken_off_why: 'His advance', ref: 'BANK-1' }); check('what does not stand on his account cannot be taken off', none200.status === 400 && /Nothing stands on/.test(none200.body.detail), none200.body);
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT 4, 'Test Driver Four', 'test', $1::date, code, direction, book, 200, 'test', 'none', 't' FROM ledger_type WHERE code = 'cash_advance'`, [plus(M, 2)]);
   const paid = await save('/api/pay/service/paid', { person_id: 4, paid_on: plus(M, 14), paid: (owed.total - 200).toFixed(2), taken_off: '200', taken_off_why: 'His advance', ref: 'BANK-1' }); check('paid, with what he owed taken off', paid.status === 200, paid.body);
   check('his own approval is refused', (await save('/api/pay/service/answer', { payment_id: paid.body.id, answer: 'approve' }, 'ahsan')).status === 400);
   check('twice for one last day is refused', (await save('/api/pay/service/paid', { person_id: 4, paid_on: plus(M, 14), paid: '1', ref: 'BANK-2', why: 'again' })).status === 409);
   await save('/api/pay/service/answer', { payment_id: paid.body.id, answer: 'approve' }, 'haseeb');
+  check('approved, his advance is paid back on his account', (await q(`SELECT coalesce(sum(amount), 0)::float AS s FROM driver_ledger_standing WHERE person_id = 4 AND book = 'advance'`))[0].s === 0);
   const r1 = await save('/api/pay/service/month', { month: M }); const wantM = (at(E) - at(E0)) / 100 + (owed.total - at4(E0) / 100);
   check('the month he left costs what was not built up yet: his payment goes against the rest', close(r1.body.cost, wantM) && close(r1.body.settled, owed.total) && close(r1.body.closing, at(E) / 100), [r1.body, wantM]);
   check('the payment cannot be undone under a recorded month', (await save('/api/pay/service/undo', { payment_id: paid.body.id, why: 'mistake' })).status === 409);
