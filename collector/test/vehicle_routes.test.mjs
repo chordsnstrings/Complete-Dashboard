@@ -517,6 +517,28 @@ console.log('\na car the alert feed never covered is not a car with a clean reco
   check('today is not counted as an idle day before it has ended', idle.idle_days === 1, String(idle.idle_days));
 }
 
+/* UBER'S STATUS IS NOT THE TRACKER (2026-12-28). Uber files a driver's status
+   under the car's plate in the same table, without a position. With the tracker
+   silent for two days a car's page still said its newest position was 0 hours
+   old, and every such day was one "the tracker reported". Tried with the four
+   statements reading every source: all three checks fail. */
+{
+  await q(`INSERT INTO telemetry_snapshot (source,plate,captured_at,lat,lng,speed,status)
+           VALUES ('fms','TSTUBER',now() - interval '3 days',25.2,55.3,0,'Idle'),
+                  ('uber','TSTUBER',now() - interval '2 days',NULL,NULL,NULL,'DRIVER_STATUS_ONLINE'),
+                  ('uber','TSTUBER',now() - interval '1 day',NULL,NULL,NULL,'DRIVER_STATUS_ONLINE'),
+                  ('uber','TSTUBER',now(),NULL,NULL,NULL,'DRIVER_STATUS_ONLINE')`);
+  const iso = (n) => new Date(Date.now() + 4 * 36e5 - n * 864e5).toISOString().slice(0, 10);
+  const span = `plate=TSTUBER&from=${iso(5)}&to=${iso(0)}`;
+  const u = (await get(`/api/vehicle/kpis?${span}`)).body;
+  check('a car’s tracker positions and their age leave Uber’s status rows out',
+    u.fixes === 1 && Number(u.hours_since_fix) > 71 && Number(u.hours_since_fix) < 73, JSON.stringify([u.fixes, u.hours_since_fix]));
+  check('…and a day with only an Uber status is not a day the tracker saw the car idle', u.idle_days === 1, String(u.idle_days));
+  const days = (await get(`/api/vehicle/daily?${span}`)).body;
+  const seen = (Array.isArray(days) ? days : days.rows || days.days || []).filter((d) => Number(d.fixes) > 0);
+  check('…and the chart of what the tracker saw has that one day', seen.length === 1 && Number(seen[0].fixes) === 1, JSON.stringify(seen));
+}
+
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

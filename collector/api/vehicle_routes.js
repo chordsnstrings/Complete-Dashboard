@@ -1120,18 +1120,26 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        November fix (2026-11-30T19:57Z).
        So the age is taken over the plate's newest fix ever — the
        (plate, captured_at DESC) index answers it with one row — and the count
-       beside it stays the window's, which is what "fixes in range" says. */
+       beside it stays the window's, which is what "fixes in range" says.
+
+       ONLY THE TRACKERS' OWN ROWS (2026-12-28). Uber files a driver's status
+       under the car's plate in this same table, without a position. Counted
+       here, a car whose tracker had been silent for two days read "Tracker 668
+       positions in these dates · the newest 0 hours ago", and a day with only
+       an Uber status was a day "the tracker reported". The page says tracker
+       everywhere, so the count, the age, the idle days and the daily chart read
+       TRACKER_SOURCES_SQL, as the card's own state already did. */
     const [gap] = await q(
       `SELECT (SELECT extract(epoch from (now() - max(l.captured_at)))/3600
-                 FROM telemetry_snapshot l WHERE l.plate = $3) hours_since_fix,
+                 FROM telemetry_snapshot l WHERE l.plate = $3 AND l.source IN ${TRACKER_SOURCES_SQL}) hours_since_fix,
               count(*)::int fixes
-       FROM telemetry_snapshot WHERE plate = $3 AND ${TS('captured_at')}`, p);
+       FROM telemetry_snapshot WHERE plate = $3 AND source IN ${TRACKER_SOURCES_SQL} AND ${TS('captured_at')}`, p);
     // Idle days: days the tracker reported but no platform recorded a trip —
     // the asset was present and powered, and earned nothing.
     const [idle] = await q(
       `WITH seen AS (
          SELECT DISTINCT (captured_at AT TIME ZONE 'Asia/Dubai')::date AS day
-         FROM telemetry_snapshot WHERE plate = $3 AND ${TS('captured_at')}),
+         FROM telemetry_snapshot WHERE plate = $3 AND source IN ${TRACKER_SOURCES_SQL} AND ${TS('captured_at')}),
        /* TODAY IS NOT AN IDLE DAY YET (2026-12-26). At 01:11 the page already
           listed the day as seen with no booking: it is counted once it ends. */
        /* A day the tracker twinned a booking is not a day the car earned
@@ -1329,7 +1337,7 @@ export function vehicleRoutes(app, { q, wrap, endOfDay }) {
        SELECT (captured_at AT TIME ZONE 'Asia/Dubai')::date AS day, count(*)::int fixes,
               round(max(speed)::numeric,0) top_speed,
               round(avg(fuel_level)::numeric,0) fuel_level
-       FROM telemetry_snapshot WHERE plate = $3 AND ${TS('captured_at')} GROUP BY 1),
+       FROM telemetry_snapshot WHERE plate = $3 AND source IN ${TRACKER_SOURCES_SQL} AND ${TS('captured_at')} GROUP BY 1),
      a AS (
        SELECT (occurred_at AT TIME ZONE 'Asia/Dubai')::date AS day, count(*)::int alerts
        FROM alert WHERE plate = $3 AND ${TS('occurred_at')} GROUP BY 1)
