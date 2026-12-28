@@ -97,7 +97,9 @@ export function shiftRoutes(app, { q, wrap, tx }) {
     const list = from === 'last' ? await fromLast(tq, d) : from === 'usual' ? fromUsual(d) : await fromDay(tq, d, plusDays(day, from === 'yesterday' ? -1 : -7));
     const { add, left } = takeList(d, list);
     if (!add.length && !left.length) missing(list.length ? 'All of it is on this day already.' : from === 'last' ? 'No booking and no handover of the last 7 days says who had a car.' : from === 'usual' ? 'No driver has a usual car yet.' : `Nothing is planned on ${say(plusDays(day, from === 'yesterday' ? -1 : -7))}.`);
-    if (add.length) await tq(`INSERT INTO shift_plan (day, shift, plate, fleet_id, person_id, how, entered_by) SELECT $2::date, x.shift, x.plate, x.fleet_id, x.person_id, $3, $4 FROM jsonb_to_recordset($1::jsonb) AS x(shift text, plate text, fleet_id text, person_id bigint)`, [JSON.stringify(add), day, from, by]);
+    /* Nothing to save is said as that, with the first reasons, not "0 drivers". */
+    if (!add.length) clash(`Nobody is added: ${n_(left.length, 'row')} left out. ${left.slice(0, 4).map((l) => `${l.name} on ${l.plate}: ${l.why}`).join(' ')}${left.length > 4 ? ` And ${left.length - 4} more.` : ''}`, { left });
+    await tq(`INSERT INTO shift_plan (day, shift, plate, fleet_id, person_id, how, entered_by) SELECT $2::date, x.shift, x.plate, x.fleet_id, x.person_id, $3, $4 FROM jsonb_to_recordset($1::jsonb) AS x(shift text, plate text, fleet_id text, person_id bigint)`, [JSON.stringify(add), day, from, by]);
     return { from: SOURCE[from], add, left, kept: d.rows.filter((r) => !fleet || r.fleet_id === fleet).length, sentence: `${n_(add.length, 'driver')} put on ${say(day)}, from ${SOURCE[from]}.` };
   }));
 

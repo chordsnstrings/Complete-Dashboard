@@ -109,6 +109,8 @@ check('the day before is copied', r.status === 200 && r.body.add.length === 4, r
 await q(`INSERT INTO person_absence (person_id, kind, from_day, to_day, entered_by) VALUES (6, 'annual_leave', $1, $1, 'ahsan')`, [plus(today, 5)]);
 r = await post('/api/shift/fill', { day: plus(today, 5), from: 'yesterday' });
 check('a copy leaves out who cannot come, by name and reason', r.body.add.length === 3 && r.body.left.length === 1 && /Test Driver Six is away until/.test(r.body.left[0].why), r.body);
+await save('/api/shift/fill', { day: plus(today, 5), from: 'yesterday' }); r = await save('/api/shift/fill', { day: plus(today, 5), from: 'yesterday' });
+check('nobody left to add: said with the reasons, not "0 drivers"', r.status === 409 && /^Nobody is added: 1 row left out\. Test Driver Six on T00002: Test Driver Six is away until/.test(r.body.detail), r.body);
 r = await save('/api/shift/usual', { from_day: next }); check('the usual cars are taken from a planned day at once', r.body.set === 4, r.body);
 r = await save('/api/shift/usual', { person_id: 1, plate: 'T00002', shift: 'day' }); check('a new usual car takes the old one back', r.status === 200 && (await get('/api/shift/settings')).body.usual.filter((u) => u.person_id === 1).map((u) => u.plate).join() === 'T00002', r.body);
 r = await save('/api/shift/undo', { day: later, why: 'Made up for the test' }); check('a whole day is taken back with a reason, and one without a reason is refused', r.body.taken === 4 && (await save('/api/shift/undo', { day: next })).status === 400, r.body);
