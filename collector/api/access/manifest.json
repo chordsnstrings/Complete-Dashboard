@@ -15338,5 +15338,466 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/day",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day: every car with who is planned on it by shift, who had it last, whether it may go out, the drivers with no car, and what happened by bookings and minutes online. Away says until when, never the kind; a licence that ran out is said without its date."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/week",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Seven days of the plan, car by car: names and shifts only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/changes",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Every row ever put on a day's plan, with who put it there and who took it back and why."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/settings",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). The times of the shifts, each with the day it starts from, and each driver's usual car."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/row",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One driver on one car for one shift, or in place of a row. A check unless dry_run is false; questions must be answered with agreed."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/undo",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Takes one row or a whole day off the plan with a reason. The rows stay, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/fill",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Fills a day from who had each car last, another day of the plan, or the usual cars. Rows with a question are left out and named."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/usual",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Sets or takes back a driver's usual car, one or everybody from a planned day."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/times",
+  "subject": "ID",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). New times for the shifts from a day on, or takes back times that have not started."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/shift-plan.xlsx",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day's plan as a workbook: the plan with what happened, the free cars, the drivers with no car. A file, so the shaper never sees inside it: it carries no more than the page."
+ },
+ {
+  "method": "GET",
+  "path": "/api/texts",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). Texts people wrote in the last 90 days: the words, who wrote and approved them, how many were sent. No phone number is in it."
+ },
+ {
+  "method": "GET",
+  "path": "/api/texts/one",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). One written text with each driver it was for and what became of it. No phone number is in it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/texts/send",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). Checks a text, who gets it and who has no number; saved, it puts rows into the outbox the worker sends from. The save asks for a signed-in person whatever the mode."
+ },
+ {
+  "method": "POST",
+  "path": "/api/texts/approve",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). The second person's yes to a text for more than 20 drivers. Signed in, and never the person who wrote it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/texts/stop",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). Stops a text that has not gone out yet, with a reason."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/complaints",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Complaints and lost property, the late ones first, of the company, one driver or one car. has_contact says a passenger's name or phone is held, never what it is."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/complaint",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "LOC",
+   "PAX",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "PAX",
+    "paths": [
+     "passenger_name",
+     "passenger_contact"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "trip.from_place",
+     "trip.to_place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). One complaint with its steps and its trip."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/people",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Names a complaint can be given to: people with an account, and names used before."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/find",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "rows[].from_place",
+     "rows[].to_place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Bookings that fit a number, or a car or driver and a time, and who had the car when there is none."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/complaint",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID",
+   "PAX",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Records a complaint or a lost item. export is in capAny because it is the only action the Dispatcher holds, who takes most of these calls; class CT keeps the Technician and the Analyst out."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/step",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). A note, who follows it and by when, the trip once found, where the item is, or opens it again."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/close",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Closes it with how it ended. Money given back is written as said and booked nowhere."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/undo",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Takes back a complaint recorded by mistake, with a reason. The row stays, marked."
  }
 ]

@@ -18,6 +18,7 @@
    NOTHING IN THIS FILE LOGS A NUMBER OR A MESSAGE. A mobile number is class
    CT in the access layer and src/log.js prints whatever it is handed; the
    callers log a person or user id and maskPhone() at most. */
+import { GSM_ONLY } from '../api/public/sms_length.js';
 import { get } from './settings.js';
 
 export const SMSALA_BASE_DEFAULT = 'https://api2.smsala.com';
@@ -51,8 +52,8 @@ export const maskPhone = (p) => (p ? `•••••••••${String(p).sli
 
 /* GSM 7-bit or UCS-2. The gateway bills a Unicode part at 70 characters, not
    160; place names from trip addresses are English, but an Arabic area name
-   must not arrive as question marks. */
-const GSM_ONLY = /^[A-Za-z0-9 \n\r@£$¥!"#%&'()*+,\-./:;<=>?_¡§¿ÄÅÆÇÉÑÖØÜßàäåæèéìñòöøùü]*$/;
+   must not arrive as question marks. The letters are in api/public/sms_length.js,
+   which also counts the parts for the page that writes a text. */
 export const encodingFor = (text) => (GSM_ONLY.test(String(text)) ? '0' : '8');
 
 /* The MessageId out of the raw body, as text. */

@@ -211,6 +211,9 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      2026-12-25; the routes answer no-store, which this middleware does not
      read). */
   '/api/cars/',
+  /* THE SHIFT PLAN, WRITTEN TEXTS AND COMPLAINTS (RUN, 2026-12-28): each page
+     draws itself again straight after a save, and a save here moves no version. */
+  '/api/shift/', '/api/texts', '/api/desk/',
   /* THE CREDENTIAL BANNER, which a Settings save changes.
      ───────────────────────────────────────────────────────────────────────
      A save tests the value it stored and rewrites the banner rows

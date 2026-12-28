@@ -42,12 +42,13 @@ import { answer } from './answers.js';
 const TABS = [
   { id: 'log', label: 'Driver texts' },
   { id: 'next', label: 'What the next run would do' },
+  { id: 'person', label: 'Written by a person' },
   { id: 'staff', label: 'Staff codes' },
 ];
 const KIND = {
   cash_deposit: 'Cash hand-in reminder', cash_receipt: 'Cash hand-in receipt',
   trip_register: 'Unbooked trip: register request', target_nudge: 'Trip-target nudge', driver_code: 'Driver sign-in code',
-  reset_code: 'Staff password code', phone_code: 'Staff mobile check',
+  reset_code: 'Staff password code', phone_code: 'Staff mobile check', person_text: 'Written by a person',
 };
 const DRIVER_KINDS = ['cash_deposit', 'cash_receipt', 'trip_register', 'target_nudge', 'driver_code'];
 const STAFF_KINDS = ['reset_code', 'phone_code'];
@@ -244,7 +245,7 @@ function logTiles(c, staff) {
     : c.sent ? 'the SMS provider reported no charge' : 'no text was sent';
   return [
     { key: 'sms-sent', label: `Sent (${rangeWords()})`, value: fmt(c.sent), hero: true, sub: `delivered ${fmt(c.delivered)} (report received)` },
-    ...(staff ? [] : [
+    ...(staff === 'staff' ? [] : [
       { key: 'sms-held', label: 'Held back, not sent', value: fmt(c.held), sub: 'each with its reason' },
       { key: 'sms-queued', label: 'Queued until 07:00', value: fmt(c.queued), sub: 'nothing is texted at night' }]),
     { key: 'sms-failed', label: 'Failed (rejected by SMS provider)', value: fmt(c.failed), sub: c.interrupted ? `and ${fmt(c.interrupted)} interrupted while sending` : null },
@@ -260,7 +261,7 @@ async function renderLog(root, kind, staff) {
     hold.replaceChildren();
     loading(hold);
     let d;
-    try { d = await api(`/api/sms/log?group=${staff ? 'staff' : 'driver'}&limit=${LOG_LIMIT}${rangeQuery()}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`); } catch (e) {
+    try { d = await api(`/api/sms/log?group=${staff || 'driver'}&limit=${LOG_LIMIT}${rangeQuery()}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`); } catch (e) {
       hold.replaceChildren(e?.name === 'WithheldError'
         ? closedBlock({ view: 'messages', cls: 'CT', title: 'The messages are not shown to your role', detail: e.message })
         : note(`The messages could not be read: ${e.message}`, 'err'));
@@ -305,12 +306,12 @@ async function renderLog(root, kind, staff) {
     const n = el('p', 'cap', rows.length < d.total
       ? `Showing the newest <b>${fmt(rows.length)} of ${fmt(d.total)}</b>. Choose fewer days to see older ones.` : d.total === 1 ? 'One message.' : `Showing all ${countOf(d.total ?? rows.length, 'message')}.`);
     n.dataset.msg = 'shown';
-    if (!rows.length) p.body.append(note(kind ? 'No message of this type in these days.' : staff ? d.left_out || 'No staff code was sent in these days.' : 'No text was decided in these days.', ''));
+    if (!rows.length) p.body.append(note(kind ? 'No message of this type in these days.' : staff === 'person' ? 'Nobody wrote a text in these days.' : staff ? d.left_out || 'No staff code was sent in these days.' : 'No text was decided in these days.', ''));
     else {
       p.body.append(n, tableFrom(rows, [
         { label: 'When', key: 'created_at', render: (r) => esc(dtStr(r.created_at)) },
         { label: 'Type', key: 'kind', render: (r) => `<b>${esc(KIND[r.kind] || r.kind)}</b>` },
-        { label: staff ? 'Staff account' : 'Driver', key: 'person_name', sortValue: (r) => String(r.person_name || r.user_email || '').toLowerCase() || null, render: (r) => whoCell(r, (id, name) => entity('driver', id, name)) },
+        { label: staff === 'staff' ? 'Staff account' : 'Driver', key: 'person_name', sortValue: (r) => String(r.person_name || r.user_email || '').toLowerCase() || null, render: (r) => whoCell(r, (id, name) => entity('driver', id, name)) },
         { label: 'Mobile used', key: 'destination', render: toCell },
         { label: 'What it says', key: 'message_text', render: messageCell },
         { label: 'Status', key: 'status', render: statusCell },
@@ -429,11 +430,13 @@ export async function renderMessages(root, param, sub) {
   const t = STAFF_KINDS.includes(sub) ? 'staff' : TABS.some((x) => x.id === param) ? param : 'log';
   root.append(tabBar(TABS, t, (id) => href('messages', id === 'log' ? null : id)));
   if (t === 'next') await renderNext(root);
-  else await renderLog(root, t === 'log' && DRIVER_KINDS.includes(sub) ? sub : '', t === 'staff');
+  else await renderLog(root, t === 'log' && DRIVER_KINDS.includes(sub) ? sub : '', t === 'staff' || t === 'person' ? t : null);
   /* The rules stay this page's source line (as on #feeds: the shell would
      otherwise stamp "Built from Uber …", a count of bookings this page is not
      built from). */
-  root.append(el('div', 'cap srcline', (t === 'staff' ? [
+  root.append(el('div', 'cap srcline', (t === 'person' ? [
+    `<div><b>Written by a person:</b> a text somebody wrote and sent from <a href="${href('send-text')}">Send a text</a>, to one driver or to many. These are not counted among the automatic texts.</div>`,
+  ] : t === 'staff' ? [
     '<div><b>Staff codes:</b> a six-digit code is sent to a staff account’s own mobile to set a password or to check the mobile. The code is never kept.</div>',
   ] : [
     '<div><b>Cash hand-in reminder:</b> from 05:00 Dubai, to each driver who took cash the day before. The amount is Uber’s own cash figure, Bolt’s price less the rider’s cash discount where Bolt’s order is held (at most the price where not), and the fare on the other platforms, less what card payments paid of them that day. Only more than AED 99 is asked for. A platform that did not collect, has no amount yet, or is a hotel account matched by name is left out and the rest is still sent. It is sent once Uber’s figures and the card payments sheet have the day, and given up at 20:00.</div>',
@@ -441,7 +444,7 @@ export async function renderMessages(root, param, sub) {
     '<div><b>Whose number:</b> Uber’s first, HR’s second. Never a number on two people’s records, never one of two different numbers, never a record that may be the same person as another.</div>',
     '<div><b>Stopping them:</b> Access → Settings has a switch for each type.</div>',
   ]).join('')));
-  pageFoot({ colophon: t === 'next' ? ['A dry run', 'nothing written, nothing sent'] : ['The SMS log', t === 'staff' ? 'staff codes' : 'driver texts', rangeWords()] }, root);
+  pageFoot({ colophon: t === 'next' ? ['A dry run', 'nothing written, nothing sent'] : ['The SMS log', t === 'staff' ? 'staff codes' : t === 'person' ? 'written by a person' : 'driver texts', rangeWords()] }, root);
 }
 
 /* ── what this page does not know ──────────────────────────────────────────
@@ -462,7 +465,7 @@ function absence(host, d, staff) {
          provider reports a charge for each text". */
       why: c.cost > 0 ? 'The provider gives no currency with its charge, so it cannot be booked yet.'
         : c.sent ? 'The provider sent no charge for these texts.' : 'No text was sent in these days.' },
-    ...(staff ? [{ label: 'What a staff code said', fig: null, none: 'Never kept',
+    ...(staff === 'staff' ? [{ label: 'What a staff code said', fig: null, none: 'Never kept',
       why: 'Only that a code went, and to which number, is recorded.' }] : []),
   ]);
 }

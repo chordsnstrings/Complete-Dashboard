@@ -1416,6 +1416,11 @@ function settingsTab(host, ctx) {
     + 'the other driver texts use; a driver with no number, or a number two people share, is held with that reason. Off '
     + 'until switched on: every message costs money.',
     'Hand-in receipts');
+  smsSwitch('sms_person', 'Driver text: written by a person',
+    'A text somebody writes on the Send a text page, to one driver, a list, a fleet or everybody planned for a day. It is '
+    + 'kept with the name of who wrote it, and to more than 20 drivers a second person has to say yes. Off stops new ones '
+    + 'and the ones waiting for 07:00.',
+    'Texts written by a person');
   /* The goal texts (src/target_sms.js): three states, dry run by default. */
   {
     const sel = h('select', { class: 'depinput acx-in', 'data-acx': 'sms_target' },
