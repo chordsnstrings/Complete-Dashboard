@@ -232,7 +232,7 @@ function renderCabman(host, d, feed) {
   const r = d.rules || {};
   const lines = [
     dep.plates ? ['Not in the table', `${countOf(dep.plates, 'plate')} CABMAN has stopped listing (${andList(when)}${(dep.groups || []).length > 3 ? ', and others' : ''}). `
-      + (dep.with_bookings ? `${fmt(dep.with_bookings)} of them did have bookings with us, so look at them on Vehicles.`
+      + (dep.with_bookings ? `${fmt(dep.with_bookings)} of them did have bookings with us, so look at them on Cars.`
         : 'Not one of them ever had a booking with either fleet: they are other companies’ cars that CABMAN used to send.')] : null,
     ['Movement', `from CABMAN’s own positions, never another tracker’s. A step counts when two readings are at most ${r.gap_min} minutes and under ${r.hop_km} km apart. With no such step nothing is measured, and the cell says so. A day is 24 hours counted back from now, and counts as moved at 1 km.`],
     ['Seat readings', 'the pad counts passengers; 1 or more is “passenger”. CABMAN’s own trip flag, Engaged, is the same pad, so it is not a second witness. The bookings and the movement are.'],
@@ -380,5 +380,5 @@ export async function renderFeeds(root) {
     { label: 'Why a car sends nothing', fig: null, none: 'Not recorded',
       why: 'No tracker says why it stopped: a loose cable, no signal, a car in the garage and a unit that was removed all look the same from here.' },
   ].filter(Boolean));
-  pageFoot({ colophon: ['Uber’s vehicle list and the tracker feeds', countOf(rows.length, 'car')] }, root);
+  pageFoot({ colophon: ['Uber’s car list and the tracker feeds', countOf(rows.length, 'car')] }, root);
 }

@@ -90,6 +90,9 @@ const v = (await q('SELECT accident_id::int AS a, driver_id::int AS d, fault, po
 check('the visit carries the accident, its driver, fault and report', v?.a === id && v.d === 1 && v.fault === 'at_fault' && v.p === 'P-77', v);
 check('and the visit\u2019s page leads back to it', await page.locator(`a[href="#accident/${id}"]`).count() >= 1);
 await fetch(`${api}/api/garage/line`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', visit_id: visit, work_type: 'body', description: 'Door', parts: 2000, labour: 1000, vat: 150 }) });
+/* A bill above the limit waits for a second person (api/garage_second.js), and the accident says so. */
+await go(`accident/${id}`); check('the repair that waits is said, with its sum, and is not counted yet', /AED 3,150\.00 waits for a second person/.test(await words()), (await words()).slice(0, 900));
+for (const g of await q('SELECT id::int AS id FROM garage_second WHERE approved_at IS NULL AND refused_at IS NULL AND dropped_at IS NULL')) await fetch(`${api}/api/costs/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ garage_second_id: g.id, answer: 'approve', by: 'hossam', dry_run: false }) });
 
 console.log('\u00a74 the claim, agreed and paid');
 await go(`accident/${id}`); await press('Open a claim');

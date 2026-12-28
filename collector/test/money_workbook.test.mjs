@@ -159,7 +159,7 @@ check('the sheets, in the supervisor’s order', all.file.sheetNames.join('|')
   === 'Read me|Cash to collect|Cash by day|Cash trips|Hand-ins & advances|Drivers|Money by day|Bank payouts|Platform statements|Every trip', all.file.sheetNames.join('|'));
 const cc = table(all.file, 'Cash to collect');
 const A = cc.find((r) => r.Driver === 'Test Driver A');
-check('A: cash from trips is Uber’s figure (45 + 22) plus Bolt’s fare (30) = 97', A?.['Cash from trips (AED)'] === 97, JSON.stringify(A));
+check('A: cash from trips is Uber’s figure (45 + 22) plus Bolt’s fare (30) = 97', A?.['Cash fares (AED)'] === 97, JSON.stringify(A));
 check('A: advanced 20, handed in 50 — the hand-in shown as a positive amount', A?.['Advances recorded (AED)'] === 20 && A?.['Hand-ins recorded (AED)'] === 50);
 check('A: to hand in = 97 + 20 − 50 = 67', A?.['To hand in (AED)'] === 67);
 check('A: the trip at 23:59 the night before is out, 00:05 on the 1st is in', A?.['Cash trips'] === 4, String(A?.['Cash trips']));
@@ -194,8 +194,8 @@ check('hand-ins and advances are listed with who recorded them', hi.length === 2
 
 const dr = table(all.file, 'Drivers');
 const D = dr.find((r) => r.Driver === 'Test Driver D');
-check('Drivers: a platform that sent no fare is an empty cell, not 0.00', D && D['Yango fares (AED)'] == null && D['Uber fares (AED)'] === 50, JSON.stringify(D));
-check('Drivers: Uber’s commission is carried where Uber filed it', dr.find((r) => r.Driver === 'Test Driver A')?.['Uber commission (AED)'] === 10);
+check('Drivers: a platform that sent no fare is an empty cell, not 0.00', D && D['Gross Revenue, Yango (AED)'] == null && D['Gross Revenue, Uber (AED)'] === 50, JSON.stringify(D));
+check('Drivers: Uber’s commission is carried where Uber filed it', dr.find((r) => r.Driver === 'Test Driver A')?.['Platform Commission, Uber (AED)'] === 10);
 
 const bp = table(all.file, 'Bank payouts');
 check('payouts: only those that arrived in the dates', bp.length === 3 && !bp.some((r) => r['Amount (AED)'] === 999), bp.map((r) => r['Amount (AED)']).join(','));
@@ -213,7 +213,7 @@ check('Egari only: one driver, D', egc.length === 1 && egc[0].Driver === 'Test D
 check('…and the notes say no hand-in is recorded, so it is all the cash taken', /No cash hand-in is recorded in FleetMirror for these dates/.test(text(eg.file, 'Read me')));
 const bo = await make({ platform: 'bolt' });
 const boA = table(bo.file, 'Cash to collect').find((r) => r.Driver === 'Test Driver A');
-check('Bolt only: A’s Bolt cash, with the hand-in still subtracted in full', boA?.['Cash from trips (AED)'] === 30 && boA?.['To hand in (AED)'] === 0);
+check('Bolt only: A’s Bolt cash, with the hand-in still subtracted in full', boA?.['Cash fares (AED)'] === 30 && boA?.['To hand in (AED)'] === 0);
 check('…and the notes say why', /A hand-in is not per platform/.test(text(bo.file, 'Read me')));
 const one = await make({ person: { id: 1, name: 'Test Driver A' } });
 check('one driver: their own sheets, no company-wide ones', one.file.sheetNames.join('|') === 'Read me|Driver|Cash to collect|Cash by day|Cash trips|Hand-ins & advances|Every trip', one.file.sheetNames.join('|'));
@@ -224,9 +224,12 @@ check('over 31 days: no Every trip sheet, and the notes say where to get it', !l
   && /“Every trip” is included for ranges up to 31 days; this range is 61/.test(text(readWorkbook(long.wb.toBuffer()), 'Read me')));
 
 console.log('\n3. a role without cash or contact details');
+/* The Cash desk, which no page shows a booking, was handed all of them here (ULM audit r21, 2026-12-28). */
+const noBk = await make({ hide: new Set(['BK']) }); const noBkText = text(readWorkbook(noBk.wb.toBuffer()), 'Read me');
+check('a reader who may not see bookings gets no Every trip sheet, and the notes do not send them to a page that has it', !noBk.sheets.includes('Every trip') && /bookings/.test(noBkText) && !/“Every trip”/.test(noBkText), noBk.sheets.join('|'));
 const w = await make({ hide: new Set(['CASH', 'CT']) });
 const wA = table(w.file, 'Cash to collect').find((r) => r.Driver === 'Test Driver A');
-check('cash cells read (withheld), never empty', wA?.['To hand in (AED)'] === '(withheld)' && wA?.['Cash from trips (AED)'] === '(withheld)');
+check('cash cells read (withheld), never empty', wA?.['To hand in (AED)'] === '(withheld)' && wA?.['Cash fares (AED)'] === '(withheld)');
 check('the mobile reads (withheld)', wA?.Mobile === '(withheld)');
 check('…while the count of trips and the name stay', wA?.['Cash trips'] === 4 && wA?.Driver === 'Test Driver A');
 check('the notes say which classes and what an empty cell means', /\(withheld\) held a value your role does not include: cash, contact details\. An empty cell never had one\./.test(text(w.file, 'Read me')));
@@ -250,26 +253,26 @@ console.log('\n4. the Drivers sheet is the Drivers page (DR1-DR3, 2026-10-20)');
   const num = (v) => (v == null ? null : Number(v));
   const same = listed.every((r, i) => {
     const p = page[i];
-    return r.Bookings === p.trips && r.Completed === p.completed
-      && (num(p.priced_trips) ? r['Fares (AED)'] === Math.round(num(p.revenue) * 100) / 100 : r['Fares (AED)'] == null)
+    return r.Bookings === p.trips && r['Trips Completed'] === p.completed
+      && (num(p.priced_trips) ? r['Gross Revenue (AED)'] === Math.round(num(p.revenue) * 100) / 100 : r['Gross Revenue (AED)'] == null)
       && (r['Money (AED)'] ?? null) === (p.money == null ? null : Math.round(num(p.money) * 100) / 100)
       && (r['Paid (AED)'] ?? null) === (p.payout == null ? null : Math.round(num(p.payout) * 100) / 100)
-      && (r.Km ?? null) === num(p.km) && r['Days worked'] === p.days;
+      && (r['Distance (km)'] ?? null) === num(p.km) && r['Days worked'] === p.days;
   });
   check('bookings, completed, fares, money, paid, km and days are the page\u2019s, row for row', same,
-    JSON.stringify(listed.map((r) => [r.Driver, r.Bookings, r['Fares (AED)'], r['Money (AED)'], r['Paid (AED)'], r.Km, r['Days worked']])));
+    JSON.stringify(listed.map((r) => [r.Driver, r.Bookings, r['Gross Revenue (AED)'], r['Money (AED)'], r['Paid (AED)'], r['Distance (km)'], r['Days worked']])));
   const A = listed.find((r) => r.Driver === 'Test Driver A');
   check('A worked Uber on the 1st, 3rd and 6th and Bolt on the 2nd: four days, not the three of one account',
     A?.['Days worked'] === 4, JSON.stringify(A));
   check('A\u2019s Money and Paid are the page\u2019s columns', A?.['Money (AED)'] === 123.45 && A?.['Paid (AED)'] === 98.76
     && /7-day statements/.test(A?.['Money is'] || ''), JSON.stringify(A));
-  check('A\u2019s cash is still the operator\u2019s cash taken', A?.['Cash trips'] === 4 && A?.['Cash from trips (AED)'] === 45 + 30 + 22, JSON.stringify(A));
+  check('A\u2019s cash is still the operator\u2019s cash taken', A?.['Cash trips'] === 4 && A?.['Cash fares (AED)'] === 45 + 30 + 22, JSON.stringify(A));
   /* One name a person since stage 2 (2026-12-25): the driver record's own, on
      every page and every sheet, not the longest spelling a platform files. */
   const eNames = (rows, k) => [...new Set(rows.map((r) => r[k]).filter((n) => /^Test Driver E/.test(n || '')))].join();
   check('E is named as the page names them, on every sheet', eNames(page, 'driver_name') === 'Test Driver E' && eNames(listed, 'Driver') === 'Test Driver E'
     && eNames(table(all.file, 'Every trip'), 'Driver') === 'Test Driver E', [eNames(page, 'driver_name'), eNames(listed, 'Driver'), eNames(table(all.file, 'Every trip'), 'Driver')].join(' | '));
-  check('F: 10.4 + 10.4 km is 21 for the person, rounded once', listed.find((r) => r.Driver === 'Test Driver F')?.Km === 21
+  check('F: 10.4 + 10.4 km is 21 for the person, rounded once', listed.find((r) => r.Driver === 'Test Driver F')?.['Distance (km)'] === 21
     && page.find((r) => r.driver_name === 'Test Driver F')?.km === 21, JSON.stringify(page.find((r) => r.driver_name === 'Test Driver F')));
   const loose = sheet.filter((r) => /not on the Drivers page/.test(r.Driver));
   check('a booking the page cannot list (no driver name) is shown, never dropped', loose.length === 1 && loose[0].Bookings === 1, JSON.stringify(loose));
@@ -277,12 +280,12 @@ console.log('\n4. the Drivers sheet is the Drivers page (DR1-DR3, 2026-10-20)');
   const d1 = table(one.file, 'Driver');
   const pa = page.find((r) => r.driver_name === 'Test Driver A');
   check('one driver\u2019s file opens with their page\u2019s figures', d1.length === 1 && d1[0].Driver === 'Test Driver A'
-    && d1[0].Bookings === pa.trips && d1[0]['Gross revenue (AED)'] === Number(pa.revenue) && d1[0]['Bank collection (AED)'] === 98.76
+    && d1[0].Bookings === pa.trips && d1[0]['Gross Revenue (AED)'] === Number(pa.revenue) && d1[0]['Bank collection (AED)'] === 98.76
     && d1[0]['Money (AED)'] === 123.45 && d1[0]['Cash trips (including POS) (AED)'] === 97 && d1[0]['Cash trips'] === 4 && d1[0]['Days worked'] === 4,
   JSON.stringify(d1));
   const gFile = table((await make({ person: { id: 7, name: 'Test Driver G' } })).file, 'Driver')[0] || {};
   check('a driver whose only "cash" trip was paid on their card machine: cash trips including POS 55, POS payments 55, cash in hand 0',
-    gFile['Cash trips (including POS) (AED)'] === 55 && gFile['POS payments (AED)'] === 55 && gFile['Cash in hand (AED)'] === 0
+    gFile['Cash trips (including POS) (AED)'] === 55 && gFile['POS payments (AED)'] === 55 && gFile['Cash after card payments (AED)'] === 0
     /* Bank collection adds the POS payments, which come into the bank. */
     && Math.round((gFile['Bank collection (AED)'] - (Number(page.find((r) => r.driver_name === 'Test Driver G')?.payout) || 0)) * 100) / 100 === 55,
   JSON.stringify(gFile));
@@ -298,18 +301,18 @@ console.log('\n4. the Drivers sheet is the Drivers page (DR1-DR3, 2026-10-20)');
      "H … unknown" checks fail with 0. */
   const G = listed.find((r) => r.Driver === 'Test Driver G');
   check('G: two accounts and no distance on either reads no km — absent, as on their page, not 0',
-    G && G.Km == null && page.find((r) => r.driver_name === 'Test Driver G')?.km === null, JSON.stringify(G));
+    G && G['Distance (km)'] == null && page.find((r) => r.driver_name === 'Test Driver G')?.km === null, JSON.stringify(G));
   const I = listed.find((r) => r.Driver === 'Test Driver I');
   check('I: paid in the dates with no booking in them — the page shows the Paid, so the file carries the row',
     I && I.Bookings === 0 && I['Paid (AED)'] === 41.5, JSON.stringify(I));
   const H = listed.find((r) => r.Driver === 'Test Driver H');
   check('H: a cash trip with no price yet — cash from trips is unknown, not 0.00, and says one is not priced',
-    H && H['Cash trips'] === 1 && H['Cash from trips (AED)'] == null && H['Cash not priced yet'] === 1, JSON.stringify(H));
+    H && H['Cash trips'] === 1 && H['Cash fares (AED)'] == null && H['Cash not priced yet'] === 1, JSON.stringify(H));
   const h1 = table((await make({ person: { id: 8, name: 'Test Driver H' } })).file, 'Driver')[0];
   check('…and their own file says the same: no Cash collected figure, one trip not priced yet',
     h1 && h1['Cash trips (including POS) (AED)'] == null && h1['Not priced yet'] === 1 && h1['Cash trips'] === 1, JSON.stringify(h1));
   check('A, partly priced: the priced part, and the one waiting named beside it',
-    A?.['Cash from trips (AED)'] === 97 && A?.['Cash not priced yet'] === 1, JSON.stringify(A));
+    A?.['Cash fares (AED)'] === 97 && A?.['Cash not priced yet'] === 1, JSON.stringify(A));
   let threw = false;
   try { await buildMoneyWorkbook({ q, from: '2026-09-01', to: '2026-09-07', now: NOW }); } catch { threw = true; }
   check('without the page\u2019s rows the file is refused, never built from a second set of queries', threw);

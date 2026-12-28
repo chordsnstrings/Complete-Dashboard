@@ -19,15 +19,17 @@
                sign-in routes and the health check.
    The Owner flips it in Set up → Access. */
 import { fullAccess, fingerprintOf, computeAccess } from './principal.js';
-import { shapeBody, needsShaping, liftLevels, liftForRoles } from './shape.js';
+import { shapeBody, needsShaping, liftLevels, liftForRoles, subjectsFor, withBases } from './shape.js';
 import { lookupEntry } from './manifest.js';
-import { appendAudit } from './audit.js';
+import { appendAudit, changeNote } from './audit.js';
 import * as svc from './service.js';
+import { waitingSentence } from './waiting.js';
 import { isInternal } from './internal.js';
 import { NARROW_PARAM, mixedReason, onlyFleet } from './one_fleet.js';
 import { safeEqual, newToken } from './crypto.js';
+import { addressOf } from './address.js';
 import { createHash } from 'node:crypto';
-import { rank, withheldSentence, CLASS, ROLE } from '../public/access_model.js';
+import { rank, withheldSentence, cannotSentence, maxLevel, CLASS, ROLE } from '../public/access_model.js';
 import { fleetScopeReady, rlsCacheKey, enterFleetScope, validFleets } from '../../src/fleet_scope.js';
 
 export const SID = 'fm_sid';
@@ -57,21 +59,49 @@ export function clearCookies(res, req) {
   setCookie(res, req, SID, '', { maxAge: 0 });
   setCookie(res, req, CSRF, '', { maxAge: 0, httpOnly: false, sameSite: 'Strict' });
 }
-export function issueCsrf(res, req) {
+export function issueCsrf(res, req, { maxAge = 7 * 86400 } = {}) {
   const t = newToken(18);
-  setCookie(res, req, CSRF, t, { httpOnly: false, sameSite: 'Strict', maxAge: 7 * 86400 });
+  setCookie(res, req, CSRF, t, { httpOnly: false, sameSite: 'Strict', maxAge });
   return t;
 }
 
-const ip = (req) => req.ip || null;
+const ip = addressOf;
 
 /* Actions that must be re-confirmed within ten minutes (§5.1). */
 export const STEPUP_CAPS = new Set(['credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
 export const STEPUP_MINUTES = 10;
+/* The only lists a wall screen may ask for. */
+const SCREEN_LISTS = /^\/api\/target(\/|$)/;
 /* Actions that only read (a CSV download is a plain link, and changes nothing). */
 export const READ_CAPS = new Set(['export']);
+/* …and one address at a time, `"download": true` in the manifest: a file whose
+   action is not a reading one (the bank's salary file belongs to cost.record)
+   but whose handler only reads. A plain link cannot carry the anti-forgery
+   header, so the gate asked the accountant's own click for one and refused it:
+   "Reload the page and try again" on every press (ULM audit, 2026-12-28). GET
+   only, and only the header is dropped: the role, the fleets, the re-confirming
+   and the record of who read it stay as they are. */
+export const isDownload = (entry, method) => entry?.download === true && method === 'GET';
+
+/* A PERSON OPENED THE ADDRESS ITSELF: a file's link, a picture in a new tab, a
+   typed address. Not a request of the page's own code. Chromium, Firefox and
+   Safari say it in sec-fetch-mode; a browser that does not is known by asking
+   for text/html, which fetch() never does here. */
+export const isNavigation = (req) => {
+  if (req.method !== 'GET') return false;
+  const m = req.get('sec-fetch-mode');
+  return m ? m === 'navigate' : /\btext\/html\b/.test(req.get('accept') || '');
+};
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* What such a person is shown instead of the answer the page's code reads: the
+   same sentence, as a page. */
+const saidPage = (said) => `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>FleetMirror</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.25rem}
+h1{font-size:1.3rem;margin:0 0 .5rem}a{color:inherit;display:inline-block;padding:.7rem 0}</style>
+<h1>This could not be opened</h1><p>${escHtml(said)}</p><p><a href="/">Go to FleetMirror</a></p></html>`;
 /* Classes whose answers must never be stored by a browser or a proxy (§9.2). */
-export const NO_STORE = new Set(['CT', 'DOC', 'CASH', 'HR', 'MRG', 'PAX', 'AUDIT', 'RAW', 'CRED']);
+export const NO_STORE = new Set(['CT', 'DOC', 'CASH', 'SAL', 'HR', 'MRG', 'PAX', 'AUDIT', 'RAW', 'CRED']);
 
 /* A request whose statements will run under row-level security for `fleets`
    (src/fleet_scope.js). Its answer is filed in the response cache under the
@@ -96,6 +126,23 @@ export function rlsScope(req, res, next) {
   return enterFleetScope(req.fmRls, res, next);
 }
 
+
+/* Whose answer this is, for the two copies a browser keeps (see gate()). */
+const scopeOf = (fm) => `${fm.kind === 'user' ? `u${fm.user.id}` : `d${fm.device?.id}`}.${fingerprintOf(fm.access)}`;
+const liveUntil = (s) => {
+  if (!s) return null;
+  const idle = Date.now() + (Number(s.idle_minutes) || svc.DEFAULTS.idle_minutes) * 60_000;
+  const end = s.expires_at ? new Date(s.expires_at).getTime() : NaN;
+  return Math.round(Number.isFinite(end) ? Math.min(idle, end) : idle);
+};
+/* Back to the file after signing in. The sign-in page rightly refuses to send
+   anybody to an /api/ address, so the app is opened and it opens the file
+   (api/public/access.js askedFile, which has its own short list of them). */
+const signInAddress = (req, why) => {
+  const q = new URLSearchParams({ back: `/?${new URLSearchParams({ file: req.originalUrl })}` });
+  if (why) q.set('why', why);
+  return `/signin?${q}`;
+};
 
 export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lookup = lookupEntry }) {
   /* Resolved callers, per session, for a short while — recomputed at once
@@ -122,10 +169,15 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       if (user && user.status === 'active') {
         let viewAs = s.view_as || null;
         const { grants, access: own } = await svc.accessForUser(db, user.id);
-        /* Only an Owner may preview, and only a built-in role. */
-        if (viewAs && !(own.caps.includes('access.manage') && grants.some((g) => g.role_code === 'OWN') && ROLE[viewAs])) viewAs = null;
-        const access = viewAs ? (await svc.accessForUser(db, user.id, { viewAs })).access : own;
-        value = { kind: 'user', session: s, user, grants, access, owner: grants.some((g) => g.role_code === 'OWN') };
+        /* Only an Owner may preview, and only a role that exists: a built-in
+           one or one the company made. */
+        if (viewAs && !(own.caps.includes('access.manage') && grants.some((g) => g.role_code === 'OWN') && (await svc.roleByCode(db, viewAs)))) viewAs = null;
+        const access = viewAs ? (await svc.accessForUser(db, user.id, { viewAs, viewAsFleet: s.view_as_fleet || null })).access : own;
+        /* A phone's thirty days are seven for the people who manage (service.js
+           phoneIdleMinutes): asked here, because a role can be given to somebody
+           who is already signed in. */
+        const held = s.phone ? await svc.holdPhoneTo(db, s, svc.phoneIdleMinutes(grants, own.capsAny || own.caps)) : s;
+        if (held) value = { kind: 'user', session: held, user, grants, access, owner: grants.some((g) => g.role_code === 'OWN') };
       }
     } else if (s && s.kind === 'device' && s.device_id) {
       value = await resolveDeviceById(s.device_id, s);
@@ -137,10 +189,10 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
   async function resolveDeviceById(id, session = null) {
     const { rows } = await db.query('SELECT * FROM access_device WHERE id = $1 AND revoked_at IS NULL', [id]);
     const d = rows[0];
-    if (!d) return null;
+    if (!d || !svc.deviceLives(d)) return null;
     const fleets = (await svc.allFleets(db)).map((f) => f.id);
     const access = computeAccess({ grants: [{ role_code: d.role_code, fleets: d.fleets }], allFleets: fleets });
-    return { kind: 'device', session, device: { id: Number(d.id), name: d.name, role: d.role_code }, access };
+    return { kind: 'device', session, device: { id: Number(d.id), name: d.name, role: d.role_code, ...(d.kind === 'tool' ? { tool: true, expires_at: d.expires_at } : {}) }, access };
   }
 
   async function identify(req, res, next) {
@@ -187,6 +239,12 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         ? String(req.get('authorization')).slice('Bearer fmd_'.length) : null);
       if (devTok) {
         const d = await svc.deviceForToken(db, devTok);
+        /* A checking tool shows itself in the header only: put in a cookie it
+           would be a browser signed in as an Auditor. And it only reads. */
+        if (d?.kind === 'tool' && cookies[DEV]) { req.fm = { ...base, kind: 'anonymous' }; return next(); }
+        if (d?.kind === 'tool' && !['GET', 'HEAD'].includes(req.method)) {
+          return refuse(res, 403, { error: 'read_only', detail: 'A checking tool only reads. It cannot change anything.' });
+        }
         if (d) {
           const who = await resolveDeviceById(d.id);
           if (who) {
@@ -199,12 +257,18 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       req.fm = { ...base, kind: 'anonymous' };
       return next();
     } catch (e) {
-      /* Fail closed: a caller we could not identify is treated as nobody,
-         which under 'enforced' means refused, and under 'open' means exactly
-         what an anonymous visitor always saw. The error is logged, not shown. */
+      /* CLOSED, AND SAID TRULY. A caller we could not identify gets nothing —
+         but until 2026-12-28 that was a 401, as if they had never signed in:
+         two seconds without the database sent every open screen to the sign-in
+         page saying "your session ended", while sign-in was not even required.
+         Nobody's session ended. So: 503, try again, and the cookie stays. The
+         sign-in routes answer the same, for the same reason. */
       log.error('access', 'identify failed', { err: String(e).slice(0, 200) });
       req.fm = { mode: 'enforced', kind: 'anonymous', broken: true };
-      return next();
+      res.set('Cache-Control', 'no-store');
+      res.set('Retry-After', '5');
+      return res.status(503).json({ error: 'try_again',
+        detail: 'The app could not reach its records just now, so it did not answer. Nothing was changed. Try again in a minute.' });
     }
   }
 
@@ -333,12 +397,41 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     if (!path.startsWith('/api/')) return next();
     if (path === '/api/health') return next();
     const entry = lookup(req.method, path);
+    /* NEVER A PAGE OF COMPUTER TEXT. A receipt's link opened in the morning,
+       after the night ended the session, showed {"error":"signin",…} on a white
+       page, with no way on. Somebody who opened an address with the browser is
+       now told in a sentence, and a signed-out one is taken to the sign-in page
+       and back (below). Not for a visitor while sign-in is optional: for them
+       nothing here changed. The shaper wraps res.json later and calls this one
+       last, so the sentence is the one it would have sent. */
+    const opened = isNavigation(req) && (fm.kind !== 'anonymous' || fm.mode === 'enforced');
+    if (opened) {
+      const asJson = res.json.bind(res);
+      res.json = (body) => (res.statusCode >= 400 && body && typeof body === 'object'
+        ? res.type('html').send(saidPage(typeof body.detail === 'string' && body.detail ? body.detail
+          : / /.test(body.error || '') ? body.error : 'It is not available right now. Go back and try again.'))
+        : asJson(body));
+    }
     /* Every answer to a signed-in reader says whose it is — the sign-in and
        Access routes and the health checks too, not only the data routes. The
        phone's worker empties its offline copy whenever the scope changes, and
        an /api/auth/me with no scope read as "anonymous": every page load
        emptied a signed-in person's offline figures and started again. */
-    if ((fm.kind === 'user' || fm.kind === 'device') && fm.access) res.set('x-fm-scope', fingerprintOf(fm.access));
+    /* THE PERSON, not only what they may see. The mark was the fingerprint of the
+       levels alone, so two people with the same role shared one offline copy: the
+       second accountant at a computer was shown what the first had read (ULM
+       audit, 2026-12-28). And UNTIL WHEN: how long this session can still live
+       without another request, so that the browser can keep this person's
+       figures for exactly that long with no signal, whatever length the session
+       was given (page: access.js, worker: sw.js). A signed-out reader where
+       signing in is required is marked too: what was kept while the app was open
+       to everybody is dropped on the first answer. */
+    if ((fm.kind === 'user' || fm.kind === 'device') && fm.access) {
+      res.set('x-fm-scope', scopeOf(fm));
+      const until = liveUntil(fm.session);
+      if (until) res.set('x-fm-until', String(until));
+    } else if (fm.kind === 'anonymous' && fm.mode === 'enforced' && !fm.broken) res.set('x-fm-scope', 'signed-out');
+    if (entry?.public && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) publicNote(req, res, entry);
     if (entry?.self) return next();                 // /api/auth/*, /api/access/*: the handler decides
     if (fm.kind === 'system') {
       /* The response cache refreshing a narrowed reader's stale answer
@@ -368,9 +461,11 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         return next();                              // exactly what anonymous visitors always saw
       }
       if (entry?.public) return next();
+      if (opened) return res.redirect(302, signInAddress(req, req.fmCookies?.[SID] ? 'expired' : 'required'));
       return refuse(res, 401, { error: 'signin', detail: 'Sign in to see this.' });
     }
     if (fm.restricted) {
+      if (opened) return res.redirect(302, signInAddress(req, 'setup'));
       return refuse(res, 403, { error: 'restricted', need: fm.restricted,
         detail: fm.restricted === 'password' ? 'Choose a new password before continuing.'
           : 'Set up two-step sign-in before continuing.' });
@@ -388,8 +483,11 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        fleet rule answered with its own reason ("choose one of your fleets",
        "your access covers only some of them"), and none was the true one. */
     if (fm.kind === 'user' && !(fm.access?.scope || []).length) {
-      return refuse(res, 403, { error: 'no_access',
-        detail: 'Your account has no access to anything yet. Ask the Owner or an Access admin to give you a role.' });
+      /* A role that is given and waits, or starts tomorrow, is the true reason
+         (waiting.js): "ask for a role" sent people to ask for what they had. */
+      const later = await waitingSentence(db, fm.user.id).catch(() => null);
+      return refuse(res, 403, { error: 'no_access', ...(later ? { waiting: later.list } : {}),
+        detail: later?.detail || 'Your account has no access to anything yet. Ask the Owner or an Access admin to give you a role.' });
     }
 
     const access = fm.access;
@@ -404,8 +502,9 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     liftLevels(L, entry);
     /* …and a lift for one role (shape.js liftForRoles): the roles this reader
        holds, or the one an Owner is previewing. */
-    liftForRoles(L, entry, fm.kind !== 'user' ? []
-      : fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code));
+    const roleCodes = fm.kind !== 'user' ? []
+      : withBases(fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code), fm.access?.bases);
+    liftForRoles(L, entry, roleCodes);
     /* What this reader sees on this route, lifts included, for a handler
        that must tell its page (api/driver_category_routes.js `sees`). */
     req.fmLevels = L;
@@ -415,8 +514,18 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     }
     const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
+    /* A WALL SCREEN SHOWS TOTALS (ULM audit, 2026-12-28). Its role holds revenue
+       in full, so its link, which lives a year, opened every hotel's invoices
+       and the profit of each car. A screen reads totals and the day's target;
+       a list or one record is a person's to open. A checking tool is not a
+       screen: it holds a named role until its last day. */
+    if (fm.kind === 'device' && !fm.device?.tool && ['list', 'record'].includes(entry.grain) && !SCREEN_LISTS.test(req.path)) {
+      return refuse(res, 403, { error: 'withheld', class: entry.subject, reason: 'A wall screen shows totals only. Sign in on a computer to open this.' });
+    }
+
     /* The subject: what the route is about. */
-    const sl = L[entry.subject] || '';
+    /* …or, for a role the entry names, the class it names (shape.js subjectsFor). */
+    const sl = subjectsFor(entry, roleCodes).reduce((a, c) => maxLevel(a, L[c] || ''), '');
     if (!sl) return refuse(res, 403, withheldBody(entry.subject, ''));
     if (sl === 'A' && (entry.grain === 'record' || entry.grain === 'list')) {
       return refuse(res, 403, withheldBody(entry.subject, 'A'));
@@ -450,11 +559,13 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
          import the other fleet's statement rows (security review,
          2026-09-28). */
       const capTargets = entry.fleet === 'param' ? j.targets : access.allFleets;
-      if (!access.capsOver(capTargets).includes(cap)) {
+      /* `capAny` (RUN, 2026-12-28): other actions that open the same change. A
+         card payment with no driver may be answered by whoever decides who is
+         the same person AND by the cash desk, whose cash it is. */
+      const wanted = four || byBody ? [cap] : [cap, ...(entry.capAny || [])];
+      if (!access.capsOver(capTargets).some((c) => wanted.includes(c))) {
         return refuse(res, 403, { error: 'not_allowed', cap,
-          detail: capTargets === access.allFleets && !access.allScope
-            ? `Your role can do this for some fleets only, and this acts on every fleet: ${cap}.`
-            : `Your role cannot do this: ${cap}.` });
+          detail: cannotSentence(wanted, { everyFleet: capTargets === access.allFleets && !access.allScope }) });
       }
       if (fm.kind === 'user' && !READ_CAPS.has(cap)) {
         /* CSRF: a change must carry the token from the cookie in a header — a
@@ -462,7 +573,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
            cannot read it to copy it into the header. A download (READ_CAPS) is
            a plain link and changes nothing, so it is exempt. */
         const want = req.fmCookies?.[CSRF];
-        if (!want || !safeEqual(req.get('x-fm-csrf') || '', want)) {
+        if (!isDownload(entry, req.method) && (!want || !safeEqual(req.get('x-fm-csrf') || '', want))) {
           return refuse(res, 403, { error: 'csrf', detail: 'Reload the page and try again.' });
         }
         const stale = () => Date.now() - (fm.session?.stepup_at ? new Date(fm.session.stepup_at).getTime() : 0)
@@ -480,9 +591,10 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
            asks; a preview changes nothing. */
         /* A hotel payment too (review of 2026-12-24): the same cap, and an
            AED 273,000 settlement is the largest single entry the desk makes. */
-        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment'].includes(req.path) && req.body?.dry_run === false) {
+        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment', '/api/cash/day', '/api/cash/box/move', '/api/unbooked/money'].includes(req.path) && req.body?.dry_run === false) {
           const limit = Number((await svc.getConfig(db)).cash_stepup_aed);
-          const amount = Math.abs(Number(req.body?.amount));
+          /* The list of one day is one save: the whole of it is the amount. */
+          const amount = req.path === '/api/cash/day' ? (Array.isArray(req.body?.rows) ? req.body.rows : []).reduce((a, r) => a + Math.abs(Number(String(r?.amount ?? '').replace(/,/g, '')) || 0), 0) : Math.abs(Number(String(req.body?.amount ?? '').replace(/,/g, '')));
           if (Number.isFinite(limit) && limit >= 0 && Number.isFinite(amount) && amount > limit && stale()) {
             return refuse(res, 403, { error: 'stepup', limit,
               detail: `An entry above AED ${limit.toLocaleString('en-US')} needs you to confirm it is you first.` });
@@ -577,7 +689,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        the scoped key is not one (rlsCacheKey). */
     if (fleetScopeReady() && !access.allScope && entry.fleet === 'param'
         && (req.method === 'GET' || req.method === 'HEAD')
-        && (!entry.cap || READ_CAPS.has(entry.cap))) {
+        && (!entry.cap || READ_CAPS.has(entry.cap) || isDownload(entry, req.method))) {
       /* A fleet id SET LOCAL cannot carry (src/fleet_scope.js validFleets)
          is refused there, never escaped. This gate is an async Express 4
          middleware, where a throw is a request that hangs; so such a reader
@@ -592,8 +704,6 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     req.fm.entry = entry;
     req.fm.targets = j.targets;
 
-    const fp = fingerprintOf(access);
-    res.set('x-fm-scope', fp);
     if (usedReveal || (entry.carries || []).some((c) => NO_STORE.has(c))) {
       res.set('Cache-Control', 'no-store, private');
       /* …and a handler cannot loosen it afterwards: a route that sets its own
@@ -603,7 +713,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         ? setHeader(name, 'no-store, private') : setHeader(name, value));
     }
 
-    installShaper(req, res, entry, L, j.filterRows);
+    installShaper(req, res, entry, L, j.filterRows, roleCodes);
     if (isWrite || entry.cap || entry.auditRead) auditOnFinish(req, res, entry, fm, isWrite);
     return next();
   }
@@ -624,7 +734,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [`${req.method} ${req.path}`, summary, JSON.stringify(payload), hashOf(payload), fm.user.id]);
     const id = Number(rows[0].id);
-    await appendAudit(db, { actorId: fm.user.id, actorLabel: fm.user.email, action: `propose:${entry.fourEyes.commit}`,
+    await appendAudit(db, { actorId: fm.user.id, actorLabel: svc.recordName(fm.user), action: `propose:${entry.fourEyes.commit}`,
       subjectType: 'proposal', subjectId: id, detail: { route: `${req.method} ${req.path}`, summary }, ip: ip(req), ua: req.get('user-agent') });
     res.set('Cache-Control', 'no-store');
     return res.status(202).json({ ok: true, proposal: id, status: 'awaiting',
@@ -667,12 +777,12 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     return true;
   }
 
-  function installShaper(req, res, entry, L, filterRows) {
+  function installShaper(req, res, entry, L, filterRows, roles) {
     if (!needsShaping(entry, L, { fleets: filterRows })) return;
     const origJson = res.json.bind(res);
     const origSend = res.send.bind(res);
     const shapeAndSend = (obj) => {
-      const { body, withheld } = shapeBody(obj, entry, L, { fleets: filterRows, lookup });
+      const { body, withheld } = shapeBody(obj, entry, L, { fleets: filterRows, lookup, roles });
       const keys = Object.keys(withheld);
       if (keys.length) res.set('x-fm-withheld', keys.join(','));
       res.fmShaped = true;
@@ -701,6 +811,21 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     };
   }
 
+  /* A change made through an address whose caller has no account here (the
+     driver's own question, Tesla's token job) leaves a row too, when its
+     handler says what it did: `by` names who. Everything else those addresses
+     answer (a wrong code, a list) leaves none, as before. */
+  function publicNote(req, res, entry) {
+    res.on('finish', () => {
+      const n = res.locals?.audit;
+      if (!n?.action || res.statusCode >= 400) return;
+      appendAudit(db, { actorLabel: n.by || 'public', action: n.action || `act:${req.method}`, subjectType: 'route',
+        subjectId: `${req.method} ${req.path}`, detail: { status: res.statusCode, ...changeNote(n, entry) },
+        ip: ip(req), ua: req.get('user-agent'),
+      }).catch((e) => log.error('access', 'audit append failed', { err: String(e).slice(0, 200) }));
+    });
+  }
+
   function auditOnFinish(req, res, entry, fm, isWrite) {
     const started = Date.now();
     res.on('finish', () => {
@@ -708,13 +833,13 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       const actor = fm.kind === 'user' ? fm.user : null;
       appendAudit(db, {
         actorId: actor?.id ?? null,
-        actorLabel: actor ? actor.email : fm.kind === 'device' ? `device:${fm.device?.name}` : fm.kind,
+        actorLabel: actor ? svc.recordName(actor) : fm.kind === 'device' ? `device:${fm.device?.name}` : fm.kind,
         action: isWrite || entry.cap ? `act:${entry.cap || req.method}` : `read:${req.path}`,
         subjectType: 'route',
         subjectId: `${req.method} ${req.path}`,
         detail: { status: res.statusCode, ms: Date.now() - started,
           query: Object.keys(req.query || {}), preview: fm.access?.preview || null,
-          fleets: fm.targets || null },
+          fleets: fm.targets || null, ...(res.statusCode < 400 ? changeNote(res.locals?.audit, entry) : {}) },
         ip: ip(req), ua: req.get('user-agent'),
       }).catch((e) => log.error('access', 'audit append failed', { err: String(e).slice(0, 200) }));
     });

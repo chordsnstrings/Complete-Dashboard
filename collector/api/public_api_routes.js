@@ -325,6 +325,23 @@ export function publicApiRoutes(app, { q, wrap, env = process.env }) {
 
   app.use(PUBLIC_PREFIX, publicCors(env));
 
+  /* An Owner's switch (Access, Settings): on unless somebody turned it off.
+     Read here, not through the access layer, so the answer is the same for
+     everybody. If the switch cannot be read nothing goes out: 503, not a guess. */
+  let sw = null;
+  app.use(PUBLIC_PREFIX, async (_req, res, next) => {
+    try {
+      if (!sw || Date.now() - sw.at > 5000) {
+        const rows = await q(`SELECT value FROM access_config WHERE key = 'public_drivers'`)
+          .catch((e) => { if (e?.code === '42P01') return []; throw e; }); // no settings table yet: nobody can have turned it off
+        sw = { at: Date.now(), off: rows[0]?.value === 'off' };
+      }
+    } catch { return res.status(503).set('Retry-After', '30').json({ error: 'try again', detail: 'The list cannot be read right now.' }); }
+    if (!sw.off) return next();
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).json({ error: 'turned off', detail: 'The company has turned this list off. Ask them if you need it.' });
+  });
+
   const meta = (b) => ({
     api: 'drivers', version: 1, generated_at: b.generated_at, currency: 'AED', windows: b.windows,
     listed: `people with at least one completed booking in the last ${ACTIVE_DAYS} days, other than hotel-only staff`,

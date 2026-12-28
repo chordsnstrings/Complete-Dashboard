@@ -29,6 +29,7 @@
    Money owed, money at stake and an estimated gain are three different things
    and are never added together. */
 
+import { hides, NOT_SHOWN, trueWhy, unread } from './access.js';
 import { dec, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, pill, money,
          entity, custody, custodyAsOf, foldRows, dateStr, countOf, verdict, glance, secHead, absenceBand, pageFoot, statement } from './ui.js';
@@ -134,7 +135,7 @@ function draw(root, d, where) {
     ]));
     sHost.append(el('p', 'cap', `The same figures as <a class="lnk" href="${href('where')}">Where the money is</a>, over the same dates.`));
   } else {
-    sHost.append(el('p', 'cap', esc(`Where the money is did not answer, so the amounts are not shown: ${where.why}`)));
+    sHost.append(el('p', 'cap', esc(trueWhy(`Where the money is did not answer, so the amounts are not shown: ${where.why}`, { full: true }))));
   }
   const first = d.actions[0];
   const owedLine = [recv && places.owed_hotels?.value ? `${money(places.owed_hotels.value)} owed by ${countOf(recv.size, 'account')}` : null,
@@ -172,7 +173,7 @@ function draw(root, d, where) {
   };
   const worthCell = (r) => {
     if (r.w.aed == null) {
-      return `<span class="dim">\u2014</span><small class="dim pb-u">${esc(r.id in OWED ? 'Where the money is did not answer'
+      return `<span class="dim">\u2014</span><small class="dim pb-u">${esc(r.id in OWED ? unread('/api/money/where', 'Where the money is did not answer')
         : r.w.bookings != null ? 'no Revenue per Trip' : NO_AMOUNT[r.id] || 'no amount recorded')}</small>`;
     }
     const under = r.id === 'reconcile_cash' ? `${places.drivers.at_most ? 'at most, ' : ''}still with drivers`
@@ -231,10 +232,10 @@ function draw(root, d, where) {
   const onList = f.on_list ?? f.vehicles_seen;
   const idleOn = f.idle_on_list ?? (f.vehicles_seen - f.earning);
   glance(cHost, [
-    { label: 'Active Cars', key: 'active', hero: true, value: fmt(f.earning), sub: `of ${fmt(onList)} on the fleet list` },
+    { label: 'Cars that earned', key: 'active', hero: true, value: fmt(f.earning), sub: `of ${fmt(onList)} on the fleet list` },
     { label: 'Idle cars', key: 'idle', value: fmt(idleOn),
       sub: f.off_list ? `${fmt(f.off_list)} more on record, no longer tracked` : 'took no booking' },
-    { label: 'Bookings per active car', key: 'median', value: f.median_bookings == null ? null : fmt(f.median_bookings),
+    { label: 'Bookings per Active Car', key: 'median', value: f.median_bookings == null ? null : fmt(f.median_bookings),
       na: f.median_bookings == null ? 'no car took a booking' : undefined, sub: 'the median, per 30 days' },
     { label: 'Revenue per Trip', key: 'rate', value: as.measuredRate == null ? null : money(as.measuredRate),
       na: as.measuredRate == null ? 'no booking here carries a fare' : undefined, sub: `${fmt(f.priced_trips || 0)} bookings with a fare` },
@@ -312,9 +313,9 @@ function evidence(a) {
     pct: (r) => (r.pct == null ? '\u2014' : `${dec(r.pct, 1)}%`),
     avg_return_km: (r) => (r.avg_return_km == null ? '\u2014' : `${dec(r.avg_return_km, 1)} km`),
     /* Uber marks an expired registration EXPIRED and gives no date. */
-    expires_at: (r) => (r.expires_at ? dateStr(r.expires_at) : r.expired ? 'expired, no date given' : '\u2014'),
+    expires_at: (r) => (r.expires_at ? dateStr(r.expires_at) : r.expired ? 'expired, no date given' : r.driver && hides('DOC') ? NOT_SHOWN : '\u2014'),
     last_booking: (r) => dateStr(r.last_booking),
-    days_left: (r) => (r.expired ? pill(r.days_left < 0 ? `${countOf(-r.days_left, 'day')} ago` : 'expired', 'critical') : r.days_left == null ? '\u2014'
+    days_left: (r) => (r.expired ? pill(r.days_left < 0 ? `${countOf(-r.days_left, 'day')} ago` : 'expired', 'critical') : r.days_left == null ? (r.driver && hides('DOC') ? NOT_SHOWN : '\u2014')
       : (Number(r.days_left) <= 0 ? pill('today', 'critical')
         : `${fmt(r.days_left)}${Number(r.days_left) <= 7 ? ' ' + pill('soon', 'warn') : ''}`)),
     state: (r) => pill(String(r.state ?? ''), 'warn'),

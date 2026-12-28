@@ -11,6 +11,7 @@
 import { el, esc, money, pct, dayStr, secHead, highlight } from '../ui.js';
 import { fmt, isToday, spark } from '../charts.js';
 import { channelKey } from '../tokens.js';
+import { trueTile, trueWhy, trueLine, hiddenIn, isNought, NOT_SHOWN } from '../access.js';
 
 export { el, esc, money, pct, dayStr, fmt, isToday, spark };
 
@@ -146,6 +147,8 @@ export const avatar = (name, pictureUrl, cls = '', absentReason = null) => {
 };
 
 export const lede = (host, { claim, sub, tone, name, photo }) => {
+  const told = trueWhy(claim, { full: true });
+  if (told !== claim) { claim = told; sub = null; tone = null; } else sub = trueLine(sub);
   const d = el('div', `m-lede${tone ? ` ${tone}` : ''}`);
   /* A person's lede leads with their face. Everything else keeps the shape it
      had, so this is additive rather than a second kind of lede. */
@@ -166,7 +169,9 @@ export const lede = (host, { claim, sub, tone, name, photo }) => {
   return d;
 };
 
-export const stat = ({ label, value, sub, tone, href, long, na, key }) => {
+export const stat = (given) => {
+  const { label, value, tone, href, long, na, key, ...rest } = trueTile(given);
+  const sub = isNought(value) ? rest.sub : trueLine(rest.sub);
   const s = el(href ? 'a' : 'div', `m-stat${tone ? ` ${tone}` : ''}`);
   /* Which figure this is, where two tiles of one screen carry one name
      (today's Bookings and the month's): the tests read it. */
@@ -246,6 +251,8 @@ export const atGlance = (host, list, { note = null, three = false } = {}) => {
 /* A row is an identity, a figure, and one line of why. `to` makes it a link,
    which is what a drill-down is here — an address, not a modal. */
 export const row = ({ title, sub, value, note, to, tone, name, photo, wrap }) => {
+  sub = trueLine(sub); note = trueLine(note);
+  if (value != null && isNought(value) && hiddenIn(value)) { value = null; tone = null; note = note || NOT_SHOWN; }
   /* A link gets a chevron in a slot of its own. Putting one in the figure
      column made it share the right edge with a tabular number, and the two
      took turns being clipped. */
@@ -347,12 +354,18 @@ export const skeleton = (host, n = 3) => {
 
 export const empty = (host, title, why) => {
   const d = el('div', 'm-card');
-  d.innerHTML = `<div class="m-empty"><b>${esc(title)}</b>${esc(why || '')}</div>`;
+  const said = trueWhy(title, { full: true });
+  const hid = said !== title || (why && trueWhy(why) !== why);
+  d.innerHTML = `<div class="m-empty"><b>${esc(hid ? 'Not shown to your role' : title)}</b>${esc(
+    said !== title ? said.replace(/^Not shown to your role: [^.]*\. ?/, '') : hid ? trueWhy(why, { full: true }).replace(/^Not shown to your role: [^.]*\. ?/, '') : why || '')}</div>`;
   host.append(d);
   return d;
 };
 
 export const failed = (host, e) => {
+  /* A refusal is an answer, not a fault: "Could not load this" stood over
+     figures the server keeps from this role on purpose. */
+  if (e?.name === 'WithheldError') { const c = el('p', 'm-cap', esc(NOT_SHOWN.charAt(0).toUpperCase() + NOT_SHOWN.slice(1) + '.')); host.append(c); return c; }
   const d = el('div', 'm-card m-err');
   d.innerHTML = `<div class="m-empty"><b>Could not load this</b>${esc(
     /offline/i.test(String(e && e.message)) ? 'No network, and nothing cached for it yet.'

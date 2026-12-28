@@ -26,8 +26,8 @@
    second one with a 413 at the end of the flow, after the cash had already
    changed hands. */
 
-import { who, confirmIdentity } from './access.js';
-import { api, sendOnce } from './data.js';
+import { who } from './access.js';
+import { api, sendOnce, saidBy } from './data.js';
 import { money } from './ui.js';
 
 /* The route's limit is 1MB (api/ledger_routes.js). Aim under it with room for
@@ -86,23 +86,31 @@ export function cameraButton(pick) {
   return b;
 }
 
+/* WHICH DOOR A PICTURE GOES THROUGH (api/picture_routes.js). One store, three
+   doors: cash and costs, a car, a person. A handover's signature sent through
+   the cash door was refused to the people standing at the car. */
+const DOOR = { cash: '/api/ledger/receipt', car: '/api/picture/car', person: '/api/picture/person' };
+/* Written out one by one, so that test/endpoint_coverage.test.mjs finds each. */
+const SHOW = { cash: (s) => `/api/ledger/receipt/${s}`, car: (s) => `/api/picture/car/${s}`, person: (s) => `/api/picture/person/${s}` };
+export const pictureHref = (sha, door = 'cash') => SHOW[door](encodeURIComponent(sha));
 /** Upload the compressed bytes. Returns { sha256, … } or { error }. */
-export async function putReceipt(blob, by) {
+export async function putReceipt(blob, by, door = 'cash') {
   let r;
   try {
-    r = await sendOnce(`/api/ledger/receipt?by=${encodeURIComponent(by)}`, {
+    r = await sendOnce(`${DOOR[door]}?by=${encodeURIComponent(by)}`, {
       method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob,
     });
   } catch (e) { return { error: e.message, lost: true }; }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return { error: j.error || `the receipt was refused (${r.status})`, detail: j.detail };
+  /* The sentence, never the code word: the form printed "withheld" and nothing else. */
+  if (!r.ok) return { error: saidBy(j, r.status, `The picture was refused (${r.status}).`), detail: j.detail };
   return j;
 }
 
 /** Preview or record an entry. `commit` false is the dry run, which is the
  *  server's default and is stated explicitly here so a reader of this file does
  *  not have to know that. */
-export async function submitEntry(body, { commit = false } = {}, again = true) {
+export async function submitEntry(body, { commit = false } = {}) {
   let r;
   /* `lost`: no answer came. What was typed stays in the form, and the same
      entry sent again is written once (./data.js). */
@@ -113,16 +121,12 @@ export async function submitEntry(body, { commit = false } = {}, again = true) {
     });
   } catch (e) { return { error: e.message, lost: true, duplicate: null }; }
   const j = await r.json().catch(() => ({}));
-  /* An entry above the company's threshold asks the person recording it to
-     confirm it is them (api/access/middleware.js); once, then the entry is
-     sent again exactly as it was. A dialog closed without confirming leaves
-     the entry unrecorded and says so. */
-  if (r.status === 403 && j.error === 'stepup' && again) {
-    try { await confirmIdentity(); } catch { return { error: 'Not recorded: confirming it was you was cancelled.' }; }
-    return submitEntry(body, { commit }, false);
-  }
+  /* "Confirm it is you" above the company's threshold, and "sign in" when the
+     session has ended, are answered under the request itself (./access.js
+     installFetchGuard): the same entry goes again, once. What comes back here is
+     the entry, or a sentence saying why it was not sent. */
   if (!r.ok || j.ok === false) {
-    return { error: (j.refused || []).join(' ') || j.error || `refused (${r.status})`, duplicate: j.duplicate || null };
+    return { error: (j.refused || []).join(' ') || saidBy(j, r.status), duplicate: j.duplicate || null };
   }
   return j;
 }
@@ -138,10 +142,12 @@ export const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
    a signed-in person is offered only themselves, already chosen — and the
    server records the session's person whatever a form sends, so this is the
    form telling the truth rather than the enforcement. */
-export const recorders = () => (who.signedIn && who.kind === 'user' ? [who.user.email] : SUPERVISORS);
-export const defaultRecorder = () => (who.signedIn && who.kind === 'user' ? who.user.email : null);
-export const recorderLabel = (s) => (who.signedIn && who.kind === 'user' && s === who.user.email
-  ? (who.user.name || who.user.email) : `${s[0].toUpperCase()}${s.slice(1)}`);
+/* How the server names this account on a record: never the mobile one signs in with (service.js recordName). */
+const accountName = () => who.user.label || who.user.email;
+export const recorders = () => (who.signedIn && who.kind === 'user' ? [accountName()] : SUPERVISORS);
+export const defaultRecorder = () => (who.signedIn && who.kind === 'user' ? accountName() : null);
+export const recorderLabel = (s) => (who.signedIn && who.kind === 'user' && s === accountName()
+  ? (who.user.name || accountName()) : `${s[0].toUpperCase()}${s.slice(1)}`);
 
 /** AED with two decimals, always — a handover is counted in fils at the car.
  *  Since the money ruling of 2026-09-23 that is true of every page, so this is

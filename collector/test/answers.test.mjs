@@ -76,7 +76,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…acts: right now, this hour, yesterday — capped at three, each to where it is done',
     r.acts.length === 3 && r.acts[0].to === 'tp-today' && /Right now AED 3,283.99 \(est\.\) and 68 trips behind today’s target pace at 09:21/.test(r.acts[0].text)
       && r.acts[1].to === 'tp-rev' && /AED 4,948.20 and 91 trips/.test(r.acts[1].text) && /69 of the 93 who drove yesterday/.test(r.acts[2].text) && r.acts[2].href === '#month-target/month/trips', J(r.acts));
-  check('…states its basis', /^Basis: /.test(r.basis) && /gross fares before platform commission/.test(r.basis), r.basis);
+  check('…states its basis', /^Basis: /.test(r.basis) && /Gross Revenue before platform commission/.test(r.basis), r.basis);
   check('#target: the call failed → absent, with the page’s own sentence',
     run('target', { t: { _err: new Error('HTTP 502') } }).absent === 'The month could not be read: HTTP 502.');
   check('#target: no target set → absent with the server’s own why',
@@ -182,7 +182,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
     r.text === '2 of 4 cars took a booking this month; 1 moved without one and 1 did not move at all.', r.text);
   check('…acts go to the cohort lists, the same predicates as the tiles',
     J(r.acts.map((a) => a.href)) === J(['#cohort/vehicles-moved-no-booking', '#cohort/vehicles-still', '#cohort/vehicles-stale']), J(r.acts));
-  check('#vehicles: not loaded → absent', run('vehicles', {}).absent === 'The vehicle directory did not load.');
+  check('#vehicles: not loaded → absent', run('vehicles', {}).absent === 'The car directory did not load.');
   check('#vehicles: plates but no VIN → absent with the count of plates', /None of the 1 plate/.test(run('vehicles', { rows: [{ vin: null }] }).absent || ''));
 }
 

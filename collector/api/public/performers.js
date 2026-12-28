@@ -112,7 +112,7 @@ export async function renderPerformer(root, id, week) {
       { label: 'Day', key: 'day', render: (r) => dateStr(`${String(r.day).slice(0, 10)}T12:00:00`) },
       { label: 'Bookings', key: 'bookings', num: true },
       { label: 'Cancelled', key: 'cancelled', num: true },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
       { label: 'First', key: 'first_trip', render: (r) => hhmm(r.first_trip) },
       { label: 'Last', key: 'last_trip', render: (r) => hhmm(r.last_trip) },
       { label: 'On trip', key: 'on_trip_min', num: true,
@@ -132,10 +132,10 @@ export async function renderPerformer(root, id, week) {
           ? `${fmt(r.longest_wait_min / 60, 1)} h<span class="dim"> · med ${
             r.median_wait_min != null ? `${fmt(r.median_wait_min)}m` : '—'}</span>`
           : '—') },
-      { label: 'Vehicle', key: 'plates',
+      { label: 'Car', key: 'plates',
         render: (r) => (r.plates || []).map((x) => entity('vehicle', x, x)).join(', ') || '—' },
       /* Under the contract the day's fares, which the live table never had. */
-      ...([{ label: 'Fares', key: 'fares', num: true,
+      ...([{ label: 'Gross Revenue', key: 'fares', num: true,
         render: (r) => (r.fares ? money(r.fares)
           : `<span class="ent-off" title="no booking of theirs on this day carries a fare — ${UBER_FARE_WHY}">—</span>`) }]),
     ]));
@@ -162,8 +162,8 @@ export async function renderPerformer(root, id, week) {
          exactly (tone null), its channel's swatch under the contract. */
       { label: 'Channel', key: 'platform', render: (r) => chanChip(r.platform, { tone: null }) },
       { label: 'Bookings', key: 'bookings', num: true },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
-      { label: 'Fares', key: 'fares', num: true,
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
+      { label: 'Gross Revenue', key: 'fares', num: true,
         render: (r) => (r.fares ? `${money(r.fares)}<span class="dim"> · ${fmt(r.priced)}</span>`
           : `<span class="ent-off" title="no trip of theirs here carries a fare — ${UBER_FARE_WHY}">—</span>`) },
       { label: 'Settled by platform', key: 'payout', num: true,
@@ -199,7 +199,7 @@ export async function renderPerformer(root, id, week) {
   const st = p.platform_status || [];
   if (!st.length) {
     empty(statusP.body, 'No Uber driver-status row covers this person this week. '
-      + 'Uber writes status against the car, for one of the two fleets only. Hours online come from '
+      + 'Uber writes status against the car, for one of the two fleets only. Online Hours come from '
       + 'Uber\u2019s timeline instead, at the foot of this page.');
   } else {
     statusP.body.append(tableFrom(st, [
@@ -252,9 +252,9 @@ async function performerGlance(AKB, tiles, p, id) {
         ...(fleet != null ? { delta: { value: Number(v) - fleet, kind: 'gap', d: 2, of: `against the drivers’ average ${money(fleet)}` } } : {}) };
   };
   glance(AKB.tilesHost, bandTiles([moneyTile, ...tiles,
-    rate(`${T.NET_REVENUE} per day worked`, 'aed_per_day_worked', 'over the days they drove'),
-    rate(`${T.NET_REVENUE} per hour online`, 'aed_per_measured_hour', 'over the hours online on Uber'),
-    rate(`${T.NET_REVENUE} per trip`, 'aed_per_trip', 'over their completed trips'),
+    rate(T.NET_PER_DAY, 'aed_per_day_worked', 'over the days they drove'),
+    rate(T.NET_PER_HOUR, 'aed_per_measured_hour', 'over the Online Hours on Uber'),
+    rate(T.NET_PER_TRIP, 'aed_per_trip', 'over their completed trips'),
   ], { reasons: { 'Carrying someone': 'no booking reports an end time', 'Of time on the road': 'no day with a first and last trip', 'Waiting between jobs': 'measured from each dropoff to the next request — none this week' } }).tiles);
   if (me) {
     const ranked = [...earners].sort((a, b) => Number(b.money) - Number(a.money));
@@ -292,7 +292,7 @@ function performerAbsence(root, p, econ, days) {
   absenceBand(absHost, [
     { label: 'What a second account would hide', fig: me && (me.ids || []).length > 1 ? `${fmt(me.ids.length)} accounts` : null, none: 'One account',
       why: 'This page reads one account\u2019s bookings; the Net Revenue above is the person\u2019s. Where a person drives on two, the day table shows only this one.' },
-    { label: 'Hours online (Uber)', fig: me?.measured_hours_online ? `${fmt(me.measured_hours_online, 1)} h` : null, none: 'Not measured',
+    { label: 'Online Hours (Uber)', fig: me?.measured_hours_online ? `${fmt(me.measured_hours_online, 1)} h` : null, none: 'Not measured',
       why: me?.measured_hours_online ? 'From Uber\u2019s own timeline of the account. Bolt, Yango and the hotel channel send none, so time online on those is not known.'
         : 'Uber\u2019s timeline has no online time for this driver in this week, so the first trip is not a login and the waiting is not time online.' },
     { label: 'Bookings with no end time', hl: !!noEnd, fig: noEnd ? `${fmt(noEnd)} of ${fmt(p.bookings)}` : null, none: 'None',

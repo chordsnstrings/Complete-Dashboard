@@ -13,7 +13,7 @@
    every import made is listed, corrected rows counted apart. */
 import { el, esc, panel, note, loading, tableFrom, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
-import { api, currentGen, alive } from './data.js';
+import { api, currentGen, alive, sendOnce, saidBy } from './data.js';
 import { csvObjects, aed, recorderLabel } from './deposit_core.js';
 import { formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField } from './record_parts.js';
@@ -127,9 +127,10 @@ export async function renderImport(root) {
     }
     const rows = objects.map((o) => ({ name: o[map.name], type_code: kindOf(o[map.type_code])?.code || o[map.type_code], amount: o[map.amount],
       effective_on: o[map.effective_on], note: String(map.note ? o[map.note] : '').trim() || `imported from ${f.name}` }));
-    const r = await fetch('/api/ledger/import/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) });
+    let r;
+    try { r = await sendOnce('/api/ledger/import/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) }); } catch (e) { step2.body.append(note(e.message, 'bad')); return; }
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) { step2.body.append(note(body.error || 'The sheet was refused.', 'bad')); return; }
+    if (!r.ok) { step2.body.append(note(saidBy(body, r.status), 'bad')); return; }
     preview = body; draw();
   };
 
@@ -183,12 +184,15 @@ export async function renderImport(root) {
       return { ...(p.person_id != null ? { person_id: p.person_id } : { platform: p.platform, ext_id: p.ext_id }), person_name: p.name,
         type_code: e.sheet.type_code, amount: e.parsed.amount, effective_on: e.parsed.effective_on, note: e.sheet.note || `imported in ${batch}` };
     });
-    const r = await fetch('/api/ledger/import/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ batch, entered_by: who(), rows, ...(again ? { allow_duplicate: true } : {}) }) });
+    /* sendOnce, as every other change: this one was a bare fetch, so a dropped
+       connection left the button dead with nothing said. */
+    let r;
+    try { r = await sendOnce('/api/ledger/import/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ batch, entered_by: who(), rows, ...(again ? { allow_duplicate: true } : {}) }) }); } catch (e) { step2.body.querySelector('.import-no')?.remove(); const no = el('div', 'stack import-no'); no.append(note(e.message, 'bad')); step2.body.append(no); save.disabled = false; return; }
     const body = await r.json().catch(() => ({}));
     if (r.status !== 202 && (!r.ok || body.ok === false)) {
       step2.body.querySelector('.import-no')?.remove();
       const no = el('div', 'stack import-no');
-      no.append(note(`${(body.refused || []).join(' ') || body.detail || 'The import was refused.'} Nothing was saved.`, 'bad'));
+      no.append(note(`${(body.refused || []).join(' ') || saidBy(body, r.status)} Nothing was saved.`, 'bad'));
       /* A second, separate entry is possible; it is a person's word, not ours. */
       if (body.duplicate) {
         const l = el('label', 'depcheck'); const c = el('input'); c.type = 'checkbox';

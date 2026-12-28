@@ -25,10 +25,14 @@
    Writes a machine-readable report to docs/audit/render-<date>.json and prints
    the findings grouped by page, worst first. */
 import { launchChromium } from '../test/browser.mjs';
+import { keyedFetch } from './audit_token.mjs';
 import { ROUTES } from '../test/routes_list.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
 const BASE = process.env.BASE || 'http://localhost:8100';
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(BASE);
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const SETTLE = Number(process.env.SETTLE || 4500);
 const WIDTHS = (process.env.WIDTHS || '1500,1180,820').split(',').map(Number);

@@ -31,6 +31,7 @@ import { dubaiIso } from '../src/util.js';
 import { maskPhone } from '../src/smsala.js';
 import { HELD, languages, mayUse, othersNamed, pageOpen, pageSetting, whoBook, wordsNow } from './driver_page.js';
 import { LANGS } from './public/driver_words.js';
+import { linesOfQuestions } from './question_line.js';
 
 export const OUTCOMES = Object.freeze({ stands: 'The line is right', will_correct: 'He is right, and it will be corrected', corrected: 'He is right, and it is corrected' });
 const plus = (day, n) => new Date(Date.parse(`${day}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -121,23 +122,27 @@ export function driverPageRoutes(app, { q, wrap, tx }) {
   /* ── the questions ─────────────────────────────────────────────────── */
   const LAST = `LEFT JOIN LATERAL (SELECT to_name, answer_by, why, passed_by FROM driver_question_pass WHERE question_id = x.id ORDER BY id DESC LIMIT 1) p ON true`;
   app.get('/api/driver-questions', gated(async () => {
-    const rows = await q(`SELECT x.id::int AS id, x.person_id::int AS person_id, d.full_name AS name, (SELECT min(a.external_id) FROM driver_platform_id a WHERE a.driver_id = x.person_id AND a.detached_at IS NULL) AS ext_id, x.about, to_char(x.month, 'YYYY-MM-DD') AS month, x.line_label, to_char(x.line_day, 'YYYY-MM-DD') AS line_day, x.amount::float AS amount,
+    const rows = await q(`SELECT x.id::int AS id, x.person_id::int AS person_id, d.full_name AS name, (SELECT min(a.external_id) FROM driver_platform_id a WHERE a.driver_id = x.person_id AND a.detached_at IS NULL) AS ext_id, x.about, x.line_key, to_char(x.month, 'YYYY-MM-DD') AS month, x.line_label, to_char(x.line_day, 'YYYY-MM-DD') AS line_day, x.amount::float AS amount,
           x.reason, x.note, x.lang, ${DXB('x.asked_at')} AS asked_on, coalesce(p.to_name, x.assigned_to) AS with, to_char(coalesce(p.answer_by, x.answer_by), 'YYYY-MM-DD') AS answer_by, p.why AS passed_why, p.passed_by, x.outcome, x.answer, x.answered_by, ${DXB('x.answered_at')} AS answered_on, ${DXB('x.seen_at')} AS seen_on
         FROM driver_question x JOIN driver d ON d.id = x.person_id ${LAST} ORDER BY x.answered_at IS NOT NULL, coalesce(p.answer_by, x.answer_by), x.id DESC LIMIT 500`);
-    const now = today(); const out = rows.map((r) => ({ ...r, with: sayWho(r.with), answered_by: r.answered_by ? sayWho(r.answered_by) : null, passed_by: r.passed_by ? sayWho(r.passed_by) : null, state: r.outcome ? 'answered' : r.answer_by < now ? 'late' : 'open' }));
+    const now = today(); const lines = await linesOfQuestions(q, rows);
+    const out = rows.map(({ line_key, ...r }) => ({ ...r, ...lines.get(r.id), with: sayWho(r.with), answered_by: r.answered_by ? sayWho(r.answered_by) : null, passed_by: r.passed_by ? sayWho(r.passed_by) : null, state: r.outcome ? 'answered' : r.answer_by < now ? 'late' : 'open' }));
     const open = out.filter((r) => r.state !== 'answered');
-    return { today: now, rows: out, outcomes: Object.entries(OUTCOMES).map(([code, label]) => ({ code, label })), supervisors: SUPERVISORS, totals: { open: open.length, late: open.filter((r) => r.state === 'late').length, answered: out.length - open.length, drivers: new Set(open.map((r) => r.person_id)).size } };
+    return { today: now, rows: out, outcomes: Object.entries(OUTCOMES).map(([code, label]) => ({ code, label })), supervisors: SUPERVISORS, totals: { open: open.length, late: open.filter((r) => r.state === 'late').length, answered: out.length - open.length, to_correct: out.filter((r) => r.outcome === 'will_correct' && r.line && !r.line.corrected_by).length, drivers: new Set(open.map((r) => r.person_id)).size } };
   }));
-  const openOne = async (tq, v) => { const [x] = await tq(`SELECT x.id::text AS id, x.person_id::int AS person_id, x.line_label, x.answered_at, x.answered_by, d.full_name AS name, coalesce((SELECT to_name FROM driver_question_pass WHERE question_id = x.id ORDER BY id DESC LIMIT 1), x.assigned_to) AS with FROM driver_question x JOIN driver d ON d.id = x.person_id WHERE x.id = $1::bigint FOR UPDATE OF x`, [id(v, 'That question')]);
+  const openOne = async (tq, v) => { const [x] = await tq(`SELECT x.id::text AS id, x.person_id::int AS person_id, x.about, x.line_key, x.line_label, x.answered_at, x.answered_by, d.full_name AS name, coalesce((SELECT to_name FROM driver_question_pass WHERE question_id = x.id ORDER BY id DESC LIMIT 1), x.assigned_to) AS with FROM driver_question x JOIN driver d ON d.id = x.person_id WHERE x.id = $1::bigint FOR UPDATE OF x`, [id(v, 'That question')]);
     if (!x) missing('There is no such question.'); if (x.answered_at) clash(`${sayWho(x.answered_by)} already answered it.`); return x; };
   app.post('/api/driver-questions/answer', write(async (tq, b, by, { ip }) => {
     const x = await openOne(tq, b.id);
     if (!Object.hasOwn(OUTCOMES, b.outcome)) no('Say whether the line is right or he is.');
     const words = text(b.answer, 'The answer', 600); if (!words || words.length < 5) no('Write the answer he will read, in a sentence or two.');
+    /* "It is corrected" is a statement about the account: true, or not said. */
+    const { line } = (await linesOfQuestions(tq, [x])).get(x.id); const fixed = !!line?.corrected_by;
+    if (b.outcome === 'corrected' && line && !fixed) clash(`Entry ${line.entry_id} still stands on ${x.name}\u2019s account. Undo it first, or answer that it will be corrected.`);
     const named = await othersNamed(tq, x.person_id, words); if (named.length) no('The answer names another driver. He reads this on his own phone: say it without the name.');
     await tq(`UPDATE driver_question SET outcome = $2, answer = $3, answered_by = $4, answered_at = now() WHERE id = $1::bigint`, [x.id, b.outcome, words, by]);
     await audit(tq, { by, ip, action: 'driver_question', person: x.person_id, why: words, payload: { id: Number(x.id), outcome: b.outcome } });
-    return { id: Number(x.id), sentence: `${x.name} sees the answer the next time he opens his page.${b.outcome === 'will_correct' ? ' Nothing is corrected by this answer: correct the line where that money is kept.' : ' No figure was changed by this answer.'}` };
+    return { id: Number(x.id), sentence: `${x.name} sees the answer the next time he opens his page.${fixed ? ` Entry ${line.entry_id} was corrected on ${line.corrected_on}.` : b.outcome === 'will_correct' ? ' Nothing is corrected by this answer: correct the line where that money is kept.' : ' No figure was changed by this answer.'}` };
   }, { gate: true }));
   app.post('/api/driver-questions/pass', write(async (tq, b, by, { ip }) => {
     const x = await openOne(tq, b.id); const to = who(b.to, 'Say who answers it instead.');

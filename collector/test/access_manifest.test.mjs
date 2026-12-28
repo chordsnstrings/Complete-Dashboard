@@ -50,9 +50,13 @@ console.log('\n2. every entry is well formed');
 const JOB_ONLY = ['/api/tesla/keeper/key', '/api/tesla/keeper/token'];
 /* The drivers' own page (api/driver_door.js). A driver has no account and no role
    here: his session is a cookie of its own that opens these addresses and nothing
-   else, and he writes only these four. His whole answer is about himself, so the
-   grain is `self`. Both are named one by one, for the same reason as above. */
-const DRIVER_WRITES = ['/api/me/code', '/api/me/sign-in', '/api/me/sign-out', '/api/me/questions'];
+   else, and he writes only these five. His whole answer is about himself, so the
+   grain is `self`. Both are named one by one, for the same reason as above.
+   /api/me/leave (2026-12-28, finding P12): he asks for leave himself, where
+   before he told a supervisor and nothing was written down. It writes one row
+   that waits for a second person, only for the person of his own session, and
+   changes no pay until the office approves it (api/hr_routes.js). */
+const DRIVER_WRITES = ['/api/me/code', '/api/me/sign-in', '/api/me/sign-out', '/api/me/questions', '/api/me/leave'];
 const bad = [];
 for (const e of allEntries()) {
   const k = `${e.method} ${e.path}`;
@@ -83,13 +87,21 @@ for (const e of allEntries()) {
     if (by !== e.subject) bad.push(`${k}: lift ${cls} to ${by}, not to the subject ${e.subject}`);
     if (!e.carries.includes(cls)) bad.push(`${k}: lifts ${cls} but does not carry it`);
   }
+  /* Another door for one role (RUN, 2026-12-28): a role that exists, a class the
+     route carries and that role holds. More than one action: known ones. */
+  for (const [role, cls] of Object.entries(e.subjectFor || {})) {
+    if (!ROLE[role]) bad.push(`${k}: subjectFor names no role ${role}`);
+    else if (!ROLE[role].levels[cls]) bad.push(`${k}: subjectFor judges ${role} on ${cls}, which it does not hold`);
+    if (!e.carries.includes(cls)) bad.push(`${k}: subjectFor ${cls} is not carried`);
+  }
+  for (const c of e.capAny || []) if (!CAP_CODES.includes(c) || !e.cap) bad.push(`${k}: capAny ${c}`);
   /* A lift for one role (api/access/shape.js liftForRoles) obeys the same
      rules, and names a role that exists. */
   for (const [role, lifts] of Object.entries(e.liftForRoles || {})) {
     if (!ROLE[role]) bad.push(`${k}: liftForRoles names no role ${role}`);
     for (const [cls, by] of Object.entries(lifts || {})) {
       if (!CLASS_CODES.includes(cls)) bad.push(`${k}: liftForRoles ${role} ${cls}`);
-      if (by !== e.subject) bad.push(`${k}: liftForRoles ${role} lifts ${cls} to ${by}, not to the subject ${e.subject}`);
+      if (by !== e.subject && by !== e.subjectFor?.[role]) bad.push(`${k}: liftForRoles ${role} lifts ${cls} to ${by}, not to the subject ${e.subject}`);
       if (!e.carries.includes(cls)) bad.push(`${k}: liftForRoles ${role} lifts ${cls} but does not carry it`);
     }
   }
@@ -97,8 +109,13 @@ for (const e of allEntries()) {
 check('classes, grains, fleet rules and actions are all known values', bad.length === 0, bad.slice(0, 20).join('; '));
 const pub = allEntries().filter((e) => e.public).map((e) => e.path);
 const roleLifted = allEntries().filter((e) => e.liftForRoles).map((e) => `${e.method} ${e.path}`).sort();
-check('only the Driver category list lifts for one role (the HR officer: bookings and driver cash)',
-  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/driver-category']), roleLifted.join(', '));
+/* RUN, 2026-12-28 (docs/RUN-PLAN.md): each of these was a job its own role could
+   not do. Finance: the hotel plan and the last day it pays by, the pick-up that
+   says which hotel a ride is, the wage it approves, why a charging wallet is
+   suggested for a driver (it answers that queue). HR: the wage it typed, in the
+   driver sheet too, and whether an account it takes off a driver ever drove. */
+check('one role is lifted on these reads and no other, each named with its reason',
+  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/charging/review', 'GET /api/driver-category', 'GET /api/export/driver-sheet.xlsx', 'GET /api/hotel-invoices/one', 'GET /api/hotel-invoices/rides', 'GET /api/leavers/money', 'GET /api/pay/contracts', 'GET /api/pay/service', 'GET /api/pay/terms', 'GET /api/people/one', 'GET /api/people/sheet']), roleLifted.join(', '));
 const lifted = allEntries().filter((e) => e.lift).map((e) => `${e.method} ${e.path}`).sort();
 check('only the two PowerDrive wallet reads lift a class (contact details, to the reader\'s driver cash)',
   JSON.stringify(lifted) === JSON.stringify(['GET /api/charging/driver', 'GET /api/charging/wallets'])
@@ -113,7 +130,7 @@ check('only the assistant\'s stored conversation shapes tables by their source r
 const PUBLIC_OK = ['/api/health', '/api/ready', '/api/public/v1/drivers', '/api/public/v1/drivers/:id', '/api/public/v1/drivers/:id/photo', ...JOB_ONLY];
 check('only the health checks, the public driver API and the Tesla job answer without signing in', pub.every((p) => PUBLIC_OK.includes(p)), pub.join(', '));
 check('every change needs an action', allEntries().filter((e) => e.method !== 'GET' && !JOB_ONLY.includes(e.path) && !DRIVER_WRITES.includes(e.path)).every((e) => e.cap));
-check('a driver\'s own page: these four writes and no other, every address of it his own, none of them public',
+check('a driver\'s own page: these five writes and no other, every address of it his own, none of them public',
   JSON.stringify(allEntries().filter((e) => e.path.startsWith('/api/me/') && e.method !== 'GET').map((e) => e.path).sort()) === JSON.stringify([...DRIVER_WRITES].sort())
   && allEntries().filter((e) => e.path.startsWith('/api/me/')).every((e) => e.self === true && e.grain === 'self' && !e.public && !e.cap));
 check('the two addresses of the Tesla job: exactly these, and a person\'s role never reaches them',

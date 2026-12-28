@@ -13,7 +13,7 @@
        removing it person by person. What no lead covers — a direct grant, a
        team with no lead, a lead's own place in their team — is attested by an
        Access admin or the Owner.
-     · Access nobody attested expires 14 days after the review closes.
+     · Access nobody attested is shown as late, until an Owner ends it.
      · Holders of the sensitive classes (DOC at F, CASH, CRED, ACCUSE, AUDIT
        and RAW — access_model.js SENSITIVE_CLASSES, the same list the second-
        Owner rule uses) are reviewed MONTHLY.
@@ -33,20 +33,28 @@
              Revoking takes the grant away, or takes the person out of the
              team, at once — and the last Owner can never be revoked (§11.2).
      close   on the due date (the schedule) or early by an Access admin.
-             Every undecided line becomes `unattested` and ends 14 days later
-             unless someone attests it first. The grant is not shortened in
-             the meantime: the hourly sweep ends it at that moment, after
-             checking again that it is not the last Owner's.
-     expire  the hourly sweep ends each unattested line whose 14 days are
-             up: the grant revoked, or the team place removed.
+             Every undecided line becomes `unattested`: on the screen, "not
+             confirmed in time". It keeps working and can still be kept or
+             ended (keepable whatever `expires_at` an old row carries).
+     end     an Owner presses "End these" on the late lines (POST
+             /api/access/reviews/end). Never their own, never the last Owner's.
 
-   OPEN MODE. The schedule opens reviews only once sign-in is REQUIRED
-   (access_config.mode 'enforced'). While sign-in is optional nobody is
-   obliged to sign in, so nobody may be there to attest, and a review that
-   opened by itself would end — fourteen days after it closed — access the
-   company is still setting up. An Access admin can still open one by hand in
-   either mode; closing and expiring then follow the rules above, because
-   opening it was the admin asking for them.
+   NOTHING ENDS BY ITSELF (§17 decision 8, 2026-12-28). Until then the hourly
+   sweep ended each undecided line 14 days after its review closed. Measured
+   on a practice copy with 31 people and one Owner on holiday: the first
+   quarter's review opened the hour sign-in became required, nobody had been
+   told, and 28 days later 30 people could open nothing, on one morning, by a
+   job nobody pressed. Access that nobody looked at is now SAID — a count on
+   the Reviews tab, on the first page of Access and for the To do page
+   (`reviewsWaiting`), an e-mail to every Owner when a review opens and three
+   days before it closes (`reviewNotices`) — and a person ends it.
+
+   THE FIRST REVIEW opens on the first quarter start at least 60 days after
+   sign-in became REQUIRED (access_config 'enforced_at', written by the
+   switch): people have just been given their access, and asking again a week
+   later teaches everybody to press "keep all" unread. No date recorded, or
+   sign-in still optional: nothing opens by itself, and the page says which.
+   An Access admin can open one by hand at any time.
 
    DORMANT SUSPENSION (§11.2 "dormant: no sign-in for 60 days → suspended
    automatically"; "suspended → reinstated"). The hourly housekeeping has
@@ -68,9 +76,12 @@
 import * as svc from './service.js';
 import { appendAudit } from './audit.js';
 import { ROLE, SENSITIVE_CLASSES, rank } from '../public/access_model.js';
+import { resendSend } from '../../src/daily_report.js';
+import { get } from '../../src/settings.js';
 
 export const REVIEW_OPEN_DAYS = 14;   // a review is due this long after it opens
-export const UNATTESTED_DAYS = 14;    // §11.3: unattested access ends this long after the close
+export const FIRST_AFTER_DAYS = 60;   // §17: the first review waits this long after sign-in became required
+export const NOTICE_DAYS = 3;         // the second e-mail to the Owners goes this long before the close
 export const DORMANT_DAYS = 60;       // §11.2: no sign-in for this long → suspended
 export const DORMANT_REASON = `no sign-in for ${DORMANT_DAYS} days`;
 const DAY = 864e5;
@@ -98,7 +109,45 @@ export function periodOf(kind, now = new Date()) {
 }
 /* What the schedule opens in the month `now` falls in. */
 export const scheduledKind = (now = new Date()) => (dubai(now).getUTCMonth() % 3 === 0 ? 'quarterly' : 'monthly');
-export const KIND_WORD = Object.freeze({ quarterly: 'quarterly', monthly: 'monthly sensitive-access', adhoc: 'extra' });
+/* The day the first review may open: the first quarter start (Dubai) at
+   least FIRST_AFTER_DAYS after sign-in became required. null: no such day
+   is recorded. `enforced_at` is read as the switch writes it, a date text,
+   alone or as { at }. */
+export function firstReviewDay(enforcedAt) {
+  const raw = enforcedAt && typeof enforcedAt === 'object' && !(enforcedAt instanceof Date) ? enforcedAt.at : enforcedAt;
+  const t = raw ? new Date(raw).getTime() : NaN;
+  if (!Number.isFinite(t)) return null;
+  const from = t + FIRST_AFTER_DAYS * DAY;
+  const d = dubai(from);
+  let q = quarterStart(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3));
+  if (q.getTime() < from) q = quarterStart(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3) + 1);
+  return q;
+}
+/* Midnight in Dubai on the 1st of a quarter's first month. */
+const quarterStart = (y, q) => new Date(Date.UTC(y, q * 3, 1) - 4 * 3600_000);
+/* What opens next by itself, and when; `why` is the sentence the page shows. */
+export function scheduleOf(cfg, enforcedAt, now = new Date()) {
+  if (cfg.mode !== 'enforced') {
+    return { automatic: false, next: null, why: 'Sign-in is optional, so no review opens by itself yet. You can open one here at any time.' };
+  }
+  const first = firstReviewDay(enforcedAt);
+  if (!first) {
+    return { automatic: false, next: null, why: 'The day sign-in became required is not recorded, so no review opens by itself yet. You can open one here at any time.' };
+  }
+  const t = dubai(now);
+  const waiting = new Date(now).getTime() < first.getTime();
+  const at = waiting ? first : new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 1) - 4 * 3600_000);
+  const kind = scheduledKind(at);
+  return { automatic: true, next: { kind, at: at.toISOString(), first: waiting },
+    why: waiting
+      ? `The first review opens by itself on ${dayText(at)}. That is at least ${FIRST_AFTER_DAYS} days after sign-in became required.`
+      : `The next review opens by itself on ${dayText(at)}${kind === 'monthly' ? ', for roles that see sensitive things' : ', for everybody'}.` };
+}
+export async function enforcedAt(db) {
+  const { rows } = await db.query(`SELECT value FROM access_config WHERE key = 'enforced_at'`);
+  return rows[0]?.value ?? null;
+}
+export const KIND_WORD = Object.freeze({ quarterly: 'quarterly', monthly: 'monthly', adhoc: 'extra' });
 
 /* Does this role confer a class §11.3 reviews monthly, at the level named? */
 export function monthlyReviewed(role) {
@@ -210,40 +259,36 @@ function cycleOut(r) {
 /* ── who may decide a line ─────────────────────────────────────────────── */
 /* `actor` { id, manager (holds access.manage), owner }. Returns null when
    they may, or { status, error, detail } — the true reason, in words. */
-export function mayDecide(it, actor, now = new Date()) {
+export function mayDecide(it, actor) {
   if (it.state !== 'pending' && it.state !== 'unattested') {
     return { status: 409, error: 'decided', detail: `This line was already decided: ${STATE_WORD[it.state] || it.state}.` };
   }
   if (it.state === 'pending' && it.cycle_closed_at) {
     return { status: 409, error: 'closed', detail: 'This review has closed.' };
   }
-  if (it.state === 'unattested' && it.expires_at && new Date(it.expires_at).getTime() <= new Date(now).getTime()) {
-    return { status: 409, error: 'expired', detail: 'Nobody attested this in time, so it has ended.' };
-  }
   if (num(it.user_id) === num(actor.id)) {
-    return { status: 403, error: 'self', detail: 'You cannot attest your own access. Another Owner or Access admin must.' };
+    return { status: 403, error: 'self', detail: 'You cannot confirm your own access. Another Owner or Access admin must.' };
   }
   if (it.owner_only) {
-    return actor.owner ? null : { status: 403, error: 'not_allowed', detail: 'Only another Owner can attest an Owner’s access.' };
+    return actor.owner ? null : { status: 403, error: 'not_allowed', detail: 'Only another Owner can confirm an Owner’s access.' };
   }
   if (actor.manager) return null;
   /* THE TEAM'S LEAD NOW — never whoever led it when the review opened.
      `reviewer_id` is a snapshot, kept to show who the line was for. Judging
      by it let a lead who had since been replaced (moved, demoted, or taken
-     off the team for cause) go on keeping their old team's access — which
-     stops it ending unattested — and taking people out of it, until the
-     review closed and beyond, on every unattested line (independent review,
-     2026-11-12). `team_lead` is read with the line (ITEM_SQL), so a change
+     off the team for cause) go on keeping their old team's access, and
+     taking people out of it, until the review closed and beyond (independent
+     review, 2026-11-12). `team_lead` is read with the line (ITEM_SQL), so a change
      of lead moves the lines to the new lead at once, and a team with no
      lead leaves them to an Access admin or the Owner. */
   const lead = it.kind === 'membership' && it.team_lead != null && num(it.team_lead) === num(actor.id);
   if (lead) return null;
   return { status: 403, error: 'not_allowed', detail: it.kind === 'membership'
     ? 'This line is for the team’s lead, or an Access admin, to decide.'
-    : 'A role given to a person directly is attested by an Access admin or the Owner.' };
+    : 'A role given to a person directly is confirmed by an Access admin or the Owner.' };
 }
 export const STATE_WORD = Object.freeze({ pending: 'waiting for a decision', kept: 'kept', revoked: 'revoked',
-  unattested: 'not attested — ending', expired: 'ended: nobody attested it', gone: 'already ended before anyone decided' });
+  unattested: 'not confirmed in time', expired: 'ended: not confirmed in time', gone: 'already ended before anyone decided' });
 
 const ITEM_SQL = `SELECT i.*, c.closed_at AS cycle_closed_at, c.kind AS cycle_kind, c.period, t.lead_user_id AS team_lead
                     FROM access_review_item i JOIN access_review_cycle c ON c.id = i.cycle_id
@@ -260,9 +305,7 @@ async function stillHeld(db, it) {
      opened is never its line's to end. A team place has no id — and a
      person taken out of the team and put back after the review opened (an
      admin's fresh decision, ceiling-checked when it was made) was treated as
-     the place the review listed: left undecided, the close made it
-     unattested and the sweep took them out of the team 14 days later, as
-     access "nobody attested" (independent review, 2026-11-12). The line's
+     the place the review listed (independent review, 2026-11-12). The line's
      own created_at and the place's added_at are both the database's clock,
      so a test's simulated `now` cannot skew the comparison. */
   const { rows } = await db.query(
@@ -281,13 +324,15 @@ async function lastOwner(db, it) {
 /* ── decide ────────────────────────────────────────────────────────────── */
 /* Keep or revoke one line. Returns { ok: true, state, late, … } or
    { ok: false, status, error, detail }. The route writes the audit row. */
-export async function decideItem(db, { itemId, cycleId = null, keep, reason = '', actor, now = new Date() }) {
+/* One at a time with every other change that may remove an Owner (service.js). */
+export const decideItem = (db, o) => svc.ownersOneAtATime(() => decideItemNow(db, o));
+async function decideItemNow(db, { itemId, cycleId = null, keep, reason = '', actor, now = new Date() }) {
   const { rows } = await db.query(`${ITEM_SQL} WHERE i.id = $1`, [itemId]);
   const it = rows[0];
   if (!it || (cycleId != null && num(it.cycle_id) !== num(cycleId))) {
     return { ok: false, status: 404, error: 'not_found', detail: 'No line with that number in this review.' };
   }
-  const no = mayDecide(it, actor, now);
+  const no = mayDecide(it, actor);
   if (no) return { ok: false, ...no };
   const facts = { kind: it.kind, user: num(it.user_id), grant: num(it.grant_id), team: num(it.team_id),
     roles: it.roles || [], cycle: num(it.cycle_id), late: it.state === 'unattested' };
@@ -303,36 +348,31 @@ export async function decideItem(db, { itemId, cycleId = null, keep, reason = ''
       WHERE id = $1 AND state = $6 RETURNING id`, [itemId, state, actor.id, now, String(reason || '').slice(0, 500), it.state]);
   if (!claim.rows.length) return { ok: false, status: 409, error: 'decided', detail: 'Someone decided this line a moment ago.' };
   if (state === 'revoked') {
+    await settleGone(db, it, now);
     if (it.kind === 'grant') await svc.endGrant(db, num(it.grant_id), actor.id, 'revoked');
     else await svc.setMember(db, num(it.team_id), num(it.user_id), false, actor.id);
   }
-  /* ONE ATTESTATION, EVERY OPEN LINE FOR THE SAME ACCESS.
-     ───────────────────────────────────────────────────────────────────────
-     Reviews can overlap: the Reviews tab opens a quarterly, a monthly and an
-     extra review side by side, and the schedule's monthly review can be open
-     while an admin opens the quarter's. A sensitive grant is then a line in
-     two reviews. Kept in one, its line in the other stayed pending — the
-     close made it unattested, and 14 days later the sweep ENDED a grant
-     someone had attested (independent review, 2026-11-12). §11.3 ends access
-     "nobody attested"; this access was attested. So a keep also settles
-     every other undecided line for the same grant, or the same team place
-     (a line written after the person last joined the team: an older line
-     was about a place that has since ended), saying where it was attested.
-     An Owner's line is settled only by an Owner's keep, as it would be
-     decided. A revoke needs no such step: the access is gone, and the other
-     lines read "already ended" when they are decided or closed. */
+  /* ONE ANSWER, EVERY OPEN LINE FOR THE SAME ACCESS.
+     Reviews can overlap: a sensitive role is a line in the monthly and in
+     the quarterly review, and a late line stays open while the next review
+     asks again. Kept in one, its line in the other stayed undecided, as if
+     nobody had answered (independent review, 2026-11-12). So a keep also
+     settles every other undecided line for the same grant, or the same team
+     place (a line written after the person last joined the team: an older
+     line was about a place that has since ended), saying where it was
+     decided. An Owner's line is settled only by an Owner's keep, as it would
+     be decided. An end settles them too, as already ended (settleGone). */
   let alsoKept = [];
   if (state === 'kept') {
     const { rows: more } = await db.query(
       `UPDATE access_review_item o SET state = 'kept', decided_by = $2, decided_at = $3, reason = $4
         WHERE o.id <> $1 AND o.state IN ('pending', 'unattested') AND o.user_id = $7
-          AND NOT (o.state = 'unattested' AND o.expires_at <= $3)
           AND (o.owner_only = false OR $8::boolean)
           AND ((o.kind = 'grant' AND o.grant_id = $5)
             OR (o.kind = 'membership' AND o.team_id = $6 AND o.created_at >= (
                   SELECT m.added_at FROM access_team_member m WHERE m.team_id = $6 AND m.user_id = $7)))
         RETURNING o.id`,
-      [itemId, actor.id, now, `Attested with line ${num(itemId)} of review ${num(it.cycle_id)}.`,
+      [itemId, actor.id, now, `Kept with line ${num(itemId)} of review ${num(it.cycle_id)}.`,
         it.kind === 'grant' ? num(it.grant_id) : null, it.kind === 'membership' ? num(it.team_id) : null,
         num(it.user_id), Boolean(actor.owner)]);
     alsoKept = more.map((r) => num(r.id));
@@ -340,90 +380,182 @@ export async function decideItem(db, { itemId, cycleId = null, keep, reason = ''
   return { ok: true, state, ...facts, alsoKept };
 }
 
+/* The other undecided lines of access that has just been ended here. */
+const settleGone = (db, it, now) => db.query(
+  `UPDATE access_review_item SET state = 'gone', decided_at = $2
+    WHERE id <> $1 AND state IN ('pending', 'unattested') AND user_id = $3
+      AND ((kind = 'grant' AND grant_id = $4) OR (kind = 'membership' AND team_id = $5))`,
+  [it.id, now, num(it.user_id), it.kind === 'grant' ? num(it.grant_id) : null, it.kind === 'membership' ? num(it.team_id) : null]);
+
 /* ── close ─────────────────────────────────────────────────────────────── */
-/* Every undecided line becomes unattested, ending UNATTESTED_DAYS after the
-   close — except access that already ended ('gone'), and the last active
-   Owner's own grant, which is kept (§11.2: the last Owner cannot be
-   removed; with no other Owner, nobody else could have attested it). */
+/* Every undecided line becomes `unattested` (late) and goes on working —
+   except access that already ended ('gone'), and the only active Owner's own
+   role, which is kept: nobody else could have confirmed it. */
 export async function closeCycle(db, { cycleId, by = null, now = new Date() }) {
-  const ends = new Date(new Date(now).getTime() + UNATTESTED_DAYS * DAY);
   const claim = await db.query(
-    `UPDATE access_review_cycle SET closed_at = $2, closed_by = $3, expires_at = $4
-      WHERE id = $1 AND closed_at IS NULL RETURNING *`, [cycleId, now, by, ends]);
+    `UPDATE access_review_cycle SET closed_at = $2, closed_by = $3, expires_at = NULL
+      WHERE id = $1 AND closed_at IS NULL RETURNING *`, [cycleId, now, by]);
   if (!claim.rows[0]) return { closed: false };
   const { rows: pending } = await db.query(
-    `SELECT i.*, u.last_login_at FROM access_review_item i JOIN access_user u ON u.id = i.user_id
-      WHERE i.cycle_id = $1 AND i.state = 'pending' ORDER BY i.id`, [cycleId]);
-  const owners = (await svc.activeOwners(db)).map((o) => o.id);
-  const ownerLines = pending.filter((it) => it.kind === 'grant' && (it.roles || []).includes('OWN') && owners.includes(num(it.user_id)));
-  /* Owners whose own access is not on the line here stay Owners. If every
-     active Owner's grant would become unattested, the one who signed in
-     most recently keeps theirs. */
-  const keepOwner = owners.some((id) => !ownerLines.some((it) => num(it.user_id) === id)) ? null
-    : [...ownerLines].sort((a, b) => new Date(b.last_login_at || 0) - new Date(a.last_login_at || 0))[0] || null;
-  const out = { closed: true, cycle: cycleOut(claim.rows[0]), unattested: 0, gone: 0, keptOwner: null, expires_at: ends.toISOString() };
+    `SELECT * FROM access_review_item WHERE cycle_id = $1 AND state = 'pending' ORDER BY id`, [cycleId]);
+  const out = { closed: true, cycle: cycleOut(claim.rows[0]), unattested: 0, gone: 0, keptOwner: null };
   for (const it of pending) {
     if (!(await stillHeld(db, it))) {
       await db.query(`UPDATE access_review_item SET state = 'gone', decided_at = $2 WHERE id = $1 AND state = 'pending'`, [it.id, now]);
       out.gone += 1;
-    } else if (keepOwner && num(it.id) === num(keepOwner.id)) {
+    } else if (await lastOwner(db, it)) {
       await db.query(
         `UPDATE access_review_item SET state = 'kept', decided_at = $2, reason = $3 WHERE id = $1 AND state = 'pending'`,
-        [it.id, now, 'Kept without a decision: the only active Owner, and the last Owner cannot be removed (§11.2).']);
+        [it.id, now, 'Kept without a decision: the only Owner, and the last Owner cannot be removed.']);
       out.keptOwner = num(it.user_id);
     } else {
-      await db.query(`UPDATE access_review_item SET state = 'unattested', expires_at = $2 WHERE id = $1 AND state = 'pending'`, [it.id, ends]);
+      await db.query(`UPDATE access_review_item SET state = 'unattested', expires_at = NULL WHERE id = $1 AND state = 'pending'`, [it.id]);
       out.unattested += 1;
     }
   }
   return out;
 }
 
-/* ── expire ────────────────────────────────────────────────────────────── */
-export async function expireUnattested(db, { now = new Date() } = {}) {
-  const { rows } = await db.query(
-    `SELECT * FROM access_review_item WHERE state = 'unattested' AND expires_at <= $1 ORDER BY id`, [now]);
-  const out = { grants: [], memberships: [], keptOwner: [], gone: [] };
-  for (const it of rows) {
-    if (await lastOwner(db, it)) {
-      await db.query(
-        `UPDATE access_review_item SET state = 'kept', decided_at = $2, reason = $3 WHERE id = $1 AND state = 'unattested'`,
-        [it.id, now, 'Kept without a decision: by the time it was due to end this was the only active Owner (§11.2).']);
-      out.keptOwner.push(num(it.user_id));
-      continue;
-    }
-    const held = await stillHeld(db, it);
-    const claim = await db.query(
-      `UPDATE access_review_item SET state = $3, decided_at = $2 WHERE id = $1 AND state = 'unattested' RETURNING id`,
-      [it.id, now, held ? 'expired' : 'gone']);
-    if (!claim.rows.length) continue;
-    if (!held) { out.gone.push(num(it.id)); continue; }
-    if (it.kind === 'grant') {
-      await svc.endGrant(db, num(it.grant_id), null, 'revoked');
-      out.grants.push(num(it.grant_id));
-    } else {
-      await svc.setMember(db, num(it.team_id), num(it.user_id), false, null);
-      out.memberships.push({ team: num(it.team_id), user: num(it.user_id) });
-    }
+/* ── end the late ones ─────────────────────────────────────────────────── */
+/* An Owner ends one line nobody confirmed in time. Never a line of a review
+   that is still open (that is Keep or End), never their own, never the last
+   Owner's. Returns what decideItem does. */
+export const endLate = (db, o) => svc.ownersOneAtATime(() => endLateNow(db, o));
+async function endLateNow(db, { itemId, actor, now = new Date() }) {
+  const { rows } = await db.query(`${ITEM_SQL} WHERE i.id = $1`, [itemId]);
+  const it = rows[0];
+  if (!it) return { ok: false, status: 404, error: 'not_found', detail: 'No line has that number.' };
+  if (!actor.owner) return { ok: false, status: 403, error: 'not_allowed', detail: 'Only an Owner can end access that was not confirmed in time.' };
+  if (it.state !== 'unattested') {
+    return { ok: false, status: 409, error: 'decided', detail: it.state === 'pending' && !it.cycle_closed_at
+      ? 'This review is still open, so the line is not late.' : `This line was already decided: ${STATE_WORD[it.state] || it.state}.` };
   }
-  return out;
+  const no = mayDecide(it, actor);
+  if (no) return { ok: false, ...no };
+  if (await lastOwner(db, it)) return { ok: false, status: 403, error: 'last_owner', detail: 'This is the only Owner. Make someone else an Owner first.' };
+  const held = await stillHeld(db, it);
+  const claim = await db.query(
+    `UPDATE access_review_item SET state = $2, decided_by = $3, decided_at = $4 WHERE id = $1 AND state = 'unattested' RETURNING id`,
+    [itemId, held ? 'expired' : 'gone', actor.id, now]);
+  if (!claim.rows.length) return { ok: false, status: 409, error: 'decided', detail: 'Someone decided this line a moment ago.' };
+  if (held) {
+    if (it.kind === 'grant') await svc.endGrant(db, num(it.grant_id), actor.id, 'revoked');
+    else await svc.setMember(db, num(it.team_id), num(it.user_id), false, actor.id);
+    await settleGone(db, it, now);
+  }
+  return { ok: true, state: held ? 'expired' : 'gone', kind: it.kind, user: num(it.user_id), grant: num(it.grant_id),
+    team: num(it.team_id), roles: it.roles || [], cycle: num(it.cycle_id) };
 }
 
-/* ── the hourly sweep ──────────────────────────────────────────────────── */
-/* In this order: what is due to END first, then reviews past their due
-   date CLOSED, then this month's review OPENED. Opening first snapshotted
-   access the same pass was about to end, and listed it in the new review
-   as a line that would read "already ended" a minute later. */
-export async function reviewSweep(db, { now = new Date(), log = { info() {} } } = {}) {
-  const out = { opened: null, closed: [], expired: null };
-  const ex = await expireUnattested(db, { now });
-  if (ex.grants.length || ex.memberships.length || ex.keptOwner.length || ex.gone.length) {
-    out.expired = ex;
-    svc.bumpAccess();
-    await appendAudit(db, { actorLabel: 'system:schedule', action: 'access.review_expired', subjectType: 'system',
-      detail: { grants_ended: ex.grants, memberships_ended: ex.memberships, kept_last_owner: ex.keptOwner, already_gone: ex.gone } });
-    log.info('access', 'unattested access ended', { grants: ex.grants.length, memberships: ex.memberships.length });
+/* ── what still waits ──────────────────────────────────────────────────── */
+/* Every undecided line whose access is still there, the same access ONCE:
+   a role can be late in October's review and asked again in January's, and a
+   count of lines said "2" about one thing. The newest line stands for it,
+   `late_before` says the older one was missed. */
+const HELD = `CASE WHEN i.kind = 'grant'
+  THEN EXISTS (SELECT 1 FROM access_grant g WHERE g.id = i.grant_id AND g.status = 'active' AND (g.expires_at IS NULL OR g.expires_at > now()))
+  ELSE EXISTS (SELECT 1 FROM access_team_member m JOIN access_team mt ON mt.id = m.team_id
+                WHERE m.team_id = i.team_id AND m.user_id = i.user_id AND mt.archived_at IS NULL AND m.added_at <= i.created_at) END`;
+export async function openLines(db) {
+  const { rows } = await db.query(
+    `SELECT i.*, c.opened_at, c.closed_at AS cycle_closed_at, c.kind AS cycle_kind, c.period, c.due_at,
+            t.lead_user_id AS team_lead, t.name AS team_name, u.name AS user_name, u.email AS user_email, u.status AS user_status
+       FROM access_review_item i
+       JOIN access_review_cycle c ON c.id = i.cycle_id
+       JOIN access_user u ON u.id = i.user_id
+       LEFT JOIN access_team t ON t.id = i.team_id
+      WHERE ((i.state = 'pending' AND c.closed_at IS NULL) OR i.state = 'unattested') AND ${HELD}
+      ORDER BY c.opened_at DESC, c.id DESC, i.kind, i.team_id NULLS FIRST, lower(u.name), i.id
+      LIMIT 4000`);
+  const seen = new Map();
+  for (const r of rows) {
+    const key = r.kind === 'grant' ? `g${r.grant_id}` : `m${r.team_id}:${r.user_id}`;
+    const first = seen.get(key);
+    /* An open review's line stands before a late one, whichever is newer: it
+       is the one with a date to answer by. */
+    if (!first) seen.set(key, { ...r, late_before: false });
+    else if (first.state === 'unattested' && r.state === 'pending') seen.set(key, { ...r, late_before: true });
+    else if (r.state === 'unattested') first.late_before = first.state === 'pending' || first.late_before;
   }
+  return [...seen.values()];
+}
+/** What waits, counted: `open` in a review that is open now, `late` not
+    confirmed in time, `due` the first day an open review closes. With `actor`
+    also `mine`, the ones that person may decide. The only Owner's own role is
+    left out: nobody can confirm it, and it is kept when the review closes. */
+export async function reviewsWaiting(db, { actor = null } = {}) {
+  const lines = await openLines(db);
+  const owners = lines.some((l) => l.owner_only) ? (await svc.activeOwners(db)).map((o) => o.id) : [];
+  const real = lines.filter((l) => !(l.kind === 'grant' && l.owner_only && owners.length === 1 && owners[0] === num(l.user_id)));
+  const open = real.filter((l) => l.state === 'pending');
+  return { open: open.length, late: real.length - open.length,
+    due: open.length ? iso(Math.min(...open.map((l) => new Date(l.due_at).getTime()))) : null,
+    ...(actor ? { mine: real.filter((l) => !mayDecide(l, actor)).length } : {}) };
+}
+
+/* ── the two e-mails to the Owners ─────────────────────────────────────── */
+/* `mailHttp` is the sender. Without one nothing is sent and nothing is
+   recorded: a test and a practice server never pass the real one. Each Owner
+   gets each e-mail once; a failed one is tried again every hour, 24 times. */
+const NOTICE_TRIES = 24;
+export async function reviewNotices(db, { mailHttp = null, now = new Date(), log = { info() {}, warn() {} } } = {}) {
+  const out = { sent: 0, failed: 0 };
+  if (!mailHttp) return out;
+  const { rows: cycles } = await db.query(
+    'SELECT * FROM access_review_cycle WHERE closed_at IS NULL AND due_at > $1 ORDER BY id', [now]);
+  if (!cycles.length) return out;
+  const owners = await svc.activeOwners(db);
+  const key = get('RESEND_API_KEY', '');
+  const from = get('REPORT_FROM', 'Ecosine Fleet <reports@ecosine.ae>');
+  const site = String(get('PUBLIC_URL', '') || '').replace(/\/+$/, '');
+  const lines = await openLines(db);
+  for (const c of cycles) {
+    const waits = lines.filter((l) => num(l.cycle_id) === num(c.id)).length;
+    if (!waits) continue;
+    const what = new Date(c.due_at).getTime() - NOTICE_DAYS * DAY <= new Date(now).getTime() ? 'closing' : 'opened';
+    const { rows: had } = await db.query('SELECT user_id, status, tries FROM access_review_notice WHERE cycle_id = $1 AND what = $2', [c.id, what]);
+    for (const o of owners) {
+      const h = had.find((x) => num(x.user_id) === o.id);
+      if (h && (h.status === 'sent' || h.tries >= NOTICE_TRIES)) continue;
+      const m = noticeText({ what, waits, due: c.due_at, name: o.name, site });
+      const r = key
+        ? await resendSend({ http: mailHttp, key, from, to: o.email, ...m, idem: `access-review/${c.id}/${what}/${o.id}` })
+          .catch((e) => ({ ok: false, error: String(e?.message || e) }))
+        : { ok: false, error: 'RESEND_API_KEY is not set' };
+      await db.query(
+        `INSERT INTO access_review_notice (cycle_id, what, user_id, status, error) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (cycle_id, what, user_id) DO UPDATE SET status = EXCLUDED.status, error = EXCLUDED.error,
+           tries = access_review_notice.tries + 1, updated_at = now()`,
+        [c.id, what, o.id, r.ok ? 'sent' : 'failed', r.ok ? null : String(r.error).slice(0, 200)]);
+      r.ok ? out.sent++ : out.failed++;
+    }
+  }
+  if (out.sent || out.failed) log[out.failed ? 'warn' : 'info']?.('access', 'review e-mails', out);
+  return out;
+}
+export function noticeText({ what, waits, due, name = '', site = '' }) {
+  const day = dayText(due);
+  const one = waits === 1;
+  const p = [`Hello${name ? ` ${name}` : ''},`,
+    what === 'opened' ? 'A review of who may open FleetMirror is open.' : `The review of who may open FleetMirror closes on ${day}.`,
+    `${waits} role${one ? '' : 's'} ${what === 'opened' ? 'wait' : 'still wait'}${one ? 's' : ''} for “keep” or “end”.${what === 'opened' ? ` Please answer by ${day}.` : ''}`,
+    'Nothing ends by itself. What nobody confirms goes on working, and is listed for an Owner to end.'];
+  const link = site ? `${site}/#access/reviews` : null;
+  return { subject: what === 'opened' ? `Who may open FleetMirror: please check by ${day}` : `Who may open FleetMirror: ${waits} still to check by ${day}`,
+    text: `${p.join('\n\n')}\n\n${link ? `Open the review: ${link}` : 'Open Access, then Reviews.'}\n`,
+    html: `${p.map((l) => `<p>${esc(l)}</p>`).join('')}<p>${link ? `<a href="${esc(link)}">Open the review</a>` : 'Open Access, then Reviews.'}</p>` };
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ── the hourly sweep ──────────────────────────────────────────────────── */
+/* Late lines whose access has since ended by another way are marked so;
+   reviews past their due date CLOSED; this month's review OPENED, if its
+   first day has come; the Owners told. Nothing here ends anybody's access. */
+export async function reviewSweep(db, { now = new Date(), log = { info() {} }, mailHttp = null } = {}) {
+  const out = { opened: null, closed: [], gone: 0, mail: null };
+  const tidy = await db.query(
+    `UPDATE access_review_item i SET state = 'gone', decided_at = $1 WHERE i.state = 'unattested' AND NOT (${HELD})`, [now]);
+  out.gone = tidy.rowCount ?? tidy.affectedRows ?? 0;
   const { rows: due } = await db.query(
     'SELECT id, period, kind FROM access_review_cycle WHERE closed_at IS NULL AND due_at <= $1 ORDER BY id', [now]);
   for (const c of due) {
@@ -432,10 +564,11 @@ export async function reviewSweep(db, { now = new Date(), log = { info() {} } } 
     out.closed.push({ cycle: num(c.id), unattested: r.unattested, gone: r.gone, keptOwner: r.keptOwner });
     await appendAudit(db, { actorLabel: 'system:schedule', action: 'access.review_closed', subjectType: 'review',
       subjectId: num(c.id), detail: { kind: c.kind, period: c.period, unattested: r.unattested, gone: r.gone,
-        kept_last_owner: r.keptOwner, ends: r.expires_at } });
+        kept_last_owner: r.keptOwner } });
   }
   const cfg = await svc.getConfig(db, { fresh: true });
-  if (cfg.mode === 'enforced') {
+  const first = cfg.mode === 'enforced' ? firstReviewDay(await enforcedAt(db)) : null;
+  if (first && new Date(now).getTime() >= first.getTime()) {
     const kind = scheduledKind(now);
     const r = await openCycle(db, { kind, by: null, now });
     if (r.opened) {
@@ -445,13 +578,19 @@ export async function reviewSweep(db, { now = new Date(), log = { info() {} } } 
       log.info('access', 'review opened', out.opened);
     }
   }
+  /* A mail that fails must not undo the review it tells about. */
+  out.mail = await reviewNotices(db, { mailHttp, now, log })
+    .catch((e) => { log.warn?.('access', 'review e-mails failed', { err: String(e).slice(0, 160) }); return null; });
   return out;
 }
 
 /* ── dormant accounts ──────────────────────────────────────────────────── */
 /* Suspends every active account with no sign-in for DORMANT_DAYS — counted
-   from the latest of: the last sign-in, the account's creation, its last
-   reinstatement, and a password set from a link. Returns the ids suspended.
+   from the latest of: the last sign-in, the last use of any session, the
+   account's creation, its last reinstatement, and a password set from a link.
+   THE LAST USE, since phones stay signed in (2026-12-28): somebody who opens the
+   app every day never signs in again, and all who started in the first week
+   would have been closed out together on day 60. Returns the ids suspended.
    Never the last active Owner (see the header). */
 /* Dormancy is evidence only while sign-in is REQUIRED (integration of the
    2026-11-12 batch). While it is optional — production's mode since the
@@ -465,7 +604,8 @@ export async function reviewSweep(db, { now = new Date(), log = { info() {} } } 
    starts no earlier than the moment it became required (access_config's
    updated_at for 'mode'; NULL when only ACCESS_MODE pins it, which then
    adds no floor — GREATEST ignores NULLs). */
-export async function dormantSweep(db, { now = new Date() } = {}) {
+export const dormantSweep = (db, o) => svc.ownersOneAtATime(() => dormantSweepNow(db, o));
+async function dormantSweepNow(db, { now = new Date() } = {}) {
   const cfg = await svc.getConfig(db, { fresh: true });
   if (cfg.mode !== 'enforced') return [];
   const { rows: m } = await db.query(`SELECT updated_at FROM access_config WHERE key = 'mode'`);
@@ -474,7 +614,8 @@ export async function dormantSweep(db, { now = new Date() } = {}) {
   const { rows } = await db.query(
     `SELECT id FROM access_user
       WHERE status = 'active'
-        AND GREATEST(created_at, last_login_at, reinstated_at, password_changed_at, $2::timestamptz) < $1
+        AND GREATEST(created_at, last_login_at, reinstated_at, password_changed_at, $2::timestamptz,
+              (SELECT max(s.last_seen_at) FROM access_session s WHERE s.user_id = access_user.id)) < $1
       ORDER BY id`, [cutoff, requiredSince]);
   if (!rows.length) return [];
   const owners = (await svc.activeOwners(db)).map((o) => o.id);
@@ -561,17 +702,7 @@ export function reviewRoutes(app, { db, layer, wrap, h }) {
       `SELECT c.*, COALESCE((SELECT json_object_agg(s.state, s.n) FROM
                 (SELECT state, count(*)::int AS n FROM access_review_item i WHERE i.cycle_id = c.id GROUP BY state) s), '{}'::json) AS counts
          FROM access_review_cycle c ORDER BY c.opened_at DESC, c.id DESC LIMIT 24`);
-    const { rows: lines } = await db.query(
-      `SELECT i.*, c.closed_at AS cycle_closed_at, c.kind AS cycle_kind, c.period, c.due_at,
-              t.lead_user_id AS team_lead, t.name AS team_name,
-              u.name AS user_name, u.email AS user_email, u.status AS user_status
-         FROM access_review_item i
-         JOIN access_review_cycle c ON c.id = i.cycle_id
-         JOIN access_user u ON u.id = i.user_id
-         LEFT JOIN access_team t ON t.id = i.team_id
-        WHERE (i.state = 'pending' AND c.closed_at IS NULL) OR i.state = 'unattested'
-        ORDER BY c.opened_at DESC, i.kind, i.team_id NULLS FIRST, lower(u.name), i.id
-        LIMIT 2000`);
+    const lines = await openLines(db);
     const now = new Date();
     /* A lead's own place in their team is not theirs to see here: it is an
        Access admin's line, like any other line about themselves. And only
@@ -581,18 +712,19 @@ export function reviewRoutes(app, { db, layer, wrap, h }) {
       || (it.kind === 'membership' && num(it.user_id) !== actor.id
         && it.team_lead != null && num(it.team_lead) === actor.id));
     const items = visible.map((it) => {
-      const no = mayDecide(it, actor, now);
+      const no = mayDecide(it, actor);
       return {
         id: num(it.id), cycle_id: num(it.cycle_id), kind: it.kind, grant_id: num(it.grant_id), team_id: num(it.team_id),
         /* A lead is shown the name; the email only where there is no name
-           to show — they attest people, they do not manage accounts. */
+           to show — they confirm people, they do not manage accounts. */
         team_name: it.team_name || null, user_id: num(it.user_id), user_name: it.user_name,
         user_email: actor.manager || !it.user_name ? it.user_email : null,
         user_status: it.user_status, roles: it.roles || [], fleets: it.fleets || null,
         /* The line's owner as the review opened (null: any Access admin or
            the Owner), and the team's lead now — who may also decide it. */
         reviewer_id: num(it.reviewer_id), team_lead: num(it.team_lead),
-        owner_only: Boolean(it.owner_only), state: it.state, expires_at: iso(it.expires_at), due_at: iso(it.due_at),
+        owner_only: Boolean(it.owner_only), state: it.state, due_at: iso(it.due_at), closed_at: iso(it.cycle_closed_at),
+        late_before: it.late_before, canEnd: it.state === 'unattested' && actor.owner && num(it.user_id) !== actor.id,
         canDecide: !no, why: no ? no.detail : null,
       };
     });
@@ -601,15 +733,14 @@ export function reviewRoutes(app, { db, layer, wrap, h }) {
       ...cycleOut(c), counts: typeof c.counts === 'string' ? JSON.parse(c.counts) : (c.counts || {}),
       overdue: !c.closed_at && new Date(c.due_at).getTime() < now.getTime(),
     }));
-    const nextKind = scheduledKind(now);
     return res.json({
-      cycles, items,
+      cycles, items, waiting: await reviewsWaiting(db, { actor }),
       me: { id: actor.id, manager: actor.manager, owner: actor.owner },
-      rules: { openDays: REVIEW_OPEN_DAYS, unattestedDays: UNATTESTED_DAYS, dormantDays: DORMANT_DAYS },
-      schedule: { automatic: cfg.mode === 'enforced', mode: cfg.mode, thisMonth: { kind: nextKind, period: periodOf(nextKind, now) },
-        why: cfg.mode === 'enforced'
-          ? 'Reviews open by themselves on the 1st of each month: the quarterly review in January, April, July and October, the monthly sensitive-access review in the other months.'
-          : 'Sign-in is optional, so reviews do not open by themselves: nobody is obliged to sign in to attest, and unattested access would end. Open one here; once sign-in is required they open on the 1st of each month.' },
+      rules: { openDays: REVIEW_OPEN_DAYS, noticeDays: NOTICE_DAYS, dormantDays: DORMANT_DAYS },
+      schedule: { mode: cfg.mode, ...scheduleOf(cfg, await enforcedAt(db), now),
+        /* Whether this quarter's and this month's review exist already, so the page offers an extra one instead. */
+        quarterDone: cyc.some((c) => c.kind === 'quarterly' && c.period === periodOf('quarterly', now)),
+        monthDone: cyc.some((c) => c.kind === 'monthly' && c.period === periodOf('monthly', now)) },
     });
   }));
 
@@ -620,7 +751,7 @@ export function reviewRoutes(app, { db, layer, wrap, h }) {
     const r = await openCycle(db, { kind, by: fm.user.id });
     if (r.empty) {
       return fail(res, 409, 'empty', kind === 'monthly'
-        ? 'Nobody holds a sensitive class (ID documents in full, driver cash, platform logins, accusations, the audit log or raw records), so there is nothing for a monthly review to cover.'
+        ? 'Nobody holds a role that sees sensitive things, so there is nothing for a monthly review to cover.'
         : 'Nobody holds a role, so there is nothing to review.');
     }
     if (!r.opened) {
@@ -669,12 +800,37 @@ export function reviewRoutes(app, { db, layer, wrap, h }) {
     const done = results.filter((r) => r.ok);
     if (!done.length) {
       const first = results[0];
-      return fail(res, first.error === 'not_found' ? 404 : first.error === 'decided' || first.error === 'closed' || first.error === 'expired' ? 409 : 403,
+      return fail(res, first.error === 'not_found' ? 404 : first.error === 'decided' || first.error === 'closed' ? 409 : 403,
         first.error, first.detail, { results });
     }
     return res.json({ ok: true, results, kept: done.filter((r) => r.state === 'kept').length,
       revoked: done.filter((r) => r.state === 'revoked').length, gone: done.filter((r) => r.state === 'gone').length,
       refused: results.length - done.length });
+  }));
+
+  /* The late lines an Owner ends, named one by one: the page sends the ones
+     on it, so nobody ends a line they were not shown. */
+  app.post('/api/access/reviews/end', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true, stepup: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner can end access that was not confirmed in time.');
+    const ids = Array.isArray(req.body?.items) ? [...new Set(req.body.items.map(idOf))].slice(0, 500) : [];
+    if (!ids.length || ids.includes(null)) return fail(res, 400, 'bad_request', 'Say which lines to end.');
+    const actor = actorOf(fm);
+    const results = [];
+    for (const itemId of ids) {
+      const r = await endLate(db, { itemId, actor });
+      results.push({ item: itemId, ok: r.ok, state: r.state || null, error: r.error || null, detail: r.detail || null });
+      if (r.ok) {
+        await audit(req, r.state === 'gone' ? 'access.review_gone' : 'access.review_ended', 'review_item', itemId,
+          { cycle: r.cycle, line: r.kind, user: r.user, grant: r.grant, team: r.team, roles: r.roles });
+      }
+    }
+    layer.cache.clear();
+    const done = results.filter((r) => r.ok);
+    if (!done.length) return fail(res, results[0].error === 'decided' ? 409 : 403, results[0].error, results[0].detail, { results });
+    return res.json({ ok: true, results, ended: done.filter((r) => r.state === 'expired').length,
+      gone: done.filter((r) => r.state === 'gone').length, refused: results.length - done.length });
   }));
 
   app.post('/api/access/reviews/:id/close', wrap(async (req, res) => {
@@ -686,7 +842,7 @@ export function reviewRoutes(app, { db, layer, wrap, h }) {
     if (!r.closed) return fail(res, 404, 'not_found', 'No open review with that number.');
     layer.cache.clear();
     await audit(req, 'access.review_closed', 'review', id, { unattested: r.unattested, gone: r.gone,
-      kept_last_owner: r.keptOwner, ends: r.expires_at });
-    return res.json({ ok: true, unattested: r.unattested, gone: r.gone, keptOwner: r.keptOwner, expires_at: r.expires_at });
+      kept_last_owner: r.keptOwner });
+    return res.json({ ok: true, unattested: r.unattested, gone: r.gone, keptOwner: r.keptOwner });
   }));
 }

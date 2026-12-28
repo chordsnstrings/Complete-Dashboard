@@ -93,6 +93,9 @@ import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_
 import { advanceBook, overLimit } from './driver_accounts.js';
 import { makeNetSplit } from './net_split.js';
 import { cashHeld, STANDING } from './cash_held.js';
+import { OPEN_TAKES } from '../src/pay/facts.js';
+import { undoneElsewhere, questionOf } from './question_line.js';
+import { giveOrAsk } from './ledger_ask.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 /* A DATE column arrives as a JS Date at local midnight; its calendar day. */
@@ -668,6 +671,9 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
               to_char(e.period_end,'YYYY-MM-DD') AS period_end,
               e.entered_by, to_char(e.entered_at,'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at,
               e.note, e.source_ref, e.entry_source, e.reverses_id, e.receipt_sha,
+              /* The number on the receipt of a hand-in, and the second person
+                 of an advance above the limit (sql/schema_v184.sql). */
+              cr.no::float AS receipt_no, ak.approved_by,
               (SELECT c.id FROM driver_ledger c WHERE c.reverses_id = e.id) AS corrected_by,
               /* Whether the PROOF is still there. The entry is permanent and
                  the image is not — twelve months — so a reader must be able to
@@ -683,6 +689,8 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
          FROM driver_ledger e
          LEFT JOIN ledger_type t ON t.code = e.type_code
          LEFT JOIN driver_ledger_receipt r ON r.sha256 = e.receipt_sha
+         LEFT JOIN cash_receipt cr ON cr.entry_id = e.id
+         LEFT JOIN ledger_ask ak ON ak.entry_id = e.id
         WHERE ${W}
         ORDER BY e.effective_on DESC, e.id DESC
         LIMIT ${LIMIT}`, p);
@@ -793,6 +801,42 @@ export function ledgerRegisterRoutes(app, { q, wrap }) {
   }));
 }
 
+/* What is wrong with a request before the database is asked: one list, for the
+   single form and for every row of a day's list. */
+export function entryRefusals(b) {
+  const refusals = []; const refuse = (why) => refusals.push(why);
+  const typeCode = String(b.type_code || '').trim();
+  const amount = Number(b.amount);
+  if (!Number.isFinite(amount)) refuse('amount must be a number');
+  else if (amount === 0 && typeCode === 'cash_opening') { /* counted, and nothing there: sql/schema_v160.sql */ }
+  else if (amount <= 0) {
+    refuse(`amount is ${amount} and must be a positive magnitude. The direction comes from `
+      + 'the type, not from the sign you send — a repayment is entered as a positive number '
+      + 'of a repayment type, and the server applies the sign. A negative amount here means '
+      + 'something has been misunderstood, so it is refused rather than quietly negated.');
+  }
+
+  const day = String(b.effective_on || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    refuse('effective_on must be a YYYY-MM-DD date — the day the money moved, in Dubai, '
+      + 'which is not necessarily the day this is being typed');
+  }
+  const ps = b.period_start ? String(b.period_start).trim() : null;
+  const pe = b.period_end ? String(b.period_end).trim() : null;
+  if ((ps && !pe) || (pe && !ps)) refuse('a period needs both a start and an end, or neither');
+  if (ps && pe && ps > pe) refuse(`the period ends (${pe}) before it starts (${ps})`);
+
+  const note = String(b.note || '').trim();
+  if (note.length < 3) {
+    refuse('a note is required, and it is the sentence a page prints beside this entry. '
+      + 'It is what makes the row arguable by somebody who was not here when it was made.');
+  }
+  return refusals;
+}
+/* Filled by ledgerWriteRoutes: the one function that writes an entry, for the
+   pages that write many or on somebody's approval. */
+export const ledgerTools = {};
+
 export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
   /* A WRONG ENTRY IS UNDONE BY A SECOND ENTRY THAT NAMES IT
      (docs/MASTER-PLAN.md stage 2; sql/schema_v151.sql).
@@ -815,6 +859,11 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
      person confirm it is them (api/access/middleware.js, cash_stepup_aed), and
      that check reads the amount in the request. A correction of 50,000 sent
      without one would have walked past it. */
+  /* What the audit log keeps of an entry (api/access/audit.js changeNote):
+     whose account and which kind of line. The amount is cash, so it is hashed. */
+  const noteEntry = (res, e, dry) => { res.locals.audit = { dry, about: { type: 'driver', id: Number(e.person_id), name: e.person_name },
+    after: { kind: e.label, day: e.effective_on, amount: e.magnitude ?? Math.abs(Number(e.amount)), ...(e.reverses_id ? { undoes: Number(e.reverses_id) } : {}) } }; };
+
   async function correctEntry(req, res, b) {
     const dryRun = b.dry_run !== false;
     const refused = [];
@@ -852,9 +901,13 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* Money for an unauthorized trip belongs to a case, and is undone there
            (api/unbooked_routes.js), where the case hears of it too. */
         if (e.book === 'unbooked') return { refused: [`entry ${id} is money for an unauthorized trip. Undo it on the trip’s own page, Recovered trip.`] };
-        /* The lines of one payslip stand or fall together (api/pay_run_routes.js):
-           his salary corrected alone would leave his tolls charged twice. */
-        if (String(e.source_ref || '').startsWith('pay_run:')) return { refused: [`entry ${id} is part of a pay run. Undo his line on Pay run, which undoes all of it.`] };
+        const elsewhere = undoneElsewhere(e.source_ref);
+        if (elsewhere) return { refused: [`entry ${id} ${elsewhere.why}`] };
+        /* From a driver's question (api/driver_page_routes.js): the entry must
+           be the one the driver asked about, and the question keeps what
+           corrected it, in this transaction. */
+        const question = b.question_id == null || b.question_id === '' ? null : await questionOf(tq, b.question_id, id);
+        if (question?.refused) return { refused: [question.refused] };
         const size = Math.abs(Number(e.amount));
         if (amount != null && Math.abs(amount - size) >= 0.005) {
           return { refused: [`entry ${id} is for ${aedText(size)}, not ${aedText(amount)}`] };
@@ -873,11 +926,11 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
              FROM driver_ledger WHERE id = $1
            RETURNING id, to_char(entered_at, 'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at`,
         [id, type.code, type.direction, by, req.ip || null, `Corrects entry ${id} (${e.label || e.type_code}): ${why}`]);
+        if (question) await tq(`INSERT INTO driver_question_fix (question_id, entry_id, correction_id, by_name) VALUES ($1, $2, $3, $4)`, [question.id, id, row.id, by]);
         const after = await balance();
         /* A pay run may have taken it already: his next run gives it back
            (src/pay/facts.js backOf), and the person correcting it is told. */
-        const [took] = await tq(`SELECT coalesce(sum(k.amount), 0)::float AS a FROM pay_run_take k JOIN pay_run_person rp ON rp.id = k.run_person_id
-            JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE k.ledger_entry_id = $1`, [id]);
+        const [took] = await tq(`SELECT coalesce(sum(k.amount), 0)::float AS a FROM (${OPEN_TAKES}) k WHERE k.entry = $1`, [id]);
         await tq(`INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, entry_id, person_id, payload)
            VALUES ($1,$2,$3,'accepted',$4,$5,$6,$7::jsonb)`,
         [by, req.ip || null, dryRun ? 'dry_run' : 'insert', dryRun ? 'previewed and rolled back' : null,
@@ -892,16 +945,175 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
           sentence: `${by} is correcting entry ${id}: ${String(e.label || e.type_code).toLowerCase()} of ${aedText(size)} for ${e.person_name}, `
             + `dated ${e.day}. Their ${e.book} book moves from ${aedText(before[e.book] || 0)} to ${aedText(after[e.book] || 0)}, `
             + 'on that date and every date after it. Both entries stay on record.'
-            + (Number(took.a) ? ` A pay run already took ${aedText(Number(took.a))} of it from his pay. His next pay run gives that back.` : ''),
+            + (Number(took.a) ? ` A pay run or a last money already took ${aedText(Number(took.a))} of it. The next one gives that back.` : ''),
         };
       }, { rollback: dryRun });
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });
+      noteEntry(res, out.entry, dryRun);
       return res.json({ ok: true, dry_run: dryRun, wrote: !dryRun,
         note: dryRun ? 'Nothing was written: this is what saving would do.' : null, ...out });
     } catch (e) {
       return res.status(400).json({ ok: false, dry_run: dryRun, refused: [String(e?.message || e)] });
     }
   }
+
+  /* ONE ENTRY, WRITTEN — by the single form, by the list of one day
+     (api/cashbox_routes.js) and by a second person's approval, so an entry is
+     the same whichever screen it came from. `b` is the request as a form sends
+     it, checked by entryRefusals() first; the caller holds the transaction, and
+     a dry run is that transaction rolled back. */
+  async function writeEntry(tq, b, { by, ip = null, dryRun = false }) {
+    const typeCode = String(b.type_code || '').trim(); const amount = Number(b.amount);
+    const day = String(b.effective_on || '').trim(); const note = String(b.note || '').trim();
+    const ps = b.period_start ? String(b.period_start).trim() : null; const pe = b.period_end ? String(b.period_end).trim() : null;
+    /* A CLOSED MONTH TAKES NO MORE ENTRIES (api/period_lock.js), checked
+       inside the transaction so a month cannot close between the check and
+       the save. This one route is cash hand-ins, advances and pay. */
+    const shut = await closedMonthRefusal(tq, [day]);
+    if (shut) return { refused: [shut] };
+    const [type] = await tq(
+      `SELECT code, book, label, direction, needs_proof, active
+         FROM ledger_type WHERE code = $1`, [typeCode]);
+    if (!type) {
+      const all = await tq(`SELECT code FROM ledger_type WHERE active ORDER BY sort`);
+      return { refused: [`"${typeCode || '(none)'}" is not a type this ledger holds. `
+        + `The active ones are ${all.map((t) => t.code).join(', ')}.`] };
+    }
+    if (type.code.startsWith('correction_')) {
+      return { refused: ['a correction names the entry it undoes: send that entry\u2019s number as reverses_id'] };
+    }
+    if (!type.active) {
+      return { refused: [`"${typeCode}" is no longer in use. It is kept so the entries `
+        + 'already made against it still read, but new ones are not accepted.'] };
+    }
+    if (type.needs_proof && !b.receipt_sha && b.entry_source !== 'import') {
+      return { refused: [`${type.label} requires a photograph of the proof. Types exempt `
+        + 'from one are the ones that cannot have it — an opening balance carried in from a '
+        + 'spreadsheet, a period figure read off a statement, a decision such as a write-off '
+        + 'or a waiver. Money or goods changing hands is not one of those.'] };
+    }
+
+    /* THE PERSON, resolved once and recorded with the evidence. Inside the
+       transaction, so a dry run's minted person is rolled back with
+       everything else and a real refusal leaves nobody behind. */
+    let personId = Number(b.person_id) || null;
+    let resolvedFrom = 'person_id';
+    let personName = String(b.person_name || '').trim() || null;
+    if (!personId) {
+      const r = await resolvePerson(tq, {
+        platform: b.platform, extId: b.ext_id, name: b.person_name, by,
+      });
+      if (r.refused) return { refused: [r.why] };
+      personId = r.person_id; resolvedFrom = r.resolved_from;
+    }
+    const [person] = await tq(`SELECT id, full_name FROM driver WHERE id = $1`, [personId]);
+    if (!person) return { refused: [`no person with id ${personId}`] };
+    personName = personName || person.full_name;
+    if (!personName) {
+      return { refused: ['this entry has no name for the person it is against, and a row '
+        + 'that cannot be read back to a human being is not an audit trail'] };
+    }
+
+    /* Balances BEFORE, per book, excluding verification rows by
+       construction rather than by a WHERE somebody has to remember. */
+    const bookRows = await tq(
+      `SELECT book, round(sum(amount)::numeric, 2) AS bal
+         FROM driver_ledger
+        WHERE person_id = $1 AND entry_source <> 'verification'
+        GROUP BY book`, [personId]);
+    const before = Object.fromEntries(bookRows.map((r) => [r.book, Number(r.bal)]));
+
+    /* A DUPLICATE IS WARNED ABOUT, NOT REFUSED. Two supervisors logging one
+       handover is the commonest real error, and refusing outright would
+       also refuse the genuine case of a driver taking the same amount twice
+       in a day. A SALARY is one a month whatever the amount and whatever
+       the day in it: any standing salary of that calendar month is the
+       duplicate (two people typing two figures for one month passed until
+       2026-12-25, and one dated the 28th beside one dated the 30th still
+       did until the review of that day). An entry that was corrected no
+       longer stands, so it blocks nothing.
+       ONE SAVE AT A TIME PER DRIVER, or two people pressing Save together
+       each read the books before the other's entry is in them. The lock is
+       the transaction's and ends with it. */
+    await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [personId]);
+    const [dupe] = await tq(
+      `SELECT l.id, l.entered_by, abs(l.amount)::float AS amount, to_char(l.entered_at, 'YYYY-MM-DD HH24:MI') AS at,
+              to_char(l.effective_on, 'YYYY-MM-DD') AS on_day
+         FROM driver_ledger l
+        WHERE l.person_id = $1 AND l.type_code = $2 AND ${STANDING('l')}
+          AND ((abs(l.amount) = $3 AND l.effective_on = $4::date)
+               OR (l.type_code = 'salary' AND date_trunc('month', l.effective_on) = date_trunc('month', $4::date)))
+        ORDER BY l.id DESC LIMIT 1`, [personId, type.code, amount, day]);
+    if (dupe && b.allow_duplicate !== true) {
+      return { refused: [`${personName} already has a ${type.label} of ${dupe.amount} on ${dupe.on_day}, `
+        + `entered by ${dupe.entered_by} at ${dupe.at} (entry ${dupe.id}). If this is a `
+        + 'second, genuine one, send allow_duplicate: true. Two people logging one handover '
+        + 'is the commonest way this ledger goes wrong.'],
+      duplicate: { id: Number(dupe.id), entered_by: dupe.entered_by, at: dupe.at.slice(0, 10), amount: dupe.amount, on: dupe.on_day } };
+    }
+
+    const signed = amount === 0 ? 0 : amount * type.direction;
+    const [row] = await tq(
+      `INSERT INTO driver_ledger
+         (person_id, person_name, resolved_from, acct_platform, acct_ext_id,
+          type_code, direction, book, amount, settles_via, effective_on,
+          period_start, period_end, entered_by, entered_ip, note, source_ref,
+          entry_source, reverses_id, receipt_sha)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12::date,$13::date,
+               $14,$15,$16,$17,$18,$19,$20)
+       RETURNING id, to_char(entered_at,'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at`,
+      [personId, personName, resolvedFrom, b.platform || null, b.ext_id || null,
+        type.code, type.direction, type.book, signed, b.settles_via || null, day,
+        ps, pe, by, ip, note, b.source_ref || null,
+        b.entry_source || 'manual', null, b.receipt_sha || null]);
+
+    const afterRows = await tq(
+      `SELECT book, round(sum(amount)::numeric, 2) AS bal
+         FROM driver_ledger
+        WHERE person_id = $1 AND entry_source <> 'verification'
+        GROUP BY book`, [personId]);
+    const after = Object.fromEntries(afterRows.map((r) => [r.book, Number(r.bal)]));
+
+    await tq(
+      `INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, entry_id, person_id, payload)
+       VALUES ($1,$2,$3,'accepted',$4,$5,$6,$7::jsonb)`,
+      [by, ip, dryRun ? 'dry_run' : 'insert',
+        dryRun ? 'previewed and rolled back' : null,
+        dryRun ? null : row.id, personId, JSON.stringify({
+          type: type.code, amount, effective_on: day, settles_via: b.settles_via || null })]);
+    /* The number on the paper a hand-in is given (sql/schema_v184.sql): the
+       database gave it with the entry. A check has none yet. */
+    const [paper] = dryRun || type.code !== 'cash_deposit' ? [] : await tq(`SELECT no FROM cash_receipt WHERE entry_id = $1`, [row.id]);
+
+    return {
+      entry: {
+        receipt_no: paper ? Number(paper.no) : null,
+        id: dryRun ? null : row.id,
+        person_id: personId, person_name: personName, resolved_from: resolvedFrom,
+        type: type.code, label: type.label, book: type.book,
+        amount: round2(signed), magnitude: amount, direction: type.direction,
+        settles_via: b.settles_via || null, effective_on: day,
+        period_start: ps, period_end: pe,
+        entered_by: by, entered_at: dryRun ? null : row.entered_at, note,
+        entry_source: b.entry_source || 'manual',
+      },
+      balances: { before, after },
+      /* THE SENTENCE A SCREEN PRINTS BEFORE SAVING, assembled here rather
+         than in the front end so the desktop and the phone cannot say two
+         different things about the same entry. */
+      /* Money as every page prints it (the ruling of 2026-09-23): two
+         decimals AND a separator, and a negative book with the minus in
+         front of the currency. toFixed(2) gave "AED 4500.00" here beside
+         "AED 4,500.00" on the balance the same screen shows, and a book in
+         debt read "AED -600.00". */
+      sentence: `${by} is recording ${type.label.toLowerCase()} of ${aedText(amount)} `
+        + `${type.direction > 0 ? 'to' : 'from'} ${personName}, effective ${day}`
+        + `${b.settles_via ? `, ${String(b.settles_via).replace(/_/g, ' ')}` : ''}. `
+        + `Their ${type.book} book moves from ${aedText(before[type.book] || 0)} to `
+        + `${aedText(after[type.book] || 0)}.`,
+    };
+  }
+  Object.assign(ledgerTools, { write: writeEntry, refusals: entryRefusals, committed: onCommitted });
 
   /* POST /api/ledger/entry
      ─────────────────────────────────────────────────────────────────────
@@ -939,32 +1151,8 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         + 'person\'s entry is recorded against their own account instead.');
     }
 
-    const typeCode = String(b.type_code || '').trim();
-    const amount = Number(b.amount);
-    if (!Number.isFinite(amount)) refuse('amount must be a number');
-    else if (amount === 0 && typeCode === 'cash_opening') { /* counted, and nothing there: sql/schema_v160.sql */ }
-    else if (amount <= 0) {
-      refuse(`amount is ${amount} and must be a positive magnitude. The direction comes from `
-        + 'the type, not from the sign you send — a repayment is entered as a positive number '
-        + 'of a repayment type, and the server applies the sign. A negative amount here means '
-        + 'something has been misunderstood, so it is refused rather than quietly negated.');
-    }
-
-    const day = String(b.effective_on || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-      refuse('effective_on must be a YYYY-MM-DD date — the day the money moved, in Dubai, '
-        + 'which is not necessarily the day this is being typed');
-    }
-    const ps = b.period_start ? String(b.period_start).trim() : null;
-    const pe = b.period_end ? String(b.period_end).trim() : null;
-    if ((ps && !pe) || (pe && !ps)) refuse('a period needs both a start and an end, or neither');
-    if (ps && pe && ps > pe) refuse(`the period ends (${pe}) before it starts (${ps})`);
-
-    const note = String(b.note || '').trim();
-    if (note.length < 3) {
-      refuse('a note is required, and it is the sentence a page prints beside this entry. '
-        + 'It is what makes the row arguable by somebody who was not here when it was made.');
-    }
+    const typeCode = String(b.type_code || '').trim(); const amount = Number(b.amount);
+    entryRefusals(b).forEach(refuse);
 
     if (refusals.length) {
       return res.status(400).json({ ok: false, dry_run: dryRun, refused: refusals });
@@ -972,148 +1160,9 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
 
     try {
       const out = await tx(async (tq) => {
-        /* A CLOSED MONTH TAKES NO MORE ENTRIES (api/period_lock.js), checked
-           inside the transaction so a month cannot close between the check and
-           the save. This one route is cash hand-ins, advances and pay. */
-        const shut = await closedMonthRefusal(tq, [day]);
-        if (shut) return { refused: [shut] };
-        const [type] = await tq(
-          `SELECT code, book, label, direction, needs_proof, active
-             FROM ledger_type WHERE code = $1`, [typeCode]);
-        if (!type) {
-          const all = await tq(`SELECT code FROM ledger_type WHERE active ORDER BY sort`);
-          return { refused: [`"${typeCode || '(none)'}" is not a type this ledger holds. `
-            + `The active ones are ${all.map((t) => t.code).join(', ')}.`] };
-        }
-        if (type.code.startsWith('correction_')) {
-          return { refused: ['a correction names the entry it undoes: send that entry\u2019s number as reverses_id'] };
-        }
-        if (!type.active) {
-          return { refused: [`"${typeCode}" is no longer in use. It is kept so the entries `
-            + 'already made against it still read, but new ones are not accepted.'] };
-        }
-        if (type.needs_proof && !b.receipt_sha && b.entry_source !== 'import') {
-          return { refused: [`${type.label} requires a photograph of the proof. Types exempt `
-            + 'from one are the ones that cannot have it — an opening balance carried in from a '
-            + 'spreadsheet, a period figure read off a statement, a decision such as a write-off '
-            + 'or a waiver. Money or goods changing hands is not one of those.'] };
-        }
-
-        /* THE PERSON, resolved once and recorded with the evidence. Inside the
-           transaction, so a dry run's minted person is rolled back with
-           everything else and a real refusal leaves nobody behind. */
-        let personId = Number(b.person_id) || null;
-        let resolvedFrom = 'person_id';
-        let personName = String(b.person_name || '').trim() || null;
-        if (!personId) {
-          const r = await resolvePerson(tq, {
-            platform: b.platform, extId: b.ext_id, name: b.person_name, by,
-          });
-          if (r.refused) return { refused: [r.why] };
-          personId = r.person_id; resolvedFrom = r.resolved_from;
-        }
-        const [person] = await tq(`SELECT id, full_name FROM driver WHERE id = $1`, [personId]);
-        if (!person) return { refused: [`no person with id ${personId}`] };
-        personName = personName || person.full_name;
-        if (!personName) {
-          return { refused: ['this entry has no name for the person it is against, and a row '
-            + 'that cannot be read back to a human being is not an audit trail'] };
-        }
-
-        /* Balances BEFORE, per book, excluding verification rows by
-           construction rather than by a WHERE somebody has to remember. */
-        const bookRows = await tq(
-          `SELECT book, round(sum(amount)::numeric, 2) AS bal
-             FROM driver_ledger
-            WHERE person_id = $1 AND entry_source <> 'verification'
-            GROUP BY book`, [personId]);
-        const before = Object.fromEntries(bookRows.map((r) => [r.book, Number(r.bal)]));
-
-        /* A DUPLICATE IS WARNED ABOUT, NOT REFUSED. Two supervisors logging one
-           handover is the commonest real error, and refusing outright would
-           also refuse the genuine case of a driver taking the same amount twice
-           in a day. A SALARY is one a month whatever the amount and whatever
-           the day in it: any standing salary of that calendar month is the
-           duplicate (two people typing two figures for one month passed until
-           2026-12-25, and one dated the 28th beside one dated the 30th still
-           did until the review of that day). An entry that was corrected no
-           longer stands, so it blocks nothing.
-           ONE SAVE AT A TIME PER DRIVER, or two people pressing Save together
-           each read the books before the other's entry is in them. The lock is
-           the transaction's and ends with it. */
-        await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [personId]);
-        const [dupe] = await tq(
-          `SELECT l.id, l.entered_by, abs(l.amount)::float AS amount, to_char(l.entered_at, 'YYYY-MM-DD HH24:MI') AS at,
-                  to_char(l.effective_on, 'YYYY-MM-DD') AS on_day
-             FROM driver_ledger l
-            WHERE l.person_id = $1 AND l.type_code = $2 AND ${STANDING('l')}
-              AND ((abs(l.amount) = $3 AND l.effective_on = $4::date)
-                   OR (l.type_code = 'salary' AND date_trunc('month', l.effective_on) = date_trunc('month', $4::date)))
-            ORDER BY l.id DESC LIMIT 1`, [personId, type.code, amount, day]);
-        if (dupe && b.allow_duplicate !== true) {
-          return { refused: [`${personName} already has a ${type.label} of ${dupe.amount} on ${dupe.on_day}, `
-            + `entered by ${dupe.entered_by} at ${dupe.at} (entry ${dupe.id}). If this is a `
-            + 'second, genuine one, send allow_duplicate: true. Two people logging one handover '
-            + 'is the commonest way this ledger goes wrong.'],
-          duplicate: { id: Number(dupe.id), entered_by: dupe.entered_by, at: dupe.at.slice(0, 10), amount: dupe.amount, on: dupe.on_day } };
-        }
-
-        const signed = amount === 0 ? 0 : amount * type.direction;
-        const [row] = await tq(
-          `INSERT INTO driver_ledger
-             (person_id, person_name, resolved_from, acct_platform, acct_ext_id,
-              type_code, direction, book, amount, settles_via, effective_on,
-              period_start, period_end, entered_by, entered_ip, note, source_ref,
-              entry_source, reverses_id, receipt_sha)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::date,$12::date,$13::date,
-                   $14,$15,$16,$17,$18,$19,$20)
-           RETURNING id, to_char(entered_at,'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at`,
-          [personId, personName, resolvedFrom, b.platform || null, b.ext_id || null,
-            type.code, type.direction, type.book, signed, b.settles_via || null, day,
-            ps, pe, by, req.ip || null, note, b.source_ref || null,
-            b.entry_source || 'manual', null, b.receipt_sha || null]);
-
-        const afterRows = await tq(
-          `SELECT book, round(sum(amount)::numeric, 2) AS bal
-             FROM driver_ledger
-            WHERE person_id = $1 AND entry_source <> 'verification'
-            GROUP BY book`, [personId]);
-        const after = Object.fromEntries(afterRows.map((r) => [r.book, Number(r.bal)]));
-
-        await tq(
-          `INSERT INTO driver_ledger_audit (actor, ip, action, outcome, why, entry_id, person_id, payload)
-           VALUES ($1,$2,$3,'accepted',$4,$5,$6,$7::jsonb)`,
-          [by, req.ip || null, dryRun ? 'dry_run' : 'insert',
-            dryRun ? 'previewed and rolled back' : null,
-            dryRun ? null : row.id, personId, JSON.stringify({
-              type: type.code, amount, effective_on: day, settles_via: b.settles_via || null })]);
-
-        return {
-          entry: {
-            id: dryRun ? null : row.id,
-            person_id: personId, person_name: personName, resolved_from: resolvedFrom,
-            type: type.code, label: type.label, book: type.book,
-            amount: round2(signed), magnitude: amount, direction: type.direction,
-            settles_via: b.settles_via || null, effective_on: day,
-            period_start: ps, period_end: pe,
-            entered_by: by, entered_at: dryRun ? null : row.entered_at, note,
-            entry_source: b.entry_source || 'manual',
-          },
-          balances: { before, after },
-          /* THE SENTENCE A SCREEN PRINTS BEFORE SAVING, assembled here rather
-             than in the front end so the desktop and the phone cannot say two
-             different things about the same entry. */
-          /* Money as every page prints it (the ruling of 2026-09-23): two
-             decimals AND a separator, and a negative book with the minus in
-             front of the currency. toFixed(2) gave "AED 4500.00" here beside
-             "AED 4,500.00" on the balance the same screen shows, and a book in
-             debt read "AED -600.00". */
-          sentence: `${by} is recording ${type.label.toLowerCase()} of ${aedText(amount)} `
-            + `${type.direction > 0 ? 'to' : 'from'} ${personName}, effective ${day}`
-            + `${b.settles_via ? `, ${String(b.settles_via).replace(/_/g, ' ')}` : ''}. `
-            + `Their ${type.book} book moves from ${aedText(before[type.book] || 0)} to `
-            + `${aedText(after[type.book] || 0)}.`,
-        };
+        /* Money that leaves the company, above the cost book's limit for one
+           driver and one day, waits for a second person (api/ledger_ask.js). */
+        return giveOrAsk(tq, b, { typeCode, amount, by, ip: req.ip || null, dry: dryRun, write: writeEntry });
       }, { rollback: dryRun });
 
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused, ...(out.duplicate ? { duplicate: out.duplicate } : {}) });
@@ -1121,14 +1170,15 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
          server wires here (the hand-in SMS receipt, src/cash_receipt_sms.js)
          must not make a recorded entry look refused. */
       if (!dryRun && onCommitted && out?.entry?.id) Promise.resolve().then(() => onCommitted(out.entry)).catch(() => {});
+      noteEntry(res, out.entry, dryRun);
       return res.json({
         ok: true,
         dry_run: dryRun,
         /* Said out loud on every preview, because a screen that does not
            distinguish the two will eventually let somebody believe they saved
            something they did not. */
-        wrote: dryRun ? false : true,
-        note: dryRun
+        wrote: dryRun || out.waits ? false : true,
+        note: out.waits ? 'It waits for a second person and is not on the account yet.' : dryRun
           ? 'Nothing was written. Every statement below ran against the real constraints inside '
             + 'a transaction that was then rolled back, so this is what WOULD have happened — '
             + 'send dry_run: false to record it.'
@@ -1709,7 +1759,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
          he holds 100 (api/cash_held.js walks the days and says by how much a
          hand-in was more than he held). */
       const overHanded = cashKnown ? (his?.over_handed || 0) : 0;
-      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard + overHanded)) : null;
+      const kept = cashKnown ? (his?.kept || 0) : 0; // cash he kept as an advance is in `advance` now
+      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard - kept + overHanded)) : null;
       const cashReason = cashKnown ? null
         : 'no opening cash count has been entered for this driver, so what he held before the '
           + 'fares on record began is not known. It is not zero. Once a count and its date are '
@@ -1796,6 +1847,7 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             collected_fare_only_trips: fareOnly,
             handed_in_since: round2(handed),
             paid_by_card_since: round2(byCard),
+            kept_as_advance_since: round2(kept),
             handed_in_entries: r.handed_n || 0,
             collected_at_most_trips: atMostN,
             is_at_most: atMostN > 0,
@@ -2110,6 +2162,9 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx, F, W }) {
         + (prior ? `; ${moved.over_old} are over the one it replaces.` : '.')
         + ' Nothing is blocked: an advance to a driver over the limit is still a decision a person makes.';
 
+    /* The limit is a percentage of Net Revenue and no driver's cash: kept in full. */
+    res.locals.audit = { dry: dryRun, cls: 'REV', about: { type: 'advance limit', name: 'the advance limit' },
+      before: prior ? { 'percent of Net Revenue': Number(prior.pct), from: prior.effective_from } : null, after: { 'percent of Net Revenue': pct, from } };
     res.json({
       ok: true,
       dry_run: dryRun,

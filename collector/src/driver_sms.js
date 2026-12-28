@@ -44,6 +44,9 @@ export function next7am(d) {
   return d < today7 ? today7 : new Date(today7.getTime() + 864e5);
 }
 const isNight = (d) => { const h = dubaiHour(d); return h >= 23 || h < 7; };
+/** Nothing that can wait is texted between 22:00 and 07:00 Dubai: null by day,
+    else the next 07:00 as text for `not_before`. */
+export const quietUntil = (now = new Date()) => { const h = dubaiHour(now); return h >= 7 && h < 22 ? null : next7am(now).toISOString(); };
 
 /* ── the words ──────────────────────────────────────────────────────────── */
 const aed = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -87,7 +90,7 @@ export const HOLD_WHY = Object.freeze({
   identity_held: 'One of this driver’s accounts is in a same-person pair the register refused or holds back, so whose mobile is whose is not settled.',
   several_uber_numbers: 'Uber has more than one mobile for this driver.',
   several_hr_numbers: 'No Uber mobile, and HR’s roster has more than one.',
-  no_number: 'No mobile on Uber or on HR’s roster for this driver.',
+  no_number: 'No UAE mobile set by HR, on Uber or on HR’s roster for this driver.',
   number_shared: 'This mobile is also on another driver’s or employee’s record, so it may not be this driver’s.',
   no_account: 'This driver has no platform account on the register.',
   amount_not_final: 'Every cash trip this driver took yesterday is on a channel with no amount yet, so there is nothing certain to ask for.',
@@ -109,6 +112,12 @@ export const HOLD_WHY = Object.freeze({
   daily_cap: 'This driver has already had three trip messages today.',
   no_longer_unauthorized: 'By the time it was due, the journey was no longer judged unexplained.',
   switched_off: 'Driver messages of this kind were switched off when it was due.',
+  /* A text a person wrote (api/text_routes.js), stopped before it went out. */
+  stopped_by_person: 'Somebody stopped this text before it was sent.',
+  /* The sender itself, flushQueued. */
+  too_old: 'It could not be sent for more than 24 hours, so it was not sent any more. If it still holds, send it again.',
+  has_left: 'The driver had left us when the text was approved.',
+  day_over: 'It was about one day, and it could not be sent in time on that day.',
   not_complete: 'The day’s cash was not complete by the run’s last try (09:00 Dubai until 24 November 2026, 20:00 since), so no reminder was sent.',
   /* CARD-4: the text waits for the card payments sheet to have the day. */
   waiting_for_card_sheet: 'Waiting for the card payments sheet to include the day, so the part paid by card can be taken off before anyone is asked for it.',
@@ -135,7 +144,7 @@ export const HELD_IDS = new Set([
 
 /* Everything the number choice reads, loaded once per run. */
 export async function loadPhoneBook(q) {
-  const [accounts, comp, hr] = await Promise.all([
+  const [accounts, comp, hr, set] = await Promise.all([
     q(`SELECT driver_id::text AS person, platform, external_id FROM driver_platform_id
         WHERE detached_at IS NULL AND driver_id IS NOT NULL`),
     q(`SELECT platform, driver_ext_id, phone FROM driver_compliance
@@ -144,6 +153,8 @@ export async function loadPhoneBook(q) {
        older export uploaded late is history (src/hr_roster.js). */
     q(`SELECT fleet_id, employee_id, phone, matched_accounts FROM hr_roster_row
         WHERE upload_id = (SELECT id FROM hr_roster_upload ORDER BY export_date DESC, id DESC LIMIT 1)`),
+    /* The number HR set on the driver's own record (sql/schema_v181.sql). */
+    q(`SELECT person_id::text AS person, phone, shared_ok FROM driver_phone WHERE ended_at IS NULL`),
   ]);
   const personAccounts = new Map();
   const accountPerson = new Map();
@@ -172,19 +183,32 @@ export async function loadPhoneBook(q) {
     if (!persons.size) own(num, `hr:${r.fleet_id}:${r.employee_id}`);
     for (const p of persons) { own(num, `p:${p}`); addTo(hrNums, p, num); }
   }
-  return { personAccounts, uberNums, hrNums, owners };
+  /* HR's word on whose number it is. With shared_ok the person who typed it was
+     told another record files it too and said it is this driver's: it is his
+     alone from then on, and the other record is held as shared. A row of the HR
+     export with no account, or an account nobody has placed yet, is not another
+     driver: it is the same one, seen before his first trip was joined to him. */
+  const setNums = new Map();
+  for (const s of set) {
+    setNums.set(s.person, s.phone);
+    owners.set(s.phone, new Set([`p:${s.person}`, ...(s.shared_ok ? [] : [...(owners.get(s.phone) || [])].filter((o) => o.startsWith('p:')))]));
+  }
+  return { personAccounts, uberNums, hrNums, setNums, owners };
 }
 
-/** The mobile for one person — Uber's first, then HR's — or why none. */
+/** The mobile for one person — the one HR set, then Uber's, then the HR
+    export's — or why none. A driver HR typed before his first account has a
+    number to text and no account, so only the number set for him counts then. */
 export function phoneFor(book, person) {
   const key = String(person);
   const accts = book.personAccounts.get(key) || [];
-  if (!accts.length) return { hold: 'no_account' };
+  const set = book.setNums?.get(key) || null;
+  if (!accts.length && !set) return { hold: 'no_account' };
   if (accts.some((a) => HELD_IDS.has(a.id))) return { hold: 'identity_held' };
   let phone; let source;
   const uber = [...(book.uberNums.get(key) || [])];
-  if (uber.length > 1) return { hold: 'several_uber_numbers' };
-  if (uber.length === 1) { [phone] = uber; source = 'uber'; } else {
+  if (set) { phone = set; source = 'set'; } else if (uber.length > 1) return { hold: 'several_uber_numbers' };
+  else if (uber.length === 1) { [phone] = uber; source = 'uber'; } else {
     const hr = [...(book.hrNums.get(key) || [])];
     if (hr.length > 1) return { hold: 'several_hr_numbers' };
     if (!hr.length) return { hold: 'no_number' };
@@ -725,18 +749,42 @@ async function recheckChannelDown({ q, now, send, pb, dual }) {
 }
 
 /* ── 07:00: the trip messages found overnight ─────────────────────────────── */
+/* THE SENDER KEEPS THE HOURS ITSELF (review, 2026-12-28). It took every row
+   whose `not_before` had passed, and the hour was only looked at when the row
+   was written. A text a person wrote at 21:58, met by a collector that came
+   back at 03:00, went out at 03:00; one written on Monday, met by a collector
+   that came back on Thursday, said "the gate is closed today" on Thursday. A
+   cash text left half way through its run by a restart went out the same way.
+   So before anything is sent:
+     a text a person wrote, a receipt   22:00 to 07:00 waits for 07:00
+     the cash text                      its own run starts at 05:00 (the operator),
+                                        so 22:00 to 05:00 waits for 05:00
+     a trip request                     its own night, 23:00 to 07:00
+     the trip goal of a day             never on another day, and never at night
+   and a text of a person or about cash that is over 24 hours old is held with
+   the reason, not sent. A trip request is read again instead, just below. */
+const DAY_OLD = ['person_text', 'cash_deposit'];
+export function whenMayGo(m, now) {
+  if (DAY_OLD.includes(m.kind) && now - new Date(m.created_at) > 864e5) return { hold: 'too_old' };
+  if (m.kind === 'target_nudge') return quietUntil(now) || (m.day && m.day !== dubaiDay(now)) ? { hold: 'day_over' } : {};
+  if (m.kind === 'trip_register') return isNight(now) ? { wait: next7am(now).toISOString() } : {};
+  if (m.kind === 'cash_deposit' && dubaiHour(now) >= 5 && dubaiHour(now) < 7) return {};
+  const wait = quietUntil(now); if (!wait) return {};
+  return { wait: m.kind === 'cash_deposit' ? new Date(Date.parse(wait) - 2 * 3600_000).toISOString() : wait };
+}
 export async function flushQueued({ q, now = new Date(), send = sendSms, cfg = {} }) {
   const due = await q(
-    `SELECT id, kind, destination, message_text, plate, trip_start, trip_end FROM sms_outbox
+    `SELECT id, kind, destination, message_text, plate, trip_start, trip_end, created_at, to_char(business_day, 'YYYY-MM-DD') AS day FROM sms_outbox
       WHERE status = 'queued' AND (not_before IS NULL OR not_before <= $1) ORDER BY id LIMIT 200`, [now.toISOString()]);
-  let sent = 0; let held = 0;
+  let sent = 0; let held = 0; let waits = 0;
   for (const m of due) {
     /* The hand-in receipt is the one kind that is OFF unless switched on
        (D5, src/cash_receipt_sms.js): re-checked here, so a receipt queued
        before the switch went off is held rather than sent. */
     const off = (m.kind === 'trip_register' && cfg.sms_trip === 'off') || (m.kind === 'cash_deposit' && cfg.sms_cash === 'off')
-      || (m.kind === 'cash_receipt' && cfg.sms_receipt !== 'on');
-    let reason = off ? 'switched_off' : null;
+      || (m.kind === 'cash_receipt' && cfg.sms_receipt !== 'on') || (m.kind === 'person_text' && cfg.sms_person === 'off');
+    const may = whenMayGo(m, now); let reason = off ? 'switched_off' : may.hold || null;
+    if (!reason && may.wait) { await q(`UPDATE sms_outbox SET not_before = $2 WHERE id = $1 AND status = 'queued'`, [m.id, may.wait]); waits += 1; continue; }
     /* Re-read before sending: a later pass may have found the booking. */
     if (!reason && m.kind === 'trip_register') {
       const [still] = await q(
@@ -753,7 +801,7 @@ export async function flushQueued({ q, now = new Date(), send = sendSms, cfg = {
     if (!claim) continue;
     if (await deliver(q, m.id, { to: m.destination, text: m.message_text, ref: `fm-${m.kind}-${m.id}`, send })) sent += 1;
   }
-  return { due: due.length, sent, held };
+  return { due: due.length, sent, held, waits };
 }
 
 /* ── delivery reports ────────────────────────────────────────────────────── */

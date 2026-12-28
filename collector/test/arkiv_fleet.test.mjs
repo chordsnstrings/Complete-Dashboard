@@ -57,7 +57,7 @@ if (want('vehicles')) {
     const km = net.filter((r) => +r.net_revenue).reduce((a, r) => a + (+r.km || 0), 0);
     check('00: the fleet is the cars with a VIN, once', s.values['Cars in service'] === n(cars.length), JSON.stringify([s.values, cars.length]));
     check('the money tile is Net Revenue of those cars, from the split', s.values['Net Revenue'] === aedOf(tot(net, 'net_revenue')), JSON.stringify([s.values['Net Revenue'], tot(net, 'net_revenue')]));
-    check('…and per booked km is that money over those cars’ own km', s.values['Net Revenue per booked km'] === aedOf(tot(net, 'net_revenue') / km), JSON.stringify([s.values['Net Revenue per booked km'], km]));
+    check('…and per booked km is that money over those cars’ own km', s.values['Net Revenue per km'] === aedOf(tot(net, 'net_revenue') / km), JSON.stringify([s.values['Net Revenue per km'], km]));
     const silent = cars.filter((r) => r.last_fix && r.fix_age_min >= 1440).length;
     check('Tracker silent over 24 h: Live fleet’s rule, with the rest of the late ones named', s.values['Tracker silent over 24 h'] === n(silent) && silent > 0
       && new RegExp(`${n(cars.filter((r) => r.last_fix && r.stale && !(r.fix_age_min >= 1440)).length)} more late today`).test(await txtOf(page, '#view .cband')), JSON.stringify([s.values['Tracker silent over 24 h'], silent, cars.map((r) => [r.stale, r.fix_age_min])]));
@@ -82,7 +82,7 @@ if (want('vehicles')) {
     const colSum = (t, h) => { const i = t.heads.indexOf(h); return [f2(t.rows.reduce((a, r) => a + (Number(r[i].replace(/[,−%]/g, (c) => (c === '−' ? '-' : ''))) || 0), 0)), Number((t.foot[i] || '').replace(/,/g, ''))]; };
     const rev = await table();
     check('Every car in service: a row per car, and the total row is the sum of the rows', rev.rows.length === cars.length
-      && ['Trips', 'Booked km', 'Net Revenue (AED)', 'Gross Revenue (AED)', 'Charging cost (AED)'].every((h) => { const [a, b] = colSum(rev, h); return Number.isFinite(b) && Math.abs(a - b) < (h === 'Booked km' ? rev.rows.length : 0.005); }),
+      && ['Trips Completed', 'Distance (km)', 'Net Revenue (AED)', 'Gross Revenue (AED)', 'Charging cost (AED)'].every((h) => { const [a, b] = colSum(rev, h); return Number.isFinite(b) && Math.abs(a - b) < (h === 'Distance (km)' ? rev.rows.length : 0.005); }),
       JSON.stringify([rev.heads, rev.foot]));
     check('…and its total is the tile’s figure', `AED ${rev.foot[rev.heads.indexOf('Net Revenue (AED)')]}` === s.values['Net Revenue'], JSON.stringify(rev.foot));
     await page.click('[data-panel="veh-list"] .chip[data-v="use"]'); const use = await table();
@@ -94,7 +94,7 @@ if (want('vehicles')) {
     check('the view that is open is marked for a screen reader, not by colour alone', JSON.stringify(chosen) === JSON.stringify([['Revenue', 'false'], ['Use', 'false'], ['Compliance', 'true']]), JSON.stringify(chosen));
     const H = s.heads;
     check('order: 00, money and documents, per km, the table, idle time, the night, use, products, clean-up, †',
-      JSON.stringify(H.slice(1)) === JSON.stringify(['Revenue and running cost of the cars', 'Documents due', 'Booked km against Net Revenue', 'Net Revenue per booked km: the twelve lowest cars', 'Every car in service',
+      JSON.stringify(H.slice(1)) === JSON.stringify(['Revenue and running cost of the cars', 'Documents due', 'Distance (km) against Net Revenue', 'Net Revenue per km: the twelve lowest cars', 'Every car in service',
         'Idle time between drivers', 'Where cars spent the night', 'Bookings per car', 'Booked against tracked distance', 'Trips by Uber product, per car', 'Register clean-up', H.at(-1)]) && /^† /.test(H.at(-1)), JSON.stringify(H));
     const due = await page.evaluate(() => [...document.querySelectorAll('[data-panel="veh-docs"] tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
     check('Documents due names the car, the document and the date, for as many cars as the tile counts',
@@ -124,7 +124,7 @@ if (want('vehicles')) {
     const cell = await page.evaluate(() => { const t = document.querySelector('[data-panel="veh-list"] table'); const i = [...t.querySelectorAll('thead th')].findIndex((h) => /^Net Revenue/.test(h.textContent));
       return [...t.querySelectorAll('tbody tr')].map((r) => [r.cells[i].textContent.trim(), r.cells[i].querySelector('[title]')?.title || '']); });
     check('a car with no revenue is a dash with why, never AED 0.00', cell.length > 0 && cell.every(([v, w]) => v === '—' && w === 'no paid trip on this car in these dates'), JSON.stringify(cell.slice(0, 2)));
-    check('…and per booked km is absent with its reason', s.values['Net Revenue per booked km'] == null || !/AED/.test(s.values['Net Revenue per booked km']), JSON.stringify(s.values));
+    check('…and per booked km is absent with its reason', s.values['Net Revenue per km'] == null || !/AED/.test(s.values['Net Revenue per km']), JSON.stringify(s.values));
     await ctx.close();
   }
   {
@@ -171,7 +171,7 @@ if (want('vehicle-overview')) {
     const rows = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpis.glance')]
       .map((g) => [...g.querySelectorAll(':scope > .kpi .l')].map((l) => l.textContent.trim())));
     check('00 in two rows of five: money and what it did, then papers, target, idle days, completion, utilization', JSON.stringify(rows) === JSON.stringify([
-      ['Car Profit', 'Bookings', 'Distance', 'Revenue per km', 'Driving alerts per 100 km'], ['Next paper due', 'Target attainment, last 7 days', 'Idle days', 'Completion', 'Utilization']]), JSON.stringify(rows));
+      ['Car Profit', 'Bookings', 'Distance', 'Revenue per km', 'Driving alerts per 100 km'], ['Next paper due', 'Target attainment, last 7 days', 'Idle days', 'Completion Rate', 'Utilization']]), JSON.stringify(rows));
     check('the hero is the statement\'s own Car Profit, exact', s.hero === 'Car Profit' && s.values['Car Profit'] === aedOf(line('profit').value)
       && (await page.evaluate(() => document.querySelectorAll('#view .cband .kpi.is-hero').length)) === 1, JSON.stringify([s.values['Car Profit'], line('profit').value]));
     check('Bookings and Distance are the endpoint\'s', s.values.Bookings === n(k.trips) && s.values.Distance === `${n(k.km)} km`, JSON.stringify([s.values.Bookings, s.values.Distance, k.trips, k.km]));
@@ -317,8 +317,8 @@ if (want('vehicle-drivers')) {
     const c = await cells(page);
     const tot = c.find((p) => p.h === 'Drivers of this car');
     const days = c.find((p) => p.h === 'Who had it, day by day');
-    check('both custody tables kept, every column', JSON.stringify(tot?.heads) === JSON.stringify(['Driver', 'Accounts', 'Days', 'Days as main driver', 'Bookings', 'Km', 'Gross Revenue', 'From and to'])
-      && JSON.stringify(days?.heads) === JSON.stringify(['Day', 'Driver', 'Platform', 'Bookings', 'Km', 'First', 'Last', 'Main driver that day']), JSON.stringify([tot?.heads, days?.heads]));
+    check('both custody tables kept, every column', JSON.stringify(tot?.heads) === JSON.stringify(['Driver', 'Accounts', 'Days', 'Days as main driver', 'Bookings', 'Distance (km)', 'Gross Revenue', 'From and to'])
+      && JSON.stringify(days?.heads) === JSON.stringify(['Day', 'Driver', 'Platform', 'Bookings', 'Distance (km)', 'First', 'Last', 'Main driver that day']), JSON.stringify([tot?.heads, days?.heads]));
     check('every person and (up to 120) every day, a row each', tot.n === dd.totals.length && days.n === Math.min(120, dd.days.length), JSON.stringify([tot.n, dd.totals.length, days.n, dd.days.length]));
     const tr = tot.trips.map((x) => +x.replace(/,/g, ''));
     check('trips descending by default, every name a driver link', tr.every((v, i) => !i || tr[i - 1] >= v) && tot.drv.every((h) => /#driver\//.test(h)), JSON.stringify([tr, tot.drv.slice(0, 2)]));
@@ -553,7 +553,7 @@ if (want('vehicle-trips')) {
     const { ctx, page, answer } = await open('arkiv', H);
     const r = await rowsOf(page);
     const res = answer('/api/vehicle/trips');
-    check('every column kept, in order', JSON.stringify(r.heads) === JSON.stringify(['Requested', 'Driver', 'Platform', 'From', 'To', 'Km', 'Product', 'Status', 'Fare']), JSON.stringify(r.heads));
+    check('every column kept, in order', JSON.stringify(r.heads) === JSON.stringify(['Requested', 'Driver', 'Platform', 'From', 'To', 'Distance (km)', 'Product', 'Status', 'Fare']), JSON.stringify(r.heads));
     check('the first page (drawn to 400, the rest named), and the button that loads the next', r.rows.length === Math.min(400, res.rows.length) && r.more === ((res.total ?? 0) > res.rows.length), JSON.stringify([r.rows.length, res.rows.length, res.total, r.more]));
     check('the platform a swatch and an ink label; the status an outline chip', r.rows.every((x) => x.plat && x.status === 'pill'), JSON.stringify(r.rows.slice(0, 2)));
     check('every fare exact, with its fils', r.rows.filter((x) => /AED/.test(x.fare || '')).every((x) => /AED [\d,]+\.\d{2}$/.test(x.fare)), JSON.stringify(r.rows.slice(0, 3).map((x) => x.fare)));
@@ -614,7 +614,7 @@ if (want('unauthorized')) {
     check('cars: the job token, the kilometres beside the count', veh.length > 0 && veh.every((b) => /--mk-fill/.test(b.fill) && /(\d km|no distance)/.test(b.v)), JSON.stringify(veh.slice(0, 2)));
     await page.waitForFunction(() => [...document.querySelectorAll('[data-panel="un-list"] thead th')].some((h) => h.textContent.includes('Likely driver')), null, { timeout: 10000 }).catch(() => {});
     const fl = await flagged(page);
-    check('the latest trips: the likely driver, why, and the value; every row is one kind, so no column says so', fl.heads.includes('Likely driver') && fl.heads.includes('Why') && fl.heads.includes('Est. lost revenue')
+    check('the latest trips: the likely driver, why, and the value; every row is one kind, so no column says so', fl.heads.includes('Likely driver') && fl.heads.includes('Why') && fl.heads.includes('Estimated lost revenue')
       && !fl.heads.includes('Classified as') && !fl.heads.includes('Verdict'), JSON.stringify(fl.heads));
     const near = await bars(page, 'un-near');
     const plats = new Set(rows.filter((r) => r.nearest_platform).map((r) => r.nearest_platform));
@@ -713,7 +713,7 @@ if (want('segments')) {
     const who = await tableOf(page, 'seg-who');
     const keys = new Set(); att.rows.filter((x) => x.counts_once !== false).forEach((x) => (x.attribution_candidates || []).forEach((c) => keys.add(c.key || c.id || c.name)));
     check('the drivers named: one row each, one column for each level, never a sum of them; km and money on proven trips only', who.rows.length === Math.min(10, keys.size)
-      && who.heads.includes('Km, proven only') && who.heads.includes('Est. lost revenue, proven only') && !who.heads.some((h) => /total|all levels/i.test(h)), JSON.stringify([who.heads, who.rows.length, keys.size]));
+      && who.heads.includes('Km, proven only') && who.heads.includes('Estimated lost revenue, proven only') && !who.heads.some((h) => /total|all levels/i.test(h)), JSON.stringify([who.heads, who.rows.length, keys.size]));
     check('how every journey was classified: ranked bars in the job token, not a donut', (await bars(page, 'seg-verdicts')).length > 0
       && await page.evaluate(() => !document.querySelector('[data-panel="seg-verdicts"] svg path.arc')));
     const veh = await bars(page, 'seg-cars');
@@ -885,8 +885,8 @@ if (want('sources')) {
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const ans = await txtOf(page, '#pageAnswer');
     check('the first line says which source is down and how many are partly collected', /1 source is down: Bolt/.test(ans) && /2 are partly collected/.test(ans), ans.slice(0, 220));
-    check('order: at a glance → money → sources → data sets → age | rows → refused → administrator → †',
-      JSON.stringify(s.heads.slice(0, 8)) === JSON.stringify(['At a glance', 'How far the money reaches, by channel', 'Last run of each source', 'What we hold of each data set',
+    check('order: at a glance → does the app answer → money → sources → data sets → age | rows → refused → administrator → †',
+      JSON.stringify(s.heads.slice(0, 9)) === JSON.stringify(['At a glance', 'Does the app itself answer?', 'How far the money reaches, by channel', 'Last run of each source', 'What we hold of each data set',
         'How old the newest data is', 'Rows on record, by source', 'Date ranges refused', 'For the administrator']) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
     const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-runs"] tbody tr')].map((tr) => ({ s: tr.children[1]?.textContent.trim(), html: tr.children[1]?.innerHTML || '' })));
     check('one row per source, not one per run', rows.length === srcs.length && srcs.length < status.length, `${rows.length} rows, ${srcs.length} sources, ${status.length} runs`);

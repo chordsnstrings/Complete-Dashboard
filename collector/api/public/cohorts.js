@@ -88,7 +88,7 @@ export const COHORTS = {
   /* ── Vehicles · the directory ────────────────────────────────────────── */
   'vehicles-moved-no-booking': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
-    from: 'vehicles', fromLabel: 'Vehicles',
+    from: 'vehicles', fromLabel: 'Cars',
     label: 'Moved with no booking',
     question: 'Which cars drove with nothing paying for the journey?',
     why: 'The tracker saw the car move and every channel reported no booking behind it. '
@@ -99,7 +99,7 @@ export const COHORTS = {
   },
   'vehicles-still': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
-    from: 'vehicles', fromLabel: 'Vehicles',
+    from: 'vehicles', fromLabel: 'Cars',
     label: 'Did not move',
     question: 'Which cars produced neither a booking nor a journey?',
     why: 'Nothing at all in this window — the longest-standing of these are where '
@@ -108,7 +108,7 @@ export const COHORTS = {
   },
   'vehicles-untracked': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
-    from: 'vehicles', fromLabel: 'Vehicles',
+    from: 'vehicles', fromLabel: 'Cars',
     label: 'No tracker fix',
     question: 'Which cars has no tracker ever reported a position for?',
     why: 'Nothing can say where these are. Every movement-based check on this product '
@@ -117,7 +117,7 @@ export const COHORTS = {
   },
   'vehicles-stale': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
-    from: 'vehicles', fromLabel: 'Vehicles',
+    from: 'vehicles', fromLabel: 'Cars',
     label: 'Tracker silent over 24 h',
     question: 'Which cars have a tracker that has sent no position for 24 hours or more?',
     why: 'A dead tracker looks the same as a parked car. Only one of the two needs a repair.',
@@ -127,7 +127,7 @@ export const COHORTS = {
   },
   'vehicles-docs-due': {
     kind: 'vehicle', source: '/api/vehicles/directory', pick: null, chips: false, cap: 500,
-    from: 'vehicles', fromLabel: 'Vehicles',
+    from: 'vehicles', fromLabel: 'Cars',
     label: 'Documents due',
     question: 'Which cars have a document that has expired, or expires within 30 days?',
     why: 'A lapsed registration or insurance takes the car off the road on the day it '
@@ -221,7 +221,7 @@ export const COHORTS = {
     kind: 'vehicle', source: '/api/alerts/by-vehicle', pick: 'rows', chips: true,
     trunc: 'truncated',
     from: 'safety', fromLabel: 'Safety',
-    label: 'Vehicles with a driving event',
+    label: 'Cars with a driving event',
     question: 'Which cars did the telematics box flag for harsh driving?',
     why: 'The events are on the car; the coaching conversation is with whoever was holding it. '
       + 'What else is true of these cars — who held them, what they earned, what their papers say '

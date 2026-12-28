@@ -172,7 +172,7 @@ if (want('trips')) {
         fare: rows('trips-price') }; });
     const bookable = L.rows.filter((r) => r.external_id && r.is_booking !== false).length;
     check('every column kept, the fleet in its own, and the booking page behind every booking row',
-      ['When', 'Channel', 'Fleet', 'Driver', 'Car', 'From', 'To', 'Km', 'Outcome', 'Fare (gross)', 'Car type', 'Paid by'].every((h) => t.th.includes(h))
+      ['When', 'Channel', 'Fleet', 'Driver', 'Car', 'From', 'To', 'Distance (km)', 'Outcome', 'Fare', 'Car type', 'Paid by'].every((h) => t.th.includes(h))
       && t.links === bookable, JSON.stringify(t.th));
     check('outcome tags lose their green/red fills', t.toned === 0, String(t.toned));
     const n = (x) => Number(String(x).replace(/,/g, ''));
@@ -233,8 +233,8 @@ if (want('supply')) {
        the run stops at the areas table, which that page does not name; the two
        hour-of-day charts hold on both pages. */
     check('#supply: 00, bookings per online hour, the two hour-of-day charts, the areas, how it is measured, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings per online hour, by weekday and hour',
-        'Online hours and hours on a trip, by hour of day', 'Bookings per 100 online hours, by hour of day', 'Where drivers wait after a drop-off',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Bookings per Online Hour, by weekday and hour',
+        'Online Hours and Hours on a trip, by hour of day', 'Bookings per 100 online hours, by hour of day', 'Where drivers wait after a drop-off',
         'How this is measured', '† What this page does not know']), JSON.stringify(s.heads));
     const line = await page.evaluate(() => document.querySelector('#pageAnswer .ans-line')?.textContent || '');
     const util = (100 * t.on_job_h) / t.online_h;
@@ -308,7 +308,7 @@ if (want('platforms')) {
     const M = answer('/api/mix', (q) => q.by === 'platform');
     const total = M.reduce((a, r) => a + (+r.n || 0), 0), lead = [...M].sort((a, b) => b.n - a.n)[0];
     check('share: 00, the channels in one table, the bar, completion and outcomes, km and fleets, what is held, †',
-      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Channels side by side', 'Share of bookings', 'Completion rate by channel',
+      JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Channels side by side', 'Share of bookings', 'Completion Rate by channel',
         'How each channel’s bookings ended', 'Average trip distance by channel', 'Bookings by fleet', 'Data held per channel', '† What this page does not know']), JSON.stringify(s.heads));
     const hero = `${((lead.n / total) * 100).toFixed(1)}%`;
     check('…the leading channel\'s share leads, from the mix answer', s.values[s.hero] === hero && s.subs[s.hero].includes(total.toLocaleString('en-US')), JSON.stringify([s.hero, s.values, s.subs]));
@@ -385,7 +385,7 @@ if (want('corridors')) {
     const table = () => page.evaluate(() => { const T = document.querySelector('[data-panel="corr-table"] table'); const x = (n) => (n.innerText || '').replace(/\s+/g, ' ').trim();
       return { heads: [...T.querySelectorAll('thead th')].map((h) => x(h).replace(/ ?[↑↓]$/, '')), rows: [...T.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)) }; });
     let T0 = await table();
-    check('the routes carry their Gross Revenue, Revenue per Trip and Revenue per km', JSON.stringify(T0.heads) === JSON.stringify(['From', 'To', 'Bookings', 'Average km',
+    check('the routes carry their Gross Revenue, Revenue per Trip and Revenue per km', JSON.stringify(T0.heads) === JSON.stringify(['From', 'To', 'Bookings', 'Average trip distance (km)',
       'Gross Revenue', 'Revenue per Trip', 'Revenue per km', 'With a fare', 'Request to drop-off (includes waiting)', 'Platforms']), JSON.stringify(T0.heads));
     const g0 = C.corridors.filter((r) => r.gross != null).sort((a, b) => b.gross - a.gross)[0];
     await page.evaluate(() => { const h = [...document.querySelectorAll('[data-panel="corr-table"] thead th')].find((x) => /Gross Revenue/.test(x.textContent)); (h.querySelector('button') || h).click(); });
@@ -732,7 +732,7 @@ if (want('slot')) {
     const { ctx, page, answer } = await open('arkiv', 'slot/2/19');
     const s = await shape(page);
     const S = answer('/api/slot');
-    check('the tiles as a 00 band, trips in this slot the hero', s.hero === 'Trips in this slot' && s.values['Trips in this slot'] === (+S.headline.trips).toLocaleString('en-US'), JSON.stringify(s.values));
+    check('the tiles as a 00 band, bookings in this hour the hero', s.hero === 'Bookings in this hour' && s.values['Bookings in this hour'] === (+S.headline.trips).toLocaleString('en-US'), JSON.stringify(s.values));
     const peers = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /across the week/.test(x.querySelector('h3')?.textContent || ''));
       return p ? [...p.querySelectorAll('.hb')].map((h) => [h.querySelector('.k')?.textContent.trim(), h.querySelector('.v')?.textContent.trim()]) : []; });
     const want = S.peers.filter((r) => r.days).map((r) => (r.trips / r.days).toFixed(1).replace(/\.0$/, ''));
@@ -740,7 +740,7 @@ if (want('slot')) {
       && peers.every(([, v], i) => v === want[i]), JSON.stringify([peers, want]));
     const conc = await txtOf(page, '#view');
     const top = [...S.drivers].sort((a, b) => b.trips - a.trips)[0];
-    check('the drivers table stays, and says who holds the most of the slot', !top || conc.includes(`The busiest person holds ${(+top.trips).toLocaleString('en-US')} of the slot`), '');
+    check('the drivers table stays, and says who holds the most of the hour', !top || conc.includes(`The busiest person holds ${(+top.trips).toLocaleString('en-US')} of the hour`), '');
     check('no ring: channel and settlement as ranked bars, the outcome a three-part bar above its table', s.rings === 0
       && !!(await page.$('#view .panel table')), String(s.rings));
     const noAddr = await page.evaluate(() => [...document.querySelectorAll('#view .hb .k')].filter((k) => /no address/i.test(k.textContent)).length);
@@ -798,7 +798,7 @@ if (want('trip')) {
     const sp = await page.evaluate(() => { const p = document.querySelector('[data-panel="trip-speed"]');
       return { charts: p.querySelectorAll('svg').length, text: p.textContent, feeds: [...p.querySelectorAll('p.cap > b')].map((b) => b.textContent) }; });
     check('one speed chart per feed that moved — the all-stationary feed says so in a sentence', sp.charts === 1
-      && /CABMAN — 2 fixes, none carrying a speed: this tracker reports one only while the vehicle moves/.test(sp.text)
+      && /CABMAN — 2 fixes, none carrying a speed: this tracker reports one only while the car moves/.test(sp.text)
       && /Uber — 1 fix, none carrying a speed: this feed sends a status, not a speed/.test(sp.text), JSON.stringify([sp.charts, sp.text.slice(-260)]));
     check('a hotel booking\'s earnings are ABSENT for the true reason — the channel reports a price and no breakdown; there is no payments report to lack a row',
       /Hotel reports a price and no breakdown/.test(s.na['The driver earned'] || '') && !/payments report/.test(s.na['The driver earned'] || ''),

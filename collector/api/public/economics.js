@@ -188,7 +188,7 @@ function perCarDay(host, A, inc, ch) {
   const charging = c.na ? { na: c.na } : !days ? { na: 'no car earned in these dates, so there is no day to spread it on' }
     : { value: money(-c.spent / days), note: `${chargingNote(c)}, over the same ${countOf(days, 'day')}. Charges on no car are on the Charging page` };
   host.append(statement([
-    { label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip in these dates') } : { value: money(t.aed_per_earning_day), note: `${T.NET_REVENUE}, over ${countOf(days, 'day')} a car earned` }) },
+    { label: 'Net Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip in these dates') } : { value: money(t.aed_per_earning_day), note: `${T.NET_REVENUE}, over ${countOf(days, 'day')} a car earned` }) },
     { label: `Less ${T.CHARGING_COST.toLowerCase()}`, ...charging },
     ...otherCostLines(inc, days),
     { kind: 'total', label: `${T.CAR_PROFIT} per Car-Day`, na: 'not worked out here. Profit per car takes off every cost, car by car' },
@@ -231,8 +231,8 @@ function drawYields(chan, A) {
   chan.body.append(tableFrom(rows.map((r) => ({ ...r })), [
     { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: (r) => (r.net_revenue == null ? absent(r.absent_reason || 'not measured') : amt(r.net_revenue)) },
-    { label: 'Booked km', key: 'km', num: true, render: (r) => fmt(r.km) },
-    { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: (r) => (r.aed_per_km == null ? absent(r.absent_reason || 'no trip carries a distance') : amt(r.aed_per_km)) },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: `${T.NET_PER_KM} (AED)`, key: 'aed_per_km', num: true, render: (r) => (r.aed_per_km == null ? absent(r.absent_reason || 'no trip carries a distance') : amt(r.aed_per_km)) },
   ], { compact: true, foot: { net_revenue: t.money == null ? absent(netWhy(t)) : amt(t.money), km: fmt(t.km), aed_per_km: t.aed_per_km == null ? '' : amt(t.aed_per_km) } }));
   return null;
 }
@@ -245,10 +245,10 @@ function rankCars({ best, worst, pbest, pworst }, A) {
   const cols = [
     { label: 'Car', key: 'plate', render: carCell },
     { label: 'Driver', key: 'current_driver', render: (r) => (r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)) },
-    { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: (r) => amt(r.aed_per_earning_day) },
+    { label: `${T.NET_PER_CAR_DAY} (AED)`, key: 'aed_per_earning_day', num: true, render: (r) => amt(r.aed_per_earning_day) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => amt(r.money) },
     { label: 'Days', key: 'days_earning', num: true, render: (r) => fmt(r.days_earning) },
-    { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: (r) => (r.aed_per_km == null ? absent('no trip on this car carries a distance') : amt(r.aed_per_km)) },
+    { label: `${T.NET_PER_KM} (AED)`, key: 'aed_per_km', num: true, render: (r) => (r.aed_per_km == null ? absent('no trip on this car carries a distance') : amt(r.aed_per_km)) },
   ];
   const days = A.window_days || 30;
   const gate = Math.max(1, Math.min(10, Math.ceil(days / 3)));
@@ -276,11 +276,11 @@ function rankPeople({ pbest, pworst }, D, { gate, days, nDays }) {
      sideways. Trips a day and revenue per trip are on Every driver. */
   const cols = [
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-    { label: 'Per day (AED)', key: 'aed_per_day_worked', num: true, render: (r) => amt(r.aed_per_day_worked) },
+    { label: `${T.NET_PER_DAY} (AED)`, key: 'aed_per_day_worked', num: true, render: (r) => amt(r.aed_per_day_worked) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => amt(r.money) },
     { label: 'Days', key: 'days_worked', num: true, render: (r) => fmt(r.days_worked) },
-    { label: 'Online hours', key: 'measured_hours_online', num: true, render: (r) => (r.measured_hours_online == null ? absent('no online hours measured for this driver in these dates') : fmt(r.measured_hours_online)) },
-    { label: 'Per online hour (AED)', key: 'aed_per_measured_hour', num: true,
+    { label: 'Online Hours', key: 'measured_hours_online', num: true, render: (r) => (r.measured_hours_online == null ? absent('no online hours measured for this driver in these dates') : fmt(r.measured_hours_online)) },
+    { label: `${T.NET_PER_HOUR} (AED)`, key: 'aed_per_measured_hour', num: true,
       absent: (+dt.people_with_availability || 0) > 0
         ? `none of the drivers on this list has measured online hours — they are measured for ${fmt(dt.people_with_availability)} of ${fmt(dt.people)} drivers in these dates`
         : 'online hours were not collected for anyone in these dates — Uber serves the last 31 days and nothing older',
@@ -381,19 +381,19 @@ async function overviewTab(root) {
   loading(tiles);
   const pair = (cls, ...ps) => { const g = el('div', `grid ${cls}`); root.append(g); g.append(...ps.map((p) => p.panel)); };
   const sums = panel('From the cars to the fleet’s Net Revenue', 'Every dirham of the fleet’s figure, on a car or named below it.', 'unit-adds');
-  const cost = panel('Revenue per Car-Day, less running cost', 'What a car brings in on a day it earns, and each cost FleetMirror holds against it.', 'unit-cost');
+  const cost = panel('Net Revenue per Car-Day, less running cost', 'What a car brings in on a day it earns, and each cost FleetMirror holds against it.', 'unit-cost');
   pair('g2', sums, cost);
-  const hist = panel('Cars by revenue per earning day', null, 'unit-hist'); root.append(hist.panel);
+  const hist = panel(`Cars by ${T.NET_PER_CAR_DAY}`, null, 'unit-hist'); root.append(hist.panel);
   const conc = panel('How few cars bring in the revenue', 'A steep line means a few cars bring in most of it.', 'unit-conc');
-  const chan = panel(`${T.NET_REVENUE} per km, by platform`, 'After every platform’s commission, so the platforms can be compared.', 'unit-chan');
+  const chan = panel(`${T.NET_PER_KM}, by platform`, 'After every platform’s commission, so the platforms can be compared.', 'unit-chan');
   pair('g23', conc, chan);
-  const best = panel('Cars with the highest revenue per earning day', 'Enough earning days to carry a rate.', 'unit-cars-top');
-  const worst = panel('Cars with the lowest revenue per earning day', 'The same threshold.', 'unit-cars-bottom');
+  const best = panel(`Cars with the highest ${T.NET_PER_CAR_DAY}`, 'Enough earning days to carry a rate.', 'unit-cars-top');
+  const worst = panel(`Cars with the lowest ${T.NET_PER_CAR_DAY}`, 'The same threshold.', 'unit-cars-bottom');
   pair('g2', best, worst);
-  const pbest = panel('Drivers with the highest revenue per day driven', 'Enough days driven to carry a rate.', 'unit-drivers-top');
-  const pworst = panel('Drivers with the lowest revenue per day driven', 'The same threshold.', 'unit-drivers-bottom');
+  const pbest = panel(`Drivers with the highest ${T.NET_PER_DAY}`, 'Enough days driven to carry a rate.', 'unit-drivers-top');
+  const pworst = panel(`Drivers with the lowest ${T.NET_PER_DAY}`, 'The same threshold.', 'unit-drivers-bottom');
   pair('g2', pbest, pworst);
-  const phist = panel('Drivers by revenue per day driven', null, 'unit-phist');
+  const phist = panel(`Drivers by ${T.NET_PER_DAY}`, null, 'unit-phist');
   const sc = panel('Days earned against revenue per day, one dot per car', null, 'unit-scatter');
   pair('g2', phist, sc);
   const cars = panel('What the cars did', 'Every car in service.', 'unit-cars-did');
@@ -423,16 +423,16 @@ async function overviewTab(root) {
       : { claim: 'No car had a paid trip in these dates', sub: '' });
   noFareNote(covHost, t);
   glance(tiles, [
-    { key: 'unit-aed-per-earning-day', label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `over ${countOf(t.earning_vehicle_days, 'day')} a car earned`, hero: true },
-    { label: 'Active Cars', value: `${fmt(c.earning)} of ${fmt(c.vehicles)}`, sub: `in service · ${fmt(c.moved_unpaid)} moved, no revenue · ${fmt(c.still)} never moved`,
+    { key: 'unit-aed-per-earning-day', label: 'Net Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `over ${countOf(t.earning_vehicle_days, 'day')} a car earned`, hero: true },
+    { label: 'Cars that earned', value: `${fmt(c.earning)} of ${fmt(c.vehicles)}`, sub: `in service · ${fmt(c.moved_unpaid)} moved, no revenue · ${fmt(c.still)} never moved`,
       cohort: c.moved_unpaid ? 'unit-moved-unpaid' : c.still ? 'unit-still' : null },
     { label: `${T.NET_REVENUE} attributed to cars`, ...(t.money == null ? { na: netWhy(t, 'not measured in these dates') } : { value: money(t.money) }), sub: t.fleet_net_revenue == null ? '' : `of the fleet’s ${money(t.fleet_net_revenue)}` },
     { label: 'Revenue not linked to a car', ...(np.net_revenue == null ? { na: np.net_revenue_absent_reason || 'the split did not load' } : { value: money(np.net_revenue) }), sub: 'named line by line below' },
-    { label: `${T.NET_REVENUE} per km`, ...(t.aed_per_km == null ? { na: netWhy(t, 'no trip carries a distance') } : { value: money(t.aed_per_km) }), sub: `over ${fmt(t.km)} booked km` },
+    { label: T.NET_PER_KM, ...(t.aed_per_km == null ? { na: netWhy(t, 'no trip carries a distance') } : { value: money(t.aed_per_km) }), sub: `over ${fmt(t.km)} booked km` },
     { label: 'Net Revenue per Trip', ...(t.aed_per_trip == null ? { na: netWhy(t, 'no completed trip on a car') } : { value: money(t.aed_per_trip) }), sub: `over ${countOf(t.trips, 'trip')} with a known car` },
-    { label: 'Revenue per Online Hour', ...(dt.aed_per_measured_hour == null ? { na: dt.measured_hours_online > 0 ? netWhy(dt, 'no online hours were measured in these dates') : 'no online hours were measured in these dates' } : { value: money(dt.aed_per_measured_hour) }),
+    { label: 'Net Revenue per Online Hour', ...(dt.aed_per_measured_hour == null ? { na: dt.measured_hours_online > 0 ? netWhy(dt, 'no online hours were measured in these dates') : 'no online hours were measured in these dates' } : { value: money(dt.aed_per_measured_hour) }),
       sub: `${fmt(dt.people_with_availability || 0)} of ${countOf(dt.people, 'driver')} measured` },
-    { label: 'Active Drivers', value: `${fmt(dt.earning)} of ${fmt(dt.people)}`, sub: dt.drove_unpaid ? `${fmt(dt.drove_unpaid)} drove with no fare` : 'had a paid trip',
+    { label: 'Drivers who earned', value: `${fmt(dt.earning)} of ${fmt(dt.people)}`, sub: dt.drove_unpaid ? `${fmt(dt.drove_unpaid)} drove with no fare` : 'had a paid trip',
       cohort: dt.drove_unpaid ? 'unit-drove-unpaid' : dt.idle ? 'unit-earned-nothing' : null },
     { key: 'unit-idle-days', label: 'Idle Car-Days', value: fmt(c.idle_vehicle_days), sub: 'days a car in service did not move' },
     { label: 'Revenue forgone', ...(t.forgone_at_own_rate == null ? { na: netWhy(t, 'no idle day belongs to a car that earned') } : { value: money(t.forgone_at_own_rate) }),
@@ -447,8 +447,8 @@ async function overviewTab(root) {
   if (!perDay.length || t.money_absent_reason) empty(hist.body, netWhy(t, 'No car had a paid trip in these dates, so there is no daily rate to spread.'));
   else {
     const h = histogram(perDay, 50);
-    barChart(hist.body, h, { x: 'band', y: 'n', color: '--ink', label: 'cars', aria: 'Number of cars in each band of revenue per earning day' });
-    axes(hist.body, 'Number of cars', 'AED per earning day');
+    barChart(hist.body, h, { x: 'band', y: 'n', color: '--ink', label: 'cars', aria: `Number of cars in each band of ${T.NET_PER_CAR_DAY}` });
+    axes(hist.body, 'Number of cars', `${T.NET_PER_CAR_DAY} (AED)`);
     const top = h.reduce((m, x) => (x.n > m.n ? x : m), h[0]);
     const stats = el('p', 'cap');
     stats.innerHTML = `${countOf(perDay.length, 'car')} that earned on at least one day. The middle car brings in <b>${esc(money(median(perDay)))}</b> a day; `
@@ -464,14 +464,14 @@ async function overviewTab(root) {
   const pDay = D.rows.map((r) => num(r.aed_per_day_worked)).filter((x) => x != null);
   if (!pDay.length || dt.money_absent_reason) empty(phist.body, netWhy(dt, 'Nobody had a paid trip in these dates.'));
   else {
-    barChart(phist.body, histogram(pDay, 50), { x: 'band', y: 'n', color: '--ink', label: 'drivers', aria: 'Number of drivers in each band of revenue per day driven' });
-    axes(phist.body, 'Number of drivers', 'AED per day driven');
+    barChart(phist.body, histogram(pDay, 50), { x: 'band', y: 'n', color: '--ink', label: 'drivers', aria: 'Number of drivers in each band of Net Revenue per day worked' });
+    axes(phist.body, 'Number of drivers', `${T.NET_PER_DAY} (AED)`);
     phist.body.append(el('p', 'cap', esc(`${countOf(pDay.length, 'driver')} with a paid trip. The middle driver brings in ${money(median(pDay))} a day driven; the fleet’s rate is ${money(dt.aed_per_day_worked)} over ${countOf(dt.worked_days, 'driver-day')}.`)));
   }
   const dots = A.rows.filter((r) => num(r.days_earning) > 0 && num(r.aed_per_earning_day) != null);
   if (!dots.length || t.money_absent_reason) empty(sc.body, netWhy(t, 'No car earned on any day in these dates.'));
   else {
-    scatter(sc.body, dots, { x: 'days_earning', y: 'aed_per_earning_day', label: 'plate', xLabel: 'days earned', yLabel: 'AED per earning day', yFmt: (v) => money(v),
+    scatter(sc.body, dots, { x: 'days_earning', y: 'aed_per_earning_day', label: 'plate', xLabel: 'days earned', yLabel: `${T.NET_PER_CAR_DAY} (AED)`, yFmt: (v) => money(v),
       onClick: (r) => { location.hash = href('vehicle', r.plate); } });
     sc.body.append(el('p', 'cap', esc(`${countOf(dots.length, 'car')}. Right and high works often and well; left and high earned well on few days. Click a dot to open the car.`)));
   }
@@ -503,7 +503,7 @@ async function overviewTab(root) {
     { label: 'What the idle days would have earned', fig: t.forgone_at_own_rate == null ? null : money(t.forgone_at_own_rate), none: 'Not priced',
       why: `Only the ${countOf(t.idle_days_priced || 0, 'day')} of cars that did earn, each at its own daily rate. The other ${fmt(c.idle_days_unpriced)} Idle Car-Days belong to cars that earned nothing here, so they have no rate.` },
     { label: 'Drivers with online hours', hl: true, fig: `${fmt(dt.people_with_availability || 0)} of ${fmt(dt.people)}`,
-      why: 'Revenue per Online Hour covers only them. Uber serves the last 31 days of online hours, so an older period measures fewer.' },
+      why: 'Net Revenue per Online Hour covers only them. Uber serves the last 31 days of online hours, so an older period measures fewer.' },
     { label: 'Completed trips with no fare', fig: t.no_fare_trips ? fmt(t.no_fare_trips) : 'None in these dates',
       why: 'The platform sent the trip and no fare. The trip is counted; its money is not in any figure here.' },
   ]);
@@ -561,7 +561,7 @@ function band00(root) {
 async function assetsTab(root) {
   const gen = currentGen();
   const { cov, tiles } = band00(root);
-  const sc = panel('Booked km against revenue', 'One dot per car. Below the line, a car drives km that bring in less than the fleet’s rate. Click to open it.');
+  const sc = panel('Distance (km) against Net Revenue', 'One dot per car. Below the line, a car drives km that bring in less than the fleet’s rate. Click to open it.');
   root.append(sc.panel);
   const bar = el('div', 'toolbar'); root.append(bar);
   const tblP = panel('Every car', 'Every plate on record, the ones not in service too. Click a column to rank by it. Click a row to open the car.');
@@ -574,8 +574,8 @@ async function assetsTab(root) {
   noFareNote(cov, t);
   glance(tiles, [
     { label: `${T.NET_REVENUE} attributed to cars`, ...(t.money == null ? { na: netWhy(t, 'not measured in these dates') } : { value: money(t.money) }), sub: t.fleet_net_revenue == null ? '' : `of the fleet’s ${money(t.fleet_net_revenue)}`, hero: true },
-    { label: 'Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `${fmt(t.earning_vehicle_days)} earning days · ${fmt(fleetOf(t).idle_vehicle_days)} Idle Car-Days` },
-    { label: 'Active Cars', value: fmt(c.earning), sub: `of ${fmt(c.vehicles)} in service${alsoEarned(c)}` },
+    { label: 'Net Revenue per Car-Day', ...(t.aed_per_earning_day == null ? { na: netWhy(t, 'no car had a paid trip') } : { value: money(t.aed_per_earning_day) }), sub: `${fmt(t.earning_vehicle_days)} earning days · ${fmt(fleetOf(t).idle_vehicle_days)} Idle Car-Days` },
+    { label: 'Cars that earned', value: fmt(c.earning), sub: `of ${fmt(c.vehicles)} in service${alsoEarned(c)}` },
     { label: 'Moved, no revenue', value: fmt(c.moved_unpaid), sub: 'the tracker saw it drive', cohort: c.moved_unpaid ? 'unit-moved-unpaid' : null },
     { label: 'Never moved', value: fmt(c.still), sub: 'no booking and no journey', cohort: c.still ? 'unit-still' : null },
     { label: 'Insured cars with no revenue', value: fmt(t.idle_but_documented), sub: 'documents in date, no paid trip', cohort: t.idle_but_documented ? 'unit-idle-documented' : null },
@@ -584,7 +584,7 @@ async function assetsTab(root) {
   const withKm = A.rows.filter((r) => (r.km ?? 0) > 0 && (r.money ?? 0) > 0);
   if (!withKm.length || t.money_absent_reason) empty(sc.body, netWhy(t, 'No car has both distance and revenue in these dates.'));
   else {
-    scatter(sc.body, withKm, { x: 'km', y: 'money', label: 'plate', xLabel: 'booked km', yLabel: `${T.NET_REVENUE} (AED)`, yFmt: (v) => money(v),
+    scatter(sc.body, withKm, { x: 'km', y: 'money', label: 'plate', xLabel: 'Distance (km)', yLabel: `${T.NET_REVENUE} (AED)`, yFmt: (v) => money(v),
       ...(num(t.aed_per_km) != null ? { refLine: { slope: num(t.aed_per_km) } } : {}), onClick: (r) => { location.hash = href('vehicle', r.plate); } });
     sc.body.append(el('p', 'cap', esc(`${fmt(withKm.length)} of ${countOf(A.rows.length, 'car')} have both. The fleet brings in ${money(t.aed_per_km)} per km (the line).`)));
   }
@@ -595,15 +595,15 @@ async function assetsTab(root) {
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? pill(sourceLabel(r.fleet_id), 'plat')
       : absent(r.not_on_this_fleet ? 'registered to the other fleet; it took this fleet’s trips' : 'no source names a fleet for this car')) },
     { label: 'Driver', key: 'current_driver', render: (r) => `<span class="wl-name">${r.current_driver_id ? entity('driver', r.current_driver_id, r.current_driver) : carDriver(r)}</span>` },
-    { label: 'Per day (AED)', key: 'aed_per_earning_day', num: true, render: orWhy('aed_per_earning_day', rowWhy('no paid trip on this car in these dates')) },
-    { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: orWhy('aed_per_km', rowWhy('no revenue, or no trip carrying a distance')) },
-    { label: 'Per trip (AED)', key: 'aed_per_trip', num: true, render: orWhy('aed_per_trip', rowWhy('no completed trip on this car in these dates')) },
-    { label: 'Trips', key: 'trips', num: true, render: (r) => fmt(r.trips) },
+    { label: `${T.NET_PER_CAR_DAY} (AED)`, key: 'aed_per_earning_day', num: true, render: orWhy('aed_per_earning_day', rowWhy('no paid trip on this car in these dates')) },
+    { label: `${T.NET_PER_KM} (AED)`, key: 'aed_per_km', num: true, render: orWhy('aed_per_km', rowWhy('no revenue, or no trip carrying a distance')) },
+    { label: `${T.NET_PER_TRIP} (AED)`, key: 'aed_per_trip', num: true, render: orWhy('aed_per_trip', rowWhy('no completed trip on this car in these dates')) },
+    { label: 'Trips Completed', key: 'trips', num: true, render: (r) => fmt(r.trips) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
-    { label: 'Booked km', key: 'km', num: true, render: orWhy('km', 'no trip carries a usable distance', 0) },
+    { label: 'Distance (km)', key: 'km', num: true, render: orWhy('km', 'no trip carries a usable distance', 0) },
     { label: 'Earning days', key: 'days_earning', num: true, render: (r) => fmt(r.days_earning) },
     { label: 'Idle days', key: 'idle_days', num: true, render: (r) => fmt(r.idle_days) },
-    { label: 'Alerts per 100 km', key: 'alerts_per_100km', num: true, sortVal: (r) => alertRateFigure(r).value, render: alertCell },
+    { label: 'Driving alerts per 100 km', key: 'alerts_per_100km', num: true, sortVal: (r) => alertRateFigure(r).value, render: alertCell },
     { label: 'Documents valid for', key: 'doc_days_left', num: true, render: docLeft },
     { label: 'State', key: 'band', render: bandCell(BAND) },
   ];
@@ -634,12 +634,12 @@ async function driversTab(root) {
   glance(tiles, [
     { label: `${T.NET_REVENUE} attributed to drivers`, ...(t.money == null ? { na: netWhy(t, 'not measured in these dates') } : { value: money(t.money) }), sub: t.fleet_net_revenue == null ? '' : `of the fleet’s ${money(t.fleet_net_revenue)}`, hero: true },
     { label: 'Not placed on any driver', ...(np.net_revenue == null ? { na: np.net_revenue_absent_reason || 'the split did not load' } : { value: money(np.net_revenue) }), sub: 'trips that name no driver, and what Uber files for the whole fleet' },
-    { label: 'Per day driven', ...(t.aed_per_day_worked == null ? { na: netWhy(t, 'nobody drove in these dates') } : { value: money(t.aed_per_day_worked) }), sub: countOf(t.worked_days, 'driver-day') },
+    { label: T.NET_PER_DAY, ...(t.aed_per_day_worked == null ? { na: netWhy(t, 'nobody drove in these dates') } : { value: money(t.aed_per_day_worked) }), sub: countOf(t.worked_days, 'driver-day') },
     { label: 'Net Revenue per Trip', ...(t.aed_per_trip == null ? { na: netWhy(t, 'no completed trip') } : { value: money(t.aed_per_trip) }), sub: `over ${countOf(t.trips, 'completed trip')}` },
-    { label: 'Active Drivers', value: fmt(t.earning), sub: `of ${fmt(t.people)} who drove or were in a payout file` },
+    { label: 'Drivers who earned', value: fmt(t.earning), sub: `of ${fmt(t.people)} who drove or were in a payout file` },
     { label: 'Drove, no fare', value: fmt(t.drove_unpaid), sub: 'completed trips, no fare on any', cohort: t.drove_unpaid ? 'unit-drove-unpaid' : null },
     { label: 'No completed trip', value: fmt(t.idle), sub: 'on the books, no trip completed', cohort: t.idle ? 'unit-earned-nothing' : null },
-    { label: 'Revenue per Online Hour', ...(t.aed_per_measured_hour == null
+    { label: 'Net Revenue per Online Hour', ...(t.aed_per_measured_hour == null
       ? { na: 'no online hours were measured for anyone in these dates', sub: 'Uber serves the last 31 days and nothing older', ...(t.measured_hours_online > 0 ? { na: netWhy(t, 'no revenue to divide by those hours'), sub: '' } : {}) }
       : { value: money(t.aed_per_measured_hour), sub: `${fmt(t.people_with_availability || 0)} of ${countOf(t.people, 'driver')} measured, ${fmt(t.measured_hours_online)} hours` }) },
   ]);
@@ -650,20 +650,20 @@ async function driversTab(root) {
     { label: 'Platforms', key: 'platforms', nosort: true, render: (r) => ((r.platforms || []).length
       ? (r.platforms || []).map((p) => chanChip(p)).join(' ') : absent('no platform record for this driver in these dates')) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: orWhy('money', (r) => r.money_absent_reason || 'not measured') },
-    { label: 'Per day (AED)', key: 'aed_per_day_worked', num: true, render: orWhy('aed_per_day_worked', rowWhy('no paid trip, or no day driven in these dates')) },
-    { label: 'Per trip (AED)', key: 'aed_per_trip', num: true, render: orWhy('aed_per_trip', rowWhy('no completed trip in these dates')) },
-    { label: 'Per km (AED)', key: 'aed_per_km', num: true, render: orWhy('aed_per_km', rowWhy('no revenue, or no trip carrying a distance')) },
-    { label: 'Online hours', key: 'measured_hours_online', num: true, render: orWhy('measured_hours_online', 'no online hours measured for this driver in these dates', 0) },
-    { label: 'Per online hour (AED)', key: 'aed_per_measured_hour', num: true, render: orWhy('aed_per_measured_hour', (r) => (r.measured_hours_online > 0 && unmeasured(r) ? r.money_absent_reason : 'no online hours measured for this driver in these dates')) },
-    { label: 'Days driven', key: 'days_worked', num: true, render: (r) => fmt(r.days_worked) },
-    { label: 'Trips', key: 'trips', num: true, render: (r) => fmt(r.trips) },
+    { label: `${T.NET_PER_DAY} (AED)`, key: 'aed_per_day_worked', num: true, render: orWhy('aed_per_day_worked', rowWhy('no paid trip, or no day driven in these dates')) },
+    { label: `${T.NET_PER_TRIP} (AED)`, key: 'aed_per_trip', num: true, render: orWhy('aed_per_trip', rowWhy('no completed trip in these dates')) },
+    { label: `${T.NET_PER_KM} (AED)`, key: 'aed_per_km', num: true, render: orWhy('aed_per_km', rowWhy('no revenue, or no trip carrying a distance')) },
+    { label: 'Online Hours', key: 'measured_hours_online', num: true, render: orWhy('measured_hours_online', 'no online hours measured for this driver in these dates', 0) },
+    { label: `${T.NET_PER_HOUR} (AED)`, key: 'aed_per_measured_hour', num: true, render: orWhy('aed_per_measured_hour', (r) => (r.measured_hours_online > 0 && unmeasured(r) ? r.money_absent_reason : 'no online hours measured for this driver in these dates')) },
+    { label: 'Days worked', key: 'days_worked', num: true, render: (r) => fmt(r.days_worked) },
+    { label: 'Trips Completed', key: 'trips', num: true, render: (r) => fmt(r.trips) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
-    { label: 'Bookings a day', key: 'bookings_per_day', num: true, render: orWhy('bookings_per_day', 'no day driven in these dates', 1) },
-    { label: 'Completion', key: 'completion_pct', num: true, render: (r) => (r.completion_pct == null ? absent('no booking of this driver carries an outcome') : pct(r.completion_pct, 0)) },
+    { label: 'Bookings per day worked', key: 'bookings_per_day', num: true, render: orWhy('bookings_per_day', 'no day driven in these dates', 1) },
+    { label: 'Completion Rate', key: 'completion_pct', num: true, render: (r) => (r.completion_pct == null ? absent('no booking of this driver carries an outcome') : pct(r.completion_pct, 0)) },
     { label: 'Cars', key: 'vehicles', num: true, render: (r) => ((r.plates || []).length
       ? (r.plates || []).map((x) => entity('vehicle', x.plate, x.plate)).join(' ') + (r.vehicles > r.plates.length ? `<span class="dim"> +${fmt(r.vehicles - r.plates.length)}</span>` : '')
       : absent('no custody row places this driver in a car in these dates')) },
-    { label: 'Alerts per 100 km', key: 'alerts_per_100km', num: true, sortVal: (r) => alertRateFigure(r).value, render: alertCell },
+    { label: 'Driving alerts per 100 km', key: 'alerts_per_100km', num: true, sortVal: (r) => alertRateFigure(r).value, render: alertCell },
     { label: 'Licence valid for', key: 'licence_days_left', num: true,
       absent: 'most of these drivers have no licence expiry on file — it comes from the platform that signed them up, and the platforms report it for a minority',
       render: (r) => (r.licence_days_left == null ? absent('no licence expiry on file')

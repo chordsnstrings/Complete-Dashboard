@@ -20,7 +20,7 @@
    These three routes are the whole of that handshake:
 
      /api/tesla/status   what we hold, what is missing, and what it is worth
-     /api/tesla/connect  the link to hand to whoever owns the Tesla account
+     POST /api/tesla/connect  the link to hand to whoever owns the Tesla account
      /teslaredirect      where Tesla sends them back, carrying the code
 
    The last one is NOT under /api on purpose: it is the redirect URI already
@@ -173,13 +173,17 @@ export function teslaRoutes(app, { q, wrap }) {
   /* THE LINK. Returned rather than redirected to, so it can be shown, copied
      and sent to whoever actually holds the Tesla account — which is very often
      not the person looking at this dashboard. */
-  app.get('/api/tesla/connect', wrap(async (_req, res) => {
+  /* A POST: it stores the state, and minting a second link ends the first. As a
+     GET it was reachable from no page and by no link (the gate asks a change for
+     the anti-forgery header, which an address bar does not send): Settings makes
+     it now, behind "Make a Tesla sign-in link" (2026-12-28). */
+  app.post('/api/tesla/connect', wrap(async (_req, res) => {
     await loadSettings(true);
     const state = randomBytes(24).toString('base64url');
     const url = authorizeUrl({ redirectUri: REDIRECT, state });
     if (!url) {
-      return res.status(400).json({ error: 'TESLA_CLIENT_ID is not set, so no sign-in link can '
-        + 'be built. Paste the client id and secret into Settings first.' });
+      return res.status(400).json({ error: 'not_set', detail: 'The Tesla client ID is not saved yet, so no sign-in link '
+        + 'can be made. Save the client ID and the client secret on this page first.' });
     }
     /* Awaited: a link handed out before its state is stored is a link that
        races the reader, and the reader wins often enough to matter. */
@@ -199,13 +203,13 @@ export function teslaRoutes(app, { q, wrap }) {
       return send('Tesla did not grant access',
         `<p>Tesla answered <code>${esc(req.query.error)}</code>.</p>`
         + `<p>${esc(req.query.error_description || 'No further detail was given.')}</p>`
-        + '<p>Nothing has been changed here. You can start again from the Tesla page.</p>', 400);
+        + '<p>Nothing has been changed here. Make a new link in Settings to start again.</p>', 400);
     }
     const code = String(req.query.code || '');
     if (!code) {
       return send('Nothing to do',
         '<p>This is where Tesla sends you back after approving access, and it was opened '
-        + 'without an approval attached. Start from the Tesla page in the dashboard.</p>', 400);
+        + 'without an approval attached. Start in Settings: Make a Tesla sign-in link.</p>', 400);
     }
     /* The state check. A code that arrives without one this process issued is
        not a code we asked for. */
@@ -214,8 +218,8 @@ export function teslaRoutes(app, { q, wrap }) {
         '<p>The approval came back without a sign-in this server is waiting for. A link lasts an '
         + 'hour, and it can only be used once — so this is either an hour old, or it has already '
         + 'been used, or a newer link was asked for and replaced it.</p>'
-        + '<p><b>Nothing has been stored, and nothing is broken.</b> Open the Tesla page in the '
-        + 'dashboard and ask for a new link.</p>', 400);
+        + '<p><b>Nothing has been stored, and nothing is broken.</b> Open Settings '
+        + 'and make a new link.</p>', 400);
     }
     const out = await exchangeCode({ code, redirectUri: REDIRECT });
     if (out.err) {
@@ -267,14 +271,14 @@ export function teslaRoutes(app, { q, wrap }) {
             + `<p><b>Send this to whoever is finishing the setup:</b></p><pre>${esc(code)}</pre>`
             + '<p><b>Do not sign in again</b> — a second sign-in replaces this code and starts '
             + 'over. It is single-use and lasts only a few minutes, so pass it on now.</p>'
-          : '<p><b>Nothing has been stored.</b> You can start again from the Tesla page.</p>'));
+          : '<p><b>Nothing has been stored.</b> Make a new link in Settings to start again.</p>'));
     }
     await setSetting('TESLA_REFRESH_TOKEN', out.refresh, true);
     await loadSettings(true);
     return send('Tesla is connected',
       '<p>Access was granted and the token is stored. The dashboard can now read this '
       + 'account&rsquo;s vehicles.</p>'
-      + '<p>You can close this tab and go back to the Tesla page.</p>');
+      + '<p>You can close this tab.</p>');
   }));
 
   /* WHAT TESLA ACTUALLY RETURNS FOR US, asked live.

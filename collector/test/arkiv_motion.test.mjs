@@ -258,6 +258,9 @@ console.log('\n5 · a page arriving, a redraw, content after a wait, the busy li
     bar: !!document.querySelector('#akBusy'), enter: document.querySelector('#view').classList.contains('fx-enter') }));
   const running = await akAnims(page);
   check('a page arriving: #view takes the entrance', during.enter, JSON.stringify(during));
+  /* The shell stands before the page has asked its first question, and on a busy
+     machine this looked in between. The slow answer holds the line on for 700 ms. */
+  during.busy = during.busy || await page.waitForFunction(() => document.documentElement.hasAttribute('data-busy'), null, { timeout: 5000, polling: 20 }).then(() => true, () => false);
   check('…blocks settle and rules are drawn (ak-in, ak-pen running)', running.includes('ak-in') && running.includes('ak-pen'),
     [...new Set(running)].join(' '));
   check('the busy line is there and on while the page’s requests are out', during.bar && during.busy, JSON.stringify(during));

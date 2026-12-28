@@ -1,0 +1,47 @@
+/* SPARE PARTS, AS A PERSON USES THEM.
+   ─────────────────────────────────────────────────────────────────────────
+   RUN (docs/RUN-PLAN.md), cars, 2026-12-28; api/public/parts.js over the real
+   routes (test/spare_parts.test.mjs holds the arithmetic).
+
+   Taken out one at a time and watched to fail:
+     · `money` before the price columns in parts.js        section 4: a price is asked for
+     · door: 'car' of the bill's picture                  section 4: Operations cannot send it
+     · the sort that puts what is to buy first             section 1
+     · o.needs_second on the button                        section 2: it promises the shelf */
+import { writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { rig, box, PNG } from './upkeep_rig.mjs';
+import { today } from '../api/public/garage_ui.js';
+const R = await rig(/\/api\/(upkeep\/|garage\/|costs\/|picture\/car)/); const { check, q, get, post, open, end } = R;
+await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', 'v1', 'T00001', 'ecosine', 'Make', 'Model', 2024, 'MADEUPVN1')`);
+const garage = (await post('/api/garage/garage', { name: 'Garage A', kind: 'general' })).body.id; const visit = (await post('/api/garage/visit', { plate: 'T00001', kind: 'maintenance', work_type: 'brakes', reason: 'noise', state: 'repair', garage_id: garage })).body.id;
+const png = join(mkdtempSync(join(tmpdir(), 'parts-')), 'bill.png'); writeFileSync(png, PNG); const shelf = async () => Object.fromEntries((await get('/api/upkeep/parts')).body.parts.map((p) => [p.name, p]));
+
+console.log('\n1. a part on the list');
+const P = await open(); const A = '[data-panel="part-add"]'; await P.go('parts'); let t = await P.words(); check('an empty list says what to do first', /No spare part is on the list yet/.test(t) && /Add the first part below/.test(t), t.slice(0, 400));
+for (const [name, n, keep, work] of [['Air filter', 'AF-1', '0', 'service'], ['Brake pads', 'BP-1', '4', 'brakes']]) { await P.page.fill(`${A} ${'[data-field="name"] input'}`, name); await P.page.fill(`${A} [data-field="number"] input`, n); await P.page.fill(`${A} [data-field="keep_at_least"] input`, keep); await P.page.selectOption(`${A} [data-field="work_type"] select`, work); await P.page.locator(`${A} [data-by="ahsan"]`).click(); await P.page.locator(`${A} button:has-text("Check it")`).click(); await P.page.waitForTimeout(400); await P.page.locator(`${A} button:has-text("Add the part")`).click(); await P.page.waitForTimeout(800); }
+t = await P.words(); check('what is to buy is in the first line and first in the list', /1 part is to buy: Brake pads\./.test(t) && /^Brake pads/.test(await P.page.locator('[data-panel="parts-shelf"] tbody tr').first().innerText()), t.slice(0, 700));
+
+console.log('\n2. parts came in with their bill');
+const I = '[data-panel="parts-in"]'; await P.go('parts/in'); await P.page.selectOption(box('supplier'), 'new'); await P.page.fill(box('supplier_name'), 'Supplier A'); await P.page.fill(box('invoice_number'), 'INV-1'); await P.page.fill(box('total'), '525'); await P.page.setInputFiles(box('proof'), png);
+const line = (n) => P.page.locator('.p-line').nth(n); await line(0).locator('select').selectOption({ label: 'Brake pads (BP-1)' }); await line(0).locator('[data-f="qty"]').fill('5'); await line(0).locator('[data-f="net"]').fill('400'); await line(0).locator('[data-f="vat"]').fill('20'); await P.by('ahsan'); const see = P.page.locator(`${I} button:has-text("See what it will do")`); await see.click(); await P.page.waitForTimeout(600);
+t = await P.words(I); check('parts that do not come to the bill are refused, with both sums', /420/.test(t) && /525/.test(t) && (await P.page.locator(`${I} button:has-text("Put them on the shelf")`).count()) === 0, t.slice(-600));
+await P.page.fill(box('total'), '420'); check('the sum of the lines is shown while typing', /These parts come to AED 420\.00 with VAT/.test(await P.words(I)), await P.words(I)); await see.click(); await P.page.waitForTimeout(600); t = await P.words(I); check('what it will do, before it is done', /Brake pads 0 5 AED 420\.00/.test(t.replace(/There before|There after|Cost with VAT/gi, '').replace(/\s+/g, ' ')), t.slice(-600)); await P.page.locator(`${I} button:has-text("Put them on the shelf")`).click(); await P.page.waitForTimeout(900); check('five are there', (await shelf())['Brake pads'].on_shelf === 5);
+await P.go('parts/in'); await P.page.selectOption(box('supplier'), { label: 'Supplier A' }); await P.page.fill(box('invoice_number'), 'INV-2'); await P.page.fill(box('total'), '21000'); await P.page.setInputFiles(box('proof'), png); await line(0).locator('select').selectOption({ label: 'Air filter (AF-1)' }); await line(0).locator('[data-f="qty"]').fill('100'); await line(0).locator('[data-f="net"]').fill('20000'); await line(0).locator('[data-f="vat"]').fill('1000'); await P.page.locator(`${I} [data-by="ahsan"]`).click(); await see.click(); await P.page.waitForTimeout(600); check('a bill above the limit is sent for approval, said on the button', (await P.page.locator(`${I} button:has-text("Save, and send the bill for approval")`).count()) === 1, (await P.words(I)).slice(-600));
+
+console.log('\n3. put on a car, counted, taken back');
+const U = '[data-panel="parts-out"]'; await P.go('parts/out'); await P.page.selectOption(box('visit_id'), String(visit)); await line(0).locator('select').selectOption({ index: 1 }); await line(0).locator('[data-f="qty"]').fill('2'); await P.page.locator(`${U} [data-by="ahsan"]`).click(); await P.page.locator(`${U} button:has-text("See what it will do")`).click(); await P.page.waitForTimeout(600); await P.page.locator(`${U} button:has-text("Put it on the car")`).click(); await P.page.waitForTimeout(900);
+check('two leave the shelf', (await shelf())['Brake pads'].on_shelf === 3); await P.go(`garage-visit/${visit}`); t = await P.words(); check('and stand on the visit with their cost', /Brake pads/.test(t) && /AED 168\.00/.test(t), t.slice(0, 900));
+const C = '[data-panel="parts-count"]'; await P.go('parts/count'); const id = (await shelf())['Brake pads'].id; await P.page.fill(`[data-f="counted"][data-id="${id}"]`, '2'); await P.page.locator(`${C} [data-by="ahsan"]`).click(); const diff = P.page.locator(`${C} button:has-text("See the difference")`); await diff.click(); await P.page.waitForTimeout(500); check('a difference without a reason is refused', (await P.page.locator(`${C} button:has-text("Save the count"):visible`).count()) === 0, (await P.words(C)).slice(-400));
+await P.page.fill(`[data-f="why"][data-id="${id}"]`, 'One was broken'); await diff.click(); await P.page.waitForTimeout(500); await P.page.locator(`${C} button:has-text("Save the count")`).click(); await P.page.waitForTimeout(900); check('counted', (await shelf())['Brake pads'].on_shelf === 2);
+await P.go('parts/done'); t = await P.words('[data-panel="parts-done"]'); check('what was done says it, the newest first', /Counted 2 found\. One was broken/.test(t) && /Put on a car T00001/.test(t) && /Came in/.test(t), t); await P.page.locator('[data-do="back"]').first().click(); await P.page.fill('.g-formrow input:not([type=hidden])', 'It was found'); await P.page.locator('.g-formrow [data-by="ahsan"]').click(); await P.page.locator('.g-formrow button:has-text("Take it back")').click(); await P.page.waitForTimeout(900); check('a count is taken back', (await shelf())['Brake pads'].on_shelf === 3, await P.words('[data-panel="parts-done"]'));
+check('nothing was thrown', P.errs.length === 0, P.errs); check('nothing is wide or small', (await P.faults()).length === 0, await P.faults()); await P.close();
+
+console.log('\n4. who may do what');
+const D = await open({ role: 'DSP' }); await D.go('parts'); t = await D.words(); check('Dispatch reads the shelf without its prices, and it says so', /Brake pads/.test(t) && !/AED/.test(t) && /not shown to your role/i.test(t) && (await D.page.locator(A).count()) === 0, t); await D.close();
+const O = await open({ role: 'OPS' }); await O.go('parts/in'); await O.page.selectOption(box('supplier'), { label: 'Supplier A' }).catch(() => {}); await O.page.fill(box('invoice_number'), 'INV-3'); await O.page.fill(box('total'), '105'); await O.page.setInputFiles(box('proof'), png); const l2 = O.page.locator('.p-line').first(); await l2.locator('select').selectOption({ index: 1 }); await l2.locator('[data-f="qty"]').fill('1'); await l2.locator('[data-f="net"]').fill('100'); await l2.locator('[data-f="vat"]').fill('5'); const asks = []; O.page.on('request', (r) => { if (/receipt|picture/.test(r.url())) asks.push(new URL(r.url()).pathname); }); await O.page.locator(`${I} [data-by="ahsan"]`).click().catch(() => {}); await O.page.locator(`${I} button:has-text("See what it will do")`).click(); await O.page.waitForTimeout(900); check('Operations sends the picture through the door it may use', asks.length > 0 && asks.every((p) => p === '/api/picture/car'), asks); check('nothing thrown', O.errs.length === 0, O.errs); await O.close();
+
+console.log('\n5. on a phone, light and dark');
+for (const dark of [false, true]) for (const tab of ['', '/in', '/out', '/count', '/done']) { const M = await open({ phone: true, width: 390, dark }); await M.go(`parts${tab}`); check(`parts${tab}${dark ? ', dark' : ''} fits`, (await M.faults()).length === 0 && M.errs.length === 0, [await M.faults(), M.errs]); await M.close(); }
+await end();

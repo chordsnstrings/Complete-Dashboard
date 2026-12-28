@@ -41,7 +41,7 @@ export async function renderSalik(root, param = null) {
   if (d.found.length || d.doubtful.crossings) {
     const f = panel('How each crossing found its driver', 'Tried in this order; the first that answers is used.', 'salik-found'); root.append(f.panel);
     const rows = [...d.found, ...(d.doubtful.crossings ? [{ key: 'x', label: 'Not certain, or nobody found', crossings: d.doubtful.crossings, amount: d.doubtful.amount, then: `<a class="btn" href="${href('salik', 'doubtful', null, { month: d.month })}">Decide them</a>` }] : [])];
-    f.body.append(tableFrom(rows, [{ label: 'How', key: 'label', render: (x) => esc(x.label) }, { label: 'Crossings', key: 'crossings', num: true, render: (x) => fmt(x.crossings) }, { label: 'Tolls', key: 'amount', num: true, render: (x) => aed(x.amount) }, { label: 'What happens', key: 'then', render: (x) => (x.key === 'x' ? x.then : esc(x.then)) }],
+    f.body.append(tableFrom(rows, [{ label: 'How', key: 'label', render: (x) => esc(x.label) }, { label: 'Crossings', key: 'crossings', num: true, render: (x) => fmt(x.crossings) }, { label: 'Salik paid', key: 'amount', num: true, render: (x) => aed(x.amount) }, { label: 'What happens', key: 'then', render: (x) => (x.key === 'x' ? x.then : esc(x.then)) }],
       { cards: true, cardLead: 'label', foot: { crossings: fmt(rows.reduce((a, x) => a + x.crossings, 0)), amount: aed(rows.reduce((a, x) => a + x.amount, 0)) } }));
     f.body.append(mustRead(`On jobs whose platform states no refund (hotels), the tolls stay with ${d.no_refund_rule === 'company' ? 'the company' : 'the driver'}. That is <a class="lnk" href="${href('pay-rules')}">a pay rule</a>.`, 'depnote'));
   }
@@ -51,7 +51,7 @@ export async function renderSalik(root, param = null) {
   else p.body.append(tableFrom(by, [
     { label: 'Driver', key: 'name', render: (x) => `${entity('driver', x.ext_id, x.name)}${x.plan === 'company' ? '' : `<div class="dim" data-fx="keep">${esc(x.plan_label)}: not charged</div>`}` },
     { label: 'Crossings', key: 'crossings', num: true, render: (x) => `<a class="lnk" href="${esc(href('salik', String(x.person_id), null, { month: d.month }))}">${fmt(x.crossings)}</a>${x.waiting ? `<div class="dim" data-fx="keep">${fmt(x.waiting)} more may be his</div>` : ''}` },
-    { label: 'Tolls', key: 'cost', num: true, render: (x) => aed(x.cost) }, { label: 'Refunded', key: 'refund', num: true, render: (x) => `${aed(x.refund)}${x.kept_before ? `<div class="dim" data-fx="keep">and ${esc(aed(x.kept_before))} kept from before</div>` : ''}` },
+    { label: 'Salik paid', key: 'cost', num: true, render: (x) => aed(x.cost) }, { label: 'Refunded', key: 'refund', num: true, render: (x) => `${aed(x.refund)}${x.kept_before ? `<div class="dim" data-fx="keep">and ${esc(aed(x.kept_before))} kept from before</div>` : ''}` },
     { label: 'He owes', key: 'pays', num: true, render: (x) => (x.pays ? aed(x.pays) : none(x.plan === 'company' ? 'nothing' : 'not charged')) }, { label: 'Refund kept for next month', key: 'kept_over', num: true, render: (x) => (x.kept_over ? aed(x.kept_over) : none('none')) }],
   { cards: true, cardLead: 'name', sortable: true, sortId: 'salik', defaultSort: { key: 'pays', dir: 'desc' }, foot: { crossings: fmt(by.reduce((a, x) => a + x.crossings, 0)), cost: aed(by.reduce((a, x) => a + x.cost, 0)), refund: aed(by.reduce((a, x) => a + x.refund, 0)), pays: aed(by.reduce((a, x) => a + x.pays, 0)), kept_over: aed(by.reduce((a, x) => a + x.kept_over, 0)) } }));
   const st = panel('Statements loaded', null, 'salik-files'); root.append(st.panel);

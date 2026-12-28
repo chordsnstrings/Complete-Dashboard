@@ -89,7 +89,7 @@ export function methodCols(total) {
       render: (m) => (m.revenue == null || !total?.revenue ? '—' : `${fmt(m.revenue / total.revenue * 100, 1)}%`) },
     { label: 'Bookings', key: 'trips', num: true, render: (m) => fmt(m.trips) },
     { label: 'With a fare', key: 'priced_trips', num: true, render: (m) => fmt(m.priced_trips) },
-    { label: 'Average fare', key: 'avg_fare', num: true, render: (m) => (m.avg_fare == null ? '—' : esc(money(m.avg_fare, 'AED', 2))) },
+    { label: 'Revenue per Trip', key: 'avg_fare', num: true, render: (m) => (m.avg_fare == null ? '—' : esc(money(m.avg_fare, 'AED', 2))) },
   ];
 }
 export const methodFoot = (total) => ({ label: 'Total', revenue: esc(money(total.revenue)), share: total.revenue ? '100.0%' : '—',

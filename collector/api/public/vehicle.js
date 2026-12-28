@@ -22,6 +22,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, tabBar, pill, note, entity,
   trackerState, trackerSpeed, stillNote, alertRateFigure, splitAlerts,
   segSourceLabel, glance, glanceBand, bandTiles, absenceBand, pageFoot, kpiTiles, kpiCols, sourceToken, swatch,
   verdict } from './ui.js';
+import { unread, NOT_SHOWN } from './access.js';
 import { qAll, href, parseHash, currentGen, alive, windowLabel, personAddr } from './data.js';
 import { dubaiDay, dayMonth } from './tz.js';
 import { makeMap, fitTo, renderJourney, dayLegend } from './map.js';
@@ -33,12 +34,12 @@ import { typeLabel } from './safety_model.js';
 import { verdictLabel } from './unauthorized_words.js';
 import { paidBy } from './bookingwords.js';
 import { carType } from './cartypes.js';
-import { firstLine, historyPanel, ownershipPanel, papersPanel, revenueByDay, statementPanel } from './vehfile.js';
+import { firstLine, historyPanel, ownershipPanel, papersPanel, paperWords, revenueByDay, statementPanel } from './vehfile.js';
 import { lineOf, low, dueWords, dayY, aed, PAPER } from './car_ui.js';
 
 /* The name Papers due gives the same paper: Uber calls a registration a
    "Vehicle Registration Form". A paper we have no name for keeps its own. */
-const paperName = (t) => (/insur/i.test(t) ? PAPER.insurance : /permit|rta/i.test(t) ? PAPER.rta_permit : /regist/i.test(t) ? PAPER.registration : esc(t));
+const paperName = (t) => (/insur/i.test(t) ? PAPER.insurance : /permit|rta/i.test(t) ? PAPER.rta_permit : /regist/i.test(t) ? PAPER.registration : esc(paperWords(t)));
 
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -105,13 +106,13 @@ function identityCard(p) {
     : null)}</span>
         ${s.colour ? `<span><b>Color</b> ${esc(s.colour)}</span>` : ''}
         ${s.vin ? `<span><b>VIN</b> ${esc(s.vin)}</span>` : ''}
-        ${t?.odometer ? `<span><b>Odometer</b> ${fmt(t.odometer)} km</span>` : ''}
+        ${t?.odometer ? `<span><b title="The tracker counts by itself. It is not the number on the dashboard: that one is on Service due.">Tracker’s counter</b> ${fmt(t.odometer)} km</span>` : ''}
         ${/* 0 is what the FMS feed sends when it has nothing to report, and it
               rendered as "Charge 0%" on cars doing 68 km/h. A flat battery and
               a feed with no battery reading are different facts. */
   t?.fuel_level != null && !(Number(t.fuel_level) === 0 && /fms/i.test(t.source || ''))
     ? `<span><b>Charge</b> ${fmt(t.fuel_level)}%</span>`
-    : '<span><b>Charge</b> <span class="ent-off" title="this vehicle’s feed reports no fuel or charge level — a 0 here is an absent reading, not an empty tank">not reported</span></span>'}
+    : '<span><b>Charge</b> <span class="ent-off" title="this car’s feed reports no fuel or charge level — a 0 here is an absent reading, not an empty tank">not reported</span></span>'}
         <span><b>Last position</b> ${t?.last_fix ? `${dateStr(t.last_fix)} ${timeStr(t.last_fix)}` : '—'}</span>
         ${seenLine(p)}
         ${/* first_trip stays INSIDE the window sentence. Given its own heading
@@ -349,8 +350,8 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
   const tiles = [
     st === undefined ? { label: T.NET_REVENUE, hero: true, na: 'being worked out' }
       : profit?.value != null ? { label: T.CAR_PROFIT, hero: true, value: aed(profit.value), sub: `of ${aed(net.value)} ${T.NET_REVENUE}` }
-        : net?.value != null ? { label: T.NET_REVENUE, hero: true, value: aed(net.value), sub: waits ? `${T.CAR_PROFIT} waits for ${countOf(waits, 'line')} below` : `${T.CAR_PROFIT} is not known yet` }
-          : { label: T.NET_REVENUE, hero: true, na: st?._err ? 'the statement could not be read' : st?.absent_reason || net?.absent_reason || 'no booking of this car carries money in these dates' },
+        : net?.value != null ? { label: T.NET_REVENUE, hero: true, value: aed(net.value), sub: waits ? `${T.CAR_PROFIT} waits for ${countOf(waits, 'line')} below` : st.car && !st.car.lines ? `${T.CAR_PROFIT}: ${NOT_SHOWN}` : `${T.CAR_PROFIT} is not known yet` }
+          : { label: T.NET_REVENUE, hero: true, na: st?._err ? unread('/api/cars/statement', 'the statement could not be read') : st?.absent_reason || net?.absent_reason || (st?.car && !st.car.lines ? 'not shown to your role' : null) || 'no booking of this car carries money in these dates' },
     { label: 'Bookings', value: fmt(k.trips), sub: `on ${countOf(k.days_earning ?? k.days_worked ?? 0, 'day')} with money`
       + (k.telematics_journeys ? ` \u00b7 ${countOf(k.telematics_journeys, 'journey')} filed by FMS` : '') },
     k.measured_trips
@@ -369,12 +370,12 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
       : next ? { label: 'Next paper due', value: dayY(next.to), sub: `${next.label}: ${low(dueWords(next))}` }
         : { label: 'Next paper due', na: 'no paper of this car has a date on record' },
     tt && tt.pct != null ? { label: 'Target attainment, last 7 days', value: pct(tt.pct, 1), sub: `${money(tt.earned)} of ${money(tt.plan)} over ${countOf(tt.days, 'settled day')}` }
-      : { label: 'Target attainment, last 7 days', na: !tg ? 'being read' : tg._err ? 'the target could not be read' : tg.why || 'no settled day of the last 7 asked anything of it' },
+      : { label: 'Target attainment, last 7 days', na: !tg ? 'being read' : tg._err ? unread('/api/target/car', 'the target could not be read') : tg.why || 'no settled day of the last 7 asked anything of it' },
     seen ? { label: 'Idle days', value: fmt(k.idle_days), sub: `of the ${countOf(seen, 'finished day')} the tracker reported: seen, and nothing booked` }
       : { label: 'Idle days', na: 'the tracker reported on no finished day of these dates' },
     k.completion_pct != null
-      ? { label: 'Completion', value: pct(k.completion_pct, 1), sub: `${fmt(k.completed)} of ${countOf(k.outcome_n, 'booking')} whose platform reports an outcome` }
-      : { label: 'Completion', na: 'no platform of this car reports an outcome' },
+      ? { label: 'Completion Rate', value: pct(k.completion_pct, 1), sub: `${fmt(k.completed)} of ${countOf(k.outcome_n, 'booking')} whose platform reports an outcome` }
+      : { label: 'Completion Rate', na: 'no platform of this car reports an outcome' },
     k.utilisation != null
       ? { label: OPS.UTILIZATION, value: pct(k.utilisation * 100, 1), sub: 'share of its online time on a trip, as the platform reports it' }
       : { label: OPS.UTILIZATION, na: utilAbsent(k) },
@@ -390,7 +391,7 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
    and the hours a report would carry. The band has the total. */
 function vovUse(host, k, tg, daily) {
   host.innerHTML = '';
-  if (!tg || tg._err) host.append(note('The daily target could not be read.', 'warn'));
+  if (!tg || tg._err) host.append(note(unread('/api/target/car', 'The daily target could not be read.', 'The daily target is not shown to your role.'), 'warn'));
   else if (tg.why) host.append(note(tg.why));
   else {
     const days = tg.days || [];
@@ -511,7 +512,7 @@ function vovHours(host, mix) {
 function vovVerdicts(host, mv, k) {
   host.innerHTML = '';
   const bv = mv?.by_verdict || [];
-  if (!mv) { host.append(note('The movement record could not be read.')); return; }
+  if (!mv) { host.append(note(unread('/api/vehicle/movement', 'The movement record could not be read.', 'The movement record is not shown to your role.'))); return; }
   if (!bv.length) { host.append(note('No journey with somebody in the seat was seen on this car in these dates.')); return; }
   const box = el('div'); host.append(box);
   hbars(box, bv.map((r) => ({ label: verdictLabel(r.verdict), n: +r.n || 0, km: r.km, min: r.minutes, v: r.verdict })), {
@@ -524,7 +525,7 @@ function vovVerdicts(host, mv, k) {
 }
 function vovSafety(kindHost, personHost, sf, plate) {
   kindHost.innerHTML = ''; personHost.innerHTML = '';
-  if (!sf) { kindHost.append(note('The safety record could not be read.')); personHost.append(note('The safety record could not be read.')); return; }
+  if (!sf) { kindHost.append(note(unread('/api/vehicle/safety', 'The safety record could not be read.', 'The safety record is not shown to your role.'))); personHost.append(note(unread('/api/vehicle/safety', 'The safety record could not be read.', 'The safety record is not shown to your role.'))); return; }
   const types = sf.by_type || [];
   if (!types.length) kindHost.append(note('No driving alert on this car in these dates.'));
   else {
@@ -602,7 +603,7 @@ async function tabDrivers(root, plate) {
       { label: 'Days', key: 'days', num: true },
       { label: 'Days as main driver', key: 'primary_days', num: true, hint: MAIN_RULE },
       { label: 'Bookings', key: 'trips', num: true },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
       { label: T.GROSS_REVENUE, key: 'revenue', num: true, absent: UBER_FARE,
         render: (r) => (r.revenue ? money(r.revenue) : '—') },
       { label: 'From and to', key: 'last_day',
@@ -619,7 +620,7 @@ async function tabDrivers(root, plate) {
       render: (r) => entity('driver', r.driver_ext_id, r.driver_name || r.driver_ext_id) },
     { label: 'Platform', key: 'platform', render: (r) => (chanCell(r.platform)) },
     { label: 'Bookings', key: 'trips', num: true },
-    { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
     { label: 'First', key: '_a', render: (r) => timeStr(r.first_trip_at) },
     { label: 'Last', key: '_b', render: (r) => timeStr(r.last_trip_at) },
     { label: 'Main driver that day', key: 'is_primary', hint: MAIN_RULE, render: (r) => (r.is_primary ? 'Yes' : '<span class="dim">no</span>') },
@@ -683,7 +684,7 @@ async function tabMovement(root, plate) {
     if (!track.length) {
       const tripsTab = plate ? href('vehicle', plate, 'trips') : null;
       const n = el('div', 'note');
-      n.innerHTML = 'No GPS fix has ever been stored for this plate — this vehicle carries no tracker we '
+      n.innerHTML = 'No GPS fix has ever been stored for this plate — this car carries no tracker we '
         + 'can read, which is a different thing from a tracker that has gone quiet.'
         + (tripsTab ? ` Its bookings are still on the <a class="lnk" href="${tripsTab}">Trips tab</a>.` : '');
       return now.body.append(n);
@@ -739,7 +740,7 @@ async function tabMovement(root, plate) {
     fitTo(map, pts, { maxZoom: 14 });
     stat.innerHTML = '';
     stat.append(el('p', 'cap', mv.parked.length
-      ? `${mv.parked.length} places this vehicle stood still. Pick a day above to replay its route instead.`
+      ? `${mv.parked.length} places this car stood still. Pick a day above to replay its route instead.`
       : 'No stationary clusters recorded. Pick a day above to replay a route.'));
   };
 
@@ -819,7 +820,7 @@ async function tabMovement(root, plate) {
       const bs = un.by_source || {};
       verd.body.append(el('p', 'cap',
         `${countOf(un.n, 'period')} covering ${fmt(un.km)} km had the seat occupied and the `
-        + 'vehicle moving with no booking on any channel, a ride counted once across providers. '
+        + 'car moving with no booking on any channel, a ride counted once across providers. '
         + `Segments by provider: CABMAN DT ${fmt(bs.cabman || 0)}, FMS live seat count `
         + `${fmt(bs.fms_live || 0)}, FMS trip seat count ${fmt(bs.fms_trip || 0)}.`));
     }
@@ -884,7 +885,7 @@ async function tabMovement(root, plate) {
     { label: 'Provider', key: 'source', render: (r) => esc(segSourceLabel(r))
       + (r.passengers != null ? `<span class="dim"> · ${fmt(r.passengers)} aboard</span>` : '') },
     { label: 'Minutes', key: 'duration_min', num: true },
-    { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
+    { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
     { label: 'Top speed', key: 'top_speed', num: true, render: (r) => (r.top_speed ? `${fmt(r.top_speed)} km/h` : '—') },
     { label: 'Matched to', key: 'verdict', render: (r) => (verdictChip(r.verdict)) },
     /* The reason. Without it a verdict is an assertion, and this table was
@@ -984,7 +985,7 @@ async function drawMoney(root, plate) {
       render: (r) => (r.fares != null ? money(r.fares) : '—') },
     { label: SHARE, key: 'attributed', num: true,
       render: (r) => (r.attributed > 0 ? money(r.attributed) : '—') },
-    { label: 'Km', key: 'km', num: true, render: (r) => (r.km ? fmt(r.km) : '—') },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => (r.km ? fmt(r.km) : '—') },
   ], { compact: true, sortable: true, sortId: 'vchan', defaultSort: { key: 'bookings', dir: 'desc' } }));
   chP.body.append(el('p', 'cap',
     'A platform with bookings and no fares files no price for each trip. Its money is in the payout column, or not in yet.'));
@@ -1081,7 +1082,7 @@ async function tabSafety(root, plate) {
           sub: countOf(ev.driving[0].n, 'alert') }
       : { label: 'Worst type', value: '—',
           sub: ev.deviceN ? `nothing a driver did — all ${fmt(ev.deviceN)} events on this `
-            + 'vehicle are its tracker reporting its own power loss'
+            + 'car are its tracker reporting its own power loss'
             : 'no driving alert on this car in these dates' }),
     /* The person who drove worst, not the person whose car has the worst
        wiring. by_driver's `n` now counts only what somebody did; a row with
@@ -1148,7 +1149,7 @@ async function tabSafety(root, plate) {
       { label: 'Driver', key: 'driver_name',
         render: (r) => (r.driver_ext_id
           ? entity('driver', r.driver_ext_id, r.driver_name)
-          : `<span class="ent-off" title="no custody record for this vehicle on the day of these events">${esc(r.driver_name)}</span>`) },
+          : `<span class="ent-off" title="no custody record for this car on the day of these events">${esc(r.driver_name)}</span>`) },
       { label: 'Events', key: 'n', num: true },
       /* Beside the count, never inside it. A driver holding a car with a
          failing tracker is not a hazard, and the two numbers under one heading
@@ -1161,7 +1162,7 @@ async function tabSafety(root, plate) {
          page divides by. This column used a different distance, so the same
          driver read 215.3 per 100 km here and 34 on the vehicle rate beside
          it — the ratio of two figures nobody could see were different. */
-      { label: 'Booked km here', key: 'booked_km', num: true,
+      { label: 'Distance (km) here', key: 'booked_km', num: true,
         sortValue: (r) => (r.booked_km ?? r.km ?? null),
         render: (r) => ((r.booked_km ?? r.km)
           ? fmt(r.booked_km ?? r.km)
@@ -1189,9 +1190,9 @@ async function tabSafety(root, plate) {
     ], { compact: true, sortable: true, sortId: 'vsafe', defaultSort: { key: 'n', dir: 'desc' } }));
     drv.body.append(el('p', 'cap',
       '“unattributed” means the event landed on a day with no custody record — a trip gap, not an '
-      + 'unknown driver. Rates are over BOOKED kilometres on this plate, which is the same basis the '
+      + 'unknown driver. Rates are over BOOKED kilometers on this plate, which is the same basis the '
       + 'fleet safety page uses, so the two are comparable.'
-      + (missing > 0 ? ` ${countOf(missing, 'event')} on this vehicle could not be attributed to anybody.` : '')));
+      + (missing > 0 ? ` ${countOf(missing, 'event')} on this car could not be attributed to anybody.` : '')));
   }
 
   line.body.innerHTML = '';
@@ -1285,7 +1286,7 @@ async function tabPapers(root, plate, prof) {
        broken-image icon this exists to replace. */
     img.onerror = () => {
       img.replaceWith(el('p', 'cap',
-        `The photograph for this vehicle is served by ${esc(sourceLabel(s.platform) || 'the platform')} `
+        `The photograph for this car is served by ${esc(sourceLabel(s.platform) || 'the platform')} `
         + 'and could not be loaded. Nothing else on this page depends on it.'));
     };
     img.src = s.image_url;
@@ -1323,11 +1324,11 @@ async function tabTrips(root, plate) {
     { label: 'Platform', key: 'platform', render: (r) => (`<span class="pchip">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>`) },
     { label: 'From', key: 'pickup_addr' },
     { label: 'To', key: 'dropoff_addr' },
-    { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
+    { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
     { label: 'Product', key: 'product' },
     { label: 'Status', key: 'status', render: (r) => pill(r.status || '—', null) },
     { label: 'Fare', key: 'price', num: true,
-      absent: `${UBER_FARE_WHY}, and Uber is most of what this vehicle carries — until a week has `
+      absent: `${UBER_FARE_WHY}, and Uber is most of what this car carries — until a week has `
         + 'been collected the money for those trips is in the weekly statement alone',
       render: (r) => (r.price ? money(r.price, r.currency) : '—') },
   ];
@@ -1380,7 +1381,9 @@ async function tabTrips(root, plate) {
    the other six tabs do not carry it (test/lazy_pages.test.mjs). */
 const tabWhereabouts = async (root, plate, prof) => (await import('./whereabouts.js')).tabWhereabouts(root, plate, prof);
 const TABS = { overview: tabOverview, drivers: tabDrivers, movement: tabMovement, whereabouts: tabWhereabouts,
-  earnings: tabOverview, file: tabOverview, safety: tabSafety, compliance: tabPapers, trips: tabTrips,
+  earnings: tabOverview, file: tabOverview,
+  /* Complaints about this car, last on Safety (RUN, 2026-12-28). */
+  safety: async (root, plate, prof) => { const out = await tabSafety(root, plate, prof); if (root.isConnected) await (await import('./complaints.js')).complaintsPanel(root, { plate }); return out; }, compliance: tabPapers, trips: tabTrips,
   /* The car's visits, costs and, for a Tesla, what the car says of itself. */
   garage: async (root, plate, prof) => (await import('./vehgarage.js')).renderCarGarage(root, plate, prof) };
 
@@ -1400,15 +1403,18 @@ export async function renderVehicle(root, plate, tab = 'overview') {
   /* Addressed with no id — a typed URL, a stale bookmark, a link whose id
      never got filled in. It went to the endpoint and printed the API's own
      complaint. #day has always answered this properly; these four did not. */
-  if (!plate) return noneChosen(root, 'vehicle', 'vehicles', 'Every vehicle');
+  if (!plate) return noneChosen(root, 'vehicle', 'vehicles', 'Every car');
   const head = el('div'); root.append(head); loading(head);
   const body = el('div', 'stack'); root.append(body);
 
   let prof;
   try { prof = await qAll('/api/vehicle/profile', { plate }); }
-  catch {
-    head.innerHTML = `<div class="empty"><b>No such vehicle</b>Nothing in the record matches this plate.
-      <a class="lnk" href="${href('vehicles')}">Back to all vehicles</a></div>`;
+  catch (e) {
+    /* Refused is not "no such vehicle": the Cash desk was told a car it had
+       just clicked does not exist (2026-12-28). The shell says who can open it. */
+    if (e?.name === 'WithheldError') throw e;
+    head.innerHTML = `<div class="empty"><b>No such car</b>Nothing in the record matches this plate.
+      <a class="lnk" href="${href('vehicles')}">Back to all cars</a></div>`;
     return;
   }
   head.innerHTML = '';

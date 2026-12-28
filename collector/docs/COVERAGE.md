@@ -13649,3 +13649,66 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **The `*_pg`, `access_pages` and `signin_page` suites need a Postgres at 127.0.0.1:55432** (`ACCESS_PAGES_PG`). Without
   it the first kind pass with nothing checked; `rls_pg` also wants a throwaway cluster (`RLS_PG`). Read the count, not the
   tick.
+
+### Who had a card machine, and what the paper taught — 2026-12-28
+
+- **A card payment that names nobody can be placed by its machine.** The Google Sheet stays the first word: a payment with
+  an Emirates ID is that person's, always. For one without, `card_machine_hold` says "this machine was with this driver from
+  day to day" (typed on Cash hand-in or Same person), and `src/card_holder.js` is the one place that reads it: `HOLDER` for
+  the machine alone, `ON_PERSON` for either. Every reader joins through it (the cash a driver holds, the card notes, the
+  driver's card list, the car's statement), so nothing is copied and taking a line back puts its payments back at once.
+  Two people cannot have one machine on one day; the save refuses the overlap.
+- **`@page { size: A6 }` does nothing in Chromium.** A6 is no page size that CSS names (A5, A4, A3, B5, B4, letter, legal and
+  ledger are), and the browser prints a full letter page without a word. Write `105mm 148mm`.
+- **A PDF made in a test takes the media the test left on.** `page.emulateMedia({ media: 'screen' })` before `page.pdf()`
+  prints the screen; put it back with `media: null`.
+- **`api/public/receipts.js` is the platforms' statements, `cash_receipt.js` the paper of a hand-in.** The second was
+  written over the first once, on 2026-12-28; `test/endpoint_coverage.test.mjs` is what noticed.
+- **A count of a driver's cash stands at the end of its day** (`api/cash_held.js`): a hand-in of the same day is before it
+  and lowers nothing. On a first day, when every driver is counted, Cash of one day says so beside each name.
+- **The practice server's `/api/history` stamps the time of the answer.** A page that reads it beside real routes never comes
+  to rest, because each fresh answer differs from the kept one: send it to the real route too.
+
+### What the money review taught — 2026-12-28
+
+- **How an advance was given decides whose cash it is.** `driver_ledger.settles_via` on a `cash_advance`: cash adds to the
+  cash the driver holds, `cash_in_hand` comes off it, a bank transfer does neither. Read `ADVANCE_AS`, never the type alone.
+- **A limit tested on one entry is no limit.** Test the sum of the day, inside the lock, and leave out what a second person saw.
+- **A line that waits has effects elsewhere.** A supplier payment, parts on a shelf and a bank match hang on a cost entry.
+  Whoever turns one down undoes them in the same transaction (`dropWithIt`).
+
+### What signing in as each role taught — 2026-12-28
+
+- **Hiding a total does not hide it when its parts are answered beside it.** A driver's cash collected was withheld from the
+  Analyst, and "platform payouts" (cash collected plus bank transfer) was not, with the bank transfer on the next line. When
+  a rule is written for a class, ask what else in the same answer adds up to it (`components[category=payouts]`).
+- **A figure withheld arrives as nothing, and nothing reads as nought.** Every page that adds up, sorts or counts must ask
+  first whether its rows may be read: `hides(...)`, `NOT_SHOWN`, `trueWhy`, `trueTile`, `hiddenColumns` (api/public/access.js).
+  A driver was called "no longer driving" and a month "0 trips" for a role that sees no trips.
+- **A refusal is not a failure.** "could not be read: Not shown to your role" says that something broke. `trueWhy` drops the
+  first half when the second is a refusal, and `note()` does not draw it in the alarm colour.
+- **The phone calls a page with `null` where the computer passes nothing.** `render(root, { saved } = {})` throws on `null`;
+  Papers due broke on every phone. A page's last argument is read as `opts?.saved`.
+- **`Clear-Site-Data` at sign-out also forgets light or dark, and phone or computer.** `signOut()` keeps those five choices
+  (`LOOKS`) and puts them back; nothing that was read is among them.
+- **`test/run-all.mjs` uses whatever answers on port 8099.** A practice server of another copy left there makes a hundred
+  browser suites test the wrong code. Look at the port first.
+
+### What renaming every figure taught — 2026-12-28
+
+- **A word changed by a script is also a link code and a lookup key.** "vehicle" to "car" broke `entity('vehicle', …)` on one
+  page and a table looked up by its own heading on another. Count the code tokens per file before and after, not only the words.
+- **`makeWhereStatement(...).top` is not the Income Statement.** It calls the figure `earned` and still holds the investor
+  drivers' part. Who wants Net Revenue asks `makeIncomeStatement`. The Today workbook asked the first and caught the
+  difference as "could not be read" on every day: a `catch(() => null)` beside a reason is a reason nobody checked. Log it.
+- **A label can be built from two parts**, `${T.NET_REVENUE} per trip`, and a test that reads whole strings does not see it.
+  `test/terms.test.mjs` puts the names in before it reads.
+- **Two answers asked one after the other are not from the same minute.** Six answers hold the time to the minute (Airport's
+  "now", "as of" on two pages, the stamp on three workbooks). `rls_routes` compared a pair of them across a turning minute
+  and called row-level security at fault, on a commit of notes only. A test that compares two answers asks the first again
+  before it judges.
+- **A test's last line can be lost in a pipe, and the last line is its result.** A test prints and calls `process.exit`;
+  what the runner has not read by then is thrown away. With the runner busy, 171 lines of about a hundred characters arrived
+  out of 237, 300 or 1,000 (measured 2026-12-28), so a test of 237 passing checks was "NO TALLY REPORTED" on CI and fine
+  everywhere else. The runner now gives each test a file to write to (`captured`, `test/run_all_lib.mjs`). Read a child
+  process's result from a file, or make the child wait for its output to drain.

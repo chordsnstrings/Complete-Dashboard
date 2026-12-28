@@ -35,7 +35,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, entity, dayStr, dateStr, dt
   foldRows } from './ui.js';
 import { hbars, donut, fmt, empty } from './charts.js';
 import { state, q, qAll, href, hrefFilter, setFilter, windowLabel, windowNote, currentGen, alive } from './data.js';
-import { fleetLabel } from './access.js';
+import { fleetLabel, hides } from './access.js';
 import { shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { carType, carTypeOf } from './cartypes.js';
@@ -136,7 +136,7 @@ async function shareTab(root) {
   const B = glanceBand(root, windowLabel());
   const tableP = panel('Channels side by side', 'Every booking of these dates, whether or not it was completed', 'plat-table');
   const barP = panel('Share of bookings', 'Choose a channel to see its drivers and to show only that channel everywhere', 'plat-share');
-  const doneP = panel('Completion rate by channel', 'Trips completed, of the channel\u2019s own bookings', 'plat-done');
+  const doneP = panel('Completion Rate by channel', 'Trips Completed, of the channel\u2019s own bookings', 'plat-done');
   const endP = panel('How each channel\u2019s bookings ended', 'The channels\u2019 own outcomes, added up in one set of words', 'plat-ends');
   const kmP = panel('Average trip distance by channel', 'Bookings that carry a distance', 'plat-km');
   const fleetP = panel('Bookings by fleet', null, 'plat-fleet');
@@ -212,13 +212,13 @@ function shareGlance({ vHost, tilesHost }, { rows, all, K, silent }) {
     { label: 'Trips Completed', value: all.done == null ? null : fmt(all.done), sub: all.rate == null ? null : `${pct(all.rate, 1)} of all bookings` },
     { label: T.GROSS_REVENUE, value: all.revenue == null ? null : money(all.revenue), sub: all.perTrip == null ? null : `${money(all.perTrip)} per trip` },
     low ? { label: 'Lowest completion rate', value: pct(low.rate, 1), sub: `${sourceLabel(low.p)}: ${fmt(low.done)} of ${fmt(low.of)}` }
-      : { label: 'Completion rate', value: rated[0] ? pct(rated[0].rate, 1) : null, sub: rated[0] ? `${fmt(rated[0].done)} of ${fmt(rated[0].of)}` : null },
+      : { label: 'Completion Rate', value: rated[0] ? pct(rated[0].rate, 1) : null, sub: rated[0] ? `${fmt(rated[0].done)} of ${fmt(rated[0].of)}` : null },
     { label: 'Offers not taken by drivers', value: refused.length ? fmt(nRefused) : null, sub: refused.length ? `all from ${andList(refused.map((r) => said(r.p)))}` : null,
       to: href('platforms', 'funnel'), who: false },
   ], { reasons: {
     'Trips Completed': K ? 'no channel files how its bookings ended' : NO_LOAD,
     [T.GROSS_REVENUE]: all.hidden ? 'amounts are not shown to your role' : 'no booking in these dates carries a fare',
-    'Completion rate': 'this channel files no outcome in these dates',
+    'Completion Rate': 'this channel files no outcome in these dates',
     'Offers not taken by drivers': rows.some((r) => FILES_REFUSALS.has(r.p)) ? NO_LOAD : 'only Bolt files these, and no Bolt booking is shown here',
   } });
   glance(tilesHost, tiles);
@@ -236,10 +236,10 @@ function sideBySide(host, { rows, all, silent }) {
     { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
     { label: 'Share', key: 'share', num: true, sortValue: (r) => r.n, render: (r) => share(r.n, all.n) },
     { label: 'Trips Completed', key: 'done', num: true, render: (r) => count(r.done, none(r, NO_LOAD)) },
-    { label: 'Completion rate', key: 'rate', num: true, render: (r) => (r.rate == null ? dash(none(r, 'no outcome filed')) : pct(r.rate, 1)) },
+    { label: 'Completion Rate', key: 'rate', num: true, render: (r) => (r.rate == null ? dash(none(r, 'no outcome filed')) : pct(r.rate, 1)) },
     { label: T.GROSS_REVENUE, key: 'revenue', num: true, absent: noFare, render: (r) => aed(r.revenue, none(r, noFare)) },
     { label: REV_PER_TRIP, key: 'perTrip', num: true, absent: noFare, render: (r) => aed(r.perTrip, none(r, noFare)) },
-    { label: 'Average km', key: 'km', num: true, absent: 'no booking carries a distance', render: (r) => (r.km == null ? dash(none(r, 'no booking carries a distance')) : one(r.km)) },
+    { label: 'Average trip distance (km)', key: 'km', num: true, absent: 'no booking carries a distance', render: (r) => (r.km == null ? dash(none(r, 'no booking carries a distance')) : one(r.km)) },
     { label: REV_PER_KM, key: 'perKm', num: true, absent: all.hidden ? noFare : 'too few bookings carry both a fare and a distance',
       render: (r) => aed(r.perKm, none(r, all.hidden ? noFare : 'too few bookings carry both a fare and a distance')) },
   ], { sortable: true, sortId: 'plat-table', cards: true, cardLead: 'p', foot: { n: fmt(all.n), share: '100%',
@@ -359,7 +359,7 @@ function held(host, plats) {
     ...(windowed ? [{ label: 'In these dates', key: 'window_bookings', num: true,
       render: (r) => (r.platform === 'fms' ? dash('the tracker files no bookings') : fmt(r.window_bookings)) }] : []),
     { label: 'First booking', key: 'earliest', render: (r) => dateStr(r.earliest) },
-    { label: 'Latest booking', key: 'latest', render: (r) => dateStr(r.latest) },
+    { label: 'Last booking', key: 'latest', render: (r) => dateStr(r.latest) },
     { label: 'Last collected', key: 'collection_at', render: run },
   ], { sortable: true, sortId: 'cov', defaultSort: { key: 'bookings', dir: 'desc' } }));
   det.append(el('p', 'cap', `Bookings held is everything on record, whatever dates are chosen above. ${link(href('coverage'), 'Missing days')} shows the days a channel sent nothing.`));
@@ -373,7 +373,7 @@ function held(host, plats) {
    by its own rule, and a second number beside it would disagree. */
 function shareAbsent(host, { plats, K }) {
   const seen = new Set(plats.filter((r) => num(r.bookings ?? r.trips) > 0).map((r) => r.platform));
-  const dark = CHANNELS.filter((p) => !seen.has(p));
+  const dark = hides('BK') ? [] : CHANNELS.filter((p) => !seen.has(p));
   const state$ = (p) => { const rs = plats.filter((r) => r.platform === p && r.collection_at); return rs.some((r) => r.collection_status === 'error') ? 'failed' : rs.some((r) => r.collection_status === 'partial') ? 'part' : 'ok'; };
   const failed = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'failed'), part = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'part');
   /* "Not collecting" is what a failed run proves. A channel we hold nothing
@@ -421,7 +421,7 @@ async function carTypesTab(root) {
     { label: 'Widest spread in one model', value: wide ? `${fmt(wide.spread, 1)} points` : null, sub: wide ? wide.model : null },
     { label: 'Bookings with a car type', value: kinds.length ? fmt(named) : null, sub: Array.isArray(chans) ? `of ${countOf(chans.reduce((a, r) => a + shareOf(r), 0), 'booking')}` : null },
   ], { reasons: { [`More than ${GAP_POINTS} points below their model\u2019s highest`]: `no car has ${fmt(min)} Uber trips in these dates`,
-    'Widest spread in one model': `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
+    'Widest spread in one model': !wide && hides('BK') ? 'not shown to your role' : `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
 
   const typeP = panel('Car types the riders asked for', 'The class of car; for the hotel, how the car was booked', 'tiers-asked');
   root.append(typeP.panel);
@@ -482,7 +482,7 @@ function askedFor(host, kinds, types, named) {
     { label: 'Channel and car type', key: 'name', render: (r) => `<span class="chn">${r.platform ? swatch(r.platform) : ''}${esc(r.name)}</span>` },
     { label: 'Bookings', key: 'n', num: true, render: (r) => fmt(r.n) },
     { label: 'Share', key: 'share', num: true, sortValue: (r) => num(r.n), render: (r) => share(num(r.n), named) },
-    { label: 'Average km', key: 'avg_km', num: true, absent: 'no booking carries a distance', render: (r) => (num(r.avg_km) == null ? dash('no booking of this type carries a distance') : one(r.avg_km)) },
+    { label: 'Average trip distance (km)', key: 'avg_km', num: true, absent: 'no booking carries a distance', render: (r) => (num(r.avg_km) == null ? dash('no booking of this type carries a distance') : one(r.avg_km)) },
     { label: T.GROSS_REVENUE, key: 'revenue', num: true, absent: why, render: (r) => aed(r.revenue, why) },
     { label: REV_PER_TRIP, key: 'revenue_per_trip', num: true, absent: why, render: (r) => aed(r.revenue_per_trip, why) },
   ], { sortable: true, sortId: 'tiers-asked', cards: true, cardLead: 'name',
@@ -507,8 +507,8 @@ function byTimeOfDay(host, mix) {
     { label: 'Time of day', key: 'label', render: (r) => `${esc(sentence(r.label))}${PART[r.label] ? ` <span class="dim" style="white-space:nowrap">${esc(PART[r.label])}</span>` : ''}` },
     ...tiers.map((x) => ({ label: carType('uber', x), key: x, num: true,
       render: (r) => (r[x] ? `${fmt(r[x])} <span class="dim">${share(r[x], r.total)}</span>` : dash('no trip of this type at this time of day')) })),
-    { label: 'Trips', key: 'total', num: true, render: (r) => fmt(r.total) },
-    { label: 'Average km', key: 'avg_km', num: true, render: (r) => (r.avg_km ? one(r.avg_km) : dash('no trip here carries a distance')) },
+    { label: 'Bookings', key: 'total', num: true, render: (r) => fmt(r.total) },
+    { label: 'Average trip distance (km)', key: 'avg_km', num: true, render: (r) => (r.avg_km ? one(r.avg_km) : dash('no trip here carries a distance')) },
   ], { compact: true, sortable: true, sortId: 'tiermix', defaultSort: { key: 'total', dir: 'desc' }, cards: true, cardLead: 'label',
     foot: { ...Object.fromEntries(tiers.map((x) => [x, fmt(rows.reduce((a, r) => a + r[x], 0))])), total: fmt(n) } }));
   const prem = {};
@@ -555,7 +555,7 @@ function carTable(root, t, min) {
       absent: `no car has both ${fmt(min)} Uber trips and another car of its model to compare with`,
       render: (r) => (r.under == null ? dash(r.whyNot) : one(r.under)) },
     { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
-    { label: 'Average km', key: 'avg_km', num: true, render: (r) => one(r.avg_km) },
+    { label: 'Average trip distance (km)', key: 'avg_km', num: true, render: (r) => one(r.avg_km) },
   ], { sortable: true, sortId: 'tiers', defaultSort: { key: 'trips', dir: 'desc' } }), { shown: 20, total: t.vehicles.length, noun: 'car', key: 'tiers-cars' });
 }
 
@@ -628,7 +628,7 @@ async function offersTab(root) {
     { label: 'Offers', key: 'offers', num: true, render: (r) => count(r.offers, r.why) },
     { label: 'Accepted', key: 'taken', num: true, render: (r) => count(r.taken, r.why) },
     { label: 'Not taken', key: 'refused', num: true, render: (r) => count(r.refused, r.why) },
-    { label: 'Acceptance rate', key: 'rate', num: true, render: (r) => (r.rate == null ? dash(r.why) : pct(r.rate, 1)) },
+    { label: 'Acceptance Rate', key: 'rate', num: true, render: (r) => (r.rate == null ? dash(r.why) : pct(r.rate, 1)) },
     { label: 'Source', key: 'source', render: (r) => esc(r.source) },
   ], { cards: true, cardLead: 'p' }));
   if (table.length > 1) tp.body.append(el('p', 'cap', 'There is no total: the channels count different things over different days.'));
@@ -658,12 +658,12 @@ function driverReport(root, { live, rows, total }) {
     ...(spans.length === 1 ? [] : [{ label: 'Period', key: 'period_start', render: (r) => `<span style="white-space:nowrap">${esc(span(r))}</span>` }]),
     { label: 'Offers', key: 'offered', num: true, render: (r) => fmt(r.offered) },
     { label: 'Accepted', key: 'accepted', num: true, render: (r) => fmt(r.accepted) },
-    { label: 'Acceptance rate', key: 'accept_pct', num: true, render: (r) => pct(r.accept_pct, 1) },
+    { label: 'Acceptance Rate', key: 'accept_pct', num: true, render: (r) => pct(r.accept_pct, 1) },
     { label: 'Completed', key: 'completed', num: true, render: (r) => fmt(r.completed) },
-    { label: 'Completion rate', key: 'complete_pct', num: true, render: (r) => pct(r.complete_pct, 1) },
+    { label: 'Completion Rate', key: 'complete_pct', num: true, render: (r) => pct(r.complete_pct, 1) },
     { label: 'Cancelled by driver', key: 'cancelled_driver', num: true, render: (r) => fmt(r.cancelled_driver) },
     { label: 'Cancelled by rider', key: 'cancelled_client', num: true, render: (r) => fmt(r.cancelled_client) },
-    { label: 'Online hours', key: 'hours', num: true, render: (r) => one(r.hours) },
+    { label: 'Online Hours', key: 'hours', num: true, render: (r) => one(r.hours) },
     /* Each leaves the table when no channel reports it here, and says why: all
        three stood as dashes on production (2026-12-25). */
     { label: T.GROSS_REVENUE, key: 'gross', num: true, absent: 'the channel reports offers here and money elsewhere: Revenue by platform has it', render: (r) => money(r.gross) },

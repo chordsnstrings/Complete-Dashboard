@@ -38,6 +38,7 @@
    under it. */
 import { el, esc, panel, loading, tableFrom, note, verdict, plural, countOf,
   sourceLine, sourceLabel, money, glance, glanceBand, bandTiles, absenceBand, pageFoot, foldRows } from './ui.js';
+import { unread } from './access.js';
 import { fmt, empty, heatmap, scatter } from './charts.js';
 import { q, href, windowLabel, state } from './data.js';
 import { OPS, areaName } from './terms.js';
@@ -131,7 +132,7 @@ export async function renderOptimise(root) {
     q('/api/platforms').catch(() => []),
   ]);
   root.innerHTML = '';
-  if (opt?.error) { root.append(note(`Could not compute this: ${opt.error}`, 'err')); return; }
+  if (opt?.error) { root.append(note(unread('/api/optimise', `Could not compute this: ${opt.error}`, opt.error), 'err')); return; }
   const AKB = glanceBand(root, windowLabel());
 
   /* A cell of /api/supply/balance is PER OCCURRENCE of its weekday, so every

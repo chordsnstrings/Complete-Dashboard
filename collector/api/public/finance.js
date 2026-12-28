@@ -31,7 +31,7 @@ import { gapBars, fmt, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, money, pct, countOf, plural, glance, glanceBand, bandTiles,
   absenceBand, pageFoot, verdict, statement, legendHtml, sourceLabel, dayStr, dateStr, tierLabel, foldRows, nameCase, UBER_FARE_WHY } from './ui.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
-import { canOpenView } from './access.js';
+import { canOpenView, unread, NOT_SHOWN } from './access.js';
 import { dubaiDay } from './tz.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
 import { ledgerName } from './statement_feeds.js';
@@ -84,7 +84,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
   const week = (key) => (days.length ? weekOnWeek(days, key, today) : null);
   const gross = inc?.gross_revenue;
   const gp = inc?.gross_profit || {};
-  const place = (p, sub) => (p?.value == null ? { na: whereFailed ? `Where the money is could not be read (${whereFailed.slice(0, 80)})` : p?.absent_reason || 'not measured for these dates' }
+  const place = (p, sub) => (p?.value == null ? { na: whereFailed === NOT_SHOWN ? NOT_SHOWN : whereFailed ? unread('/api/money/where', `Where the money is could not be read (${whereFailed.slice(0, 80)})`) : p?.absent_reason || 'not measured for these dates' }
     : { value: bounded(p), sub });
   const fee = inc?.platform_commission;
   return [
@@ -96,7 +96,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
     { label: T.PLATFORM_COMMISSION, key: 'fin-fee', ...(fee == null ? { na: why }
       : { value: money(fee), sub: Number(gross) ? `${pct((Math.abs(fee) / gross) * 100, 1)} of ${T.GROSS_REVENUE}` : null }) },
     { label: T.GROSS_PROFIT, who: false, key: 'fin-gp', to: href('income'), ...(gp.value == null ? { na: gp.absent_reason || why }
-      : { value: bounded(gp), sub: inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] }) },
+      : { value: bounded(gp), sub: gp.estimate ? gp.estimate_reason : inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] }) },
     { label: T.CASH_DRIVERS, who: false, key: 'fin-cash', to: canOpenView('deposits') ? href('deposits') : null, ...place(P.drivers, P.drivers?.at_most ? 'an upper limit: why is on Where the money is' : 'cash fares, less hand-ins and card payments') },
     { label: T.UNRECONCILED, who: false, key: 'fin-unrec', to: canOpenView('where') ? href('where') : null,
       ...place(P.unexplained, (P.unexplained?.reasons || []).length ? `${countOf(P.unexplained.reasons.length, 'cause')}, on Where the money is` : 'every dirham is placed') },
@@ -298,7 +298,7 @@ export async function renderFinance(root) {
   /* An empty answer is a failed one: it is said, never read as nought. */
   const read = (path) => q(path).then((r) => r || failed(null), failed);
   const [inc, w, k, byProd, bySvc, comp, tipRows, fin, ledger] = await Promise.all([
-    read('/api/finance/income-statement'), canOpenView('where') ? read('/api/money/where') : Promise.resolve({ failed: 'your role does not open Where the money is' }),
+    read('/api/finance/income-statement'), canOpenView('where') ? read('/api/money/where') : Promise.resolve({ failed: NOT_SHOWN }),
     q('/api/kpis').catch(() => null), q('/api/mix').catch(() => []), q('/api/mix', { by: 'service' }).catch(() => []),
     read('/api/earnings/components'), q('/api/earnings/tips').catch(() => []),
     q('/api/finance/daily').catch(() => null), read('/api/finance/ledger'),

@@ -26,6 +26,7 @@
    weekly lines hold each total beside the parts inside it. Both are dashes now,
    and the row says so and says what was sent. */
 import { el, esc, panel, loading, tableFrom, sourceLabel, money, pct, countOf, plural, andList, glance, secHead, absenceBand, pageFoot, statement, dayStr } from './ui.js';
+import { unread } from './access.js';
 import { fmt, empty } from './charts.js';
 import { q, href, windowLabel } from './data.js';
 import { T } from './terms.js';
@@ -50,7 +51,7 @@ export function trail(inc) {
     const basis = b.basis ? `${b.basis[0].toUpperCase()}${b.basis.slice(1)}` : '';
     out.push({ label: `${name}: ${T.NET_REVENUE}`, kind: 'sub',
       ...(b.net_revenue == null ? { na: b.absent_reason || 'not measured for these dates' } : { value: money(b.net_revenue), note: `${basis}${est}` }) });
-    part('Gross fares, before any commission', b.gross_revenue, `${feedName(FARES[p])}, trip by trip`);
+    part('Gross Revenue, before any commission', b.gross_revenue, `${feedName(FARES[p])}, trip by trip`);
     if (p === 'hotel') { out.push({ label: 'Commission', value: 'none', note: 'our own channel', kind: 'of' }); continue; }
     if (p === 'uber' && b.commission_parts?.service_fee != null) {
       part('Uber’s service fee', b.commission_parts.service_fee, `${feedName('uber_trips')}, the fee on each trip`);
@@ -171,7 +172,7 @@ export async function renderProvenance(root) {
   band.append(secHead('00', 'At a glance', windowLabel()), tiles);
   root.append(band);
   glance(tiles, [
-    net == null ? { label: T.NET_REVENUE, hero: true, na: inc?.net_revenue_absent_reason || 'the Income Statement did not load, so the figure this page explains is not known here' }
+    net == null ? { label: T.NET_REVENUE, hero: true, na: inc?.net_revenue_absent_reason || unread('/api/finance/income-statement', 'the Income Statement did not load, so the figure this page explains is not known here') }
       : { label: T.NET_REVENUE, value: money(net), hero: true, sub: 'the same figure as on the Income Statement and Where the money is' },
     inc?.by_day && wait.amount ? { label: 'Of it, an estimate', value: money(wait.amount), sub: `${countOf(wait.days.length, 'Uber day')} with no statement yet: ${andList(wait.days.map((x) => dayStr(x.day)))}` }
       : inc?.by_day ? { label: 'Of it, an estimate', value: money(0), sub: 'Uber has filed every day in these dates' } : { label: 'Of it, an estimate', na: 'the Income Statement did not say which days Uber has not filed' },
@@ -185,7 +186,7 @@ export async function renderProvenance(root) {
     const links = el('p', 'cap', `The same lines in one column: <a class="lnk" href="${href('income')}">the Income Statement</a>. Where this money is now: <a class="lnk" href="${href('where')}">settled, with drivers or still owed</a>.`);
     links.dataset.fx = 'keep';
     tp.body.append(links);
-  } else empty(tp.body, inc?.net_revenue_absent_reason || 'The Income Statement did not load, so its lines cannot be listed here.');
+  } else empty(tp.body, inc?.net_revenue_absent_reason || unread('/api/finance/income-statement', 'The Income Statement did not load, so its lines cannot be listed here.', 'The Income Statement is not shown to your role.'));
   root.append(tp.panel);
 
   const fp = panel('Every data feed that carries money', 'One ride is seen up to three times: as a fare, as a line inside a payout, and in the payout. Net Revenue counts it once.', 'prov-feeds');

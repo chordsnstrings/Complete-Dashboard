@@ -150,10 +150,12 @@ const walk = async (ids, { width, scheme }) => {
       await page.waitForFunction(() => document.getAnimations().every((x) => x.playState !== 'running' || x.effect?.getTiming().iterations === Infinity), null, { timeout: 5000 }).catch(() => {});
       /* A chart drawn before its box had a width takes the real one in the next
          frame (charts.js whenLaidOut). On a busy machine the measure could land
-         between the two: a second look, half a second later, is the page a
-         reader sees. A figure that is still small then is small. */
+         between the two, and with four pages at a time that frame came more than
+         half a second late once in some runs (2026-12-28, #receipts, 6 px, right
+         when opened alone). So it looks again for up to five seconds. A figure
+         that is still small then is small. */
       let m = await measure(page, width);
-      if (m.small.length || m.wide.length) { await page.waitForTimeout(500); m = await measure(page, width); }
+      for (let i = 0; i < 10 && (m.small.length || m.wide.length); i += 1) { await page.waitForTimeout(500); m = await measure(page, width); }
       got[id] = { ...m, errs };
     }
     await page.close();

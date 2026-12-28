@@ -8,8 +8,8 @@ import { dubaiIso } from './util.js';
 import { leftBy } from './car_left.js';
 import { leftPlates } from './car_file.js';
 import { isoDay } from './sources/ledger.js';
+import { licenceDays } from '../api/hr_roster.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
-import { aedText } from './util.js';
 import { CABMAN_MOVING_KMH, TRACKER_SOURCES_SQL, REAL_FIX, TELEMETRY_PLATES } from '../api/telemetry_sql.js';
 import { HAS_FARE_SQL } from '../api/income_sql.js';
 import { DRIVING_EVENT_SQL } from '../api/alert_coverage_sql.js';
@@ -212,7 +212,9 @@ async function idleVehicles() {
      for days, or never tracked at all. */
   const rows = await q(
     `WITH cars AS (
-       SELECT plate, fleet_id FROM vehicle_plate WHERE vin IS NOT NULL AND NOT ${leftBy('vehicle_plate.plate', `(now() AT TIME ZONE 'Asia/Dubai')::date`)}),
+       SELECT plate, fleet_id FROM vehicle_plate WHERE vin IS NOT NULL AND NOT ${leftBy('vehicle_plate.plate', `(now() AT TIME ZONE 'Asia/Dubai')::date`)}
+          /* A car added by hand inside the lookback has not had the days to be idle in. */
+          AND NOT EXISTS (SELECT 1 FROM car_added ad WHERE ad.plate = vehicle_plate.plate AND ad.undone_at IS NULL AND ad.first_day > (now() - ($1 || ' days')::interval)::date)),
      earned AS (
        SELECT plate, count(*)::int trips
        FROM trip_norm WHERE requested_at > now() - ($1 || ' days')::interval
@@ -532,9 +534,13 @@ async function licenceRisk() {
       WHERE c.licence_expires IS NOT NULL AND c.licence_expires < (now() + interval '45 days')
       ORDER BY working DESC, c.licence_expires DESC`);
   const isDefault = new Set(defaults.map((r) => `${r.platform}|${r.day}`));
+  /* HR's date, or a later one typed from the renewed licence, comes before the
+     platform's, as on Papers due. A renewed licence accuses nobody. */
+  const known = await licenceDays(q); const last = dubaiIso(new Date(Date.now() + 45 * 864e5));
   let raised = 0;
   for (const r of rows) {
     if (isDefault.has(`${r.platform}|${isoDay(r.licence_expires)}`)) continue;
+    const other = known.get(r.driver_ext_id); if (other) { if (other.day > last) continue; r.licence_expires = other.day; }
     const exp = new Date(r.licence_expires);
     const gone = exp < new Date();
     const drove = r.last_trip ? `Last drove ${dayYear(r.last_trip)}.` : 'No trip has ever been recorded for this driver.';
@@ -557,7 +563,7 @@ async function licenceRisk() {
          date has passed; the platform says where to go and look, and the
          driver is already named in the title. Nothing an operator needs to act
          on this is lost. */
-      detail: `${drove} Licence on ${r.platform} — the number is held on the driver page. ${gone
+      detail: `${drove} ${other ? (other.from === 'typed' ? 'The date was typed here' : 'The date is HR\u2019s') : `Licence on ${r.platform}`} — the number is held on the driver page. ${gone
         ? 'Every trip driven on an expired licence is uninsured exposure for the company, not just the driver.'
         : 'Renewal windows in the UAE take days, not hours.'}`,
       action: !gone ? `Ask for the renewal now and check again before the date.`
@@ -992,8 +998,8 @@ async function cancellations(from, to) {
         + (r.avg_price == null
           ? `${LABEL(r.platform)} reports no fare per trip, so the cash value of these `
             + `${r.cancels} is not something this product can size — the count is the finding.`
-          : `At an average fare of ${aedText(r.avg_price)}, this is real money `
-            + 'leaving before the meter starts.'),
+          /* The value is `impact_aed`, which the rules of access can keep; in the words it reached everybody. */
+          : 'Each one also loses a fare: the amount shown values them at this platform\u2019s average fare.'),
       action: `Split rider- vs driver-initiated cancels. Driver-side is a coaching problem; rider-side is usually ETA or vehicle-match.`,
       impact_aed: r.avg_price == null ? null : money((r.cancels || 0) * Number(r.avg_price) * 0.3),
       metric: r.rate, window_start: from, window_end: to,
@@ -1283,7 +1289,9 @@ async function tipSignal() {
       code: 'low_tip_rate', severity: 'info', category: 'safety',
       entity_type: 'driver', entity_id: r.driver_ext_id,
       title: `${r.driver_name || r.driver_ext_id} earns tips at ${(rate * 100).toFixed(1)}% of fare`,
-      detail: `${aedText(Number(r.tips || 0))} tipped on ${aedText(r.fare)} of fares, against a fleet median of ${(median * 100).toFixed(1)}%. Tipping is a rider-satisfaction signal that arrives before ratings do, and it is money the fleet never has to share.`,
+      /* No amounts in the words: everybody who reads insights reads this sentence, and not everybody is shown
+         what a driver earned (2026-12-28). The two percentages are the finding. */
+      detail: `Against a fleet median of ${(median * 100).toFixed(1)}%. Tipping is a rider-satisfaction signal that arrives before ratings do, and it is money the fleet never has to share.`,
       action: `Worth a look at vehicle cleanliness and rider interaction before it turns into a ratings problem.`,
       impact_aed: null, metric: rate,
       window_start: r.period_start, window_end: r.period_end,

@@ -118,6 +118,6 @@ export function drawReview(host, w, again) {
   const ul = el('ul', 'sp-facts');
   ul.append(el('li', null, '“Same driver” says the PowerDrive customer is that driver.'),
     el('li', null, '“Not this driver” stops the pair being suggested again.'),
-    el('li', null, 'Answering needs a signed-in Owner, Management or HR officer.'));
+    el('li', null, 'Answering needs a signed-in Owner, Management, Finance manager or HR officer.'));
   host.append(ul);
 }

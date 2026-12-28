@@ -11,14 +11,19 @@
       company's; the parts add up on every platform to the fils.
    3. The fee is income by the day, whole for a whole month; an investor with
       no fee makes the line "at least"; a corrected entry stops counting.
-   4. Only a signed-in person with the right to set categories enters one.
+   4. Only a signed-in person who may record costs and is shown the amount
+      enters one (2026-12-28: it was whoever sets categories).
+   5. Another person approves it. Until then it counts nowhere and the amount
+      before it stays; a closed month keeps its income.
 
    PROVED BY REVERTING, 2026-12-25: with investorBlock answering an empty block
    instead of null when no day of the window is an investor's, "an investor
    until September" fails; with the investor lines left out of incomeStatement
    (investors: null always), section 2 stops on its first check;
    with feesDue reading every entry instead of the standing ones, "a corrected
-   entry stops counting" fails. */
+   entry stops counting" fails. 2026-12-28: with FEE_COUNTS always true, with the
+   CASH question out of moneyHand, and with the loop over closed months out of
+   holds(), section 4 or 5 fails. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -45,8 +50,11 @@ for (const day of ['2026-11-05', '2026-11-20']) {
      VALUES ('uber','ecosine',$1,'statement',0,0,0,0,5,-2.27,3)`, [day]);
   await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, tips, salik, source) VALUES ('uber','ecosine','Test Driver One','U-1',$1,5,3,'statement')`, [day]);
 }
+const r27 = (monthly) => Math.round((monthly * 27 / 31) * 100) / 100;
 let as = null;
 const HR = { kind: 'user', user: { id: 31, email: 'hr@example.test' }, access: { caps: ['drivers.categorise'] }, levels: {} };
+const FIN = { kind: 'user', user: { id: 32, email: 'fin@example.test' }, access: { caps: ['cost.record', 'cost.approve'] }, levels: { CASH: 'F' } };
+const FI2 = { ...FIN, user: { id: 33, email: 'fi2@example.test' } };
 const { get, port } = await mountAll(db, { pre: (app) => app.use((req, _res, next) => { if (as) req.fm = as; next(); }) });
 const post = async (path, body, who = HR) => {
   as = who;
@@ -98,12 +106,15 @@ check('Where the money is keeps every place and names the company’s part', F(w
 check('the Income Statement says which of the two the places there add up to, and only while somebody is an investor', /add up to Net Revenue, all drivers/.test(now.bridge.note) && !/investor/i.test(old.bridge.note), now.bridge.note);
 
 console.log('\n3. the monthly fee');
-check('no fee entered: the line is absent with that reason, not nought', now.investors.fees.value === null && /no monthly fee has been entered/.test(now.investors.fees.absent_reason));
 const P = '/api/driver-category/investor-fees';
-check('a fee before he was an investor is refused, with the day', /not Investor on 2026-11-01/.test((await post(P, { person_id: 1, monthly_aed: 3000, starts_on: '2026-11-01' })).body.detail || ''));
-const f1 = await post(P, { person_id: 1, monthly_aed: 9000, starts_on: '2026-11-16', note: 'typed wrong' });
+/* Finance enters it and another person approves it. */
+const send = (body, who = FIN) => post(P, { ...body, dry_run: false }, who); const answer = (id, a = 'approve', who = FI2, why) => post(`${P}/answer`, { id, answer: a, why, dry_run: false }, who);
+const enter = async (body) => { const r = await send(body); if (r.status === 200) { const a = await answer(r.body.id); if (a.status !== 200) return a; } return r; };
+check('no fee entered: the line is absent with that reason, not nought', now.investors.fees.value === null && /no monthly fee has been entered/.test(now.investors.fees.absent_reason));
+check('a fee before he was an investor is refused, with the day', /not Investor on 2026-11-01/.test((await send({ person_id: 1, monthly_aed: 3000, starts_on: '2026-11-01' })).body.detail || ''));
+const f1 = await enter({ person_id: 1, monthly_aed: 9000, starts_on: '2026-11-16', note: 'typed wrong' });
 check('entered', f1.body.ok === true, JSON.stringify(f1.body));
-const f2 = await post(P, { person_id: 1, monthly_aed: 3000, starts_on: '2026-11-16', replaces_id: f1.body.id, note: 'three thousand, not nine' });
+const f2 = await enter({ person_id: 1, monthly_aed: 3000, starts_on: '2026-11-16', replaces_id: f1.body.id, note: 'three thousand, not nine' });
 check('corrected by a second entry that names the first', f2.body.ok === true, JSON.stringify(f2.body));
 const list = (await get(P)).body.people.find((x) => x.person_id === 1);
 check('both stay on the page, each naming the other', list.fees.length === 2 && list.fees.find((x) => x.id === f1.body.id).replaced_by === f2.body.id
@@ -111,14 +122,14 @@ check('both stay on the page, each naming the other', list.fees.length === 2 && 
 const paid = (await get(`/api/finance/income-statement?${NOV}`)).body;
 check('a corrected entry stops counting: 15 of 30 days of 3,000 is 1,500', F(paid.investors.fees.value) === 150000 && paid.investors.fees.at_least === false, JSON.stringify(paid.investors.fees));
 check('the fee is income beside Net Revenue, not inside it', F(paid.net_revenue) === F(now.net_revenue) && F(paid.investors.net_revenue_and_fees) === F(now.net_revenue) + 150000);
-check('one fee at a time: an overlapping one is refused, naming the entry', /already have a fee for some of those days \(entry/.test((await post(P, { person_id: 1, monthly_aed: 100, starts_on: '2026-12-01' })).body.detail || ''));
-check('an entry is corrected once', /already corrected/.test((await post(P, { person_id: 1, monthly_aed: 100, starts_on: '2026-11-16', replaces_id: f1.body.id })).body.detail || ''));
+check('one fee at a time: an overlapping one is refused, naming the entry', /already have a fee for some of those days \(entry/.test((await send({ person_id: 1, monthly_aed: 100, starts_on: '2026-12-01' })).body.detail || ''));
+check('an entry is corrected once', /already corrected/.test((await send({ person_id: 1, monthly_aed: 100, starts_on: '2026-11-16', replaces_id: f1.body.id })).body.detail || ''));
 await post('/api/driver-category', { person_id: 2, category: 'investor', effective_from: '2026-11-16' });
 const two = (await get(`/api/finance/income-statement?${NOV}`)).body;
 check('a second investor with no fee makes the line "at least", and says so', two.investors.fees.at_least === true && /1 of 2 investor drivers has no monthly fee/.test(two.investors.fees.note), JSON.stringify(two.investors.fees));
 const one = (await get(`/api/finance/income-statement?${NOV}&platform=uber`)).body;
 check('for one platform the fee is not split, said', one.investors.fees.value === null && /not for one fleet or one platform/.test(one.investors.fees.absent_reason));
-const gone = await post(P, { person_id: 1, remove: true, replaces_id: f2.body.id, note: 'he signed for December' });
+const gone = await enter({ person_id: 1, remove: true, replaces_id: f2.body.id, note: 'he signed for December' });
 check('marked a mistake: it stops counting and stays on the page', gone.body.ok === true && (await get(`/api/finance/income-statement?${NOV}`)).body.investors.fees.value === null
   && (await get(P)).body.people.find((x) => x.person_id === 1).fees.length === 3, JSON.stringify(gone.body));
 {
@@ -136,15 +147,34 @@ check('marked a mistake: it stops counting and stays on the page', gone.body.ok 
 {
   const said = [], real = db.transaction.bind(db);
   db.transaction = (fn) => real((t) => fn(new Proxy(t, { get: (o, k) => (k === 'query' ? (sql, p) => { said.push(sql); return o.query(sql, p); } : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) })));
-  const f3 = await post(P, { person_id: 1, monthly_aed: 3000, starts_on: '2026-12-01' });
+  const f3 = await send({ person_id: 1, monthly_aed: 3000, starts_on: '2026-12-01' });
   db.transaction = real;
   const [l, r, i] = [/pg_advisory_xact_lock/, /FROM investor_fee/, /INSERT INTO investor_fee/].map((re) => said.findIndex((x) => re.test(x)));
   check('one fee is saved under a lock: lock, read, insert, in one transaction', f3.body.ok === true && l === 0 && l < r && r < i, JSON.stringify([l, r, i, f3.body]));
 }
 
 console.log('\n4. who may');
-check('not signed in: 401', (await post(P, { person_id: 1, monthly_aed: 1, starts_on: '2026-11-16' }, null)).status === 401);
-check('signed in without the right: 403', (await post(P, { person_id: 1, monthly_aed: 1, starts_on: '2026-11-16' }, { ...HR, access: { caps: ['export'] } })).status === 403);
+check('not signed in: 401', (await send({ person_id: 1, monthly_aed: 1, starts_on: '2026-11-16' }, null)).status === 401);
+check('signed in without the right: 403', (await send({ person_id: 1, monthly_aed: 1, starts_on: '2026-11-16' }, { ...HR, access: { caps: ['export'] } })).status === 403);
+
+check('whoever sets categories and is not shown the amount cannot change it', (await send({ person_id: 1, monthly_aed: 1, starts_on: '2026-11-16' }, HR)).status === 403
+  && (await send({ person_id: 1, monthly_aed: 1, starts_on: '2026-11-16' }, { ...FIN, levels: { CASH: 'A' } })).body.error === 'withheld');
+
+console.log('\n5. a second person');
+{
+  const one = async () => (await get(P)).body.people.find((x) => x.person_id === 1); const wait = (await one()).fees.find((x) => x.waits); const DEC = 'from=2026-12-01&to=2026-12-27';
+  const due = async () => (await get(`/api/finance/income-statement?${DEC}`)).body.investors.fees; const none = await due();
+  check('an amount that waits counts nowhere, and the page says that it waits', wait?.monthly_aed === 3000 && wait.stands === false && (await one()).monthly_aed === null, wait);
+  check('the person who entered it cannot approve it', (await answer(wait.id, 'approve', FIN)).status === 409);
+  check('…nor somebody who is not shown it', (await answer(wait.id, 'approve', { ...FI2, levels: {} })).status === 403);
+  check('nothing else is entered while it waits', /waits for a second person/.test((await send({ person_id: 1, monthly_aed: 5, starts_on: '2026-12-01' })).body.detail || ''));
+  check('turning it down needs a reason, and then nothing has changed', (await answer(wait.id, 'refuse', FI2)).status === 400 && (await answer(wait.id, 'refuse', FI2, 'not agreed')).status === 200 && (await one()).fees.find((x) => x.id === wait.id).refused_why === 'not agreed' && F((await due()).value) === F(none.value));
+  const f = await enter({ person_id: 1, monthly_aed: 3100, starts_on: '2026-12-01' }); check('approved by another person it is income', f.status === 200 && F((await due()).value) === F(r27(3100)), JSON.stringify([f.body, await due()]));
+  const c = await send({ person_id: 1, monthly_aed: 6200, starts_on: '2026-12-01', replaces_id: f.body.id }); check('a correction that waits leaves the amount before it in force', c.status === 200 && (await one()).monthly_aed === 3100 && F((await due()).value) === F(r27(3100)), JSON.stringify(await due()));
+  await answer(c.body.id); check('…and approved, takes its place', (await one()).monthly_aed === 6200 && F((await due()).value) === F(r27(6200)), JSON.stringify(await due()));
+  await q(`INSERT INTO period_lock_event (month, action, by_whom) VALUES ('2026-11-01', 'closed', 'ahsan')`);
+  const shut = await send({ person_id: 1, monthly_aed: 3000, starts_on: '2026-11-16', ends_on: '2026-11-30' }); check('a closed month keeps its income: refused, with the amount', shut.status === 409 && /November 2026 is closed, and this would change its income by AED 1,500\.00/.test(shut.body.detail), JSON.stringify(shut.body));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

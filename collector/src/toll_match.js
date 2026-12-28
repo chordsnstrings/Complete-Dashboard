@@ -114,6 +114,23 @@ export async function whoHadCar(q, { plate, at }) {
   return whoHad({ at: t, bookings: by.get(plate) || [], held: held.get(plate) || [] });
 }
 
+/** Many cars, each at its own minute: a list of fines. Read once for all of
+    them; each car's bookings are the ones around its own minutes, because
+    "the booking before" of a car is looked for seven days back. In the order
+    asked. `list` is [{ plate, at }]. */
+export async function whoHadCars(q, list1) {
+  const asked = list1.map((x) => ({ plate: x.plate, at: new Date(x.at).getTime() })); const out = new Array(asked.length);
+  /* A list can cover a year; its bookings are read a month at a time. */
+  const order = asked.map((x, i) => ({ ...x, i })).sort((a, b) => a.at - b.at);
+  for (let k = 0; k < order.length;) {
+    let z = k; while (z < order.length && order[z].at - order[k].at <= 31 * DAY_MS) z += 1;
+    const part = order.slice(k, z); const { by, held } = await around(q, [...new Set(part.map((x) => x.plate))], part[0].at, part[part.length - 1].at);
+    for (const x of part) out[x.i] = whoHad({ at: x.at, held: held.get(x.plate) || [], bookings: (by.get(x.plate) || []).filter((b) => b.from >= x.at - 7 * DAY_MS && b.from < x.at + 7 * DAY_MS) });
+    k = z;
+  }
+  return out;
+}
+
 /** Platforms that state no toll refund for a fleet: the hotels, and Bolt where
     it refuses us the fleet's orders (docs/COVERAGE.md). From what is held. */
 export async function noRefundOn(q) {

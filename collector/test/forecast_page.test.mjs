@@ -141,7 +141,7 @@ check('every month is compared with the same month a year earlier',
   head.includes('Month') && head.includes('A year earlier') && head.includes('Change in bookings'),
   JSON.stringify(head));
 check('active vehicles then and now are both on screen',
-  head.includes('Active cars') && head.includes('Cars a year earlier') && head.includes('Change in cars'), JSON.stringify(head));
+  head.includes('Active Cars') && head.includes('Cars a year earlier') && head.includes('Change in cars'), JSON.stringify(head));
 check('and bookings per active vehicle, both sides',
   head.includes('Bookings per car') && head.includes('Per car a year earlier') && head.includes('Change per car'), JSON.stringify(head));
 check('the page names which of the two moved the number',

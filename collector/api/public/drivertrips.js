@@ -29,6 +29,7 @@ import { fareCell, area } from './trips.js';
 import { outcomeWord, paidBy, payLineOf } from './bookingwords.js';
 import { carType } from './cartypes.js';
 import { T } from './terms.js';
+import { unlessWithheld } from './access.js';
 
 const PAGE = 200;
 const DASH = '\u2014';
@@ -65,7 +66,7 @@ export async function renderDriverTrips(root, id) {
   const [k, first, mix, un] = await Promise.all([
     qAll('/api/driver/kpis', { id }).catch(nope), qAll('/api/driver/trips', { id, limit: PAGE }),
     qAll('/api/driver/mix', { id }).catch(nope),
-    qAll('/api/driver/unauthorized', { id }).catch(() => null)]);
+    unlessWithheld(qAll('/api/driver/unauthorized', { id }), (e) => ({ withheld: e.message })).catch(() => null)]);
   if (!alive(gen)) return;
   wait.remove();
   const rows = [...(first.rows || [])];
@@ -106,7 +107,8 @@ export async function renderDriverTrips(root, id) {
   const att = un?.attributed, cov = un?.coverage, shared = Number(un?.also_a_candidate?.total) || 0;
   const go = `<a class="lnk" href="${href('driver', id, 'unauthorized')}">Unauthorized trips tab</a>`;
   const line = (html) => { const c = say(''); c.innerHTML = html; u.body.append(c); };
-  if (!att || !att.rows) line(`The list could not be loaded just now. That says nothing about this driver: the request failed. Try the ${go}.`);
+  if (un?.withheld) line(`${esc(un.withheld)}`);
+  else if (!att || !att.rows) line(`The list could not be loaded just now. That says nothing about this driver: the request failed. Try the ${go}.`);
   else if (cov && cov.days_with_data === 0) line('No seat sensor watched this driver\u2019s cars in these dates, so nothing was looked at. This is not a clean record.');
   else if (!att.total && !shared) line('None is linked to this driver, on the days the seat sensor watched.');
   else line(`${att.total ? `<b>${esc(countOf(att.total, 'ride'))}</b> with a passenger and no booking ${plural(att.total, 'is', 'are')} linked to this driver` : 'No ride is linked to this driver alone'}${
@@ -150,7 +152,7 @@ function list(host, S) {
       { label: 'Car', key: 'plate', render: (r) => (r.plate ? entity('vehicle', r.plate, r.plate) : dim(DASH, 'the booking names no car')) },
       { label: 'From', key: 'pickup_area', render: (r) => place(r.pickup_area, r.pickup_addr) },
       { label: 'To', key: 'dropoff_area', render: (r) => place(r.dropoff_area, r.dropoff_addr) },
-      { label: 'Km', key: 'distance_km', num: true, render: (r) => (r.distance_km == null ? dim(DASH, 'no distance on the booking') : Number(r.distance_km).toFixed(1)) },
+      { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => (r.distance_km == null ? dim(DASH, 'no distance on the booking') : Number(r.distance_km).toFixed(1)) },
       /* From the request, not from the pick-up: Uber and the hotels file no
          pick-up time, so the drive to the rider is inside it. */
       { label: 'Request to drop-off (min)', key: 'minutes', num: true, absent: 'no booking here carries a drop-off time',

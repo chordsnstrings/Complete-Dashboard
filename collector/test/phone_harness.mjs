@@ -29,6 +29,7 @@ import { gunzipSync } from 'node:zlib';
 import { launchChromium } from './browser.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const GLANCE_READS = new Set(['/api/charging/driver', '/api/target/driver', '/api/driver/unauthorized', '/api/fines', '/api/accidents', '/api/hr/papers', '/api/driver-notes', '/api/desk/complaints', '/api/pay/driver']);
 export const PUB = join(HERE, '..', 'api', 'public');
 export const ORIGIN = 'http://phone.test';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -90,8 +91,12 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
      without the second record of a ride, and `seen_by` naming the sensor.
    - 2026-12-25 (Stage 7): Driving safety asks who to coach and the last
      twelve weeks. Neither was recorded: made-up people and figures, in the
-     routes' own shape. */
+     routes' own shape.
+   - 2026-12-28 (RUN): Cash hand-in ends with the card payments nobody is named on:
+     two lists, empty here. */
 const SAFETY_SINCE = {
+  '/api/card/review': { rows: [] },
+  '/api/card/machines': { today: null, machines: [], open: 0, net: 0, with_open: 0 },
   '/api/alerts/by-driver?period=month&grain=auto': { rows: [
     ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],
   ].map(([driver_name, n, alert_km, per_100km], i) => ({ driver_name, driver_ext_id: `test-${i + 1}`, alerts: n, driving_alerts: n, device_alerts: 0, booked_km: alert_km, alert_km, per_100km })), totals: { drivers: 4 } },
@@ -204,7 +209,12 @@ export async function phonePage(browser, {
            for the age of each source's data: unread, the screen judges the
            sources by their runs alone. test/phone_arkiv.test.mjs 4.9 gives it
            one. */
-        if ((path === '/api/coverage' || path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
+        /* …and the driver's page asks for every team's figures since
+           2026-12-28 (driver_glance.js): no server the recording was made on
+           had them, and a tile without its answer is not drawn.
+           test/driver_tabs_agree.test.mjs section 6 draws them over the real
+           routes. */
+        if ((GLANCE_READS.has(path) || path === '/api/coverage' || path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
           || path.startsWith('/api/driver/money-statement')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
           return;

@@ -9585,7 +9585,7 @@ fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes`
 
 ## SWEEP105 – what only production's own data showed (2026-12-27)
 
-Written and tested; **not deployed**: it waits for the operator's OK. The sweep itself is in AUDIT.
+**DEPLOYED `28ace52` (PR 106), 2026-12-27 03:41 UTC**, and asked again on production: the bank's fee is a cost, its note reads in words with the short fleet name, the link from a car keeps the car, the Unauthorized trips list fits a phone (most rows 100 px, was 150). The sweep that found them is in AUDIT.
 
 | Fault | What it was | Proof |
 |---|---|---|
@@ -9596,3 +9596,139 @@ Written and tested; **not deployed**: it waits for the operator's OK. The sweep 
 | Two Net Revenues on Where the money is | with today in the dates its two answers are minutes apart; the page says so, with the difference | `second_reading` |
 | Unauthorized trips | the last column was one word a line and every row 150 px tall; on a phone the list was 33 px too wide | `segments`; seen at 1500 and 390 px |
 | Words | dates as 25 Nov 2026 in the bank report's notes; "Tesla is servicing this car", because "in service" means a working car elsewhere; "at least" on the total of Tips and Tolls where a part is a floor; a watch list that does not exist leaves no empty headings | read |
+
+## RUN – the company runs through this app alone (2026-12-28)
+
+**On the branch, NOT deployed** (PR 107). The operator: "audit all changes required then build it". What was tried, the
+shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 to v193, nothing released was changed.
+
+| Fault met while joining and walking it | What it was | Proof (each fix taken out, its test fails) |
+|---|---|---|
+| Papers due broke on every phone | the phone calls a page with `null` where the computer passes nothing | `people_pages` |
+| Two parts wrote the same case on a car's page | the earlier return hid the later, better answer | `roles_page` |
+| Date chips on seven pages that do not read them | a chip that changes nothing says the figures are of those days | `window_honesty` |
+| Four tabs squeezed to the left on a narrow phone | the tab bar had a fixed number of columns | seen at 390 px |
+| The app without a network missed two modules | `cost_ui.js` and `garage_ui.js` were not in the shell the phone keeps | the service worker suite |
+
+**The review of people, cars, plans and messages (2026-12-28).** Fourteen findings, each shown on a practice copy first.
+
+| Finding | What stands now | Proof (the fix taken out, its test fails) |
+|---|---|---|
+| The VIN of a typed car was written over when its old plate came back on another car | a car and a platform are joined on the same VIN only; another VIN is a question, and a person answers it from the card (`POST /api/fleet/cars/vin`) | `add_car` 4 and 8 |
+| Questions about a plate or a VIN reached nobody | they stand on Add a car and as one line on To do (`src/car_questions.js`) | `add_car`, `add_car_page`, `cars_todo` |
+| "No registration recorded" while Uber had filed one | To do and Add a car read the papers as Papers due does | `cars_todo` |
+| The driver sheet joined a new driver to a working one of the same name | a name alone is refused; with his mobile, Emirates ID or platform account it joins | `driver_sheet_records` 10 |
+| A mobile set for a driver who left was a claim for ever | after the last working day the number joins nobody (`src/people_join.js`) | `driver_sheet_records` 10 |
+| HR's own list was not asked who has a mobile | the form and the mobile form ask and take a yes; the sheet refuses the row | `driver_sheet_records` 10 |
+| A driver's fleet was read from the accounts, whatever was set by hand | the newest `driver_fleet` row in force, else the accounts, else the fleet he starts in (`src/person_fleet.js`) | `driver_sheet_records` 10 |
+| Paying a new driver before the night's join made a second record | `resolvePerson` asks the typed claims before it makes a record | `ledger_resolve_person` |
+| "Added, no account yet" went on after the driver left | a driver who left is passed over | `driver_sheet_records` 10 |
+| A text left by a restart went out at any hour, and a text of days ago went out today | the sender keeps the hours itself (`src/driver_sms.js` `whenMayGo`): a text a person wrote and a receipt 22:00 to 07:00, a cash text 22:00 to 05:00, a trip request its own night, the goal of a day on that day only; a text a person wrote or a cash text over 24 hours old is held with the reason | `driver_sms`, `shift_texts_desk` 6 |
+| A text approved late went to people who had left, twice to one person, or about a day that was over | refused once the planned day is over; who left is left out and named; one text for one person | `shift_texts_desk` 6 |
+| An app that went up and down sent two messages each time | after "it answers again" one hour of silence, then the next message says how often it stopped in between | `todo_routes` 7 |
+| To do did not count a planned driver who had left, a car that had left, or a paper that is over by that day | it counts what the plan's own page refuses, held equal to the page | `shift_texts_desk` 8b |
+| "1,450 km late" where the car drove at least so much | "at least 1,450 km late", "at most 350 km left" | `service_due` 4, `service_page` 3 |
+
+## RUN-M – the money review of the same day (2026-12-28)
+
+**On the branch, NOT deployed.** One reader who had built none of it read the money code of RUN. Thirteen faults, each
+fixed with a check that fails without the fix.
+
+| # | What was wrong | What it does now | Proof |
+|---|---|---|---|
+| 1 | An advance kept from the cash a driver holds raised his cash, and so did one paid by bank | `ADVANCE_AS` (api/cash_held.js): kept from it, his cash goes down and the advance up; by bank, his cash does not move | `cash_held`, `where_money` |
+| 2 | A cost bought from the box and turned down left its supplier paid | the payment goes with it (`dropWithIt`, api/cost_routes.js) | `cash_box` |
+| 3 | Parts of a bill that waits could be used, and stood on the shelf when it was turned down | they wait with the bill; a bill whose parts are gone is not turned down | `spare_parts` |
+| 4 | A month closed over cash that left the box and is in no cost, and over what waited | both hold the close, with count, amount and page | `cash_box` |
+| 5 | The approval limit was tested entry by entry: 1,000 and then 999 went out on one name | the sum of a day is tested (`giveOrAsk`, api/ledger_ask.js), and Reimbursement waits too | `cash_box` |
+| 6 | A run paid a driver who was said since to be due nothing | it is not approved, and names him | `pay_run` |
+| 7 | A last money lost the toll refund one month kept over for the next | the first month's own figure starts the second; what is left at the end is said | `leavers` |
+| 8 | A last money paid on what is known was promised a correction nobody made | the form and the line say that it is final | `leavers` |
+| 9 | What a driver paid back beyond his advance was cut to nothing | a line in his favour, on both sides of the account | `leavers` |
+| 10 | End of service and a charging advance paid by bank were not on our side of the bank match | both are, and a last money adds up from its two rows | `bank_match` |
+| 11 | The day's hand-ins at the desk counted cash paid into the bank and cash a last money kept back | the desk's own only; the rest is said under it | `cash_box` |
+| 12 | A hand-in typed after the count, for its day, made the box "should hold" too much | the page asks whether the count came after it, and keeps the answer (`cash_box_seen`) | `cash_box`, `cash_pages` |
+| 13 | The box could pay a bill into a closed month | refused, as on Suppliers | `cash_box` |
+
+**Still open.** A refund to a driver lowers his advance (sql/schema_v78.sql), although it is money that reached him: a
+refund of a cost he bore stands as owed to him for ever. The last money does not pay it a second time.
+
+## ULM – ready for sign-in (2026-12-28)
+
+**On the branch, NOT deployed. Sign-in is still optional on production, and nothing in this work makes it required.** The
+operator: "Audit the ULM design and make the app ready for sign in." The 75 findings, what is decided and the day it
+starts: docs/ULM-DESIGN.md section 17.
+
+Every menu page was opened as each of eleven roles, on a computer and on a phone, with sign-in required, on a practice
+copy; 164 steps of work were then tried as the role whose job it is. Eight did not go through, all of them on purpose:
+Operations deciding whose charging wallet it is, Safety filing an HR paper, Management answering the pay rules and the
+kinds of cost (the Owner's), the Dispatcher recording a handover or changing the shift plan (a question to the operator).
+
+| Fault the walk showed | What it was | Proof |
+|---|---|---|
+| Low performers broke for Finance, and named conduct | a cause without a figure was still drawn; the Excel named it too | `lowperf`, `roles_page` |
+| An Analyst could work out a driver's cash | "platform payouts" is cash collected plus bank transfer, and both were answered | `agent_reach` |
+| 84 refused questions, one or two on every page | the strip on top asked for bookings and Net Revenue as every role | `roles_page` |
+| "could not be read: Not shown to your role" | a refusal worded and colored as a failure, on five pages | `roles_page` |
+| A true nought hidden on Two days compared | the page took a column of noughts for a withheld one | `roles_page` |
+| Papers due offered to the Cash desk, Where cars wait to Finance | pages with nothing on them for that role | `view_list_needs` |
+| Finance could not read the pick-up on the invoice it sends | the Excel of the same invoice showed it | `names_and_pictures` |
+| Signing out forgot phone or computer, light or dark | the server empties the browser, these choices too | `signin_page` |
+
+**Left as it is.** Some panels of a driver's and a car's page ask a question the role may not read and then say "not shown
+to your role". The words "he" and "his" stand in about 300 older lines.
+
+### The independent review of sign-in, 2026-12-28
+
+A reader who had not written it found twelve points; all twelve are fixed. Each test below fails when its fix is taken out.
+
+| Fault | What happens now | Proof |
+|---|---|---|
+| A person who opens the app every day on a phone was closed as "unused" after 60 days: the clock read sign-ins, and a phone stays signed in | the last page they opened counts as use | `access_reviews` 6 |
+| Two-step could be turned on from an open session, so somebody at an unlocked computer could add their own phone | the password (or a sign-in under ten minutes old) is asked first; not asked twice in the forced set-up | `access_getin` 7 |
+| A whole office asking for an account from one address was cut off after five | five for one name and address, sixty for one office, and nobody is told "kept" when it was not | `golive` 12 |
+| "Ready for sign-in" did not know every table with a waiting approval | twelve added; a test reads every file that asks for a second person | `golive` 9 |
+| Two Owners who suspended each other in the same second left none | such changes wait their turn | `access_getin` 2 |
+| The Owner role could be given until a date, or to a team that empties | refused in words, and the form has no date for it | `access_getin` 2 |
+| When a lock ran out, one more wrong password closed the account again | the count starts again | `access_getin` 2 |
+| A texted code was compared before the try was counted: many guesses at once were all compared | counted first | `access_getin` 2 |
+| The current password could be guessed for ever from an open session | ten tries | `access_getin` 2 |
+| Entered under an account, approved under a typed first name | sign in to approve it | `access_rules` |
+| A card payment's approver was kept as a mobile number | the name is kept | `network_cards` |
+| The driver's pay sheet had no words for "what was left from a month before" in Arabic or Urdu | written; to be read by somebody who speaks them | `driver_words` |
+
+**One copy only.** The queue for Owners, the limits on sign-in and the open tickets live in the memory of one running
+copy of the API. A second copy needs them in the database first.
+
+## GLANCE and TERMS – every team's figures at the top of a driver, and one name for each figure (2026-12-28)
+
+**On the branch (PR 107), NOT deployed.** The operator, looking at a driver's Earnings tab: "this should have more modals
+that will give required data to everyone at one glance", and then: "remember terminology should be all consistent
+everywhere".
+
+**GLANCE.** At a glance on a driver's Overview and Earnings (and the phone's driver page) is grouped by who reads it: the
+work, the money, the car and the driving, whether the driver can work, and the papers and pay (`api/public/driver_glance.js`,
+one file for both builds). The first group comes with the page, the rest when its own reads answer. A figure a role may not
+see is not drawn, and one that is not measured says why. Test: `driver_glance` (four reverts), `driver_tabs_agree` 6.
+
+**TERMS.** One name per figure, on every page, on the phone, in every Excel file, in the e-mails and in the assistant's
+answers. The names are in `api/public/terms.js`: T (money), OPS (work), each with what it counts, and JOINED (the old
+names and the one that stands for each). `test/terms.test.mjs` reads the whole app for: an old name; a name in other
+capitals; a heading that begins with an old name; a name built from two parts; "Trips" alone over a count of ours.
+
+| What was wrong, not only misnamed | Now | Proof |
+|---|---|---|
+| The day page had a "Net earnings" of its own sum, beside the Income Statement's Net Revenue for the same day | the Income Statement's | `cal_open_week`, `uber_nostatement_net` |
+| The Today workbook had the same sum on "Today so far" | the Income Statement's, from the same function | `revenue_target` 8 |
+| "Active cars" was three figures: with a booking, that earned, used at all | Active Cars · Cars that earned · Cars used | `terms`, `arkiv_money` |
+| "Active drivers" on the target is a completed trip in 8 days, elsewhere a booking in these dates | Active Drivers (8-day) | `target_month` |
+| "Trips" stood over every booking on two tables of the driver (by distance, by account) and over completed trips on three | Bookings, or Trips Completed | `terms` |
+
+**Found on the way: a page the walk by role had not opened.** The day page (`#day/…`, opened by a link and in no menu) fell
+for the Dispatcher: "Cannot read properties of null". It counted the driving alerts, a list that role is not sent. Such a
+list is empty now, and the page no longer asks a role for the money it may not see. Test: `roles_page` ("the pages opened by
+a link"). The walk of 2026-12-28 opened menus only; the pages behind links are walked as each role since (docs/AUDIT.md, "Every linked page, as each role"). That walk found
+one more of the kind: one journey's page broke for HR (`segments.js`; `roles_page`, by revert).
+
+**Left as it is.** A platform's own statement keeps that platform's words ("Trips" on a statement, the columns of Uber's
+CSV). "Vehicle costs" stays, the accounting line.

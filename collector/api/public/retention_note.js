@@ -35,7 +35,7 @@ export const dayWords = (iso) => {
 export function retentionSentence(n) {
   const when = dayWords(n.before);
   if (n.table === 'telemetry_snapshot') {
-    return `Vehicle positions before ${when} were thinned by retention to one fix per car per `
+    return `Car positions before ${when} were thinned by retention to one fix per car per `
       + `${n.bucket_min || 15} minutes, plus every change of ignition, seat, status or moving and each day’s `
       + 'last fix. Counts, tracks, distances and stops before that date come from fewer fixes than were '
       + 'collected and are not complete.';
@@ -71,7 +71,7 @@ const MODE_WORDS = {
   on: 'Removes what the table below allows',
   off: 'Off: the nightly pass is skipped',
 };
-const TABLE_WORDS = { trip: 'Trips and bookings', telemetry_snapshot: 'Vehicle positions', alert: 'Safety alerts',
+const TABLE_WORDS = { trip: 'Trips and bookings', telemetry_snapshot: 'Car positions', alert: 'Safety alerts',
   driver_timeline_event: 'Uber driver online events', collection_run: 'Collection runs' };
 /* Why each is kept or thinned, said for the rule the server reports; under
    any other rule the server's own note is printed, never this sentence. */
@@ -117,7 +117,7 @@ export function retentionPanel(h) {
     const facts = [
       { k: 'Mode', v: MODE_WORDS[n.mode] || n.mode || 'Not read' },
       { k: 'Runs', v: `Every night at ${n.schedule?.dubai || '23:53'} Dubai` },
-      { k: 'Vehicle positions', v: tele ? `Thinned before ${dayWords(tele.day)}` : 'Never thinned' },
+      { k: 'Car positions', v: tele ? `Thinned before ${dayWords(tele.day)}` : 'Never thinned' },
       { k: 'Safety alerts', v: n.alert_cutoff ? `Removed before ${dayWords(n.alert_cutoff.day)}` : 'Kept for ever' },
     ];
     if (tele?.floored) facts.splice(3, 0, { k: 'Held back from', v: `${dayWords(tele.asked)}: the weekly re-check still reads the days in between` });

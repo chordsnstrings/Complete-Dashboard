@@ -12,8 +12,10 @@
 
    ── THE FLEET IS READ FROM THE DAYS, NOT THE PERSON ROW ─────────────────
    driver.fleet_id is NULL on every one of the 323 rows on production
-   (measured 2026-12-17), so a person's fleet is the fleet his accounts' most
-   recent driver_day says, and failing that his platform accounts'. A person
+   (measured 2026-12-17), so a person's fleet is the one HR set for the day
+   (driver_fleet, sql/schema_v181.sql, 2026-12-28; the Contracts page reads the
+   same), then the fleet his accounts' most recent driver_day says, and failing
+   that his platform accounts'. A person
    with neither has no fleet and the page says so; a one-fleet reader never
    receives him (the gate filters rows by fleet_id), because nothing shows he
    is theirs.
@@ -60,6 +62,7 @@ import {
   REJUDGE_MONTHS, SAME_PLATFORM,
 } from '../src/driver_tiers.js';
 import { personNames } from './person_names.js';
+import { signedInActor } from './access/actor.js';
 import { companyRecords } from './company_records.js';
 
 /* LAST MONTH'S TIER, for the list, the history and every badge: the computed
@@ -127,6 +130,10 @@ const LIST_SQL = `
            (array_agg(dd.fleet_id ORDER BY dd.day DESC) FILTER (WHERE dd.fleet_id IS NOT NULL AND dd.day <= t.today))[1] AS fleet_id
       FROM acct a JOIN driver_day dd ON dd.driver_ext_id = a.external_id AND ${SAME_PLATFORM('dd', 'a')} CROSS JOIN t
      GROUP BY a.person_id),
+  setfleet AS (
+    SELECT DISTINCT ON (f.person_id) f.person_id, f.fleet_id
+      FROM driver_fleet f CROSS JOIN t WHERE f.undone_at IS NULL AND f.from_day <= t.today
+     ORDER BY f.person_id, f.from_day DESC, f.id DESC),
   stfleet AS (
     SELECT DISTINCT ON (a.person_id) a.person_id, s.fleet_id
       FROM acct a JOIN driver_platform_state s ON s.platform = a.platform AND s.driver_ext_id = a.external_id
@@ -168,7 +175,7 @@ const LIST_SQL = `
       FROM canc k LEFT JOIN driver_ledger_standing l ON l.person_id = k.person_id
      GROUP BY k.person_id)
   SELECT d.id AS person_id, d.full_name AS name,
-         coalesce(act.fleet_id, stfleet.fleet_id) AS fleet_id,
+         coalesce(setfleet.fleet_id, act.fleet_id, stfleet.fleet_id) AS fleet_id,
          coalesce(plat.platforms, '{}') AS platforms, hr.ids AS hr_employee_ids,
          to_char(act.last_trip, 'YYYY-MM-DD') AS last_trip, coalesce(act.trips_recent, 0) AS trips_recent,
          cur.id AS change_id, cur.category, cur.subcategory, to_char(cur.effective_from, 'YYYY-MM-DD') AS since,
@@ -193,6 +200,7 @@ const LIST_SQL = `
     LEFT JOIN plat ON plat.person_id = d.id
     LEFT JOIN act ON act.person_id = d.id
     LEFT JOIN stfleet ON stfleet.person_id = d.id
+    LEFT JOIN setfleet ON setfleet.person_id = d.id
     LEFT JOIN hr ON hr.person_id = d.id
     LEFT JOIN canc ON canc.person_id = d.id
     LEFT JOIN after ON after.person_id = d.id
@@ -265,11 +273,11 @@ export function categoriserOf(req) {
   if (!(fm.access?.caps || []).includes('drivers.categorise')) {
     return { status: 403, error: 'not_allowed', detail: 'Only the HR officer, the Operations manager and the Owner set driver categories.' };
   }
-  return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
+  return { by: signedInActor(req) || String(fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
 
 /** May this caller set tier thresholds or override a tier? A signed-in
-    holder of tiers.configure (the Owner, the Access admin). */
+    holder of tiers.configure (the Owner, Management, Operations). */
 export function configurerOf(req) {
   const fm = req.fm;
   if (fm?.kind !== 'user') {
@@ -277,9 +285,9 @@ export function configurerOf(req) {
   }
   if (!(fm.access?.caps || []).includes('tiers.configure')) {
     return { status: 403, error: 'not_allowed',
-      detail: 'Only the Owner and the Access admin set tier thresholds; only the Owner overrides a tier (the Access admin sees no driver).' };
+      detail: 'Only the Owner, Management and Operations set tier thresholds or override a tier.' };
   }
-  return { by: String(fm.user?.email || fm.user?.name || fm.user?.id || '').toLowerCase() || null };
+  return { by: signedInActor(req) || String(fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
 
 /** A threshold set from a POST body, or { error } in a sentence. */
@@ -394,6 +402,8 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const missing = personIds.filter((id) => !knownSet.has(id));
     if (missing.length) return res.status(404).json({ error: 'no such person', detail: `No person record ${missing.slice(0, 5).map((m) => `p${m}`).join(', ')}.`, missing });
     const today = dubaiToday();
+    const was = await q(`WITH t AS (SELECT $2::date AS today), ${CURRENT_CTE}
+      SELECT d.id, d.full_name AS name, cur.category, cur.subcategory FROM driver d LEFT JOIN cur ON cur.person_id = d.id WHERE d.id = ANY($1::bigint[]) ORDER BY d.id`, [personIds, today]);
     /* A double click, or the same bulk sent twice, writes nothing the second
        time: a person whose LATEST row already says exactly this is left.
        NEW SINCE, when the form gives none, is each person's own: his current
@@ -444,13 +454,17 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const addDay = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
     const willMove = written.filter((r) => r.new_since && addDay(r.new_since, NEW_DAYS) <= today)
       .map((r) => ({ person_id: Number(r.person_id), new_since: r.new_since, day91: addDay(r.new_since, NEW_DAYS) }));
+    /* One driver by name; of a list, how many and which (audit.js changeNote). */
+    const state = (c, s) => [c, s].filter(Boolean).join(', ') || 'no category';
+    res.locals.audit = { about: was.length === 1 ? { type: 'driver', id: Number(was[0].id), name: was[0].name } : { type: 'drivers', name: `${was.length} drivers`, ids: was.map((r) => Number(r.id)).slice(0, 50) },
+      before: { category: [...new Set(was.map((r) => state(r.category, r.subcategory)))].join('; ') }, after: { category: state(row.category, row.subcategory), from: row.effective_from, ...(row.note ? { note: row.note } : {}) } };
     res.json({ ok: true, written: written.length, unchanged: personIds.filter((id) => !wrote.has(id)),
       shadowed, will_move: willMove, change: { ...row, set_by: who.by } });
   }));
 
   /* ── TIERS (FIX-STATUS TIER) ──────────────────────────────────────────
      The threshold sets, a month's tiers, and the override. Writes need a
-     signed-in holder of tiers.configure (the Owner, the Access admin). */
+     signed-in holder of tiers.configure (the Owner, Management, Operations). */
   const setRow = (r) => ({
     id: Number(r.id), effective_month: String(r.effective_month).slice(0, 7),
     fleet_id: r.fleet_id || null, category: r.category || null, subcategory: r.subcategory || null,
@@ -518,7 +532,10 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       const r = await computeTiers(q, { today, month: m });
       recomputed.push({ month: m.slice(0, 7), rows: r.rows.length, status: r.status });
     }
-    res.json({ ok: true, set: setRow(row), recomputed });
+    const said = setRow(row);
+    res.locals.audit = { about: { type: 'tier limits', name: [said.fleet_id || 'every fleet', said.category, said.subcategory].filter(Boolean).join(', ') },
+      after: said.retired ? { state: 'stopped', from: said.effective_month } : { 'A from': said.a_from, 'B from': said.b_from, from: said.effective_month } };
+    res.json({ ok: true, set: said, recomputed });
   }));
 
   app.get('/api/driver-category/tiers', wrap(async (req, res) => {
@@ -582,17 +599,21 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     if (tier != null && !TIERS.includes(tier)) return res.status(400).json({ error: 'invalid', detail: 'tier must be A, B or C, or empty to clear an override.' });
     if (!reason) return res.status(400).json({ error: 'invalid', detail: 'An override needs a reason.' });
     if (reason.length > 500) return res.status(400).json({ error: 'invalid', detail: 'The reason is longer than 500 characters.' });
-    const [p] = await q(`SELECT id FROM driver WHERE id = $1`, [id]);
+    const [p] = await q(`SELECT id, full_name AS name FROM driver WHERE id = $1`, [id]);
     if (!p) return res.status(404).json({ error: 'no such person', detail: `No person record p${id}.` });
     /* An override is of a month that was worked out: one for a month with no
        row would be shown nowhere (the review of 2026-12-17). */
     const [judged] = await q(`SELECT 1 FROM driver_tier_month WHERE person_id = $1 AND month = $2::date`, [id, m]);
     if (!judged) return res.status(400).json({ error: 'invalid', detail: 'That month has not been worked out for this person, so there is no tier to override.' });
+    const TIER_SQL = `WITH ${TIER_CTE}
+      SELECT ${TIER_COLS} FROM (SELECT $1::bigint AS person_id) me
+        LEFT JOIN tm ON tm.person_id = me.person_id LEFT JOIN ov ON ov.person_id = me.person_id`;
+    const [wasTier] = await q(TIER_SQL, [id, m]);
     const [row] = await q(`INSERT INTO driver_tier_override (person_id, month, tier, reason, set_by)
       VALUES ($1, $2::date, $3, $4, $5) RETURNING id`, [id, m, tier, reason, who.by]);
-    const [tr] = await q(`WITH ${TIER_CTE}
-      SELECT ${TIER_COLS} FROM (SELECT $1::bigint AS person_id) me
-        LEFT JOIN tm ON tm.person_id = me.person_id LEFT JOIN ov ON ov.person_id = me.person_id`, [id, m]);
+    const [tr] = await q(TIER_SQL, [id, m]);
+    const letter = (r) => (r ? tierOf(r, m)?.tier : null) ?? 'none';
+    res.locals.audit = { about: { type: 'driver', id, name: p.name }, before: { tier: letter(wasTier), month: m.slice(0, 7) }, after: { tier: letter(tr), month: m.slice(0, 7), why: reason.slice(0, 200) } };
     res.json({ ok: true, id: Number(row.id), person_id: id, month: m.slice(0, 7), tier: tr ? tierOf(tr, m) : null });
   }));
 }

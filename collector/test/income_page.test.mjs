@@ -119,6 +119,46 @@ console.log('\nthe classic skin, and a phone');
   await ctx.close();
 }
 
+/* A MONTH THAT IS CLOSED ON AN ESTIMATE (RUN: a day Uber
+   has not filed). Every Gross Profit and Operating Profit on the page says so:
+   on the practice copy the tile and the lower table did, and the panel between
+   them printed the figure as if it were final.
+   PROVED BY REVERTING, 2026-12-28: with the panel's own `at least` put back in
+   place of `sure`, this check fails. */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }); const page = await ctx.newPage(); const WHY = 'an estimate: 1 day is not on Uber\u2019s statement';
+  await page.route('**/api/finance/income-statement*', async (r) => { const res = await r.fetch(); const d = await res.json(); const e = { value: 100000, estimate: true, estimate_reason: WHY, at_least: false };
+    return r.fulfill({ response: res, json: { ...d, gross_profit: e, operating_profit: { ...e, value: 50000 } } }); });
+  await page.goto(`${base}/?ui=desktop#income?${W}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel="income-cost"] table', { timeout: 20000 });
+  const said = await page.$$eval('#view *', (l) => l.filter((x) => !x.children.length || x.tagName === 'TD').map((x) => x.innerText?.trim()).filter((t) => /AED (100,000|50,000)\.00/.test(t || '')));
+  check('a profit on an estimate is marked in every place it stands', said.length >= 3 && said.every((t) => /^estimate /.test(t)), JSON.stringify(said));
+  check('\u2026and the panel of the costs gives the reason', (await page.$eval('[data-panel="income-cost"]', (e) => e.innerText)).includes('It is an estimate: 1 day'));
+  await ctx.close();
+}
+
+/* THE SAME MONTH ON PROFIT PER CAR AND PROFIT PER DRIVER. Seen on the practice
+   copy, 2026-12-28: the car page's sentence was there and folded away behind
+   "1 note", the drivers' last row printed the figure as final, and both left out
+   the "at least" the Income Statement puts before it.
+   PROVED BY REVERTING, 2026-12-28, one at a time: without data-fx keep the first
+   check fails; without bound() in the car page's statement the second; without
+   bound() in the drivers' last row the third. */
+{
+  /* The whole sentence the server sends: the layout keeps a short one anyway. */
+  const WHY = 'an estimate: 1 day is not on Uber\u2019s statement, so it is counted from the trips less Uber\u2019s own fee, without tips, refunds and tax'; const e = { value: 100000, estimate: true, estimate_reason: WHY, at_least: true };
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' }); const page = await ctx.newPage();
+  await page.route('**/api/cars/profit*', async (r) => { const res = await r.fetch(); const d = await res.json(); return r.fulfill({ response: res, json: { ...d, income: { ...d.income, gross_profit: e } } }); });
+  await page.route('**/api/pay/profit*', async (r) => { const res = await r.fetch(); const d = await res.json(); return r.fulfill({ response: res, json: { ...d, gross_profit: e } }); });
+  await page.goto(`${base}/?ui=desktop#profit-car?${W}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel="pc-join"] table, [data-panel="pc-join"] .stmt, [data-panel="pc-join"]', { timeout: 20000 }); await page.waitForTimeout(900);
+  const car = (await page.locator('#view').innerText()).replace(/\s+/g, ' ');
+  check('profit per car: the reader sees that Net Revenue holds an estimated day', car.includes(`The cars\u2019 Net Revenue is ${WHY}`), car.slice(0, 400));
+  check('\u2026and its Gross Profit says what the Income Statement says', /estimate at least AED 100,000\.00/.test(car), car.match(/Gross Profit.{0,60}/g)?.slice(-2));
+  await page.goto(`${base}/?ui=desktop#profit-driver`, { waitUntil: 'networkidle' }); await page.waitForFunction(() => /The Income Statement/.test(document.querySelector('#view table')?.innerText || ''), null, { timeout: 60000 }).catch(() => {}); await page.waitForTimeout(500);
+  const drv = (await page.locator('#view').innerText()).match(/[^\n\t]*AED 100,000\.00/g) || [];
+  check('profit per driver: the tile and the last row both say it', drv.length >= 2 && drv.every((x) => x.startsWith('estimate at least AED')), JSON.stringify(drv));
+  await ctx.close();
+}
+
 await browser.close();
 srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -29,7 +29,7 @@ import { el, esc, panel, loading, tableFrom, entity, money, sourceLabel, sourceT
   glance, secHead, absenceBand, pageFoot, swatch, statement, legendHtml, UBER_FARE_WHY } from './ui.js';
 import { state, q, api, params, href, hrefFilter, currentGen, alive, windowLabel, dayLabel } from './data.js';
 import { fleetVerdict } from './verdicts.js';
-import { unlessWithheld, canOpenView } from './access.js';
+import { unlessWithheld, canOpenView, unread } from './access.js';
 import { answer } from './answers.js';
 import { T } from './terms.js';
 import { payLines } from './bookingwords.js';
@@ -245,7 +245,7 @@ export async function renderOverview(root) {
 
   /* ── 01 · revenue ────────────────────────────────────────────────────── */
   rev.body.innerHTML = '';
-  if (!inc || inc.failed) empty(rev.body, `The Income Statement did not load: ${inc?.failed || 'no answer'}`);
+  if (!inc || inc.failed) empty(rev.body, unread('/api/finance/income-statement', `The Income Statement did not load: ${inc?.failed || 'no answer'}`, 'The Income Statement is not shown to your role.'));
   else {
     rev.body.append(statement(revenueLines(inc)));
     const go = el('p', 'cap');
@@ -277,7 +277,7 @@ export async function renderOverview(root) {
     aria: `Bookings per ${per}, completed and not completed`,
     onClick: per === 'day' ? (d) => { location.hash = href('day', dayKey(d.d)); } : null });
   /* The legend's first mark takes the series' own colour. */
-  trend.body.insertAdjacentHTML('afterbegin', legendHtml([['lg-ink', 'Trips completed'], ['lg-grey', 'Not completed'],
+  trend.body.insertAdjacentHTML('afterbegin', legendHtml([['lg-ink', 'Trips Completed'], ['lg-grey', 'Not completed'],
     journeys ? ['lg-line', 'Tracker trips (GPS): the same work seen from the car'] : null,
     daily.some((d) => d.uncollected) ? ['lg-now', `Nothing was collected ${inPer}: not zero`] : null]));
   if (ch) trend.body.querySelector('.lg-ink').style.background = `var(${ink})`;
@@ -370,7 +370,7 @@ export async function renderOverview(root) {
         ? [v.uncollected ? `${fmt(v.uncollected)} had nothing collected, drawn ${drawnAs('absent')}.` : '',
           v.partial ? `${fmt(v.partial)} had at least one source silent, so their bars read low.` : '',
           'Missing days names which source and when.'].filter(Boolean).join(' ')
-        : 'Every source filed on every day in this window.' },
+        : 'Every source filed on every day in these dates.' },
     { label: `${T.NET_REVENUE}, day by day`, fig: null, none: 'No series',
       why: 'Most of it comes from weekly payout statements, so a daily line would be a guess. Gross Revenue is the daily money line.' },
   ], { name: 'What is not known, and why', note: null });

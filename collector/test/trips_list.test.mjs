@@ -452,7 +452,7 @@ check('and says what it is showing', /matching/i.test(ms.text), ms.text.slice(0,
     JSON.stringify(pl.rows.map((r) => [r.key, r.n])));
   check('\u2026and its money is the list\u2019s own Gross Revenue', pl.total.revenue === o9.revenue && o9.revenue === 40, `${pl.total.revenue} ${o9.revenue}`);
   check('a card in the app is owed by the platform, cash is with the driver', /Accounts Receivable: Platforms/.test(pl.rows.find((r) => r.key === 'card')?.where || '')
-    && /Cash held by Drivers/.test(pl.rows.find((r) => r.key === 'cash')?.where || ''), JSON.stringify(pl.rows));
+    && /Cash held by drivers/.test(pl.rows.find((r) => r.key === 'cash')?.where || ''), JSON.stringify(pl.rows));
   check('what Uber does not explain is not explained here', /To be confirmed/.test(payLines({ groups: [{ label: 'offline', n: 1 }] }).rows[0].where)
     && payLines({ groups: [{ label: 'zz_new', n: 1 }] }).rows[0].key === 'other');
   /* Every code production held between April 2025 and December 2026. */

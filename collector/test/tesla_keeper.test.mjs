@@ -60,8 +60,11 @@ const settings = { get: (k, d) => store[k] ?? d, setSetting: async (k, v) => { s
 let ghUp = true; let noteFails = 0;
 const http = async (url) => (ghUp && url === `${GITHUB_ISSUER}/.well-known/jwks` ? { status: 200, json: jwks } : { status: 503, json: null });
 const wrap = (f) => (req, res) => Promise.resolve(f(req, res)).catch((e) => { res.status(500).json({ error: String(e.message) }); });
+const told = []; // what the audit log is told (api/access/middleware.js publicNote)
 const serve = async (opts = {}) => {
-  const app = express(); app.use(express.json()); teslaKeeperRoutes(app, { q, wrap, http, settings, ...opts });
+  const app = express(); app.use(express.json());
+  app.use((_q, res, next) => { res.on('finish', () => { if (res.locals.audit && res.statusCode < 400) told.push(res.locals.audit); }); next(); });
+  teslaKeeperRoutes(app, { q, wrap, http, settings, ...opts });
   const srv = app.listen(0, '127.0.0.1'); await new Promise((r) => { srv.once('listening', r); });
   return { base: `http://127.0.0.1:${srv.address().port}`, stop: () => new Promise((r) => { srv.close(r); }) };
 };
@@ -81,6 +84,7 @@ console.log('\n1. our own job');
   const row = (await q("SELECT value FROM source_state WHERE source = 'tesla' AND key = 'keeper'"))[0];
   const v = JSON.parse(row?.value || '{}');
   check('that the key was collected, when and by which run, is written down', !!v.key_at && v.key_run === '4242' && !leaks(row.value), row?.value);
+  check('and the audit log is told that the key was read, never the key', told.at(-1)?.action === 'keeper.key' && !leaks(JSON.stringify(told)), told);
   const again = await post('key', t);
   check('the same statement a second time is refused', again.status === 403 && again.j.error === 'used' && !leaks(again.text), again.text);
   check('a run started by hand counts too', (await post('key', sign(claims({ event_name: 'workflow_dispatch' })))).status === 200);

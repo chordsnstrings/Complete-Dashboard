@@ -490,12 +490,12 @@ export function driversHtml(v, by = 'money') {
      which always has one. */
   if (by === 'money' && !moneyKnown && tKnown) by = 'trips';
   const cells = [
-    cell('active', 'Active drivers (8-day)', n0(N), [`a completed trip in the 8 days to a counted day`,
+    cell('active', 'Active Drivers (8-day)', n0(N), [`a completed trip in the 8 days to a counted day`,
       `${countOf(dr.counted_days, 'day')} counted: ${dayOf(dr.from)} to ${dayOf(dr.through)}`]),
     cell('money', 'On their Gross Revenue target', moneyKnown ? `${n0(mOn)} of ${n0(N)}` : '—', [
       moneyKnown ? { text: `▼ ${countOf(mOff, 'driver')} behind`, tone: mOff ? 'under' : null }
         : (dr.money_why || (wh.EARN != null ? said('EARN', wh.EARN) : 'Not measured.')),
-      tt.targets != null ? `their targets add up to ${money(tt.targets)} — the plan for the counted days` : null]),
+      tt.targets != null ? `their targets add up to ${money(tt.targets)}${tt.own_targets ? `, ${countOf(tt.own_targets, 'driver')} with a target of their own` : ', the plan for the counted days'}` : null]),
     cell('trips', `At the trip minimum, ${dr.min} ${v.trips_summary?.weighted ? 'on an average day' : 'a day'}`, tKnown ? `${n0(tOn)} of ${n0(N)}` : '—', [
       tKnown ? { text: `▼ ${countOf(tOff, 'driver')} behind`, tone: tOff ? 'under' : null }
         : (wh.BK != null ? said('BK', wh.BK) : 'Not measured.'),
@@ -503,7 +503,7 @@ export function driversHtml(v, by = 'money') {
          does on a day they drive. */
       medianTrips != null ? `half of them do ${fmt(medianTrips, 1)} trips or more on a day driven` : null,
       tKnown && rows.some((r) => r.trips_pct != null) ? `${n0(rows.filter((r) => r.trips_pct >= 50).length)} of ${n0(N)} did at least half of their trip target` : null]),
-    !tt.unattributed ? null : cell('none', 'Fares on no named driver', aed(tt.unattributed), [
+    !tt.unattributed ? null : cell('none', 'Gross Revenue on no named driver', aed(tt.unattributed), [
       'bookings that name no driver: in the fleet’s total, in nobody’s row',
       tt.fleet_gross != null ? `of ${money(tt.fleet_gross)} on the counted days` : null]),
   ].filter(Boolean);
@@ -535,7 +535,7 @@ export function driversHtml(v, by = 'money') {
     ? `<p class="tg-absent">${esc(by === 'trips' ? (tKnown ? `Every active driver reached ${tripsMinWord(v, dr.min)} trips for each counted day they were active.` : 'Trips are not measured for your role.')
       : (moneyKnown ? 'Every active driver reached their money target.' : (dr.money_why || 'Money targets are not measured for your role.')))}</p>`
     : '<div class="tablewrap"><table class="mt-t mt-drv"><thead><tr><th scope="col">#</th><th scope="col" class="l">Driver</th>'
-      + '<th scope="col" class="l">Fleet</th><th scope="col">Days in target window</th><th scope="col">Days driven</th><th scope="col">Gross Revenue</th>'
+      + '<th scope="col" class="l">Fleet</th><th scope="col">Days in target window</th><th scope="col">Days worked</th><th scope="col">Gross Revenue</th>'
       + (goal ? '<th scope="col">Target</th><th scope="col">Short by</th><th scope="col">% of target</th>' : '')
       + '<th scope="col">Trips / target</th><th scope="col">Trips short</th></tr></thead><tbody>'
       + list.map((r, i) => {
@@ -546,7 +546,7 @@ export function driversHtml(v, by = 'money') {
           + `<td class="l">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}</td>`
           + `<td>${esc(n0(r.days_active))}</td><td>${esc(n0(r.days_driven))}</td>`
           + `<td>${esc(aed(r.gross))}</td>`
-          + (goal ? `<td>${esc(aed(r.gross_target))}</td><td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
+          + (goal ? `<td>${esc(aed(r.gross_target))}${r.own_target ? '<br><span class="mt-dim">set for this driver</span>' : ''}</td><td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
             + `<td>${esc(pc(r.gross_pct))}</td>` : '')
           + `<td>${esc(n0(r.trips))} <span class="mt-dim">/ ${esc(n0(r.trips_target))}</span></td>`
           + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))} short</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;

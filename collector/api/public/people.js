@@ -116,19 +116,19 @@ export function peopleCards(refs) {
       <div class="whofacts">
         ${whoFact('Online', [onlineWhen, hours].filter(Boolean).join('<br>')
           || 'no ONLINE event on this account for the window', { absent: !onlineWhen && !hours })}
-        ${whoFact('Vehicle', p.state_plate
+        ${whoFact('Car', p.state_plate
           ? entity('vehicle', p.state_plate, p.state_plate)
           : p.last_trip_plate
             ? `${entity('vehicle', p.last_trip_plate, p.last_trip_plate)}`
               + ' <span class="dim">— the car they last drove, not a current assignment</span>'
-            : 'no vehicle is assigned to this account', { absent: !p.state_plate && !p.last_trip_plate })}
+            : 'no car is assigned to this account', { absent: !p.state_plate && !p.last_trip_plate })}
         ${whoFact('Went online from', where
           || 'this channel does not report a position with the log-in', { absent: !where })}
         ${whoFact('Last completed trip', lastTrip
           || 'no completed trip has ever been collected for this account', { absent: !lastTrip })}
         ${whoFact('Normally', normal
           || 'nothing completed in the last four weeks', { absent: !normal })}
-        ${whoFact('Rating', p.platform_rating != null
+        ${whoFact('Rider rating', p.platform_rating != null
           ? `${fmt(p.platform_rating, 2)}${p.lifetime_trips
             ? ` <span class="dim">over ${fmt(p.lifetime_trips)} lifetime trips</span>` : ''}`
           : null)}

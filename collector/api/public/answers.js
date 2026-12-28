@@ -155,7 +155,7 @@ export const RULES = {
     if (!s) return absent(t.why || `No target is set for ${month}.`);
     const days = Array.isArray(t.days) ? t.days : [];
     const past = days.filter((d) => d.state === 'past');
-    const basis = 'Basis: the month’s plan against gross fares before platform commission, both fleets; '
+    const basis = 'Basis: the month’s plan against Gross Revenue before platform commission, both fleets; '
       + 'a past day is called over or under once it has settled.';
     let text;
     if (s.met) {
@@ -272,7 +272,7 @@ export const RULES = {
     const days = Array.isArray(v.days) ? v.days : [];
     const past = days.filter((d) => d.state === 'past');
     const tj = v.trajectory || {};
-    const basis = 'Basis: the month’s plan against gross fares before commission, both fleets; the pace is '
+    const basis = 'Basis: the month’s plan against Gross Revenue before commission, both fleets; the pace is '
       + 'the average settled day so far, carried over the days left by weekday.';
     let text;
     if (s.days_left === 0 && past.length) {
@@ -476,11 +476,11 @@ export const RULES = {
      data: { rows: /api/vehicles/directory } — counted with cohorts.js, the
      same predicates the page's verdict and tiles use. */
   vehicles({ rows } = {}, ctx) {
-    if (!Array.isArray(rows)) return absent('The vehicle directory did not load.');
+    if (!Array.isArray(rows)) return absent('The car directory did not load.');
     const cars = rows.filter((r) => r.vin);
     if (!cars.length) {
       return absent(rows.length ? `None of the ${C(rows.length, 'plate')} on record carries a VIN, so no car can be counted.`
-        : 'No vehicle has any record in this window.');
+        : 'No car has any record in this window.');
     }
     const moved = membersOf('vehicles-moved-no-booking', rows).length;
     const still = membersOf('vehicles-still', rows).length;
@@ -1130,18 +1130,18 @@ export const RULES = {
     const soon = [c.vErr || !num(c.carsSoon) ? null : C(c.carsSoon, 'car'), c.dErr || !num(c.dSoon) ? null : C(c.dSoon, who)].filter(Boolean);
     const said = [
       cars == null ? null : cars ? `${C(cars, 'car')} cannot legally work today${num(c.carsWorked) ? `, and ${F(c.carsWorked)} of them worked this week` : ''}` : 'every car with a date can legally work today',
-      drove == null ? null : drove ? `${C(drove, who)} drove this week with an expired licence` : exp ? `${C(exp, who)} ${exp === 1 ? 'has' : 'have'} an expired licence and none drove this week` : 'no driver licence has expired'].filter(Boolean);
+      c.dHidden ? 'whether a driver\u2019s papers are in date is not shown to your role' : c.driveHid ? (exp ? `${C(exp, who)} ${exp === 1 ? 'has' : 'have'} an expired licence` : 'no driver licence has expired') : drove == null ? null : drove ? `${C(drove, who)} drove this week with an expired licence` : exp ? `${C(exp, who)} ${exp === 1 ? 'has' : 'have'} an expired licence and none drove this week` : 'no driver licence has expired'].filter(Boolean);
     const unread = c.dErr ? `The driver licences could not be read (${why(c.dErr)}), so no driver is counted here.` : c.vErr ? `The cars\u2019 papers could not be read (${why(c.vErr)}), so no car is counted here.` : '';
     const text = [`${cap1(said.join('; '))}.`, soon.length ? `${soon.join(' and ')} ${soon.length === 1 && /^1 /.test(soon[0]) ? 'has' : 'have'} a paper that runs out soon.` : '', unread].filter(Boolean).join(' ');
     const acts = [];
     if (drove) acts.push(act(`Stop ${C(drove, who)} who drove this week with an expired licence`, ctx.href('compliance'), 'Drivers with an expired licence'));
     if (cars) acts.push(act(`Take ${C(cars, 'car')} off the road until the paper is renewed`, ctx.href('compliance'), 'Cars past their date'));
     if (num(c.pConflict)) acts.push(act(`${C(c.pConflict, 'driver')} ${c.pConflict === 1 ? 'has' : 'have'} records that disagree about a paper`, ctx.href('compliance'), 'Driver licences'));
-    if (num(c.dNoDate)) acts.push(act(`${C(c.dNoDate, who)} ${c.dNoDate === 1 ? 'has' : 'have'} no licence date we can check`, ctx.href('hr-roster')));
+    if (num(c.dNoDate) && !c.dHidden) acts.push(act(`${C(c.dNoDate, who)} ${c.dNoDate === 1 ? 'has' : 'have'} no licence date we can check`, ctx.href('hr-roster')));
     return { text,
       basis: c.byPerson ? 'Basis: one row per driver, with the documents of every record they hold. A date a source fills in for an empty field is not a date.'
         : 'Basis: licence records, not drivers: these records could not be joined to a driver.',
-      acts, none: unread ? null : `Nothing to act on: no paper is past its date, and every ${who} has a licence date.` };
+      acts, none: unread || c.dHidden ? null : `Nothing to act on: no paper is past its date, and every ${who} has a licence date.` };
   },
 
   /* #hr-roster — v is /api/hr-roster with the page's own `counts` and `age`

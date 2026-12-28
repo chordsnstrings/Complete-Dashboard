@@ -326,7 +326,8 @@ export async function renderDriverCategory(root, param = null, sub = null) {
   }).join(' ');
   flagsP.body.append(fl);
   flagsP.body.append(el('p', 'cap', judged ? `The last three look at ${countOf(judged, 'driver')} whose contract ended or has an end date.`
-    : 'Nobody is marked Cancelled yet, so the last three have nobody to look at.'));
+    : hidden('CASH') ? 'The last three look at drivers whose contract ended or has an end date. What they owe is not shown to your role.'
+      : 'Nobody is marked Cancelled yet, so the last three have nobody to look at.'));
   flagsP.body.append(note([
     esc(data.notes?.still_live || ''), esc(data.notes?.owes || ''),
     `A New Driver moves to Commissioned on day ${fmt((rules.new_days || 90) + 1)} counted from their \u201cNew since\u201d date, by the daily job, and is listed here ${fmt(rules.nearing_days || 14)} days before.`,
@@ -549,7 +550,7 @@ export async function renderDriverCategory(root, param = null, sub = null) {
    #driver-category/tiers[/YYYY-MM]. The threshold sets in force for the
    month shown, adding one (or stopping a group's own), the month's tiers with
    each reason, and the override. Writes need a signed-in holder of
-   tiers.configure (the Owner, the Access admin); everyone else reads. */
+   tiers.configure (the Owner, Management, Operations); everyone else reads. */
 export const canConfigureTiers = () => who.signedIn === true && who.kind === 'user' && !who.preview && canDo('tiers.configure');
 const groupLabel = (s) => [s.fleet_id ? fleetLabel(s.fleet_id) : 'Every fleet',
   s.category ? (s.category === 'company' ? (s.subcategory ? `Company \u00b7 ${SUB_LONG[s.subcategory]}` : 'Company') : 'Investor') : 'every tiered driver']
@@ -694,8 +695,8 @@ export async function renderTiers(root, monthParam = null) {
   /* ── adding a set ──────────────────────────────────────────────────── */
   addP.body.innerHTML = '';
   if (!editable) {
-    addP.body.append(note(who.signedIn ? 'Your role reads the thresholds but does not set them. The Owner and the Access admin set them; only the Owner overrides a tier.'
-      : 'Sign in to set thresholds: every set records who added it. The Owner and the Access admin set them.'));
+    addP.body.append(note(who.signedIn ? 'Your role reads the thresholds but does not set them. The Owner, Management and Operations set them and override a tier.'
+      : 'Sign in to set thresholds: every set records who added it. The Owner, Management and Operations set them.'));
   } else {
     const f = el('form', 'dcat-form');
     f.innerHTML = `<div class="dcf-grid">

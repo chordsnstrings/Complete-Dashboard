@@ -46,9 +46,14 @@
        url (account.js) → "the invitation link is shown whole".
      accessadmin.js personTab: post the grant without `userId` →
        "Dispatcher is given".
-     accessadmin.js settingsTab: send `mode: 'open'` from the Yes button
-       whatever was chosen → "sign-in is now required".
-   Each was reverted and run on 2026-09-28; each failed as named. */
+     golive.js switchPanel: send `mode: 'open'` from the Yes button
+       → "sign-in is now required".
+   Each was reverted and run on 2026-09-28; each failed as named. And on
+   2026-12-28:
+     account.js twoStepPanel: a sentence of more than fifteen words →
+       "nothing a person must know is folded away".
+     sources.js renderSources: drop the line that reads who.problems →
+       "Collection health says it whole, with what to do". */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -59,10 +64,10 @@ import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const PORT = 8412;
+const PORT = Number(process.env.ACCESS_PAGES_PORT) || 8412;
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_URL = process.env.ACCESS_PAGES_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
-const DB = 'fleet_access_pages';
+const DB = process.env.ACCESS_PAGES_DB || 'fleet_access_pages';
 const DB_URL = (() => { const u = new URL(ADMIN_URL); u.pathname = `/${DB}`; return u.toString(); })();
 const OWNER = 'owner@example.test';
 const FIRST = 'first handover phrase 2026';
@@ -263,7 +268,7 @@ await section('3', async () => {
   const r = await cash.call('POST', '/api/auth/link/accept', { token: inviteToken, password: CASH_PW });
   check('the link sets their password', r.status === 200 && r.j?.email === CASH, JSON.stringify(r.j));
   const again = await cash.call('POST', '/api/auth/link/accept', { token: inviteToken, password: CASH_PW });
-  check('…and works only once', again.status === 404);
+  check('…and works only once', again.status === 410 && again.j?.error === 'used', JSON.stringify(again.j));
   const l = await cash.call('POST', '/api/auth/login', { email: CASH, password: CASH_PW });
   check('they can sign in', l.status === 200 && l.j?.ok === true, JSON.stringify(l.j));
   cashId = (await dbc.query('SELECT id FROM access_user WHERE email_norm = $1', [CASH])).rows[0]?.id;
@@ -328,7 +333,7 @@ await section('6', async () => {
   const n = await page.locator('[data-acx="matrix"] thead th[data-role]').count();
   check('the matrix has the fourteen built-in roles', n === 14, String(n));
   const rows = await page.locator('[data-acx="matrix"] tbody tr:not(.acx-grp)').count();
-  check('…across the twenty-one classes', rows === 21, String(rows));
+  check('…across the twenty-two classes', rows === 22, String(rows));
   await page.locator('[data-acx="role-base"]').selectOption('CLK');
   await page.locator('[data-acx="role-name"]').fill('Night cash desk');
   await page.locator('[data-acx="role-create"]').click();
@@ -368,14 +373,17 @@ await section('8', async () => {
   await go('access/reviews');
   await page.locator('[data-acx="review-open"]').click();
   const f = await waitFlash(/Opened|already/);
-  check('this quarter’s review is opened, line by line', /Opened the \d{4}-Q\d quarterly review: \d+ lines? to attest/.test(f), f);
+  check('this quarter’s review is opened, line by line', /^Opened: \d+ lines? to answer by \d+ \w+ \d{4}\./.test(f.trim()), f);
   const card = page.locator('[data-review-group="direct"]').first();
   const t = await card.innerText().catch(() => '');
   check('…listing the roles given directly, the cash-desk person’s among them', t.includes('Test Cash Desk'), t.slice(0, 200));
-  check('…and the Owner’s own line, which they cannot attest', /cannot attest your own access/.test(t), t.slice(0, 200));
+  check('…and the Owner’s own line, which they cannot attest', /You cannot confirm your own access/.test(t), t.slice(0, 200));
+  /* Nothing is chosen for them since 2026-12-28: every line is answered by a
+     press on it, or by "Keep all". Here: the cash-desk person's, kept. */
+  await card.locator('.acx-rv:has-text("Test Cash Desk") input[type="radio"]').first().check();
   await card.locator('[data-acx="attest"]').click();
-  const f2 = await waitFlash(/attested/);
-  check('the lines are attested, everyone kept', /Roles given directly attested for \d{4}-Q\d: everyone kept/.test(f2), f2);
+  const f2 = await waitFlash(/kept/);
+  check('the line is confirmed and the person kept', /: 1 kept\./.test(f2), f2);
   noErrorsSoFar('Reviews');
 });
 
@@ -407,14 +415,14 @@ await section('10', async () => {
   await page.waitForSelector('[data-panel="acx-audit"] table', { timeout: 15000 }).catch(() => {});
   const rows = await page.locator('[data-panel="acx-audit"] tbody tr').count();
   check('the log lists what was just done', rows >= 10, String(rows));
-  check('…in words', /invited a person/.test(await page.locator('[data-panel="acx-audit"]').innerText()));
+  check('…in words', /Invited /.test(await page.locator('[data-panel="acx-audit"]').innerText()));
   await page.locator('[data-acx="chain-check"]').click();
-  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
+  await page.waitForFunction(() => /^(No|Yes)\./.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
   const v = await page.locator('[data-acx="chain"]').innerText();
-  check('the chain is checked and intact', /^Intact\. All \d+ entries/.test(v.trim()), v);
+  check('the log is checked: nobody changed it', /^No\. All \d+ entries/.test(v.trim()), v);
   await page.locator('[data-acx="audit-kind"]').selectOption('access.');
   await settle();
-  const actions = await page.locator('[data-panel="acx-audit"] [data-action-code]').allInnerTexts();
+  const actions = await page.locator('[data-panel="acx-audit"] [data-action]').evaluateAll((l) => l.map((e) => e.dataset.action));
   check('the kind filter narrows it', actions.length > 0 && actions.every((a) => a.startsWith('access.')), actions.slice(0, 4).join(','));
   noErrorsSoFar('Audit');
 });
@@ -423,25 +431,40 @@ console.log('\n11 · Settings: require sign-in, then make it optional again');
 await section('11', async () => {
   await ensureStepup();
   await go('access/settings');
-  await page.locator('[data-acx="mode-enforced"]').check();
-  await page.locator('[data-acx="mode-save"]').click();
-  const conf = await page.locator('[data-acx="mode-confirm"]').innerText();
-  check('the confirmation counts the active accounts', /2 people have an active account/.test(conf), conf.slice(0, 120));
-  check('…and names the Owners', conf.includes(`Owners: ${OWNER}`), conf.slice(0, 300));
-  await page.locator('[data-acx="mode-yes"]').click();
-  const f = await waitFlash(/now required/);
-  check('sign-in is now required', /Sign-in is now required/.test(f), f);
+  const panelMode = async () => { await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('[data-panel="acx-mode"]', { timeout: 20000 }); return page.locator('[data-panel="acx-mode"]').innerText(); };
+  check('Settings says that sign-in is optional, and leads to the page with the switch', /Sign-in is optional/.test(await panelMode())
+    && (await page.locator('[data-panel="acx-mode"] a[href="#access/ready"]').count()) === 1);
+  /* Since 2026-12-28 the switch is on "Ready to switch on", and the server refuses it while one lost
+     phone would shut every Owner out (test/golive.test.mjs has the rules). A second Owner is in here. */
+  await go('access/ready');
+  await page.locator('[data-panel="gl-switch"]').waitFor({ timeout: 15000 });
+  check('with one Owner and no emergency code the switch is not offered, and the page says why',
+    (await page.locator('[data-acx="switch"]').count()) === 0 && /There is no second way in/.test(await page.locator('[data-panel="gl-switch"]').innerText()));
+  const sql = new pg.Client({ connectionString: DB_URL }); await sql.connect();
+  await sql.query(`WITH u AS (INSERT INTO access_user (email, email_norm, name, status, password_hash, totp_enabled, recovery_codes, last_login_at)
+    SELECT 'spare@example.test', 'spare@example.test', 'Spare Owner', 'active', password_hash, true, ARRAY['a','b','c','d','e'], now() FROM access_user WHERE password_hash IS NOT NULL LIMIT 1 RETURNING id)
+    INSERT INTO access_grant (user_id, role_code) SELECT id, 'OWN' FROM u`);
+  await go('access'); await go('access/ready');
+  await page.locator('[data-acx="switch"]').click();
+  const conf = await page.locator('[data-acx="switch-confirm"]').innerText();
+  check('the confirmation says who cannot get in yet and how to go back', /Cannot get in yet|Everybody with an account has signed in once/.test(conf) && /To go back/.test(conf), conf.slice(0, 300));
+  await page.locator('[data-acx="switch-yes"]').click();
+  const f = await waitFlash(/asked to sign in/);
+  check('sign-in is now required', /asked to sign in from now on/.test(f), f);
+  await go('access/settings');
+  check('…and Settings says that it is required once it is', /Sign-in is required/.test(await panelMode()));
   const anon = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…and the server says so to a stranger', anon.mode === 'enforced', anon.mode);
   const refusedAnon = await fetch(`${BASE}/api/kpis?days=1`);
   check('…and refuses a stranger the data', refusedAnon.status === 401, String(refusedAnon.status));
-  await page.locator('[data-acx="mode-open"]').check();
-  await page.locator('[data-acx="mode-save"]').click();
-  await page.locator('[data-acx="mode-yes"]').click();
+  await go('access/ready');
+  await page.locator('[data-acx="switch-back"]').click();
   const f2 = await waitFlash(/optional again/);
   check('sign-in is optional again', /Sign-in is optional again/.test(f2), f2);
   const anon2 = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…on the server', anon2.mode === 'open', anon2.mode);
+  await sql.query(`DELETE FROM access_user WHERE email_norm = 'spare@example.test'`); await sql.end();
+  await go('access/settings');
   /* The 08:00 low-trips email's minimum (src/low_trips_email.js), which the
      operator asked to set "in admin panel" (2026-09-30). REVERSION (run
      2026-09-30): drop its panel from accessadmin.js -> 144 passed, 1 FAILED
@@ -452,12 +475,12 @@ await section('11', async () => {
   if (await trips.count()) {
     await trips.fill('8');
     await page.locator('[data-acx="save-low_trips_min"]').click();
-    const f3 = await waitFlash(/under 8 trips/);
+    const f3 = await waitFlash(/Saved: 8 trips/);
     const saved = await page.evaluate(() => fetch('/api/access/overview').then((r) => r.json()).then((j) => j.config?.low_trips_min));
     /* Since 2026-10-11 the setting is the minimum on an AVERAGE day: each
        weekday asks its own share of it (api/target_weights.js minimumOn). */
     check('…the Owner changes it to 8, is told so, and the server has 8',
-      /under the day’s share of 8 trips on an average day are listed/.test(f3) && saved === 8, `${f3} / ${saved}`);
+      /Saved: 8 trips on an average day/.test(f3) && saved === 8, `${f3} / ${saved}`);
   }
   /* The monthly revenue target (api/revenue_target.js), the operator's of
      2026-10-02: on the settings page with the cars it will be shared over,
@@ -568,6 +591,9 @@ const sweep = async ({ skin, width, ui = 'desktop', scheme = 'light', addrs = AD
   check(`${tag}: the document scrolls sideways no further than a control page does (#policy, ${control}px)`, wide.length === 0, wide.join(' · '));
   noErrorsSoFar(tag);
 };
+/* A stored login locked with a key this server does not have, as after a changed
+   SETTINGS_KEY; read in 13b (looked at once a minute, so it is put in early). */
+await dbc.query("INSERT INTO app_setting (key, value, is_secret) VALUES ('TEST_ONLY_LOGIN', 'v1:bm90LW91ci1rZXk=:AAAA:AAAA', true)");
 for (const width of [390, 1440]) await sweep({ skin: 'arkiv', width });
 await sweep({ skin: 'arkiv', width: 390, scheme: 'dark', addrs: ['account', 'access', 'access/roles', 'access/settings'] });
 await sweep({ skin: 'arkiv', width: 390, ui: 'phone', addrs: ['account', 'access', 'access/roles'] });
@@ -576,15 +602,103 @@ console.log('\n13 · Your account: sessions, preview as Dispatcher, the look');
 await section('13', async () => {
   await go('account');
   const s = await page.locator('[data-panel="acct-sessions"]').innerText();
-  check('the sessions list shows this browser', /this browser/i.test(s), s.slice(0, 120));
+  check('the sessions list shows which one this is', /this one/i.test(s), s.slice(0, 120));
+  check('…and how long it lasts, and a phone', /signs you out after 12 hours without use/.test(s) && /stays signed in for 7 days/.test(s), s.slice(0, 300));
+  const you = page.locator('[data-panel="acct-you"]');
+  await you.locator('[data-acx="my-name"] button').click();
+  await you.locator('[data-acx="my-name"] input').fill('Test Owner One');
+  await you.locator('[data-acx="my-name"] button[type=submit]').click();
+  await page.waitForFunction(() => /Test Owner One/.test(document.querySelector('[data-acx="my-name"]')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+  check('a person can change their own name', (await own.call('GET', '/api/auth/me')).j?.user?.name === 'Test Owner One');
+
+  /* ── the emergency code (2026-12-28) ────────────────────────────────── */
+  await ensureStepup();
+  const em = page.locator('[data-panel="acct-emergency"]');
+  await page.waitForSelector('[data-acx="emergency-make"]');
+  check('an Owner is told there is no emergency code yet', /There is no emergency code/.test(await em.innerText()), await em.innerText());
+  await em.locator('[data-acx="emergency-make"]').click();
+  await page.waitForSelector('[data-acx="emergency-code"]');
+  const code = await em.locator('[data-acx="emergency-code"]').innerText();
+  check('…makes one, shown once: six words and four digits', /^([a-z]+-){6}\d{4}$/.test(code.trim()), code.length + ' characters');
+  if (SHOTS) await em.screenshot({ path: `${SHOTS}/emergency-code.png` });
+  /* What goes on paper: the sheet, and nothing of the page. */
+  await page.evaluate(() => { window.print = () => { window.printed = true; }; });
+  await em.locator('button', { hasText: 'Print it' }).click();
+  await page.emulateMedia({ media: 'print' });
+  const paper = await page.evaluate(() => ({ asked: window.printed, body: [...document.body.children].filter((e) => getComputedStyle(e).display !== 'none' && e.tagName !== 'SCRIPT').map((e) => e.className),
+    text: document.querySelector('.acx-sheet')?.innerText || '' }));
+  check('…printed as one sheet with the code and what to do with it', paper.asked && JSON.stringify(paper.body) === '["acx-sheet"]'
+    && paper.text.includes(code.trim()) && /I am an Owner and cannot get in/.test(paper.text), JSON.stringify(paper).slice(0, 300).replace(code.trim(), '(code)'));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/emergency-sheet.png` });
+  await page.emulateMedia({ media: null });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  check('…and the page is back after printing', await page.evaluate(() => !document.querySelector('.acx-sheet') && !document.body.classList.contains('acx-printing')));
+  await em.locator('button', { hasText: 'I have put it away' }).click();
+  await page.waitForFunction(() => /A code was made on/.test(document.querySelector('[data-panel="acct-emergency"]')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+  check('…then only the day it was made is shown', /Kept[\s\S]*A code was made on/i.test(await em.innerText()) && !(await em.innerText()).includes(code.trim()));
+
+  /* What the page is there to say stands on it: focus.js folds a sentence of
+     more than fifteen words, and the state of two-step was one of them. */
+  check('nothing a person must know is folded away', await page.evaluate(() => ['acct-emergency', 'acct-twostep', 'acct-mobile', 'acct-sessions']
+    .every((n) => [...document.querySelectorAll(`[data-panel="${n}"] .acx-p, [data-panel="${n}"] .note`)].every((e) => e.offsetParent !== null && e.scrollWidth <= e.clientWidth + 1))));
+
+  /* The same four panels in the phone build: big enough to press and to read,
+     with the longest things open (the setup steps, a new emergency code). */
+  const phone = await ctx.newPage();
+  watch(phone);
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await go('account', { ui: 'phone', p: phone });
+  await phone.locator('[data-panel="acct-emergency"] [data-acx="emergency-make"]').click();
+  await phone.waitForSelector('[data-acx="emergency-code"]');
+  await phone.locator('[data-acx="totp-move"]').click();
+  await phone.waitForSelector('[data-acx="secret"]');
+  const small = await phone.evaluate(() => {
+    const bad = [];
+    for (const n of ['acct-you', 'acct-emergency', 'acct-twostep', 'acct-mobile', 'acct-sessions']) {
+      const p = document.querySelector(`[data-panel="${n}"]`);
+      for (const e of p.querySelectorAll('button, a.btn, input')) if (e.offsetParent && e.getBoundingClientRect().height < 43.5) bad.push(`${n}: ${e.innerText || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px high`);
+      for (const e of p.querySelectorAll('*')) {
+        if (e.offsetParent && [...e.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11.99) bad.push(`${n}: "${e.innerText.slice(0, 20)}" ${getComputedStyle(e).fontSize}`);
+        if (e.offsetParent && !e.closest('thead') && e.getBoundingClientRect().right > 390.5) bad.push(`${n}: ${e.className || e.tagName} is wider than the screen`);
+      }
+    }
+    return bad;
+  });
+  check('in the phone build every control is 44px, every text 12px, nothing wider than the screen', !small.length, small.slice(0, 8).join(' | '));
+  if (SHOTS) for (const n of ['acct-emergency', 'acct-twostep', 'acct-sessions']) await phone.locator(`[data-panel="${n}"]`).screenshot({ path: `${SHOTS}/phone-${n}.png` });
+  await phone.close();
+
+  /* ── the recovery codes ──────────────────────────────────────────────── */
+  const two = page.locator('[data-panel="acct-twostep"]');
+  check('two-step says the ten codes were never confirmed as kept', /Did you keep your 10 recovery codes\?/.test(await two.innerText()), await two.innerText());
+  await two.locator('[data-acx="recovery-new"]').click();
+  await page.waitForSelector('[data-acx="recovery-codes"]');
+  check('new ones are shown', await two.locator('[data-acx="recovery-codes"] li').count() === 10);
+  if (SHOTS) await two.screenshot({ path: `${SHOTS}/recovery-new.png` });
+  await two.locator('[data-acx="recovery-kept"]').click();
+  await page.waitForFunction(() => /Recovery codes: 10 left/.test(document.querySelector('[data-panel="acct-twostep"]')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+  check('…and once confirmed, counted', /Recovery codes: 10 left/.test(await two.innerText()), await two.innerText());
+  await two.locator('[data-acx="totp-move"]').click();
+  await page.waitForSelector('[data-acx="secret"]');
+  const k1 = await two.locator('[data-acx="secret"]').innerText();
+  check('two-step can move to another phone, with a key, a picture and a button', await two.locator('[data-acx="otpauth"][href^="otpauth://"]').count() === 1 && await two.locator('[data-acx="qr"] svg').count() === 1);
+  await two.locator('[data-acx="totp-fresh"]').click();
+  await page.waitForFunction((k) => { const t = document.querySelector('[data-acx="secret"]')?.innerText; return t && t !== k; }, k1, { timeout: 8000 }).catch(() => {});
+  check('…and "Start with a new key" gives another', await two.locator('[data-acx="secret"]').innerText() !== k1);
+  if (SHOTS) await two.screenshot({ path: `${SHOTS}/totp-move.png` });
+  check('…while the old phone still works', (await own.call('GET', '/api/auth/me')).j?.user?.totp === true);
+  noErrorsSoFar('The account page');
   check('your roles are listed', /Owner[\s\S]*every fleet/.test(await page.locator('[data-panel="acct-you"]').innerText()));
-  await page.locator('[data-panel="acct-preview"] select').selectOption('DSP');
+  await page.locator('[data-acx="preview-role"]').selectOption('DSP');
   await Promise.all([page.waitForEvent('load'), page.locator('[data-acx="start-preview"]').click()]);
-  await page.waitForSelector('[data-acx="preview-on"]', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('#previewBand', { timeout: 20000 }).catch(() => {});
   await settle();
+  /* It opens the role's own first page, not the account page again (2026-12-28). */
+  check('…it opens a page of that role', !/account/.test(page.url()) && await page.locator('.access-closed').count() === 0, page.url());
+  await go('account');
   const me = await own.call('GET', '/api/auth/me');
   check('preview as Dispatcher starts', me.j?.preview === 'DSP', me.j?.preview);
-  check('…and the page says it is read-only', /previewing the Dispatcher role[\s\S]*nothing can be changed/i.test(await page.locator('[data-acx="preview-on"]').innerText().catch(() => '')));
+  check('…and the page says it is read-only', /what Dispatcher sees\. Nothing can be changed/i.test(await page.locator('#previewBand').innerText().catch(() => '')));
   check('…and shows what a Dispatcher sees', /Not shown[\s\S]*driver cash/.test(await page.locator('[data-panel="acct-sees"]').innerText()));
   await go('access', { skin: 'arkiv' });
   check('Access is closed while previewing, with the reason', /cannot be changed while you preview/.test(await page.locator('.access-closed').innerText().catch(() => '')));
@@ -616,19 +730,32 @@ await section('13', async () => {
 
   /* The mobile a reset code goes to (2026-09-28). This server has no SMS
      token, so a send cannot happen: the panel must say so in the server's
-     words rather than pretend a code is on its way. */
+     words rather than pretend a code is on its way (and, since 2026-12-28,
+     offer no box at all). */
   const mob = page.locator('[data-panel="acct-mobile"]');
-  check('the account page offers a mobile for reset codes', await mob.count() === 1
-    && /reset code/i.test(await mob.innerText()), await mob.innerText().catch(() => ''));
-  await ensureStepup();   // setting the mobile needs a fresh re-confirmation
-  await mob.locator('input[type="tel"]').fill('050 123 4567');
-  await mob.locator('button[type="submit"]').click();
-  await page.waitForFunction(() => /could not be sent/i.test(document.querySelector('[data-panel="acct-mobile"]')?.innerText || ''),
-    null, { timeout: 8000 }).catch(() => {});
-  check('…and with no SMS gateway set up it says the text could not be sent', /could not be sent/i.test(await mob.innerText()), await mob.innerText());
-  /* That 502 is the answer this check asked for; any OTHER error still fails. */
-  const otherErrors = mine.splice(0).filter((e) => !/\/api\/auth\/phone/.test(e));
+  check('the account page has the mobile for a forgotten password', await mob.count() === 1
+    && /forgotten password/i.test(await mob.innerText()), await mob.innerText().catch(() => ''));
+  check('…and with no text service set up it says so, and offers no box that cannot work',
+    /cannot send text messages yet/i.test(await mob.innerText()) && await mob.locator('input').count() === 0, await mob.innerText());
+  await ensureStepup();
+  const noText = await own.call('POST', '/api/auth/phone', { phone: '050 123 4567' });
+  check('…and the server says the same', noText.status === 503 && noText.j?.error === 'cannot_send', JSON.stringify(noText.j));
+  const otherErrors = mine.splice(0);
   check('…and the page raised no other console error', otherErrors.length === 0, otherErrors.join(' | ').slice(0, 400));
+});
+
+console.log('\n13b · a lost or changed key is said on Collection health');
+await section('13b', async () => {
+  let told = null;
+  for (const t0 = Date.now(); !told && Date.now() - t0 < 65_000;) { told = (await own.call('GET', '/api/auth/me')).j?.problems?.[0]; if (!told) await new Promise((r) => setTimeout(r, 2000)); }
+  check('the server tells the Owner', told?.code === 'settings_key' && /1 stored platform login cannot be read/.test(told.detail), JSON.stringify(told));
+  await page.goto(`${BASE}/?ui=desktop#sources`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => /SETTINGS_KEY/.test(document.querySelector('.note.err')?.innerText || ''), null, { timeout: 20000 }).catch(() => {});
+  const seen = await page.evaluate(() => { const n = [...document.querySelectorAll('.note.err')].find((e) => /SETTINGS_KEY/.test(e.innerText)); return n && { text: n.innerText, whole: n.scrollWidth <= n.clientWidth + 1, shown: n.offsetParent !== null }; });
+  check('Collection health says it whole, with what to do', seen?.shown && seen.whole && /Put the old value back and restart the app/.test(seen.text), JSON.stringify(seen));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/sources-key.png` });
+  await dbc.query("DELETE FROM app_setting WHERE key = 'TEST_ONLY_LOGIN'");
+  noErrorsSoFar('Collection health');
 });
 
 console.log('\n14 · the same pages for an Access admin, and for someone who manages nothing');
@@ -653,20 +780,30 @@ await section('14', async () => {
   await go('access', { p: p2 });
   check('People opens for an Access admin', await p2.locator('[data-panel="acx-people"]').count() === 1);
   await go(`access/person/${cashId}`, { p: p2 });
+  /* An Access admin never gets the link itself (2026-12-28): it is sent to the
+     person's own address, and this server can send nothing. REVERSION: give the
+     link back in routes.js — the second check fails. */
+  check('an Access admin is not offered to see the link', await p2.locator('[data-acx="reset"]').count() === 0);
+  await p2.locator('[data-acx="link-open"]').click();
+  const reset = await p2.locator('.acx-page').innerText();
+  check('a new link that nothing can carry says why, and cannot be pressed', /not set up/i.test(reset) && await p2.locator('[data-acx="send-go"]').isDisabled(), reset.slice(-500));
+  check('…and shows no link', !/signin#/.test(reset) && await p2.locator('[data-acx="reset-box"]').count() === 0);
   const give = p2.locator('[data-panel="acx-person-give"]');
-  await give.locator('.acx-grant select').selectOption('FIN');
+  /* Since 2026-12-28 an Access admin prepares a sensitive role for an Owner to approve (ULM-DESIGN 17.2
+     point 7); making somebody an Owner stays an Owner's. */
+  await give.locator('.acx-grant select').selectOption('OWN');
   await give.locator('[data-acx="grant-reason"]').fill('Month end');
   await give.locator('[data-acx="grant-give"]').click();
-  await p2.waitForFunction(() => /cannot give access/.test(document.querySelector('[data-panel="acx-person-give"] .acx-msg')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+  await p2.waitForFunction(() => /Only an Owner can make/.test(document.querySelector('[data-panel="acx-person-give"] .acx-msg')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
   const refusal = await give.locator('.acx-msg').innerText();
-  check('the ceiling: the server’s refusal is shown in place, in its words', /You cannot give access you do not hold yourself/.test(refusal), refusal);
+  check('the ceiling: the server’s refusal is shown in place, in its words', /Only an Owner can make somebody an Owner/.test(refusal), refusal);
   /* That refusal is a 403 the browser logs; it is the one this step caused on purpose. */
   const expected = mine.filter((m) => /status of 403/.test(m) && /\/api\/access\/grants/.test(m));
   mine.splice(0, mine.length, ...mine.filter((m) => !expected.includes(m)));
   check('…and it is the only console error it caused', expected.length === 1, String(expected.length));
   await go('access/settings', { p: p2 });
-  check('Settings are read-only for an Access admin, and say so', /Only the Owner changes these/.test(await p2.locator('.acx-tab').innerText())
-    && await p2.locator('[data-acx="mode-save"]').isDisabled());
+  check('Settings are read-only for an Access admin, and say so', /Only an Owner changes these/.test(await p2.locator('.acx-tab').innerText())
+    && await p2.locator('[data-acx="save-mfa"]').isDisabled());
   await go('access/audit', { p: p2 });
   await p2.waitForSelector('[data-panel="acx-audit"] table', { timeout: 15000 }).catch(() => {});
   check('the audit log opens for an Access admin', await p2.locator('[data-panel="acx-audit"] tbody tr').count() > 5);

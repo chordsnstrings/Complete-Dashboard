@@ -38,7 +38,7 @@ const base = `http://127.0.0.1:${srv.address().port}`; const SHOTS = process.env
 const THIS = monthOf(dubaiDay()); const M = monthOf(new Date(Date.parse(`${THIS}T12:00:00Z`) - 864e5).toISOString().slice(0, 10));
 const api = async (p) => (await fetch(base + p)).json();
 const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const PAGES = ['driver-pay', 'pay-run', 'pay-rules', 'pay-rules/change', 'pay-rules/people', 'leave', 'salik', 'salik/doubtful', 'fine', 'profit-driver'];
+const PAGES = ['driver-pay', 'pay-run', 'pay-rules', 'pay-rules/change', 'pay-rules/people', 'leave', 'salik', 'salik/doubtful', 'fine', 'profit-driver', 'month-close'];
 await api('/api/pay/rules');                                   // the made-up fleet is built on the first question
 const browser = await launchChromium(); const errs = [];
 async function open(hash, { w = 1440, ui = 'desktop' } = {}) {
@@ -110,12 +110,18 @@ console.log('Pay run: worked out, decided, approved, paid, undone');
   check('more than there is, or over the limit, is asked about first', !(await has(page, R, 'Save the decision')), await words(page, R)); await shot(page, 'run-over');
   await page.fill(box('take'), '500'); await press(page, R, 'See what he would get'); const dec = await words(page, `${R} .c-check`); await press(page, R, 'Save the decision');
   d = await api(`/api/pay/run?month=${M}`); check('a named person decides, and he is ready with what stays owed', /500/.test(dec) && d.runs[0].people.find((x) => x.name === stop.name).state === 'ready', dec);
+  /* One who waits for Uber alone (mock_pay.mjs leaves one trip without a fare). */
+  const kn = d.runs[0].people.find((x) => x.may_be_known); const kr = page.locator(`${W} tr`, { hasText: kn.name }).first(); check('only who waits for Uber alone can be paid on what is known', (await page.locator(W).getByRole('button', { name: 'Pay on what is known', exact: true }).count()) === d.runs[0].people.filter((x) => x.may_be_known).length && kn.waits.every((x) => x.code === 'no_fare'), kn.waits);
+  await kr.getByRole('button', { name: 'Pay on what is known', exact: true }).click(); await settle(page); await page.fill(`${R} ${box('known-why')}`, 'Uber never priced it'); await page.locator(R).getByRole('button', { name: 'Hossam', exact: true }).click(); await press(page, R, 'See what it does');
+  const kw = await words(page, `${R} .c-check`); check('the check says what is paid now and what follows', /with Uber\u2019s own fee as the estimate/.test(kw) && kw.includes(aed(kn.transfer)) && /line of its own in the next run/.test(kw), kw); await shot(page, 'run-known');
+  await press(page, R, 'Pay on what is known'); d = await api(`/api/pay/run?month=${M}`); check('that driver is ready, and it is said beside them', d.runs[0].people.find((x) => x.name === kn.name).state === 'ready' && /Paid on what is known\. The rest follows/.test(await words(page, P('run-people'))), await words(page, P('run-people')));
   const S = P('run-steps'); await press(page, S, 'Approve the ready ones'); await page.locator(S).getByRole('button', { name: 'Haseeb', exact: true }).click(); await press(page, S, 'See what approving writes');
   check('the person who worked it out cannot approve it', /somebody else|another person|second person/i.test(await words(page, `${S} .c-check`)) && !(await has(page, S, 'Approve')), await words(page, S));
   await page.locator(S).getByRole('button', { name: 'Ahsan', exact: true }).click(); await press(page, S, 'See what approving writes'); await shot(page, 'run-approving');
   await press(page, S, 'Approve'); d = await api(`/api/pay/run?month=${M}`); const n = by('approved').length;
   check('approved: the first line says how many and how much', (await words(page)).includes(`Approved: ${n} drivers, ${aed(d.runs[0].totals.transfer)} to transfer`), (await words(page)).slice(0, 400)); await shot(page, 'run-approved');
-  const L = P('run-people'); const first = by('approved')[0]; const tr = () => page.locator(`${L} tr`, { hasText: first.name }).first();
+  check('after the approval, who was paid on what was known waits for Uber on a list', (await words(page, P('run-known'))).includes(kn.name) && /Waits for Uber/.test(await words(page, P('run-known'))), await words(page, P('run-known')));
+  const L = P('run-people'); const first = by('approved').find((x) => x.name !== kn.name); const tr = () => page.locator(`${L} tr`, { hasText: first.name }).first();
   await tr().getByRole('button', { name: 'Record his payment', exact: true }).click(); await settle(page);
   await page.fill(box('amount'), String(first.transfer + 50)); await page.fill(box('ref'), 'TT-0001'); await page.locator(R).getByRole('button', { name: 'Haseeb', exact: true }).click(); await press(page, R, 'See what it records');
   check('a payment that is not what the run said needs a reason', !(await has(page, R, 'Record it')) && /why/i.test(await words(page, `${R} .c-check`)), await words(page, R));
@@ -124,6 +130,18 @@ console.log('Pay run: worked out, decided, approved, paid, undone');
   await tr().getByRole('button', { name: 'Undo', exact: true }).click(); await settle(page); await page.fill(`${R} ${box('why')}`, 'Paid to the wrong account'); await page.locator(R).getByRole('button', { name: 'Ahsan', exact: true }).click(); await press(page, R, 'Undo it');
   d = await api(`/api/pay/run?month=${M}`); check('undone by a second line, and he can be in the next run', d.runs[0].people.find((x) => x.name === first.name).state === 'undone' && await page.locator(F).count() === 1 && (await words(page, P('run-out'))).includes('Paid to the wrong account') && (await words(page, P('run-out'))).includes('No category is set'), await words(page, R)); await shot(page, 'run-undone');
   await close();
+}
+
+console.log('Nothing is due, on Month close');
+{
+  const { page, close } = await open(`month-close/${M.slice(0, 7)}`); await settle(page); const U = P('close-unpaid'); const d = await api(`/api/pay/nothing-due?month=${M}`); const two = d.people.filter((x) => x.person_id).slice(0, 2);
+  check('the drivers with no pay recorded are named, with their trips', d.people.length > 1 && (await words(page, U)).includes(two[0].name) && (await words(page, U)).includes(`${d.people.length} drivers who completed a booking`), await words(page, U));
+  for (const x of two) await page.locator(`${U} [data-pick="${x.person_id}"]`).check(); check('two are chosen for one reason', (await words(page, U)).includes('Nothing is due to 2 drivers'), await words(page, U));
+  await page.fill(`${U} ${box('nil-why')}`, 'Paid by the other company'); await page.locator(U).getByRole('button', { name: 'Haseeb', exact: true }).click(); await press(page, U, 'See what it does'); await shot(page, 'nothing-due');
+  check('nothing is saved before the check is read', /Nothing is due to 2 drivers/.test(await words(page, `${U} .c-check`)) && !(await api(`/api/pay/nothing-due?month=${M}`)).said.length, await words(page, `${U} .c-check`));
+  await press(page, U, 'Nothing is due'); check('said, by whom and why, and off the list', (await api(`/api/pay/nothing-due?month=${M}`)).said.length === 2 && /Paid by the other company/.test(await words(page, U)), await words(page, U));
+  await page.locator(U).getByRole('button', { name: 'Take it back', exact: true }).first().click(); await settle(page); await page.fill(`${R} ${box('why')}`, 'They are owed two days'); await page.locator(R).getByRole('button', { name: 'Haseeb', exact: true }).click(); await press(page, R, 'Take it back');
+  check('taken back with a reason', (await api(`/api/pay/nothing-due?month=${M}`)).said.length === 1); await close();
 }
 
 console.log('A trial month, and money given back');

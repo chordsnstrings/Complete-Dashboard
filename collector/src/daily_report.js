@@ -472,19 +472,19 @@ export function renderEmail(f, note, { dashboard = null, report = null } = {}) {
   }).join('') : `<div style="font:400 14px/1.5 ${SANS};color:${T.grey}">Nothing needs doing: no figure was outside its usual range and no driver, car or cash check tripped.</div>`}
 </td></tr>` : '';
   const cells = [
-    figure('Revenue — fares', faresLine, esc(unpricedNote)),
+    figure('Gross Revenue', faresLine, esc(unpricedNote)),
     figure('Cash trips', `${int(f.cash.trips)}`, f.cash.trips ? `AED ${esc(aed(f.cash.amount))} in drivers’ hands${f.cash.unvalued ? ` · ${int(f.cash.unvalued)} with no amount yet` : ''}` : 'no cash taken'),
-    figure('Active cars', int(f.cars.active), 'a booking or a telematics journey'),
+    figure('Cars used', int(f.cars.active), 'a booking or a tracker journey'),
     figure('Cars that earned', int(f.cars.earned), 'at least one priced booking'),
     figure('Drivers who earned', int(f.drivers_earned), `${int(f.drivers_drove)} drove`),
-    figure('Average per driver', f.avg_per_driver == null ? absent('no driver earned') : money(f.avg_per_driver), 'fares ÷ drivers who earned'),
-    figure('Average per car', f.avg_per_car == null ? absent('no car earned') : money(f.avg_per_car), 'fares ÷ cars that earned'),
+    figure('Average per driver', f.avg_per_driver == null ? absent('no driver earned') : money(f.avg_per_driver), 'Gross Revenue ÷ drivers who earned'),
+    figure('Average per car', f.avg_per_car == null ? absent('no car earned') : money(f.avg_per_car), 'Gross Revenue ÷ cars that earned'),
     /* With the comparison table above, this cell is last week's fares; the
        day page's neighbouring-days figure only stands in without it. */
     (() => {
       const fc = report?.compare?.find((c) => c.key === 'fares');
       if (fc) {
-        return figure(`Fares vs last ${WEEKDAY(f.day)}`, fc.vs_last_week_pct == null ? absent('last week was not collected')
+        return figure(`Gross Revenue vs last ${WEEKDAY(f.day)}`, fc.vs_last_week_pct == null ? absent('last week was not collected')
           : `${fc.vs_last_week_pct > 0 ? '+' : ''}${esc(fc.vs_last_week_pct)}%`, fc.last_week == null ? '' : `against AED ${esc(aed(fc.last_week))}`);
       }
       return figure('Versus recent days', f.versus.delta_pct == null ? absent('no recent days to compare')
@@ -524,19 +524,19 @@ ${changed}
 <tr><td class="pad" style="padding:28px 36px 8px 36px">
   <div style="font:400 20px/1.3 ${SERIF};color:${T.ink};padding-bottom:12px">By channel</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-    <tr>${th('Channel')}${th('Bookings', true)}${th('Completion', true)}${th('Fares AED', true)}</tr>${channelRows}
+    <tr>${th('Channel')}${th('Bookings', true)}${th('Completion Rate', true)}${th('Gross Revenue AED', true)}</tr>${channelRows}
   </table>
 </td></tr>
 <tr><td class="pad" style="padding:28px 36px 8px 36px">
   <div style="font:400 20px/1.3 ${SERIF};color:${T.ink};padding-bottom:4px">Drivers</div>
   <div style="font:400 13px/1.5 ${SANS};color:${T.grey};padding-bottom:12px">Everyone who drove a booking, by fares. Cash is the day’s cash fares; the cash text asks for these less what card paid of them, and only when more than AED 99 is left.</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-    <tr>${th('Driver')}${th('<span class="hide-s">Channels</span>')}${th('Bookings', true)}${th('Fares AED', true)}${th('Cash AED', true)}${thGap('<span class="hide-s">Car</span>')}</tr>${driverRows}
+    <tr>${th('Driver')}${th('<span class="hide-s">Channels</span>')}${th('Bookings', true)}${th('Gross Revenue AED', true)}${th('Cash AED', true)}${thGap('<span class="hide-s">Car</span>')}</tr>${driverRows}
   </table>
 </td></tr>
 <tr><td class="pad" style="padding:28px 36px 36px 36px;font:400 12px/1.6 ${SANS};color:${T.grey}">
-  Fares are what riders paid on priced bookings, before the platforms’ commission, in the Dubai day ${esc(f.day)}.
-  Active cars recorded a booking or a telematics journey; cars and drivers that earned had at least one priced booking.
+  Gross Revenue is what riders paid on priced bookings, before the platforms’ commission, in the Dubai day ${esc(f.day)}.
+  Cars used recorded a booking or a tracker journey; cars and drivers that earned had at least one priced booking.
   ${opening ? `The summary and actions were written by ${esc(note.model)} from the measured findings alone; every number and name in them was checked against those findings.` : ''}
   ${dashboard ? `<br><a href="${esc(dashboard)}/#day/${esc(f.day)}" style="color:${T.ink}">Open this day on the dashboard</a>` : ''}
 </td></tr>
@@ -546,15 +546,15 @@ ${changed}
     missing.length ? `Not in these figures: ${missing.map((m) => `${CHANNEL[m.platform] || m.platform} ${FLEET[m.fleet] || m.fleet}`).join(', ')}.` : null,
     opening || `No commentary today — ${note?.why || 'it was not written'}.`, '',
     ...(report && acts.length ? ['Do today:', ...acts.map((a, i) => `${i + 1}. [${a.owner}] ${a.text}`), ''] : []),
-    `Revenue (fares): ${f.fares == null ? 'not measured' : `AED ${aed(f.fares)}`} — ${unpricedNote}`,
+    `Gross Revenue: ${f.fares == null ? 'not measured' : `AED ${aed(f.fares)}`} — ${unpricedNote}`,
     `Cash trips: ${int(f.cash.trips)}${f.cash.trips ? ` (AED ${aed(f.cash.amount)})` : ''}`,
-    `Active cars: ${int(f.cars.active)} · cars that earned: ${int(f.cars.earned)}`,
+    `Cars used: ${int(f.cars.active)} · cars that earned: ${int(f.cars.earned)}`,
     `Drivers who earned: ${int(f.drivers_earned)} of ${int(f.drivers_drove)} who drove`,
     `Average per driver: ${f.avg_per_driver == null ? 'not measured' : `AED ${aed(f.avg_per_driver)}`} · per car: ${f.avg_per_car == null ? 'not measured' : `AED ${aed(f.avg_per_car)}`}`,
-    '', 'Drivers by fares:',
+    '', 'Drivers by Gross Revenue:',
     ...f.drivers.map((p, i) => `${i + 1}. ${p.name} — ${p.bookings} bookings, AED ${p.fares == null ? '—' : aed(p.fares)}${p.cash ? `, cash AED ${aed(p.cash)}` : ''}`),
   ].filter((l) => l != null).join('\n');
-  const subject = `Fleet ${f.day} — AED ${f.fares == null ? '—' : aed(f.fares)} fares · ${int(f.drivers_earned)} drivers · ${int(f.cars.earned)} cars earned`;
+  const subject = `Fleet ${f.day} — Gross Revenue AED ${f.fares == null ? '—' : aed(f.fares)} · ${int(f.drivers_earned)} drivers · ${int(f.cars.earned)} cars earned`;
   return { html, text, subject };
 }
 

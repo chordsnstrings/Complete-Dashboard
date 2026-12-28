@@ -175,7 +175,7 @@ function addTipsTolls(P, tt, wireDays, today, lands, byFleet) {
 export function assembleWhere(parts) {
   const { from, to, today, uberDays = [], others = [], commission = {}, hotel = null,
     card = null, handins = { ever: 0, amount: 0 }, advances = { ever: 0, amount: 0 }, wireDays = new Map(), wireChecks = [],
-    cashBasis = {}, cashHeld: held = null, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
+    cashBasis = {}, cashHeld: held = null, kept = 0, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
   const reasons = [];          // unexplained, itemised
   const notes = [];
 
@@ -278,7 +278,7 @@ export function assembleWhere(parts) {
       tips: r2(U.tips), tolls: null, refunds: r2(U.refunds),
       tips_tolls_absent_reason: null, tips_tolls_at_least_reason: null,
       tolls_absent_reason: 'Uber’s fleet statement files tolls inside its refunds and expenses line, so they are not apart here',
-      earned: r2(uberEarned), unstated_days: U.unstatedDays,
+      earned: r2(uberEarned), unstated_days: U.unstatedDays, unstated_on: [...openOn].sort(),
       basis: 'Uber’s fee per trip; VAT, tips and refunds from Uber’s daily fleet statement'
         + (openOn.size ? ` — ${cnt(openOn.size, 'day')} not on it ${openOn.size === 1 ? 'is' : 'are'} valued from the trips alone` : '')
         + (U.feeMissing ? `; ${cnt(U.feeMissing, 'priced trip')} ${U.feeMissing === 1 ? 'carries' : 'carry'} no fee yet` : '') });
@@ -317,7 +317,7 @@ export function assembleWhere(parts) {
   const onPos = cardOk ? N(card.on_pos) || 0 : null;
   const handinsKnown = Number(handins.ever) > 0 && !handins.absent;
   const handed = handinsKnown ? N(handins.amount) || 0 : 0;
-  const handinsWhy = handins.absent || 'no hand-in has ever been recorded, so any cash a driver handed in is still counted under Cash held by Drivers';
+  const handinsWhy = handins.absent || 'no hand-in has ever been recorded, so any cash a driver handed in is still counted under Cash held by drivers';
   /* A CASH ADVANCE is the company's money handed to a driver: not earned, but
      with the driver all the same (the operator, 2026-09-22: cash taken is
      "cash trip amount + cash advance − cash deposited"). So it adds to With
@@ -365,15 +365,16 @@ export function assembleWhere(parts) {
      the window's cash paid for cash taken before it. Both are money from
      outside these dates, so they are carried on the check line rather than
      read as unexplained. Neither exists until somebody records one. */
-  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced);
+  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced - kept);
   const carried = held == null ? 0 : r2(held - windowCash);
-  const drivers = { key: 'drivers', label: 'Cash held by Drivers',
+  const drivers = { key: 'drivers', label: 'Cash held by drivers',
     value: r2(windowCash + carried),
     parts: [{ key: 'collected', label: 'Cash fares', value: r2(tripCash) },
       { key: 'advanced', label: 'plus cash advanced to them', value: advancesKnown ? r2(advanced) : null,
         absent_reason: advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded') },
       { key: 'card', label: 'less paid by card', value: onCash == null ? null : r2(-onCash), absent_reason: onCash == null ? (card?.absent || 'the card payments could not be read') : null },
       { key: 'handins', label: 'less handed in', value: handinsKnown ? r2(-handed) : null, absent_reason: handinsKnown ? null : office.parts[0].absent_reason },
+      ...(kept ? [{ key: 'kept', label: 'less kept as an advance', value: r2(-kept), note: 'cash fares the drivers kept as an advance; it is owed on the advance now' }] : []),
       ...(Math.abs(carried) >= 0.05 ? [{ key: 'carried', label: 'from before these dates', value: carried,
         note: 'cash he was counted with or took before these dates and has not handed in, less hand-ins that paid for cash from before them' }] : [])],
     at_most_reasons: [] };
@@ -383,7 +384,7 @@ export function assembleWhere(parts) {
   if (N(cashBasis.bolt_price) > 0) drivers.at_most_reasons.push(`AED ${f2(cashBasis.bolt_price)} of Bolt cash fares may be too high: Bolt sometimes gives the rider a discount, and it did not send us these orders`);
   drivers.at_most = drivers.at_most_reasons.length > 0;
   if (N(cashBasis.unvalued) > 0) {
-    notes.push(`${cnt(cashBasis.unvalued, 'cash trip')} ${Number(cashBasis.unvalued) === 1 ? 'has' : 'have'} no fare to value, so Cash held by Drivers leaves ${Number(cashBasis.unvalued) === 1 ? 'it' : 'them'} out`);
+    notes.push(`${cnt(cashBasis.unvalued, 'cash trip')} ${Number(cashBasis.unvalued) === 1 ? 'has' : 'have'} no fare to value, so Cash held by drivers leaves ${Number(cashBasis.unvalued) === 1 ? 'it' : 'them'} out`);
   }
   if (N(cashBasis.fare_only) > 0) {
     notes.push(`AED ${f2(cashBasis.fare_only)} of cash is at the fare alone; a rider who paid tolls on top paid more`);
@@ -441,7 +442,7 @@ export function assembleWhere(parts) {
 
   const placed = [bank, office, drivers, owedPlatforms, owedHotels];
   const placedSum = r2(placed.reduce((a, p) => a + (p.value || 0), 0));
-  const unexplainedValue = top.earned == null ? null : r2(top.earned + advanced + carried - placedSum);
+  const unexplainedValue = top.earned == null ? null : r2(top.earned + advanced - kept + carried - placedSum);
   top.cash_advanced = advancesKnown ? r2(advanced) : null;
   top.cash_advanced_absent_reason = advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded');
   const traced = sum(reasons, (x) => x.amount);
@@ -488,7 +489,7 @@ export function assembleWhere(parts) {
     top,
     places,
     platform_places: platformPlaces,
-    check: { earned: top.earned, cash_advanced: top.cash_advanced, carried_in: carried, placed: placedSum, unexplained: unexplainedValue,
+    check: { earned: top.earned, cash_advanced: top.cash_advanced, kept_as_advance: kept || null, carried_in: carried, placed: placedSum, unexplained: unexplainedValue,
       balanced: unexplainedValue != null },
     not_in_sum: notInSum,
     notes,
@@ -622,7 +623,8 @@ export function assembleDriver(parts) {
      one who handed in more than he took (review of 2026-12-25). What comes
      from before these dates is carried on the check line, as it is for the
      fleet. */
-  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced);
+  const kept = r2(held?.in_dates?.kept || 0); const keptOn = new Map((held?.by_day || []).map((d) => [d.day, d.kept || 0]));
+  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced - kept);
   const withDriver = held ? held.with_driver : windowCash;
   const carried = r2(withDriver - windowCash);
   const owed = earnedNull ? null : r2(U.owed + U.unstated + P.bolt.owed + P.yango.owed);
@@ -645,7 +647,7 @@ export function assembleDriver(parts) {
     if (Math.abs(hr) >= 0.01) reasons.push({ key: 'hotel_other', amount: hr, why: 'hotel fares paid some other way, or on a booking that did not complete' });
   }
   const placed = r2(bank + (officeVal || 0) + withDriver + (owed || 0) + hotelOwed);
-  const unexplained = earned == null ? null : r2(earned + advanced + carried - placed);
+  const unexplained = earned == null ? null : r2(earned + advanced - kept + carried - placed);
   const traced = sum(reasons, (x) => x.amount);
   const left = unexplained == null ? 0 : r2(unexplained - traced);
   if (Math.abs(left) >= 0.01) {
@@ -660,7 +662,7 @@ export function assembleDriver(parts) {
   const heldOn = held ? new Map(held.by_day.map((d) => [d.day, d.with_driver])) : null;
   const cardByDay = new Map((cardOk ? card.days || [] : []).map((x) => [x.day, N(x.on_cash) || 0]));
   const dayKeys = new Set([...cashDays.map((x) => x.day), ...cardByDay.keys(), ...(handins.byDay ? handins.byDay.keys() : []),
-    ...(advances.byDay ? advances.byDay.keys() : [])]);
+    ...(advances.byDay ? advances.byDay.keys() : []), ...[...keptOn].filter(([, v]) => v).map(([d]) => d)]);
   let run = 0;
   const days = [...dayKeys].filter((d) => d >= from && d <= to).sort().map((day) => {
     const c = cashDays.find((x) => x.day === day);
@@ -668,8 +670,9 @@ export function assembleDriver(parts) {
     const byCard = cardOk ? (cardByDay.get(day) || 0) : null;
     const hand = handins.byDay?.get(day) || 0;
     const adv = advances.byDay?.get(day) || 0;
-    run = r2(run + cashIn + adv - (byCard || 0) - hand);
-    return { day, cash_trips: c?.trips || 0, collected: r2(cashIn), advanced: advancesKnown ? r2(adv) : null,
+    const keep = keptOn.get(day) || 0;
+    run = r2(run + cashIn + adv - (byCard || 0) - hand - keep);
+    return { day, cash_trips: c?.trips || 0, collected: r2(cashIn), advanced: advancesKnown ? r2(adv) : null, kept: keep,
       paid_by_card: byCard == null ? null : r2(byCard), handed_in: handinsKnown ? r2(hand) : null,
       with_driver: heldOn ? heldOn.get(day) ?? null : run };
   });
@@ -700,7 +703,7 @@ export function assembleDriver(parts) {
       office: { value: officeVal, at_least: !handinsKnown && supervisor > 0, handed_in: handinsKnown ? r2(handed) : null,
         supervisor: supervisor || 0,
         absent_reason: handinsKnown ? null : `no hand-in ${handins.later ? `is recorded for this driver up to ${DMY(handins.later)}` : 'has ever been recorded for this driver'}, so any cash they handed in is still counted under With the driver` },
-      driver: { value: withDriver, collected: r2(tripCash), advanced: advancesKnown ? r2(advanced) : null,
+      driver: { value: withDriver, collected: r2(tripCash), advanced: advancesKnown ? r2(advanced) : null, kept,
         advanced_absent_reason: advancesKnown ? null : 'no cash advance has ever been recorded for this driver', oldest_open_day: oldest,
         carried: Math.abs(carried) >= 0.05 ? carried : null, start_on: held?.start_on || from, start_basis: held?.start_basis || 'window', opening: held?.opening ?? null,
         at_most: !handinsKnown || !cardOk,
@@ -712,7 +715,7 @@ export function assembleDriver(parts) {
       unexplained: { value: unexplained, absent_reason: unexplained == null ? (rows.find((x) => x.earned == null)?.absent_reason || null) : null, reasons },
     },
     cash_advanced: advancesKnown ? r2(advanced) : null,
-    check: { earned, cash_advanced: advancesKnown ? r2(advanced) : null, carried_in: carried, placed, unexplained },
+    check: { earned, cash_advanced: advancesKnown ? r2(advanced) : null, kept_as_advance: kept || null, carried_in: carried, placed, unexplained },
     days,
   };
 }
@@ -928,7 +931,7 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
       text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${fleetName(l.fleet)})` : ''} was due to pay AED ${f2(l.amount)} on ${onDay(l.on)} and no payment is on record` });
   }
   if (!Number(handinsEver)) {
-    flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so Cash on Hand (office) is not fully known and Cash held by Drivers is an upper limit' });
+    flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so Cash on Hand (office) is not fully known and Cash held by drivers is an upper limit' });
   }
   return raw;
 }
@@ -962,7 +965,23 @@ const notMeasured = (missing, what) => `${andList(missing.map((l) => COST_NAME[l
 /** `investors` is api/investor.js investorBlock: null while nobody is marked
     Investor, and then this answer is, key for key, what it was before
     investors existed. */
-export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null, whole = true }) {
+/* A MONTH WITH A DAY UBER NEVER STATED (RUN, finding M20). One such day kept
+   Gross Profit and Operating Profit away for good: the check on Month close
+   could be left open with a reason, the month closed, and it had no profit in it
+   (November 2026 on a practice copy, 2026-12-28). A named person who leaves the
+   check open has said that the month stands on what is known. From then on the
+   profits are given, on the same valuing of such a day as everywhere else: its
+   trips, less Uber's own fee. `estimate` and its reason go with them wherever
+   they are read, and nothing is given while any one month of the dates still
+   waits for somebody to say so. */
+export async function estimateAccepted(q, top) {
+  const days = (top?.by_platform || []).flatMap((b) => b.unstated_on || []); if (!days.length) return null;
+  const months = [...new Set(days.map((d) => `${d.slice(0, 7)}-01`))];
+  const said = await q(`SELECT DISTINCT to_char(month, 'YYYY-MM-DD') AS month FROM period_check_exception WHERE check_key = 'statements' AND undone_at IS NULL AND month = ANY($1::date[])`, [months]);
+  return said.length === months.length ? { days: days.length, months } : null;
+}
+const ESTIMATE = (n) => `an estimate: ${cnt(n, 'day')} ${n === 1 ? 'is' : 'are'} not on Uber\u2019s statement, so ${n === 1 ? 'it is' : 'they are'} counted from the trips less Uber\u2019s own fee, without tips, refunds and tax`;
+export function incomeStatement(top, cogs, { from, to, platform = null, fleet = null, ops = [], investors = null, recovered = null, whole = true, accepted = null }) {
   const by = (top.by_platform || []).map((b) => ({
     platform: b.platform,
     gross_revenue: b.riders_paid ?? null,
@@ -1003,8 +1022,8 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
   const cost = lines.every((l) => l.value == null) ? null : r2(lines.reduce((a, l) => a + (Number(l.value) || 0), 0));
   const gp = net == null ? { value: null, absent_reason: why || 'Net Revenue is not measured for these dates' }
     : missing.length ? { value: null, absent_reason: notMeasured(missing, 'Gross Profit') }
-      : netOpen ? { value: null, absent_reason: `${netOpen}, so Net Revenue is not final and Gross Profit is not measured` }
-      : { value: r2(income + cost), at_least: lines.some((l) => l.at_most) || Boolean(investors && (investors.fees.value == null || investors.fees.at_least)) };
+      : netOpen && !accepted ? { value: null, absent_reason: `${netOpen}, so Net Revenue is not final and Gross Profit is not measured` }
+      : { value: r2(income + cost), ...(netOpen ? { estimate: true, estimate_reason: ESTIMATE(unstated) } : {}), at_least: lines.some((l) => l.at_most) || Boolean(investors && (investors.fees.value == null || investors.fees.at_least)) };
   /* BELOW GROSS PROFIT (Stage 3, COMPANY-SYSTEM-PLAN 7.1). The same rule once
      more: one line short and there is no Operating Profit. */
   const opsMissing = ops.filter(NOT_IN);
@@ -1015,7 +1034,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
        on a third of a rent. */
     : !whole ? { value: null, absent_reason: 'Operating Profit is measured for whole months only, and these dates are not whole months' }
     : opsMissing.length || !ops.length ? { value: null, absent_reason: ops.length ? notMeasured(opsMissing, 'Operating Profit') : 'the costs below Gross Profit were not read' }
-      : { value: r2(gp.value + opsCost), at_least: Boolean(gp.at_least) };
+      : { value: r2(gp.value + opsCost), ...(gp.estimate ? { estimate: true, estimate_reason: gp.estimate_reason } : {}), at_least: Boolean(gp.at_least) };
   return {
     from, to, platform, fleet,
     by_platform: by,
@@ -1040,7 +1059,7 @@ export function incomeStatement(top, cogs, { from, to, platform = null, fleet = 
     /* The figure a bank or a buyer asks for: Operating Profit with the value
        the cars lost put back, and the gain or loss on a car sold, which is the
        last of that loss. Loan interest and tax were never taken off. */
-    ebitda: op.value == null ? { value: null, absent_reason: EBITDA_WHY } : { value: r2(op.value - lostValue(ops)), at_least: op.at_least },
+    ebitda: op.value == null ? { value: null, absent_reason: EBITDA_WHY } : { value: r2(op.value - lostValue(ops)), ...(op.estimate ? { estimate: true, estimate_reason: op.estimate_reason } : {}), at_least: op.at_least },
     /* The bridge to Where the money is: the same Net Revenue, placed. */
     bridge: { where_href: '#where', note: 'Net Revenue here is the Net Revenue on Where the money is, for the same dates and filter: there it is placed: settled, with drivers, owed or unreconciled.'
       /* The places hold everybody's money, an investor's too, so while somebody
@@ -1228,7 +1247,7 @@ export function makeWhereStatement({ q, F, W }) {
             : held && !held.handins_by ? `no hand-in is recorded up to ${DMY(held.to)}, so any cash a driver handed in by then is still counted under With drivers` : null },
       advances: { ever: r.handRow?.adv_ever || 0, amount: held?.in_dates.advanced || 0,
         absent: (fleet || platform) && (r.handRow?.adv_ever || 0) > 0 ? 'a cash advance is recorded against a person, not a fleet or a platform, so it is not split here' : null },
-      wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null,
+      wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null, kept: held?.in_dates.kept || 0,
     });
     out.collect = { people: (held?.people || []).filter((x) => x.with_driver > 0), unplaced_cash: held?.unplaced_cash || 0,
       from, to, note: held?.counted
@@ -1266,7 +1285,7 @@ export function makeIncomeStatement({ q, F, W }) {
     const plain = (l) => ({ ...l, missing: l.missing.map(({ kind, category, month, fleet_id, count, of, text }) => ({ kind, category, month, fleet_id: fleet_id ?? null, count: count ?? 1, of: of ?? null, text })) });
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, plain(l)]));
     const each = (x) => ({ ...x, cost_of_revenue: x.cost_of_revenue.map(plain), operating_costs: x.operating_costs.map(plain) });
-    return { ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered, whole: costs.whole_months }),
+    return { ...incomeStatement(w.top, named(costs.cost_of_revenue), { from, to, platform, fleet, ops: costs.operating_costs.map(plain), investors, recovered, whole: costs.whole_months, accepted: await estimateAccepted(q, w.top) }),
       by_day: w.by_day, whole_months: costs.whole_months, months: costs.months,
       ...(costs.by_month ? { by_month: costs.by_month.map(each) } : {}), ...(costs.by_fleet ? { by_fleet: costs.by_fleet.map(each) } : {}) };
   };

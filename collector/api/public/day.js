@@ -13,8 +13,10 @@ import { dayMonth } from './tz.js';
 import { barChart, donut, hbars, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, note, pill, entity,
   dayStr, timeStr, money, pct, custody, sourceLabel, tierLabel, payRoute, signed,
-  UBER_FARE, segSourceLabel, sourceToken, glance, glanceBand, bandTiles, absenceBand, pageFoot, inFaresWord } from './ui.js';
+  UBER_FARE, segSourceLabel, sourceToken, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { api, href } from './data.js';
+import { unlessWithheld, levelOf } from './access.js';
+import { T } from './terms.js';
 
 /* Why a fare column on this page can be almost entirely empty. Shared between
    the drivers table and the vehicles table, which have the same answer — and
@@ -37,8 +39,15 @@ export async function renderDay(root, day, onDetail) {
   }
   loading(root);
   let d;
+  /* Asked only by a role that sees money: a refused question is still a question. */
+  const income = !levelOf('REV') ? Promise.resolve(false) : unlessWithheld(api(`/api/finance/income-statement?from=${encodeURIComponent(day)}&to=${encodeURIComponent(day)}`), false).catch((e) => ({ _err: e }));
   try { d = await api(`/api/day?day=${encodeURIComponent(day)}`); }
   catch (e) { root.innerHTML = ''; root.append(note(`Could not load: ${e.message}`)); return null; }
+  const inc = await income;
+  /* A list this role may not see arrives as nothing. The Dispatcher's day
+     counted the driving alerts it had not been sent and the whole page fell
+     (2026-12-28). Such a list is empty here, and its panel is not drawn. */
+  for (const k of ['hours', 'platforms', 'drivers', 'vehicles', 'tiers', 'settlement', 'alerts', 'alertsByVehicle', 'segments', 'corridors', 'coverage']) d[k] ||= [];
   root.innerHTML = '';
   onDetail?.(d);
 
@@ -67,63 +76,28 @@ export async function renderDay(root, day, onDetail) {
       sub: vs.delta_pct == null ? null
         : `${signed(vs.delta_pct, { unit: '%' })} on the fortnight median of ${fmt(vs.median_bookings)}`,
       tone: vs.delta_pct == null ? null : vs.delta_pct < -30 ? 'critical' : vs.delta_pct < -10 ? 'warn' : null },
-    { label: 'Completed', value: fmt(h.completed),
+    { label: 'Trips Completed', value: fmt(h.completed),
       sub: h.completion_pct == null ? null : `${pct(h.completion_pct, 1)} of bookable`,
       tone: h.completion_pct != null && h.completion_pct < 85 ? 'warn' : null },
-    /* Both channels. This tile was the fares on the day's trips, and Uber
-       prices nothing per trip — so a day the fleet ran nine hundred bookings
-       showed the price of the handful of hotel ones. The payout half is a share
-       of the weekly statements covering this day, which is an estimate, and the
-       sub-line says so rather than letting an exact-looking number imply it was
-       measured on the day. */
-    /* And the ledger, where neither a fare nor a payout reaches the day.
+    /* NET REVENUE, THE INCOME STATEMENT'S (2026-12-28).
        ─────────────────────────────────────────────────────────────────────
-       The payout series is built from the Uber earner breakdown, which reaches
-       back about 192 days; before that this tile said "no fare and no payout
-       statement reaches this day" over a day the operator had imported a
-       statement for. /api/day?day=2025-09-01 answered accounted null while
-       AED 31,510.86 sat in driver_statement_day for that date.
-
-       Shown as its own figure and named as one, never folded into "Money in":
-       a statement is the operator's own import and the tile above it is what
-       the platforms reported, and a reader who cannot tell which is which
-       cannot reconcile either. */
-    { label: 'Net earnings', value: h.accounted ? money(h.accounted) : '—',
-      sub: h.accounted
-        ? [h.accounted_statements ? `${money(h.accounted_statements)} in statement net` : null,
-          /* A day of the Uber week not filed yet (CAL-M1b review): /api/day
-             now values it as the Overview does and names that part
-             accounted_derived. Unread, the parts here stopped adding up to
-             the figure above them — 15 Dec 2026 on production: 27,252.86 of
-             29,935.51 unnamed. */
-          h.accounted_derived
-            ? `${money(h.accounted_derived)} worked out from the Uber week not filed yet — the day’s `
-              + 'own fares less the commission measured on the weeks before'
-            : null,
-          h.accounted_fares ? `${money(h.accounted_fares)} ${inFaresWord(h)}` : null,
-          h.accounted_payouts
-            ? `${money(h.accounted_payouts)} `
-              + (h.payout_basis ? 'estimated from the weekly platform statements' : 'in payouts')
-            : null,
-        ].filter(Boolean).join(' · ')
-        /* h.ledger_net, not h.statement_net. The two used to be the same field
-           on this endpoint; they are not any more, because the countable
-           statement became the basis of the money and the operator's imported
-           workbook must never be that (api/day_routes.js, and
-           api/income_sql.js:154 for why). This sentence has always been about
-           the workbook. */
-        : h.ledger_net
-          ? 'no fare and no platform payout reaches this day — see the imported statement beside this'
-          : 'no fare and no payout statement reaches this day' },
+       This tile was the last "Net earnings" of the app: a sum of its own over
+       statements, fares and payouts, whichever a platform had filed. For one
+       settled December day it stood several hundred dirhams above the Net
+       Revenue every other page prints for the same date. One idea has one
+       number, so the day asks the Income Statement as Fleet activity does, and
+       says it when a platform has not filed the day yet. A role that is not
+       told what the fleet earns has no tile at all. */
+    ...(inc !== false ? [inc?.net_revenue == null
+      ? { label: T.NET_REVENUE, value: '\u2014', sub: inc?.net_revenue_absent_reason || (inc?._err ? 'the Income Statement could not be read' : 'nothing on this day can be valued yet') }
+      : { label: T.NET_REVENUE, value: money(inc.net_revenue), sub: inc.net_revenue_open || 'what the fleet keeps from the trips' }] : []),
     ...(h.statement_net ? [{
       label: 'Imported statement',
       value: money(h.statement_net),
-      sub: `the operator's own ledger for this day${(h.statement_platforms || []).length
-        ? ` · ${(h.statement_platforms || []).map(sourceLabel).join(', ')}` : ''}`
-        + (h.accounted ? ' — beside the platform figure, not added to it'
-          : ' — the only money that reaches this day'),
+      sub: `the operator\u2019s own ledger${(h.statement_platforms || []).length ? `, ${(h.statement_platforms || []).map(sourceLabel).join(', ')}` : ''}. `
+        + (inc?.net_revenue != null ? `Not added to ${T.NET_REVENUE}` : 'The only money that reaches this day'),
     }] : []),
-    { label: 'Fares', value: money(h.revenue),
+    { label: 'Gross Revenue', value: money(h.revenue),
       sub: h.priced ? `over ${fmt(h.priced)} priced bookings` : 'no booking that day reports a fare' },
     /* Both counts, with what they are a rate over. "84 drivers" and "80
        vehicles" on their own are two numbers with no shape; the interesting
@@ -132,10 +106,10 @@ export async function renderDay(root, day, onDetail) {
     { label: 'Drivers out', value: fmt(h.drivers),
       sub: h.drivers && h.bookings
         ? `${fmt(h.bookings / h.drivers, 1)} bookings each on average` : null },
-    { label: 'Vehicles used', value: fmt(h.vehicles),
+    { label: 'Cars used', value: fmt(h.vehicles),
       sub: h.vehicles && h.booked_km
         ? `${fmt(Math.round(h.booked_km / h.vehicles))} booked km each on average` : null },
-    { label: 'Telematics journeys', value: fmt(h.telematics),
+    { label: 'Tracker journeys', value: fmt(h.telematics),
       sub: `${fmt(h.telematics_km)} km — the same physical trips, seen by the trackers` },
     { label: 'First / last booking', value: h.first_at ? `${timeStr(h.first_at)} – ${timeStr(h.last_at)}` : '—' ,
       sub: 'Dubai time — the working day this page describes'},
@@ -193,7 +167,7 @@ export async function renderDay(root, day, onDetail) {
      the UTC weekday and the Dubai weekday cannot disagree. */
   const dowOf = new Date(`${day}T12:00:00Z`).getUTCDay();
 
-  add('Through the day', 'Bookings by Dubai-local hour, with the telematics journeys behind them.', (b) => {
+  add('Through the day', 'Bookings by Dubai-local hour, with the tracker journeys behind them.', (b) => {
     if (!d.hours.length) return empty(b, 'No trip carries an hour on this day');
     /* `#demand/hour/14` is not a page. V.demand reads neither state.param nor
        state.sub, so clicking the 14:00 bar rendered the ordinary thirty-day
@@ -251,7 +225,7 @@ export async function renderDay(root, day, onDetail) {
       hbars(b, d.alerts.map((r) => ({ label: r.alert_type, n: r.n })), {
         onClick: () => { location.hash = href('safety'); } });
       b.append(el('p', 'cap', `${fmt(d.alerts.reduce((a, r) => a + r.n, 0))} events across `
-        + `${fmt(new Set(d.alerts.flatMap((r) => r.on_plates || [])).size)} vehicles.`));
+        + `${fmt(new Set(d.alerts.flatMap((r) => r.on_plates || [])).size)} cars.`));
     });
   }
   if (d.corridors.length) {
@@ -264,10 +238,10 @@ export async function renderDay(root, day, onDetail) {
   /* Unexplained occupancy on this day — the evidence, not a count. */
   if (d.segments.length) {
     const sp = panel('Seat occupied, no booking found',
-      'A seat was occupied and the vehicle moved. Only `unauthorized` is an accusation; the rest are '
+      'A seat was occupied and the car moved. Only `unauthorized` is an accusation; the rest are '
       + 'journeys the evidence cannot settle either way.');
     sp.body.append(tableFrom(d.segments, [
-      { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       /* The plate alone is not something anyone can act on. This is the day's
          most serious claim and it used to name a car and no person, so the
          reader's next move was to open the vehicle page and work backwards to
@@ -284,7 +258,7 @@ export async function renderDay(root, day, onDetail) {
          here, each with its own From and To. */
       { label: 'Provider', key: 'source', render: (r) => esc(segSourceLabel(r)) },
       { label: 'Minutes', key: 'duration_min', num: true },
-      { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
+      { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
       { label: 'Verdict', key: 'verdict',
         render: (r) => pill(r.verdict, r.verdict === 'unauthorized' ? 'err'
           : r.verdict === 'authorized' ? 'ok' : 'warn') },
@@ -320,10 +294,10 @@ export async function renderDay(root, day, onDetail) {
      and attributed to whoever held that vehicle on this day, it is a list of
      conversations — which is what the page is for. */
   if ((d.alertsByVehicle || []).length) {
-    const ap = panel('Driving alerts, by vehicle and driver',
+    const ap = panel('Driving alerts, by car and driver',
       'Against whoever held the car that day.');
     ap.body.append(tableFrom(d.alertsByVehicle, [
-      { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       { label: 'Driver that day', key: 'drivers', render: (r) => custody(r) },
       { label: 'Events', key: 'n', num: true },
       { label: 'Braking', key: 'harsh_brake', num: true },
@@ -334,7 +308,7 @@ export async function renderDay(root, day, onDetail) {
     const alertTotal = d.capped?.alerts_by_vehicle;
     if (alertTotal && alertTotal > d.alertsByVehicle.length) {
       ap.body.append(el('p', 'cap', esc(
-        `Showing the ${fmt(d.alertsByVehicle.length)} vehicles with the most events, of `
+        `Showing the ${fmt(d.alertsByVehicle.length)} cars with the most events, of `
         + `${fmt(alertTotal)} that recorded any on this day.`)));
     }
     root.append(ap.panel);
@@ -351,14 +325,14 @@ export async function renderDay(root, day, onDetail) {
     + 'whole day on it.');
   dp.body.append(tableFrom(d.drivers, [
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-    { label: 'Trips', key: 'trips', num: true },
+    { label: 'Bookings', key: 'trips', num: true },
     { label: 'Did not complete', key: 'cancelled', num: true },
-    { label: 'Fares', key: 'revenue', num: true, absent: FARE_ABSENT,
+    { label: 'Gross Revenue', key: 'revenue', num: true, absent: FARE_ABSENT,
       render: (r) => money(r.revenue) },
-    { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
     { label: 'Channels', key: 'platforms',
       render: (r) => esc((r.platforms || []).map(sourceLabel).join(', ')) },
-    { label: 'Vehicles', key: 'plates',
+    { label: 'Cars', key: 'plates',
       render: (r) => (r.plates || []).slice(0, 3).map((p2) => entity('vehicle', p2, p2)).join(' ') },
     { label: 'On the road', key: 'first_trip',
       render: (r) => `${timeStr(r.first_trip)} – ${timeStr(r.last_trip)}` },
@@ -374,20 +348,20 @@ export async function renderDay(root, day, onDetail) {
 
   const vp = panel('Which cars moved', 'Bookings and tracker journeys per car. A car with journeys and no bookings drove with no fare behind it.');
   vp.body.append(tableFrom(d.vehicles, [
-    { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+    { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Bookings', key: 'bookings', num: true },
-    { label: 'Telematics journeys', key: 'telematics', num: true },
-    { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: 'Tracker journeys', key: 'telematics', num: true },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
     /* Named, not counted. "This car did 1 journey and 0 bookings" is the row on
        this page most likely to start a conversation, and "drivers: 2" is not
        somebody you can ring. */
     { label: 'Driver that day', key: 'driver_refs', render: (r) => custody(r) },
-    { label: 'Fares', key: 'revenue', num: true, absent: FARE_ABSENT,
+    { label: 'Gross Revenue', key: 'revenue', num: true, absent: FARE_ABSENT,
       render: (r) => money(r.revenue) },
   ], { sortable: true, sortId: 'dayVeh', defaultSort: { key: 'bookings', dir: 'desc' } }));
   if (h.vehicles > d.vehicles.length) {
     vp.body.append(el('p', 'cap',
-      `Showing the ${fmt(d.vehicles.length)} busiest of ${fmt(h.vehicles)} vehicles that moved.`));
+      `Showing the ${fmt(d.vehicles.length)} busiest of ${fmt(h.vehicles)} cars that moved.`));
   }
   root.append(vp.panel);
 

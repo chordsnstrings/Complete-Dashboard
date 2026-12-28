@@ -1497,7 +1497,10 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
       ? `${v.getFullYear()}-${pad2(v.getMonth() + 1)}-${pad2(v.getDate())}`
       : (/^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')) || [null])[0]);
     const licence = hr?.licence_expires
-      ? { source: 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+      ? { source: hr.licence_source || 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+        /* A later date typed from the renewed licence, and what HR's list still
+           says (api/papers_of_people.js). */
+        ...(hr.licence_source === 'typed' ? { says: hr.licence_says, hr_expires: hr.hr_licence_expires, hr_disagrees: Boolean(hr.licence_hr_disagrees), export_date: hr.export_date } : {}),
         platform: platLic ? { platform: platLic.platform, expires: dayOfDate(platLic.licence_expires),
           days_left: Number(platLic.licence_days_left) } : null,
         disagree: Boolean(platLic && dayOfDate(platLic.licence_expires) !== hr.licence_expires) }
@@ -3419,17 +3422,17 @@ export function driverRoutes(app, { q, wrap, endOfDay }) {
            already uses for count(*) — the phone's header ("95 BOOKINGS IN THIS
            WINDOW"), its own tile, and countOf(n, 'booking') throughout ui.js. */
         { key: 'trips', label: 'Bookings', ...pct('trips') },
-        { key: 'trips_per_day', label: 'Bookings a working day', ...pct('trips_per_day') },
-        { key: 'km', label: 'Distance driven', ...pct('km') },
-        { key: 'avg_km', label: 'Average trip length', ...pct('avg_km') },
+        { key: 'trips_per_day', label: 'Bookings per day worked', ...pct('trips_per_day') },
+        { key: 'km', label: 'Distance', ...pct('km') },
+        { key: 'avg_km', label: 'Average trip distance', ...pct('avg_km') },
         { key: 'days', label: 'Days worked', ...pct('days') },
-        { key: 'completion', label: 'Completion rate', ...pct('completion') },
-        { key: 'cancel', label: 'Cancellation rate', ...pct('cancel', false) },
+        { key: 'completion', label: 'Completion Rate', ...pct('completion') },
+        { key: 'cancel', label: 'Cancellation Rate', ...pct('cancel', false) },
         { key: 'revenue', label: 'Gross Revenue', ...pct('revenue') },
       ].filter((m) => m.value != null && (m.value || m.median)),
       unmeasured: [
-        me.km == null && { keys: ['km', 'avg_km'], label: 'Distance driven and Average trip length', why: 'no booking of these dates carries a distance' },
-        me.completion == null && { keys: ['completion', 'cancel'], label: 'Completion and Cancellation rate', why: 'no platform here says how a booking ended' },
+        me.km == null && { keys: ['km', 'avg_km'], label: 'Distance and Average trip distance', why: 'no booking of these dates carries a distance' },
+        me.completion == null && { keys: ['completion', 'cancel'], label: 'Completion Rate and Cancellation Rate', why: 'no platform here says how a booking ended' },
         me.revenue == null && { keys: ['revenue'], label: 'Gross Revenue', why: 'no booking of these dates reports a fare' },
       ].filter(Boolean),
     });

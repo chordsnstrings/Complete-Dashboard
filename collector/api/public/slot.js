@@ -14,6 +14,7 @@ import { empty, fmt, barChart, hbars, donut } from './charts.js';
 import { el, esc, panel, loading, tableFrom, note, entity, pill, hourStr, money, pct, sourceLabel, countOf, plural,
          UBER_FARE, UBER_FARE_WHY, sourceToken, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { q, href, windowLabel } from './data.js';
+import { T } from './terms.js';
 
 /* How many occurrences a rate needs before it is a rate.
    A slot seen once in the window has a "completion" of 0% or 100% and a
@@ -60,7 +61,7 @@ export async function renderSlot(root, dow, hour) {
   const toCome = Number(h.days_to_come) || 0;
   const reached = toCome ? ` that have reached ${hourStr(hour)} (${fmt(toCome)} still to come)` : '';
   const SLOT_TILES = [
-    { label: 'Trips in this slot', value: fmt(h.trips),
+    { label: 'Bookings in this hour', value: fmt(h.trips),
       sub: `across ${fmt(h.days_seen)} of the ${countOf(h.possible_days, `${DOW[dow]}`)} in this window${reached}` },
     thin
       ? { label: 'Typical', value: '—',
@@ -83,27 +84,27 @@ export async function renderSlot(root, dow, hour) {
     { label: 'Average trip', value: h.avg_km != null ? `${fmt(h.avg_km, 1)} km` : '—',
       sub: h.avg_km != null
         ? 'how long a job in this hour runs — a booking count is not a car count without it'
-        : 'no trip in this slot carries a usable distance' },
+        : 'no trip in this hour carries a usable distance' },
     /* Fares, named as such. An hour-of-week slot has no payout of its own —
        platform statements are weekly and spreading one to a single HOUR would
        be an estimate on an estimate — so this page states what it measured and
        leaves the combined figure to the pages that can honestly carry it. */
-    { label: 'Fares', value: h.priced_n ? money(h.revenue) : '—',
+    { label: 'Gross Revenue', value: h.priced_n ? money(h.revenue) : '—',
       sub: h.priced_n
-        ? `over the ${fmt(h.priced_n)} of ${fmt(h.trips)} trips that carry a fare`
-        : `no trip in this slot carries a fare — ${UBER_FARE_WHY}` },
-    { label: 'Per priced trip', value: h.revenue_per_priced_trip != null
+        ? `over the ${fmt(h.priced_n)} of ${fmt(h.trips)} bookings that carry a fare`
+        : `no trip in this hour carries a fare — ${UBER_FARE_WHY}` },
+    { label: T.REVENUE_PER_TRIP, value: h.revenue_per_priced_trip != null
       ? money(h.revenue_per_priced_trip, 'AED', 2)
       : (h.priced_n ? money(h.revenue / h.priced_n, 'AED', 2) : '—'),
       sub: h.priced_n
-        ? `over the ${fmt(h.priced_n)} priced trips only — not over the ${fmt(h.trips)} in the slot`
+        ? `over the ${fmt(h.priced_n)} priced bookings only — not over the ${fmt(h.trips)} in this hour`
         : 'nothing here carries a fare to average' },
   ];
   const AKB = glanceBand(root, `${DOW[dow]} ${hourStr(hour)} · ${windowLabel()}`);
   glance(AKB.tilesHost, bandTiles(SLOT_TILES.map((x, i) => (i === 0 ? { ...x, hero: true } : x))).tiles);
 
   if (h.priced_n && h.priced_n < h.trips) {
-    root.append(note(`Only ${fmt(h.priced_n)} of ${fmt(h.trips)} trips in this slot carry a fare, so every money `
+    root.append(note(`Only ${fmt(h.priced_n)} of ${fmt(h.trips)} bookings in this hour carry a fare, so every money `
       + `figure on this page describes those and no others. ${UBER_FARE_WHY}, so an hour dominated by `
       + 'Uber looks poor here until its weeks have been collected — whatever it actually earned.'));
   }
@@ -112,12 +113,12 @@ export async function renderSlot(root, dow, hour) {
 
   /* ── who covers it — the whole point of the page ───────────────────────── */
   const dp = panel('Who covers this hour',
-    'Ranked by trips in this slot. A slot held up by one or two people is a rota risk, not a strength.');
+    'Ranked by bookings in this hour. A slot held up by one or two people is a rota risk, not a strength.');
   g.append(dp.panel);
   if (d.drivers.length) {
     dp.body.append(tableFrom(d.drivers, [
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name || '(unnamed)') },
-      { label: 'Trips', key: 'trips', num: true },
+      { label: 'Bookings', key: 'trips', num: true },
       { label: `${DOW[dow]}s worked`, key: 'days', num: true,
         render: (r) => `${r.days} of ${h.possible_days}` },
       { label: 'Platforms', key: 'platforms', render: (r) => esc(String(r.platforms || '').split(',')
@@ -126,15 +127,15 @@ export async function renderSlot(root, dow, hour) {
          red or green on any denominator at all, so a driver who took a single
          trip in this hour and completed it wore the same green pill as one who
          completed ninety. */
-      { label: 'Completion', key: 'completion_pct', num: true,
+      { label: 'Completion Rate', key: 'completion_pct', num: true,
         render: (r) => {
           if (r.completion_pct == null) return '<span class="ent-off" title="no platform of theirs reports an outcome">n/a</span>';
           return r.trips >= MIN_TRIPS_FOR_RATE
             ? `<span class="pill ${r.completion_pct >= 90 ? 'ok' : r.completion_pct >= 75 ? 'warn' : 'bad'}">${r.completion_pct}%</span>`
-            : `<span class="dim" title="over only ${countOf(r.trips, 'trip')} in this hour — too small a `
+            : `<span class="dim" title="over only ${countOf(r.trips, 'booking')} in this hour — too small a `
               + `base to judge">${r.completion_pct}%</span>`;
         } },
-      { label: 'Fares', key: 'revenue', num: true,
+      { label: 'Gross Revenue', key: 'revenue', num: true,
         absent: `no booking in this hour carries a fare — ${UBER_FARE_WHY}, and at this hour of `
           + 'the week Uber is all of the work',
         render: (r) => (r.revenue ? money(r.revenue)
@@ -145,19 +146,19 @@ export async function renderSlot(root, dow, hour) {
     if ((d.drivers_total && d.drivers_total > d.drivers.length) || d.drivers.length >= 40) {
       dp.body.append(el('p', 'cap',
         `Showing the ${fmt(d.drivers.length)} busiest of ${fmt(d.drivers_total ?? h.drivers)} people who `
-        + 'work this hour, ranked by trips in it.'));
+        + 'work this hour, ranked by bookings in it.'));
     }
     if (d.drivers.some((r) => r.trips < MIN_TRIPS_FOR_RATE)) {
       dp.body.append(el('p', 'cap',
-        `A completion rate is only toned above ${MIN_TRIPS_FOR_RATE} trips in this hour; below that it is `
+        `A Completion Rate is only toned above ${MIN_TRIPS_FOR_RATE} bookings in this hour; below that it is `
         + 'shown grey, because one cancelled trip out of two is 50% and means nothing.'));
     }
     const top = d.drivers[0];
     const share = h.trips ? Math.round((top.trips / h.trips) * 100) : 0;
     if (share >= 40) dp.body.append(el('p', 'note err',
-      `${esc(top.driver_name || 'One driver')} alone takes ${share}% of the work in this slot. `
+      `${esc(top.driver_name || 'One driver')} alone takes ${share}% of the work in this hour. `
       + 'If that person is unavailable this hour degrades immediately, and no other page in this dashboard would show it.'));
-  } else empty(dp.body, 'No trip in this slot is attributed to a named driver');
+  } else empty(dp.body, 'No trip in this hour is attributed to a named driver');
 
   /* ── does it turn up every week? ───────────────────────────────────────── */
   /* The drivers table is the page's operational answer (01): full width
@@ -165,14 +166,14 @@ export async function renderSlot(root, dow, hour) {
   g.before(dp.panel);
   if (d.drivers?.length && h.trips) {
     const top = [...d.drivers].sort((a, b) => (+b.trips || 0) - (+a.trips || 0))[0];
-    dp.body.append(el('p', 'cap', `The busiest person holds ${fmt(top.trips)} of the slot's ${fmt(h.trips)} trips `
+    dp.body.append(el('p', 'cap', `The busiest person holds ${fmt(top.trips)} of the hour's ${fmt(h.trips)} bookings `
       + `(${pct((top.trips / h.trips) * 100, 1)}) — ${esc(top.driver_name || 'unnamed')}.`));
   }
   const op = panel(`Every ${DOW[dow]} in the window`,
     'The average above is only meaningful if these are alike. A single spike and eleven quiet weeks is a different business.');
   g.append(op.panel);
   if (d.occurrences.length) {
-    barChart(op.body, d.occurrences, { x: 'day', y: 'trips', label: 'trips',
+    barChart(op.body, d.occurrences, { x: 'day', y: 'trips', label: 'bookings',
       onClick: (r) => { location.hash = href('day', r.day); } });
     const ts = d.occurrences.map((r) => r.trips);
     const mean = ts.reduce((a, b) => a + b, 0) / ts.length;
@@ -186,7 +187,7 @@ export async function renderSlot(root, dow, hour) {
       + (missing > 0 ? `, and ${fmt(missing)} had none at all — those are not drawn, and they are not zero-height bars either` : '')
       + '. '
       + (ts.length >= MIN_OCCURRENCES
-        ? `Spread on the days that did fire: ${fmt(mean, 1)} ± ${fmt(sd, 1)} trips.`
+        ? `Spread on the days that did fire: ${fmt(mean, 1)} ± ${fmt(sd, 1)} bookings.`
           + (mean > 0 && sd / mean > 0.6
             ? ' That is more variance than average, so treat the headline number as a range rather than a plan.' : '')
         : `With ${plural(ts.length, 'only one occurrence', `only ${fmt(ts.length)} occurrences`)} there is no `
@@ -204,8 +205,8 @@ export async function renderSlot(root, dow, hour) {
       n: r.trips, plat: r.platform })), { signed: false, colorFor: (x) => sourceToken(x.plat) });
     pp.body.append(tableFrom(d.platforms, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Trips', key: 'trips', num: true },
-      { label: 'Fares', key: 'revenue', num: true, absent: UBER_FARE,
+      { label: 'Bookings', key: 'trips', num: true },
+      { label: 'Gross Revenue', key: 'revenue', num: true, absent: UBER_FARE,
         /* Per platform, because the reason differs by platform and this table
            has one row each. "not collected yet" is true of Uber and false of a
            channel that simply did not price the booking. */
@@ -232,13 +233,13 @@ export async function renderSlot(root, dow, hour) {
     const named = d.corridors.filter((r) => !/^\(no address\)$/i.test(r.place || ''))
       .reduce((a, r) => a + (+r.trips || 0), 0);
     cp.body.append(el('p', 'cap',
-      `These cover ${fmt(covered)} of the ${fmt(h.trips)} trips in this slot`
+      `These cover ${fmt(covered)} of the ${fmt(h.trips)} bookings in this hour`
       + (named < covered ? `, ${fmt(covered - named)} of them with no address at all` : '')
       + '. This is the rostering answer that a trip count is not: an hour whose work all starts in one '
       + 'place is staffed by putting a car there, not by putting more cars on. '
       + `<a class="lnk" href="${href('corridors')}">Full origin–destination view</a>, which parses the `
       + 'same addresses into the fleet-wide area taxonomy.'));
-  } else empty(cp.body, 'No trip in this slot records where it was picked up from');
+  } else empty(cp.body, 'No trip in this hour records where it was picked up from');
 
   /* ── the same hour across the week ─────────────────────────────────────── */
   const sp = panel(`${hourStr(hour)} across the week`, 'So "busy" has something to be busy against');
@@ -257,12 +258,12 @@ export async function renderSlot(root, dow, hour) {
     { signed: false, color: '--mk-fill' });
     const cash = settle.find((r) => r.settlement_class === 'cash');
     if (cash) stp.body.append(el('p', 'cap',
-      `${fmt(cash.trips)} of ${fmt(h.trips)} trips in this slot settle in cash`
+      `${fmt(cash.trips)} of ${fmt(h.trips)} bookings in this hour settle in cash`
       + (cash.revenue ? `, ${money(cash.revenue)} of it` : '')
       + `. <a href="${href('settlement', 'cash')}">Where that cash currently sits</a>.`));
   } else empty(stp.body, 'No settlement classification for this slot');
 
-  const op2 = panel('How trips in this hour end', 'Normalised across platforms — Bolt says “finished”, Uber says “completed”');
+  const op2 = panel('How bookings in this hour end', 'Normalised across platforms — Bolt says “finished”, Uber says “completed”');
   g3.append(op2.panel);
   if (d.outcome.length) {
     /* Three parts, the review's correction: "(not reported)" is its own
@@ -272,14 +273,14 @@ export async function renderSlot(root, dow, hour) {
     op2.body.append(tableFrom(d.outcome, [
       { label: 'Outcome', key: 'outcome', render: (r) => pill(r.outcome,
         null) },
-      { label: 'Trips', key: 'trips', num: true },
+      { label: 'Bookings', key: 'trips', num: true },
       { label: 'Share', key: '_s', num: true,
         render: (r) => pct((r.trips / h.trips) * 100) },
     ], { compact: true }));
     if (h.completion_pct != null) op2.body.append(el('p', 'cap',
-      `Completion in this slot is ${pct(h.completion_pct, 1)}, over the trips whose platform reports an outcome at all. `
-      + 'Telematics journeys are excluded — “did this journey complete” is not a question about a GPS trace.'));
-  } else empty(op2.body, 'No outcome reported for trips in this slot');
+      `Completion Rate in this hour is ${pct(h.completion_pct, 1)}, over the bookings whose platform reports an outcome at all. `
+      + 'Tracker journeys are excluded — “did this journey complete” is not a question about a GPS trace.'));
+  } else empty(op2.body, 'No outcome reported for bookings in this hour');
   slotAbsence(root, d, h);
 }
 
@@ -308,13 +309,13 @@ function slotAbsence(root, d, h) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'The fare on unpriced bookings', hl: true, fig: h.trips - (h.priced_n || 0) ? `${fmt(h.trips - (h.priced_n || 0))} bookings` : 'None',
-      why: h.trips - (h.priced_n || 0) ? `${UBER_FARE_WHY}; every money figure here is over the ${fmt(h.priced_n || 0)} that carry one.` : 'Every trip in this slot carries a fare.' },
+      why: h.trips - (h.priced_n || 0) ? `${UBER_FARE_WHY}; every money figure here is over the ${fmt(h.priced_n || 0)} that carry one.` : 'Every trip in this hour carries a fare.' },
     { label: 'What this hour was paid', fig: null, none: 'Not per hour',
       why: 'Payouts are weekly statements; spreading one to a single hour would be an estimate on an estimate.' },
     { label: 'Where the no-address bookings started', fig: noAddr ? fmt(noAddr.trips) : 'None',
-      why: noAddr ? 'The address text on these carries nothing to place them.' : 'Every booking in this slot carries an address.' },
+      why: noAddr ? 'The address text on these carries nothing to place them.' : 'Every booking in this hour carries an address.' },
     { label: 'Online time in this hour', fig: null, none: 'Not here',
       why: 'Availability is not read per slot on this page; #supply divides jobs by online hours for every hour of the week.' },
   ]);
-  pageFoot({ colophon: [windowLabel(), `${fmt(h.trips)} trips`] }, root);
+  pageFoot({ colophon: [windowLabel(), `${fmt(h.trips)} bookings`] }, root);
 }

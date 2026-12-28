@@ -563,4 +563,31 @@ export const SCHEMA_FILES = [
      end of service in the cost book, and every file made for the bank with what
      the bank answered (docs/MASTER-PLAN.md Stage 10). */
   'schema_v179.sql',
+  /* RUN (docs/RUN-PLAN.md): a PDF is a proof too; then one file a part. */
+  'schema_v180.sql',
+  /* A driver before the first trip, the driver sheet, a mobile number HR sets, the fleet from a date, an account taken off a person. */
+  'schema_v181.sql',
+  /* A renewed paper between two HR exports, leave asked for and approved, notes about a driver, office staff. */
+  'schema_v182.sql',
+  /* A driver who leaves: the steps and the last money. */
+  'schema_v183.sql',
+  /* The office cash box, one picture for a day of hand-ins, who held a card machine, one bank line for several rows. */
+  'schema_v184.sql',
+  /* The shift plan, and texts a person writes. */
+  'schema_v185.sql',
+  /* Complaints and lost property. */
+  'schema_v186.sql',
+  /* A car added by hand, a list of fines from a file, a second person for a garage bill. */
+  'schema_v187.sql',
+  /* Km read on a car, service rules, spare parts. */
+  'schema_v188.sql',
+  /* Who does which job, and the e-mails that say so. */
+  'schema_v189.sql',
+  /* A waiting driver paid on what is known, and a driver to whom nothing is due. */
+  'schema_v190.sql',
+  /* v191–v193: sign-in made ready (docs/ULM-DESIGN.md §17): links that are sent and a way back, the day it starts,
+     the Access pages. */
+  'schema_v191.sql',
+  'schema_v192.sql',
+  'schema_v193.sql',
 ];

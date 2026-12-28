@@ -17,6 +17,8 @@
 
    Entry fields:
      subject   class the caller must hold for the route to answer at all
+     subjectFor { role: class } — the class that role is judged on instead
+               (api/access/shape.js subjectsFor)
      carries   every class in the answer
      grain     record | list | aggregate | none | self (one driver, his own: api/me_routes.js)
      fields    [{ class, paths }] — removed or masked for a caller below F
@@ -25,9 +27,13 @@
                — narrow: mixed for an unrestricted reader, answered for the one
                fleet of a one-fleet reader (api/access/one_fleet.js)
      cap       the action a write (or a GET with side effects) needs
+     capAny    other actions that open the same write
      public    answers without signing in
      self      the handler makes its own access decision (/api/auth, /api/access)
      auditRead reading it is recorded in the audit log
+     download  a file whose handler only READS, though its action is not a
+               reading one: a plain link may open it, so the gate does not ask
+               a GET of it for the anti-forgery header (middleware.js isDownload)
      fleetFrom 'body': a 'param' route whose handler takes the fleet from
                req.body.fleet, not ?fleet= — the gate judges that one
      search    { param, classes }: a search box whose matches may only reach

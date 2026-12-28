@@ -24,6 +24,7 @@
 import { hbars, stackedBar } from './charts.js';
 import { el, esc, panel, loading, tableFrom, money, pct, fmt, countOf, glance, glanceBand, verdict, pageFoot, UBER_FARE, UBER_FARE_WHY } from './ui.js';
 import { say, inDates } from './drivermoney.js';
+import { hides, NOT_SHOWN } from './access.js';
 import { qAll, href, windowLabel, windowNote } from './data.js';
 import { T, OPS } from './terms.js';
 import { dayMonth } from './tz.js';
@@ -95,7 +96,7 @@ function areaTable(body, rows, placement, end) {
       render: (r) => (r.unplaced ? `<span class="ent-off" title="${esc(r.label || '')}">${OPS.NO_AREA}</span>`
         : r.by_basis && Object.keys(r.by_basis).some((b) => b !== 'address') ? `<span title="${esc(tip(r))}">${esc(r.area)}</span>` : esc(r.area)) },
     { label: end === 'dropoff' ? 'Drop-offs' : 'Pickups', key: 'n', num: true },
-    { label: 'Average km', key: 'avg_km', num: true, render: (r) => (r.avg_km ? fmt(r.avg_km, 1) : dash(`no ${word} here carries a distance`)) },
+    { label: 'Average trip distance (km)', key: 'avg_km', num: true, render: (r) => (r.avg_km ? fmt(r.avg_km, 1) : dash(`no ${word} here carries a distance`)) },
     { label: T.REVENUE_PER_TRIP, key: 'avg_fare', num: true, absent: UBER_FARE,
       render: (r) => (r.avg_fare ? money(r.avg_fare, 'AED', 2) : dash(`no ${word} in this area carries a fare: ${UBER_FARE_WHY}`)) },
   ], { compact: true, sortable: true, sortId: end === 'dropoff' ? 'dropoff-areas' : 'areas', defaultSort: { key: 'n', dir: 'desc' },
@@ -152,7 +153,7 @@ export async function renderDriverPlaces(root, id, prof) {
   loading(KB.vHost);
   const g2 = el('div', 'grid g2'); root.append(g2);
   const areas = panel('Busiest pickup areas', null, 'driver-pickup-areas'); g2.append(areas.panel);
-  const drops = panel('Busiest drop-off areas', 'Completed trips', 'driver-dropoff-areas'); g2.append(drops.panel);
+  const drops = panel('Busiest drop-off areas', 'Trips Completed', 'driver-dropoff-areas'); g2.append(drops.panel);
   const timeP = panel('Hours in the car', 'From the car\u2019s tracker, inside the hours the car was this driver\u2019s', 'driver-car-time'); root.append(timeP.panel);
   const parkP = panel('Where they park', 'Stops of ten minutes or more', 'driver-parking'); root.append(parkP.panel);
   /* THE GRANULAR VIEW (2026-11-24, the operator: "in territory let's focus
@@ -202,7 +203,7 @@ export async function renderDriverPlaces(root, id, prof) {
   if (quiet) KB.vHost.append(say(quiet, 'warn'));
   const pax = inCar?.parts.find((p) => p.key === 'pax')?.min || 0;
   const tiles = [
-    top ? { label: 'Main pickup area', hero: true, who: false, value: top.area, sub: `${fmt(top.n)} of ${countOf(pickups, 'pickup')}${top.avg_fare ? ` \u00b7 ${money(top.avg_fare, 'AED', 2)} a trip` : ''}` } : null,
+    top ? { label: 'Main pickup area', hero: true, who: false, value: top.area, sub: hides('BK') ? null : `${fmt(top.n)} of ${countOf(pickups, 'pickup')}${top.avg_fare ? ` \u00b7 ${money(top.avg_fare, 'AED', 2)} a trip` : ''}` } : null,
     onTrip == null ? null : { label: OPS.HOURS_ON_TRIP, value: `${fmt(onTrip, 1)} h`, sub: 'request to drop-off, as on Activity' },
     inCar ? { label: 'Hours in the car', value: `${fmt(inCar.total / 60, 1)} h`, sub: `tracker \u00b7 ${fmt(seen.length)} of ${countOf(daysWorked, 'day')} worked` } : null,
     inCar && tot.km ? { label: 'Km with a passenger', value: pct((tot.km_with_passenger / tot.km) * 100), sub: `${fmt(tot.km_with_passenger, 1)} of ${fmt(tot.km, 1)} km` } : null,
@@ -429,7 +430,7 @@ export async function renderDriverPlaces(root, id, prof) {
        pickup table is over EVERY pickup, so a layer of a few must say how few
        of them carry a position. */
     const plotted = terr.pickups.reduce((a, x) => a + (+x.n || 0), 0);
-    if (pts.booked.length && pickups > plotted) {
+    if (pts.booked.length && pickups > plotted && !hides('BK')) {
       mapP.body.append(el('p', 'cap', `${fmt(plotted)} of ${fmt(pickups)} pickups carry coordinates and are on the Booked addresses layer. `
         + 'Hotel, Yango and Bolt bookings carry the platform\u2019s own position; Uber sends none, so its pickups are in the table and not on the layer.'));
     }
@@ -446,7 +447,7 @@ export async function renderDriverPlaces(root, id, prof) {
       { label: 'Area', key: 'area', render: (r) => areaCell(r.area) },
       { label: 'Stopped', key: 'stopped_min', num: true, render: (r) => `<span title="waiting for a trip ${esc(durWords(r.wait_min))} \u00b7 parked off-duty ${esc(durWords(r.parked_offline_min))}">${durWords(r.stopped_min ?? (r.wait_min + r.parked_offline_min))}</span>` },
       { label: 'Driving', key: 'drive', num: true, render: (r) => `<span title="with a passenger ${esc(durWords(r.with_passenger_min))}">${durWords(r.drive)}</span>` },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
     ], { compact: true, sortable: true, sortId: 'move-areas', defaultSort: { key: 'stopped_min', dir: 'desc' } }));
     if (mv.areas.length > 12) byArea.body.append(el('p', 'cap', `12 of the ${fmt(mv.areas.length)} areas the car was in.`));
   }
@@ -465,21 +466,21 @@ export async function renderDriverPlaces(root, id, prof) {
       { label: 'Hours in the car', key: 'car', num: true, render: (r) => cell(r, durWords(r.car)) },
       { label: 'With a passenger', key: 'with_passenger_min', num: true, render: (r) => cell(r, durWords(r.with_passenger_min)) },
       { label: 'Waiting for a trip', key: 'wait_min', num: true, render: (r) => cell(r, durWords(r.wait_min)) },
-      { label: 'Km', key: 'km', num: true, render: (r) => cell(r, fmt(r.km, 1)) },
-      { label: 'Pickup area known', key: 'pickups_placed', num: true, render: (r) => (r.pickups ? `${fmt(r.pickups_placed)} of ${fmt(r.pickups)}` : dash('no pickup on this day')) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => cell(r, fmt(r.km, 1)) },
+      { label: 'Pickup area known', key: 'pickups_placed', num: true, absent: hides('BK') ? NOT_SHOWN : undefined, render: (r) => (r.pickups ? `${fmt(r.pickups_placed)} of ${fmt(r.pickups)}` : dash('no pickup on this day')) },
     ], { compact: true, foot: rows.length > 1 ? { day: `Total, ${countOf(seen.length, 'day')} read`, car: durWords(s('car')), with_passenger_min: durWords(s('with_passenger_min')), wait_min: durWords(s('wait_min')),
-      km: fmt(s('km'), 1), pickups_placed: `${fmt(rows.reduce((a, r) => a + (+r.pickups_placed || 0), 0))} of ${fmt(rows.reduce((a, r) => a + (+r.pickups || 0), 0))}` } : null }));
+      km: fmt(s('km'), 1), pickups_placed: hides('BK') ? '' : `${fmt(rows.reduce((a, r) => a + (+r.pickups_placed || 0), 0))} of ${fmt(rows.reduce((a, r) => a + (+r.pickups || 0), 0))}` } : null }));
   }
 
   dmix.body.innerHTML = '';
   const dist = (mix.distance || []).map((d) => ({ ...d }));
   if (!dist.length) dmix.body.append(say('No trip in these dates reports a distance, so there is no length to sort them by.'));
   else {
-    hbars(dmix.body, dist, { label: 'label', value: 'n', seq: true, signed: false, valueFmt: (v) => `${fmt(v)} trips` });
+    hbars(dmix.body, dist, { label: 'label', value: 'n', seq: true, signed: false, valueFmt: (v) => countOf(v, 'booking') });
     if (dist.some((d) => d.avg_fare != null)) {
       dmix.body.append(tableFrom(dist, [
         { label: 'Trip length', key: 'label' },
-        { label: 'Trips', key: 'n', num: true },
+        { label: OPS.BOOKINGS, key: 'n', num: true },
         { label: T.REVENUE_PER_TRIP, key: 'avg_fare', num: true, absent: UBER_FARE,
           render: (r) => (r.avg_fare != null ? money(r.avg_fare, 'AED', 2) : dash('no trip of this length reports a fare')) },
       ], { compact: true, foot: { label: 'Total', n: fmt(dist.reduce((a, r) => a + (+r.n || 0), 0)), avg_fare: '' } }));

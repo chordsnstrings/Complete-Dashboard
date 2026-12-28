@@ -22,7 +22,8 @@ export const FLEET = { ecosine: 'Ecosine', egari: 'Egari' };
 export const fleetName = (f) => FLEET[String(f || '').toLowerCase()] || String(f || '');
 const COST = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
 const cap1 = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-const bound = (l) => (l?.at_most ? 'at most ' : l?.at_least ? 'at least ' : '');
+/* A profit of a month in which Uber never stated a day (estimate_reason). */
+export const bound = (l) => `${l?.estimate ? 'estimate ' : ''}${l?.at_most ? 'at most ' : l?.at_least ? 'at least ' : ''}`;
 /** "at most AED 5.00", or null where it was not measured. */
 export const bounded = (l) => (l?.value == null ? null : `${bound(l)}${money(l.value)}`);
 const line = (label, v, note, more = {}) => ({ label, ...(v == null ? { na: note || 'not reported for these dates' } : { value: money(v), note }), ...more });
@@ -70,7 +71,7 @@ export function incomeLines(inc, { fromNet = false } = {}) {
     ...costs.map((l) => ({ label: `Less ${COST[l.key] || l.key}`, ...(l.value == null ? { na: l.absent_reason }
       : { value: bounded(l), note: [l.state && l.state !== 'complete' ? `${cap1(l.state_text)}.` : '', l.note || ''].filter(Boolean).join(' ') }) })),
     inc.after_charging && gp.value == null ? { label: afterCharging(inc), value: bounded(inc.after_charging), note: costs.some((l) => l.key === 'charging' && l.incomplete) ? 'the charging cost above is not all in yet, so this is not final' : 'the part below Net Revenue that can be measured today', kind: 'sub' } : null,
-    { label: T.GROSS_PROFIT, ...(gp.value == null ? { na: gp.absent_reason } : { value: bounded(gp), note: inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : '' }), kind: 'total' },
+    { label: T.GROSS_PROFIT, ...(gp.value == null ? { na: gp.absent_reason } : { value: bounded(gp), note: [inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : '', gp.estimate ? cap1(gp.estimate_reason) : ''].filter(Boolean).join('. ') }), kind: 'total' },
   ].filter(Boolean);
   return fromNet ? out.slice(out.findIndex((l) => l.kind === 'total')) : out;
 }
@@ -88,6 +89,7 @@ export function cashLines(w, { causes = 'each cause is on Where the money is' } 
   }
   const c = w.check || {};
   if (c.cash_advanced) out.push(line('Less cash advanced to drivers', -c.cash_advanced, 'it is with the drivers, and it was never revenue'));
+  if (c.kept_as_advance) out.push(line('Plus cash fares kept as an advance', c.kept_as_advance, 'earned, and owed on the drivers\u2019 advances now'));
   if (c.carried_in) out.push(line('Less cash from before these dates', -c.carried_in, 'opening counts and hand-ins for earlier cash'));
   out.push(line(w.top?.investors ? (T.NET_REVENUE_ALL || 'Net Revenue, every driver') : T.NET_REVENUE, w.top?.earned,
     w.top?.earned == null ? w.top?.earned_absent_reason : 'the lines above, added up', { kind: 'total' }));

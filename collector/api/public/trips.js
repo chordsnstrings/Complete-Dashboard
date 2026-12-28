@@ -35,7 +35,7 @@ import { fleetLabel } from './access.js';
 import { dubaiDay } from './tz.js';
 import { carType } from './cartypes.js';
 import { T } from './terms.js';
-import { outcomeWord, underWay, paidBy, isFree, payLines } from './bookingwords.js';
+import { outcomeWord, underWay, paidBy, isFree, payLines, noDriverWords } from './bookingwords.js';
 
 const PAGE = 100;
 const DASH = '\u2014';
@@ -71,7 +71,11 @@ export async function renderTrips(root) {
   root.innerHTML = '';
   loading(root);
 
-  let offset = 0, term = '', kind = 'bookings', outcome = '';
+  /* The To do list opens this page on the finished bookings that name no driver:
+     #trips?named=none&outcome=completed. Both choices are read from the address. */
+  const asked = new URLSearchParams(location.hash.split('?')[1] || '');
+  let offset = 0, term = '', kind = 'bookings', outcome = ['completed', 'not_completed'].includes(asked.get('outcome')) ? asked.get('outcome') : '';
+  let named = asked.get('named') === 'none' ? 'none' : '';
   const bar = el('div', 'toolbar');
   const host = el('div');
   const foot = el('div');
@@ -82,7 +86,7 @@ export async function renderTrips(root) {
   const fetchPage = () => q('/api/trips/list', {
     limit: PAGE, offset, q: term,
     kind: kind === 'bookings' ? '' : kind,
-    outcome,
+    outcome, named,
   });
 
   /* The window's own figures, from the answers the other pages read, so this
@@ -94,7 +98,8 @@ export async function renderTrips(root) {
   ]);
   let d = await fetchPage();
   const [K, daily, pay] = await extra;
-  const first = d;
+  /* The page is about these dates, not about the filter an address opens on. */
+  const first = named ? await q('/api/trips/list', { limit: PAGE }) : d;
   root.innerHTML = '';
   tripsGlance(root, K, first);
 
@@ -138,12 +143,14 @@ export async function renderTrips(root) {
   bar.append(box,
     sel('What to list', KINDS, kind, (v) => { kind = v; }),
     sel('How it ended', [['', 'Any outcome'], ['completed', 'Completed'], ['not_completed', 'Cancelled or not taken']],
-      outcome, (v) => { outcome = v; }));
+      outcome, (v) => { outcome = v; }),
+    sel('Who drove', [['', 'Any driver'], ['none', 'No driver named']], named, (v) => { named = v; }));
+  if (first.no_driver) head.body.insertBefore(noDriverLine(first.no_driver, () => { named = 'none'; kind = 'bookings'; outcome = 'completed'; bar.querySelectorAll('select').forEach((s, i) => { s.value = [kind, outcome, named][i]; }); offset = 0; return fetchPage().then((x) => { d = x; draw(); }); }), bar);
 
   function draw() {
     host.innerHTML = ''; foot.innerHTML = '';
     head.panel.querySelector('h3').textContent = KIND_TITLE[kind];
-    const narrowed = !!(term || outcome);
+    const narrowed = !!(term || outcome || named);
     /* What the search holds and what this page of it holds: two different
        numbers, in one line, before a hundred rows of scroll. */
     said.textContent = `${narrowed ? 'Matching this search' : 'In these dates'}: ${nounOf(kind, d.total)}`
@@ -256,7 +263,7 @@ function bookingTable(d, kind, narrowed) {
       render: (r) => `<span title="${esc(r.pickup_addr || '')}">${esc(area(r.pickup_addr))}</span>` },
     { label: 'To', key: 'dropoff_addr',
       render: (r) => `<span title="${esc(r.dropoff_addr || '')}">${esc(area(r.dropoff_addr))}</span>` },
-    { label: 'Km', key: 'distance_km', num: true,
+    { label: 'Distance (km)', key: 'distance_km', num: true,
       render: (r) => (r.distance_km == null ? DASH : Number(r.distance_km).toFixed(1)) },
     { label: 'Outcome', key: 'outcome', absent: kind === 'telematics' ? 'a tracker journey is a movement of the car, not a booking' : 'no channel says how these ended',
       /* The word is also the link: the whole row opens the booking, and a
@@ -270,7 +277,7 @@ function bookingTable(d, kind, narrowed) {
           ? `<span class="dlt dlt-negative" aria-hidden="true">▼</span> ${words}` : words;
         return opens(r) ? `<a class="lnk" href="${go(r)}">${text}</a>` : text;
       } },
-    { label: 'Fare (gross)', key: 'price', num: true, absent: d.priced > 0 ? null : 'no booking here has a fare', render: fareCell },
+    { label: 'Fare', key: 'price', num: true, absent: d.priced > 0 ? null : 'no booking here has a fare', render: fareCell },
     { label: 'Car type', key: 'product', absent: 'no row on this page names a car type',
       render: (r) => (r.product ? esc(carType(r.platform, r.product)) : dim(DASH, 'not filed')) },
     { label: 'Paid by', key: 'payment_type', absent: 'no row on this page says how it was paid',
@@ -280,6 +287,12 @@ function bookingTable(d, kind, narrowed) {
     foot: { requested_at: narrowed ? 'This search' : 'These dates', platform: esc(nounOf(kind, d.total)),
       distance_km: d.km == null ? DASH : `${fmt(Math.round(d.km))}`,
       outcome: kind === 'telematics' ? '' : `${fmt(d.completed)} completed`, price: money$ } });
+}
+
+function noDriverLine(x, show) {
+  const p = keep(el('p', 'cap trips-nobody', esc(noDriverWords(x))));
+  if (x.n) { const b = el('button', 'btn', 'Show them'); b.type = 'button'; b.onclick = show; p.append(' ', b); }
+  return p;
 }
 
 /* ── the first line and the figures ────────────────────────────────────── */

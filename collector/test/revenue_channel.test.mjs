@@ -157,7 +157,7 @@ check('the platform table rendered', !!t && t.rows.length === 2, JSON.stringify(
 const uRow = (t?.rows || []).find((r) => /Uber/i.test(r[0])) || [];
 const col = (r, name) => r[t.cols.indexOf(name)];
 check('Uber with no fare on any trip: a dash in every money column, the reason in words, and where its money is',
-  col(uRow, 'Trips') === '24' && ['Gross Revenue', 'Platform Commission', 'Net Revenue'].every((c) => col(uRow, c) === '—')
+  col(uRow, 'Trips Completed') === '24' && ['Gross Revenue', 'Platform Commission', 'Net Revenue'].every((c) => col(uRow, c) === '—')
   && t.notes.some((x) => x === 'Uber: no trip in these dates carries a fare; its weekly driver statements, further down, do'), JSON.stringify([uRow, t.notes]));
 const wk = Object.fromEntries((t?.weekly || []).map((r) => [r[0], r]));
 check('…and its statement panel has the gross the statement files, named as the statement\u2019s',

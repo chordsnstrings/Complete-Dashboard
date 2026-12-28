@@ -21,7 +21,7 @@
 import { T } from './terms.js';
 
 export const KIND = {
-  fare: { name: 'Gross fares (per trip)', holds: 'What riders were charged, trip by trip' },
+  fare: { name: 'Gross Revenue (per trip)', holds: 'What riders were charged, trip by trip' },
   payout: { name: 'Payout statement', holds: 'What the platform says it paid for a day or a week' },
   component: { name: 'Payout statement line', holds: 'One named line inside a payout: fare, fee, tip' },
   ledger: { name: 'Yango account ledger', holds: 'Fees and credits between the fleet and Yango' },

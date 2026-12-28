@@ -80,7 +80,7 @@ export function lowperfWorkbookOf(v, { now = new Date(), hide = new Set() } = {}
 
   const head = ['#', 'Driver', 'Driver id', 'Fleet', 'Car', 'Platforms', 'Hotel %', 'Band', '% of Gross Revenue target', 'Gross Revenue achieved (AED)',
     'Gross Revenue target (AED)', 'Shortfall (AED)', 'Days available', 'Days worked', 'Days off', 'Gross Revenue per day worked (AED)', 'Target per day (AED)',
-    'Trips completed', 'Trips target', 'Trips %', 'Completed %', 'Cash share of bookings %', 'Hours online (Uber)', 'Last booking',
+    'Trips Completed', 'Trips target', 'Trips %', 'Completion Rate %', 'Cash share of bookings %', 'Online Hours (Uber)', 'Last booking',
     ...v.weeks.map((w) => `% ${w.label}`), 'Last week', 'Own change (points)', 'On-target drivers (points)', 'Not judged because',
     ...MORE.map(([h]) => h)];
   const kinds = ['int', 'text', 'text', 'text', 'text', 'text', 'num1', 'text', 'num1', 'money', 'money', 'money', 'int', 'int', 'int',
@@ -108,25 +108,29 @@ export function lowperfWorkbookOf(v, { now = new Date(), hide = new Set() } = {}
 /* The person's further figures on the list sheet: the two averages and what
    the causes are judged on. [header, kind, width, (row, hid) => value]. */
 const hm = (m) => (m == null ? null : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-const CAUSE_WORD = { days_off: 'days off', short_days: 'short days', low_rate: 'low revenue per hour on trip', late_start: 'late starts', few_trips: 'few trips', abandons: 'driver cancellations after accepting' };
-const causeText = (r) => (r.causes ? Object.keys(r.causes).map((k) => CAUSE_WORD[k] || k).join(', ') || 'no single cause' : null);
+const CAUSE_WORD = { days_off: 'days off', short_days: 'short days', low_rate: 'low revenue per hour on a trip', late_start: 'late starts', few_trips: 'few trips', abandons: 'driver cancellations after accepting' };
+/* Whose figure each cause is (the paths of /api/lowperf in access/manifest.json): the word alone says it too. */
+const CAUSE_CLASS = { low_rate: 'EARN', short_days: 'BK', late_start: 'BK', few_trips: 'BK', abandons: 'COND' };
+const causeText = (r, h) => (r.causes ? Object.keys(r.causes).filter((k) => h(CAUSE_CLASS[k], k) === k).map((k) => CAUSE_WORD[k] || k).join(', ') || 'no single cause' : null);
 const MORE = [
+  /* A target set for one driver (api/own_target.js): the amount a month and why. */
+  ['Target set for this driver', 'text', 34, (r, h) => h('EARN', r.own_target ? `AED ${r.own_target.amount} a month from ${r.own_target.from}: ${r.own_target.why}` : null)],
   ['Gross Revenue per day available (AED)', 'money', 12, (r, h) => h('EARN', r.avg_active)],
   ['Per day available, % of target', 'num1', 11, (r, h) => h('EARN', r.avg_active_pct)],
   ['Gross Revenue per day worked, average (AED)', 'money', 12, (r, h) => h('EARN', r.avg_driven)],
   ['Per day worked, % of target', 'num1', 11, (r, h) => h('EARN', r.avg_driven_pct)],
-  ['Hours on trip per day worked', 'num1', 10, (r, h) => h('BK', r.job_h_day)],
-  ['Gross Revenue per hour on trip (AED)', 'money', 10, (r, h) => h('EARN', r.aed_per_job_h)],
-  ['Gross Revenue per trip (AED)', 'money', 9, (r, h) => h('EARN', r.trips ? Math.round((100 * r.gross) / r.trips) / 100 : null)],
+  ['Hours on a trip per day worked', 'num1', 10, (r, h) => h('BK', r.job_h_day)],
+  ['Gross Revenue per hour on a trip (AED)', 'money', 10, (r, h) => h('EARN', r.aed_per_job_h)],
+  ['Revenue per Trip (AED)', 'money', 9, (r, h) => h('EARN', r.trips ? Math.round((100 * r.gross) / r.trips) / 100 : null)],
   ['Trips per day worked', 'num1', 9, (r, h) => h('BK', r.trips_day)],
   ['Typical first request', 'text', 9, (r, h) => h('BK', hm(r.start_med))],
   ['Typical last drop-off', 'text', 9, (r, h) => h('BK', hm(r.finish_med))],
-  ['Booked km per day worked', 'num1', 9, (r, h) => h('BK', r.km_day)],
-  ['Hours online (Uber) per day', 'num1', 9, (r, h) => h('COND', r.online_h_day)],
+  ['Distance (km) per day worked', 'num1', 9, (r, h) => h('BK', r.km_day)],
+  ['Online Hours (Uber) per day', 'num1', 9, (r, h) => h('COND', r.online_h_day)],
   ['Cancelled after accepting', 'int', 9, (r, h) => h('COND', r.abandoned)],
   ['Declined offers', 'int', 9, (r, h) => h('COND', r.declined)],
   ['Cancelled after accepting, % of accepted', 'num1', 9, (r, h) => h('COND', r.abandon_pct)],
-  ['Why below target', 'wrap', 36, (r) => causeText(r)],
+  ['Why below target', 'wrap', 36, (r, h) => causeText(r, h)],
 ];
 const more = (r, hid) => MORE.map(([, , , f]) => f(r, hid));
 const mean = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
@@ -166,9 +170,9 @@ function gridSheets(wb, days, rows, hid, { list = 'Below target, average', rest 
 function detailSheet(wb, days, rows, hid) {
   const s = wb.sheet('Day detail', { widths: [30, 9, 12, 9, 11, 11, 8, 7, 9, 8, 8, 9, 9, 8, 10, 9, 10, 9, 16, 10] });
   s.text('Every day each driver was available or worked. First request and last drop-off in Dubai time. Hours on trip: from the request to the drop-off, added up. '
-    + 'Hours online: only Uber sends them. Cancelled after accepting: by the driver. Declined: offers turned down (Bolt sends these).', 'dim');
-  s.header(['Driver', 'Fleet', 'Day', 'Counted', 'Target per day (AED)', 'Gross Revenue (AED)', '% of target', 'Trips completed', 'Bookings', 'First request', 'Last drop-off',
-    'Hours on trip', 'Hours online (Uber)', 'Booked km', 'Gross Revenue per hour on trip (AED)', 'Gross Revenue per trip (AED)', 'Cancelled after accepting', 'Declined', 'Platforms', 'Car'],
+    + 'Online Hours: only Uber sends them. Cancelled after accepting: by the driver. Declined: offers turned down (Bolt sends these).', 'dim');
+  s.header(['Driver', 'Fleet', 'Day', 'Counted', 'Target per day (AED)', 'Gross Revenue (AED)', '% of target', 'Trips Completed', 'Bookings', 'First request', 'Last drop-off',
+    'Hours on a trip', 'Online Hours (Uber)', 'Distance (km)', 'Gross Revenue per hour on a trip (AED)', 'Revenue per Trip (AED)', 'Cancelled after accepting', 'Declined', 'Platforms', 'Car'],
   ['text', 'text', 'date', 'text', 'money', 'money', 'num1', 'int', 'int', 'text', 'text', 'num1', 'num1', 'num1', 'money', 'money', 'int', 'int', 'text', 'text']);
   for (const r of rows) {
     r.days.forEach((c, i) => {
@@ -194,7 +198,7 @@ function causesSheet(wb, v, hid) {
   for (const c of v.cause_rules) s.push([[c.label, 'bold'], [v.totals.causes?.[c.key] ?? 0, 'int'], [c.rule, 'wrap']]);
   s.push([['No single cause', 'bold'], [v.totals.no_cause ?? 0, 'int'], ['The gap is spread across days, hours and rate.', 'wrap']]);
   s.blank();
-  const head = ['Driver', 'Fleet', '% of target', 'Days off, % of available', 'Hours on trip per day worked', 'Gross Revenue per hour on trip (AED)', 'First request',
+  const head = ['Driver', 'Fleet', '% of target', 'Days off, % of available', 'Hours on a trip per day worked', 'Gross Revenue per hour on a trip (AED)', 'First request',
     'Trips per day worked', 'Cancelled after accepting, % of accepted', 'Causes'];
   const kinds = ['text', 'text', 'num1', 'num1', 'num1', 'money', 'text', 'num1', 'num1', 'wrap'];
   s.header(head, kinds);
@@ -202,7 +206,7 @@ function causesSheet(wb, v, hid) {
     [hid('EARN', md.aed_per_job_h), 'money'], [hid('BK', hm(md.start_med)), 'text'], [hid('BK', md.trips_day), 'num1'], [hid('COND', md.abandon_pct), 'num1'], [null]]);
   for (const r of v.rows) {
     s.row([hid('ID', r.name), FLEET[r.fleet] || r.fleet, hid('EARN', r.gross_pct), r.days_active ? r1((100 * r.days_off) / r.days_active) : null,
-      hid('BK', r.job_h_day), hid('EARN', r.aed_per_job_h), hid('BK', hm(r.start_med)), hid('BK', r.trips_day), hid('COND', r.abandon_pct), causeText(r)]);
+      hid('BK', r.job_h_day), hid('EARN', r.aed_per_job_h), hid('BK', hm(r.start_med)), hid('BK', r.trips_day), hid('COND', r.abandon_pct), causeText(r, hid)]);
   }
 }
 
@@ -218,7 +222,7 @@ function patternSheets(wb, v, hid) {
   for (const r of v.rows) s.row([hid('ID', r.name), FLEET[r.fleet] || r.fleet, ...(r.weekdays || []).map((w) => hid('EARN', w.pct))]);
   const hrs = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
   const h = wb.sheet('Hours', { widths: [30, 9, ...hrs.map(() => 6)] });
-  h.text('Completed trips by the Dubai hour they were requested, over the period; the fleet row counts every booking.', 'dim');
+  h.text('Trips Completed by the Dubai hour they were requested, over the period; the fleet row counts every booking.', 'dim');
   h.header(['Driver', 'Fleet', ...hrs], ['text', 'text', ...hrs.map(() => 'int')]);
   h.push([['Below target', 'bold'], [null], ...(v.hours?.below || []).map((x) => [hid('BK', x), 'int'])]);
   h.push([['On-target drivers', 'bold'], [null], ...(v.hours?.rest || []).map((x) => [hid('BK', x), 'int'])]);

@@ -29,7 +29,9 @@
 import { COUNTED, WAITING, OWN_PART, UNDONE, companyLine, monthSlices } from './cost_statement.js';
 import { hotelBook, NOT_COVERED } from './hotel_invoices.js';
 import { receivables } from './receivables.js';
+import { LINE_COUNTS } from './garage_sql.js';
 import { carOwnCosts, lossOf, lostIn, worthOn, HELD } from './car_cost.js';
+import { LOST } from './upkeep_parts.js';
 import { SALE_GAIN, SALE_COST, soldIn } from './car_sales.js';
 import { payeesOf } from './supplier_book.js';
 import { T } from './public/terms.js';
@@ -54,12 +56,15 @@ export async function costRows(q, { month, last, statement }) {
      (totalsLine in api/cost_statement.js); one that is not used is not in the
      statement, and calling it "Counted" here would say that it is. */
   const used = new Set(lines.flatMap((l) => (l.parts || []).map((p) => p.entry_id)).filter((x) => x != null).map(Number));
-  const rows = (await q(`SELECT e.id::int AS id, e.category, c.label AS type, c.line, e.belongs_to, e.fleet_id, e.plate, s.name AS supplier, s.trn, e.invoice_number, ${ymd('e.bill_date')} AS bill_date, ${ymd('e.service_from')} AS a, ${ymd('e.service_to')} AS b,
+  const rows = (await q(`SELECT e.id::int AS id, e.category, c.label AS type, coalesce(c.line, 'stock') AS line, e.belongs_to, e.fleet_id, e.plate, s.name AS supplier, s.trn, e.invoice_number, ${ymd('e.bill_date')} AS bill_date, ${ymd('e.service_from')} AS a, ${ymd('e.service_to')} AS b,
         to_char(e.late_for, 'YYYY-MM') AS late_for, e.net::float AS net, e.vat::float AS vat, e.gross::float AS gross, e.reverses_id::int AS reverses_id, (e.receipt_sha IS NOT NULL) AS proof, e.entered_by, e.approved_by, ${WAITING('e')} AS waiting, (e.refused_by IS NOT NULL) AS refused, ${UNDONE('e')} AS undone,
         CASE WHEN ${COUNTED('e')} THEN (round(o.own * (least(e.book_to, $2::date) - e.book_from + 1) / (e.book_to - e.book_from + 1), 2) - round(o.own * greatest(0, $1::date - e.book_from) / (e.book_to - e.book_from + 1), 2))::float END AS here
       FROM cost_entry e JOIN cost_category c ON c.code = e.category LEFT JOIN supplier s ON s.id = e.supplier_id CROSS JOIN LATERAL (SELECT ${OWN_PART('e')} AS own) o
-     WHERE e.book_from <= $2::date AND e.book_to >= $1::date AND c.line <> 'driver_pay' ORDER BY c.sort, e.bill_date, e.id`, [month, last]))
-    .map((r) => (r.here != null && !r.reverses_id && !r.undone && r.category === 'salik_total' && !used.has(r.id) ? { ...r, here: null, not_used: true } : r));
+     WHERE e.book_from <= $2::date AND e.book_to >= $1::date AND c.line IS DISTINCT FROM 'driver_pay' ORDER BY c.sort, e.bill_date, e.id`, [month, last]))
+    .map((r) => (r.here != null && !r.reverses_id && !r.undone && r.category === 'salik_total' && !used.has(r.id) ? { ...r, here: null, not_used: true } : r))
+    /* On no line of the statement: a part is a cost on the day it is used
+       (api/upkeep_parts.js), and then it is on the garage visit. */
+    .map((r) => (r.line === 'stock' && r.here != null ? { ...r, here: null, stock: true } : r));
   return [...rows, ...appRows(statement, rows)];
 }
 /** The costs on the statement that no entry of the cost book holds, one line each. */
@@ -67,18 +72,20 @@ export function appRows(statement, rows) {
   const lines = [...(statement.cost_of_revenue?.lines || []), ...(statement.operating_costs?.lines || [])]; const lineOf = (k) => lines.find((l) => l.key === k) || null;
   const app = []; const read = (type, line, amount, extra = {}) => { if (amount) app.push({ id: null, type, line, belongs_to: 'app', fleet_id: null, net: null, vat: null, gross: amount, here: amount, by_app: true, ...extra }); };
   const pay = lineOf('driver_pay'); if (pay?.value) read('Driver pay, one total', 'driver_pay', r2(-pay.value), { net: r2(-pay.value), vat: 0, pay: true });
-  read('Charging', 'charging', r2(-(lineOf('charging')?.value || 0)));
+  read('Charging cost', 'charging', r2(-(lineOf('charging')?.value || 0)));
   for (const p of (lineOf('salik_paid')?.parts || []).filter((x) => x.basis === 'statement')) read('Salik, from the statement', 'salik_paid', r2(-p.value), { fleet_id: p.fleet_id });
   const card = (lineOf('fees')?.parts || []).find((p) => p.category === 'card_fees'); if (card) read('Card machine fees', 'fees', r2(-card.value - sumOf(rows.filter((r) => r.category === 'card_fees'), (r) => r.here)));
+  const lost = (lineOf('vehicle')?.parts || []).find((p) => p.category === LOST); if (lost) read('Spare parts missing or broken', 'vehicle', r2(-lost.value), { category: LOST });
   return app;
 }
 
 /** The garage's lines of the month: an invoice of the insurer's counts nothing
     but its excess, so the company's own part has a column of its own. */
 export const garageRows = (q, { month, last }) => q(`SELECT i.id::int AS id, g.name AS garage, i.number, ${ymd('i.invoice_date')} AS day, v.plate, coalesce(v.who_pays, 'company') AS who, sum(l.parts + l.labour)::float AS net, sum(l.vat)::float AS vat, sum(l.parts + l.labour + l.vat)::float AS gross,
-        (coalesce(sum(l.parts + l.labour + l.vat) FILTER (WHERE ${companyLine()}), 0))::float AS here, (coalesce(sum(l.vat) FILTER (WHERE ${companyLine()}), 0))::float AS vat_here, i.total_incl::float AS printed
+        (coalesce(sum(l.parts + l.labour + l.vat) FILTER (WHERE ${companyLine()}), 0))::float AS here, (coalesce(sum(l.vat) FILTER (WHERE ${companyLine()}), 0))::float AS vat_here, i.total_incl::float AS printed,
+        (coalesce(sum(l.parts + l.labour + l.vat) FILTER (WHERE l.from_shelf AND ${companyLine()}), 0))::float AS shelf, (coalesce(sum(l.vat) FILTER (WHERE l.from_shelf AND ${companyLine()}), 0))::float AS shelf_vat
       FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id LEFT JOIN garage g ON g.id = coalesce(i.garage_id, v.garage_id)
-     WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, (v.in_at AT TIME ZONE 'Asia/Dubai')::date) BETWEEN $1::date AND $2::date GROUP BY v.id, i.id, g.name ORDER BY 4 NULLS FIRST, 1`, [month, last]);
+     WHERE ${LINE_COUNTS()} AND v.voided_at IS NULL AND coalesce(i.invoice_date, (v.in_at AT TIME ZONE 'Asia/Dubai')::date) BETWEEN $1::date AND $2::date GROUP BY v.id, i.id, g.name ORDER BY 4 NULLS FIRST, 1`, [month, last]);
 
 /* ── the hotels ──────────────────────────────────────────────────────────
    What each owed at the end of the month, from the one balance there is
@@ -134,7 +141,7 @@ export async function carRows(q, { month, last, today }) {
 export const bankRows = (q, { month, last }) => q(`SELECT a.id::int AS id, a.name, min(${ymd('s.covers_from')}) AS covers_from, max(${ymd('s.covers_to')}) AS covers_to, count(l.id)::int AS lines, count(m.id)::int AS matched,
         coalesce(sum(l.amount) FILTER (WHERE l.amount > 0), 0)::float AS money_in, coalesce(-sum(l.amount) FILTER (WHERE l.amount < 0), 0)::float AS money_out, coalesce(sum(abs(l.amount)) FILTER (WHERE m.id IS NULL), 0)::float AS open
       FROM bank_account a LEFT JOIN bank_statement s ON s.account_id = a.id AND s.status = 'ok' AND s.covers_from <= $2::date AND s.covers_to >= $1::date
-      LEFT JOIN bank_line l ON l.statement_id = s.id AND l.booked_on BETWEEN $1::date AND $2::date LEFT JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL
+      LEFT JOIN bank_line l ON l.statement_id = s.id AND l.booked_on BETWEEN $1::date AND $2::date LEFT JOIN LATERAL (SELECT x.id FROM bank_match x WHERE x.line_id = l.id AND x.undone_at IS NULL LIMIT 1) m ON true -- a line can be several rows of ours
      WHERE a.starts_on <= $2::date AND (a.retired_on IS NULL OR a.retired_on >= $1::date) GROUP BY a.id, a.name ORDER BY a.id`, [month, last]);
 
 /* ── VAT, for the tax adviser ────────────────────────────────────────────
@@ -147,11 +154,13 @@ export async function vatRows(q, { month, last, hotels, garage }) {
   const bills = await q(`SELECT c.label AS name, count(*) FILTER (WHERE e.reverses_id IS NULL)::int AS bills, sum(e.net) FILTER (WHERE e.vat IS NOT NULL)::float AS net, sum(e.vat)::float AS vat, sum(e.gross)::float AS gross,
         coalesce(sum(e.gross) FILTER (WHERE e.vat IS NULL), 0)::float AS not_said, coalesce(sum(e.vat) FILTER (WHERE nullif(btrim(s.trn), '') IS NULL), 0)::float AS no_trn
       FROM cost_entry e JOIN cost_category c ON c.code = e.category LEFT JOIN supplier s ON s.id = e.supplier_id
-     WHERE CASE WHEN e.late_for IS NULL THEN e.bill_date ELSE e.book_from END BETWEEN $1::date AND $2::date AND ${COUNTED('e')} AND c.line <> 'driver_pay' GROUP BY c.label, c.sort ORDER BY c.sort`, [month, last]);
+     WHERE CASE WHEN e.late_for IS NULL THEN e.bill_date ELSE e.book_from END BETWEEN $1::date AND $2::date AND ${COUNTED('e')} AND c.line IS DISTINCT FROM 'driver_pay' GROUP BY c.label, c.sort ORDER BY c.sort`, [month, last]);
   return vatFrom(bills, { hotels, garage });
 }
 export function vatFrom(bills, { hotels, garage }) {
-  const g = garage.filter((r) => r.here); const list = bills.map((b) => ({ side: 'paid', ...b }));
+  /* VAT of a part from our own shelf was on the bill it was bought with, which is
+     a cost in the book already (api/upkeep_parts.js): not a second time here. */
+  const g = garage.map((r) => ({ here: r2(r.here - (r.shelf || 0)), vat_here: r2(r.vat_here - (r.shelf_vat || 0)) })).filter((r) => r.here || r.vat_here); const list = bills.map((b) => ({ side: 'paid', ...b }));
   if (g.length) list.push({ side: 'paid', name: 'Garage work, the company\u2019s part', bills: g.length, net: r2(sumOf(g, (r) => r.here) - sumOf(g, (r) => r.vat_here)), vat: sumOf(g, (r) => r.vat_here), gross: sumOf(g, (r) => r.here), not_said: 0, no_trn: sumOf(g, (r) => r.vat_here) });
   const inv = hotels.invoices.filter((i) => i.of_month); const back = hotels.invoices.filter((i) => i.credit_of_month);
   if (inv.length) list.push({ side: 'charged', name: 'Hotel invoices of the month', bills: inv.length, net: sumOf(inv, (i) => i.net), vat: sumOf(inv, (i) => i.vat), gross: sumOf(inv, (i) => i.gross), not_said: 0, no_trn: 0 });
@@ -191,7 +200,7 @@ export function openPoints({ month_name: name, closed, lines, checks, items, not
   const out = []; const add = (what, says, href = null) => out.push({ what, says, href });
   if (!closed) add('The month', `${name} is not closed. Every figure here can still change.`, 'month-close');
   else if (!closed.kept) add('The month', 'No figures were kept on the day it closed, so the figures are as they stand today.', 'month-close');
-  for (const k of ['net_revenue', 'gross_profit', 'operating_profit']) { const l = lines.find((x) => x.key === k); if (l && l.value == null) add(l.label, `Not measured: ${l.why || 'a part is missing'}.`, 'income'); }
+  for (const k of ['net_revenue', 'gross_profit', 'operating_profit']) { const l = lines.find((x) => x.key === k); if (l && l.value == null) add(l.label, `Not measured: ${l.why || 'a part is missing'}.`, 'income'); else if (l?.estimate && k !== 'net_revenue') add(l.label, `It is ${l.why}.`, 'income'); }
   for (const c of checks.filter((x) => x.state !== 'done')) add(c.label, `${c.says}${c.left ? ` Left open for ${c.left.who}: ${c.left.why}` : ''}`, c.href);
   if (!closed && items) add('What is missing', `${some(items, 'thing')} still ${items === 1 ? 'has' : 'have'} to be recorded or set aside. The last sheet names each one.`, 'missing');
   const loose = hotels.split.none; if (loose.bookings) add('Hotel rides on no invoice', `${some(loose.bookings, 'booking')}, AED ${f2(loose.amount)}: nobody has asked a hotel for ${loose.bookings === 1 ? 'it' : 'them'} on a numbered invoice.`, 'hotel-invoices');

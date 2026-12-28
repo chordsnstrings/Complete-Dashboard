@@ -18,7 +18,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseRunArgs, browserFiles, shardOf, verdict } from './run_all_lib.mjs';
+import { parseRunArgs, browserFiles, shardOf, verdict, captured } from './run_all_lib.mjs';
 /* The block-YAML reader bin/app-spec.mjs carries; ci.yml is written in the
    subset it reads (no flow lists), so the workflow can be checked here. */
 import { parseYaml } from '../bin/app-spec.mjs';
@@ -173,6 +173,23 @@ console.log('\n.github/workflows/ci.yml says what it runs');
     JSON.stringify(ci.jobs.test.strategy.matrix.shard) === JSON.stringify([1, 2, 3, 4]) && ci.jobs.test.strategy['fail-fast'] === false);
   check('…and the runner accepts that command line', !parseRunArgs(test.replace('${{ matrix.shard }}', '1').split(' ').slice(2)).error);
   check('nothing in it deploys', !/deploy\.mjs|digitalocean|doctl/i.test(runs.join('\n')));
+}
+
+/* ── every word a test prints reaches the runner ──────────────────────────
+   A test that prints a thousand lines and exits, while this process is too
+   busy to read. Through a pipe 171 of them arrived and the tally did not.
+   PROVED BY REVERTING: 'pipe' in place of the file in captured() fails both. */
+{
+  const slow = (ms) => { const t = Date.now(); while (Date.now() - t < ms); };
+  const code = 'for (let i = 0; i < 1000; i += 1) console.log("  ok line " + i + " " + "x".repeat(90)); console.log("1000 passed, 0 failed"); process.exit(0);';
+  const asked = captured(['-e', code]);
+  slow(700);
+  const r = await asked;
+  check('a test that prints a lot and exits at once is heard to its last line, however busy the runner is',
+    /1000 passed, 0 failed/.test(r.out) && r.code === 0, r.out.slice(-80));
+  check('…and not one line of it is lost', (r.out.match(/ok line/g) || []).length === 1000, String((r.out.match(/ok line/g) || []).length));
+  const hung = await captured(['-e', 'console.log("began"); setInterval(() => {}, 1000)'], { timeoutMs: 1200 });
+  check('one that never ends is stopped, with what it had said', hung.timedOut === true && /began/.test(hung.out), JSON.stringify(hung));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

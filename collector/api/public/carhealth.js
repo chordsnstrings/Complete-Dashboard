@@ -210,7 +210,7 @@ export async function renderCarHealth(root) {
     { label: 'Tyre very low', key: 'tesla-tyre-hard', value: t.fresh ? fmt(t.tyre_hard) : null, sub: t.tyre_soft ? `${fmt(t.tyre_soft)} more a little low` : 'none a little low' },
     { label: 'Battery low', key: 'tesla-battery', value: t.fresh ? fmt(t.battery_low) : null, sub: 'and not charging' },
     { label: 'At Tesla for service', key: 'tesla-service', value: fmt(t.in_service), sub: 'as Tesla marks them' },
-    { label: 'Warranty ended', key: 'tesla-warranty', value: fmt(t.no_warranty), sub: 'by date or by kilometres' },
+    { label: 'Warranty ended', key: 'tesla-warranty', value: fmt(t.no_warranty), sub: 'by date or by kilometers' },
   ], { reasons: { 'Tyre very low': 'No reading from the last day', 'Battery low': 'No reading from the last day', 'Warranty ended': 'Tesla has not given warranties yet' } });
   glance(band.tilesHost, tiles);
 

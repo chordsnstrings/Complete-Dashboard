@@ -277,7 +277,7 @@ for (const [file, key] of [
   check('the member card never adds a fare to a payout',
     !/payout\s*\+\s*fares|fares\s*\+\s*payout/.test(card));
   check('and labels each with the source it came from',
-    card.includes('Paid by statement') && card.includes('Fares charged'));
+    card.includes('Paid by statement') && card.includes('label: T.GROSS_REVENUE'));
 }
 {
   const ui = readFileSync(new URL('../api/public/ui.js', import.meta.url), 'utf8');

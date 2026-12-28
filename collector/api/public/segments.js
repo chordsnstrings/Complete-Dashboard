@@ -37,6 +37,7 @@ import { el, esc, panel, loading, tableFrom, note, entity, pill, timeStr, dayStr
          segSourceLabel, bySourceLine, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, TIER_LABEL, TIER_STRENGTH } from './ui.js';
 import { q, qAll, api, href, state, windowLabel, alive, currentGen } from './data.js';
 import { OPS } from './terms.js';
+import { hides, NOT_SHOWN } from './access.js';
 import { VERDICT, VERDICT_ORDER, verdictLabel, reasonOf, reasonCounts, whyLine, evidenceLine, seenBy, placeText,
          LEVELS, LEVEL_MEANS, ONE_NAME, lostRevenue, blindLine, stuckCars, inDoubt, platformsOf } from './unauthorized_words.js';
 
@@ -119,7 +120,8 @@ const attributionCell = (r) => {
   if (tier === 'unknown') return `<span class="tag dim" title="${esc(why)}">No driver on record</span>`;
   const tag = `<span class="tag" title="${esc(why)}">${esc(TIER_STRENGTH[tier] || 'Several possible')}</span>`;
   if (!cands.length) {
-    return `${tag} <span class="ent-off" title="${esc(why)}">a name was expected here and none `
+    return hides('ACCUSE') ? `${tag} <span class="ent-off">the name is ${NOT_SHOWN}</span>`
+      : `${tag} <span class="ent-off" title="${esc(why)}">a name was expected here and none `
       + 'arrived: this row is faulty, not empty</span>';
   }
   const names = cands.map((c) => entity('driver', c.id, c.name))
@@ -154,7 +156,7 @@ function levelTable(root, att, { kind, value, tier, who }) {
     { label: 'Journeys', key: 'n', num: true, render: (r) => fmt(r.n) },
     { label: 'Distance', key: 'km', num: true, render: (r) => (r.km == null
       ? `<span class="ent-off" title="${r.n ? 'no distance was measured on these journeys' : 'no journey on this level'}">—</span>` : `${fmt(r.km, 1)} km`) },
-    { label: 'Est. lost revenue', key: 'aed', num: true, render: (r) => (r.aed == null
+    { label: 'Estimated lost revenue', key: 'aed', num: true, render: (r) => (r.aed == null
       ? `<span class="ent-off" title="${esc(r.n ? lost.basis : 'no journey on this level')}">—</span>` : money(r.aed)) },
   ], { compact: true, cards: true, foot: { key: 'Every level', n: fmt(dist.segments || 0),
     km: km == null ? '—' : `${fmt(km, 1)} km`, aed: lost.aed == null ? '—' : money(lost.aed) } }));
@@ -208,7 +210,7 @@ function whoPanel(root, rows, { kind, value, tier }, truncated) {
     { label: 'Only driver that day', key: 'sole_custodian', num: true, render: (r) => num(r.sole_custodian) },
     { label: 'One of several', key: 'ambiguous', num: true, render: (r) => num(r.ambiguous) },
     { label: 'Km, proven only', key: 'km', num: true, render: (r) => (r.bracketed ? `${fmt(r.km, 1)} km` : '<span class="ent-off" title="no proven journey">—</span>') },
-    { label: 'Est. lost revenue, proven only', key: 'aed', num: true,
+    { label: 'Estimated lost revenue, proven only', key: 'aed', num: true,
       render: (r) => (r.aed ? money(r.aed) : `<span class="ent-off" title="${r.bracketed ? 'not valued' : 'no proven journey'}">—</span>`) },
     { label: '', key: 'key', render: (r) => `<a class="lnk" href="${esc(href('segments', kind, value, { tier, who: r.key }))}">open them</a>` },
   ], { compact: true, sortable: true, sortId: 'segwho', cards: true, defaultSort: { key: 'name', dir: 'asc' } });
@@ -563,7 +565,7 @@ export function segmentTable(rows, opts = {}) {
         + `${placeCell(r.start_place, r.start_lat, r.start_lng)}`
         + '<span class="dim"> \u2192 </span>'
         + `${placeCell(r.end_place, r.end_lat, r.end_lng)}</span>` }] : []),
-    ...(anyValue ? [{ label: 'Est. lost revenue', key: 'forgone_aed', num: true, render: lostCell }] : []),
+    ...(anyValue ? [{ label: 'Estimated lost revenue', key: 'forgone_aed', num: true, render: lostCell }] : []),
     ...(anyFleet ? [{ label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(sourceLabel(r.fleet_id)) : '—') }] : []),
     /* WHICH SENSOR SAW IT, and how many. The FMS live count and the FMS trip
        are two records of one device; CABMAN is another (seenBy). */
@@ -752,7 +754,12 @@ export async function renderSegment(root, plate, at) {
   const nv = panel('Bookings on this car, 4 hours before and after',
     'Every booking near the journey, not only the nearest one');
   g2.append(nv.panel);
-  if (d.nearby_vehicle_trips.length) {
+  /* A LIST A ROLE MAY NOT READ ARRIVES AS null, NOT AS []. HR opens this page
+     for the driver's conduct and is not shown bookings: `.length` of null ended
+     the page there, and "no booking touched this car" would have been a finding
+     nobody made. The walk of every linked page as every role, 2026-12-28. */
+  if (d.nearby_vehicle_trips == null) empty(nv.body, `The bookings near this journey are ${NOT_SHOWN}`);
+  else if (d.nearby_vehicle_trips.length) {
     nv.body.append(tableFrom(d.nearby_vehicle_trips, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
@@ -779,10 +786,11 @@ export async function renderSegment(root, plate, at) {
   const nd = panel('Bookings of the driver who had this car, 90 minutes before and after',
     'A driver on a booking in another car did not drive this one');
   g2.append(nd.panel);
-  if (d.nearby_driver_trips.length) {
+  if (d.nearby_driver_trips == null) empty(nd.body, `The driver\u2019s bookings are ${NOT_SHOWN}`);
+  else if (d.nearby_driver_trips.length) {
     nd.body.append(tableFrom(d.nearby_driver_trips, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       { label: 'Requested', key: 'requested_at', render: (r) => timeStr(r.requested_at) },
       { label: 'Offset', key: 'gap_min', num: true, render: (r) => (r.gap_min > 0 ? '+' : '') + r.gap_min + ' min' },
       { label: 'Outcome', key: 'outcome', render: (r) => esc(r.outcome || r.status || '—') },
@@ -865,11 +873,11 @@ export async function renderSegment(root, plate, at) {
       { label: 'Day', key: 'day', render: (r) => dayStr(r.day) },
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Trips', key: 'trips', num: true },
+      { label: 'Bookings', key: 'trips', num: true },
     ], { compact: true }));
   }
 
-  if (d.channels_that_day.length) {
+  if (d.channels_that_day?.length) {
     const ch = panel('Bookings we collected that day, by platform',
       '“No booking” means nothing if a platform was not being read');
     root.append(ch.panel);

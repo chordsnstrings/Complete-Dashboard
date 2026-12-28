@@ -16,12 +16,12 @@ import { ROLE, CLASS_CODES, CAP_CODES, rank, maxLevel, minLevel } from '../publi
 /* grants: [{ role_code, fleets: string[]|null }], already filtered to the
    active, started, unexpired ones. roles: custom roles by code (built-ins come
    from the model). allFleets: every fleet id the company has. */
-export function computeAccess({ grants = [], roles = {}, allFleets = [], viewAs = null } = {}) {
+export function computeAccess({ grants = [], roles = {}, allFleets = [], viewAs = null, viewAsFleet = null } = {}) {
   const roleOf = (code) => roles[code] || ROLE[code] || null;
   const effective = viewAs
-    /* An Owner previewing a role sees exactly what that role sees over every
-       fleet, and can DO nothing: the preview is for looking. */
-    ? [{ role_code: viewAs, fleets: null, preview: true }]
+    /* An Owner previewing a role sees exactly what that role sees, over every
+       fleet or one, and can DO nothing: the preview is for looking. */
+    ? [{ role_code: viewAs, fleets: viewAsFleet ? [viewAsFleet] : null, preview: true }]
     : grants;
   const byFleet = Object.fromEntries(allFleets.map((f) => [f, {}]));
   const capFleets = {};
@@ -68,6 +68,7 @@ export function computeAccess({ grants = [], roles = {}, allFleets = [], viewAs 
     capsAny: Object.keys(capFleets),
     capFleets: Object.fromEntries(Object.entries(capFleets).map(([k, v]) => [k, [...v]])),
     preview: viewAs || null,
+    previewFleet: viewAs ? viewAsFleet || null : null,
     levelsOver,
     capsOver,
   };

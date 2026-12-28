@@ -77,6 +77,8 @@ const WHY = {
   cash: 'Cash is kept per person: a deposit, an advance, a salary line or a balance is the person\'s, '
     + 'across every account they drive under in either fleet, and the cash pages total it that way. '
     + 'A one-fleet share of a person\'s balance is not a figure anyone recorded.' + ASK,
+  cashbox: 'The office cash box holds the cash of both fleets together, and a hand-in goes into it whichever fleet the driver '
+    + 'drives for. Somebody whose access covers every fleet can open it.' + ASK,
   identity: 'Who is one person is decided across both fleets — a pair can be one account in each — so '
     + 'this list cannot be cut by fleet without hiding half of a pair, or deciding about an account '
     + 'outside your access.' + ASK,
@@ -108,6 +110,8 @@ const WHY = {
     + 'its counts are not split by fleet yet.' + ASK,
   hr: 'An HR export is one workbook holding both fleets\' employees: reading or importing it acts on '
     + 'every fleet at once.' + ASK,
+  papers: 'A renewed paper, a request for leave, a note and the office staff belong to a person, and one driver can work for '
+    + 'both fleets while the office belongs to neither. So these are not split by fleet.' + ASK,
   messages: 'This previews the next run of driver messages, and a run is worked out over both fleets\' '
     + 'drivers at once; a one-fleet preview is not offered.' + ASK,
   charging: 'PowerDrive charging is one company account: its wallets, sessions and the people they are '
@@ -118,6 +122,9 @@ const WHY = {
      answer for every fleet at once; a one-fleet reading is not built yet. */
   cards: 'Card-machine payments come from one Network International sheet for both fleets, placed on '
     + 'people by Emirates ID rather than by fleet account; a reading for one fleet alone is not built yet.' + ASK,
+  /* RUN: drivers typed by hand and the driver sheet (api/people_routes.js). */
+  people: 'Drivers written down here can drive for either fleet, and a name or a mobile must be new to both '
+    + 'before a second record is refused. It is not split by fleet.' + ASK,
   /* Driver category (api/driver_category_routes.js, FIX-STATUS DCT). */
   category: 'A driver\'s category belongs to the person, and one person\'s accounts can sit in both fleets; '
     + 'a change is set on people whichever fleet they drive in. Setting or reading it for one fleet\'s '
@@ -166,7 +173,7 @@ const WHY = {
    generic sentence, which may not be its true reason) or when a route listed
    here is no longer mixed (a stale reason nobody would ever read). */
 const BY_ROUTE = {
-  person: ['GET /api/driver/custody', 'GET /api/driver/daily', 'GET /api/driver/day', 'GET /api/driver/days',
+  person: ['GET /api/leavers/one', 'POST /api/leavers/open', 'POST /api/leavers/step', 'POST /api/leavers/undo','GET /api/driver/custody', 'GET /api/driver/daily', 'GET /api/driver/day', 'GET /api/driver/days',
     'GET /api/driver/earnings', 'GET /api/driver/heatmap', 'GET /api/driver/kpis', 'GET /api/driver/mix',
     'GET /api/driver/photo/:platform/:id', 'GET /api/driver/profile', 'GET /api/driver/quality',
     'GET /api/driver/shift', 'GET /api/driver/standing', 'GET /api/driver/territory', 'GET /api/driver/movement', 'GET /api/driver/movement/track', 'GET /api/driver/trips',
@@ -177,7 +184,9 @@ const BY_ROUTE = {
     'GET /api/pay/leave', 'POST /api/pay/leave', 'GET /api/pay/profit', 'GET /api/pay/run', 'POST /api/pay/run/prepare',
     'POST /api/pay/run/decide', 'POST /api/pay/run/approve', 'POST /api/pay/run/drop', 'POST /api/pay/run/paid',
     'POST /api/pay/run/undo',
+    'GET /api/pay/nothing-due', 'POST /api/pay/nothing-due', 'POST /api/pay/nothing-due/undo', 'GET /api/leavers/money', 'POST /api/leavers/money/prepare', 'POST /api/leavers/money/answer', 'POST /api/leavers/money/paid', 'POST /api/leavers/money/undo',
     /* Stage 10: contracts and leave days, end of service, the salary bank file. */
+    'GET /api/pay/leave/requests', 'POST /api/pay/leave/request', 'POST /api/pay/leave/answer', 'POST /api/pay/leave/take-back', 'POST /api/pay/leave/limit',
     'GET /api/pay/contracts', 'POST /api/pay/contract', 'POST /api/pay/contract/company', 'POST /api/pay/contract/answer', 'GET /api/pay/leave/days',
     'GET /api/pay/service', 'POST /api/pay/service/month', 'POST /api/pay/service/paid', 'POST /api/pay/service/answer', 'POST /api/pay/service/undo',
     'GET /api/pay/bank-file', 'GET /api/pay/bank-file/text', 'POST /api/pay/bank-file', 'POST /api/pay/bank-file/answers'],
@@ -186,9 +195,17 @@ const BY_ROUTE = {
   salik: ['GET /api/salik', 'GET /api/salik/crossings'],
   cash: ['GET /api/driver/register', 'GET /api/driver/money-statement', 'GET /api/ledger/cash-position', 'GET /api/ledger/entries',
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/advance-book', 'GET /api/ledger/payroll', 'GET /api/ledger/import/history', 'GET /api/ledger/receipt/:sha',
-    'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],
+    'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview',
+    'GET /api/cash/day', 'POST /api/cash/day', 'GET /api/cash/receipts', 'GET /api/cash/waiting', 'POST /api/cash/answer', 'POST /api/cash/withdraw'],
+  cashbox: ['GET /api/cash/box', 'POST /api/cash/box/move', 'POST /api/cash/box/count', 'POST /api/cash/box/undo', 'POST /api/cash/box/setting',
+    'GET /api/cash/box/purchase', 'POST /api/cash/box/cost', 'POST /api/cash/box/cost/undo'],
   identity: ['GET /api/drivers/identity-links', 'GET /api/person/merge', 'GET /api/same-person',
-    'POST /api/person/merge', 'POST /api/same-person/decide'],
+    'POST /api/person/merge', 'POST /api/same-person/decide',
+    /* RUN: one driver's mobile, fleet and accounts, and an account taken off a record. */
+    'GET /api/people/one', 'POST /api/people/account', 'POST /api/people/account/answer'],
+  /* RUN: drivers typed by hand and the driver sheet (api/people_routes.js). */
+  people: ['GET /api/people/added', 'POST /api/people/driver', 'POST /api/people/phone', 'POST /api/people/fleet', 'POST /api/people/fleet/undo',
+    'POST /api/people/sheet', 'GET /api/people/sheet', 'POST /api/people/sheet/answer', 'GET /api/export/driver-sheet.xlsx'],
   vehicle: ['GET /api/map/journey', 'GET /api/track', 'GET /api/where', 'GET /api/vehicle/daily',
     'GET /api/vehicle/drivers', 'GET /api/vehicle/drivers-detail', 'GET /api/vehicle/earnings',
     'GET /api/vehicle/kpis', 'GET /api/vehicle/mix', 'GET /api/vehicle/movement', 'GET /api/vehicle/profile',
@@ -204,16 +221,17 @@ const BY_ROUTE = {
   raw: ['GET /api/probe/uber/timeline', 'GET /api/probe/zero-distance', 'GET /api/schema/raw-fields',
     'GET /api/schema/raw-values'],
   system: ['GET /api/coverage', 'GET /api/coverage/calendar'],
+  papers: ['GET /api/hr/papers', 'POST /api/hr/paper', 'GET /api/driver-notes', 'POST /api/driver-notes', 'GET /api/hr/staff', 'POST /api/hr/staff', 'POST /api/hr/staff/leave'],
   hr: ['POST /api/hr-roster/commit', 'POST /api/hr-roster/preview'],
   messages: ['GET /api/sms/preview'],
-  cards: ['GET /api/card/driver', 'GET /api/card/summary', 'GET /api/card/review', 'GET /api/card/crosscheck', 'GET /api/card/notes', 'POST /api/card/link'],
+  cards: ['GET /api/card/driver', 'GET /api/card/summary', 'GET /api/card/review', 'GET /api/card/crosscheck', 'GET /api/card/notes', 'POST /api/card/link', 'GET /api/card/machines', 'POST /api/card/machine'],
   charging: ['GET /api/charging/driver', 'GET /api/charging/sessions', 'GET /api/charging/vehicle', 'GET /api/charging/car-days',
     'GET /api/charging/wallets', 'GET /api/charging/review', 'POST /api/charging/link'],
   tesla: ['GET /api/tesla/status', 'GET /api/tesla/vehicles'],
   lowperf: ['GET /api/export/lowperf.xlsx'],
   category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category', 'POST /api/driver-category/tier-override',
-    'GET /api/driver-category/investor-fees', 'POST /api/driver-category/investor-fees'],
-  watch: ['POST /api/lowperf/watch',
+    'GET /api/driver-category/investor-fees', 'POST /api/driver-category/investor-fees', 'POST /api/driver-category/investor-fees/answer'],
+  watch: ['GET /api/target/driver', 'POST /api/target/driver', 'POST /api/target/driver/undo', 'POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
   month: ['POST /api/costs/month/close', 'POST /api/costs/month/reopen', 'POST /api/costs/setting'],
   company: [

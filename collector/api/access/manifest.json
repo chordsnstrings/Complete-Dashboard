@@ -118,7 +118,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:2086-2091: top-level array [{alert_type, n, device}] \u2014 fleet-level telematics event counts by type, filtered fleet_id=$3 (platform deliberately not applied). No driver attribution, so VEH not COND, matching the design's safety/events page (VEH subject, reachable by FIN/TEC/WALL who lack COND). The design appendix's view:VEH agrees. Also called by the phone m:safety screen (api/public"
+  "notes": "api/server.js:2086-2091: top-level array [{alert_type, n, device}] — fleet-level telematics event counts by type, filtered fleet_id=$3 (platform deliberately not applied). No driver attribution, so VEH not COND, matching the design's safety/events page (VEH subject, reachable by FIN/TEC/WALL who lack COND). The design appendix's view:VEH agrees. Also called by the phone m:safety screen (api/public"
  },
  {
   "method": "GET",
@@ -688,6 +688,10 @@
   "method": "GET",
   "path": "/api/card/review",
   "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
   "carries": [
    "CASH",
    "DOC",
@@ -774,7 +778,12 @@
   "method": "POST",
   "path": "/api/card/link",
   "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
   "carries": [
+   "CASH",
    "ID",
    "MRG"
   ],
@@ -792,6 +801,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "identity.decide",
+  "capAny": [
+   "cash.record"
+  ],
   "notes": "api/card_routes.js (FIX-STATUS CARD-1). Body {ref (from /api/card/review), decision: link | unlink, person_id to link}. Writes card_id_link: an Emirates ID on the card payments belongs to this driver (a link wins over the HR export). The cap that decides same-person pairs, as POST /api/charging/link."
  },
  {
@@ -864,6 +876,7 @@
     "paths": [
      "cars[].revenue",
      "cars[].by_day",
+     "cars[].net_revenue",
      "cars[].kept_by_investors",
      "income.net_revenue",
      "income.net_revenue_open",
@@ -952,7 +965,8 @@
      "now.loss",
      "contracts",
      "end.price",
-     "end.worth"
+     "end.worth",
+     "history[].amount"
     ]
    },
    {
@@ -994,6 +1008,7 @@
     "paths": [
      "car.revenue",
      "car.by_day",
+     "car.net_revenue",
      "car.kept_by_investors"
     ]
    },
@@ -1161,6 +1176,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
+  "capAny": [
+   "finding.own"
+  ],
   "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records a registration, an insurance or a permit with its dates and a picture. A check unless dry_run is false."
  },
  {
@@ -1354,6 +1372,7 @@
      "wallets[].hold_amount",
      "wallets[].fleet_limit_available",
      "last_30_days.cost",
+     "in_dates.cost",
      "recent[].cost"
     ]
    },
@@ -1638,10 +1657,14 @@
   "method": "GET",
   "path": "/api/charging/review",
   "subject": "MRG",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
   "carries": [
    "CT",
    "ID",
    "MRG",
+   "PAY",
    "SYS"
   ],
   "grain": "list",
@@ -1688,7 +1711,12 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/charging_routes.js. PowerDrive (YoCharge white label) read by src/sources/yocharge.js every six hours. The review queue, on its own route since the review of 2026-11-03: inside /api/charging/wallets (subject CASH) an HR officer — who holds identity.decide, the cap POST /api/charging/link needs — was refused the page holding the buttons. Body {synced_at, status, error, failed, customers, customers_read, wallets_at, why, review[] {yc_user_id, person_id, tier candidate|held, reason, yc_name, yc_phone (last three digits only), yc_fleet_group, our_name}, unplaced[] {yc_user_id, yc_name, yc_phone, yc_fleet_group, stranded (a decision about them named a removed person record)}}. 'held' (sql/schema_v114.sql) is a fold's contradictory decisions, offered first. Read by the Charging page (drawReview)."
+  "notes": "Finance answers this queue (subjectFor), so it reads why each pair is suggested too: without it the page printed \"No reason recorded\" (2026-12-28). api/charging_routes.js. PowerDrive (YoCharge white label) read by src/sources/yocharge.js every six hours. The review queue, on its own route since the review of 2026-11-03: inside /api/charging/wallets (subject CASH) an HR officer — who holds identity.decide, the cap POST /api/charging/link needs — was refused the page holding the buttons. Body {synced_at, status, error, failed, customers, customers_read, wallets_at, why, review[] {yc_user_id, person_id, tier candidate|held, reason, yc_name, yc_phone (last three digits only), yc_fleet_group, our_name}, unplaced[] {yc_user_id, yc_name, yc_phone, yc_fleet_group, stranded (a decision about them named a removed person record)}}. 'held' (sql/schema_v114.sql) is a fold's contradictory decisions, offered first. Read by the Charging page (drawReview).",
+  "liftForRoles": {
+   "FIN": {
+    "MRG": "PAY"
+   }
+  }
  },
  {
   "method": "GET",
@@ -1986,7 +2014,9 @@
      "people[].conflict_fields",
      "people[].hr.documents",
      "placeholder_licence_no",
-     "licence_no_caveat"
+     "licence_no_caveat",
+     "people[].typed_documents",
+     "people[].licence_typed"
     ]
    },
    {
@@ -1999,7 +2029,9 @@
      "people[].days_left",
      "people[].licence_status",
      "people[].licence_source",
-     "hr_roster"
+     "hr_roster",
+     "people[].typed_documents",
+     "people[].licence_typed"
     ]
    },
    {
@@ -2046,6 +2078,19 @@
      "people[].lifetime_trips",
      "people[].last_ever",
      "people[].days_since_last_trip"
+    ]
+   },
+   {
+    "class": "DOC",
+    "shownTo": [
+     "SAF",
+     "OPS",
+     "DSP",
+     "MGT"
+    ],
+    "paths": [
+     "people[].papers",
+     "papers_by_kind"
     ]
    }
   ],
@@ -2779,7 +2824,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:2609-2923, res.json :2891-2922. {day, driver{id (always undefined \u2014 d has no driver_ext_id, so it is dropped), name, keys[]}, trips[] (:2619-2633: external_id, platform, fleet_id, plate, requested_at, ended_at, status, outcome, distance_km, price, currency, product, payment_type, pickup_addr, dropoff_addr, s, e, past_midnight), online[]{s, e, open_ended, closed_by, went_online"
+  "notes": "api/driver_routes.js:2609-2923, res.json :2891-2922. {day, driver{id (always undefined — d has no driver_ext_id, so it is dropped), name, keys[]}, trips[] (:2619-2633: external_id, platform, fleet_id, plate, requested_at, ended_at, status, outcome, distance_km, price, currency, product, payment_type, pickup_addr, dropoff_addr, s, e, past_midnight), online[]{s, e, open_ended, closed_by, went_online"
  },
  {
   "method": "GET",
@@ -2841,7 +2886,8 @@
     "paths": [
      "periods[].cash_earnings",
      "statement_cash",
-     "components[category=cash_collected]"
+     "components[category=cash_collected]",
+     "components[category=payouts]"
     ]
    },
    {
@@ -2864,7 +2910,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:3236-3404, res.json :3391. {components[]{category, parent, amount, currency}, periods[]{platform, period_start, period_end, period_days, days_used, first_day_used, last_day_used, earnings, counted, cash_earnings, trips, hours_online, hours_on_trip, clipped, acceptance_rate, cancellation_rate, rating}, counted_total, counted_periods, counted_clipped, tips, fare, statement_cash,"
+  "notes": "api/driver_routes.js:3236-3404, res.json :3391. {components[]{category, parent, amount, currency}, periods[]{platform, period_start, period_end, period_days, days_used, first_day_used, last_day_used, earnings, counted, cash_earnings, trips, hours_online, hours_on_trip, clipped, acceptance_rate, cancellation_rate, rating}, counted_total, counted_periods, counted_clipped, tips, fare, statement_cash, The payouts line is under CASH with cash_collected (2026-12-28): it is that cash and the bank transfer added, so with the transfer beside it the cash was one subtraction away."
  },
  {
   "method": "GET",
@@ -2895,7 +2941,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:2928-2931. Top-level array [{dow, h, trips, revenue}] \u2014 weekday x hour counts and sum(price) (no has_fare filter) over the addressed person's trips. No fleet filter."
+  "notes": "api/driver_routes.js:2928-2931. Top-level array [{dow, h, trips, revenue}] — weekday x hour counts and sum(price) (no has_fare filter) over the addressed person's trips. No fleet filter."
  },
  {
   "method": "GET",
@@ -3075,7 +3121,11 @@
      "product[].revenue",
      "payment[].revenue",
      "status[].revenue",
-     "platform[].revenue"
+     "platform[].revenue",
+     "product[].avg_fare",
+     "payment[].avg_fare",
+     "platform[].avg_fare",
+     "status[].avg_fare"
     ]
    },
    {
@@ -3090,7 +3140,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:3214-3233, res.json :3232. {distance[]{label, ord, n, revenue, avg_fare}, product[]{label, n, revenue}, payment[]{label, n, revenue}, status[]{label, n, revenue}, platform[]{label, n, revenue}} \u2014 aggregates over the addressed person's trips. status[] is the raw provider status breakdown including cancellation / no-show words, i.e. cancellations attributed to this driver (COND)"
+  "notes": "api/driver_routes.js:3214-3233, res.json :3232. {distance[]{label, ord, n, revenue, avg_fare}, product[]{label, n, revenue}, payment[]{label, n, revenue}, status[]{label, n, revenue}, platform[]{label, n, revenue}} — aggregates over the addressed person's trips. status[] is the raw provider status breakdown including cancellation / no-show words, i.e. cancellations attributed to this driver (COND)"
  },
  {
   "method": "GET",
@@ -3147,7 +3197,9 @@
      "licence",
      "identity_held",
      "platform_compliance",
-     "standing[].compliance_status"
+     "standing[].compliance_status",
+     "hr.licence_says",
+     "hr.hr_licence_expires"
     ]
    },
    {
@@ -3173,7 +3225,9 @@
      "rating_platform",
      "rating_at",
      "rating_platforms",
-     "banned_on"
+     "banned_on",
+     "rating_series",
+     "rating_readings"
     ]
    },
    {
@@ -3312,7 +3366,8 @@
    {
     "class": "LOC",
     "paths": [
-     "lines[].detail"
+     "lines[].detail",
+     "lines[].area"
     ]
    },
    {
@@ -3359,7 +3414,11 @@
    {
     "class": "COND",
     "paths": [
-     "days[].jobs[].outcome"
+     "days[].jobs[].outcome",
+     "days[].cancelled",
+     "days[].cancelled_by",
+     "cancelled",
+     "cancelled_by"
     ]
    }
   ],
@@ -3412,7 +3471,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:2978-3141, res.json :3075 (under the 5-trip floor: {n_peers, peer_floor, trips_in_window, metrics: []}) and :3118 ({n_peers, peer_floor, trips_in_window, metrics[]{key, label, value, percentile, median, tied, population}}). PATH NOTATION: 'metrics[key=X]' means the whole element of metrics[] whose key field equals X (value, percentile, median, tied, population together) \u2014 the "
+  "notes": "api/driver_routes.js:2978-3141, res.json :3075 (under the 5-trip floor: {n_peers, peer_floor, trips_in_window, metrics: []}) and :3118 ({n_peers, peer_floor, trips_in_window, metrics[]{key, label, value, percentile, median, tied, population}}). PATH NOTATION: 'metrics[key=X]' means the whole element of metrics[] whose key field equals X (value, percentile, median, tied, population together) — the "
  },
  {
   "method": "GET",
@@ -3437,14 +3496,17 @@
      "coverage.bookings",
      "coverage.positioned",
      "coverage.addressed",
-     "coverage.positioned_pct"
+     "coverage.positioned_pct",
+     "dropoff_areas[].n",
+     "dropoff_areas[].avg_km"
     ]
    },
    {
     "class": "EARN",
     "paths": [
      "pickups[].avg_fare",
-     "areas[].avg_fare"
+     "areas[].avg_fare",
+     "dropoff_areas[].avg_fare"
     ]
    }
   ],
@@ -3532,7 +3594,9 @@
     "class": "LOC",
     "paths": [
      "rows[].pickup_addr",
-     "rows[].dropoff_addr"
+     "rows[].dropoff_addr",
+     "rows[].pickup_area",
+     "rows[].dropoff_area"
     ]
    },
    {
@@ -3700,7 +3764,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:3645-3657. Top-level array [{plate, days, trips, km, revenue, first_day, last_day, primary_days, platforms[]}] grouped by plate from vehicle_driver_day. A pre-middleware copies ?driver_id into ?id (:3645-3647) \u2014 mutates req.query only, no DB side effect. No front-end view calls it (inventory views: []). No fleet filter."
+  "notes": "api/driver_routes.js:3645-3657. Top-level array [{plate, days, trips, km, revenue, first_day, last_day, primary_days, platforms[]}] grouped by plate from vehicle_driver_day. A pre-middleware copies ?driver_id into ?id (:3645-3647) — mutates req.query only, no DB side effect. No front-end view calls it (inventory views: []). No fleet filter."
  },
  {
   "method": "GET",
@@ -3748,7 +3812,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1616-1683: {platforms[], drivers[], people, multi_platform, shown, truncated, note}. drivers[] (top 150 by total_trips): person (person_key), driver_name, one column per platform named `<platform>_trips` built dynamically from the platforms with named trips in the window (server.js:1588-1592; platforms written today are uber, yango, bolt, hotel, fms \u2014 a new platform adds a new key th"
+  "notes": "api/server.js:1616-1683: {platforms[], drivers[], people, multi_platform, shown, truncated, note}. drivers[] (top 150 by total_trips): person (person_key), driver_name, one column per platform named `<platform>_trips` built dynamically from the platforms with named trips in the window (server.js:1588-1592; platforms written today are uber, yango, bolt, hotel, fms — a new platform adds a new key th"
  },
  {
   "method": "GET",
@@ -3942,9 +4006,11 @@
   "subject": "ID",
   "carries": [
    "BK",
+   "COND",
    "EARN",
    "ID",
-   "PAY"
+   "PAY",
+   "VEH"
   ],
   "grain": "list",
   "fields": [
@@ -3969,6 +4035,20 @@
     "paths": [
      "rows[].trips"
     ]
+   },
+   {
+    "class": "COND",
+    "paths": [
+     "rows[].acceptance_rate",
+     "rows[].cancellation_rate",
+     "rows[].rating"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate"
+    ]
    }
   ],
   "whole": [],
@@ -3976,7 +4056,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1700-1748: {rows, periods, totals, shown, truncated}. rows[] from driver_payout (up to 300): platform, driver_name, driver_ext_id, period_start, period_end, period_days, days_used, trips, hours_online, hours_on_trip, distance_km, earnings, counted, cash_earnings \u2014 one platform payout record per named driver per period. totals (1719-1734): total, periods, payout_days, people, earnings"
+  "notes": "api/server.js:1700-1748: {rows, periods, totals, shown, truncated}. rows[] from driver_payout (up to 300): platform, driver_name, driver_ext_id, period_start, period_end, period_days, days_used, trips, hours_online, hours_on_trip, distance_km, earnings, counted, cash_earnings — one platform payout record per named driver per period. totals (1719-1734): total, periods, payout_days, people, earnings"
  },
  {
   "method": "GET",
@@ -4243,7 +4323,9 @@
      "rows[].completion_pct",
      "rows[].state",
      "rows[].platform_state",
-     "rows[].can_earn"
+     "rows[].can_earn",
+     "rows[].alert_km",
+     "rows[].device_alerts"
     ]
    },
    {
@@ -4357,7 +4439,7 @@
    "LOC",
    "REV"
   ],
-  "grain": "none",
+  "grain": "record",
   "fields": [],
   "whole": [],
   "fleet": "mixed",
@@ -4707,7 +4789,10 @@
    {
     "class": "REV",
     "paths": [
-     "corridors[].avg_fare"
+     "corridors[].avg_fare",
+     "corridors[].gross",
+     "corridors[].revenue_per_km",
+     "totals.revenue_per_km"
     ]
    },
    {
@@ -4981,7 +5066,10 @@
      "total.measured_impact",
      "total.modelled_impact",
      "by_code[].impact",
-     "modelled.aed"
+     "modelled.aed",
+     "total.total_impact",
+     "by_severity[].impact",
+     "modelled.assumption"
     ]
    }
   ],
@@ -5051,7 +5139,8 @@
      "uncounted_payouts",
      "uncounted_payout_platforms",
      "uncounted_payout_bases",
-     "undercovered_payouts"
+     "undercovered_payouts",
+     "payout_cash"
     ]
    },
    {
@@ -5268,12 +5357,12 @@
  {
   "method": "GET",
   "path": "/api/ledger/payroll",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -5417,7 +5506,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": true,
-  "notes": "api/ledger_routes.js:1099-1133. Returns the raw image BYTES (res.end(row.bytes), :1132) with the stored Content-Type \u2014 cash-handover photographs and bank slips that can depict named people; a JSON shaper cannot filter it, so it is all-or-nothing on CASH. Errors: 400 {error} bad digest, 404 {error, detail} (+x-receipt header), 410 {error, expires_on, detail}. Access today is only knowledge of the s"
+  "notes": "api/ledger_routes.js:1099-1133. Returns the raw image BYTES (res.end(row.bytes), :1132) with the stored Content-Type — cash-handover photographs and bank slips that can depict named people; a JSON shaper cannot filter it, so it is all-or-nothing on CASH. Errors: 400 {error} bad digest, 404 {error, detail} (+x-receipt header), 410 {error, expires_on, detail}. Access today is only knowledge of the s"
  },
  {
   "method": "GET",
@@ -5456,7 +5545,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all \u2014 ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} \u2014 the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
+  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all — ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} — the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
  },
  {
   "method": "GET",
@@ -5591,7 +5680,8 @@
     "paths": [
      "[].revenue",
      "[].revenue_per_trip",
-     "[].revenue_per_km"
+     "[].revenue_per_km",
+     "[].priced_km_revenue"
     ]
    }
   ],
@@ -5600,7 +5690,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1306-1379. Top-level array of {label, platform, n, revenue, priced_n, priced_km, avg_km, revenue_per_trip, revenue_per_km} (fold at server.js:1353-1362); telematics count goes out as the x-telematics-journeys header (1377), not in the body. ?by= picks one of MIX_DIMS (server.js:1297-1304: payment_type, status, platform, fleet_id, service_type, product) \u2014 no person dimension. Both que"
+  "notes": "api/server.js:1306-1379. Top-level array of {label, platform, n, revenue, priced_n, priced_km, avg_km, revenue_per_trip, revenue_per_km} (fold at server.js:1353-1362); telematics count goes out as the x-telematics-journeys header (1377), not in the body. ?by= picks one of MIX_DIMS (server.js:1297-1304: payment_type, status, platform, fleet_id, service_type, product) — no person dimension. Both que"
  },
  {
   "method": "GET",
@@ -5768,7 +5858,8 @@
      "periods[].rates",
      "periods[].judgement",
      "periods[].jobs_position",
-     "periods[].intensity"
+     "periods[].intensity",
+     "periods[].rider_cancelled"
     ]
    },
    {
@@ -6033,6 +6124,7 @@
   "carries": [
    "BK",
    "CASH",
+   "DOC",
    "ID",
    "LOC",
    "REV",
@@ -6086,6 +6178,13 @@
     "paths": [
      "actions[].detail[].place",
      "actions[].why"
+    ]
+   },
+   {
+    "class": "DOC",
+    "paths": [
+     "actions[id=renew_licences].detail[].expires_at",
+     "actions[id=renew_licences].detail[].days_left"
     ]
    }
   ],
@@ -6167,7 +6266,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "collector.probe",
-  "notes": "api/probe_movement.js handler, mounted from probeRoutes in api/probe.js. ?which= one of fms_activity, yango_track, bolt_states, cabman_cadence (anything else 400); optional fleet (ecosine|egari, else 400) and small integers (plates, days, back, limit, calls, interval), all clamped. Body: {which, ran_at, elapsed_ms, asked, fleets[...], notes[], error?} \u2014 field names with fill rates, counts, dates, duration/spacing stats, and enumeration-shaped distributions only (acttype, order_status, state). Cars and orders are indexed (car 1, order 1), drivers a count; no coordinate (fill rates only), id, plate, name, phone, address or credential; every string is scrubbed of configured credentials and of the plates/order ids the request chose. SIDE EFFECTS: calls FMS GetVehicleActivity with each fleet's username AND password in the URL query, Yango's track with the API key pair, Bolt's getFleetStateLogs on a freshly minted fleet-integration token (Egari, and one Ecosine call to record its refusal), or CABMAN GetIVDData up to six times; reads telemetry_snapshot and trip to choose cars and orders. Writes nothing."
+  "notes": "api/probe_movement.js handler, mounted from probeRoutes in api/probe.js. ?which= one of fms_activity, yango_track, bolt_states, cabman_cadence (anything else 400); optional fleet (ecosine|egari, else 400) and small integers (plates, days, back, limit, calls, interval), all clamped. Body: {which, ran_at, elapsed_ms, asked, fleets[...], notes[], error?} — field names with fill rates, counts, dates, duration/spacing stats, and enumeration-shaped distributions only (acttype, order_status, state). Cars and orders are indexed (car 1, order 1), drivers a count; no coordinate (fill rates only), id, plate, name, phone, address or credential; every string is scrubbed of configured credentials and of the plates/order ids the request chose. SIDE EFFECTS: calls FMS GetVehicleActivity with each fleet's username AND password in the URL query, Yango's track with the API key pair, Bolt's getFleetStateLogs on a freshly minted fleet-integration token (Egari, and one Ecosine call to record its refusal), or CABMAN GetIVDData up to six times; reads telemetry_snapshot and trip to choose cars and orders. Writes nothing."
  },
  {
   "method": "GET",
@@ -6298,7 +6397,7 @@
   "fleetKey": "",
   "cap": "collector.probe",
   "auditRead": true,
-  "notes": "api/probe.js:1028 handler. The OK body at :1089-1101 is {fleet, driver_uuid_asked, recognitionRating, completedTripsCount, isBanned, compliance_status, vehicles (a count), fields_present{driverInfo[], driver[], vehicle[] \u2014 key names only}}. Error branches: :1047 {error}; :1076 {error: the first GraphQL error (up to 400 chars), errors}; :1080-1083 {error, keys, data_keys, body: the first 600 chars "
+  "notes": "api/probe.js:1028 handler. The OK body at :1089-1101 is {fleet, driver_uuid_asked, recognitionRating, completedTripsCount, isBanned, compliance_status, vehicles (a count), fields_present{driverInfo[], driver[], vehicle[] — key names only}}. Error branches: :1047 {error}; :1076 {error: the first GraphQL error (up to 400 chars), errors}; :1080-1083 {error, keys, data_keys, body: the first 600 chars "
  },
  {
   "method": "GET",
@@ -6849,6 +6948,7 @@
   "subject": "BK",
   "carries": [
    "BK",
+   "HR",
    "ID"
   ],
   "grain": "list",
@@ -6863,6 +6963,13 @@
      "stopped_last_month[].possible_duplicate_of",
      "started_last_month[].possible_duplicate_of"
     ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "stopped_last_month[].lifetime_bookings",
+     "started_last_month[].bookings"
+    ]
    }
   ],
   "whole": [],
@@ -6870,7 +6977,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/retention_routes.js:26-225, body :196-224. Activity from rollup_person_month filtered by fleets @> ARRAY[$2] (:49-54), fallback trip_norm with n.fleet_id = $2 (:56-64); spanTo (:71-72) is a global max(local_day) used only to decide whether the current month is partial. cohorts[], flow[], tenure{} are counts/percentages. stopped_last_month[] {name, driver_ext_id, months_active, first_month, las"
+  "notes": "HR (2026-12-28, P26): who joined and who left is HR's own list, so HR is judged on HR and not on BK; the bookings per person stay BK. api/retention_routes.js:26-225, body :196-224. Activity from rollup_person_month filtered by fleets @> ARRAY[$2] (:49-54), fallback trip_norm with n.fleet_id = $2 (:56-64); spanTo (:71-72) is a global max(local_day) used only to decide whether the current month is partial. cohorts[], flow[], tenure{} are counts/percentages. stopped_last_month[] {name, driver_ext_id, months_active, first_month, las",
+  "subjectFor": {
+   "HRO": "HR"
+  }
  },
  {
   "method": "GET",
@@ -6992,7 +7102,7 @@
   ],
   "fleetKey": "fleets_worked",
   "cap": null,
-  "notes": "api/roster_routes.js. people[] (one line per person of the spine since 2026-12-25, api/roster_people.js): person, person_id, records, name, driver_ext_ids (ID), fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo"
+  "notes": "api/roster_routes.js. people[] (one line per person of the spine since 2026-12-25, api/roster_people.js): person, person_id, records, name, driver_ext_ids (ID), fleets_worked, credential_fleets, accounts, platforms, states, can_earn_anywhere, cannot_earn_anywhere, stopped_everywhere, score (Bolt driver score, COND), driver_ext_id, plates (VEH), observed_at, reason (provider suspension/state reason, COND), trips, completed, revenue (sum price), statement_fares, statement_fare_periods, payo people[].away {from, to, now}: the days a driver is away, today and the next fourteen, never why (api/away.js)."
  },
  {
   "method": "GET",
@@ -7356,7 +7466,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:3911-3914. describeSettings (src/settings.js:491-553) returns an array of {key, group, label, hint, secret (boolean flag), source, default_value, configured, value, updated_at, expiry, seen_by[{component, source, observed_at}]}. value is IN CLEAR for non-secret keys (org uuids, client ids, park id, usernames, hosts) and '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'+last4 for secret keys. Without a matching x-admin-tok"
+  "notes": "api/server.js:3911-3914. describeSettings (src/settings.js:491-553) returns an array of {key, group, label, hint, secret (boolean flag), source, default_value, configured, value, updated_at, expiry, seen_by[{component, source, observed_at}]}. value is IN CLEAR for non-secret keys (org uuids, client ids, park id, usernames, hosts) and '••••••••'+last4 for secret keys. Without a matching x-admin-tok"
  },
  {
   "method": "GET",
@@ -7522,7 +7632,9 @@
     ]
    }
   ],
-  "whole": [],
+  "whole": [
+   "PAY"
+  ],
   "fleet": "param",
   "fleetRows": [],
   "fleetKey": "",
@@ -7694,7 +7806,8 @@
      "operating_profit",
      "operating_margin_pct",
      "by_month[].operating_costs",
-     "by_fleet[].operating_costs"
+     "by_fleet[].operating_costs",
+     "cost_of_revenue.lines[].note"
     ]
    }
   ],
@@ -7730,6 +7843,26 @@
     "paths": [
      "by_platform[].riders_paid",
      "by_platform[].fee"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "earned",
+     "by_platform[].tips",
+     "by_platform[].tolls",
+     "by_platform[].adjustments",
+     "by_platform[].fee_parts",
+     "by_platform[].adjustment_parts",
+     "by_platform[].earned",
+     "by_platform[].bank",
+     "by_platform[].owed",
+     "places.bank",
+     "places.owed_platforms",
+     "places.owed_hotels",
+     "places.unexplained",
+     "check",
+     "by_platform[].tips_tolls_at_least_reason"
     ]
    }
   ],
@@ -7883,6 +8016,11 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "LOC": "REV"
+   }
+  },
   "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). The unpaid bookings of one hotel's fleet and month that are on no invoice yet, so a person can tick the hotel's. Pickup and drop-off are addresses."
  },
  {
@@ -7895,7 +8033,7 @@
    "PAY",
    "REV"
   ],
-  "grain": "none",
+  "grain": "record",
   "fields": [
    {
     "class": "LOC",
@@ -7917,7 +8055,12 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). One invoice as it is printed, with its bookings, what changed since, and its payments."
+  "liftForRoles": {
+   "FIN": {
+    "LOC": "REV"
+   }
+  },
+  "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). One invoice as it is printed, with its bookings, what changed since, and its payments. Finance reads the pick-up: it stands on the paper Finance sends, as on /rides (2026-12-28)."
  },
  {
   "method": "POST",
@@ -8046,6 +8189,7 @@
   "subject": "CT",
   "carries": [
    "ACCUSE",
+   "CASH",
    "CT",
    "ID",
    "SYS"
@@ -8066,6 +8210,22 @@
      "rows[].detail",
      "runs[].detail"
     ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "rows[kind=cash_deposit].message_text",
+     "rows[kind=cash_deposit].detail",
+     "runs[].detail.unplaced_aed",
+     "rows[kind=cash_receipt].message_text",
+     "rows[kind=cash_receipt].detail"
+    ]
+   },
+   {
+    "class": "CT",
+    "paths": [
+     "rows[].destination"
+    ]
    }
   ],
   "whole": [],
@@ -8076,7 +8236,7 @@
   "fleetKey": "fleet_id",
   "cap": null,
   "auditRead": true,
-  "notes": "api/sms_routes.js: sms_outbox \u2014 every driver message and code sent, queued, failed or held with its reason. destination is a mobile (CT, the subject); message_text is what was texted (an amount of cash, a route). Refuses a caller who is not signed in, whatever the mode. NARROW (2026-11-12, api/access/one_fleet.js): for a reader whose access covers one fleet the gate writes that fleet into _fmfleet and fleet, and the handler narrows every row, total and count to it; an unrestricted reader is judged exactly as mixed was."
+  "notes": "api/sms_routes.js: sms_outbox — every driver message and code sent, queued, failed or held with its reason. destination is a mobile (CT, the subject); message_text is what was texted (an amount of cash, a route). Refuses a caller who is not signed in, whatever the mode. NARROW (2026-11-12, api/access/one_fleet.js): for a reader whose access covers one fleet the gate writes that fleet into _fmfleet and fleet, and the handler narrows every row, total and count to it; an unrestricted reader is judged exactly as mixed was."
  },
  {
   "method": "GET",
@@ -8101,7 +8261,9 @@
    {
     "class": "CASH",
     "paths": [
-     "decisions[].amount"
+     "decisions[].amount",
+     "unplaced_aed",
+     "decisions[].left_out[].known_aed"
     ]
    },
    {
@@ -8125,7 +8287,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": true,
-  "notes": "api/sms_routes.js: a dry run of src/driver_sms.js cashDepositRun / tripRegisterRun \u2014 decides now, writes and sends nothing. decisions[].to is already masked to the last two digits. Refuses a caller who is not signed in."
+  "notes": "api/sms_routes.js: a dry run of src/driver_sms.js cashDepositRun / tripRegisterRun — decides now, writes and sends nothing. decisions[].to is already masked to the last two digits. Refuses a caller who is not signed in."
  },
  {
   "method": "GET",
@@ -8285,7 +8447,7 @@
   "notes": "api/supply_routes.js:80-521. Body {cells[{dow,h,occurrences,online_h,on_job_h,idle_h,jobs,accounts,drivers,total_online_h,total_jobs,jobs_per_online_h}], totals{online_h,on_job_h,idle_h,jobs,idle_pct,jobs_per_online_h}, covered, uncovered{reason,platforms,feed_empty}|null, measured{from,to,days,narrower_than_window}|null, basis} (:440-520). All weekday x hour aggregates; `accounts`/`drivers` are c"
  },
  {
-  "method": "GET",
+  "method": "POST",
   "path": "/api/tesla/connect",
   "subject": "CRED",
   "carries": [
@@ -8298,7 +8460,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "credentials.write",
-  "notes": "api/tesla_routes.js:179 handler. This is a GET that WRITES: putState() stores app_setting TESLA_OAUTH_STATE (1h, single use; :88, :189). The body at :190 is {url, redirect_uri, expires_in_min, note}. `url` is Tesla's authorize URL, carrying client_id and the fresh 192-bit state. That state is the bearer authority that lets /teslaredirect store a refresh token, so the response is effectively a secr"
+  "notes": "api/tesla_routes.js. It WRITES: putState() stores app_setting TESLA_OAUTH_STATE (1h, single use), so it is a POST since 2026-12-28 (it was a GET, which a plain link could never send: no anti-forgery header, no way to ask who it is). Reached from Settings, 'Make a Tesla sign-in link'. The body is {url, redirect_uri, expires_in_min, note}. `url` is Tesla's authorize URL, carrying client_id and the fresh 192-bit state. That state is the bearer authority that lets /teslaredirect store a refresh token, so the response is effectively a secret."
  },
  {
   "method": "GET",
@@ -8484,7 +8646,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/where_routes.js (2026-10-13). One car, by ?plate, on ?day, either at one moment (?at=HH:MM: {mode:'moment', position (the nearest fix within tolerance_min, with area/area_votes/area_seen from the gazetteer, lat/lng, speed, motion, passenger, source) or null with position_why, gap_min, before, after, driver_at {name, driver_ext_id, basis on_trip|between_their_trips, trip times, platform} or null with driver_at_why (which names drivers), fixes_that_day}) or over a stretch (?from/?to or the whole day: {mode:'span', fixes, first, last, distance_km, stops[{from,to,minutes,area,lat,lng,fixes,longest_silence_min}], stopped_min, areas_in_order, longest_silence_min, why}). Always: plate, day, fleet_id, held_by[{name, driver_ext_id, trips, first_trip, last_trip, primary}] from vehicle_driver_day, tolerance_min, place_basis. Subject LOC like /api/track: a role without locations is refused the route, not handed a stripped answer. 'mixed' like /api/track: the plate is the key and the handler does not filter by fleet, so a one-fleet reader is refused with that reason. Driver names are ID; trip times are BK; speed/motion/seat are VEH, as /api/track classes them. driver_at_why is under BOTH ID and BK: it names drivers and quotes their booking times (review, 2026-10-13 \u2014 a Fleet technician, who holds ID but bookings only as totals, read the times through it)."
+  "notes": "api/where_routes.js (2026-10-13). One car, by ?plate, on ?day, either at one moment (?at=HH:MM: {mode:'moment', position (the nearest fix within tolerance_min, with area/area_votes/area_seen from the gazetteer, lat/lng, speed, motion, passenger, source) or null with position_why, gap_min, before, after, driver_at {name, driver_ext_id, basis on_trip|between_their_trips, trip times, platform} or null with driver_at_why (which names drivers), fixes_that_day}) or over a stretch (?from/?to or the whole day: {mode:'span', fixes, first, last, distance_km, stops[{from,to,minutes,area,lat,lng,fixes,longest_silence_min}], stopped_min, areas_in_order, longest_silence_min, why}). Always: plate, day, fleet_id, held_by[{name, driver_ext_id, trips, first_trip, last_trip, primary}] from vehicle_driver_day, tolerance_min, place_basis. Subject LOC like /api/track: a role without locations is refused the route, not handed a stripped answer. 'mixed' like /api/track: the plate is the key and the handler does not filter by fleet, so a one-fleet reader is refused with that reason. Driver names are ID; trip times are BK; speed/motion/seat are VEH, as /api/track classes them. driver_at_why is under BOTH ID and BK: it names drivers and quotes their booking times (review, 2026-10-13 — a Fleet technician, who holds ID but bookings only as totals, read the times through it)."
  },
  {
   "method": "GET",
@@ -8545,7 +8707,10 @@
      "months[].statement_net",
      "months[].undercovered_payouts",
      "months[].undercovered_income",
-     "months[].set_aside_fares"
+     "months[].set_aside_fares",
+     "months[].statement_cash",
+     "months[].statement_bank",
+     "months[].accounted_fares_uber_fee"
     ]
    }
   ],
@@ -8802,7 +8967,7 @@
     "VEH"
    ]
   },
-  "notes": "revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
+  "notes": "named=none (2026-12-28) lists the bookings that name no driver; no_driver {n, by_channel[]} counts the finished ones, BK, no name in it. revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
  },
  {
   "method": "GET",
@@ -8880,7 +9045,9 @@
      "rows[].aed_per_km",
      "rows[].rate_basis",
      "distribution.by_tier[].forgone_aed",
-     "value"
+     "value.forgone_aed",
+     "value.aed_per_km",
+     "value.basis"
     ]
    }
   ],
@@ -9511,7 +9678,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1769-1803: {rows, total, shown, truncated}. rows[] (top 200 plates): plate, trips, telematics_journeys, km, telematics_km, revenue, priced_trips, drivers (count), platforms (count), last_trip, last_movement, current_driver, current_driver_id, driver_as_of (from vehicle_current_driver, today's custodian). W('n')/W('t') honour ?fleet \u2014 param; the custody join is by plate only but only "
+  "notes": "api/server.js:1769-1803: {rows, total, shown, truncated}. rows[] (top 200 plates): plate, trips, telematics_journeys, km, telematics_km, revenue, priced_trips, drivers (count), platforms (count), last_trip, last_movement, current_driver, current_driver_id, driver_as_of (from vehicle_current_driver, today's custodian). W('n')/W('t') honour ?fleet — param; the custody join is by plate only but only "
  },
  {
   "method": "GET",
@@ -9619,7 +9786,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/feed_routes.js feedRoutes(), the second handler; cabmanSeat() builds the answer. One row per plate on CABMAN's roster (source_state 'cabman'/'roster', members only), both fleets, no fleet predicate. Per car: the newest CABMAN reading's time, status, speed and ignition (no coordinates); readings, seat readings and occupied counts over 7 days; km measured along CABMAN's own fixes; days moved; and counts of the completed bookings on the car (trip_norm, is_booking) with how many had the seat occupied inside them \u2014 counts only, no booking ids, times, people or places. departed{} counts the plates CABMAN stopped listing and how many ever had a booking. Classed as the feeds list beside it: the vehicle's device health (VEH) and the system's feed state (SYS), whole on SYS."
+  "notes": "api/feed_routes.js feedRoutes(), the second handler; cabmanSeat() builds the answer. One row per plate on CABMAN's roster (source_state 'cabman'/'roster', members only), both fleets, no fleet predicate. Per car: the newest CABMAN reading's time, status, speed and ignition (no coordinates); readings, seat readings and occupied counts over 7 days; km measured along CABMAN's own fixes; days moved; and counts of the completed bookings on the car (trip_norm, is_booking) with how many had the seat occupied inside them — counts only, no booking ids, times, people or places. departed{} counts the plates CABMAN stopped listing and how many ever had a booking. Classed as the feeds list beside it: the vehicle's device health (VEH) and the system's feed state (SYS), whole on SYS."
  },
  {
   "method": "GET",
@@ -9683,9 +9850,13 @@
   "method": "POST",
   "path": "/api/charging/link",
   "subject": "MRG",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
   "carries": [
    "ID",
-   "MRG"
+   "MRG",
+   "PAY"
   ],
   "grain": "none",
   "fields": [
@@ -9702,6 +9873,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "identity.decide",
+  "capAny": [
+   "cost.record"
+  ],
   "notes": "api/charging_routes.js. Body {yc_user_id, person_id, decision confirm|refuse}. deciderOf: 401 unsigned, 403 without identity.decide (the same cap that decides same-person pairs). Confirming DELETEs the customer's other auto/candidate rows and upserts tier 'confirmed' with decided_by = the signed-in email; refusing upserts 'refused'. The collector never touches either tier. Answers {ok, yc_user_id, person_id, tier}."
  },
  {
@@ -9893,7 +10067,8 @@
      "contradictions[].evidence",
      "licence_vs_yango.rows[].name",
      "licence_vs_yango.rows[].yango_ext_id",
-     "against.dropped[].name"
+     "against.dropped[].name",
+     "typed_newer[].name"
     ]
    },
    {
@@ -9908,7 +10083,9 @@
     "paths": [
      "licence_vs_yango.rows[].hr_expires",
      "licence_vs_yango.rows[].yango_expires",
-     "licence_vs_yango.rows[].days_apart"
+     "licence_vs_yango.rows[].days_apart",
+     "typed_newer[].file_expires",
+     "typed_newer[].typed_expires"
     ]
    }
   ],
@@ -10148,9 +10325,9 @@
  {
   "method": "POST",
   "path": "/api/settings/trigger",
-  "subject": "CRED",
+  "subject": "SYS",
   "carries": [
-   "CRED"
+   "SYS"
   ],
   "grain": "none",
   "fields": [],
@@ -10174,7 +10351,7 @@
     "fares": "collector.run"
    }
   },
-  "notes": "api/server.js:4327-4358, behind requireAdmin. body.mode is one of backfill|incremental|analyst|probe|timeline|timeline-roster|profile|audit; anything else becomes incremental. The strictest capability is collector.backfill. Suggested per-mode gate: backfill and audit (one Uber report per window, spends report quota, src/run.js:589) \u2192 collector.backfill; probe \u2192 collector.probe; analyst \u2192 analyst.r"
+  "notes": "api/server.js:4327-4358, behind requireAdmin. body.mode is one of backfill|incremental|analyst|probe|timeline|timeline-roster|profile|audit; anything else becomes incremental. The strictest capability is collector.backfill. Suggested per-mode gate: backfill and audit (one Uber report per window, spends report quota, src/run.js:589) → collector.backfill; probe → collector.probe; analyst → analyst.r"
  },
  {
   "method": "PUT",
@@ -10538,7 +10715,8 @@
      "drivers.rows[].gross_short",
      "drivers.rows[].gross_pct",
      "drivers.rows[].money_on",
-     "drivers.totals.drivers_gross"
+     "drivers.totals.drivers_gross",
+     "drivers.rows[].own_target"
     ]
    },
    {
@@ -10747,7 +10925,8 @@
      "weekdays.below[].pct",
      "weekdays.rest[].gross",
      "weekdays.rest[].target",
-     "weekdays.rest[].pct"
+     "weekdays.rest[].pct",
+     "rows[].own_target"
     ]
    },
    {
@@ -10974,7 +11153,8 @@
      "rows[].weekdays[].pct",
      "rows[].causes.low_rate",
      "days[].list_avg",
-     "days[].rest_avg"
+     "days[].rest_avg",
+     "rows[].own_target"
     ]
    },
    {
@@ -11389,7 +11569,7 @@
     "CASH": "ID"
    }
   },
-  "notes": "2026-12-25: rows[].company_account marks the fleet's own account on a platform's driver roster (true or false, no class). api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column. liftForRoles (api/access/shape.js): the HR officer sees bookings (last trip, drove-after, not-yet-set) and driver cash (owes) on this route only, at his level of ID \u2014 the operator, 2026-12-17: \"Yes let HR see both\". Every other role keeps its own levels. The body's `sees` says which classes this reader sees."
+  "notes": "2026-12-25: rows[].company_account marks the fleet's own account on a platform's driver roster (true or false, no class). api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column. liftForRoles (api/access/shape.js): the HR officer sees bookings (last trip, drove-after, not-yet-set) and driver cash (owes) on this route only, at his level of ID — the operator, 2026-12-17: \"Yes let HR see both\". Every other role keeps its own levels. The body's `sees` says which classes this reader sees."
  },
  {
   "method": "GET",
@@ -11459,13 +11639,14 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/investor_routes.js (docs/MASTER-PLAN.md stage 2). Everybody who was ever an Investor with every monthly fee ever entered for them, each entry naming the one it corrects or is corrected by. Read by the Driver category page."
+  "notes": "api/investor_routes.js (docs/MASTER-PLAN.md stage 2). Everybody who was ever an Investor with every monthly fee ever entered for them, each entry naming the one it corrects or is corrected by. Read by the Driver category page. fees[].waits, approved_by, refused_by and refused_why say where a second person stands (2026-12-28)."
  },
  {
   "method": "POST",
   "path": "/api/driver-category/investor-fees",
-  "subject": "ID",
+  "subject": "CASH",
   "carries": [
+   "CASH",
    "ID"
   ],
   "grain": "none",
@@ -11474,8 +11655,8 @@
   "fleet": "mixed",
   "fleetRows": [],
   "fleetKey": "",
-  "cap": "drivers.categorise",
-  "notes": "api/investor_routes.js. Body {person_id, monthly_aed, starts_on, ends_on, replaces_id, note}, or {person_id, remove: true, replaces_id, note} to mark an entry a mistake. Refused when he is not Investor on starts_on, when the days overlap a standing fee, or when the entry named is already corrected. Entries are never overwritten (sql/schema_v151.sql)."
+  "cap": "cost.record",
+  "notes": "api/investor_routes.js (2026-12-28, docs/RUN-PLAN.md M14 and Mb3: it was drivers.categorise, held by roles that are not shown the amount). Body {person_id, monthly_aed, starts_on, ends_on, replaces_id, note}, or {person_id, remove: true, replaces_id, note} to mark an entry a mistake; checked unless dry_run is false. Signed in, with cost.record and CASH in full. It counts once a second person approves it. Refused when the person is not Investor on starts_on, when the days overlap a standing fee, when the entry named is already corrected, while another entry waits, and when a closed month's income would change. Entries are never overwritten (sql/schema_v151.sql, v190)."
  },
  {
   "method": "GET",
@@ -11631,7 +11812,8 @@
    {
     "class": "GAR",
     "paths": [
-     "rows[].visit.who_pays"
+     "rows[].visit.who_pays",
+     "rows[].visit.cost_waits"
     ]
    },
    {
@@ -11666,7 +11848,8 @@
      "totals.cost",
      "rows[].cost",
      "rows[].history.log_amount",
-     "rows[].who_pays"
+     "rows[].who_pays",
+     "rows[].cost_waits"
     ]
    },
    {
@@ -11713,7 +11896,10 @@
      "earlier[].history.log_amount",
      "visit.who_pays",
      "earlier[].cost",
-     "earlier[].who_pays"
+     "earlier[].who_pays",
+     "visit.cost_waits",
+     "earlier[].cost_waits",
+     "lines[].waits"
     ]
    },
    {
@@ -11818,7 +12004,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.cost",
-  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds a work line. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Adds a work line. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. A bill above the cost book’s limit then waits for a second person (api/garage_second.js)."
  },
  {
   "method": "POST",
@@ -12078,7 +12264,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day."
  },
  {
   "method": "POST",
@@ -12176,7 +12362,9 @@
      "now.visit.history.log_amount",
      "visits[].who_pays",
      "now.visit.cost",
-     "now.visit.who_pays"
+     "now.visit.who_pays",
+     "visits[].cost_waits",
+     "now.visit.cost_waits"
     ]
    },
    {
@@ -12228,7 +12416,8 @@
      "totals.owed",
      "totals.asked_open",
      "totals.received_year",
-     "totals.waiting"
+     "totals.waiting",
+     "rows[].visits[].cost_waits"
     ]
    },
    {
@@ -12312,7 +12501,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/accident_routes.js. Records an accident. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+  "notes": "api/accident_routes.js. Records an accident. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "POST",
@@ -12328,7 +12520,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/accident_routes.js. Changes when, where, who drove and the police report; the garage visits joined to it follow. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+  "notes": "api/accident_routes.js. Changes when, where, who drove and the police report; the garage visits joined to it follow. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "POST",
@@ -12444,7 +12639,10 @@
   "fleetKey": "",
   "cap": "garage.record",
   "auditRead": true,
-  "notes": "api/accident_routes.js. Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+  "notes": "api/accident_routes.js. Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "GET",
@@ -12550,7 +12748,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The cost book on these days: every entry with its parts, its state, who entered and who approved it, and the Salik statements loaded."
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The cost book on these days: every entry with its parts, its state, who entered and who approved it, and the Salik statements loaded. garage[] holds the garage bills above the limit that wait for the same second person (api/garage_second.js)."
  },
  {
   "method": "GET",
@@ -12711,7 +12909,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The second person approves or turns down a cost or a Salik statement. Never the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). The second person approves or turns down a cost or a Salik statement. Never the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. garage_second_id answers a garage bill above the limit."
  },
  {
   "method": "POST",
@@ -12811,7 +13009,8 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/supplier_book.js. The second person's answer to a payment. Refused for the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/supplier_book.js. The second person's answer to a payment. Refused for the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional.",
+  "stepup": true
  },
  {
   "method": "POST",
@@ -13464,7 +13663,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One case: the evidence as it was when the case opened, the estimate (never a charge), its history and its money."
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One case: the evidence as it was when the case opened, the estimate (never a charge), its history and its money.",
+  "subjectFor": {
+   "FIN": "CASH"
+  }
  },
  {
   "method": "POST",
@@ -13686,9 +13888,9 @@
  {
   "method": "GET",
   "path": "/api/pay/rules",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [],
@@ -13702,9 +13904,9 @@
  {
   "method": "POST",
   "path": "/api/pay/rules/propose",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13718,9 +13920,9 @@
  {
   "method": "POST",
   "path": "/api/pay/rules/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13734,9 +13936,9 @@
  {
   "method": "POST",
   "path": "/api/pay/switch",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13750,13 +13952,13 @@
  {
   "method": "GET",
   "path": "/api/pay/drivers",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "COST",
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -13795,13 +13997,13 @@
  {
   "method": "GET",
   "path": "/api/pay/driver",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "COST",
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "record",
   "fields": [
@@ -13840,12 +14042,12 @@
  {
   "method": "GET",
   "path": "/api/pay/terms",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -13876,15 +14078,23 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "SAL"
+   },
+   "MGT": {
+    "HR": "SAL"
+   }
+  },
   "notes": "api/pay_routes.js. Hotel salaries and what comes off a month for an advance: who agreed, from which month, and who approved it. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
   "method": "POST",
   "path": "/api/pay/term",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13898,10 +14108,10 @@
  {
   "method": "POST",
   "path": "/api/pay/term/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13963,7 +14173,7 @@
    "COST",
    "EARN",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -13984,7 +14194,7 @@
     ]
    },
    {
-    "class": "PAY",
+    "class": "SAL",
     "paths": [
      "rows[].driver_pay"
     ]
@@ -14000,13 +14210,13 @@
  {
   "method": "GET",
   "path": "/api/pay/run",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14015,7 +14225,9 @@
     "paths": [
      "runs[].people[].person_id",
      "runs[].people[].name",
-     "runs[].people[].ext_id"
+     "runs[].people[].ext_id",
+     "on_known[].person_id",
+     "on_known[].name"
     ]
    },
    {
@@ -14036,15 +14248,15 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/pay_run_routes.js. ?month=. The month's pay runs, person by person: ready, waiting with the reason and whose job it is, stopped by a limit, approved, paid and compared. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+  "notes": "api/pay_run_routes.js. ?month=. The month's pay runs, person by person: ready, waiting with the reason and whose job it is, stopped by a limit, approved, paid and compared; and on_known, everybody who was paid on what was known, with what is still to settle. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
   "method": "POST",
   "path": "/api/pay/run/prepare",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14058,10 +14270,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/decide",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14075,10 +14287,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/approve",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14087,14 +14299,15 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/pay_run_routes.js. A second person approves the run: the salary line and what came off it are written on each driver account. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/pay_run_routes.js. A second person approves the run: the salary line and what came off it are written on each driver account. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional.",
+  "stepup": true
  },
  {
   "method": "POST",
   "path": "/api/pay/run/drop",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14108,10 +14321,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/paid",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14125,10 +14338,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/undo",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14143,10 +14356,13 @@
   "method": "GET",
   "path": "/api/pay/contracts",
   "subject": "HR",
+  "subjectFor": {
+   "FIN": "SAL"
+  },
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14163,7 +14379,7 @@
     ]
    },
    {
-    "class": "PAY",
+    "class": "SAL",
     "paths": [
      "people[].basic_wage",
      "people[].bank_account",
@@ -14177,6 +14393,14 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "SAL"
+   },
+   "HRO": {
+    "SAL": "HR"
+   }
+  },
   "notes": "api/work_routes.js. ?person= adds his history. What is on file for each driver: the day he joined, his basic wage, his leave when it was first recorded, and the last four of his worker number and account, with what is missing. Never a whole number of his. The numbers are behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
@@ -14186,7 +14410,7 @@
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14200,9 +14424,9 @@
  {
   "method": "POST",
   "path": "/api/pay/contract/company",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14217,10 +14441,13 @@
   "method": "POST",
   "path": "/api/pay/contract/answer",
   "subject": "HR",
+  "subjectFor": {
+   "FIN": "SAL"
+  },
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14229,14 +14456,15 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. {ids: []} answers many facts at once: all of them or none. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional.",
+  "stepup": true
  },
  {
   "method": "GET",
   "path": "/api/pay/work-rules",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [],
@@ -14250,9 +14478,9 @@
  {
   "method": "POST",
   "path": "/api/pay/work-rules/propose",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14266,9 +14494,9 @@
  {
   "method": "POST",
   "path": "/api/pay/work-rules/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14282,9 +14510,9 @@
  {
   "method": "POST",
   "path": "/api/pay/work-rules/confirm",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14324,11 +14552,11 @@
  {
   "method": "GET",
   "path": "/api/pay/service",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14360,15 +14588,20 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "SAL"
+   }
+  },
   "notes": "api/service_routes.js. End of service: what each driver would be owed today, what is missing for whom, the months recorded in the cost book, who left, and what they were paid. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
   "method": "POST",
   "path": "/api/pay/service/month",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14382,10 +14615,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/paid",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14399,10 +14632,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14416,10 +14649,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/undo",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14433,11 +14666,11 @@
  {
   "method": "GET",
   "path": "/api/pay/bank-file",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14468,11 +14701,11 @@
  {
   "method": "GET",
   "path": "/api/pay/bank-file/text",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [],
@@ -14482,15 +14715,17 @@
   "fleetKey": "",
   "cap": "cost.record",
   "auditRead": true,
-  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says."
+  "download": true,
+  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. `download`: the handler only reads, so a plain link may open it (api/access/middleware.js isDownload).",
+  "stepup": true
  },
  {
   "method": "POST",
   "path": "/api/pay/bank-file",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14504,10 +14739,10 @@
  {
   "method": "POST",
   "path": "/api/pay/bank-file/answers",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14526,7 +14761,7 @@
    "COST",
    "EARN",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [
@@ -14539,7 +14774,7 @@
     ]
    },
    {
-    "class": "PAY",
+    "class": "SAL",
     "paths": [
      "by_driver[].pays",
      "by_driver[].kept_over",
@@ -14562,7 +14797,7 @@
    "COST",
    "ID",
    "LOC",
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "list",
@@ -14599,11 +14834,10 @@
  {
   "method": "GET",
   "path": "/api/salik/doubtful",
-  "subject": "LOC",
+  "subject": "COST",
   "carries": [
    "COST",
    "ID",
-   "LOC",
    "VEH"
   ],
   "grain": "list",
@@ -14635,7 +14869,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/salik_routes.js. ?month= and ?decided=1. The crossings no driver is surely named for, with the drivers who could have had the car, for a person to settle. ?fleet= narrows. Like /api/costs/who-had, it names who had a car and no pay."
+  "notes": "api/salik_routes.js. ?month= and ?decided=1. The crossings no driver is surely named for, with the drivers who could have had the car, for a person to settle. ?fleet= narrows. Like /api/costs/who-had, it names who had a car and no pay. RUN 2026-12-28: subject LOC -> COST. Deciding asks for COST and driver.charge, so nobody but the Owner could both see and decide; the gate and the minute are printed on the statement Finance loads."
  },
  {
   "method": "POST",
@@ -14694,7 +14928,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= narrows."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= and ?person= narrow. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "GET",
@@ -14728,7 +14965,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/fine_routes.js. ?plate=, ?day= and ?time=. Who had one car at one minute, by the signed handovers and the bookings. ?fleet= refuses a car of another fleet."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. ?plate=, ?day= and ?time=. Who had one car at one minute, by the signed handovers and the bookings. ?fleet= refuses a car of another fleet. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "POST",
@@ -14737,7 +14977,8 @@
   "carries": [
    "ACCUSE",
    "COST",
-   "ID"
+   "ID",
+   "VEH"
   ],
   "grain": "none",
   "fields": [],
@@ -14746,7 +14987,13 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.record",
-  "notes": "api/fine_routes.js. Records a traffic fine as it came. A check unless dry_run is false. It is no cost and no charge until somebody decides. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "capAny": [
+   "garage.record"
+  ],
+  "notes": "api/fine_routes.js. Records a traffic fine as it came. A check unless dry_run is false. It is no cost and no charge until somebody decides. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "POST",
@@ -14755,7 +15002,7 @@
   "carries": [
    "COST",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14771,7 +15018,8 @@
   "path": "/api/fines/withdraw",
   "subject": "COST",
   "carries": [
-   "COST"
+   "COST",
+   "VEH"
   ],
   "grain": "none",
   "fields": [],
@@ -14780,16 +15028,22 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.record",
-  "notes": "api/fine_routes.js. Takes a fine out with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "capAny": [
+   "garage.record"
+  ],
+  "notes": "api/fine_routes.js. Takes a fine out with a reason. Nothing is deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "GET",
   "path": "/api/me/start",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14804,10 +15058,10 @@
   "method": "POST",
   "path": "/api/me/code",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CT",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14822,10 +15076,10 @@
   "method": "POST",
   "path": "/api/me/sign-in",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CT",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14840,9 +15094,9 @@
   "method": "POST",
   "path": "/api/me/sign-out",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14857,10 +15111,10 @@
   "method": "GET",
   "path": "/api/me/pay",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14875,10 +15129,10 @@
   "method": "GET",
   "path": "/api/me/trips",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "self",
@@ -14894,9 +15148,9 @@
   "method": "GET",
   "path": "/api/me/charging",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14911,9 +15165,9 @@
   "method": "GET",
   "path": "/api/me/tolls",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "self",
@@ -14929,10 +15183,10 @@
   "method": "GET",
   "path": "/api/me/account",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14947,10 +15201,10 @@
   "method": "GET",
   "path": "/api/me/fines",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ACCUSE",
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "self",
@@ -14966,9 +15220,9 @@
   "method": "GET",
   "path": "/api/me/payslips",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14983,10 +15237,10 @@
   "method": "GET",
   "path": "/api/me/papers",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15001,10 +15255,10 @@
   "method": "GET",
   "path": "/api/me/questions",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15019,10 +15273,10 @@
   "method": "POST",
   "path": "/api/me/questions",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15036,9 +15290,9 @@
  {
   "method": "GET",
   "path": "/api/driver-page",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [],
@@ -15052,12 +15306,12 @@
  {
   "method": "GET",
   "path": "/api/driver-page/people",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CT",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -15092,9 +15346,9 @@
  {
   "method": "POST",
   "path": "/api/driver-page/setting",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15108,10 +15362,10 @@
  {
   "method": "POST",
   "path": "/api/driver-page/person",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15125,9 +15379,9 @@
  {
   "method": "POST",
   "path": "/api/driver-page/language",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15141,11 +15395,11 @@
  {
   "method": "GET",
   "path": "/api/driver-questions",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -15168,10 +15422,10 @@
  {
   "method": "POST",
   "path": "/api/driver-questions/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15185,10 +15439,10 @@
  {
   "method": "POST",
   "path": "/api/driver-questions/pass",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15198,5 +15452,2516 @@
   "fleetKey": "",
   "cap": "cost.record",
   "notes": "api/driver_page_routes.js. Gives one question to another named person, with a reason and a new day to answer by. Behind api/pay_gate.js. A check unless dry_run is false."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/names",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md). people[{person_id, name}]: the names a form chooses from. ?fleet= keeps those with an account of that fleet. No cash, no phone, no account id. 503 {people:[], error} when the list could not be read."
+ },
+ {
+  "method": "POST",
+  "path": "/api/picture/car",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "finding.own",
+   "cost.record"
+  ],
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/picture/car/:sha",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.car): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "POST",
+  "path": "/api/picture/person",
+  "subject": "HR",
+  "carries": [
+   "COND",
+   "HR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}. A supervisor writes notes about drivers and sends their paper and signature here (subjectFor); he cannot read this door.",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "capAny": [
+   "finding.own"
+  ]
+ },
+ {
+  "method": "GET",
+  "path": "/api/picture/person/:sha",
+  "subject": "HR",
+  "carries": [
+   "HR"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "POST",
+  "path": "/api/export/list.xlsx",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "export",
+  "auditRead": true,
+  "notes": "api/list_export_routes.js + api/list_workbook.js (2026-12-28). The rows a person has on the screen, sent back by the page and written into an .xlsx: papers due, off the road, late starts, joiners and leavers, handovers, accidents, headcount. Body {list, sheets: [{name, said, cols: [{label, kind}], rows}]}, at most 8 sheets of 5,000 rows. Reads nothing from the database, so it can hold nothing the page was not sent; it asks for the right to download and is stamped and audited like every other file."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/added",
+  "subject": "ID",
+  "carries": [
+   "CT",
+   "ID",
+   "MRG"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "people[].phone"
+    ]
+   },
+   {
+    "class": "MRG",
+    "paths": [
+     "splits"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Drivers somebody typed before an account came for them: people[{person_id, ext_id, name, phone (CT), fleet_name, category, since, accounts, expected[], entered_by, entered_on}], the accounts said to be on the wrong driver that wait for a second person (splits, MRG), the current drivers no mobile is known for (no_mobile: names and the reason, no number), with the fleets and categories the form offers."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/driver",
+  "subject": "ID",
+  "carries": [
+   "CT",
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Makes the record of a driver before the first trip: name, mobile, fleet, joining date, category, platform ids to expect. Refuses a mobile or an account another driver has; asks (same_name) for a name that is here. The category needs a signed-in person. The joining date waits on Contracts for a second person. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/one",
+  "subject": "ID",
+  "carries": [
+   "BK",
+   "CT",
+   "ID",
+   "MRG"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "phone.phone",
+     "phones[].phone"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "accounts[].trips",
+     "accounts[].last_trip"
+    ]
+   },
+   {
+    "class": "MRG",
+    "paths": [
+     "splits"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "liftForRoles": {
+   "HRO": {
+    "BK": "ID"
+   }
+  },
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). ?person=. One driver’s mobile, fleet and accounts, each with its history, and the accounts taken off the record or asked to be (splits, MRG)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/phone",
+  "subject": "ID",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Sets the mobile HR has for one driver, used first by the texts and the sign-in code, or takes it back. The number before it is ended, never deleted. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/fleet",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Sets the fleet one driver works for, from a day. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/fleet/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Takes one fleet line back, with a reason. It stays in the history. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/account",
+  "subject": "MRG",
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "money.lines_total"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "identity.decide",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). “This account is not theirs”: asks to take one platform account off a driver, with a reason. Answers how many trips go with it and how many lines of the account stay. Counts once a second person agrees. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/account/answer",
+  "subject": "MRG",
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "money.lines_total"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "identity.decide",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). A second person agrees or not. Agreed, the account moves to the driver named or to a record of its own; no line of driver_ledger moves. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/driver-sheet.xlsx",
+  "subject": "HR",
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "SAL"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "liftForRoles": {
+   "HRO": {
+    "SAL": "HR"
+   }
+  },
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Every current driver and what is already known, to fill in: an .xlsx file, not JSON, so the shaper never sees inside it. The handler writes “not shown to your role” for a wage or a mobile the reader does not hold, and only the last four of a worker number or an account."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/sheet",
+  "subject": "HR",
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Loads the filled driver sheet: a raw body, with {by, name, sheet, map, leave_day, dry_run} as JSON in ?about=. No map: the columns proposed. With one: every row checked, and held for a second person when it is not a dry run. Worker numbers and accounts are sealed and never repeated. Behind api/pay_gate.js, and a signed-in person only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/sheet",
+  "subject": "HR",
+  "subjectFor": {
+   "FIN": "SAL"
+  },
+  "carries": [
+   "CT",
+   "HR",
+   "ID",
+   "SAL"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "SAL"
+   },
+   "HRO": {
+    "SAL": "HR"
+   }
+  },
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). The driver sheets loaded, and the rows of the waiting one or of ?id= with what each changes: worker numbers and accounts by their last four. A mobile is masked in the handler for a reader who holds contact details masked. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/people/sheet/answer",
+  "subject": "HR",
+  "subjectFor": {
+   "FIN": "SAL"
+  },
+  "carries": [
+   "HR",
+   "ID",
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). One second person approves the whole driver sheet or turns it down with a reason. Approved, every row is written at once: drivers, mobiles, fleets, categories, contract facts, and the basic salary of a hotel driver. Behind api/pay_gate.js, and a signed-in person only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hr/papers",
+  "subject": "HR",
+  "carries": [
+   "DOC",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   },
+   {
+    "class": "DOC",
+    "paths": [
+     "rows[].expires",
+     "rows[].hr_expires",
+     "rows[].number_on_file",
+     "documents"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). Every date of a paper a person typed between two HR lists, who typed it, whether it counts and whether HR's list says otherwise. ?person= gives the five papers of one driver as they count today. Never a document number, only whether one is on file."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hr/paper",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). The new last day of a renewed licence, Emirates ID, visa, passport or RTA permit, of a driver, of somebody HR lists only, or of an office person; or takes one back with a reason. The later of HR's date and this one counts (api/papers_of_people.js). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/leave/requests",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id",
+     "staff[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). Leave asked for: who, which days, who asked, who answered, and the set number of drivers away on one day. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/request",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). The office asks for leave for a driver or an office person. It changes no pay until it is approved. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/answer",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/hr_routes.js (RUN). A second person approves or refuses. An approval writes one line of leave, the only thing pay reads. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/take-back",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cost.approve"
+  ],
+  "notes": "api/hr_routes.js (RUN). Takes a request back with a reason; one that was approved, with its days. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/leave/limit",
+  "subject": "HR",
+  "carries": [
+   "HR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/hr_routes.js (RUN). How many drivers may be away on one day before the page warns. It never stops anybody. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-notes",
+  "subject": "HR",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "carries": [
+   "COND",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). Talks, warnings and praise: who, when, what happened, the type and the number of what caused it, who wrote it. ?person= for one driver. Operations reads it as conduct (subjectFor)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-notes",
+  "subject": "HR",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "carries": [
+   "COND",
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/hr_routes.js (RUN). Writes one note about a driver, or takes one back with a reason. The driver does not see it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/driver-notes/picture/:sha",
+  "subject": "HR",
+  "subjectFor": {
+   "OPS": "COND"
+  },
+  "carries": [
+   "COND",
+   "HR"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/hr_routes.js (RUN). The paper or the signature of a note, only when a note points at it: never a passport or a card."
+ },
+ {
+  "method": "GET",
+  "path": "/api/hr/staff",
+  "subject": "HR",
+  "carries": [
+   "CT",
+   "DOC",
+   "HR",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].name",
+     "rows[].changes[].name"
+    ]
+   },
+   {
+    "class": "CT",
+    "paths": [
+     "rows[].phone"
+    ]
+   },
+   {
+    "class": "DOC",
+    "paths": [
+     "rows[].documents",
+     "rows[].pictures"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/hr_routes.js (RUN). The people of the office: name, job, first and last day, phone, the last days of their papers, and, when the pay gate is open, their leave. No wage. They are in no count of drivers."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hr/staff",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). Adds an office person, or writes a new line about one with the reason; the line before stays. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/hr/staff/leave",
+  "subject": "HR",
+  "carries": [
+   "HR",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/hr_routes.js (RUN). Leave or absence of an office person, or undoes a line with a reason. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/me/leave",
+  "self": true,
+  "subject": "SAL",
+  "carries": [
+   "HR",
+   "SAL"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. The leave he asked for and the answer, and the days he has left."
+ },
+ {
+  "method": "POST",
+  "path": "/api/me/leave",
+  "self": true,
+  "subject": "SAL",
+  "carries": [
+   "HR",
+   "SAL"
+  ],
+  "grain": "self",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/me_routes.js. The driver's own page. SELF: the handler decides, and the person is the one of his own session (api/driver_door.js); no parameter names a driver. While the page is off it answers 404 and the reason. Asks for leave, or takes back what nobody has answered. It changes no pay."
+ },
+ {
+  "method": "GET",
+  "path": "/api/leavers",
+  "subject": "ID",
+  "carries": [
+   "COND",
+   "ID",
+   "VEH",
+   "SYS"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].name",
+     "rows[].ext_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "rows",
+  "fleetRows": [
+   "rows[]"
+  ],
+  "fleetKey": "fleet_id",
+  "cap": null,
+  "notes": "api/leaver_routes.js (docs/RUN-PLAN.md; findings P22, P23). Drivers who leave or left in the last 60 days, each with the steps of the list: whose step it is, done, not needed or open, by whom and when, and what the app sees (a handover, the state of a platform account). Never a figure of money."
+ },
+ {
+  "method": "GET",
+  "path": "/api/leavers/one",
+  "subject": "ID",
+  "carries": [
+   "CASH",
+   "COND",
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "name",
+     "ext_id"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "cash_held",
+     "cash_since"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/leaver_routes.js. ?person=. One driver who leaves: the steps, what was said about each, and the cash of rides still held (CASH)."
+ },
+ {
+  "method": "GET",
+  "path": "/api/leavers/money",
+  "subject": "SAL",
+  "carries": [
+   "CASH",
+   "HR",
+   "ID",
+   "SAL"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "name"
+    ]
+   },
+   {
+    "class": "HR",
+    "paths": [
+     "last_day",
+     "now.joined",
+     "current.joined"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "SAL"
+   }
+  },
+  "notes": "api/leaver_routes.js, api/last_money.js. ?person=. The last money in one figure, line by line with where each comes from: last pay, end of service, leave not taken, less tolls, deductions, the advance and the cash of rides still held. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/open",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/leaver_routes.js. Starts the list for a driver who leaves: the last day and why. For a driver not marked Cancelled it writes that change of category too, which needs drivers.categorise and signing in; for one who is, it writes the list alone. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/step",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cash.record",
+   "garage.record",
+   "finding.own",
+   "hr.import",
+   "cost.record"
+  ],
+  "notes": "api/leaver_routes.js. Says one step is done with the day, not needed with the reason, or open again. The route checks whose step it is (STEPS). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/leaver_routes.js. Takes a list back that was started by mistake. Refused once the last money is prepared. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/prepare",
+  "subject": "SAL",
+  "carries": [
+   "CASH",
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/leaver_routes.js. Works the last money out and keeps it for a second person. Refused, with the reason, while a part of it is not known. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/answer",
+  "subject": "SAL",
+  "carries": [
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/leaver_routes.js. A second person approves the last money, which writes the pay, the repayment, the deductions and the cash kept back on the driver's account in one transaction, or turns it down. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/paid",
+  "subject": "SAL",
+  "carries": [
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/leaver_routes.js. The day the last money was paid and the bank's reference. Writes the end of service in it on End of service. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/leavers/money/undo",
+  "subject": "SAL",
+  "carries": [
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/leaver_routes.js. Takes the last money back, with every line it wrote on the account and the end of service in it. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/pay/nothing-due",
+  "subject": "SAL",
+  "carries": [
+   "ID",
+   "SAL"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "people[].person_id",
+     "people[].name",
+     "people[].ext_id",
+     "said[].person_id",
+     "said[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/pay_month_routes.js (docs/RUN-PLAN.md, finding M20). ?month=. Who completed a booking in the month and has no pay recorded, and who was said to be due nothing, by whom and why. No amount."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/nothing-due",
+  "subject": "SAL",
+  "carries": [
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_month_routes.js. Says that nothing is due for a month to one driver or many, with one reason. Refused for whoever has pay recorded, and in a closed month. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/pay/nothing-due/undo",
+  "subject": "SAL",
+  "carries": [
+   "SAL"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/pay_month_routes.js. Takes that back, with the reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-category/investor-fees/answer",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/investor_routes.js. Body {id, answer: approve | refuse, why}. The second person: never the one who entered it. The rules of the entry are asked again."
+ },
+ {
+  "method": "GET",
+  "path": "/api/target/driver",
+  "subject": "EARN",
+  "carries": [
+   "EARN",
+   "ID",
+   "REV"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person_id",
+     "name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/own_target_routes.js (docs/RUN-PLAN.md, finding P16). ?person=. One driver's target for the month so far and the Gross Revenue against it (the Month target page's own figures), and every target set for them: amount a month, from which month, why, by whom."
+ },
+ {
+  "method": "POST",
+  "path": "/api/target/driver",
+  "subject": "EARN",
+  "carries": [
+   "EARN"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "watchlist.edit",
+  "notes": "api/own_target_routes.js. Sets a target for one driver from a month, or hands the driver back to the one the app works out (amount empty). It starts last month at the earliest. By the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/target/driver/undo",
+  "subject": "EARN",
+  "carries": [
+   "EARN"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "watchlist.edit",
+  "notes": "api/own_target_routes.js. Takes a target back, with the reason. Nothing is deleted."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/day",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "rows[].person_id",
+     "rows[].name",
+     "done[].person_id",
+     "done[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js (docs/RUN-PLAN.md, part CASH). The cash of one day: every driver who holds cash at most how much (api/cash_held.js), and every hand-in recorded for that day with the number of its receipt."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/day",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "doubts[].person_id",
+     "doubts[].name",
+     "bad[].person_id",
+     "bad[].name",
+     "entries[].person_id"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. The hand-ins of one day saved together, one picture of the signed sheet for all, all or none. Each row is the ordinary entry of POST /api/ledger/entry (ledgerTools.write). A row above what the driver holds, or beside a hand-in of the same day, needs its person_id in `sure`. The sum of the rows is held against the large-entry limit (api/access/middleware.js). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/receipts",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "receipts[].person_id",
+     "receipts[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js. The receipts of one day's hand-ins (?day=) or of one entry (?entry=), as they are printed, each with its own number (cash_receipt, sql/schema_v184.sql). One taken back says so."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/waiting",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "waiting[].person_id",
+     "waiting[].person_name",
+     "answered[].person_id",
+     "answered[].person_name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js, api/ledger_ask.js. Money for a driver above the limit of the cost book that waits for a second person, and what was answered in the last 30 days."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/answer",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/cashbox_routes.js, api/ledger_ask.js. The second person approves or turns down money for a driver ({what: 'ask', id, answer, why}) or cash paid out of the office box ({what: 'move'}). Never the person who typed it. Approved, the ordinary entry is written under the name of the one who typed it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/withdraw",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. The person who typed a request or a payment that still waits takes it back, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/box",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "COST",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "boxes[].lines[].person_id",
+     "boxes[].lines[].name",
+     "boxes[].settled[].person_id",
+     "boxes[].settled[].name",
+     "no_box[].person_id",
+     "no_box[].name"
+    ]
+   },
+   {
+    "class": "COST",
+    "paths": [
+     "moves[].cost.label"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js, api/cash_box.js. The office cash box, or one for each fleet: what should be in it (the last count and everything recorded since), line by line, what was put in, paid out and taken to the bank, and every count with its difference and the reason."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/move",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. Money put in, cash paid out for a purchase or a supplier (with its picture), cash taken to the bank. Paid out above the limit of the cost book it waits for a second person. It is no cost by itself. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/count",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. A count of the box by notes and coins. A difference from what the box should hold is saved only with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/undo",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cashbox_routes.js. Takes back a line of the box, or its last count, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/setting",
+  "subject": "CASH",
+  "carries": [
+   "CASH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.policy",
+  "notes": "api/cashbox_routes.js. One box for the company, or one for each fleet, with a reason. The boxes are counted afresh after it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/box/purchase",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cashbox_routes.js. One purchase paid from the box, and what it may already be: an open bill, a payment in cash typed on Suppliers, a cost of the same amount."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/cost",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cashbox_routes.js. Finance turns cash paid out into a cost through the cost book's own function (costTools.record), or says which bill, payment or cost it already is, so that it counts once. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/box/cost/undo",
+  "subject": "COST",
+  "carries": [
+   "CASH",
+   "COST"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "notes": "api/cashbox_routes.js. Undoes what Finance made of a purchase: the payment, and the cost by its own second line. The purchase waits for Finance again. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/card/machines",
+  "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "machines[].holds[].person_id",
+     "machines[].holds[].name",
+     "machines[].sheet[].person_id",
+     "machines[].sheet[].name"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "net",
+     "machines[].net"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/card_machines.js. The card machines with payments on which the Google Sheet names no driver, who the office wrote down as having each, and whom the sheet names on the same machine."
+ },
+ {
+  "method": "POST",
+  "path": "/api/card/machine",
+  "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
+  "carries": [
+   "CASH",
+   "ID",
+   "MRG"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence",
+     "checks"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "net"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "identity.decide",
+  "capAny": [
+   "cash.record"
+  ],
+  "notes": "api/card_machines.js. This machine was with this driver from day to day ({terminal_id, person_id, from_day, to_day, note}), or that is taken back ({undo, why}). Asked only where the sheet names nobody (src/card_holder.js). One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/day",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day: every car with who is planned on it by shift, who had it last, whether it may go out, the drivers with no car, and what happened by bookings and minutes online. Away says until when, never the kind; a licence that ran out is said without its date."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/week",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Seven days of the plan, car by car: names and shifts only."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/changes",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Every row ever put on a day's plan, with who put it there and who took it back and why."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift/settings",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). The times of the shifts, each with the day it starts from, and each driver's usual car."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/row",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One driver on one car for one shift, or in place of a row. A check unless dry_run is false; questions must be answered with agreed."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/undo",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Takes one row or a whole day off the plan with a reason. The rows stay, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/fill",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Fills a day from who had each car last, another day of the plan, or the usual cars. Rows with a question are left out and named."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/usual",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Sets or takes back a driver's usual car, one or everybody from a planned day."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift/times",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "drivers.categorise"
+  ],
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). New times for the shifts from a day on, or takes back times that have not started."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/shift-plan.xlsx",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day's plan as a workbook: the plan with what happened, the free cars, the drivers with no car. A file, so the shaper never sees inside it: it carries no more than the page."
+ },
+ {
+  "method": "GET",
+  "path": "/api/texts",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). Texts people wrote in the last 90 days: the words, who wrote and approved them, how many were sent. No phone number is in it."
+ },
+ {
+  "method": "GET",
+  "path": "/api/texts/one",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). One written text with each driver it was for and what became of it. No phone number is in it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/texts/send",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). Checks a text, who gets it and who has no number; saved, it puts rows into the outbox the worker sends from. The save asks for a signed-in person whatever the mode."
+ },
+ {
+  "method": "POST",
+  "path": "/api/texts/approve",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). The second person's yes to a text for more than 20 drivers. Signed in, and never the person who wrote it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/texts/stop",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "capAny": [
+   "finding.own"
+  ],
+  "notes": "api/text_routes.js (docs/RUN-PLAN.md). Stops a text that has not gone out yet, with a reason."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/complaints",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Complaints and lost property, the late ones first, of the company, one driver or one car. has_contact says a passenger's name or phone is held, never what it is."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/complaint",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "LOC",
+   "PAX",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "PAX",
+    "paths": [
+     "passenger_name",
+     "passenger_contact"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "trip.from_place",
+     "trip.to_place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). One complaint with its steps and its trip."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/people",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Names a complaint can be given to: people with an account, and names used before."
+ },
+ {
+  "method": "GET",
+  "path": "/api/desk/find",
+  "subject": "ID",
+  "carries": [
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "rows[].from_place",
+     "rows[].to_place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Bookings that fit a number, or a car or driver and a time, and who had the car when there is none."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/complaint",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID",
+   "PAX",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Records a complaint or a lost item. export is in capAny because it is the only action the Dispatcher holds, who takes most of these calls; class CT keeps the Technician and the Analyst out."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/step",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). A note, who follows it and by when, the trip once found, where the item is, or opens it again."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/close",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Closes it with how it ended. Money given back is written as said and booked nowhere."
+ },
+ {
+  "method": "POST",
+  "path": "/api/desk/undo",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Takes back a complaint recorded by mistake, with a reason. The row stays, marked."
+ },
+ {
+  "method": "GET",
+  "path": "/api/fleet/cars",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). The cars added by hand with what each still needs, the questions about a plate or a VIN the app cannot settle, and what the forms draw themselves with: every plate we have, the fleets, the columns of the list of new cars."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). Adds a car no platform has reported. A check unless dry_run is false. Refused on a plate or a VIN of a car we have."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars/sheet",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). The same for a spreadsheet of new cars: read, map, check, save. Reads the seven columns of a new car and no money. Raw body up to 4 MB."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). Takes a car added by hand back with a reason, only while nothing hangs on it. The row stays, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars/vin",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). A platform reports another VIN on a car added by hand: a named person says from the card which one is right, with a reason. The app itself never writes a VIN over another."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/sheet",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Reads a list of fines from the police or the RTA: the columns, the check with who had each car, the save. Raw body up to 4 MB. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/driver",
+  "subject": "COST",
+  "carries": [
+   "ACCUSE",
+   "COST",
+   "ID",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Names the driver on an open fine, or puts the name right, with how it is known. Who stood there before is kept. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fines/picture",
+  "subject": "COST",
+  "carries": [
+   "COST",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.record",
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/fine_routes.js. Adds the picture to a fine that has none, or to every such fine of one list. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/off-road.xlsx",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [
+   "ID"
+  ],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/garage_routes.js (docs/RUN-PLAN.md, cars). The list of cars off the road as a file, with the last driver and who is responsible."
+ },
+ {
+  "method": "GET",
+  "path": "/api/upkeep/service",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The kilometers of every car and where they come from, the rules, and what is due by how late it is (api/upkeep_service.js). Cars and days, no driver and no money."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/car-km.xlsx",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). Our plates with their last kilometers and an empty column to fill in: the same file is loaded back on Service due."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The kilometers of one or many cars as somebody read them. An odd number is asked about, not refused."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km/sheet",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The same from one spreadsheet: read, map, check, save. Raw body up to 4 MB."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). Takes a reading back with a reason. The row stays, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/done",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). When a kind of work was last done on a car, where no garage visit here says it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/done/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). Takes that back with a reason."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/rule",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.assign",
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). How often a kind of work is due, for all cars or one model. A new rule replaces the one before it, which stays in the history."
+ },
+ {
+  "method": "GET",
+  "path": "/api/upkeep/parts",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "parts[].worth",
+     "parts[].each",
+     "moves[].worth",
+     "bills",
+     "suppliers",
+     "totals.worth",
+     "totals.no_price"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). The spare parts, what lies on the shelf, what to buy, what was done with them, and the visits and bills a form chooses from. Prices are the garage’s money."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/part",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Adds a part to the list, changes it or takes it off."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/bought",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Parts that came in, on a supplier’s bill: the bill goes into the cost book as parts for the shelf, on no line of the Income Statement."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/used",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Parts that went into a car: a work line on its garage visit at the average price, which is the car’s cost."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/count",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). What was found on the shelf. A difference needs a reason and is written off as a vehicle cost."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/undo",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Takes one of these back with a reason."
+ },
+ {
+  "method": "GET",
+  "path": "/api/to-do",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "aggregate",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/todo_routes.js (docs/RUN-PLAN.md). Counts and sentences only: no name, no phone, no amount of one person (test/todo_routes.test.mjs holds every source to it). A signed-in reader is given the lines whose owners include one of his roles; the Owner, and a visitor while signing in is optional, every line. Each line links to a page that asks its own class."
+ },
+ {
+  "method": "GET",
+  "path": "/api/to-do/emails",
+  "subject": "SYS",
+  "carries": [
+   "CT",
+   "SYS"
+  ],
+  "grain": "aggregate",
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "list[].address"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "Who gets the to-do list by e-mail. The whole address only to a caller who may change the list (access.manage, or the admin key while nobody signs in); a signed-in reader without it is given his own line and the count, a visitor addresses with the middle left out."
+ },
+ {
+  "method": "POST",
+  "path": "/api/to-do/email",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "access.manage",
+  "auditRead": false,
+  "notes": "Writes one address down, or changes one (`replaces`): the old row is ended and kept. While signing in is optional: the admin key's rule, as PUT /api/settings, and the name of who did it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/to-do/email/end",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "access.manage",
+  "auditRead": false,
+  "notes": "Takes an address off, with a reason. The row is kept."
+ },
+ {
+  "method": "POST",
+  "path": "/api/to-do/email/test",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "access.manage",
+  "auditRead": false,
+  "notes": "Sends the list to one address that is on it already, now; once in five minutes. Counts, sentences and links."
+ },
+ {
+  "method": "GET",
+  "path": "/api/app-watch",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "What /api/health answered the collector last, and each time it stopped answering in the last 90 days (src/app_watch.js). No person, no fleet."
  }
 ]

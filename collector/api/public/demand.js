@@ -469,7 +469,7 @@ function dayTable(host, days, ctx, w) {
     { label: 'Cancellation Rate', key: 'rate', num: true, render: (r) => (r.rate == null ? off(!r.uncollected && !num(r.trips) ? 'no booking on this day' : lost(r))
       : r.rate > 15 ? `<span class="dlt dlt-negative" aria-hidden="true">▼</span> ${pct(r.rate, 1)}<span class="sr"> above 15%</span>` : pct(r.rate, 1)) },
     { label: 'Drivers', key: 'drivers', num: true, render: (r) => (r.drivers == null || r.uncollected ? off(r.uncollected ? GONE : 'no booking of this day names its driver') : fmt(r.drivers)) },
-    { label: 'Km', key: 'km', num: true, render: (r) => (r.uncollected ? off(GONE) : fmt(r.km)) },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => (r.uncollected ? off(GONE) : fmt(r.km)) },
     { label: T.GROSS_REVENUE, key: 'revenue', num: true, absent: 'no booking in these dates has a fare',
       /* A day with only part of its fares says so in the cell: 78% of a day's
          fares beside whole days reads as a bad day. */

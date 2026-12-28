@@ -3733,8 +3733,55 @@ watched and did not restart; the API stood at 36–58% of its memory throughout.
 | Every page drawn: 1500 px light, 390 px light, 820 px dark | 543 renders, none broken. The 404s are made-up ids in the route list |
 | Links, 181 routes | one kind of broken link, on a car’s page: fixed (SWEEP105) |
 
-**Found and fixed, not deployed yet:** FIX-STATUS SWEEP105. **Moved as expected:** alerts per 100 km went up, because km
+**Found, fixed and deployed the same morning (`28ace52`):** FIX-STATUS SWEEP105. **Moved as expected:** alerts per 100 km went up, because km
 driven with a silent tracker no longer count; Where the money is counts the cash carried in.
 
 **Checked and right:** the round-number tables (20 and 30 rows) are whole, their total rows say so; a driver's Pay tab
 says why it is closed.
+
+### Swept again after PR 106 — 2026-12-27, 03:43 to 04:27 UTC, on `28ace52`
+
+Read-only, no restart, the API at 32–49% of its memory.
+
+| Pass | Result |
+|---|---|
+| Every page drawn: 1500 px light, 390 px light, 820 px dark | 543 renders, no page error. The phone's Unauthorized trips list was 33 px too wide and is right |
+| Figures against the API, 181 routes at 1500 and 390 px | no wrong figure: the two pages named are the known false findings (Phone numbers with spaces; Top performers read against the week before) |
+| Links, 181 routes | nothing broken; the car's "Record a handover" keeps the car |
+
+**Slow, not stuck.** A driver's page (820 px) and Live day (phone) were still loading when their turn came, during the
+collector's roll-up of 04:07 to 04:17. Alone they fill in 4 to 6 s. In the same minutes four reads over the tracker's
+positions took 11 to 17 s; no query changed in PR 106. If a reader meets it, start there: `/api/live` and the coverage reads.
+
+## The app walked as each role – 2026-12-28 (branch, practice copy, sign-in required)
+
+Eleven roles, every page of each one's menu, at 1500 px and in the phone build at 390 px; then 164 steps of daily work,
+each tried as the role whose job it is, on a practice database with sign-in required.
+
+| Pass | Result |
+|---|---|
+| Pages of each menu, computer and phone | eight kinds of fault, all fixed: FIX-STATUS ULM |
+| 164 steps of work | 156 go through; eight are refused on purpose (three of them a question to the operator) |
+| Every answer searched for a figure no rule covers | 21 addresses had one; closed (`test/access_leaks.test.mjs`) |
+| Signing in, signing out, a forgotten password, a new phone, a lost phone, the emergency code | each works to the end, on both builds |
+| An independent reading of the sign-in code | twelve points, fixed |
+| Every browser test file, on the joined code (160 files, 7,671 checks) | 158 files green. Two looked too soon on a busy machine and now wait for what they look at: `arkiv_motion` (the busy line, before the page had asked its first question) and `phone_menu` (a chart one frame before it is redrawn at its real width) |
+| After the last join: the 164 steps again, and 78 openings of the pages the readings changed | the same eight refused on purpose; no page with a fault. "Ready for sign-in" said "Open missing" on a button and ran two Owners together in one sentence: fixed (`test/golive.test.mjs`) |
+
+## Every linked page, as each role – 2026-12-28 (branch, practice copy, sign-in required)
+
+The walk above opened menus. This one collected every link the app draws (121 views, 304 kinds of link), kept one of each
+kind that opens a page or a tab with an address of its own (187), and opened all of them as each of the twelve roles, on
+the computer at 1500 px and in the phone build: 4,488 openings. It looks for a page that breaks, an error on the page, a
+question the role is refused, and "null", "undefined" or "NaN" where a person reads.
+
+| Found | Done |
+|---|---|
+| One day's page broke for the Dispatcher: it counted driving alerts it had not been sent, and asked for Net Revenue as every role | lists that did not come are empty, money is asked only by a role that may see it. `roles_page`, by revert |
+| One journey's page broke for HR: a list a role may not read arrives as `null`, and the page counted it | the bookings near the journey read "not shown to your role", never "no booking". `roles_page`, by revert |
+| Nothing else, on either build | – |
+
+The whole suite, browser included, once on the same day: 636 files, 26,559 checks. Thirteen files failed, twelve on a name
+that had changed that day and one (`driver_day_page`) only while another walk was loading the machine; all thirteen pass.
+Two faults were in the tests and not in the app (COVERAGE, traps): a comparison across a turning minute, and a runner that
+lost the last lines of a test.

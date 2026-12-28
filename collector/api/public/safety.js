@@ -21,11 +21,12 @@ import { el, esc, panel, note, loading, tableFrom, entity, countOf, plural, pct,
   absenceBand, pageFoot, foldRows, bandTiles } from './ui.js';
 import { fmt, hbars, gapBars } from './charts.js';
 import { api, state, href, qAll, currentGen, alive, windowLabel } from './data.js';
-import { unlessWithheld } from './access.js';
+import { unlessWithheld, hides, nameless } from './access.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
 import { asideSay } from './live_model.js';
 import { safetyOf, timesFleet, typeMakes } from './safety_model.js';
+import { withheldSentence } from './access_model.js';
 
 const TABS = [{ id: 'people', label: 'By driver', ic: '◧' }, { id: 'vehicles', label: 'By car', ic: '▤' }, { id: 'events', label: 'By type of alert', ic: '△' }];
 const FMS = () => sourceToken('fms') || '--mk-fill';
@@ -64,10 +65,10 @@ function glanceOf(host, S, weekly) {
   const B = glanceBand(host, windowLabel()); const w = S.worst;
   glance(B.tilesHost, bandTiles([
     S.rate != null ? { key: 'fleet', label: 'Fleet alerts per 100 km', value: fmt(S.rate, 1), hero: true, sub: S.median != null ? `the median rated driver is at ${fmt(S.median, 1)}` : 'no driver has enough km to rate' }
-      : { key: 'fleet', label: 'Fleet alerts per 100 km', hero: true, na: S.rateWhy || 'the alert feed covered no day in these dates' },
-    w ? { key: 'worst', label: 'Highest alert rate', value: `${fmt(w.rate, 1)} per 100 km`, sub: `${w.driver_name}${S.rate ? `, ${timesFleet(w.rate, S.rate)}` : ''}, over ${fmt(w.km)} km` }
-      : { key: 'worst', label: 'Highest alert rate', na: `no driver has alerts and at least ${fmt(S.floor)} booked km` },
-    { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more cannot be rated` : ''}` },
+      : { key: 'fleet', label: 'Fleet alerts per 100 km', needs: 'BK', hero: true, na: S.rateWhy || 'the alert feed covered no day in these dates' },
+    w ? { key: 'worst', label: 'Highest alert rate', value: `${fmt(w.rate, 1)} per 100 km`, sub: `${w.driver_name ?? nameless()}${S.rate ? `, ${timesFleet(w.rate, S.rate)}` : ''}, over ${fmt(w.km)} km` }
+      : { key: 'worst', label: 'Highest alert rate', needs: 'BK', na: `no driver has alerts and at least ${fmt(S.floor)} booked km` },
+    { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, needs: 'BK', value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more cannot be rated` : ''}` },
     { key: 'alerts', label: 'Driving alerts', value: fmt(S.drivingN), sub: 'braking, acceleration, turns, speeding' },
     { key: 'cars', label: 'Cars with an alert', value: S.tracked ? `${fmt(S.cars)} of ${fmt(S.tracked)}` : fmt(S.cars), sub: S.tracked ? 'tracked cars' : null, cohort: S.vRows.length ? 'safety-vehicles' : null },
     { key: 'drivers', label: 'Drivers with an alert', value: fmt(S.drivers), sub: 'who held the car that day', cohort: S.people.length ? 'safety-drivers' : null },
@@ -88,16 +89,16 @@ function drivers(host, S, page) {
   else {
     foldRows(c.body, tableFrom(S.coach, [
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-      { label: 'Alerts per 100 km', key: 'rate', num: true, render: (r) => `<b>${fmt(r.rate, 1)}</b>${S.rate ? `<div class="dim">${esc(timesFleet(r.rate, S.rate))}</div>` : ''}` },
+      { label: 'Driving alerts per 100 km', key: 'rate', num: true, render: (r) => `<b>${fmt(r.rate, 1)}</b>${S.rate ? `<div class="dim">${esc(timesFleet(r.rate, S.rate))}</div>` : ''}` },
       { label: 'Most of them', key: '_m', render: (r) => esc(mostOf(r)) },
-      { label: 'Driving alerts', key: 'n', num: true, render: (r) => fmt(r.n) }, { label: 'Booked km', key: 'km', num: true, render: (r) => fmt(r.km) },
-      { label: 'Action', key: '_a', render: (r) => (r.driver_ext_id ? `<a class="btn" href="${href('driver', r.driver_ext_id, 'quality')}">Open alerts</a>` : none('no page')) },
+      { label: 'Driving alerts', key: 'n', num: true, render: (r) => fmt(r.n) }, { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
+      { label: 'Action', key: '_a', render: (r) => (r.driver_ext_id ? `<a class="btn" href="${href('driver', r.driver_ext_id, 'quality')}">Open alerts</a>` : none(nameless('no page'))) },
     ], { cards: true, cardLead: 'driver_name' }), { shown: 8, noun: 'driver', key: 'saf-coach' });
   }
 
   const r = panel('Highest alert rate', `The 12 highest, for drivers with ${fmt(S.floor)} booked km or more.`, 'saf-rate'); host.append(r.panel);
   if (S.rated.length) {
-    hbars(r.body, S.rated.slice(0, 12).map((x) => ({ label: `${x.driver_name}, ${fmt(x.km)} km`, n: x.rate, id: x.driver_ext_id })), { signed: false, color: FMS(), valueFmt: (v) => fmt(v, 1),
+    hbars(r.body, S.rated.slice(0, 12).map((x) => ({ label: `${x.driver_name ?? nameless()}, ${fmt(x.km)} km`, n: x.rate, id: x.driver_ext_id })), { signed: false, color: FMS(), valueFmt: (v) => fmt(v, 1),
       onClick: (d) => { if (d.id) location.hash = href('driver', d.id, 'quality'); } });
     if (S.rate != null) r.body.append(mustRead(`The fleet as a whole runs at ${fmt(S.rate, 1)} per 100 km.`));
   } else r.body.append(note(`No driver in these dates has both an alert and ${fmt(S.floor)} booked km to rate it over.`));
@@ -113,13 +114,13 @@ function drivers(host, S, page) {
   const four = (x) => ['harsh_brake', 'harsh_accel', 'sharp_turn', 'overspeed'].reduce((s, k) => s + (Number(x[k]) || 0), 0);
   t.body.append(tableFrom(S.people, [
     { label: 'Driver', key: 'driver_name', render: (x) => entity('driver', x.driver_ext_id, x.driver_name) },
-    { label: 'Alerts per 100 km', key: 'rate', num: true, sortValue: (x) => (x.rate != null && x.km >= S.floor ? x.rate : null), render: (x) => rateCell(x, S) },
+    { label: 'Driving alerts per 100 km', key: 'rate', num: true, sortValue: (x) => (x.rate != null && x.km >= S.floor ? x.rate : null), render: (x) => rateCell(x, S) },
     { label: 'Driving alerts', key: 'n', num: true, render: (x) => fmt(x.n) },
     { label: 'Harsh brake', key: 'harsh_brake', num: true }, { label: 'Harsh acceleration', key: 'harsh_accel', num: true }, { label: 'Sharp turn', key: 'sharp_turn', num: true }, { label: 'Speeding', key: 'overspeed', num: true },
     { label: 'Other', key: '_o', num: true, sortValue: (x) => x.n - four(x), render: (x) => fmt(Math.max(0, x.n - four(x))) },
     /* Which cars, not just how many: a count is not a thing a person can open. */
     { label: 'Cars', key: 'plate_list', render: (x) => { const l = x.plate_list || []; return l.length ? l.map((p) => entity('vehicle', p, p)).join(' ') + (x.plates > l.length ? ` <span class="dim">+${fmt(x.plates - l.length)}</span>` : '') : fmt(x.plates); } },
-    { label: 'Booked km', key: 'booked_km', num: true, sortValue: (x) => Number(x.booked_km) || 0, render: (x) => (x.booked_km == null ? '\u2014' : fmt(x.booked_km)) },
+    { label: 'Distance (km)', key: 'booked_km', num: true, sortValue: (x) => Number(x.booked_km) || 0, render: (x) => (x.booked_km == null ? '\u2014' : fmt(x.booked_km)) },
     { label: 'Tracker faults', key: 'faults', num: true, render: (x) => (x.faults ? fmt(x.faults) : '\u2014') },
   ], { sortable: true, sortId: 'safetydrv', defaultSort: { key: 'rate', dir: 'desc' }, capped: cut ? `all ${fmt(all)} drivers with an alert` : null,
     foot: S.nobody ? { driver_name: 'No driver on record that day', n: fmt(S.nobodyN), harsh_brake: fmt(S.nobody.harsh_brake), harsh_accel: fmt(S.nobody.harsh_accel), sharp_turn: fmt(S.nobody.sharp_turn), overspeed: fmt(S.nobody.overspeed), faults: S.nobody.device_alerts ? fmt(S.nobody.device_alerts) : '\u2014' } : null }));
@@ -166,7 +167,7 @@ function cars(host, S, page, gen, own) {
       for (const r of rows) Object.assign(r, { rate: null, km: 0, ...(by?.get(r.plate) || {}) });
       t.body.append(tableFrom(rows, [
         { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-        { label: 'Alerts per 100 km', key: 'rate', num: true, sortValue: (r) => (r.rate != null && r.km >= S.floor ? r.rate : null), render: (r) => (by ? rateCell(r, S) : none('\u2014', 'the per-car rates could not be loaded')) },
+        { label: 'Driving alerts per 100 km', key: 'rate', num: true, sortValue: (r) => (r.rate != null && r.km >= S.floor ? r.rate : null), render: (r) => (by ? rateCell(r, S) : none('\u2014', 'the per-car rates could not be loaded')) },
         { label: 'Driving alerts', key: 'n', num: true, render: (r) => fmt(r.n) },
         { label: 'Harsh brake', key: 'harsh_brake', num: true }, { label: 'Harsh acceleration', key: 'harsh_accel', num: true }, { label: 'Sharp turn', key: 'sharp_turn', num: true }, { label: 'Speeding', key: 'overspeed', num: true },
         { label: 'Other', key: '_o', num: true, sortValue: (r) => r.n - four(r), render: (r) => fmt(Math.max(0, r.n - four(r))) },
@@ -186,8 +187,8 @@ function types(host, S) {
   if (S.driving.length) {
     p.body.append(tableFrom(S.driving, [
       { label: 'Type', key: 'type', render: (r) => `${esc(r.type)}${r.type === S.caution ? '<div class="dim">read with caution</div>' : ''}` },
-      { label: 'Alerts', key: 'n', num: true, render: (r) => fmt(r.n) }, { label: 'Share of driving alerts', key: '_s', num: true, render: share },
-      { label: 'Alerts per 100 km', key: '_r', num: true, render: (r) => (S.perType(r.n) == null ? none('\u2014', S.rateWhy || 'the fleet\u2019s km were not measured') : fmt(S.perType(r.n), 1)) },
+      { label: 'Driving alerts', key: 'n', num: true, render: (r) => fmt(r.n) }, { label: 'Share of driving alerts', key: '_s', num: true, render: share },
+      { label: 'Driving alerts per 100 km', key: '_r', num: true, render: (r) => (S.perType(r.n) == null ? none('\u2014', S.rateWhy || 'the fleet\u2019s km were not measured') : fmt(S.perType(r.n), 1)) },
     ], { compact: true, foot: { n: fmt(S.drivingN), _s: '100%', _r: S.rate == null ? '\u2014' : fmt(S.rate, 1) } }));
     const box = el('div'); p.body.append(box);
     hbars(box, S.driving.map((r) => ({ label: r.type, n: r.n })), { signed: false, color: FMS() });
@@ -205,8 +206,8 @@ function weeks(host, W) {
   const p = panel('The fleet\u2019s rate, week by week', 'Driving alerts per 100 booked km, the last 12 weeks whatever dates are chosen above.', 'saf-weeks'); host.append(p.panel);
   if (W.failed) { p.body.append(note(`The weeks could not be read: ${W.failed}`, 'warn')); return; }
   const ws = W.weeks || []; const got = ws.filter((w) => w.per_100km != null);
-  if (!got.length) { p.body.append(note('The alert feed covered no day of the last 12 weeks.')); return; }
-  gapBars(p.body, ws.map((w) => ({ from: w.from, rate: w.per_100km ?? 0, none: w.per_100km == null, w })), { x: 'from', y: 'rate', label: 'alerts per 100 km', gapKey: 'none', gapLabel: 'the alert feed covered no day of it', bucketNoun: 'weeks', color: FMS(), valueFmt: (v) => fmt(v, 1), inProgress: false });
+  if (!got.length) { p.body.append(note(hides('BK') ? withheldSentence('BK') : 'The alert feed covered no day of the last 12 weeks.')); return; }
+  gapBars(p.body, ws.map((w) => ({ from: w.from, rate: w.per_100km ?? 0, none: w.per_100km == null, w })), { x: 'from', y: 'rate', label: 'Driving alerts per 100 km', gapKey: 'none', gapLabel: 'the alert feed covered no day of it', bucketNoun: 'weeks', color: FMS(), valueFmt: (v) => fmt(v, 1), inProgress: false });
   /* Two whole weeks against each other, never one that is still running. */
   const whole = got.filter((w) => !w.partial && w.covered_days === w.days); const now = ws[ws.length - 1]; const last = whole[whole.length - 1], before = whole[whole.length - 2];
   if (last && before) {

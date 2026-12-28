@@ -277,6 +277,18 @@ const xr = await fetch(`http://127.0.0.1:${api.port}/api/export/today.xlsx`);
 check('GET /api/export/today.xlsx answers a workbook', xr.status === 200
   && /spreadsheetml/.test(xr.headers.get('content-type') || '') && /attachment; filename="today-/.test(xr.headers.get('content-disposition') || ''),
   `${xr.status} ${xr.headers.get('content-type')}`);
+{
+  /* The file's Net Revenue is the Income Statement's for the same day, taken
+     from it. REVERSION (run 2026-12-28): ask makeWhereStatement for `.top`
+     again (its figure is called `earned`) -> the row is empty and says "could
+     not be read" on a day the page answers. */
+  const sheet = sheetNamed(readWorkbook(Buffer.from(await xr.arrayBuffer())), 'Today so far');
+  const row = sheet.rows.find((r) => r?.[0] === 'Net Revenue (AED)');
+  const day = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+  const page = (await api.get(`/api/finance/income-statement?from=${day}&to=${day}`)).body;
+  check('…its Net Revenue is the Income Statement’s, for the same day', page?.net_revenue != null && Number(row?.[1]) === page.net_revenue
+    && !/could not be read/.test(row?.[2] || ''), j([row, page?.net_revenue, page?.net_revenue_absent_reason]));
+}
 check('/api/target is on the cache’s never list', /'\/api\/target',/.test(readFileSync('api/cache.js', 'utf8')));
 
 /* ── 9. the Today workbook ────────────────────────────────────────────────
@@ -302,19 +314,19 @@ check('Target: the month target, the rate and today’s need are the page’s ow
   j(pairs));
 const days = table('Days');
 const d5 = days.find((r) => r.Day instanceof Date && r.Day.toISOString().startsWith('2026-10-05'));
-check('Days: a row a day; the 5th asked its need and earned 110 (11 cars × 10)', days.length === 31 && d5?.['Earned (AED)'] === 110
+check('Days: a row a day; the 5th asked its need and earned 110 (11 cars × 10)', days.length === 31 && d5?.['Gross Revenue (AED)'] === 110
   && d5?.Verdict && d5?.Cars === 11, j(d5));
 const carsY = table('Cars yesterday');
 check('Cars yesterday: every car that earned, with its share of the day’s need', carsY.length === 11
-  && carsY.every((r) => r['Earned (AED)'] === 10) && carsY.filter((r) => r['Share (AED)'] != null).length === 11, j(carsY.slice(0, 2)));
+  && carsY.every((r) => r['Gross Revenue (AED)'] === 10) && carsY.filter((r) => r['Share (AED)'] != null).length === 11, j(carsY.slice(0, 2)));
 const drv = table('Drivers yesterday');
-check('Drivers yesterday: every active driver against the trips target', drv.length === 11 && drv.every((r) => r.Target === 15 && r.Trips === 1 && r['Short by'] === 14),
+check('Drivers yesterday: every active driver against the trips target', drv.length === 11 && drv.every((r) => r.Target === 15 && r['Trips Completed'] === 1 && r['Short by'] === 14),
   j(drv.slice(0, 2)));
 check('…each with the id the dashboard finds them by (test/interlinking)', drv.every((r) => /^u-Test Driver \d+$/.test(r['Driver id'] || '')),
   j(drv.slice(0, 2).map((r) => r['Driver id'])));
 const d1x = days.find((r) => r.Day instanceof Date && r.Day.toISOString().startsWith('2026-10-01'));
 check('Days: the trips chart’s columns — 10 trips by 10 active drivers against 10 × 15 = 150, under by 140',
-  d1x?.Trips === 10 && d1x?.['Trips needed'] === 150 && d1x?.['Trips over (+) / under (−)'] === -140 && d1x?.['Trips verdict'] === 'under', j(d1x));
+  d1x?.['Trips Completed'] === 10 && d1x?.['Trips needed'] === 150 && d1x?.['Trips over (+) / under (−)'] === -140 && d1x?.['Trips verdict'] === 'under', j(d1x));
 check('Target: the trips summary beside the revenue’s', pairs['Trips to yesterday'] === 52 && pairs['Trips needed to yesterday'] === 780
   && pairs['Trips a driver a day, month so far'] === 1 && pairs['Trip days judged / over / under / not settled'] === '5 / 0 / 5 / 0', j(pairs));
 const acts = table('Action list');

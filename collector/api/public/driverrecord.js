@@ -49,6 +49,7 @@ import { api, state, href, currentGen, alive, personAddr, windowLabel } from './
 import { say, splitAbsent, notMeasured } from './drivermoney.js';
 import { dayMonth, monthYear } from './tz.js';
 import { T } from './terms.js';
+import { hides, NOT_SHOWN } from './access.js';
 
 /* The ordinal, once, for every position printed on this page. 111th, not
    111st: the teens break the last-digit rule and a table of positions is where
@@ -96,7 +97,7 @@ function headline(host, p, grain) {
   const trips = countOf(p.completed, 'trip');
   if (!v) {
     return verdict(host, { claim: `${trips} over ${countOf(p.active_days, 'day')} worked`,
-      sub: j.absent ? `Not compared with their usual: ${j.absent}.` : 'There is not enough of their own record to say what is usual.' });
+      sub: j.absent ? `Not compared with their usual: ${j.absent}.` : hides('COND', 'EARN') ? 'How that compares with their usual is not shown to your role.' : 'There is not enough of their own record to say what is usual.' });
   }
   /* Whether the gap is days or pace, in the same two words every time, so a
      reader learns the shape once: "worked fewer days" and "did less on the
@@ -127,16 +128,19 @@ function headline(host, p, grain) {
 function tilesOf(p) {
   const jp = p.jobs_position, vp = p.value_position, v = p.judgement?.verdict;
   const priced = p.priced_completed;
-  const off = 'this driver took no booking in that time, so there is no place among those who did';
+  /* A place, a pace and a usual are how well a driver works: hidden from some
+     roles, and a hidden one is not "no booking in that time" (2026-12-28). */
+  const kept = p.completed && hides('COND', 'EARN') ? NOT_SHOWN : null;
+  const off = kept || 'this driver took no booking in that time, so there is no place among those who did';
   return splitAbsent([
     { label: 'Trips Completed', hero: true, who: false, value: fmt(p.completed), sub: `${countOf(p.active_days, 'day')} worked` },
     jp ? { label: 'Trips rank', value: better(jp), sub: `${placed(jp) ? '' : `${rankOf(jp)} \u00b7 `}middle driver ${fmt(jp.median)} trips` } : { label: 'Trips rank', na: off },
     p.value == null ? { label: T.GROSS_REVENUE, na: 'no completed trip in that time carries a fare yet' }
       : { label: T.GROSS_REVENUE, value: money(p.value), sub: priced != null && priced < p.completed ? `${fmt(priced)} of ${countOf(p.completed, 'trip')} with a fare so far`
         : vp ? `middle driver ${money(vp.median)}` : 'every trip with a fare' },
-    vp ? { label: `${T.GROSS_REVENUE} rank`, value: better(vp), sub: placed(vp) ? 'drivers with a fare on most trips' : rankOf(vp) } : { label: `${T.GROSS_REVENUE} rank`, na: p.value_absent || 'no completed trip in that time, so there is nothing to rank' },
-    p.intensity == null ? { label: 'Trips per day', na: 'no day worked in that time' }
-      : { label: 'Trips per day', value: dec(p.intensity, 1), sub: v ? `usually ${dec(v.split.rate_then, 1)}` : 'on the days worked' },
+    vp ? { label: `${T.GROSS_REVENUE} rank`, value: better(vp), sub: placed(vp) ? 'drivers with a fare on most trips' : rankOf(vp) } : { label: `${T.GROSS_REVENUE} rank`, na: p.value_absent || kept || 'no completed trip in that time, so there is nothing to rank' },
+    p.intensity == null ? { label: 'Trips per day worked', na: kept || 'no day worked in that time' }
+      : { label: 'Trips per day worked', value: dec(p.intensity, 1), sub: v ? `usually ${dec(v.split.rate_then, 1)}` : 'on the days worked' },
     p.offered_only_days ? { label: 'Days with offers, none taken', value: fmt(p.offered_only_days), sub: 'Bolt offers' } : null,
   ]);
 }
@@ -152,7 +156,7 @@ function recordTable(host, rec) {
   host.innerHTML = '';
   host.append(tableFrom(rows, [
     { label: grain === 'month' ? 'Month' : 'Week of', key: 'period', render: (p) => `<span class="nb">${esc(periodShort(p.period, grain))}</span>${p.complete ? '' : ' <span class="dim">so far</span>'}` },
-    { label: 'Trips', key: 'completed', num: true, render: (p) => fmt(p.completed) },
+    { label: 'Trips Completed', key: 'completed', num: true, render: (p) => fmt(p.completed) },
     { label: 'Trips rank', key: 'jobs_position', num: true, sortValue: (p) => p.jobs_position?.percentile, render: (p) => pos(p.jobs_position) || dash(`took no booking in this ${L}`) },
     { label: 'vs usual', key: 'change', num: true, sortValue: (p) => p.judgement?.verdict?.split.total,
       /* The number of trips more or fewer, and in words whether that is a
@@ -166,13 +170,13 @@ function recordTable(host, rec) {
     { label: T.GROSS_REVENUE, key: 'value', num: true, render: (p) => (p.value == null ? dash(p.completed ? 'no completed trip of this time carries a fare yet' : 'no completed trip') : money(p.value, 'AED', 2)) },
     { label: 'Revenue rank', key: 'value_position', num: true, sortValue: (p) => p.value_position?.percentile, render: (p) => pos(p.value_position) || dash(p.value_absent || 'no completed trip to rank') },
     { label: 'Days worked', key: 'active_days', num: true, render: (p) => fmt(p.active_days) },
-    { label: 'Trips per day', key: 'intensity', num: true, render: (p) => (p.intensity == null ? dash('no day worked') : dec(p.intensity, 1)) },
+    { label: 'Trips per day worked', key: 'intensity', num: true, render: (p) => (p.intensity == null ? dash('no day worked') : dec(p.intensity, 1)) },
     ...(rate ? [{ label: 'Completion Rate', key: 'rates', num: true, sortValue: (p) => p.rates?.completion?.pct,
       render: (p) => (p.rates?.completion ? `${dec(p.rates.completion.pct, 1)}%` : dash(`fewer than ${fmt(rec.rate_gates.show)} bookings taken, too few for a rate`)) }] : []),
   ], { compact: true, foot: { period: countOf(rows.length, L), completed: fmt(sum((p) => p.completed)), value: money(sum((p) => p.value), 'AED', 2), active_days: fmt(sum((p) => p.active_days)) } }));
   host.append(el('p', 'cap', 'vs usual: trips more or fewer than this driver\u2019s own usual.'));
   host.append(el('p', 'cap', `Rank: the place among drivers who worked that ${L}. 1st is most.`));
-  if (!rate) host.append(el('p', 'cap', `No Completion Rate: it needs ${fmt(rec.rate_gates.show)} bookings taken in one ${L}.`));
+  if (!rate && !hides('COND')) host.append(el('p', 'cap', `No Completion Rate: it needs ${fmt(rec.rate_gates.show)} bookings taken in one ${L}.`));
 }
 
 /* ── the page ─────────────────────────────────────────────────────────── */
@@ -205,7 +209,7 @@ export async function renderDriverRecord(root, id, prof) {
     if (!alive(gen)) return;
     const why = String(e && e.message ? e.message : e);
     wait.innerHTML = '';
-    wait.append(say(/\b404\b/.test(why)
+    wait.append(say(e?.status === 404
       ? 'No weekly record is kept for this account yet. That says nothing about what this driver did: the other tabs read other records and are not affected.'
       : `The weekly record could not be read: ${why}. That says nothing about what this driver did. Load the page again.`, 'warn'));
     return;

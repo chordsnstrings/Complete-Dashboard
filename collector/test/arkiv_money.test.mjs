@@ -39,14 +39,14 @@ const keys = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s
    basis, "the cars plus the line that names no car are the fleet's figure"
    and the platform table's total fail. */
 console.log('\n#unit');
-const UNIT_HEADS = ['At a glance', 'From the cars to the fleet’s Net Revenue', 'Revenue per Car-Day, less running cost',
-  'Cars by revenue per earning day', 'How few cars bring in the revenue', 'Net Revenue per km, by platform',
-  'Cars with the highest revenue per earning day', 'Cars with the lowest revenue per earning day',
-  'Drivers with the highest revenue per day driven', 'Drivers with the lowest revenue per day driven',
-  'Drivers by revenue per day driven', 'Days earned against revenue per day, one dot per car', 'What the cars did',
+const UNIT_HEADS = ['At a glance', 'From the cars to the fleet’s Net Revenue', 'Net Revenue per Car-Day, less running cost',
+  'Cars by Net Revenue per Car-Day', 'How few cars bring in the revenue', 'Net Revenue per km, by platform',
+  'Cars with the highest Net Revenue per Car-Day', 'Cars with the lowest Net Revenue per Car-Day',
+  'Drivers with the highest Net Revenue per day worked', 'Drivers with the lowest Net Revenue per day worked',
+  'Drivers by Net Revenue per day worked', 'Days earned against revenue per day, one dot per car', 'What the cars did',
   'What the drivers did', 'Utilization of online hours', 'Insured cars with no revenue', '† What this page does not know'];
-const UNIT_TILES = ['Revenue per Car-Day', 'Active Cars', 'Net Revenue attributed to cars', 'Revenue not linked to a car', 'Net Revenue per km',
-  'Net Revenue per Trip', 'Revenue per Online Hour', 'Active Drivers', 'Idle Car-Days', 'Revenue forgone', 'Insured cars with no revenue'];
+const UNIT_TILES = ['Net Revenue per Car-Day', 'Cars that earned', 'Net Revenue attributed to cars', 'Revenue not linked to a car', 'Net Revenue per km',
+  'Net Revenue per Trip', 'Net Revenue per Online Hour', 'Drivers who earned', 'Idle Car-Days', 'Revenue forgone', 'Insured cars with no revenue'];
 const stmt = (page, key) => page.evaluate((k) => [...document.querySelectorAll(`[data-panel="${k}"] .stmt tr`)].map((tr) => ({ kind: tr.className.replace('st-', ''),
   label: tr.querySelector('th').textContent.trim(), value: tr.querySelector('td.num').textContent.trim(), note: tr.querySelector('.st-n').textContent.trim() })), key);
 const fil = (x) => Math.round(Number(String(x).replace('−', '-').replace(/[^0-9.-]/g, '')) * 100);
@@ -63,15 +63,15 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
     return [v.firstElementChild.className, v.children[1]?.firstElementChild?.className]; });
   check('the tab bar is kept, and 00 is the first thing under it', order[0].includes('tabs') && order[1] === 'cband', JSON.stringify(order));
   check('the first line answers the page: what a car brings in on a day it earns', (await txtOf(page, '.vdct-claim')) === `A car brings in ${aed(t.aed_per_earning_day)} on a day it earns`, await txtOf(page, '.vdct-claim'));
-  check('Revenue per Car-Day leads, and every figure has its own tile', s.hero === 'Revenue per Car-Day' && s.values['Revenue per Car-Day'] === aed(t.aed_per_earning_day)
+  check('Net Revenue per Car-Day leads, and every figure has its own tile', s.hero === 'Net Revenue per Car-Day' && s.values['Net Revenue per Car-Day'] === aed(t.aed_per_earning_day)
     && JSON.stringify(Object.keys(s.values)) === JSON.stringify(UNIT_TILES), JSON.stringify(Object.keys(s.values)));
   check('Idle Car-Days and Revenue forgone are two figures, and the second says over how many days',
     s.values['Idle Car-Days'] === String(t.in_service.idle_vehicle_days) && s.values['Revenue forgone'] === aed(t.forgone_at_own_rate) && s.subs['Revenue forgone'].includes(`over ${t.idle_days_priced} days`), JSON.stringify(s.subs));
-  check('the hourly figure says how many drivers are measured', s.subs['Revenue per Online Hour'] === `${dt.people_with_availability} of ${dt.people} drivers measured`, s.subs['Revenue per Online Hour']);
+  check('the hourly figure says how many drivers are measured', s.subs['Net Revenue per Online Hour'] === `${dt.people_with_availability} of ${dt.people} drivers measured`, s.subs['Net Revenue per Online Hour']);
   check('no tile sub-line runs to a paragraph', Object.values(s.subs).every((x) => x.length <= 60), JSON.stringify(s.subs));
   check('no tile wears a tone — a level is not better or worse', (await toned(page)).length === 0, JSON.stringify(await toned(page)));
-  check('Active Cars, Active Drivers and Insured cars with no revenue open their lists', s.hrefs['Active Cars']?.startsWith('#cohort/unit-moved-unpaid')
-    && s.hrefs['Active Drivers']?.startsWith('#cohort/unit-drove-unpaid') && s.hrefs['Insured cars with no revenue']?.startsWith('#cohort/unit-idle-documented'), JSON.stringify(s.hrefs));
+  check('Cars that earned, Drivers who earned and Insured cars with no revenue open their lists', s.hrefs['Cars that earned']?.startsWith('#cohort/unit-moved-unpaid')
+    && s.hrefs['Drivers who earned']?.startsWith('#cohort/unit-drove-unpaid') && s.hrefs['Insured cars with no revenue']?.startsWith('#cohort/unit-idle-documented'), JSON.stringify(s.hrefs));
 
   const adds = await stmt(page, 'unit-adds');
   const sum = (k) => adds.filter((x) => x.kind === k).reduce((a, x) => a + fil(x.value), 0);
@@ -89,7 +89,7 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
 
   const axes = (k) => page.evaluate((key) => [...document.querySelectorAll(`[data-panel="${key}"] .ax-t`)].map((x) => x.textContent.trim()), k);
   check('the three charts name both axes', JSON.stringify([await axes('unit-hist'), await axes('unit-phist'), await axes('unit-conc')])
-    === JSON.stringify([['Number of cars', 'AED per earning day'], ['Number of drivers', 'AED per day driven'], ['Share of Net Revenue, running total', 'Cars, highest revenue first']]));
+    === JSON.stringify([['Number of cars', 'Net Revenue per Car-Day (AED)'], ['Number of drivers', 'Net Revenue per day worked (AED)'], ['Share of Net Revenue, running total', 'Cars, highest revenue first']]));
   const money = A.rows.filter((r) => r.money > 0).map((r) => r.money);
   const top = Math.min(20, money.length), pc = (money.slice(0, top).reduce((a, x) => a + x, 0) / money.reduce((a, x) => a + x, 0) * 100).toFixed(1);
   check('the curve’s reading is stated under its title', (await txtOf(page, '[data-panel="unit-conc"] p.cap')) === `The top ${top} cars bring in ${pc}% of the Net Revenue on cars.`, await txtOf(page, '[data-panel="unit-conc"] p.cap'));
@@ -110,7 +110,7 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
     && caps[2].startsWith(`Drivers with at least ${nD(gate, 'day')} driven`) && caps[3].startsWith(`At least ${nD(gate, 'day')} driven`), JSON.stringify(caps));
   const fit = await page.evaluate(() => ['unit-drivers-top', 'unit-drivers-bottom', 'unit-cars-top', 'unit-cars-bottom'].map((k) => { const w = document.querySelector(`[data-panel="${k}"] .tscroll`); return w.scrollWidth - w.clientWidth; }));
   check('the four ranked lists fit at 1440 without a sideways scroll', fit.every((x) => x <= 1), fit.join());
-  check('Online hours has its own column', await page.evaluate(() => [...document.querySelectorAll('[data-panel="unit-drivers-top"] th')].some((h) => h.textContent.trim() === 'Online hours')));
+  check('Online Hours has its own column', await page.evaluate(() => [...document.querySelectorAll('[data-panel="unit-drivers-top"] th')].some((h) => h.textContent.trim() === 'Online Hours')));
   const did = await page.evaluate(() => ['unit-cars-did', 'unit-people-did', 'unit-hours'].map((k) => [...document
     .querySelectorAll(`[data-panel="${k}"] .hb`)].map((h) => [h.querySelector('.k').textContent.trim(), h.querySelector('.v').textContent.replace(/\s+/g, ' ').trim()])));
   check('what the cars did: earned, moved with no revenue, never moved — the answer’s totals',
@@ -207,8 +207,8 @@ console.log('\n#unit/drivers');
   check('eight tiles, Net Revenue the hero with the answer\'s total, none toned',
     s.glance === 8 && s.hero === 'Net Revenue attributed to drivers' && s.values['Net Revenue attributed to drivers'] === aed(dt.money) && (await toned(page)).length === 0, JSON.stringify(s.values));
   check('…and Not placed on any driver beside it: the two are the fleet’s figure', fil(s.values['Not placed on any driver']) + fil(dt.money) === fil(dt.fleet_net_revenue), JSON.stringify(s.values));
-  check('Revenue per Online Hour names the drivers it is computed over', s.values['Revenue per Online Hour'] === aed(dt.aed_per_measured_hour)
-    && s.subs['Revenue per Online Hour'].startsWith(`${dt.people_with_availability} of ${dt.people} drivers measured`), s.subs['Revenue per Online Hour']);
+  check('Net Revenue per Online Hour names the drivers it is computed over', s.values['Net Revenue per Online Hour'] === aed(dt.aed_per_measured_hour)
+    && s.subs['Net Revenue per Online Hour'].startsWith(`${dt.people_with_availability} of ${dt.people} drivers measured`), s.subs['Net Revenue per Online Hour']);
   check('Drove, no fare and No completed trip open their lists', s.hrefs['Drove, no fare']?.startsWith('#cohort/unit-drove-unpaid')
     && s.hrefs['No completed trip']?.startsWith('#cohort/unit-earned-nothing'), JSON.stringify(s.hrefs));
   check('the table holds every driver, and its total row is the tile’s figure', (await page.$$eval('#view table tbody tr', (x) => x.length)) === D.rows.length && fil((await footOf(page)).money) === fil(dt.money), JSON.stringify(await footOf(page)));
@@ -219,8 +219,8 @@ console.log('\n#unit/drivers');
   const none = (_q, real) => ({ ...real, totals: { ...real.totals, aed_per_measured_hour: null, measured_hours_online: null, people_with_availability: 0 } });
   const { ctx, page } = await open('arkiv', 'unit/drivers', { fixtures: { '/api/economics/drivers': none } });
   const s = await shape(page);
-  check('with nothing measured, Revenue per Online Hour is ABSENT with the reason, not a dash',
-    s.na['Revenue per Online Hour'] === 'no online hours were measured for anyone in these dates' && s.bare.length === 0, JSON.stringify(s.na));
+  check('with nothing measured, Net Revenue per Online Hour is ABSENT with the reason, not a dash',
+    s.na['Net Revenue per Online Hour'] === 'no online hours were measured for anyone in these dates' && s.bare.length === 0, JSON.stringify(s.na));
   await ctx.close();
 }
 
@@ -428,7 +428,7 @@ const corpRead = (page) => page.evaluate(() => {
     /files the price of the ride as its cost/.test(s.na['Gross Profit'] || '') && !/\bKept\b|margin/i.test(r.text), JSON.stringify(s.na));
   check('the ages add up to the balance, the total row is the answer’s', r.owedRows === 2 && r.owed.at(-1) === aed(owe.total)
     && Math.abs(owe.ageing.buckets.reduce((x, y) => x + y.amount, 0) - owe.total) < 0.005, JSON.stringify(r.owed));
-  check('how guests paid has a total and says where each way of paying lands', r.paid[0] === 'Total' && /Accounts Receivable|Cash held by Drivers/.test(r.text), JSON.stringify(r.paid));
+  check('how guests paid has a total and says where each way of paying lands', r.paid[0] === 'Total' && /Accounts Receivable|Cash held by drivers/.test(r.text), JSON.stringify(r.paid));
   check('every leak is listed, zeros included, each the address of its bookings', r.leaks.length === lk.kinds.length
     && r.leaks.every(([, , h], i) => h.split('?')[0] === `#corporate/leakage/${lk.kinds[i].kind}`)
     && r.leaks.some(([, v]) => v === '0'), JSON.stringify(r.leaks));
@@ -540,7 +540,7 @@ console.log('\n#property');
   check('Gross Profit at this hotel is absent with the reason while the cost filed is the price itself',
     row.cost == null || row.cost === row.revenue ? /files the price of the ride as its cost/.test(s.na['Gross Profit at this hotel'] || '')
       : s.values['Gross Profit at this hotel'] === aed((row.costed_revenue ?? row.revenue) - row.cost), JSON.stringify([s.na, s.values['Gross Profit at this hotel']]));
-  check('…and all eight of the old tiles follow', ['Bookings', 'Gross Revenue', 'Average fare', 'Guests', 'Drivers', 'Vehicles',
+  check('…and all eight of the old tiles follow', ['Bookings', 'Gross Revenue', 'Revenue per Trip', 'Guests', 'Drivers', 'Cars',
     'First booking', 'Last booking'].every((l) => l in s.values) && s.values['Gross Revenue'] === aed(pr.revenue), JSON.stringify(s.values));
   const charts = await page.evaluate(() => document.querySelectorAll('[data-panel="prop-daily"] svg').length);
   check('two daily charts, never a dual axis', charts === 2, String(charts));
@@ -599,7 +599,7 @@ console.log('\nsecond reading');
   const { ctx, page, answers } = await open('arkiv', 'performance');
   const s = await shape(page);
   const meds = answers.flatMap((a) => [a.body?.summary, a.body?.stats, a.body]).filter((x) => x && x.jobs_median != null).map((x) => String(Math.round(x.jobs_median * 10) / 10));
-  check('the median beside Trips completed keeps its half, as the table under it does', meds.some((m) => s.subs['Trips completed'].startsWith(`${m} for the median driver`)), JSON.stringify([meds, s.subs['Trips completed']]));
+  check('the median beside Trips Completed keeps its half, as the table under it does', meds.some((m) => s.subs['Trips Completed'].startsWith(`${m} for the median driver`)), JSON.stringify([meds, s.subs['Trips Completed']]));
   await ctx.close();
 }
 

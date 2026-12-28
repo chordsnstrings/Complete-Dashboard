@@ -27,13 +27,14 @@
    of the facts his pay is worked out from. */
 import { dubaiIso } from '../src/util.js';
 import { makeNetSplit } from './net_split.js';
-import { makeWhereStatement, incomeStatement, recoveredLine } from './where_money_routes.js';
+import { makeWhereStatement, incomeStatement, estimateAccepted, recoveredLine } from './where_money_routes.js';
 import { costStatement, fleetNames, COUNTED, UNDONE } from './cost_statement.js';
 import { investorBlock } from './investor.js';
 import { monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
-import { signedInActor } from './access/actor.js';
+import { signedInActor, refuseOwn } from './access/actor.js';
 import { payGate, practice } from './pay_gate.js';
-import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
+import { LEAVE, LEAVE_KINDS, recordAbsence, undoAbsence, spanProblem, leaveChecks } from './leave_book.js';
+import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, aMonth, id, money, aed, r2 } from './pay_form.js';
 import { checkRules, versionFor, ruleLines, changesBetween, bandWords, trialOf, CHOICES } from '../src/pay/rules.js';
 import { readFacts, limitsOn, ruleVersions, prevMonth } from '../src/pay/facts.js';
 import { whatIf, LAST_MONTH_UNTIL } from '../src/pay/estimate.js';
@@ -42,9 +43,8 @@ import { tollsByPerson, tollsCharged } from './salik_sql.js';
 import { LINK_SQL } from './charging_routes.js';
 import { log } from '../src/log.js';
 
-export const LEAVE_KINDS = Object.freeze([['annual_leave', 'Annual leave'], ['sick', 'Sick'], ['unpaid_leave', 'Unpaid leave'], ['absent', 'Absent without leave'], ['other', 'Other']]);
+export { LEAVE_KINDS };
 export const TERM_KINDS = Object.freeze({ basic_salary: 'Basic salary a month', advance_a_month: 'Comes off each month for his advance' });
-const LEAVE = Object.fromEntries(LEAVE_KINDS);
 const A = (f) => (f == null ? null : Math.round(f) / 100);
 
 /* A stored result is in fils; a page is sent dirhams. Here and nowhere else. */
@@ -131,7 +131,8 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const [row] = await tq(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, would_have) VALUES ($1::date, $2::jsonb, $3, $4, $5::jsonb) RETURNING id`, [from, JSON.stringify(got.rules), why, by, JSON.stringify(cost)]);
     await audit(tq, { by, ip, action: 'pay_rules', why, payload: { from, changes: diff } });
     const more = cost.now == null ? null : r2(cost.then - cost.now);
-    return { id: dry ? null : Number(row.id), effective_month: from, changes: diff, would_have: cost, rules: got.rules,
+    const side = (k) => Object.fromEntries(diff.map((d) => [d.label, d[k]]));
+    return { log: { about: { type: 'pay rules', name: `from ${monthName(from)}` }, before: side('was'), after: { ...side('now'), state: 'waiting for a second person' } }, id: dry ? null : Number(row.id), effective_month: from, changes: diff, would_have: cost, rules: got.rules,
       sentence: `From ${monthName(from)}: ${diff.map((d) => `${d.label.toLowerCase()} goes from "${d.was}" to "${d.now}"`).join('; ')}. `
         + (more == null ? '' : `If every driver of ${monthName(last)} had been on the company plan, pay would have been ${aed(cost.then)} instead of ${aed(cost.now)}, ${more === 0 ? 'the same' : `${aed(Math.abs(more))} ${more > 0 ? 'more' : 'less'}`}. `)
         + 'It counts once a second person approves it.' };
@@ -145,15 +146,15 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
       const why = reason(b.why, 'Say why it is turned down.');
       await tq(`UPDATE pay_rule_version SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [v.id, by, why]);
       await audit(tq, { by, ip, action: 'pay_rules', why, payload: { id: Number(v.id), answer: 'refused' } });
-      return { id: Number(v.id), sentence: `The change from ${monthName(v.month)} is turned down. The rules in force stay as they are.` };
+      return { log: { about: { type: 'pay rules', name: `from ${monthName(v.month)}` }, before: { state: 'waiting for a second person' }, after: { state: 'turned down', why } }, id: Number(v.id), sentence: `The change from ${monthName(v.month)} is turned down. The rules in force stay as they are.` };
     }
     if (b.answer !== 'approve') no('Say whether you approve it or not.');
-    if (same(by, v.prepared_by)) no('A second person must approve it: you prepared it yourself.');
+    refuseOwn(no, by, v.prepared_by, 'A second person must approve it: you prepared it yourself.');
     const free = await firstFree(tq);
     if (v.month < free) clash(`It was to start in ${monthName(v.month)}, and the first month it can start is now ${monthName(free)}. Turn it down and propose it again.`);
     await tq(`UPDATE pay_rule_version SET approved_by = $2, approved_at = now() WHERE id = $1`, [v.id, by]);
     await audit(tq, { by, ip, action: 'pay_rules', why: v.what_changed, payload: { id: Number(v.id), answer: 'approved' } });
-    return { id: Number(v.id), sentence: `Approved. From ${monthName(v.month)} pay is worked out by these rules. Months before it keep the rules they had.` };
+    return { log: { about: { type: 'pay rules', name: `from ${monthName(v.month)}` }, before: { state: 'waiting for a second person' }, after: { state: 'approved' } }, id: Number(v.id), sentence: `Approved. From ${monthName(v.month)} pay is worked out by these rules. Months before it keep the rules they had.` };
   }));
 
   /* ── the switch ────────────────────────────────────────────────────── */
@@ -245,7 +246,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     if (w) clash('One of these already waits for a second person. Answer that one first.');
     const [row] = await tq(`INSERT INTO pay_person_term (person_id, kind, amount, from_month, note, entered_by) VALUES ($1, $2, $3::numeric, $4::date, $5, $6) RETURNING id`, [p.id, b.kind, amount, from, note, by]);
     await audit(tq, { by, ip, action: 'pay_term', person: p.id, why: note, payload: { kind: b.kind, amount, from } });
-    return { id: dry ? null : Number(row.id), sentence: `${p.name}, from ${monthName(from)}: ${b.kind === 'basic_salary' ? `a basic salary of ${aed(amount)} a month` : amount ? `${aed(amount)} comes off each month until his advance is paid back` : 'nothing comes off for his advance'}. It counts once a second person approves it.` };
+    return { log: { about: { type: 'driver', id: p.id, name: p.name }, after: { [TERM_KINDS[b.kind]]: amount, from, state: 'waiting for a second person' } }, id: dry ? null : Number(row.id), sentence: `${p.name}, from ${monthName(from)}: ${b.kind === 'basic_salary' ? `a basic salary of ${aed(amount)} a month` : amount ? `${aed(amount)} comes off each month until his advance is paid back` : 'nothing comes off for his advance'}. It counts once a second person approves it.` };
   }, { gate: true }));
   app.post('/api/pay/term/answer', write(async (tq, b, by, { ip }) => {
     const [t] = await tq(`SELECT t.*, to_char(t.from_month, 'YYYY-MM-DD') AS m, d.full_name AS name FROM pay_person_term t JOIN driver d ON d.id = t.person_id WHERE t.id = $1::bigint FOR UPDATE OF t`, [id(b.id, 'That line')]);
@@ -253,11 +254,11 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     if (t.approved_by || t.refused_by) clash('That was already answered.');
     if (b.answer === 'refuse') { await tq(`UPDATE pay_person_term SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [t.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(t.id), sentence: `Turned down. Nothing changes for ${t.name}.` }; }
     if (b.answer !== 'approve') no('Say whether you approve it or not.');
-    if (same(by, t.entered_by)) no('A second person must approve it: you entered it yourself.');
+    refuseOwn(no, by, t.entered_by, 'A second person must approve it: you entered it yourself.');
     const upTo = await paidUpTo(tq, t.person_id); if (upTo && t.m <= upTo) clash(`${t.name} was paid for ${monthName(upTo)} in the meantime. Turn this down and enter it again from a later month.`);
     await tq(`UPDATE pay_person_term SET approved_by = $2, approved_at = now() WHERE id = $1`, [t.id, by]);
     await audit(tq, { by, ip, action: 'pay_term', person: Number(t.person_id), why: t.note, payload: { id: Number(t.id), answer: 'approved' } });
-    return { id: Number(t.id), sentence: `Approved. It counts for ${t.name} from ${monthName(t.m)}.` };
+    return { log: { about: { type: 'driver', id: Number(t.person_id), name: t.name }, before: { state: 'waiting for a second person' }, after: { [TERM_KINDS[t.kind]]: Number(t.amount), from: t.m, state: 'approved' } }, id: Number(t.id), sentence: `Approved. It counts for ${t.name} from ${monthName(t.m)}.` };
   }, { gate: true }));
 
   /* ── leave and absence ─────────────────────────────────────────────── */
@@ -269,37 +270,25 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const now = today();
     const standing = rows.filter((r) => !r.undone_by);
     return { month, month_name: monthName(month), from: month, to: end, today: now, kinds: LEAVE_KINDS.map(([code, label]) => ({ code, label })), away_today: new Set(standing.filter((r) => r.from_day <= now && r.to_day >= now).map((r) => r.person_id)).size,
-      people: new Set(standing.map((r) => r.person_id)).size, rows: rows.map((r) => ({ ...r, id: Number(r.id), person_id: Number(r.person_id), days: Number(r.days), label: LEAVE[r.kind] })) };
+      waiting: (await q('SELECT count(*)::int AS n FROM leave_request WHERE answer IS NULL AND taken_at IS NULL'))[0].n, people: new Set(standing.map((r) => r.person_id)).size, rows: rows.map((r) => ({ ...r, id: Number(r.id), person_id: Number(r.person_id), days: Number(r.days), label: LEAVE[r.kind] })) };
   }));
   app.post('/api/pay/leave', write(async (tq, b, by, { dry, ip }) => {
     if (!blank(b.undo)) {
       const [a] = await tq(`SELECT a.*, to_char(a.from_day, 'YYYY-MM-DD') AS f, to_char(a.to_day, 'YYYY-MM-DD') AS t, d.full_name AS name FROM person_absence a JOIN driver d ON d.id = a.person_id WHERE a.id = $1::bigint FOR UPDATE OF a`, [id(b.undo, 'That line')]);
       if (!a) missing('There is no such line.'); if (a.undone_by) clash('That was already undone.');
       const why = reason(b.why, 'Say why it is undone.');
-      await tq(`UPDATE person_absence SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = $1`, [a.id, by, why]);
-      await audit(tq, { by, ip, action: 'absence', person: Number(a.person_id), why, payload: { undone: Number(a.id) } });
+      await undoAbsence(tq, { row: a.id, person: Number(a.person_id), by, ip, why });
       return { id: Number(a.id), sentence: `${LEAVE[a.kind]} of ${a.name}, ${a.f} to ${a.t}, is undone. The line stays on the list.` };
     }
     const p = await personOf(tq, b.person_id); if (!Object.hasOwn(LEAVE, b.kind)) no('Choose the kind of leave or absence.');
     const from = day(b.from_day, 'The first day'); const to = day(b.to_day, 'The last day');
-    if (to < from) no('The last day is before the first.'); if (Date.parse(to) - Date.parse(from) > 366 * 864e5) no('That is more than a year. Check the days.');
-    const note = text(b.note, 'The note', 300); if (b.kind === 'other' && !note) no('Say what kind of absence it is.');
-    if (b.kind === 'absent' && to > today()) no('An absence without leave is recorded once it has happened. For days to come, choose a kind of leave.');
-    await tq(`SELECT pg_advisory_xact_lock(hashtext('absence:' || $1::text))`, [p.id]);
-    const [o] = await tq(`SELECT kind, to_char(from_day, 'YYYY-MM-DD') AS f, to_char(to_day, 'YYYY-MM-DD') AS t FROM person_absence WHERE person_id = $1 AND undone_at IS NULL AND from_day <= $3::date AND to_day >= $2::date LIMIT 1`, [p.id, from, to]);
-    if (o) clash(`${p.name} already has ${LEAVE[o.kind].toLowerCase()} from ${o.f} to ${o.t}. Undo that line first, or choose other days.`);
-    /* A day he drove is a day he was not away: said, and never refused, because
-       the leave can begin after a morning's work. */
-    const [t] = await tq(`SELECT count(DISTINCT (t.requested_at AT TIME ZONE 'Asia/Dubai')::date)::int AS n FROM trip t JOIN driver_platform_id x ON x.platform = t.platform AND x.external_id = t.driver_ext_id AND x.detached_at IS NULL
-        WHERE x.driver_id = $1 AND t.status = 'completed' AND t.platform <> 'fms' AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [p.id, from, to]);
-    const [row] = await tq(`INSERT INTO person_absence (person_id, kind, from_day, to_day, note, entered_by) VALUES ($1, $2, $3::date, $4::date, $5, $6) RETURNING id`, [p.id, b.kind, from, to, note, by]);
-    await audit(tq, { by, ip, action: 'absence', person: p.id, why: note || LEAVE[b.kind], payload: { kind: b.kind, from, to } });
-    const n = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
-    /* Leave typed after the month was paid changes nothing in it, and nothing
-       said so: the days were lost to his pay at the month's end. */
-    const done = b.kind === 'other' ? [] : await tq(`SELECT DISTINCT to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person x JOIN pay_run r ON r.id = x.run_id JOIN driver_ledger_standing s ON s.id = x.salary_entry_id WHERE x.person_id = $1 AND r.month BETWEEN $2::date AND $3::date ORDER BY 1`, [p.id, monthOf(from), to]);
-    return { id: dry ? null : Number(row.id), days: n, checks: [{ ok: !t.n, text: t.n ? `He completed trips on ${t.n} of these days. Check them.` : 'He completed no trip on these days.' },
-      ...done.map((r) => ({ ok: false, text: `His pay for ${monthName(r.m)} is approved already, so these days change nothing in it. To count them, undo his line on Pay run and work it out again.` }))],
+    const note = text(b.note, 'The note', 300); spanProblem({ kind: b.kind, from, to, note, today: today() });
+    /* Said before the save, as on a request: more days than are left, and how
+       many are away already. The line itself is written in one place for this
+       form and for a request somebody approved (api/leave_book.js). */
+    const said = await leaveChecks(tq, { person: p.id, kind: b.kind, from, to });
+    const { id: row, days: n, checks } = await recordAbsence(tq, { person: p.id, name: p.name, kind: b.kind, from, to, note, by, ip });
+    return { id: dry ? null : row, days: n, checks: [...checks, ...said],
       sentence: `${p.name}: ${LEAVE[b.kind].toLowerCase()}, ${from} to ${to}, ${n} ${n === 1 ? 'day' : 'days'}. The estimate of his month counts no work on them. ${b.kind === 'other' ? 'It changes nothing else in his pay by itself.' : 'What a day of it adds to his pay, or takes off it, is a rule on Pay rules.'}` };
   }, { gate: true }));
 
@@ -312,12 +301,16 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
       await tollsByPerson(q, { from: month, to, noRefund: 'driver' }), await tollsCharged(q, { from: month, to: end }), await recordedFor(month),
       new Map((await q(`WITH link AS (${LINK_SQL}) SELECT l.person_id::text AS p, sum(s.cost_incl_vat)::text AS cost, count(*) FILTER (WHERE s.cost_incl_vat IS NULL)::int AS no_cost, count(*)::int AS n FROM charging_session s JOIN link l ON l.yc_user_id = s.yc_user_id WHERE s.kwh > 0 AND (s.started_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date GROUP BY 1`, [month, to])).map((r) => [Number(r.p), r])),
       new Map((await q(`SELECT e.person_id::text AS p, sum(o.own)::text AS own FROM cost_entry e CROSS JOIN LATERAL (SELECT coalesce(sum(s.amount), 0) AS own FROM cost_share s WHERE s.entry_id = e.id AND s.bearer = 'company') o WHERE e.person_id IS NOT NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.reverses_id IS NULL AND e.book_from <= $2::date AND e.book_to >= $1::date AND e.book_from >= $1::date AND e.book_to <= $2::date GROUP BY 1`, [month, end])).map((r) => [Number(r.p), toFils(r.own)]))];
-    const is = incomeStatement(w.top, Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l])), { from: month, to, ops: costs.operating_costs, investors, recovered });
+    const is = incomeStatement(w.top, Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l])), { from: month, to, ops: costs.operating_costs, investors, recovered, accepted: await estimateAccepted(q, w.top) });
     const cor = Object.fromEntries(costs.cost_of_revenue.map((l) => [l.key, l]));
     const over = end < today(); const nameOf = await fleetNames(q);
     /* `noRefund: 'driver'` above: a crossing during his hotel job is never his to
        pay, and it is still a cost of his trips. Left out, AED 2,568 of a made-up
        November stood on "nobody" though the app knew who had the car. */
+    /* Somebody said that nothing is due to him for the month: his pay is in, and
+       it is nothing (sql/schema_v190.sql). Read as "not recorded", his profit
+       stayed empty in a month that was closed. */
+    const nil = new Map((await q(`SELECT person_id::text AS p, why, said_by FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [month])).map((r) => [Number(r.p), { why: r.why, by: r.said_by }]));
     const rows = facts.people.filter((x) => x.trips || x.net.net || pay.has(x.person_id) || his.has(x.person_id) || charges.has(x.person_id)).map((x) => {
       const investor = x.plan === 'investor'; const why = [];
       const net = investor ? x.investor_fee_so_far : x.unmeasured.length ? null : x.net.net;
@@ -328,12 +321,12 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
          the row of what is placed on nobody. */
       const c = charges.get(x.person_id); const charging = investor ? 0 : c && !c.no_cost ? toFils(c.cost) : c ? null : x.charging_known || !x.should_charge ? 0 : null;
       if (charging == null) why.push(c ? `${c.no_cost} of their charging sessions have no cost from PowerDrive` : 'no PowerDrive wallet is matched to them');
-      const paid = pay.get(x.person_id); const driverPay = investor ? 0 : paid ? toFils(paid.amount) : null;
+      const paid = pay.get(x.person_id); const driverPay = investor ? 0 : paid ? toFils(paid.amount) : nil.has(x.person_id) ? 0 : null;
       if (driverPay == null) why.push(over ? 'their pay is not recorded yet' : 'the month is not over, so their pay is not recorded');
       const t = his.get(x.person_id); const salik = x.tolls.known ? (t?.cost || 0) - (charged.get(x.person_id) || 0) : null;
       if (salik == null) why.push(x.tolls.why);
       const all = [net, charging, driverPay, salik]; const profit = all.some((v) => v == null) ? null : net + rec - charging - driverPay - salik;
-      return { person_id: x.person_id, name: x.name, ext_id: x.ext_id, fleet_id: x.fleet_id, fleet_name: x.fleet_id ? nameOf(x.fleet_id) : null, investor, trips: x.trips, net_revenue: A(net), recovered: A(rec), charging: A(charging), driver_pay: A(driverPay), salik_borne: A(salik), profit: A(profit), missing: why, employment: A(people.get(x.person_id) || 0) };
+      return { person_id: x.person_id, name: x.name, ext_id: x.ext_id, fleet_id: x.fleet_id, fleet_name: x.fleet_id ? nameOf(x.fleet_id) : null, investor, trips: x.trips, net_revenue: A(net), recovered: A(rec), charging: A(charging), driver_pay: A(driverPay), salik_borne: A(salik), profit: A(profit), nothing_due: !paid && !investor ? nil.get(x.person_id) || null : null, missing: why, employment: A(people.get(x.person_id) || 0) };
     });
     /* THE TOTAL IS THE INCOME STATEMENT'S, line for line, and what no driver's
        row holds is a row of its own: the difference, never hidden in a rounding. */

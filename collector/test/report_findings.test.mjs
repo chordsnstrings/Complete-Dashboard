@@ -224,7 +224,7 @@ check('a model that cannot be reached leaves the actions intact', a5.outcome ===
 console.log('\n4. the email');
 const { html } = renderEmail(facts, a1, { report: r });
 check('it leads with what to do, then what changed', html.indexOf('Do today') > 0 && html.indexOf('Do today') < html.indexOf('What changed')
-  && html.indexOf('What changed') < html.indexOf('Revenue — fares'));
+  && html.indexOf('What changed') < html.indexOf('>Gross Revenue<'));
 check('each action carries its evidence, by name', html.includes('Test Driver R — AED 100.00 against a usual AED 400.00'));
 check('the unusual row says so in words', /Bookings&nbsp;<span[^>]*>● unusual/.test(html));
 check('the cash action says how many hand-ins were recorded', /1 hand-in is recorded in those days/.test(html)

@@ -52,6 +52,8 @@ const post = async (path, body, by = 'ahsan') => {
   return { status: r.status, body: await r.json().catch(() => null) };
 };
 const cost = (path, body, by) => post(`/api/costs/${path}`, { ...body, dry_run: false }, by);
+/* A garage bill above the limit waits for a second person since 2026-12-28 (api/garage_second.js): these are approved. */
+const approveBills = async () => { for (const g of (await get('/api/costs/entries')).garage) await cost('approve', { garage_second_id: g.id, answer: 'approve' }, 'hossam'); };
 
 const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
 const ago = (n) => new Date(Date.parse(`${today}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
@@ -99,6 +101,8 @@ let V;
   r = await post('/api/accidents/update', { id: A, police_report: 'DXB-124/26' }); const v2 = (await get(`/api/garage/visit?id=${V}`));
   check('changed on the accident, the visit follows, in its own history', v2.visit.police_report === 'DXB-124/26' && v2.events.some((e) => e.field === 'police_report' && e.was === 'DXB-123/26' && e.note === 'From the accident'), v2.events);
   await post('/api/garage/line', { visit_id: V, work_type: 'body', description: 'Bumper', parts: '4000', labour: '2000', vat: '300' });
+  { const w = await one(A); check('above the limit the repair waits and is in no sum', w.accident.repair === null && close(w.accident.visits[0].cost_waits, 6300) && !w.accident.todo.some((t) => t.code === 'visit'), w.accident); }
+  await approveBills();
   const d = await one(A); check('the repair is the visit\u2019s own lines', close(d.accident.repair, 6300) && close(d.accident.who_bears.company, 6300) && !d.accident.todo.some((t) => t.code === 'visit'), d.accident);
 }
 
@@ -170,7 +174,7 @@ let B;
   let r = await post('/api/accidents/share', { id: A, amount: '100', why: 'Made up reason' }); check('a green report: the driver pays nothing', r.status === 400 && /not at fault/.test(r.body.detail), r.body);
   B = (await post('/api/accidents/record', { plate: 'T10002', happened_at: at(ago(6)), fault: 'at_fault', police_report: 'R-2', person_id: 2 })).body.id;
   const v = (await post('/api/garage/visit', { plate: 'T10002', kind: 'accident', work_type: 'body', garage_id: 1, in_at: at(ago(5)), accident_id: B })).body.id;
-  await post('/api/garage/line', { visit_id: v, work_type: 'excess', description: 'Excess', parts: '2000', vat: '0' });
+  await post('/api/garage/line', { visit_id: v, work_type: 'excess', description: 'Excess', parts: '2000', vat: '0' }); await approveBills();
   check('red, and nobody has said: it is asked', (await one(B)).accident.todo.some((t) => t.code === 'ask'));
   r = await post('/api/accidents/share', { id: B, amount: '2500', why: 'Too fast' }); check('never more than it cost the company', r.status === 400 && /AED 2,000\.00/.test(r.body.detail), r.body);
   r = await post('/api/accidents/share', { id: B, amount: '1500', why: 'Too fast in the rain' }); const s = r.body.share_id; check('one person asks', r.status === 200, r.body);
@@ -229,7 +233,7 @@ console.log('\n11. the repair counts once, whichever way round it is entered');
   await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) VALUES ('T10003','ecosine','Make','Model',2023,'MADEUPVIN3'), ('T10004','egari','Make','Model',2023,'MADEUPVIN4'), ('T10005','egari','Make','Model',2023,'MADEUPVIN5')`);
   const acc = async (plate, d, o = {}) => (await post('/api/accidents/record', { plate, happened_at: at(d), fault: 'at_fault', police_report: `MU-${plate}-${d}`, person_id: 2, ...o })).body.id;
   const visit = (plate, d, o) => post('/api/garage/visit', { plate, kind: 'accident', work_type: 'body', garage_id: 1, in_at: at(d), back_at: at(d, '18:00'), fault: 'at_fault', ...o });
-  const line = (v, amount, type = 'body') => post('/api/garage/line', { visit_id: v, work_type: type, parts: String(amount), labour: '0', vat: '0' });
+  const line = async (v, amount, type = 'body') => { const r = await post('/api/garage/line', { visit_id: v, work_type: type, parts: String(amount), labour: '0', vat: '0' }); await approveBills(); return r; };
   const claim = (id, agreed) => post('/api/accidents/claim', { id, insurer: 'Made Up Insurance', whose: 'ours', asked: agreed, asked_on: today, agreed, agreed_on: today });
   const sha = await receipt();
 

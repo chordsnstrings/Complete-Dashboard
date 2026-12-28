@@ -38,7 +38,7 @@ import { el, esc, panel, loading, tableFrom, statement, countOf, glance, glanceB
 import { api, qAll, href, personAddr, windowLabel, windowNote } from './data.js';
 import { cardMachineDriver } from './card_panel.js';
 import { canCorrect, correctionMark, correctForm } from './correct_entry.js';
-import { canOpenView } from './access.js';
+import { canOpenView, hides } from './access.js';
 import { say, readDriverMoney, drawIncome, drawWhere, placesTable } from './drivermoney.js';
 import { moneyTile } from './earnglance.js';
 import { T, areaName } from './terms.js';
@@ -76,16 +76,17 @@ function cashDays(host, S) {
   if (!days.length) { host.append(say('No cash trip, advance or hand-in in these dates.')); return; }
   const pl = S.places || {};
   const sum = (k) => { const v = days.filter((d) => d[k] != null); return v.length ? v.reduce((a, d) => a + Number(d[k]), 0) : null; };
-  const adv = days.some((r) => Number(r.advanced));
+  const adv = days.some((r) => Number(r.advanced)); const kept = days.some((r) => Number(r.kept));
   host.append(tableFrom(days, [
     { label: 'Day', key: 'day', render: (r) => esc(dayStr(r.day)) },
     { label: 'Cash trips', key: 'cash_trips', num: true },
     { label: T.CASH_FARES, key: 'collected', num: true, render: (r) => n(r.collected || 0) },
     ...(adv ? [{ label: 'Cash advanced', key: 'advanced', num: true, render: (r) => n(r.advanced || 0) }] : []),
+    ...(kept ? [{ label: 'Kept as an advance', key: 'kept', num: true, render: (r) => n(r.kept || 0) }] : []),
     { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => n(r.paid_by_card, 'the card payments of this day are not split yet') },
     { label: 'Handed in', key: 'handed_in', num: true, render: (r) => n(r.handed_in, 'no hand-in recorded this day') },
     { label: `${T.CASH_DRIVER}, end of day`, key: 'with_driver', num: true, render: (r) => (r.with_driver == null ? dash('before the day this driver was counted') : `<b>${n(r.with_driver)}</b>`) },
-  ], { compact: true, foot: { day: `Total, all ${countOf(days.length, 'day')}`, cash_trips: fmt(sum('cash_trips')), collected: n(sum('collected')), advanced: n(sum('advanced')), paid_by_card: n(sum('paid_by_card'), 'not split yet'),
+  ], { compact: true, foot: { day: `Total, all ${countOf(days.length, 'day')}`, cash_trips: fmt(sum('cash_trips')), collected: n(sum('collected')), advanced: n(sum('advanced')), kept: n(sum('kept')), paid_by_card: n(sum('paid_by_card'), 'not split yet'),
     handed_in: n(sum('handed_in'), 'no hand-in recorded'), with_driver: '' } }));
   host.append(el('p', 'cap', pl.driver?.start_basis === 'count'
     ? `Counted from ${esc(money(pl.driver.opening))} on ${esc(dateStr(pl.driver.start_on))}.`
@@ -258,7 +259,7 @@ export async function renderDriverLedger(root, id, prof) {
   loading(AKB.vHost);
   const whereP = mk('Cash position', 'Where the Net Revenue of these dates is today. The lines add up to it', 'driver-money-where');
   const heldP = mk('Cash held by driver', 'How the figure is made up', 'driver-money-held');
-  const stmtP = mk('Income statement', 'From what riders paid to what the fleet keeps', 'driver-money-statement');
+  const stmtP = mk('Income Statement', 'From what riders paid to what the fleet keeps', 'driver-money-statement');
   const daysP = mk('Cash, day by day', null, 'driver-money-days');
   const head = mk('Advances and exposure', 'As of today, whatever dates are chosen', 'driver-money');
   const pdP = mk('Charging: PowerDrive', null, 'driver-charging');
@@ -301,11 +302,14 @@ export async function renderDriverLedger(root, id, prof) {
     !F.net.na && Number(P.owed_hotels?.value) ? { label: T.AR_HOTELS, value: money(P.owed_hotels.value), who: false, sub: 'not recorded as paid' } : null,
     book?.rows?.[0]?.net_owed != null ? { label: 'Net owed', value: money(book.rows[0].net_owed), who: false, sub: 'advances and deductions, less repaid' } : null].filter((t) => t && !t.na));
 
-  drawWhere(whereP.body, M);
+  /* What the driver earned, and where it is, is not for the role that counts the
+     cash: the two panels go, and the page says at its foot what is not shown. */
+  const cashOnly = Boolean(hides('EARN')) && S?.earned == null;
+  if (cashOnly) { whereP.panel.remove(); stmtP.panel.remove(); } else drawWhere(whereP.body, M);
   const byP = M.where ? placesTable(M.rows) : null;
   if (byP) { whereP.body.append(el('h4', 'subhead', 'By platform')); whereP.body.append(byP); }
   if (M.cashLines) { heldP.body.innerHTML = ''; heldP.body.append(statement(M.cashLines)); } else heldP.panel.remove();
-  if (!M.income) stmtP.panel.remove(); /* the reason is said once, in the panel above */
+  if (cashOnly) { /* gone above */ } else if (!M.income) stmtP.panel.remove(); /* the reason is said once, in the panel above */
   else drawIncome(stmtP.body, M, { platforms: false });
   const more = el('p', 'cap'); more.innerHTML = `<a class="lnk" href="${href('driver', pid != null ? personAddr(pid) : id, 'earnings')}">By platform, by day and by payment</a>`; stmtP.body.append(more);
   if (!S || S._err || S.absent_reason) daysP.panel.remove(); else cashDays(daysP.body, S);

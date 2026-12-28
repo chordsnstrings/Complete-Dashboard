@@ -426,7 +426,7 @@ await (async () => {
   {
     const { ctx, page } = await open('arkiv', 'approvals', { fixtures: SIGNED });
     const s = await contractChecks('#approvals', page, { hero: 'Waiting for a second person', tiles: 4,
-      abs: ['Decided more than 30 days ago', 'Proposals your role may not see'], colophon: /Four-eyes/i });
+      abs: ['Decided more than 30 days ago', 'Proposals your role may not see'], colophon: /Changes that need two people/i });
     check('#approvals: the counts are the proposals sent — 1 waiting, 1 yours, 2 decided (1 committed, 1 withdrawn)',
       s.values['Waiting for a second person'] === '1' && s.values['Yours to commit'] === '1' && s.values['Decided in the last 30 days'] === '2'
       && /1 committed/.test(s.subs['Decided in the last 30 days']) && /1 withdrawn/.test(s.subs['Decided in the last 30 days']), JSON.stringify({ v: s.values, s: s.subs }));
@@ -453,7 +453,7 @@ await (async () => {
      The Classic screen was removed (2026-12-25). */
   {
     const { ctx, page } = await open('arkiv', 'access', { fixtures: SIGNED });
-    const s = await contractChecks('#access', page, { hero: 'People with an account', tiles: 6,
+    const s = await contractChecks('#access', page, { hero: 'People with an account', tiles: 7,
       abs: ['Who reads without an account', 'Who stands at a wall screen', 'The platforms’ own logins'], colophon: /Access/ });
     check('#access: 3 people (2 active, 1 invited), two-step 1 of 2, 1 grant waiting, sign-in optional',
       s.values['People with an account'] === '3' && /2 active · 1 invited/.test(s.subs['People with an account'])

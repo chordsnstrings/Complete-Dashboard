@@ -107,6 +107,9 @@ Tests (each proved by reverting the fix and watching it fail)
 - **Cash advances in the statement**: a cash advance is company money now with the driver. Add it to With the
   driver (and to the check line as "plus cash advanced"), then retire the Money tab's Over panel, whose
   cash-taken tile is the only place that composition lives today.
+  How it was paid decides what it does to the cash (2026-12-28, api/cash_held.js `ADVANCE_AS`): cash from the office
+  adds to With the driver; one kept from the cash he holds comes off it, and the check line says "plus cash fares kept as
+  an advance"; one by bank transfer moves no cash and is on the advance alone.
 
 - **Collect today → Received** (fleet page) and **Record a hand-in** (driver
   Money tab): mount the existing `entry_form.js` with type `cash_deposit`,

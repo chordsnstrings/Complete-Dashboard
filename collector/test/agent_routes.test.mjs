@@ -174,7 +174,7 @@ script = [
 ];
 const t4 = await chat('How many of those were on Bolt?');
 check('"on Bolt" over an every-platform result is refused twice and replaced by the figures as measured',
-  t4.last.plain === true && /exactly as measured/.test(t4.last.text) && /Trips · Muhammad Khalid · every platform/.test(t4.last.text), t4.last.text);
+  t4.last.plain === true && /exactly as measured/.test(t4.last.text) && /Bookings · Muhammad Khalid · every platform/.test(t4.last.text), t4.last.text);
 check('…which still shows the trips themselves', (t4.last.tables || []).some((t) => t.id === 'r4' && t.total_rows === 6),
   JSON.stringify((t4.last.tables || []).map((t) => [t.id, t.total_rows])));
 

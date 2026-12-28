@@ -57,7 +57,9 @@ import crypto from 'node:crypto';
 import * as svc from './service.js';
 import { appendAudit } from './audit.js';
 import { SID, CSRF, setCookie, issueCsrf } from './middleware.js';
-import { newToken, tokenHash, safeEqual, verifyTotp, unseal } from './crypto.js';
+import { newToken, tokenHash, safeEqual } from './crypto.js';
+import { secondStep } from './second_step.js';
+import { addressOf, onPhone } from './address.js';
 import * as wa from './webauthn.js';
 import {
   createOidc, ssoEnv, pkcePair, emailVerified, emailDomain, multiFactor, parseDomains, domainProblem, OidcError,
@@ -176,8 +178,8 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
   const oidc = createOidc({ ...(http ? { http } : {}), now });
   const audit = (req, action, subjectType, subjectId, detail = {}) => appendAudit(db, {
     actorId: req.fm?.user?.id ?? null,
-    actorLabel: req.fm?.user?.email || req.fm?.kind || 'anonymous',
-    action, subjectType, subjectId, detail, ip: req.ip, ua: req.get('user-agent'),
+    actorLabel: svc.recordName(req.fm?.user) || req.fm?.kind || 'anonymous',
+    action, subjectType, subjectId, detail, ip: addressOf(req), ua: req.get('user-agent'),
   }).catch((e) => log.error('access', 'audit failed', { err: String(e).slice(0, 200) }));
 
   const noStore = (res) => res.set('Cache-Control', 'no-store');
@@ -207,7 +209,10 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
   const stepupFresh = (fm, minutes = 10) => fm.session?.stepup_at
     && now() - new Date(fm.session.stepup_at).getTime() < minutes * 60_000;
 
-  /* Throttles, in memory like the password path's (one API process). */
+  /* Throttles, in memory like the password path's (one API process). What went
+     right is not counted (routes.js, "the limits of signing in"): a start at the
+     provider that ends in a sign-in is taken off again, and a passkey counts
+     only when it is refused. */
   const tries = new Map();
   const limited = (key, max) => {
     const t0 = now();
@@ -237,13 +242,18 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
     return c.purpose === purpose && c.exp > now() ? c : null;
   };
 
-  const startSession = async (req, res, user, { mfaOk, method }) => {
+  /* `stepup`: a passkey, or a code after the provider, is the proof "confirm it
+     is you" asks for, so it holds for the next ten minutes. The provider's word
+     alone is not. */
+  const startSession = async (req, res, user, { mfaOk, method, stepup = false, phone = false }) => {
     const cfg = await svc.getConfig(db);
+    const before = req.fmCookies?.[SID] ? await svc.sessionForToken(db, req.fmCookies[SID]) : null;
+    if (before) await svc.revokeSession(db, before.id, 'signed in again in the same browser');
     const { token, maxAgeSeconds } = await svc.createSession(db, {
-      userId: user.id, ip: req.ip, ua: req.get('user-agent'), mfaOk, cfg });
+      userId: user.id, ip: addressOf(req), ua: req.get('user-agent'), mfaOk, stepup, phone, cfg });
     await db.query('UPDATE access_session SET auth_method = $2 WHERE id = $1', [tokenHash(token), method]);
     setCookie(res, req, SID, token, { maxAge: maxAgeSeconds });
-    issueCsrf(res, req);
+    issueCsrf(res, req, { maxAge: phone ? maxAgeSeconds : undefined });
     await svc.recordSuccess(db, user.id);
   };
   const inactive = (res, status) => fail(res, 403, 'inactive', status === 'suspended'
@@ -320,7 +330,7 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
   /* ── signing in with a passkey ─────────────────────────────────────── */
   app.post('/api/auth/passkey/login/options', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`pko:${req.ip}`, 60)) return slow(res);
+    if (limited(`pko:${addressOf(req)}`, 300)) return slow(res);
     const rp = await passkeyGate(res);
     if (!rp) return undefined;
     return res.json({ publicKey: wa.requestOptions({ rp, challenge: issueChallenge({ purpose: 'login' }) }) });
@@ -328,17 +338,20 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
 
   app.post('/api/auth/passkey/login', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`pkl:${req.ip}`, 30)) return slow(res);
+    const at = `pkl:${addressOf(req)}`;
+    if (failures(at) >= 30) return slow(res);
     const rp = await passkeyGate(res);
     if (!rp) return undefined;
     const credential = req.body?.credential;
     const ch = takeChallenge(wa.clientDataChallenge(credential?.response?.clientDataJSON), 'login');
     if (!ch) {
+      limited(at, Infinity);
       await audit(req, 'auth.login_failed', 'passkey', null, { method: 'passkey', why: 'no live challenge' });
       return fail(res, 401, 'expired', 'That passkey sign-in took too long, or was already used. Try again.');
     }
     const row = typeof credential?.id === 'string' ? await passkeyByCredential(db, credential.id) : null;
     if (!row) {
+      limited(at, Infinity);
       await audit(req, 'auth.login_failed', 'passkey', null, { method: 'passkey', why: 'unknown passkey' });
       /* Most often a passkey removed from the account but still on the
          device, which keeps offering it: said, so the person knows to delete
@@ -348,13 +361,13 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
     }
     const judged = await judgeAssertion(req, res, { credential, challenge: ch.challenge, rp, row, requireUserHandle: true,
       failAction: 'auth.login_failed', failDetail: {} });
-    if (!judged) return undefined;
+    if (!judged) { limited(at, Infinity); return undefined; }
     const user = await svc.getUser(db, row.user_id);
     if (!user || user.status !== 'active') {
       await audit(req, 'auth.login_refused', 'user', row.user_id, { status: user?.status, method: 'passkey' });
       return inactive(res, user?.status);
     }
-    await startSession(req, res, user, { mfaOk: true, method: 'passkey' });
+    await startSession(req, res, user, { mfaOk: true, method: 'passkey', stepup: true, phone: onPhone(req) });
     await audit(req, 'auth.login', 'user', user.id, { method: 'passkey', mfa: true, passkey: row.id });
     return res.json({ ok: true, mustChangePassword: user.must_change_password });
   }));
@@ -521,7 +534,7 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
   const OAUTH_DENIED = new Set(['access_denied', 'login_required', 'consent_required', 'interaction_required', 'account_selection_required']);
 
   app.get('/api/auth/sso/start', wrap(async (req, res) => {
-    if (limited(`sso:${req.ip}`, 30)) return refuse(res, 'slow_down');
+    if (limited(`sso:${addressOf(req)}`, 30)) return refuse(res, 'slow_down');
     const cfg = await svc.getConfig(db);
     if (cfg.sso !== 'on') return refuse(res, 'off');
     const se = ssoEnv(env);
@@ -536,7 +549,7 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
     const nonce = newToken(24);
     const bind = newToken(24);
     const { verifier, challenge } = pkcePair();
-    states.set(state, { nonce, verifier, back: cleanBack(req.query.back), bind: tokenHash(bind), exp: now() + 10 * 60_000 });
+    states.set(state, { nonce, verifier, back: cleanBack(req.query.back), phone: onPhone(req), bind: tokenHash(bind), exp: now() + 10 * 60_000 });
     if (states.size > 2000) states.delete(states.keys().next().value);
     /* The state is bound to THIS browser by a cookie only this site can set
        and read. Without it, somebody could start a sign-in as themselves,
@@ -550,13 +563,15 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
   }));
 
   app.get('/api/auth/sso/callback', wrap(async (req, res) => {
-    if (limited(`ssoc:${req.ip}`, 30)) return refuse(res, 'slow_down');
+    const from = addressOf(req);
+    if (failures(`ssoc:${from}`) >= 30) return refuse(res, 'slow_down');
     const stateKey = String(req.query.state || '');
     const st = states.get(stateKey);
     if (st) states.delete(stateKey);
     const bind = req.fmCookies?.[SSO_BIND];
     setCookie(res, req, SSO_BIND, '', { maxAge: 0 });
     const refused = async (code, detail = {}) => {
+      limited(`ssoc:${from}`, Infinity);
       await audit(req, 'auth.sso_refused', 'sso', null, { why: code, ...detail });
       return refuse(res, code);
     };
@@ -640,14 +655,15 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
       await audit(req, 'auth.sso_linked', 'user', user.id, { issuer: se.issuer, email, provisioned });
     }
     const mfa = multiFactor(claims);
+    tries.delete(`sso:${from}`);
     if (!mfa && user.totp_enabled) {
       const ticket = newToken(24);
-      ssoTickets.set(ticket, { userId: user.id, exp: now() + 5 * 60_000, tries: 0, back: st.back });
+      ssoTickets.set(ticket, { userId: user.id, exp: now() + 5 * 60_000, tries: 0, back: st.back, phone: st.phone });
       if (ssoTickets.size > 5000) ssoTickets.delete(ssoTickets.keys().next().value);
       setCookie(res, req, SSO_TICKET, ticket, { maxAge: 300, sameSite: 'Strict' });
       return goSignin(res, 'code', st.back);
     }
-    await startSession(req, res, user, { mfaOk: mfa, method: 'sso' });
+    await startSession(req, res, user, { mfaOk: mfa, method: 'sso', phone: st.phone });
     await audit(req, 'auth.login', 'user', user.id, { method: 'sso', mfa, issuer: se.issuer });
     return goSignin(res, 'done', st.back);
   }));
@@ -671,30 +687,18 @@ export function signinMethodRoutes(app, { db, layer, wrap, log = { info() {}, wa
       done();
       return fail(res, 429, 'slow_down', 'Too many wrong codes. Wait fifteen minutes and try again.');
     }
-    const code = String(req.body?.code || '').trim();
-    let ok = false;
-    const secret = unseal(u.totp_secret);
-    if (secret) {
-      const step = verifyTotp(secret, code, { now: now(), lastStep: u.totp_last_step });
-      if (step != null) { ok = true; await db.query('UPDATE access_user SET totp_last_step = $2 WHERE id = $1', [u.id, step]); }
+    const c = await secondStep(db, u, req.body?.code, { now: now() });
+    if (!c.ok) {
+      if (c.why === 'wrong') { limited(`code:${t.userId}`, Infinity); await svc.recordFailure(db, u.id); }
+      await audit(req, 'auth.code_failed', 'user', u.id, { method: 'sso', why: c.why });
+      return fail(res, c.why === 'key' ? 503 : 401, c.why === 'key' ? 'key_changed' : c.why === 'used' ? 'used_code' : 'bad_code', c.detail);
     }
-    if (!ok && /^[0-9a-f]{5}-[0-9a-f]{5}$/i.test(code)) {
-      const h = tokenHash(code.toLowerCase());
-      const { rowCount } = await db.query(
-        'UPDATE access_user SET recovery_codes = array_remove(recovery_codes, $2) WHERE id = $1 AND $2 = ANY(recovery_codes)', [u.id, h]);
-      if (rowCount === 1) { ok = true; await audit(req, 'auth.recovery_code_used', 'user', u.id, { method: 'sso' }); }
-    }
-    if (!ok) {
-      limited(`code:${t.userId}`, Infinity);
-      await svc.recordFailure(db, u.id);
-      await audit(req, 'auth.code_failed', 'user', u.id, { method: 'sso' });
-      return fail(res, 401, 'bad_code', 'That code is not right. Use the current code from your authenticator app.');
-    }
+    if (c.by === 'recovery') await audit(req, 'auth.recovery_code_used', 'user', u.id, { method: 'sso', left: c.left });
     done();
     const user = await svc.getUser(db, u.id);
-    await startSession(req, res, user, { mfaOk: true, method: 'sso' });
+    await startSession(req, res, user, { mfaOk: true, method: 'sso', stepup: true, phone: t.phone });
     await audit(req, 'auth.login', 'user', user.id, { method: 'sso', mfa: true });
-    return res.json({ ok: true, mustChangePassword: user.must_change_password, back: t.back || '/' });
+    return res.json({ ok: true, mustChangePassword: user.must_change_password, back: t.back || '/', ...(c.by === 'recovery' ? { recoveryLeft: c.left } : {}) });
   }));
 
   /* ═════════════════ for the Owner and Access admins ═════════════════ */

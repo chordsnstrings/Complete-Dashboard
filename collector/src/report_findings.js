@@ -123,9 +123,9 @@ export async function reportFindings(q, day, { facts = null } = {}) {
   const usable = prior.filter((d) => (byDay.get(d)?.bookings || 0) > 0);
   const METRICS = [
     ['bookings', 'Bookings', (d) => byDay.get(d)?.bookings ?? 0, 0],
-    ['completed', 'Completed', (d) => byDay.get(d)?.completed ?? 0, 0],
-    ['fares', 'Fares (AED)', (d) => r2(byDay.get(d)?.fares ?? 0), 2],
-    ['active_cars', 'Active cars', (d) => byDay.get(d)?.active_cars ?? 0, 0],
+    ['completed', 'Trips Completed', (d) => byDay.get(d)?.completed ?? 0, 0],
+    ['fares', 'Gross Revenue (AED)', (d) => r2(byDay.get(d)?.fares ?? 0), 2],
+    ['active_cars', 'Cars used', (d) => byDay.get(d)?.active_cars ?? 0, 0],
     ['earning_cars', 'Cars that earned', (d) => byDay.get(d)?.earning_cars ?? 0, 0],
     ['earning_drivers', 'Drivers who earned', (d) => byDay.get(d)?.earning_drivers ?? 0, 0],
     ['cash_trips', 'Cash trips', (d) => cashBy.get(d)?.trips ?? 0, 0],
@@ -266,6 +266,8 @@ export async function reportFindings(q, day, { facts = null } = {}) {
   const [{ n: laidUp } = { n: 0 }] = await q(
     `SELECT count(*)::int n FROM vehicle_plate v
       WHERE v.vin IS NOT NULL AND NOT ${leftBy('v.plate', '$1::date')}
+        /* A car we have had for a week took no booking in thirty days of which most were not ours. */
+        AND NOT EXISTS (SELECT 1 FROM car_added ad WHERE ad.plate = v.plate AND ad.undone_at IS NULL AND ad.first_day > $1::date - $2::int)
         AND NOT EXISTS (SELECT 1 FROM trip_ext t WHERE t.plate = v.plate AND t.is_booking
                           AND t.local_day BETWEEN $1::date - $2::int AND $1::date)`, [day, T.idleLookbackDays]);
   if (idle.length || laidUp) {

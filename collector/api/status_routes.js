@@ -29,6 +29,8 @@
    names the gap rather than reporting a later event as their start. */
 import { dubaiIso } from '../src/util.js';
 
+const some = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
 /* How long after the last successful poll a live answer stops being live.
    LIVE_STATUS_SECONDS is 120, so three missed ticks. Below that a gap is the
    ordinary jitter of a scheduler sharing a box with the collector; above it
@@ -204,7 +206,8 @@ export function statusRoutes(app, { q, wrap }) {
             + 'the driver is offline.',
       stale_why: stale && known
         ? `The live feed last answered ${ageMin == null ? 'we do not know when'
-            : `${ageMin} minute${ageMin === 1 ? '' : 's'} ago`}`
+            /* In the unit a person counts in: "2113 minutes ago" is a day and a half. */
+            : `${ageMin < 120 ? some(ageMin, 'minute') : ageMin < 2880 ? some(Math.floor(ageMin / 60), 'hour') : some(Math.floor(ageMin / 1440), 'day')} ago`}`
           + `, and it answers every two minutes when it is healthy. This is the last status it `
           + 'gave, not necessarily the status now.'
         : null,

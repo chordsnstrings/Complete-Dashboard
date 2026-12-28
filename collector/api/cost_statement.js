@@ -62,7 +62,8 @@
 
    Costs are below zero in `value`, as the statement prints them. */
 import { dubaiToday } from '../src/card_notes.js';
-import { garageCarsSql, garageDay } from './garage_sql.js';
+import { garageCarsSql, garageDay, garageWaiting, LINE_COUNTS } from './garage_sql.js';
+import { partsLost, LOST } from './upkeep_parts.js';
 import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
@@ -155,7 +156,7 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
   const slices = b >= a ? monthSlices(a, b) : [];
   const months = slices.map((s) => s.month);
   const [types, worked, aside, closed, waiting, nameOf, categories] = await Promise.all([
-    q(`SELECT code, label, line, source, cadence, expected_for, owner, due_day, active FROM cost_category ORDER BY sort`),
+    q(`SELECT code, label, coalesce(line, 'stock') AS line, source, cadence, expected_for, owner, due_day, active FROM cost_category ORDER BY sort`),
     slices.length && known.length ? q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, f.fleet FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b)
         CROSS JOIN unnest($4::text[]) AS f(fleet)
        WHERE EXISTS (SELECT 1 FROM trip t WHERE t.fleet_id = f.fleet AND t.status = 'completed'
@@ -167,7 +168,7 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
     outsideFleetScope(() => q(`SELECT id, category, to_char(month, 'YYYY-MM-DD') AS month, fleet_id, plate, why, set_by, to_char(set_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS set_on
          FROM expected_exception WHERE undone_at IS NULL AND month = ANY($1::date[]) AND ($2::text IS NULL OR fleet_id = $2 OR (fleet_id IS NULL AND plate IS NULL)) ORDER BY month, id`, [months, fleet])),
     closedMonths(q),
-    q(`SELECT e.id, e.category, c.line, c.label, e.fleet_id, e.plate, e.gross::float AS gross, e.entered_by, to_char(e.book_from, 'YYYY-MM-DD') AS a, to_char(e.book_to, 'YYYY-MM-DD') AS b
+    q(`SELECT e.id, e.category, coalesce(c.line, 'stock') AS line, c.label, e.fleet_id, e.plate, e.gross::float AS gross, e.entered_by, to_char(e.book_from, 'YYYY-MM-DD') AS a, to_char(e.book_to, 'YYYY-MM-DD') AS b
          FROM cost_entry e JOIN cost_category c ON c.code = e.category
         WHERE ${WAITING('e')} AND e.book_from <= $2::date AND e.book_to >= $1::date AND ($3::text IS NULL OR e.fleet_id = $3) ORDER BY e.id`, [a, b, fleet]),
     fleetNames(q),
@@ -175,6 +176,8 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
        for one: everybody who was ever an investor, with the whole timeline. */
     q(INVESTOR_CHANGES, [b]),
   ]);
+  /* A garage bill above the limit waits as a cost does (api/garage_second.js). */
+  if (!platform) waiting.push(...(await garageWaiting(q, { fleet, from: a, to: b })).map((g) => ({ id: null, garage_second_id: g.id, visit_id: g.visit_id, category: 'car_repair', line: 'vehicle', label: g.label, fleet_id: g.fleet_id, plate: g.plate, gross: g.gross, entered_by: g.entered_by, a: g.a, b: g.b })));
   const investors = investorDays(categories);
   /* What a person said to expect every month (api/overheads.js). */
   const overheads = platform || fleet ? [] : await overheadMonths(q, months);
@@ -201,7 +204,7 @@ function line(key, { value = null, missing = [], absent = null, note = '', aside
       : n ? `incomplete, ${n} missing` : `incomplete until ${list(open.map((m) => monthName(m.month)))} ${open.length === 1 ? 'is' : 'are'} closed`,
     note, ...rest };
 }
-const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: Number(w.id),
+const waitingFor = (ctx, match) => ctx.waiting.filter(match).map((w) => ({ kind: 'second_person', category: w.category, entry_id: w.garage_second_id ? null : Number(w.id), ...(w.garage_second_id ? { garage_second_id: w.garage_second_id, visit_id: w.visit_id } : {}),
   month: monthOf(w.a), day: w.a, fleet_id: w.fleet_id, plate: w.plate, text: w.gross < 0 ? `the undoing of ${w.label.toLowerCase()}, AED ${f2(-w.gross)}, asked for by ${sayWho(w.entered_by)}, waits for a second person` : `${w.label} of AED ${f2(w.gross)}, entered by ${sayWho(w.entered_by)}, waits for a second person` }));
 
 /* ── charging ──────────────────────────────────────────────────────────── */
@@ -308,6 +311,17 @@ const PAY_ENTRIES = `l.type_code = 'salary'`;
 export const payByPerson = (q, slices) => q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, l.person_id::text AS person_id, sum(abs(l.amount))::float AS amount
     FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b) JOIN driver_ledger_standing l ON ${PAY_ENTRIES} AND l.effective_on BETWEEN m.a AND m.b
    GROUP BY 1, 2 ORDER BY 1, 2`, [slices.map((s) => s.month), slices.map((s) => s.from), slices.map((s) => s.to)]);
+/** Everybody a month's pay is expected for: who completed a booking in it, less
+    who was an investor all through. $1 the first day, $2 the last, $3 the
+    investors. An account nobody is matched to is one of them, by its own name.
+    One rule for the count here and for the names on Month close
+    (api/pay_month_routes.js). */
+export const DROVE_SQL = `SELECT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who, count(*)::int AS trips, max((t.requested_at AT TIME ZONE 'Asia/Dubai')::date) AS last_trip
+          FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
+         WHERE NOT (coalesce(p.driver_id::text, '') = ANY($3::text[])) AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+           AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai') GROUP BY 1`;
+/** Whose pay for the days $1 to $2 is recorded. */
+export const PAID_SQL = `SELECT DISTINCT l.person_id::text AS who FROM driver_ledger_standing l WHERE ${PAY_ENTRIES} AND l.effective_on BETWEEN $1::date AND $2::date`;
 async function payEntries(ctx) {
   const rows = await ctx.q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, count(l.id)::int AS n, coalesce(sum(abs(l.amount)), 0)::float AS amount,
          count(l.id) FILTER (WHERE least(l.effective_on, coalesce(l.period_start, date_trunc('month', l.effective_on)::date)) < $4::date
@@ -317,16 +331,15 @@ async function payEntries(ctx) {
   const months = [];
   for (const r of rows) {
     const s = ctx.slices.find((x) => x.month === r.month);
-    const e = { month: r.month, n: Number(r.n), amount: Number(r.amount), split: s.whole ? 0 : Number(r.split), drove: 0, paid: 0, short: 0 };
+    const e = { month: r.month, n: Number(r.n), amount: Number(r.amount), split: s.whole ? 0 : Number(r.split), drove: 0, paid: 0, nil: 0, short: 0 };
     if (rows.some((x) => Number(x.n))) {
-      const [w] = await ctx.q(`WITH drove AS (
-        SELECT DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id) AS who
-          FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-         WHERE NOT (coalesce(p.driver_id::text, '') = ANY($3::text[])) AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
-           AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')),
-      paid AS (SELECT DISTINCT l.person_id::text AS who FROM driver_ledger_standing l WHERE ${PAY_ENTRIES} AND l.effective_on BETWEEN $1::date AND $2::date)
-      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll`, [s.from, s.to, ctx.investorsAll(s.from, s.to)]);
-      e.drove = Number(w.drove); e.paid = Number(w.in_payroll); e.short = Math.max(0, e.drove - e.paid);
+      /* Somebody nothing is due to, because a named person said so with the reason
+         (sql/schema_v190.sql), is not missing: a month could not close over one
+         trip of a driver who left (finding M20). */
+      const [w] = await ctx.q(`WITH drove AS (${DROVE_SQL}), paid AS (${PAID_SQL}),
+      nil AS (SELECT person_id::text AS who FROM pay_nothing_due WHERE month = date_trunc('month', $1::date)::date AND undone_at IS NULL)
+      SELECT (SELECT count(*)::int FROM drove) AS drove, (SELECT count(*)::int FROM drove JOIN paid USING (who)) AS in_payroll, (SELECT count(*)::int FROM drove JOIN nil USING (who) WHERE who NOT IN (SELECT who FROM paid)) AS nil`, [s.from, s.to, ctx.investorsAll(s.from, s.to)]);
+      e.drove = Number(w.drove); e.paid = Number(w.in_payroll); e.nil = Number(w.nil); e.short = Math.max(0, e.drove - e.paid - e.nil);
     }
     months.push(e);
   }
@@ -345,11 +358,12 @@ async function payLine(ctx) {
     const short = months.filter((m) => m.short);
     const one = months.length === 1;
     const drove = months.reduce((a, m) => a + m.drove, 0); const paid = months.reduce((a, m) => a + m.paid, 0);
-    const said = (m) => `pay is in for ${m.paid} of the ${m.drove} drivers who completed a booking in ${one ? 'these dates' : monthName(m.month)}`;
-    return line('driver_pay', { value: -amount, entries: n, drivers: drove, recorded_for: paid, basis: 'one entry a driver',
+    const said = (m) => `pay is in for ${m.paid} of the ${m.drove} drivers who completed a booking in ${one ? 'these dates' : monthName(m.month)}${m.nil ? `, and nothing is due to ${m.nil}` : ''}`;
+    const nil = months.reduce((a, m) => a + m.nil, 0);
+    return line('driver_pay', { value: -amount, entries: n, drivers: drove, recorded_for: paid, ...(nil ? { nothing_due: nil } : {}), basis: 'one entry a driver',
       missing: short.map((m) => ({ kind: 'drivers', category: 'payroll_total', month: m.month, count: m.short, of: m.drove, text: said(m) })),
       note: `${n} salary entr${n === 1 ? 'y' : 'ies'} recorded on Monthly payroll`
-        + (short.length ? `: ${short.map(said).join('; ')}, so this is only part of it` : '')
+        + (short.length ? `: ${short.map(said).join('; ')}, so this is only part of it` : nil ? `. Nothing is due to ${nil} more who drove, as somebody said on Month close` : '')
         + (totals.length ? `. The monthly total typed for the same dates is not added` : '') });
   };
   const whole = ctx.slices.length > 0 && ctx.slices.every((x) => x.whole);
@@ -530,7 +544,7 @@ const garageRows = `SELECT CASE WHEN l.work_type = 'service' THEN 'car_service' 
     FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id LEFT JOIN garage_invoice i ON i.id = l.invoice_id
     LEFT JOIN car ON car.plate = v.plate
     CROSS JOIN LATERAL (SELECT ${companyLine()} AS co) own
-   WHERE l.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, ${garageDay('v.in_at')}) BETWEEN $1::date AND $2::date
+   WHERE ${LINE_COUNTS()} AND v.voided_at IS NULL AND coalesce(i.invoice_date, ${garageDay('v.in_at')}) BETWEEN $1::date AND $2::date
      AND ($3::text IS NULL OR car.fleet_id = $3)`;
 const garageSql = `WITH car AS (${garageCarsSql})
   SELECT g.category, count(*)::int AS entries, coalesce(sum(g.amount) FILTER (WHERE g.co), 0)::float AS value,
@@ -633,8 +647,10 @@ async function operatingLines(ctx, only = OPERATING) {
     for (const t of types) {
       const b = bookOf.get(t.code); const g = garageOf.get(t.code);
       const lost = t.code === 'car_depreciation';
-      const v = (Number(b?.value) || 0) + (Number(g?.value) || 0) + (t.code === 'card_fees' ? Number(fees.value) || 0 : 0) + (lost ? own.value / 100 : 0);
-      const n = (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0) + (lost ? own.byPlate.size : 0);
+      /* What a count of the spare parts found missing (api/upkeep_parts.js). */
+      const shelf = t.code === LOST ? await partsLost(q, { from, to, fleet }) : null;
+      const v = (shelf?.value || 0) + (Number(b?.value) || 0) + (Number(g?.value) || 0) + (t.code === 'card_fees' ? Number(fees.value) || 0 : 0) + (lost ? own.value / 100 : 0);
+      const n = (shelf?.entries || 0) + (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0) + (lost ? own.byPlate.size : 0);
       others += (Number(b?.others) || 0) + (Number(g?.others) || 0); undecided += Number(b?.undecided) || 0;
       if (n || r2(v)) { parts.push({ category: t.code, label: t.label, value: r2(-v), entries: n, source: t.source }); value += v; rows += 1; }
       /* A TYPE OUT OF USE STILL COUNTS WHAT IS RECORDED UNDER IT, and is asked

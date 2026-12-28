@@ -49,11 +49,13 @@ for (const f of UI) {
        person's number, for the pages that list people and not accounts, and
        payLink() (pay_ui.js) opens the same person's pay, and contractLink()
        (bankfile.js) his contract, where the bank's numbers are typed. */
-    const linked = /entity\(|driverLink\(|payLink\(|contractLink\(|custody\(|custodyAsOf\(|href\(\s*'(driver|driver-pay|vehicle|property|segment|slot|day)'/.test(rest);
+    const linked = /entity\(|driverLink\(|payLink\(|contractLink\(|custody\(|custodyAsOf\(|recordHref\(|href\(\s*'(driver|driver-pay|leavers|vehicle|property|segment|slot|day)'/.test(rest);
     /* …or by a helper of the same file, when that helper's own line builds the
        link (accidents.js driverHtml: a link, or why there is no driver). */
     const own = /render: \(\w+\) => (\w+)\(\w+\)/.exec(m[0])?.[1];
-    if (linked || (own && new RegExp(`const ${own} = [^\\n]*\\bentity\\(`).test(src))) continue;
+    /* …also when it stands in a longer cell (driversheet.js nameLink, nothingdue.js nameOf). */
+    const helped = [...rest.matchAll(/\b(name\w+)\(\w+\)/g)].some(([, h]) => new RegExp(`const ${h} = [^\\n]*\\b(?:entity\\(|driverLink\\(|href\\('driver')`).test(src));
+    if (linked || helped || (own && new RegExp(`const ${own} = [^\\n]*\\bentity\\(`).test(src))) continue;
     const line = src.slice(0, m.index).split('\n').length;
     findings.push(`api/public/${f}:${line}  "${label}" (key ${key})`);
   }

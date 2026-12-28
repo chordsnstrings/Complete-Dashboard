@@ -203,7 +203,7 @@ function byPlatform(host, inc, rows, S) {
   const named = (r) => `<span class="chn">${swatch(r.platform)}<a class="ent" href="${hrefFilter('platforms', { platform: r.platform })}">${esc(sourceLabel(r.platform))}</a></span>`;
   const cols = [
     { label: 'Platform', key: 'platform', render: named },
-    { label: 'Trips', key: 'trips', num: true, render: (r) => fmt(r.trips) },
+    { label: 'Trips Completed', key: 'trips', num: true, render: (r) => fmt(r.trips) },
     { label: T.GROSS_REVENUE, key: 'gross', num: true, render: cell('gross', (r) => r.why) },
     { label: T.PLATFORM_COMMISSION, key: 'commission', num: true, render: cell('commission', (r) => r.why) },
     { label: 'Commission %', key: 'commission_pct', num: true, render: (r) => (r.commission_pct == null ? absent(r.why || 'no fare to measure it against') : pct(r.commission_pct, 1)) },
@@ -280,13 +280,13 @@ function bookingsTable(host, d, live, rows, S) {
   p.body.append(tableFrom(list, [
     { label: 'Platform', key: 'platform', render: (r) => `<span class="chn">${swatch(r.platform)}${esc(sourceLabel(r.platform))}</span>` },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
-    { label: 'Trips', key: 'completed_trips', num: true, render: (r) => fmt(r.completed_trips) },
+    { label: 'Trips Completed', key: 'completed_trips', num: true, render: (r) => fmt(r.completed_trips) },
     { label: 'Trips with a fare', key: 'priced_bookings', num: true,
       render: (r) => `${fmt(r.priced_bookings)} of ${fmt(r.chargeable_bookings)} eligible${r.uncharged_bookings ? ` <span class="dim">(${fmt(r.uncharged_bookings)} not eligible)</span>` : ''}` },
     { label: 'Drivers', key: 'drivers', num: true, render: (r) => fmt(r.drivers) },
     { label: 'Cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
-    { label: 'Booked km', key: 'km', num: true, render: (r) => fmt(r.km) },
-    { label: `${T.NET_REVENUE} per booked km (AED)`, key: 'per_km', num: true,
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
+    { label: `${T.NET_PER_KM} (AED)`, key: 'per_km', num: true,
       render: (r) => (r.per_km == null ? absent(net.get(r.platform) == null ? `${T.NET_REVENUE} is not measured for this platform` : 'no booking carries a distance') : amt(r.per_km)) },
   ], { sortable: true, sortId: 'revfares', defaultSort: { key: 'bookings', dir: 'desc' }, cards: true,
     foot: { bookings: fmt(sum('bookings')), completed_trips: S.trips == null ? '' : fmt(S.trips),

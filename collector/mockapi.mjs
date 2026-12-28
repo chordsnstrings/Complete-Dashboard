@@ -3,6 +3,8 @@
 import { custodyWindows, carRuns, movementSegments, movementTotals } from './api/day_movement.js';
 import { whereaboutsBody } from './api/whereabouts.js';
 import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBody, addDays as ovnAdd, POPULATION_DAYS as OVN_DAYS } from './api/overnight.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from './api/driver_papers.js';
+import { listExportRoutes, listBody } from './api/list_export_routes.js';
 import express from 'express';
 import { onceOnly } from './api/once_only.js';
 import { mountTeslaMocks } from './mock_tesla.mjs';
@@ -15,10 +17,21 @@ import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
 import { mountCarMocks } from './mock_cars.mjs';
 import { mountPayMocks } from './mock_pay.mjs';
+import { mountGoliveMocks } from './mock_golive.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
 import { mountUnbookedMocks } from './mock_unbooked.mjs';
+import { mountPeopleMocks } from './mock_people.mjs';
+import { mountTodoMocks } from './mock_todo.mjs';
+import { mountShiftMocks } from './mock_shift.mjs';
+import { mountCashboxMocks } from './mock_cashbox.mjs';
+import { mountFleetAddMocks } from './mock_fleet_add.mjs';
+import { mountLeaverMocks } from './mock_leavers.mjs';
+import { mountHrMocks } from './mock_hr.mjs';
+import { mountTextMocks } from './mock_texts.mjs';
+import { mountUpkeepMocks } from './mock_upkeep.mjs';
+import { mountDeskMocks } from './mock_desk.mjs';
 import { stuckRule, stuckReason } from './api/seat_sensor_sql.js';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
@@ -44,6 +57,7 @@ import { METRICS as H_METRICS, PAGES as H_PAGES, historyWindow, addDays as hAddD
    a shape the server stopped returning. */
 import { computeMonth, addDays as tgAddDays, monthOf as tgMonthOf, daysIn as tgDaysIn, monthName as tgMonthName,
   classKey as tgClassKey, classLabel as tgClassLabel } from './api/revenue_target.js';
+import { ASK_TYPES } from './api/ledger_ask.js';
 import { hoursOf, withPeople } from './api/target_hours.js';
 import { monthViewOf, monthWorkbookOf } from './api/target_month.js';
 import { lowperfOf, watchOf, periodOf, spansOf, HOTEL_MODES as LP_HOTEL } from './api/lowperf.js';
@@ -78,7 +92,10 @@ const app = express();
    req.body.verdict, and without a body parser that is undefined on every
    request — the fixture would answer 404 "no such proposal" to a verdict the
    operator could see themselves click. */
+app.use('/api/export/list.xlsx', listBody());
 app.use(express.json({ limit: '256kb' }));
+/* The rows of a list as a workbook: the real address, which reads no database. */
+listExportRoutes(app, { wrap: (f) => f });
 /* The real one, so a browser test of a dropped connection tests it. */
 app.use(onceOnly());
 const plates = ['L45235', 'L12615', 'L46174', 'L40971', 'L94178', 'L36397', 'L76098', 'L82923'];
@@ -970,14 +987,16 @@ app.get('/api/compliance/drivers', (_, r) => r.json({
   shown: 8, truncated: false,
   drivers: COMPLIANCE_ACCOUNTS,
   /* ONE ROW PER HUMAN, each carrying its records’ documents within it. */
-  people: COMPLIANCE_PEOPLE,
+  people: COMPLIANCE_PEOPLE.map((p) => ({ ...p, papers: driverPapers(p) })),
+  /* Where the drivers' papers stand, by the server's own counting. */
+  papers_by_kind: countPapers(COMPLIANCE_PEOPLE.map((p) => ({ papers: driverPapers(p) }))), papers_warn_days: DRIVER_WARN_DAYS,
   /* Counted over the whole roster, not over the seven rows above — the same
      relationship `totals` has to `drivers`, and the page says so under the table. */
   people_totals: { total: 129, placed: 129, unplaced_accounts: 0,
     expired: 2, expiring_45: 5, valid: 70, unknown: 52,
     placeholder_only: 6, no_date_at_all: 46,
     with_conflicts: 3, multi_account: 14, accounts: 148,
-    hr_matched: 3, hr_only: 1, licence_from_hr: 3, licence_disagreements: 1 },
+    hr_matched: 3, hr_only: 1, licence_from_hr: 3, licence_typed: 0, licence_disagreements: 1 },
   person_basis: 'spine',
   person_basis_note: 'One row per person, from the reviewed person spine — the same table the '
     + 'driver directory, the money ledger and every other surface in this product count.',
@@ -1484,7 +1503,9 @@ app.get('/api/driver/profile', (req, r) => {
     licence_expires: hrRow.documents.licence.expires, licence_days_left: hrRow.documents.licence.days_left,
     licence_status: hrRow.documents.licence.status, other_employees: 0,
     source: `HR roster, ${hrRow.fleet_id === 'egari' ? 'Egari' : 'Ecosine'} employee ${hrRow.employee_id}, export of ${HR_UPLOADS[0].export_date}` } : null;
-  const licence = hr ? { source: 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+  const L = hrRow?.documents.licence;
+  const licence = hr ? { source: L.source === 'typed' ? 'typed' : 'hr', expires: hr.licence_expires, days_left: hr.licence_days_left,
+    ...(L.source === 'typed' ? { says: 'Typed here from the renewed licence.', hr_expires: L.hr_expires, hr_disagrees: Boolean(L.hr_disagrees), export_date: hr.export_date } : {}),
     platform: { platform: 'hotel', expires: '2026-11-30', days_left: platDays },
     disagree: hr.licence_expires !== '2026-11-30' }
     : { source: 'platform', expires: '2026-11-30', days_left: platDays, platform: null, disagree: false };
@@ -2224,7 +2245,10 @@ const spPlateNote = (p) => (p.shared_plates.length
 const spLink = (p) => ({ alias_ext_id: p.alias_ext_id, alias_platform: p.alias.platform, alias_name: p.alias.name,
   canonical_ext_id: p.canonical.driver_ext_id, canonical_platform: p.canonical.platform, canonical_name: p.canonical.name,
   basis: p.basis, evidence: spEvidence(p), phone_tail: null });
-const spOut = (p) => ({ ...p, evidence: spEvidence(p), why: mergeEvidence(spLink(p)), plate_note: spPlateNote(p),
+/* The record each account is on: the numbers mountPayMocks gives the same eight
+   drivers, so "Join these records" opens on two that are there. */
+const spRecord = (side) => { const m = /^(?:drv|y)-(\d)$/.exec(side.driver_ext_id); return { ...side, person_id: m ? 401 + Number(m[1]) : null }; };
+const spOut = (p) => ({ ...p, alias: spRecord(p.alias), canonical: spRecord(p.canonical), evidence: spEvidence(p), why: mergeEvidence(spLink(p)), plate_note: spPlateNote(p),
   phone_tail: null, proposed_at: '2026-09-14T06:00:00.000Z', decided_by: p.decided_by || null, decided_at: p.decided_at || null,
   decided_note: p.decided_note || null, in_totals: countsAsOne(spLink(p)), hr_contradiction: hrAgainst(p.alias_ext_id) });
 /* Every merge the two pages count: the phone pairs, and the names confirmed. */
@@ -2268,8 +2292,8 @@ app.get('/api/same-person', (_req, r) => {
         + 'a person confirmed it.' });
   }
   return r.json({
-  pending: [...SP.filter((p) => !p.verdict).map(spOut), ...HR_SP.filter((p) => !p.verdict)],
-  decided: [...SP.filter((p) => p.verdict).map(spOut), ...HR_SP.filter((p) => p.verdict)],
+  pending: [...SP.filter((p) => !p.verdict).map(spOut), ...HR_SP.filter((p) => !p.verdict).map((p) => ({ ...p, alias: spRecord(p.alias), canonical: spRecord(p.canonical) }))],
+  decided: [...SP.filter((p) => p.verdict).map(spOut), ...HR_SP.filter((p) => p.verdict).map((p) => ({ ...p, alias: spRecord(p.alias), canonical: spRecord(p.canonical) }))],
   hr_contradictions: HR_CONTRA.filter((c) => SP.find((p) => p.alias_ext_id === c.link.alias_ext_id)?.verdict !== 'different'),
   reconcile: mockReckoning(),
   hr_roster: { upload_id: HR_UPLOADS[0].id, export_date: HR_UPLOADS[0].export_date,
@@ -5742,6 +5766,8 @@ app.get('/api/roster', (req, r) => {
       first_trip: category === 'never_started' ? null : dayISO(300),
       last_ever: category === 'never_started' ? null : dayISO(category === 'working' ? i % 5 : 40 + i),
       category, holding_vehicle_while_blocked: blocked,
+      /* Leave or absence, today or in the next fourteen days: the days only (api/away.js). */
+      away: i === 1 ? { from: dayISO(1), to: dayISO(-3), now: true } : i === 4 ? { from: dayISO(-6), to: dayISO(-9), now: false } : null,
       days_since_last_trip: category === 'never_started' ? null : (category === 'working' ? i % 5 : 40 + i) };
   });
   const c = (k) => people.filter((x) => x.category === k).length;
@@ -5879,6 +5905,27 @@ const tgMonth = (month, today) => computeMonth({ month, today, rows: tgRows(mont
    day's fares, so the line for bookings that name no driver is drawn — half
    of them Ecosine's and half Egari's, and the trips a day (8 to 14) put a
    good share under the minimum of 12, so both lists have names on them. */
+/* A TARGET SET FOR ONE DRIVER (api/own_target.js): Driver 05 works part time.
+   The list is kept in memory, so a target set on a driver's page comes back. */
+const OWN_TG = [{ id: 1, person: 'p4', from_month: `${dubaiDay(new Date()).slice(0, 7)}-01`, amount: 6000, why: 'Works part time', by: 'ahsan', on: dubaiDay(new Date()), undone_by: null, undone_why: null }];
+const ownMap = () => { const m = new Map(); for (const x of [...OWN_TG].sort((a, b) => (a.from_month < b.from_month ? -1 : 1))) if (!x.undone_by) m.set(x.person, [...(m.get(x.person) || []), { from: x.from_month.slice(0, 7), amount: x.amount, why: x.why, by: x.by }]); return m; };
+app.get('/api/target/driver', (req, r) => {
+  const today = dubaiDay(new Date()); const m = today.slice(0, 7); const pk = `p${(Number(req.query.person) || 0) % 46}`; const v = tgMonthView(m, today); const w = v.drivers.rows.find((x) => x.pk === pk);
+  const list = OWN_TG.filter((x) => x.person === pk).sort((a, b) => (a.from_month < b.from_month ? 1 : -1)); const std = list.find((x) => !x.undone_by && x.from_month <= `${m}-01`); const L = list.map((x) => ({ ...x, now: x === std }));
+  r.set('cache-control', 'private, no-store').json({ person_id: Number(req.query.person), name: w?.name || 'Driver', today, month: `${m}-01`, month_name: v.month_name, now: std?.amount != null ? L.find((x) => x.now) : null, list: L,
+    so_far: w ? { target: w.gross_target, gross: w.gross, pct: w.gross_pct, days: w.days_active, through: v.drivers.through, own: !!w.own_target } : null, why_not: w ? null : v.drivers.why || 'No day of the month counts for this driver yet.' });
+});
+app.post('/api/target/driver', express.json(), (req, r) => {
+  const b = req.body || {}; const pk = `p${(Number(b.person_id) || 0) % 46}`; const from = `${String(b.from_month).slice(0, 7)}-01`;
+  if (OWN_TG.some((x) => x.person === pk && x.from_month === from && !x.undone_by)) return r.status(409).json({ error: 'conflict', detail: 'A target from that month is already set for this driver. Take it back first.' });
+  if (b.dry_run === false) OWN_TG.push({ id: OWN_TG.length + 1, person: pk, from_month: from, amount: b.amount, why: b.why, by: b.by || 'ops@example.test', on: dubaiDay(new Date()), undone_by: null, undone_why: null });
+  return r.json({ ok: true, dry_run: b.dry_run !== false, sentence: b.amount == null ? 'This driver is asked what the app works out, like every other driver.' : `This driver is asked AED ${Number(b.amount).toFixed(2)} of Gross Revenue a month, in place of the target the app works out. Nobody else's target changes.` });
+});
+app.post('/api/target/driver/undo', express.json(), (req, r) => {
+  const b = req.body || {}; const x = OWN_TG.find((y) => y.id === Number(b.id) && !y.undone_by); if (!x) return r.status(409).json({ error: 'conflict', detail: 'It was already taken back.' });
+  if (b.dry_run === false) Object.assign(x, { undone_by: b.by || 'ops@example.test', undone_why: b.why });
+  return r.json({ ok: true, dry_run: b.dry_run !== false, sentence: 'The target is taken back. The driver is asked what the app works out.' });
+});
 const tgMonthView = (month, today) => {
   const facts = tgSpan(month, today);
   const byDay = new Map();
@@ -5887,7 +5934,7 @@ const tgMonthView = (month, today) => {
   }
   const who = new Map(Array.from({ length: 46 }, (_, k) => [`p${k}`, { pk: `p${k}`, name: `Driver ${String(k + 1).padStart(2, '0')}`,
     driver_ext_id: `drv-${k + 1}`, fleet: k % 2 ? 'egari' : 'ecosine', platforms: k % 3 ? ['uber'] : ['bolt', 'uber'] }]));
-  return monthViewOf({ month, today, rows: tgRows(month), facts, dd: { byDay, who }, min: 12, classes: tgClassRows(today), classOf: tgClassOf });
+  return monthViewOf({ month, today, rows: tgRows(month), facts, dd: { byDay, who }, min: 12, classes: tgClassRows(today), classOf: tgClassOf, own: ownMap() });
 };
 /* /api/target/car (api/revenue_target.js carTarget): one car's last 7 days
    from tgMonth's own arithmetic, read through carPlanOn. */
@@ -5996,7 +6043,7 @@ const lpBundle = (from, to, today) => {
   }
   const hours = new Map(Array.from({ length: 46 }, (_, k) => [`p${k}`, k % 4 ? { online_min: 2400 + k * 31, online_days: 9,
     byDay: new Map([...byDay].filter(([, ppl]) => ppl.has(`p${k}`)).map(([d, ppl]) => [d, ppl.get(`p${k}`).trips * 40 + 60])) } : null]).filter(([, h]) => h));
-  return { from, to, lo, today, min: 12, months, dd: { byDay, who }, extras, hours, detail: { byDay: det, hours: hrs, fleetHours } };
+  return { from, to, lo, today, min: 12, months, dd: { byDay, who }, extras, hours, detail: { byDay: det, hours: hrs, fleetHours }, own: ownMap() };
 };
 const lpView = (q) => {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(q.asof || '')) ? String(q.asof) : dubaiDay(new Date());
@@ -7003,8 +7050,9 @@ app.get('/api/trips/list', (req, r) => {
       requested_at: new Date(Date.now() - i * 37 * 60000).toISOString(),
       ended_at: new Date(Date.now() - i * 37 * 60000 + 19 * 60000).toISOString(),
       local_day: dayISO(Math.floor(i / 30)).slice(0, 10),
-      driver_name: ['Ahmed Tariq', 'Nora Said', 'Roy Ocdol', 'Khalid Gul'][i % 4],
-      driver_ext_id: `drv-${i % 4}`,
+      /* Three finished bookings name nobody: one hotel ride, two on Uber. */
+      driver_name: [22, 40, 80].includes(i) ? null : ['Ahmed Tariq', 'Nora Said', 'Roy Ocdol', 'Khalid Gul'][i % 4],
+      driver_ext_id: [22, 40, 80].includes(i) ? null : `drv-${i % 4}`,
       plate: `L${36000 + (i % 9)}`,
       pickup_addr: `Shop ${i} - ${AREAS[i % 5]} - Dubai - UAE`,
       dropoff_addr: `Villa ${i} - ${AREAS[(i + 2) % 5]} - Dubai - UAE`,
@@ -7038,6 +7086,8 @@ app.get('/api/trips/list', (req, r) => {
   let rows = all.filter((x) => (kind === 'telematics' ? !x.is_booking
     : kind === 'all' ? true : x.is_booking));
   if (req.query.outcome) rows = rows.filter((x) => x.outcome === req.query.outcome);
+  const unnamed = all.filter((x) => x.is_booking && x.outcome === 'completed' && !x.driver_ext_id && !x.driver_name);
+  if (req.query.named === 'none') rows = rows.filter((x) => !x.driver_ext_id && !x.driver_name);
   if (term) {
     rows = rows.filter((x) => [x.plate, x.driver_name, x.pickup_addr, x.dropoff_addr, x.external_id]
       .some((v) => String(v).toLowerCase().includes(term)));
@@ -7047,6 +7097,8 @@ app.get('/api/trips/list', (req, r) => {
     rows: page, total: rows.length, shown: page.length, offset, limit,
     truncated: offset + page.length < rows.length,
     window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
+    /* Finished bookings nobody is named on, by channel, with the first page. */
+    no_driver: offset ? null : { n: unnamed.length, by_channel: Object.entries(unnamed.reduce((a, x) => ({ ...a, [x.platform]: (a[x.platform] || 0) + 1 }), {})).map(([platform, n]) => ({ platform, n })).sort((a, b) => b.n - a.n) },
     /* The reasons a fare cell is empty, and they are not the same fact: a
        cancellation with no payments record charged nothing; a
        cancellation the provider DID bill for is money we have not recovered
@@ -8492,6 +8544,11 @@ app.get('/api/admin-mode', (req, r) => r.json({
     + 'one. Reads stay redacted either way.',
 }));
 
+/* POST /api/tesla/connect (api/tesla_routes.js), in the state the practice server
+   is in: no Tesla client ID saved, so the server's own refusal. */
+app.post('/api/tesla/connect', (_, r) => r.status(400).json({ error: 'not_set', detail: 'The Tesla client ID is not saved yet, so no sign-in link '
+  + 'can be made. Save the client ID and the client secret on this page first.' }));
+
 /* The Settings page's Data retention panel (api/data_retention_routes.js), in
    the state production is in from the deploy until the first nightly pass:
    the policy that would apply, computed by the real helpers from their
@@ -9822,11 +9879,30 @@ const LEDGER_PEOPLE_ANSWER = {
     + 'shows, because both read one table — see src/persons.js.',
 };
 app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
+/* RUN: the names every form chooses from, over the same made-up people. */
+app.get('/api/people/names', (_, r) => r.json({ people: [...LEDGER_PEOPLE_ANSWER.people.filter((p) => p.name).map((p) => ({ person_id: p.person_id, name: p.name })), ...drivers.map((name, i) => ({ person_id: 401 + i, name }))] }));
+for (const kind of ['car', 'person']) {
+  app.post(`/api/picture/${kind}`, (_, r) => r.json({ ok: true, sha256: 'c'.repeat(64), byte_len: 84210, content_type: 'image/jpeg', expires_on: '2027-12-28', already_held: false }));
+  app.get(`/api/picture/${kind}/:sha`, (_, r) => r.status(404).json({ error: 'No record here points at that picture.' }));
+}
+mountPeopleMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountTodoMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountShiftMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountCashboxMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountFleetAddMocks(app, { plates: () => plates });
+mountLeaverMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, hr: HR_PEOPLE, compliance: COMPLIANCE_PEOPLE });
+mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountUpkeepMocks(app, { plates: () => plates });
+mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one
    investor, the rest on the company plan. */
-mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))] });
+mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))],
+  /* Papers due and HR documents name these; api/hr_routes.js must know them to take a renewed paper. */
+  also: [...COMPLIANCE_PEOPLE.filter((p) => p.person_id != null).map((p) => ({ person_id: p.person_id, name: p.name })), ...HR_PEOPLE.filter((p) => p.on_list).map((p) => ({ ...(p.person_id == null ? { fleet_id: p.fleet_id, employee_id: p.employee_id } : { person_id: p.person_id }), name: p.name, dates: Object.fromEntries(Object.entries(p.documents).map(([k, d]) => [k, d.expires])) }))] });
+mountGoliveMocks(app);
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 
@@ -9951,10 +10027,13 @@ app.post('/api/ledger/entry', (req, r) => {
       sentence: `${b.entered_by} is correcting entry ${line.entry_id}: ${line.detail.toLowerCase()} of AED ${size.toFixed(2)} for Tariq Mahmood, dated ${line.on}. Both entries stay on record.` });
   }
   const amt = Number(b.amount) || 0;
+  /* Money given to a driver above the limit waits for a second person, by the
+     server's own list of kinds (api/ledger_ask.js). */
+  const waits = ASK_TYPES.includes(b.type_code) && amt > 1000 ? { id: dry ? null : 72, limit: 1000 } : null;
   return r.json({
-    ok: true, dry_run: dry, wrote: !dry,
-    note: dry ? 'Nothing was written.' : null,
-    entry: { id: dry ? null : 91, person_id: b.person_id, person_name: b.person_name,
+    ok: true, dry_run: dry, wrote: !dry && !waits, ...(waits ? { waits } : {}),
+    note: waits ? 'It waits for a second person and is not on the account yet.' : dry ? 'Nothing was written.' : null,
+    entry: { id: dry || waits ? null : 91, receipt_no: !dry && b.type_code === 'cash_deposit' ? 42 : null, person_id: b.person_id, person_name: b.person_name,
       type: b.type_code, label: 'Cash handed in', book: 'cash', amount: -amt,
       magnitude: amt, direction: -1, settles_via: b.settles_via,
       effective_on: b.effective_on, entered_by: b.entered_by, note: b.note },
@@ -10079,7 +10158,7 @@ app.get('/api/card/driver', (req, r) => {
     { day: '2026-11-18', terminal_id: '10401871', amount: 100, fleet_id: 'ecosine', chargeback: false }] : [];
   r.json({ person_id: person, from: null, to: null, ...CARD_READ(),
     why: has ? null : 'No Emirates ID is known for this driver: it is not on the HR export and nobody has linked one, so no card payment can be placed on them.',
-    currency: 'AED', placed_by: { hr_export: has ? 1 : 0, linked: 0 },
+    currency: 'AED', placed_by: { hr_export: has ? 1 : 0, linked: 0, machine: 0 },
     totals: { payments: payments.length, card: has ? 160 : 0, chargebacks: has ? -25 : 0, chargeback_n: has ? 1 : 0, net: has ? 135 : 0,
       first_day: has ? '2026-11-18' : null, last_day: has ? '2026-11-21' : null },
     days: has ? [{ day: '2026-11-21', payments: 1, net: -25, chargebacks: 1, terminals: ['10389537'], cash_trips: 2, cash: 140.5, cash_unvalued: 0, pos_trips: 0, pos: 0, status: 'covered', over_by: null, pay: 0, on_cash: 0, on_pos: 0, unexplained: 0, notes: 140.5, paid_next_day: 0, paid_prev_day: 0 },
@@ -10115,7 +10194,7 @@ app.get('/api/card/crosscheck', (_req, r) => {
 });
 app.get('/api/card/summary', (_req, r) => {
   r.json({ from: null, to: null, ...CARD_READ(), currency: 'AED',
-    totals: { payments: 8034, net: 542744.8, placed_payments: 6031, placed: 387230, people: 101, no_driver_payments: 572, no_driver: 67306.15,
+    totals: { payments: 8034, net: 542744.8, placed_payments: 6031, placed: 387230, by_machine_payments: 0, by_machine: 0, people: 101, no_driver_payments: 572, no_driver: 67306.15,
       unplaced_payments: 1431, unplaced: 88208.65, unplaced_ids: 45 },
     months: [{ month: '2026-11', fleet_id: 'ecosine', payments: 585, net: 41002.17, chargebacks: -120, ids: 55, terminals: 57 },
       { month: '2026-11', fleet_id: 'egari', payments: 298, net: 21185.93, chargebacks: 0, ids: 28, terminals: 28 }],
@@ -10126,9 +10205,9 @@ app.get('/api/card/summary', (_req, r) => {
 });
 app.get('/api/card/review', (_req, r) => {
   r.json({ ...CARD_READ(),
-    rows: [{ ref: '0a1b2c3d4e5f6071', emirates_id: '784199000000099', why: 'not on the HR export — upload a newer export, or link it to a driver here',
+    rows: [{ ref: '0a1b2c3d4e5f6071', emirates_id: '784199000000099', last4: '0099', why: 'not on the HR export — upload a newer export, or link it to a driver here',
       payments: 14, net: 1210.5, first_day: '2026-09-02', last_day: '2026-11-19', fleets: ['egari'], terminals: ['10397225'] },
-    { ref: '1a2b3c4d5e6f7081', emirates_id: null, why: 'on the HR export, under 2 driver records — fold those records into one person (Same person page) and it places itself',
+    { ref: '1a2b3c4d5e6f7081', emirates_id: null, last4: '0042', why: 'on the HR export, under 2 driver records — fold those records into one person (Same person page) and it places itself',
       payments: 3, net: 140, first_day: '2026-11-01', last_day: '2026-11-03', fleets: ['ecosine'], terminals: ['10389542'] }],
     totals: { ids: 2, payments: 17, net: 1350.5 } });
 });
@@ -10419,20 +10498,26 @@ app.get('/api/driver-category/investor-fees', (_, r) => {
   const today = dayISO(0);
   const inv = drivers.map((_n, i) => dcatRow(i)).filter((x) => x.category === 'investor');
   if (inv.length && !INV_FEES.length) INV_FEES.push({ id: 1, person_id: inv[0].person_id, monthly_aed: 2500, starts_on: inv[0].since, ends_on: null, replaces_id: null, note: null, set_by: 'hr@example.test', set_at: `${dayISO(3)}T09:00:00.000Z` });
-  const by = (id) => INV_FEES.find((x) => x.replaces_id === id)?.id ?? null;
+  const by = (id) => INV_FEES.find((x) => x.replaces_id === id && !x.waits && !x.refused_by)?.id ?? null;
   r.json({ today, people: inv.map((x) => { const fees = INV_FEES.filter((f) => f.person_id === x.person_id)
-    .map(({ person_id: _p, ...f }) => ({ ...f, stands: f.monthly_aed != null && by(f.id) == null, replaced_by: by(f.id) }));
-  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, fees }; }) });
+    .map(({ person_id: _p, ...f }) => ({ mistake: f.monthly_aed == null, waits: false, approved_by: null, approved_on: null, refused_by: null, refused_why: null, ...f, stands: f.monthly_aed != null && !f.waits && !f.refused_by && by(f.id) == null, replaced_by: by(f.id) }));
+  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, has_fee: fees.some((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today)), fees }; }) });
 });
 app.post('/api/driver-category/investor-fees', express.json(), (req, r) => {
   const b = req.body || {};
   const row = drivers.map((_n, i) => dcatRow(i)).find((x) => x.person_id === Number(b.person_id));
   if (!row) return r.status(404).json({ error: 'invalid', detail: `There is no person record ${b.person_id}.` });
-  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee must be more than nought.' });
+  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee is an amount above zero, in AED.' });
+  const open = INV_FEES.find((x) => x.person_id === row.person_id && x.waits); if (open) return r.status(409).json({ error: 'conflict', detail: `Entry ${open.id} of ${row.name} waits for a second person. Approve it or turn it down first.` });
   const f = { id: INV_FEES.length + 1, person_id: row.person_id, monthly_aed: b.remove ? null : Number(b.monthly_aed), starts_on: b.starts_on || INV_FEES.find((x) => x.id === b.replaces_id)?.starts_on,
-    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'you@example.test', set_at: new Date().toISOString() };
-  INV_FEES.push(f);
-  r.json({ ok: true, id: f.id, person_id: row.person_id, name: row.name, fee: f });
+    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'fin@example.test', set_at: new Date().toISOString(), waits: true };
+  if (b.dry_run === false) INV_FEES.push(f);
+  r.json({ ok: true, dry_run: b.dry_run !== false, id: f.id, person_id: row.person_id, name: row.name, fee: f, needs_second: true, sentence: `${b.remove ? `Entry ${f.replaces_id} of ${row.name} is a mistake and stops counting` : `${row.name} pays AED ${f.monthly_aed.toFixed(2)} a month from ${f.starts_on}`}, once a second person approves it.` });
+});
+app.post('/api/driver-category/investor-fees/answer', express.json(), (req, r) => {
+  const b = req.body || {}; const f = INV_FEES.find((x) => x.id === Number(b.id) && x.waits); if (!f) return r.status(409).json({ error: 'conflict', detail: 'That entry was already answered.' });
+  if (b.dry_run === false) { f.waits = false; if (b.answer === 'approve') Object.assign(f, { approved_by: 'mgt@example.test', approved_on: dayISO(0) }); else Object.assign(f, { refused_by: 'mgt@example.test', refused_why: b.why }); }
+  r.json({ ok: true, dry_run: b.dry_run !== false, id: f.id, sentence: b.answer === 'approve' ? 'It counts from now on.' : 'Turned down. Nothing changes.' });
 });
 app.get('/api/driver-category/:person/history', (req, r) => {
   const n = Number(String(req.params.person).replace(/^p/i, ''));
@@ -10503,7 +10588,7 @@ app.post('/api/driver-category', express.json(), (req, r) => {
 });
 
 /* The garage (mock_garage.mjs), before the catch-all below answers for it. */
-const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
+const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); costBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
 /* The car file (mock_cars.mjs): on the same plates as every page above. */
 const carBook = mountCarMocks(app, { plates, drivers });
 /* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */

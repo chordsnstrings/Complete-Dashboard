@@ -31,7 +31,9 @@ const FLEETS = ['ecosine', 'egari'];
 /* EARN since 2026-10-20: the Drivers sheet now carries the Drivers page's
    Money and Paid columns, which the page guards as EARN, so a role the page
    withholds them from finds them withheld here too. */
-const FILE_CLASSES = ['ID', 'CT', 'CASH', 'REV', 'PAY', 'VEH', 'EARN'];
+/* BK too (ULM audit, 2026-12-28): the Cash desk, which no page shows a booking,
+   was handed the sheet of every trip in this file. */
+const FILE_CLASSES = ['ID', 'CT', 'CASH', 'REV', 'PAY', 'VEH', 'EARN', 'BK'];
 
 export function moneyExportRoutes(app, { q, wrap, winDays, log = null }) {
   app.get('/api/export/money.xlsx', wrap(async (req, res) => {

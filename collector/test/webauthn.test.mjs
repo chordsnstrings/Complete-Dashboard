@@ -217,7 +217,7 @@ console.log('\n5. signing in (assertion)');
 
 console.log('\n6. where passkeys belong (PUBLIC_URL, from the environment)');
 {
-  check('unset → not ready, and says so', !rpConfig({}).ok && /PUBLIC_URL is not set/.test(rpConfig({}).why));
+  check('unset → not ready, and says so', !rpConfig({}).ok && /\(PUBLIC_URL\) is not set/.test(rpConfig({}).why));
   check('http on a real host → not ready', !rpConfig({ PUBLIC_URL: 'http://fleet.example.test' }).ok);
   check('an IP address → not ready', !rpConfig({ PUBLIC_URL: 'https://10.0.0.5' }).ok);
   const ok = rpConfig({ PUBLIC_URL: 'https://fleet.example.test/' });

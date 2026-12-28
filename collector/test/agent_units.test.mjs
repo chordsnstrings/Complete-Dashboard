@@ -98,7 +98,7 @@ const big = { id: 'r5', definition: 'd', columns: [{ key: 'a', kind: 'int' }], r
 const fm = forModel(big);
 check('a dozen rows of forty, and a pointer to the rest', fm.rows.length === 12 && fm.row_count === 40 && /summarise/.test(fm.rows_note));
 check('a withheld result is a sentence, not a figure', forModel({ id: 'r6', definition: 'd', withheld: 'Not shown to your role.' }).withheld && !forModel({ id: 'r6', definition: 'd', withheld: 'x' }).values);
-check('figure names read as words', labelOf('gross_fares_aed') === 'Gross fares (AED)' && labelOf('completion_pct') === 'Completion %');
+check('figure names read as words', labelOf('gross_fares_aed') === 'Gross Revenue (AED)' && labelOf('completion_pct') === 'Completion Rate');
 
 console.log('\nthe model, and when it is not there');
 const reply = (status, body) => ({ status, json: async () => body });

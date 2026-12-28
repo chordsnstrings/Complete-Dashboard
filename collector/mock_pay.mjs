@@ -15,13 +15,15 @@
    before signing in is required. */
 import { dubaiDay } from './api/public/tz.js';
 import { seedDriverPage, mountDriverPage } from './mock_me.mjs';
+import { seedHr } from './mock_hr.mjs';
+import { seedLeavers } from './mock_leavers.mjs';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const first = (d) => `${d.slice(0, 7)}-01`;
 
 /* `access`: a real access layer in front, for the suites that need one
    (test/driver_page.test.mjs). */
-export async function buildPractice(people, { access = null } = {}) {
+export async function buildPractice(people, { access = null, also = [] } = {}) {
   const [{ PGlite }, { applySchema }, { makeNetSplit }, facts, est, { matchTolls }, { pgliteTx }, { default: express }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/net_split.js'), import('./src/pay/facts.js'), import('./src/pay/estimate.js'), import('./src/toll_match.js'), import('./api/tx.js'), import('express')]);
   const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows);
   const today = dubaiDay(); const THIS = first(today); const M = first(plus(THIS, -1)); const E = plus(THIS, -1); const from = plus(M, -62);
@@ -29,6 +31,8 @@ export async function buildPractice(people, { access = null } = {}) {
   const P = all.map((p, i) => ({ id: p.person_id, name: p.name, ext: p.ext_id || `U-PAY-X${p.person_id}`, i, plan: i % 13 === 12 ? 'investor' : i % 7 === 6 ? 'hotel' : i === 9 ? 'none' : 'company', fleet: i % 3 === 0 ? 'egari' : 'ecosine', plate: `X${10001 + i}`, size: 26 + ((i * 7) % 24) }));
   const J = JSON.stringify(P);
   await q(`INSERT INTO driver (id, full_name) SELECT x.id, x.name FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, name text)`, [J]);
+  /* Numbers given by hand do not move the counter: a driver added here took number 1, a made-up person's own. */
+  await q(`SELECT setval(pg_get_serial_sequence('driver', 'id'), (SELECT max(id) FROM driver))`);
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) SELECT CASE WHEN x.plan = 'hotel' THEN 'hotel' ELSE 'uber' END, x.ext, x.id, 'human' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, ext text, plan text)`, [J]);
   await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) SELECT x.plate, x.fleet, CASE WHEN x.i = 7 THEN 'Lexus' WHEN x.i % 2 = 0 THEN 'Tesla' ELSE 'BYD' END, 'Model', 2023, 'MADEUP' || x.i FROM jsonb_to_recordset($1::jsonb) AS x(plate text, fleet text, i int) ON CONFLICT DO NOTHING`, [J]);
   await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, new_since, set_by) SELECT x.id, CASE x.plan WHEN 'investor' THEN 'investor' ELSE 'company' END, CASE x.plan WHEN 'investor' THEN NULL WHEN 'hotel' THEN 'fixed_salary' ELSE CASE WHEN x.i = 4 THEN 'new' ELSE 'commissioned' END END, '2026-01-01', CASE WHEN x.i = 4 THEN DATE '2026-01-01' END, 'practice' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, plan text, i int) WHERE x.plan <> 'none'`, [J]);
@@ -48,6 +52,8 @@ export async function buildPractice(people, { access = null } = {}) {
   /* Everybody on the company plan charges from a wallet, but one who has none. */
   await q(`INSERT INTO charging_link (yc_user_id, person_id, tier) SELECT 'w' || x.i, x.id, 'confirmed' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, plan text, i int) WHERE x.i <> 5`, [J]);
   await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_incl_vat) SELECT 'pc-' || x.i || '-' || d::date, 'w' || x.i, (d::date + interval '23 hours')::timestamp AT TIME ZONE 'Asia/Dubai', 32 + x.i % 9, round((32 + x.i % 9) * 0.42, 2) FROM jsonb_to_recordset($1::jsonb) AS x(i int) CROSS JOIN generate_series($2::date, $3::date, interval '1 day') d WHERE (extract(dow FROM d)::int + x.i) % 7 <> 0 AND (d::date + interval '23 hours')::timestamp AT TIME ZONE 'Asia/Dubai' < now()`, [J, from, today]);
+  /* One trip Uber never priced: that driver waits for Uber alone, and can be paid on what is known. */
+  await q(`UPDATE trip SET price = NULL, raw = '{}'::jsonb WHERE external_id = (SELECT min(external_id) FROM trip WHERE driver_ext_id = $1 AND (requested_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $2::date AND $3::date)`, [P[10].ext, M, E]);
   /* The finished month's Salik statement, one a fleet; none for this month. */
   for (const f of ['ecosine', 'egari']) {
     const [i] = await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by) VALUES ('salik', $1, $2, $3, $4, $5, $2, 'x', '{}', 0, 0, 0, 0, 0, 'ok', 'ahsan') RETURNING id`, [f, `practice-${f}`, M, E, `Salik ${M.slice(0, 7)} ${f}.csv`]);
@@ -95,27 +101,39 @@ export async function buildPractice(people, { access = null } = {}) {
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_pay]', e.message.slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: e.message.slice(0, 200) }); });
   const deps = { q, wrap, tx: pgliteTx(pg), F: facts.F, W: facts.W };
   /* The drivers' own page, before the staff's routes: its door stands in front. */
+  await seedLeavers(q, P, { today, led });
   await seedDriverPage(q, P, { today });
+  await seedHr(q, P, { today, also });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
-  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['people_routes', 'peopleRoutes'], ['person_merge_routes', 'personMergeRoutes'], ['hr_routes', 'hrRoutes'], ['leaver_routes', 'leaverRoutes'], ['pay_month_routes', 'payMonthRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  /* An entry undone from a driver's question is undone on this made-up account. */
+  (await import('./api/ledger_routes.js')).ledgerWriteRoutes(app, { wrap, tx: deps.tx });
   return { app, pg, q, P, today, THIS, M, ...me };
 }
 
-export function mountPayMocks(app, { people = [] } = {}) {
+/* One made-up company for every part whose routes are the real ones: the driver
+   sheet (mock_people.mjs), HR's papers (mock_hr.mjs), the leavers (mock_leavers.mjs) and Contracts must read one
+   database. Built at the first question, of whichever part. */
+let made = null; let who = []; let whoElse = [];
+export const practiceDoor = (req, res, next) => {
+  made = made || buildPractice(who, { also: whoElse });
+  made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
+};
+export const practiceReal = practiceDoor;
+export const practice = practiceDoor;
+
+export function mountPayMocks(app, { people = [], also = [] } = {}) {
   if (process.env.PAY_BY_DRIVER == null) process.env.PAY_BY_DRIVER = 'practice';
-  let made = null;
-  const real = (req, res, next) => {
-    made = made || buildPractice(people);
-    made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
-  };
+  who = people; whoElse = also; made = null; const real = practiceDoor;
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);
-  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
+  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/nothing-due', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
   app.get('/api/salik', real); app.get('/api/salik/crossings', real); app.get('/api/salik/doubtful', real); app.get('/api/fines', real); app.get('/api/fines/who', real);
   app.get('/api/me/start', real); app.get('/api/me/pay', real); app.get('/api/me/trips', real); app.get('/api/me/charging', real); app.get('/api/me/tolls', real); app.get('/api/me/account', real); app.get('/api/me/fines', real); app.get('/api/me/payslips', real); app.get('/api/me/papers', real); app.get('/api/me/questions', real);
   app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);
   /* The page itself is not there while it is off, as on the real server. */
   app.use((req, res, next) => (/^\/me(\/|$)/.test(req.path) ? real(req, res, next) : next()));
+  app.post('/api/ledger/entry', (req, res, next) => (req.body?.question_id != null ? real(req, res, next) : next()));
   app.post(/^\/api\/(pay|salik|fines|me|driver-page|driver-questions)(\/|$)/, real);
 }

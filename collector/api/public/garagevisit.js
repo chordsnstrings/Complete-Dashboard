@@ -22,8 +22,8 @@
      again whatever this page shows. */
 import { el, esc, panel, note, loading, tableFrom, entity, money, countOf, dayStr, dtStr, plural,
   verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
-import { href, personAddr, sendOnce } from './data.js';
-import { fleetLabel, unlessWithheld } from './access.js';
+import { href, personAddr, sendOnce, saidBy } from './data.js';
+import { fleetLabel, unlessWithheld, canOpenView } from './access.js';
 import { compress, cameraButton } from './deposit_core.js';
 import { WORK_TYPES, WORK_TYPE, VISIT_KINDS, VISIT_STATES, VISIT_STATE, FAULTS, PAYERS, ATTACHMENT_KINDS, REPEAT_DAYS, labelOf } from './garage_model.js';
 import { read, send, seesCosts, costsWhy, mayRecord, mayCost, recorder, whoField, saveLine, input, area, select, choice, field, digits,
@@ -69,8 +69,8 @@ export function repeatSays(r, { now = false } = {}) {
       : w === null ? 'Nothing here says it is still under warranty. Ask the garage before paying.'
       : !w ? (now ? 'Its warranty has ended.' : 'Its warranty had ended when the car came in.')
       : left === 0 ? `Its warranty ${now ? 'ends today' : 'ended the day the car came in'}. Ask them to do it free.`
-      : now ? `${days ? `Its warranty has ${days} left` : 'It is still under warranty, by kilometres'}. Ask them to do it free.`
-      : `It was still under warranty when the car came in${days ? `, with ${days} left` : ', by kilometres'}. Ask them to do it free.` };
+      : now ? `${days ? `Its warranty has ${days} left` : 'It is still under warranty, by kilometers'}. Ask them to do it free.`
+      : `It was still under warranty when the car came in${days ? `, with ${days} left` : ', by kilometers'}. Ask them to do it free.` };
 }
 /* What an earlier visit's own lines still promise on a day, by the server's
    rule: months count from the day the car came back, and a line that promises
@@ -123,7 +123,7 @@ async function renderNew(root, plateIn) {
      insurer are written there, so this form shows them and does not ask again.
      Two boxes for one answer is how the two came to differ. */
   const crash = hit_ && !hit_.voided ? hit_ : null;
-  const pre = crash ? { kind: 'accident', plate: crash.plate, reason: crash.what_happened || '' } : sug?.action?.prefill || (theirs && !theirs.garage_visit_id ? teslaPrefill(theirs) : {});
+  const pre = crash ? { kind: 'accident', plate: crash.plate, reason: crash.what_happened || '' } : sug?.action?.prefill || (theirs && !theirs.garage_visit_id ? teslaPrefill(theirs) : WORK_TYPE[asked_.get('w')] ? { work_type: asked_.get('w') } : {}); // `w`: "Book it" on Service due
   /* Kept in sight: the page folds a long line behind an "i", and where the
      first values came from is what a person has to check before saving. */
   const filled = (text) => { const x = note(text); x.dataset.fx = 'keep'; p.body.append(x); };
@@ -301,11 +301,11 @@ function stepsPanel(root, d, redraw) {
       const back = n.to === 'back'; let at; let km;
       if (back) {
         at = input(f, 'Back on the road at', { type: 'datetime-local', value: backFrom(v) || localBox(), min: localBox(v.in_at), max: localBox(), key: 'back_at' });
-        km = input(f, 'Kilometres now', { mode: 'numeric', placeholder: 'Optional', key: 'km_out' });
+        km = input(f, 'Kilometers now', { mode: 'numeric', placeholder: 'Optional', key: 'km_out' });
       }
       whoField(f);
       saveLine(f, { label: n.label, path: '/api/garage/visit/update', cancel: shut, done: redraw,
-        check: () => [back && !fromBox(at.value) ? 'Say when it was back.' : null, back && km.value.trim() && digits(km.value) == null ? 'Kilometres are digits only.' : null].filter(Boolean),
+        check: () => [back && !fromBox(at.value) ? 'Say when it was back.' : null, back && km.value.trim() && digits(km.value) == null ? 'Kilometers are digits only.' : null].filter(Boolean),
         body: () => ({ id: v.id, state: n.to, ...(back ? { back_at: fromBox(at.value), ...(km.value.trim() ? { km_out: digits(km.value) } : {}) } : {}) }) });
     };
     const o = opener(p.body, n.label, draw, { primary, key: `step-${n.to}` }); const slow = o.b.onclick;
@@ -346,7 +346,7 @@ function stepsPanel(root, d, redraw) {
 function moneyPanels(root, d, redraw) {
   const v = d.visit; const p = panel('The work, line by line', null, 'garage-lines'); root.append(p.panel);
   const live = (d.lines || []).filter((l) => !l.voided); const gone = (d.lines || []).filter((l) => l.voided); const invs = (d.invoices || []).filter((i) => !i.voided);
-  const sum = (k) => r2(live.reduce((s, l) => s + Number(l[k] || 0), 0));
+  const held = live.filter((l) => l.waits); const sum = (k) => r2(live.filter((l) => !l.waits).reduce((s, l) => s + Number(l[k] || 0), 0));
   const line = (l) => `${esc(l.description || labelOf(WORK_TYPES, l.work_type) || 'Work')}${l.description ? `<div class="dim">${esc(labelOf(WORK_TYPES, l.work_type) || '')}</div>` : ''}`;
   const may = mayCost() && !v.voided;
   const promise = (l) => esc([l.warranty_months ? countOf(l.warranty_months, 'month') : null, l.warranty_km ? `${Number(l.warranty_km).toLocaleString('en-US')} km` : null].filter(Boolean).join(' or ') || 'none written down');
@@ -357,18 +357,20 @@ function moneyPanels(root, d, redraw) {
     const n = note(`${live.length ? '' : 'No work line has been entered yet. '}${costsWhy()}`); n.dataset.fx = 'keep'; p.body.append(n); return;
   }
   if (!live.length) p.body.append(note('No work line has been entered yet, so the cost is not known.'));
-  else {
+  /* A bill above the limit waits for a second person (api/garage_second.js). */
+  if (held.length) { const n = note('', 'warn'); n.dataset.fx = 'keep'; n.dataset.waits = '1'; n.innerHTML = `${esc(money(held.reduce((s, l) => s + Number(l.total || 0), 0)))} waits for a second person. It is not in the car\u2019s cost until then.${canOpenView('record-cost') ? ` <a class="lnk" href="${href('record-cost')}">See what waits</a>` : ''}`; p.body.append(n); }
+  if (live.length) {
     const t = tableFrom(live, [
       { label: 'Work', key: 'description', render: line },
       { label: 'Quantity', key: 'quantity', num: true, render: (l) => esc(String(Number(l.quantity ?? 1))) },
       { label: 'Parts', key: 'parts', num: true, render: (l) => esc(money(l.parts)) },
       { label: 'Labour', key: 'labour', num: true, render: (l) => esc(money(l.labour)) },
       { label: 'VAT', key: 'vat', num: true, render: (l) => esc(money(l.vat)) },
-      { label: 'Total', key: 'total', num: true, render: (l) => esc(money(l.total)) },
+      { label: 'Total', key: 'total', num: true, render: (l) => `${esc(money(l.total))}${l.waits ? '<div class="g-bad">waits</div>' : ''}` },
       { label: 'Warranty', key: 'warranty_months', render: promise },
-      { label: 'Invoice', key: 'invoice_number', render: (l) => esc(l.invoice_number || 'not billed yet') },
-      ...(may ? [{ label: 'Action', render: (l) => `<button type="button" class="btn g-act" data-cancel="${esc(String(l.id))}">Cancel the line</button>` }] : []),
-    ], { cards: true, cardLead: 'description', foot: { label: 'Total with VAT', parts: esc(money(sum('parts'))), labour: esc(money(sum('labour'))), vat: esc(money(sum('vat'))), total: esc(money(sum('total'))) } });
+      { label: 'Invoice', key: 'invoice_number', render: (l) => esc(l.from_shelf ? 'from our shelf' : l.invoice_number || 'not billed yet') },
+      ...(may ? [{ label: 'Action', render: (l) => `<button type="button" class="btn g-act" data-cancel="${esc(String(l.id))}">${l.from_shelf ? 'Put back' : 'Cancel the line'}</button>` }] : []),
+    ], { cards: true, cardLead: 'description', foot: { label: held.length ? 'Total with VAT, without what waits' : 'Total with VAT', parts: esc(money(sum('parts'))), labour: esc(money(sum('labour'))), vat: esc(money(sum('vat'))), total: esc(money(sum('total'))) } });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('[data-cancel]'); if (!b) return; const tr = b.closest('tr'); const had = tr.nextElementSibling?.classList.contains('g-formrow'); t.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (had) return;
       const fr = el('tr', 'g-formrow'); const td = el('td'); td.colSpan = tr.children.length; const f = el('div', 'depform g-form'); td.append(f); fr.append(td); tr.after(fr); cancelForm('/api/garage/line/void', Number(b.dataset.cancel), 'Cancel the line', { redraw })(f, () => fr.remove()); });
     p.body.append(t);
@@ -385,7 +387,7 @@ function moneyPanels(root, d, redraw) {
       const vat = input(f, 'VAT (AED)', { mode: 'decimal', placeholder: '0.00', key: 'vat' });
       const says = el('div', 'depnote', 'Filled in as 5% of parts and labour.'); vat.after(says);
       const inv = invs.length ? select(f, 'Invoice', [{ code: '', label: 'Not billed yet' }, ...invs.map((i) => ({ code: String(i.id), label: i.number }))], { key: 'invoice_id' }) : null;
-      const months = input(f, 'Warranty, months', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_months' }); const km = input(f, 'Warranty, kilometres', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_km' });
+      const months = input(f, 'Warranty, months', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_months' }); const km = input(f, 'Warranty, kilometers', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_km' });
       const total = el('p', 'g-total'); f.append(total);
       /* 5% until a person types another figure; clearing it brings 5% back. */
       let own = false; const amount = (i) => (i.value.trim() ? digits(i.value) : 0);
@@ -395,7 +397,7 @@ function moneyPanels(root, d, redraw) {
       whoField(f);
       saveLine(f, { label: 'Save the line', path: '/api/garage/line', cancel: shut, done: redraw,
         check: () => [what.value.trim() ? null : 'Say what was done.', [parts, labour, vat].some((i) => amount(i) == null) ? 'Amounts are digits, with at most two decimals.' : !parts.value.trim() && !labour.value.trim() ? 'Give the parts, the labour, or both. Type 0 if it was free.' : null,
-          digits(qty.value) > 0 ? null : 'Give the quantity.', [months, km].some((i) => i.value.trim() && !/^\d+$/.test(i.value.trim())) ? 'A warranty is whole months or kilometres.' : null].filter(Boolean),
+          digits(qty.value) > 0 ? null : 'Give the quantity.', [months, km].some((i) => i.value.trim() && !/^\d+$/.test(i.value.trim())) ? 'A warranty is whole months or kilometers.' : null].filter(Boolean),
         body: () => ({ visit_id: v.id, work_type: type.value, description: what.value.trim(), quantity: digits(qty.value), parts: amount(parts), labour: amount(labour), vat: amount(vat),
           warranty_months: months.value.trim() ? Number(months.value) : null, warranty_km: km.value.trim() ? Number(km.value) : null, invoice_id: inv?.value ? Number(inv.value) : null }) });
     }, { key: 'line' });
@@ -451,7 +453,7 @@ export function fileForm(f, shut, { kinds, address, done }) {
     let lost = null;
     const r = await sendOnce(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': ready.blob.type }, body: ready.blob }).catch((e) => { lost = e.message; return null; }); const j = r ? await r.json().catch(() => ({})) : {};
     if (!f.isConnected) return; go.disabled = false;
-    if (!r?.ok) { err.append(note(lost || j.detail || j.error || 'The file was not sent. Try again.', 'err')); return; } done();
+    if (!r?.ok) { err.append(note(lost || saidBy(j, r?.status), 'err')); return; } done();
   };
 }
 function filesPanel(root, d, redraw) {
@@ -499,7 +501,7 @@ function factsPanel(root, d, garages, redraw) {
     ...(v.accident_id ? [['The accident', `<a class="ent" href="${href('accident', v.accident_id)}">Open the accident</a> <span class="dim">the driver, the report and the claim are written there</span>`]] : []),
     ...(v.kind === 'accident' ? [['Driver', v.driver ? entity('driver', v.driver_id == null ? null : personAddr(v.driver_id), v.driver) : or(null, noName('not said'))], ['Fault', or(labelOf(FAULTS, v.fault), 'not said')],
       ['Police report', or(v.police_report, 'no number yet')], ['Insurer', or(v.insurer, 'not named')], ['Surveyed', or(v.surveyed_on && dayStr(v.surveyed_on), 'not yet')], ['Approved', or(v.approved_on && dayStr(v.approved_on), 'not yet')]] : []),
-    ['Kilometres in', kmHtml(v.km_in, v.km_in_from)], v.back_at || v.km_out != null ? ['Kilometres out', kmHtml(v.km_out, v.km_out_from)] : null,
+    ['Kilometers in', kmHtml(v.km_in, v.km_in_from)], v.back_at || v.km_out != null ? ['Kilometers out', kmHtml(v.km_out, v.km_out_from)] : null,
     d.costs ? ['Who pays', or(labelOf(PAYERS, v.who_pays), 'not said')] : null]));
   if (!mayRecord() || v.voided) return;
   const ed = opener(p.body, 'Correct the details', async (f, shut) => {
@@ -507,7 +509,7 @@ function factsPanel(root, d, garages, redraw) {
     const known = garages.some((g) => g.id === v.garage_id);
     put('garage_id', select(f, 'Garage', [{ code: '', label: 'Not decided yet' }, ...garages.filter((g) => !g.retired_at || g.id === v.garage_id).map((g) => ({ code: String(g.id), label: g.name })), ...(v.garage_id && !known ? [{ code: String(v.garage_id), label: v.garage || 'This garage' }] : [])], { value: v.garage_id ?? '', key: 'garage_id' }), (x) => (x.value ? Number(x.value) : null));
     put('work_type', select(f, 'Main work', workChoices(v.kind, v.work_type), { value: v.work_type, key: 'work_type' }), (x) => x.value);
-    put('reason', area(f, 'What is wrong', { value: v.reason, key: 'reason' })); const km = put('km_in', input(f, 'Kilometres in', { value: v.km_in ?? '', mode: 'numeric', key: 'km_in' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_in == null ? null : Number(v.km_in));
+    put('reason', area(f, 'What is wrong', { value: v.reason, key: 'reason' })); const km = put('km_in', input(f, 'Kilometers in', { value: v.km_in ?? '', mode: 'numeric', key: 'km_in' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_in == null ? null : Number(v.km_in));
     /* A finished visit: when it was back decides the days off the road, and the
        kilometres are often read off the car afterwards. Neither could be put
        right without opening the visit again, though the server takes both. */
@@ -515,7 +517,7 @@ function factsPanel(root, d, garages, redraw) {
     if (v.state === 'back' && v.back_at) {
       const box = localBox(v.back_at);
       back = put('back_at', input(f, 'Back on the road at', { type: 'datetime-local', value: box, min: localBox(v.in_at), max: localBox(), key: 'back_at' }), (x) => fromBox(x.value), fromBox(box));
-      out = put('km_out', input(f, 'Kilometres out', { value: v.km_out ?? '', mode: 'numeric', key: 'km_out' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_out == null ? null : Number(v.km_out));
+      out = put('km_out', input(f, 'Kilometers out', { value: v.km_out ?? '', mode: 'numeric', key: 'km_out' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_out == null ? null : Number(v.km_out));
     }
     if (d.costs) put('who_pays', select(f, 'Who pays', [{ code: '', label: 'Not said yet' }, ...PAYERS], { value: v.who_pays, key: 'who_pays' }), (x) => x.value || null);
     let drv = { check: () => null };
@@ -527,7 +529,7 @@ function factsPanel(root, d, garages, redraw) {
     }
     const changes = () => Object.fromEntries(Object.keys(got).map((k) => [k, got[k]()]).filter(([k, x]) => String(x ?? '') !== String(was[k] ?? '')));
     whoField(f);
-    saveLine(f, { label: 'Save the changes', path: '/api/garage/visit/update', cancel: shut, done: redraw, check: () => [[km, out].some((x) => x && x.value.trim() && digits(x.value) == null) ? 'Kilometres are digits only.' : null, back && !fromBox(back.value) ? 'Say when it was back.' : null, drv.check(), Object.keys(changes()).length ? null : 'Nothing was changed.'].filter(Boolean), body: () => ({ id: v.id, ...changes() }) });
+    saveLine(f, { label: 'Save the changes', path: '/api/garage/visit/update', cancel: shut, done: redraw, check: () => [[km, out].some((x) => x && x.value.trim() && digits(x.value) == null) ? 'Kilometers are digits only.' : null, back && !fromBox(back.value) ? 'Say when it was back.' : null, drv.check(), Object.keys(changes()).length ? null : 'Nothing was changed.'].filter(Boolean), body: () => ({ id: v.id, ...changes() }) });
   }, { key: 'edit' });
   const vd = opener(p.body, 'This visit was a mistake', cancelForm('/api/garage/visit/void', v.id, 'Cancel the visit', { redraw }), { key: 'void' });
   const bar = el('div', 'g-next'); bar.append(ed.b, vd.b);
@@ -553,7 +555,7 @@ function teslaPanel(root, t) {
 }
 
 /* ── the changes, in words ────────────────────────────────────────────── */
-const FIELD = { garage_id: 'Garage', reason: 'What is wrong', work_type: 'Main work', driver_id: 'Driver', fault: 'Fault', police_report: 'Police report', insurer: 'Insurer', surveyed_on: 'Surveyed', approved_on: 'Approved', who_pays: 'Who pays', km_in: 'Kilometres in', km_out: 'Kilometres out', back_at: 'Back at' };
+const FIELD = { garage_id: 'Garage', reason: 'What is wrong', work_type: 'Main work', driver_id: 'Driver', fault: 'Fault', police_report: 'Police report', insurer: 'Insurer', surveyed_on: 'Surveyed', approved_on: 'Approved', who_pays: 'Who pays', km_in: 'Kilometers in', km_out: 'Kilometers out', back_at: 'Back at' };
 const isDate = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
 export function eventSays(e, garages = []) {
   const say = (x) => { if (x == null || x === '') return 'nothing'; if (isDate(x)) return dayStr(x);
@@ -585,7 +587,7 @@ export async function renderGarageVisit(root, id, sub) {
     [d, garages] = await Promise.all([read(`/api/garage/visit?id=${encodeURIComponent(id)}`), mayRecord() ? read('/api/garage/garages').then((g) => g.rows || []).catch(() => []) : []]);
   } catch (e) {
     if (e?.name === 'WithheldError') throw e;
-    tilesHost.innerHTML = ''; band.append(note(/^404/.test(e.message) ? 'There is no garage visit with this number.' : `The visit could not be read: ${e.message}`, 'err')); return { title: 'Garage visit' };
+    tilesHost.innerHTML = ''; band.append(note(e.status === 404 ? 'There is no garage visit with this number.' : `The visit could not be read: ${e.message}`, 'err')); return { title: 'Garage visit' };
   }
   if (!root.isConnected) return undefined;
   const v = d.visit; d.costs = seesCosts();
@@ -602,7 +604,7 @@ export async function renderGarageVisit(root, id, sub) {
     { key: 'days', label: isOpen(v) ? 'Days off the road' : 'Days it took', value: v.days === 0 ? (isOpen(v) ? 'Today' : 'Same day') : v.days, ...(v.days == null ? { na: 'not known' } : {}), sub: `came in ${dtStr(v.in_at)}` },
     v.expected_back ? { key: 'due', label: 'Expected back', value: dayStr(v.expected_back), sub: [v.days_late > 0 && isOpen(v) ? `${countOf(v.days_late, 'day')} late` : null, moves ? `moved ${['', 'once', 'twice'][moves] || `${moves} times`}` : null].filter(Boolean).join(', ') || null, tone: v.days_late > 0 && isOpen(v) ? 'critical' : null }
       : { key: 'due', label: 'Expected back', na: 'no date given' },
-    { key: 'cost', label: 'Cost with VAT', ...(!d.costs ? { na: 'not shown to your role' } : c?.total == null ? { na: 'no work line yet' } : { value: money(c.total), sub: `${countOf(c.lines, 'line')}, VAT ${money(c.vat)}` }) },
+    { key: 'cost', label: 'Cost with VAT', ...(!d.costs ? { na: 'not shown to your role' } : c?.total == null ? { na: v.cost_waits != null ? `${money(v.cost_waits)} waits for a second person` : 'no work line yet' } : { value: money(c.total), sub: v.cost_waits != null ? `and ${money(v.cost_waits)} waits for a second person` : `${countOf(c.lines, 'line')}, VAT ${money(c.vat)}` }) },
     { key: 'who', label: 'Responsible', ...(v.responsible ? { value: v.responsible } : { na: noName('nobody named') }) }]);
   tilesHost.classList.add('g-two');
   if (v.repeat_of && !v.voided) band.append(repeatBox(v.repeat_of, v.repeat_of.visit_id));
@@ -618,7 +620,7 @@ export async function renderGarageVisit(root, id, sub) {
   else e.body.append(tableFrom(d.earlier, [
     { label: 'Came in', key: 'in_at', render: (x) => `<a class="ent" href="${href('garage-visit', x.id)}">${esc(dayStr(x.in_at))}</a>` }, { label: 'Garage', key: 'garage', render: (x) => or(x.garage, 'not decided') },
     { label: 'Work', key: 'work_type', render: (x) => esc(labelOf(WORK_TYPES, x.work_type) || '') }, { label: 'Days', key: 'days', num: true },
-    ...(d.costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (x) => (x.cost?.total == null ? '<span class="g-none">not entered</span>' : esc(money(x.cost.total))) }] : [])], { cards: true, cardLead: 'in_at' }));
+    ...(d.costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (x) => (x.cost?.total == null ? `<span class="g-none">${x.cost_waits != null ? esc(`${money(x.cost_waits)} waits`) : 'not entered'}</span>` : esc(money(x.cost.total))) }] : [])], { cards: true, cardLead: 'in_at' }));
 
   const h = panel('Every change', null, 'garage-history'); root.append(h.panel);
   const log = tableFrom(oldestFirst(d.events).reverse(), [{ label: 'When', key: 'at', render: (x) => esc(dtStr(x.at)) }, { label: 'What', key: 'what', render: (x) => `${esc(eventSays(x, garages))}${x.note ? `<div class="dim">${esc(x.note)}</div>` : ''}` }, { label: 'Who', key: 'by', render: (x) => esc(x.by || 'not known') }], { cards: true, cardLead: 'at' });

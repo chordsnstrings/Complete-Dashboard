@@ -3,10 +3,12 @@ import { PAYOUT_MONEY_DAY } from './income_sql.js';
 import { personMap } from './person_map.js';
 import { foldRosterPeople, peopleOffTheRoster } from './roster_people.js';
 import { companyRecords, isCompanyRow } from './company_records.js';
+import { awayBetween } from './away.js';
 
 /* One spelling for a channel — src/channels.js, which says why it is not
    defined here any more. */
 import { channelLabel as CHANNEL_LABEL } from '../src/channels.js';
+import { dubaiIso } from '../src/util.js';
 /* The roster: who is on the books, and who is actually earning.
    ──────────────────────────────────────────────────────────────────────────
    Four providers each report a driver's standing and none of them knows what
@@ -357,6 +359,12 @@ export function rosterRoutes(app, { q, wrap, range }) {
       if (known.length) offRoster = peopleOffTheRoster(everyLine, known.filter((k) => !isCompany(k)), personOf);
     }
 
+    /* Who is away, from when to when, and nothing about why (api/away.js): the
+       reading Operations and the Dispatcher plan by. Today and the two weeks
+       ahead, whatever dates the page is on: it says who can be given a car. */
+    const now = dubaiIso(); const away = new Map();
+    for (const a of await awayBetween(q, { from: now, to: new Date(Date.parse(`${now}T12:00:00Z`) + 14 * 864e5).toISOString().slice(0, 10) })) if (!away.has(a.person_id)) away.set(a.person_id, { from: a.from, to: a.to, now: a.from <= now });
+
     const people = lines.map((line) => {
       const { payout_day_list: payoutDays, statement_period_list: statementPeriods, ...r } = line;
       const lifetime = r.lifetime_trips || 0;
@@ -413,6 +421,7 @@ export function rosterRoutes(app, { q, wrap, range }) {
                   : 'idle_this_window';
       return {
         ...r,
+        away: (r.person_id != null && away.get(Number(r.person_id))) || null,
         revenue: r.revenue == null ? null : round(r.revenue, 2),
         /* Beside `revenue`, never merged into it: one is what the trips say
            and the other is what the statement says, on different populations

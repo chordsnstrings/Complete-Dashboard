@@ -28,6 +28,11 @@
    — "Count it", the operator's ruling. A week off shows as a week of red cells
    with "off" in them, never as a week that asked nothing.
 
+   One driver may have A TARGET OF THEIR OWN (api/own_target.js, 2026-12-28):
+   an amount a month typed with a reason, spread over the month's days as the
+   fleet's is. It takes the place of that driver's share and moves nobody
+   else's.
+
    COUNTED DAYS are past days that are SETTLED (every channel delivered, 99% of
    bookings priced) in a month with a target. Any other day is left out and
    named with its reason: a day Uber has not finished pricing would make every
@@ -83,6 +88,7 @@ import {
 import { loadDriverDays, NAME_NOT_ON_FILE } from './target_month.js';
 import { monthWeights } from './target_weights.js';
 import { personKeyStored } from './custody_sql.js';
+import { loadOwnTargets, withOwn, ownWords } from './own_target.js';
 import { DROPPED_SQL, DECLINED_SQL } from './cancellation_sql.js';
 import { dubaiDay } from './window.js';
 
@@ -284,7 +290,7 @@ const NO_DETAIL = { byDay: new Map(), hours: new Map(), fleetHours: Array(24).fi
     Month target page reads it, and the people's days over [lo, to]. */
 async function loadDays(q, { lo, to, today, now, min }) {
   const months = [...new Set(daysOver(lo, to).map(monthOf))];
-  const [trips, mos, dd, classOf] = await Promise.all([
+  const [trips, mos, dd, classOf, own] = await Promise.all([
     min ?? tripsMin(q),
     Promise.all(months.map(async (m) => {
       const span = monthSpan(m, today);
@@ -294,9 +300,10 @@ async function loadDays(q, { lo, to, today, now, min }) {
     })),
     loadDriverDays(q, lo, to),
     loadClasses(q),
+    loadOwnTargets(q, lo, to),
   ]);
   for (const mo of mos) mo.classOf = classOf;
-  return { min: trips, months: mos, dd };
+  return { min: trips, months: mos, dd, own };
 }
 
 /** Everything the list needs: the period, the trend's weeks before it, and
@@ -317,7 +324,7 @@ export async function loadLowperf(q, { from, to, today, now = new Date(), min = 
 /* ── the days ────────────────────────────────────────────────────────────── */
 /** Pure. Every day of [lo, to] as the Month target page judges it: its plan,
     whether it counts, who was active on it and each one's share. */
-export function judgeDays({ lo, to, today, months, min }) {
+export function judgeDays({ lo, to, today, months, min, own = null }) {
   const byDay = new Map();
   for (const mo of months) {
     const t = computeMonth({ month: mo.month, today, rows: mo.rows, facts: mo.facts, min, mw: mo.mw,
@@ -340,7 +347,7 @@ export function judgeDays({ lo, to, today, months, min }) {
            own — the plan in proportion to the class rate of the car they
            drove (driverShares), equal under one rate for every car. */
         share: counted ? d.plan / active.size : null,
-        shares: counted ? driverShares(t, mo.facts, d.day, d.plan, active) : null,
+        shares: counted ? withOwn(driverShares(t, mo.facts, d.day, d.plan, active), own, { day: d.day, plan: d.plan, target: t.summary?.month_target }) : null,
         trips_min: d.trips_min ?? min,
         active,
         /* Over, and not every platform has delivered it or its bookings are
@@ -439,7 +446,7 @@ export function measuresOf(t) {
                    available day;
      short days    under three-quarters of the on-target hours on trip a day
                    worked;
-     low rate      under 85% of the on-target revenue per hour on trip;
+     low rate      under 85% of the on-target revenue per hour on a trip;
      late starts   the day's first request typically two hours or more after
                    the on-target drivers' AND short days — a night driver who
                    works full hours is not "late";
@@ -452,7 +459,7 @@ export function measuresOf(t) {
 export const CAUSES = [
   { key: 'days_off', label: 'Days off', rule: '25% or more of available days not worked, and at least twice the on-target median' },
   { key: 'short_days', label: 'Short days', rule: 'under ¾ of the on-target median hours on trip, per day worked' },
-  { key: 'low_rate', label: 'Low revenue per hour on trip', rule: 'under 85% of the on-target median' },
+  { key: 'low_rate', label: 'Low revenue per hour on a trip', rule: 'under 85% of the on-target median' },
   { key: 'late_start', label: 'Late starts', rule: 'first request 2 hours or more after the on-target median, and short days' },
   { key: 'few_trips', label: 'Few trips', rule: 'under ¾ of the on-target median trips, per day worked' },
   { key: 'abandons', label: 'Driver cancellations after accepting', rule: '3 or more, at 5% or more of accepted bookings and twice the on-target median' },
@@ -577,13 +584,13 @@ function populationOf(days, { dd, extras, hotel, fleet, keep = new Set() }) {
 }
 
 /** Pure. A person's row: who they are and their figures over `days`. */
-function rowOf(p, t, hours, detail = NO_DETAIL) {
+function rowOf(p, t, hours, detail = NO_DETAIL, own_target = null) {
   const { w, ex } = p;
   const h = hours.get(p.pk) || null;
   const m = measuresOf(t);
   const perDayTarget = t.days_active ? t.target / t.days_active : null;
   return {
-    pk: p.pk, name: w.name || NAME_NOT_ON_FILE, driver_ext_id: w.driver_ext_id || null, ids: ex.ids || [], fleet: w.fleet || null,
+    pk: p.pk, name: w.name || NAME_NOT_ON_FILE, driver_ext_id: w.driver_ext_id || null, ids: ex.ids || [], fleet: w.fleet || null, own_target,
     plate: ex.plate || null, platforms: w.platforms || [],
     hotel_share: p.hotelShare, hotel_only: p.hotelOnly,
     gross: r2(t.gross), gross_target: r2(t.target), gross_short: r2(Math.max(0, t.target - t.gross)), gross_pct: t.pct,
@@ -618,8 +625,9 @@ function rowOf(p, t, hours, detail = NO_DETAIL) {
 
 /** Pure. The whole answer, from loadLowperf's bundle. `hotel` one of
     HOTEL_MODES; `fleet` 'ecosine' | 'egari' | null. */
-export function lowperfOf({ from, to, lo, today, min, months, dd, extras, hours, detail = NO_DETAIL, hotel = 'hide', fleet = null, notes = [] }) {
-  const all = judgeDays({ lo, to, today, months, min });
+export function lowperfOf({ from, to, lo, today, min, months, dd, extras, hours, detail = NO_DETAIL, own = null, hotel = 'hide', fleet = null, notes = [] }) {
+  const all = judgeDays({ lo, to, today, months, min, own });
+  const monthsRead = [...new Set(daysOver(from, to).map(monthOf))];
   const period = all.filter((d) => d.day >= from);
   const counted = period.filter((d) => d.counted);
   /* Whole weeks, Monday to Sunday. One with a day that has not settled says
@@ -648,7 +656,7 @@ export function lowperfOf({ from, to, lo, today, min, months, dd, extras, hours,
   /* Everyone else's middle values: what each cause is held against. */
   const medians = mediansOf(rest.map((p) => measuresOf(p.t)));
   const rows = below.map((p) => ({
-    ...rowOf(p, p.t, hours, detail),
+    ...rowOf(p, p.t, hours, detail, ownWords(own, p.pk, monthsRead)),
     causes: causesOf(measuresOf(p.t), medians, p.t),
     weeks: p.weeks.map((x) => ({ gross: r2(x.gross), target: r2(x.target), pct: x.pct, days_active: x.days_active })),
     trend: verdictOf(p.weeks[WEEKS - 2], p.weeks[WEEKS - 1], restY.weeks[WEEKS - 2].pct, restY.weeks[WEEKS - 1].pct),
@@ -751,8 +759,9 @@ export async function loadWatch(q, { saved, a, b, today, now = new Date(), min =
 /** Pure. A saved list followed: each member day by day, both spans, and the
     move from one to the other against everyone else's. `members` are
     [{ pk, ids, name }] as saved. */
-export function watchOf({ watch, members, a, b, lo, to, today, min, months, dd, extras, hours, detail = NO_DETAIL }) {
-  const all = judgeDays({ lo, to, today, months, min });
+export function watchOf({ watch, members, a, b, lo, to, today, min, months, dd, extras, hours, detail = NO_DETAIL, own = null }) {
+  const all = judgeDays({ lo, to, today, months, min, own });
+  const monthsRead = [...new Set(daysOver(lo, to).map(monthOf))];
   const inSpan = (s) => all.filter((d) => d.day >= s.from && d.day <= s.to);
   const A = inSpan(a);
   const B = inSpan(b);
@@ -796,7 +805,7 @@ export function watchOf({ watch, members, a, b, lo, to, today, min, months, dd, 
     const ta = tally(m.now, A, dd);
     const tb = tally(m.now, B, dd);
     rows.push({
-      ...rowOf(p, g, hours, detail),
+      ...rowOf(p, g, hours, detail, ownWords(own, p.pk, monthsRead)),
       saved_pk: m.pk, rekeyed: m.pk !== m.now, at_save: m.at_save || null,
       a: figures(ta), b: figures(tb),
       move: verdictOf({ ...ta, label: a.label }, { ...tb, label: b.label }, restA.pct, restB.pct, Math.min(need(A), need(B))),

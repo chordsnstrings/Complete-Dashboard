@@ -25,7 +25,7 @@ const cells = (page, key, part = 'tbody') => page.evaluate(([k, p]) => [...docum
   const sum = answer('/api/insights/summary');
   check('the order: At a glance, the list, the counts, Uber\'s targets, licences, documents, trackers, how to read it',
     JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Most urgent first', 'Open findings, by kind', 'What Uber asks the fleet to meet',
-      'How old the expired licences are', 'Vehicle documents expiring', 'Cars with a silent tracker', 'How to read this page']), JSON.stringify(s.heads));
+      'How old the expired licences are', 'Car documents expiring', 'Cars with a silent tracker', 'How to read this page']), JSON.stringify(s.heads));
   check('the verdict leads and grades the open count', s.first === 'cband' && s.vdctIn00);
   check('five tiles, Open findings the hero and the summary\'s own total', s.glance === 5 && s.hero === 'Open findings'
     && s.values['Open findings'] === String(sum.total.n), JSON.stringify(s.values));
@@ -124,7 +124,7 @@ const PRICED = {
     && at(/Person gone/) > at(/acceptance target/) && at(/Person gone/) < at(/Trip volume/), JSON.stringify(rows.map((r) => `${r[0]} ${r[2]}`)));
   check('a row names the paper that lapses, and its figure carries its unit', /^Vehicle Registration Form expiring/.test(rows[at(/T1\|/)]?.[1])
     && rows[at(/T1\|/)][4] === '13 days left' && rows[at(/T4\|/)][4] === '522 h silent (22 days)' && rows[at(/T3\|/)][4] === '983 days silent', JSON.stringify(rows.map((r) => r[4])));
-  check('the cancellation cost carries its period and its assumption', s.subs['Lost to cancellations (est.)'] === '3 days, 30% of the average fare', s.subs['Lost to cancellations (est.)']);
+  check('the cancellation cost carries its period and its assumption', s.subs['Lost to cancellations (est.)'] === '3 days, 30% of Revenue per Trip', s.subs['Lost to cancellations (est.)']);
   check('604 is every finding ever cleared, and is not put on one check', s.values['Resolved so far'] === '604' && s.values['Resolved since the last check'] == null, JSON.stringify(s.values));
   const kinds = await cells(page, 'ins-kind');
   const kind = (re) => kinds.find((r) => re.test(r[0]));
@@ -182,7 +182,7 @@ console.log('\n#playbook');
   check('every action the server filed is on the list, once', rows.length === d.actions.length, `${rows.length} ${d.actions.length}`);
   check('the claim names the two amounts to collect first', /^\d+ actions\. The most valuable this week: collect AED [\d,.]+ owed by \d+ accounts? and AED [\d,.]+ in cash/.test(
     await page.evaluate(() => document.querySelector('.vdct-claim').textContent)));
-  check('Active Cars is the hero, and no figure is blank', s.hero === 'Active Cars' && s.bare.length === 0, JSON.stringify(s.values));
+  check('Cars that earned is the hero, and no figure is blank', s.hero === 'Cars that earned' && s.bare.length === 0, JSON.stringify(s.values));
   check('who is doing an action, and whether it is done, is said to be unrecorded', s.abs[0].fig === 'Not recorded', JSON.stringify(s.abs[0]));
   check('no sideways scroll at 1440', s.overflowX <= 0, String(s.overflowX));
   /* The audit's 11 issues on this page, checked one by one on 2026-12-25. */

@@ -62,12 +62,14 @@ const KNOWN = {
   '/api/economics/drivers': 'the same alert coverage; a driver\'s alert distance and licence state include the other fleet',
   '/api/revenue': 'a platform\'s collection status is the other fleet\'s latest run',
   '/api/roster': 'a person\'s fleets worked, plates and lifetime trips include the other fleet',
+  '/api/to-do': 'the sources that bring nothing in are counted over the other fleet\'s collectors too',
   '/api/unauthorized/attributed': 'the attribution evidence (a driver\'s last trip) uses trips in the other fleet',
 };
 /* Bodies not comparable, with the reason. Their STATUS is still compared:
    a route that fails inside the scope fails here whatever its body. */
 const SKIP = {
   '/api/online/hours': 'carries the current clock (live_to), which moves between the two calls',
+  '/api/export/off-road.xlsx': 'a workbook, as below',
   '/api/export/money.xlsx': 'a workbook stamps the second it was made inside the file, so two calls a second apart differ',
 };
 /* Fields that differ between any two calls (timings), never data. */
@@ -147,8 +149,19 @@ const changed = new Map();
 for (const path of routes) {
   for (const fleet of ['egari', 'ecosine']) {
     const p = `${path}?fleet=${fleet}&from=2026-08-01&to=2026-08-31`;
-    const before = await call(p, null);
-    const scoped = await call(p, fleet);
+    /* SIX ANSWERS HOLD THE TIME, to the minute (three workbooks' stamp, "now"
+       on Airport, "as of" on two more: asked twice a minute apart, 2026-12-28).
+       When the minute turned between the two questions this test called the
+       fleet scope at fault (CI, 2026-12-28, on a commit of notes only). So a
+       difference is judged only when the first answer, asked again, is still
+       the same; otherwise the pair is asked anew. */
+    let before = await call(p, null);
+    let scoped = await call(p, fleet);
+    for (let i = 0; i < 3 && !same(before, scoped); i += 1) {
+      const again = await call(p, null);
+      if (same(before, again)) break;
+      before = again; scoped = await call(p, fleet);
+    }
     if (before.status !== scoped.status || scoped.status >= 500) {
       statusBroken.push(`${path} (${fleet}): ${before.status} before, ${scoped.status} scoped — ${scoped.text.slice(0, 160)}`);
     } else if (!SKIP[path] && !same(before, scoped)) {
@@ -160,7 +173,7 @@ check('no route breaks inside the scope: the same status for every route and bot
   statusBroken.length === 0, `\n      ${statusBroken.join('\n      ')}`);
 const unexplained = [...changed.keys()].filter((p) => !KNOWN[p]);
 check('every answer that changes is one we can explain (it mixed another fleet in)',
-  unexplained.length === 0, `\n      not on the list: ${unexplained.join(', ')} — see this file's header`);
+  unexplained.length === 0, `not on the list: ${unexplained.join(', ')} — see this file's header`);
 const narrowed = Object.keys(KNOWN).filter((p) => changed.has(p));
 check(`the scope does narrow: ${narrowed.length} of the ${Object.keys(KNOWN).length} routes known to mix fleets change here`,
   narrowed.length >= 6, `changed: ${[...changed.keys()].join(', ')}`);

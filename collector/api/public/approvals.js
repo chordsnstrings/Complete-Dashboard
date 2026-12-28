@@ -64,7 +64,10 @@ export async function approvalsPage(root) {
         e.target.disabled = true;
         try {
           const path = p.kind.split(' ')[1];
-          await post(path, { proposal: p.id });
+          /* dry_run said out loud (RUN, 2026-12-28): a merge without it is read as
+             a check, never as this proposal, so a merge sent for approval was
+             answered "send keep and drop" and could not be committed by anybody. */
+          await post(path, { proposal: p.id, dry_run: false });
           msg.textContent = 'Committed.';
           setTimeout(draw, 600);
         } catch (err) { msg.textContent = err.message; e.target.disabled = false; }
@@ -135,5 +138,5 @@ function contractTail(host, all, open, done) {
     { label: 'Proposals your role may not see', fig: null, none: 'Not counted',
       why: 'The server sends each reader only the proposals their role may see, and does not say how many others there are.' },
   ]);
-  pageFoot({ colophon: ['Four-eyes changes', `${fmt(open.length)} waiting`, `${fmt(done.length)} decided in 30 days`] }, host);
+  pageFoot({ colophon: ['Changes that need two people', `${fmt(open.length)} waiting`, `${fmt(done.length)} decided in 30 days`] }, host);
 }

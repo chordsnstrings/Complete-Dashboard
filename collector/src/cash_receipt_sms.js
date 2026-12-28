@@ -14,18 +14,11 @@
    the one the other driver texts use (loadPhoneBook / phoneFor): a person with
    no number, or a number two people share, is HELD with that reason rather
    than guessed. One receipt per entry: the dedupe key is the entry's id. */
-import { loadPhoneBook, phoneFor } from './driver_sms.js';
+import { loadPhoneBook, phoneFor, quietUntil } from './driver_sms.js';
 
 /* Dubai is UTC+4 all year. A hand-in recorded between 22:00 and 07:00 Dubai
    waits for 07:00, like the trip request (src/driver_sms.js). */
-const dubaiHour = (d) => (d.getUTCHours() + 4) % 24;
-export function quietUntil(now = new Date()) {
-  const h = dubaiHour(now);
-  if (h >= 7 && h < 22) return null;
-  const t = new Date(now.getTime() + 4 * 3600e3);
-  if (h >= 22) t.setUTCDate(t.getUTCDate() + 1);
-  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), 3, 0, 0)).toISOString();
-}
+export { quietUntil };
 const dayBefore = (now, n) => new Date(now.getTime() + 4 * 3600e3 - n * 864e5).toISOString().slice(0, 10);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dm = (iso) => { const [, m, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[m - 1]}`; };

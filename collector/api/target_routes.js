@@ -26,13 +26,19 @@
    the page from before it, the failure /api/same-person is listed there for. */
 import { monthTarget, validMonth, validDay, carTarget } from './revenue_target.js';
 import { buildTodayWorkbook, TODAY_FILE_CLASSES } from './today_workbook.js';
+import { makeIncomeStatement } from './where_money_routes.js';
 import { targetHours } from './target_hours.js';
 import { monthView, buildTargetMonthWorkbook, MONTH_FILE_CLASSES } from './target_month.js';
 import { exportStamp, stampWorkbook } from './access/watermark.js';
 
 export const HOURS_KEEP_MS = 30000;
 
-export function targetRoutes(app, { q, wrap, log = null }) {
+export function targetRoutes(app, { q, wrap, log = null, F = null, W = null }) {
+  /* The Income Statement's own answer for one day, never the statement under
+     it: that one calls the figure `earned` and still holds the investor
+     drivers' part, so the row stood empty on every day (2026-12-28). */
+  const income = F && W ? makeIncomeStatement({ q, F, W }) : null;
+  const netOf = income ? (day) => income({ from: day, to: day }).catch((e) => { log?.warn?.('api', 'today workbook: the Income Statement did not answer', { day, err: String(e.message || e) }); return null; }) : null;
   app.get('/api/target', wrap(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const month = validMonth(req.query.month) ? String(req.query.month) : null;
@@ -106,7 +112,7 @@ export function targetRoutes(app, { q, wrap, log = null }) {
     const levels = req.fm?.kind === 'user' || req.fm?.kind === 'device' ? (req.fm.levels || {}) : null;
     const hide = new Set(levels ? TODAY_FILE_CLASSES.filter((c) => levels[c] !== 'F') : []);
     const t0 = Date.now();
-    const { wb, name, month, drivers, cars, findings } = await buildTodayWorkbook({ q, hide });
+    const { wb, name, month, drivers, cars, findings } = await buildTodayWorkbook({ q, hide, netOf });
     stampWorkbook(wb, exportStamp(req), { what: 'The Today workbook', asked: req.query });
     const buf = wb.toBuffer();
     res.setHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

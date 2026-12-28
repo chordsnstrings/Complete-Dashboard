@@ -377,7 +377,7 @@ function yearOnYear(root, { d, ip, sdy }) {
       { label: 'Bookings', key: 'trips', num: true, render: (r) => fmt(r.trips) },
       { label: 'A year earlier', key: 'ly_trips', num: true, render: (r) => fmt(r.ly_trips) },
       { label: 'Change in bookings', key: '_ch', num: true, sortValue: (r) => r.ratio, render: (r) => moveStr(r.ratio) },
-      { label: 'Active cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
+      { label: 'Active Cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
       { label: 'Cars a year earlier', key: 'ly_vehicles', num: true, render: (r) => fmt(r.ly_vehicles) },
       { label: 'Change in cars', key: '_vr', num: true, sortValue: (r) => r.vehicle_ratio, render: (r) => moveStr(r.vehicle_ratio) },
       { label: 'Bookings per car', key: '_pv', num: true, sortValue: (r) => r.per_vehicle, render: (r) => (r.per_vehicle == null ? '—' : fmt(r.per_vehicle, 1)) },
@@ -428,14 +428,14 @@ function tourism(root, { d }) {
       { label: 'Tourism explains, of bookings per car', value: share(t.per_vehicle), sub: `${read(t.per_vehicle)}, over ${countOf(t.n, 'month')}` },
       { label: 'Tourism explains, of all bookings', value: share(t.bookings), sub: `${read(t.bookings)}, same months` },
       { label: 'Tourism explains, of the number of cars', value: share(t.vehicles), sub: 'low, as it should be: you decide it' },
-      { label: 'Each million more visitors', value: signed(Math.round(t.per_vehicle.slope * 1000), {}), sub: 'bookings per active car, on average' },
+      { label: 'Each million more visitors', value: signed(Math.round(t.per_vehicle.slope * 1000), {}), sub: 'Bookings per Active Car, on average' },
     ]));
     const dots = t.series.filter((r) => r.visitors != null && r.per_vehicle != null && t.months.includes(r.m));
     if (dots.length) {
       const sc = el('div');
       tb.append(sc);
       scatter(sc, dots.map((r) => ({ name: MONTH(r.m), mv: r.visitors / 1e6, per_vehicle: r.per_vehicle })), {
-        x: 'mv', y: 'per_vehicle', label: 'name', xLabel: 'Dubai visitors that month, millions', yLabel: 'bookings per active car',
+        x: 'mv', y: 'per_vehicle', label: 'name', xLabel: 'Dubai visitors that month, millions', yLabel: 'Bookings per Active Car',
         xFmt: (v) => `${(+v).toFixed(1)}m`, aria: 'Dubai visitors against bookings per active car, one dot per month',
       });
       tb.append(el('p', 'cap', `One dot per month, ${fmt(dots.length)} in all. A typical month sits ${fmt(t.per_vehicle.typical_error, 1)} bookings per car away from the average line.`));
@@ -450,8 +450,8 @@ function tourism(root, { d }) {
       { label: 'Dubai visitors', key: 'visitors', num: true,
         render: (r) => (r.visitors == null ? `<span class="ent-off" title="${plain(r.reason)}">not published</span>` : fmt(r.visitors)) },
       { label: 'Bookings', key: 'trips', num: true, render: (r) => fmt(r.trips) },
-      { label: 'Active cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
-      { label: 'Bookings per active car', key: 'per_vehicle', num: true, render: (r) => (r.per_vehicle == null ? '—' : fmt(r.per_vehicle, 1)) },
+      { label: 'Active Cars', key: 'vehicles', num: true, render: (r) => fmt(r.vehicles) },
+      { label: 'Bookings per Active Car', key: 'per_vehicle', num: true, render: (r) => (r.per_vehicle == null ? '—' : fmt(r.per_vehicle, 1)) },
       { label: 'Used in the tourism comparison', key: '_in', render: (r) => (t.months?.includes(r.m) ? 'yes' : `<span class="dim" title="${plain(why(r.m))}">no</span>`) },
     ], { compact: true, sortable: true, sortId: 'fctour', defaultSort: { key: 'm', dir: 'desc' } }), { shown: 6, total: rows.length, noun: 'month', key: 'fc-tour' });
   }

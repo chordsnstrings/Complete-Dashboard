@@ -62,6 +62,7 @@ import { personNames } from './person_names.js';
 import { dubaiDay } from './window.js';
 import { Workbook } from '../src/xlsx_write.js';
 import { monthWeights, minimumWords } from './target_weights.js';
+import { loadOwnTargets, withOwn, ownWords } from './own_target.js';
 
 /* The operator's number: the drivers furthest behind, on the page and in each
    behind sheet of the file. */
@@ -130,7 +131,7 @@ export async function loadDriverDays(q, from, to) {
 /** Pure. `t` is computeMonth's answer, `facts` the loadFacts it was computed
     from (the active rule reads its personDays), `dd` loadDriverDays over the
     same span, `min` the trips a day. */
-export function driverTargets({ t, facts, dd, min }) {
+export function driverTargets({ t, facts, dd, min, own = null }) {
   const past = t.days.filter((d) => d.state === 'past');
   const counted = past.filter((d) => d.settled);
   const leftOut = past.filter((d) => !d.settled).map((d) => ({ day: d.day, label: d.label, why: d.why }));
@@ -152,7 +153,7 @@ export function driverTargets({ t, facts, dd, min }) {
        drove (api/revenue_target.js driverShares) — equal under one rate
        for every car, as it always was. */
     const share = hasTarget && d.plan != null && active.size ? d.plan / active.size : null;
-    const each = share != null ? driverShares(t, facts, d.day, d.plan, active) : null;
+    const each = share != null ? withOwn(driverShares(t, facts, d.day, d.plan, active), own, { day: d.day, plan: d.plan, target: t.summary?.month_target }) : null;
     if (share != null) planCounted += d.plan;
     shares.push({ day: d.day, label: d.label, plan: d.plan, active: active.size, share: r2(share) });
     for (const pk of active) {
@@ -188,6 +189,7 @@ export function driverTargets({ t, facts, dd, min }) {
       trips_short: Math.max(0, a.trips_target - a.trips),
       trips_pct: a.trips_target ? r1((100 * a.trips) / a.trips_target) : null,
       trips_on: a.trips >= a.trips_target,
+      own_target: grossTarget == null ? null : ownWords(own, a.pk, [t.month]),
     };
   });
   /* Furthest behind first, money then trips — the order the page and the
@@ -216,6 +218,7 @@ export function driverTargets({ t, facts, dd, min }) {
       either_behind: n((r) => r.money_on === false || !r.trips_on),
       both_on: n((r) => (r.money_on !== false) && r.trips_on),
       plan: hasTarget ? r2(planCounted) : null,
+      own_targets: rows.filter((r) => r.own_target).length,
       targets: hasTarget ? r2(rows.reduce((s, r) => s + (r.gross_target || 0), 0)) : null,
       fleet_gross: r2(fleetGross),
       drivers_gross: r2(driversGross),
@@ -312,9 +315,9 @@ export async function monthView(q, { month = null, today = null, now = new Date(
   const m = validMonth(month) ? month : monthOf(day);
   const { from, to, last } = monthSpan(m, day);
   const trips = min ?? await tripsMin(q);
-  const [rows, facts, dd, mw, classes, classOf] = await Promise.all([targetRows(q, m), loadFacts(q, from, to),
-    loadDriverDays(q, from, to), monthWeights(q, m, { now }), classRows(q, last), loadClasses(q)]);
-  return monthViewOf({ month: m, today: day, rows, facts, dd, min: trips, mw, classes, classOf });
+  const [rows, facts, dd, mw, classes, classOf, own] = await Promise.all([targetRows(q, m), loadFacts(q, from, to),
+    loadDriverDays(q, from, to), monthWeights(q, m, { now }), classRows(q, last), loadClasses(q), loadOwnTargets(q, from, to)]);
+  return monthViewOf({ month: m, today: day, rows, facts, dd, min: trips, mw, classes, classOf, own });
 }
 
 /* ── the file ────────────────────────────────────────────────────────────── */
@@ -346,14 +349,14 @@ export function monthWorkbookOf(v, { now = new Date(), hide = new Set() } = {}) 
   /* ── Month ── */
   const s1 = wb.sheet('Month', { widths: [40, 20, 86] });
   s1.text(`Month target — ${v.month_name}`, 'title');
-  s1.text(`As of ${v.today} (Dubai). Both fleets, every platform. Gross = fares, before any platform commission.`, 'dim');
+  s1.text(`As of ${v.today} (Dubai). Both fleets, every platform. Gross Revenue = what riders were charged, before any platform commission.`, 'dim');
   s1.blank();
   if (!s) s1.text(v.why, 'wrap');
   else {
     const say = (x) => (x == null ? null : x >= 0 ? `${Math.round(x).toLocaleString('en-US')} over` : `${Math.round(-x).toLocaleString('en-US')} short`);
     const pairs = [
       ['Month target (AED)', rev(s.month_target), 'money', 'The sum of every day’s plan — the Target page’s figure.'],
-      ['Earned to yesterday (AED)', rev(s.earned), 'money', 'Fares on every day of the month before today.'],
+      ['Gross Revenue to yesterday (AED)', rev(s.earned), 'money', 'Every day of the month before today.'],
       ['Planned to yesterday (AED)', rev(s.planned), 'money', null],
       ['Ahead (+) / behind (−) (AED)', rev(s.ahead), 'money', null],
       ['Still to earn (AED)', rev(s.to_go), 'money', `In ${s.days_left} days, today included.`],
@@ -379,12 +382,12 @@ export function monthWorkbookOf(v, { now = new Date(), hide = new Set() } = {}) 
     const pairs = [
       ['Days counted', `${dr.counted_days} (${dr.from} to ${dr.through})`, 'text',
         dr.left_out.length ? `Left out, not settled: ${dr.left_out.map((d) => d.label).join(', ')}.` : 'Every finished day is settled.'],
-      ['Active drivers', tt.drivers, 'int', 'A completed trip in the 8 Dubai days to a counted day (the 08:00 email’s rule).'],
+      ['Active Drivers (8-day)', tt.drivers, 'int', 'A completed trip in the 8 Dubai days to a counted day (the 08:00 email’s rule).'],
       ['On target for money / behind', tt.money_on == null ? '—' : `${tt.money_on} / ${tt.money_behind}`, 'text', dr.money_why],
       [`On target for trips (${tripsWords(v)}) / behind`, `${tt.trips_on} / ${tt.trips_behind}`, 'text', null],
-      ['Drivers’ targets, added up (AED)', rev(tt.targets), 'money', 'Equals the fleet’s plan for the counted days: each day’s plan shared over its active drivers (by the class of car each drove, under daily targets by vehicle class).'],
-      ['Drivers’ gross, added up (AED)', earn(tt.drivers_gross), 'money', null],
-      ['Fares on no named driver (AED)', rev(tt.unattributed), 'money', 'Bookings that name no driver. In the fleet’s total, in nobody’s row.'],
+      ['Drivers’ targets, added up (AED)', rev(tt.targets), 'money', `${tt.own_targets ? `${tt.own_targets} ${tt.own_targets === 1 ? 'driver has a target of their own' : 'drivers have a target of their own'}, so this is not the fleet’s plan for the counted days. For every other driver` : 'Equals the fleet’s plan for the counted days'}: each day’s plan shared over its active drivers (by the class of car each drove, under daily targets by vehicle class).`],
+      ['Drivers’ Gross Revenue, added up (AED)', earn(tt.drivers_gross), 'money', null],
+      ['Gross Revenue on no named driver (AED)', rev(tt.unattributed), 'money', 'Bookings that name no driver. In the fleet’s total, in nobody’s row.'],
     ];
     for (const [label, x, kind, note] of pairs) s1.push([[label, 'bold'], [x, kind], [note, 'dim']]);
   }
@@ -395,8 +398,8 @@ export function monthWorkbookOf(v, { now = new Date(), hide = new Set() } = {}) 
 
   /* ── Days ── */
   const s2 = wb.sheet('Days', { widths: [11, 9, 9, 13, 13, 13, 14, 10, 12, 10, 46, 9, 12, 13, 12, 10, 10] });
-  s2.header(['Day', 'Weekday', 'State', 'Plan (AED)', 'Target (AED)', 'Gross (AED)', 'Over (+) / missed (−)',
-    '% of target', 'Verdict', 'Settled', 'Why not settled', 'Trips', 'Trips target', 'Trips over (+) / under (−)', 'Trips verdict',
+  s2.header(['Day', 'Weekday', 'State', 'Plan (AED)', 'Target (AED)', 'Gross Revenue (AED)', 'Over (+) / missed (−)',
+    '% of target', 'Verdict', 'Settled', 'Why not settled', 'Trips Completed', 'Trips target', 'Trips over (+) / under (−)', 'Trips verdict',
     'Weekday weight', 'Minimum a driver'],
   ['date', 'text', 'text', 'money', 'money', 'money', 'money', 'num1', 'text', 'text', 'wrap', 'int', 'int', 'int', 'text', 'text', 'int']);
   for (const d of v.days) {
@@ -410,14 +413,15 @@ export function monthWorkbookOf(v, { now = new Date(), hide = new Set() } = {}) 
   classSheet(wb, v, hid);
 
   /* ── the drivers ── */
-  const head = ['Driver', 'Driver id', 'Fleet', 'Platforms', 'Days active', 'Days driven', 'Gross (AED)', 'Target (AED)',
-    'Short by (AED)', '% of target', 'Money on target?', 'Trips', 'Trips target', 'Trips short', 'Trips on target?'];
-  const kinds = ['text', 'text', 'text', 'text', 'int', 'int', 'money', 'money', 'money', 'num1', 'text', 'int', 'int', 'int', 'text'];
-  const widths = [32, 24, 10, 18, 11, 11, 13, 13, 14, 10, 15, 8, 12, 11, 15];
+  const head = ['Driver', 'Driver id', 'Fleet', 'Platforms', 'Days in target window', 'Days worked', 'Gross Revenue (AED)', 'Target (AED)',
+    'Short by (AED)', '% of target', 'Money on target?', 'Trips Completed', 'Trips target', 'Trips short', 'Trips on target?', 'Target set for this driver'];
+  const kinds = ['text', 'text', 'text', 'text', 'int', 'int', 'money', 'money', 'money', 'num1', 'text', 'int', 'int', 'int', 'text', 'text'];
+  const widths = [32, 24, 10, 18, 11, 11, 13, 13, 14, 10, 15, 8, 12, 11, 15, 34];
   const yes = (b) => (b == null ? null : b ? 'yes' : 'no');
   const driverRow = (r) => [hid('ID', r.name), hid('ID', r.driver_ext_id), r.fleet, (r.platforms || []).join(', '),
     r.days_active, r.days_driven, earn(r.gross), earn(r.gross_target), earn(r.gross_short), hid('EARN', r.gross_pct),
-    hid('EARN', yes(r.money_on)), hid('BK', r.trips), r.trips_target, hid('BK', r.trips_short), hid('BK', yes(r.trips_on))];
+    hid('EARN', yes(r.money_on)), hid('BK', r.trips), r.trips_target, hid('BK', r.trips_short), hid('BK', yes(r.trips_on)),
+    earn(r.own_target ? `AED ${r.own_target.amount} a month from ${r.own_target.from}: ${r.own_target.why}` : null)];
   const sheetOf = (name, list, intro) => {
     const sh = wb.sheet(name, { widths });
     sh.text(intro, 'dim');
@@ -450,7 +454,7 @@ export function classSheet(wb, v, hid) {
     ? `Daily targets by vehicle class, set on ${s.rates_set_day}: each car is asked its class’s AED on an average day × the day’s weekday weight. A class with no figure of its own, and a car with no make or model on file, is asked the figure for every other car${aed(s.other_rate)}.`
     : `One figure for every car${aed(s.rate)}, so these are each class’s shares of it. Daily targets by vehicle class are set in Set up › Access.`, 'wrap');
   sh.header(['Make', 'Model', 'Year', 'Cars now', 'AED a car, average day', 'Other-car figure?', 'Today’s plan (AED)',
-    'Yesterday plan (AED)', 'Yesterday earned (AED)', 'Month so far, plan (AED)', 'Month so far, earned (AED)', '% of plan',
+    'Yesterday plan (AED)', 'Yesterday Gross Revenue (AED)', 'Month so far, plan (AED)', 'Month so far, Gross Revenue (AED)', '% of plan',
     'Month plan (AED)', 'Cars counted with no make or model'],
   ['text', 'text', 'int', 'int', 'money', 'text', 'money', 'money', 'money', 'money', 'money', 'num1', 'money', 'wrap']);
   for (const c of v.classes || []) {
@@ -467,14 +471,14 @@ export function classSheet(wb, v, hid) {
 
 /** Pure: a month's view from facts already in hand — the route, the file,
     the mock and the tests all assemble it here. */
-export function monthViewOf({ month, today, rows, facts, dd, min, mw = null, classes = [], classOf = new Map() }) {
+export function monthViewOf({ month, today, rows, facts, dd, min, mw = null, classes = [], classOf = new Map(), own = null }) {
   const t = computeMonth({ month, today, rows, facts, min, mw, classes, classOf });
   return {
     month: t.month, month_name: t.month_name, today: t.today, first: t.first, last: t.last,
     days_in_month: t.days_in_month, target: t.target, why: t.why, trips_min: t.trips_min,
     summary: t.summary, trips_summary: t.trips_summary, days: t.days, classes: t.classes,
     trajectory: trajectory(t),
-    drivers: driverTargets({ t, facts, dd, min }),
+    drivers: driverTargets({ t, facts, dd, min, own }),
   };
 }
 

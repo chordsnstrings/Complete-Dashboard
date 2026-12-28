@@ -8,6 +8,8 @@ const tt = () => document.getElementById('tt');
    list and the palette must stay in step. */
 import { TZ, dubaiDay, dayMonth } from './tz.js';
 import { WASH_ALPHA, CHANNEL_ORDER, channelKey, sequentialIndex, deltaE } from './tokens.js';
+import { hiddenIn, trueWhy, withheldNow } from './access.js';
+import { withheldSentence } from './access_model.js';
 /* The eight categorical SLOTS, asked for by position (STEP 2).
    ─────────────────────────────────────────────────────────────────────────
    L1: a hue names a channel and is never cycled by index. This was the list
@@ -499,7 +501,7 @@ export function barChart(host, data, opts = {}) {
      "1,240" and "AED 1,240" are different claims — passes axisFmt: money. */
   axisFmt = axisFmt || ((v) => fmt(v));
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, y)) return empty(host);
   const form = markForm();
   whenLaidOut(host, form, () => barChart(host, data, opts));
   const { W, H } = chartBox(host);
@@ -566,7 +568,7 @@ export function barChart(host, data, opts = {}) {
    apart without colour, and the caller prints the legend (ui.js legendHtml). */
 export function stackBars(host, data, { x, parts, valueFmt = (v) => fmt(v), onClick, aria = null } = {}) {
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, ...parts.map((p) => p.key))) return empty(host);
   const form = markForm();
   whenLaidOut(host, form, () => stackBars(host, data, { x, parts, valueFmt, onClick, aria }));
   const { W, H } = chartBox(host);
@@ -627,7 +629,7 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
   // What the background bar IS. It was hardcoded as "telematics journeys" in the
   // tooltip, which is true on the one page that first used it and a lie on any
   // other — the unauthorized page draws total occupancy intervals there.
-  secondaryLabel = 'telematics journeys',
+  secondaryLabel = 'tracker journeys',
   // What an uncollected day MEANS (hatched in the old skin, an empty outline
   // under Arkiv). "nothing was collected" is right for a trip series and wrong
   // for a seat sensor, where the honest statement is narrower.
@@ -699,7 +701,7 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
      unfinished bar, whose hatch says something else. */
   part = null } = {}) {
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, y)) return empty(host);
   const axisF = axisFmt || valueFmt;
   const form = markForm();
   // The options as passed, for the redraw once the host has a width.
@@ -990,7 +992,7 @@ export function pairBars(host, data, opts = {}) {
 export function areaChart(host, data, opts = {}) {
   const { x, y, color = '--b400', valueFmt = (v) => fmt(v), onClick, max: fixedMax, aria = null } = opts;
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, y)) return empty(host);
   const form = markForm();
   whenLaidOut(host, form, () => areaChart(host, data, opts));
   // The scale is set by what was MEASURED. An unmeasured point is not a zero
@@ -1125,7 +1127,7 @@ export function areaChart(host, data, opts = {}) {
 export function donut(host, data, { label = 'label', value = 'n', onClick,
   max = CAT.length - 1, colorFor = null, clickable = null, aria = null, as = 'ring' } = {}) {
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, value)) return empty(host);
   /* The tail is FOLDED, never dropped. This used to render the first eight
      slices and print the total of ALL of them in the ring's centre, so a
      nineteen-category payment mix showed eight slices whose visible values
@@ -1272,7 +1274,7 @@ export function hbars(host, data, { label = 'label', value = 'n', color, seq = f
      offered on hover. */
   shareOf = null } = {}) {
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, value)) return empty(host);
   const vals = data.map((d) => +d[value] || 0);
   const anyNeg = signed && vals.some((v) => v < 0);
   const max = Math.max(...vals.map((v) => (anyNeg ? Math.abs(v) : v)), 0) || 1;
@@ -1305,7 +1307,7 @@ export function hbars(host, data, { label = 'label', value = 'n', color, seq = f
     row.innerHTML = `${mark}<div class="k" title="${esc(d[label])}">${esc(d[label])}</div>
       <div class="track"><div class="fill${neg ? ' neg' : ''}" style="width:${w.toFixed(1)}%;background:${c}"></div></div>
       <div class="v num">${v === 0 ? '0' : `${neg ? '−' : ''}${valueFmt(Math.abs(v))}`}${
-  shareOf ? ` <span class="hb-p">${esc(shareOf(d))}</span>` : ''}</div>`;
+  shareOf ? ` <span class="hb-p">${esc(trueWhy(shareOf(d)))}</span>` : ''}</div>`;
     const go = onClick && (!clickable || clickable(d)) ? () => onClick(d) : null;
     /* The stylesheet has styled `.hb[data-click]` — cursor, the hover ring on
        the label and track, the active press — since these rows became
@@ -1351,7 +1353,7 @@ export function hbars(host, data, { label = 'label', value = 'n', color, seq = f
 export function heatmap(host, rows, opts = {}) {
   const { onClick, unit = 'trips', valueFmt = (v) => fmt(v), legend = true, aria = null, gapLabel = null } = opts;
   host.innerHTML = '';
-  if (!rows.length) return empty(host);
+  if (bare(host, rows, 'trips', 'n', 'v')) return empty(host);
   const form = markForm();
   whenLaidOut(host, form, () => heatmap(host, rows, opts));
   const graphite = form.steps !== SEQ.length, outline = form.absent === 'outline';
@@ -1459,7 +1461,7 @@ export function scatter(host, data, opts = {}) {
        tooltip only (2026-12-25: #performance names its outliers). */
     annotate = null } = opts;
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, y)) return empty(host);
   const form = markForm();
   whenLaidOut(host, form, () => scatter(host, data, opts));
   const xs = data.map((d) => +d[x]), ys = data.map((d) => +d[y]);
@@ -1595,7 +1597,7 @@ export function stackedBar(host, data, opts = {}) {
   const { label = 'label', value = 'n', onClick,
     clickable = null, valueFmt = (v) => fmt(v), colorFor = null, aria = null } = opts;
   host.innerHTML = '';
-  if (!data.length) return empty(host);
+  if (bare(host, data, value)) return empty(host);
   const form = markForm();
   whenLaidOut(host, form, () => stackedBar(host, data, opts));
   const num = (d) => (Number.isFinite(+d[value]) ? +d[value] : 0);
@@ -1831,6 +1833,21 @@ export function empty(host, msg = 'No data for this range yet', { html = false }
   // on top of the empty state.
   host.innerHTML = '';
   const d = document.createElement('div'); d.className = 'empty';
-  d.innerHTML = `<b>Nothing to show</b>${html ? msg : esc(msg)}`;
+  const cls = hiddenHere(host, msg);
+  d.innerHTML = cls ? `<b>Not shown to your role</b>${esc(withheldSentence(cls, { level: new Map(withheldNow()).get(cls) }).replace(/^Not shown to your role: [^.]*\. ?/, ''))}`
+    : `${/not shown to your role/i.test(msg) ? '' : '<b>Nothing to show</b>'}${html ? msg : esc(msg)}`;
   host.append(d); return d;
 }
+/* WHAT THE PANEL IS ABOUT decides why it is empty (access.js hiddenIn, 2026-12-28):
+   its own words first, then its heading and the line under it. "No car has both
+   revenue and a booked distance" was printed to roles that are not shown revenue. */
+function hiddenHere(host, msg = '') {
+  const box = host.closest?.('.panel, .m-card');
+  const said = [msg, ...(box ? [...box.querySelectorAll(':scope > h2, :scope > h3, :scope > .cap, :scope > .m-cap')].slice(0, 2).map((n) => n.textContent) : [])];
+  for (const t of said) { const c = hiddenIn(t); if (c) return c; }
+  return null;
+}
+/* No rows, or rows whose every value is one the role is not shown: a withheld
+   value is null, null is drawn as 0, and a chart of noughts reads as a dead fleet. */
+const bare = (host, data, ...keys) => !data.length
+  || (data.every((d) => keys.every((k) => !Number(d[k]))) && hiddenHere(host) != null);

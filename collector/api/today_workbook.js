@@ -37,7 +37,11 @@ export const TODAY_FILE_CLASSES = ['ID', 'REV', 'EARN', 'VEH', 'BK'];
 const W = '(withheld)';
 const VERDICT = { over: 'over', under: 'under', unsettled: 'not settled' };
 
-export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set() }) {
+/* `netOf(day)` answers the Income Statement's Net Revenue for one day, so the
+   row on "Today so far" is the figure every page prints under that name. It
+   was a sum of its own called "Net earnings" (2026-12-28). A caller that has no
+   Income Statement gives none, and the row says so. */
+export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set(), netOf = null }) {
   const today = dubaiDay(now);
   const yday = addDays(today, -1);
   const t = await monthTarget(q, { today, now });
@@ -48,7 +52,7 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
   /* ── Target ─────────────────────────────────────────────────────────── */
   const s1 = wb.sheet('Target', { widths: [34, 22, 80] });
   s1.text(`Revenue target — ${t.month_name}`, 'title');
-  s1.text(`As of ${today} (Dubai). Both fleets, every channel. Gross = fares, before any platform commission.`, 'dim');
+  s1.text(`As of ${today} (Dubai). Both fleets, every platform. Gross Revenue = what riders were charged, before any platform commission.`, 'dim');
   s1.blank();
   const sm = t.summary;
   if (!sm) {
@@ -74,7 +78,7 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
       ['Cars when set', hid('VEH', sm.cars_at_set), 'int', 'Cars that earned in the 7 days before the save.'],
       ['Cars now', hid('VEH', sm.cars_now), 'int', 'Cars that earned in the 7 days before today and are on the road today.'],
       ...(t.off_road ? [['Cars off the road today', hid('VEH', t.off_road.today), 'int', `In a garage or out of service, so not counted. Counted this way since ${t.off_road.from}.`]] : []),
-      ['Earned to yesterday (AED)', money(sm.earned), 'money', 'Fares on every day of the month before today.'],
+      ['Gross Revenue to yesterday (AED)', money(sm.earned), 'money', 'Every day of the month before today.'],
       ['Planned to yesterday (AED)', money(sm.planned), 'money', null],
       ['Ahead (+) / behind (−) (AED)', money(sm.ahead), 'money', null],
       ['Still to earn (AED)', money(sm.to_go), 'money', null],
@@ -103,7 +107,7 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
       ['Trips needed to yesterday', hid('BK', ts.needed), 'int', 'Each day’s active drivers × that day’s minimum, added up. A day short is not carried into the next.'],
       ['Trips a driver a day, month so far', hid('BK', ts.per_active), 'num1', 'The month’s trips ÷ its active driver-days.'],
       ['Trip days judged / over / under / not settled', `${ts.judged} / ${ts.over} / ${ts.under} / ${ts.unsettled}`, 'text', 'Judged by the same settled rule as the revenue.'],
-      ['Active drivers today', ts.today_active, 'int', null],
+      ['Active Drivers today (8-day)', ts.today_active, 'int', null],
       ['Trips to complete today', hid('BK', ts.today_target), 'int', null],
       ['Completed today so far', hid('BK', ts.today_trips), 'int', null],
     ];
@@ -112,9 +116,9 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
 
   /* ── Days ───────────────────────────────────────────────────────────── */
   const s2 = wb.sheet('Days', { widths: [11, 10, 9, 7, 11, 13, 13, 13, 13, 9, 12, 9, 46, 9, 8, 9, 9, 9, 9, 7, 12, 12, 10, 10] });
-  s2.header(['Day', 'Weekday', 'State', 'Cars', 'AED a car', 'Plan (AED)', 'Needed (AED)', 'Earned (AED)',
+  s2.header(['Day', 'Weekday', 'State', 'Cars', 'AED a car', 'Plan (AED)', 'Needed (AED)', 'Gross Revenue (AED)',
     'Over (+) / under (−)', '% of need', 'Verdict', 'Settled', 'Why not settled', 'Fare cover %',
-    'Trips', 'Active drivers', 'Trips needed', 'Trips a driver', t.trips_summary?.weighted ? 'At the day’s minimum or more' : `At ${t.trips_min} or more`, 'Drove',
+    'Trips Completed', 'Active Drivers (8-day)', 'Trips needed', 'Trips a driver', t.trips_summary?.weighted ? 'At the day’s minimum or more' : `At ${t.trips_min} or more`, 'Drove',
     'Trips over (+) / under (−)', 'Trips verdict', 'Weekday weight', 'Minimum a driver'],
   ['date', 'text', 'text', 'int', 'money', 'money', 'money', 'money', 'money', 'num1', 'text', 'text', 'wrap', 'num1',
     'int', 'int', 'int', 'num1', 'int', 'int', 'int', 'text', 'text', 'int']);
@@ -160,7 +164,7 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
   const s3 = wb.sheet('Cars yesterday', { widths: [10, 10, 14, 10, 14, 14, 12, 40] });
   s3.text(`${shortDay(yday)}: every car that earned in the 8 days to it. Its share is what the day needed${ySave?.kind === 'class'
     ? ', shared over the cars counted by their classes’ daily targets' : ' ÷ the cars counted'}.`, 'dim');
-  s3.header(['Plate', 'Fleet', 'Earned (AED)', 'Bookings', 'Share (AED)', 'Over (+) / under (−)', 'Last earned', 'Note'],
+  s3.header(['Plate', 'Fleet', 'Gross Revenue (AED)', 'Bookings', 'Share (AED)', 'Over (+) / under (−)', 'Last earned', 'Note'],
     ['text', 'text', 'money', 'int', 'money', 'money', 'date', 'wrap']);
   for (const c of cars) {
     const inPlan = counted.has(c.plate);
@@ -194,7 +198,7 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
   const s4 = wb.sheet('Drivers yesterday', { widths: [32, 24, 10, 10, 9, 9, 14, 14, 12] });
   s4.text(`${shortDay(yday)}: every active driver — a completed trip in the 8 days to it, the 08:00 email’s rule. `
     + `Minimum ${yMin} trips that day${yMin !== t.trips_min ? ` — its weekday’s share of ${t.trips_min} on an average day` : ''}.`, 'dim');
-  s4.header(['Driver', 'Driver id', 'Fleet', 'Trips', 'Target', 'Short by', 'Fares (AED)', 'Trips, 7 days before', 'Days driven'],
+  s4.header(['Driver', 'Driver id', 'Fleet', 'Trips Completed', 'Target', 'Short by', 'Gross Revenue (AED)', 'Trips Completed, 7 days before', 'Days worked'],
     ['text', 'text', 'text', 'int', 'int', 'int', 'money', 'int', 'int']);
   for (const p of ppl) {
     s4.row([hid('ID', p.name), hid('ID', p.driver_ext_id), p.fleet, hid('BK', p.yday), yMin,
@@ -223,20 +227,23 @@ export async function buildTodayWorkbook({ q, now = new Date(), hide = new Set()
   const s6 = wb.sheet('Today so far', { widths: [30, 18, 70] });
   const day = await buildDay(q, today).catch(() => null);
   const h = day?.headline || {};
+  const net = netOf && !hide.has('REV') ? await netOf(today).catch(() => null) : null;
   s6.text(`Today, ${shortDay(today)}, as of ${dubaiStamp(now).slice(11)} Dubai — both fleets, every channel.`, 'dim');
   s6.blank();
   const live = [
     ['Bookings', hid('BK', h.bookings ?? null), 'int', null],
-    ['Completed', hid('BK', h.completed ?? null), 'int', null],
+    ['Trips Completed', hid('BK', h.completed ?? null), 'int', null],
     ['Cancelled', hid('BK', h.not_completed ?? null), 'int', null],
-    ['Gross revenue, estimated (AED)', money(h.expected_revenue ?? null), 'money',
+    ['Gross Revenue, estimated (AED)', money(h.expected_revenue ?? null), 'money',
       h.expected_revenue != null ? 'Bookings with no price yet valued at what a booking on the same channel was worth over the settled days behind them. Uber publishes fares hours after the ride; they are fetched every hour.' : null],
-    ['Fares on record (AED)', money(h.revenue ?? null), 'money', h.priced != null && h.bookings != null ? `On ${h.priced} of ${h.bookings} bookings priced so far.` : null],
-    ['Net earnings (AED)', money(h.accounted ?? null), 'money', 'Fares where a channel publishes one, the platform’s statement or payout where it publishes that instead — not the target’s measure.'],
-    ['Booked km', hid('BK', h.booked_km ?? null), 'int', null],
+    ['Gross Revenue so far (AED)', money(h.revenue ?? null), 'money', h.priced != null && h.bookings != null ? `On ${h.priced} of ${h.bookings} bookings priced so far.` : null],
+    ['Net Revenue (AED)', money(net?.net_revenue ?? null), 'money', net?.net_revenue == null
+      ? (net?.net_revenue_absent_reason || 'The Income Statement could not be read.')
+      : `What the fleet keeps from the trips, as on the Income Statement — not the target’s measure.${net.net_revenue_open ? ` ${net.net_revenue_open}.` : ''}`],
+    ['Distance (km)', hid('BK', h.booked_km ?? null), 'int', null],
     ['Drivers out', h.drivers ?? null, 'int', null],
-    ['Cars out', hid('VEH', h.vehicles ?? null), 'int', null],
-    ['Latest booking', h.last_at ? dubaiStamp(h.last_at) : null, 'datetime', null],
+    ['Cars used', hid('VEH', h.vehicles ?? null), 'int', null],
+    ['Last booking', h.last_at ? dubaiStamp(h.last_at) : null, 'datetime', null],
     ['Today needs (AED)', money(t.summary?.today_needs ?? null), 'money', t.summary ? null : t.why],
   ];
   for (const [label, v, kind, note] of live) s6.push([[label, 'bold'], [v, kind], [note, 'dim']]);

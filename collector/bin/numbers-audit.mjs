@@ -30,10 +30,14 @@
        EXPLAIN=1 node bin/numbers-audit.mjs     # …and why a page said nothing
 */
 import { launchChromium } from '../test/browser.mjs';
+import { keyedFetch } from './audit_token.mjs';
 import { ROUTES } from '../test/routes_list.mjs';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
 const BASE = process.env.BASE || 'http://localhost:8100';
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(BASE);
 const SETTLE = Number(process.env.SETTLE || 5000);
 const WIDTH = Number(process.env.WIDTH || 412);       // a phone, where it bites hardest
 

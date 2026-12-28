@@ -31,6 +31,8 @@ import { q, qAll, href, alive, currentGen, windowLabel } from './data.js';
 import { answer } from './answers.js';
 import { segmentTable, withAttribution } from './segments.js';
 import { VERDICT, reasonCounts, placeText, lostRevenue, blindLine, stuckCars, inDoubt } from './unauthorized_words.js';
+import { hides } from './access.js';
+import { withheldSentence } from './access_model.js';
 
 const dayKey = (v) => String(v ?? '').slice(0, 10);
 const DAY = 864e5;
@@ -287,7 +289,7 @@ function fourMarks(root, after, rows, total) {
     where.body.append(tableFrom(top, [{ label: 'Area', key: 'area', render: (r) => esc(r.area) }, { label: 'Trips', key: 'k', num: true }], { compact: true }));
   }
   where.body.append(el('p', 'cap', [areas.size > 12 ? `The 12 with the most, of ${fmt(areas.size)} areas.` : '',
-    noArea ? `${countOf(noArea, 'trip')} started where no area has a name in our records.` : ''].filter(Boolean).join(' ')));
+    noArea && hides('LOC') ? withheldSentence('LOC') : noArea ? `${countOf(noArea, 'trip')} started where no area has a name in our records.` : ''].filter(Boolean).join(' ')));
   const dots = rows.filter((r) => +r.duration_min > 0 && +r.distance_km > 0).map((r) => ({ ...r, duration_min: +r.duration_min, distance_km: +r.distance_km, lab: `${r.plate} ${timeStr(r.started_at)}` }));
   const sb = el('div'); size.body.append(sb);
   if (dots.length) scatter(sb, dots, { x: 'duration_min', y: 'distance_km', label: 'lab', xLabel: 'minutes', yLabel: 'km',
@@ -311,7 +313,7 @@ function drawBySensor(p, sum) {
     { label: 'Cars', key: 'plates', num: true, render: cell('plates') },
     { label: 'Records', key: 'segments', num: true, render: (r) => (r.segments ? fmt(r.segments) : none(r)) },
     { label: 'Matched to a booking', key: 'authorized', num: true, render: cell('authorized') },
-    { label: 'Unauthorized', key: 'unauthorized', num: true, render: cell('unauthorized') },
+    { label: 'Unauthorized trips', key: 'unauthorized', num: true, render: cell('unauthorized') },
     { label: 'Their distance', key: 'unauth_km', num: true, render: (r) => (r.unauthorized == null ? none(r) : r.unauth_km == null
       ? '<span class="ent-off" title="no distance was measured on these journeys">—</span>' : `${fmt(r.unauth_km)} km`) },
   ], { compact: true, cards: true }));

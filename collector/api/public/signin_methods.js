@@ -116,5 +116,5 @@ export async function passkeyAssertion(post, optionsPath, finishPath, extra = {}
   try { cred = await navigator.credentials.get({ publicKey: requestFromJson(publicKey) }); } catch (e) { throw new Error(passkeyFailure(e)); }
   return post(finishPath, { credential: credentialJson(cred), ...extra }, { retry: false });
 }
-export const signInWithPasskey = (post) => passkeyAssertion(post, '/api/auth/passkey/login/options', '/api/auth/passkey/login');
+export const signInWithPasskey = (post, extra = {}) => passkeyAssertion(post, '/api/auth/passkey/login/options', '/api/auth/passkey/login', extra);
 export const stepUpWithPasskey = (post) => passkeyAssertion(post, '/api/auth/passkey/stepup/options', '/api/auth/passkey/stepup');

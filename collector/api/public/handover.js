@@ -14,15 +14,17 @@
    or deleted. A wrong one is taken back with a reason. */
 import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, glance, glanceBand, pageFoot, entity, fmt } from './ui.js';
 import { href, q, windowLabel } from './data.js';
-import { compress, putReceipt } from './deposit_core.js';
+import { compress, putReceipt, pictureHref } from './deposit_core.js';
 import { read, recorder, localBox } from './garage_ui.js';
+import { excelButton } from './listexcel.js';
+import { canDo } from './access.js';
 import { asked } from './cost_ui.js';
-import { field, input, select, choice, area, digits, whoField, personField, sendCost, checkLine, checksList, mustRead, cap1, plainDays, whoName, heading, undoForm, dayY, mayPaper } from './car_ui.js';
+import { field, input, select, choice, area, digits, whoField, personField, sendCost, checkLine, checksList, mustRead, cap1, plainDays, whoName, heading, undoForm, dayY, mayHandover } from './car_ui.js';
 
 const SIDES = [['front', 'Front'], ['back', 'Back'], ['left', 'Left side'], ['right', 'Right side'], ['inside', 'Inside']];
 const OFFICE = 'The office';
 const person = (id, name) => (id ? entity('driver', id, name) : OFFICE);
-const pic = (sha, alt) => `<a href="/api/ledger/receipt/${esc(sha)}" target="_blank" rel="noopener"><img class="ho-pic" src="/api/ledger/receipt/${esc(sha)}" alt="${esc(alt)}" loading="lazy"></a>`;
+const pic = (sha, alt) => `<a href="${esc(pictureHref(sha, 'car'))}" target="_blank" rel="noopener"><img class="ho-pic" src="${esc(pictureHref(sha, 'car'))}" alt="${esc(alt)}" loading="lazy"></a>`;
 const signWords = (h) => (h.signed ? 'Both signed' : `Not signed${h.unsigned_why ? `: ${h.unsigned_why}` : ''}`);
 
 export async function renderHandover(root, param) {
@@ -42,13 +44,14 @@ async function list(root) {
   tilesHost.innerHTML = '';
   glance(tilesHost, [{ key: 'ho-n', label: 'Handovers', value: fmt(rows.length), sub: windowLabel(), hero: true }, { key: 'ho-cars', label: 'Cars that changed hands', value: fmt(new Set(rows.map((h) => h.plate)).size), sub: 'different cars' },
     { key: 'ho-un', label: 'Not signed by both', value: fmt(un.length), sub: un.length ? 'each says why' : rows.length ? 'every one is signed by both' : 'no handover in these dates' }, { key: 'ho-marks', label: 'New marks to decide', value: fmt(open.reduce((a, h) => a + h.undecided, 0)), sub: open.length ? 'who bears each one' : 'nothing waits' }]);
-  if (mayPaper()) { const r = el('div', 'depactions'); r.innerHTML = `<a class="btn primary" href="${href('handover', 'new')}">Record a handover</a>`; root.append(r); }
+  if (mayHandover()) { const r = el('div', 'depactions'); r.innerHTML = `<a class="btn primary" href="${href('handover', 'new')}">Record a handover</a>`; root.append(r); }
   if (!rows.length) return null;
   const P = panel('Handovers', 'The newest first', 'handover-list'); root.append(P.panel);
+  excelButton(root, { list: 'handovers', root, panels: ['handover-list'], said: windowLabel(), before: P.panel });
   foldRows(P.body, tableFrom(rows, [
     { label: 'When', key: 'at', render: (h) => `<a class="lnk" href="${href('handover', h.id)}">${esc(dayY(h.day))} at ${esc(h.time)}</a>` }, { label: 'Car', key: 'plate', render: (h) => entity('vehicle', h.plate, h.plate) },
     { label: 'From', key: 'from_name', render: (h) => person(h.from_person, h.from_name) }, { label: 'To', key: 'to_name', render: (h) => person(h.to_person, h.to_name) },
-    { label: 'Km', key: 'km', num: true, render: (h) => (h.km == null ? '\u2014' : esc(fmt(Math.round(h.km)))) }, { label: 'Signed', key: 'signed', render: (h) => esc(signWords(h)) },
+    { label: 'Kilometers', key: 'km', num: true, render: (h) => (h.km == null ? '\u2014' : esc(fmt(Math.round(h.km)))) }, { label: 'Signed', key: 'signed', render: (h) => esc(signWords(h)) },
     { label: 'New marks', key: 'new_marks', num: true, render: (h) => (h.new_marks ? `${fmt(h.new_marks)}${h.undecided ? `<div class="dim" data-fx="keep">${fmt(h.undecided)} to decide</div>` : ''}` : '0') },
   ], { cards: true, cardLead: 'at', sortable: true, sortId: 'handovers' }), { shown: 15, total: rows.length, noun: 'handover', key: 'handovers' });
   pageFoot({ basis: 'A handover is typed at the car by the supervisor. It says who had the car from that minute, until the next handover or until another driver takes bookings on it on a later day.' }, root);
@@ -62,13 +65,14 @@ function photoField(form0, label, key) {
   /* As in cost_ui.js proofField: send() waits for a picture still being made smaller. */
   pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
   const reading = async () => { ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return; const out = await compress(f); if (!form0.isConnected) return; if (out.error) { says.className = 'depnote bad'; says.textContent = `${cap1(out.error)}.`; return; } ready = out.blob; says.textContent = 'Ready.'; };
-  return { key, async send() { await work; if (ready && !sha) { const r = await putReceipt(ready, recorder()); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  return { key, async send() { await work; if (ready && !sha) { const r = await putReceipt(ready, recorder(), 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
 /* A signature is drawn with a finger and kept as a picture in the same store
    as every other proof: one store, one retention rule (docs/COVERAGE.md). */
 /* Pixels of the kept picture, not a colour of the page: white in every theme. */
 const SIGN_PAPER = 'rgb(255,255,255)';
-function signField(form0, label, key) {
+/* `door`: whose picture it is. A driver who signs a note signs a paper of a person (people_ui.js). */
+export function signField(form0, label, key, door = null) {
   const w = field(form0, label, { key, hint: 'Sign with a finger or the mouse.' }); const c = el('canvas', 'ho-sign'); c.width = 600; c.height = 180; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${label}: draw here`); w.bind(c);
   const g = c.getContext('2d'); let on = false; let any = false; let sha = null; const wipe = () => { g.fillStyle = SIGN_PAPER; g.fillRect(0, 0, c.width, c.height); any = false; sha = null; }; wipe();
   const at = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) * c.width) / r.width, ((e.clientY - r.top) * c.height) / r.height]; };
@@ -76,18 +80,18 @@ function signField(form0, label, key) {
   c.addEventListener('pointermove', (e) => { if (!on) return; g.lineTo(...at(e)); g.stroke(); any = true; sha = null; });
   for (const ev of ['pointerup', 'pointercancel']) c.addEventListener(ev, () => { if (on && any) form0.dispatchEvent(new Event('input', { bubbles: true })); on = false; });
   const b = el('button', 'btn g-act', 'Clear'); b.type = 'button'; b.onclick = wipe; c.after(b);
-  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder()); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder(), door || 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
 async function form(root) {
   const { band, vHost, tilesHost } = glanceBand(root); tilesHost.remove(); verdict(vHost, { claim: 'Fill this in beside the car, with both drivers there.' });
-  if (!mayPaper()) { band.append(note('Your role can read handovers and not record one.', 'warn')); return { title: 'Record a handover' }; }
+  if (!mayHandover()) { band.append(note('Your role can read handovers and not record one.', 'warn')); return { title: 'Record a handover' }; }
   let d; try { d = await read('/api/cars/form'); } catch (e) { if (e?.name === 'WithheldError') throw e; band.append(note(`The list of cars could not be read: ${e.message}`, 'err')); return { title: 'Record a handover' }; }
   if (!root.isConnected) return null;
   const P = panel('The handover', 'No driver when the office gives or takes it', 'handover-new'); root.append(P.panel); const f = el('div', 'depform g-form g-grid'); P.body.append(f);
   const A = asked(); const plate = select(f, 'Car', [{ code: '', label: 'Choose a car' }, ...d.cars.filter((c) => !c.left).map((c) => ({ code: c.plate, label: `${c.plate}${c.name ? `, ${c.name}` : ''}` }))], { key: 'plate', value: A.get('plate') || '' });
   const when = input(f, 'Date and time', { type: 'datetime-local', key: 'when', value: localBox() });
   const from = personField(f, 'Given by', { key: 'from' }); const to = personField(f, 'Taken by', { key: 'to' }); from.fill(A.get('from')); to.fill(A.get('to'));
-  const place = input(f, 'Place', { key: 'place', placeholder: 'The office, a parking, the garage' }); const km = input(f, 'Km on the car', { mode: 'decimal', key: 'km' }); const bat = input(f, 'Battery, in %', { mode: 'numeric', key: 'battery', hint: 'Only for an electric car.' });
+  const place = input(f, 'Place', { key: 'place', placeholder: 'The office, a parking, the garage' }); const km = input(f, 'Kilometers on the car', { mode: 'decimal', key: 'km' }); const bat = input(f, 'Battery, in %', { mode: 'numeric', key: 'battery', hint: 'Only for an electric car.' });
   f.append(heading('Pictures of the car')); const shots = SIDES.map(([k, l]) => photoField(f, l, `photo-${k}`));
   f.append(heading('Marks and damage')); const box = el('div', 'g-wide ho-marks'); f.append(box); const marks = [];
   const add = () => { const r = el('div', 'g-grid ho-mark'); box.append(r); const m = { spot: input(r, 'Where', { key: 'spot', placeholder: 'Front bumper' }), what: input(r, 'What', { key: 'what', placeholder: 'Scratch, 10 cm' }), fresh: choice(r, 'Is it new?', [{ code: 'no', label: 'It was there before' }, { code: 'yes', label: 'New' }], { key: 'fresh' }), photo: photoField(r, 'Picture of it', 'mark-photo') }; const x = el('button', 'btn g-act', 'Remove this mark'); x.type = 'button'; x.onclick = () => { r.remove(); marks.splice(marks.indexOf(m), 1); }; r.append(x); marks.push(m); };
@@ -117,7 +121,7 @@ async function one(root, id) {
   const start = `${dayY(h.day)} at ${h.time}`; const gone = !!h.undone_by;
   verdict(vHost, { claim: `${h.sentence}, car ${h.plate}, on ${start}. ${gone ? `Taken back by ${whoName(h.undone_by)}: ${h.undone_why}.` : `${h.signed ? 'Both have signed.' : `${signWords(h)}.`}`}` });
   tilesHost.innerHTML = '';
-  glance(tilesHost, [{ key: 'h-km', label: 'Km on the car', ...(h.km == null ? { na: 'not written down' } : { value: fmt(Math.round(h.km)) }), sub: h.driven != null ? `${fmt(h.driven)} km since the handover before` : h.before ? 'the one before has no kilometres' : 'the first handover of this car', hero: true },
+  glance(tilesHost, [{ key: 'h-km', label: 'Kilometers on the car', ...(h.km == null ? { na: 'not written down' } : { value: fmt(Math.round(h.km)) }), sub: h.driven != null ? `${fmt(h.driven)} km since the handover before` : h.before ? 'the one before has no kilometers' : 'the first handover of this car', hero: true },
     { key: 'h-bat', label: 'Battery', ...(h.battery == null ? { na: 'not written down' } : { value: `${h.battery}%` }), sub: 'as the car showed it' }, { key: 'h-place', label: 'Where', value: h.place || '\u2014', sub: h.place ? 'where it changed hands' : 'not written down' },
     { key: 'h-new', label: 'New marks', value: fmt(h.new_marks), sub: h.undecided ? `${fmt(h.undecided)} to decide` : h.new_marks ? 'all decided' : 'none' }]);
   const G = panel('Who and when', null, 'handover-who'); root.append(G.panel);
@@ -128,7 +132,7 @@ async function one(root, id) {
   const M = panel('Marks and damage', 'A new mark is one that was not there when the last driver took the car', 'handover-marks'); root.append(M.panel);
   if (!h.marks.length) M.body.append(note('No mark was written down.'));
   else {
-    const can = mayPaper() && !gone; const word = Object.fromEntries(h.bears.map((b) => [b.code, b.label]));
+    const can = canDo('garage.assign') && !gone; const word = Object.fromEntries(h.bears.map((b) => [b.code, b.label]));
     const t = tableFrom(h.marks, [{ label: 'Where', key: 'spot' }, { label: 'What', key: 'what', render: (m) => `${esc(m.what)}${m.photo_sha ? `<div>${pic(m.photo_sha, `${m.spot}, ${m.what}`)}</div>` : ''}` }, { label: 'New?', key: 'is_new', render: (m) => (m.is_new ? '<b>New</b>' : 'It was there before') },
       { label: 'Who bears it', key: 'bears', render: (m) => (!m.is_new ? 'nobody now' : m.bears ? `${esc(word[m.bears] || m.bears)}<div class="dim" data-fx="keep">${esc(whoName(m.decided_by))}, ${esc(dayY(m.decided_on))}: ${esc(m.decision_why || '')}</div>` : can ? `<button type="button" class="btn g-act" data-do="bear" data-id="${m.id}">Decide</button>` : 'not decided') }], { cards: true, cardLead: 'spot' });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const m = h.marks.find((x) => String(x.id) === b.dataset.id); import('./car_ui.js').then((u) => u.openUnder(t, b, (host, cancel) => decide(host, m, h, again, cancel))); });
@@ -140,7 +144,7 @@ async function one(root, id) {
   N.body.append(...lines.map((x) => mustRead(esc(x), 'c-says'))); if (h.other_bookings.length) N.body.append(note(plainDays(h.other_bookings.map((o) => `${o.name} took ${countOf(o.bookings, 'booking')} on this car after it, from ${o.day} ${o.time}.`).join(' ')) + ' Check the time or the name.', 'warn'));
   const acts = [{ label: 'Print the signed form', button: true }, { label: 'All handovers', href: href('handover') }]; const row = el('div', 'depactions lp-noprint'); root.append(row);
   for (const a of acts) { const b = el(a.href ? 'a' : 'button', 'btn', esc(a.label)); if (a.href) b.href = a.href; else { b.type = 'button'; b.onclick = () => window.print(); } row.append(b); }
-  if (!gone && mayPaper()) { const u = el('button', 'btn', 'Take it back'); u.type = 'button'; row.append(u); const host = el('div'); root.append(host); u.onclick = () => { host.innerHTML = ''; undoForm(host, { title: 'Take this handover back', what: 'handover', id: h.id, done: again, cancel: () => { host.innerHTML = ''; } }); }; }
+  if (!gone && mayHandover()) { const u = el('button', 'btn', 'Take it back'); u.type = 'button'; row.append(u); const host = el('div'); root.append(host); u.onclick = () => { host.innerHTML = ''; undoForm(host, { title: 'Take this handover back', what: 'handover', id: h.id, done: again, cancel: () => { host.innerHTML = ''; } }); }; }
   return { title: `Handover of ${h.plate}` };
 }
 function decide(host, m, h, done, cancel) {

@@ -11,6 +11,7 @@ import { pgTx } from './tx.js';
 import { fleetNameRoutes } from './fleet_names_routes.js';
 import { smsRoutes } from './sms_routes.js';
 import { moneyExportRoutes } from './money_export_routes.js';
+import { listExportRoutes, listBody } from './list_export_routes.js';
 /* The Action list's query, shared with the Today workbook (api/insights_sql.js). */
 import { insightListSql } from './insights_sql.js';
 /* The monthly revenue target and the Today workbook (api/target_routes.js);
@@ -28,6 +29,7 @@ import { importRoutes } from './import_routes.js';
    which slices the same route with its own injection set. */
 import { hrRosterRoutes } from './hr_roster_routes.js';
 import { hrForCompliance } from './hr_roster.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from './driver_papers.js';
 import { describeSettings, setSetting, deleteSetting, loadSettings, recordCredentialVisibility } from '../src/settings.js';
 import { recognise, unrecognised } from '../src/credkit.js';
 import { checkAll } from '../src/credcheck.js';
@@ -171,6 +173,20 @@ import { bankFileRoutes } from './bank_file_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
+/* RUN (docs/RUN-PLAN.md): what the company needed so that it runs here alone. */
+import { peopleRoutes } from './people_routes.js';
+import { pictureRoutes } from './picture_routes.js';
+import { todoRoutes } from './todo_routes.js';
+import { shiftRoutes } from './shift_routes.js';
+import { cashboxRoutes } from './cashbox_routes.js';
+import { fleetAddRoutes } from './fleet_add_routes.js';
+import { leaverRoutes } from './leaver_routes.js';
+import { payMonthRoutes } from './pay_month_routes.js';
+import { ownTargetRoutes } from './own_target_routes.js';
+import { hrRoutes } from './hr_routes.js';
+import { textRoutes } from './text_routes.js';
+import { upkeepRoutes } from './upkeep_routes.js';
+import { deskRoutes } from './desk_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
 import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
@@ -218,10 +234,12 @@ import { RAW_ALIASES } from '../src/probe.js';
    run for a cached answer. collector/docs/ULM-DESIGN.md is the design. */
 import { accessLayer } from './access/middleware.js';
 import { accessRoutes, housekeeping as accessHousekeeping } from './access/routes.js';
+import { goliveSweep } from './access/golive_routes.js';
 /* Passkeys and single sign-on, off until the Owner turns them on (ULM-DESIGN
    §5.1, §14 decision 3): api/access/signin_methods.js. */
 import { signinMethodRoutes } from './access/signin_methods.js';
 import { bootstrapOwner } from './access/service.js';
+import { bootRescue, keyState } from './access/rescue.js';
 import { INTERNAL_TOKEN } from './access/internal.js';
 /* Liveness and the per-client request budget, both mounted before the caller
    is identified — api/ops.js. */
@@ -298,6 +316,8 @@ app.use((req, res, next) => {
   next();
 });
 
+/* A list on its way to an Excel file is the one body that may be longer. */
+app.use('/api/export/list.xlsx', listBody());
 app.use(express.json({ limit: '256kb' }));
 
 /* Not ready is a state, not a failure — and it must not look like either a
@@ -344,16 +364,18 @@ app.use((req, res, next) => {
    and the measurements.
 
    The budget (api/ops.js): 600 reads and 60 changes a minute, 20 assistant
-   questions per 10 minutes and 10 provider-calling actions an hour per client,
-   429 with Retry-After beyond that. Before identify() too, so a client over
-   budget costs no access_config query. The process's own warmer and refresh
+   questions per 10 minutes and 10 provider-calling actions an hour, 429 with
+   Retry-After beyond that. Two of them: a wide one per network address before
+   identify(), so a flood costs no access_config query, and the real one after
+   it, per person signed in (the office shares one address). The process's own warmer and refresh
    are exempt by the same isInternal() rule identify() uses for kind 'system',
    and so is every other self-call — the assistant's tool calls above all,
    which come over loopback with the asker's cookie (api/ops.js, selfCall()).
 
    `shellHash` is read through a getter: it is computed far below, with the
    static files, and is initialised long before anything can connect. */
-const requestBudget = makeRateLimiter({ log });
+const requestBudget = makeRateLimiter({ log, wide: true });
+const personBudget = makeRateLimiter({ log });
 /* A driver signed in on his own page opens /api/me/* and nothing else, this
    address included (api/driver_door.js). It sends no text while the page is off,
    and none at all on a server started for practice. */
@@ -363,6 +385,7 @@ app.get('/api/health', makeHealth({
   migrating: () => !migrationsDone,
   frontend: () => shellHash,
   limiter: requestBudget,
+  people: personBudget,
 }));
 app.use(requestBudget);
 
@@ -377,6 +400,7 @@ app.use(requestBudget);
 const access = accessLayer({ db: pool, log });
 app.use(access.identify);
 app.use(door.stand);
+app.use(personBudget);
 app.use(access.gate);
 /* After the gate, so a second send is allowed or refused like the first. */
 app.use(onceOnly());
@@ -1366,8 +1390,16 @@ app.get('/api/trips/list', wrap(async (req, res) => {
   const outcome = ['completed', 'not_completed'].includes(req.query.outcome)
     ? `AND outcome = '${req.query.outcome}'` : '';
 
-  const where = `${F} AND ${kind} ${outcome} ${search}`;
-  const [rows, [t]] = await Promise.all([
+  /* NO DRIVER NAMED (2026-12-28). A booking a platform sent without saying who
+     drove is in the fleet's totals and in nobody's pay. They were in this list,
+     one or two among hundreds, with nothing to find them by. `named=none` lists
+     them; `no_driver` counts the finished ones of these dates, channel by
+     channel, whatever is searched for, and only with the first page of a list. */
+  const NOBODY = `coalesce(nullif(btrim(driver_ext_id), ''), nullif(btrim(driver_name), '')) IS NULL`;
+  const named2 = req.query.named === 'none' ? `AND ${NOBODY}` : '';
+  const where = `${F} AND ${kind} ${outcome} ${named2} ${search}`;
+  const nobody = offset ? null : q(`SELECT platform, count(*)::int AS n FROM trip_norm WHERE ${F} AND is_booking AND outcome = 'completed' AND ${NOBODY} GROUP BY 1 ORDER BY 2 DESC, 1`, p);
+  const [rows, [t], missing] = await Promise.all([
     q(`SELECT platform, fleet_id, external_id, requested_at, ended_at, local_day,
               driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr,
               distance_km, duration_s, status, outcome, product, payment_type,
@@ -1431,6 +1463,7 @@ app.get('/api/trips/list', wrap(async (req, res) => {
                                  AND coalesce(outcome, '') NOT IN ('completed', 'not_completed'))::int unpriced_open,
               count(*) FILTER (WHERE (raw->'uber_payments'->>'fare_derived')::bool)::int derived_fares
          FROM trip_norm WHERE ${where}`, args),
+    nobody,
   ]);
   const total = t?.n ?? rows.length;
   /* ONE NAME A PERSON (audit 2026-12-25, cross-cutting 7). Each channel files
@@ -1446,6 +1479,7 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     rows, total, shown: rows.length, offset, limit,
     truncated: offset + rows.length < total,
     window: { from: p[0], to: p[1] },
+    no_driver: missing && { n: missing.reduce((a, r) => a + r.n, 0), by_channel: missing },
     /* Why a fare cell is empty, counted from the rows in hand rather than
        asserted about the provider.
        ─────────────────────────────────────────────────────────────────────
@@ -4719,6 +4753,21 @@ app.get('/api/coverage', wrap(async (req, res) => {
    gate: a page that cannot say whether writes are open until it is authorised
    to write cannot tell an operator why their write was refused. */
 app.get('/api/admin-mode', wrap(async (req, res) => {
+  /* …and which of the THREE states this is. Where signing in is required the
+     shared token opens nothing at all: the gate has refused everybody who is
+     not signed in before any write handler runs, and a signed-in person is
+     judged by their role (api/admin_gate.js adminGate). This went on saying
+     "a request without one is accepted" and the page drew its token box over
+     it, in front of the very people who no longer need one (ULM audit,
+     2026-12-28). For a visitor while sign-in is optional, nothing changed. */
+  if (req.fm?.mode === 'enforced' || req.fm?.kind === 'user') {
+    const required = req.fm.mode === 'enforced';
+    return res.json({ open: !required && !process.env.ADMIN_TOKEN, by: 'signin', signin_required: required,
+      you_are_admin: isAdmin(req, undefined, 'CRED'),
+      detail: required ? 'Only a person who is signed in, and whose role lets them, can change a login or start a collection.'
+        : process.env.ADMIN_TOKEN ? 'You are signed in, so your role decides what you can change here.'
+          : 'You are signed in, so your role decides what you can change here. Signing in is still optional, so somebody who is not signed in can change these logins too.' });
+  }
   const open = !process.env.ADMIN_TOKEN;
   res.json({
     open,
@@ -4761,6 +4810,9 @@ app.put('/api/settings', requireAdmin, wrap(async (req, res) => {
        own environment value, and the API's is not the collector's. */
     cleared: new Set(Object.entries(updates).filter(([, v]) => v === null || v === '').map(([k]) => k)),
   });
+  /* For the audit log: which logins, by name. Never a value (api/access/audit.js). */
+  res.locals.audit = { about: { type: 'credentials', name: Object.keys(updates).join(', ') },
+    after: { set: done.filter((d) => d.endsWith(':set')).map((d) => d.slice(0, -4)), cleared: done.filter((d) => d.endsWith(':cleared')).map((d) => d.slice(0, -8)) } };
   res.json({ ok: true, updated: done, checked });
 }));
 
@@ -4953,6 +5005,7 @@ app.post('/api/settings/paste', requireAdmin, wrap(async (req, res) => {
      page must not answer a Bolt paste with "capture a fresh one" — that is
      the errand that performs the suspected cause — and must instead send the
      operator to look at the other fleet while the answer is still cheap. */
+  res.locals.audit = { dry: !applied.length, about: { type: 'credentials', name: (applied.length ? applied : tested.map((t) => t.key).filter(Boolean)).join(', ') || 'nothing that was recognised' }, after: { set: applied } };
   if (tested.some((t) => t.provider === 'Bolt')) {
     findings.push(boltFollowUp(tested.filter((t) => t.provider === 'Bolt').map((t) => t.fleet)));
   }
@@ -5204,11 +5257,10 @@ app.post('/api/settings/trigger', requireAdmin, wrap(async (req, res) => {
       WHERE mode = $1 AND fleet IS NOT DISTINCT FROM $2
         AND status IN ('queued', 'running') ORDER BY requested_at LIMIT 1`, [mode, fleet]);
   if (existing) {
-    const scope = fleet ? `${mode} for ${fleet}` : mode;
     return res.status(409).json({
       ok: false, mode, fleet, already: existing.status, job_id: existing.id,
       requested_at: existing.requested_at,
-      detail: `a ${scope} is already ${existing.status}; queuing another would do the same work twice`,
+      detail: `This is already ${existing.status === 'running' ? 'running' : 'waiting to run'}${fleet ? ' for this fleet' : ''}, so nothing was added.`,
     });
   }
   const [job] = await q(
@@ -6612,6 +6664,20 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     }
     for (const k of targets) groups.get(k).hr.push(e);
   }
+  /* …and a paper a person typed for somebody HR's list does not hold
+     (api/papers_of_people.js). Where HR does hold him, the later of the two
+     dates is in the HR row above already. */
+  for (const t of hrRoster.typed_only) {
+    const k = `person:${t.person_id}`;
+    if (!groups.has(k)) {
+      const p = spine.person.get(t.person_id);
+      /* Which fleet he is of is known only from a record he does not have. */
+      if (!p || fleet) continue;
+      groups.set(k, { person_id: t.person_id, name: p.name || null, driver_ext_id: p.ext_id || null, platform: p.platform || null,
+        person_placed: true, accounts: [], raws: [], hr: [], hr_only: false });
+    }
+    groups.get(k).typed = t;
+  }
 
   /* Two accounts of one person disagreeing about a document is either a filing
      error or evidence the merge was wrong, and this page is where it should
@@ -6677,7 +6743,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
        that is worth seeing too. The soonest HR date wins when two HR rows
        attach to one person, for the same reason the soonest platform date
        does: one lapsed licence stands the person down. */
-    const hrLic = g.hr.filter((e) => e.documents.licence.expires)
+    const hrLic = [...g.hr, ...(g.typed ? [g.typed] : [])].filter((e) => e.documents.licence.expires)
       .sort((a, b) => a.documents.licence.days_left - b.documents.licence.days_left)[0] || null;
     const platformDays = worst ? daysLeftOf(worst) : null;
     const daysLeft = hrLic ? hrLic.documents.licence.days_left : platformDays;
@@ -6749,8 +6815,10 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
       licence_expires: hrLic ? hrLic.documents.licence.expires
         : worst ? dayOf(worst.licence_expires) : null,
       /* WHERE the date this row is headed by came from: 'hr' when HR's roster
-         carries one (it wins), 'platform' otherwise, null when nobody does. */
-      licence_source: hrLic ? 'hr' : worst ? 'platform' : null,
+         carries one (it wins), 'typed' when a person typed a later one from the
+         renewed licence, 'platform' otherwise, null when nobody does. */
+      licence_source: hrLic ? (hrLic.documents.licence.source === 'typed' ? 'typed' : 'hr') : worst ? 'platform' : null,
+      ...(hrLic?.documents.licence.source === 'typed' ? { licence_typed: { ...hrLic.documents.licence.typed, hr_expires: hrLic.documents.licence.hr_expires, hr_disagrees: hrLic.documents.licence.hr_disagrees } } : {}),
       /* WHICH record carries the expiry this row is headed by. A person row
          that says "expired 247 days ago" and does not say which of three
          records says so gives an operator nothing to act on. With HR's date
@@ -6781,6 +6849,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
         employees: g.hr.length,
       } : null,
       hr_only: g.hr_only,
+      ...(g.typed ? { typed_documents: g.typed.documents } : {}),
       licence_unknown_reason: unknownReason,
       /* Records carrying the source's default date, counted per person: the
          page states this rather than counting them as expiries. */
@@ -6872,6 +6941,7 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     hr_matched: people.filter((p) => p.hr).length,
     hr_only: hrOnly,
     licence_from_hr: people.filter((p) => p.licence_source === 'hr').length,
+    licence_typed: people.filter((p) => p.licence_source === 'typed').length,
     licence_disagreements: people.filter((p) => p.licence_disagreement).length,
   };
   /* SAID, not merely absent. api/public/app.js rendered a missing licence
@@ -6934,8 +7004,12 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     /* ACCOUNTS. One row per driver_compliance record, which is what this key
        has always held — see the grouping block above for why it stays. */
     drivers,
-    /* PEOPLE. One row per human, each carrying its accounts' documents. */
-    people,
+    /* PEOPLE. One row per human, each carrying its accounts' documents, and
+       where each of their papers stands, decided here (api/driver_papers.js):
+       the page of a role that is not shown the date counted no date as fine. */
+    people: people.map((p) => ({ ...p, papers: driverPapers(p) })),
+    papers_by_kind: countPapers(people.map((p) => ({ papers: driverPapers(p) }))),
+    papers_warn_days: DRIVER_WARN_DAYS,
     people_totals: pt,
     person_basis: personBasis,
     person_basis_note: personBasisNote,
@@ -7756,7 +7830,11 @@ wageSheetRoutes(app, { wrap });
 tripRoutes(app, { q, wrap });
 authRoutes(app, { q, wrap });
 /* Sign-in, the account page and Set up → Access (api/access/routes.js). */
-accessRoutes(app, { db: pool, layer: access, wrap, log });
+/* A practice server never sends: a link or a code is said to have failed. */
+const practiceSenders = payPractice() ? {
+  smsSend: async () => ({ ok: false, error: 'practice', detail: 'This is a practice copy: nothing is sent.' }),
+  reportHttp: async () => ({ status: 0, data: { message: 'This is a practice copy: nothing is sent.' } }) } : {};
+accessRoutes(app, { db: pool, layer: access, wrap, log, ...practiceSenders });
 signinMethodRoutes(app, { db: pool, layer: access, wrap, log });
 /* Fleets named from the platforms (ULM-DESIGN §3): the names each platform
    gives, the accounts behind them, and the changes waiting for an Owner. */
@@ -7770,7 +7848,8 @@ smsRoutes(app, { q, wrap, access: smsAccess });
    below, which serves the trip CSV and withholds the CSV's own columns — this
    file withholds its own, per sheet. */
 moneyExportRoutes(app, { q, wrap, winDays, log });
-targetRoutes(app, { q, wrap, log });
+listExportRoutes(app, { wrap, log });
+targetRoutes(app, { q, wrap, log, F, W });
 /* The Low performers page and its watch lists (api/lowperf_routes.js). */
 lowperfRoutes(app, { q, wrap, log });
 /* The chat assistant (api/agent_routes.js): a read-only conversation over the
@@ -8031,6 +8110,21 @@ workRoutes(app, { q, wrap, tx: pgTx(pool) });
 serviceRoutes(app, { q, wrap, tx: pgTx(pool) });
 bankFileRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* RUN (docs/RUN-PLAN.md): names and pictures for every form, then one line for
+   each part. */
+peopleRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+pictureRoutes(app, { q, wrap });
+todoRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+shiftRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+cashboxRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+fleetAddRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+leaverRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+payMonthRoutes(app, { q, wrap, tx: pgTx(pool) });
+ownTargetRoutes(app, { q, wrap, tx: pgTx(pool) });
+hrRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+textRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+upkeepRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+deskRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare
@@ -8286,6 +8380,12 @@ app.use(express.static(join(__dir, 'public'), {
     if (shellHash && (code || path.endsWith('.html'))) res.setHeader('X-FM-Build', shellHash);
   },
 }));
+/* The one page the staff are given for the first day (api/public/guide.html): it
+   asks for no account and names no person. */
+app.get('/guide', (_, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(join(__dir, 'public', 'guide.html'));
+});
 /* The sign-in page: its own small document, so it loads with no data and
    works whether or not sign-in is required yet. api/public/signin.html. */
 app.get('/signin', (_, res) => {
@@ -8313,7 +8413,14 @@ migrate()
        once and only while no Owner exists (api/access/service.js). Then the
        hourly housekeeping: dormant accounts suspended, ended grants marked. */
     bootstrapOwner(pool, { log: (m) => log.info('access', m) })
-      .catch((e) => log.error('access', 'owner bootstrap failed', { err: String(e).slice(0, 200) }));
+      .catch((e) => log.error('access', 'owner bootstrap failed', { err: String(e).slice(0, 200) }))
+      /* Then the hosting's way back for an Owner who cannot get in: OWNER_RESCUE,
+         once per value (api/access/rescue.js). A practice server sends nothing. */
+      .then(() => bootRescue(pool, { log: (m) => log.warn('access', m), ...(payPractice() ? { value: '' } : {}) }))
+      .catch((e) => log.error('access', 'OWNER_RESCUE failed, nothing was sent', { err: String(e).slice(0, 200) }))
+      /* And whether the two-step secrets still open with today's key. */
+      .then(() => keyState(pool)).then((k) => { if (k && !k.ok) log.error('access', k.detail); })
+      .catch((e) => log.warn('access', 'the key of the stored secrets could not be checked', { err: String(e).slice(0, 160) }));
     /* TARGET_SEED, once: the revenue target and trips a day the operator asked
        for on 2026-10-02, the same way the first Owner is created above. A no-op
        once applied, and it never overwrites a month that has a target. */
@@ -8325,10 +8432,16 @@ migrate()
          2026-10-11). A no-op once a month's latest save carries weights. */
       .then(() => applyWeightCutover(pool, { log: (m) => log.info('target', m) }))
       .catch((e) => log.error('target', 'weekday re-shape failed', { err: String(e).slice(0, 200) }));
-    const tidy = () => accessHousekeeping(pool, { log })
+    const tidy = () => accessHousekeeping(pool, { log, mail: true })
       .catch((e) => log.warn('access', 'housekeeping failed', { err: String(e).slice(0, 160) }));
     setTimeout(tidy, 60_000);
     setInterval(tidy, 3600_000).unref?.();
+    /* The day everybody must sign in, to the minute, and the roles that wait for an
+       Owner told to that Owner (api/access/golive_routes.js goliveSweep). */
+    const golive = () => goliveSweep(pool, { log })
+      .catch((e) => log.warn('access', 'the go-live minute failed', { err: String(e).slice(0, 160) }));
+    setTimeout(golive, 20_000);
+    setInterval(golive, 60_000).unref?.();
     /* The payout table is filled by the worker's rollup pass. On the deploy
        that transitions it from a view — and on any fresh database — it is
        empty until that pass runs, which is up to a quarter hour of every money

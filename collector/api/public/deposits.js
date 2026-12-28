@@ -18,6 +18,7 @@ import { api, state, personIdOf, currentGen, alive } from './data.js';
 import { entryForm } from './entry_form.js';
 import { ceiling } from './ledger_ak.js';
 import { cardMachineFleet } from './card_panel.js';
+import { cardReview } from './card_review.js';
 import { loadPeople } from './deposit_core.js';
 import { lineFor, historyFailed } from './history.js';
 import { heldText, heldFrom, heldDays, sinceCell, lastHandIn, driverLink, formLine, formLink } from './money_parts.js';
@@ -36,8 +37,14 @@ export async function renderDeposits(root) {
   const form = panel('Record a hand-in', 'One entry for each time a driver hands cash over.', 'deposits');
   const list = panel('Who to collect from', 'The driver who has held cash longest is first.', 'deposit-list');
   const done = panel('Hand-ins recorded', null, 'deposit-done');
+  /* It was the last thing inside a closed fold: nobody was told that a card
+     payment waits for a name (RUN, M3). */
+  const cards = panel('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.', 'cards-no-driver');
   const tail = el('div');
-  root.append(form.panel, list.panel, done.panel, tail);
+  const many = el('p', 'cap'); many.dataset.fx = 'keep'; many.innerHTML = `Many drivers at once? ${formLink('cash-day', 'Open the cash of one day') || ''}`;
+  root.append(form.panel, list.panel, done.panel, cards.panel, tail);
+  if (formLink('cash-day', 'x')) form.body.before(many);
+  loading(cards.body); cardReview(cards.body);
   loading(form.body); loading(list.body); loading(done.body);
   const preset = { person_id: personIdOf(state.param), amount: Number(state.sub) || null };
   let ui = null;
@@ -77,7 +84,7 @@ export async function renderDeposits(root) {
 
   function drawList(held, people) {
     list.body.innerHTML = '';
-    if (held.failed) { list.body.append(note(`Cash held could not be read: ${held.failed}`, 'bad')); return; }
+    if (held.failed) { list.body.append(note(`Cash held by drivers could not be read: ${held.failed}`, 'bad')); return; }
     const owes = new Map(people.filter((p) => p.person_id != null).map((p) => [String(p.person_id), p.owes]));
     const rows = (held.people || []).filter((x) => x.with_driver > 0).map((x) => ({ ...x, limit: owes.get(String(x.person_id))?.cash_taken ?? null }));
     if (!rows.length) { list.body.append(note('No driver holds cash from the last 30 days.', 'ok')); return; }
@@ -138,7 +145,7 @@ export async function renderDeposits(root) {
     const counted = held.counted || 0;   // the same answer Cash held by drivers prints
     const abs = el('div'); tail.append(abs);
     absenceBand(abs, [
-      { label: 'Cash held before the first day', hl: true, fig: null, none: 'Not known',
+      { label: 'Cash held by drivers before the first day', hl: true, fig: null, none: 'Not known',
         why: `${counted ? `${countOf(counted, 'driver')} ${plural(counted, 'has', 'have')} an opening count. Enter the rest` : 'No driver has an opening count yet. Enter one'} on Opening cash balances.` },
       { label: 'Cash on no driver’s name', fig: held.failed ? null : money(held.unplaced_cash || 0), none: 'Not known',
         why: held.unplaced_cash ? 'Taken on platform accounts no driver is linked to. It is in the total.' : 'All of it is on a named driver.' },

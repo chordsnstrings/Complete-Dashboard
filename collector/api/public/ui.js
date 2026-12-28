@@ -6,7 +6,7 @@ import { fmt, empty, spark } from './charts.js';
 import { href, params } from './data.js';
 import { TZ, TZ_LABEL, dubaiDay, dayMonth } from './tz.js';
 import { CHANNEL_ORDER, channelKey, semanticOf } from './tokens.js';
-import { fleetLabel, isFleetId } from './access.js';
+import { fleetLabel, isFleetId, trueTile, trueWhy, trueLine, hiddenColumns, hiddenIn, isNought, gated, hides, nameless } from './access.js';
 /* The principle line lives in pagemeta.js, which imports nothing, so the
    sign-in page can print it without loading this module. */
 import { PRINCIPLE } from './pagemeta.js';
@@ -282,6 +282,15 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
   const isBlank = (v) => v == null || v === '' || v === '—'
     || (Array.isArray(v) && v.length === 0);
   const filled = (c) => rows.reduce((n, r) => n + (isBlank(r[c.key]) ? 0 : 1), 0);
+  /* A column the reader's role is not shown is null in every row, and nulls
+     printed as "0" under Trips read as a dead fleet (access.js hiddenIn). It
+     goes, and one line under the table names what went. Before `dead`: its
+     `absent` sentence is the reason that is true for the Owner. */
+  const hid = hiddenColumns(cols, rows, (c, r) => { try { return c.render ? c.render(r) : r[c.key]; } catch { return null; } });
+  if (hid.length) {
+    cols = cols.filter((c) => !hid.includes(c));
+    notes.push(el('p', 'cap tnotes', esc(`Not shown to your role: ${hid.map((c) => c.label).join(', ')}.`)));
+  }
   const dead = cols.filter((c) => c.absent && c.key && filled(c) === 0);
   cols = cols.filter((c) => !dead.includes(c));
 
@@ -367,6 +376,10 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
       + `${lab(A)}${lab(B)}</th>`;
   };
 
+  /* A long name breaks into three or four lines, never into one word a line:
+     "Net Revenue per Online Hour (AED)" over a column of "24.86" stood six
+     lines tall. The floor is a quarter of the name's own length. */
+  const wide = (c) => (c.num && String(c.label).length >= 24 ? ` style="min-width:calc(${Math.ceil(String(c.label).length / 4)}ch + 28px)"` : '');
   const head = () => `<thead><tr>${units.map((u) => (u.length === 2 ? pairHead(u) : u[0])).map((c) => {
     if (typeof c === 'string') return c;
     const on = active && active.key === c.key;
@@ -384,9 +397,9 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
          the page that uses it also prints the sentence, for a touch screen. */
       + (c.hint ? ` title="${esc(c.hint)}"` : '');
     return sortable && c.key
-      ? `<th class="${cls}"${dk} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
+      ? `<th class="${cls}"${dk}${wide(c)} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
         + `${esc(c.label)}${mark}</button></th>`
-      : `<th class="${cls}"${dk} aria-sort="none">${esc(c.label)}</th>`;
+      : `<th class="${cls}"${dk}${wide(c)} aria-sort="none">${esc(c.label)}</th>`;
   }).join('')}</tr></thead>`;
 
   /* Which column heads the card. Resolved once, against the columns that
@@ -435,7 +448,7 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
     .join('')}</tr>`).join('')}</tbody>`;
 
   const tail = () => (!foot ? '' : `<tfoot>${[].concat(foot).filter(Boolean).map((f) => `<tr>${units.map((u, i) => {
-    const cell = (k) => (k.key in f ? f[k.key] : i === 0 ? (f.label || 'Total') : '');
+    const cell = (k) => (k.key in f ? (isNought(f[k.key]) && hiddenIn(k.label) ? '' : f[k.key]) : i === 0 ? (f.label || 'Total') : '');
     const v = u.length === 2 ? `<span class="tdp-a">${cell(u[0])}</span><span class="tdp-b">${u[1].key in f ? f[u[1].key] : ''}</span>` : cell(u[0]);
     const isLead = cards ? u.includes(lead) : i === 0;
     return `<td class="${[u[0].num ? 'num' : '', cards && isLead ? 'cardlead' : '', v ? '' : 'foot-none'].filter(Boolean).join(' ')}"${
@@ -450,6 +463,8 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
     const list = order(rows.slice());
     rows.length = 0; rows.push(...list);
     t.innerHTML = head() + body(rows) + tail();
+    /* …and the reason behind a dash (its tooltip) is the true one too. */
+    if (gated()) t.querySelectorAll('td [title]').forEach((n) => { const w = trueWhy(n.title); if (w !== n.title) n.title = w; });
     /* Row handlers are re-bound on every paint and take the ROW, not an index
        into an array that has since been re-ordered. A table that opened the
        wrong driver after a sort would be worse than one that could not sort. */
@@ -491,8 +506,8 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
       if (!byReason.has(reason)) byReason.set(reason, []);
       byReason.get(reason).push({ label, count });
     };
-    dead.forEach((c) => add(c.label, c.absent, null));
-    sparse.forEach(({ col, n }) => add(col.label, col.absent, n));
+    dead.forEach((c) => add(c.label, trueWhy(c.absent), null));
+    sparse.forEach(({ col, n }) => add(col.label, trueWhy(col.absent), n));
 
     const d = el('div', 'cap tabsent');
     d.innerHTML = [...byReason.entries()].map(([reason, cols]) => {
@@ -696,6 +711,8 @@ const TONES = { ok: 'good', err: 'critical', good: 'good', warn: 'warn',
   serious: 'serious', critical: 'critical' };
 export function kpiTile(k) {
   if (!k) return '';
+  /* A hidden figure is not a nought (access.js trueTile, 2026-12-28). */
+  k = trueTile(k);
   /* A GLANCE TILE IS THIS TILE (reskin STEP 3). glance() below sets `glance`
      on each item and this one function renders it, so the page contract's
      00 band cannot grow a second tile builder (test/kpi_one_tile.test.mjs).
@@ -706,7 +723,7 @@ export function kpiTile(k) {
   const g = k.glance === true;
   /* A figure that cannot be measured prints its REASON where the number was
      (plan §3 "Page contract": via na:'…', never a bare '—', never 0). */
-  const na = g && k.na ? String(k.na) : null;
+  const na = (g || k.notShown) && k.na ? String(k.na) : null;
   /* Measured on the TEXT, so a value carrying markup is judged by what the
      reader actually sees rather than by the length of its span tags. */
   const plain = na ?? String(k.html ? k.html.replace(/<[^>]*>/g, '') : (k.value ?? '—'));
@@ -726,7 +743,7 @@ export function kpiTile(k) {
     <${tag} class="kpi${tile}${tone}${to ? ' clickable kpi-open' : ''}"${attr}${kk}>
       <div class="l${g ? ' t-l' : ''}">${sw}${esc(k.label)}</div>
       <div class="n${na ? '' : ' num'}${g ? ' t-v' : ''}${na ? ' t-na' : ''}${long}">${value}</div>${g ? glanceExtras(k) : ''}
-      ${k.sub ? `<div class="s${g ? ' t-sub' : ''}">${esc(k.sub)}</div>` : ''}
+      ${k.sub ? `<div class="s${g ? ' t-sub' : ''}">${esc(isNought(k.html || k.value) ? k.sub : trueLine(k.sub))}</div>` : ''}
       ${to && k.who !== false ? '<div class="kpi-who">Who exactly? →</div>' : ''}
     </${tag}>`;
 }
@@ -836,7 +853,7 @@ export function tabBar(tabs, active, hrefFor) {
    property a real address, so a finding always leads somewhere. */
 export const entity = (view, id, text) => (id
   ? `<a class="ent" href="${href(view, id)}">${esc(text ?? id)}</a>`
-  : `<span class="ent-off">${esc(text ?? '—')}</span>`);
+  : `<span class="ent-off">${esc(text ?? (view === 'driver' ? nameless('—') : '—'))}</span>`);
 
 /* The people who held a vehicle on the day a vehicle-level fact happened.
    ─────────────────────────────────────────────────────────────────────────
@@ -933,17 +950,6 @@ export const custodyAsOf = (ref) => (ref && ref.name
    would otherwise look like a delta nobody bothered to colour. */
 export const pill = (text, tone, title = null) => `<span class="pill${tone ? ` ${tone}` : ''}"${
   title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
-
-/* THE WORD FOR MONEY COUNTED ON FARES (FIX-STATUS UNS, 2026-12-18).
-   Since UNS an Uber figure counted on fares is those fares LESS Uber's own fee
-   on each trip, so "in fares" alone reads as what riders were charged. Two
-   helpers beside this one said the same for the per-km and per-car figures;
-   those pages show Net Revenue since 2026-12-25 and need no such word.
-   This one is for the fares half of an Accounted tile
-   (api/income_sql.js fleetIncome accounted_fares), whose Uber part is its
-   fares less Uber's fee wherever accounted_fares_uber_fee is set. */
-export const inFaresWord = (k) => (k?.accounted_fares_uber_fee != null
-  ? 'in fares (Uber\u2019s less Uber\u2019s own fee)' : 'in fares');
 
 /* A CHANNEL CHIP — the platform pill under the page contract.
    ─────────────────────────────────────────────────────────────────────────
@@ -1096,6 +1102,8 @@ export const dialable = (raw) => {
 export const SOURCE_LABEL = {
   uber: 'Uber', yango: 'Yango', bolt: 'Bolt', hotel: 'Hotel', fms: 'FMS telematics',
   cabman: 'CABMAN',
+  /* A car a person put on the list (api/car_add.js), before any platform did. */
+  typed: 'Added by hand',
   /* PowerDrive's charging collector (src/sources/yocharge.js, 2026-11-03):
      its runs and its key's state arrive under the YoCharge platform's name. */
   yocharge: 'PowerDrive charging',
@@ -1240,6 +1248,12 @@ export function sourceLine(platforms = [], { only = null, fleet = null, note = n
          fleet is being viewed rather than to neither. */
       || !r.fleet_id);
   if (!rows.length) return null;
+  /* Counts the reader is not shown arrive as null, and null added up to "Uber
+     and Bolt and Hotel contributed nothing to this window" (the Technician's
+     phone, 2026-12-28). A platform that collected nothing says 0. */
+  if (hides('BK') && rows.every((r) => r.bookings == null && r.window_bookings == null && r.rows_seen == null)) {
+    return el('p', 'cap srcline', `How much each platform contributed is not shown to your role.${note ? ` ${esc(note)}` : ''}`);
+  }
 
   /* One entry per CHANNEL, with the fleets folded in: two Uber rows are two
      businesses on one provider, and a reader counting sources should see one
@@ -1401,10 +1415,10 @@ export const trackerSpeed = { label: 'Speed', key: 'speed', num: true,
      wrong about all of them. Without the two halves the column rendered forty
      dashes on a parked car and bin/render-audit.mjs read it as dead, which is
      what a reader would have read it as too. */
-  absent: 'no fix in this table was taken while the vehicle was moving, and this tracker reports '
+  absent: 'no fix in this table was taken while the car was moving, and this tracker reports '
     + 'a speed only when it is — the State column beside it is what these fixes have to say',
   render: (r) => (r.speed != null ? `${fmt(r.speed)} km/h`
-    : `<span class="ent-off" title="this tracker reports a speed only while the vehicle is moving${
+    : `<span class="ent-off" title="this tracker reports a speed only while the car is moving${
       r.status ? `; this fix is ${esc(String(r.status).toLowerCase())}` : ''}">—</span>`) };
 
 /** The sentence under such a table, or null when there is nothing to explain —
@@ -1415,7 +1429,7 @@ export const stillNote = (rows) => {
   const words = [...new Set(still.map((r) => String(r.status || '').toLowerCase()).filter(Boolean))];
   return el('p', 'cap',
     `Speed is empty on ${fmt(still.length)} of these ${countOf(rows.length, 'fix', 'fixes')}: this `
-    + 'tracker reports a speed only while the vehicle is moving'
+    + 'tracker reports a speed only while the car is moving'
     + (words.length ? `, and those fixes are ${words.join(' or ')}` : '')
     + '. A dash there is a stationary car, not a reading that went missing — the State column '
     + 'beside it says which.');
@@ -1617,7 +1631,8 @@ export const signedPct = (v, d = 1) => (v == null || v === '' || !Number.isFinit
 /* An optional tone. Callers were already passing one — a rollup that failed
    and a rollup that is merely stale are different messages and were rendering
    identically, because the second argument was silently dropped. */
-export const note = (text, tone) => el('div', `note${tone ? ' ' + tone : ''}`, esc(text));
+/* A refusal is not a fault, so it is not drawn as one. */
+export const note = (text, tone) => { const w = trueWhy(text, { full: true }); return el('div', `note${tone && w === text ? ' ' + tone : ''}`, esc(w)); };
 /* ── taking the figures away ───────────────────────────────────────────────
    Everything in this product could be read and none of it could be TAKEN. No
    CSV, no download, no Content-Disposition anywhere in the API or the pages —
@@ -1736,6 +1751,9 @@ export function foldChildren(host, box, { shown = 8, total = null, noun = 'item'
    that led nowhere. */
 export function verdict(host, { claim, figure, unit, sub, tone = null, recommend = null,
   meta = null, cohort = null }) {
+  const told = trueWhy(claim, { full: true });
+  if (told !== claim) { claim = told; sub = null; recommend = null; cohort = null; figure = null; tone = null; }
+  else { sub = trueLine(sub); if (figure != null && isNought(figure) && hiddenIn(unit || claim)) figure = null; }
   const v = el('div', `vdct${tone ? ' ' + tone : ''}`);
   const main = el('div', 'vdct-main');
   main.append(el('h2', 'vdct-claim', esc(claim)));
@@ -2102,7 +2120,9 @@ export function avatar(name, pictureUrl, cls = '', absentReason = null) {
    carries neither, the tie branch cannot fire and the phrasing degrades to
    what it always was, minus the two sentences above. */
 export function standingNote(m) {
-  const p = Number(m?.percentile);
+  /* No place at all is not the bottom place: Number(null) is 0. */
+  if (m?.percentile == null) return { text: null, tone: null, tied: false };
+  const p = Number(m.percentile);
   const tied = Number(m?.tied);
   const n = Number(m?.population);
   if (Number.isFinite(tied) && Number.isFinite(n) && n > 0 && tied > 1 && tied / n >= 0.5) {
@@ -2343,6 +2363,48 @@ export function glance(host, tiles) {
   return host;
 }
 
+/* A GLANCE IN NAMED GROUPS (the operator, 2026-12-28: "this should have more
+   modals that will give required data to everyone at one glance"). One band,
+   one hero, several short rows with a name over each: a page about one driver
+   answers the office, the garage and HR, and twenty-odd tiles in one grid
+   answer nobody. The columns of a group are the number that leaves the fewest
+   empty cells (kpiCols), the hero counting for two.
+     groups  [{ key, name, tiles }], or { key, name, wait } for one whose
+             answers are still on their way: it holds its place and says so.
+   Returns { fill(key, tiles) }: what a late answer calls. A group left with no
+   tile goes. */
+export function glanceGroups(host, groups) {
+  host.innerHTML = '';
+  host.classList.add('gl-groups');
+  host.dataset.band = 'glance';
+  const boxes = new Map();
+  let hero = null;
+  const fill = (key, tiles) => {
+    const box = boxes.get(key); if (!box) return;
+    const list = (tiles || []).filter(Boolean);
+    if (!list.length) { box.sec.remove(); return; }
+    const at = hero && hero !== key ? -1 : list.findIndex((t) => t.hero && !t.na);
+    if (at >= 0) hero = key;
+    const items = list.map((t, i) => ({ ...t, glance: true, hero: i === at }));
+    box.grid.className = 'kpis glance gl-fit';
+    box.grid.innerHTML = kpiTiles(items);
+    const cells = items.length + (at >= 0 ? 1 : 0);
+    box.grid.style.setProperty('--gl-n', String(kpiCols(cells)));
+    /* A tablet: three columns, or four where three would leave a hole. */
+    box.grid.style.setProperty('--gl-m', String(cells < 3 ? cells : cells % 3 && !(cells % 4) ? 4 : 3));
+    const n = at >= 0 ? box.grid.children[at]?.querySelector('.n') : null;
+    if (n) highlight(n, 'ink');
+  };
+  for (const g of groups.filter(Boolean)) {
+    const sec = el('div', 'gl-group'); sec.dataset.group = g.key;
+    const grid = el('div', 'gl-wait', g.wait ? esc(g.wait) : '');
+    sec.append(el('h4', 'gl-h', esc(g.name)), grid); host.append(sec);
+    boxes.set(g.key, { sec, grid });
+    if (!g.wait) fill(g.key, g.tiles);
+  }
+  return { fill };
+}
+
 /* RULING 7 (plan §1): the verdict is 00's statement, and its figure is not
    repeated as a tile. Two converted pages did repeat it — #playbook's verdict
    and its "Money already earned" hero printed the same AED figure one above
@@ -2439,7 +2501,9 @@ export function absenceBand(host, cells, { idx = null, name = '† What this pag
   const band = el('div', 'absband');
   band.dataset.band = 'absence';
   let sized = null;
-  (cells || []).filter(Boolean).forEach((c) => {
+  (cells || []).filter(Boolean).forEach((c0) => {
+    const kept = (c0.fig == null || c0.fig === '') && (hiddenIn(c0.label) || trueWhy(c0.why) !== c0.why);
+    const c = kept ? { ...c0, none: 'Not shown to your role', why: null } : c0;
     const cell = el('div', 'absb-cell');
     cell.append(el('span', 'absb-lab', esc(c.label)));
     const hasFig = c.fig != null && c.fig !== '';
@@ -2528,7 +2592,7 @@ export function clearPageFoot() {
 export function statement(lines, { caption = null } = {}) {
   const t = el('table', 'stmt');
   t.innerHTML = (caption ? `<caption>${esc(caption)}</caption>` : '')
-    + '<tbody>' + lines.filter(Boolean).map((l) => `<tr class="st-${l.kind || 'line'}"><th scope="row">${esc(l.label)}</th>`
+    + '<tbody>' + lines.filter(Boolean).map((l0) => { const l = trueTile(l0); return l === l0 ? l : { ...l, note: null }; }).map((l) => `<tr class="st-${l.kind || 'line'}"><th scope="row">${esc(l.label)}</th>`
       + `<td class="num">${l.na ? '\u2014' : (l.html ?? esc(l.value))}</td><td class="st-n">${esc(l.na || l.note || '')}</td></tr>`).join('') + '</tbody>';
   return t;
 }

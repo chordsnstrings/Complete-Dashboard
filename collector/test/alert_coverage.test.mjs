@@ -112,7 +112,7 @@ console.log('\nthe covered-day rule');
     cov.days.includes('2026-06-25') && cov.days.includes('2026-07-25')
       && !cov.days.includes('2026-07-10'), String(cov.days.length));
   check('says what it measured over, in words a page can print',
-    cov.basis === 'measured over 22 of the 42 days in this window', cov.basis);
+    cov.basis === 'measured over 22 of the 42 days in these dates', cov.basis);
   check('and names the assumption it made', /at least one row/.test(cov.rule || ''), cov.rule);
 
   const dark = alertCoverageOf([], DARK_FROM, DARK_TO);
@@ -229,7 +229,7 @@ console.log('\n/api/vehicle/kpis — the vehicle detail page');
     d.alerts_per_100km === null && d.alert_coverage?.measured === false,
     JSON.stringify([d.alerts_per_100km, d.alert_coverage?.measured]));
   check('and the response says what it measured over',
-    b.alert_coverage?.basis === 'measured over 11 of the 31 days in this window',
+    b.alert_coverage?.basis === 'measured over 11 of the 31 days in these dates',
     String(b.alert_coverage?.basis));
 }
 

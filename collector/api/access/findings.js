@@ -119,7 +119,7 @@ export function findingRoutes(app, { db, wrap, h }) {
     const want = [...new Set(ids.filter((x) => x != null).map(Number))];
     if (!want.length) return new Map();
     const { rows } = await db.query('SELECT id, name, email FROM access_user WHERE id = ANY($1::bigint[])', [want]);
-    return new Map(rows.map((r) => [num(r.id), r.name || r.email]));
+    return new Map(rows.map((r) => [num(r.id), svc.shownName(r)]));
   };
   /* People who could be given this finding: active, and holding finding.own
      over its fleet. Only asked for one finding at a time, for the assign
@@ -129,7 +129,7 @@ export function findingRoutes(app, { db, wrap, h }) {
     for (const u of await svc.listUsers(db)) {
       if (u.status !== 'active') continue;
       const { access } = await svc.accessForUser(db, u.id);
-      if (canOwn(access, fleet)) out.push({ id: u.id, name: u.name || u.email });
+      if (canOwn(access, fleet)) out.push({ id: u.id, name: svc.shownName(u) });
     }
     return out;
   };
@@ -220,9 +220,9 @@ export function findingRoutes(app, { db, wrap, h }) {
       if (!target || target.status !== 'active') return fail(res, 400, 'bad_person', 'Choose someone whose account is active.');
       const { access: theirs } = await svc.accessForUser(db, to);
       if (!canOwn(theirs, fleet)) {
-        return fail(res, 400, 'cannot_own', `${target.name || target.email}’s role cannot take findings ${fleet ? `about ${fleet}` : 'about every fleet'}.`);
+        return fail(res, 400, 'cannot_own', `${svc.shownName(target)}’s role cannot take findings ${fleet ? `about ${fleet}` : 'about every fleet'}.`);
       }
-      if (was.state === 'taken' && was.owner === to) return fail(res, 409, 'already', `${target.name || target.email} is already on this finding.`);
+      if (was.state === 'taken' && was.owner === to) return fail(res, 409, 'already', `${svc.shownName(target)} is already on this finding.`);
       next = { ...base, state: 'taken', owner_id: to, assigned_by: to === fm.user.id ? null : fm.user.id, taken_at: now,
         closed_at: null, closed_by: null, outcome: null, note: '' };
       detail = { to };

@@ -109,18 +109,18 @@ check('and every drill-down points at a section that exists',
    to another section, or rename one, and this names it. */
 console.log('\nthe approved menu');
 const MENU = {
-  Today: ['Today', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
+  Today: ['Today', 'To do', 'Shift plan', 'Month target', 'Today vs yesterday', 'Action list', 'Findings'],
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Vehicle costs', 'Profit per car', 'Cars sold', 'Profit per driver', 'Revenue in detail',
     'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Hotel invoices', 'End of service', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
-  Record: ['Cash hand-in', 'Advance or deduction', 'Monthly payroll', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Advance limit', 'Payroll and Salik totals', 'Salik statement', 'Car file', 'Cost or supplier bill', 'Fine', 'Import a sheet', 'What is missing'],
-  Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Top earners', 'Below target', 'Week on week', 'Category', 'Pay rules', 'Leave', 'Contracts', 'Drivers\u2019 questions',
-    'Online hours', 'Late starts', 'Cancellations', 'SMS log'],
-  Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Accidents', 'Tesla health', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],
+  Record: ['Cash hand-in', 'Cash of one day', 'Office cash box', 'Advance or deduction', 'Monthly payroll', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Add drivers', 'Advance limit', 'Payroll and Salik totals', 'Salik statement', 'Add a car', 'Car file', 'Cost or supplier bill', 'Fine', 'Import a sheet', 'What is missing'],
+  Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Leaving drivers', 'Top earners', 'Below target', 'Week on week', 'Category', 'Pay rules', 'Leave', 'Contracts', 'Warnings and notes', 'Drivers\u2019 questions',
+    'Online Hours', 'Late starts', 'Cancellations', 'SMS log', 'Send a text'],
+  Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Service due', 'Spare parts', 'Accidents', 'Tesla health', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],
   'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
-  Operations: ['Fleet activity', 'Every booking', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
+  Operations: ['Fleet activity', 'Every booking', 'Complaints and lost property', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],
-  'Records and set-up': ['HR documents', 'Driver records', 'Possible duplicates', 'Suppliers', 'Cost types', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
+  'Records and set-up': ['HR documents', 'Office staff', 'Driver records', 'Possible duplicates', 'Suppliers', 'Cost types', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
 };
 check('the eight sections, in order', JSON.stringify(SECTIONS.map((s) => s.id)) === JSON.stringify(Object.keys(MENU)), JSON.stringify(SECTIONS.map((s) => s.id)));
 for (const [sec, want] of Object.entries(MENU)) {

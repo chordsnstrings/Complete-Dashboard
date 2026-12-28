@@ -15,14 +15,19 @@ import { appendAudit, verifyChain } from './audit.js';
 import { covers, computeAccess } from './principal.js';
 import { FOUR_EYES } from './manifest.js';
 import {
-  verifyPassword, passwordProblem, newTotpSecret, verifyTotp, otpauthUri, seal, unseal,
+  verifyPassword, passwordProblem, newTotpSecret, verifyTotp, whyNotTotp, otpauthUri, seal, unseal,
   newRecoveryCodes, tokenHash, safeEqual, newToken,
 } from './crypto.js';
+import { secondStep, WRONG } from './second_step.js';
+import { addressOf, onPhone } from './address.js';
+import { sendLink, waysToSend } from './send_link.js';
+import { rescueState, newEmergencyCode, useEmergencyCode, openByRescueLink, tellOwners, keyState } from './rescue.js';
 import { SID, CSRF, DEV, setCookie, clearCookies, issueCsrf } from './middleware.js';
 import {
   ROLES, ROLE, CLASSES, CLASS_CODES, CAPS, CAP_CODES, roleIsSensitive,
 } from '../public/access_model.js';
 import { sendSms, uaeMobile, maskPhone } from '../../src/smsala.js';
+import { get } from '../../src/settings.js';
 /* Passkeys and single sign-on (api/access/signin_methods.js): their switches
    are company settings below, and taking them off a person is an account
    action below, so both keep this file's Owner, step-up, ceiling and audit
@@ -30,19 +35,26 @@ import { sendSms, uaeMobile, maskPhone } from '../../src/smsala.js';
 import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePasskeys } from './signin_methods.js';
 /* ULM Phase 4 (2026-11-12): reviews as a cycle, dormant suspension, finding
    ownership — each its own module, mounted below. */
-import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
+import { reviewRoutes, reviewSweep, reviewsWaiting, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
+import { http as realHttp } from '../../src/http.js';
+import { LISTS, listMembers, addToList, removeFromList, takeOffLists } from '../../src/email_lists.js';
+import { openJoins, decideJoin, askJoin, approveJoin, declineJoin, dropJoins, dueJoins } from './team_joins.js';
 import { findingRoutes } from './findings.js';
+import { appSends, textParts, goliveRoutes, waysIn, switchMode, issueLink, peopleState, planNotice, RESCUE } from './golive_routes.js';
+import { context, decide, save, inTx } from './invite.js';
+import { waitingSentence } from './waiting.js';
+import { wholeCompany } from '../public/golive_words.js';
 
 const MIN_REASON = 3;
 
 /* `smsSend` is the gateway (src/smsala.js sendSms); a test passes a fake. */
 /* `reportHttp` is how the daily report reaches the model and Resend; a test
    passes a fake so nothing is sent. Undefined means the real one. */
-export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {}, error() {} }, smsSend = sendSms, reportHttp }) {
+export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {}, error() {} }, smsSend = sendSms, reportHttp, rescue = RESCUE }) {
   const audit = (req, action, subjectType, subjectId, detail = {}) => appendAudit(db, {
     actorId: req.fm?.user?.id ?? null,
-    actorLabel: req.fm?.user?.email || req.fm?.kind || 'anonymous',
-    action, subjectType, subjectId, detail, ip: req.ip, ua: req.get('user-agent'),
+    actorLabel: svc.recordName(req.fm?.user) || req.fm?.kind || 'anonymous',
+    action, subjectType, subjectId, detail, ip: addressOf(req), ua: req.get('user-agent'),
   }).catch((e) => log.error('access', 'audit failed', { err: String(e).slice(0, 200) }));
 
   const noStore = (res) => res.set('Cache-Control', 'no-store');
@@ -79,42 +91,108 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   };
   const isOwner = (fm) => (fm.grants || []).some((g) => g.role_code === 'OWN');
 
-  /* ── rate limiting for sign-in: per address, per 15 minutes ─────────── */
-  const tries = new Map();
-  const limited = (key, max = 20) => {
-    const now = Date.now();
-    const t = tries.get(key) || { n: 0, at: now };
-    if (now - t.at > 15 * 60_000) { t.n = 0; t.at = now; }
-    t.n += 1; tries.set(key, t);
-    if (tries.size > 10000) tries.delete(tries.keys().next().value);
-    return t.n > max;
-  };
-  /* FAILURES, counted apart from attempts and read without adding one.
-     The sign-in throttle is keyed on the ADDRESS TYPED AND THE DEVICE, and
-     applies whether or not the address has an account (security review,
-     2026-09-28). The old rule locked the ACCOUNT after five wrong passwords
-     and said so with a 423: any visitor could learn which addresses have
-     accounts (an unknown one never locks), and anyone who knew the Owner's
-     address could keep the Owner locked out — the correct password was
-     refused during the lock — with five requests every fifteen minutes. Now
-     a stranger's failures throttle the stranger; the account's own counter
-     only closes it after fifty failures from anywhere (a spread-out attack),
-     and every one of these answers is the same sentence. */
-  const failures = (key) => {
-    const t = tries.get(key);
-    return t && Date.now() - t.at <= 15 * 60_000 ? t.n : 0;
-  };
-  const failed = (key) => { limited(key, Infinity); };
-  /* Two-step tickets: a password was right, a code is still owed. */
-  const tickets = new Map();
+  /* ── the limits of signing in ─────────────────────────────────────────
+     ONLY WHAT IS WRONG IS COUNTED (2026-12-28). Every attempt was: 30 sign-ins
+     and 40 link calls in fifteen minutes for a whole office behind one address,
+     so on the first morning the 31st person was refused with the right password
+     and the 21st could not open their invitation. A right answer costs nothing
+     now, and a wrong one counts against:
 
-  const startSession = async (req, res, user, { mfaOk }) => {
+       the name typed AND the address it came from    5     one guesser at one account
+       the name, from anywhere                        50    a spread-out attack
+       the address, over every name                   60    one guesser at many accounts
+       a link we never made, per address              40    (32 random bytes are not guessed; this bounds the asking)
+       a wrong two-step code, per person              10
+       the emergency code, per address                5 an hour
+
+     The address is the one the platform passes on (address.js), not req.ip,
+     which behind Cloudflare may be a proxy thousands of people share.
+
+     KEYED ON THE NAME TYPED, whether or not it has an account (security review,
+     2026-09-28). The first rule locked the ACCOUNT after five wrong passwords and
+     said so: any visitor could learn which names have accounts, and anybody who
+     knew the Owner's address could keep them locked out. Now a stranger's
+     failures slow the stranger, and every one of these answers is one sentence.
+
+     In memory, for one copy of the API. A second copy would count for itself
+     (deploy/app-spec.redacted.yaml says so beside instance_count). */
+  const QUARTER = 15 * 60_000;
+  const tries = new Map();
+  const failures = (key) => { const t = tries.get(key); return t && Date.now() - t.at <= t.window ? t.n : 0; };
+  const failed = (key, window = QUARTER) => {
+    const n = failures(key);
+    if (n) tries.get(key).n += 1; else tries.set(key, { n: 1, at: Date.now(), window });
+    if (tries.size > 10000) tries.delete(tries.keys().next().value);
+  };
+  /* A new password by a link or a code: what was typed wrong before it is
+     forgotten, from every address. The person had just proved who they are and
+     was still told "wait fifteen minutes" with the right password. */
+  const forgive = (name, userId) => {
+    const n = svc.normEmail(name);
+    for (const k of tries.keys()) if (k === `failem:${n}` || k === `code:${userId}` || k.startsWith(`fail:${n}|`)) tries.delete(k);
+  };
+  /* Asked for rather than answered wrong, so there is no failure to count: the
+     same for a name we know and one we do not, or the count itself would tell. */
+  const asked = (key, max) => { failed(key); return failures(key) > max; };
+
+  /* Two-step tickets: a password (or a link, or a code) was right, a two-step code is still owed. */
+  const tickets = new Map();
+  const owesCode = (user, extra = {}) => {
+    const ticket = newToken(24);
+    tickets.set(ticket, { userId: user.id, exp: Date.now() + 5 * 60_000, tries: 0, ...extra });
+    if (tickets.size > 5000) tickets.delete(tickets.keys().next().value);
+    return ticket;
+  };
+
+  const startSession = async (req, res, user, { mfaOk = false, stepup = false } = {}) => {
     const cfg = await svc.getConfig(db);
+    const phone = onPhone(req);
+    /* One browser, one session: the one this browser held until now is over, not
+       left behind on the account page as another place that is signed in. */
+    const before = req.fmCookies?.[SID] ? await svc.sessionForToken(db, req.fmCookies[SID]) : null;
+    if (before) await svc.revokeSession(db, before.id, 'signed in again in the same browser');
     const { token, maxAgeSeconds } = await svc.createSession(db, {
-      userId: user.id, ip: req.ip, ua: req.get('user-agent'), mfaOk, cfg });
+      userId: user.id, ip: addressOf(req), ua: req.get('user-agent'), mfaOk, stepup, phone, cfg });
     setCookie(res, req, SID, token, { maxAge: maxAgeSeconds });
-    issueCsrf(res, req);
+    issueCsrf(res, req, { maxAge: phone ? maxAgeSeconds : undefined });
     await svc.recordSuccess(db, user.id);
+  };
+  /* After a link or a code by text: in, or the two-step code first. A person who
+     has just chosen the password on this screen could give it again, so for an
+     account without two-step this also counts as "confirm it is you". */
+  const straightIn = async (req, res, userId, how) => {
+    const user = await svc.getUser(db, userId);
+    if (user.totp_enabled) return res.json({ ok: true, email: user.email, mfa: 'code', ticket: owesCode(user) });
+    await startSession(req, res, user, { stepup: true });
+    await audit(req, 'auth.login', 'user', user.id, { after: how });
+    return res.json({ ok: true, email: user.email, signedIn: true });
+  };
+
+  /* Can this server send at all? The same for every name, so it may be said. A
+     test hands in its own sender. */
+  const canSend = () => {
+    const w = waysToSend({ email: 'person@example.com', phone: '0500000000' });
+    return { email: w.email || Boolean(reportHttp), text: w.text || smsSend !== sendSms, codes: smsSend !== sendSms || Boolean(get('SMSALA_API_TOKEN', '')) };
+  };
+  /* A link the person asked for themselves (forgot, or "send me a new one"), to
+     their own address only. At most one in five minutes and six a day, since a
+     stranger can ask in anybody's name; and it never ends a link already sent. */
+  const sendOwn = async (req, user, { forWhat }) => {
+    if (!['active', 'invited'].includes(user.status)) return;
+    const invited = user.status === 'invited';
+    const purpose = invited ? 'invite' : 'reset';
+    const to = await svc.ownAddresses(db, user);
+    const can = canSend();
+    const via = can.email && to.email ? 'email' : invited && can.text && to.phone ? 'text' : null;
+    if (!via) return;
+    const { rows: [n] } = await db.query(
+      `SELECT count(*) FILTER (WHERE sent_at > now() - interval '5 minutes')::int AS just, count(*)::int AS day FROM access_link_send
+        WHERE user_id = $1 AND sent_by IS NULL AND purpose <> 'rescue' AND sent_at > now() - interval '24 hours'`, [user.id]);
+    if (n.just >= 1 || n.day >= 6) { await audit(req, 'auth.link_throttled', 'user', user.id, { why: forWhat }); return; }
+    const hours = invited ? 7 * 24 : 1;
+    const token = await svc.createLink(db, user.id, purpose, null, hours, { keepOlder: true });
+    const r = await sendLink(db, { user, phone: to.phone, purpose, token, hours, via: [via], mailHttp: reportHttp, smsSend });
+    await audit(req, 'auth.link_sent', 'user', user.id, { purpose, why: forWhat, by: via, left: (r.email || r.text) === 'sent' });
   };
 
   /* ── who am I ─────────────────────────────────────────────────────── */
@@ -122,9 +200,17 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     noStore(res);
     const fm = req.fm || { kind: 'anonymous', mode: 'open' };
     const fleets = await svc.allFleets(db);
-    if (!req.fmCookies?.[CSRF]) issueCsrf(res, req);
-    const base = { mode: fm.mode, fleets, now: new Date().toISOString() };
-    if (fm.kind === 'anonymous') return res.json({ ...base, signedIn: false, kind: 'anonymous' });
+    const phone = fm.kind === 'user' && fm.session?.phone;
+    const life = phone ? fm.session.idle_minutes * 60 : undefined;
+    /* A phone's cookies live as long as its session, which moves on with every
+       use: written again each time the app opens. */
+    if (phone && req.fmCookies?.[SID]) setCookie(res, req, SID, req.fmCookies[SID], { maxAge: life });
+    if (!req.fmCookies?.[CSRF]) issueCsrf(res, req, { maxAge: life });
+    else if (phone) setCookie(res, req, CSRF, req.fmCookies[CSRF], { httpOnly: false, sameSite: 'Strict', maxAge: life });
+    const base = { mode: fm.mode, fleets, now: new Date().toISOString(), canText: canSend().codes };
+    /* The day from which everybody must sign in, for whoever is not signed in
+       (golive_routes.js): every page shows it until then. */
+    if (fm.kind === 'anonymous') return res.json({ ...base, signedIn: false, kind: 'anonymous', notice: fm.mode === 'enforced' ? null : await planNotice(db) });
     if (fm.kind === 'device') {
       return res.json({ ...base, signedIn: true, kind: 'device', device: fm.device,
         access: summary(fm.access), roles: [fm.device.role] });
@@ -142,39 +228,73 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        which number a reset code would go to, and this answer is cached by
        the browser like any other. */
     const ph = await svc.getPhone(db, u.id);
+    const { rows: [rc] } = u.totp_enabled ? await db.query(
+      `SELECT cardinality(recovery_codes) AS left_over, to_jsonb(access_user) ->> 'codes_kept_at' AS kept_at FROM access_user WHERE id = $1`, [u.id]) : { rows: [null] };
+    /* What was given and does not work yet, and who the Owners are: the first
+       page of somebody who can open nothing says both (./waiting.js). */
+    const owners = await svc.activeOwners(db);
+    const later = await waitingSentence(db, u.id, { owners });
+    const pv = fm.access.preview ? await svc.roleByCode(db, fm.access.preview) : null;
     return res.json({
       ...base, signedIn: true, kind: 'user',
+      /* How long this one stays signed in, in the server's own figures: the
+         account page says it, and nothing else on the page may guess it. */
+      session: { phone: Boolean(phone), idle_minutes: fm.session?.idle_minutes ?? null, ends_at: phone ? null : fm.session?.expires_at ?? null },
+      ...(managesSetup(fm) ? { problems: await problems() } : {}),
       user: { id: u.id, email: u.email, name: u.name, prefs: u.prefs || {}, totp: u.totp_enabled,
+        /* `signsInWith` and `label`: an account may sign in with a mobile, and
+           a page that names a person must not print it (service.js). */
+        signsInWith: svc.isMobileName(u.email) ? 'mobile' : 'email', label: svc.recordName(u),
+        recovery: rc ? { left: Number(rc.left_over ?? 0), kept: Boolean(rc.kept_at) } : null,
         mustChangePassword: u.must_change_password, lastLoginAt: u.last_login_at,
         phone: ph.phone && ph.verifiedAt ? { masked: maskPhone(ph.phone), confirmedAt: ph.verifiedAt } : null },
       restricted: fm.restricted || null,
       mfaRequired: layer.mfaRequired(cfg, fm),
       owner: isOwner(fm),
-      preview: fm.access.preview,
+      preview: fm.access.preview, previewName: pv?.name || null, previewFleet: fm.access.previewFleet || null,
+      ...(isOwner(fm) ? { companyRoles: Object.values(await svc.customRoles(db)).map((r) => ({ code: r.code, name: r.name, description: r.desc || '' })) } : {}),
+      owners: owners.filter((o) => o.id !== u.id).map((o) => o.name || o.email),
       roles: [...new Set((fm.grants || []).map((g) => g.role_code))],
+      bases: fm.access.bases || {},
       grants: (fm.grants || []).map((g) => ({ id: g.id, role: g.role_code, name: roleName(g.role_code), fleets: g.fleets, expires_at: g.expires_at,
         via: g.team_id ? 'team' : 'direct', team_id: g.team_id })),
+      waiting: later?.list || [], waiting_says: later?.detail || null,
       teams,
       access: summary(fm.access),
       stepupFresh: Boolean(stepupFresh(fm)),
     });
   }));
+  /* What is wrong with signing in or with the stored logins, for the people who
+     can do something about it (Collection health shows it). Looked at once a
+     minute at most. */
+  const managesSetup = (fm) => ['access.manage', 'credentials.write', 'credentials.test'].some((c) => (fm.access.capsAny || fm.access.caps || []).includes(c));
+  let looked = { at: 0, list: [] };
+  const problems = async () => {
+    if (Date.now() - looked.at > 60_000) {
+      const k = await keyState(db).catch((e) => { log.warn('access', 'the key could not be checked', { err: String(e).slice(0, 160) }); return null; });
+      looked = { at: Date.now(), list: k && !k.ok ? [{ code: 'settings_key', detail: k.detail }] : [] };
+    }
+    return looked.list;
+  };
   const summary = (a) => ({
     levels: a.levels, levelsAny: a.levelsAny, byFleet: a.byFleet, caps: a.caps, capsAny: a.capsAny,
     scope: a.scope, allScope: a.allScope, preview: a.preview,
   });
 
   /* ── sign in ──────────────────────────────────────────────────────── */
+  const slowDown = (res, what = 'attempts from here') => fail(res, 429, 'slow_down', `Too many ${what}. Wait fifteen minutes and try again.`);
   app.post('/api/auth/login', wrap(async (req, res) => {
     noStore(res);
     const email = svc.normEmail(req.body?.email);
     const password = String(req.body?.password || '');
-    const pair = `fail:${email}|${req.ip}`;
-    const slow = () => fail(res, 429, 'slow_down', 'Too many attempts from here. Wait fifteen minutes and try again.');
-    if (limited(`ip:${req.ip}`, 30) || failures(pair) >= 5 || failures(`failem:${email}`) >= 50) return slow();
+    const at = addressOf(req);
+    const pair = `fail:${email}|${at}`;
+    /* True for the throttle and for a closed account alike, so it tells nobody which it is. */
+    const slow = () => slowDown(res, 'wrong passwords. To get in now, use "Forgot your password?"');
+    if (failures(`ip:${at}`) >= 60 || failures(pair) >= 5 || failures(`failem:${email}`) >= 50) return slow();
     const user = email ? await svc.getUserByEmail(db, email) : null;
-    const generic = () => fail(res, 401, 'bad_credentials', 'That email and password do not match an account.');
-    const wrong = () => { failed(pair); failed(`failem:${email}`); };
+    const generic = () => fail(res, 401, 'bad_credentials', 'That name and password do not match an account.');
+    const wrong = () => { failed(pair); failed(`failem:${email}`); failed(`ip:${at}`); };
     if (!user || !user.password_hash) {
       /* Same work as a real check, so the answer's timing does not say
          whether the address has an account. */
@@ -203,13 +323,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
          after the right password, so only the holder is told. */
       return fail(res, 403, 'inactive', await inactiveDetail(db, user));
     }
-    if (user.totp_enabled) {
-      const ticket = newToken(24);
-      tickets.set(ticket, { userId: user.id, exp: Date.now() + 5 * 60_000, tries: 0, password });
-      if (tickets.size > 5000) tickets.delete(tickets.keys().next().value);
-      return res.json({ ok: false, mfa: 'code', ticket });
-    }
-    await startSession(req, res, user, { mfaOk: false });
+    if (user.totp_enabled) return res.json({ ok: false, mfa: 'code', ticket: owesCode(user, { password }) });
+    tries.delete(pair);
+    await startSession(req, res, user);
     await svc.recordSuccess(db, user.id, password, user.password_hash);
     await audit(req, 'auth.login', 'user', user.id, {});
     return res.json({ ok: true, mustChangePassword: user.must_change_password });
@@ -229,37 +345,27 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!u || u.status !== 'active' || failures(`code:${t.userId}`) >= 10
       || (u.locked_until && new Date(u.locked_until).getTime() > Date.now())) {
       tickets.delete(req.body.ticket);
-      return fail(res, 429, 'slow_down', 'Too many wrong codes. Wait fifteen minutes and try again.');
+      return slowDown(res, 'wrong codes');
     }
-    const code = String(req.body?.code || '').trim();
-    let ok = false;
-    const secret = unseal(u?.totp_secret);
-    if (secret) {
-      const step = verifyTotp(secret, code, { lastStep: u.totp_last_step });
-      if (step != null) {
-        ok = true;
-        await db.query('UPDATE access_user SET totp_last_step = $2 WHERE id = $1', [u.id, step]);
-      }
+    const c = await secondStep(db, u, req.body?.code);
+    if (!c.ok) {
+      /* A code already used is not a guess, and a key that is gone is not theirs:
+         neither counts against the person (second_step.js). */
+      if (c.why === 'wrong') { failed(`code:${t.userId}`); await svc.recordFailure(db, u.id); }
+      await audit(req, 'auth.code_failed', 'user', u.id, { why: c.why });
+      return fail(res, c.why === 'key' ? 503 : 401, c.why === 'key' ? 'key_changed' : c.why === 'used' ? 'used_code' : 'bad_code', c.detail);
     }
-    if (!ok && /^[0-9a-f]{5}-[0-9a-f]{5}$/i.test(code)) {
-      const h = tokenHash(code.toLowerCase());
-      const { rowCount } = await db.query(
-        `UPDATE access_user SET recovery_codes = array_remove(recovery_codes, $2) WHERE id = $1 AND $2 = ANY(recovery_codes)`,
-        [u.id, h]);
-      if (rowCount === 1) { ok = true; await audit(req, 'auth.recovery_code_used', 'user', u.id, {}); }
-    }
-    if (!ok) {
-      failed(`code:${t.userId}`);
-      await svc.recordFailure(db, u.id);
-      await audit(req, 'auth.code_failed', 'user', u?.id, {});
-      return fail(res, 401, 'bad_code', 'That code is not right. Use the current code from your authenticator app.');
-    }
+    if (c.by === 'recovery') await audit(req, 'auth.recovery_code_used', 'user', u.id, { left: c.left });
     tickets.delete(req.body.ticket);
     const user = await svc.getUserByEmail(db, u.email);
-    await startSession(req, res, user, { mfaOk: true });
+    forgive(user.email, user.id);
+    /* The code just typed is the same proof "confirm it is you" asks for, so it
+       holds for the next ten minutes: a second one was asked for at the first
+       button that needed it. */
+    await startSession(req, res, user, { mfaOk: true, stepup: true });
     await svc.recordSuccess(db, user.id, t.password, user.password_hash);
     await audit(req, 'auth.login', 'user', user.id, { mfa: true });
-    return res.json({ ok: true, mustChangePassword: user.must_change_password });
+    return res.json({ ok: true, mustChangePassword: user.must_change_password, ...(c.by === 'recovery' ? { recoveryLeft: c.left } : {}) });
   }));
 
   app.post('/api/auth/logout', wrap(async (req, res) => {
@@ -291,92 +397,207 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     return res.json({ ok: true });
   }));
 
-  /* ── one-time links: first password, reset ─────────────────────────── */
+  /* ── one-time links: first password, reset ───────────────────────────
+     A link that does not open says which of five true things it is (service.js
+     linkState), to whoever holds the token it was made with. */
+  const dubaiDay = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(t));
+  const linkRefusal = async (req, res, l) => {
+    if (!l) {
+      failed(`link:${addressOf(req)}`);
+      return fail(res, 404, 'bad_link', 'FleetMirror does not know this link. It may have been cut when it was copied: open it from the message it came in.');
+    }
+    const invite = l.purpose === 'invite';
+    const who = { purpose: l.purpose, email: l.email, name: l.name };
+    const how = svc.isMobileName(l.email) ? 'mobile number' : 'e-mail';
+    if (l.state === 'closed') {
+      return fail(res, 410, 'closed', l.status === 'suspended' ? 'This account is suspended. Ask an Owner or an Access admin.' : 'This account has been closed. Ask an Owner if you still need it.');
+    }
+    if (l.state === 'used' || (invite && l.finished)) {
+      return fail(res, 410, 'used', invite ? `You have already set up this account. Sign in with your ${how} and the password you chose.`
+        : 'This link has done its work: a new password was set with it. Sign in with that password.', who);
+    }
+    const to = await svc.ownAddresses(db, { id: l.user_id, email: l.email });
+    const can = canSend();
+    const again = Boolean((can.email && to.email) || (l.status === 'invited' && can.text && to.phone));
+    if (l.state === 'replaced') {
+      return fail(res, 410, 'replaced', l.finished ? 'This link is over: the password was set another way since. Sign in with it.'
+        : 'A newer link was sent to you after this one. Open the newest message.', { ...who, again: again && !l.finished });
+    }
+    const ask = l.made_by_status === 'active' && l.made_by_name ? l.made_by_name : 'an Owner or an Access admin';
+    return fail(res, 410, 'ended', `This ${invite ? 'invitation' : 'link'} ended on ${dubaiDay(l.expires_at)}. ${again ? `Have a new one sent to you, or ask ${ask}` : `Ask ${ask} for a new one`}.`,
+      { ...who, ended_at: l.expires_at, ask, again });
+  };
+  const tooManyLinks = (req) => failures(`link:${addressOf(req)}`) >= 40;
   app.post('/api/auth/link/check', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`link:${req.ip}`, 40)) return fail(res, 429, 'slow_down', 'Too many attempts. Wait fifteen minutes.');
-    const l = await svc.linkForToken(db, String(req.body?.token || ''));
-    if (!l) return fail(res, 404, 'bad_link', 'This link has expired or was already used. Ask for a new one.');
-    return res.json({ ok: true, purpose: l.purpose, email: l.email, name: l.name });
+    if (tooManyLinks(req)) return slowDown(res, 'links that are not ours');
+    const l = await svc.linkState(db, String(req.body?.token || ''));
+    if (l?.state !== 'live') return linkRefusal(req, res, l);
+    return res.json({ ok: true, purpose: l.purpose, email: l.email, name: l.name, rescue: Boolean(l.rescue) });
   }));
   app.post('/api/auth/link/accept', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`link:${req.ip}`, 40)) return fail(res, 429, 'slow_down', 'Too many attempts. Wait fifteen minutes.');
+    if (tooManyLinks(req)) return slowDown(res, 'links that are not ours');
     const token = String(req.body?.token || '');
-    const l = await svc.linkForToken(db, token);
-    if (!l) return fail(res, 404, 'bad_link', 'This link has expired or was already used. Ask for a new one.');
+    const l = await svc.linkState(db, token);
+    if (l?.state !== 'live') return linkRefusal(req, res, l);
     const password = String(req.body?.password || '');
     const problem = passwordProblem(password, { email: l.email });
     if (problem) return fail(res, 400, 'weak_password', problem);
-    if (!(await svc.useLink(db, tokenHash(token)))) return fail(res, 404, 'bad_link', 'This link was already used.');
-    await svc.setPassword(db, l.user_id, password);
-    const name = String(req.body?.name || '').trim();
-    if (name && l.purpose === 'invite') await svc.updateUser(db, l.user_id, { name: name.slice(0, 120) });
+    if (!(await svc.useLink(db, tokenHash(token)))) return linkRefusal(req, res, await svc.linkState(db, token));
+    const name = svc.cleanName(req.body?.name);
+    if (name && l.purpose === 'invite') await svc.updateUser(db, l.user_id, { name });
+    /* The one-hour link of the hosting settings (rescue.js) also turns two-step
+       off, for an active Owner and nobody else; the role then asks for it again. */
+    const rescue = l.rescue && (await svc.activeOwners(db)).some((o) => o.id === l.user_id) && await openByRescueLink(db, { userId: l.user_id, password });
+    if (!rescue) await svc.setPassword(db, l.user_id, password);
+    forgive(l.email, l.user_id);
     await svc.revokeUserSessions(db, l.user_id, `password set by ${l.purpose} link`);
-    await audit(req, `auth.${l.purpose}_accepted`, 'user', l.user_id, {});
-    return res.json({ ok: true, email: l.email });
+    await audit(req, rescue ? 'auth.owner_rescued' : `auth.${l.purpose}_accepted`, 'user', l.user_id, rescue ? { by: 'link from the hosting settings' } : {});
+    layer.cache.clear();
+    if (rescue) told(req, l.user_id, 'a one-hour link from the hosting settings');
+    return straightIn(req, res, l.user_id, `${l.purpose} link`);
+  }));
+  /* "Send me a new one", from a link that ended. It goes to the person's own
+     address, and the answer is one sentence whatever the token was. */
+  app.post('/api/auth/link/again', wrap(async (req, res) => {
+    noStore(res);
+    if (tooManyLinks(req)) return slowDown(res, 'links that are not ours');
+    const token = String(req.body?.token || '');
+    res.json({ ok: true, detail: 'If a new link can be sent, it is on its way to the e-mail or mobile of that account. It can take a few minutes. Look in the junk folder too.' });
+    try {
+      const l = await svc.linkState(db, token);
+      if (!l) { failed(`link:${addressOf(req)}`); return; }
+      if (l.state === 'ended' || l.state === 'replaced') await sendOwn(req, await svc.getUser(db, l.user_id), { forWhat: 'asked again from an ended link' });
+    } catch (e) { log.error('access', 'a new link was not sent', { err: String(e?.message || e).slice(0, 200) }); }
   }));
 
-  /* ── a forgotten password: a reset code by SMS ─────────────────────────
-     ─────────────────────────────────────────────────────────────────────
-     The operator's rule (2026-09-28): not a new password by SMS — a reset
-     code, one per person per five minutes, three tries. It goes only to a
-     mobile the person confirmed themselves on their account page, and it
-     resets the PASSWORD only: two-step sign-in still stands afterwards, so a
-     stolen SIM alone does not open an Owner's account.
+  /* ── a forgotten password ─────────────────────────────────────────────
+     ONE BOX (2026-12-28): the sign-in name. What follows is whatever can reach
+     that person: a link to the e-mail they sign in with, and a code by text to
+     the mobile they confirmed or sign in with. Until now it was the text alone,
+     and on the first day nobody has confirmed a mobile, so it worked for nobody.
 
-     The answer never says whether the address has an account, and the
-     request is answered BEFORE any lookup or send, so the time it takes says
-     nothing either. A cross-site form can make a browser ask; the most that
-     costs is one SMS to the owner of the address per five minutes. */
-  const RESET_SENT = 'If this address has a confirmed mobile on its account, a code is on its way. '
-    + 'A new code can be sent once every five minutes.';
-  const BAD_CODE = 'That code is not right, or it has expired. After three wrong tries a code stops '
+     The operator's rule for the text (2026-09-28): not a new password — a code,
+     one per person per five minutes, three tries. Link and code reset the
+     PASSWORD only: two-step sign-in is still asked, so a stolen SIM or an open
+     mailbox alone does not open an Owner's account. An invited person who lost
+     their invitation gets a new one the same way.
+
+     The answer never says whether the name has an account, and it is given
+     BEFORE any lookup or send, so the time it takes says nothing either. A
+     cross-site form can make a browser ask; the most that costs is one message
+     to that person in five minutes. */
+  const RESET_SENT = 'If this name has an account, a message is on its way: a link by e-mail, or a code by text to the mobile saved on the account. '
+    + 'It can take a few minutes. Look in the junk folder too. A new one can be sent every five minutes.';
+  const BAD_CODE = 'That code is not right, or it has ended. After three wrong tries a code stops '
     + 'working — ask for a new one.';
   app.post('/api/auth/reset/request', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`reset:${req.ip}`, 10)) return fail(res, 429, 'slow_down', 'Too many attempts. Wait fifteen minutes.');
-    const email = String(req.body?.email || '').trim();
-    res.json({ ok: true, detail: RESET_SENT });
+    if (asked(`reset:${addressOf(req)}`, 40)) return slowDown(res, 'requests from here');
+    const can = canSend();
+    if (!can.email && !can.codes) {
+      return fail(res, 503, 'cannot_send', 'FleetMirror cannot send e-mails or texts yet, so it cannot help you here. Ask an Owner or an Access admin for a link.');
+    }
+    const name = String(req.body?.email || '').trim();
+    res.json({ ok: true, detail: RESET_SENT, ways: { email: can.email, text: can.codes } });
     /* After the answer: nothing below changes what the caller sees. */
     try {
-      const user = email ? await svc.getUserByEmail(db, email) : null;
-      if (!user || user.status !== 'active') return;
-      const ph = await svc.getPhone(db, user.id);
-      if (!ph.phone || !ph.verifiedAt) {
-        await audit(req, 'auth.reset_code_no_phone', 'user', user.id, {});
-        return;
-      }
-      const c = await svc.issueCode(db, { userId: user.id, purpose: 'reset', ip: req.ip });
+      const user = name ? await svc.getUserByEmail(db, name) : null;
+      if (!user || !['active', 'invited'].includes(user.status)) return;
+      await sendOwn(req, user, { forWhat: 'forgot the password' });
+      if (user.status !== 'active' || !can.codes) return;
+      const { phone } = await svc.ownAddresses(db, user);
+      if (!phone) { await audit(req, 'auth.reset_code_no_phone', 'user', user.id, {}); return; }
+      const c = await svc.issueCode(db, { userId: user.id, purpose: 'reset', ip: addressOf(req) });
       if (c.wait) { await audit(req, 'auth.reset_code_throttled', 'user', user.id, { wait_s: c.wait }); return; }
-      const r = await smsSend({ to: ph.phone, type: 'otp', ref: `fm-reset-${c.id}`,
+      const r = await smsSend({ to: phone, type: 'otp', ref: `fm-reset-${c.id}`,
         text: `Your FleetMirror reset code is ${c.code}. It expires in 10 minutes. Do not share it.` });
-      await svc.recordCodeSms(db, { userId: user.id, kind: 'reset_code', codeId: c.id, destination: ph.phone, result: r });
+      await svc.recordCodeSms(db, { userId: user.id, kind: 'reset_code', codeId: c.id, destination: uaeMobile(phone), result: r });
       await audit(req, r.ok ? 'auth.reset_code_sent' : 'auth.reset_code_failed', 'user', user.id,
-        { to: maskPhone(ph.phone), ...(r.ok ? {} : { error: r.error }) });
-    } catch (e) { log.error('access', 'reset code', { err: String(e?.message || e).slice(0, 200) }); }
+        { to: maskPhone(phone), ...(r.ok ? {} : { error: r.error }) });
+    } catch (e) { log.error('access', 'reset', { err: String(e?.message || e).slice(0, 200) }); }
   }));
 
   app.post('/api/auth/reset/confirm', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`resetc:${req.ip}`, 20)) return fail(res, 429, 'slow_down', 'Too many attempts. Wait fifteen minutes.');
+    const at = `resetc:${addressOf(req)}`;
+    if (failures(at) >= 20) return slowDown(res, 'wrong codes');
     const email = String(req.body?.email || '').trim();
     const password = String(req.body?.password || '');
     /* The password is judged first, so a weak one does not spend a try. */
     const problem = passwordProblem(password, { email });
     if (problem) return fail(res, 400, 'weak_password', problem);
     const user = email ? await svc.getUserByEmail(db, email) : null;
-    if (!user || user.status !== 'active') return fail(res, 400, 'bad_code', BAD_CODE);
+    if (!user || user.status !== 'active') { failed(at); return fail(res, 400, 'bad_code', BAD_CODE); }
     const c = await svc.checkCode(db, { userId: user.id, purpose: 'reset', code: req.body?.code });
     if (!c.ok) {
+      failed(at);
       await audit(req, 'auth.reset_code_wrong', 'user', user.id, { reason: c.reason });
       return fail(res, 400, 'bad_code', BAD_CODE);
     }
     await svc.setPassword(db, user.id, password);
-    await db.query('UPDATE access_user SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
+    forgive(user.email, user.id);
     await svc.revokeUserSessions(db, user.id, 'password reset by SMS code');
     await audit(req, 'auth.password_reset_by_code', 'user', user.id, {});
-    return res.json({ ok: true, detail: 'Your password is changed. Sign in with it now.' });
+    layer.cache.clear();
+    return straightIn(req, res, user.id, 'code by text');
+  }));
+
+  /* ── the way back for an Owner (rescue.js) ────────────────────────────
+     At /signin, "I am an Owner and cannot get in": the sign-in name, the
+     emergency code and a new password. Five wrong tries an hour from one
+     address. ONE ANSWER FOR EVERY FAILURE: an unknown name, somebody who is not
+     an Owner, a wrong, used or replaced code, and no code ever made. The new
+     password is judged first; what is wrong with a password tells nothing about
+     an account. */
+  const RESCUE_NO = 'That did not work. Check the sign-in name of the Owner and the code on the printed page. Only the newest code works, and each works once.';
+  const told = (req, userId, how) => svc.getUser(db, userId)
+    .then((who) => tellOwners(db, { who, how, mailHttp: reportHttp, smsSend, log }))
+    .then((n) => audit(req, 'auth.owners_told', 'user', userId, n))
+    .catch((e) => log.error('access', 'the Owners were not told', { err: String(e?.message || e).slice(0, 200) }));
+  app.post('/api/auth/rescue', wrap(async (req, res) => {
+    noStore(res);
+    const key = `rescue:${addressOf(req)}`;
+    if (failures(key) >= 5) return fail(res, 429, 'slow_down', 'Too many attempts from here. Wait an hour and try again.');
+    const name = String(req.body?.email || '').trim();
+    const password = String(req.body?.password || '');
+    const problem = passwordProblem(password, { email: name });
+    if (problem) return fail(res, 400, 'weak_password', problem);
+    const r = await useEmergencyCode(db, { name, code: req.body?.code, password });
+    if (!r.ok) {
+      failed(key, 60 * 60_000);
+      await audit(req, 'auth.rescue_failed', 'user', r.userId, {});
+      return fail(res, 401, 'rescue_refused', RESCUE_NO);
+    }
+    forgive(r.user.email, r.user.id);
+    layer.cache.clear();
+    await audit(req, 'auth.owner_rescued', 'user', r.user.id, { by: 'emergency code', code_number: r.codeId });
+    told(req, r.user.id, 'the emergency code');
+    await startSession(req, res, r.user);
+    await audit(req, 'auth.login', 'user', r.user.id, { after: 'emergency code' });
+    return res.json({ ok: true, email: r.user.email, signedIn: true });
+  }));
+  /* Making one: an Owner, who has just confirmed who they are. The code is in
+     this one answer and nowhere else. */
+  app.get('/api/auth/emergency-code', wrap(async (req, res) => {
+    const fm = me(req, res);
+    if (!fm) return undefined;
+    noStore(res);
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner has an emergency code.');
+    const s = await rescueState(db);
+    return res.json({ made_at: s.code_made_at, live: s.code, hosting: s.platform });
+  }));
+  app.post('/api/auth/emergency-code', wrap(async (req, res) => {
+    const fm = me(req, res, { write: true });
+    if (!fm) return undefined;
+    noStore(res);
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner can make an emergency code.');
+    if (fm.access.preview) return fail(res, 403, 'preview', 'You are previewing a role, which is read-only.');
+    if (!stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
+    const { code } = await newEmergencyCode(db, { by: fm.user.id });
+    await audit(req, 'auth.emergency_code_made', 'user', fm.user.id, {});
+    return res.json({ ok: true, code, made_at: new Date().toISOString() });
   }));
 
   /* ── my mobile: the only place a reset code can go ─────────────────────
@@ -390,7 +611,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
     const phone = uaeMobile(req.body?.phone);
     if (!phone) return fail(res, 400, 'bad_phone', 'Enter a UAE mobile number, like 050 123 4567.');
-    const c = await svc.issueCode(db, { userId: fm.user.id, purpose: 'phone', phone, ip: req.ip });
+    /* "Try again in five minutes" is untrue where nothing can ever leave. */
+    if (!canSend().codes) return fail(res, 503, 'cannot_send', 'FleetMirror cannot send text messages yet, so a mobile cannot be checked.');
+    const c = await svc.issueCode(db, { userId: fm.user.id, purpose: 'phone', phone, ip: addressOf(req) });
     if (c.wait) return fail(res, 429, 'wait', `A code was sent less than five minutes ago. Try again in ${Math.ceil(c.wait / 60)} minute(s).`, { wait_s: c.wait });
     const r = await smsSend({ to: phone, type: 'otp', ref: `fm-phone-${c.id}`,
       text: `Your FleetMirror code is ${c.code}. It confirms this mobile for your account and expires in 10 minutes.` });
@@ -422,6 +645,21 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   }));
 
   /* ── my account ───────────────────────────────────────────────────── */
+  /* My own name. The first Owner had none, and their page told them to ask the
+     Owner for one. Recorded with the name before it; what is already written in
+     the records does not change (service.js recordName). */
+  app.post('/api/auth/name', wrap(async (req, res) => {
+    const fm = me(req, res, { allowRestricted: true, write: true });
+    if (!fm) return undefined;
+    noStore(res);
+    const name = svc.cleanName(req.body?.name);
+    if (!name) return fail(res, 400, 'bad_name', 'Write your name in letters, as people in the company know you.');
+    await svc.updateUser(db, fm.user.id, { name });
+    layer.cache.clear();
+    await audit(req, 'auth.name_changed', 'user', fm.user.id, { from: fm.user.name || null, to: name });
+    return res.json({ ok: true, name });
+  }));
+
   app.post('/api/auth/password', wrap(async (req, res) => {
     const fm = me(req, res, { allowRestricted: true, write: true });
     if (!fm) return undefined;
@@ -429,7 +667,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     /* An account opened by single sign-on has no password here, and "your
        current password is not right" would not be the reason. */
     if (!u.password_hash) return fail(res, 409, 'no_password', 'This account has no password here: it signs in with single sign-on or a passkey.');
+    /* Counted with "confirm it is you": both ask an open session for the password. */
+    const mine = `step:${fm.user.id}`;
+    if (failures(mine) >= 10) return slowDown(res, 'wrong tries');
     if (!verifyPassword(String(req.body?.current || ''), u.password_hash)) {
+      failed(mine);
       await audit(req, 'auth.password_change_failed', 'user', fm.user.id, {});
       return fail(res, 401, 'bad_credentials', 'Your current password is not right.');
     }
@@ -447,15 +689,15 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   app.post('/api/auth/stepup', wrap(async (req, res) => {
     const fm = me(req, res, { write: true });
     if (!fm) return undefined;
-    if (limited(`step:${fm.user.id}`, 10)) return fail(res, 429, 'slow_down', 'Too many attempts. Wait fifteen minutes.');
+    const mine = `step:${fm.user.id}`;
+    if (failures(mine) >= 10) return slowDown(res, 'wrong tries');
     const u = await svc.getUserSecrets(db, fm.user.id);
-    let ok = false;
+    let ok = false; let why = null;
     /* With two-step on, re-confirming takes a code — the password alone is
        the one factor somebody at an unlocked machine may already have. */
     if (u.totp_enabled) {
-      const code = String(req.body?.code || '').trim();
-      const step = code ? verifyTotp(unseal(u.totp_secret), code, { lastStep: u.totp_last_step }) : null;
-      if (step != null) { ok = true; await db.query('UPDATE access_user SET totp_last_step = $2 WHERE id = $1', [u.id, step]); }
+      const c = await secondStep(db, u, req.body?.code, { recovery: false });
+      ok = c.ok; why = c;
     } else if (!u.password_hash) {
       /* No code and no password (an account single sign-on opened): neither
          can confirm it, and "that password is not right" would not be why.
@@ -472,46 +714,107 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       ok = verifyPassword(String(req.body.password), u.password_hash);
     }
     if (!ok) {
-      await audit(req, 'auth.stepup_failed', 'user', fm.user.id, {});
-      return fail(res, 401, 'bad_credentials', u.totp_enabled ? 'That code is not right.' : 'That password is not right.');
+      if (!why || why.why === 'wrong') failed(mine);
+      await audit(req, 'auth.stepup_failed', 'user', fm.user.id, why ? { why: why.why } : {});
+      if (why?.why === 'key') return fail(res, 503, 'key_changed', why.detail);
+      return fail(res, 401, why?.why === 'used' ? 'used_code' : 'bad_credentials', why ? why.detail : 'That password is not right.');
     }
+    tries.delete(mine);
     await svc.patchSession(db, fm.session.id, { stepup: true });
     layer.cache.clear();
     await audit(req, 'auth.stepup', 'user', fm.user.id, {});
     return res.json({ ok: true });
   }));
 
+  /* ── two-step: the key that waits, the first code, the ten codes ───────
+     THE KEY THAT WAITS IS KEPT FOR HALF AN HOUR (totp_next_*, v191). Every
+     opening of this step made a new key. On one phone that never ends: the
+     button opens the authenticator, coming back loads the page again, and the
+     code from the key just saved is wrong for the new one. The same key is given
+     again now, until its first code, half an hour, or "Start with a new key".
+
+     It waits beside the key in use, not in its place, so two-step can move to a
+     new phone: an account that has it on may set up the next key after "confirm
+     it is you" (a sign-in with a recovery code counts, which is what a person
+     with a lost phone has), and the old key opens the account until the new one
+     has shown its first code. */
+  const KEY_WAITS_MIN = 30;
+  /* TURNING IT ON IS CONFIRMED TOO (review, 2026-12-28). A new key and its code
+     count as "it is you", so whoever sat down at an unlocked computer could add their
+     own phone and then approve a pay run, with no password asked. Not asked again
+     straight after a sign-in that cannot go on without two-step. An account with no
+     password (single sign-on) has nothing to confirm with, so its sign-in must be
+     a new one. The sentence, or null when it may go on. */
+  const totpNeeds = (res, fm, u) => (stepupFresh(fm) || (fm.restricted === 'mfa' && !u.totp_enabled) ? null
+    : u.password_hash || u.totp_enabled ? fail(res, 403, 'stepup', 'Confirm it is you to continue.')
+      : Date.now() - new Date(fm.session.created_at).getTime() < 10 * 60_000 ? null
+        : fail(res, 409, 'sign_in_again', 'This account has no password to confirm with. Sign out, sign in again and set up two-step within ten minutes.'));
   app.post('/api/auth/totp/setup', wrap(async (req, res) => {
     const fm = me(req, res, { allowRestricted: true, write: true });
     if (!fm) return undefined;
-    if (fm.user.totp_enabled) return fail(res, 409, 'already', 'Two-step sign-in is already on.');
-    const secret = newTotpSecret();
-    await db.query('UPDATE access_user SET totp_secret = $2, totp_last_step = NULL WHERE id = $1', [fm.user.id, seal(secret)]);
-    return res.json({ secret, uri: otpauthUri(secret, fm.user.email) });
+    noStore(res);
+    const u = await svc.getUserSecrets(db, fm.user.id);
+    if (u.totp_enabled) {
+      if (req.body?.move !== true) return fail(res, 409, 'already', 'Two-step sign-in is already on.');
+    }
+    { const no = totpNeeds(res, fm, u); if (no) return no; }
+    const waiting = u.totp_next_secret && Date.now() - new Date(u.totp_next_at).getTime() < KEY_WAITS_MIN * 60_000 ? unseal(u.totp_next_secret) : null;
+    const secret = waiting && req.body?.fresh !== true ? waiting : newTotpSecret();
+    if (secret !== waiting) await db.query('UPDATE access_user SET totp_next_secret = $2, totp_next_at = now() WHERE id = $1', [fm.user.id, seal(secret)]);
+    return res.json({ secret, uri: otpauthUri(secret, fm.user.email), same: secret === waiting });
   }));
   app.post('/api/auth/totp/enable', wrap(async (req, res) => {
     const fm = me(req, res, { allowRestricted: true, write: true });
     if (!fm) return undefined;
+    noStore(res);
     const u = await svc.getUserSecrets(db, fm.user.id);
-    /* Only while two-step is OFF, and never with a code already used
-       (security review, 2026-09-28): this route checked neither. The code a
-       person had just signed in with, replayed here within its 90 seconds,
-       granted step-up, replaced the recovery codes and signed the person out
-       everywhere else. /api/auth/totp/setup clears totp_last_step, so a
-       first enrolment is unaffected. */
-    if (u.totp_enabled) return fail(res, 409, 'already', 'Two-step sign-in is already on.');
-    const secret = unseal(u.totp_secret);
-    const step = secret ? verifyTotp(secret, req.body?.code, { lastStep: u.totp_last_step }) : null;
-    if (step == null) return fail(res, 400, 'bad_code', 'That code is not right. Enter the six digits your app shows now.');
+    const secret = u.totp_next_secret ? unseal(u.totp_next_secret) : null;
+    /* Never over itself (security review, 2026-09-28): the code a person had
+       just signed in with, replayed here within its 90 seconds, granted step-up,
+       replaced the recovery codes and signed the person out everywhere else. A
+       key that waits is another key, and with two-step on it takes a fresh
+       confirmation as well. */
+    if (u.totp_enabled && !secret) return fail(res, 409, 'already', 'Two-step sign-in is already on.');
+    { const no = totpNeeds(res, fm, u); if (no) return no; }
+    if (!secret) return fail(res, 409, 'no_key', 'There is no key waiting for a code. Start again to get one.');
+    const step = verifyTotp(secret, req.body?.code);
+    if (step == null) {
+      const w = whyNotTotp(secret, req.body?.code, { clock: true });
+      return fail(res, 400, 'bad_code', w.why === 'clock'
+        ? `That code belongs to another minute: the clock of your phone is about ${w.minutes} ${w.minutes === 1 ? 'minute' : 'minutes'} ${w.ahead ? 'ahead' : 'behind'}. Set the phone to keep the time by itself, then type the code it shows then.`
+        : WRONG);
+    }
     const codes = newRecoveryCodes();
     await db.query(
-      `UPDATE access_user SET totp_enabled = true, totp_last_step = $2, recovery_codes = $3 WHERE id = $1`,
+      `UPDATE access_user SET totp_enabled = true, totp_secret = totp_next_secret, totp_last_step = $2, recovery_codes = $3,
+              totp_next_secret = NULL, totp_next_at = NULL, codes_kept_at = NULL WHERE id = $1`,
       [fm.user.id, step, codes.map((c) => tokenHash(c))]);
     await svc.patchSession(db, fm.session.id, { mfaOk: true, stepup: true });
-    await svc.revokeUserSessions(db, fm.user.id, 'two-step sign-in turned on', { except: fm.session.id });
+    await svc.revokeUserSessions(db, fm.user.id, u.totp_enabled ? 'two-step sign-in moved to another phone' : 'two-step sign-in turned on', { except: fm.session.id });
     layer.cache.clear();
     svc.bumpAccess();
-    await audit(req, 'auth.totp_enabled', 'user', fm.user.id, {});
+    await audit(req, u.totp_enabled ? 'auth.totp_moved' : 'auth.totp_enabled', 'user', fm.user.id, {});
+    return res.json({ ok: true, recoveryCodes: codes });
+  }));
+  /* "I have kept them": said by the person, kept with its day. Until then the
+     page asks again at the next sign-in. */
+  app.post('/api/auth/recovery/kept', wrap(async (req, res) => {
+    const fm = me(req, res, { write: true });
+    if (!fm) return undefined;
+    if (!fm.user.totp_enabled) return fail(res, 409, 'no_codes', 'There are no recovery codes: two-step sign-in is off.');
+    await db.query('UPDATE access_user SET codes_kept_at = now() WHERE id = $1', [fm.user.id]);
+    await audit(req, 'auth.recovery_codes_kept', 'user', fm.user.id, {});
+    return res.json({ ok: true });
+  }));
+  app.post('/api/auth/recovery/new', wrap(async (req, res) => {
+    const fm = me(req, res, { write: true });
+    if (!fm) return undefined;
+    noStore(res);
+    if (!fm.user.totp_enabled) return fail(res, 409, 'no_codes', 'Turn on two-step sign-in first: the codes come with it.');
+    if (!stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
+    const codes = newRecoveryCodes();
+    await db.query('UPDATE access_user SET recovery_codes = $2, codes_kept_at = NULL WHERE id = $1', [fm.user.id, codes.map((c) => tokenHash(c))]);
+    await audit(req, 'auth.recovery_codes_made', 'user', fm.user.id, {});
     return res.json({ ok: true, recoveryCodes: codes });
   }));
   app.post('/api/auth/totp/disable', wrap(async (req, res) => {
@@ -520,8 +823,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const cfg = await svc.getConfig(db);
     if (layer.mfaRequired(cfg, fm)) return fail(res, 403, 'required', 'Two-step sign-in is required for your role.');
     if (!stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
-    await db.query(`UPDATE access_user SET totp_enabled = false, totp_secret = NULL, recovery_codes = '{}' WHERE id = $1`, [fm.user.id]);
-    svc.bumpAccess();
+    await svc.clearTwoStep(db, fm.user.id);
     await audit(req, 'auth.totp_disabled', 'user', fm.user.id, {});
     return res.json({ ok: true });
   }));
@@ -571,11 +873,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner can preview a role.');
     const role = req.body?.role || null;
-    if (role && (!ROLE[role] || role === 'OWN')) return fail(res, 400, 'bad_role', 'Choose one of the built-in roles.');
-    await svc.patchSession(db, fm.session.id, { viewAs: role });
+    const fleet = role && req.body?.fleet ? String(req.body.fleet) : null;
+    const r = role ? await svc.roleByCode(db, role) : null;
+    if (role && (!r || role === 'OWN')) return fail(res, 400, 'bad_role', 'Choose a role from the list.');
+    if (fleet && !(await svc.allFleets(db)).some((f) => f.id === fleet)) return fail(res, 400, 'bad_fleet', 'Choose a fleet from the list.');
+    await svc.patchSession(db, fm.session.id, { viewAs: role, viewAsFleet: fleet });
     layer.cache.clear();
-    await audit(req, role ? 'access.preview_started' : 'access.preview_ended', 'role', role, {});
-    return res.json({ ok: true, preview: role });
+    await audit(req, role ? 'access.preview_started' : 'access.preview_ended', 'role', role, role ? { name: r.name, fleet } : {});
+    return res.json({ ok: true, preview: role, fleet });
   }));
 
   /* Showing a masked class in full, for ten minutes, on this session only —
@@ -608,13 +913,19 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     const reason = String(req.body?.reason || '').trim();
     if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say briefly why you need it.');
-    const cls = CLASS_CODES.includes(req.body?.class) ? req.body.class : null;
+    /* A page can leave several things out; the first one stays `class`, as before. */
+    const classes = [...new Set([req.body?.class, ...(Array.isArray(req.body?.classes) ? req.body.classes : [])])].filter((c) => CLASS_CODES.includes(c));
+    const cls = classes[0] || null;
     const role = ROLE[req.body?.role] || null;
     const open = await svc.listRequests(db, { status: 'open', userId: fm.user.id });
     if (open.length >= 10) return fail(res, 429, 'too_many', 'You already have ten open requests.');
-    const r = await svc.createRequest(db, { userId: fm.user.id, view: req.body?.view || '', classCode: cls,
+    /* Pressed twice for the same page and the same things: the one request, not two. */
+    const view = String(req.body?.view || '').slice(0, 120);
+    const same = open.find((o) => o.view === view && [...(o.classes || (o.class_code ? [o.class_code] : []))].sort().join() === [...classes].sort().join());
+    if (same) return res.json({ ok: true, id: same.id, already: true });
+    const r = await svc.createRequest(db, { userId: fm.user.id, view, classCode: cls, classes: classes.length ? classes : null,
       roleCode: role?.code || null, reason });
-    await audit(req, 'access.requested', 'request', r.id, { view: r.view, class: cls, role: role?.code });
+    await audit(req, 'access.requested', 'request', r.id, { view: r.view, class: cls, classes, role: role?.code });
     return res.json({ ok: true, id: r.id });
   }));
   app.get('/api/auth/requests', wrap(async (req, res) => {
@@ -628,11 +939,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      cookie so the screen survives a reload. */
   app.post('/api/auth/device', wrap(async (req, res) => {
     noStore(res);
-    if (limited(`dev:${req.ip}`, 20)) return fail(res, 429, 'slow_down', 'Too many attempts.');
+    const at = `dev:${addressOf(req)}`;
+    if (failures(at) >= 20) return slowDown(res);
     const d = await svc.deviceForToken(db, String(req.body?.token || ''));
-    if (!d) return fail(res, 401, 'bad_device', 'This screen link is not valid. Ask the Owner for a new one.');
+    if (!d || d.kind === 'tool') { failed(at); return fail(res, 401, 'bad_device', 'This screen link is not valid. Ask the Owner for a new one.'); }
     setCookie(res, req, DEV, String(req.body.token), { maxAge: 365 * 86400 });
-    await appendAudit(db, { actorLabel: `device:${d.name}`, action: 'auth.device_signed_in', subjectType: 'device', subjectId: d.id, detail: {}, ip: req.ip });
+    await appendAudit(db, { actorLabel: `device:${d.name}`, action: 'auth.device_signed_in', subjectType: 'device', subjectId: d.id, detail: {}, ip: addressOf(req) });
     return res.json({ ok: true, name: d.name });
   }));
 
@@ -642,15 +954,22 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const fm = manager(req, res);
     if (!fm) return undefined;
     noStore(res);
-    const [users, teams, grants, custom, requests, devices, cfg, owners, fleets] = await Promise.all([
+    const [users, teams, grants, custom, requests, devices, cfg, owners, fleets, state] = await Promise.all([
       svc.listUsers(db), svc.listTeams(db), svc.listGrants(db, {}), svc.customRoles(db),
       svc.listRequests(db, { status: 'open' }), svc.listDevices(db), svc.getConfig(db, { fresh: true }),
-      svc.activeOwners(db), svc.allFleets(db)]);
+      svc.activeOwners(db), svc.allFleets(db), peopleState(db, { owner: isOwner(fm) })]);
+    /* When each role would start if this reader gave it now, so the form can say
+       "starts at once" or "waits for …" before anything is pressed. */
+    const starts = {};
+    const ctx = { owners, cfg, custom, all: fm.access.allFleets };
+    for (const r of [...ROLES, ...Object.values(custom)]) if (!r.device) starts[r.code] = await grantDecision(fm, r, null, { ctx });
+    /* What waits in the reviews, for the count on the first page and the tab. */
+    const reviews = await reviewsWaiting(db, { actor: { id: fm.user.id, owner: isOwner(fm), manager: true } });
     return res.json({
-      users, teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
+      users: users.map((u) => ({ ...u, ...state[u.id] })), starts, ways: appSends({ mailHttp: reportHttp, smsSend }), text_parts: textParts(), teams, grants, requests, devices, reviews, joins: await openJoins(db), owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
-      config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off',
+      config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off', sms_person: cfg.sms_person || 'on',
         low_trips_min: cfg.low_trips_min,
         idle_minutes: cfg.idle_minutes, session_days: cfg.session_days,
         single_owner_delay_hours: cfg.single_owner_delay_hours },
@@ -658,31 +977,50 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     });
   }));
 
-  /* The ceiling and the second-Owner rule, in one place. Returns
-     { status, effectiveAt, why } or { refuse }. */
-  async function grantDecision(fm, role, fleets, { targetUserId = null } = {}) {
+  /* The ceiling and the second-Owner rule, in one place: one invitation, a list of
+     a hundred, a grant and an answered request all ask here. Returns
+     { status, effectiveAt, hours, waitsFor, why } or { refuse }.
+
+     AN ACCESS ADMIN HOLDS NO BUSINESS RECORD, so under the ceiling alone they could
+     give nobody but another Access admin anything at all: "You cannot give access you
+     do not hold yourself", for a Dispatcher (measured, 2026-12-28). Decided in §17.2
+     point 7: an ordinary role — one that opens none of the sensitive records and no
+     right over access or logins (access_model.js roleIsSensitive) — starts at once
+     from them; a sensitive one is prepared and an Owner approves it; the Owner role is
+     an Owner's to give. The Owners are told of every role an Access admin gives
+     (golive_routes.js tellOwners). For an Owner the ceiling stands as it was.
+
+     `ctx` (invite.js context) spares a list of people the same three reads each. */
+  async function grantDecision(fm, role, fleets, { targetUserId = null, ctx = null } = {}) {
     if (!role) return { refuse: 'Choose a role.' };
     if (role.device) return { refuse: 'That role is for a screen, not a person. Add it under Screens.' };
-    const grantor = { levels: fm.access.levels, caps: fm.access.caps };
-    if (!covers(grantor, role)) return { refuse: 'You cannot give access you do not hold yourself.' };
+    const owner = isOwner(fm);
+    if (!owner && role.code === 'OWN') return { refuse: 'Only an Owner can make somebody an Owner.' };
+    if (owner && !covers({ levels: fm.access.levels, caps: fm.access.caps }, role)) return { refuse: 'You cannot give access you do not hold yourself.' };
     const all = fm.access.allFleets;
     const want = fleets && fleets.length ? fleets : all;
     if (want.some((f) => !all.includes(f))) return { refuse: 'Unknown fleet.' };
     if (want.some((f) => !fm.access.scope.includes(f))) return { refuse: 'You can only give access to your own fleets.' };
+    /* Their pages count every fleet together and stay shut to a reader of one: a
+       cashier of one fleet could open nothing they were hired for (§17.2 point 12). */
+    if (want.length < all.length && wholeCompany(role)) return { refuse: `The ${role.name} role always covers every fleet: its pages count all fleets together and stay closed to a person of one.` };
     if (targetUserId != null && Number(targetUserId) === Number(fm.user.id)) {
       return { refuse: 'You cannot give access to yourself. Ask another Owner or Access admin.' };
     }
     if (!roleIsSensitive(role)) return { status: 'active' };
-    const owners = await svc.activeOwners(db);
-    const cfg = await svc.getConfig(db, { fresh: true });
-    if (!isOwner(fm)) return { status: 'pending', why: 'This role needs an Owner to approve it.' };
-    if (owners.length > 1) return { status: 'pending', why: 'This role needs a second Owner to approve it.' };
-    /* The only Owner. While sign-in is not yet required everybody can see
-       everything anonymously anyway, so a delay protects nothing; once it is
-       required, the grant waits (§6.4). */
-    const hours = cfg.mode === 'enforced' ? Number(cfg.single_owner_delay_hours ?? 24) : 0;
+    const owners = ctx?.owners || await svc.activeOwners(db);
+    const cfg = ctx?.cfg || await svc.getConfig(db, { fresh: true });
+    const others = owners.filter((o) => o.id !== fm.user.id).map((o) => o.name || o.email);
+    if (!owner) return { status: 'pending', waitsFor: others, why: 'This role needs an Owner to approve it.' };
+    /* While sign-in is optional anybody opens every page without an account, so
+       waiting protects nothing, and it stopped the first Owner from inviting the
+       cash desk before the day (§17.2 point 6). The other Owners are told. */
+    if (cfg.mode !== 'enforced') return { status: 'active' };
+    if (owners.length > 1) return { status: 'pending', waitsFor: others, why: 'This role needs a second Owner to approve it.' };
+    /* The only Owner: once sign-in is required, the grant waits (§6.4). */
+    const hours = Number(cfg.single_owner_delay_hours ?? 24);
     if (hours > 0) {
-      return { status: 'active', effectiveAt: new Date(Date.now() + hours * 3600_000).toISOString(),
+      return { status: 'active', hours, effectiveAt: new Date(Date.now() + hours * 3600_000).toISOString(),
         why: `There is only one Owner, so this role takes effect in ${hours} hours. Add a second Owner to approve grants at once.` };
     }
     return { status: 'active' };
@@ -698,39 +1036,43 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   app.post('/api/access/users', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
-    const email = String(req.body?.email || '').trim();
-    if (!svc.validEmail(email)) return fail(res, 400, 'bad_email', 'Enter a real email address.');
-    if (await svc.getUserByEmail(db, email)) return fail(res, 409, 'exists', 'Someone already has an account with that email.');
-    const grants = Array.isArray(req.body?.grants) ? req.body.grants : [];
+    /* The rules, the account and the roles: invite.js, the same for a list. */
     const teamIds = Array.isArray(req.body?.teams) ? req.body.teams.map(Number).filter(Boolean) : [];
     const reason = String(req.body?.reason || '').trim();
-    /* Decide every grant before creating anything, so a refused grant leaves
-       no half-made account behind. */
-    const decided = [];
-    for (const g of grants) {
-      const role = await svc.roleByCode(db, g.role);
-      const exp = parseExpiry(g.expires_at);
-      if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
-      if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', `The ${role.name} role must have an end date.`);
-      const d = await grantDecision(fm, role, parseFleets(g.fleets));
-      if (d.refuse) return fail(res, 403, 'refused', d.refuse);
-      decided.push({ role, fleets: parseFleets(g.fleets), exp, d });
+    const grants = (Array.isArray(req.body?.grants) ? req.body.grants : []).map((g) => ({ role: g.role, fleets: parseFleets(g.fleets), expires_at: g.expires_at }));
+    const who = await decide(db, fm, { n: 1, name: req.body?.name, email: req.body?.email, mobile: req.body?.mobile, grants },
+      { grantDecision, parseExpiry, ctx: await context(db, fm), reason });
+    if (who.problems.length) {
+      return fail(res, who.codes[0] === 'exists' ? 409 : who.codes[0] === 'refused' ? 403 : 400, who.codes[0], who.problems.join(' '));
     }
-    const user = await svc.createUser(db, { email, name: req.body?.name || '', createdBy: fm.user.id });
-    for (const x of decided) {
-      await svc.createGrant(db, { userId: user.id, roleCode: x.role.code, fleets: x.fleets, expiresAt: x.exp,
-        effectiveAt: x.d.effectiveAt || null, status: x.d.status, reason, by: fm.user.id });
+    /* …and every team's roles, by the same rules: being in a team gives a person its
+       roles, so an invitation into the Finance team is held like the role itself
+       (2026-12-28: it was checked by nothing, neither the ceiling nor a second Owner). */
+    const joins = [];
+    for (const t of await svc.listTeams(db)) {
+      if (!teamIds.includes(t.id)) continue;
+      const d = await decideJoin(db, { teamId: t.id, decide: (role, fleets) => grantDecision(fm, role, fleets) });
+      if (d.refuse) return fail(res, 403, 'refused', `${t.name}: ${d.refuse}`);
+      joins.push({ team: t, d });
     }
-    for (const t of teamIds) await svc.setMember(db, t, user.id, true, fm.user.id);
-    const token = await svc.createLink(db, user.id, 'invite', fm.user.id, 7 * 24);
+    if (joins.length !== new Set(teamIds).size) return fail(res, 404, 'not_found', 'There is no such team.');
+    const waits = (d) => d.status === 'pending' || Boolean(d.effectiveAt);
+    const user = await inTx(db, async (c) => {
+      const u = await save(c, who, { by: fm.user.id, reason, teams: joins.filter((j) => !waits(j.d)).map((j) => j.team.id) });
+      for (const { team, d } of joins) if (waits(d)) await askJoin(c, { teamId: team.id, userId: u.id, by: fm.user.id, effectiveAt: d.effectiveAt || null });
+      return u;
+    });
+    layer.cache.clear();
     await audit(req, 'access.user_invited', 'user', user.id, {
-      grants: decided.map((x) => ({ role: x.role.code, fleets: x.fleets, status: x.d.status, expires: x.exp })),
-      teams: teamIds, reason });
-    return res.json({ ok: true, user, link: `/signin#invite=${token}`, expiresInDays: 7,
-      notes: decided.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`) });
+      grants: who.grants.map((x) => ({ role: x.role.code, fleets: x.fleets, status: x.d.status, expires: x.exp })),
+      teams: joins.map((j) => j.team.id), reason });
+    const l = await issueLink(db, { fm, owner: isOwner(fm), target: user, via: req.body?.send ?? req.body?.via ?? null, mailHttp: reportHttp, smsSend });
+    return res.json({ ok: true, user, link: l.link || null, sent: l.sent || null, detail: l.refuse || null, expiresInDays: 7,
+      notes: [...who.grants.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`), ...joins.filter((j) => j.d.why).map((j) => `${j.team.name}: ${j.d.why}`)] });
   }));
 
-  app.post('/api/access/users/:id', wrap(async (req, res) => {
+  /* Suspending or offboarding may remove an Owner: one at a time (service.js). */
+  const personAction = async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
     const id = Number(req.params.id);
@@ -760,20 +1102,32 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        waiting for (a pending grant is access the account will have). An
        Owner holds everything and passes. Suspending and signing out are
        exempt: they only take access away, and are how a compromised
-       account is stopped by whoever notices first. */
-    if (!isOwner(fm) && !['suspend', 'signout'].includes(action)) {
+       account is stopped by whoever notices first.
+
+       A LINK THAT CANNOT BE TAKEN IS NOT HELD TO THE CEILING (2026-12-28). For
+       an Access admin the link goes to the person's own address and the answer
+       never carries it, so there is nothing to collect, and a forgotten
+       password no longer waits for the one Owner. Except for the people who
+       manage access: an Owner's or an Access admin's account, held or waiting,
+       is an Owner's to open again (issueLink, golive_routes.js, §17.2 point 7).
+       Clearing two-step stays under the ceiling. */
+    if (!isOwner(fm) && !['suspend', 'signout', 'reset'].includes(action)) {
       const theirs = computeAccess({ grants: await svc.heldOrWaiting(db, id), roles: await svc.customRoles(db),
         allFleets: fm.access.allFleets });
-      if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, { levels: theirs.levelsAny, caps: theirs.capsAny })) {
+      if (action === 'reset') {
+        if (theirs.capsAny.includes('access.manage')) return fail(res, 403, 'ceiling', 'Only an Owner can send a link to an Owner or an Access admin. For your own account use "Forgot your password?" on the sign-in page.');
+      } else if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, { levels: theirs.levelsAny, caps: theirs.capsAny })) {
         return fail(res, 403, 'ceiling', 'This person holds access you do not hold yourself, so only an Owner can do that.');
       }
     }
+    let offLists = null; // the e-mail lists a stopped person was taken off (src/email_lists.js)
     if (action === 'rename') {
-      await svc.updateUser(db, id, { name: String(req.body?.name || '').trim().slice(0, 120) });
+      await svc.updateUser(db, id, { name: svc.cleanName(req.body?.name) });
     } else if (action === 'suspend') {
       if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say why.');
       await svc.updateUser(db, id, { status: 'suspended', suspended_reason: reason });
       await svc.revokeUserSessions(db, id, 'suspended');
+      offLists = await takeOffLists(reportQ, target.email, fm.user.email);
     } else if (action === 'reinstate') {
       /* Back to active if they had finished setting up: a password, or — for
          an account single sign-on opened, which has none — a link or a
@@ -791,22 +1145,24 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       await svc.revokeUserSessions(db, id, 'offboarded');
       for (const g of await svc.listGrants(db, { userId: id })) await svc.endGrant(db, g.id, fm.user.id);
       for (const t of await svc.teamsOf(db, id)) await svc.setMember(db, t.id, id, false);
-      await db.query(`UPDATE access_link SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [id]);
+      await dropJoins(db, { userId: id, by: fm.user.id });
+      await svc.endLinks(db, id);
       /* Every way in goes, not only the sessions: a rehire starts afresh. */
       await removePasskeys(db, id);
       await unlinkSso(db, id);
+      offLists = await takeOffLists(reportQ, target.email, fm.user.email);
     } else if (action === 'reset') {
-      if (target.status === 'offboarded') return fail(res, 409, 'offboarded', 'This person has been offboarded.');
-      const token = await svc.createLink(db, id, target.status === 'invited' ? 'invite' : 'reset', fm.user.id,
-        target.status === 'invited' ? 7 * 24 : 24);
-      await audit(req, 'access.link_issued', 'user', id, { purpose: target.status === 'invited' ? 'invite' : 'reset' });
-      return res.json({ ok: true, link: `/signin#${target.status === 'invited' ? 'invite' : 'reset'}=${token}` });
+      const l = await issueLink(db, { fm, owner: isOwner(fm), target, via: req.body?.send ?? req.body?.via ?? null, mailHttp: reportHttp, smsSend });
+      if (l.refuse) return fail(res, l.status, l.error, l.refuse);
+      await audit(req, 'access.link_issued', 'user', id, { purpose: l.purpose, email: l.sent.email, text: l.sent.text });
+      noStore(res);
+      return res.json({ ok: true, ...(l.link ? { link: l.link } : {}), sent: l.sent, hours: l.hours });
     } else if (action === 'signout') {
-      const n = await svc.revokeUserSessions(db, id, `signed out by ${fm.user.email}`);
+      const n = await svc.revokeUserSessions(db, id, `signed out by ${svc.recordName(fm.user)}`);
       await audit(req, 'access.sessions_revoked', 'user', id, { n });
       return res.json({ ok: true, revoked: n });
     } else if (action === 'reset_mfa') {
-      await db.query(`UPDATE access_user SET totp_enabled = false, totp_secret = NULL, recovery_codes = '{}' WHERE id = $1`, [id]);
+      await svc.clearTwoStep(db, id);
       await svc.revokeUserSessions(db, id, 'two-step reset by admin');
     } else if (action === 'remove_passkeys') {
       /* A lost or stolen phone: its passkeys and the sessions they opened. */
@@ -826,9 +1182,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       return fail(res, 400, 'bad_action', 'Unknown action.');
     }
     layer.cache.clear();
-    await audit(req, `access.user_${action}`, 'user', id, { reason });
-    return res.json({ ok: true, user: await svc.getUser(db, id) });
-  }));
+    await audit(req, `access.user_${action}`, 'user', id, { reason, lists: offLists?.length ? offLists : undefined });
+    return res.json({ ok: true, user: await svc.getUser(db, id),
+      ...(offLists?.length ? { off_lists: offLists, note: `Their address was taken off these e-mail lists: ${offLists.join(', ')}.` } : {}) });
+  };
+  app.post('/api/access/users/:id', wrap((req, res) => (['suspend', 'offboard'].includes(String(req.body?.action || ''))
+    ? svc.ownersOneAtATime(() => personAction(req, res)) : personAction(req, res))));
 
   app.post('/api/access/grants', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
@@ -842,8 +1201,10 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const exp = parseExpiry(req.body?.expires_at);
     if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
     if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', 'The Auditor role must have an end date.');
+    { const no = svc.ownerRule(role, { expires: exp, team: teamId }); if (no) return fail(res, 400, 'owner_role', no); }
+    /* Why, for a role that opens sensitive records. For a Dispatcher the role says it. */
     const reason = String(req.body?.reason || '').trim();
-    if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say briefly why.');
+    if (role && roleIsSensitive(role) && reason.length < MIN_REASON) return fail(res, 400, 'reason', `Say briefly why: the ${role.name} role opens sensitive records.`);
     /* A grant to a team the grantor is in is a grant to themselves. */
     if (teamId) {
       const teams = await svc.listTeams(db);
@@ -861,24 +1222,41 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     return res.json({ ok: true, grant: g, note: d.why || null });
   }));
 
+  /* One role approved by an Owner who did not ask for it: → null, or why not. */
+  const approveOne = async (req, fm, id, teams) => {
+    const g = await svc.getGrant(db, id);
+    if (!g || g.status !== 'pending') return { status: 404, error: 'not_found', why: 'Nothing waiting to approve.' };
+    if (g.granted_by === fm.user.id) return { status: 403, error: 'self', why: 'Someone other than the person who asked must approve it.' };
+    if (g.user_id === fm.user.id) return { status: 403, error: 'self', why: 'You cannot approve access for yourself.' };
+    if (g.team_id && teams.find((x) => x.id === g.team_id)?.members.includes(fm.user.id)) return { status: 403, error: 'self', why: 'You are in this team.' };
+    const out = await svc.approveGrant(db, g.id, fm.user.id);
+    if (!out) return { status: 404, error: 'not_found', why: 'Nothing waiting to approve.' };
+    await audit(req, 'access.grant_approved', 'grant', g.id, { role: g.role_code, user: g.user_id, team: g.team_id });
+    return { grant: out };
+  };
   app.post('/api/access/grants/:id/approve', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
     if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
-    const g = await svc.getGrant(db, Number(req.params.id));
-    if (!g || g.status !== 'pending') return fail(res, 404, 'not_found', 'Nothing waiting to approve.');
-    if (g.granted_by === fm.user.id) return fail(res, 403, 'self', 'Someone other than the person who asked must approve it.');
-    if (g.user_id === fm.user.id) return fail(res, 403, 'self', 'You cannot approve access for yourself.');
-    if (g.team_id) {
-      const t = (await svc.listTeams(db)).find((x) => x.id === g.team_id);
-      if (t?.members.includes(fm.user.id)) return fail(res, 403, 'self', 'You are in this team.');
-    }
-    const out = await svc.approveGrant(db, g.id, fm.user.id);
+    const r = await approveOne(req, fm, Number(req.params.id), await svc.listTeams(db));
+    if (r.why) return fail(res, r.status, r.error, r.why);
     layer.cache.clear();
-    await audit(req, 'access.grant_approved', 'grant', g.id, { role: g.role_code });
-    return res.json({ ok: true, grant: out });
+    return res.json({ ok: true, grant: r.grant });
   }));
-  app.post('/api/access/grants/:id/revoke', wrap(async (req, res) => {
+  /* The list, unticked where the Owner was not sure: each one by the rule above, so
+     a line they may not approve is refused by name and the others still go in. */
+  app.post('/api/access/grants/approve', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true, stepup: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
+    const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Boolean))].slice(0, 200);
+    if (!ids.length) return fail(res, 400, 'nobody', 'Choose at least one.');
+    const teams = await svc.listTeams(db); const approved = []; const refused = [];
+    for (const id of ids) { const r = await approveOne(req, fm, id, teams); if (r.why) refused.push({ id, why: r.why }); else approved.push(id); }
+    layer.cache.clear();
+    return res.json({ ok: true, approved, refused });
+  }));
+  app.post('/api/access/grants/:id/revoke', wrap((req, res) => svc.ownersOneAtATime(async () => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
     const g = await svc.getGrant(db, Number(req.params.id));
@@ -892,9 +1270,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     }
     const out = await svc.endGrant(db, g.id, fm.user.id, g.status === 'pending' ? 'declined' : 'revoked');
     layer.cache.clear();
-    await audit(req, 'access.grant_revoked', 'grant', g.id, { role: g.role_code, reason: req.body?.reason || '' });
+    await audit(req, 'access.grant_revoked', 'grant', g.id, { role: g.role_code, user: g.user_id, team: g.team_id, was: g.status, reason: req.body?.reason || '' });
     return res.json({ ok: true, grant: out });
-  }));
+  })));
 
   app.post('/api/access/teams', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true });
@@ -918,26 +1296,57 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!team) return fail(res, 404, 'not_found', 'No such team.');
     if (req.body?.member) {
       const uid = Number(req.body.member.userId);
+      if (!(Number.isInteger(uid) && uid > 0)) return fail(res, 400, 'bad_person', 'Choose a person.');
       if (uid === fm.user.id && req.body.member.on) return fail(res, 403, 'self', 'You cannot add yourself to a team.');
       /* Adding someone to a team gives them the team's grants: the ceiling
-         applies exactly as if each grant were given directly. */
-      if (req.body.member.on) {
-        for (const g of await svc.listGrants(db, { teamId: id, statuses: ['active', 'pending'] })) {
-          const role = await svc.roleByCode(db, g.role_code);
-          if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, role || {})) {
-            return fail(res, 403, 'refused', 'This team gives access you do not hold yourself.');
-          }
+         and the second Owner apply exactly as if each grant were given
+         directly (./team_joins.js). */
+      if (req.body.member.on && !team.members.includes(uid)) {
+        const person = await svc.getUser(db, uid);
+        if (!person || person.status === 'offboarded') return fail(res, 404, 'not_found', 'No such person.');
+        const d = await decideJoin(db, { teamId: id, decide: (role, fleets) => grantDecision(fm, role, fleets, { targetUserId: uid }) });
+        if (d.refuse) return fail(res, 403, 'refused', /you do not hold/.test(d.refuse) ? 'This team gives access you do not hold yourself.' : d.refuse);
+        if (d.status === 'pending' || d.effectiveAt) {
+          const join = await askJoin(db, { teamId: id, userId: uid, by: fm.user.id, effectiveAt: d.effectiveAt || null });
+          if (join) await audit(req, 'access.team_join_asked', 'team', id, { user: uid, join, effective_at: d.effectiveAt || null });
+          return res.json({ ok: true, waiting: true, effective_at: d.effectiveAt || null,
+            note: d.why?.replace('This role needs', 'This team gives a sensitive role, so it needs').replace('so this role takes effect', 'so this place in the team starts') || null });
         }
       }
+      if (!req.body.member.on) await dropJoins(db, { userId: uid, teamId: id, by: fm.user.id });
       await svc.setMember(db, id, uid, Boolean(req.body.member.on), fm.user.id);
       await audit(req, req.body.member.on ? 'access.team_member_added' : 'access.team_member_removed', 'team', id, { user: uid });
     } else {
       await svc.updateTeam(db, id, { name: req.body?.name, description: req.body?.description,
         leadUserId: req.body?.lead === undefined ? undefined : (req.body.lead ? Number(req.body.lead) : null),
         archived: req.body?.archived === true });
-      await audit(req, 'access.team_updated', 'team', id, { name: req.body?.name, lead: req.body?.lead, archived: req.body?.archived });
+      const lead = req.body?.lead === undefined ? team.lead_user_id : Number(req.body.lead) || null;
+      await audit(req, 'access.team_updated', 'team', id, { archived: req.body?.archived === true || undefined,
+        before: { name: team.name, lead: team.lead_user_id }, after: { name: req.body?.name || team.name, lead } });
     }
     layer.cache.clear();
+    return res.json({ ok: true });
+  }));
+
+  /* A place in a team that waits: another Owner's yes or no. */
+  app.post('/api/access/joins/:id', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true, stepup: Boolean(req.body?.approve) });
+    if (!fm) return undefined;
+    const j = (await openJoins(db)).find((x) => x.id === Number(req.params.id));
+    if (!j) return fail(res, 404, 'not_found', 'Nothing waits under that number.');
+    if (!req.body?.approve) {
+      if (!isOwner(fm) && j.asked_by !== fm.user.id) return fail(res, 403, 'not_allowed', 'Only an Owner, or the person who asked, can take this back.');
+      await declineJoin(db, j.id, fm.user.id);
+      await audit(req, 'access.team_join_declined', 'team', j.team_id, { user: j.user_id, join: j.id });
+      return res.json({ ok: true });
+    }
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
+    if (j.status !== 'pending') return fail(res, 409, 'waiting', 'This starts by itself when its time comes.');
+    if (j.asked_by === fm.user.id) return fail(res, 403, 'self', 'Someone other than the person who asked must approve it.');
+    if (j.user_id === fm.user.id) return fail(res, 403, 'self', 'You cannot approve access for yourself.');
+    await approveJoin(db, j.id, fm.user.id);
+    layer.cache.clear();
+    await audit(req, 'access.team_member_added', 'team', j.team_id, { user: j.user_id, join: j.id, asked_by: j.asked_by });
     return res.json({ ok: true });
   }));
 
@@ -974,20 +1383,21 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const reason = String(req.body?.reason || '').trim();
     if (!req.body?.approve) {
       await svc.decideRequest(db, id, { status: 'declined', by: fm.user.id, reason });
-      await audit(req, 'access.request_declined', 'request', id, { reason });
+      await audit(req, 'access.request_declined', 'request', id, { user: r.user_id, reason });
       return res.json({ ok: true });
     }
     const role = await svc.roleByCode(db, req.body?.role);
     const exp = parseExpiry(req.body?.expires_at);
     if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
     if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', `The ${role.name} role must have an end date.`);
+    { const no = svc.ownerRule(role, { expires: exp }); if (no) return fail(res, 400, 'owner_role', no); }
     const d = await grantDecision(fm, role, parseFleets(req.body?.fleets), { targetUserId: r.user_id });
     if (d.refuse) return fail(res, 403, 'refused', d.refuse);
     const g = await svc.createGrant(db, { userId: r.user_id, roleCode: role.code, fleets: parseFleets(req.body?.fleets),
       expiresAt: exp, effectiveAt: d.effectiveAt || null, status: d.status, reason: `request #${id}: ${reason || r.reason}`, by: fm.user.id });
     await svc.decideRequest(db, id, { status: 'approved', by: fm.user.id, reason, grantId: g.id });
     layer.cache.clear();
-    await audit(req, 'access.request_approved', 'request', id, { grant: g.id, role: role.code, expires: exp });
+    await audit(req, 'access.request_approved', 'request', id, { user: r.user_id, grant: g.id, role: role.code, expires: exp });
     return res.json({ ok: true, grant: g, note: d.why || null });
   }));
 
@@ -1005,7 +1415,18 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
           AND ($3::bigint IS NULL OR actor_id = $3)
         ORDER BY id DESC LIMIT $4`,
       [before, req.query.action || null, req.query.actor ? Number(req.query.actor) : null, limit]);
-    return res.json({ rows: rows.map((r) => ({ ...r, id: Number(r.id), actor_id: r.actor_id == null ? null : Number(r.actor_id) })) });
+    /* §12.2: the log is answered by the reader's own levels like any other
+       page. Who did what is theirs to read; what a value was before and after,
+       and which driver it was about, only where their role shows that class. */
+    const lv = fm.access.levels;
+    const forReader = (d) => {
+      if (!d || typeof d !== 'object') return d;
+      const out = { ...d };
+      if (d.cls && lv[d.cls] !== 'F' && (d.before || d.after)) Object.assign(out, { before: null, after: null, withheld: true });
+      if (d.about?.type === 'driver' && !lv.ID) out.about = { type: 'driver' };
+      return out;
+    };
+    return res.json({ rows: rows.map((r) => ({ ...r, id: Number(r.id), actor_id: r.actor_id == null ? null : Number(r.actor_id), detail: forReader(r.detail) })) });
   }));
   app.get('/api/access/audit/verify', wrap(async (req, res) => {
     const fm = me(req, res);
@@ -1014,6 +1435,22 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     noStore(res);
     return res.json(await verifyChain(db));
   }));
+
+  /* A checking tool: the Auditor role is a sensitive one, so only an Owner
+     makes one, and its end date is at most ninety days away (service.js). */
+  async function makeTool(req, res, fm, { name, fleets }) {
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner makes one: it reads nearly everything.');
+    if (fleets && fleets.some((f) => !fm.access.allFleets.includes(f))) return fail(res, 400, 'bad_fleet', 'Choose a fleet from the list.');
+    const exp = parseExpiry(req.body?.expires_at);
+    if (!exp) return fail(res, 400, 'needs_expiry', 'Choose the last day it works.');
+    /* One day more than ninety from now: the last day is typed as a day and ends at midnight. */
+    if (exp === 'bad' || new Date(exp).getTime() > Date.now() + (svc.TOOL_DAYS + 1) * 864e5) {
+      return fail(res, 400, 'bad_expiry', `The last day must be within ${svc.TOOL_DAYS} days from now.`);
+    }
+    const d = await svc.createDevice(db, { name, fleets, by: fm.user.id, kind: 'tool', expiresAt: exp });
+    await audit(req, 'access.device_created', 'device', d.id, { name, kind: 'tool', expires: exp });
+    return res.json({ ok: true, id: d.id, key: `fmd_${d.token}`, expires_at: exp });
+  }
 
   app.post('/api/access/devices', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
@@ -1026,6 +1463,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        2026-09-28). The ceiling, as for any grant: the maker must hold what
        the screen shows, over the fleets it shows. */
     const fleets = parseFleets(req.body?.fleets);
+    if (req.body?.kind === 'tool') return makeTool(req, res, fm, { name, fleets });
     const wall = await svc.roleByCode(db, 'WALL');
     if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, wall || {})
       || (fleets || fm.access.allFleets).some((f) => !fm.access.scope.includes(f))) {
@@ -1038,15 +1476,21 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   app.post('/api/access/devices/:id/revoke', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true });
     if (!fm) return undefined;
-    await svc.revokeDevice(db, Number(req.params.id));
+    const dev = (await svc.listDevices(db)).find((x) => x.id === Number(req.params.id));
+    if (!dev) return fail(res, 404, 'not_found', 'It is not on the list.');
+    await svc.revokeDevice(db, dev.id);
     layer.cache.clear();
-    await audit(req, 'access.device_revoked', 'device', Number(req.params.id), {});
+    await audit(req, 'access.device_revoked', 'device', dev.id, { name: dev.name, kind: dev.kind });
     return res.json({ ok: true });
   }));
 
+  goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, me, manager, isOwner, grantDecision, parseFleets, parseExpiry,
+    smsSend, mailHttp: reportHttp, rescue });
   /* The sign-in mode and the other company-wide settings: the Owner only,
-     re-confirmed. Turning sign-in on is refused while no Owner could sign in
-     afterwards. */
+     re-confirmed. Requiring sign-in is refused, with the reasons, while no Owner is
+     sure to get back in (golive_routes.js waysIn, §17.2 point 1): until 2026-12-28
+     this comment said so and nothing checked it. Making it optional again is one
+     press for any Owner, whatever the state of anything else. */
   app.post('/api/access/config', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
@@ -1055,6 +1499,15 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (req.body?.mode !== undefined) {
       if (!['open', 'enforced'].includes(req.body.mode)) return fail(res, 400, 'bad_mode', 'Choose open or required.');
       changes.mode = req.body.mode;
+      const was = (await svc.getConfig(db, { fresh: true })).mode;
+      if (changes.mode === 'open' && process.env.ACCESS_MODE === 'enforced') {
+        return fail(res, 409, 'pinned', 'The hosting settings keep sign-in required. Take ACCESS_MODE out there first.');
+      }
+      if (changes.mode === 'enforced' && was !== 'enforced') {
+        const w = await waysIn(db, { rescue });
+        if (!w.can) return fail(res, 409, 'not_ready', w.reasons.join(' '), { reasons: w.reasons });
+      }
+      if (changes.mode === was) delete changes.mode;
     }
     if (req.body?.mfa !== undefined) {
       if (!['admins', 'writers', 'none'].includes(req.body.mfa)) return fail(res, 400, 'bad_mfa', 'Unknown two-step policy.');
@@ -1082,7 +1535,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     }
     /* The two driver messages by SMS (src/driver_sms.js): on or off, each.
        Off stops new messages AND the ones waiting for 07:00. */
-    for (const k of ['sms_cash', 'sms_trip', 'sms_receipt']) {
+    for (const k of ['sms_cash', 'sms_trip', 'sms_receipt', 'sms_person', 'public_drivers']) {
       if (req.body?.[k] === undefined) continue;
       if (!['on', 'off'].includes(req.body[k])) return fail(res, 400, 'bad_switch', 'Choose on or off.');
       changes[k] = req.body[k];
@@ -1098,10 +1551,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const sm = signinMethodChanges(req.body, { cfg: await svc.getConfig(db, { fresh: true }) });
     if (sm.error) return fail(res, sm.error === 'not_ready' ? 409 : 400, sm.error, sm.detail);
     Object.assign(changes, sm.changes);
-    for (const [k, v] of Object.entries(changes)) await svc.setConfig(db, k, v, fm.user.id);
+    const was = await svc.getConfig(db, { fresh: true });
+    for (const [k, v] of Object.entries(changes)) if (k !== 'mode') await svc.setConfig(db, k, v, fm.user.id);
+    if (changes.mode) await switchMode(db, changes.mode, { by: fm.user.id });
     await svc.getConfig(db, { fresh: true });
     layer.cache.clear();
-    await audit(req, 'access.config_changed', 'config', null, changes);
+    await audit(req, 'access.config_changed', 'config', null, { before: Object.fromEntries(Object.keys(changes).map((k) => [k, was[k] ?? null])), after: changes });
     return res.json({ ok: true, config: await svc.getConfig(db, { fresh: true }) });
   }));
 
@@ -1202,12 +1657,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     });
   }));
   app.post('/api/access/target', wrap(async (req, res) => {
+    /* The true reason first: "Only the Owner and Access admins manage access"
+       answered a manager who asked about the target (2026-12-28). */
+    if (req.fm?.kind === 'user' && !isOwner(req.fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
-    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const rt = await import('../revenue_target.js');
     const r = await rt.saveTarget(tq, { month: String(req.body?.month || ''), gross: req.body?.gross,
-      by: fm.user.id, byLabel: fm.user.email || '' });
+      by: fm.user.id, byLabel: svc.recordName(fm.user) || '' });
     if (r.error) return fail(res, r.status || 400, r.error, r.detail);
     await audit(req, 'target.set', 'revenue_target', r.row.id,
       { month: r.month, gross: r.row.gross, cars: r.row.cars, rate: r.row.rate, past_plan: r.row.past_plan });
@@ -1221,12 +1678,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      The Owner's, re-confirmed, exactly as the month target: a new row and an
      audit entry, never an edit. */
   app.post('/api/access/target/classes', wrap(async (req, res) => {
+    /* The true reason first: "Only the Owner and Access admins manage access"
+       answered a manager who asked about the target (2026-12-28). */
+    if (req.fm?.kind === 'user' && !isOwner(req.fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
-    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner sets the revenue target.');
     const rt = await import('../revenue_target.js');
     const r = await rt.saveClassTarget(tq, { rates: req.body?.rates, other: req.body?.other,
-      by: fm.user.id, byLabel: fm.user.email || '' });
+      by: fm.user.id, byLabel: svc.recordName(fm.user) || '' });
     if (r.error) return fail(res, r.status || 400, r.error, r.detail);
     await audit(req, 'target.class_set', 'class_target', r.row.id,
       { set_day: r.row.set_day, rates: r.row.rates.map(({ label, rate }) => ({ label, rate })), other_rate: r.row.other,
@@ -1261,7 +1720,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
               (SELECT max(error) FROM report_send s WHERE s.business_day = r.business_day AND s.status = 'failed') AS error,
               r.detail->>'why' AS why
          FROM report_run r ORDER BY r.business_day DESC LIMIT 14`);
-    return res.json({ recipients: list.map((r) => ({ ...r, id: Number(r.id) })), runs,
+    const lists = [];
+    for (const [key, l] of Object.entries(LISTS)) lists.push({ key, name: l.name, members: await listMembers(reportQ, key) });
+    return res.json({ recipients: list.map((r) => ({ ...r, id: Number(r.id) })), runs, lists,
       schedule: 'Every day at 07:00 Dubai, for the day before; retried every 15 minutes until 09:45 for anyone it has not reached.' });
   }));
   app.post('/api/access/report/recipients', wrap(async (req, res) => {
@@ -1272,7 +1733,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!EMAIL.test(email) || email.length > 254) return fail(res, 400, 'bad_email', 'That is not an email address.');
     const { rows } = await db.query(
       `INSERT INTO report_recipient (email, added_by) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`,
-      [email, fm.user.email]);
+      [email, svc.recordName(fm.user)]);
     if (!rows.length) return fail(res, 409, 'already', `${email} already gets the report.`);
     await audit(req, 'report.recipient_added', 'report_recipient', Number(rows[0].id), { email });
     noStore(res);
@@ -1283,11 +1744,41 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     const { rows } = await db.query(
       `UPDATE report_recipient SET removed_at = now(), removed_by = $2
-        WHERE id = $1 AND removed_at IS NULL RETURNING email`, [Number(req.params.id) || 0, fm.user.email]);
+        WHERE id = $1 AND removed_at IS NULL RETURNING email`, [Number(req.params.id) || 0, svc.recordName(fm.user)]);
     if (!rows.length) return fail(res, 404, 'not_found', 'That address is not on the list.');
     await audit(req, 'report.recipient_removed', 'report_recipient', Number(req.params.id), { email: rows[0].email });
     noStore(res);
     return res.json({ ok: true, email: rows[0].email });
+  }));
+  /* The three other lists (src/email_lists.js): an Owner's to change. The cash
+     e-mail carries drivers' names, mobiles and cash, which an Access admin may
+     not read, so they may not put an address on it either. */
+  app.post('/api/access/report/lists/:list', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner changes this list.');
+    const l = Object.hasOwn(LISTS, req.params.list) ? LISTS[req.params.list] : null;
+    if (!l) return fail(res, 404, 'not_found', 'There is no such list.');
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!svc.validEmail(email)) return fail(res, 400, 'bad_email', 'That is not an email address.');
+    const u = await svc.getUserByEmail(db, email);
+    if (['suspended', 'offboarded'].includes(u?.status)) return fail(res, 409, 'stopped', 'That person\'s account is stopped, so they get no company e-mails.');
+    const id = await addToList(reportQ, req.params.list, email, fm.user.email);
+    if (!id) return fail(res, 409, 'already', `${email} is already on this list.`);
+    await audit(req, 'report.recipient_added', 'email_list', id, { email, list: l.name });
+    noStore(res);
+    return res.json({ ok: true, id, email });
+  }));
+  app.post('/api/access/report/lists/:list/:id/remove', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner changes this list.');
+    const l = Object.hasOwn(LISTS, req.params.list) ? LISTS[req.params.list] : null;
+    const email = l && await removeFromList(reportQ, req.params.list, Number(req.params.id) || 0, fm.user.email);
+    if (!email) return fail(res, 404, 'not_found', 'That address is not on the list.');
+    await audit(req, 'report.recipient_removed', 'email_list', Number(req.params.id), { email, list: l.name });
+    noStore(res);
+    return res.json({ ok: true, email });
   }));
   /* "Send me yesterday's report now": the real email, composed exactly as
      07:00 composes it (the model's summary and actions included), sent to
@@ -1402,7 +1893,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      · the review cycle: the schedule's review opened once sign-in is
        required, reviews past their due date closed, and access nobody
        attested ended 14 days after the close (reviewSweep). */
-export async function housekeeping(db, { log = { info() {} }, now = new Date() } = {}) {
+export async function housekeeping(db, { log = { info() {} }, now = new Date(), mail = false } = {}) {
   /* A failed dormancy pass is logged and does not stop the other two. */
   const dormant = await dormantSweep(db, { now }).catch((e) => {
     log.warn?.('access', 'dormancy sweep failed', { err: String(e).slice(0, 160) });
@@ -1417,5 +1908,10 @@ export async function housekeeping(db, { log = { info() {} }, now = new Date() }
       detail: { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)) } });
     log.info('access', 'housekeeping', { suspended: dormant.length, grants_ended: ended.rowCount });
   }
-  return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log }) };
+  /* A place in a team the only Owner gave, whose delay is over. */
+  for (const j of await dueJoins(db, { now })) {
+    await appendAudit(db, { actorLabel: 'system:housekeeping', action: 'access.team_member_added', subjectType: 'team', subjectId: j.team_id,
+      detail: { user: j.user_id, join: j.id, asked_by: j.asked_by } });
+  }
+  return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log, mailHttp: mail === true ? realHttp : mail || null }) };
 }

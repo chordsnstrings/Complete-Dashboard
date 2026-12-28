@@ -92,7 +92,9 @@ const WRITE_SQL = `WITH span AS (
          d.visit_id, d.last_fix_at, now()
     /* A car that was sold or left us has no more days here, but a booking on
        the day it left is still what it did that day (src/car_left.js). */
-    FROM d WHERE d.bookings > 0 OR NOT ${leftBy('d.plate', '$1::date')}
+    /* Nor has a car a person added (src/car_join.js) any day before its first. */
+    FROM d WHERE d.bookings > 0 OR (NOT ${leftBy('d.plate', '$1::date')}
+      AND NOT EXISTS (SELECT 1 FROM car_added ad WHERE ad.plate = d.plate AND ad.undone_at IS NULL AND ad.first_day > $1::date))
   ON CONFLICT (day, plate) DO UPDATE SET state = EXCLUDED.state, bookings = EXCLUDED.bookings, km = EXCLUDED.km,
          visit_id = EXCLUDED.visit_id, last_fix_at = EXCLUDED.last_fix_at, written_at = EXCLUDED.written_at
   RETURNING k.plate`;

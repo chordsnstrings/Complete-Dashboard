@@ -186,7 +186,7 @@ export async function renderOnlineHours(root, param) {
       { label: 'Uber accounts online', key: 'drivers', num: true, render: (h) => (h.drivers == null ? off(UNMEASURED[h.state] || 'not measured') : fmt(h.drivers)) },
       { label: `${OPS.ONLINE_HOURS} (h)`, key: 'online_h', num: true, render: (h) => (h.online_h == null ? off(UNMEASURED[h.state] || 'not measured')
         : `<span title="${esc(`${H1(h.avg_online)} online at the same time on average, over the ${fmt(h.measured_min)} minutes measured`)}">${H1(h.online_h)}</span>`) },
-      { label: 'Trips completed', key: 'trips', num: true, render: (h) => (h.trips == null ? off(later) : fmt(h.trips)) },
+      { label: 'Trips Completed', key: 'trips', num: true, render: (h) => (h.trips == null ? off(later) : fmt(h.trips)) },
       { label: `${OPS.HOURS_ON_TRIP} (h)`, key: 'on_trip_h', num: true, render: (h) => (h.on_trip_h == null ? off(later) : H1(h.on_trip_h)) },
       { label: OPS.UTILIZATION, key: 'util', num: true, render: (h) => (h.util == null ? off(h.on_trip_h == null ? later : 'nobody was online') : `${fmt(h.util, 0)}%`) },
       { label: 'Source', key: 'state', render: (h) => (/^recorded$|live/.test(h.state) ? esc(SOURCE[h.state])
@@ -238,7 +238,7 @@ export async function renderOnlineHours(root, param) {
       /* The audit asked for this rate or its absence. One calculation per idea:
          money over measured hours is worked out on #unit (economics.js), so
          this page names that one and does not divide a second way. */
-      { label: 'Revenue per Online Hour', fig: null, none: 'Not on this page', html: true,
+      { label: 'Net Revenue per Online Hour', fig: null, none: 'Not on this page', html: true,
         why: `It is on <a class="lnk" href="${href('unit')}">Revenue per car and driver</a>, over the dates chosen there.` },
     ]);
     footHost.innerHTML = '';

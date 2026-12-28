@@ -9,6 +9,7 @@
    garage work are recorded since Stage 3 and joined car by car on Vehicle
    costs and Profit per car: these two pages point there. */
 import { money, countOf } from './ui.js';
+import { unread } from './access.js';
 import { T } from './terms.js';
 import { state, href } from './data.js';
 
@@ -27,7 +28,7 @@ export function otherCostLines(inc, days = 1) {
     const l = (inc?.cost_of_revenue?.lines || []).find((x) => x.key === key);
     return l?.value != null && days > 0
       ? { label, value: money(-Math.abs(Number(l.value)) / days), note: `for the whole fleet${l.note ? `: ${l.note}` : ''}` }
-      : { label, na: l?.absent_reason || (inc ? 'not recorded for these dates' : 'the Income Statement did not load, so its reason is not here') };
+      : { label, na: l?.absent_reason || (inc ? 'not recorded for these dates' : unread('/api/finance/income-statement', 'the Income Statement did not load, so its reason is not here')) };
   };
   return [
     line(`Less ${T.DRIVER_PAY.toLowerCase()}`, 'driver_pay'),

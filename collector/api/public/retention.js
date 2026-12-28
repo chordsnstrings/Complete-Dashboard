@@ -21,6 +21,8 @@ import { el, esc, panel, loading, tableFrom, entity, note, plural,
 import { api, href } from './data.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
+import { excelButton } from './listexcel.js';
+import { hides } from './access.js';
 
 /* "Aug 25" is how every other page in this product writes a DATE — the 25th of
    August — and this page used the same form to mean August 2025. On a screen
@@ -135,7 +137,7 @@ export async function renderRetention(root) {
   const against = (v, was, invert = false) => (before && was != null
     ? { value: v - N(was), kind: 'change', d: 0, invert, of: `on ${MONTH(before.m)}` } : null);
   const TILES = [
-    { label: `Active drivers (${M})`, value: fmt(now.active), hero: true, delta: now.net == null ? null : against(N(now.active), before.active) },
+    { label: `Active Drivers (${M})`, value: fmt(now.active), hero: true, delta: now.net == null ? null : against(N(now.active), before.active) },
     { label: 'New drivers', value: fmt(now.joined), sub: 'first booking ever', delta: against(N(now.joined), before?.joined),
       cohort: d.started_last_month.length ? 'retention-started' : null },
     { label: 'Returning drivers', value: fmt(now.returning), sub: 'after a month or more away', delta: against(N(now.returning), before?.returning) },
@@ -178,17 +180,17 @@ export async function renderRetention(root) {
 /* Active last month + new + returning − leavers = active this month: the whole
    page in five lines that add up. */
 function bridge(root, d, before, now) {
-  const p = panel(`Active drivers, from ${MONTH(before.m)} to ${MONTH(now.m)}`, null, 'ret-bridge');
+  const p = panel(`Active Drivers, from ${MONTH(before.m)} to ${MONTH(now.m)}`, null, 'ret-bridge');
   root.append(p.panel);
   const hi = d.flow.reduce((a, f) => (N(f.active) > N(a.active) ? f : a), d.flow[0]);
   const lo = d.flow.reduce((a, f) => (N(f.active) < N(a.active) ? f : a), d.flow[0]);
   const dup = (rows) => { const k = (rows || []).filter((r) => r.possible_duplicate_of).length; return k ? `${fmt(k)} may be a second record of another driver` : ''; };
   p.body.append(statement([
-    { label: `Active drivers, ${MONTH(before.m)}`, value: fmt(before.active) },
+    { label: `Active Drivers, ${MONTH(before.m)}`, value: fmt(before.active) },
     { label: 'Add: new drivers', value: fmt(now.joined), note: dup(d.started_last_month) || 'first booking ever, on any platform' },
     { label: 'Add: returning drivers', value: fmt(now.returning), note: 'after a month or more without a booking' },
     { label: 'Less: leavers', value: `(${fmt(now.left)})`, note: dup(d.stopped_last_month) || `drove in ${MONTH(before.m)}, no booking in ${MONTH(now.m)}` },
-    { label: `Active drivers, ${MONTH(now.m)}`, value: fmt(now.active), kind: 'total',
+    { label: `Active Drivers, ${MONTH(now.m)}`, value: fmt(now.active), kind: 'total',
       note: `Net change ${signed(now.net)}. Highest ${fmt(hi.active)} in ${MONTH(hi.m)}, lowest ${fmt(lo.active)} in ${MONTH(lo.m)}.` },
   ]));
   if (d.people_basis) p.body.append(note(d.people_basis));
@@ -205,10 +207,11 @@ function lookAlikes(body, rows, what) {
 }
 
 function people(root, d, M, before) {
-  const g = el('div', 'grid g2'); root.append(g);
   const gone = d.stopped_last_month || [], fresh = d.started_last_month || [];
+  if (gone.length || fresh.length) excelButton(root, { list: 'joiners-leavers', root, panels: ['ret-leavers', 'ret-new'], said: 'On any platform' });
+  const g = el('div', 'grid g2'); root.append(g);
   const { panel: sp, body: sb } = panel(`Leavers, ${M}`,
-    `Drove in ${before ? MONTH(before.m) : 'the month before'}, no booking in ${M}. Most bookings first.`, 'ret-leavers');
+    `Drove in ${before ? MONTH(before.m) : 'the month before'}, no booking in ${M}.${hides('BK') ? '' : ' Most bookings first.'}`, 'ret-leavers');
   g.append(sp);
   if (!gone.length) empty(sb, `Everybody who drove the month before drove in ${M} too.`);
   else {
@@ -253,7 +256,7 @@ function monthTable(host, F, flow, opening) {
   const sum = (k) => fmt(flow.reduce((a, f) => a + N(f[k]), 0));
   const tbl = tableFrom(rows, [
     { label: 'Month', key: 'm', render: (r) => `${MONTH(r.m)}${r.opening ? ' <small class="dim">opening headcount</small>' : ''}` },
-    { label: 'Active drivers', key: 'active', num: true },
+    { label: 'Active Drivers', key: 'active', num: true },
     { label: 'New', key: 'joined', num: true, render: (r) => (r.opening ? first : fmt(r.joined)) },
     { label: 'Returning', key: 'returning', num: true, render: (r) => (r.opening ? first : fmt(r.returning)) },
     { label: 'Leavers', key: 'left', num: true, render: (r) => (r.opening ? first : fmt(r.left)) },
@@ -267,11 +270,11 @@ function monthTable(host, F, flow, opening) {
 
 /* The headcount as its own chart, highest and lowest named. */
 function headcount(root, flow) {
-  const p = panel('Active drivers by month', 'Drivers with at least one booking in the month.', 'ret-headcount');
+  const p = panel('Active Drivers by month', 'Drivers with at least one booking in the month.', 'ret-headcount');
   root.append(p.panel);
   if (!flow.length) { empty(p.body, 'Not enough history to draw.'); return; }
   const box = el('div'); p.body.append(box);
-  areaChart(box, flow.map((f) => ({ m: MONTH(f.m), n: Number(f.active) || 0 })), { x: 'm', y: 'n', color: '--ink', aria: 'Active drivers by month' });
+  areaChart(box, flow.map((f) => ({ m: MONTH(f.m), n: Number(f.active) || 0 })), { x: 'm', y: 'n', color: '--ink', aria: 'Active Drivers by month' });
 }
 
 /* Each month's new drivers, followed. A share can rise again — somebody away

@@ -20,9 +20,9 @@
    each filled row and rolls it back; only then does Save turn on. */
 import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
-import { api, currentGen, alive } from './data.js';
+import { api, currentGen, alive, sendOnce, saidBy } from './data.js';
 import { submitEntry, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
-import { catText, catKey, CAT_KEY_LABEL } from './category.js';
+import { catText, catWhyNot, catKey, CAT_KEY_LABEL } from './category.js';
 import { driverLink, formLine, formLink, whyNot } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
 import { dubaiDay } from './tz.js';
@@ -99,7 +99,7 @@ export async function renderSalary(root) {
     grid.panel.querySelector('h3').textContent = `Payroll: ${monthName(ym)}`;
     const s = d.summary;
     if (s.recorded) grid.body.append(el('p', 'cap', `${esc(countOf(s.recorded, 'driver'))} ${plural(s.recorded, 'is', 'are')} already paid for this month. Those rows are locked.`));
-    const pick = el('div', 'depfield pay-filter'); grid.body.append(pick);
+    const pick = el('div', 'depfield pay-filter'); grid.body.append(catWhyNot(people) ? el('p', 'cap', `Each driver\u2019s category is ${catWhyNot(people)} here.`) : pick);
     const keys = [...new Set(people.map(catKey))];
     const cat = el('select', 'depinput pay-cat');
     cat.setAttribute('aria-label', 'Category');
@@ -132,7 +132,7 @@ export async function renderSalary(root) {
     holder.append(tableFrom(people, [
       { label: 'Driver', key: 'name', render: (p) => driverLink(p.person_id, p.name)
         + (p.same_name ? ` <span class="dim">same name as ${p.same_name} other ${plural(p.same_name, 'record', 'records')}</span>` : '') },
-      { label: 'Category', key: 'subcategory', render: (p) => (p.added ? '<span class="dim">—</span>' : esc(catText(p))) },
+      ...(catWhyNot(people) ? [] : [{ label: 'Category', key: 'subcategory', render: (p) => (p.added ? '<span class="dim">—</span>' : esc(catText(p))) }]),
       { label: 'Last trip', key: 'last_trip', render: (p) => (p.last_trip ? esc(dateStr(p.last_trip)) : '<span class="dim">none</span>') },
       { label: 'Net Revenue, this month', key: 'net_revenue', num: true,
         render: (p) => (p.net_revenue == null ? `<span class="dash" title="${esc(p.net_revenue_absent_reason || '')}">—</span>` : esc(money(p.net_revenue))) },
@@ -281,12 +281,12 @@ function sheetPreviewPanel() {
     loading(out);
     let body = null, status = 0;
     try {
-      const r = await fetch(`/api/wage-sheet/preview?filename=${encodeURIComponent(f.name)}`,
+      const r = await sendOnce(`/api/wage-sheet/preview?filename=${encodeURIComponent(f.name)}`,
         { method: 'POST', headers: { 'content-type': XLSX_TYPE }, body: await f.arrayBuffer() });
       status = r.status;
       try { body = await r.json(); } catch { body = null; }
     } catch (e) {
-      body = { refusals: [`the workbook could not be sent: ${e.message}`] };
+      body = { refusals: [e.message] };
     }
     go.disabled = false;
     drawSheetPreview(out, body, status);
@@ -299,7 +299,7 @@ function drawSheetPreview(out, b, status) {
   if (!b) { out.append(note(`The server answered ${status} with no reason.`, 'bad')); return; }
   /* A refusal of the request itself: not signed in, not this role, too large. */
   const top = [...(b.refusals || [])];
-  if (!top.length && !b.sheets && (b.detail || b.error)) top.push(b.detail || b.error);
+  if (!top.length && !b.sheets && (b.detail || b.error)) top.push(saidBy(b, status));
   if (b.note) out.append(note(b.note));
   if (!b.sheets || !b.sheets.length) {
     (top.length ? top : ['nothing in this workbook could be read']).forEach((t) => out.append(note(t, 'bad')));

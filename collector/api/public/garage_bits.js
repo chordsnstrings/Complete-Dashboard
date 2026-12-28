@@ -33,7 +33,7 @@ export const historyHtml = (v) => (v.history ? `<div class="th-soft" title="Load
 export const isOpenVisit = (v) => !v.voided && !v.back_at && VISIT_STATE[v.state]?.open !== false;
 
 /* A cost is a sum of lines, so null means no line was entered yet. */
-export const costHtml = (c) => (c && c.total != null ? `<span class="num">${esc(money(c.total))}</span>` : off('no cost yet'));
+export const costHtml = (c, waits = null) => `${c && c.total != null ? `<span class="num">${esc(money(c.total))}</span>` : waits != null ? '' : off('no cost yet')}${waits != null ? `<div class="dim">${esc(money(waits))} waits for a second person</div>` : ''}`;
 
 export function stateHtml(v) {
   if (v.voided) return `${off('cancelled')}<div class="dim">${esc(v.voided.reason || 'no reason given')}</div>`;
@@ -59,7 +59,7 @@ export function visitsTable(rows, { car = true, costs = seesCosts() } = {}) {
     { label: 'Expected back', key: 'expected_back', render: (v) => dueHtml(v.expected_back, { open: isOpenVisit(v) }) },
     { label: 'Days', key: 'days', num: true, render: (v) => (v.days == null ? off('not known', v.history ? 'An old invoice gives one day, not how long the car stayed.' : null) : esc(fmt(v.days))) },
     { label: 'Responsible', key: 'responsible', render: (v) => (v.responsible ? esc(v.responsible) : v.history ? dash('An old record names nobody.') : off(noName('nobody yet'))) },
-    costs ? { label: 'Cost', key: 'cost', num: true, sortValue: (v) => v.cost?.total ?? null, render: (v) => costHtml(v.cost) } : null,
+    costs ? { label: 'Cost', key: 'cost', num: true, sortValue: (v) => v.cost?.total ?? null, render: (v) => costHtml(v.cost, v.cost_waits) } : null,
   ].filter(Boolean), { sortable: true, sortId: car ? 'gvisits' : 'gcar', cards: true, cardLead: car ? 'plate' : 'work_type',
     onRow: (v) => { location.hash = href('garage-visit', v.id); } });
 }
@@ -67,7 +67,7 @@ export function visitsTable(rows, { car = true, costs = seesCosts() } = {}) {
 /* The same work on the same car again. Whether the first garage still owes the
    repair is the question that matters, so it is worded, and unknown says so. */
 export const warrantyAnswer = (r) => (r.under_warranty === true ? '<span class="th-good">Yes, ask the garage</span>'
-  : r.under_warranty === false ? 'No, it had ended' : off('not known', 'None was entered on the first visit\u2019s lines, or it is by kilometres and they were not written down.'));
+  : r.under_warranty === false ? 'No, it had ended' : off('not known', 'None was entered on the first visit\u2019s lines, or it is by kilometers and they were not written down.'));
 export function repeatsTable(host, rows, { car = true, costs = seesCosts() } = {}) {
   const leg = (x) => (x ? `<a class="ent" href="${href('garage-visit', x.visit_id)}">${esc(dayStr(x.at))}</a><div class="dim">${esc(garageName(x.garage))}</div>`
     + (costs ? `<div class="dim">${x.cost == null ? 'no cost yet' : esc(money(x.cost))}</div>` : '') : off('not known'));

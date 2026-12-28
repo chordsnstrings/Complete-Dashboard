@@ -17,6 +17,7 @@ import { el, esc, panel, loading, tableFrom, kpiRow, note, entity, pill,
   dayStr, dtStr, money, fmt, pct, plural, countOf, andList, verdict, foldRows, foldChildren,
   sourceLabel, custody, SEG_SOURCE_LABEL, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, dateStr } from './ui.js';
 import { q, qAll, api, params, unfiltered, windowLabel } from './data.js';
+import { T } from './terms.js';
 import { empty, hbars } from './charts.js';
 import { COHORTS, membersOf, idOf, accountsOf } from './cohorts.js';
 
@@ -67,12 +68,12 @@ function memberCard(host, kind, row, detail) {
          almost every card. */
       const fareSum = sumOf(w, (r) => r.fares);
       if (fareSum) {
-        facts.push({ label: 'Fares reported', value: money(fareSum),
+        facts.push({ label: T.GROSS_REVENUE, value: money(fareSum),
           sub: `${countOf(w.filter((r) => r.fares).length, 'channel')} prices its own trips` });
       }
     }
     if (journeys) {
-      said.push('telematics journeys');
+      said.push('tracker journeys');
       facts.push({ label: 'Journeys, no booking', value: fmt(journeys),
         sub: `${fmt(sumOf(w, (r) => r.journey_km))} km the tracker saw`,
         tone: bookings ? null : 'critical' });
@@ -119,12 +120,12 @@ function memberCard(host, kind, row, detail) {
       const per = unRows.map((x) => `${x.source_label || SEG_SOURCE_LABEL[x.source] || 'CABMAN DT'} ${fmt(x.n)}`
         + (x.first_at ? ` (${dtStr(x.first_at)}${x.last_at && x.last_at !== x.first_at ? ` – ${dtStr(x.last_at)}` : ''})` : ''))
         .join(' · ');
-      facts.push({ label: 'Unauthorized', value: fmt(one ? one.n : unRows[0].n),
+      facts.push({ label: 'Unauthorized trips', value: fmt(one ? one.n : unRows[0].n),
         sub: `${fmt(one ? one.km : unRows[0].km)} km carried with no booking open, a ride counted once. `
           + `By provider: ${per}`, tone: 'critical' });
     }
     if ((d.utilisation || []).length) {
-      said.push('platform utilisation');
+      said.push('platform utilization');
       const u = d.utilisation[0];
       facts.push({ label: 'Platform hours', value: `${fmt(u.hours_online, 0)} h`,
         sub: `${sourceLabel(u.platform)}${u.utilisation != null ? ` · ${pct(u.utilisation * 100)} used` : ''}` });
@@ -161,7 +162,7 @@ function memberCard(host, kind, row, detail) {
     }
     if (fares) {
       said.push('priced bookings');
-      facts.push({ label: 'Fares charged', value: money(fares),
+      facts.push({ label: T.GROSS_REVENUE, value: money(fares),
         sub: 'the rider\u2019s price, on the channels that report one — not a payout' });
     }
     if (!(d.pay || []).length && !fares) silent.push('no statement and no priced booking reaches them');
@@ -303,7 +304,7 @@ export async function renderCohort(root, key) {
   const near = (f) => rows.filter((r) => undated(r, f) || (r[f] != null && r[f] < 30)).length;
   const over = (f) => rows.some((r) => undated(r, f) || (r[f] != null && r[f] < 0));
   const COH_TILES = [
-    { label: c.kind === 'vehicle' ? plural(rows.length, 'Vehicle') : plural(rows.length, 'Person', 'People'),
+    { label: c.kind === 'vehicle' ? plural(rows.length, 'Car') : plural(rows.length, 'Person', 'People'),
       value: fmt(rows.length),
       sub: all.length ? `of ${fmt(all.length)} the source listed` : null },
     rows.some((r) => (r.trips ?? r.bookings) != null)
@@ -320,14 +321,14 @@ export async function renderCohort(root, key) {
           sub: 'across the whole set' },
     has('idle_days')
       ? { label: 'Idle days', value: fmt(sumOf(rows, (r) => r.idle_days)), tone: 'warn',
-          sub: 'days in this window with nothing at all' }
+          sub: 'days in these dates with nothing at all' }
       : has('days_worked') || has('days')
         /* Named for what the row IS. On a vehicle set these are days a car
            took a booking, and calling them "person-days" describes a different
            unit on the same screen as the cars themselves. */
         ? { label: c.kind === 'vehicle' ? 'Days with a booking' : 'Days worked',
             value: fmt(sumOf(rows, (r) => r.days_worked ?? r.days)),
-            sub: c.kind === 'vehicle' ? 'vehicle-days that earned' : 'person-days inside the window' }
+            sub: c.kind === 'vehicle' ? 'car-days that earned' : 'person-days inside the window' }
         : null,
     /* Null everywhere and zero are different answers. A set nobody's
        availability was collected for reads "0 h" under a label that implies a
@@ -398,10 +399,10 @@ export async function renderCohort(root, key) {
 
   const cols = c.kind === 'vehicle'
     ? [
-      { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       { label: 'Make & model', key: 'make',
         render: (r) => esc([r.year, r.make, r.model].filter(Boolean).join(' ') || '—'),
-        absent: 'No vehicle here is in the fleet register.' },
+        absent: 'No car here is in the fleet register.' },
       /* Null, not zero, where the source counts no bookings at all — the alert
          feed and the retention list measure something else entirely, and a
          column of zeroes under "Bookings" reads as a fleet that did no work
@@ -458,7 +459,7 @@ export async function renderCohort(root, key) {
         absent: 'No money figure reaches this list — either nobody was paid, or this source does not carry one.' },
       { label: 'Days worked', key: 'n_days', num: true,
         absent: 'No day count reaches this list.' },
-      { label: 'Online h', key: 'n_online', num: true, render: (r) => fmt(r.n_online, 0),
+      { label: 'Online Hours', key: 'n_online', num: true, render: (r) => fmt(r.n_online, 0),
         absent: 'Availability was not collected for anybody on this list.' },
       { label: 'Standing', key: 'standing',
         absent: 'No provider describes the standing of anybody here.' },

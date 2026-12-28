@@ -153,16 +153,16 @@ function rankTable(host, rows, basis, d) {
     { label: 'Driver', key: 'driver_name', render: (r) => driverCell(r, href('driver', r.driver_ext_id, 'record'), (onValue ? r.value_position : r.jobs_position)?.rank) },
     ...(onValue ? [
       { label: `${T.GROSS_REVENUE} (AED)`, key: 'value', num: true, render: (r) => dec(r.value, 2) },
-      { label: `${T.GROSS_REVENUE} per trip (AED)`, key: 'value_per_job', num: true, render: (r) => (r.value_per_job == null ? absent('no completed trip carries a fare') : dec(r.value_per_job, 2)) },
-      { label: 'Trips completed', key: 'completed', num: true, render: (r) => fmt(r.completed) },
+      { label: `${T.REVENUE_PER_TRIP} (AED)`, key: 'value_per_job', num: true, render: (r) => (r.value_per_job == null ? absent('no completed trip carries a fare') : dec(r.value_per_job, 2)) },
+      { label: 'Trips Completed', key: 'completed', num: true, render: (r) => fmt(r.completed) },
       { label: 'Rank on trips', key: '_other', num: true, render: (r) => (r.jobs_position ? ordinal(r.jobs_position.rank) : absent('not ranked')) },
       { label: 'Their normal (AED)', key: 'value_normal', num: true, absent: noNormal, render: (r) => (r.value_normal == null ? absent(r.value_gap_absent || r.no_verdict || 'no normal yet') : dec(r.value_normal, 2)) },
       { label: `${T.GROSS_REVENUE} vs normal (AED)`, key: 'value_gap', num: true, absent: noNormal,
         render: (r) => (r.value_gap == null ? `<span class="dim">${esc(r.value_gap_absent || r.no_verdict || 'no normal yet')}</span>` : signed(r.value_gap, 2)) },
     ] : [
-      { label: 'Trips completed', key: 'completed', num: true, render: (r) => fmt(r.completed) },
+      { label: 'Trips Completed', key: 'completed', num: true, render: (r) => fmt(r.completed) },
       { label: 'Trips per day worked', key: 'intensity', num: true, render: (r) => (r.intensity == null ? absent('no day worked') : dec(r.intensity, 1)) },
-      { label: 'Completion rate', key: '_done', num: true, render: (r) => (r._done == null ? absent(r.rates?.absent || 'not measured') : pct(r._done)) },
+      { label: 'Completion Rate', key: '_done', num: true, render: (r) => (r._done == null ? absent(r.rates?.absent || 'not measured') : pct(r._done)) },
       { label: `Rank on ${T.GROSS_REVENUE}`, key: '_other', num: true,
         render: (r) => (r.value_position ? ordinal(r.value_position.rank) : `<span class="dim" title="${esc(r.value_absent || '')}">not ranked</span>`), absent: 'no driver has a fare on enough of their completed trips' },
       { label: 'Trips vs their normal', key: '_gap', num: true, absent: noNormal, render: (r) => vsTrips(r, L) },
@@ -333,14 +333,14 @@ export async function renderPerformance(root, periodParam) {
   const vs = (now, then, dd = 1, extra = {}) => { const c = change(now, then); return c == null ? {} : { delta: { value: c, unit: '%', d: dd, of: `on ${pName.span}`, kind: 'change', neutral: true, ...extra } }; };
   B.tilesHost.innerHTML = '';
   glance(B.tilesHost, bandTiles([
-    { label: 'Trips completed', key: 'perf-jobs', hero: true, ...(s ? { value: fmt(s.completed), sub: `${dec(s.jobs_median, s.jobs_median % 1 ? 1 : 0)} for the median driver`, ...vs(s.completed, prev?.completed) } : { na: none }) },
+    { label: 'Trips Completed', key: 'perf-jobs', hero: true, ...(s ? { value: fmt(s.completed), sub: `${dec(s.jobs_median, s.jobs_median % 1 ? 1 : 0)} for the median driver`, ...vs(s.completed, prev?.completed) } : { na: none }) },
     { label: T.GROSS_REVENUE, key: 'perf-value', ...(s?.value != null ? { value: money(s.value), sub: s.value_drivers < s.drivers ? `of ${fmt(s.value_drivers)} drivers with fares in` : 'fares before platform commission', ...vs(s.value, prev?.value) } : { na: s ? `no completed trip in this ${L} carries a fare` : none }) },
-    { label: `${T.GROSS_REVENUE} per trip`, key: 'perf-fare', ...(perTrip(s) != null ? { value: money(perTrip(s)), sub: 'before platform commission', ...vs(perTrip(s), perTrip(prev)) } : { na: s ? `no completed trip in this ${L} carries a fare` : none }) },
-    { label: 'Active drivers', key: 'perf-drivers', ...(s ? { value: fmt(s.drivers), sub: `accepted a booking, ${periodShort(d.period, grain)}`,
+    { label: T.REVENUE_PER_TRIP, key: 'perf-fare', ...(perTrip(s) != null ? { value: money(perTrip(s)), sub: 'before platform commission', ...vs(perTrip(s), perTrip(prev)) } : { na: s ? `no completed trip in this ${L} carries a fare` : none }) },
+    { label: 'Active Drivers', key: 'perf-drivers', ...(s ? { value: fmt(s.drivers), sub: `accepted a booking, ${periodShort(d.period, grain)}`,
       ...(prev ? { delta: { value: s.drivers - prev.drivers, d: 0, of: `on ${pName.span}`, kind: 'change', neutral: true } } : {}) } : { na: none }) },
     { label: 'Median trips per day worked', key: 'perf-pace', ...(s ? { value: dec(s.intensity_median, 1), sub: `${fmt(s.active_days)} days worked in all`,
       ...(prev && prev.intensity_median != null ? { delta: { value: s.intensity_median - prev.intensity_median, d: 1, of: `on ${pName.span}`, kind: 'change', neutral: true } } : {}) } : { na: none }) },
-    { label: 'Completion rate', key: 'perf-done', ...(s?.accepted ? { value: pct(s.completed / s.accepted * 100), sub: `of ${fmt(s.accepted)} accepted bookings`,
+    { label: 'Completion Rate', key: 'perf-done', ...(s?.accepted ? { value: pct(s.completed / s.accepted * 100), sub: `of ${fmt(s.accepted)} accepted bookings`,
       ...(prev?.accepted ? { delta: { value: s.completed / s.accepted * 100 - prev.completed / prev.accepted * 100, unit: ' points', d: 1, of: `on ${pName.span}`, kind: 'change', neutral: true } } : {}) } : { na: none }) },
     /* "0 changed" over nobody compared is not a count of nobody changing. */
     { label: 'Outside their normal range', key: 'perf-moved', ...(running ? { na: `the ${L} has not finished` } : !d.movement.tested ? { na: `nobody active has enough earlier ${L}s to compare with yet` }
@@ -377,9 +377,9 @@ function drawScatter(host, d) {
   const slope = d.summary?.value_trips ? d.summary.value / d.summary.value_trips : null;
   const named = slope == null ? new Set() : new Set(outliers(rows, slope));
   const box = el('div'); host.append(box);
-  scatter(box, rows, { x: 'completed', y: 'value', label: 'driver_name', xLabel: 'Trips completed', yLabel: T.GROSS_REVENUE,
+  scatter(box, rows, { x: 'completed', y: 'value', label: 'driver_name', xLabel: 'Trips Completed', yLabel: T.GROSS_REVENUE,
     yFmt: (v) => money(v), xFmt: (v) => fmt(v), refLine: slope == null ? null : { slope }, annotate: (r) => (named.has(r) ? r.driver_name : null),
-    aria: `Trips completed against ${T.GROSS_REVENUE}, one dot per driver`,
+    aria: `Trips Completed against ${T.GROSS_REVENUE}, one dot per driver`,
     onClick: (r) => { if (r.driver_ext_id) location.hash = href('driver', r.driver_ext_id, 'record'); } });
   if (slope != null) host.append(el('p', 'cap', `The line is the fleet’s average: ${money(slope)} per trip.`), el('p', 'cap', 'Above it, a driver’s trips bring in more than average; below it, less.'));
 }
@@ -406,7 +406,7 @@ function drawTrend(host, d, L) {
   chart('Median trips per driver', 'median', 'median trips per driver');
   const see = noticeOf(d.periods, d.period, L);
   if (see) host.append(el('p', 'cap', esc(see)));
-  chart('Active drivers', 'n', 'active drivers');
+  chart('Active Drivers', 'n', 'active drivers');
   host.append(el('p', 'cap', `Drivers who accepted at least one booking in the ${L}.`));
   const rows = [...d.periods].reverse();
   const done = rows.filter((p) => p.complete);
@@ -414,13 +414,13 @@ function drawTrend(host, d, L) {
   const none = 'nobody accepted a booking in it';
   host.append(tableFrom(rows, [
     { label: L === 'month' ? 'Month' : 'Week', key: 'period', render: (p) => `<a class="ent" href="${href('performance', p.period, null, { grain: L })}">${esc(periodShort(p.period, L))}</a>${p.complete ? '' : `<span class="csub">${fmt(p.elapsed_days)} of ${fmt(p.total_days)} days</span>`}` },
-    { label: 'Active drivers', key: 'drivers', num: true, render: (p) => fmt(p.drivers) },
-    { label: 'Trips completed', key: 'completed', num: true, render: (p) => fmt(p.completed) },
+    { label: 'Active Drivers', key: 'drivers', num: true, render: (p) => fmt(p.drivers) },
+    { label: 'Trips Completed', key: 'completed', num: true, render: (p) => fmt(p.completed) },
     { label: 'Median trips per driver', key: 'jobs_median', num: true, render: (p) => (p.jobs_median == null ? absent(none) : dec(p.jobs_median, p.jobs_median % 1 ? 1 : 0)) },
     { label: 'Median trips per day worked', key: 'intensity_median', num: true, render: (p) => (p.intensity_median == null ? absent(none) : dec(p.intensity_median, 1)) },
-    { label: 'Completion rate', key: 'accepted', num: true, render: (p) => (rate(p) == null ? absent(none) : pct(rate(p))) },
+    { label: 'Completion Rate', key: 'accepted', num: true, render: (p) => (rate(p) == null ? absent(none) : pct(rate(p))) },
     { label: `${T.GROSS_REVENUE} (AED)`, key: 'value', num: true, render: (p) => (p.value == null ? absent('no completed trip in it carries a fare') : `<span title="${esc(DEF[T.GROSS_REVENUE])}">${dec(p.value, 2)}</span>`) },
-    { label: `${T.GROSS_REVENUE} per trip (AED)`, key: 'value_trips', num: true, render: (p) => (p.value == null || !p.value_trips ? absent('no completed trip in it carries a fare') : dec(p.value / p.value_trips, 2)) },
+    { label: `${T.REVENUE_PER_TRIP} (AED)`, key: 'value_trips', num: true, render: (p) => (p.value == null || !p.value_trips ? absent('no completed trip in it carries a fare') : dec(p.value / p.value_trips, 2)) },
     { label: 'Median per driver (AED)', key: 'value_median', num: true, render: (p) => (p.value_median == null ? absent('no completed trip in it carries a fare') : dec(p.value_median, 2)) },
   ], { compact: true, onRow: (p) => go(p.period), rowMark: (p) => (p.period === d.period ? 'on' : null),
     foot: { label: `${fmt(done.length)} finished ${L}s`, completed: fmt(sum(done, (p) => p.completed)), accepted: sum(done, (p) => p.accepted) ? pct(sum(done, (p) => p.completed) / sum(done, (p) => p.accepted) * 100) : '',
@@ -443,7 +443,7 @@ function drawAbsence(root, d, name) {
       why: noUsual.length ? [...why.entries()].map(([w, n]) => `${fmt(n)}: ${w}`).join('; ') : `Every active driver has enough earlier ${L}s.` },
     { label: 'Cancelled by the rider or not reported', fig: other != null && other > 0 ? fmt(other) : null, none: other == null ? 'Not measured' : 'None',
       why: other == null ? `This ${L} carries no accepted or completed count.` : `${fmt(s.accepted)} accepted, less ${fmt(s.completed)} completed and ${fmt(dropped)} cancelled by the driver.` },
-    { label: `Completion rate, under ${gate} bookings`, fig: under ? `${fmt(under)} of ${fmt(R.length)}` : null, none: 'Every one shown',
+    { label: `Completion Rate, under ${gate} bookings`, fig: under ? `${fmt(under)} of ${fmt(R.length)}` : null, none: 'Every one shown',
       why: `Not shown for a driver with fewer than ${gate} accepted bookings: too few to say.` },
   ]);
   pageFoot({ colophon: [name.text, `${fmt(R.length)} active ${plural(R.length, 'driver', 'drivers')}`] }, root);

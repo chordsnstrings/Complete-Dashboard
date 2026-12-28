@@ -22,12 +22,19 @@
      so; the server decides again whatever this page shows. */
 import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
 import { href, personAddr } from './data.js';
-import { fleetLabel } from './access.js';
+import { excelButton } from './listexcel.js';
+import { fleetLabel, canDo } from './access.js';
 import { REPORT_COLORS, reportLabel, WHOSE, ACCIDENT_FILES } from './accident_model.js';
 import { WORK_TYPE, labelOf } from './garage_model.js';
-import { read, mayRecord, mayCost, seesCosts, costsWhy, seesNames, noName, whoField, saveLine, input, area, select, choice, digits, today, localBox, fromBox } from './garage_ui.js';
+import { read, mayCost, seesCosts, costsWhy, seesNames, noName, whoField, saveLine, input, area, select, choice, digits, today, localBox, fromBox } from './garage_ui.js';
 import { checkLine, checksList, proofField, reasonForm, sendCost, mayRecordCost, mayApprove, mayCharge, aed, plainDays, whoName, mustRead } from './cost_ui.js';
 import { opener, kv, driverPick, fileForm } from './garagevisit.js';
+
+/* The garage's people open and update an accident, and so does whoever answers
+   for safety: Safety took the call about one and could only read (2026-12-28).
+   Joining it to a garage visit, or taking it out, stays with the garage. */
+const mayRecord = () => canDo('garage.record') || canDo('finding.own');
+const mayGarage = () => canDo('garage.record');
 
 const or = (v, none) => (v == null || v === '' ? `<span class="g-none">${esc(none)}</span>` : esc(v));
 const none = (t) => `<span class="g-none">${esc(t)}</span>`;
@@ -113,6 +120,7 @@ export async function renderAccidents(root) {
     ], { cards: true, cardLead: 'plate' }));
   }
 
+  if (rows.length) excelButton(root, { list: 'accidents', root, panels: ['accidents-all', 'accidents-open'] });
   const a = panel('Every accident', null, 'accidents-all'); root.append(a.panel);
   if (!rows.length) a.body.append(note('No accident is on record yet. An accident that is not recorded here is not known to have happened: nothing else reports one.'));
   else foldRows(a.body, tableFrom(rows, [
@@ -180,7 +188,7 @@ export function accidentSays(a, { costs = true } = {}) {
    them, and for two it is not the reason: a repair somebody else paid straight
    to the garage, and a car written off, whose bill will never come. */
 const writtenOff = (a) => a.visits.some((v) => v.state === 'written_off') && !a.visits.some((v) => v.open || v.cost != null);
-export const noBill = (a) => (a.paid_by_others != null && a.repair == null ? 'somebody else paid the repair' : writtenOff(a) ? 'written off, so no repair bill' : 'no repair bill yet');
+export const noBill = (a) => (a.visits.some((v) => v.cost_waits != null) ? `the repair bill of ${aed(a.visits.reduce((s, v) => s + Number(v.cost_waits || 0), 0))} waits for a second person` : a.paid_by_others != null && a.repair == null ? 'somebody else paid the repair' : writtenOff(a) ? 'written off, so no repair bill' : 'no repair bill yet');
 const STATE = { counts: 'counts', waiting: 'waits for a second person', turned_down: 'turned down', undone: 'undone' };
 const FIELD = { happened_at: 'When', place: 'Where', person_id: 'Driver', no_driver_why: 'Why nobody drove', fault: 'Police report', police_report: 'Report number', what_happened: 'What happened', insurer: 'Insurer', whose: 'Whose insurer', claim_number: 'Claim number', asked: 'Asked', agreed: 'Agreed', refused_on: 'Refused on', refused_why: 'Why it was refused' };
 /** One change in words. An amount and a name travel in fields of their own, so
@@ -210,7 +218,7 @@ export async function renderAccident(root, id, sub) {
   let d;
   try { d = await read(`/api/accidents/one?id=${encodeURIComponent(id)}`); } catch (e) {
     if (e?.name === 'WithheldError') throw e;
-    tilesHost.innerHTML = ''; band.append(note(/^404/.test(e.message) ? 'There is no accident with this number.' : `The accident could not be read: ${e.message}`, 'err')); return { title: 'Accident' };
+    tilesHost.innerHTML = ''; band.append(note(e.status === 404 ? 'There is no accident with this number.' : `The accident could not be read: ${e.message}`, 'err')); return { title: 'Accident' };
   }
   if (!root.isConnected) return undefined;
   const a = d.accident; const costs = seesCosts(); const c = a.claim; const title = `${a.plate}, ${dayStr(a.on_day)}`;
@@ -377,8 +385,8 @@ function repairPanel(root, d, costs, redraw) {
   if (!a.visits.length) p.body.append(note('No garage visit is joined to this accident.'));
   else p.body.append(tableFrom(a.visits, [{ label: 'Came in', key: 'in_at', render: (v) => `<a class="ent" href="${href('garage-visit', v.id)}">${esc(dayStr(v.in_at))}</a>` }, { label: 'Garage', key: 'garage', render: (v) => or(v.garage, 'not decided yet') },
     { label: 'Work', key: 'work_type', render: (v) => esc(WORK_TYPE[v.work_type]?.label || '') }, { label: 'Now', key: 'state_label', render: (v) => esc(v.state_label || '') }, { label: 'Days', key: 'days', num: true },
-    ...(costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (v) => (v.cost == null ? none('no bill yet') : esc(aed(v.cost))) }] : [])], { cards: true, cardLead: 'in_at' }));
-  if (!mayRecord() || a.voided) return;
+    ...(costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (v) => (v.cost == null ? none(v.cost_waits != null ? `${aed(v.cost_waits)} waits for a second person` : 'no bill yet') : esc(aed(v.cost))) }] : [])], { cards: true, cardLead: 'in_at' }));
+  if (!mayGarage() || a.voided) return;
   const bar = el('div', 'g-next'); let under = null;
   if (d.visits_to_join.length) { const o = opener(p.body, 'Join a garage visit', (f, shut) => { const v = select(f, 'Which visit', d.visits_to_join.map((x) => ({ code: String(x.id), label: `${dayStr(x.in_at)}, ${x.garage || 'garage not decided'}` })), { value: String(d.visits_to_join[0].id), key: 'visit_id' }); whoField(f);
     saveLine(f, { label: 'Join it', path: '/api/accidents/visit', cancel: shut, done: redraw, body: () => ({ id: a.id, visit_id: Number(v.value) }) }); }, { key: 'join' }); bar.append(o.b); under = o.under; }

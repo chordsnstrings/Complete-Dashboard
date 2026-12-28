@@ -1202,6 +1202,9 @@ thead th .sarr{font-style:normal;margin-left:.4em;opacity:.85}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .btn.primary:hover{filter:brightness(1.07)}
 .btnrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* The one download of the lists people work from (listexcel.js). */
+.xl-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.xl-says{font-size:var(--t6);color:var(--grey);overflow-wrap:anywhere}
 
 /* ── the download line ────────────────────────────────────────────────────
    Deliberately quiet. An export is a thing you go looking for, not a thing
@@ -1999,7 +2002,14 @@ table.compact thead th.sortable button{padding:8px 10px}
 table{min-width:min(560px,100%)}
 /* Money and timestamps were wrapping onto two lines, roughly doubling the
    height of every long table. */
-td.num,th.num{white-space:nowrap}
+td.num{white-space:nowrap}
+/* A heading is words, not a figure. One line was fine while a column could be
+   called "Per day"; its full name ("Net Revenue per Car-Day (AED)", one name
+   for each figure since 2026-12-28) is four times the width of the amounts
+   under it, and four half-page lists scrolled sideways for their headings
+   alone. A table that has the room still writes the heading on one line; one
+   that has not breaks it between words. */
+th.num{white-space:normal;vertical-align:bottom}
 td .pill,td .tag{white-space:nowrap}
 
 /* `.cap` outside a panel had no rule at all, so a throwaway note rendered at
@@ -3762,6 +3772,19 @@ a.btn{text-decoration:none;display:inline-block}
 .g-formhead{margin:0;font-weight:600;font-size:var(--t7)}
 /* A button on its own under a panel's list: its own width, not the panel's. */
 .g-add{align-self:flex-start}
+.g-carticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 12px;max-height:340px;overflow:auto;border:1px solid var(--rule);padding:8px;margin:10px 0 0}
+.g-tickrow{display:flex;gap:10px;align-items:flex-start;padding:7px 4px;min-height:44px;cursor:pointer;font-size:var(--t9)}
+.g-tickrow input{width:20px;height:20px;margin:1px 0 0;flex:none}
+.g-tickrow .dim{display:block;font-size:var(--t6)}
+/* Fines ticked to be decided together (fine.js). */
+.f-tick{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-8px}
+.f-tick input{width:20px;height:20px;margin:0}
+.f-many{margin:0 0 14px}
+/* Spare parts (parts.js): one part to a line, on a bill or on a car. */
+.p-lines{display:flex;flex-direction:column;gap:12px;margin:8px 0}
+.p-line{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;gap:10px;align-items:end}
+.p-line label{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:var(--t6)}
+@media (max-width:640px){.p-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:0 0 12px;border-bottom:1px solid var(--rule)}.p-line .p-part{grid-column:1/-1}}
 .g-under:empty{display:none}
 .g-under:not(:empty){margin:12px 0 4px;padding:14px 0 4px;border-top:1px solid var(--rule)}
 /* The first step at 16px or over: a phone zooms the page into a smaller field. */
@@ -3855,6 +3878,75 @@ a.btn{text-decoration:none;display:inline-block}
 .c-check:empty{display:none}
 .c-check{display:flex;flex-direction:column;gap:8px;max-width:620px}
 .c-head{margin:10px 0 0;font-size:var(--t6);font-weight:600}
+/* ── the cash desk: the list of one day, the count, the papers that print ───
+   (cashday.js, cashbox.js, receipts.js). A receipt is 72 mm wide, so it fits a
+   receipt printer and an A6 page; on paper only the paper is printed. */
+.cx-tools{margin-bottom:12px}
+.cx-tools .depfield{max-width:320px}
+.cx-day.g-form{max-width:900px}
+.cx-day>.depfield,.cx-day>.c-check,.cx-day>.depactions{max-width:640px}
+.cx-rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.cx-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 18px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rule)}
+.cx-row[hidden]{display:none}
+.cx-who{min-width:0;overflow-wrap:anywhere;font-size:var(--t7)}
+.cx-who .dim{font-size:var(--t5)}
+.cx-holds{text-align:right;font-variant-numeric:tabular-nums;font-size:var(--t5)}
+.cx-holds .dim{display:block;font-size:var(--t5)}
+.cx-amt{display:flex;gap:8px;justify-content:flex-end}
+.cx-amt .depinput{width:8.5em;text-align:right;font-variant-numeric:tabular-nums}
+.cx-amt .btn{min-height:44px;white-space:nowrap}
+.cx-row .depinput[aria-invalid],.cx-piece .depinput[aria-invalid]{border-color:var(--bad);border-width:2px}
+.cx-day>.cx-sum{position:sticky;bottom:0;z-index:1}
+/* … and the box that is typed into never comes to rest under it. */
+.cx-row input{scroll-margin-block:76px}
+/* The phone's page ends above its tab bar and keeps that room empty at the foot:
+   without this the total stood over a driver's name, 82 px up the list. */
+:root[data-ui="phone"] .cx-day>.cx-sum{bottom:calc(-26px - var(--m-tabs) - var(--m-bot))}
+.cx-sum{margin:0;padding:12px 0;background:var(--paper);border-top:1px solid var(--rule);font-size:var(--t7);line-height:1.5}
+.g-formrow .cx-sum{background:none}
+.cx-doubts{list-style:none;margin:0;padding:0;font-size:var(--t5);line-height:1.5}
+.cx-doubts li{padding:8px 0;border-top:1px solid var(--rule)}
+.cx-doubts p{margin:0}
+.cx-pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 22px}
+.cx-piece{display:grid;grid-template-columns:5.2em 5.5em minmax(0,1fr);gap:8px;align-items:center;font-size:var(--t5)}
+.cx-piece .depinput{width:100%;box-sizing:border-box;text-align:right}
+.cx-sub{color:var(--grey-strong);font-variant-numeric:tabular-nums;font-size:var(--t5);white-space:nowrap}
+.cx-more:empty{display:none}
+.cx-papers{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px}
+.cx-receipt{width:72mm;max-width:100%;box-sizing:border-box;padding:4mm;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font-size:var(--t5);line-height:1.45}
+.cx-receipt h3,.cx-sheet h3{margin:0;font-size:var(--t9)}
+.cx-for{margin:0}
+.cx-amount{margin:8px 0;font-size:var(--d3);font-weight:700;font-variant-numeric:tabular-nums}
+.cx-receipt dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:0}
+.cx-receipt dt{color:var(--grey-strong)}
+.cx-receipt dd{margin:0;overflow-wrap:anywhere;text-align:right}
+.cx-void{margin:10px 0 0;padding:6px 8px;border:2px solid currentColor}
+.cx-signs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14mm}
+.cx-signs span{border-top:1px solid currentColor;padding-top:4px;font-size:var(--t5)}
+.cx-sheet{margin-top:16px;max-width:190mm;font-size:var(--t5)}
+.cx-sheet table{width:100%;border-collapse:collapse}
+.cx-sheet th,.cx-sheet td{border:1px solid var(--grey);padding:6px 8px;text-align:left;vertical-align:middle}
+.cx-sheet .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cx-sheet tbody td{height:9mm}
+.cx-blank{width:24%}
+.cx-n{color:var(--grey-strong)}
+@media (max-width:760px){
+  .cx-row{grid-template-columns:minmax(0,1fr) auto}
+  .cx-amt{grid-column:1/-1}
+  .cx-amt .depinput{flex:1;width:auto;min-width:0}
+  .cx-pieces{grid-template-columns:minmax(0,1fr)}
+  .cx-piece{grid-template-columns:5.2em 9em minmax(0,1fr)}
+  .cx-sheet{overflow-x:auto}
+}
+@media print{
+  .cx-noprint,body:has(.cx-paper) :is(.topbar,.pagefoot,.mast,.authbanner,.m-head,.m-tabs,#tt){display:none !important}
+  .cx-papers{display:block;margin:0}
+  .cx-paper{border:0;break-after:page;color:#000;background:none}
+  .cx-paper:last-child{break-after:auto}
+  .cx-sheet{max-width:none;margin:0;overflow:visible}
+  .cx-sheet thead{display:table-header-group}
+  .cx-sheet tr{break-inside:avoid}
+}
 .c-checks{margin:0;padding:0;list-style:none;font-size:var(--t5);line-height:1.5}
 .c-checks li{padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
 .c-checks li.ok{color:var(--grey-strong)}
@@ -3971,3 +4063,67 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
   .hi-noprint,body:has([data-panel="invoice-document"]) :is(.topbar,.pagefoot,.mast,.authbanner,.m-head,.m-tabs,#tt){display:none !important}
   .hi-head{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* RUN: what one row of the driver sheet changes is a list, read from the left on a phone too. */
+@media (max-width:760px){.tcards.ds-rows td:not(.cardlead){display:block}.tcards.ds-rows .cardval{text-align:left;margin-top:4px}}
+/* RUN: the driver sheet's steps take the whole page; its boxes stay in columns. */
+.ds-steps{margin-top:14px}
+.ds-last,.ds-last .c-check{max-width:none}
+/* RUN: the answers for many contract lines at once (contracts.js), and joining
+   two records on Possible duplicates (sameperson.js). */
+.ct-many{align-items:center;margin:0 0 14px}
+.sp-records{margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)}
+.sp-records .btn{min-height:44px;margin-top:6px}
+
+/* ── the shift plan (shiftplan.js), 2026-12-28 ────────────────────────────
+   Two lists side by side that belong together; on a narrow screen one above the
+   other. A state is a word first and a color second. */
+.sp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}
+.sp-bar .sp-day{width:auto;max-width:100%}
+.sp-says{display:flex;flex-direction:column;gap:8px}
+.sp-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 28px;margin-top:14px}
+.sp-two .depinput{margin:8px 0}
+.sp-who+.sp-who,.sp-who+.sp-out,.sp-out+.sp-out,.sp-wk+.sp-wk{margin-top:6px}
+.sp-out{font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.sp-bad{color:var(--sem-neg)}
+.sp-warn{color:var(--ink)}
+.sp-ok,.sp-dim{color:var(--ink)}
+.sp-only{display:none}
+.sp-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:900px){.sp-two{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.sp-three{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-three>:first-child{grid-column:1/-1}}
+@media print{
+  .sp-noprint,.sp-says,body:has(.sp-cars) :is(.tabs,.topbar,.pagefoot,.authbanner,.m-head,.m-tabs,.foldbtn,#tt){display:none !important}
+  .sp-only{display:inline}
+}
+/* ── a text a person writes (sendtext.js) ─────────────────────────────── */
+.tx-words{margin:0;padding:12px 14px;max-width:620px;border:1px solid var(--rule);background:var(--surface-2);font-size:var(--t7);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.tx-cut{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:46ch;white-space:normal}
+.tx-wait{display:flex;flex-direction:column;gap:10px}
+.tx-wait+.tx-wait{margin-top:20px;padding-top:20px;border-top:1px solid var(--rule)}
+.tx-hits:not(:empty),.tx-got{margin-top:8px}
+/* ── complaints and lost property (complaints.js) ─────────────────────── */
+.dk-trip{max-width:none;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:14px 0}
+.dk-trip [hidden]{display:none}
+.dk-trip .depform>.btn{justify-self:start;align-self:flex-start}
+.dk-found{display:flex;flex-direction:column}
+.dk-hit{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--t6);line-height:1.5}
+.dk-hit>span{min-width:0;overflow-wrap:anywhere}
+.dk-hit .btn{flex:none}
+/* ── to do (todo.js): what waits, a sentence and a way to it ────────────── */
+.td-list{list-style:none;margin:0;padding:0}
+.td-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+.td-row:last-child{border-bottom:0}
+.td-what{display:flex;flex-direction:column;gap:4px;min-width:0}
+.td-what b{font-size:var(--t7);font-weight:500;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
+.td-row.late .td-what b{font-weight:650}
+.td-what span,.td-no{font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.td-split{display:flex;flex-wrap:wrap;gap:6px 18px}
+:root[data-skin] :is(.btn.td-go,.td-spot .btn),.td-gone{font-size:var(--t5)}
+.td-go{display:inline-flex;align-items:center;min-height:40px;text-decoration:none;white-space:nowrap}
+.td-look{margin-top:14px;max-width:340px}
+.td-job{border-bottom:1px solid var(--rule)}
+.td-addr{overflow-wrap:anywhere;white-space:normal}
+.td-spot:not(:empty){margin-top:16px}
+.td-gone{margin:0 0 10px;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
+/* On a phone the list comes first: each heading below carries its count. */
+@media (max-width:760px){.td-band .kpis{display:none}.td-row{grid-template-columns:minmax(0,1fr)}.td-go{justify-content:center;min-height:44px}.td-split{gap:2px 18px}.td-split .lnk{display:inline-flex;align-items:center;min-height:44px}.td-look{max-width:none}}

@@ -319,7 +319,7 @@ for (const skin of ['arkiv', 'classic']) {
     await until(page, async () => /could not be read/.test((await queueText(page)).t));
     const e = await queueText(page);
     check('the queue not readable: the panel says so in words, and the pairs around it still draw',
-      /The queue could not be read: 500 internal: the database did not answer/.test(e.t) && e.rows === 0 && e.pairs > 0, JSON.stringify(e));
+      /The queue could not be read: the database did not answer/.test(e.t) && e.rows === 0 && e.pairs > 0, JSON.stringify(e));
     /* REVERSION (run 2026-11-04): readReview without its .catch -> this
        check fails (the panel stays on its skeleton, and the rejection is a
        page error). */

@@ -45,6 +45,7 @@
 import { money, countOf, dateStr, dayStr } from './ui.js';
 import { fmt } from './charts.js';
 import { T, NO_BANK_FEED } from './terms.js';
+import { hides, NOT_SHOWN } from './access.js';
 
 const PL = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const N = (v) => (v == null || v === '' ? null : Number(v));
@@ -202,7 +203,7 @@ export function driverMoney(S, prof, ctx = {}) {
     tips: part('tips', 'tips', T.TIPS),
     tolls: part('tolls', 'tolls', T.TOLLS),
     net: noFare ? none('net', T.NET_REVENUE, 'no booking in these dates reports a fare, so what this driver brought in is not measured')
-      : S.earned == null ? none('net', T.NET_REVENUE, S.earned_absent_reason || 'not measured for these dates')
+      : S.earned == null ? none('net', T.NET_REVENUE, S.earned_absent_reason || (hides('EARN') ? NOT_SHOWN : 'not measured for these dates'))
         : fig('net', T.NET_REVENUE, S.earned, 'the same figure on every tab of this driver and on the Drivers page'),
     cash,
   };
@@ -243,10 +244,11 @@ export function driverMoney(S, prof, ctx = {}) {
     ...(noFare ? [] : (U.reasons || []).map((r) => of(r.key === 'rounding' ? 'Rounding' : r.key === 'uber_payout' ? 'Uber\u2019s payout against its fares'
       : /^hotel/.test(r.key) ? 'Hotel fares' : 'Not traced', r.amount, r.why))),
     of('Less cash advanced to the driver', S.cash_advanced ? -S.cash_advanced : null, 'it is with the driver, and it was never revenue'),
+    of('Plus cash fares kept as an advance', P.driver?.kept || null, 'earned, and owed on the advance now'),
     of('Less cash from before these dates', P.driver?.carried ? -P.driver.carried : null, 'earlier fares, counts and hand-ins'),
     line(figs.net, T.NET_REVENUE, { kind: 'total', ...(figs.net.na ? {} : { note: 'the lines above, added up' }) }),
     { label: T.BANK_STATEMENT, na: NO_BANK_FEED, kind: 'of' },
-  ].filter(Boolean).map((l) => (/^Less cash/.test(l.label) ? { ...l, kind: 'line' } : l));
+  ].filter(Boolean).map((l) => (/^(Less|Plus) cash/.test(l.label) ? { ...l, kind: 'line' } : l));
 
   /* ── how the cash held is made up ─────────────────────────────────── */
   const D = P.driver || {};
@@ -257,6 +259,7 @@ export function driverMoney(S, prof, ctx = {}) {
       + (open ? `; ${countOf(open, 'cash booking')} not completed, not counted` : '') + (Number(k.cash_unvalued) ? `; ${fmt(+k.cash_unvalued)} not valued yet` : '') },
     D.advanced == null ? { label: 'Plus cash advanced', na: D.advanced_absent_reason || 'none is recorded' }
       : { label: 'Plus cash advanced', value: money(D.advanced), note: 'the company\u2019s money, given to the driver' },
+    D.kept ? { label: 'Less kept as an advance', value: money(-D.kept), note: 'cash fares the driver kept; owed on the advance now' } : null,
     B.card_on_cash == null ? { label: 'Less paid by card', na: P.bank?.card_absent_reason || 'the card payments could not be read' }
       : { label: 'Less paid by card', value: money(-B.card_on_cash || 0), note: 'cash fares the rider paid on the card machine' },
     P.office?.handed_in == null ? { label: 'Less handed in', na: 'no hand-in is recorded' }

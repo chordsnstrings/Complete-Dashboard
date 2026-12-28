@@ -141,7 +141,7 @@ console.log('\n4. the small sums');
   const E = twoEnds(rankWeek({ rows: [mk(1, 700, 7, 87), mk(2, 500, 5, 87), mk(3, 200, 5, 84), mk(4, 150, 5, 84)] }));
   const by = Object.fromEntries(E.rows.map((r) => [r.measure, r.diff]));
   check('best against lowest: rates as a multiple, days and completion as a difference — a 3 point gap is not "1×"',
-    by['Completion rate'] === '+3 pts' && by['Days worked'] === '+1 days' && /×$/.test(by['Net Revenue per day worked']) && !('Hours online on Uber, a day' in by), JSON.stringify(by));
+    by['Completion Rate'] === '+3 pts' && by['Days worked'] === '+1 days' && /×$/.test(by['Net Revenue per day worked']) && !('Hours online on Uber, a day' in by), JSON.stringify(by));
   check('a week is named one way, Monday to Sunday, with its number', weekName('2026-12-14').text === 'Week 51: 14–20 Dec 2026' && weekName('2026-12-28').text === 'Week 53: 28 Dec 2026 – 3 Jan 2027'
     && weekName('2024-12-30').n === 1 && weekName('2026-12-15') === null);
 }

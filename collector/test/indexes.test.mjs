@@ -78,6 +78,7 @@ const apiFiles = readdirSync('api').filter((f) => f.endsWith('.js'))
    right plan and an index would cost more than it saves. Named by file AND
    column, so `at` on a big table in any other file still fails here. */
 const SMALL = {
+  'bank_book.js': ['made_at'],                  // bank_file, one row a salary file
   'cohort_routes.js': ['expires_at'],           // vehicle_document, one row a paper
   'server.js': ['expires_at'],                  // vehicle_document
   'vehicle_routes.js': ['expires_at'],          // vehicle_document, one car

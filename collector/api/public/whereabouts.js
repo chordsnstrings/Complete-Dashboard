@@ -213,7 +213,7 @@ export async function tabWhereabouts(root, plate) {
     { label: 'What', key: 'kind', render: (s) => esc(WHAT[kindOf(s)] || s.kind) },
     { label: 'Where', key: 'area', render: (s) => esc(where(s)) },
     { label: 'For', key: 'minutes', num: true, render: (s) => esc(dur(s.minutes)) },
-    { label: 'km', key: 'km', num: true, render: (s) => (s.kind === 'drive'
+    { label: 'Distance (km)', key: 'km', num: true, render: (s) => (s.kind === 'drive'
       ? `${esc(String(s.km))}${s.km_basis === 'fms_journey' ? ' <span class="dim">FMS journey</span>' : ''}`
       : s.quiet === 'moved' && s.apart_km != null ? `<span class="dim">${esc(String(s.apart_km))} apart</span>` : '') },
     { label: 'Basis', key: 'basis', render: (s) => esc(BASIS_WORD[s.basis] || s.basis) },

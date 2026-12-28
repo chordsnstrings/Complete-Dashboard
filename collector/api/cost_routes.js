@@ -32,7 +32,7 @@
 
    Every refusal is a 400, 404 or 409 whose `detail` says what to do. */
 import express from 'express';
-import { signedInActor } from './access/actor.js';
+import { signedInActor, refuseOwn } from './access/actor.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { dubaiIso } from '../src/util.js';
 import { normPlate } from '../src/config.js';
@@ -52,6 +52,8 @@ import { monthClose } from './month_close.js';
 import { hotelInvoices } from './hotel_invoices.js';
 import { saleInLater } from './car_sales.js';
 import { matchTolls } from '../src/toll_match.js';
+import { garageWaiting } from './garage_sql.js';
+import { answerGarage } from './garage_second.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -99,7 +101,7 @@ const UNIQUE = {
   bank_account_name_uq: 'There is already an account with that name.',
   bank_account_print_uq: 'That account number is already on the list.',
   bank_statement_file_uq: 'That same file was loaded before.',
-  bank_match_line_uq: 'That bank line is already matched. Undo that match first.',
+  bank_match_line_part_uq: 'That bank line is already matched. Undo that match first.',
   bank_match_target_uq: 'That is already matched to another bank line. One line, one match.',
   period_close_ask_uq: 'Somebody already asked for this month to be closed.',
   period_check_exception_uq: 'That check is already left open with a reason.',
@@ -154,7 +156,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         await tq('SET CONSTRAINTS ALL IMMEDIATE');
         return r;
       }, { rollback: dry });
-      return res.json({ ok: true, dry_run: dry, ...out });
+      const { log, ...rest } = out || {}; // what changed, for the audit log (api/access/audit.js changeNote)
+      res.locals.audit = { ...log, dry };
+      return res.json({ ok: true, dry_run: dry, ...rest });
     } catch (e) { return answer(res, e); }
   };
   const write = (fn) => wrap((req, res) => run(req, res, req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}, fn));
@@ -308,7 +312,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   app.get('/api/costs/form', read(async (req) => {
     const fleet = fleetOf(req); const today = dubaiIso();
     const [types, suppliers, cars, closed, fleets] = await Promise.all([
-      q(`SELECT code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
+      q(`SELECT code, label, coalesce(line, 'stock') AS line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
       q(`SELECT id, name, kind, trn FROM supplier WHERE retired_at IS NULL ORDER BY lower(name)`),
       q(`SELECT plate, fleet_id, make, model FROM (${carListSql}) c WHERE ($1::text IS NULL OR fleet_id = $1) ORDER BY plate`, [fleet]),
       closedMonths(q),
@@ -470,7 +474,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         + (driver ? ` ${driver.person.name}\u2019s part of ${aed(driver.amount)} stays with the company until a named person decides he pays it.` : ''),
     };
   };
-  app.post('/api/costs/entry', write(recordCost));
+  app.post('/api/costs/entry', write(recordCost)); 
+  /* The two other doors a cost comes through: a bill for spare parts (api/upkeep_parts.js) and cash paid out of the office box (api/cashbox_routes.js). */
+  costTools.record = recordCost;
 
   /* ── the two monthly totals ────────────────────────────────────────── */
   app.post('/api/costs/monthly', write(async (tq, b, by, { dry, fleet, ip }) => {
@@ -539,7 +545,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   /* ── the second person ─────────────────────────────────────────────── */
   const rowFor = async (tq, v, fleet) => {
     const [e] = await tq(`SELECT e.*, e.gross::float AS g, to_char(e.book_from, 'YYYY-MM-DD') AS bf, to_char(e.book_to, 'YYYY-MM-DD') AS bt, to_char(e.service_from, 'YYYY-MM-DD') AS sf, to_char(e.service_to, 'YYYY-MM-DD') AS st,
-          to_char(e.bill_date, 'YYYY-MM-DD') AS bd, c.label, c.line, c.ledger_type, c.source FROM cost_entry e JOIN cost_category c ON c.code = e.category
+          to_char(e.bill_date, 'YYYY-MM-DD') AS bd, c.label, coalesce(c.line, 'stock') AS line, c.ledger_type, c.source FROM cost_entry e JOIN cost_category c ON c.code = e.category
         WHERE e.id = $1::bigint AND ($2::text IS NULL OR e.fleet_id = $2) FOR UPDATE OF e`, [id(v, 'That cost'), fleet]);
     if (!e) missing('There is no such cost.');
     return e;
@@ -577,6 +583,32 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   };
   Object.assign(costTools, { typeOf, oneAtATime, second, proof, bookDays, insert, chargeDriver });
 
+  /* WHAT CAME WITH A BILL GOES WITH IT when it is turned down (review of
+     2026-12-28). Only the cost was marked, and two things it had made stood on:
+       · the payment of a purchase from the cash box. The purchase asked for its
+         cost again, a second payment was written, and a supplier billed 1,500
+         read as paid 3,000;
+       · its parts on the shelf, usable, at the price of a bill in no total: one
+         of 5,250 turned down after its parts were used left 5,250 on a car.
+     So the payment is undone here, the parts leave the shelf, and where some of
+     them are gone already the bill is not turned down before they come back. */
+  const dropWithIt = async (tq, e, by, why) => {
+    const said = [];
+    const parts = await tq(`SELECT p.name, sum(m.qty)::float AS qty, ((SELECT sum(y.qty) FROM part_move y WHERE y.part_id = m.part_id AND y.undone_at IS NULL) - sum(m.qty))::float AS rest
+        FROM part_move m JOIN part p ON p.id = m.part_id WHERE m.cost_entry_id = $1 AND m.undone_at IS NULL GROUP BY m.part_id, p.name ORDER BY p.name`, [e.id]);
+    const gone = parts.filter((p) => p.rest < -0.005);
+    if (gone.length) clash(`${gone.map((p) => p.name).join(', ')} of this bill ${gone.length === 1 ? 'was' : 'were'} used on a car or counted off the shelf already. Take that back first, on Spare parts, then turn the bill down.`);
+    if (parts.length) { await tq(`UPDATE part_move SET undone_by = $2, undone_at = clock_timestamp(), undone_why = $3 WHERE cost_entry_id = $1 AND undone_at IS NULL`, [e.id, by, `The bill was turned down: ${why}`]); said.push(`${parts.map((p) => p.name).join(', ')} ${parts.length === 1 ? 'is' : 'are'} off the shelf again.`); }
+    const paid = await tq(`SELECT DISTINCT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS on FROM supplier_payment_part x JOIN supplier_payment p ON p.id = x.payment_id WHERE x.entry_id = $1 AND p.reference = 'office cash box' AND p.undone_by IS NULL AND p.refused_by IS NULL`, [e.id]);
+    if (paid.length) {
+      const shut = await closedMonthRefusal(tq, paid.map((p) => p.on)); if (shut) clash(shut);
+      await tq(`UPDATE supplier_payment SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = ANY($1::bigint[])`, [paid.map((p) => p.id), by, `The bill was turned down: ${why}`]);
+      said.push('Its payment from the cash box is undone too, so that purchase waits for Finance again.');
+    }
+    return said.length ? ` ${said.join(' ')}` : '';
+  };
+
+  const aboutCost = (e) => ({ type: 'cost', id: Number(e.id), name: e.label });
   const answerCost = async (tq, b, by, { fleet, ip }) => {
     await oneAtATime(tq);
     const yes = b.answer === 'approve';
@@ -586,26 +618,31 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       if (!i) missing('There is no such statement.');
       if (i.status !== 'waiting') clash('That statement was already answered.');
       if (!yes) { await endImport(tq, i, 'refused', by, reason(b.why, 'Say why it is turned down.')); return { id: Number(i.id), sentence: `"${i.file_name}" is turned down and is in no total.` }; }
-      if (by.toLowerCase() === String(i.loaded_by).toLowerCase()) no('A second person must approve it: you loaded it yourself.');
+      refuseOwn(no, by, i.loaded_by, 'A second person must approve it: you loaded it yourself.');
       const shut = await closedMonthRefusal(tq, [[i.a, i.z]]); if (shut) clash(shut);
       await tq(`UPDATE statement_import SET status = 'ok', approved_by = $2, approved_at = now() WHERE id = $1`, [i.id, by]);
       const gone = await replaceTotals(tq, i, by, ip);
       await matchTolls(tq, { importId: i.id }); // who had the car at each crossing (src/toll_match.js)
       return { id: Number(i.id), sentence: `Approved: "${i.file_name}", ${aed(i.total)}.${gone}` };
     }
+    if (!blank(b.garage_second_id)) return answerGarage(tq, b, by, { fleet });
     const e = await rowFor(tq, b.id, fleet);
     if (e.refused_by) clash('That cost was already turned down.');
     if (e.approved_by) clash(`That cost was already approved by ${sayWho(e.approved_by)}.`);
     if (!e.needs_second) clash('That cost needs no second person. Undo it if it is wrong.');
     await openFor(tq, e);
     if (!yes) {
-      await tq(`UPDATE cost_entry SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [e.id, by, reason(b.why, 'Say why it is turned down.')]);
-      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.` };
+      const why = reason(b.why, 'Say why it is turned down.');
+      const with_it = await dropWithIt(tq, e, by, why);
+      await tq(`UPDATE cost_entry SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [e.id, by, why]);
+      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.${with_it}`,
+        log: { about: aboutCost(e), before: { state: 'waiting' }, after: { state: 'turned down', amount: e.g, why: String(b.why || '').slice(0, 200) } } };
     }
-    if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('A second person must approve it: you entered it yourself.');
+    refuseOwn(no, by, e.entered_by, 'A second person must approve it: you entered it yourself.');
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
     if (e.reverses_id) await giveBack(tq, e, by, ip);
-    return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
+    return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}`,
+      log: { about: aboutCost(e), before: { state: 'waiting' }, after: { state: 'approved', amount: e.g } } };
   };
   app.post('/api/costs/approve', write(answerCost));
   costTools.answer = answerCost; // End of service answers its own month's line (api/service_routes.js)
@@ -642,9 +679,13 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (paid) clash(`${aed(paid.amount)} was paid against it on ${paid.paid_on} (payment ${paid.id}). Undo that payment first, on Suppliers.`);
     const seen = await costAtBank(tq, e.id);
     if (seen) clash(`The bank line of ${seen.booked_on} is matched to it. Undo that match first, on Bank match.`);
+    /* Nor from under the parts it put on the shelf (api/upkeep_parts.js). */
+    const [shelf] = await tq(`SELECT count(*)::int AS n FROM part_move WHERE cost_entry_id = $1 AND undone_at IS NULL`, [e.id]);
+    if (shelf.n) clash(`${shelf.n} ${shelf.n === 1 ? 'part' : 'parts'} on the shelf came with this bill. Take ${shelf.n === 1 ? 'it' : 'them'} back first, on Spare parts.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
-      sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
+      sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}`,
+      log: { about: aboutCost(e), before: { state: 'counts', amount: e.g }, after: { state: u.need.needs ? 'undone, once a second person approves' : 'undone', why } } };
   };
   app.post('/api/costs/reverse', write(reverse));
   costTools.reverse = reverse;
@@ -669,7 +710,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       await tq(`UPDATE cost_share SET decision = 'company', decided_by = $2, decided_at = now(), decision_why = $3 WHERE id = $1`, [s.id, by, why]);
       return { id: Number(s.id), sentence: `The company pays ${aed(s.amount)} of this ${e.label.toLowerCase()}. Nothing is written on ${s.name}\u2019s account.` };
     }
-    if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('Someone other than the person who entered the cost decides that a driver pays.');
+    refuseOwn(no, by, e.entered_by, 'Someone other than the person who entered the cost decides that a driver pays.');
     const [t] = await tq(`SELECT needs_proof FROM ledger_type WHERE code = $1`, [e.ledger_type]);
     if (t?.needs_proof && !e.receipt_sha) no('A charge to a driver needs the picture of the bill, and this cost has none. Undo it and enter it again with the picture, or let the company pay.');
     const today = dubaiIso();
@@ -685,7 +726,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const month = blank(req.query.month) ? null : aMonth(req.query.month);
     const from = month || (isDay(String(req.query.from || '')) ? String(req.query.from) : monthOf(today));
     const to = month ? monthEnd(month) : isDay(String(req.query.to || '')) ? String(req.query.to) : today;
-    const rows = await q(`SELECT e.id, e.category, c.label, c.line, e.belongs_to, e.fleet_id, e.plate, e.person_id::text AS person_id, d.full_name AS person_name, to_char(e.bill_date, 'YYYY-MM-DD') AS bill_date,
+    const rows = await q(`SELECT e.id, e.category, c.label, coalesce(c.line, 'stock') AS line, e.belongs_to, e.fleet_id, e.plate, e.person_id::text AS person_id, d.full_name AS person_name, to_char(e.bill_date, 'YYYY-MM-DD') AS bill_date,
           to_char(e.service_from, 'YYYY-MM-DD') AS service_from, to_char(e.service_to, 'YYYY-MM-DD') AS service_to, to_char(e.late_for, 'YYYY-MM-DD') AS late_for,
           e.net::float AS net, e.vat::float AS vat, e.gross::float AS gross, e.people, sp.name AS supplier, e.invoice_number, e.description, e.receipt_sha, e.no_proof_why, e.reverses_id, e.reversal_why,
           (SELECT r.id FROM cost_entry r WHERE r.reverses_id = e.id AND r.refused_by IS NULL) AS undone_by_id,
@@ -698,10 +739,12 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        WHERE ($1::text IS NULL OR e.fleet_id = $1) AND ((e.book_from <= $3::date AND e.book_to >= $2::date) OR ${WAITING('e')}) ORDER BY e.entered_at DESC, e.id DESC LIMIT 501`, [fleet, from, to]);
     const nameOf = await fleetNames(q);
     const statements = await statementsOf(q, fleet, from, to);
+    /* Garage bills above the limit wait here too (api/garage_second.js). */
+    const garage = (await garageWaiting(q, { fleet })).map((g) => ({ ...g, fleet_name: g.fleet_id ? nameOf(g.fleet_id) : null }));
     const N = (v) => (v == null ? null : Number(v));
     return { from, to, truncated: rows.length > 500, entries: rows.slice(0, 500).map((e) => ({ ...e, id: Number(e.id), person_id: N(e.person_id), reverses_id: N(e.reverses_id), undone_by_id: N(e.undone_by_id), fleet_name: e.fleet_id ? nameOf(e.fleet_id) : null })),
-      waiting: rows.filter((e) => e.state === 'waiting').length + statements.filter((s) => s.status === 'waiting').length,
-      to_decide: rows.filter((e) => e.state === 'counts' && (e.shares || []).some((s) => s.bearer === 'driver' && !s.decision)).length, statements };
+      waiting: rows.filter((e) => e.state === 'waiting').length + statements.filter((s) => s.status === 'waiting').length + garage.length,
+      to_decide: rows.filter((e) => e.state === 'counts' && (e.shares || []).some((s) => s.bearer === 'driver' && !s.decision)).length, statements, garage };
   }));
 
   app.post('/api/costs/supplier/retire', write(async (tq, b, by) => {

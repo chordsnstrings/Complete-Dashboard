@@ -50,7 +50,7 @@ export async function renderRecoveredTrip(root, param = null) {
 
   const p = panel('The money', 'Not a cash hand-in: this trip was on no booking.', 'rt-form'); root.append(p.panel);
   const f = el('div', 'depform g-form g-grid'); p.body.append(f);
-  const which = select(f, 'Trip', rows.map((r) => ({ code: r.case_id, label: `${dayStr(r.trip_at)}, ${r.plate}, ${r.driver || 'driver not shown'} (agreed ${aed(r.agreed)})` })), { value: c.case_id, key: 'case', wide: true });
+  const which = select(f, 'Trip', rows.map((r) => ({ code: r.case_id, label: `${dayStr(r.trip_at)}, ${r.plate || 'car not shown'}, ${r.driver || 'driver not shown'} (agreed ${aed(r.agreed)})` })), { value: c.case_id, key: 'case', wide: true });
   const amt = input(f, 'Received (AED)', { mode: 'decimal', key: 'amount', hint: 'Less than was agreed is fine: the rest stays open.' });
   const day = input(f, 'Day received', { type: 'date', value: today(), max: today(), key: 'day' });
   const way = select(f, 'How', WAYS, { value: c.agreed_way || 'cash', key: 'way' });

@@ -563,7 +563,7 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
     t.jobs.length >= 5 && t.jobs.every((x) => x.h >= 44 && /^#[a-z-]+/.test(x.href)), JSON.stringify(t.jobs));
   check('the hour card says what this hour needs, in money and in trips', /This hour, \d\d:00–\d\d:00/.test(t.hour) && /needs AED [\d,.]+ to stay on today\u2019s target, and \d+ trips?/.test(t.hour), t.hour.slice(0, 240));
   check('the likely driver: the count and the estimated lost revenue, the latest journeys (each to its car), and that no name is proof',
-    t.whoCard && /est\. lost revenue AED [\d,.]+/.test(t.whoCard.text) && t.whoCard.cars >= 1 && /not proof of who drove/.test(t.whoCard.text),
+    t.whoCard && /estimated lost revenue AED [\d,.]+/.test(t.whoCard.text) && t.whoCard.cars >= 1 && /not proof of who drove/.test(t.whoCard.text),
     JSON.stringify(t.whoCard && { ...t.whoCard, text: t.whoCard.text.slice(0, 300) }));
   check('At a glance, over the window the control bar names', /At a glance This month$/i.test(t.head || ''), t.head);
   const INC = ans('/api/finance/income-statement?period=month&grain=auto');
@@ -1007,9 +1007,9 @@ console.log('\n4.10 · Corporate: what hotels owe leads, a Gross Profit only whe
   await q2.open('corporate');
   const u = await tiles(q2);
   check('a real cost filed: Gross Profit is the server’s figure', u['Gross Profit']?.v === moneyOf(40) && !u['Gross Profit'].na, JSON.stringify(u['Gross Profit']));
-  check('…Gross Revenue per km and Empty km to pickup say why they have no figure',
-    u['Gross Revenue per km']?.v === 'no booking here has a fare and a distance'
-      && u['Empty km to pickup']?.v === 'no booking here says where the driver set off', JSON.stringify([u['Gross Revenue per km'], u['Empty km to pickup']]));
+  check('…Revenue per km and Empty km to pickup say why they have no figure',
+    u['Revenue per km']?.v === 'no booking here has a fare and a distance'
+      && u['Empty km to pickup']?.v === 'no booking here says where the driver set off', JSON.stringify([u['Revenue per km'], u['Empty km to pickup']]));
   await q2.close();
   const gone = { ...fixture, answers: { ...fixture.answers } };
   delete gone.answers[key];
@@ -1246,7 +1246,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const ph = await phonePage(browser, { skin: 'arkiv', fixture });
   await ph.open('online-time');
   const card = await ph.page.evaluate(() => {
-    const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online hours');
+    const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online Hours');
     return c && { spark: !!c.querySelector('svg'), rows: Object.fromEntries([...c.querySelectorAll('.m-row')]
       .map((r) => [r.querySelector('.k b')?.textContent, { v: r.querySelector('.v b')?.textContent, href: r.getAttribute('href') }])) };
   });
@@ -1414,7 +1414,7 @@ console.log('\n4.17 · Cash handed in: the same five steps, square fields, and e
      form nobody can start without knowing them. The five steps after them keep
      the order of the handover, under the desktop form's names. */
   check('the cash to collect, then the five steps in the order of the handover, each a ruled section numbered from the deck’s counter',
-    a.heads.map((h) => h.t).join('|') === 'Cash to collect|Taken by|Driver|Amount (AED)|Receipt photo|Date and note'
+    a.heads.map((h) => h.t).join('|') === 'Cash to collect|Taken by|Driver|Amount (AED)|Receipt photo|Date and note|Card payments with no driver'
       && a.heads.every((h) => /counter\(arkiv-sec/.test(h.idx)), JSON.stringify(a.heads));
   {
     const person = ans('/api/ledger/people').people.find((x) => x.name);
@@ -1513,8 +1513,8 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   check('…Contact is part of the statement: unnumbered, on a hairline, and still dials and mails',
     m.reach && m.reach.idx === 'none' && m.reach.rule === '1px' && JSON.stringify(m.reach.links) === '["tel","mailto"]',
     JSON.stringify(m.reach));
-  check('…so 01 onwards are the sections that were there, in their order',
-    JSON.stringify(m.numbered) === JSON.stringify(['Bookings a day', 'Compared with the fleet', 'Driving alerts', 'Everything about them']),
+  check('…so 01 onwards are the driver\u2019s figures by group, then the sections that were there, in their order',
+    JSON.stringify(m.numbered) === JSON.stringify(['Money', 'Work', 'Car and safety', 'Papers and people', 'Bookings a day', 'Compared with the fleet', 'Driving alerts', 'Everything about them']),
     JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
   /* His money leads since 2026-12-25, from the desktop driver page's own

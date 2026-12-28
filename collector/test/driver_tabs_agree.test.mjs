@@ -71,6 +71,15 @@ await q(`INSERT INTO bolt_fi_order (fleet_id, order_reference, created_at, statu
 await q(`UPDATE trip SET raw = '{"fleet_integration":{"kind":"enriched"}}'::jsonb WHERE external_id = $1`, [b1]);
 await refreshDriverDays(pg); await refreshOnlineHours(pg);
 await writeEstimate({ q, netSplit: makeNetSplit({ q, F, W }), month: '2026-12-01', today: '2026-12-25' });
+/* What the other teams record about him (section 6): two charges inside the
+   dates and one after them, a fine on him and one on the other driver, one
+   accident, one written warning, one complaint still open. */
+await q(`INSERT INTO charging_user (yc_user_id, name, balance) VALUES ('y1','Test Driver One',12)`);
+await q(`INSERT INTO charging_link (yc_user_id, person_id, tier) VALUES ('y1',1,'confirmed')`);
+for (const [id, at, kwh, cost] of [['c1', '2026-12-03T09:00:00Z', 20, 31.5], ['c2', '2026-12-24T19:30:00Z', 12, 18.9], ['c3', '2026-12-24T21:00:00Z', 9, 14]]) await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_incl_vat) VALUES ($1,'y1',$2,$3,$4)`, [id, at, kwh, cost]);
+for (const [no, person] of [['F-1', 1], ['F-2', 2]]) await q(`INSERT INTO fine_notice (authority, number, fleet_id, plate, at, reason, amount, person_id, step, strength, how, entered_by, no_proof_why) VALUES ('Test Police',$1,'ecosine','T11111','2026-12-10 10:00+04','Made up',400,$2,1,'strong','made up','ahsan','made up')`, [no, person]);
+for (const person of [1, 2, 2]) await q(`INSERT INTO accident (fleet_id, plate, happened_at, person_id, fault, recorded_by) VALUES ('ecosine','T11111','2026-12-11 10:00+04',$1,'undecided','ahsan')`, [person]);
+await q(`INSERT INTO driver_note (person_id, kind, on_day, what, entered_by) VALUES (1,'written_warning','2026-12-12','Made up','ahsan'),(1,'praise','2026-12-13','Made up','ahsan')`);
 
 /* ── the pages ─────────────────────────────────────────────────────── */
 const real = await mountAll(pg); const get = async (p) => (await real.get(p)).body;
@@ -134,15 +143,15 @@ const trips = [T.overview, T.activity, T.earnings, T.trips].map((x) => tile(x, /
 check('24 of 25 bookings on Overview, Activity, Earnings, Trips and the fleet’s', same(24, ...trips, row.trips, eco.completed) && ['overview', 'activity', 'earnings', 'trips'].every((n) => /of 25 bookings/.test(tileText(T[n], /^Trips Completed/))) && row.bookings === 25, [trips, row.trips, eco.completed, row.bookings]);
 check('…and his pay counts the same 24 trips on 24 days', /24 trips on 24 days/.test(T.pay.text), T.pay.text.slice(1200, 1800));
 const cmp = (re) => { const r = T.overview.tables.flatMap((x) => x.rows).find((x) => re.test(x[0])); return num(r?.[1]); };
-check('Completion Rate 96%: Overview, Quality and the row beside the fleet', same(96, tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion rate/)), [tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion rate/)]);
-check('Cancellation Rate 4%: Quality and the row beside the fleet', same(4, tile(T.quality, /^Cancellation Rate/), cmp(/^Cancellation rate/)), cmp(/^Cancellation rate/));
+check('Completion Rate 96%: Overview, Quality and the row beside the fleet', same(96, tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion Rate/)), [tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion Rate/)]);
+check('Cancellation Rate 4%: Quality and the row beside the fleet', same(4, tile(T.quality, /^Cancellation Rate/), cmp(/^Cancellation Rate/)), cmp(/^Cancellation Rate/));
 check('24 days worked: Activity and the row beside the fleet, over both accounts', same(24, tile(T.activity, /^Days worked/), cmp(/^Days worked/), row.days), [tile(T.activity, /^Days worked/), cmp(/^Days worked/), row.days]);
 check('…and so are the bookings, the km and the fares of that table', same(25, cmp(/^Bookings$/)) && same(250, cmp(/^Distance/), tile(T.trips, /^Distance/)) && same(GROSS, cmp(/^Gross Revenue/)), [cmp(/^Bookings$/), cmp(/^Distance/), cmp(/^Gross/)]);
 check('Online Hours 69: Overview and Activity; Utilization too', same(69, tile(T.overview, /^Online Hours/), tile(T.activity, /^Online Hours/)) && same(tile(T.overview, /^Utilization/), tile(T.activity, /^Utilization/)), T.activity.tiles);
 check('Hours on a trip: Activity and Territory', same(12.5, tile(T.activity, /^Hours on a trip/), tile(T.territory, /^Hours on a trip/)), [tile(T.activity, /^Hours on a trip/), tile(T.territory, /^Hours on a trip/)]);
 {
   const t = T.activity.tables.find((x) => x.foot.length), at = (re) => t.head.findIndex((h) => re.test(h)), f = t?.foot[0] || [];
-  check('Activity’s day table adds up to its own tiles: trips, km, Gross Revenue, hours', !!t && same(24, num(f[at(/^Trips Completed/)])) && same(250, num(f[at(/^Km/)])) && same(GROSS, num(f[at(/^Gross/)])) && same(69, num(f[at(/^Online/)])) && same(12.5, num(f[at(/^Hours on a trip/)])), [t?.head, f]);
+  check('Activity’s day table adds up to its own tiles: trips, km, Gross Revenue, hours', !!t && same(24, num(f[at(/^Trips Completed/)])) && same(250, num(f[at(/^Distance/)])) && same(GROSS, num(f[at(/^Gross/)])) && same(69, num(f[at(/^Online/)])) && same(12.5, num(f[at(/^Hours on a trip/)])), [t?.head, f]);
   const day = t.rows.find((r) => /^9 Dec/.test(r[0]));
   check('…and a day runs to the last drop-off, as the strip below it draws it', /10:00\u201314:30 4\.5 h/.test(day[at(/First/)]) && /9 Dec\s+10:00\u201314:30/.test(T.activity.text), [day, T.activity.text.match(/9 Dec\s+10:00.{0,40}/)]);
 }
@@ -162,12 +171,45 @@ console.log('\n5. the pages beside his');
   check('the sum is the engine’s', same(pay.result.pay, line(T.pay, /^Driver pay$/)), [pay.result.pay, line(T.pay, /^Driver pay$/)]);
   const D = await open(`drivers?${WIN}`); const r = D.tables.flatMap((x) => x.rows.map((c) => ({ head: x.head, c }))).find((x) => x.c.some((c) => /Test Driver One/.test(c)));
   const cell = (re) => num(r?.c[r.head.findIndex((h) => re.test(h))]);
-  check('the Drivers page prints the same Net Revenue, Gross Revenue and trips for him', same(NET, cell(/^Net Revenue \(AED\)|^Net Revenue$/)) && same(GROSS, cell(/^Gross Revenue/)) && same(24, cell(/^Trips completed/i)), r);
+  check('the Drivers page prints the same Net Revenue, Gross Revenue and trips for him', same(NET, cell(/^Net Revenue \(AED\)|^Net Revenue$/)) && same(GROSS, cell(/^Gross Revenue/)) && same(24, cell(/^Trips Completed/i)), r);
 }
 {
   await page.setViewportSize({ width: 390, height: 844 });
   const M = {}; for (const t of ['overview', 'earnings', 'money', 'pay']) M[t] = await open(`driver/p1/${t}?${WIN}`, '?ui=phone');
   check('the phone shows the same Net Revenue and the same pay', Object.values(M).every((x) => /1,938\.48/.test(x.text)) && M.pay.text.includes(pay.result.pay.toFixed(2)) && !threw.length && !broke.length, [Object.fromEntries(Object.entries(M).map(([n, x]) => [n, x.text.slice(0, 300)])), threw, broke]);
+}
+
+console.log('\n6. at a glance: every team\u2019s figures at the top of the page, on the computer and on the phone');
+{
+  /* The operator, 2026-12-28: "this should have more modals that will give
+     required data to everyone at one glance", under the Earnings tab with four
+     tiles and half a row of nothing. */
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto(`${base}/?ui=desktop`);   // the phone part above chose the phone
+  const groups = (sel, tileSel, head) => page.evaluate(([s, t, h]) => [...document.querySelectorAll(s)].map((g) => ({ name: (h ? g.querySelector(h) : g.previousElementSibling)?.innerText.trim(),
+    cols: getComputedStyle(h ? g.querySelector('.kpis') : g).gridTemplateColumns.split(' ').length, tiles: [...g.querySelectorAll(t)].map((k) => ({ l: k.querySelector('.l').textContent.trim(), v: k.querySelector('.n').textContent.trim(), to: k.getAttribute('href') })) })), [sel, tileSel, head]);
+  const see = async (hash, phone = false) => { const x = await open(hash, phone ? '?ui=phone' : ''); await page.waitForFunction(() => !document.querySelector('.gl-wait') && ![...document.querySelectorAll('.m-cap')].some((p) => p.textContent === 'Reading.'), null, { timeout: 15000 }).catch(() => {});
+    return { text: x.text, g: phone ? await groups('#m .m-stats', '.m-stat', null) : await groups('#view .gl-group', '.kpi', '.gl-h') }; };
+  const O = await see(`driver/p1?${WIN}`), E = await see(`driver/p1/earnings?${WIN}`);
+  const v = (X, l) => X.g.flatMap((g) => g.tiles).find((t) => t.l === l)?.v;
+  check('Overview: four groups, in the order a reader needs them', O.g.map((g) => g.name).join('|') === 'Work|Money|Car and safety|Papers and people', O.g.map((g) => g.name));
+  check('Earnings: the same Work and Money, the same tiles in the same order', E.g.map((g) => g.name).join('|') === 'Work|Money' && E.g.every((g, i) => g.tiles.filter((t) => t.l !== 'Month target').map((t) => `${t.l}=${t.v}`).join('|') === O.g[i].tiles.filter((t) => t.l !== 'Month target').map((t) => `${t.l}=${t.v}`).join('|')), [E.g, O.g.slice(0, 2)]);
+  check('charging by hand: 31.50 and 18.90, and not the charge of 01:00 the day after', v(O, 'Charging cost') === 'at least AED 50.40', v(O, 'Charging cost'));
+  check('Net Revenue after charging cost is the one less the other', v(O, 'Net Revenue after charging cost') === 'at most AED 1,888.08', v(O, 'Net Revenue after charging cost'));
+  check('Cash fares by hand: three trips of 100', v(O, 'Cash fares') === 'AED 300.00', v(O, 'Cash fares'));
+  check('his fines and accidents only, not the other driver\u2019s', v(O, 'Fines') === '1' && v(O, 'Accidents') === '1', [v(O, 'Fines'), v(O, 'Accidents')]);
+  check('one warning; the praise is a note and no warning', v(O, 'Warnings') === '1' && /in 12 months, of 2 notes/.test(O.text), v(O, 'Warnings'));
+  check('the days worked are said of the days asked for', v(O, 'Days worked') === '24' && /of 24 days/.test(O.text), v(O, 'Days worked'));
+  check('no tile says a word twice, and none is a dash or empty', O.g.flatMap((g) => g.tiles).every((t, i, a) => a.findIndex((x) => x.l === t.l) === i && !/^(\u2014|-|)$/.test(t.v)), O.g.flatMap((g) => g.tiles).map((t) => `${t.l}=${t.v}`));
+  check('what is not measured is at the foot with its reason, not a tile', /Rider rating[^\n]*\s+Not measured\s+No platform has sent a rating/.test(O.text) && v(O, 'Rider rating') === undefined);
+  check('no row is left half empty: the columns leave at most one hole', O.g.every((g) => { const cells = g.tiles.length + (g.name === 'Work' && g.tiles[0].l === 'Trips Completed' ? 1 : 0); return (g.cols - (cells % g.cols)) % g.cols <= 2; }), O.g.map((g) => [g.name, g.tiles.length, g.cols]));
+  const doors = Object.fromEntries(O.g.flatMap((g) => g.tiles).map((t) => [t.l, t.to]));
+  check('a tile opens the page behind it', /#driver\/p1\/money/.test(doors['Cash held by driver'] || doors['Cash fares']) && /#fine/.test(doors.Fines) && /#accidents/.test(doors.Accidents) && /#driver\/p1\/quality/.test(doors['Completion Rate']), doors);
+  const P = await (async () => { await page.setViewportSize({ width: 390, height: 844 }); return see(`driver/p1?${WIN}`, true); })();
+  const all = O.g.flatMap((g) => g.tiles).filter((t) => v(P, t.l) !== undefined);
+  check('the phone shows the same groups, and every figure on both reads the same', ['Money', 'Work', 'Car and safety', 'Papers and people'].every((n) => P.g.some((g) => (g.name || '').toLowerCase().includes(n.toLowerCase())))
+    && all.length >= 15 && all.every((t) => v(P, t.l) === t.v), [P.g.map((g) => g.name), all.filter((t) => v(P, t.l) !== t.v).map((t) => [t.l, t.v, v(P, t.l)])]);
+  check('and nothing throws or answers with an error', !threw.length && !broke.length, [threw, broke]);
 }
 await browser.close(); srv.close(); real.server.close(); real.server.closeAllConnections?.();
 done();

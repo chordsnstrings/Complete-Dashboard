@@ -23,6 +23,7 @@ import { canDo } from './access.js';
 import { T } from './terms.js';
 import { whoField, input } from './garage_ui.js';
 import { read, aed, asked, sendCost, mustRead, whoName, plainDays, heading, reasonForm, mayRecordCost, mayApprove } from './cost_ui.js';
+import { nothingDue } from './nothingdue.js';
 import { nameForm, monthPick, redrawer, acts, onAct, linkBtn, small, asMonth } from './company_ui.js';
 
 const STATE = { done: ['done', 'good'], left: ['left open, with a reason', 'warn'], open: ['not done', 'warn'] };
@@ -82,7 +83,7 @@ export async function renderMonthClose(root, param = null) {
   verdict(vHost, { claim: closeLine(d) }); tilesHost.innerHTML = '';
   glance(tilesHost, [
     { key: 'mc-met', label: 'Checks met', value: `${d.met} of ${d.of}`, sub: d.closed ? (d.frozen ? `when it closed${d.left_open ? `; ${d.left_open} left open with a reason` : ''}` : 'today: nothing was kept when it closed') : open.length ? `Not done yet: ${open[0].short || open[0].label}${open.length > 1 ? `, and ${open.length - 1} more` : ''}` : d.left_open ? `${d.left_open} left open with a reason` : 'nothing stands in the way' },
-    { key: 'mc-op', label: T.OPERATING_PROFIT, value: op?.value == null ? null : aed(op.value), na: op?.value == null ? op?.why || 'a part of it is missing' : null, sub: d.frozen ? 'as it stood when the month closed' : null },
+    { key: 'mc-op', label: T.OPERATING_PROFIT, value: op?.value == null ? null : `${op.estimate ? 'estimate ' : ''}${aed(op.value)}`, na: op?.value == null ? op?.why || 'a part of it is missing' : null, sub: op?.estimate ? op.why : d.frozen ? 'as it stood when the month closed' : null },
     { key: 'mc-ask', label: 'Two people', value: d.closed ? whoName(d.closed.by) : d.ask ? whoName(d.ask.asked_by) : null, na: d.closed || d.ask ? null : 'nobody has asked for it to be closed', sub: d.closed ? `closed it${d.closed.asked_by ? `; ${whoName(d.closed.asked_by)} asked` : ''}` : d.ask ? 'asked; somebody else closes it' : null },
     d.closed ? { key: 'mc-move', label: 'Moved since it closed', value: d.frozen ? d.changes.length : null, na: d.frozen ? null : 'no figures were kept when it closed', sub: !d.frozen ? null : d.changes.length ? 'lines, listed below' : 'every line is the same today' } : null,
   ]);
@@ -103,6 +104,8 @@ export async function renderMonthClose(root, param = null) {
   for (const n of d.not_checked) p1.body.append(mustRead(`<b>${esc(n.label)}</b>, ${esc(n.whose)}: ${esc(n.says)}`));
   if (d.set_aside.length) p1.body.append(mustRead(`${esc(countOf(d.set_aside.length, 'cost'))} ${plural(d.set_aside.length, 'is', 'are')} set aside with a reason: <a class="lnk" href="${esc(href('missing', null, null, { month: d.month }))}">read the reasons</a>.`));
 
+  if (!d.closed) { const due = el('div'); root.append(due); nothingDue(due, d.month, redraw); }
+
   const p2 = panel(d.closed ? `${d.month_name} is closed` : `Close ${d.month_name}`, null, 'close-do'); root.append(p2.panel);
   p2.body.append(note(plainDays(d.closed ? `${whoName(d.closed.by)} closed it on ${stamp(d.closed.at)}${d.closed.asked_by ? `, after ${whoName(d.closed.asked_by)} asked for it` : ''}.` : d.close_why), d.closed || d.can_ask || d.can_close ? 'ok' : 'warn'));
   const ul = el('ul', 'c-checks'); ul.innerHTML = ['No cost, hand-in, pay, supplier payment, hotel payment or garage line with a date in that month can be added or changed.', 'The Income Statement and every supplier\u2019s balance are kept as they stand that minute.', 'A bill that comes late goes into the next open month, marked as late. A garage invoice dated in the closed month is different: its lines need the month reopened.', 'Reopening needs a reason, and the reason stays on this page.'].map((x) => `<li data-fx="keep">${esc(x)}</li>`).join(''); p2.body.append(heading(d.closed ? 'What that means' : 'When it closes'), ul);
@@ -114,7 +117,7 @@ export async function renderMonthClose(root, param = null) {
   if (row.childElementCount) p2.body.append(row, u);
 
   const p3 = panel(d.frozen ? `${d.month_name} as it was closed` : `${d.month_name} as it stands now`, d.frozen ? 'The figures kept on the day it closed.' : d.closed ? 'As the figures are today: none were kept on the day it closed.' : 'It can still change. A line that is not all in has its reason.', 'close-statement'); root.append(p3.panel);
-  p3.body.append(statement(d.statement.map((l) => ({ label: l.label, value: l.value == null ? null : `${l.at_most ? 'at most ' : l.key === 'car_sales' && l.incomplete ? 'so far ' : l.incomplete || l.at_least ? 'at least ' : ''}${aed(l.value)}`, na: l.value == null ? l.why || 'not measured' : null, note: l.value == null ? '' : l.why || '', kind: lineKind[l.kind] || 'line' }))));
+  p3.body.append(statement(d.statement.map((l) => ({ label: l.label, value: l.value == null ? null : `${l.estimate ? 'estimate ' : ''}${l.at_most ? 'at most ' : l.key === 'car_sales' && l.incomplete ? 'so far ' : l.incomplete || l.at_least ? 'at least ' : ''}${aed(l.value)}`, na: l.value == null ? l.why || 'not measured' : null, note: l.value == null ? '' : l.why || '', kind: lineKind[l.kind] || 'line' }))));
   packsPanel(root, d);
 
   if (d.closed) {

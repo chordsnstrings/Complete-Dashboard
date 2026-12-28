@@ -33,8 +33,9 @@ as('WALL');
 for (const [v, s] of PAGES) {
   check(`#${s ? `${v}/${s}` : v} is closed to the wall screen`, open(v, s) === false);
 }
-check('…while the pages it can read stay open (the overview, revenue, the corporate summary)',
-  ['overview', 'revenue', 'corporate'].every((v) => access.canOpenView(v)));
+/* Totals only (ULM audit r13, 2026-12-28): its link lives a year, and opened every hotel's invoices and each car's profit. */
+check('…while the two pages made for it stay open, and no list or invoice does',
+  ['overview', 'target'].every((v) => access.canOpenView(v)) && ['revenue', 'corporate', 'hotel-invoices', 'hotel-invoice', 'profit-car', 'cars-sold', 'income'].every((v) => !access.canOpenView(v)));
 
 console.log('\n2. no other role loses a page by it');
 /* Every role that holds the list's class at M or better is unaffected: the
@@ -49,10 +50,17 @@ for (const r of ROLES.filter((x) => x.code !== 'WALL')) {
   }
 }
 check('a role holding the list in full keeps the page', changed.length === 0, changed.join(' '));
-/* A tab of #unit is judged by its own subject, not by #unit's list: the cash
-   desk (driver names, no vehicles in full) keeps #unit/drivers. */
+/* A tab of #unit is judged by its own needs, not by #unit's list: the
+   Analyst keeps #unit/drivers, and the cash desk, which may see no driver's
+   earnings, is told that and not "vehicles". */
 as('CLK');
-check('a tab is not held to its page\'s list (#unit/drivers for the cash desk)', open('unit', 'drivers') === true && access.closingClass('unit', '', 'drivers') === 'ID');
+check('a tab is not held to its page\'s list (#unit/drivers for the cash desk)', open('unit', 'drivers') === false && access.closingClass('unit', '', 'drivers') === 'EARN', access.closingClass('unit', '', 'drivers'));
+as('ANL'); check('…and who holds what the tab shows opens it', open('unit', 'drivers') === true);
+
+/* Papers due has two halves, the drivers' papers and the cars' (role walk, 2026-12-28). */
+as('CLK'); check('a page with neither of its halves is not offered (Papers due for the cash desk)', open('compliance', '') === false && access.closingClass('compliance') === 'DOC');
+check('…and one half is enough to open it', ['HRO', 'TEC', 'OPS', 'FIN'].every((r) => { as(r); return open('compliance', '') === true; }));
+as('FIN'); check('Where cars wait is about places, on both screens', open('optimise', '') === false && access.canOpenView('optimise', '', '', { phone: true }) === false && access.closingClass('optimise') === 'LOC');
 
 console.log('\n3. the closed page names the class that closes it');
 as('WALL');

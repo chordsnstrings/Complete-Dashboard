@@ -67,12 +67,14 @@ import { createHash } from 'node:crypto';
    is on, and so the netted ceiling and tiles (CARD-3b), without touching a
    run — the review of 2026-11-24 found the cached ceiling showing pre-link
    figures beside the live card panel. Count and newest decision, so an unlink
-   moves it too. */
+   moves it too. A machine's holder does the same (sql/schema_v184.sql), typed
+   or taken back. */
 export const VERSION_SQL =
   `SELECT (SELECT max(finished_at) FROM collection_run
             WHERE mode IS DISTINCT FROM 'realtime')     AS c,
           (SELECT max(finished_at) FROM rollup_state)   AS r,
-          (SELECT count(*)::text || ':' || coalesce(max(decided_at)::text, '') FROM card_id_link) AS l,
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(decided_at)::text, '') FROM card_id_link) || ',' ||
+                  (SELECT count(*)::text || ':' || count(undone_at)::text FROM card_machine_hold)) AS l,
           /* d: a salary entry moves Driver pay on the Income Statement
              (REV1), and no collection run or rollup does — count and newest
              id, so a reversal moves it too. */
@@ -81,7 +83,7 @@ export const VERSION_SQL =
              and Investor fees on the Income Statement (api/investor.js).
              Only people who were ever an Investor count, so setting any other
              category moves nothing. */
-          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM investor_fee) || ',' ||
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') || ':' || count(approved_by)::text FROM investor_fee) || ',' ||
                   (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_category_change
                     WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i,
           /* u: a decision about an unauthorized trip moves the recovered trips
@@ -130,7 +132,13 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
    see, the people they manage). Cached by URL they would be served to the next
    person to ask — measured in development on 2026-09-28: a cash-desk session
    was handed the Owner's whole Access overview as an x-cache: hit. */
-export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+/* …the questions drivers send about their pay and the switch of their own page
+   (2026-12-28): each is read again straight after an answer or a switch, and
+   both carry `may_switch`, which is about the person asking. */
+export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/cash/', '/api/card/machine', '/api/pay/', '/api/leavers', '/api/salik', '/api/fines', '/api/fleet/cars', '/api/upkeep/', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+  /* To do: a line leaves the list the moment its job is done, and what is on it
+     depends on who asks (RUN, 2026-12-28). */
+  '/api/to-do', '/api/app-watch',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).
@@ -166,6 +174,10 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      garage visit, and the readings land as 'realtime' runs, which are outside
      the version on purpose. */
   '/api/garage/', '/api/tesla/',
+  /* …and the drivers HR writes down (api/people_routes.js, 2026-12-28): the
+     mobile, the fleet and the accounts of a driver are typed on the very page
+     that reads them again. */
+  '/api/people/',
   /* …and the accidents (api/accident_routes.js): recorded, claimed on, paid,
      decided, and the page read again straight after each. */
   '/api/accidents',
@@ -211,6 +223,9 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      2026-12-25; the routes answer no-store, which this middleware does not
      read). */
   '/api/cars/',
+  /* THE SHIFT PLAN, WRITTEN TEXTS AND COMPLAINTS (RUN, 2026-12-28): each page
+     draws itself again straight after a save, and a save here moves no version. */
+  '/api/shift/', '/api/texts', '/api/desk/',
   /* THE CREDENTIAL BANNER, which a Settings save changes.
      ───────────────────────────────────────────────────────────────────────
      A save tests the value it stored and rewrites the banner rows
@@ -228,6 +243,9 @@ export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/
      to upload the same file again (which the duplicate check then refuses,
      confirming the wrong story). A few hundred rows; nothing worth caching. */
   '/api/hr-roster',
+  /* …and the papers, notes and office people typed by hand (api/hr_routes.js):
+     each page is read again straight after a save. */
+  '/api/hr/', '/api/driver-notes',
   /* THE MESSAGES, which answer only a signed-in person (api/sms_routes.js
      signedIn(): "they carry drivers' mobile numbers and what was texted to
      them"). That check lives in the HANDLER, and a hit here is served
@@ -333,7 +351,9 @@ export const TARGET_SALT_SQL = `SELECT
   /* A car put in a garage, marked back or put out of service leaves or joins
      the day's cars (api/off_road.js), so every share on the page moves. */
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM garage_visit_event) AS g,
-  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o`;
+  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o,
+  /* a target set for one driver, or taken back (api/own_target.js) */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM driver_target) AS d`;
 /* THE INCOME STATEMENT AND THE COST BOOK (docs/MASTER-PLAN.md Stage 3). A
    person who saves the month's pay looks at the statement next; an answer kept
    from before the save would still say it is missing. Everything a person can
@@ -351,7 +371,8 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM expected_exception) AS x,
   (SELECT count(*)::text FROM period_lock_event) AS l,
   (SELECT count(*)::text FROM cost_setting) AS t,
-  (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || count(second_id)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(approved_at)::text || '/' || count(dropped_at)::text FROM garage_second) AS gb,
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_invoice) AS gi,
   (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,
@@ -384,7 +405,13 @@ export const BANK_SALT_SQL = `SELECT
    not here made the two pages of one balance say two sums until the next
    collection. */
 export const OWED_SALT_SQL = `SELECT count(*)::text || '/' || coalesce(max(id), 0)::text AS p FROM hotel_payment`;
-const SALTED = new Map([['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL], ['/api/settlement/receivables', OWED_SALT_SQL]]);
+/* A PAPER TYPED BY HAND, AND A DAY OF LEAVE (api/hr_routes.js, RUN 2026-12-28).
+   Papers due, the driver page and the plan of the day print the later of HR's date and the typed
+   one, and Headcount prints who is away. Somebody who types either looks there
+   next; the lists themselves move with the version, as before. */
+export const PAPER_SALT_SQL = `SELECT count(*)::text || '/' || count(undone_at)::text AS p, (SELECT count(*)::text FROM hr_roster_upload) AS u FROM person_paper`;
+export const AWAY_SALT_SQL = `SELECT count(*)::text || '/' || count(undone_at)::text AS a FROM person_absence`;
+const SALTED = new Map([['/api/compliance/drivers', PAPER_SALT_SQL], ['/api/driver/profile', PAPER_SALT_SQL], ['/api/playbook', PAPER_SALT_SQL], ['/api/roster', AWAY_SALT_SQL], ['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL], ['/api/settlement/receivables', OWED_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
   maxBytes = MAX_BYTES, dayOf = dubaiIso } = {}) {

@@ -12,9 +12,8 @@
    listed, and one the hotel did not pay for is left out by name. */
 import { recorderLabel } from './deposit_core.js';
 import { el, esc, panel, note, loading, tableFrom, verdict, pageFoot, money, countOf, dateStr } from './ui.js';
-import { api, currentGen, alive, sendOnce } from './data.js';
+import { api, currentGen, alive, sendOnce, saidBy } from './data.js';
 import { dubaiDay } from './tz.js';
-import { confirmIdentity } from './access.js';
 import { formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
 
@@ -23,17 +22,13 @@ import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from '
 const KINDS = [['on_account', 'Hotel and company accounts', 'Rides charged to a room, a hotel or a company.'],
   ['salary', 'Staff salary deductions', 'Rides posted against an employee’s salary.']];
 
-export async function postHotelPayment(body, again = true) {
+export async function postHotelPayment(body) {
   let r;
   try { r = await sendOnce('/api/money/hotel-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch (e) { return { error: e.message }; }
   const j = await r.json().catch(() => ({}));
-  /* A large amount asks the person recording it to confirm it is them
-     (api/access/middleware.js); then the same entry is sent once more. */
-  if (r.status === 403 && j.error === 'stepup' && again) {
-    try { await confirmIdentity(); } catch { return { error: 'Not saved: confirming it was you was cancelled.' }; }
-    return postHotelPayment(body, false);
-  }
-  if (!r.ok || j.ok === false) return { error: (j.refused || []).map((x) => `${x[0].toUpperCase()}${x.slice(1)}.`).join(' ') || j.error || `refused (${r.status})` };
+  /* A large amount asks the person recording it to confirm it is them: under the
+     request itself (./access.js installFetchGuard). */
+  if (!r.ok || j.ok === false) return { error: (j.refused || []).map((x) => `${x[0].toUpperCase()}${x.slice(1)}.`).join(' ') || saidBy(j, r.status) };
   return j;
 }
 

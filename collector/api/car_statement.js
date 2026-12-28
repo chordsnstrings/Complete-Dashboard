@@ -45,12 +45,13 @@
    NO PLATFORM FILTER. A cost belongs to a car, not to one platform, so this
    statement is always about every platform. A fleet filter chooses cars. */
 import { dubaiToday } from '../src/card_notes.js';
+import { ON_PERSON } from '../src/card_holder.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
 import { readCars } from '../src/car_file.js';
 import { makeNetSplit, netOf, fils, aedOf, toFils, shareFils, LINES } from './net_split.js';
 import { costStatement, monthSlices, bookByPlateSql, garageByPlateSql, payByPerson, sayWho } from './cost_statement.js';
 import { carOwnCosts, HELD } from './car_cost.js';
-import { incomeStatement, recoveredLine } from './where_money_routes.js';
+import { incomeStatement, estimateAccepted, recoveredLine } from './where_money_routes.js';
 import { investorBlock } from './investor.js';
 import { monthName } from './period_lock.js';
 
@@ -109,7 +110,10 @@ export async function payOnCars(q, { slices, company, days, gate = null }) {
     });
   }
   for (const s of byEntry) {
-    const has = new Set(paid.filter((x) => x.month === s.month).map((x) => `p:${x.person_id}`)); const cars = new Map();
+    /* A driver somebody said nothing is due to is in, as on the company's line
+       (api/cost_statement.js): his cars waited for a pay that does not exist. */
+    const nil = (await q(`SELECT person_id::text AS p FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [s.month])).map((x) => ({ person_id: x.p }));
+    const has = new Set([...paid.filter((x) => x.month === s.month), ...nil].map((x) => `p:${x.person_id}`)); const cars = new Map();
     for (const [who, on] of drove.get(s.month) || []) for (const k of on) { const c = cars.get(k) || { all: 0, short: 0 }; c.all += 1; if (!has.has(who)) c.short += 1; cars.set(k, c); }
     for (const [car, c] of cars) if (c.short) out.missing.push({ kind: 'drivers', category: 'payroll_total', month: s.month, car, text: c.all === 1 ? `pay for ${monthName(s.month)} is not in for the driver who drove it` : `pay for ${monthName(s.month)} is in for ${c.all - c.short} of the ${c.all} drivers who drove it` });
   }
@@ -119,9 +123,10 @@ export async function payOnCars(q, { slices, company, days, gate = null }) {
 /* The bank's fee on a card payment goes on the cars its driver drove that day,
    by the fares each one took: the rule a driver's own tips already follow
    (api/net_split.js). The driver is the one the machine's sheet names by
-   Emirates ID. A payment nobody is named on, and one by a driver with no trip
+   Emirates ID, or the one who had the machine that day (src/card_holder.js).
+   A payment nobody is named on, and one by a driver with no trip
    that day, is on no car. */
-const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce(cp.txn_day, t.txn_day), 'YYYY-MM-DD') AS day, m.person_id::text AS person_id,
+const feesSql = `SELECT DISTINCT ON (t.merchant_no, t.bank_ref) to_char(coalesce(cp.txn_day, t.txn_day), 'YYYY-MM-DD') AS day, ${ON_PERSON('cp')}::text AS person_id,
        (-coalesce(t.msf, 0) - coalesce(t.vat, 0))::float AS fee /* the bank prints it as what it takes off: minus */
      FROM ni_card_txn t JOIN ni_report r ON r.id = t.report_id
      LEFT JOIN card_payment cp ON cp.bank_ref = t.bank_ref AND cp.terminal_id = t.terminal_id AND cp.amount = t.amount
@@ -294,13 +299,13 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
           : { key: 'net', label: 'Net Revenue', value: aedOf(r.net), state: 'complete', missing: [], note: `${some(r.bookings, 'booking')} on ${some(r.days.size, 'day')}${r.kept ? `. AED ${aedOf(r.kept).toLocaleString('en-US', { minimumFractionDigits: 2 })} more on this car is an investor driver\u2019s own` : ''}` };
       const never = !r.sessions && !c.plates.some((p) => everCharged.has(p.plate));
       const chargeMissing = never ? [] : [...gaps('charging', r).filter((m) => m.kind !== 'no_cost'), ...(r.no_cost ? [{ kind: 'no_cost', text: `${some(r.no_cost, 'charge')} on this car ${r.no_cost === 1 ? 'carries' : 'carry'} no cost yet` }] : [])];
-      const chargeL = never ? { key: 'charging', label: 'Charging', value: 0, state: 'complete', missing: [], note: 'No charge has ever been read for this car.' }
-        : charging.state === 'absent' && !charging.missing.length ? { key: 'charging', label: 'Charging', value: null, state: 'absent', missing: [], absent_reason: charging.absent_reason, note: '' }
-          : lineOf('charging', 'Charging', v('charging'), { missing: chargeMissing, note: r.sessions ? `${some(r.sessions, 'charge')}, ${Math.round(r.kwh)} kWh, VAT included` : 'No charge in these dates.' });
+      const chargeL = never ? { key: 'charging', label: 'Charging cost', value: 0, state: 'complete', missing: [], note: 'No charge has ever been read for this car.' }
+        : charging.state === 'absent' && !charging.missing.length ? { key: 'charging', label: 'Charging cost', value: null, state: 'absent', missing: [], absent_reason: charging.absent_reason, note: '' }
+          : lineOf('charging', 'Charging cost', v('charging'), { missing: chargeMissing, note: r.sessions ? `${some(r.sessions, 'charge')}, ${Math.round(r.kwh)} kWh, VAT included` : 'No charge in these dates.' });
       const salik = companyLine.get('salik_paid'); const typed = (salik.parts || []).filter((p) => p.basis === 'one total' && p.fleet_id === c.fleet_id);
       const salikMissing = [...gaps('salik_paid', r), ...typed.map((p) => ({ kind: 'one_total', month: p.month, text: `Salik for ${monthName(p.month)} is one total for the whole fleet, so no car\u2019s part of it is known` }))];
-      const salikL = !salik.parts?.length && !salikMissing.length ? { key: 'salik_paid', label: 'Salik', value: salik.state === 'complete' ? 0 : null, state: salik.state === 'complete' ? 'complete' : 'absent', missing: [], absent_reason: salik.state === 'complete' ? undefined : salik.absent_reason, note: '' }
-        : lineOf('salik_paid', 'Salik', v('salik_paid'), { missing: salikMissing, note: r.crossings ? `${some(r.crossings, 'crossing')} on the Salik statement` : 'No crossing on the Salik statement.' });
+      const salikL = !salik.parts?.length && !salikMissing.length ? { key: 'salik_paid', label: 'Salik paid', value: salik.state === 'complete' ? 0 : null, state: salik.state === 'complete' ? 'complete' : 'absent', missing: [], absent_reason: salik.state === 'complete' ? undefined : salik.absent_reason, note: '' }
+        : lineOf('salik_paid', 'Salik paid', v('salik_paid'), { missing: salikMissing, note: r.crossings ? `${some(r.crossings, 'crossing')} on the Salik statement` : 'No crossing on the Salik statement.' });
       const payMissing = pay.missing.filter((m) => (m.car ? m.car === K(c) : !m.fleet_id || m.fleet_id === c.fleet_id));
       const payL = pay.absent ? { key: 'driver_pay', label: 'Its share of driver pay', value: null, state: 'absent', missing: [], absent_reason: pay.absent, note: '' }
         : lineOf('driver_pay', 'Its share of driver pay', v('driver_pay'), { missing: payMissing, note: r.trips ? 'By the days each driver had it.' : 'Nobody drove it in these dates.' });
@@ -345,17 +350,20 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
       const h = (own.held.get(c.id) || []).filter((x) => x.from <= costs.to).at(-1) || null;
       out.push({ key: K(c), id: c.id, plate: c.plate, plates: c.plates.map((p) => p.plate), fleet_id: c.fleet_id, name: c.name, held_as: h ? h.held_as : null, held_name: h ? HELD[h.held_as] : null, end: c.end ? { kind: c.end.kind, on: c.end.on } : null,
         bookings: r.bookings, trips: r.trips, days: r.days.size, km: Math.round(r.km), revenue: Object.fromEntries(LINES.map((k) => [k, aedOf(r.rev[k])])), kept_by_investors: aedOf(r.kept),
+        /* The statement's first line on its own: a role that reads revenue and
+           no cost is sent no `lines`, and still has to read what the car made. */
+        net_revenue: r.unmeasured || (split.fleet.fils == null && !r.bookings) ? null : aedOf(r.net),
         by_day: [...r.byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([day, d]) => ({ day, gross: aedOf(d.gross), net: aedOf(d.net), bookings: d.bookings })), ...statementOf(r) });
     }
 
     /* ── the company's line beside each, and what is on no car ── */
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, l]));
-    const income = incomeStatement(split.fleet.top, named(costs.cost_of_revenue), { from, to, fleet, ops: costs.operating_costs, investors, recovered });
+    const income = incomeStatement(split.fleet.top, named(costs.cost_of_revenue), { from, to, fleet, ops: costs.operating_costs, investors, recovered, accepted: await estimateAccepted(q, split.fleet.top) });
     const part = (key) => { const f = (vehicle.parts || []).filter((p) => keyOfKind(p.category) === key); return f.length ? aedOf(f.reduce((a, p) => a + fils(p.value), 0)) : vehicle.state === 'complete' ? 0 : null; };
     const COLS = [
       { key: 'net', label: 'Net Revenue', company: income.net_revenue, of: (r) => r.net },
-      { key: 'charging', label: 'Charging', company: fleet ? null : charging.value, of: (r) => -(r.cost.get('charging') || 0) },
-      { key: 'salik_paid', label: 'Salik', company: companyLine.get('salik_paid').value, of: (r) => -(r.cost.get('salik_paid') || 0) },
+      { key: 'charging', label: 'Charging cost', company: fleet ? null : charging.value, of: (r) => -(r.cost.get('charging') || 0) },
+      { key: 'salik_paid', label: 'Salik paid', company: companyLine.get('salik_paid').value, of: (r) => -(r.cost.get('salik_paid') || 0) },
       { key: 'driver_pay', label: 'Driver pay', company: companyLine.get('driver_pay').value, of: (r) => -(r.cost.get('driver_pay') || 0) },
       ...CAR_COSTS.map((c) => ({ key: c.key, label: c.label, company: part(c.key), of: (r) => -(r.cost.get(c.key) || 0) })),
       { key: 'card_fees', label: 'Card machine fees', company: companyFee.value, of: (r) => -(r.cost.get('card_fees') || 0) },

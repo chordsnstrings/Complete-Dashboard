@@ -29,6 +29,7 @@
    ever, exactly as every page had it before this file. */
 import { garageCarsSql } from '../api/garage_sql.js';
 import { leftBy } from './car_left.js';
+import { joinTyped, giveUpPlate } from './car_join.js';
 import { dubaiIso } from './util.js';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -62,7 +63,10 @@ export const carsInMonthsSql = `SELECT mx.month, kx.id AS car_id, px.plate, coal
      FROM unnest($1::date[], $2::date[], $3::date[]) AS mx(month, a, b) CROSS JOIN car kx
      JOIN LATERAL (SELECT y.plate, y.fleet_id FROM car_plate y WHERE y.car_id = kx.id AND y.undone_at IS NULL
           ORDER BY (y.from_day IS NULL OR y.from_day <= mx.month + interval '1 month - 1 day') DESC, CASE WHEN y.from_day <= mx.month + interval '1 month - 1 day' THEN y.from_day END DESC NULLS LAST, y.from_day LIMIT 1) px ON true
-     LEFT JOIN LATERAL (SELECT min(h.from_day) AS first FROM car_holding h WHERE h.car_id = kx.id AND h.undone_at IS NULL) own ON true
+     /* A car added by hand is ours from the day that was typed, so no month
+        before it asks for a bill of it. */
+     LEFT JOIN LATERAL (SELECT coalesce((SELECT min(h.from_day) FROM car_holding h WHERE h.car_id = kx.id AND h.undone_at IS NULL),
+          (SELECT min(ad.first_day) FROM car_added ad WHERE ad.car_id = kx.id AND ad.undone_at IS NULL)) AS first) own ON true
      LEFT JOIN LATERAL (SELECT least((SELECT min(e.on_day) FROM car_end e WHERE e.car_id = kx.id AND e.undone_at IS NULL),
           (SELECT max((ev.at AT TIME ZONE 'Asia/Dubai')::date) FROM garage_visit v JOIN garage_visit_event ev ON ev.visit_id = v.id AND ev.field = 'state' AND ev.now_is = 'written_off'
             WHERE v.state = 'written_off' AND v.voided_at IS NULL AND v.plate IN (SELECT cp.plate FROM car_plate cp WHERE cp.car_id = kx.id AND cp.undone_at IS NULL))) AS day) gone ON true
@@ -79,9 +83,7 @@ export const carsInMonthsSql = `SELECT mx.month, kx.id AS car_id, px.plate, coal
     plates a person typed on the car file that the records do not know yet. A
     car whose new plate was typed the day it was fitted had its lease payment
     refused as "not on our car list" until a platform sent that plate. */
-export const carListSql = `SELECT gx.plate, gx.fleet_id, gx.make, gx.model, gx.year, gx.vin FROM (${garageCarsSql}) gx
-    UNION ALL SELECT DISTINCT ON (cp.plate) cp.plate, coalesce(cp.fleet_id, kx.fleet_id), kx.make, kx.model, kx.year, kx.vin FROM car_plate cp JOIN car kx ON kx.id = cp.car_id
-     WHERE cp.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM (${garageCarsSql}) gy WHERE gy.plate = cp.plate)`;
+export { garagePlatesSql as carListSql } from '../api/garage_sql.js';
 
 /** The same as a list: plate → { kind, on }, for a page that already has its rows. */
 export async function leftPlates(q, day) {
@@ -94,15 +96,21 @@ export async function leftPlates(q, day) {
     inside the caller's transaction. Returns { added, plates, questions }. */
 export async function syncCars(tq, { today = dubaiIso() } = {}) {
   await tq(`SELECT pg_advisory_xact_lock(hashtext('car_file'))`);
+  /* A car a person added that a platform reports by now: one car, before the
+     vehicle records are read (src/car_join.js). */
+  const questions = []; const joined = await joinTyped(tq, { questions });
   const feed = await tq(`SELECT * FROM (${garageCarsSql}) c ORDER BY plate`);
   const added = await tq(`INSERT INTO car (vin, fleet_id, make, model, year)
       SELECT DISTINCT ON (vin) vin, fleet_id, make, model, year FROM (${garageCarsSql}) c WHERE vin <> '' ORDER BY vin, plate
       ON CONFLICT (vin) DO NOTHING RETURNING id`);
   const cars = new Map((await tq(`SELECT id::int AS id, vin, fleet_id FROM car`)).map((c) => [c.vin, c]));
-  const rows = await tq(`SELECT id::int AS id, car_id::int AS car_id, plate, ${ymd('from_day')} AS from_day, ${ymd('to_day')} AS to_day, source, (undone_at IS NOT NULL) AS undone FROM car_plate ORDER BY id`);
+  /* The plate of a car that was added by hand and taken back is no answer: the
+     same car reported by a platform later is a car of ours like any other. */
+  const rows = await tq(`SELECT id::int AS id, car_id::int AS car_id, plate, ${ymd('from_day')} AS from_day, ${ymd('to_day')} AS to_day, source, (undone_at IS NOT NULL) AS undone FROM car_plate p
+      WHERE undone_at IS NULL OR NOT EXISTS (SELECT 1 FROM car_added a WHERE a.car_plate_id = p.id AND a.undone_at IS NOT NULL) ORDER BY id`);
   const byCar = new Map();
   for (const f of feed) { const c = cars.get(f.vin); if (c) byCar.set(c.id, [...(byCar.get(c.id) || []), f]); }
-  const questions = []; let plates = 0;
+  let plates = 0;
   /* The first booking of a plate, asked only where a car has more than one. */
   const firstRide = async (plate) => (await tq(`SELECT ${ymd(`(min(t.requested_at) AT TIME ZONE 'Asia/Dubai')::date`)} AS d FROM trip t WHERE t.plate = $1`, [plate]))[0]?.d || null;
   for (const [carId, list] of byCar) {
@@ -115,7 +123,12 @@ export async function syncCars(tq, { today = dubaiIso() } = {}) {
     dated.sort((a, b) => String(a.first || '9999').localeCompare(String(b.first || '9999')) || (a.plate < b.plate ? -1 : 1));
     for (const f of dated) {
       const mine = rows.filter((r) => r.car_id === carId && !r.undone);
-      const elsewhere = rows.find((r) => r.plate === f.plate && r.car_id !== carId && !r.undone && !r.to_day);
+      const on = () => rows.find((r) => r.plate === f.plate && r.car_id !== carId && !r.undone && !r.to_day);
+      /* A car that left us holds no plate: its last day on it is the day it left
+         (review, 2026-12-28). It was asked about for ever, and no form ends the
+         plate of a car that is gone. */
+      if (on()) for (const g of await giveUpPlate(tq, f.plate, carId)) rows.find((r) => r.id === g.id).to_day = g.to_day;
+      const elsewhere = on();
       if (elsewhere) { questions.push({ kind: 'plate_on_two', plate: f.plate, car_id: carId, other_car_id: elsewhere.car_id }); continue; }
       const past = rows.filter((r) => r.plate === f.plate && r.car_id !== carId && !r.undone);
       const open = mine.find((r) => !r.to_day);
@@ -137,7 +150,7 @@ export async function syncCars(tq, { today = dubaiIso() } = {}) {
       plates += 1;
     }
   }
-  return { added: added.length, plates, questions };
+  return { added: added.length, plates, joined, questions };
 }
 
 /** Every car, with its plates and its end, and which car a plate was on.
@@ -193,7 +206,7 @@ export const plateOn = (c, day) => (c.plates.find((p) => (!p.from || p.from <= d
 /** The worker's hour: one transaction, and what it could not settle logged. */
 export async function carFileTick(tx, log = null) {
   const r = await tx((tq) => syncCars(tq));
-  if (log && (r.added || r.plates || r.questions.length)) log.info('car_file', 'cars and plates brought up to date', { added: r.added, plates: r.plates, questions: r.questions.length });
+  if (log && (r.added || r.plates || r.joined || r.questions.length)) log.info('car_file', 'cars and plates brought up to date', { added: r.added, plates: r.plates, joined: r.joined, questions: r.questions.length });
   return r;
 }
 

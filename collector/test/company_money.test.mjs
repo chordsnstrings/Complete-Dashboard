@@ -14,6 +14,10 @@
      · `asked_by === by`: "the person who asked cannot close it" fails;
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails.
+     · today's count of checks beside the answers of the closing (2026-12-28):
+       "a month closed with eleven checks says eleven" fails.
+   SECTION 7 (2026-12-28): estimateAccepted() made to answer null, and `estimate`
+   left out of linesOf(), each seen failing here.
    SECTION 6 is the review of the same day. Against the files as they were,
    18 of its 21 checks fail; the three that pass are the steps between them. */
 import { readWorkbook } from '../src/salary/xlsx.js';
@@ -108,7 +112,9 @@ console.log('\n3. what is expected every month');
 console.log('\n4. the month close');
 {
   let c = await get(`/api/costs/month?month=${M}`); const by = Object.fromEntries(c.checks.map((x) => [x.key, x]));
-  check('eleven checks and one the app cannot make, each with whose job it is', c.checks.length === 11 && c.checks.every((x) => x.says && x.whose) && c.not_checked.length === 1, c.checks.map((x) => x.key));
+  /* Twelve since RUN: the office cash box was the one thing the app could not
+     check, and it has a count of its own now (test/cash_box.test.mjs). */
+  check('twelve checks, each with whose job it is, and nothing left that the app cannot check', c.checks.length === 12 && c.checks.every((x) => x.says && x.whose) && c.not_checked.length === 0, c.checks.map((x) => x.key));
   check('the costs are in; the bank and the collector are not', ['charging', 'salik', 'pay', 'cars', 'suppliers', 'office', 'garage', 'unbooked'].every((k) => by[k].state === 'done') && by.bank.state === 'open' && by.trips.state === 'open', c.checks);
   /* Second reading, 2026-12-26. The month printed the charging as an exact figure
      where the Income Statement says "at most", and named the checks that are NOT
@@ -116,7 +122,7 @@ console.log('\n4. the month close');
      and add(), both checks fail. */
   const is = await statement(); const ch = is.cost_of_revenue.lines.find((l) => l.key === 'charging'); const line = (k) => c.statement.find((l) => l.key === k);
   check('the month says "at most" and "at least" where the Income Statement does', ch.at_most === true && line('charging').at_most === true && line('gross_profit').at_least === Boolean(is.gross_profit.at_least), [ch, line('charging'), line('gross_profit'), is.gross_profit]);
-  check('what is not done is named by a name, not by a finished sentence', /^\d+ of 11 checks (is|are) not met: .*Bank/.test(c.close_why) && !/all in|matched to|collected/.test(c.close_why), c.close_why);
+  check('what is not done is named by a name, not by a finished sentence', /^\d+ of 12 checks (is|are) not met: .*Bank/.test(c.close_why) && !/all in|matched to|collected/.test(c.close_why), c.close_why);
   check('nobody can ask while a check is open', (await save('month/ask', { month: M }, 'haseeb')).status === 409);
   const x = await save('overhead', { category: 'office_other', label: 'Water', starts_on: M }); const lv = await save('month/leave', { month: M, check: 'office', who: 'Test Person', why: 'made up' });
   check('a missing cost cannot be left open: Operating Profit is made of it', lv.status === 409 && /part of the profit/.test(why(lv)), lv); await save('set-aside', { overhead_id: x.body.id, month: M, why: 'made up' });
@@ -136,6 +142,9 @@ console.log('\n4. the month close');
   const all = (whole) => incomeStatement({ earned: 100, by_platform: [] }, { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }, { from: M, to: plus(M, 9), ops: [{ key: 'office', value: -4 }], whole }).operating_profit;
   check('ten days with every cost in them have none either, and a whole month has one', all(false).value === null && /whole months only/.test(all(false).absent_reason) && all(true).value === 90, [all(false), all(true)]);
   c = await get(`/api/costs/month?month=${M}`); check('nothing has changed since', c.frozen === true && c.changes.length === 0 && s.closed_month.changes.length === 0 && s.closed_month.kept === true, [c.changes, s.closed_month]);
+  /* A month closed before a check was added keeps the list it was closed with. The page read "10 of 12" for a month
+     closed with eleven, 2026-12-28: the count of today's list beside the answers of that day's. */
+  await q('ALTER TABLE period_snapshot DISABLE TRIGGER USER'); await q(`UPDATE period_snapshot SET checks = checks - (jsonb_array_length(checks) - 1) WHERE month = $1`, [first(M)]); await q('ALTER TABLE period_snapshot ENABLE TRIGGER USER'); c = await get(`/api/costs/month?month=${M}`); check('a month closed with eleven checks says eleven, not today\u2019s twelve', c.checks.length === 11 && c.of === 11, [c.checks.length, c.of]);
   const was = s.operating_profit.value; await q(`UPDATE platform_account_day SET closing_balance = 760, refunds_expenses = 10 WHERE fleet_id = 'ecosine'`); await q(`UPDATE trip SET price = 1010 WHERE external_id = 'x1'`); const s2 = await statement(); c = await get(`/api/costs/month?month=${M}`);
   const net = c.changes.find((y) => y.key === 'net_revenue');
   check('a restatement after the close is listed, line by line', net && close(net.was, 1500) && close(net.now, s2.net_revenue) && !close(s2.net_revenue, 1500) && c.changes.some((y) => y.key === 'operating_profit' && close(y.was, was)), [c.changes, s2.net_revenue]);
@@ -155,7 +164,7 @@ console.log('\n5. the accountant\u2019s file');
   const again = await closeMonth(post, get, M); f = await read(); const sheet = (n) => f.wb.sheets.find((x) => x.name === n).rows; const cell = (n, a, i = 1) => sheet(n).find((r) => r[0] === a)?.[i];
   const s = await statement(); check('the statement in it is the closed one, to the fils', again.status === 200 && close(cell('Income Statement', 'Operating Profit'), s.operating_profit.value) && close(cell('Income Statement', 'Net Revenue'), s.net_revenue), [again, sheet('Income Statement')]);
   const costs = sheet('Costs'); const h = costs[0]; const col = (n) => h.indexOf(n); const shut_name = s.closed_month.name; const L = costs.slice(1, -1);
-  check('every cost has its VAT, and before VAT and VAT make the total', L.length > 5 && L.some((r) => r[col('VAT')] > 0) && L.filter((r) => r[col('VAT')] == null).every((r) => ['Salik, one total', 'Charging'].includes(r[1])) && L.every((r) => r[col('VAT')] == null || close(r[col('Before VAT')] + r[col('VAT')], r[col('With VAT')])), [L.length, L]);
+  check('every cost has its VAT, and before VAT and VAT make the total', L.length > 5 && L.some((r) => r[col('VAT')] > 0) && L.filter((r) => r[col('VAT')] == null).every((r) => ['Salik, one total', 'Charging cost'].includes(r[1])) && L.every((r) => r[col('VAT')] == null || close(r[col('Before VAT')] + r[col('VAT')], r[col('With VAT')])), [L.length, L]);
   /* The garage's work has its own sheet. Every other cost on the statement is on
      this one, those the app reads itself too (api/monthly_pack.js). */
   const garage = s.operating_costs.lines.flatMap((l) => (l.parts || []).filter((p) => p.source === 'garage').map((p) => p.value)).reduce((a, v) => a + v, 0);
@@ -185,8 +194,8 @@ console.log('\n6. what the review found (2026-12-25)');
   await q(`INSERT INTO garage_line (visit_id, invoice_id, work_type, parts, labour, vat, added_by) SELECT $1, id, 'ac', 0, 476.19, 23.81, 'ahsan' FROM garage_invoice WHERE visit_id = $1`, [v.id]); check('\u2026with its lines it is done', ck(await c0(), 'garage').state === 'done', ck(await c0(), 'garage'));
   /* Left open is not met. */
   const ready = await readyToClose(post, get, M); c = await c0(); const n = c.checks.filter((x) => x.state === 'left').length;
-  check('a check that is left open is not counted as met', ready.status === 200 && n > 0 && c.met === 11 - n && c.left_open === n && c.of === 11, [c.met, c.left_open]); await save('month/ask', { month: M, end: true, why: 'made up' }); c = await c0();
-  check('\u2026and the page does not say that every check is met', c.can_ask === true && c.close_why.startsWith(`${11 - n} of 11 checks are met and ${n} ${n === 1 ? 'is' : 'are'} left open with a reason.`), c.close_why);
+  check('a check that is left open is not counted as met', ready.status === 200 && n > 0 && c.met === 12 - n && c.left_open === n && c.of === 12, [c.met, c.left_open]); await save('month/ask', { month: M, end: true, why: 'made up' }); c = await c0();
+  check('\u2026and the page does not say that every check is met', c.can_ask === true && c.close_why.startsWith(`${12 - n} of 12 checks are met and ${n} ${n === 1 ? 'is' : 'are'} left open with a reason.`), c.close_why);
   /* Late bills. */
   const oy = await save('overhead', { category: 'office_other', label: 'Water of the review', starts_on: M, ends_on: M }); const we = await save('entry', bill({ category: 'office_other', invoice_number: 'W-1', net: '20', vat: '1' })); await save('overhead/bill', { id: oy.body.id, entry_id: we.body.id });
   check('(the month closes)', (await closeMonth(post, get, M)).status === 200); const l0 = (await c0()).late;
@@ -212,5 +221,23 @@ console.log('\n6. what the review found (2026-12-25)');
   check('a difference with a supplier is said with both of its causes, never with the wrong one', s3.checked.every((c) => (c.difference > 0 ? /a bill of theirs is not here, or a payment of ours is not on their/.test(c.why) : c.difference < 0 ? /a payment they have is not here, or a bill we have is not on their/.test(c.why) : c.why === null)) && s3.checked.some((c) => c.difference > 0) && s3.checked.some((c) => c.difference < 0), s3.checked);
   check('three statements of one day are set beside one working-out of that day', s3.checked.filter((c) => c.as_of === plus(today, -1)).length >= 3 && runs === 1 + new Set(s3.checked.map((c) => c.as_of).filter((d) => d !== today)).size, [runs, s3.checked]);
   check('the reason on one platform is good English', /an office cost belongs to the company/.test(JSON.stringify((await statement('&platform=uber')).operating_costs)));
+}
+
+console.log('\n7. a day Uber never put on its statement: closed on what is known, and said everywhere');
+{
+  await save('month/reopen', { month: M, why: 'made up' }); const before = await statement();
+  await q(`UPDATE garage_visit v SET voided_at = now(), voided_by = 'ahsan', void_reason = 'made up' WHERE voided_at IS NULL AND NOT EXISTS (SELECT 1 FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL)`);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, currency, payment_type, raw) SELECT platform, fleet_id, 'x-late', driver_ext_id, driver_name, plate, $1::timestamptz, $1::timestamptz + interval '20 minutes', 'completed', 100, 'AED', 'card', '{"uber_payments":{"service_fee":-25}}' FROM trip WHERE external_id = 'x1'`, [`${plus(M, 19)}T12:00:00+04:00`]);
+  let c = await get(`/api/costs/month?month=${M}`); const st = c.checks.find((x) => x.key === 'statements');
+  check('the check is open and can be left with a reason', st.state === 'open' && st.may_leave === true && /1 day is not on Uber/.test(st.says), st);
+  const open = await statement(); check('until somebody says so, there is no profit, and the reason is that day', open.gross_profit.value === null && close(open.net_revenue, before.net_revenue + 75), [open.gross_profit, open.net_revenue, before.net_revenue]);
+  const top = (n) => ({ earned: 100, by_platform: [{ platform: 'uber', earned: 100, unstated_days: n }] }); const cogs = { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }; const of = (n, accepted) => incomeStatement(top(n), cogs, { from: M, to: E, ops: [{ key: 'office', value: -4 }], accepted });
+  check('with every cost in: none without a person\u2019s word, an estimate with it, and no estimate where every day is stated', of(1, null).gross_profit.value === null && of(1, {}).gross_profit.value === 94 && of(1, {}).operating_profit.value === 90 && of(1, {}).operating_profit.estimate === true && of(1, {}).ebitda.estimate === true && !('estimate' in of(0, {}).gross_profit), of(1, {}).operating_profit);
+  const shut = await closeMonth(post, get, M); const s = await statement(); c = await get(`/api/costs/month?month=${M}`); const L = (k) => c.statement.find((l) => l.key === k);
+  check('left with a reason, the month closes WITH a profit, called an estimate', shut.status === 200 && shut.body.operating_profit != null && /an estimate: 1 day is not on Uber/.test(shut.body.sentence) && close(shut.body.operating_profit, s.operating_profit.value), shut);
+  check('the closed month keeps it so, on Month close and on the Income Statement', L('gross_profit').estimate === true && L('operating_profit').estimate === true && /Uber\u2019s own fee/.test(L('operating_profit').why) && L('net_revenue').estimate === true && /an estimate/.test(s.closed_month.estimate_reason) && s.gross_profit.estimate === true && close(s.gross_profit.value, s.net_revenue + (s.recovered_trips?.value || 0) + s.cost_of_revenue.total), [L('gross_profit'), s.closed_month]);
+  const packs = await get(`/api/costs/month/packs?month=${M}`); const f = readWorkbook(Buffer.from(await (await fetch(`${w.base}/api/export/accountant.xlsx?month=${M}`)).arrayBuffer()));
+  check('\u2026and in the accountant\u2019s file, first sheet and statement', packs.open.some((o) => o.what === 'Operating Profit' && /^It is an estimate/.test(o.says)) && /It is an estimate/.test(JSON.stringify(f.sheets[0].rows)) && /an estimate/.test(JSON.stringify(f.sheets.find((x) => x.name === 'Income Statement').rows)), packs.open);
+  const two = await get(`/api/finance/income-statement?from=${M}&to=${today}`); check('dates with another month that waits have no profit from it', two.operating_profit.value === null, two.operating_profit);
 }
 w.stop(); done();

@@ -11,7 +11,7 @@ import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel, oneRecord,
-  applyWindow, MONTH_SHORT, resetRetention, retentionNow } from './data.js';
+  applyWindow, MONTH_SHORT, resetRetention, retentionNow, saidBy } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
    first screen under 20 modules and 1.3 MB, and the batch of 2026-11-12 had
@@ -50,7 +50,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
+  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport, levelOf } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -141,7 +141,7 @@ const DOW_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
    a section with nothing open to the role is left out of the rail entirely,
    rather than leading to a door that says "not shown to your role". */
 const openIn = (secId) => VIEWS.find((v) => v.sec === secId && canOpenView(v.id)) || null;
-export const firstOpenView = () => (VIEWS.find((v) => canOpenView(v.id)) || { id: 'account' }).id;
+export const firstOpenView = () => firstPage(VIEWS);
 function renderNav() {
   const nav = $('#nav'); nav.innerHTML = '';
   const here = sectionOf(state.view, state.param);
@@ -228,7 +228,7 @@ function setHeader(detail) {
   } else if (state.view === 'vehicle') {
     const tab = VEHICLE_TABS.find((t) => t.id === (state.sub || 'overview')) || VEHICLE_TABS[0];
     const spec = detail?.spec || {};
-    $('#viewTitle').textContent = detail?.name || state.param || 'Vehicle';
+    $('#viewTitle').textContent = detail?.name || state.param || 'Car';
     $('#viewSub').textContent = `${tab.label} — ${[spec.year, spec.make, spec.model].filter(Boolean).join(' ') || 'every source that describes this asset'}`;
     crumb.innerHTML = `<a href="${href('vehicles')}">${esc(viewLabel('vehicles'))}</a><span>/</span><b>${esc(detail?.name || state.param || '')}</b>`;
     crumb.style.display = 'flex';
@@ -407,6 +407,13 @@ function setHeader(detail) {
     $('#viewTitle').textContent = name;
     $('#viewSub').textContent = state.param === 'new' ? 'Filled in beside the car, with both drivers there' : 'Who gave the car to whom, in what state, and what it changes';
     crumb.innerHTML = `<a href="${href('handover')}">${esc(viewLabel('handover'))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
+  } else if ((state.view === 'complaints' && /^(new|\d+)$/.test(state.param || '')) || (state.view === 'send-text' && /^\d+$/.test(state.param || ''))) {
+    /* One case or one written text, under its list (RUN, 2026-12-28). */
+    const name = detail?.title || (state.view === 'send-text' ? 'One text' : state.param === 'new' ? 'Record a complaint' : 'One case');
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.view === 'send-text' ? 'What was written, who it was for and what became of it' : state.param === 'new' ? 'What was said, about which trip, and who follows it up' : 'What was reported, who follows it up, and every step';
+    crumb.innerHTML = `<a href="${href(state.view)}">${esc(viewLabel(state.view))}</a><span>/</span><b>${esc(name)}</b>`;
     crumb.style.display = 'flex';
   } else if (state.view === 'notfound') {
     /* Named here for the same reason #performer and #trip are, and for a
@@ -612,6 +619,19 @@ const PAGE_OF = {
   salik: './salik.js',
   fine: './fine.js',
   'profit-driver': './profitdriver.js',
+  'to-do': './todo.js',
+  'shift-plan': './shiftplan.js',
+  'cash-day': './cashday.js',
+  'cash-box': './cashbox.js',
+  'driver-sheet': './driversheet.js',
+  'add-car': './addcar.js',
+  leavers: './leavers.js',
+  'driver-notes': './drivernotes.js',
+  'send-text': './sendtext.js',
+  'service-due': './servicedue.js',
+  parts: './parts.js',
+  complaints: './complaints.js',
+  'office-staff': './officestaff.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
   segment: './segments.js',
@@ -823,6 +843,21 @@ V['record-car'] = async (root) => (await page('record-car')).renderRecordCar(roo
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
+/* The pages added so that the company runs through this app alone
+   (docs/RUN-PLAN.md). Each takes the two parts of its address. */
+V['to-do'] = async (root) => (await page('to-do')).renderTodo(root, state.param, state.sub);
+V['shift-plan'] = async (root) => (await page('shift-plan')).renderShiftPlan(root, state.param, state.sub);
+V['cash-day'] = async (root) => (await page('cash-day')).renderCashDay(root, state.param, state.sub);
+V['cash-box'] = async (root) => (await page('cash-box')).renderCashBox(root, state.param, state.sub);
+V['driver-sheet'] = async (root) => (await page('driver-sheet')).renderDriverSheet(root, state.param, state.sub);
+V['add-car'] = async (root) => (await page('add-car')).renderAddCar(root, state.param, state.sub);
+V.leavers = async (root) => (await page('leavers')).renderLeavers(root, state.param, state.sub);
+V['driver-notes'] = async (root) => (await page('driver-notes')).renderDriverNotes(root, state.param, state.sub);
+V['send-text'] = async (root) => (await page('send-text')).renderSendText(root, state.param, state.sub);
+V['service-due'] = async (root) => (await page('service-due')).renderServiceDue(root, state.param, state.sub);
+V.parts = async (root) => (await page('parts')).renderParts(root, state.param, state.sub);
+V.complaints = async (root) => (await page('complaints')).renderComplaints(root, state.param, state.sub);
+V['office-staff'] = async (root) => (await page('office-staff')).renderOfficeStaff(root, state.param, state.sub);
 /* #accidents; #accident/<id>, #accident/new and #accident/new/<plate>. */
 V.accidents = async (root) => (await page('accidents')).renderAccidents(root);
 V.accident = async (root) => (await page('accident')).renderAccident(root, state.param, state.sub);
@@ -867,7 +902,7 @@ V.leave = async (root) => (await page('leave')).renderLeave(root, state.param);
 V.contracts = async (root) => (await page('contracts')).renderContracts(root);
 V['end-of-service'] = async (root) => (await page('end-of-service')).renderEndOfService(root, state.param);
 V.salik = async (root) => (await page('salik')).renderSalik(root, state.param);
-V.fine = async (root) => (await page('fine')).renderFine(root);
+V.fine = async (root) => (await page('fine')).renderFine(root, state.param);
 V['profit-driver'] = async (root) => (await page('profit-driver')).renderProfitDriver(root);
 V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
 V.missing = async (root) => (await page('missing')).renderMissing(root);
@@ -1166,7 +1201,7 @@ function accountBox() {
   if (!box) { box = el('div', 'acct-box'); box.id = 'acctBox'; host.prepend(box); }
   else if (box.parentElement !== host) host.prepend(box);
   if (who.signedIn && who.kind === 'user') {
-    const name = who.user?.name || who.user?.email || 'Account';
+    const name = who.user?.name || who.user?.label || who.user?.email || 'Account';
     const caps = who.access?.caps || [];
     const admin = caps.includes('access.manage');
     /* Approvals is for whoever prepares or commits a four-eyes change (a cash
@@ -1183,12 +1218,11 @@ function accountBox() {
   } else if (who.loaded) {
     box.innerHTML = '<a href="/signin" class="acct-link">Sign in</a>';
   }
-  let band = $('#previewBand');
-  if (who.preview) {
-    if (!band) { band = el('div', 'access-preview'); band.id = 'previewBand'; document.body.prepend(band); }
-    band.innerHTML = `Previewing the ${esc(roleNames()[0] || who.preview)} role — read-only, exactly what they see. <button type="button">End preview</button>`;
-    band.querySelector('button').onclick = async () => { await accessPost('/api/auth/preview', { role: null }); location.reload(); };
-  } else if (band) band.remove();
+  $('#previewBand')?.remove();
+  if (who.preview) document.body.prepend(previewBand());
+  /* The day everybody must sign in: only while one is set, only to a visitor
+     (golive_notice.js, fetched only then). */
+  if (who.notice) import('./golive_notice.js').then((m) => m.noticeBand(who.notice)).catch(() => {});
 }
 
 async function render() {
@@ -1230,7 +1264,7 @@ async function render() {
   /* An action page (#access) says why it is closed itself — signed out,
      previewing a role, or not an admin are three different reasons — so the
      router leaves it to the page; the menu still hides it (canOpenView). */
-  if (gated() && !VIEW_CAP[state.view] && !canOpenView(state.view, state.sub || '', state.param || '')) {
+  if (gated() && state.view !== 'access' && !canOpenView(state.view, state.sub || '', state.param || '')) {
     const cls = closingClass(state.view, state.sub || '', state.param || '');
     const label = (VIEWS.find((v) => v.id === state.view) || {}).label;
     root.append(closedBlock({ cls, view: location.hash.replace(/^#/, ''), detail: VIEW_CAP_WHY[state.view] || null,
@@ -1805,12 +1839,16 @@ async function todayNow() {
   const host = $('#todayNow');
   if (!host) return;
   if (NO_STRIP.has(state.view) || NO_STRIP_SECTIONS.has(sectionOf(state.view, state.param))) { host.hidden = true; host.innerHTML = ''; return; }
+  /* Not asked for what this role is never answered: HR, the Technician and the Cash desk asked for the day's bookings
+     on every page and were refused each time (84 refusals in one walk through the menus, 2026-12-28). */
+  if (!['M', 'F'].includes(levelOf('BK'))) { host.hidden = true; host.innerHTML = ''; return; }
   try {
     /* quiet: the strip is the shell's, not the page's. A role not shown
        today's bookings gets no strip (it hides below), and that refusal is not
        written into the page's own "not shown to your role" line. */
     const t = await todayLive({ quiet: true });
-    const kept = t.started ? await keptShare(t.day, { quiet: true }) : null;
+    if (t.unread) { host.hidden = true; host.innerHTML = ''; return; }
+    const kept = t.started && levelOf('REV') ? await keptShare(t.day, { quiet: true }) : null;
     const f = [];
     const fact = (label, value, why, cls = '') => { if (value != null) f.push(`<span class="tn-f${cls}"${why ? ` title="${esc(why)}"` : ''}><b>${esc(String(value))}</b> <span class="lb-l">${esc(label)}</span></span>`); };
     if (t.started) {
@@ -1875,7 +1913,10 @@ async function freshness() {
         + `<span class="fr-sep" aria-hidden="true"> \u00b7 </span>updated ${timeStr(newest)} Dubai`;
     host.title = (bad.length ? `Not collecting: ${bad.map(sourceLabel).join(', ')}` : 'Every collector reported ok')
       + (oldest ? `. Oldest: ${sourceLabel(oldest[0])}, ${ageH < 1 ? `${Math.round(ageH * 60)} min` : `${Math.round(ageH)} h`} ago` : '');
-  } catch { host.textContent = 'status unavailable'; }
+  } catch (e) {
+    /* A role that reads no system page is refused this on purpose: nothing is wrong, and nothing is said. */
+    host.textContent = e?.name === 'WithheldError' ? '' : 'the data sources could not be checked';
+  }
 }
 
 /* A filter change rewrites the address rather than re-rendering in place, so
@@ -1956,6 +1997,7 @@ const XLSX_SECTIONS = new Set(['Finance', 'Record']);
 function xlsxTarget() {
   const v = state.view;
   if (v === 'driver' && state.param) {
+    if (!mayExport('CASH')) return null;
     const id = String(state.param);
     return { extra: /^p\d+$/i.test(id) ? { person: id } : { account: id }, label: 'Excel ⤓ this driver' };
   }
@@ -1970,9 +2012,15 @@ function xlsxTarget() {
   /* The Month target page's own workbook — the month on screen, its days and
      every driver against their target — asked before the Today branch it
      would otherwise fall into. */
+  /* Not offered to whoever would be refused it: the Today files are revenue and
+     the money workbook is cash, and HR's To do had the first of them on it
+     (2026-12-28). */
+  if ((v === 'month-target' || sectionOf(v, state.param) === 'Today') && !mayExport('REV')) return null;
   if (v === 'month-target') return { url: monthWorkbookUrl(state.param), label: 'Excel ⤓ month', name: 'month-target.xlsx' };
+  if (v === 'shift-plan') return null; // its own file is on the page, for the day shown
   if (sectionOf(v, state.param) === 'Today') return { url: '/api/export/today.xlsx', label: 'Excel ⤓ today' };
   if (hidesRange(v)) return null;
+  if (!mayExport('CASH')) return null;
   if (v === 'drivers' || XLSX_SECTIONS.has(sectionOf(v, state.param))) return { extra: {}, label: 'Excel ⤓' };
   return null;
 }
@@ -1995,9 +2043,9 @@ $('#xlsxBtn').onclick = async () => {
   try {
     const r = await fetch(t.url || `/api/export/money.xlsx?${params(t.extra)}`, { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) {
-      let why = '';
-      try { why = (await r.json()).detail || ''; } catch { /* not json */ }
-      say(why || `The file could not be made (HTTP ${r.status}).`);
+      let j = null;
+      try { j = await r.json(); } catch { /* not json */ }
+      say(saidBy(j, r.status, `The file could not be made (HTTP ${r.status}).`));
       return;
     }
     const blob = await r.blob();
@@ -2211,8 +2259,7 @@ const swHeld = (() => {
 })();
 installFetchGuard();
 const whoReady = loadWho().then(() => {
-  if (who.mode === 'enforced' && !who.signedIn) { toSignIn('required'); return false; }
-  if (who.restricted) { toSignIn('setup'); return false; }
+  if (!mayDraw()) return false;                 // the sign-in page, or nothing at all (access.js)
   /* The fleet control lists the fleets the server names (fleet.name, from what
      the platforms call each fleet), not the two index.html was written with. */
   const fsel = $('#fFleet');
@@ -2222,7 +2269,12 @@ const whoReady = loadWho().then(() => {
     fsel.value = cur;
   }
   /* The landing page, or a page this role cannot open: go to the first one it can. */
-  if (gated() && !location.hash && !canOpenView(state.view)) { location.replace(`#${firstOpenView()}`); return false; }
+  /* …and a person who can open nothing, sent back here with the landing page's own address, goes to Your account too. */
+  if (gated()) {
+    const first = !location.hash ? roleHome() || (canOpenView(state.view) ? null : firstOpenView())
+      : state.view === 'overview' && !canOpenView('overview') && firstOpenView() === 'account' ? 'account' : null;
+    if (first) { location.replace(`#${first}`); return false; }
+  }
   return true;
 });
 whoReady.then((go) => {

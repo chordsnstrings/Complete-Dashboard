@@ -19,6 +19,8 @@
      GET  /api/me/papers      his papers that expire
      GET  /api/me/questions   what he asked, and the answers
      POST /api/me/questions   "this is wrong"
+     GET  /api/me/leave       the leave he asked for, the answer, the days left
+     POST /api/me/leave       asks for leave, or takes back what has no answer yet
 
    ONE NUMBER PER IDEA. Every amount is read where the staff page reads it: his
    pay is the same row of pay_estimate_day through the same shownPay, a toll
@@ -47,6 +49,10 @@ import { tripsOf } from './net_split.js';
 import { LINK_SQL } from './charging_routes.js';
 import { UNDONE, sayWho } from './cost_statement.js';
 import { rosterView } from './hr_roster.js';
+import { typedPapers, typedOnly } from './papers_of_people.js';
+import { ASKED_KINDS, leaveLeft } from './leave_book.js';
+import { requestState } from './hr_routes.js';
+import { between } from '../src/pay/service.js';
 import { codeHmac } from './access/crypto.js';
 import { CLOSED, languages, othersNamed } from './driver_page.js';
 
@@ -139,14 +145,19 @@ export const PARTS = {
   },
   async paper(q, me) {
     const hr = await rosterView(q);
-    if (!hr.latest) return { absent: 'no_list', lines: [] };
-    const his = hr.people.filter((p) => p.on_list && p.person_ids.length === 1 && Number(p.person_id) === Number(me));
-    if (!his.length) return { absent: 'not_on_list', lines: [], asof: hr.latest.export_date };
+    let his = hr.people.filter((p) => p.on_list && p.person_ids.length === 1 && Number(p.person_id) === Number(me));
+    if (!his.length) {
+      /* Not on HR's list, and somebody may have typed his new licence all the
+         same (api/papers_of_people.js): those papers are known. */
+      const typed = (await typedPapers(q)).of({ persons: [me] });
+      if (!Object.keys(typed).length) return hr.latest ? { absent: 'not_on_list', lines: [], asof: hr.latest.export_date } : { absent: 'no_list', lines: [] };
+      his = [{ documents: Object.fromEntries(Object.entries(typedOnly(typed, dubaiIso())).filter(([, d]) => d.expires)) }];
+    }
     /* Two employee records of one man: the paper that ends first is the one he
        has to do something about. */
     const lines = Object.keys(his[0].documents).map((key) => { const d = his.map((p) => p.documents[key]).sort((a, b) => (a.days_left ?? 1e9) - (b.days_left ?? 1e9))[0];
-      return { id: key, label: `Paper: ${key.replace('_', ' ')}`, day: d.expires, amount: null, key, expires: d.expires, days_left: d.days_left, status: d.status }; });
-    return { absent: null, asof: hr.latest.export_date, lines: lines.sort((a, b) => (a.days_left ?? 1e9) - (b.days_left ?? 1e9)) };
+      return { id: key, label: `Paper: ${key.replace('_', ' ')}`, day: d.expires, amount: null, key, expires: d.expires, days_left: d.days_left, status: d.status, typed_on: d.source === 'typed' ? d.typed.on : null }; });
+    return { absent: null, asof: his[0].on_list ? hr.latest.export_date : null, lines: lines.sort((a, b) => (a.days_left ?? 1e9) - (b.days_left ?? 1e9)) };
   },
 };
 
@@ -236,6 +247,51 @@ export function meRoutes(app, { q, wrap, tx }) {
     });
     if (got === 'same') return answer(res, 409, 'already', 'You already asked about this line. It is being checked.');
     if (got === 'many') return answer(res, 409, 'too_many', `You have ${OPEN_AT_ONCE} questions open. Wait for an answer to one of them first.`);
+    res.locals.audit = { by: 'driver', action: 'driver.question', cls: 'SAL', about: { type: 'driver', id: Number(me), name: req.driver.name || null }, after: { line: line.label, reason: b.reason, to: sayWho(setting.answers_by) } };
     return res.json({ sent: true, with: sayWho(setting.answers_by), answer_by: by });
+  }));
+
+  /* ── leave ─────────────────────────────────────────────────────────────
+     He asks, the office answers on the Leave page (api/hr_routes.js). It is the
+     same row an office person writes, so there is one list of what waits. A sick
+     day is not asked for: he calls, and the office records it. A refusal comes
+     with its reason, unless that reason names somebody else. */
+  const MAX_AHEAD = 366; const OPEN_REQUESTS = 5;
+  app.get('/api/me/leave', mine(async (req, res, me) => {
+    const now = today();
+    const rows = await q(`SELECT r.id::text AS id, r.kind, ${D('r.from_day')} AS from_day, ${D('r.to_day')} AS to_day, r.note, r.asked_from, ${DXB('r.asked_at')} AS asked_on, r.answer, ${DXB('r.answered_at')} AS answered_on, r.answered_by, r.answer_why, r.taken_by, ${DXB('coalesce(r.taken_at, a.undone_at)')} AS back_on, a.undone_by
+        FROM leave_request r LEFT JOIN person_absence a ON a.id = r.absence_id WHERE r.person_id = $1 ORDER BY r.id DESC LIMIT 40`, [me]);
+    const out = [];
+    for (const r of rows) { const state = requestState(r); const said = r.answer_why && !(await othersNamed(q, me, r.answer_why)).length ? r.answer_why : null;
+      out.push({ ref: refOf(me, 'leave', null, r.id), kind: r.kind, from: r.from_day, to: r.to_day, days: between(r.from_day, r.to_day), note: r.asked_from === 'driver' ? r.note : null, asked_on: r.asked_on, state: state === 'undone' ? 'taken_back' : state, answered_on: r.answered_on, answered_by: r.answered_by ? sayWho(r.answered_by) : null, why: state === 'refused' ? said : null, back_on: r.back_on, can_take_back: state === 'waiting' && r.asked_from === 'driver' }); }
+    const l = await leaveLeft(q, { person: me, on: now });
+    return res.json({ today: now, kinds: ASKED_KINDS, left: l.missing ? null : l.left, booked: l.missing ? null : l.booked, requests: out });
+  }));
+  app.post('/api/me/leave', mine(async (req, res, me) => {
+    const b = req.body || {}; const no = (code, detail) => answer(res, 400, code, detail); const now = today();
+    if (b.take_back != null) {
+      const rows = await q(`SELECT id::text AS id FROM leave_request WHERE person_id = $1 AND asked_from = 'driver' AND answer IS NULL AND taken_at IS NULL`, [me]);
+      const hit = rows.find((r) => refOf(me, 'leave', null, r.id) === String(b.take_back)); if (!hit) return answer(res, 409, 'leave_answered', 'That request was answered already, or taken back.');
+      const [done] = await q(`UPDATE leave_request SET taken_by = $2, taken_at = now(), taken_why = 'The driver took it back.' WHERE id = $1::bigint AND answer IS NULL AND taken_at IS NULL RETURNING id`, [hit.id, req.driver.name]);
+      return done ? res.json({ taken_back: true }) : answer(res, 409, 'leave_answered', 'That request was answered already, or taken back.');
+    }
+    if (!ASKED_KINDS.includes(b.kind)) return no('leave_kind', 'Choose the kind of leave.');
+    const ok = (s) => typeof s === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(Date.parse(`${s}T12:00:00Z`)).toISOString().slice(0, 10) === s;
+    if (!ok(b.from) || !ok(b.to)) return no('leave_days', 'Choose the first day and the last day.');
+    if (b.from < now) return no('leave_past', 'Choose days still to come.'); if (b.to < b.from) return no('leave_order', 'The last day is before the first.');
+    if (b.to > plus(now, MAX_AHEAD)) return no('leave_far', 'Choose days in the next twelve months.');
+    // eslint-disable-next-line no-control-regex
+    const note = typeof b.note === 'string' ? b.note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
+    if (note.length > 300) return no('leave_note', 'Keep it under 300 characters.'); if (b.kind === 'other' && note.length < 3) return no('leave_say', 'Say in a few words what it is.');
+    const got = await tx(async (t) => {
+      await t(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`absence:${me}`]);
+      const [away] = await t(`SELECT 1 AS yes FROM person_absence WHERE person_id = $1 AND undone_at IS NULL AND from_day <= $3::date AND to_day >= $2::date LIMIT 1`, [me, b.from, b.to]); if (away) return 'leave_have';
+      const open = await t(`SELECT ${D('from_day')} AS f, ${D('to_day')} AS t FROM leave_request WHERE person_id = $1 AND answer IS NULL AND taken_at IS NULL`, [me]);
+      if (open.some((o) => o.f <= b.to && o.t >= b.from)) return 'leave_twice'; if (open.length >= OPEN_REQUESTS) return 'leave_many';
+      await t(`INSERT INTO leave_request (person_id, kind, from_day, to_day, note, asked_from, asked_by) VALUES ($1, $2, $3::date, $4::date, $5, 'driver', $6)`, [me, b.kind, b.from, b.to, note || null, req.driver.name]);
+      return null;
+    });
+    if (got) return answer(res, 409, got, { leave_have: 'You already have days off in that time.', leave_twice: 'You already asked for days in that time.', leave_many: `You have ${OPEN_REQUESTS} requests open. Wait for an answer first.` }[got]);
+    return res.json({ sent: true });
   }));
 }

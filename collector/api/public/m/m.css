@@ -105,7 +105,8 @@ html[data-ui="phone"] body{
 /* ── tab bar ────────────────────────────────────────────────────────────── */
 .m-tabs{
   position:relative; z-index:20; flex:0 0 auto;
-  display:grid; grid-template-columns:repeat(5,1fr);
+  /* As many columns as the role has tabs: the Cash desk's two stood in the left two fifths of the bar. */
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
   padding-bottom:var(--m-bot);
   background:color-mix(in srgb, var(--paper) 88%, transparent);
   backdrop-filter:saturate(1.6) blur(14px);

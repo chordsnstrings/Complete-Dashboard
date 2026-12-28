@@ -448,7 +448,7 @@ function evidenceLists(r, ctx) {
   if (!sp.length) box.append(empty(r.plates.reason || 'None of its plates appears in another platform’s rows.'));
   else {
     box.append(tableFrom(sp, [{ label: 'Fleet', key: 'fleet_id', render: (x) => esc(ctx.fleetName(x.fleet_id)) },
-      { label: 'Plate', key: 'plate', render: (x) => entity('vehicle', x.plate, x.plate) }], { compact: true }));
+      { label: 'Car', key: 'plate', render: (x) => entity('vehicle', x.plate, x.plate) }], { compact: true }));
   }
   const sd = r.drivers.shared || [];
   box.append(h('h4', { class: 'acx-h4' }, `Drivers it shares (${sd.length})`));

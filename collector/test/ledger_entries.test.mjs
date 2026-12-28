@@ -85,7 +85,7 @@ check('every seeded type carries a note a human can read',
 const noProof = (await db.query(
   `SELECT code FROM ledger_type WHERE NOT needs_proof AND code NOT LIKE 'correction%' ORDER BY code`)).rows.map((r) => r.code);
 check('only the types that CANNOT have a receipt are exempt from one',
-  noProof.join(',') === 'cash_opening,commission,deduction_given_back,deduction_taken,deduction_waived,given_back_in_pay,incentive,kept_from_pay,opening_balance,salary,salik,unbooked_fare_undo,writeoff',
+  noProof.join(',') === 'cash_opening,commission,deduction_given_back,deduction_taken,deduction_waived,given_back_in_pay,incentive,kept_from_pay,opening_balance,repayment_back_in_pay,repayment_given_back,salary,salik,unbooked_fare_undo,writeoff',
   noProof.join(','));
 
 /* ── THE SIGN CONVENTION, ASSERTED OVER THE WHOLE REGISTRY ───────────────
@@ -103,9 +103,9 @@ check('only the types that CANNOT have a receipt are exempt from one',
    boot. A rule stated in prose and applied by hand eighteen times is a rule
    that will be wrong once. */
 const owed = ['cash_advance', 'salary_advance', 'charging_advance', 'opening_balance',
-  'cash_opening', 'salik', 'traffic_fine', 'damage', 'pay_out', 'unbooked_fare_undo', 'kept_from_pay', 'deduction_given_back'];
+  'cash_opening', 'salik', 'traffic_fine', 'damage', 'pay_out', 'unbooked_fare_undo', 'kept_from_pay', 'deduction_given_back', 'repayment_given_back'];
 const owing = ['repayment', 'writeoff', 'refund', 'cash_deposit', 'deduction_waived',
-  'salary', 'commission', 'incentive', 'reimbursement', 'unbooked_fare', 'deduction_taken', 'given_back_in_pay'];
+  'salary', 'commission', 'incentive', 'reimbursement', 'unbooked_fare', 'deduction_taken', 'given_back_in_pay', 'repayment_back_in_pay'];
 const dir = Object.fromEntries((await db.query(
   `SELECT code, direction FROM ledger_type`)).rows.map((r) => [r.code, r.direction]));
 check('every type that INCREASES what the driver owes is +1',
@@ -203,8 +203,14 @@ const [{ bal: liveAdv }] = (await db.query(
 check('and it does not reach a balance that excludes it', liveAdv === 0, String(liveAdv));
 
 /* ── receipts, policy, audit ─────────────────────────────────────────────── */
+/* A PDF was the example here until sql/schema_v180.sql: a renewed card arrives as
+   one, so the store keeps it. The cash desk's own address still refuses it
+   (test/ledger_receipt.test.mjs). A type nobody declared is refused as before. */
 check('a receipt of an undeclared type is refused',
   await refuses(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, expires_on)
+                 VALUES ('a', '\\x00', 'text/html', 1, '2027-09-21')`));
+check('a PDF is a proof the store keeps',
+  await accepts(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, expires_on)
                  VALUES ('a', '\\x00', 'application/pdf', 1, '2027-09-21')`));
 check('a jpeg receipt is accepted, with an expiry',
   await accepts(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, expires_on)

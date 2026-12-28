@@ -162,7 +162,7 @@ function routesTable(host, c, repeat) {
     { label: 'To', key: 'to_area', render: (r) => (isNamed(r) && r.from_area === r.to_area
       ? `${esc(r.to_area)} <span class="dim">(same area)</span>` : area(r.to_area)) },
     { label: 'Bookings', key: 'trips', num: true },
-    { label: 'Average km', key: 'avg_km', num: true, sortValue: (r) => (r.avg_km == null ? null : +r.avg_km),
+    { label: 'Average trip distance (km)', key: 'avg_km', num: true, sortValue: (r) => (r.avg_km == null ? null : +r.avg_km),
       render: (r) => (r.avg_km == null ? '\u2014' : (+r.avg_km).toFixed(1)) },
     { label: 'Gross Revenue', key: 'gross', num: true, sortValue: (r) => (r.gross == null ? null : +r.gross),
       render: (r) => (r.priced && r.gross != null ? cell(money(r.gross, 'AED', 2), r.priced, r, 'that have a fare') : noFare) },
@@ -284,7 +284,7 @@ function lengthAndFare(host, c, t) {
   if (!dots.length) return void empty(host, 'No route in these dates has both a fare and a distance');
   const rate = +t.revenue_per_km || null;
   const five = dots.slice(0, 5);
-  scatter(host, dots, { x: 'km', y: 'fare', label: 'name', xLabel: 'average km', yLabel: 'Revenue per Trip, AED',
+  scatter(host, dots, { x: 'km', y: 'fare', label: 'name', xLabel: 'Average trip distance (km)', yLabel: 'Revenue per Trip, AED',
     xFmt: (v) => fmt(v, 1), yFmt: (v) => fmt(v, 0), refLine: rate ? { slope: rate } : null,
     tag: (d) => (five.includes(d) ? String(five.indexOf(d) + 1) : null),
     aria: 'Average kilometers against Revenue per Trip, one dot per route' });

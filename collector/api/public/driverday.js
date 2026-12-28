@@ -673,7 +673,7 @@ function unbookedOnDay(root, { res, day, list }) {
       ? `<span><b>${esc(String(r.passengers))}</b> aboard by seat count</span>`
       : `<span class="dim">aboard not counted — ${esc(r.sources.join(' and '))} gives no seat count</span>`;
     const forgone = r.forgone != null
-      ? `<span${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}><b>${esc(money(r.forgone))}</b> est. lost revenue${
+      ? `<span${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}><b>${esc(money(r.forgone))}</b> estimated lost revenue${
         r.rate != null ? ` at this day’s <b>AED ${esc(fmt(r.rate, 2))}</b>/km` : ''}</span>`
       : `<span class="dim"${r.rateBasis ? ` title="${esc(r.rateBasis)}"` : ''}>lost revenue not estimated: ${esc(r.km == null
         ? 'no distance was measured' : 'no booking that day carries both a fare and a distance')}</span>`;
@@ -741,7 +741,7 @@ async function dayGlance(AKB, { id, day, trips, onJob, share, medianGap, km }) {
   const priced = trips.filter((t) => t.price != null);
   const value = priced.reduce((a, t) => a + Number(t.price), 0);
   const draw = (perDay) => {
-    const tripTile = { label: 'Trips', value: fmt(trips.length), sub: `${fmt(km, 1)} km over them` };
+    const tripTile = { label: 'Bookings', value: fmt(trips.length), sub: `${fmt(km, 1)} km over them` };
     if (perDay != null) {
       tripTile.delta = { value: trips.length - perDay, kind: 'gap', d: 1,
         of: `against ${fmt(perDay, 1)} a working day this month` };
@@ -1097,7 +1097,7 @@ async function renderMovement(root, { d, status, trips, wh = {} }) {
      car and not the hours; `shared` and `others` name other drivers' records
      and are withheld the same way — null, said, never read (the Fleet
      technician's page threw on `w.shared.length`, review 2026-10-13). */
-  const BASIS = { booking: 'his bookings', uber_vehicle: 'Uber’s record of the vehicle he was working in' };
+  const BASIS = { booking: 'his bookings', uber_vehicle: 'Uber’s record of the car he was working in' };
   const who = el('div', 'dday-held');
   who.innerHTML = windows.map((w) => {
     const shared = Array.isArray(w.shared) ? w.shared : [];
@@ -1107,7 +1107,7 @@ async function renderMovement(root, { d, status, trips, wh = {} }) {
         d.today && w.to >= (d.now_min ?? 1441) ? 'now' : esc(hhmm(w.to))}<span class="dim"> · by ${esc(listWords((w.basis || []).map((b) => BASIS[b] || b)))}${
         w.stretched ? ', to the edges of the online spell it sits in' : ''}</span>`;
     const tracker = w.second_tracker
-      ? `<div class="dim">${esc(w.plate || 'This car')} carries two trackers, which put it kilometres apart at the same minute; ${esc(sourceLabel(w.second_tracker.kept))} is shown and ${
+      ? `<div class="dim">${esc(w.plate || 'This car')} carries two trackers, which put it kilometers apart at the same minute; ${esc(sourceLabel(w.second_tracker.kept))} is shown and ${
         esc(listWords(w.second_tracker.dropped.map((x) => `${sourceLabel(x.source)}’s ${fmt(x.fixes)} positions`)))} are left out.</div>` : '';
     return `<div>${head}${shared.length ? `<div class="dday-warn">${esc(listWords(shared.map((x) => `${x.who || 'another driver'} ${hhmm(x.s)}${x.e > x.s ? `–${hhmm(x.e)}` : ''}`)))} is on record in this car inside these hours too — the record cannot say whose those minutes were.</div>` : ''}${
       w.overlap ? '<div class="dday-warn">He is on record in two cars at once here; both are shown, neither is chosen.</div>' : ''}${tracker}</div>`;

@@ -9,16 +9,24 @@
    where that money is kept, by whoever may do it there; the form says so before
    it saves, because the quiet mistake here is "answered, so it is fixed".
 
+   THE LINE ITSELF (2026-12-28, RUN finding P19). Where the question is about a
+   line of the driver's account, it is named here with its number and undone from
+   here by whoever may record money; a line that is one part of a payslip or a
+   cost links to the page that undoes all of it. A question is marked corrected
+   when its line is, and an answer that promised a correction stays marked until
+   then (api/question_line.js).
+
    Three tabs. The questions. The drivers' page: whether it is open, the one
    switch that opens it and who may sign in. The languages: every word of the
    page beside its translation, for the person who reads it and puts his name to
    it. The page (api/public/me) is off until an Owner turns it on. */
-import { el, esc, panel, note, tableFrom, tabBar, glance, pageFoot, countOf, dayStr, pill, entity } from './ui.js';
+import { el, esc, panel, note, tableFrom, tabBar, glance, pageFoot, countOf, dayStr, pill, entity, fmt } from './ui.js';
 import { href } from './data.js';
 import { canDo } from './access.js';
 import { whoField, input, area, choice, select } from './garage_ui.js';
 import { sendCost, checkLine, reasonForm, whoName, mustRead, plainDays, aed, read, mayRecordCost, cap1 } from './cost_ui.js';
 import { openUnder } from './recordcost.js';
+import { submitEntry } from './deposit_core.js';
 import { again, begin, closedPage, lead, monthWords, none, payLink } from './pay_ui.js';
 
 const TABS = [{ id: 'list', label: 'Questions' }, { id: 'page', label: 'The drivers\u2019 page' }, { id: 'languages', label: 'Languages' }];
@@ -47,35 +55,53 @@ async function theList(root) {
     { key: 'dq-open', label: 'Waiting for an answer', value: t.open, sub: t.open ? `from ${countOf(t.drivers, 'driver')}` : 'nobody is waiting' },
     { key: 'dq-late', label: 'Late', value: t.late, sub: t.late ? 'the day they were given has passed' : 'none' },
     { key: 'dq-next', label: 'First one due', value: first ? dayStr(first.answer_by) : null, na: first ? null : 'nothing is open', sub: first ? `${first.name}, with ${first.with}` : null },
-    { key: 'dq-done', label: 'Answered', value: t.answered, sub: 'of the last 500' },
+    { key: 'dq-done', label: 'Answered', value: t.answered, sub: t.to_correct ? `${fmt(t.to_correct)} still to correct` : 'of the last 500' },
   ]);
   const line = (r) => `${esc(r.line_label)}${keep([PART[r.about], r.month ? monthWords(r.month) : r.line_day ? dayStr(r.line_day) : null].filter(Boolean).map(esc).join(', '))}${r.amount == null ? '' : keep(`he saw ${esc(aed(r.amount))}`)}`;
+  /* The line on the account: what became of it, or where it is undone. */
+  const mayUndo = canDo('cash.record');
+  const to = (r) => (r.place ? `<a class="lnk" href="${esc(href(r.place.page, r.place.page === 'driver' ? r.ext_id : r.place.param || null, r.place.sub, r.place.page === 'pay-run' && r.month ? { key: { month: r.month } } : undefined))}">${esc(r.place.label)}</a>` : '');
+  const stand = (r) => { const l = r.line; if (!l) return r.place ? keep(`kept on ${to(r)}`) : '';
+    const which = `Entry ${l.entry_id} on their account: ${esc(aed(l.amount))}, ${esc(dayStr(l.on))}`;
+    return l.corrected_by ? `<div data-fx="keep">${pill('corrected', 'ok')} <span class="dim">by ${esc(whoName(l.corrected_who))}, ${esc(dayStr(l.corrected_on))}: entry ${l.entry_id} is undone by entry ${l.corrected_by}</span></div>`
+      : `${keep(which)}${r.outcome === 'will_correct' ? `<div data-fx="keep">${pill('still to correct', 'warn')}</div>` : ''}${l.why_not ? keep(`${esc(l.why_not)}${r.place ? ` Open ${to(r)}` : ''}`) : ''}`; };
+  const undo = (r) => (r.line?.undo && mayUndo ? act(r.id, 'undo', 'Undo this line') : '');
+  const press = (tb, rows) => tb.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = rows.find((x) => String(x.id) === b.dataset.id);
+    openUnder(tb, b, (h, cancel) => (b.dataset.do === 'answer' ? answerForm(h, r, d, redraw, cancel) : b.dataset.do === 'undo' ? undoForm(h, r, redraw, cancel) : passForm(h, r, d, redraw, cancel))); });
   const words = (r) => `${esc(REASON[r.reason])}<div class="dq-note" dir="auto" data-fx="keep">${esc(r.note)}</div>${LANG[r.lang] ? keep(LANG[r.lang]) : ''}`;
   const p = panel('Waiting for an answer', null, 'dq-open'); root.append(p.panel);
   if (!open.length) p.body.append(note('Nothing is waiting.'));
   else {
     const tb = tableFrom(open, [
-      { label: 'Driver', key: 'name', render: (r) => payLink(r, r.month) }, { label: 'Line', key: 'line_label', render: line }, { label: 'What he says', key: 'reason', render: words },
+      { label: 'Driver', key: 'name', render: (r) => payLink(r, r.month) }, { label: 'Line', key: 'line_label', render: (r) => `${line(r)}${stand(r)}` }, { label: 'What he says', key: 'reason', render: words },
       { label: 'Asked', key: 'asked_on', render: (r) => esc(dayStr(r.asked_on)) },
       { label: 'Who answers', key: 'with', render: (r) => `${esc(r.with)}${r.passed_by ? keep(`passed on by ${esc(r.passed_by)}: ${esc(r.passed_why)}`) : ''}` },
       { label: 'Answer by', key: 'answer_by', render: (r) => `${esc(dayStr(r.answer_by))}${r.state === 'late' ? ` ${pill('late', 'warn')}` : ''}` },
-      { label: 'Action', render: (r) => (mayRecordCost() ? `<div class="g-acts">${act(r.id, 'answer', 'Answer', true)}${act(r.id, 'pass', 'Pass on')}</div>` : none('you may read these')) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'dq' });
-    tb.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = open.find((x) => String(x.id) === b.dataset.id);
-      openUnder(tb, b, (h, cancel) => (b.dataset.do === 'answer' ? answerForm(h, r, d, redraw, cancel) : passForm(h, r, d, redraw, cancel))); });
+      { label: 'Action', render: (r) => (mayRecordCost() || undo(r) ? `<div class="g-acts">${mayRecordCost() ? `${act(r.id, 'answer', 'Answer', true)}${act(r.id, 'pass', 'Pass on')}` : ''}${undo(r)}</div>` : none('you may read these')) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'dq' });
+    press(tb, open);
     p.body.append(tb);
   }
   const l = panel('Answered', null, 'dq-done'); root.append(l.panel);
   if (!done.length) l.body.append(note('No question has been answered yet.'));
-  else l.body.append(tableFrom([...done].reverse(), [
-    { label: 'Driver', key: 'name', render: (r) => payLink(r, r.month) }, { label: 'Line', key: 'line_label', render: line }, { label: 'What he said', key: 'reason', render: words },
+  else { const rows = [...done].reverse(); const tb = tableFrom(rows, [
+    { label: 'Driver', key: 'name', render: (r) => payLink(r, r.month) }, { label: 'Line', key: 'line_label', render: (r) => `${line(r)}${stand(r)}` }, { label: 'What he said', key: 'reason', render: words },
     { label: 'Answer', key: 'answer', render: (r) => `${esc(d.outcomes.find((o) => o.code === r.outcome)?.label)}<div class="dq-note" dir="auto" data-fx="keep">${esc(r.answer)}</div>` },
-    { label: 'Answered by', key: 'answered_on', render: (r) => `${esc(r.answered_by)}${keep(esc(dayStr(r.answered_on)))}` }, { label: 'He read it', key: 'seen_on', render: (r) => (r.seen_on ? esc(dayStr(r.seen_on)) : none('not yet')) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'dq-done' }));
-  root.append(mustRead('An answer changes no figure. Where the driver is right, correct the line where that money is kept.', 'depnote'));
+    { label: 'Answered by', key: 'answered_on', render: (r) => `${esc(r.answered_by)}${keep(esc(dayStr(r.answered_on)))}` }, { label: 'He read it', key: 'seen_on', render: (r) => (r.seen_on ? esc(dayStr(r.seen_on)) : none('not yet')) },
+    ...(done.some(undo) ? [{ label: 'Action', render: (r) => (undo(r) ? `<div class="g-acts">${undo(r)}</div>` : none('nothing to do')) }] : [])], { cards: true, cardLead: 'name', sortable: true, sortId: 'dq-done' }); press(tb, rows); l.body.append(tb); }
+  root.append(mustRead('An answer changes no figure. Where the driver is right, undo the line first, here or where that money is kept, and then answer.', 'depnote'));
   pageFoot({ basis: 'Written by drivers on their own page. The amount is the one he saw when he asked, and it may have moved since.', colophon: [countOf(d.rows.length, 'question'), 'Dubai time'] }, root);
+}
+function undoForm(host, r, done, cancel) {
+  const l = r.line; const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(`Undo entry ${l.entry_id}: ${l.label}, ${aed(l.amount)}, ${dayStr(l.on)}`)));
+  f.append(el('p', 'cap', 'A second line undoes it, on the same day. Both stay on the account. The driver is not told by this: answer the question after it.'));
+  const why = input(f, 'What was wrong with it', { key: 'why', hint: 'For example: another driver, or counted twice.' }); whoField(f);
+  checkLine(f, { check: 'See what it will do', save: 'Undo this line', cancel, missing: () => [why.value.trim().length < 3 ? 'Say what was wrong with it.' : null].filter(Boolean),
+    ask: async (x) => { const out = await submitEntry({ reverses_id: l.entry_id, amount: l.amount, note: why.value.trim(), entered_by: x.by, question_id: r.id }, { commit: x.dry_run === false }); return out.error ? { ok: false, error: out.error } : { ok: true, ...out }; },
+    show: (box, out) => box.append(note(plainDays(out.sentence))), done });
 }
 function answerForm(host, r, d, done, cancel) {
   const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(`${r.name}: ${r.line_label}`)));
-  const o = choice(f, 'Your answer', d.outcomes, { key: 'outcome' }); const a = area(f, 'What he will read', { key: 'answer', hint: 'He reads this on his phone, exactly as you write it. Do not name another driver.' }); whoField(f);
+  const stands = r.line && !r.line.corrected_by; const o = choice(f, 'Your answer', d.outcomes.filter((x) => x.code !== 'corrected' || !stands), { key: 'outcome', ...(r.line?.corrected_by ? { value: 'corrected' } : {}) }); const a = area(f, 'What he will read', { key: 'answer', hint: 'He reads this on his phone, exactly as you write it. Do not name another driver.' }); whoField(f);
   checkLine(f, { check: 'See what it will do', save: 'Send the answer', cancel, missing: () => [o.value ? null : 'Say whether the line is right or he is.', a.value.trim().length < 5 ? 'Write the answer he will read.' : null].filter(Boolean),
     ask: (x) => sendCost('/api/driver-questions/answer', { ...x, id: r.id, outcome: o.value, answer: a.value.trim() }), show: (box, out) => box.append(note(plainDays(out.sentence))), done });
 }

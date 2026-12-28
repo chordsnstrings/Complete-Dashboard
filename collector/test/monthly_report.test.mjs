@@ -200,7 +200,7 @@ check('a summary using only given numbers is kept', note.outcome === 'ok' && not
 note = await analyseMonth(f, { http: modelSays(j({ summary: 'Fares rose 41% on July.', points: [] })) });
 check('a summary with a number it was not given, twice, is dropped; the figures’ own stands in, and the email says why',
   note.outcome === 'dropped' && note.by === 'rule' && /41/.test(note.why) && /twice/.test(note.why)
-  && /Riders paid AED 740.00 in fares in August 2026/.test(note.summary), j(note));
+  && /Gross Revenue was AED 740.00 in August 2026/.test(note.summary), j(note));
 /* The second chance: told which numbers were not in the data, the model
    rewrites; a clean rewrite is kept, a second stray is not.
    REVERSION (run 2026-10-01): return on the first stray (no second ask) ->
@@ -227,11 +227,11 @@ note = await analyseMonth(f, { http: modelSays(good) });
 const { html, text, subject } = renderMonthlyEmail(f, note, { dashboard: 'https://fleet.example.test' });
 check('the subject: month, fares, both changes', subject === 'August 2026 — fares AED 740.00 · +32.1% on Jul 26 · +12.1% on Aug 25', subject);
 check('both companies, each company, vehicles and drivers are in it',
-  ['Both companies', 'By company', 'Ecosine', 'Egari', 'Vehicles', 'Drivers', 'Test Driver A', 'E1'].every((s) => html.includes(s)));
+  ['Both companies', 'By company', 'Ecosine', 'Egari', 'Cars', 'Drivers', 'Test Driver A', 'E1'].every((s) => html.includes(s)));
 check('a refused comparison reads n/c with its reason under the tables',
-  html.includes('n/c') && html.includes('Earned after platform commission, against August 2025: August 2025 counts Uber on fares'));
+  html.includes('n/c') && html.includes('After platform commission, against August 2025: August 2025 counts Uber on fares'));
 check('the model’s summary is in it, and says it was checked', html.includes('Fares rose 32.1% on July') && html.includes('every number in it was checked'));
-check('…and in the plain text', text.includes('Fares — what riders paid: 740.00') && text.includes('Test Driver C (Egari) — 3 trips, AED 240.00'));
+check('…and in the plain text', text.includes('Gross Revenue, what riders paid: 740.00') && text.includes('Test Driver C (Egari) — 3 trips, AED 240.00'));
 const big = { ...f,
   vehicles: Array.from({ length: 150 }, (_, i) => ({ ...e1, label: `E${i}` })),
   drivers: Array.from({ length: 250 }, (_, i) => ({ ...f.drivers[0], label: `Test Driver ${i}` })) };
@@ -261,7 +261,7 @@ check('…and says what was short', /Bolt · Egari had not delivered the month�
 calls.length = 0;
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-08', now: new Date('2026-09-03T07:05:00Z') });
 check('an hour later nothing is sent again', r.due === 0 && calls.length === 0, j(r));
-process.env.MONTHLY_REPORT_RECIPIENTS = 'owner@example.test, partner@example.test, late@example.test';
+await (await import('../src/email_lists.js')).addToList(q, 'monthly', 'late@example.test', 'test');
 calls.length = 0;
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-08', now: new Date('2026-09-03T08:05:00Z') });
 check('an address added later gets the kept report: one send, the model asked once a month', r.sent === 1 && calls.length === 1, j([r, calls]));
@@ -271,9 +271,9 @@ check('the one-shot test: one address, composed fresh, sent', r.sent === 1 && ca
 calls.length = 0;
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-07', only: 'tester@example.test', now: NOW });
 check('…and a restart does not send it twice', r.due === 0 && calls.length === 0, j(r));
-process.env.MONTHLY_REPORT_RECIPIENTS = '';
+await q(`UPDATE email_list_member SET removed_at = now(), removed_by = 'test' WHERE list = 'monthly'`);
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-06', now: NOW });
-check('no address set: nothing sent, and why', /MONTHLY_REPORT_RECIPIENTS is empty/.test(r.why || ''), j(r));
+check('nobody on the list: nothing sent, and why', /nobody is on this list/.test(r.why || ''), j(r));
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);

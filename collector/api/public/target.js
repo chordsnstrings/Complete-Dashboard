@@ -28,7 +28,7 @@
    floor, not a quota, so nothing is carried from one day to the next, and it
    shows whether or not a revenue target is set — the minimum always exists.
    A role that does not hold booking counts reads why, not a zero. */
-import { api } from './data.js';
+import { api, saidBy } from './data.js';
 import { money, esc } from './ui.js';
 import { withheldSentence } from './access_model.js';
 
@@ -157,7 +157,7 @@ export function targetView(t, live = null) {
   const s = t.summary;
   const vm = {
     title: `${monthWord(t.month)} target`,
-    scope: 'Both fleets · gross fares, before platform commission',
+    scope: 'Both fleets · Gross Revenue, before platform commission',
     /* Under daily targets by vehicle class (api/revenue_target.js, since
        2026-10-29) each car is asked its own class's figure, so "a car" is
        an average over today's cars, and says so. */
@@ -397,9 +397,9 @@ export const downloadToday = () => downloadFile('/api/export/today.xlsx', 'today
 export async function downloadFile(url, fallback) {
   const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
   if (!r.ok) {
-    let why = '';
-    try { why = (await r.json()).detail || ''; } catch { /* not json */ }
-    throw new Error(why || `The file could not be made (HTTP ${r.status}).`);
+    let j = null;
+    try { j = await r.json(); } catch { /* not json */ }
+    throw new Error(saidBy(j, r.status, `The file could not be made (HTTP ${r.status}).`));
   }
   const blob = await r.blob();
   const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || fallback;

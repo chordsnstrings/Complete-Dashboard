@@ -94,7 +94,9 @@ const SEVEN = ['finance.js', 'where.js', 'provenance.js', 'receipts.js', 'reconc
 const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
 for (const f of SEVEN) {
   const t = src(f);
-  check(`${f}: no form on the page, and nothing is posted from it`, !/el\('(form|textarea)'|<form|entryForm|depositForm|drawReview|apiPost|method:\s*'POST'/.test(t));
+  /* One queue, for the one role that answers these and cannot open the page they are on (RUN, 2026-12-28). */
+  const own = f === 'charging.js' && /if \(to && canOpenView\('same-person'\)\)[\s\S]{0,60}?\n\s*else if \(canDo\('cost\.record'\)\) \{\n[\s\S]{0,160}?\n[^\n]*drawReview\(queue/.test(t) ? t.replace(/drawReview/g, '') : t;
+  check(`${f}: no form on the page, and nothing is posted from it`, !/el\('(form|textarea)'|<form|entryForm|depositForm|drawReview|apiPost|method:\s*'POST'/.test(own));
   check(`${f}: no claim that a bank was checked`, !/(reached|into|in|to) the (fleet’s |fleet's )?bank\b(?! statement)/i.test(t), (t.match(/.{40}(reached|into|in|to) the (fleet’s |fleet's )?bank\b(?! statement).{20}/i) || [])[0]);
 }
 

@@ -18,9 +18,18 @@
    for everyone.
 
    ── WHAT IS NOT ON THIS PAGE, AND WHY ─────────────────────────────────────
-   There is no "change my name" and no "change my email": no route accepts
-   either from the person themselves (an admin renames on Set up → Access),
-   and a field that the server would ignore is worse than no field.
+   There is no "change what I sign in with": no route accepts it from the
+   person themselves, and a field that the server would ignore is worse than no
+   field. A name can be changed since 2026-12-28 (/api/auth/name): the first
+   Owner had none, and this page told them to ask the Owner for one. What is
+   already written in the records keeps the name it was written with.
+
+   ── AN OWNER'S WAY BACK ──────────────────────────────────────────────────
+   The emergency code (api/access/rescue.js) is made here, by an Owner who has
+   just confirmed who they are, and shown once: printed, put away, and typed at
+   /signin when a phone or a password is lost. The page says when one was made
+   and whether it still works; it can never show it again.
+
    A session is named by the first twelve characters of its token's SHA-256,
    which is what /api/auth/sessions returns: enough to sign one out, nothing a
    thief could use. The token itself never reaches any page.
@@ -30,9 +39,14 @@
    accessadmin.js, which imports it from here: both pages are loaded on
    demand, and this is the one of the two every signed-in person opens. */
 import { el, esc, panel, note, tableFrom, dtStr, dateStr } from './ui.js';
-import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel } from './access.js';
+import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel, roleLabel, askForm, firstPage } from './access.js';
+import { VIEWS, DRILL_LABEL, viewLabel } from './menu.js';
 import { ROLE, ROLES, CLASS, CLASSES, CAP, CAPS, rank } from './access_model.js';
 import { registerPasskey, passkeySupported } from './signin_methods.js';
+
+/* A sign-in name as it is dialled or written: 050 000 0001, name@company.com. */
+export const signInShown = (n) => (/^\+9715\d{8}$/.test(String(n || '')) ? `0${n.slice(4, 6)} ${n.slice(6, 9)} ${n.slice(9)}` : String(n || ''));
+const DAYS = (min) => Math.round(Number(min) / 1440);
 
 /* ═════════════════════════ the page ═════════════════════════ */
 
@@ -52,7 +66,6 @@ export async function accountPage(root, _param, _sub) {
     return { title: 'This screen', sub: 'A wall display, signed in with its own screen link' };
   }
 
-  if (who.preview) root.append(previewStrip());
   if (who.restricted) {
     /* app.js sends a restricted session to /signin before any page is drawn;
        this is for the phone build and for an address opened directly. The
@@ -69,21 +82,25 @@ export async function accountPage(root, _param, _sub) {
     return { title: 'Your account', sub: 'Finish setting up your account' };
   }
 
-  root.append(youPanel(), seesPanel());
+  const first = startPanel();
+  if (first) root.append(first);
+  root.append(youPanel());
+  if (who.owner && !who.preview) root.append(emergencyPanel());
+  if (firstPage(VIEWS) !== 'account' || who.preview) root.append(seesPanel());
   /* Access reviews waiting for this person as a team's lead (ULM §11.3,
      api/public/reviews_ui.js); nothing is drawn when none wait. */
   const reviewsHost = h('div'); root.append(reviewsHost);
   import('./reviews_ui.js').then((m) => m.waitingPanel(reviewsHost)).catch(() => {});
   if (who.owner) root.append(previewPanel());
   root.append(passwordPanel(), twoStepPanel(), passkeysPanel(), mobilePanel(), sessionsPanel(), requestsPanel());
-  return { title: 'Your account', sub: `Signed in as ${who.user?.email || ''}` };
+  return { title: 'Your account', sub: `Signed in as ${signInShown(who.user?.email)}` };
 }
 
 /* ── not signed in ────────────────────────────────────────────────────── */
 function anonymousPanels(root) {
   const p = panel('You are not signed in', null, 'acct-anon');
   p.body.append(el('p', 'acx-p', who.mode === 'enforced'
-    ? 'Sign-in is required on FleetMirror. Sign in with the email and password you were given.'
+    ? 'Sign-in is required on FleetMirror. Sign in with the e-mail or mobile you were invited with.'
     : 'Sign-in is optional for now: without an account you still see every page, as before. '
       + 'Signed in, the pages follow your role, and your own settings follow you to any browser.'));
   p.body.append(h('div', { class: 'acx-actions' },
@@ -99,12 +116,32 @@ function devicePanel(root) {
   root.append(p.panel);
 }
 
-function previewStrip() {
-  const r = ROLE[who.preview];
-  const box = h('div', { class: 'note warn acx-preview-note', 'data-acx': 'preview-on' },
-    h('span', null, `You are previewing the ${r?.name || who.preview} role. Every page shows what a ${r?.name || who.preview} sees; nothing can be changed until you end the preview. `),
-    h('button', { type: 'button', class: 'btn', onclick: (e) => endPreview(e.currentTarget) }, 'End the preview'));
-  return box;
+/* WHAT WAITS, FOR WHOM, AND WHO CAN HELP (./access.js firstPage sends a person
+   who can open nothing here). Two people were told the same untrue sentence,
+   "you hold no role, ask the Owner": somebody nobody had given a role, and
+   somebody whose role waited for an Owner's yes. /api/auth/me now names what
+   waits (api/access/team_joins.js). Drawn for them only: a person whose pages
+   open and who waits for nothing sees no panel. */
+const names = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+const anyOf = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`);
+function startPanel() {
+  if (who.preview) return null;
+  const waiting = who.waiting || [];
+  const nothing = firstPage(VIEWS) === 'account';
+  if (!waiting.length && !nothing) return null;
+  const p = panel(nothing ? 'No page is open to you yet' : 'A role that does not work yet', null, 'acct-start');
+  for (const w of waiting) {
+    const over = w.fleets?.length ? ` in ${names(w.fleets.map((f) => fleetLabel(f)))}` : '';
+    const how = w.starts_at ? `It starts by itself on ${dtStr(w.starts_at)}, Dubai time.`
+      : w.waits_for?.length ? `It waits for ${anyOf(w.waits_for)} to say yes.`
+        : 'It waits for an Owner who did not ask for it. There is no such Owner yet.';
+    p.body.append(h('p', { class: 'acx-p', 'data-acx': 'waits' }, h('b', null, `${w.name}${over}. `),
+      w.team ? `Comes with the team ${w.team}. ` : '', how));
+  }
+  if (nothing && !waiting.length) p.body.append(h('p', { class: 'acx-p' }, 'Nobody has given you a role yet. A role decides which pages you see.'));
+  if (who.owners?.length) p.body.append(h('p', { class: 'acx-p', 'data-acx': 'owners' }, `${who.owners.length > 1 ? 'The Owners are' : 'The Owner is'} ${names(who.owners)}. Ask them if this is urgent.`));
+  if (nothing && !waiting.length) p.body.append(askForm({ label: 'Ask for a role: say what you do and what you need to see' }));
+  return p.panel;
 }
 
 async function endPreview(btn, msg = null) {
@@ -123,18 +160,17 @@ function youPanel() {
   const p = panel('You', null, 'acct-you');
   const dl = h('dl', { class: 'acx-dl' });
   const row = (k, v) => dl.append(h('dt', null, k), v instanceof Node ? h('dd', null, v) : h('dd', null, String(v)));
-  row('Name', u.name ? u.name : h('span', { class: 'dim' }, 'No name on your account. The Owner or an Access admin can add one.'));
-  row('Email', u.email || '—');
+  row('Name', nameRow(u));
+  row('You sign in with', signInShown(u.email) || '—');
   row('Last sign-in', u.lastLoginAt ? `${dtStr(u.lastLoginAt)} Dubai` : 'This is the first');
   row('Fleets', fleetScopeText());
-  if (who.owner) row('Standing', 'Owner — you can see and do everything, and approve the sensitive grants.');
+  if (!who.owner && who.owners?.length) row(who.owners.length > 1 ? 'Owners' : 'Owner', names(who.owners));
   p.body.append(dl);
 
   const grants = who.grants || [];
   p.body.append(h('h4', { class: 'acx-h4' }, 'Your roles'));
   if (!grants.length) {
-    p.body.append(el('p', 'acx-p dim', 'You hold no role, so every page is closed to you. Ask the Owner or an '
-      + 'Access admin — or use “Ask for access” on any page that says it is not shown to your role.'));
+    p.body.append(el('p', 'acx-p dim', (who.waiting || []).length ? 'No role works for you yet. See what waits, above.' : 'You have no role yet.'));
   } else {
     const ul = h('ul', { class: 'acx-list' });
     const teamName = (id) => (who.teams || []).find((t) => t.id === id)?.name;
@@ -152,9 +188,87 @@ function youPanel() {
   p.body.append(h('h4', { class: 'acx-h4' }, 'Your teams'));
   p.body.append(teams.length
     ? h('ul', { class: 'acx-list' }, teams.map((t) => h('li', null, t.name, t.lead ? h('span', { class: 'dim' }, ' · you lead it') : null)))
-    : el('p', 'acx-p dim', 'You are in no team. A team gives its members its roles; yours are given to you directly.'));
+    : el('p', 'acx-p dim', 'You are in no team.'));
   p.body.append(signOutRow());
   return p.panel;
+}
+
+/* The name with a way to change it, in place. */
+function nameRow(u) {
+  const box = h('div', { 'data-acx': 'my-name' });
+  const draw = (edit = false) => {
+    if (!edit) {
+      box.replaceChildren(u.name ? h('span', null, u.name) : h('span', { class: 'dim' }, 'No name yet.'), ' ',
+        h('button', { type: 'button', class: 'btn', onclick: () => draw(true) }, u.name ? 'Change' : 'Add my name'));
+      return;
+    }
+    const input = h('input', { class: 'depinput acx-in', maxLength: 120, autocomplete: 'name', value: u.name || '', id: uid() });
+    const msg = msgLine();
+    const btn = h('button', { type: 'submit', class: 'btn primary' }, 'Save');
+    const form = h('form', { class: 'acx-form' }, field('Your name, as people in the company know you', input, 'Records you have already made keep the name they were made with.'),
+      h('div', { class: 'acx-actions' }, btn, h('button', { type: 'button', class: 'btn', onclick: () => draw() }, 'Cancel'), msg));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await act(btn, msg, () => post('/api/auth/name', { name: input.value }));
+      if (!r) return;
+      u.name = r.name;
+      draw();
+    });
+    box.replaceChildren(form);
+    input.focus();
+  };
+  draw();
+  return box;
+}
+
+/* ── the emergency code ───────────────────────────────────────────────── */
+function emergencyPanel() {
+  const p = panel('Emergency code', 'Your way back in when your phone or password is lost.', 'acct-emergency');
+  const draw = async () => {
+    let s;
+    try { s = await getJson('/api/auth/emergency-code'); } catch (e) { p.body.replaceChildren(note(`Whether a code is kept could not be read: ${e.message}`, 'err')); return; }
+    const msg = msgLine();
+    const make = h('button', { type: 'button', class: `btn${s.live ? '' : ' primary'}`, 'data-acx': 'emergency-make' }, s.live ? 'Make a new one' : 'Make an emergency code');
+    make.addEventListener('click', async () => {
+      const r = await act(make, msg, () => post('/api/auth/emergency-code', {}));
+      if (r) shown(r);
+    });
+    p.body.replaceChildren(...[
+      s.live ? h('p', { class: 'acx-p' }, h('span', { class: 'pill ok' }, 'Kept'), ` A code was made on ${dateStr(s.made_at)}. It cannot be shown again.`)
+        : note('There is no emergency code. Make one now and print it.', 'warn'),
+      s.live ? h('p', { class: 'acx-p dim' }, 'Paper lost? Make a new one. The old code stops working at once.') : null,
+      h('p', { class: 'acx-p dim' }, 'One code for all Owners. It works once, and every Owner is told.'),
+      h('div', { class: 'acx-actions' }, make, msg)].filter(Boolean));
+  };
+  const shown = ({ code, made_at }) => {
+    const lines = ['FleetMirror emergency code', code, `Made on ${dateStr(made_at)}. It works once.`,
+      `When an Owner cannot get in: open ${location.host}/signin and choose “I am an Owner and cannot get in”. Type the Owner’s sign-in name, this code and a new password.`,
+      'Keep this page where you keep contracts and keys. Do not photograph it.'];
+    const done = h('button', { type: 'button', class: 'btn', onclick: () => draw() }, 'I have put it away');
+    p.body.replaceChildren(
+      note('The code is shown only now. Print it or write it down.', 'warn'),
+      h('p', { class: 'acx-secret acx-emergency', 'data-acx': 'emergency-code' }, code),
+      h('p', { class: 'acx-p dim' }, 'Capitals, spaces and dashes do not matter when it is typed.'),
+      h('div', { class: 'acx-actions' },
+        h('button', { type: 'button', class: 'btn primary', onclick: () => printSheet(lines) }, 'Print it'), copyButton(code, 'Copy'), done));
+    p.panel.scrollIntoView?.({ block: 'nearest' });
+  };
+  draw();
+  return p.panel;
+}
+
+/* One sheet of paper with these lines and nothing else of the page on it
+   (access.css .acx-sheet). The first line is a heading, the second is what is
+   kept: large, in a type where l and 1 differ. */
+function printSheet([head, main, ...rest]) {
+  document.querySelector('.acx-sheet')?.remove();
+  const sheet = h('div', { class: 'acx-sheet' }, h('h1', null, head),
+    (Array.isArray(main) ? main : [main]).map((m) => h('p', { class: 'acx-sheet-main' }, m)), rest.map((t) => h('p', null, t)));
+  document.body.append(sheet);
+  document.body.classList.add('acx-printing');
+  const over = () => { document.body.classList.remove('acx-printing'); sheet.remove(); window.removeEventListener('afterprint', over); };
+  window.addEventListener('afterprint', over);
+  window.print();
 }
 
 function fleetScopeText() {
@@ -174,8 +288,8 @@ function seesPanel() {
   const any = a.levelsAny || {};
   const all = a.levels || {};
   const p = panel('What the pages show you', who.preview
-    ? `While you preview, this is the ${esc(roleName(who.preview))} role’s view, not yours.`
-    : 'Worked out from your roles. Anything not shown is left out of every page and every download, with the reason printed where it would have been.',
+    ? `While you preview, this is what ${esc(roleLabel(who.preview))} sees, not you.`
+    : 'Your roles decide this. What is not shown is left out of pages and downloads, and the page says so.',
   'acct-sees');
   const groups = [['F', 'In full'], ['M', 'Masked — the last characters only'], ['A', 'Totals only'], ['', 'Not shown']];
   const dl = h('dl', { class: 'acx-dl acx-levels' });
@@ -202,37 +316,52 @@ function seesPanel() {
 
 /* ── the Owner previews a role ─────────────────────────────────────────── */
 function previewPanel() {
-  const p = panel('Preview as a role', 'See every page exactly as one role sees it, over every fleet. A preview is read-only: '
-    + 'every change is refused until you end it. Starting and ending one is recorded in the audit log.', 'acct-preview');
+  const p = panel('Preview as a role', 'See the app as one role sees it. You can look, and change nothing until you end it.', 'acct-preview');
   const msg = msgLine();
   if (who.preview) {
-    p.body.append(el('p', 'acx-p', `Previewing <b>${esc(roleName(who.preview))}</b> now.`),
+    p.body.append(el('p', 'acx-p', `You are previewing <b>${esc(roleLabel(who.preview))}</b>${who.previewFleet ? ` in ${esc(fleetLabel(who.previewFleet))}` : ''}.`),
       h('div', { class: 'acx-actions' },
         h('button', { type: 'button', class: 'btn primary', 'data-acx': 'end-preview', onclick: (e) => endPreview(e.currentTarget, msg) }, 'End the preview'), msg));
     return p.panel;
   }
-  const sel = h('select', { class: 'depinput acx-in', id: uid() },
-    ROLES.filter((r) => r.code !== 'OWN').map((r) => h('option', { value: r.code }, r.name)));
-  const desc = h('p', { class: 'depnote' }, ROLE[sel.value]?.desc || '');
-  sel.addEventListener('change', () => { desc.textContent = ROLE[sel.value]?.desc || ''; });
+  /* People, the company's own roles, and the wall display, which is a screen
+     and not a person, each under its own heading. */
+  const own = who.companyRoles || [];
+  const group = (label, rows) => (rows.length ? h('optgroup', { label }, rows.map((r) => h('option', { value: r.code }, r.name))) : null);
+  const sel = h('select', { class: 'depinput acx-in', id: uid(), 'data-acx': 'preview-role' },
+    group('People', ROLES.filter((r) => r.code !== 'OWN' && !r.device)),
+    group('Roles your company made', own),
+    group('Screens, not people', ROLES.filter((r) => r.device)));
+  const say = () => (ROLE[sel.value] || own.find((r) => r.code === sel.value))?.[ROLE[sel.value] ? 'desc' : 'description'] || '';
+  const desc = h('p', { class: 'depnote' }, say());
+  sel.addEventListener('change', () => { desc.textContent = say(); });
+  const fleets = who.fleets || [];
+  const fsel = h('select', { class: 'depinput acx-in', id: uid(), 'data-acx': 'preview-fleet' },
+    h('option', { value: '' }, 'Every fleet'), fleets.map((f) => h('option', { value: f.id }, fleetLabel(f.id))));
   const btn = h('button', { type: 'button', class: 'btn primary', 'data-acx': 'start-preview' }, 'Preview this role');
   btn.addEventListener('click', async () => {
-    const ok = await act(btn, msg, () => post('/api/auth/preview', { role: sel.value }));
-    if (ok) location.reload();
+    const ok = await act(btn, msg, () => post('/api/auth/preview', { role: sel.value, fleet: fsel.value || null }));
+    /* With no page in the address, the app opens the role's own first page. */
+    if (ok) location.replace(location.pathname + location.search);
   });
-  p.body.append(h('div', { class: 'acx-form' }, field('Role', sel, desc), h('div', { class: 'acx-actions' }, btn, msg)));
+  p.body.append(h('div', { class: 'acx-form' }, field('Role', sel, desc), fleets.length > 1 ? field('Fleet', fsel) : null,
+    h('div', { class: 'acx-actions' }, btn, msg)));
   return p.panel;
 }
 
+/* A phone changes what is typed: the first letter to a capital, a word to
+   another word. Not in a password. */
+const AS_TYPED = Object.freeze({ autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' });
+
 /* ── password ─────────────────────────────────────────────────────────── */
 function passwordPanel({ then = null } = {}) {
-  const p = panel('Password', 'At least 12 characters. A few ordinary words strung together is stronger than a short '
+  const p = panel('Password', 'At least 12 characters. Three or four ordinary words are stronger than a short '
     + 'word with symbols, and easier to type on a phone.', 'acct-password');
   const form = h('form', { class: 'acx-form', autocomplete: 'on' });
-  const user = h('input', { type: 'email', autocomplete: 'username', value: who.user?.email || '', hidden: true, readOnly: true, tabIndex: -1 });
-  const cur = h('input', { type: 'password', class: 'depinput acx-in', autocomplete: 'current-password', required: true, id: uid(), name: 'current' });
-  const nxt = h('input', { type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'next' });
-  const rep = h('input', { type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'repeat' });
+  const user = h('input', { type: 'text', autocomplete: 'username', value: who.user?.email || '', hidden: true, readOnly: true, tabIndex: -1 });
+  const cur = h('input', { ...AS_TYPED, type: 'password', class: 'depinput acx-in', autocomplete: 'current-password', required: true, id: uid(), name: 'current' });
+  const nxt = h('input', { ...AS_TYPED, type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'next' });
+  const rep = h('input', { ...AS_TYPED, type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'repeat' });
   const msg = msgLine();
   const btn = h('button', { type: 'submit', class: 'btn primary' }, 'Change my password');
   form.append(user, field('Current password', cur), field('New password', nxt), field('New password again', rep),
@@ -258,12 +387,22 @@ function passwordPanel({ then = null } = {}) {
    server's "stepup" answer), and it only counts once they have typed back a
    code sent to it. The number is shown masked, even here. */
 function mobilePanel() {
-  const p = panel('Mobile for reset codes', 'If you forget your password, a reset code can be texted here from the '
-    + 'sign-in page. It resets the password only — two-step sign-in still applies.', 'acct-mobile');
+  const p = panel('Mobile for a forgotten password', 'If you forget your password, a code can be texted here from the '
+    + 'sign-in page. It changes the password only: two-step sign-in is still asked.', 'acct-mobile');
   const draw = () => {
     p.body.replaceChildren();
     const ph = who.user?.phone;
     const msg = msgLine();
+    if (who.user?.signsInWith === 'mobile') {
+      p.body.append(h('p', { class: 'acx-p' }, `A code goes to ${signInShown(who.user.email)}, the mobile you sign in with.`));
+      return;
+    }
+    /* Without a text service no code can arrive, so no number can be checked. */
+    if (!ph && !who.canText) {
+      p.body.append(note('FleetMirror cannot send text messages yet, so no mobile can be checked.', 'warn'),
+        h('p', { class: 'acx-p' }, 'If you forget your password, ask an Owner or an Access admin for a link.'));
+      return;
+    }
     if (ph && !p.editing) {
       p.body.append(h('p', { class: 'acx-p' }, `Reset codes go to ${ph.masked}, confirmed ${dateStr(ph.confirmedAt)}.`));
       const change = h('button', { type: 'button', class: 'btn' }, 'Use a different mobile');
@@ -324,12 +463,14 @@ function twoStepPanel({ then = null } = {}) {
     const required = Boolean(who.mfaRequired);
     body.append(h('p', { class: 'acx-p', 'data-acx': 'twostep-state' },
       h('span', { class: `pill ${on ? 'ok' : required ? 'bad' : 'dim'}` }, on ? 'On' : 'Off'), ' ',
-      on ? 'Signing in asks for your password and then a six-digit code from the authenticator app on your phone.'
-        : 'Signing in asks for your password only. With two-step on, it also asks for a six-digit code from an authenticator app on your phone, so a password alone is not enough to get in.'));
+      on ? 'After your password, signing in asks for the code from your authenticator app.'
+        : 'Signing in asks for your password only.'));
+    if (!on) body.append(h('p', { class: 'acx-p dim' }, 'With it on, a stolen password is not enough to get in.'));
     if (on) {
+      body.append(recoveryLine(body, draw));
       if (required) {
-        body.append(el('p', 'acx-p dim', 'Your role requires it, so it stays on. If you lose your phone, sign in with one of '
-          + 'your recovery codes, or ask the Owner or an Access admin to reset it.'));
+        body.append(el('p', 'acx-p dim', 'Your role needs it, so it stays on.'),
+          el('p', 'acx-p dim', `Phone lost? Use a recovery code${who.owner ? ' or the emergency code' : ', or ask an Owner to reset it'}.`));
         return;
       }
       const msg = msgLine();
@@ -445,15 +586,23 @@ function passkeysPanel() {
    qrcode.js), black on white whatever the theme, because an inverted code is
    one many phone cameras will not read. If that module cannot load, the key
    and the link still work, and the page says the picture is missing. */
-async function setupSteps(host, { secret, uri }, done) {
+async function setupSteps(host, { secret, uri, same = false }, done, { move = false } = {}) {
   host.innerHTML = '';
   const grouped = String(secret).replace(/(.{4})/g, '$1 ').trim();
   const qrBox = h('div', { class: 'acx-qr', 'data-acx': 'qr' });
+  const msg0 = msgLine();
+  const fresh = h('button', { type: 'button', class: 'btn', 'data-acx': 'totp-fresh' }, 'Start with a new key');
+  fresh.addEventListener('click', async () => {
+    const r = await act(fresh, msg0, () => post('/api/auth/totp/setup', { fresh: true, ...(move ? { move: true } : {}) }));
+    if (r) setupSteps(host, r, done, { move });
+  });
   host.append(h('ol', { class: 'acx-steps' },
-    h('li', null, h('p', { class: 'acx-p' }, 'Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password or similar) and add an account by scanning this code:'), qrBox),
-    h('li', null, h('p', { class: 'acx-p' }, 'Or, if you cannot scan it, type this key into the app (spaces do not matter):'),
+    h('li', null, h('p', { class: 'acx-p' }, 'On the phone that has your authenticator app? '), h('p', { class: 'acx-p' }, h('a', { href: uri, class: 'btn primary', 'data-acx': 'otpauth' }, 'Open my authenticator app')),
+      h('p', { class: 'acx-p' }, 'On a computer? Scan this picture with the app on your phone:'), qrBox,
+      h('p', { class: 'depnote' }, 'Google Authenticator, Microsoft Authenticator and Apple Passwords all work.')),
+    h('li', null, h('p', { class: 'acx-p' }, 'Or type this key into the app (spaces do not matter):'),
       h('div', { class: 'acx-link-row' }, h('code', { class: 'acx-secret', 'data-acx': 'secret' }, grouped), copyButton(secret, 'Copy the key')),
-      h('p', { class: 'depnote' }, 'Reading this on the phone that has the app? ', h('a', { href: uri }, 'Open it in the authenticator app'), '.')),
+      h('p', { class: 'depnote' }, `${same ? 'This is the same key as before. ' : ''}The key stays the same for 30 minutes.`), h('div', { class: 'acx-actions' }, fresh, msg0)),
     h('li', null, h('p', { class: 'acx-p' }, 'Then enter the six-digit code the app now shows for FleetMirror:'))));
   try {
     const { qrcode } = await import('/vendor/qrcode.js');
@@ -480,29 +629,75 @@ async function setupSteps(host, { secret, uri }, done) {
   code.focus?.();
 }
 
-function recoveryCodes(host, codes, done) {
+/* How many recovery codes are left and whether they were kept; new ones, and the
+   move to another phone. Both ask "confirm it is you" first (post() does). */
+function recoveryLine(host, done) {
+  const rc = who.user?.recovery;
+  const box = h('div', { 'data-acx': 'recovery' });
+  if (who.preview || !rc) return box;
+  const msg = msgLine();
+  const fresh = h('button', { type: 'button', class: 'btn', 'data-acx': 'recovery-new' }, 'Make new recovery codes');
+  fresh.addEventListener('click', async () => {
+    const r = await act(fresh, msg, () => post('/api/auth/recovery/new', {}));
+    if (r) recoveryCodes(host, r.recoveryCodes || [], async () => { await loadWho(); done(); }, 'New recovery codes. The older ones do not work any more.');
+  });
+  const move = h('button', { type: 'button', class: 'btn', 'data-acx': 'totp-move' }, 'Move to another phone');
+  move.addEventListener('click', async () => {
+    const r = await act(move, msg, () => post('/api/auth/totp/setup', { move: true }));
+    if (r) setupSteps(host, r, done, { move: true });
+  });
+  box.append(!rc.left ? note('No recovery codes left. Make new ones: a lost phone would lock you out.', 'warn')
+    : !rc.kept ? note(`Did you keep your ${plural(rc.left, 'recovery code', 'recovery codes')}? If not, make new ones now.`, 'warn')
+      : h('p', { class: 'acx-p' }, `Recovery codes: ${rc.left} left.`),
+  h('div', { class: 'acx-actions' }, fresh, move, msg));
+  return box;
+}
+
+function recoveryCodes(host, codes, done, first = 'Two-step sign-in is on. You were signed out on every other browser.') {
   host.innerHTML = '';
   const text = codes.join('\n');
+  const name = signInShown(who.user?.email);
+  const msg = msgLine();
+  const kept = h('button', { type: 'button', class: 'btn primary', 'data-acx': 'recovery-kept' }, 'I have kept them');
+  kept.addEventListener('click', async () => {
+    const r = await act(kept, msg, () => post('/api/auth/recovery/kept', {}));
+    if (!r) return;
+    if (who.user?.recovery) who.user.recovery.kept = true;
+    done();
+  });
   host.append(
-    note('Two-step sign-in is on. Every other browser you were signed in on has been signed out.', 'ok'),
-    h('p', { class: 'acx-p' }, h('b', null, 'Your recovery codes. '), 'Each one signs you in once, in place of a code from your phone, '
-      + 'if you lose it. Keep them somewhere safe and away from your phone — a password manager, or printed and filed. '
-      + 'They are shown this once and cannot be shown again.'),
+    note(first, 'ok'),
+    h('p', { class: 'acx-p' }, h('b', null, 'Your recovery codes. '), 'Each lets you in once when you do not have your phone.'),
+    h('p', { class: 'acx-p' }, 'They are shown only now. Print them, or save them in a password manager.'),
     h('ul', { class: 'acx-codes', 'data-acx': 'recovery-codes' }, codes.map((c) => h('li', null, h('code', null, c)))),
     h('div', { class: 'acx-actions' },
-      copyButton(text, 'Copy all ten'),
+      h('button', { type: 'button', class: 'btn', onclick: () => printSheet([`FleetMirror recovery codes for ${name}`, codes, 'Use one instead of the code from your app when you do not have your phone. Each works once.']) }, 'Print'),
       h('button', { type: 'button', class: 'btn', onclick: () => download('fleetmirror-recovery-codes.txt',
-        `FleetMirror recovery codes for ${who.user?.email || ''}\nEach works once.\n\n${text}\n`) }, 'Save as a text file'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => done() }, 'I have kept them')));
+        `FleetMirror recovery codes for ${name}\nEach works once.\n\n${text}\n`) }, 'Save as a file'),
+      copyButton(text, 'Copy'), kept, msg));
+}
+
+/* How long this one lasts, in the server's figures (/api/auth/me `session`), and
+   what the other kind does. Short lines: a long one is folded away on this page
+   (focus.js), and this is the thing people come to ask. */
+function stayLines() {
+  const s = who.session || {};
+  const short = who.owner || (who.access?.capsAny || []).some((c) => c === 'access.manage' || c === 'credentials.write');
+  const days = s.phone && s.idle_minutes ? DAYS(s.idle_minutes) : short ? 7 : 30;
+  const line = (b, t) => h('p', { class: 'acx-p' }, h('b', null, b), ` ${t}`);
+  return h('div', { 'data-acx': 'stay' },
+    s.phone ? line('This phone', `stays signed in for ${days} days after you last use it.`)
+      : line('This computer', `signs you out after ${s.idle_minutes ? Math.round(s.idle_minutes / 60) : 12} hours without use.`),
+    s.phone ? line('An office computer', 'signs you out after 12 hours without use.')
+      : line('Your phone', `stays signed in for ${days} days after you last use it.`));
 }
 
 /* ── where you are signed in ──────────────────────────────────────────── */
 function sessionsPanel() {
-  const p = panel('Where you are signed in', 'Each browser or phone signed in to your account. A session ends by itself after '
-    + '12 hours without use or 7 days in all, whichever comes first.', 'acct-sessions');
+  const p = panel('Where you are signed in', null, 'acct-sessions');
   const host = h('div');
   const msg = msgLine();
-  p.body.append(host, msg);
+  p.body.append(stayLines(), host, msg);
   const draw = async () => {
     host.innerHTML = '';
     let d;
@@ -511,14 +706,14 @@ function sessionsPanel() {
       return;
     }
     const rows = (d.sessions || []).map((s) => ({ ...s, current: s.id === d.current }));
-    if (!rows.length) { host.append(el('p', 'acx-p dim', 'No session is open — which cannot be true while you read this; reload the page.')); return; }
+    if (!rows.length) { host.append(el('p', 'acx-p dim', 'The list came back empty, which cannot be right while you read this. Reload the page.')); return; }
     host.append(tableFrom(rows, [
-      { label: 'Browser', key: 'ua', render: (s) => `${esc(uaSummary(s.ua))}${s.current ? ' <span class="pill ok">this browser</span>' : ''}`
+      { label: 'Browser', key: 'ua', render: (s) => `${esc(uaSummary(s.ua))}${s.phone ? ' <span class="pill dim">phone</span>' : ''}${s.current ? ' <span class="pill ok">this one</span>' : ''}`
         + (s.view_as ? ` <span class="pill dim">previewing ${esc(roleName(s.view_as))}</span>` : '') },
       { label: 'Address', key: 'ip', render: (s) => `<span class="mono">${esc(s.ip || '—')}</span>` },
       { label: 'Signed in', key: 'created_at', render: (s) => esc(dtStr(s.created_at)) },
       { label: 'Last used', key: 'last_seen_at', render: (s) => esc(dtStr(s.last_seen_at)) },
-      { label: 'Ends at the latest', key: 'expires_at', render: (s) => esc(dtStr(s.expires_at)) },
+      { label: 'Ends, if not used', key: 'ends_at', render: (s) => `${esc(dtStr(s.ends_at))}${s.phone ? '' : `<div class="acx-sub">at the latest ${esc(dtStr(s.expires_at))}</div>`}` },
       { label: '', key: 'id', render: (s) => (s.current
         ? '<button type="button" class="btn" data-out="me">Sign out</button>'
         : `<button type="button" class="btn" data-out="${esc(s.id)}">Sign it out</button>`) },
@@ -548,8 +743,7 @@ const REQ_STATE = {
   declined: ['declined', 'bad'], withdrawn: ['withdrawn', 'dim'],
 };
 function requestsPanel() {
-  const p = panel('Access you asked for', 'From “Ask for access” on a page that said it was not shown to your role. '
-    + 'The Owner or an Access admin decides; the answer lands here.', 'acct-requests');
+  const p = panel('Access you asked for', 'An Owner or an Access admin decides, and the answer comes here.', 'acct-requests');
   (async () => {
     let d;
     try { d = await getJson('/api/auth/requests'); } catch (e) {
@@ -558,8 +752,7 @@ function requestsPanel() {
     }
     const rows = d.requests || [];
     if (!rows.length) {
-      p.body.append(el('p', 'acx-p dim', 'You have not asked for any access. When a page says “not shown to your role”, '
-        + 'it offers a box to ask; what you ask and the answer will be listed here.'));
+      p.body.append(el('p', 'acx-p dim', 'You have asked for nothing. A page that is not shown to your role has a box to ask with.'));
       return;
     }
     p.body.append(tableFrom(rows, [
@@ -578,10 +771,13 @@ function requestsPanel() {
 
 export function requestWhat(r) {
   const parts = [];
-  if (r.class_code) parts.push(CLASS[r.class_code]?.plain || r.class_code);
+  const codes = r.classes?.length ? r.classes : r.class_code ? [r.class_code] : [];
+  if (codes.length) parts.push(codes.map((c) => CLASS[c]?.plain || c).join(', '));
   if (r.role_code) parts.push(`the ${roleName(r.role_code)} role`);
-  if (r.view) parts.push(`on #${r.view}`);
-  return parts.join(' · ') || 'unspecified';
+  /* The page by the name the menu gives it: it read "on #driver/12/money". */
+  const view = String(r.view || '').split('/')[0];
+  if (view) { const name = DRILL_LABEL[view] || viewLabel(view); parts.push(name === view ? 'on a page of the app' : `on ${name}`); }
+  return parts.join(' · ') || 'a role';
 }
 
 /* ═════════════════ the form kit, shared with accessadmin.js ═════════════════ */
@@ -680,13 +876,13 @@ function download(name, text) {
    link): shown this once, because the server keeps only its hash and cannot
    show it again. The full address is printed, not just the path, because it
    is going to be pasted into a message to somebody else. */
-export function oneTimeLink({ heading, path, lines = [], key = 'link' }) {
-  const url = `${location.origin}${path}`;
+export function oneTimeLink({ heading, path, text = null, copy = 'Copy the link', lines = [], key = 'link' }) {
+  const url = text || `${location.origin}${path}`;
   const input = h('input', { class: 'depinput acx-in acx-link-url', readOnly: true, value: url, 'aria-label': heading, 'data-acx': key });
   input.addEventListener('focus', () => input.select());
   return h('div', { class: 'acx-link', 'data-acx': `${key}-box` },
     h('p', { class: 'acx-link-h' }, heading),
-    h('div', { class: 'acx-link-row' }, input, copyButton(url, 'Copy the link')),
+    h('div', { class: 'acx-link-row' }, input, copyButton(url, copy)),
     lines.filter(Boolean).map((l) => h('p', { class: 'depnote' }, l)));
 }
 
@@ -762,7 +958,7 @@ export function fleetPicker(fleets = [], { name = uid() } = {}) {
      (api/access/middleware.js judge()). */
   const limits = h('p', { class: 'depnote acx-fleet-limits' },
     'Limited to some fleets, this person sees those fleets’ lists and totals. Pages that combine every '
-    + 'fleet’s records — the overview figures, the day, a driver’s or a car’s page, the HR documents, the vehicle feeds — '
+    + 'fleet’s records — the overview figures, the day, a driver’s or a car’s page, the HR documents, the car feeds — '
     + 'stay closed to them, '
     + 'and say why. Choose every fleet if they need those pages.');
   limits.hidden = true;

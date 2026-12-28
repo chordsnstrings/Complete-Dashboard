@@ -10,6 +10,7 @@
    a car has a line of its own at the bottom, "Not placed on any car", with the
    reasons, so the cars and that line always come to the total. A reader never
    has to wonder where the rest went. */
+import { bound } from './finlines.js';
 import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, glance, glanceBand, pageFoot, entity, absenceBand, statement, fmt } from './ui.js';
 import { href, q, windowLabel } from './data.js';
 import { aed, cap1, plainDays, mustRead, monthName } from './cost_ui.js';
@@ -37,8 +38,12 @@ export async function renderProfitCar(root) {
   const col = (k) => d.columns.find((x) => x.key === k) || null; const profit = (c) => lineOf(c, 'profit');
   const cars = d.cars; const whole = cars.filter((c) => profit(c)?.value != null); const lost = whole.filter((c) => profit(c).value < 0); const P = col('profit'); const N = col('net');
   const made = Math.round(whole.reduce((a, c) => a + Math.round(profit(c).value * 100), 0)) / 100;
-  verdict(vHost, { claim: !cars.length ? `${when}: no car of ours worked or cost anything.` : whole.length === cars.length ? `${when}: the cars made ${aed(made)} before office costs. ${lost.length ? `${countOf(lost.length, 'car')} of ${fmt(cars.length)} cost more than ${lost.length === 1 ? 'it' : 'they'} brought in.` : 'Every car brought in more than it cost.'}`
+  /* The day Uber has not filed is in the cars' Net Revenue too. Kept on the page:
+     the layout folds a plain sub away behind "1 note", and nobody read it there. */
+  const guess = d.income?.gross_profit?.estimate_reason;
+  const said = verdict(vHost, { sub: cars.length && guess ? `The cars\u2019 Net Revenue is ${guess}.` : null, claim: !cars.length ? `${when}: no car of ours worked or cost anything.` : whole.length === cars.length ? `${when}: the cars made ${aed(made)} before office costs. ${lost.length ? `${countOf(lost.length, 'car')} of ${fmt(cars.length)} cost more than ${lost.length === 1 ? 'it' : 'they'} brought in.` : 'Every car brought in more than it cost.'}`
     : whole.length ? `${when}: ${countOf(whole.length, 'car')} of ${fmt(cars.length)} ${whole.length === 1 ? 'has' : 'have'} every cost recorded, and together they made ${aed(made)}. The others have a cost missing, so they show no profit.` : `${when}: no car shows a profit yet, because each one still has a cost missing.` });
+  if (guess) said.querySelector('.vdct-sub')?.setAttribute('data-fx', 'keep');
   tilesHost.innerHTML = '';
   const G = cars.map((c) => lineOf(c, 'gross_profit')).filter((l) => l?.value != null);
   glance(tilesHost, [
@@ -80,11 +85,12 @@ export async function renderProfitCar(root) {
   const NAME = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES };
   const line = (label, v, why, kind = 'line') => ({ label, kind, ...(v == null ? { na: cap1(plainDays(why || 'not known yet')) } : { value: aed(v), note: '' }) });
   const some = (l) => ({ ...line(NAME[l.key] || l.key, l.value, l.absent_reason || l.state_text), ...(l.value != null && l.state === 'incomplete' ? { note: cap1(plainDays(l.state_text || 'not whole yet')) } : {}) });
+  const ended = (label, p, kind) => ({ ...line(label, p?.value, p?.absent_reason, kind), ...(p?.value != null ? { value: `${bound(p)}${aed(p.value)}` } : {}), ...(p?.estimate ? { note: cap1(plainDays(p.estimate_reason)) } : {}) });
   C.body.append(statement([
     line(T.NET_REVENUE, I.net_revenue, 'not measured for these dates'),
     ...(I.investor_fees?.value ? [line(T.INVESTOR_FEES, I.investor_fees.value)] : []), ...(I.recovered?.value ? [line(T.RECOVERED_TRIPS, I.recovered.value)] : []),
-    ...(I.lines || []).filter((l) => !l.after).map(some), line(T.GROSS_PROFIT, I.gross_profit?.value, I.gross_profit?.absent_reason, 'sub'),
-    ...(I.lines || []).filter((l) => l.after).map(some), line(T.OPERATING_PROFIT, I.operating_profit?.value, I.operating_profit?.absent_reason, 'total')]));
+    ...(I.lines || []).filter((l) => !l.after).map(some), ended(T.GROSS_PROFIT, I.gross_profit, 'sub'),
+    ...(I.lines || []).filter((l) => l.after).map(some), ended(T.OPERATING_PROFIT, I.operating_profit, 'total')]));
   C.body.append(mustRead(`These are the <a class="lnk" href="${href('income')}">Income Statement</a>\u2019s own figures. The cars carry the first part of them; the drivers\u2019 papers and the office belong to no car.`, 'cap'));
 
   /* ── what stands out ────────────────────────────────────────────────── */

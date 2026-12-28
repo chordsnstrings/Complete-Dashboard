@@ -17,22 +17,26 @@ import { href, hrefFilter } from './data.js';
 import { dubaiDay } from './tz.js';
 import { gapBars } from './charts.js';
 import { T, DEF } from './terms.js';
-import { canOpenView } from './access.js';
+import { pictureHref } from './deposit_core.js';
+import { canOpenView, unread, hides, NOT_SHOWN } from './access.js';
 import { read } from './garage_ui.js';
-import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayExcept, today } from './car_ui.js';
+import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayHandover, mayExcept, today } from './car_ui.js';
 
 const row = (label, value, note0 = '') => ({ label, value, note: note0 });
 /* What riders were charged, down to Net Revenue: the same split of the same
    money as the Income Statement, for this car's bookings. Only the lines that
    hold something are printed; Net Revenue is always the last of them. */
+/* An investor driver's own rides are left out of every line here, Net Revenue
+   too (api/car_statement.js). They were printed as a line taken off, and the same
+   amount came back on the next one as "Rounding and corrections" (2026-12-28). */
+const investors = (st) => (st.kept_by_investors ? `. ${aed(st.kept_by_investors)} more on this car is an investor driver\u2019s own` : '');
 export function revenueLines(st) {
   const r = st?.revenue; const net = lineOf(st, 'net'); if (!r || net?.value == null) return [];
   const some = [[T.TIPS, r.tips], [T.TOLLS, r.tolls], [T.REFUNDS, r.refunds]].filter(([, v]) => v != null && Math.abs(v) >= 0.005);
-  const sum = Math.round((r.gross + r.fee + r.vat + (r.tips || 0) + (r.tolls || 0) + (r.refunds || 0) - (st.kept_by_investors || 0) - net.value) * 100) / 100;
-  return [row(T.GROSS_REVENUE, aed(r.gross), `what riders and hotels were charged, ${countOf(st.bookings, 'booking')}`),
+  const sum = Math.round((r.gross + r.fee + r.vat + (r.tips || 0) + (r.tolls || 0) + (r.refunds || 0) - net.value) * 100) / 100;
+  return [row(T.GROSS_REVENUE, aed(r.gross), `what riders and hotels were charged, ${countOf(st.bookings, 'booking')}${investors(st)}`),
     ...(Math.abs(r.fee) >= 0.005 ? [row(T.PLATFORM_COMMISSION, aed(r.fee))] : [row(T.PLATFORM_COMMISSION, aed(0), 'no platform kept a commission on these bookings')]),
     ...(Math.abs(r.vat) >= 0.005 ? [row('VAT on the commission', aed(r.vat))] : []), ...some.map(([l, v]) => row(l, aed(v))),
-    ...(st.kept_by_investors ? [row('What the investor keeps', aed(-st.kept_by_investors))] : []),
     /* The parts are rounded one by one, so they can be a few fils from the
        figure. Said when it happens, never hidden in a line. */
     ...(Math.abs(sum) >= 0.01 ? [row('Rounding and corrections', aed(-sum))] : [])];
@@ -41,19 +45,21 @@ export function revenueLines(st) {
 /** Net Revenue to Car Profit. `st` is /api/cars/statement. */
 export function statementPanel(host, d) {
   const P = panel('What this car made', 'Its own statement for the dates above. A cost is below zero', 'veh-statement'); host.append(P.panel);
-  if (d?._err) { P.body.append(note(`The statement could not be read: ${d._err.message}`, 'warn')); return P; }
+  if (d?._err) { P.body.append(note(unread('/api/cars/statement', `The statement could not be read: ${d._err.message}`, 'What this car made is not shown to your role.'), 'warn')); return P; }
   if (!d.car) { P.body.append(note(cap1(plainDays(d.absent_reason || 'there is no statement for these dates')) + '.', 'warn')); return P; }
+  /* Its lines are costs, and not everybody reads costs: carStatement (car_ui.js) then says what the car brought in
+     and, by their true reason, the costs and the profit. This panel said the second half only (2026-12-28). */
   const st = d.car; const t = carStatement(st); const top = revenueLines(st);
   if (top.length) { const head = statement(top); t.querySelector('tbody').prepend(...head.querySelectorAll('tr')); }
   P.body.append(t); const profit = lineOf(st, 'profit');
   if (profit?.value == null && st.so_far) P.body.append(mustRead(`So far ${esc(aed(st.so_far.value))} is left of its ${T.NET_REVENUE} after ${esc(st.so_far.less.length ? st.so_far.less.map((x) => low(x)).join(', ') : 'no cost at all')}. That is not its profit: ${esc(st.so_far.missing.map((x) => low(x)).join(', '))} ${st.so_far.missing.length === 1 ? 'is' : 'are'} not in it.`, 'c-says'));
-  P.body.append(mustRead(`${esc(DEF[T.CAR_PROFIT])} <a class="lnk" href="${href('profit-car')}">Every car, side by side</a>.`, 'cap'));
+  P.body.append(mustRead(`${esc(DEF[T.CAR_PROFIT])}${canOpenView('profit-car') ? ` <a class="lnk" href="${href('profit-car')}">Every car, side by side</a>.` : ''}`, 'cap'));
   return P;
 }
 /** Gross Revenue by day, the same money as the statement's first line. */
 export function revenueByDay(host, d) {
   host.innerHTML = ''; const days = d?.car?.by_day || [];
-  if (d?._err || !d?.car) { host.append(note(d?._err ? `The statement could not be read: ${d._err.message}` : cap1(d?.absent_reason || 'There is no statement for these dates.'), 'warn')); return; }
+  if (d?._err || !d?.car) { host.append(note(d?._err ? unread('/api/cars/statement', `The statement could not be read: ${d._err.message}`, 'What this car made is not shown to your role.') : cap1(d?.absent_reason || 'There is no statement for these dates.'), 'warn')); return; }
   if (!days.length) { host.append(note('No booking on this car carries money in these dates.')); return; }
   const by = new Map(days.map((x) => [x.day, x])); const series = []; const now = today();
   for (let t = Date.parse(`${days[0].day}T12:00:00Z`); t <= Date.parse(`${days.at(-1).day}T12:00:00Z`); t += 864e5) { const k = new Date(t).toISOString().slice(0, 10); const x = by.get(k); series.push({ d: k, gross: x?.gross || 0, net: x?.net || 0, none: !x, partial: k === now }); }
@@ -77,11 +83,12 @@ export function ownershipPanel(host, f, redraw) {
   if (!n) P.body.append(note('Nobody has recorded how this car is held. Its lease or its lost value, and so its profit, wait for that.', 'warn'));
   else P.body.append(tableFrom([n], [
     { label: 'Held as', key: 'name', render: (h) => `<b>${esc(h.name)}</b>${h.waiting ? '<div class="dim" data-fx="keep">its price waits for a second person</div>' : ''}` }, { label: 'With', key: 'owner', render: (h) => esc(h.owner || (h.held_as === 'owned' ? 'the company' : 'not written down')) },
-    { label: 'Since', key: 'from', render: (h) => esc(dayY(h.from)) }, { label: 'Price, without VAT', key: 'price', num: true, render: (h) => (h.price == null ? `<span class="ent-off">${['leased', 'investor'].includes(h.held_as) ? 'not our price' : 'not recorded'}</span>` : esc(aed(h.price))) },
-    { label: 'Loses each month', key: 'loss', num: true, render: (h) => (h.loss ? esc(aed(h.loss.a_month)) : '\u2014') }, { label: 'Worth in our books', key: 'worth', num: true, render: (h) => (h.loss ? `${esc(aed(h.loss.worth))}<div class="dim" data-fx="keep">on ${esc(dayY(h.loss.on))}</div>` : '\u2014') },
+    { label: 'Since', key: 'from', render: (h) => esc(dayY(h.from)) }, { label: 'Price, without VAT', key: 'price', num: true, render: (h) => (h.price == null ? `<span class="ent-off">${['leased', 'investor'].includes(h.held_as) ? 'not our price' : hides('COST') ? NOT_SHOWN : 'not recorded'}</span>` : esc(aed(h.price))) },
+    { label: 'Loses each month', key: 'loss', num: true, render: (h) => (h.loss ? esc(aed(h.loss.a_month)) : hides('COST') ? `<span class="ent-off">${NOT_SHOWN}</span>` : '\u2014') }, { label: 'Worth in our books', key: 'worth', num: true, render: (h) => (h.loss ? `${esc(aed(h.loss.worth))}<div class="dim" data-fx="keep">on ${esc(dayY(h.loss.on))}</div>` : hides('COST') ? `<span class="ent-off">${NOT_SHOWN}</span>` : '\u2014') },
   ], { cards: true, cardLead: 'name' }));
   if (n?.loss) P.body.append(mustRead(`It loses its value in equal parts over ${esc(fmt(n.loss.years))} years, down to ${esc(aed(n.loss.resale))} on ${esc(dayY(n.loss.until))}. ${n.loss.own_rule ? 'That rule is its own.' : 'That is the company rule.'} <a class="lnk" href="${href('record-car', 'settings')}">The rules</a>.`, 'cap'));
-  for (const c of f.contracts) {
+  if (!f.contracts) P.body.append(el('p', 'cap', `Whether this car has a lease or a loan is ${NOT_SHOWN}.`));
+  for (const c of f.contracts || []) {
     const loan = c.kind === 'loan';
     P.body.append(el('h4', 'sub', esc(`${loan ? 'Loan' : 'Lease'}${c.number ? ` ${c.number}` : ''}, ${c.supplier || 'nobody named'}`)));
     P.body.append(tableFrom([c], [{ label: 'With', key: 'supplier', render: () => esc(c.supplier || '\u2014') }, { label: 'Monthly', key: 'monthly', num: true, render: () => (c.monthly == null ? 'not the same each month' : esc(aed(c.monthly))) }, { label: 'Whole contract', key: 'total', num: true, render: () => esc(aed(c.total)) },
@@ -99,7 +106,7 @@ export function ownershipPanel(host, f, redraw) {
   }
   if (!f.end) {
     if (mayHold()) { act(n ? 'Change the ownership' : 'Record the ownership', (h, o) => holdingForm(h, { ...o, title: `Ownership of ${f.plate}` })); act('Add a lease or a loan', (h, o) => contractForm(h, { ...o, title: `A contract for ${f.plate}`, start: { kind: { leased: 'lease', financed: 'loan' }[n?.held_as] || null } })); }
-    if (mayPaper()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
+    if (mayHandover()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
     if (mayHold()) act('It was sold or left us', (h, o) => endForm(h, { ...o, title: `${f.plate} left us` }));
   }
   if (f.end && mayHold()) {
@@ -110,15 +117,19 @@ export function ownershipPanel(host, f, redraw) {
   if (bar.children.length) P.body.append(bar, forms);
 }
 
+/* A paper outside our three kinds came with a day and no state, under Uber's own
+   code: "VEHICLE_INSPECTION, Due in — days". */
+export const paperWords = (t) => (/_|^[A-Z ]+$/.test(t) ? String(t).replace(/_/g, ' ').toLowerCase().replace(/^./, (x) => x.toUpperCase()) : t);
+const stands = (p, f) => { if (!p.to || p.state) return {}; const days = Math.round((Date.parse(p.to) - Date.parse(f.today)) / 864e5); return { days, days_left: days, state: days < 0 ? 'expired' : days <= (f.warn_days ?? 45) ? 'soon' : 'ok' }; };
 /** Registration, insurance and permit, each with its state, and any other. */
 export function papersPanel(host, f, redraw) {
   const P = panel('Papers', 'What this car needs to be on the road, and the last day of each', 'veh-papers'); host.append(P.panel);
   if (f?._err || !f?.papers) { P.body.append(note(f?._err ? `The car\u2019s papers could not be read: ${f._err.message}` : f?.end ? 'The car has left us, so no paper is asked for.' : 'This plate is not on our list of cars, so it has no papers here.', 'warn')); return; }
-  const c = f.papers; const rows = [...Object.values(c.papers), ...c.others.map((p) => ({ ...p, kind: 'other', label: p.name || p.label || 'Another paper', other: true }))];
+  const c = f.papers; const rows = [...Object.values(c.papers), ...c.others.map((p) => ({ ...p, ...stands(p, f), kind: 'other', label: paperWords(p.name || p.label || 'Another paper'), other: true }))];
   if (!c.may_work) P.body.append(note(`This car cannot legally work today: ${c.stops.map(low).join(' and ')} ${c.stops.length === 1 ? 'has' : 'have'} run out.`, 'err'));
   const t = tableFrom(rows, [{ label: 'Paper', key: 'label', render: (p) => `${esc(p.label)}${p.number ? `<div class="dim" data-fx="keep">number ${esc(p.number)}</div>` : ''}` },
     { label: 'State', key: 'state', render: (p) => `${p.state === 'none' ? '<span class="ent-off">not recorded in FleetMirror</span>' : dueHtml(p)}${p.exception ? `<div class="dim" data-fx="keep">set aside until ${esc(dayY(p.exception.until))} by ${esc(whoName(p.exception.by))}: ${esc(p.exception.why)}</div>` : ''}${p.differs ? `<div class="dim" data-fx="keep">${esc(p.differs)}</div>` : ''}` },
-    { label: 'Valid until', key: 'to', render: (p) => (p.to ? esc(dayY(p.to)) : '\u2014') }, { label: 'From', key: 'by', render: (p) => esc(p.by || (p.state === 'none' ? 'nobody has recorded it' : '')) },
+    { label: 'Valid until', key: 'to', render: (p) => (p.to ? esc(dayY(p.to)) : '\u2014') }, { label: 'From', key: 'by', render: (p) => { const seen = (p.all || []).find((x) => x.receipt_sha && x.to === p.to); return `${esc(p.by || (p.state === 'none' ? 'nobody has recorded it' : ''))}${seen ? `<div><a class="lnk" href="${esc(pictureHref(seen.receipt_sha, 'car'))}" target="_blank" rel="noopener">See the paper</a></div>` : ''}`; } },
     { label: 'Action', key: 'do', render: (p) => `<div class="g-acts">${mayPaper() && !p.other ? `<button type="button" class="btn g-act${p.state === 'expired' || p.state === 'soon' ? ' primary' : ''}" data-do="renew" data-kind="${esc(p.kind)}">${p.state === 'none' ? 'Record it' : 'Record a renewal'}</button>` : ''}${mayExcept() && ['expired', 'soon'].includes(p.state) && !p.exception && !p.other ? `<button type="button" class="btn g-act" data-do="aside" data-kind="${esc(p.kind)}">Set aside</button>` : ''}</div>` },
   ], { cards: true, cardLead: 'label' });
   t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const kind = b.dataset.kind; const title = `${PAPER[kind]} of ${f.plate}`;
@@ -132,10 +143,11 @@ export function historyPanel(host, f, span) {
   if (f?._err || !f?.known) { P.body.append(note(f?._err ? `The history could not be read: ${f._err.message}` : 'This plate is not on our list of cars, so it has no history here.', 'warn')); return; }
   if (f.plates.length > 1) P.body.append(mustRead(`One car, ${countOf(f.plates.length, 'plate')}: ${f.plates.map((p) => `${esc(p.plate)}${p.from || p.to ? ` (${p.from ? `from ${esc(dayY(p.from))}` : 'from the start'}${p.to ? ` to ${esc(dayY(p.to))}` : ''})` : ''}`).join(', ')}.`, 'c-says'));
   if (!f.history.length) P.body.append(note('Nothing is recorded yet.'));
-  else foldRows(P.body, tableFrom(f.history, [{ label: 'Date', key: 'day', render: (h) => esc(dayY(h.day)) }, { label: 'What happened', key: 'what', render: (h) => (h.link ? `<a class="lnk" href="${esc(h.link)}">${esc(h.what)}</a>` : esc(h.what)) }, { label: 'More', key: 'more', render: (h) => esc(plainDays(h.more || '')) }], { cards: true, cardLead: 'day' }), { shown: 8, total: f.history.length, noun: 'line', key: 'veh-history' });
+  else foldRows(P.body, tableFrom(f.history, [{ label: 'Date', key: 'day', render: (h) => esc(dayY(h.day)) }, { label: 'What happened', key: 'what', render: (h) => (h.link ? `<a class="lnk" href="${esc(h.link)}">${esc(h.what)}</a>` : esc(h.what)) }, { label: 'More', key: 'more', render: (h) => esc(plainDays(h.more || '')) },
+    ...(f.history.some((h) => h.amount != null) ? [{ label: 'Amount', key: 'amount', num: true, render: (h) => (h.amount == null ? '' : esc(aed(h.amount))) }] : [])], { cards: true, cardLead: 'day' }), { shown: 8, total: f.history.length, noun: 'line', key: 'veh-history' });
   if (f.history_total > f.history.length) P.body.append(el('p', 'cap', `The newest ${fmt(f.history.length)} of ${fmt(f.history_total)}.`));
   const bar = el('div', 'depactions'); const more = span ? `&from=${span.from}&to=${span.to}` : '';
-  bar.innerHTML = `<a class="btn" href="/api/export/car-file.xlsx?plate=${encodeURIComponent(f.plate)}${more}">Download the whole file (Excel)</a>${mayPaper() && !f.end ? `<a class="btn" href="${esc(href('handover', 'new', null, { plate: f.plate }))}">Record a handover</a>` : ''}`; P.body.append(bar);
+  bar.innerHTML = `<a class="btn" href="/api/export/car-file.xlsx?plate=${encodeURIComponent(f.plate)}${more}">Download the whole file (Excel)</a>${mayHandover() && !f.end ? `<a class="btn" href="${esc(href('handover', 'new', null, { plate: f.plate }))}">Record a handover</a>` : ''}`; P.body.append(bar);
 }
 
 /** The page's first line: is it working, with whom, and what did it make. */
@@ -148,6 +160,6 @@ export function firstLine({ prof, st, f, when }) {
   const claim = l.filter(Boolean).join(' '); const m = [];
   const car = st?.car; const net = lineOf(car, 'net'); const p = lineOf(car, 'profit');
   if (p?.value != null) m.push(`${when}: it made ${aed(p.value)} after its own costs.`);
-  else if (net?.value != null) m.push(`${when}: it brought in ${aed(net.value)} ${T.NET_REVENUE}. Its profit is not known yet.`);
+  else if (net?.value != null) m.push(`${when}: it brought in ${aed(net.value)} ${T.NET_REVENUE}. Its profit is ${car.lines ? 'not known yet' : NOT_SHOWN}.`);
   return { claim, sub: m.join(' ') || null, tone: f?.papers && !f.papers.may_work && !f.end ? 'bad' : null };
 }

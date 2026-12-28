@@ -38,6 +38,7 @@ import { secretField, redactSampleValue, IDENTITY_DOCS, stripIdentity, withheldN
 import { vehicleLatest } from '../api/custody_sql.js';
 import { exportRoutes } from '../api/export_routes.js';
 import { hrForCompliance } from '../api/hr_roster.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from '../api/driver_papers.js';
 import { responseCache } from '../api/cache.js';
 
 let pass = 0, fail = 0;
@@ -254,6 +255,9 @@ function complianceApp() {
        route's redaction is swept in test/hr_roster_numbers.test.mjs against
        a real database holding synthetic documents. */
     if (/hr_roster_/.test(sql)) return [];
+    /* The dates of papers a person typed (schema_v182): none here. No number is
+       in that answer, only whether one is on file. */
+    if (/person_paper/.test(sql)) return [];
     throw new Error(`unexpected SQL in the compliance route: ${sql.slice(0, 80)}`);
   };
   /* THE PERSON SPINE, STUBBED TO PLACE BOTH ACCOUNTS ON ONE HUMAN.
@@ -280,7 +284,8 @@ function complianceApp() {
     counts: { people: 1, accounts: 2 },
   });
   return (app) => mount(app, F_COMPLIANCE, { q, wrap, isAdmin, vehicleLatest,
-    IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, personMap, hrForCompliance });
+    IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, personMap, hrForCompliance,
+    driverPapers, countPapers, DRIVER_WARN_DAYS });
 }
 
 console.log('\n/api/compliance/drivers — 123 Emirates IDs to anyone who knew the URL');

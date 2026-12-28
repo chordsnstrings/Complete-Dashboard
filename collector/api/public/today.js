@@ -83,6 +83,10 @@ export async function todayLive({ quiet = false } = {}) {
     /* null, not 0, when the day has not been collected at all — the caller
        renders a sentence rather than a grid of noughts. */
     started: bookings != null && bookings > 0,
+    /* No answer at all, or one that kept the bookings back: nothing may be said
+       about the day, least of all that nobody has booked (2026-12-28: HR and the
+       Technician read "no booking has landed yet" at the top of every page). */
+    unread: d == null || (bookings == null && d?._withheld?.BK != null),
     bookings,
     completed: num(h.completed),
     cancelled: num(h.not_completed),

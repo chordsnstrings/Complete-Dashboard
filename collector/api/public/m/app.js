@@ -23,14 +23,15 @@ import { rangePanel } from '../daterange.js';
 /* timeStr, not a formatter of this file's own: it is the same function the
    desktop shell renders every clock through, and it names timeZone: TZ. */
 import { el, esc, sourceLine, timeStr, pageFoot } from '../ui.js';
-import { TABS, tabOf, titleFor, screenFor } from './screens.js';
+import { TABS, tabOf, titleFor, screenFor, jobList } from './screens.js';
+import { VIEWS } from '../menu.js';
 import { framed } from './frame.js';
 /* Sign-in and access, the same library the desktop uses (../access.js): the
    server decides, the phone draws what it decided. */
 import { mountAssistant } from '../agentchat.js';
 import { resetRetention, retentionBanner } from '../retention_note.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, installFetchGuard, fleetList, fleetNames, allFleetsLabel } from '../access.js';
+  WithheldError, mayDraw, typedHere, installFetchGuard, previewBand, opensForRole, firstPage, fleetList, fleetNames, allFleetsLabel, roleHome, VIEW_CAP_WHY } from '../access.js';
 /* The desktop shell's two sentences about the window, imported rather than
    re-worded: what the masthead calls the window and why a control does not
    apply on a page. A phone that described either differently from the
@@ -280,6 +281,13 @@ async function freshness() {
 /* ── render ─────────────────────────────────────────────────────────────── */
 let gen = 0;
 let lastDepth = 0;
+/* THE FIRST SCREEN of this reader: the page of their role (access.js roleHome),
+   else the first tab they open. The jobs done on the move stand on top of it
+   whichever it is; Today draws them itself, under the day. Until 2026-12-28
+   only Today had them, so nobody without revenue was ever offered one. */
+/* A role with pages but no tab starts on the menu; a person with no page at all on Your account, which says what waits (access.js). */
+const homeOf = () => (gated() ? roleHome() || TABS.find((t) => opensForRole(t.route, { phone: true }))?.route || (firstPage(VIEWS) === 'account' ? 'account' : 'more') : 'today');
+const isHome = (id, param, sub) => !param && !sub && id === homeOf();
 async function render() {
   const g = ++gen;
   /* The window and the channel filters come out of the address too, not just
@@ -315,7 +323,7 @@ async function render() {
   subEl.textContent = t.sub || '';
   /* A way back from everything but a tab's own first screen. A page opened from
      More had none: one segment deep, it read as a root. */
-  backBtn.style.display = TABS.some((x) => x.route === id && !param) ? 'none' : '';
+  backBtn.style.display = isHome(id, param, sub) || TABS.some((x) => x.route === id && !param) ? 'none' : '';
   document.title = `${t.title} · FleetMirror`;
   [...tabs.children].forEach((b) => b.classList.toggle('on', b.dataset.tab === currentTab()));
   akFrame(id, backBtn.style.display !== 'none');
@@ -330,7 +338,7 @@ async function render() {
   const how = { phone: Boolean(screen) };
   if (gated() && !['account', 'access', 'fleet-names', 'more'].includes(id)
     && !canOpenView(id, sub || '', param || '', how)) {
-    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', how), view: location.hash.slice(1),
+    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', how), view: location.hash.slice(1), detail: VIEW_CAP_WHY[id] || null,
       title: `${t.title} is not open to your role` }));
     if (g === gen) freshness();
     return;
@@ -345,6 +353,7 @@ async function render() {
       if (title) { titleEl.textContent = title; document.title = `${title} · FleetMirror`; }
       if (sub2 != null) subEl.textContent = sub2;
     };
+    if (id !== 'today' && isHome(id, param, sub)) jobList(deck, { but: id });
     await (screen || framed)(deck,
       { view: id, param, sub, alive: () => g === gen, setTitle });
     akApplies(g, id);
@@ -491,15 +500,10 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', akChrome
    is pulled down. Both emptied a hand-in that was typed and photographed at the
    car, the first one at the very moment the signal returned and he could have
    sent it. While something typed in a form is still there, neither happens; the
-   refresh button asks first. A list's search box is not a form. */
-const touched = new Set();
-for (const ev of ['input', 'change']) {
-  deck.addEventListener(ev, (e) => { if (e.target.closest?.('.depform, .m-form')) touched.add(e.target); });
-}
-const typed = () => {
-  for (const i of touched) if (!i.isConnected) touched.delete(i);
-  return [...touched].some((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked : i.type === 'file' ? i.files.length > 0 : i.value !== ''));
-};
+   refresh button asks first. A list's search box is not a form. What counts as
+   typed is one rule for both builds (access.js typedHere), which the signed-out
+   bar asks too. */
+const typed = typedHere;
 function refresh() {
   navigator.serviceWorker?.controller?.postMessage('skip-waiting');
   /* And ASK whether there is a new one, rather than only telling the current
@@ -518,15 +522,17 @@ addEventListener('online', () => { if (!typed()) render(); });
    home, and whether sign-in is required at all depend on it. */
 installFetchGuard();
 loadWho().then(() => {
-  if (who.mode === 'enforced' && !who.signedIn) { toSignIn('required'); return; }
-  if (who.restricted) { toSignIn('setup'); return; }
+  if (!mayDraw()) return;                       // the sign-in page, or nothing at all (access.js)
+  /* The day everybody must sign in, while one is set (golive_notice.js). */
+  if (who.notice) import('../golive_notice.js').then((m) => m.noticeBand(who.notice, { host: root })).catch(() => {});
   /* Tabs whose screen this role does not open are not offered. */
   for (const b of tabs.children) {
     const t = TABS.find((x) => x.id === b.dataset.tab);
     b.hidden = Boolean(t) && !canOpenView(t.route, '', '', { phone: true });
   }
-  const home = TABS.find((t) => canOpenView(t.route, '', '', { phone: true }))?.route || 'more';
-  if (!location.hash) location.hash = href(gated() ? home : 'today');
+  const band = previewBand();
+  if (band) head.after(band);
+  if (!location.hash || (gated() && homeOf() === 'account' && parseHash().view === 'today')) location.hash = href(homeOf());
   render();
   /* The chat assistant: the whole screen when open, a button in the header
      when not (agentchat.js). */

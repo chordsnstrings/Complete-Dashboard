@@ -22,6 +22,7 @@
    garage and was then charged on his account. Each lowered the company's cost
    twice. So it is one question, asked after every write that can make it so. */
 import { UNDONE, companyLine } from './cost_statement.js';
+import { LINE_COUNTS } from './garage_sql.js';
 
 export { companyLine };
 
@@ -33,7 +34,7 @@ export async function countedTwice(q, accidentId, extra = {}) {
   const came = await q(`SELECT m.kind, sum(-e.gross)::float AS came FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id
       WHERE m.accident_id = $1 AND e.refused_by IS NULL AND NOT ${UNDONE('e')} GROUP BY 1`, [accidentId]);
   const [o] = await q(`SELECT coalesce(sum(l.parts + l.labour + l.vat), 0)::float AS ours FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id
-      WHERE v.accident_id = $1 AND v.voided_at IS NULL AND l.voided_at IS NULL AND ${companyLine()}`, [accidentId]);
+      WHERE v.accident_id = $1 AND v.voided_at IS NULL AND ${LINE_COUNTS()} AND ${companyLine()}`, [accidentId]);
   for (const who of ['insurer', 'driver']) {
     const v = direct.find((x) => x.who_pays === who);
     const sum = Number(came.find((x) => x.kind === who)?.came || 0) + Number(extra[who] || 0);

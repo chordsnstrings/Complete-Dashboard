@@ -68,7 +68,7 @@ if (want('opening')) {
   check('Drivers to count is the hero: everyone the form offers, less those with a count', s.hero === 'Drivers to count'
     && s.values[s.hero] === String(n - stated), JSON.stringify(s.values));
   check('cash held is the one answer, over the last 30 days, and the lifetime figure is only an upper limit with its first day',
-    s.values['Cash held by Drivers'].includes(aed(held.value)) && s.values['Cash fares on record since'] === readable(first), JSON.stringify([s.values, first]));
+    s.values['Cash held by drivers'].includes(aed(held.value)) && s.values['Cash fares on record since'] === readable(first), JSON.stringify([s.values, first]));
   check('with every driver who took cash already counted, the upper limit tile is ABSENT and says so',
     /no uncounted driver has a cash fare on record/.test(s.na['Upper limit of cash held (all dates)'] || ''), JSON.stringify(s.na));
   const tariq = ex.find((p) => p.owes?.cash_taken != null);
@@ -122,8 +122,8 @@ if (want('advances')) {
   check('the order: 00, what each driver owes, everything recorded, † — no form',
     JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'What each driver owes', 'Everything recorded', '† What this page does not know']), JSON.stringify(s.heads));
   check('the hero is the drivers with an advance; cash held is a tile that opens its own page, not the headline',
-    s.hero === 'Drivers with an advance' && s.values[s.hero] === String(d.summary.recorded) && s.hrefs['Cash held by Drivers']?.startsWith('#settlement/cash')
-      && s.values['Cash held by Drivers'].includes(aed(d.cash.value)), JSON.stringify([s.values, s.hrefs]));
+    s.hero === 'Drivers with an advance' && s.values[s.hero] === String(d.summary.recorded) && s.hrefs['Cash held by drivers']?.startsWith('#settlement/cash')
+      && s.values['Cash held by drivers'].includes(aed(d.cash.value)), JSON.stringify([s.values, s.hrefs]));
   check('the advance limit is a tile that opens its page, its figure the one in force', s.hrefs['Advance limit'] === '#policy'
     && s.values['Advance limit'] === `${d.limit.pct}%`, JSON.stringify(s.hrefs));
   check('how many can be checked against it, of how many', s.values['Drivers that can be checked'] === `${d.summary.measured} of ${d.rows.length}`, JSON.stringify(s.values));
@@ -230,7 +230,7 @@ if (want('deposits')) {
   const held = answer('/api/money/cash-held');
   const carriers = ex.filter((p) => p.owes?.cash_taken != null);
   check('the order: 00, the form, who to collect from, the hand-ins, †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Record a hand-in',
-    'Who to collect from', 'Hand-ins recorded', '† What this page does not know']), JSON.stringify(s.heads));
+    'Who to collect from', 'Hand-ins recorded', 'Card payments with no driver', '† What this page does not know']), JSON.stringify(s.heads));
   /* AED 4,073,079.44 of cash fares since 2024 led this page, beside AED
      168,782.23 on Where the money is: two answers to one question. */
   check('the verdict is the one answer to cash held; the lifetime figure is only a tile that says it is not a balance',

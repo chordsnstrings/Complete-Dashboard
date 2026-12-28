@@ -159,7 +159,9 @@ check('/api/day on a running-week day is the day\u2019s fares at the measured co
     String(wiredNote(t)));
   const daySrc = readFileSync(new URL('../api/public/day.js', import.meta.url), 'utf8');
   const revSrc = readFileSync(new URL('../api/public/revenue.js', import.meta.url), 'utf8');
-  check('the day page’s Net earnings parts name accounted_derived', /h\.accounted_derived\s*\?/.test(daySrc));
+  /* The day page left it on 2026-12-28 (TERMS): one Net Revenue, the Income
+     Statement's, and no parts of a mixture to name. */
+  check('the day page has no accounted parts to name: it reads Net Revenue', !/h\.accounted/.test(daySrc.replace(/\/\*[^]*?\*\//g, '')) && /\/api\/finance\/income-statement/.test(daySrc));
   /* The phone left it the same day (Stage 6): its screens read Net Revenue from
      the Income Statement and have no accounted parts to name. */
   const phoneSrc = readFileSync(new URL('../api/public/m/screens.js', import.meta.url), 'utf8').replace(/\/\*[^]*?\*\//g, '');

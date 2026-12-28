@@ -42,7 +42,7 @@ async function tabVisits(host, gen, redraw, sub) {
   const rows = d.rows || [];
   const live = rows.filter((v) => !v.voided);
   const late = live.filter((v) => v.days_late > 0).length;
-  const noCost = live.filter((v) => !v.cost || v.cost.total == null).length;
+  const noCost = live.filter((v) => (!v.cost || v.cost.total == null) && v.cost_waits == null).length; const held = live.filter((v) => v.cost_waits != null).reduce((s, v) => s + Number(v.cost_waits), 0);
   const p = panel(want === 'open' ? `${countOf(live.length, 'car')} in a garage now` : want === 'closed' ? 'Visits that are over' : want === 'history' ? 'Visits from the old records' : 'Every visit', null, 'garage-visits');
   body.append(p.panel);
   if (!rows.length) {
@@ -54,7 +54,7 @@ async function tabVisits(host, gen, redraw, sub) {
     want === 'history' ? { label: 'Day not known', value: fmt(live.filter((v) => v.history?.undated).length), sub: 'the paper has no date' }
       : { label: 'Late back', value: fmt(late), sub: late ? `longest ${countOf(Math.max(...live.map((v) => v.days_late || 0)), 'day')} late` : 'none past its day' },
     want === 'closed' || want === 'history' ? null : { label: 'No day given', value: fmt(live.filter((v) => isOpenVisit(v) && !v.expected_back).length), sub: 'open, with no expected day' },
-    seesCosts() ? { label: 'Cost so far', value: d.totals?.cost == null ? 'None entered' : money(d.totals.cost), sub: noCost ? `${countOf(noCost, 'visit')} with no cost yet` : 'every visit has a cost' } : null,
+    seesCosts() ? { label: 'Cost so far', value: d.totals?.cost == null ? 'None entered' : money(d.totals.cost), sub: held ? `${money(held)} more waits for a second person` : noCost ? `${countOf(noCost, 'visit')} with no cost yet` : 'every visit has a cost' } : null,
   ]));
   costNote(p.body);
   foldRows(p.body, visitsTable(rows), { shown: 25, total: rows.length, noun: 'visit', key: `garage-visits-${want}` });
@@ -123,8 +123,9 @@ async function tabCosts(host, gen, redraw, sub) {
     { label: 'Total', value: d.total == null ? 'None entered' : money(d.total), sub: 'VAT included', key: 'garage-total' },
     { label: 'Of it, VAT', value: d.vat == null ? 'None entered' : money(d.vat), sub: 'as typed on the lines' },
     { label: 'Visits', value: fmt(d.visits), sub: `on ${countOf((d.by_car || []).length, 'car')}` },
-    { label: 'No cost yet', value: fmt(d.without_cost), sub: d.without_cost ? 'so the total is not complete' : 'the total is complete' },
-  ]));
+    { label: 'No cost yet', value: fmt(d.without_cost), sub: d.without_cost ? 'so the total is not complete' : d.waits?.visits ? 'but some bills wait' : 'the total is complete' },
+    d.waits?.visits ? { label: 'Waits for a second person', value: money(d.waits.total), sub: `${countOf(d.waits.visits, 'visit')}, not in the total` } : null,
+  ].filter(Boolean)));
   const amount = (r) => (r.total == null ? off('no cost yet') : esc(money(r.total)));
   const table = (key, title, rows, cols, foot = {}) => {
     const x = panel(title, null, key);

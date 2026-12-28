@@ -60,6 +60,7 @@ import { personMap } from '../api/person_map.js';
    inside the slice — so the helper is injected, real rather than stubbed: a
    stub would let the route stop reading HR with every test still green. */
 import { hrForCompliance } from '../api/hr_roster.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from '../api/driver_papers.js';
 /* The tracker roster's read side (FIXLIST C18). /api/live and /api/kpis set
    aside the CABMAN plates the collector's roster says have departed, and both
    routes are inside the slice — real rather than stubbed, because a stub that
@@ -192,7 +193,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
     grainOf, previousWindow, foldGrain, GRAINS, PERIODS, isPeriod, periodPartial,
     isAdmin, redactSettings, secretField, redactSampleValue, RAW_ALIASES, spanGaps, lastWholeDay,
     IDENTITY_DOCS, stripIdentity, withheldNote, photoHref, withPhotos, personMap,
-    hrForCompliance, fleetRoster, rosterFor, excludedPlates, exclusionNote,
+    hrForCompliance, driverPapers, countPapers, DRIVER_WARN_DAYS, fleetRoster, rosterFor, excludedPlates, exclusionNote,
     refIds, peopleFor, attachPeople, log,
     recordImport, spanOf, tallyBatch, takeTally,
     LEDGER_CADENCE, ledgerSilence, aedText,

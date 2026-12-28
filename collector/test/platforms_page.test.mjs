@@ -92,8 +92,8 @@ console.log('\nthe channels side by side');
   check('the first line answers the question: who brings the work and the money', /Uber brought 90\.9% of bookings and AED 1,206,072\.88 of Gross Revenue/.test(claim), claim.slice(0, 200));
   check('…and which channel does not finish what it takes', /Bolt completed fewer than half of its bookings/.test(claim), claim.slice(0, 260));
   const t = await table(page, 'plat-table');
-  check('bookings, completion and money are columns of one table', JSON.stringify(t.head) === JSON.stringify(['Channel', 'Bookings', 'Share', 'Trips Completed', 'Completion rate',
-    'Gross Revenue', 'Revenue per Trip', 'Average km', 'Revenue per km']), JSON.stringify(t.head));
+  check('bookings, completion and money are columns of one table', JSON.stringify(t.head) === JSON.stringify(['Channel', 'Bookings', 'Share', 'Trips Completed', 'Completion Rate',
+    'Gross Revenue', 'Revenue per Trip', 'Average trip distance (km)', 'Revenue per km']), JSON.stringify(t.head));
   const col = (i) => t.rows.reduce((a, r) => a + n(r[i]), 0);
   check('the total is the sum of the rows above it, for every column that adds', n(t.foot[1]) === col(1) && n(t.foot[3]) === col(3)
     && Math.abs(n(t.foot[5]) - col(5)) < 0.005 && n(t.foot[3]) === 20347, JSON.stringify(t.foot));
@@ -143,7 +143,7 @@ console.log('\nthe offers, a row per channel');
   check('Uber and the hotel are rows, "not filed"', /Not filed/.test(of('Uber')[5]) && /Not filed/.test(of('Hotel')[5]));
   const d = await table(page, 'funnel-drivers');
   check('one word for all is one line, not a column', !d.head.includes('State') && /All 3 drivers are active on Yango/.test(await text(page, '[data-panel="funnel-drivers"]')), JSON.stringify(d.head));
-  check('the hours say whose hours', d.head.includes('Online hours'));
+  check('the hours say whose hours', d.head.includes('Online Hours'));
   check('the three columns the report never fills are not drawn', !d.head.some((x) => /Gross|Cash|Commission/.test(x)), JSON.stringify(d.head));
   await ctx.close();
   states = 'mixed';

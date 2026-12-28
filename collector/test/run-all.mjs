@@ -26,7 +26,7 @@ import { dubaiDay } from '../api/window.js';
    --list), decided in a module of their own so they can be tested without
    running the suite. With no option given, nothing below behaves differently
    from before they existed. */
-import { parseRunArgs, browserFiles, shardOf, verdict } from './run_all_lib.mjs';
+import { parseRunArgs, browserFiles, shardOf, verdict, captured } from './run_all_lib.mjs';
 
 const files = readdirSync('test').filter((f) => f.endsWith('.test.mjs')).sort();
 if (!files.length) { console.error('no test files found — is the cwd the collector root?'); process.exit(1); }
@@ -217,35 +217,20 @@ const TALLY = /(\d+) passed, (\d+) failed/;
    printed before it stopped. */
 const FILE_TIMEOUT_MS = Number(process.env.TEST_FILE_TIMEOUT_MS || 300_000);
 
-function run(file) {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const p = spawn(process.execPath, [`test/${file}`], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      /* SIGKILL, not SIGTERM: the thing that hangs is a browser page whose
-         own process tree ignores a polite ask, and a suite that waited on
-         the shutdown would be back where it started. */
-      p.kill('SIGKILL');
-    }, FILE_TIMEOUT_MS);
-    p.stdout.on('data', (d) => { out += d; });
-    p.stderr.on('data', (d) => { out += d; });
-    p.on('close', (code) => {
-      clearTimeout(timer);
-      const m = timedOut ? null : out.match(TALLY);
-      if (timedOut) {
-        out += `\n  ✗ TIMED OUT after ${FILE_TIMEOUT_MS / 1000}s and was killed — `
-          + 'it printed the lines above and then stopped\n';
-      }
-      resolve({
-        file, code, out, timedOut, secs: ((Date.now() - started) / 1000).toFixed(1),
-        passed: m ? +m[1] : 0,
-        failed: m ? +m[2] : null,          // null = never reported a tally
-      });
-    });
-  });
+async function run(file) {
+  const started = Date.now();
+  const r = await captured([`test/${file}`], { timeoutMs: FILE_TIMEOUT_MS });
+  let { out } = r;
+  const m = r.timedOut ? null : out.match(TALLY);
+  if (r.timedOut) {
+    out += `\n  ✗ TIMED OUT after ${FILE_TIMEOUT_MS / 1000}s and was killed — `
+      + 'it printed the lines above and then stopped\n';
+  }
+  return {
+    file, code: r.code, out, timedOut: r.timedOut, secs: ((Date.now() - started) / 1000).toFixed(1),
+    passed: m ? +m[1] : 0,
+    failed: m ? +m[2] : null,          // null = never reported a tally
+  };
 }
 
 const queue = [...runFiles];

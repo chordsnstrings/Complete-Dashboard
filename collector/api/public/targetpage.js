@@ -146,7 +146,7 @@ export function monthFiguresHtml(t) {
       `${b(fmt(f.trips))} ${dim(`trips · ${fmt(f.trips_yday)} yesterday · ${countOf(f.cars_week, 'car')} earned this week`)}`, 'mf-fleet');
   }
   if (!rows.length) return '';
-  return '<table class="mf"><thead><tr><th></th><th scope="col">Revenue</th><th scope="col">Trips</th></tr></thead>'
+  return '<table class="mf"><thead><tr><th></th><th scope="col">Gross Revenue</th><th scope="col">Trips Completed</th></tr></thead>'
     + `<tbody>${rows.join('')}</tbody></table>`;
 }
 
@@ -469,7 +469,7 @@ export async function targetPage(root) {
       tMonth.innerHTML = '';
       const tiles = monthTiles(t);
       if (tiles.length) drawTiles(tMonth, tiles); else tMonth.innerHTML = `<p class="tg-absent">${esc(t.why || 'No target is set.')}</p>`;
-      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips') + STRIP_KEY}</div>${minimumLine(t)}`;
+      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips Completed') + STRIP_KEY}</div>${minimumLine(t)}`;
       const more = monthFiguresHtml(t);
       how.hidden = !more;
       if (more) { const open = how.open; how.innerHTML = `<summary>How the target is shared out, best and worst day, and each fleet</summary>${more}`; how.open = open; }
