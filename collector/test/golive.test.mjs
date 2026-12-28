@@ -24,7 +24,8 @@
 import { world, PASS } from './golive_world.mjs';
 import { dayWarnings, startWords, waitingWords, whenOf, soonOf, usualMessage } from '../api/public/golive_words.js';
 import { roleFor, fleetsFor, readPeople, peopleOf } from '../api/access/invite.js';
-import { goliveSweep, waysIn, typedWaiting, readiness } from '../api/access/golive_routes.js';
+import { goliveSweep, waysIn, typedWaiting, readiness, TYPED } from '../api/access/golive_routes.js';
+import { readdirSync, readFileSync } from 'node:fs';
 import { verifyChain } from '../api/access/audit.js';
 
 let pass = 0, fail = 0;
@@ -320,8 +321,14 @@ console.log('\n12. somebody with no account asks');
   const r = await ready();
   check('the Owners see it once, however often it was asked, and that one of them has an account', r.asks.length === 2 && r.asks.find((a) => a.contact === 'nobody@example.test').times === 2 && r.asks.find((a) => a.contact === 'person1@example.test').account === clerkId, r.asks);
   check('no name, no address: said in words', (await v.post('/api/access/ask', { name: '', contact: 'a@example.test' })).status === 400 && /UAE mobile/.test((await v.post('/api/access/ask', { name: 'Test', contact: 'hello' })).json.detail));
-  for (let i = 0; i < 4; i += 1) await v.post('/api/access/ask', { name: 'Test Many', contact: `m${i}@example.test` });
-  check('asking over and over is slowed down', (await v.post('/api/access/ask', { name: 'Test Many', contact: 'm9@example.test' })).status === 429);
+  /* The first morning: everybody in the office asks from one address. Counted by the
+     address alone (n > 5 for `from`), the sixth of them is refused and this fails. */
+  const office = []; for (let i = 0; i < 12; i += 1) office.push((await v.post('/api/access/ask', { name: `Test Colleague ${i}`, contact: `m${i}@example.test` })).status);
+  check('twelve colleagues ask from one office, and every one is kept', office.every((x) => x === 200) && (await db.query(`SELECT count(*)::int AS n FROM access_account_ask WHERE contact LIKE 'm%@example.test'`)).rows[0].n === 12, office);
+  let last; for (let i = 0; i < 6; i += 1) last = await v.post('/api/access/ask', { name: 'Test Many', contact: 'm0@example.test' });
+  check('one person who asks over and over is told so, and counted no further', /asked already/.test(last.json.detail) && (await db.query(`SELECT times FROM access_account_ask WHERE contact = 'm0@example.test'`)).rows[0].times === 5, last.text);
+  let stop; for (let i = 0; i < 60; i += 1) { stop = await v.post('/api/access/ask', { name: 'Test Flood', contact: `f${i}@example.test` }); if (stop.status === 429) break; }
+  check('a flood from one address stops, and the sentence is true: this one was not kept', stop.status === 429 && /not kept/.test(stop.json.detail), stop.text);
   check('…and somebody else is not', (await W.browser({ 'x-forwarded-for': '198.51.100.8' }).post('/api/access/ask', { name: 'Test Other', contact: 'other@example.test' })).status === 200);
   const id = r.asks.find((a) => a.contact === 'nobody@example.test').id;
   check('an Owner deals with it once', (await o1.post(`/api/access/asks/${id}`, { how: 'dismissed' })).status === 200 && (await o1.post(`/api/access/asks/${id}`, { how: 'dismissed' })).status === 404);
@@ -331,6 +338,20 @@ console.log('\n12. somebody with no account asks');
 console.log('\n13. the other lines');
 {
   check('nothing typed waits on an empty book', JSON.stringify(await typedWaiting(db)) === '[]', await typedWaiting(db));
+  /* EVERY FILE THAT ASKS FOR A SECOND PERSON has its table on this list, or the page
+     says "nothing waits" while a month does (review, 2026-12-28). A new file fails here
+     until its table is named beside it. */
+  {
+    const holds = { accident_routes: ['accident_share'], car_routes: ['statement_import', 'car_holding', 'car_end'], cashbox_routes: ['cash_box_move'], cost_routes: ['statement_import', 'cost_entry', 'cost_share'],
+      fine_routes: ['fine_notice'], garage_second: ['garage_second'], hr_routes: ['leave_request'], investor_routes: ['investor_fee'], leaver_routes: ['last_money'], ledger_ask: ['ledger_ask'], month_close: ['period_close_ask'],
+      pay_routes: ['pay_rule_version', 'pay_person_term'], pay_run_routes: ['pay_run'], people_routes: ['driver_account_split', 'driver_sheet'], service_routes: ['service_payment'], supplier_book: ['supplier_payment'], work_routes: ['work_fact', 'bank_file_company', 'work_rule'] };
+    const api = new URL('../api/', import.meta.url); const asks = readdirSync(api).filter((f) => f.endsWith('.js') && /\b(?:refuseOwn|notSecond)\(/.test(readFileSync(new URL(f, api), 'utf8'))).map((f) => f.slice(0, -3)).sort();
+    const listed = new Set(TYPED.map(([t]) => t.split(' ')[0])); const lost = asks.flatMap((f) => (holds[f] ? holds[f].filter((t) => !listed.has(t)).map((t) => `${f}: ${t}`) : [`${f}: which table?`]));
+    check('every place that asks for a second person is counted here', asks.length >= 17 && !lost.length, lost);
+  }
+  await db.query(`INSERT INTO period_close_ask (month, asked_by) VALUES ('2026-10-01', 'test name')`).catch((e) => check('a month can be asked for', false, String(e)));
+  check('a month somebody asked to close under a typed name is named', (await typedWaiting(db)).some((x) => x.words === '1 month to close'), await typedWaiting(db));
+  await db.query(`UPDATE period_close_ask SET ended_as = 'withdrawn', ended_by = asked_by, ended_at = now() WHERE ended_at IS NULL`);
   await db.query(`INSERT INTO bank_file_company (employer_no, route_code, note, entered_by) SELECT '0000000000001', '000000001', 'test', x FROM (VALUES ('test name'), ('person1@example.test'), ('Test Mobile (account 9)')) v(x)`).catch((e) => console.log(String(e.message)));
   const t = await typedWaiting(db);
   check('a record typed under a name waits; one under an account does not count', t?.length === 1 && t[0].words === '1 line of the bank file', t);

@@ -131,6 +131,7 @@ const ROWS = {
   n_tolls: ['Cost {cost}, refunded {refund}', 'التكلفة {cost}، المسترد {refund}', 'خرچ {cost}، واپس {refund}'],
   l_deduction: ['Less: {kind}', 'ناقص: {kind}', 'کم: {kind}'],
   l_advance: ['Less the advance you agreed to pay back', 'ناقص السلفة التي وافقت على سدادها', 'وہ ایڈوانس کم جو آپ نے واپس کرنے پر اتفاق کیا'],
+  l_from_before: ['What was left from a month before', 'ما تبقى من شهر سابق', 'پچھلے مہینے کا باقی حساب'],
   l_given_back: ['Plus money taken before and given back', 'زائد مبلغ خصم من قبل وأعيد إليك', 'پہلے کٹی ہوئی رقم جو واپس ملی، شامل'],
   l_transfer: ['To be paid to you', 'ما يدفع لك', 'آپ کو ملنے والی رقم'],
   l_fee: ['Your fixed amount for the month', 'مبلغك الثابت عن الشهر', 'مہینے کی آپ کی مقررہ رقم'],

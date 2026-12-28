@@ -41,6 +41,7 @@ console.log('\n1 \u00b7 the second person, across the day sign-in starts');
   check('another signed-in person does', r.status === 200, r.text);
   r = await mgt.post('/api/costs/approve', { id: await cost('haseeb'), answer: 'refuse', why: 'not ours', dry_run: false });
   check('anybody who may answer can still turn a typed one down', r.status === 200, r.text);
+  check('entered under an account, approved under a typed name: sign in first (review, 2026-12-28)', /Sign in to approve/.test(notSecond('haseeb', 'sara@example.test', 'own') || '') && /Sign in to approve/.test(notSecond('ahsan', 'Test Person (account 7)', 'own') || ''));
   check('before sign-in two typed names are two people, as they were', notSecond('ahsan', 'haseeb', 'own') === null && notSecond('Haseeb', 'haseeb', 'own') === 'own');
   check('somebody who signs in with a mobile is an account too', /typed name/.test(notSecond('Test Person (account 7)', 'haseeb', 'own') || '') && notSecond('a@example.test', 'account 7', 'own') === null);
   noteOwner('was@example.test', true); noteOwner('was@example.test', false);

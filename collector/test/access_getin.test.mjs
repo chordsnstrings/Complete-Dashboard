@@ -112,6 +112,7 @@ async function person(role, { email, name, active = true, by = null, fleets = nu
 }
 const signIn = (b, name, password = PW, extra = {}) => b.post('/api/auth/login', { email: name, password, ...extra });
 async function twoStep(b) {
+  await b.post('/api/auth/stepup', { password: PW });
   const s = await b.post('/api/auth/totp/setup', {});
   const e = await b.post('/api/auth/totp/enable', { code: hotp(s.json.secret, totpStep()) });
   return { secret: s.json.secret, codes: e.json.recoveryCodes, status: e.status };
@@ -161,6 +162,51 @@ console.log('\n2. a new password forgets the wrong tries before it');
   check('…and the new password signs in at once from the same address', (await signIn(browser({ ip: '203.0.113.20' }), u.email, NEW)).status === 200);
   const over = await browser().post('/api/auth/link/check', { token });
   check('…that link then says it has done its work, not that it ended', over.status === 410 && over.json.error === 'used' && /a new password was set with it/.test(over.json.detail), over.json);
+}
+
+{
+  /* THE LOCK STARTS AGAIN WHEN IT HAS RUN OUT. REVERSION: failed_logins + 1 without
+     the CASE, and one wrong word every quarter of an hour keeps the account closed. */
+  const u = await person('CLK');
+  await db.query(`UPDATE access_user SET failed_logins = $2, locked_until = now() - interval '1 minute' WHERE id = $1`, [u.id, svc.LOCK_AFTER]);
+  await signIn(browser({ ip: '203.0.113.95' }), u.email, 'not the password at all');
+  const r = await signIn(browser({ ip: '203.0.113.96' }), u.email);
+  check('after a lock has run out, one stranger’s wrong password does not close the account again', r.status === 200, r.json);
+  await db.query(`UPDATE access_user SET failed_logins = $2, locked_until = NULL WHERE id = $1`, [u.id, svc.LOCK_AFTER - 1]);
+  await signIn(browser({ ip: '203.0.113.95' }), u.email, 'not the password at all');
+  const shut = await signIn(browser({ ip: '203.0.113.97' }), u.email);
+  check('fifty do, and the sentence says how to get in now', shut.status === 429 && /Forgot your password/.test(shut.json.detail) && !/from here/.test(shut.json.detail), shut.json);
+}
+{
+  /* The current password, guessed from an open session. REVERSION: no failed(mine). */
+  const u = await person('CLK'); const b = browser(); await signIn(b, u.email); const s = [];
+  for (let i = 0; i < 11; i += 1) s.push((await b.post('/api/auth/password', { current: `guess number ${i}`, next: 'quiet marble engine room' })).status);
+  check('the current password is not guessed for ever from an open session', s.slice(0, 10).every((x) => x === 401) && s[10] === 429, s.join());
+}
+{
+  /* A code sent by text: three looks, also when they come at once. The database is
+     slowed a little so that they do. REVERSION: count after comparing. */
+  const u = await person('CLK'); const slow = { query: async (...a) => { await new Promise((r) => { setTimeout(r, 3); }); return db.query(...a); } };
+  const { code } = await svc.issueCode(db, { userId: u.id, purpose: 'reset' }); const wrong = code === '000000' ? '111111' : '000000';
+  const all = await Promise.all(Array.from({ length: 40 }, () => svc.checkCode(slow, { userId: u.id, purpose: 'reset', code: wrong })));
+  check('forty guesses at once are three guesses', all.filter((x) => x.reason === 'wrong').length === 3 && (await svc.checkCode(db, { userId: u.id, purpose: 'reset', code })).ok === false, all.filter((x) => x.reason === 'wrong').length);
+}
+{
+  /* TWO OWNERS WHO SUSPEND EACH OTHER in the same second. REVERSION: the handler
+     without ownersOneAtATime. */
+  const [x, y] = [await person('OWN'), await person('OWN')]; await db.query(`UPDATE access_user SET status = 'suspended' WHERE id = $1`, [OWNER.id]);
+  const [bx, by] = [browser(), browser()];
+  for (const [b, u] of [[bx, x], [by, y]]) { await signIn(b, u.email); await twoStep(b); }
+  const r = await Promise.all([bx.post(`/api/access/users/${y.id}`, { action: 'suspend', reason: 'test' }), by.post(`/api/access/users/${x.id}`, { action: 'suspend', reason: 'test' })]);
+  check('two Owners who suspend each other at once: one stays', (await svc.activeOwners(db)).length === 1 && r.filter((z) => z.status === 200).length === 1, r.map((z) => [z.status, z.json.error]));
+  const [left, bl] = (await svc.activeOwners(db))[0].id === x.id ? [x, bx] : [y, by];
+  await db.query(`UPDATE access_user SET status = 'active' WHERE id = ANY($1::bigint[])`, [[OWNER.id, x.id, y.id]]);
+  const p = await person('DSP'); const team = (await bl.post('/api/access/teams', { name: 'Test Team' })).json;
+  const dated = await bl.post('/api/access/grants', { userId: p.id, role: 'OWN', reason: 'a second Owner', expires_at: '2099-01-31T20:00:00Z' });
+  const teamed = await bl.post('/api/access/grants', { teamId: team.id ?? team.team?.id, role: 'OWN', reason: 'a second Owner' });
+  const asked = await bl.post('/api/access/users', { email: 'until@example.test', name: 'Test Until', reason: 'a second Owner', grants: [{ role: 'OWN', expires_at: '2099-01-31T20:00:00Z' }] });
+  check('the Owner role has no end date, given or invited, and is not given to a team', [dated, teamed, asked].every((z) => z.status === 400 && z.json.error === 'owner_role') && /no end date/.test(dated.json.detail) && /not to a team/.test(teamed.json.detail), [dated.json, teamed.json, asked.json]);
+  await db.query(`UPDATE access_grant SET status = 'revoked' WHERE user_id = ANY($1::bigint[])`, [[x.id, y.id]]); svc.bumpAccess(); void left;
 }
 
 console.log('\n3. a UAE mobile as the sign-in name');
@@ -286,6 +332,20 @@ console.log('\n6. a forgotten password');
 console.log('\n7. two-step on one phone');
 {
   const u = await person('CLK'); const b = browser(); await signIn(b, u.email);
+  /* Somebody at an unlocked computer adds their own phone and "it is you" is passed
+     (review, 2026-12-28). REVERSION: totpNeeds always null. */
+  const cold = [(await b.post('/api/auth/totp/setup', {})).json, (await b.post('/api/auth/totp/enable', { code: '123456' })).json];
+  check('two-step is turned on only after the password: neither the key nor its code is given or taken before', cold.every((x) => x.error === 'stepup' && !x.secret), cold);
+  await b.post('/api/auth/stepup', { password: PW });
+  const o = await person('OWN'); const ob = browser(); await signIn(ob, o.email);
+  check('…and not asked twice of somebody who has just signed in and must have it', (await ob.post('/api/auth/totp/setup', {})).status === 200);
+  await db.query(`UPDATE access_grant SET status = 'revoked' WHERE user_id = $1`, [o.id]); svc.bumpAccess();
+  const nopass = await person('CLK'); const nb = browser(); await signIn(nb, nopass.email);
+  await db.query('UPDATE access_user SET password_hash = NULL WHERE id = $1', [nopass.id]);
+  const young = await nb.post('/api/auth/totp/setup', {});
+  await db.query(`UPDATE access_session SET created_at = now() - interval '1 hour' WHERE user_id = $1`, [nopass.id]); svc.bumpAccess();
+  const old = await nb.post('/api/auth/totp/setup', {});
+  check('an account with no password: a new sign-in is the confirmation, an old one is not', young.status === 200 && old.json.error === 'sign_in_again', [young.status, old.json]);
   const k1 = (await b.post('/api/auth/totp/setup', {})).json; const k2 = (await b.post('/api/auth/totp/setup', {})).json;
   check('opening the step again gives the same key', k1.secret === k2.secret && k2.same === true);
   const k3 = (await b.post('/api/auth/totp/setup', { fresh: true })).json;

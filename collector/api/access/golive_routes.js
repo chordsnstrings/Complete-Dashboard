@@ -107,7 +107,7 @@ export async function switchMode(db, mode, { by = null, planId = null } = {}) {
 /* Records that wait for a second person. Before sign-in a form named one of four
    people from a list, so the app cannot tell whether the person who approves today,
    under an account, is the one who typed it. */
-const TYPED = [
+export const TYPED = [
   ['cost_entry', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL', 'cost', 'costs', 'record-cost'],
   ['supplier_payment', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'payment to a supplier', 'payments to suppliers', 'suppliers'],
   ['car_holding', 'entered_by', 'needs_second AND approved_by IS NULL AND undone_at IS NULL', 'car price', 'car prices', 'record-car'],
@@ -120,7 +120,20 @@ const TYPED = [
   ['work_fact', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'contract or bank detail', 'contract or bank details', 'contracts'],
   ['work_rule', 'set_by', 'approved_by IS NULL AND refused_by IS NULL', 'change of the leave rules', 'changes of the leave rules', 'contracts'],
   ['bank_file_company', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'line of the bank file', 'lines of the bank file', 'contracts'],
+  ['ledger_ask', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'cash entry on a driver', 'cash entries on drivers', 'cash-day'],
+  ['cash_box_move', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'payment from the cash box', 'payments from the cash box', 'cash-box'],
+  ['garage_second', 'asked_by', 'approved_at IS NULL AND refused_at IS NULL AND dropped_at IS NULL', 'garage bill', 'garage bills', 'garage'],
+  ['last_money', 'prepared_by', 'approved_by IS NULL AND refused_by IS NULL', 'last payment to a driver who leaves', 'last payments to drivers who leave', 'leavers'],
+  ['investor_fee', 'set_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL', 'investor amount', 'investor amounts', 'driver-category'],
+  ['leave_request', 'asked_by', "answer IS NULL AND taken_at IS NULL AND asked_from = 'office'", 'request for leave', 'requests for leave', 'leave'],
+  ['driver_account_split', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'record of a driver to take apart', 'records of drivers to take apart', 'driver-sheet'],
+  ['driver_sheet', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'driver sheet', 'driver sheets', 'driver-sheet'],
+  ['period_close_ask', 'asked_by', 'ended_at IS NULL', 'month to close', 'months to close', 'month-close'],
+  ['fine_notice', 'entered_by', 'decision IS NULL AND withdrawn_at IS NULL', 'fine to decide', 'fines to decide', 'fine'],
+  ['accident_share', 'asked_by', 'decision IS NULL', 'part of an accident a driver may pay', 'parts of accidents a driver may pay', 'accidents'],
+  ['cost_share s JOIN cost_entry e ON e.id = s.entry_id', 'e.entered_by', "s.bearer = 'driver' AND s.decision IS NULL AND e.refused_by IS NULL AND e.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM cost_entry x WHERE x.reverses_id = e.id AND x.refused_by IS NULL)", 'part of a cost a driver may pay', 'parts of costs a driver may pay', 'missing'],
 ];
+/* test/golive.test.mjs holds this list against every file that asks for a second person. */
 /** [{ n, words, page }] of records typed under a name, or null when they could not be counted. */
 export async function typedWaiting(db) {
   try {
@@ -487,15 +500,25 @@ export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, 
     const contact = uaeMobile(typed) || (svc.validEmail(typed) ? svc.normEmail(typed) : null);
     if (name.length < 2 || name.length > 80) return fail(res, 400, 'name', 'Write your name.');
     if (!contact || contact.length > 160) return fail(res, 400, 'contact', 'Write your e-mail address, or a UAE mobile like 050 123 4567.');
-    const key = clientKey(req).key; const t = asked.get(key); const now = Date.now();
-    const n = t && now - t.at < 15 * 60_000 ? t.n + 1 : 1;
-    asked.delete(key); asked.set(key, { n, at: n === 1 ? now : t.at });
-    if (asked.size > 5000) asked.delete(asked.keys().next().value);
-    if (n > 5) return fail(res, 429, 'slow_down', 'You have asked several times. The Owners have what you sent. Please wait.');
+    const now = Date.now(); const from = clientKey(req).key;
+    const times = (key) => {
+      const t = asked.get(key); const n = t && now - t.at < 15 * 60_000 ? t.n + 1 : 1;
+      asked.delete(key); asked.set(key, { n, at: n === 1 ? now : t.at });
+      if (asked.size > 5000) asked.delete(asked.keys().next().value);
+      return n;
+    };
+    const n = times(`${from} ${contact}`); const office = times(from);
+    /* FIVE FROM ONE PERSON, SIXTY FROM ONE OFFICE. Counted by the address alone, the
+       sixth colleague of a morning was told "you have asked several times, the Owners
+       have what you sent", which was true of neither (review, 2026-12-28). */
+    if (n > 5) return res.json({ ok: true, detail: 'You have asked already. If no link comes, ask an Owner yourself.' });
+    if (office > 60) return fail(res, 429, 'slow_down', 'Too many requests came from this office just now, so this one was not kept. Try again in fifteen minutes, or ask an Owner.');
     const [{ n: open }] = await all(db, 'SELECT count(*)::int AS n FROM access_account_ask WHERE handled_at IS NULL');
     await db.query(open < 200
       ? `INSERT INTO access_account_ask (name, contact) VALUES ($1, $2) ON CONFLICT (contact) WHERE handled_at IS NULL DO UPDATE SET times = access_account_ask.times + 1, last_at = now()`
       : `UPDATE access_account_ask SET times = times + 1, last_at = now() WHERE contact = $2 AND handled_at IS NULL AND $1::text IS NOT NULL`, [name, contact]);
+    /* Full: the same words whether this contact had asked before or not. */
+    if (open >= 200) return res.json({ ok: true, detail: 'Very many requests are waiting, so a new one may not be kept. Ask an Owner for a link yourself.' });
     return res.json({ ok: true, detail: 'Thank you. The Owners have your request and will send you a link.' });
   }));
   app.post('/api/access/asks/:id', wrap(async (req, res) => {

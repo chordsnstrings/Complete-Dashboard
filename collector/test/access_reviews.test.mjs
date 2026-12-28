@@ -451,9 +451,9 @@ console.log('\n5. the schedule: nothing while optional, nothing without the day,
 console.log('\n6. dormant accounts: suspended, told why, reinstated, and left alone after');
 {
   await invite('sleepy', 'DSP', { name: 'Test Sleepy' });
-  const back = async (key, days) => db.query(
+  const back = async (key, days) => (await db.query('UPDATE access_session SET last_seen_at = now() - make_interval(days => $2) WHERE user_id = $1', [people[key].id, days]), db.query(
     `UPDATE access_user SET created_at = now() - make_interval(days => $2), last_login_at = now() - make_interval(days => $2),
-            password_changed_at = now() - make_interval(days => $2), reinstated_at = NULL WHERE id = $1`, [people[key].id, days]);
+            password_changed_at = now() - make_interval(days => $2), reinstated_at = NULL WHERE id = $1`, [people[key].id, days]));
   await back('sleepy', DORMANT_DAYS + 1);
   /* While sign-in is optional, not signing in is not dormancy (integration,
      2026-11-12). REVERSION: drop the mode gate in dormantSweep. */
@@ -476,6 +476,11 @@ console.log('\n6. dormant accounts: suspended, told why, reinstated, and left al
     await db.query(`UPDATE access_config SET updated_at = now() - make_interval(days => $1) WHERE key = 'mode'`, [DORMANT_DAYS + 30]);
     try { return await dormantSweep(db); } finally { await svc.setConfig(db, 'mode', 'open', ownerId); }
   };
+  /* A PHONE STAYS SIGNED IN, so somebody who opens the app every day has signed in
+     once, long ago (review, 2026-12-28). REVERSION: the sweep without last_seen_at. */
+  const { token: daily } = await svc.createSession(db, { userId: people.sleepy.id, phone: true, cfg: await svc.getConfig(db) });
+  check('somebody who opens the app every day on a phone is not "unused"', !(await sweepRequired()).includes(people.sleepy.id) && Boolean(await svc.sessionForToken(db, daily)));
+  await db.query(`UPDATE access_session SET last_seen_at = now() - make_interval(days => $2) WHERE user_id = $1`, [people.sleepy.id, DORMANT_DAYS + 1]);
   const s1 = await sweepRequired();
   const u1 = await svc.getUser(db, people.sleepy.id);
   check(`no sign-in for ${DORMANT_DAYS} days: suspended, not deleted`, s1.includes(people.sleepy.id) && u1.status === 'suspended'

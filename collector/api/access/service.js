@@ -228,10 +228,14 @@ export async function setPassword(db, id, plain, { mustChange = false } = {}) {
 export const LOCK_AFTER = 50;
 export const LOCK_MINUTES = 15;
 export async function recordFailure(db, id) {
+  /* A lock that has run out starts the count again. It never went down before a
+     sign-in, so after fifty in all, one wrong password every fifteen minutes from
+     anybody kept the account closed (review, 2026-12-28). */
   const { rows } = await db.query(
-    `UPDATE access_user SET failed_logins = failed_logins + 1,
-       locked_until = CASE WHEN failed_logins + 1 >= $2 THEN now() + ($3 || ' minutes')::interval ELSE locked_until END
-     WHERE id = $1 RETURNING failed_logins, locked_until`, [id, LOCK_AFTER, String(LOCK_MINUTES)]);
+    `UPDATE access_user u SET failed_logins = n.v,
+       locked_until = CASE WHEN n.v >= $2 THEN now() + ($3 || ' minutes')::interval END
+       FROM (SELECT id, CASE WHEN locked_until <= now() THEN 1 ELSE failed_logins + 1 END AS v FROM access_user WHERE id = $1 FOR UPDATE) n
+     WHERE u.id = n.id RETURNING u.failed_logins, u.locked_until`, [id, LOCK_AFTER, String(LOCK_MINUTES)]);
   return rows[0];
 }
 export async function recordSuccess(db, id, plain, storedHash) {
@@ -340,6 +344,23 @@ export async function endGrant(db, id, by, status = 'revoked') {
   bumpAccess();
   return rows[0] ? grantOut(rows[0]) : null;
 }
+/* THE OWNER ROLE IS HELD BY A PERSON, FOR GOOD. Not by a team (activeOwners below
+   reads a person's own roles, so somebody who is an Owner through a team could be
+   suspended by an Access admin) and not until a date: a second Owner "until 31
+   January" lets the first be removed, and in February the company has none
+   (review, 2026-12-28). A sentence when it is asked, else null. */
+export const ownerRule = (role, { expires = null, team = null } = {}) => (role?.code !== 'OWN' ? null
+  : team ? 'The Owner role is given to a person, not to a team.'
+    : expires ? 'The Owner role has no end date. Another Owner can take it away on the day.' : null);
+
+/* COUNTING THE OWNERS AND THEN REMOVING ONE is one step, never two at once: two
+   Owners who suspended each other in the same second both read "there are two"
+   and left none, and with no Owner every way back refuses (review, 2026-12-28).
+   One copy of the API runs (deploy/app-spec.redacted.yaml), so a queue here is
+   enough. Never call one of these from inside another. */
+let ownerQueue = Promise.resolve();
+export const ownersOneAtATime = (work) => { const run = ownerQueue.then(work, work); ownerQueue = run.catch(() => {}); return run; };
+
 /* Owners who hold the role directly and are active — the people a sensitive
    grant must be approved by. */
 export async function activeOwners(db) {
@@ -713,12 +734,12 @@ export async function checkCode(db, { userId, purpose, code, now = new Date() })
     `SELECT id, code_hash, phone, attempts, expires_at, used_at FROM access_code
       WHERE user_id = $1 AND purpose = $2 ORDER BY created_at DESC LIMIT 1`, [userId, purpose]);
   if (!c || c.used_at || new Date(c.expires_at) <= now || c.attempts >= CODE_TRIES) return { ok: false, reason: 'no_live_code' };
+  /* The try is taken before the code is looked at: a hundred guesses at once each
+     read "none tried yet" and six were compared (review, 2026-12-28). */
+  const { rows: [u] } = await db.query('UPDATE access_code SET attempts = attempts + 1 WHERE id = $1 AND attempts < $2 AND used_at IS NULL RETURNING attempts', [c.id, CODE_TRIES]);
+  if (!u) return { ok: false, reason: 'no_live_code' };
   const good = /^\d{6}$/.test(String(code || '').trim()) && safeEqual(codeHmac(code, { userId, purpose }), c.code_hash);
-  if (!good) {
-    const { rows: [u] } = await db.query(
-      'UPDATE access_code SET attempts = attempts + 1 WHERE id = $1 RETURNING attempts', [c.id]);
-    return { ok: false, reason: 'wrong', triesLeft: Math.max(0, CODE_TRIES - u.attempts) };
-  }
+  if (!good) return { ok: false, reason: 'wrong', triesLeft: Math.max(0, CODE_TRIES - u.attempts) };
   /* Used exactly once: the conditional update is what stops two requests
      racing the same right code. */
   const { rowCount } = await db.query(

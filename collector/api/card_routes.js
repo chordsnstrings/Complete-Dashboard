@@ -28,6 +28,7 @@
    these payments are shown beside it, and every answer says so. */
 import crypto from 'node:crypto';
 import { deciderOf } from './charging_routes.js';
+import { signedInActor } from './access/actor.js';
 import { HOLDER, ON_PERSON } from '../src/card_holder.js';
 /* CARD-3: the fares, the allocation and the per-person sums live in
    src/card_notes.js, so the preview, the ceiling (api/ledger_routes.js), the
@@ -45,7 +46,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function cardDecider(req) {
   const w = deciderOf(req);
   if (w.error === 'signin') return { ...w, detail: 'Sign in to say whose a card payment is: it moves money to a driver.' };
-  if (w.error && (req.fm?.access?.caps || []).includes('cash.record')) return { by: req.fm.user?.email || String(req.fm.user?.id ?? 'user') };
+  if (w.error && (req.fm?.access?.caps || []).includes('cash.record')) return { by: signedInActor(req) || String(req.fm.user?.id ?? 'user') };
   return w.error ? { ...w, detail: 'The Owner, Management, HR, Finance and the cash desk say whose a card payment is.' } : w;
 }
 const dayParam = (v) => (DAY.test(String(v || '').trim()) ? String(v).trim() : null);

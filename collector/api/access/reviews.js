@@ -324,7 +324,9 @@ async function lastOwner(db, it) {
 /* ── decide ────────────────────────────────────────────────────────────── */
 /* Keep or revoke one line. Returns { ok: true, state, late, … } or
    { ok: false, status, error, detail }. The route writes the audit row. */
-export async function decideItem(db, { itemId, cycleId = null, keep, reason = '', actor, now = new Date() }) {
+/* One at a time with every other change that may remove an Owner (service.js). */
+export const decideItem = (db, o) => svc.ownersOneAtATime(() => decideItemNow(db, o));
+async function decideItemNow(db, { itemId, cycleId = null, keep, reason = '', actor, now = new Date() }) {
   const { rows } = await db.query(`${ITEM_SQL} WHERE i.id = $1`, [itemId]);
   const it = rows[0];
   if (!it || (cycleId != null && num(it.cycle_id) !== num(cycleId))) {
@@ -418,7 +420,8 @@ export async function closeCycle(db, { cycleId, by = null, now = new Date() }) {
 /* An Owner ends one line nobody confirmed in time. Never a line of a review
    that is still open (that is Keep or End), never their own, never the last
    Owner's. Returns what decideItem does. */
-export async function endLate(db, { itemId, actor, now = new Date() }) {
+export const endLate = (db, o) => svc.ownersOneAtATime(() => endLateNow(db, o));
+async function endLateNow(db, { itemId, actor, now = new Date() }) {
   const { rows } = await db.query(`${ITEM_SQL} WHERE i.id = $1`, [itemId]);
   const it = rows[0];
   if (!it) return { ok: false, status: 404, error: 'not_found', detail: 'No line has that number.' };
@@ -583,8 +586,11 @@ export async function reviewSweep(db, { now = new Date(), log = { info() {} }, m
 
 /* ── dormant accounts ──────────────────────────────────────────────────── */
 /* Suspends every active account with no sign-in for DORMANT_DAYS — counted
-   from the latest of: the last sign-in, the account's creation, its last
-   reinstatement, and a password set from a link. Returns the ids suspended.
+   from the latest of: the last sign-in, the last use of any session, the
+   account's creation, its last reinstatement, and a password set from a link.
+   THE LAST USE, since phones stay signed in (2026-12-28): somebody who opens the
+   app every day never signs in again, and all who started in the first week
+   would have been closed out together on day 60. Returns the ids suspended.
    Never the last active Owner (see the header). */
 /* Dormancy is evidence only while sign-in is REQUIRED (integration of the
    2026-11-12 batch). While it is optional — production's mode since the
@@ -598,7 +604,8 @@ export async function reviewSweep(db, { now = new Date(), log = { info() {} }, m
    starts no earlier than the moment it became required (access_config's
    updated_at for 'mode'; NULL when only ACCESS_MODE pins it, which then
    adds no floor — GREATEST ignores NULLs). */
-export async function dormantSweep(db, { now = new Date() } = {}) {
+export const dormantSweep = (db, o) => svc.ownersOneAtATime(() => dormantSweepNow(db, o));
+async function dormantSweepNow(db, { now = new Date() } = {}) {
   const cfg = await svc.getConfig(db, { fresh: true });
   if (cfg.mode !== 'enforced') return [];
   const { rows: m } = await db.query(`SELECT updated_at FROM access_config WHERE key = 'mode'`);
@@ -607,7 +614,8 @@ export async function dormantSweep(db, { now = new Date() } = {}) {
   const { rows } = await db.query(
     `SELECT id FROM access_user
       WHERE status = 'active'
-        AND GREATEST(created_at, last_login_at, reinstated_at, password_changed_at, $2::timestamptz) < $1
+        AND GREATEST(created_at, last_login_at, reinstated_at, password_changed_at, $2::timestamptz,
+              (SELECT max(s.last_seen_at) FROM access_session s WHERE s.user_id = access_user.id)) < $1
       ORDER BY id`, [cutoff, requiredSince]);
   if (!rows.length) return [];
   const owners = (await svc.activeOwners(db)).map((o) => o.id);

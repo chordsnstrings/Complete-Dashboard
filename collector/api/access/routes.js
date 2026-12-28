@@ -289,7 +289,8 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const password = String(req.body?.password || '');
     const at = addressOf(req);
     const pair = `fail:${email}|${at}`;
-    const slow = () => slowDown(res);
+    /* True for the throttle and for a closed account alike, so it tells nobody which it is. */
+    const slow = () => slowDown(res, 'wrong passwords. To get in now, use "Forgot your password?"');
     if (failures(`ip:${at}`) >= 60 || failures(pair) >= 5 || failures(`failem:${email}`) >= 50) return slow();
     const user = email ? await svc.getUserByEmail(db, email) : null;
     const generic = () => fail(res, 401, 'bad_credentials', 'That name and password do not match an account.');
@@ -666,7 +667,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     /* An account opened by single sign-on has no password here, and "your
        current password is not right" would not be the reason. */
     if (!u.password_hash) return fail(res, 409, 'no_password', 'This account has no password here: it signs in with single sign-on or a passkey.');
+    /* Counted with "confirm it is you": both ask an open session for the password. */
+    const mine = `step:${fm.user.id}`;
+    if (failures(mine) >= 10) return slowDown(res, 'wrong tries');
     if (!verifyPassword(String(req.body?.current || ''), u.password_hash)) {
+      failed(mine);
       await audit(req, 'auth.password_change_failed', 'user', fm.user.id, {});
       return fail(res, 401, 'bad_credentials', 'Your current password is not right.');
     }
@@ -734,6 +739,16 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      with a lost phone has), and the old key opens the account until the new one
      has shown its first code. */
   const KEY_WAITS_MIN = 30;
+  /* TURNING IT ON IS CONFIRMED TOO (review, 2026-12-28). A new key and its code
+     count as "it is you", so whoever sat down at an unlocked computer could add their
+     own phone and then approve a pay run, with no password asked. Not asked again
+     straight after a sign-in that cannot go on without two-step. An account with no
+     password (single sign-on) has nothing to confirm with, so its sign-in must be
+     a new one. The sentence, or null when it may go on. */
+  const totpNeeds = (res, fm, u) => (stepupFresh(fm) || (fm.restricted === 'mfa' && !u.totp_enabled) ? null
+    : u.password_hash || u.totp_enabled ? fail(res, 403, 'stepup', 'Confirm it is you to continue.')
+      : Date.now() - new Date(fm.session.created_at).getTime() < 10 * 60_000 ? null
+        : fail(res, 409, 'sign_in_again', 'This account has no password to confirm with. Sign out, sign in again and set up two-step within ten minutes.'));
   app.post('/api/auth/totp/setup', wrap(async (req, res) => {
     const fm = me(req, res, { allowRestricted: true, write: true });
     if (!fm) return undefined;
@@ -741,8 +756,8 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const u = await svc.getUserSecrets(db, fm.user.id);
     if (u.totp_enabled) {
       if (req.body?.move !== true) return fail(res, 409, 'already', 'Two-step sign-in is already on.');
-      if (!stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
     }
+    { const no = totpNeeds(res, fm, u); if (no) return no; }
     const waiting = u.totp_next_secret && Date.now() - new Date(u.totp_next_at).getTime() < KEY_WAITS_MIN * 60_000 ? unseal(u.totp_next_secret) : null;
     const secret = waiting && req.body?.fresh !== true ? waiting : newTotpSecret();
     if (secret !== waiting) await db.query('UPDATE access_user SET totp_next_secret = $2, totp_next_at = now() WHERE id = $1', [fm.user.id, seal(secret)]);
@@ -760,7 +775,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        key that waits is another key, and with two-step on it takes a fresh
        confirmation as well. */
     if (u.totp_enabled && !secret) return fail(res, 409, 'already', 'Two-step sign-in is already on.');
-    if (u.totp_enabled && !stepupFresh(fm)) return fail(res, 403, 'stepup', 'Confirm it is you to continue.');
+    { const no = totpNeeds(res, fm, u); if (no) return no; }
     if (!secret) return fail(res, 409, 'no_key', 'There is no key waiting for a code. Start again to get one.');
     const step = verifyTotp(secret, req.body?.code);
     if (step == null) {
@@ -1056,7 +1071,8 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       notes: [...who.grants.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`), ...joins.filter((j) => j.d.why).map((j) => `${j.team.name}: ${j.d.why}`)] });
   }));
 
-  app.post('/api/access/users/:id', wrap(async (req, res) => {
+  /* Suspending or offboarding may remove an Owner: one at a time (service.js). */
+  const personAction = async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
     const id = Number(req.params.id);
@@ -1169,7 +1185,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     await audit(req, `access.user_${action}`, 'user', id, { reason, lists: offLists?.length ? offLists : undefined });
     return res.json({ ok: true, user: await svc.getUser(db, id),
       ...(offLists?.length ? { off_lists: offLists, note: `Their address was taken off these e-mail lists: ${offLists.join(', ')}.` } : {}) });
-  }));
+  };
+  app.post('/api/access/users/:id', wrap((req, res) => (['suspend', 'offboard'].includes(String(req.body?.action || ''))
+    ? svc.ownersOneAtATime(() => personAction(req, res)) : personAction(req, res))));
 
   app.post('/api/access/grants', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
@@ -1183,6 +1201,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const exp = parseExpiry(req.body?.expires_at);
     if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
     if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', 'The Auditor role must have an end date.');
+    { const no = svc.ownerRule(role, { expires: exp, team: teamId }); if (no) return fail(res, 400, 'owner_role', no); }
     /* Why, for a role that opens sensitive records. For a Dispatcher the role says it. */
     const reason = String(req.body?.reason || '').trim();
     if (role && roleIsSensitive(role) && reason.length < MIN_REASON) return fail(res, 400, 'reason', `Say briefly why: the ${role.name} role opens sensitive records.`);
@@ -1237,7 +1256,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     layer.cache.clear();
     return res.json({ ok: true, approved, refused });
   }));
-  app.post('/api/access/grants/:id/revoke', wrap(async (req, res) => {
+  app.post('/api/access/grants/:id/revoke', wrap((req, res) => svc.ownersOneAtATime(async () => {
     const fm = manager(req, res, { write: true, stepup: true });
     if (!fm) return undefined;
     const g = await svc.getGrant(db, Number(req.params.id));
@@ -1253,7 +1272,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     layer.cache.clear();
     await audit(req, 'access.grant_revoked', 'grant', g.id, { role: g.role_code, user: g.user_id, team: g.team_id, was: g.status, reason: req.body?.reason || '' });
     return res.json({ ok: true, grant: out });
-  }));
+  })));
 
   app.post('/api/access/teams', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true });
@@ -1371,6 +1390,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const exp = parseExpiry(req.body?.expires_at);
     if (exp === 'bad') return fail(res, 400, 'bad_expiry', 'An end date must be in the future.');
     if (role?.timeboxed && !exp) return fail(res, 400, 'needs_expiry', `The ${role.name} role must have an end date.`);
+    { const no = svc.ownerRule(role, { expires: exp }); if (no) return fail(res, 400, 'owner_role', no); }
     const d = await grantDecision(fm, role, parseFleets(req.body?.fleets), { targetUserId: r.user_id });
     if (d.refuse) return fail(res, 403, 'refused', d.refuse);
     const g = await svc.createGrant(db, { userId: r.user_id, roleCode: role.code, fleets: parseFleets(req.body?.fleets),

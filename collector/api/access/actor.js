@@ -35,6 +35,9 @@ export function notSecond(by, entered, own) {
   if (isAccount(a) && b && !isAccount(b) && !owners.has(a)) {
     return `This was entered under the typed name “${String(entered).trim()}”, before people signed in, so the app cannot tell whether that was you. An Owner answers it.`;
   }
+  /* And the other way round, while signing in is optional: entered under an
+     account, approved under a typed name, would be one person in two coats. */
+  if (b && isAccount(b) && !isAccount(a)) return 'This was entered by somebody who had signed in. Sign in to approve it, so the app can tell that you are another person.';
   return null;
 }
 export const refuseOwn = (no, by, entered, own) => { const why = notSecond(by, entered, own); if (why) no(why); };

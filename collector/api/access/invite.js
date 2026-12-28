@@ -148,6 +148,7 @@ export async function decide(db, fm, asked, { grantDecision, parseExpiry, ctx, r
     if (!role) { bad('refused', g.said ? `We do not know the role "${g.said}". Choose one.` : 'Choose a role.'); continue; }
     if (exp === 'bad') { bad('bad_expiry', 'An end date must be in the future.'); continue; }
     if (role.timeboxed && !exp) { bad('needs_expiry', `The ${role.name} role must have an end date.`); continue; }
+    { const no = svc.ownerRule(role, { expires: exp }); if (no) { bad('owner_role', no); continue; } }
     const d = await grantDecision(fm, role, g.fleets, { ctx });
     if (d.refuse) { bad('refused', d.refuse); continue; }
     if (roleIsSensitive(role) && String(reason).trim().length < NEEDS_WHY) bad('reason', `Say briefly why: the ${role.name} role opens sensitive records.`);
