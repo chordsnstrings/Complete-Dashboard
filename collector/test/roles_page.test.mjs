@@ -120,6 +120,15 @@ console.log('\nthe pages opened by a link, not from the menu');
   const u = await as('DSP'); await u.go(`day/${day}`); const t = await u.words(main);
   check('the Dispatcher opens one day', !u.errs.length && !/could not load|cannot read/i.test(t) && /Trips Completed/.test(t) && !/Net Revenue AED/.test(t), u.errs[0] || t.slice(0, 200));
   check('…and it asks for no money it may not see', !u.refused.some((x) => /income-statement/.test(x)), u.refused); await u.close(); }
+/* The tracker went quiet before this day. REVERSION: the `trackerQuiet` tile
+   taken out of day.js -> "0"; `r.stopped` out of the verdict -> "no history here". */
+{ const day = new Date(Date.now() + 4 * 3600e3 - 3 * 864e5).toISOString().slice(0, 10); const u = await as('MGT');
+  await u.page.route('**/api/day?*', async (x) => { const j = await (await x.fetch()).json(); j.headline.telematics = 0; j.headline.telematics_km = null;
+    const f = j.coverage.find((c) => c.source === 'fms'); Object.assign(f, { rows: 0, stopped: true, inside_span: false, last_day: '2026-12-26' });
+    j.collection = { silent: [{ source: 'fms', normally: 260, last_day: '2026-12-26' }], thin: [], warning: 'FMS telematics sent nothing for this day.' }; return x.fulfill({ json: j }); });
+  await u.go(`day/${day}`); const t = await u.words(main); const tile = t.match(/Tracker journeys.{120}/)?.[0] || '';
+  check('a day without the tracker says so, never "0 journeys"', /^Tracker journeys (?!0)/.test(tile) && /the tracker sent nothing for this day, nothing since .*26 Dec/.test(tile), tile);
+  check('…and the table of sources says since when, not "no history here"', /nothing since .*26 Dec/i.test(t.slice(t.indexOf('Rows this day'))) && !/no history here/.test(t) && !u.errs.length, u.errs[0] || t.slice(t.indexOf('Rows this day'), t.indexOf('Rows this day') + 400)); await u.close(); }
 /* One journey, opened by HR for the driver's conduct. Bookings are not HR's:
    the list arrives as nothing and `.length` of it ended the page. REVERSION:
    take the `== null` line out of segments.js. */

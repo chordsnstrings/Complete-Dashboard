@@ -71,6 +71,7 @@ export async function renderDay(root, day, onDetail) {
      page's own per-source collection verdicts. */
   const h = d.headline;
   const vs = d.versus_neighbours;
+  const trackerQuiet = (d.collection.silent || []).find((s) => s.source === 'fms');
   const DAY_TILES = [
     { label: 'Bookings', value: fmt(h.bookings),
       sub: vs.delta_pct == null ? null
@@ -109,8 +110,10 @@ export async function renderDay(root, day, onDetail) {
     { label: 'Cars used', value: fmt(h.vehicles),
       sub: h.vehicles && h.booked_km
         ? `${fmt(Math.round(h.booked_km / h.vehicles))} booked km each on average` : null },
-    { label: 'Tracker journeys', value: fmt(h.telematics),
-      sub: `${fmt(h.telematics_km)} km — the same physical trips, seen by the trackers` },
+    /* No journey because the tracker sent nothing is not "0 journeys". */
+    trackerQuiet && !h.telematics
+      ? { label: 'Tracker journeys', value: '\u2014', sub: `the tracker sent nothing for this day${trackerQuiet.last_day ? `, nothing since ${dayStr(trackerQuiet.last_day)}` : ''}` }
+      : { label: 'Tracker journeys', value: fmt(h.telematics), sub: `${fmt(h.telematics_km)} km — the same physical trips, seen by the trackers` },
     { label: 'First / last booking', value: h.first_at ? `${timeStr(h.first_at)} – ${timeStr(h.last_at)}` : '—' ,
       sub: 'Dubai time — the working day this page describes'},
   ];
@@ -390,7 +393,7 @@ export async function renderDay(root, day, onDetail) {
        531 FMS rows against a median of 174 came back "normal". A day carrying
        three times its usual volume is as much a collection event as one
        carrying none — a backfill that ran twice looks exactly like this. */
-    { label: 'Verdict', key: 'v', render: (r) => (!r.inside_span
+    { label: 'Verdict', key: 'v', render: (r) => (r.stopped ? pill(`nothing since ${dayStr(r.last_day)}`, 'err') : !r.inside_span
       ? pill('no history here', '')
       : r.rows === 0 && Number(r.median_rows) > 0 ? pill('collected nothing', 'err')
         : Number(r.median_rows) > 0 && r.rows < Number(r.median_rows) * 0.3 ? pill('far below normal', 'warn')
@@ -415,7 +418,7 @@ export async function renderDay(root, day, onDetail) {
 function dayAbsence(root, d, day) {
   const rows = (d.coverage || []).map((r) => {
     const med = Number(r.median_rows) || 0;
-    const v = !r.inside_span ? 'no history here'
+    const v = r.stopped ? 'collected nothing' : !r.inside_span ? 'no history here'
       : r.rows === 0 && med > 0 ? 'collected nothing'
         : med > 0 && r.rows < med * 0.3 ? 'far below normal'
           : med > 0 && r.rows > med * 3 ? 'far above normal' : 'normal';
@@ -424,7 +427,8 @@ function dayAbsence(root, d, day) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, rows.length ? rows.slice(0, 4).map((r) => ({
     label: sourceLabel(r.source), hl: r.v === 'collected nothing', fig: r.v === 'collected nothing' ? null : r.v, none: 'Collected nothing',
-    why: !r.inside_span ? 'This day is outside the span this source has ever collected, so it has no normal to be read against.'
+    why: r.stopped ? `Nothing since ${dayStr(r.last_day)}. It usually sends about ${fmt(r.med)} rows a day.`
+      : !r.inside_span ? 'This day is outside the span this source has ever collected, so it has no normal to be read against.'
       : `${fmt(r.rows)} rows this day against a usual ${fmt(r.med)}.`,
   })) : [{ label: 'Every source', fig: 'Normal', why: 'Every source collected within its ordinary range on this day.' }]);
   pageFoot({ colophon: [dayStr(day), `${fmt(d.headline?.bookings || 0)} bookings`] }, root);

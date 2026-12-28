@@ -13712,3 +13712,14 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   out of 237, 300 or 1,000 (measured 2026-12-28), so a test of 237 passing checks was "NO TALLY REPORTED" on CI and fine
   everywhere else. The runner now gives each test a file to write to (`captured`, `test/run_all_lib.mjs`). Read a child
   process's result from a file, or make the child wait for its output to drain.
+- **"Outside its span" is also what a source looks like while it is down.** A day is judged against a source's first and last
+  day; during an outage the day is always after the last one. The day page therefore warned of nothing on 27 December 2026,
+  the first whole day without the tracker, and printed "Tracker journeys 0". `/api/day` now marks such a row `stopped`, with
+  the last day it sent anything, and says what the silence touches: the tracker carries no booking and no money.
+- **The tracker (FMS) does not answer OUR server; it does answer others.** Measured 2026-12-28, 12:28 to 12:40 UTC: from
+  production every call to `103.185.74.197` ends in `UND_ERR_CONNECT_TIMEOUT`, from another network the same address answers
+  200 in half a second, five times of five. The credential plays no part: no connection is made. It began on 26 December
+  between 15:33 and 15:40 UTC, in the middle of a container's life, and three containers since, each with an address of its
+  own, are refused alike. So it is a block on the hosting's range, or a broken route to it, and only the tracker company or a
+  fixed outgoing address (DigitalOcean "dedicated egress", up to USD 25 a month for the app; the app is in no VPC, so it can
+  have one) can end it. CABMAN times out from both places, so nothing is learned about it that way.
