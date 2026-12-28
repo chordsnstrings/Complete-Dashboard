@@ -87,7 +87,7 @@ function write(root, d, redraw) {
     show: (b, o) => { b.append(el('p', 'tx-words', esc(o.words)), mustRead(`<b>${countOf(o.gets, 'driver')}</b> of ${fmt(o.people)} ${o.gets === 1 ? 'gets' : 'get'} it, in ${countOf(o.length.parts, 'part')}: ${countOf(o.parts_in_all, 'text')} on the bill. ${esc(o.when)}`, 'c-says'), mustRead(esc(o.cost.each == null ? o.cost.why : `About ${Math.round(o.cost.each * o.parts_in_all * 100) / 100} in all. ${o.cost.why}`)));
       const left = o.names.filter((p) => p.left_us); if (left.length) b.append(note(`${left.map((p) => p.name).join(', ')} ${left.length === 1 ? 'has' : 'have'} left us.`, 'warn'));
       const fold = (t, rows, cols, open) => { if (!rows.length) return; const x = el('details', 'c-fold'); x.open = open; x.innerHTML = `<summary>${esc(t)}</summary>`; x.append(tableFrom(rows, cols, { compact: true })); b.append(x); };
-      fold(`No text for ${countOf(o.no_number.length, 'driver')}`, o.no_number, [{ label: 'Driver', key: 'name' }, { label: 'Why', key: 'why', render: (p) => esc(p.why) }], true); fold(`Who gets it, ${countOf(o.names.length, 'driver')}`, o.names, [{ label: 'Driver', key: 'name' }], o.names.length < 7);
+      fold(`No text for ${countOf(o.no_number.length, 'driver')}`, o.no_number, [{ label: 'Driver', key: 'name', render: (p) => entity('driver', p.person_id, p.name) }, { label: 'Why', key: 'why', render: (p) => esc(p.why) }], true); fold(`Who gets it, ${countOf(o.names.length, 'driver')}`, o.names, [{ label: 'Driver', key: 'name', render: (p) => entity('driver', p.person_id, p.name) }], o.names.length < 7);
       if (!o.can_send) b.append(note('Sign in to send it. Your words are not kept until then.', 'warn')); },
     done: (o) => redraw(o.sentence) });
 }
