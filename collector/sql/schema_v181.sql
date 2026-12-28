@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS driver_sheet_row (
   iban_last4    text,
   iban_print    text,
   route_code    text CHECK (route_code IS NULL OR route_code ~ '^[0-9]{9}$'),
+  same_bank     boolean,  -- the bank code is of the account's own bank: the account is sealed, so this is asked once, when the file is read
   leave_left    numeric(8,2),
   unpaid_before numeric(8,2),
   starts_on     date,

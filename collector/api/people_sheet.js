@@ -42,6 +42,8 @@ const shareWord = (a, b) => { const x = new Set(wordsOf(a).filter((w) => w.lengt
 export const catKey = (c) => (c ? (c.category === 'company' ? c.subcategory : c.category) : null);
 export const saysCategory = (k) => CATEGORY_WORDS[k] || (k === 'cancelled' ? 'Cancelled' : null);
 const days = (n) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${Number(n) === 1 ? 'day' : 'days'}`;
+/* As a person reads one: 050 000 0000. */
+const asMobile = (p) => (/^9715\d{8}$/.test(p || '') ? `0${p.slice(3, 5)} ${p.slice(5, 8)} ${p.slice(8)}` : p);
 const LABEL = { name: 'New driver', phone: 'Mobile', fleet: 'Fleet', category: 'Category', joined: 'Joining date', basic_wage: 'Basic wage', worker_no: 'Worker number', bank_account: 'Bank account', leave_left: 'Leave days left', unpaid_before: 'Unpaid days before' };
 /** How far ahead a driver may be hired. */
 export const AHEAD_DAYS = 60;
@@ -138,7 +140,7 @@ export function planRows(rows, g, { leaveDay }) {
       const now = me ? g.book.setNums.get(String(me.id)) || phoneFor(g.book, me.id).phone || null : null;
       if (now !== r.phone) {
         const other = holders(g, r.phone).filter((x) => x !== me?.id);
-        if (other.length) bad(`the mobile is also on ${nameOf(g, other[0])}\u2019s record`); else { put('phone', now, r.phone); o.write.phone = r.phone; }
+        if (other.length) bad(`the mobile is also on ${nameOf(g, other[0])}\u2019s record`); else { put('phone', asMobile(now), asMobile(r.phone)); o.write.phone = r.phone; }
       }
     }
     /* fleet */
@@ -224,7 +226,7 @@ export function planRows(rows, g, { leaveDay }) {
   return out;
 }
 
-const ROW_COLS = `row_no::int AS row, person_id::int AS person_id, is_new, name, phone, fleet_id AS fleet, category, subcategory, to_char(joined, 'YYYY-MM-DD') AS joined, basic_wage::float AS basic_wage, worker_sealed, worker_last4, worker_print, iban_sealed, iban_last4, iban_print, route_code, leave_left::float AS leave_left, unpaid_before::float AS unpaid_before, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, did`;
+const ROW_COLS = `row_no::int AS row, person_id::int AS person_id, is_new, name, phone, fleet_id AS fleet, category, subcategory, to_char(joined, 'YYYY-MM-DD') AS joined, basic_wage::float AS basic_wage, worker_sealed, worker_last4, worker_print, iban_sealed, iban_last4, iban_print, route_code, same_bank, leave_left::float AS leave_left, unpaid_before::float AS unpaid_before, to_char(starts_on, 'YYYY-MM-DD') AS starts_on, did`;
 /** The rows of a sheet as planRows() reads them. */
 export async function sheetRows(q, sheet) {
   return (await q(`SELECT ${ROW_COLS} FROM driver_sheet_row WHERE sheet_id = $1 ORDER BY row_no`, [sheet])).map((r) => ({ ...r, bad: [], category: r.category === 'company' ? r.subcategory : r.category,
@@ -241,10 +243,10 @@ export async function holdSheet(tq, { name, sha, leaveDay, read, plan, rows, by 
   const by_row = new Map(rows.map((r) => [r.row, r])); const go = plan.filter((p) => p.changes.length); const refused = plan.filter((p) => p.bad.length);
   const [s] = await tq(`INSERT INTO driver_sheet (file_name, file_sha, leave_day, rows_read, rows_held, rows_same, refused, entered_by) VALUES ($1, $2, $3::date, $4, $5, $6, $7::jsonb, $8) RETURNING id::int AS id`,
     [name, sha, leaveDay, read, go.length, plan.length - go.length - refused.length, JSON.stringify(refused.map((p) => ({ row: p.row, name: p.name, why: p.bad.join('; ') }))), by]);
-  await tq(`INSERT INTO driver_sheet_row (sheet_id, row_no, person_id, is_new, name, phone, fleet_id, category, subcategory, joined, basic_wage, worker_sealed, worker_last4, worker_print, iban_sealed, iban_last4, iban_print, route_code, leave_left, unpaid_before, starts_on)
-      SELECT $2::bigint, x.* FROM jsonb_to_recordset($1::jsonb) AS x(row_no int, person_id bigint, is_new boolean, name text, phone text, fleet_id text, category text, subcategory text, joined date, basic_wage numeric, worker_sealed text, worker_last4 text, worker_print text, iban_sealed text, iban_last4 text, iban_print text, route_code text, leave_left numeric, unpaid_before numeric, starts_on date)`,
+  await tq(`INSERT INTO driver_sheet_row (sheet_id, row_no, person_id, is_new, name, phone, fleet_id, category, subcategory, joined, basic_wage, worker_sealed, worker_last4, worker_print, iban_sealed, iban_last4, iban_print, route_code, same_bank, leave_left, unpaid_before, starts_on)
+      SELECT $2::bigint, x.* FROM jsonb_to_recordset($1::jsonb) AS x(row_no int, person_id bigint, is_new boolean, name text, phone text, fleet_id text, category text, subcategory text, joined date, basic_wage numeric, worker_sealed text, worker_last4 text, worker_print text, iban_sealed text, iban_last4 text, iban_print text, route_code text, same_bank boolean, leave_left numeric, unpaid_before numeric, starts_on date)`,
   [JSON.stringify(go.map((p) => { const r = by_row.get(p.row); return { row_no: p.row, person_id: p.person_id, is_new: p.is_new, name: p.name, phone: r.phone, fleet_id: r.fleet, category: r.category ? (r.category === 'investor' ? 'investor' : 'company') : null, subcategory: r.category === 'investor' ? null : r.category,
-    joined: r.joined, basic_wage: r.basic_wage, worker_sealed: r.worker_no?.sealed, worker_last4: r.worker_no?.last4, worker_print: r.worker_no?.print, iban_sealed: r.iban?.sealed, iban_last4: r.iban?.last4, iban_print: r.iban?.print, route_code: r.route_code, leave_left: r.leave_left, unpaid_before: r.unpaid_before, starts_on: r.starts_on }; })), s.id]);
+    joined: r.joined, basic_wage: r.basic_wage, worker_sealed: r.worker_no?.sealed, worker_last4: r.worker_no?.last4, worker_print: r.worker_no?.print, iban_sealed: r.iban?.sealed, iban_last4: r.iban?.last4, iban_print: r.iban?.print, route_code: r.route_code, same_bank: r.same_bank ?? null, leave_left: r.leave_left, unpaid_before: r.unpaid_before, starts_on: r.starts_on }; })), s.id]);
   return s.id;
 }
 

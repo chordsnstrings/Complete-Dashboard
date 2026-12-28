@@ -13,9 +13,11 @@ import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, 
 import { href } from './data.js';
 import { canDo } from './access.js';
 import { whoField, input, select, digits, today } from './garage_ui.js';
+import { defaultRecorder } from './deposit_core.js';
 import { aed, sendCost, checkLine, checksList, reasonForm, whoName, mayApprove, mayRecordCost, mustRead, plainDays, asked } from './cost_ui.js';
 import { openUnder, nameForm } from './recordcost.js';
 import { again, begin, closedPage, lead, none } from './pay_ui.js';
+import { recordHref } from './people_ui.js';
 
 const mayType = () => canDo('drivers.categorise');
 const btn = (d, id, label, prime) => `<button type="button" class="btn g-act${prime ? ' primary' : ''}" data-do="${d}" data-id="${id}">${label}</button>`;
@@ -36,6 +38,7 @@ export async function renderContracts(root) {
     { key: 'ct-wage', label: 'Without a basic wage', value: count('basic_wage'), sub: 'end of service is worked out on it' },
     { key: 'ct-wait', label: 'Waiting for a second person', value: d.waiting.length + d.company_waiting.length, sub: d.waiting.length + d.company_waiting.length ? 'they count once approved' : 'nothing waits' },
   ]);
+  if (d.sheet_waiting) { const w = d.sheet_waiting; root.append(mustRead(`<b>A driver sheet with ${countOf(w.drivers, 'driver')} waits for a second person</b>, loaded by ${esc(whoName(w.entered_by))} on ${esc(dayStr(w.entered_on))}. Its facts are not in the lists below yet. <a class="lnk" href="${esc(href('driver-sheet'))}">Open the sheet</a>`, 'c-says')); }
   if (d.waiting.length) waitingPanel(root, d, redraw);
   form(root, d, who, redraw);
   onFile(root, d);
@@ -44,15 +47,33 @@ export async function renderContracts(root) {
   pageFoot({ basis: 'Typed from the contract, the labor card and the bank\u2019s letter. No platform tells us any of it.', colophon: [countOf(here.length, 'driver'), 'Whole account and worker numbers are never shown'] }, root);
 }
 
+/* MANY AT ONCE (2026-12-28): 26 lines were 26 forms, each opened, named and
+   sent. An approver ticks the lines, or all of them, and answers once; the
+   server takes all of the ticked ones or none (api/work_routes.js answerMany). */
 function waitingPanel(root, d, redraw) {
   const p = panel('Waiting for a second person', 'Whoever typed it cannot approve it.', 'contracts-wait'); root.append(p.panel);
+  /* Signed in, own lines have no box. A name chosen on a shared screen is not the reader's: the next one there may be the second person, and the server refuses own lines anyway. */
+  const me = defaultRecorder(); const own = (r) => !!me && String(me).toLowerCase() === String(r.entered_by).toLowerCase(); const ticked = new Set(); const may = mayApprove();
   const t = tableFrom(d.waiting, [
-    { label: 'Driver', key: 'name', render: (r) => entity('driver', r.ext_id, r.name) }, { label: 'What', key: 'label' }, { label: 'What was typed', key: 'value', render: (r) => esc(plainDays(r.value)) },
+    ...(may ? [{ label: 'Tick', key: 'tick', render: (r) => (own(r) ? none('typed by you') : `<label class="pay-tick"><input type="checkbox" data-tick="${r.id}" aria-label="${esc(`${r.name}, ${r.label}`)}"></label>`) }] : []),
+    { label: 'Driver', key: 'name', render: (r) => (r.ext_id ? entity('driver', r.ext_id, r.name) : `<a class="lnk" href="${esc(recordHref(r.person_id))}">${esc(r.name)}</a>`) }, { label: 'What', key: 'label' }, { label: 'What was typed', key: 'value', render: (r) => esc(plainDays(r.value)) },
     { label: 'Where it is written', key: 'note', render: (r) => `<span data-fx="keep">${esc(r.note)}</span>` }, { label: 'Typed by', key: 'entered_by', render: (r) => `${esc(whoName(r.entered_by))}<div class="dim" data-fx="keep">${esc(dayStr(r.entered_on))}</div>` },
-    { label: 'Action', render: (r) => (mayApprove() ? `<div class="g-acts">${btn('approve', r.id, 'Approve', true)}${btn('refuse', r.id, 'Turn down')}</div>` : none('needs another permission')) }], { cards: true, cardLead: 'name' });
+    { label: 'Action', render: (r) => (may ? `<div class="g-acts">${btn('approve', r.id, 'Approve', true)}${btn('refuse', r.id, 'Turn down')}</div>` : none('needs another permission')) }], { cards: true, cardLead: 'name' });
   t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = d.waiting.find((x) => String(x.id) === b.dataset.id); const what = `${r.name}: ${r.label[0].toLowerCase()}${r.label.slice(1)}, ${plainDays(r.value)}`;
     openUnder(t, b, (host, cancel) => (b.dataset.do === 'approve' ? nameForm(host, { title: `Approve ${what}`, save: 'Approve', send: (x) => sendCost('/api/pay/contract/answer', { ...x, id: r.id, answer: 'approve' }), done: redraw, cancel })
       : whoField(reasonForm(host, { title: `Turn down ${what}`, save: 'Turn it down', send: (x) => sendCost('/api/pay/contract/answer', { ...x, id: r.id, answer: 'refuse' }), done: redraw, cancel }).who))); });
+  const can = d.waiting.filter((r) => !own(r));
+  if (may && can.length > 1) {
+    const bar = el('div', 'depactions ct-many'); const host = el('div'); const says = el('span', 'cap'); says.setAttribute('role', 'status'); const shut = () => { host.innerHTML = ''; };
+    const all = el('button', 'btn', `Tick all ${fmt(can.length)}`); const yes = el('button', 'btn primary', 'Approve the ticked'); const nope = el('button', 'btn', 'Turn down the ticked'); for (const b of [all, yes, nope]) b.type = 'button';
+    const boxes = () => [...t.querySelectorAll('input[data-tick]')]; const words = () => { const people = new Set(d.waiting.filter((r) => ticked.has(r.id)).map((r) => r.person_id)).size; return `${countOf(ticked.size, 'line')} of ${countOf(people, 'driver')}`; };
+    const tell = () => { shut(); yes.disabled = nope.disabled = !ticked.size; says.textContent = ticked.size ? `${words()} ticked` : 'Nothing is ticked'; all.textContent = ticked.size === can.length ? 'Untick all' : `Tick all ${fmt(can.length)}`; };
+    all.onclick = () => { const on = ticked.size !== can.length; ticked.clear(); if (on) for (const r of can) ticked.add(r.id); for (const b of boxes()) b.checked = ticked.has(Number(b.dataset.tick)); tell(); };
+    t.addEventListener('change', (ev) => { const b = ev.target.closest('input[data-tick]'); if (!b) return; if (b.checked) ticked.add(Number(b.dataset.tick)); else ticked.delete(Number(b.dataset.tick)); tell(); });
+    yes.onclick = () => { shut(); nameForm(host, { title: `Approve ${words()}`, save: 'Approve them', cancel: shut, done: redraw, send: (x) => sendCost('/api/pay/contract/answer', { ...x, ids: [...ticked], answer: 'approve' }) }); };
+    nope.onclick = () => { shut(); whoField(reasonForm(host, { title: `Turn down ${words()}`, save: 'Turn them down', cancel: shut, done: redraw, send: (x) => sendCost('/api/pay/contract/answer', { ...x, ids: [...ticked], answer: 'refuse' }) }).who); };
+    bar.append(all, yes, nope, says); p.body.append(bar, host); tell();
+  }
   p.body.append(t);
 }
 
@@ -69,6 +90,7 @@ const ASKS = {
 function form(root, d, who, redraw) {
   const p = panel('Type what his papers say', 'One fact at a time. It counts once a second person has approved it.', 'contracts-form'); root.append(p.panel);
   if (!mayType()) { p.body.append(note('You can read this page. Typing a fact needs another permission.')); return; }
+  p.body.append(mustRead(`Many drivers at once? <a class="lnk" href="${esc(href('driver-sheet'))}">Load them from one Excel</a>.`, 'depnote'));
   const f = el('div', 'depform g-form'); p.body.append(f); const g0 = el('div', 'g-grid'); f.append(g0);
   /* The drivers of the list below, and not every record on file: a link from a line
      of it must always open the form with him in it. */
@@ -86,10 +108,10 @@ function onFile(root, d) {
   const p = panel('What is on file', `Leave is recorded in this app from ${dayStr(d.record_from)}. For a driver who joined before that, the days he had left are typed once.`, 'contracts-list'); root.append(p.panel);
   if (!d.people.length) { p.body.append(note('No driver is on the company\u2019s plans yet.')); return; }
   p.body.append(tableFrom(d.people, [
-    { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.left ? `left on ${dayStr(r.left)}` : r.fleet_name || '')}</div>` },
+    { label: 'Driver', key: 'name', render: (r) => `${r.ext_id ? entity('driver', r.ext_id, r.name) : `<a class="lnk" href="${esc(recordHref(r.person_id))}">${esc(r.name)}</a>`}<div class="dim" data-fx="keep">${esc(r.left ? `left on ${dayStr(r.left)}` : r.fleet_name || '')}</div>` },
     { label: 'Joined', key: 'joined', render: (r) => (r.joined ? esc(dayStr(r.joined)) : `${none('missing')}${r.paid_to ? `<div class="dim" data-fx="keep">he was paid for his service up to ${esc(dayStr(r.paid_to))} and came back</div>` : ''}`) },
     { label: 'Basic wage', key: 'basic_wage', num: true, render: (r) => (r.basic_wage == null ? none('missing') : `${esc(aed(r.basic_wage))}${r.basic_from === 'pay_rules' ? '<div class="dim" data-fx="keep">his salary on Pay rules</div>' : ''}`) },
-    { label: 'Leave he had left', key: 'leave_left', render: (r) => (r.leave_left ? `${esc(countOf(r.leave_left.days, 'day'))}<div class="dim" data-fx="keep">${esc(dayStr(r.leave_left.day))}</div>` : r.needs_leave_left ? none('missing') : r.joined ? none('not needed') : none('missing')) },
+    { label: 'Leave he had left', key: 'leave_left', render: (r) => (r.leave_left ? `${esc(`${Number(r.leave_left.days).toLocaleString('en-US', { maximumFractionDigits: 1 })} ${Number(r.leave_left.days) === 1 ? 'day' : 'days'}`)}<div class="dim" data-fx="keep">${esc(dayStr(r.leave_left.day))}</div>` : r.needs_leave_left ? none('missing') : r.joined ? none('not needed') : none('missing')) },
     ...(d.bank_shown ? [{ label: 'Worker number', key: 'worker_no', render: (r) => ends(r.worker_no) }, { label: 'Bank account', key: 'bank_account', render: (r) => (r.bank_account ? `${ends(r.bank_account.last4)}<div class="dim" data-fx="keep">bank code ${esc(r.bank_account.route_code)}</div>` : none('missing')) }] : []),
     { label: 'Still to type', key: 'missing', sortValue: (r) => r.missing.length, render: (r) => (r.missing.length ? `<span data-fx="keep">${esc(r.missing_words)}</span><div class="g-acts"><a class="btn g-act" href="${href('contracts', null, null, { person: r.person_id })}">Type it</a></div>` : 'nothing') },
   ], { cards: true, cardLead: 'name', sortable: true, sortId: 'contracts' }));

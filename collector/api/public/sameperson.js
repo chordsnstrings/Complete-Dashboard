@@ -34,6 +34,7 @@ import { fleetLabel } from './access.js';
 import { answer } from './answers.js';
 import { readReview, drawReview, reviewCounts } from './charging_review.js';
 import { mergeStatement, pairAcross } from './merge_statement.js';
+import { joinForm, mayJoin, recordHref } from './people_ui.js';
 
 /* Each side's channel, as a channel chip (ui.js chanChip): the old skin's
    plain pill exactly (tone null), and under the page contract the channel's
@@ -77,6 +78,27 @@ const DECISION = { same: 'Same driver', different: 'Different drivers' };
 /* When, and by whom — each said to be missing where it is, never left blank. */
 const whenBy = (p) => `${p.decided_at ? `on ${dateStr(p.decided_at)}` : '(date not recorded)'}`
   + `${p.decided_by ? ` by ${p.decided_by}` : ', reviewer not recorded'}`;
+
+/* THE TWO RECORDS THEMSELVES (RUN, 2026-12-28). "Yes" joins two accounts on the
+   driver pages; the records under them, with their money and their contract,
+   stay two until somebody joins them on purpose. That step existed as an
+   address and on no screen. Offered where the two sides are two records and
+   nobody has said they are two people; and where they are one record that
+   somebody says is two people, the way to take an account off it. */
+function recordsPart(p, onJoined) {
+  const a = p.canonical?.person_id; const b = p.alias?.person_id; if (a == null || b == null) return null;
+  const c = el('div', 'sp-records');
+  if (a === b) {
+    c.append(el('p', 'cap', `Both accounts are on one record, driver number ${a}.${p.verdict === 'different' ? ` If they are two drivers, <a class="lnk" href="${esc(recordHref(a))}">take the account that is not theirs off it</a>.` : ''}`));
+    return c;
+  }
+  if (p.verdict === 'different') return null;
+  c.append(el('p', 'cap', `Under the two names are two records, driver number ${a} and driver number ${b}. ${mayJoin() ? 'Joining them puts the trips, the money and the contract on one.' : 'HR or the Owner can join them.'}`));
+  if (!mayJoin()) return c;
+  const host = el('div'); const open = el('button', 'btn', 'Join these records'); open.type = 'button';
+  open.onclick = () => { if (host.firstChild) { host.innerHTML = ''; return; } joinForm(host, { a, b, done: onJoined, cancel: () => { host.innerHTML = ''; } }); };
+  c.append(open, host); return c;
+}
 
 function pairCard(p, onDecide) {
   const hr = p.source === 'hr_roster';
@@ -127,6 +149,7 @@ function pairCard(p, onDecide) {
     undo.onclick = () => onDecide(p, 'undecided');
     v.append(undo);
     c.append(v);
+    const rec = recordsPart(p, onDecide.joined); if (rec) c.append(rec);
     return c;
   }
 
@@ -151,6 +174,7 @@ function pairCard(p, onDecide) {
     ? 'Yes records that you agree with HR; it merges nothing. No records that HR’s row carries somebody else’s account.'
     : 'Yes joins the two records on the driver pages at once. No keeps them apart, and the pair is not asked again.'));
   c.append(row);
+  const rec = recordsPart(p, onDecide.joined); if (rec) c.append(rec);
   return c;
 }
 
@@ -283,6 +307,7 @@ export async function renderSamePerson(root) {
     said.textContent = r?.effect || 'Recorded.';
     await draw(true);
   };
+  onDecide.joined = async (o) => { said.textContent = o.sentence; await draw(true); said.scrollIntoView({ block: 'nearest' }); };
 
   const draw = async (fresh = false) => {
     /* Past the browser's own copy after an answer: that copy is the list from

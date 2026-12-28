@@ -40,7 +40,7 @@ import { loadPhoneBook, phoneFor, HOLD_WHY } from '../src/driver_sms.js';
 import { validateChange } from '../src/driver_category.js';
 import { readTable, fingerprint, MAX_STATEMENT } from '../src/salik_statement.js';
 import { SHEET_FIELDS, CATEGORY_WORDS, proposeColumns, readDriverRows } from '../src/driver_sheet.js';
-import { workRules } from '../src/pay/work.js';
+import { workRules, readWork } from '../src/pay/work.js';
 import { lastFour } from '../src/pay/iban.js';
 import { Workbook } from '../src/xlsx_write.js';
 import { seal } from './access/crypto.js';
@@ -128,6 +128,7 @@ export function peopleRoutes(app, { q, wrap, tx }) {
   app.get('/api/people/added', read(async (req) => {
     const fleetOf = await fleetNames(q); const rows = await addedDrivers(q);
     return { today: today(), ahead_days: AHEAD_DAYS, fleets: await fleetsOf(q), may_categorise: mayCategorise(req), categories: Object.entries(CATEGORY_WORDS).map(([code, label]) => ({ code, label })),
+      splits: await Promise.all((await q(`SELECT id::int AS id, platform, external_id, from_person::int AS from_person, to_person::int AS to_person, why, entered_by, ${onDay('entered_at')} AS entered_on FROM driver_account_split WHERE approved_by IS NULL AND refused_by IS NULL ORDER BY id`)).map(async (s) => ({ ...s, platform_name: platformName(s.platform), from_name: await calledOf(q, s.from_person), to_name: s.to_person ? await calledOf(q, s.to_person) : null, state: 'waiting' }))),
       people: rows.map((r) => ({ person_id: r.person_id, ext_id: r.ext_id, name: r.name, phone: r.phone, fleet_name: r.fleet_id ? fleetOf(r.fleet_id) : null, category: saysCategory(catKey(r.cat)), since: r.cat?.since || null, accounts: r.accounts, expected: (r.expected || []).map(platformName), how: r.how, entered_by: r.entered_by, entered_on: r.entered_on }))
         .sort((a, b) => (a.accounts > 0) - (b.accounts > 0) || (a.entered_on < b.entered_on ? 1 : -1) || a.name.localeCompare(b.name)) };
   }));
@@ -328,7 +329,8 @@ export function peopleRoutes(app, { q, wrap, tx }) {
       else rows = held.map((r) => ({ row: r.row, person_id: r.person_id, name: (r.person_id && names.of(r.person_id)) || r.name, is_new: r.is_new, found_by: null, bad: [], notes: [], changes: r.did || [] }));
       const { entered_at, ...s } = pick; sheet = { ...s, rows: rows.map((p) => shownRow(p, bank.shown, masked(req))) };
     }
-    return { today: now, leave_day: await leaveStart(q), bank_shown: bank.shown, bank_why: bank.shown ? null : BANK_WHY, bank_when: bank.shown ? null : BANK_WHEN, columns: SHEET_FIELDS.map((f) => ({ key: f.key, label: f.label, note: f.note })), sheets: sheets.map(({ refused, entered_at, ...s }) => ({ ...s, rows_refused: (refused || []).length })), sheet };
+    const here = (await readWork(q, { on: now })).people.filter((p) => !p.left); const lacks = (p) => p.missing.some((c) => bank.shown || !['worker_no', 'bank_account'].includes(c));
+    return { today: now, leave_day: await leaveStart(q), people: { all: here.length, missing: here.filter(lacks).length }, bank_shown: bank.shown, bank_why: bank.shown ? null : BANK_WHY, bank_when: bank.shown ? null : BANK_WHEN, columns: SHEET_FIELDS.map((f) => ({ key: f.key, label: f.label, note: f.note })), sheets: sheets.map(({ refused, entered_at, ...s }) => ({ ...s, rows_refused: (refused || []).length })), sheet };
   }));
 
   app.post('/api/people/sheet/answer', write(async (tq, b, by, { dry, ip, req }) => {

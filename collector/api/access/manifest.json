@@ -15345,7 +15345,8 @@
   "subject": "ID",
   "carries": [
    "CT",
-   "ID"
+   "ID",
+   "MRG"
   ],
   "grain": "list",
   "fields": [
@@ -15354,6 +15355,12 @@
     "paths": [
      "people[].phone"
     ]
+   },
+   {
+    "class": "MRG",
+    "paths": [
+     "splits"
+    ]
    }
   ],
   "whole": [],
@@ -15361,7 +15368,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Drivers somebody typed before an account came for them: people[{person_id, ext_id, name, phone (CT), fleet_name, category, since, accounts, expected[], entered_by, entered_on}], with the fleets and categories the form offers."
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Drivers somebody typed before an account came for them: people[{person_id, ext_id, name, phone (CT), fleet_name, category, since, accounts, expected[], entered_by, entered_on}], the accounts said to be on the wrong driver that wait for a second person (splits, MRG), with the fleets and categories the form offers."
  },
  {
   "method": "POST",

@@ -136,9 +136,14 @@ export function samePersonRoutes(app, { q, wrap }) {
         WHERE driver_ext_id = ANY($1::text[]) AND platform <> 'fms'
         GROUP BY 1`, [ids]) : [];
     const by = new Map(facts.map((f) => [f.driver_ext_id, f]));
+    /* THE RECORD EACH ACCOUNT IS ON (RUN, 2026-12-28). "Same driver" is an
+       answer about two accounts; joining the two RECORDS moves money and is its
+       own step (api/person_merge_routes.js), which needs the two records' own
+       numbers. Two sides with one number are one record already. */
+    const recordOf = new Map((ids.length ? await q(`SELECT external_id, driver_id FROM driver_platform_id WHERE external_id = ANY($1::text[]) AND detached_at IS NULL`, [ids]) : []).map((r) => [r.external_id, Number(r.driver_id)]));
     const side = (id, name, platform) => {
       const f = by.get(id) || {};
-      return { driver_ext_id: id, name, platform,
+      return { driver_ext_id: id, name, platform, person_id: recordOf.get(id) ?? null,
         trips: f.trips || 0, first_trip: f.first_trip || null, last_trip: f.last_trip || null,
         plates: f.plates || [], fleets: f.fleets || [] };
     };

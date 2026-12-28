@@ -29,6 +29,8 @@ export async function buildPractice(people, { access = null } = {}) {
   const P = all.map((p, i) => ({ id: p.person_id, name: p.name, ext: p.ext_id || `U-PAY-X${p.person_id}`, i, plan: i % 13 === 12 ? 'investor' : i % 7 === 6 ? 'hotel' : i === 9 ? 'none' : 'company', fleet: i % 3 === 0 ? 'egari' : 'ecosine', plate: `X${10001 + i}`, size: 26 + ((i * 7) % 24) }));
   const J = JSON.stringify(P);
   await q(`INSERT INTO driver (id, full_name) SELECT x.id, x.name FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, name text)`, [J]);
+  /* Numbers given by hand do not move the counter: a driver added here took number 1, a made-up person's own. */
+  await q(`SELECT setval(pg_get_serial_sequence('driver', 'id'), (SELECT max(id) FROM driver))`);
   await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) SELECT CASE WHEN x.plan = 'hotel' THEN 'hotel' ELSE 'uber' END, x.ext, x.id, 'human' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, ext text, plan text)`, [J]);
   await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) SELECT x.plate, x.fleet, CASE WHEN x.i = 7 THEN 'Lexus' WHEN x.i % 2 = 0 THEN 'Tesla' ELSE 'BYD' END, 'Model', 2023, 'MADEUP' || x.i FROM jsonb_to_recordset($1::jsonb) AS x(plate text, fleet text, i int) ON CONFLICT DO NOTHING`, [J]);
   await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, new_since, set_by) SELECT x.id, CASE x.plan WHEN 'investor' THEN 'investor' ELSE 'company' END, CASE x.plan WHEN 'investor' THEN NULL WHEN 'hotel' THEN 'fixed_salary' ELSE CASE WHEN x.i = 4 THEN 'new' ELSE 'commissioned' END END, '2026-01-01', CASE WHEN x.i = 4 THEN DATE '2026-01-01' END, 'practice' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, plan text, i int) WHERE x.plan <> 'none'`, [J]);
@@ -97,17 +99,22 @@ export async function buildPractice(people, { access = null } = {}) {
   /* The drivers' own page, before the staff's routes: its door stands in front. */
   await seedDriverPage(q, P, { today });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
-  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['people_routes', 'peopleRoutes'], ['person_merge_routes', 'personMergeRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
   return { app, pg, q, P, today, THIS, M, ...me };
 }
 
+/* One made-up company for every part whose routes are the real ones: the driver
+   sheet (mock_people.mjs) and Contracts must read one database. Built at the
+   first question, of whichever part. */
+let made = null; let who = [];
+export const practiceDoor = (req, res, next) => {
+  made = made || buildPractice(who);
+  made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
+};
+
 export function mountPayMocks(app, { people = [] } = {}) {
   if (process.env.PAY_BY_DRIVER == null) process.env.PAY_BY_DRIVER = 'practice';
-  let made = null;
-  const real = (req, res, next) => {
-    made = made || buildPractice(people);
-    made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
-  };
+  who = people; made = null; const real = practiceDoor;
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);

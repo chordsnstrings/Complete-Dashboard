@@ -130,6 +130,7 @@ export function checkLine(form, { missing = () => [], ask, show, done, check = '
       for (const [flag, [label, more]] of Object.entries({ ask_duplicate: ['Yes, it is a second bill', { allow_duplicate: true }], ...asks })) if (out[flag]) answer(label, more);
       if (out.late_offer) answer(`Put it into ${monthName(out.open_month)}`, { late: true });
       if (answers[out.needs]) answer(answers[out.needs], { [out.needs]: true });
+      if (out.see) box.append(el('p', null, `<a class="lnk" href="${esc(out.see[0])}">${esc(out.see[1])}</a>`));
       if (out.record_at) box.append(el('p', null, `<a class="lnk" href="${href(out.record_at)}">Open the right page</a>`));
       return;
     }
