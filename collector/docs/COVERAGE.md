@@ -13669,6 +13669,14 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **The practice server's `/api/history` stamps the time of the answer.** A page that reads it beside real routes never comes
   to rest, because each fresh answer differs from the kept one: send it to the real route too.
 
+### What the money review taught — 2026-12-28
+
+- **How an advance was given decides whose cash it is.** `driver_ledger.settles_via` on a `cash_advance`: cash adds to the
+  cash the driver holds, `cash_in_hand` comes off it, a bank transfer does neither. Read `ADVANCE_AS`, never the type alone.
+- **A limit tested on one entry is no limit.** Test the sum of the day, inside the lock, and leave out what a second person saw.
+- **A line that waits has effects elsewhere.** A supplier payment, parts on a shelf and a bank match hang on a cost entry.
+  Whoever turns one down undoes them in the same transaction (`dropWithIt`).
+
 ### What signing in as each role taught — 2026-12-28
 
 - **Hiding a total does not hide it when its parts are answered beside it.** A driver's cash collected was withheld from the

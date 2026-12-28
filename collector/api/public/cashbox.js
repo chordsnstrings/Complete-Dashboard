@@ -107,7 +107,7 @@ const buyName = (m) => `<b>${esc(m.what)}</b>${small(esc([m.paid_to, m.invoice_n
 const pictureOf = (m) => (m.receipt_sha ? `<a class="lnk" href="/api/ledger/receipt/${esc(m.receipt_sha)}" target="_blank" rel="noopener">Open</a>` : `<span class="g-none">${esc(m.no_proof_why || 'none')}</span>`);
 const dayBy = (m) => `<span class="g-nw">${esc(dayStr(m.on))}</span>${small(esc(`typed by ${whoName(m.entered_by)}`))}`;
 function waitingBox(root, rows, redraw, d) {
-  const p = panel('Waiting for a second person', `Cash paid out above ${aed(d.limit)}. The money stays in the box until somebody says yes.`, 'cash-box-waiting'); root.append(p.panel);
+  const p = panel('Waiting for a second person', `Cash paid out above ${aed(d.limit)} in one day to one shop, or by one person. The money stays in the box until somebody says yes.`, 'cash-box-waiting'); root.append(p.panel);
   p.body.append(onAct(tableFrom(rows, [{ label: 'For', key: 'what', render: buyName }, { label: 'Amount', key: 'amount', num: true, render: (m) => `<b>${esc(aed(m.amount))}</b>` }, { label: 'Day', key: 'on', render: dayBy }, { label: 'Picture', key: 'receipt_sha', render: pictureOf }, { label: 'Action', render: (m) => waitActs(m.id, m.entered_by) }], { cards: true, cardLead: 'what' }), rows, (m) => m.id,
     (act, m, h, cancel) => waitForm('move', act, { id: m.id, approve: `Approve ${aed(m.amount)} for ${m.what}, typed by ${whoName(m.entered_by)}`, refuse: `Turn down ${aed(m.amount)} for ${m.what}`, back: `Take back ${aed(m.amount)} for ${m.what}` }, h, cancel, redraw)));
 }

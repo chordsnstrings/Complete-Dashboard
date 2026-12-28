@@ -35,7 +35,8 @@ addresses, so it was empty for the HR officer, Operations, the Technician and Sa
 
 ## 3. What is assumed until the operator says otherwise
 
-1. The second person's limit is the cost book's (AED 1,000) for an advance, cash paid out of the box and a garage bill too.
+1. The second person's limit is the cost book's (AED 1,000) for an advance, cash paid out of the box and a garage bill too. For an
+   advance and for the box it is the limit of a day: what one driver was given, or one shop or one person had from the box.
 2. Finance or Management approves a wage, a worker number and a bank account.
 3. The Dispatcher reads handovers, accidents and reasons a car stands, and records none of them.
 4. The text receipt for cash stays off (decision D5). A receipt can be printed.
