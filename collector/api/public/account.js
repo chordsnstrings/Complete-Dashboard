@@ -714,13 +714,13 @@ function download(name, text) {
    link): shown this once, because the server keeps only its hash and cannot
    show it again. The full address is printed, not just the path, because it
    is going to be pasted into a message to somebody else. */
-export function oneTimeLink({ heading, path, lines = [], key = 'link' }) {
-  const url = `${location.origin}${path}`;
+export function oneTimeLink({ heading, path, text = null, copy = 'Copy the link', lines = [], key = 'link' }) {
+  const url = text || `${location.origin}${path}`;
   const input = h('input', { class: 'depinput acx-in acx-link-url', readOnly: true, value: url, 'aria-label': heading, 'data-acx': key });
   input.addEventListener('focus', () => input.select());
   return h('div', { class: 'acx-link', 'data-acx': `${key}-box` },
     h('p', { class: 'acx-link-h' }, heading),
-    h('div', { class: 'acx-link-row' }, input, copyButton(url, 'Copy the link')),
+    h('div', { class: 'acx-link-row' }, input, copyButton(url, copy)),
     lines.filter(Boolean).map((l) => h('p', { class: 'depnote' }, l)));
 }
 

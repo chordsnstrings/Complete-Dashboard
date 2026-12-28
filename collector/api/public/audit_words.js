@@ -192,3 +192,12 @@ export function auditChanges(r, w = {}) {
   if (d.withheld) out.push('What changed is not shown to your role.');
   return out.map((s) => s[0].toUpperCase() + s.slice(1));
 }
+
+/** Who did it, when it was no person with an account here. */
+export function auditActor(label) {
+  const s = String(label || '');
+  if (/^system/.test(s)) return 'FleetMirror, by itself';
+  if (s.startsWith('device:')) return `${s.slice(7)} (a screen or a checking tool)`;
+  if (!s || s === 'anonymous' || s === 'public') return 'Somebody who was not signed in';
+  return s === 'driver' ? 'A driver, on their own page' : s;
+}

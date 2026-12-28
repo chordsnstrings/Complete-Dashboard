@@ -105,6 +105,19 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
 .acx-page .panel { min-width: 0; }
 .acx-p { margin: 0 0 10px; line-height: 1.5; max-width: var(--measure); overflow-wrap: anywhere; }
 .acx-sub { font-size: var(--t5); color: var(--grey-strong); line-height: 1.4; margin-top: 2px; overflow-wrap: anywhere; }
+.acx-group { margin: 40px 0 6px; font-size: var(--d2); font-weight: 600; scroll-margin-top: 70px; }
+.acx-jump + .acx-group { margin-top: 18px; }
+.acx-group:focus { outline: none; }
+.acx-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.acx-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 0 36px; }
+.acx-sets > :not(.acx-set) { grid-column: 1 / -1; }
+.acx-list li.acx-inrow { align-items: center; margin-top: 4px; }
+.acx-list:has(> li.acx-inrow) { padding-left: 0; }
+.acx-set { min-width: 0; padding: 4px 0 12px; border-bottom: 1px solid var(--rule); }
+.acx-set .acx-inrow > .acx-field { flex: 0 1 260px; }
+.acx-set .acx-inrow > .acx-field:has(.acx-num) { flex-basis: auto; }
+.acx-set > .acx-h4 { margin: 12px 0 4px; }
+.acx-set > .acx-p { margin-bottom: 4px; }
 .acx-h4 { margin: 18px 0 8px; font-size: var(--t7); font-weight: 600; }
 .acx-empty { color: var(--grey-strong); }
 .acx-flash:not(:empty) { margin: 12px 0 16px; }
@@ -232,4 +245,11 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
   .acx-matrix tbody th { min-width: 118px; max-width: 150px; }
   .acx-matrix tbody th .acx-sub { display: none; }
   .acx-matrix thead th { min-width: 58px; }
+}
+
+/* Seven counts one under another pushed every Access tab a whole phone screen
+   down (2026-12-28). Two beside each other there; the first keeps its own line. */
+@media (max-width: 480px) {
+  :root[data-skin="arkiv"] .acx-page .kpis.glance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root[data-skin="arkiv"] .acx-page .kpis.glance .kpi.is-hero { grid-column: 1 / -1; }
 }
