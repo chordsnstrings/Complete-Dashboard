@@ -43,7 +43,7 @@ collector/
   api/           server.js (read API) + public/ (the front end, plain ESM)
   api/public/    one file per view; ui.js = shared components; charts.js = SVG
   sql/           schema_vNN.sql, replayed in order on every boot
-  test/          625 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
+  test/          633 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
   bin/           audit + local-serving tools
   docs/          the standing notes above
 ```
@@ -122,7 +122,7 @@ the screens a change touched:
 
 ```bash
 cd collector
-npm test                        # all 625 suites; ONE run at a time (see traps)
+npm test                        # all 633 suites; ONE run at a time (see traps)
 node bin/live-ui.mjs            # :8100 — working-tree UI against production data
 node bin/prod-mirror.mjs        # :8200 — production bytes, exactly as deployed
 npm run audit:pages             # every endpoint behind every view, five windows
