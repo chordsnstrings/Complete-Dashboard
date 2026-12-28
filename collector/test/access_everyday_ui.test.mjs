@@ -9,7 +9,16 @@
    proved in test/access_everyday.test.mjs. Made-up people; nothing is sent.
 
    REVERSIONS, each made and run on 2026-12-28, each failing as named:
-     (listed below when run) */
+     m/app.js, app.js: send a person with no page to "more" or to Drivers →
+       "phone" and "desktop: they land on Your account".
+     access.js roleNames: drop the previewed role's name → "the band names the role".
+     access.js askForm: send one kind of data only → "every hidden kind".
+     accessadmin.js joined(): always "added" → "adding somebody says they wait".
+     accessadmin.js: no joinsPanel under Approvals → "the other Owner finds it".
+     accessadmin.js auditTab: print the action → "who did what is a sentence".
+     signin_methods_admin.js: draw the fields of single sign-on when it is not
+       set up → "has nothing to fill in".
+     focus.js: drop .acx-page from the keep list → "nothing cut" on six tabs. */
 import { launchChromium } from './browser.mjs';
 import { harness } from './access_harness.mjs';
 
@@ -79,7 +88,7 @@ try {
     await p.locator('.access-withheld').getByRole('button', { name: 'Send request' }).click();
     await p.waitForTimeout(800);
     const r = (await own.get('/api/access/overview')).json.requests.find((x) => x.user_id === dsp.id);
-    check('…and carries the page and every hidden kind of figure', r?.view === 'drivers' && r.classes?.length > 0 && r.reason === 'month end', r);
+    check('…and carries the page and every hidden kind of figure', r?.view === 'drivers' && r.classes?.includes('CASH') && r.classes.includes('REV') && r.reason === 'month end', r);
     await done(p);
   }
 

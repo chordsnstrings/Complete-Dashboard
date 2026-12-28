@@ -6,7 +6,25 @@
    required (test/access_harness.mjs). Made-up people; nothing is ever sent.
 
    REVERSIONS, each made and run on 2026-12-28, each failing as named:
-     (listed when the last part is in) */
+     waiting.js waitingFor: name every Owner, the asking one too → "for whom".
+     principal.js: forget the fleet of a preview → "for one fleet".
+     routes.js /api/auth/request: drop the look for the same open request →
+       "asking twice is one request".
+     routes.js team member: never wait → "waits for the other Owner".
+     routes.js invite: treat every team as an ordinary one → "an invitation into
+       that team waits too".
+     audit.js NEVER_FULL: drop CASH → "the amount is not in the log".
+     routes.js /api/access/audit: send before and after to everybody → "not the
+       values and not which driver".
+     middleware.js publicNote: write nothing → "the Tesla token job leaves a row".
+     email_lists.js listMembers: do not start the list → "the move loses nobody";
+       start(): look only at addresses still on the list → "stays empty".
+     routes.js suspend: drop takeOffLists → "takes their address off all four".
+     middleware.js: let a tool send any method → "any change is refused"; take
+       its key from the cookie → "not as a cookie".
+     service.js deviceLives: forget the last day → "after its last day".
+     routes.js makeTool: drop the ninety days → "within ninety days".
+     public_api_routes.js: ignore the switch → "off: 404 with the reason". */
 import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,6 +202,7 @@ console.log('\n7. the e-mail lists');
   const { recipients } = await import('../src/daily_report.js');
   const { cashEmailRun } = await import('../src/cash_sms_email.js');
   const all = async () => Object.fromEntries(await Promise.all(Object.keys(LISTS).map(async (l) => [l, (await listAddresses(q, l)).join()])));
+  await q('DELETE FROM email_list_member'); // section 4 let somebody go, which starts the lists too: as before the first run
   const first = await all();
   check('the move loses nobody: each list starts with the addresses of its hosting setting', first.cash === 'desk@example.test,both@example.test' && first.low_trips === 'ops@example.test,both@example.test' && first.monthly === 'partner@example.test', first);
   const posts = [];
