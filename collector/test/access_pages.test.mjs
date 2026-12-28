@@ -59,10 +59,10 @@ import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const PORT = 8412;
+const PORT = Number(process.env.ACCESS_PAGES_PORT || 8412);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_URL = process.env.ACCESS_PAGES_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
-const DB = 'fleet_access_pages';
+const DB = process.env.ACCESS_PAGES_DB || 'fleet_access_pages';
 const DB_URL = (() => { const u = new URL(ADMIN_URL); u.pathname = `/${DB}`; return u.toString(); })();
 const OWNER = 'owner@example.test';
 const FIRST = 'first handover phrase 2026';

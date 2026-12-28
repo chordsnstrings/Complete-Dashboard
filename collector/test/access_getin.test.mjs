@@ -155,6 +155,8 @@ console.log('\n2. a new password forgets the wrong tries before it');
   const NEW = 'quiet marble engine room';
   check('a link still opens there', (await b.post('/api/auth/link/accept', { token, password: NEW })).status === 200);
   check('…and the new password signs in at once from the same address', (await signIn(browser({ ip: '203.0.113.20' }), u.email, NEW)).status === 200);
+  const over = await browser().post('/api/auth/link/check', { token });
+  check('…that link then says it has done its work, not that it ended', over.status === 410 && over.json.error === 'used' && /a new password was set with it/.test(over.json.detail), over.json);
 }
 
 console.log('\n3. a UAE mobile as the sign-in name');

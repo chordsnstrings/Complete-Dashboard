@@ -58,7 +58,7 @@ import { createServer } from 'node:net';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hotp, totpStep, hashPassword } from '../api/access/crypto.js';
+import { hotp, totpStep, hashPassword, tokenHash } from '../api/access/crypto.js';
 import { safeBack, readLink, normaliseCode, newPasswordProblem, keyGroups, WHY } from '../api/public/signin.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -99,7 +99,7 @@ console.log('\n1. where the page may send you, and what it reads');
 
 /* ══ 2. the real server ════════════════════════════════════════════════ */
 const ADMIN_URL = process.env.SIGNIN_TEST_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
-const DB = 'fleet_signin_test';
+const DB = process.env.SIGNIN_TEST_DB || 'fleet_signin_test';
 const admin = new pg.Client({ connectionString: ADMIN_URL, connectionTimeoutMillis: 3000 });
 try {
   await admin.connect();
@@ -926,13 +926,31 @@ try {
     await page.waitForSelector('#si-secret');
     const secret = (await page.locator('#si-secret').innerText()).replace(/\s+/g, '');
     check('…with a key of its own', secret !== ownerSecret);
-    await page.fill('#si-totp', (await freshCode(secret, null)).code);
+    const used = await freshCode(secret, null);
+    await page.fill('#si-totp', used.code);
     await page.click('#si-totpform button[type=submit]');
     await waitH1(page, 'Keep your recovery codes');
     await page.click('[data-act=saved]');
     await waitH1(page, 'You are back in');
     check('…then the first steps, asking for a new emergency code', /emergency code is used up/.test(await card(page)), await card(page));
     await layout(G, 'back in');
+    /* The next time this Owner only forgets the password: a link, then the code
+       from the app, and no word about an emergency code that is in the safe. */
+    const made = await api(ctx, '/api/auth/emergency-code');
+    check('a new one is made straight away: getting in was the confirmation', made.status === 200 && made.body.code !== emergency, String(made.status));
+    const token = 'linkForAnOwnerOfThisTest0123456789abcd';
+    await db.query(`INSERT INTO access_link (token_hash, user_id, purpose, expires_at) SELECT $1, id, 'reset', now() + interval '1 hour' FROM access_user WHERE email = $2`, [tokenHash(token), OWNER]);
+    const L = await newPage();
+    await L.page.goto(`${base}/signin#reset=${token}`);
+    await waitH1(L.page, 'Choose a new password');
+    await L.page.fill('#si-new', 'copper willow meadow anchor'); await L.page.fill('#si-confirm', 'copper willow meadow anchor');
+    await L.page.click('#si-linkform button[type=submit]');
+    await waitH1(L.page, 'Enter your code');
+    check('with two-step on, a link asks for the code before it lets anybody in', (await me(L.ctx)).signedIn === false && /Your new password is saved/.test(await noteText(L.page)));
+    await L.page.fill('#si-code', (await freshCode(secret, used.step)).code);
+    await L.page.click('#si-codeform button[type=submit]');
+    await waitH1(L.page, 'Your new password is saved');
+    check('…and an Owner whose emergency code is kept is not asked to make one', !/emergency code/i.test(await card(L.page)), await card(L.page));
     const H = await newPage();
     await H.page.goto(`${base}/signin`);
     await waitH1(H.page, 'Sign in to FleetMirror');
@@ -940,7 +958,7 @@ try {
     await waitH1(H.page, 'Get in with the emergency code');
     await H.page.fill('#si-rname', OWNER); await H.page.fill('#si-rcode', emergency); await H.page.fill('#si-rnew', 'willow anchor copper meadow');
     await H.page.click('#si-rescue button[type=submit]');
-    check('the code does not work a second time', (await errText(H.page)) === wrong, await errText(H.page));
+    check('the code does not work a second time, and says no more than for a wrong one', (await errText(H.page)) === wrong, await errText(H.page));
   }
 
   /* ── 11. the console ─────────────────────────────────────────────────── */

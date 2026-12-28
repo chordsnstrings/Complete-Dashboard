@@ -166,7 +166,7 @@ const root = () => document.getElementById('signin');
 const S = {
   back: '/', why: '', email: '', notice: null, ticket: null, meError: '',
   recoveryLeft: null, // a recovery code was used to sign in just now: this many are left
-  welcome: '',   // 'invite' | 'reset' | 'first' | 'rescue': the first-steps screen is still owed
+  welcome: '',   // 'invite' | 'reset' | 'first' | 'rescue' (a link) | 'code' (the emergency code): the first-steps screen is still owed
   acts: {},      // what each data-act button in the current step does
   methods: null, // /api/auth/methods: { passkeys, sso: { name } | null }
 };
@@ -563,7 +563,7 @@ function stepRescue() {
     if (password.length < 12) { showErr(form, 'Use at least 12 characters for the new password.'); return; }
     S.email = email;
     submitting(form, 'Checking…', async () => {
-      try { await letIn(await post('/api/auth/rescue', { email, code, password, on: onWhat() }, { retry: false }), 'rescue'); } catch (err) { showErr(form, says(err)); }
+      try { await letIn(await post('/api/auth/rescue', { email, code, password, on: onWhat() }, { retry: false }), 'code'); } catch (err) { showErr(form, says(err)); }
     });
   });
 }
@@ -960,7 +960,10 @@ function appLines(on) {
   if (/Android/.test(ua)) return '<p class="si-or">Open the browser’s menu (three dots), then <b>Add to Home screen</b> or <b>Install app</b>.</p>';
   return `<p class="si-or">On your phone, open <b class="si-email">${esc(location.host)}</b> and sign in. Then add it to the home screen from the browser’s menu.</p>`;
 }
-function stepFirst() {
+async function stepFirst() {
+  /* An Owner is asked to make the emergency code only while none is kept: after
+     an ordinary "forgot password" the paper in the safe still works. */
+  const code = who.owner && !who.preview ? await getJson('/api/auth/emergency-code').catch(() => null) : null;
   const why = S.welcome;
   S.welcome = '';
   const u = who.user || {};
@@ -969,7 +972,7 @@ function stepFirst() {
   /* A mobile account has its mobile already; without a text service there is no
      code to confirm one with. */
   const askMobile = who.canText && !u.phone && u.signsInWith !== 'mobile' && !who.preview;
-  const head = why === 'rescue' ? 'You are back in' : why === 'reset' ? 'Your new password is saved' : u.name ? `Welcome, ${u.name}` : 'Welcome to FleetMirror';
+  const head = why === 'rescue' || why === 'code' ? 'You are back in' : why === 'reset' ? 'Your new password is saved' : u.name ? `Welcome, ${u.name}` : 'Welcome to FleetMirror';
   const lab = (t) => `<span class="si-label">${esc(t)}</span>`;
   const items = [];
   if (needName) {
@@ -989,7 +992,7 @@ function stepFirst() {
     <p class="si-eyebrow">You are signed in</p>
     <h1 tabindex="-1">${esc(head)}</h1>
     ${notice()}
-    ${who.owner ? `<p class="si-save"><b>You are an Owner.</b> ${why === 'rescue' ? 'The emergency code is used up if you typed one. ' : ''}Make an emergency code on your account page and print it: with it you get back in when your phone or password is lost.</p>
+    ${code && !code.live ? `<p class="si-save"><b>You are an Owner.</b> ${why === 'code' ? 'The emergency code is used up. Make a new one' : 'Make an emergency code'} on your account page and print it: with it you get back in when your phone or password is lost.</p>
     <p class="si-quietlink"><a class="si-link" href="/#account" data-act="account">Make the emergency code now</a></p>` : `<p class="si-lede">${items.length > 2 ? 'A few things' : 'Two things to know'} before you start.</p>`}
     <ol class="si-steps">${items.join('')}</ol>
     <div class="si-actions" style="margin-top:22px"><a class="si-btn" href="${esc(S.back)}" data-act="go">Open FleetMirror</a></div>`,
