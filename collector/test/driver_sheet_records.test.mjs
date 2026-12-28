@@ -211,8 +211,12 @@ const p2 = (await post('/api/people/driver', { name: 'Test Driver Doubled', phon
 await followPayFold(q, hired, [p2]);
 const nums = await q(`SELECT person_id::int AS p, phone, ended_at IS NULL AS stands FROM driver_phone WHERE person_id IN ($1, $2)`, [p2, hired]);
 check('the surviving record keeps its own mobile in use, and the other’s in the history', nums.length === 2 && nums.every((n) => n.p === hired) && nums.filter((n) => n.stands).map((n) => n.phone).join() === mob(3), nums);
+for (const n of ['Test Driver Mute', 'Test Driver Quiet']) await q(`WITH d AS (INSERT INTO driver (full_name) VALUES ($1) RETURNING id) INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by) SELECT id, 'company', 'commissioned', $2, 'test' FROM d`, [n, ago(40)]);
 const todo = await todoItems(q, { today, month: `${today.slice(0, 7)}-01` });
 check('each item is one sentence with a count, whose job it is and where to go, and names nobody', todo.length >= 1 && todo.every((t) => t.count > 0 && t.text.endsWith('.') && !/Test|9715/.test(t.text) && t.owners.length && Array.isArray(t.href) && ['late', 'waiting', 'expiring', 'today'].includes(t.kind)), todo);
+
+const mute = (await get('/api/people/added')).body.no_mobile; const said = todo.find((t) => t.key === 'driver-no-mobile');
+check('the drivers without a mobile are named where the to-do list sends HR', said && mute.length === said.count && mute.every((r) => r.name && /mobile|account/i.test(r.why)) && said.href[1] === 'one' && (mute.length === 1) === (said.href.length === 3), [mute, said]);
 
 server.close(); await pg.close?.();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

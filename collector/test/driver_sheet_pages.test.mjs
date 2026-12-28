@@ -9,7 +9,17 @@
    roles that open them, and at a phone's width. Made-up people only.
 
    REVERSIONS (each run 2026-12-28, failed as named, then put back):
-@@ */
+     contracts.js, half days of leave rounded → "Contracts shows the same facts";
+       its line about the waiting sheet out → "Contracts says a sheet waits";
+       every line sent in place of the ticked ones → "all ticked lines…";
+     people_sheet.js, the mobile as stored → "what changes is said…"; the word on
+       another bank's code not kept → "the second person reads every row";
+     cost_ui.js, the way to the other record out → "…with the way to that record";
+     driver_record_ui.js, the question out → "a mobile another driver uses…";
+     driversheet.js, a mobile taken for granted → the Technician's page fails to
+       draw; the waiting accounts not listed → "it is listed for the second person";
+     sameperson.js, the two records not named → "each pair says it is two records";
+     approvals.js, dry_run not said → "the Owner's Commit this…". */
 import { writeFileSync } from 'node:fs';
 process.env.PAY_BY_DRIVER = 'practice';
 const { app: mock } = await import('../mockapi.mjs');
@@ -92,6 +102,7 @@ await fill({ name: 'Test Driver Day One' }); await press(A, 'Check it'); await p
 await press(A, 'Add the driver'); w = await until('#view', /2 drivers added here have no platform account yet/); check('the driver is on the list at once', /Test Driver Day One/.test(await words('[data-panel="da-list"]')), w.slice(0, 500)); await shot('add-list');
 
 console.log('\n3. one driver: the mobile, the fleet, the accounts');
+await go('driver-sheet/one'); w = await words(); check('without a driver chosen, the page names those no text can reach', /drivers have no mobile/.test(w) && await page.locator('[data-panel="do-mute"] a.btn').count() > 1, w.slice(0, 500));
 await go('driver-sheet/one/402'); await press('[data-panel="do-phone"]', 'Set the mobile'); const M = '[data-panel="do-phone"] .depform'; await F(M, 'phone').fill('0500000012'); await F(M, 'note').fill('A call with the driver'); await by(M, 'ahsan'); await press(M, 'Check it');
 w = await until(M, /number now/); check('a mobile another driver uses is asked about', /Yes, it is this driver\u2019s number now/.test(w), w);
 await F(M, 'phone').fill('0509990004'); await press(M, 'Check it'); await page.locator(`${M} button`, { hasText: 'Use this mobile' }).waitFor(); await press(M, 'Use this mobile'); w = await until('#view', /mobile set by HR|050 999 0004/);
@@ -137,7 +148,7 @@ for (const [role, view, has, not] of [
 
 console.log('\n7. at a phone\u2019s width');
 const N = await open({ width: 390 }); N.page.setDefaultTimeout(9000);
-for (const view of ['driver-sheet', 'driver-sheet/add', 'driver-sheet/one/403', 'contracts', 'same-person']) {
+for (const view of ['driver-sheet', 'driver-sheet/add', 'driver-sheet/one', 'driver-sheet/one/403', 'contracts', 'same-person']) {
   await N.go(view); const m = await N.page.evaluate(() => { const v = document.querySelector('#view') || document.body; const vis = (e) => e.offsetParent && e.getBoundingClientRect().height; return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, wide: [...v.querySelectorAll('*')].filter((e) => vis(e) && e.getBoundingClientRect().right > 391 && !e.closest('.tscroll')).slice(0, 3).map((e) => e.className || e.tagName),
     small: [...v.querySelectorAll('[data-panel^="d"] button, [data-panel^="d"] select, [data-panel^="d"] a.btn, .sp-records button, .ct-many button')].filter((e) => vis(e) && e.getBoundingClientRect().height < 43.5).map((e) => `${e.textContent.slice(0, 20)} ${Math.round(e.getBoundingClientRect().height)}`).slice(0, 4), tiny: [...v.querySelectorAll('*')].filter((e) => vis(e) && !e.children.length && e.textContent.trim() && parseFloat(getComputedStyle(e).fontSize) < 12).slice(0, 3).map((e) => e.textContent.slice(0, 20)) }; });
   check(`${view} fits`, m.over <= 0 && !m.wide.length && !m.small.length && !m.tiny.length, m);

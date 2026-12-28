@@ -126,8 +126,10 @@ export function peopleRoutes(app, { q, wrap, tx }) {
 
   /* ── a driver before the first trip ────────────────────────────────── */
   app.get('/api/people/added', read(async (req) => {
-    const fleetOf = await fleetNames(q); const rows = await addedDrivers(q);
-    return { today: today(), ahead_days: AHEAD_DAYS, fleets: await fleetsOf(q), may_categorise: mayCategorise(req), categories: Object.entries(CATEGORY_WORDS).map(([code, label]) => ({ code, label })),
+    const fleetOf = await fleetNames(q); const rows = await addedDrivers(q); const now = today(); const called = (await personNames(q)).of;
+    /* Who cannot be reached: "104 drivers have no mobile" on the to-do list opened one of them and named no other. */
+    const mute = (await withoutMobile(q, { today: now })).map((r) => ({ person_id: r.person_id, name: called(r.person_id) || `driver ${r.person_id}`, why: HOLD_WHY[r.hold] })).sort((a, b) => a.name.localeCompare(b.name));
+    return { today: now, ahead_days: AHEAD_DAYS, fleets: await fleetsOf(q), no_mobile: mute, may_categorise: mayCategorise(req), categories: Object.entries(CATEGORY_WORDS).map(([code, label]) => ({ code, label })),
       splits: await Promise.all((await q(`SELECT id::int AS id, platform, external_id, from_person::int AS from_person, to_person::int AS to_person, why, entered_by, ${onDay('entered_at')} AS entered_on FROM driver_account_split WHERE approved_by IS NULL AND refused_by IS NULL ORDER BY id`)).map(async (s) => ({ ...s, platform_name: platformName(s.platform), from_name: await calledOf(q, s.from_person), to_name: s.to_person ? await calledOf(q, s.to_person) : null, state: 'waiting' }))),
       people: rows.map((r) => ({ person_id: r.person_id, ext_id: r.ext_id, name: r.name, phone: r.phone, fleet_name: r.fleet_id ? fleetOf(r.fleet_id) : null, category: saysCategory(catKey(r.cat)), since: r.cat?.since || null, accounts: r.accounts, expected: (r.expected || []).map(platformName), how: r.how, entered_by: r.entered_by, entered_on: r.entered_on }))
         .sort((a, b) => (a.accounts > 0) - (b.accounts > 0) || (a.entered_on < b.entered_on ? 1 : -1) || a.name.localeCompare(b.name)) };

@@ -183,11 +183,15 @@ function splitsPanel(root, splits, redraw) {
 /* ── one driver ───────────────────────────────────────────────────────── */
 async function onePage(root, id) {
   if (!id) {
-    root.innerHTML = ''; const at = el('div'); root.append(at); lead(at, { claim: 'Choose a driver to see the mobile, the fleet and the platform accounts on the record.', sub: null }); tabs(root, 'one'); chooser(root, null); return;
+    const at = await begin(root, '/api/people/added', 'The list of drivers'); if (!at) return; const { vHost, d } = at; const list = d.no_mobile;
+    lead(vHost, { claim: list.length ? `${countOf(list.length, 'driver')} ${list.length === 1 ? 'has' : 'have'} no mobile, so no text and no sign-in code can reach them.` : 'Every current driver has a mobile.', sub: 'Choose a driver to see the mobile, the fleet and the platform accounts on the record.' });
+    tabs(root, 'one'); chooser(root, null);
+    if (list.length) { const L = panel('Drivers without a mobile', null, 'do-mute'); root.append(L.panel); foldRows(L.body, tableFrom(list, [{ label: 'Driver', key: 'name', render: (r) => `<a class="lnk" href="${esc(recordHref(r.person_id))}">${esc(r.name)}</a>` }, { label: 'Why', key: 'why' }, { label: '', key: 'go', render: (r) => `<a class="btn g-act" href="${esc(recordHref(r.person_id))}">${mayPeople() ? 'Set it' : 'Open'}</a>` }], { cards: true, cardLead: 'name', sortable: true, sortId: 'do-mute' }), { shown: 15, total: list.length, noun: 'driver', key: 'do-mute' }); }
+    pageFoot({ basis: 'A driver marked as left is not on this list.' }, root); return;
   }
   const at = await begin(root, `/api/people/one?person=${id}`, 'That driver\u2019s record'); if (!at) return; const { vHost, tilesHost, d } = at; const me = { person_id: d.person_id, name: d.name };
   const redraw = again(() => onePage(root, id), root); const hidden = d.phone == null; const ph = d.phone || {};
-  lead(vHost, { claim: `${d.name}: ${countOf(d.accounts.length, 'platform account')}, ${ph.phone ? `mobile ${ph.source}` : hidden ? 'mobile not shown to your role' : 'no mobile'}, ${d.fleet ? d.fleet.name : 'no fleet yet'}.`, sub: `Driver number ${d.person_id}.${ph.why_not ? ` ${ph.why_not}` : ''}` });
+  lead(vHost, { claim: `${d.name}: ${d.accounts.length ? countOf(d.accounts.length, 'platform account') : 'no platform account yet'}, ${ph.phone ? `mobile ${ph.source}` : hidden ? 'mobile not shown to your role' : 'no mobile'}, ${d.fleet ? d.fleet.name : 'no fleet yet'}.`, sub: `Driver number ${d.person_id}.${ph.why_not ? ` ${ph.why_not}` : ''}` });
   glance(tilesHost, [{ key: 'do-phone', label: 'Mobile in use', value: ph.phone ? phoneWords(ph.phone) : hidden ? 'not shown to your role' : 'none', sub: ph.source || 'no text and no sign-in code can reach them' },
     { key: 'do-fleet', label: 'Fleet', value: d.fleet ? d.fleet.name : 'not set', sub: d.fleet ? (d.fleet.by === 'set' ? `from ${dayStr(d.fleet.since)}, set by HR` : 'read off the accounts, nobody set it') : 'nobody set it and no trip shows it' },
     { key: 'do-acc', label: 'Platform accounts', value: fmt(d.accounts.length), sub: d.accounts.length ? [...new Set(d.accounts.map((a) => a.platform_name))].join(', ') : 'none yet' }]);
@@ -204,7 +208,7 @@ async function onePage(root, id) {
     F.body.append(t);
   } else F.body.append(note(d.fleet ? `Nobody set it. ${d.fleet.name} is where the driver\u2019s last counted day was.` : 'Nobody set it yet.'));
   const A = panel('Platform accounts', 'The trips and the money of these accounts are counted as this driver\u2019s', 'do-accounts'); root.append(A.panel);
-  if (!d.accounts.length) A.body.append(note('No account yet. The first one that comes with this mobile, or with a platform id typed for this driver, is joined to this record.'));
+  if (!d.accounts.length) A.body.append(mustRead('No account yet. The first one that comes with this mobile, or with a platform id typed for this driver, is joined to this record.', 'c-says'));
   else {
     const t = tableFrom(d.accounts, [{ label: 'Platform', key: 'platform_name', render: (a) => chanChip(a.platform) }, { label: 'Name there', key: 'name', render: (a) => `${a.name ? esc(a.name) : none('no name')}${small(`<span class="mono">${esc(a.external_id)}</span>`)}` }, { label: 'Trips', key: 'trips', num: true, render: (a) => (a.trips == null ? none('not shown to your role') : fmt(a.trips)) }, { label: 'Last trip', key: 'last_trip', render: (a) => (a.last_trip ? esc(dayStr(a.last_trip)) : none(a.trips == null ? 'not shown to your role' : 'none')) },
       { label: 'Action', render: (a) => (a.waiting ? none('waits for a second person') : mayDecide() ? `<div class="g-acts">${act('split', `${a.platform}:${a.external_id}`, 'This account is not theirs')}</div>` : none('needs another permission')) }], { cards: true, cardLead: 'platform_name' });

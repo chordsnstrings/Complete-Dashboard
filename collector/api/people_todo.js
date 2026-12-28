@@ -22,9 +22,9 @@ export async function todoItems(q, { today }) {
   return [
     sheet && item('driver-sheet', 'waiting', 1, `A driver sheet with ${many(sheet.n, 'driver', 'drivers')} waits for one second person.`, ['FIN', 'MGT'], ['driver-sheet'], sheet.oldest),
     facts.n > 0 && item('contract-facts', 'waiting', facts.n, `${many(facts.n, 'contract line waits', 'contract lines wait')} for a second person.`, ['FIN', 'MGT'], ['contracts'], facts.oldest),
-    splits.n > 0 && item('account-splits', 'waiting', splits.n, `${many(splits.n, 'platform account is', 'platform accounts are')} said to be on the wrong driver and ${splits.n === 1 ? 'waits' : 'wait'} for a second person.`, ['MGT', 'HRO'], ['driver-sheet', 'one', String(splits.person)], splits.oldest),
+    splits.n > 0 && item('account-splits', 'waiting', splits.n, `${many(splits.n, 'platform account is', 'platform accounts are')} said to be on the wrong driver and ${splits.n === 1 ? 'waits' : 'wait'} for a second person.`, ['MGT', 'HRO'], splits.n === 1 ? ['driver-sheet', 'one', String(splits.person)] : ['driver-sheet', 'add'], splits.oldest),
     none.length > 0 && item('added-no-account', 'late', none.length, `${many(none.length, 'driver added here has', 'drivers added here have')} had no platform account for ${SOON_DAYS} days or more.`, ['HRO'], ['driver-sheet', 'add'], none.reduce((a, p) => (p.entered_on < a ? p.entered_on : a), today)),
     bare.length > 0 && item('contract-missing', 'late', bare.length, `${many(bare.length, 'driver we pay has', 'drivers we pay have')} no joining date or no basic wage on file.`, ['HRO'], ['driver-sheet']),
-    silent.length > 0 && item('driver-no-mobile', 'late', silent.length, `${many(silent.length, 'driver has', 'drivers have')} no mobile, so no text and no sign-in code can reach them.`, ['HRO'], ['driver-sheet', 'one', String(silent[0].person_id)]),
+    silent.length > 0 && item('driver-no-mobile', 'late', silent.length, `${many(silent.length, 'driver has', 'drivers have')} no mobile, so no text and no sign-in code can reach them.`, ['HRO'], silent.length === 1 ? ['driver-sheet', 'one', String(silent[0].person_id)] : ['driver-sheet', 'one']),
   ].filter(Boolean);
 }
