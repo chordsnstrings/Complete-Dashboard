@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { workOut, stepsOf, shareOf, nextStep, stepSafety, tollsOf, takeOff, whatChanged, planOf, toFils, toAed } from '../src/pay/engine.js';
 import { checkRules, versionFor, changesBetween, bandWords } from '../src/pay/rules.js';
 import { project, patternOf, sharedPattern, weekdayWeights, backtest } from '../src/pay/project.js';
+import { ROLES } from '../api/public/access_model.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
@@ -66,6 +67,11 @@ console.log('\n2. what is in the base');
   const off = go({ ...f, net: { ...f.net, hotel: 100000 } }, { ...RULES, hotel_jobs: 'leave_out' });
   check('hotel jobs come out only when the rules say so', off.base === r.base - 100000 && go({ ...f, net: { ...f.net, hotel: 100000 } }).base === r.base);
   check('unmatched charging is missing, never nought', line(go({ ...f, charging_known: false, should_charge: true }), 'charging').state === 'missing' && go({ ...f, charging_known: false, should_charge: true }).waits.some((w) => w.code === 'no_wallet'));
+  /* The reason said "Operations, on Charging", then for a day "Finance, on
+     Charging": both are refused by POST /api/charging/link. PROVED BY REVERTING,
+     2026-12-28: with either back, this fails. */
+  const wal = go({ ...f, charging_known: false, should_charge: true }).waits.find((w) => w.code === 'no_wallet'); const canMatch = ROLES.filter((r) => r.caps.includes('identity.decide')).map((r) => r.name);
+  check('the wallet reason names a role that may match one, and the page it is matched on', /^HR, on Possible duplicates$/.test(wal.whose) && canMatch.includes('HR officer') && !canMatch.includes('Finance manager') && !canMatch.includes('Operations manager'), [wal.whose, canMatch]);
   const un = go({ ...f, unmeasured: ['commission not measured for the test platform'] });
   check('Net Revenue that is not measured gives no pay, and why', un.pay === null && un.base === null && un.waits[0].code === 'unmeasured');
 }

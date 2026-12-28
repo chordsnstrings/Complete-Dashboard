@@ -23,7 +23,7 @@ export const fleetName = (f) => FLEET[String(f || '').toLowerCase()] || String(f
 const COST = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID };
 const cap1 = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /* A profit of a month in which Uber never stated a day (estimate_reason). */
-const bound = (l) => `${l?.estimate ? 'estimate ' : ''}${l?.at_most ? 'at most ' : l?.at_least ? 'at least ' : ''}`;
+export const bound = (l) => `${l?.estimate ? 'estimate ' : ''}${l?.at_most ? 'at most ' : l?.at_least ? 'at least ' : ''}`;
 /** "at most AED 5.00", or null where it was not measured. */
 export const bounded = (l) => (l?.value == null ? null : `${bound(l)}${money(l.value)}`);
 const line = (label, v, note, more = {}) => ({ label, ...(v == null ? { na: note || 'not reported for these dates' } : { value: money(v), note }), ...more });

@@ -205,7 +205,9 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
     const kwhWords = `${kwh.toLocaleString('en-US', { maximumFractionDigits: 1 })} kWh`;
     line('charging', 'Less charging', -charging, f.charging_known === false ? 'missing' : over ? 'final' : 'estimate',
       f.charging_known === false ? 'No PowerDrive wallet is matched to him, so his charging is not known' : kwh ? (atCost ? `${kwhWords}, at what PowerDrive took from his wallet` : `${kwhWords} at AED ${rules.charging_per_kwh}`) : 'No charge in this month');
-    if (f.charging_known === false && f.should_charge) wait('no_wallet', `He worked ${cnt(f.days_electric ?? f.days_worked, 'day')} in an electric car and no charging is matched to him, so his base is too high`, 'Finance, on Charging');
+    /* identity.decide matches a wallet: HR officers, Management, the Owner. Not
+       Operations, whom this named first, nor Finance: both are refused there. */
+    if (f.charging_known === false && f.should_charge) wait('no_wallet', `He worked ${cnt(f.days_electric ?? f.days_worked, 'day')} in an electric car and no charging is matched to him, so his base is too high`, 'HR, on Possible duplicates');
     let credit = 0;
     if (topped) {
       if (f.wallet?.fleet_wallet) line('credit', 'Less credit not used yet', 0, 'final', 'He charges against the company\u2019s limit, so he has no credit of his own');
