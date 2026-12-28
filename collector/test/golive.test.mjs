@@ -346,6 +346,9 @@ console.log('\n13. the other lines');
       fine_routes: ['fine_notice'], garage_second: ['garage_second'], hr_routes: ['leave_request'], investor_routes: ['investor_fee'], leaver_routes: ['last_money'], ledger_ask: ['ledger_ask'], month_close: ['period_close_ask'],
       pay_routes: ['pay_rule_version', 'pay_person_term'], pay_run_routes: ['pay_run'], people_routes: ['driver_account_split', 'driver_sheet'], service_routes: ['service_payment'], supplier_book: ['supplier_payment'], work_routes: ['work_fact', 'bank_file_company', 'work_rule'] };
     const api = new URL('../api/', import.meta.url); const asks = readdirSync(api).filter((f) => f.endsWith('.js') && /\b(?:refuseOwn|notSecond)\(/.test(readFileSync(new URL(f, api), 'utf8'))).map((f) => f.slice(0, -3)).sort();
+    /* The button said "Open missing". REVERSION: take a page out of PAGE. */
+    const words = readFileSync(new URL('../api/public/golive.js', import.meta.url), 'utf8').match(/const PAGE = \{[\s\S]*?\};/)[0]; const bare = [...new Set(TYPED.map((t) => t.at(-1)))].filter((p) => !new RegExp(`['\\s{]${p}'?: '`).test(words));
+    check('…and the button to each page has words', !bare.length, bare);
     const listed = new Set(TYPED.map(([t]) => t.split(' ')[0])); const lost = asks.flatMap((f) => (holds[f] ? holds[f].filter((t) => !listed.has(t)).map((t) => `${f}: ${t}`) : [`${f}: which table?`]));
     check('every place that asks for a second person is counted here', asks.length >= 17 && !lost.length, lost);
   }

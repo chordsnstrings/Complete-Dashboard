@@ -65,6 +65,9 @@ const keep = (c, key, value, by) => (value == null
 
 /* ═════════════════ may the switch happen ═════════════════ */
 
+/* One sentence for each: joined with "and", what two Owners lack read as one person's. */
+const each = (owners) => owners.slice(0, 3).map((o) => `${o.name} ${listOf(o.missing)}.`).join(' ') + (owners.length > 3 ? ` ${owners.length - 3} more are not ready either.` : '');
+
 /** Which Owners are sure to get in, whether there is a second way, and why not. */
 export async function waysIn(db, { rescue = RESCUE } = {}) {
   const ids = (await svc.activeOwners(db)).map((o) => o.id);
@@ -80,7 +83,7 @@ export async function waysIn(db, { rescue = RESCUE } = {}) {
   const code = await Promise.resolve(rescue.state(db)).catch(() => ({ code: false }));
   const ready = owners.filter((o) => o.ok);
   const reasons = [];
-  if (!ready.length) reasons.push(owners.length ? `No Owner is sure to get in yet: ${listOf(owners.map((o) => `${o.name} ${listOf(o.missing)}`), 3)}.` : 'There is no Owner who can sign in.');
+  if (!ready.length) reasons.push(owners.length ? `No Owner is sure to get in yet: ${each(owners)}` : 'There is no Owner who can sign in.');
   if (!(ready.length >= 2 || code.code)) reasons.push('There is no second way in. A second Owner must sign in with two-step on, or you print an emergency code.');
   return { can: !reasons.length, reasons, owners, code: Boolean(code.code), code_made_at: iso(code.code_made_at) };
 }
@@ -220,7 +223,7 @@ export async function readiness(db, { rescue = RESCUE, me = null, owner = true, 
   const best = ways.owners.find((o) => o.ok);
   row('owner', best ? 'done' : 'todo', 'An Owner who can always get in',
     best ? `${best.name} has signed in with two-step sign-in on and has ${best.codes} recovery codes left.`
-      : ways.owners.length ? `${listOf(ways.owners.map((o) => `${o.name} ${listOf(o.missing)}`), 3)}.` : 'Nobody is an Owner yet.', { people: ways.owners });
+      : ways.owners.length ? each(ways.owners) : 'Nobody is an Owner yet.', { people: ways.owners });
   const two = ways.owners.filter((o) => o.ok).length >= 2;
   const second = ways.owners.filter((o) => !o.ok && best);
   row('second', two || ways.code ? 'done' : 'todo', 'A second way in, if that phone is lost',
