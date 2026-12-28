@@ -81,7 +81,7 @@ export const VERSION_SQL =
              and Investor fees on the Income Statement (api/investor.js).
              Only people who were ever an Investor count, so setting any other
              category moves nothing. */
-          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM investor_fee) || ',' ||
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') || ':' || count(approved_by)::text FROM investor_fee) || ',' ||
                   (SELECT count(*)::text || ':' || coalesce(max(id)::text, '') FROM driver_category_change
                     WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor'))) AS i,
           /* u: a decision about an unauthorized trip moves the recovered trips
@@ -133,7 +133,7 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
 /* …the questions drivers send about their pay and the switch of their own page
    (2026-12-28): each is read again straight after an answer or a switch, and
    both carry `may_switch`, which is about the person asking. */
-export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/pay/', '/api/leavers', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).
@@ -343,7 +343,9 @@ export const TARGET_SALT_SQL = `SELECT
   /* A car put in a garage, marked back or put out of service leaves or joins
      the day's cars (api/off_road.js), so every share on the page moves. */
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM garage_visit_event) AS g,
-  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o`;
+  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o,
+  /* a target set for one driver, or taken back (api/own_target.js) */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM driver_target) AS d`;
 /* THE INCOME STATEMENT AND THE COST BOOK (docs/MASTER-PLAN.md Stage 3). A
    person who saves the month's pay looks at the statement next; an answer kept
    from before the save would still say it is missing. Everything a person can

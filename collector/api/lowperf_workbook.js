@@ -111,6 +111,8 @@ const hm = (m) => (m == null ? null : `${String(Math.floor(m / 60)).padStart(2, 
 const CAUSE_WORD = { days_off: 'days off', short_days: 'short days', low_rate: 'low revenue per hour on trip', late_start: 'late starts', few_trips: 'few trips', abandons: 'driver cancellations after accepting' };
 const causeText = (r) => (r.causes ? Object.keys(r.causes).map((k) => CAUSE_WORD[k] || k).join(', ') || 'no single cause' : null);
 const MORE = [
+  /* A target set for one driver (api/own_target.js): the amount a month and why. */
+  ['Target set for this driver', 'text', 34, (r, h) => h('EARN', r.own_target ? `AED ${r.own_target.amount} a month from ${r.own_target.from}: ${r.own_target.why}` : null)],
   ['Gross Revenue per day available (AED)', 'money', 12, (r, h) => h('EARN', r.avg_active)],
   ['Per day available, % of target', 'num1', 11, (r, h) => h('EARN', r.avg_active_pct)],
   ['Gross Revenue per day worked, average (AED)', 'money', 12, (r, h) => h('EARN', r.avg_driven)],

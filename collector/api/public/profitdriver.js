@@ -12,6 +12,7 @@
    permit, insurance) are beside it, not inside it, as on the Income Statement.
 
    AN INVESTOR brings the company his fixed amount and nothing else. */
+import { bound } from './finlines.js';
 import { esc, panel, note, tableFrom, foldRows, glance, pageFoot, countOf, fmt, entity } from './ui.js';
 import { href } from './data.js';
 import { T } from './terms.js';
@@ -27,7 +28,7 @@ export async function renderProfitDriver(root) {
     sub: !d.rows.length ? null : !full.length ? `${cap1(topReason(gaps))}. The lines that are known stand below.` : lose.length ? `${countOf(lose.length, 'driver')} cost more than they brought in.` : `Nobody with every line in cost more than they brought in${gaps.length ? `. ${countOf(gaps.length, 'driver')} ${gaps.length === 1 ? 'has' : 'have'} a line missing` : ''}.` });
   const gp = d.gross_profit; const h = (full.length - 1) / 2; const mid = full.length ? (full[Math.floor(h)].profit + full[Math.ceil(h)].profit) / 2 : null;
   glance(tilesHost, [
-    { key: 'pd-gp', label: `${T.GROSS_PROFIT}, the company`, value: gp?.value == null ? null : near(gp.value), na: gp?.value == null ? cap1(gp?.absent_reason || 'a line is missing') : null, sub: gp?.value == null ? null : 'the Income Statement\u2019s', href: href('income') },
+    { key: 'pd-gp', label: `${T.GROSS_PROFIT}, the company`, value: gp?.value == null ? null : `${bound(gp)}${near(gp.value)}`, na: gp?.value == null ? cap1(gp?.absent_reason || 'a line is missing') : null, sub: gp?.value == null ? null : gp.estimate ? gp.estimate_reason : 'the Income Statement\u2019s', href: href('income') },
     { key: 'pd-mid', label: `Median ${T.DRIVER_GROSS_PROFIT}`, value: mid == null ? null : near(mid), na: mid == null ? 'nobody has every line in' : null, sub: mid == null ? null : `of ${countOf(full.length, 'driver')} with every line in` },
     { key: 'pd-lose', label: 'Cost more than they brought in', value: full.length ? lose.length : null, na: full.length ? null : 'nobody has every line in', sub: full.length ? 'drivers' : null },
     { key: 'pd-gap', label: 'A line is missing', value: d.rows.length ? gaps.length : null, na: d.rows.length ? null : 'nobody is on the list', sub: gaps.length ? topReason(gaps) : d.rows.length ? 'every line is in' : null },
@@ -42,11 +43,11 @@ export async function renderProfitDriver(root) {
   if (d.rows.length) foldRows(p.body, tableFrom(d.rows, [
     { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.ext_id, r.name)}<div class="dim" data-fx="keep">${esc(r.investor ? 'Investor: only their fixed amount is the company\u2019s' : countOf(r.trips, 'trip'))}</div>` },
     { label: T.NET_REVENUE, key: 'net_revenue', num: true, render: (r) => cell(r, 'net_revenue') }, { label: T.RECOVERED_TRIPS, key: 'recovered', num: true, render: (r) => (r.recovered ? aed(r.recovered) : none('none')) },
-    { label: T.CHARGING_COST, key: 'charging', num: true, render: (r) => (r.investor ? none('their own') : cell(r, 'charging')) }, { label: T.DRIVER_PAY, key: 'driver_pay', num: true, render: (r) => (r.investor ? none('not paid') : cell(r, 'driver_pay', d.over ? 'not recorded' : 'month not over')) },
+    { label: T.CHARGING_COST, key: 'charging', num: true, render: (r) => (r.investor ? none('their own') : cell(r, 'charging')) }, { label: T.DRIVER_PAY, key: 'driver_pay', num: true, render: (r) => (r.investor ? none('not paid') : r.nothing_due ? none('nothing is due') : cell(r, 'driver_pay', d.over ? 'not recorded' : 'month not over')) },
     { label: 'Salik the company bore', key: 'salik_borne', num: true, render: (r) => cell(r, 'salik_borne', 'no statement') }, { label: T.DRIVER_GROSS_PROFIT, key: 'profit', num: true, render: (r) => (r.profit == null ? `<span class="dim seg-why" data-fx="keep">${esc(cap1(r.missing[0] || 'a line is missing'))}</span>` : `<b>${aed(r.profit)}</b>`) },
     { label: T.EMPLOYMENT_COSTS, key: 'employment', num: true, render: (r) => (r.employment ? aed(-r.employment) : none('none recorded')) },
   ], { cards: true, cardLead: 'name', sortable: true, sortId: 'profit-driver', defaultSort: { key: full.length ? 'profit' : 'net_revenue', dir: 'desc' }, foot: [
-    { name: 'On no driver', ...foot(np), profit: '' }, { name: `The ${T.INCOME_STATEMENT}`, ...foot(st), profit: gp?.value == null ? none('not known') : `<b>${aed(gp.value)}</b>` }] }), { shown: 15, total: d.rows.length, noun: 'driver', key: 'profit-driver' });
+    { name: 'On no driver', ...foot(np), profit: '' }, { name: `The ${T.INCOME_STATEMENT}`, ...foot(st), profit: gp?.value == null ? none('not known') : `<b>${bound(gp)}${aed(gp.value)}</b>` }] }), { shown: 15, total: d.rows.length, noun: 'driver', key: 'profit-driver' });
   else p.body.append(note('Nothing to show for this month.'));
   const why = Object.entries(d.statement_why || {}).filter(([, v]) => v); const NAME = { net_revenue: T.NET_REVENUE, charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_borne: T.SALIK_PAID };
   if (why.length) { const w = panel('What is missing, and why', null, 'profit-missing'); root.append(w.panel); w.body.append(tableFrom(why.map(([k, v]) => ({ k: NAME[k] || k, v })), [{ label: 'Line', key: 'k' }, { label: 'Why', key: 'v', render: (x) => esc(cap1(x.v)) }], { cards: true, cardLead: 'k' })); }

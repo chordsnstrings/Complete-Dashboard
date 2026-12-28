@@ -50,7 +50,7 @@ import { readCars } from '../src/car_file.js';
 import { makeNetSplit, netOf, fils, aedOf, toFils, shareFils, LINES } from './net_split.js';
 import { costStatement, monthSlices, bookByPlateSql, garageByPlateSql, payByPerson, sayWho } from './cost_statement.js';
 import { carOwnCosts, HELD } from './car_cost.js';
-import { incomeStatement, recoveredLine } from './where_money_routes.js';
+import { incomeStatement, estimateAccepted, recoveredLine } from './where_money_routes.js';
 import { investorBlock } from './investor.js';
 import { monthName } from './period_lock.js';
 
@@ -109,7 +109,10 @@ export async function payOnCars(q, { slices, company, days, gate = null }) {
     });
   }
   for (const s of byEntry) {
-    const has = new Set(paid.filter((x) => x.month === s.month).map((x) => `p:${x.person_id}`)); const cars = new Map();
+    /* A driver somebody said nothing is due to is in, as on the company's line
+       (api/cost_statement.js): his cars waited for a pay that does not exist. */
+    const nil = (await q(`SELECT person_id::text AS p FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [s.month])).map((x) => ({ person_id: x.p }));
+    const has = new Set([...paid.filter((x) => x.month === s.month), ...nil].map((x) => `p:${x.person_id}`)); const cars = new Map();
     for (const [who, on] of drove.get(s.month) || []) for (const k of on) { const c = cars.get(k) || { all: 0, short: 0 }; c.all += 1; if (!has.has(who)) c.short += 1; cars.set(k, c); }
     for (const [car, c] of cars) if (c.short) out.missing.push({ kind: 'drivers', category: 'payroll_total', month: s.month, car, text: c.all === 1 ? `pay for ${monthName(s.month)} is not in for the driver who drove it` : `pay for ${monthName(s.month)} is in for ${c.all - c.short} of the ${c.all} drivers who drove it` });
   }
@@ -353,7 +356,7 @@ export function makeCarStatement({ q, F, W, netSplit = makeNetSplit({ q, F, W })
 
     /* ── the company's line beside each, and what is on no car ── */
     const named = (ls) => Object.fromEntries(ls.map((l) => [l.key, l]));
-    const income = incomeStatement(split.fleet.top, named(costs.cost_of_revenue), { from, to, fleet, ops: costs.operating_costs, investors, recovered });
+    const income = incomeStatement(split.fleet.top, named(costs.cost_of_revenue), { from, to, fleet, ops: costs.operating_costs, investors, recovered, accepted: await estimateAccepted(q, split.fleet.top) });
     const part = (key) => { const f = (vehicle.parts || []).filter((p) => keyOfKind(p.category) === key); return f.length ? aedOf(f.reduce((a, p) => a + fils(p.value), 0)) : vehicle.state === 'complete' ? 0 : null; };
     const COLS = [
       { key: 'net', label: 'Net Revenue', company: income.net_revenue, of: (r) => r.net },

@@ -56,6 +56,7 @@
 import { api, alive, currentGen, href } from './data.js';
 import { el, esc, money, fils, countOf, sourceLabel, panel, secHead, loading, dateStr, statement, dayFields } from './ui.js';
 import { fmt } from './charts.js';
+import { monthName } from './cost_ui.js';
 import { T } from './terms.js';
 import { withheldSentence } from './access_model.js';
 import { downloadFile } from './target.js';
@@ -312,7 +313,7 @@ const COLS = (v) => {
        nothing the list's own name had not, and said it in colour alone. */
     { h: `% of ${TARGET}`, cell: (r) => `<b>${esc(pc(r.gross_pct))}</b><span class="lp-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, r.gross_pct || 0))}%"></i></span>`, foot: esc(pc(S.pct)) },
     { h: `${ACHIEVED} (AED)`, cell: (r) => f(r.gross), foot: f(S.achieved) },
-    { h: `${TARGET} (AED)`, cell: (r) => f(r.gross_target), foot: f(S.target) },
+    { h: `${TARGET} (AED)`, cell: (r) => `${f(r.gross_target)}${r.own_target ? '<br><small class="mt-dim">set for this driver</small>' : ''}`, foot: f(S.target) },
     { h: 'Shortfall (AED)', cell: (r) => f(r.gross_short), foot: f(S.short) },
     { h: 'Days available', t: 'Counted days with a completed trip in the 8 days up to them: each asks its share', cell: (r) => n(r.days_active), foot: n(sum('days_active')) },
     { h: 'Days worked', t: 'Available days with a completed trip', cell: (r) => n(r.days_driven), foot: n(sum('days_driven')) },
@@ -581,6 +582,7 @@ export function detailHtml(r, v) {
     [`${T.GROSS_REVENUE} per day available`, r.avg_active == null ? '—' : `${money(r.avg_active)} (${pc(r.avg_active_pct)} of target)`],
     [`${T.GROSS_REVENUE} per day worked`, r.avg_driven == null ? '—' : `${money(r.avg_driven)} (${pc(r.avg_driven_pct)} of target)`],
     ['Target per day', aed(r.per_day_target)],
+    ...(r.own_target ? [['Target set for this driver', `${money(r.own_target.amount)} a month from ${monthName(r.own_target.from)}. ${r.own_target.why}`]] : []),
     ['Hours on trip, per day worked', r.job_h_day == null ? '—' : `${fmt(r.job_h_day, 1)} h`],
     [`${T.GROSS_REVENUE} per hour on trip`, aed(r.aed_per_job_h)],
     [`${T.GROSS_REVENUE} per trip completed`, r.trips && r.gross != null ? money(r.gross / r.trips) : '—'],

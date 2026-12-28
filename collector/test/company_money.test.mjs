@@ -14,6 +14,8 @@
      · `asked_by === by`: "the person who asked cannot close it" fails;
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails.
+   SECTION 7 (2026-12-28): estimateAccepted() made to answer null, and `estimate`
+   left out of linesOf(), each seen failing here.
    SECTION 6 is the review of the same day. Against the files as they were,
    18 of its 21 checks fail; the three that pass are the steps between them. */
 import { readWorkbook } from '../src/salary/xlsx.js';
@@ -212,5 +214,23 @@ console.log('\n6. what the review found (2026-12-25)');
   check('a difference with a supplier is said with both of its causes, never with the wrong one', s3.checked.every((c) => (c.difference > 0 ? /a bill of theirs is not here, or a payment of ours is not on their/.test(c.why) : c.difference < 0 ? /a payment they have is not here, or a bill we have is not on their/.test(c.why) : c.why === null)) && s3.checked.some((c) => c.difference > 0) && s3.checked.some((c) => c.difference < 0), s3.checked);
   check('three statements of one day are set beside one working-out of that day', s3.checked.filter((c) => c.as_of === plus(today, -1)).length >= 3 && runs === 1 + new Set(s3.checked.map((c) => c.as_of).filter((d) => d !== today)).size, [runs, s3.checked]);
   check('the reason on one platform is good English', /an office cost belongs to the company/.test(JSON.stringify((await statement('&platform=uber')).operating_costs)));
+}
+
+console.log('\n7. a day Uber never put on its statement: closed on what is known, and said everywhere');
+{
+  await save('month/reopen', { month: M, why: 'made up' }); const before = await statement();
+  await q(`UPDATE garage_visit v SET voided_at = now(), voided_by = 'ahsan', void_reason = 'made up' WHERE voided_at IS NULL AND NOT EXISTS (SELECT 1 FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL)`);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, currency, payment_type, raw) SELECT platform, fleet_id, 'x-late', driver_ext_id, driver_name, plate, $1::timestamptz, $1::timestamptz + interval '20 minutes', 'completed', 100, 'AED', 'card', '{"uber_payments":{"service_fee":-25}}' FROM trip WHERE external_id = 'x1'`, [`${plus(M, 19)}T12:00:00+04:00`]);
+  let c = await get(`/api/costs/month?month=${M}`); const st = c.checks.find((x) => x.key === 'statements');
+  check('the check is open and can be left with a reason', st.state === 'open' && st.may_leave === true && /1 day is not on Uber/.test(st.says), st);
+  const open = await statement(); check('until somebody says so, there is no profit, and the reason is that day', open.gross_profit.value === null && close(open.net_revenue, before.net_revenue + 75), [open.gross_profit, open.net_revenue, before.net_revenue]);
+  const top = (n) => ({ earned: 100, by_platform: [{ platform: 'uber', earned: 100, unstated_days: n }] }); const cogs = { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }; const of = (n, accepted) => incomeStatement(top(n), cogs, { from: M, to: E, ops: [{ key: 'office', value: -4 }], accepted });
+  check('with every cost in: none without a person\u2019s word, an estimate with it, and no estimate where every day is stated', of(1, null).gross_profit.value === null && of(1, {}).gross_profit.value === 94 && of(1, {}).operating_profit.value === 90 && of(1, {}).operating_profit.estimate === true && of(1, {}).ebitda.estimate === true && !('estimate' in of(0, {}).gross_profit), of(1, {}).operating_profit);
+  const shut = await closeMonth(post, get, M); const s = await statement(); c = await get(`/api/costs/month?month=${M}`); const L = (k) => c.statement.find((l) => l.key === k);
+  check('left with a reason, the month closes WITH a profit, called an estimate', shut.status === 200 && shut.body.operating_profit != null && /an estimate: 1 day is not on Uber/.test(shut.body.sentence) && close(shut.body.operating_profit, s.operating_profit.value), shut);
+  check('the closed month keeps it so, on Month close and on the Income Statement', L('gross_profit').estimate === true && L('operating_profit').estimate === true && /Uber\u2019s own fee/.test(L('operating_profit').why) && L('net_revenue').estimate === true && /an estimate/.test(s.closed_month.estimate_reason) && s.gross_profit.estimate === true && close(s.gross_profit.value, s.net_revenue + (s.recovered_trips?.value || 0) + s.cost_of_revenue.total), [L('gross_profit'), s.closed_month]);
+  const packs = await get(`/api/costs/month/packs?month=${M}`); const f = readWorkbook(Buffer.from(await (await fetch(`${w.base}/api/export/accountant.xlsx?month=${M}`)).arrayBuffer()));
+  check('\u2026and in the accountant\u2019s file, first sheet and statement', packs.open.some((o) => o.what === 'Operating Profit' && /^It is an estimate/.test(o.says)) && /It is an estimate/.test(JSON.stringify(f.sheets[0].rows)) && /an estimate/.test(JSON.stringify(f.sheets.find((x) => x.name === 'Income Statement').rows)), packs.open);
+  const two = await get(`/api/finance/income-statement?from=${M}&to=${today}`); check('dates with another month that waits have no profit from it', two.operating_profit.value === null, two.operating_profit);
 }
 w.stop(); done();

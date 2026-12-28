@@ -39,13 +39,17 @@ import { fleetNames } from './cost_statement.js';
 import { costTools } from './cost_routes.js';
 import { standingMonths, SERVICE } from './service_cost.js';
 import { closedMonthRefusal, holdOpen, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
-import { payForms, personOf, audit, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same } from './pay_form.js';
+import { payForms, personOf, audit, undoLines, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same } from './pay_form.js';
 import { prevMonth, addDays } from '../src/pay/facts.js';
+import { accountOwed, share, writeTakes } from './last_money.js';
 import { readWork, needWords } from '../src/pay/work.js';
 import { serviceOn, leaveOn, leavePaid, monthOfService } from '../src/pay/service.js';
 import { toFils, toAed as A } from '../src/pay/engine.js';
 
 const drivers = (n) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
+
+const offWords = (t) => [...t.deductions.map((d) => `${aed(A(d.take))} for ${d.label.toLowerCase()} of ${d.on}`), t.advance ? `${aed(A(t.advance))} of the advance` : null].filter(Boolean).join(', ');
+const refOf = (p) => `service_payment:${p.id}`;
 
 /** What his last day comes to: { missing } or { service, leave, total } in fils. */
 export function lastPay(p, rules) {
@@ -104,7 +108,7 @@ export function serviceRoutes(app, { q, wrap, tx }) {
   };
 
   const paymentRows = async () => (await q(`SELECT s.id::int AS id, s.person_id::int AS person_id, d.full_name AS name, (SELECT min(x.external_id) FROM driver_platform_id x WHERE x.driver_id = d.id AND x.detached_at IS NULL) AS ext_id, to_char(s.last_day, 'YYYY-MM-DD') AS last_day, s.service_amount::float AS service_amount, s.leave_days::float AS leave_days, s.leave_amount::float AS leave_amount, s.taken_off::float AS taken_off, s.taken_off_why,
-        s.paid::float AS paid, s.difference_why, to_char(s.paid_on, 'YYYY-MM-DD') AS paid_on, s.bank_ref, s.entered_by, s.approved_by, s.refused_by, s.refused_why, s.undone_by, s.undone_why FROM service_payment s JOIN driver d ON d.id = s.person_id ORDER BY s.id DESC LIMIT 300`))
+        s.paid::float AS paid, s.difference_why, to_char(s.paid_on, 'YYYY-MM-DD') AS paid_on, s.bank_ref, s.entered_by, s.approved_by, s.refused_by, s.refused_why, s.undone_by, s.undone_why, s.last_money_id::int AS last_money_id FROM service_payment s JOIN driver d ON d.id = s.person_id ORDER BY s.id DESC LIMIT 300`))
     .map((r) => ({ ...r, state: r.undone_by ? 'undone' : r.refused_by ? 'turned down' : r.approved_by ? 'agreed' : 'waiting' }));
 
   /* ── what the page reads ───────────────────────────────────────────── */
@@ -173,9 +177,16 @@ export function serviceRoutes(app, { q, wrap, tx }) {
     const x = lastPay(me, w.rules); if (x.missing.length) no(`What he is owed cannot be worked out: ${needWords(x.missing)} ${x.missing.length === 1 ? 'is' : 'are'} not on file. Record ${x.missing.length === 1 ? 'it' : 'them'} on Contracts first.`, { missing: x.missing });
     const [have] = await tq(`SELECT to_char(last_day, 'YYYY-MM-DD') AS last FROM service_payment WHERE person_id = $1 AND last_day >= $2::date AND refused_by IS NULL AND undone_by IS NULL ORDER BY id DESC LIMIT 1`, [p.id, me.joined]); if (have) clash(`What ${p.name} was paid for this service, with ${have.last} as his last day, is recorded already.${have.last === me.left ? '' : ` Category now says ${me.left}.`} Undo that line first if it is wrong.`);
     const on = day(b.paid_on, 'The day it was paid'); if (on > now) no('That day is in the future. Record the payment on the day it is made.'); if (on < me.left) no(`He left on ${me.left}. This is paid on that day or after it.`);
+    const [last] = await tq(`SELECT id FROM last_money WHERE person_id = $1 AND refused_by IS NULL AND undone_by IS NULL AND last_day >= $2::date AND service_amount + leave_amount > 0 ORDER BY id DESC LIMIT 1`, [p.id, me.joined]); if (last) clash(`End of service is in ${p.name}\u2019s last money, on Leaving drivers. Record the payment there.`);
     const ref = text(b.ref, 'The bank reference', 120); if (!ref) no('Type the bank\u2019s reference, or how it was paid, so it can be found again.');
     const off = blank(b.taken_off) ? 0 : toFils(money(b.taken_off, 'What was taken off', { zero: true })); const offWhy = off ? reason(b.taken_off_why, 'Say what he owed that was taken off, such as an advance.') : null;
     const paid = toFils(money(b.paid, 'What was paid', { zero: true })); const apart = paid + off - x.total; const why = text(b.why, 'The reason');
+    /* WHAT IS TAKEN OFF HAS TO STAND ON THE ACCOUNT, line by line, because the
+       approval writes it there. Until 2026-12-28 any figure was taken and
+       nothing was written, so the driver still showed as owing what had been
+       kept back. */
+    const took = off ? share(off, await accountOwed(tq, p.id)) : null;
+    if (took?.over) no(`${off === took.over ? 'Nothing' : `Only ${aed(A(off - took.over))}`} stands on ${p.name}\u2019s account as an advance or a deduction, so ${aed(A(off))} cannot be taken off. Record what the driver owes on Advance or deduction first. Cash still held is taken off on Leaving drivers.`);
     if (off > x.total) no(`He is owed ${aed(A(x.total))}, so no more than that can be taken off.`);
     if (apart && (!why || why.length < 3)) no(`It comes to ${aed(A(x.total))}${off ? ` and ${aed(A(off))} was taken off` : ''}, so ${aed(A(x.total - off))} is left to pay. ${aed(A(paid))} is ${aed(Math.abs(A(apart)))} ${apart > 0 ? 'more' : 'less'}. Say why.`, { needs_why: true });
     await holdOpen(tq); const shut = await closedMonthRefusal(tq, [on]); if (shut) clash(shut);
@@ -184,7 +195,7 @@ export function serviceRoutes(app, { q, wrap, tx }) {
       [p.id, me.left, A(x.service.amount), x.leave_days, A(x.leave), A(off), offWhy, A(paid), apart ? why : null, on, ref, JSON.stringify({ joined: me.joined, basic: A(me.basic.fils), days: x.service.days, unpaid: x.service.unpaid }), by]);
     await audit(tq, { by, ip, action: 'end_of_service', person: p.id, why: ref, payload: { paid: A(paid), taken_off: A(off), on } });
     const due = addDays(me.left, w.rules.pay_within_days);
-    return { id: dry ? null : Number(row.id), service_amount: A(x.service.amount), leave_days: x.leave_days, leave_amount: A(x.leave), total: A(x.total), checks: [on <= due ? { ok: true, text: `Paid within ${w.rules.pay_within_days} days of his last day.` } : { ok: false, text: `It was due by ${due}, ${w.rules.pay_within_days} days after his last day.` }, ...(off ? [{ ok: false, text: 'What was taken off is not written on his account by this. Record it there as paid back, on Advance or deduction.' }] : [])],
+    return { id: dry ? null : Number(row.id), service_amount: A(x.service.amount), leave_days: x.leave_days, leave_amount: A(x.leave), total: A(x.total), checks: [on <= due ? { ok: true, text: `Paid within ${w.rules.pay_within_days} days of his last day.` } : { ok: false, text: `It was due by ${due}, ${w.rules.pay_within_days} days after his last day.` }, ...(off ? [{ ok: true, text: `Written on the account when it is approved: ${offWords(took)}.` }] : [])],
       sentence: `${p.name}: ${aed(A(x.service.amount))} end of service and ${aed(A(x.leave))} for ${x.leave_days > 0 ? x.leave_days : 0} days of leave he did not use.${off ? ` ${aed(A(off))} was taken off.` : ''} ${aed(A(paid))} paid on ${on}. It goes against what had built up once a second person approves it.` };
   }));
 
@@ -197,9 +208,17 @@ export function serviceRoutes(app, { q, wrap, tx }) {
     const p = await payRow(tq, b.payment_id); if (p.approved_by || p.refused_by) clash('That was already answered.');
     if (b.answer === 'refuse') { await tq(`UPDATE service_payment SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [p.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(p.id), sentence: 'Turned down. It is in no total.' }; }
     if (b.answer !== 'approve') no('Say whether you approve it or not.'); if (same(by, p.entered_by)) no('A second person must approve it: you entered it yourself.');
-    await openFor(tq, p); await tq(`UPDATE service_payment SET approved_by = $2, approved_at = now() WHERE id = $1`, [p.id, by]);
+    await openFor(tq, p);
+    /* In the same transaction: what was taken off comes off the account. */
+    const off = toFils(p.taken_off); let wrote = '';
+    if (off) {
+      await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [p.person_id]);
+      const t = share(off, await accountOwed(tq, Number(p.person_id))); if (t.over) clash(`Less stands on ${p.name}\u2019s account now than was taken off: ${aed(A(t.over))} of it was paid or corrected since. Turn this down and record it again.`);
+      await writeTakes(tq, { person: { id: Number(p.person_id), name: p.name }, off: t, on: p.on, by, ip: o.ip, ref: refOf(p), words: 'End of service' }); wrote = ` The ${aed(A(off))} that was taken off is written on the account: ${offWords(t)}.`;
+    }
+    await tq(`UPDATE service_payment SET approved_by = $2, approved_at = now() WHERE id = $1`, [p.id, by]);
     await audit(tq, { by, ip: o.ip, action: 'end_of_service', person: Number(p.person_id), why: p.bank_ref, payload: { payment: Number(p.id), answer: 'approved' } });
-    return { id: Number(p.id), sentence: `Approved: ${aed(Number(p.paid))} to ${p.name}. It goes against what had built up for him in ${monthName(monthOf(p.on))}.` };
+    return { id: Number(p.id), sentence: `Approved: ${aed(Number(p.paid))} to ${p.name}. It goes against what had built up in ${monthName(monthOf(p.on))}.${wrote}` };
   }));
   app.post('/api/pay/service/undo', write(async (tq, b, by, o) => {
     if (!blank(b.month_id)) {
@@ -211,9 +230,11 @@ export function serviceRoutes(app, { q, wrap, tx }) {
       return { id: Number(m.id), sentence: `${monthName(m.m)} is undone. It had come to nothing, so no cost changes. It can be recorded again.` };
     }
     const p = await payRow(tq, b.payment_id); if (p.refused_by) clash('That was turned down, so it is in no total already.'); if (p.undone_by) clash('That was already undone.');
-    const why = reason(b.why, 'Say why it is undone.'); if (p.approved_by) await openFor(tq, p);
+    if (p.last_money_id) clash(`This is a part of ${p.name}\u2019s last money. Take it back on Leaving drivers, which takes back all of it.`);
+    const why = reason(b.why, 'Say why it is undone.'); let lines = [];
+    if (p.approved_by) { await openFor(tq, p); await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [p.person_id]); lines = await undoLines(tq, { person: p.person_id, ref: refOf(p), by, ip: o.ip, note: `End of service undone: ${why}` }); }
     await tq(`UPDATE service_payment SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = $1`, [p.id, by, why]);
     await audit(tq, { by, ip: o.ip, action: 'end_of_service', person: Number(p.person_id), why, payload: { payment: Number(p.id), undone: true } });
-    return { id: Number(p.id), sentence: `The payment to ${p.name} is undone. What he is owed stands again, and the line stays on the list.` };
+    return { id: Number(p.id), sentence: `The payment to ${p.name} is undone. What the company owes stands again${lines.length ? ', and so does what the driver owes: the lines on the account are taken back too' : ''}. The line stays on the list.` };
   }));
 }

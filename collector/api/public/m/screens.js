@@ -2789,7 +2789,7 @@ async function lowPerformers(deck, ctx) {
     if (!b.length) continue;
     const c = card(title, `${fmt(b.length)} ${b.length === 1 ? 'driver' : 'drivers'}`);
     rows(c.body, b.map((x) => row({ title: x.name || '(withheld)',
-      sub: `${lpPct(x.gross_pct)} of target${x.days_off ? ` · ${fmt(x.days_off)} ${x.days_off === 1 ? 'day' : 'days'} off` : ''} · ${lpMove(x.trend)}`
+      sub: `${lpPct(x.gross_pct)} of target${x.own_target ? ' set for this driver' : ''}${x.days_off ? ` · ${fmt(x.days_off)} ${x.days_off === 1 ? 'day' : 'days'} off` : ''} · ${lpMove(x.trend)}`
         + `${x.avg_active != null ? ` · ${money(x.avg_active)} per day available${x.avg_driven != null ? `, ${money(x.avg_driven)} per day worked` : ''}` : ''}`
         + `${Object.keys(x.causes || {}).length ? ` · ${Object.keys(x.causes).map((k2) => LP_CAUSE[k2] || k2).join(', ')}` : ''}`,
       value: x.gross_short ? `▼ ${money(x.gross_short)}` : '—', tone: 'critical', to: x.driver_ext_id ? href('driver', x.driver_ext_id) : undefined })));

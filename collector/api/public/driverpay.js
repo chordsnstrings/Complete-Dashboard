@@ -78,7 +78,7 @@ export async function renderDriverPay(root, param = null) {
 
   const w = panel('What is missing', gap ? `${countOf(gap, 'driver')} ${gap === 1 ? 'has' : 'have'} no figure because of it. The others are in, with what is known.` : null, 'pay-waits'); root.append(w.panel);
   const cu = c.charging_unmatched; const rows = [...d.waits.map((x) => ({ what: x.text, n: countOf(x.people, 'driver'), whose: x.whose })),
-    ...(cu?.sessions ? [{ what: `Charging of ${countOf(cu.wallets, 'wallet')} nobody is matched to: ${fmt(cu.kwh)} kWh${cu.cost == null ? '' : `, ${near(cu.cost)}`}. It comes off nobody\u2019s base`, n: countOf(cu.sessions, 'session'), whose: 'Operations, on Charging' }] : []),
+    ...(cu?.sessions ? [{ what: `Charging of ${countOf(cu.wallets, 'wallet')} nobody is matched to: ${fmt(cu.kwh)} kWh${cu.cost == null ? '' : `, ${near(cu.cost)}`}. It comes off nobody\u2019s base`, n: countOf(cu.sessions, 'session'), whose: 'Finance, on Charging' }] : []),
     ...(c.unplaced ? [{ what: `${near(c.unplaced)} of Net Revenue is on trips with no driver on record, so it is in nobody\u2019s base`, n: '', whose: 'Drivers, on Same person' }] : []),
     ...(d.over || c.tolls_known ? [] : [{ what: 'Salik charged to drivers. The statement for this month is not in, so tolls are not taken off anybody yet', n: '', whose: 'Finance, on Salik statement' }])];
   if (rows.length) w.body.append(tableFrom(rows, [{ label: 'What is missing', key: 'what', render: (x) => esc(cap1(x.what)) }, { label: 'How many', key: 'n', render: (x) => esc(x.n || '\u2014') }, { label: 'Whose job', key: 'whose', render: (x) => esc(x.whose) }], { cards: true, cardLead: 'what' })); else w.body.append(note('Nothing is missing.', 'ok'));

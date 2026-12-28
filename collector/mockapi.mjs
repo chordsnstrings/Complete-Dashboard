@@ -5903,6 +5903,27 @@ const tgMonth = (month, today) => computeMonth({ month, today, rows: tgRows(mont
    day's fares, so the line for bookings that name no driver is drawn — half
    of them Ecosine's and half Egari's, and the trips a day (8 to 14) put a
    good share under the minimum of 12, so both lists have names on them. */
+/* A TARGET SET FOR ONE DRIVER (api/own_target.js): Driver 05 works part time.
+   The list is kept in memory, so a target set on a driver's page comes back. */
+const OWN_TG = [{ id: 1, person: 'p4', from_month: `${dubaiDay(new Date()).slice(0, 7)}-01`, amount: 6000, why: 'Works part time', by: 'ahsan', on: dubaiDay(new Date()), undone_by: null, undone_why: null }];
+const ownMap = () => { const m = new Map(); for (const x of [...OWN_TG].sort((a, b) => (a.from_month < b.from_month ? -1 : 1))) if (!x.undone_by) m.set(x.person, [...(m.get(x.person) || []), { from: x.from_month.slice(0, 7), amount: x.amount, why: x.why, by: x.by }]); return m; };
+app.get('/api/target/driver', (req, r) => {
+  const today = dubaiDay(new Date()); const m = today.slice(0, 7); const pk = `p${(Number(req.query.person) || 0) % 46}`; const v = tgMonthView(m, today); const w = v.drivers.rows.find((x) => x.pk === pk);
+  const list = OWN_TG.filter((x) => x.person === pk).sort((a, b) => (a.from_month < b.from_month ? 1 : -1)); const std = list.find((x) => !x.undone_by && x.from_month <= `${m}-01`); const L = list.map((x) => ({ ...x, now: x === std }));
+  r.set('cache-control', 'private, no-store').json({ person_id: Number(req.query.person), name: w?.name || 'Driver', today, month: `${m}-01`, month_name: v.month_name, now: std?.amount != null ? L.find((x) => x.now) : null, list: L,
+    so_far: w ? { target: w.gross_target, gross: w.gross, pct: w.gross_pct, days: w.days_active, through: v.drivers.through, own: !!w.own_target } : null, why_not: w ? null : v.drivers.why || 'No day of the month counts for this driver yet.' });
+});
+app.post('/api/target/driver', express.json(), (req, r) => {
+  const b = req.body || {}; const pk = `p${(Number(b.person_id) || 0) % 46}`; const from = `${String(b.from_month).slice(0, 7)}-01`;
+  if (OWN_TG.some((x) => x.person === pk && x.from_month === from && !x.undone_by)) return r.status(409).json({ error: 'conflict', detail: 'A target from that month is already set for this driver. Take it back first.' });
+  if (b.dry_run === false) OWN_TG.push({ id: OWN_TG.length + 1, person: pk, from_month: from, amount: b.amount, why: b.why, by: b.by || 'ops@example.test', on: dubaiDay(new Date()), undone_by: null, undone_why: null });
+  return r.json({ ok: true, dry_run: b.dry_run !== false, sentence: b.amount == null ? 'This driver is asked what the app works out, like every other driver.' : `This driver is asked AED ${Number(b.amount).toFixed(2)} of Gross Revenue a month, in place of the target the app works out. Nobody else's target changes.` });
+});
+app.post('/api/target/driver/undo', express.json(), (req, r) => {
+  const b = req.body || {}; const x = OWN_TG.find((y) => y.id === Number(b.id) && !y.undone_by); if (!x) return r.status(409).json({ error: 'conflict', detail: 'It was already taken back.' });
+  if (b.dry_run === false) Object.assign(x, { undone_by: b.by || 'ops@example.test', undone_why: b.why });
+  return r.json({ ok: true, dry_run: b.dry_run !== false, sentence: 'The target is taken back. The driver is asked what the app works out.' });
+});
 const tgMonthView = (month, today) => {
   const facts = tgSpan(month, today);
   const byDay = new Map();
@@ -5911,7 +5932,7 @@ const tgMonthView = (month, today) => {
   }
   const who = new Map(Array.from({ length: 46 }, (_, k) => [`p${k}`, { pk: `p${k}`, name: `Driver ${String(k + 1).padStart(2, '0')}`,
     driver_ext_id: `drv-${k + 1}`, fleet: k % 2 ? 'egari' : 'ecosine', platforms: k % 3 ? ['uber'] : ['bolt', 'uber'] }]));
-  return monthViewOf({ month, today, rows: tgRows(month), facts, dd: { byDay, who }, min: 12, classes: tgClassRows(today), classOf: tgClassOf });
+  return monthViewOf({ month, today, rows: tgRows(month), facts, dd: { byDay, who }, min: 12, classes: tgClassRows(today), classOf: tgClassOf, own: ownMap() });
 };
 /* /api/target/car (api/revenue_target.js carTarget): one car's last 7 days
    from tgMonth's own arithmetic, read through carPlanOn. */
@@ -6020,7 +6041,7 @@ const lpBundle = (from, to, today) => {
   }
   const hours = new Map(Array.from({ length: 46 }, (_, k) => [`p${k}`, k % 4 ? { online_min: 2400 + k * 31, online_days: 9,
     byDay: new Map([...byDay].filter(([, ppl]) => ppl.has(`p${k}`)).map(([d, ppl]) => [d, ppl.get(`p${k}`).trips * 40 + 60])) } : null]).filter(([, h]) => h));
-  return { from, to, lo, today, min: 12, months, dd: { byDay, who }, extras, hours, detail: { byDay: det, hours: hrs, fleetHours } };
+  return { from, to, lo, today, min: 12, months, dd: { byDay, who }, extras, hours, detail: { byDay: det, hours: hrs, fleetHours }, own: ownMap() };
 };
 const lpView = (q) => {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(q.asof || '')) ? String(q.asof) : dubaiDay(new Date());
@@ -10466,20 +10487,26 @@ app.get('/api/driver-category/investor-fees', (_, r) => {
   const today = dayISO(0);
   const inv = drivers.map((_n, i) => dcatRow(i)).filter((x) => x.category === 'investor');
   if (inv.length && !INV_FEES.length) INV_FEES.push({ id: 1, person_id: inv[0].person_id, monthly_aed: 2500, starts_on: inv[0].since, ends_on: null, replaces_id: null, note: null, set_by: 'hr@example.test', set_at: `${dayISO(3)}T09:00:00.000Z` });
-  const by = (id) => INV_FEES.find((x) => x.replaces_id === id)?.id ?? null;
+  const by = (id) => INV_FEES.find((x) => x.replaces_id === id && !x.waits && !x.refused_by)?.id ?? null;
   r.json({ today, people: inv.map((x) => { const fees = INV_FEES.filter((f) => f.person_id === x.person_id)
-    .map(({ person_id: _p, ...f }) => ({ ...f, stands: f.monthly_aed != null && by(f.id) == null, replaced_by: by(f.id) }));
-  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, fees }; }) });
+    .map(({ person_id: _p, ...f }) => ({ mistake: f.monthly_aed == null, waits: false, approved_by: null, approved_on: null, refused_by: null, refused_why: null, ...f, stands: f.monthly_aed != null && !f.waits && !f.refused_by && by(f.id) == null, replaced_by: by(f.id) }));
+  return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, has_fee: fees.some((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today)), fees }; }) });
 });
 app.post('/api/driver-category/investor-fees', express.json(), (req, r) => {
   const b = req.body || {};
   const row = drivers.map((_n, i) => dcatRow(i)).find((x) => x.person_id === Number(b.person_id));
   if (!row) return r.status(404).json({ error: 'invalid', detail: `There is no person record ${b.person_id}.` });
-  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee must be more than nought.' });
+  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee is an amount above zero, in AED.' });
+  const open = INV_FEES.find((x) => x.person_id === row.person_id && x.waits); if (open) return r.status(409).json({ error: 'conflict', detail: `Entry ${open.id} of ${row.name} waits for a second person. Approve it or turn it down first.` });
   const f = { id: INV_FEES.length + 1, person_id: row.person_id, monthly_aed: b.remove ? null : Number(b.monthly_aed), starts_on: b.starts_on || INV_FEES.find((x) => x.id === b.replaces_id)?.starts_on,
-    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'you@example.test', set_at: new Date().toISOString() };
-  INV_FEES.push(f);
-  r.json({ ok: true, id: f.id, person_id: row.person_id, name: row.name, fee: f });
+    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'fin@example.test', set_at: new Date().toISOString(), waits: true };
+  if (b.dry_run === false) INV_FEES.push(f);
+  r.json({ ok: true, dry_run: b.dry_run !== false, id: f.id, person_id: row.person_id, name: row.name, fee: f, needs_second: true, sentence: `${b.remove ? `Entry ${f.replaces_id} of ${row.name} is a mistake and stops counting` : `${row.name} pays AED ${f.monthly_aed.toFixed(2)} a month from ${f.starts_on}`}, once a second person approves it.` });
+});
+app.post('/api/driver-category/investor-fees/answer', express.json(), (req, r) => {
+  const b = req.body || {}; const f = INV_FEES.find((x) => x.id === Number(b.id) && x.waits); if (!f) return r.status(409).json({ error: 'conflict', detail: 'That entry was already answered.' });
+  if (b.dry_run === false) { f.waits = false; if (b.answer === 'approve') Object.assign(f, { approved_by: 'mgt@example.test', approved_on: dayISO(0) }); else Object.assign(f, { refused_by: 'mgt@example.test', refused_why: b.why }); }
+  r.json({ ok: true, dry_run: b.dry_run !== false, id: f.id, sentence: b.answer === 'approve' ? 'It counts from now on.' : 'Turned down. Nothing changes.' });
 });
 app.get('/api/driver-category/:person/history', (req, r) => {
   const n = Number(String(req.params.person).replace(/^p/i, ''));

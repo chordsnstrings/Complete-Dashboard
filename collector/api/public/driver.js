@@ -63,6 +63,7 @@ import { renderDriverTrips } from './drivertrips.js';
 import { tabUnauthorized } from './driver_unauthorized.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
 import { renderDriverPlaces } from './driverplaces.js';
+import { driverTarget } from './driver_target.js';
 /* The tabs live in pagemeta.js: the header names the tab before this module
    has loaded (pages load when opened, app.js PAGE_OF). */
 import { DRIVER_TABS } from './pagemeta.js';
@@ -1009,6 +1010,7 @@ async function tabOverview(root, id, prof) {
   const g1 = el('div', 'grid g23'); root.append(g1);
   const stand = panel('Compared with the fleet', 'The middle driver of the same dates beside this one', 'driver-compare'); g1.append(stand.panel);
   const now = panel('Status', 'As of the last reading of each', 'driver-status'); g1.append(now.panel);
+  const tgHost = el('div'); root.append(tgHost); if (prof?.person_id != null) driverTarget(tgHost, prof.person_id);
   const vol = panel('Trips per day', null, 'driver-trips-day'); root.append(vol.panel);
   const g2 = el('div', 'grid g2'); root.append(g2);
   const start = panel('When the day starts', 'First trip of each working day'); g2.append(start.panel);

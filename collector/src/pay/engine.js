@@ -93,6 +93,13 @@ const PLAN = Object.freeze({ 'company:new': 'company', 'company:commissioned': '
 /** Which plan a category is on. The operator, 25 December: hotel drivers have a
     basic salary, investors pay the company, company drivers are on the steps. */
 export const planOf = (category, subcategory = null) => PLAN[category === 'company' ? `company:${subcategory}` : category] || 'none';
+/** What a month can wait for that nobody in the company can clear: Uber has not
+    filed it. The pay is worked out all the same: a day without a statement on
+    Uber's own fee of each trip, a trip without a fare at nothing. So a named
+    person may pay on it and the next run settles the difference
+    (src/pay/settle.js). A trip whose COMMISSION is not filed is not in here: it
+    stands in the base with nothing off it, and that would pay too much. */
+export const KNOWN_ENOUGH = Object.freeze(['no_fare', 'not_filed']);
 export const PLAN_WORDS = Object.freeze({ company: 'Company plan', hotel: 'Hotel plan', investor: 'Investor plan', none: 'No plan' });
 
 /** What the law's limits stop: [{ code, text, most, asked }]. Nothing is
@@ -138,7 +145,11 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   const tips = net ? net.tips : 0;
 
   if (plan === 'none') {
-    wait('no_plan', f.gone_on ? `He is marked Cancelled with ${f.gone_on} as his last day, and has trips after it` : 'No category is set, so no pay plan applies to him', 'HR, on Category');
+    /* A driver marked Cancelled was told "No category is set", which was not so,
+       and HR looked for a category that was there (found 2026-12-28). */
+    wait('no_plan', f.gone_on ? `The driver is marked Cancelled with ${f.gone_on} as the last day, and has trips after it`
+      : f.category === 'cancelled' ? `The driver is marked Cancelled${f.left_on ? ` with ${f.left_on} as the last day` : ', with no last day,'} and has trips this month, but no category was set for the time before. HR sets the one that applied until then`
+        : 'No category is set, so no pay plan applies to the driver', 'HR, on Category');
     return out;
   }
   if (f.changed_on) wait('plan_changed', `His plan changed on ${f.changed_on}, inside the month. The app does not split a month between two plans`, 'Finance');
@@ -256,7 +267,18 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
     line('leave_pay', `Less ${each(lv.unpaid, 'leave without pay')}`, out.leave, by ? (over ? 'final' : 'estimate') : 'missing', by ? 'A thirtieth of his salary for each day' : 'Not decided: what a day without pay takes off a salary');
     if (!by) wait('unpaid_day', `He was away without pay for ${dayWords(lv.unpaid)}, and nobody has decided what a day takes off a salary`, 'The owner, on Pay rules');
   }
-  if (main != null && out.tips != null) { out.pay = main + out.tips + (out.leave || 0); line('pay', 'Driver pay', out.pay, 'sum'); }
+  if (main != null && out.tips != null) {
+    out.pay = main + out.tips + (out.leave || 0);
+    /* AN EARLIER MONTH THAT WAS PAID ON WHAT WAS KNOWN: Uber has filed the rest
+       since, and the difference comes in here, on its own line. One that comes
+       off never takes the pay below nothing; the rest of it waits. */
+    for (const b of f.from_before || []) {
+      const amount = Math.max(b.amount, -out.pay); out.pay += amount;
+      (out.from_before = out.from_before || []).push({ row: b.row, month: b.month, amount, left: b.amount - amount });
+      line('from_before', `${amount < 0 ? 'Less' : 'Plus'} what was left from ${b.label}`, amount, 'final', b.note);
+    }
+    line('pay', 'Driver pay', out.pay, 'sum');
+  }
 
   /* ── what comes off after ── */
   const t = f.tolls;

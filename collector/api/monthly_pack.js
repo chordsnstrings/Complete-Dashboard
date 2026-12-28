@@ -191,7 +191,7 @@ export function openPoints({ month_name: name, closed, lines, checks, items, not
   const out = []; const add = (what, says, href = null) => out.push({ what, says, href });
   if (!closed) add('The month', `${name} is not closed. Every figure here can still change.`, 'month-close');
   else if (!closed.kept) add('The month', 'No figures were kept on the day it closed, so the figures are as they stand today.', 'month-close');
-  for (const k of ['net_revenue', 'gross_profit', 'operating_profit']) { const l = lines.find((x) => x.key === k); if (l && l.value == null) add(l.label, `Not measured: ${l.why || 'a part is missing'}.`, 'income'); }
+  for (const k of ['net_revenue', 'gross_profit', 'operating_profit']) { const l = lines.find((x) => x.key === k); if (l && l.value == null) add(l.label, `Not measured: ${l.why || 'a part is missing'}.`, 'income'); else if (l?.estimate && k !== 'net_revenue') add(l.label, `It is ${l.why}.`, 'income'); }
   for (const c of checks.filter((x) => x.state !== 'done')) add(c.label, `${c.says}${c.left ? ` Left open for ${c.left.who}: ${c.left.why}` : ''}`, c.href);
   if (!closed && items) add('What is missing', `${some(items, 'thing')} still ${items === 1 ? 'has' : 'have'} to be recorded or set aside. The last sheet names each one.`, 'missing');
   const loose = hotels.split.none; if (loose.bookings) add('Hotel rides on no invoice', `${some(loose.bookings, 'booking')}, AED ${f2(loose.amount)}: nobody has asked a hotel for ${loose.bookings === 1 ? 'it' : 'them'} on a numbered invoice.`, 'hotel-invoices');

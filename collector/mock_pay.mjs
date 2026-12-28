@@ -16,6 +16,7 @@
 import { dubaiDay } from './api/public/tz.js';
 import { seedDriverPage, mountDriverPage } from './mock_me.mjs';
 import { seedHr } from './mock_hr.mjs';
+import { seedLeavers } from './mock_leavers.mjs';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const first = (d) => `${d.slice(0, 7)}-01`;
@@ -51,6 +52,8 @@ export async function buildPractice(people, { access = null, also = [] } = {}) {
   /* Everybody on the company plan charges from a wallet, but one who has none. */
   await q(`INSERT INTO charging_link (yc_user_id, person_id, tier) SELECT 'w' || x.i, x.id, 'confirmed' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, plan text, i int) WHERE x.i <> 5`, [J]);
   await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_incl_vat) SELECT 'pc-' || x.i || '-' || d::date, 'w' || x.i, (d::date + interval '23 hours')::timestamp AT TIME ZONE 'Asia/Dubai', 32 + x.i % 9, round((32 + x.i % 9) * 0.42, 2) FROM jsonb_to_recordset($1::jsonb) AS x(i int) CROSS JOIN generate_series($2::date, $3::date, interval '1 day') d WHERE (extract(dow FROM d)::int + x.i) % 7 <> 0 AND (d::date + interval '23 hours')::timestamp AT TIME ZONE 'Asia/Dubai' < now()`, [J, from, today]);
+  /* One trip Uber never priced: that driver waits for Uber alone, and can be paid on what is known. */
+  await q(`UPDATE trip SET price = NULL, raw = '{}'::jsonb WHERE external_id = (SELECT min(external_id) FROM trip WHERE driver_ext_id = $1 AND (requested_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $2::date AND $3::date)`, [P[10].ext, M, E]);
   /* The finished month's Salik statement, one a fleet; none for this month. */
   for (const f of ['ecosine', 'egari']) {
     const [i] = await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by) VALUES ('salik', $1, $2, $3, $4, $5, $2, 'x', '{}', 0, 0, 0, 0, 0, 'ok', 'ahsan') RETURNING id`, [f, `practice-${f}`, M, E, `Salik ${M.slice(0, 7)} ${f}.csv`]);
@@ -98,15 +101,18 @@ export async function buildPractice(people, { access = null, also = [] } = {}) {
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_pay]', e.message.slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: e.message.slice(0, 200) }); });
   const deps = { q, wrap, tx: pgliteTx(pg), F: facts.F, W: facts.W };
   /* The drivers' own page, before the staff's routes: its door stands in front. */
+  await seedLeavers(q, P, { today, led });
   await seedDriverPage(q, P, { today });
   await seedHr(q, P, { today, also });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
-  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['people_routes', 'peopleRoutes'], ['person_merge_routes', 'personMergeRoutes'], ['hr_routes', 'hrRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['people_routes', 'peopleRoutes'], ['person_merge_routes', 'personMergeRoutes'], ['hr_routes', 'hrRoutes'], ['leaver_routes', 'leaverRoutes'], ['pay_month_routes', 'payMonthRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  /* An entry undone from a driver's question is undone on this made-up account. */
+  (await import('./api/ledger_routes.js')).ledgerWriteRoutes(app, { wrap, tx: deps.tx });
   return { app, pg, q, P, today, THIS, M, ...me };
 }
 
 /* One made-up company for every part whose routes are the real ones: the driver
-   sheet (mock_people.mjs), HR's papers (mock_hr.mjs) and Contracts must read one
+   sheet (mock_people.mjs), HR's papers (mock_hr.mjs), the leavers (mock_leavers.mjs) and Contracts must read one
    database. Built at the first question, of whichever part. */
 let made = null; let who = []; let whoElse = [];
 export const practiceDoor = (req, res, next) => {
@@ -114,6 +120,7 @@ export const practiceDoor = (req, res, next) => {
   made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
 };
 export const practiceReal = practiceDoor;
+export const practice = practiceDoor;
 
 export function mountPayMocks(app, { people = [], also = [] } = {}) {
   if (process.env.PAY_BY_DRIVER == null) process.env.PAY_BY_DRIVER = 'practice';
@@ -121,11 +128,12 @@ export function mountPayMocks(app, { people = [], also = [] } = {}) {
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);
-  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
+  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/nothing-due', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
   app.get('/api/salik', real); app.get('/api/salik/crossings', real); app.get('/api/salik/doubtful', real); app.get('/api/fines', real); app.get('/api/fines/who', real);
   app.get('/api/me/start', real); app.get('/api/me/pay', real); app.get('/api/me/trips', real); app.get('/api/me/charging', real); app.get('/api/me/tolls', real); app.get('/api/me/account', real); app.get('/api/me/fines', real); app.get('/api/me/payslips', real); app.get('/api/me/papers', real); app.get('/api/me/questions', real);
   app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);
   /* The page itself is not there while it is off, as on the real server. */
   app.use((req, res, next) => (/^\/me(\/|$)/.test(req.path) ? real(req, res, next) : next()));
+  app.post('/api/ledger/entry', (req, res, next) => (req.body?.question_id != null ? real(req, res, next) : next()));
   app.post(/^\/api\/(pay|salik|fines|me|driver-page|driver-questions)(\/|$)/, real);
 }

@@ -18,6 +18,7 @@ import { readFacts, limitsOn, addDays, monthStart, monthEnd, prevMonth, ruleVers
 import { workOut, whatChanged } from './engine.js';
 import { project, patternOf, sharedPattern, weekdayWeights, backtest, PATTERN_MIN_DAYS } from './project.js';
 import { versionFor } from './rules.js';
+import { fromBefore } from './settle.js';
 import { netOf } from '../../api/net_split.js';
 
 export const LAST_MONTH_UNTIL = 15;
@@ -32,6 +33,9 @@ export async function workMonth({ q, netSplit, month, today, history = false }) 
   if (!facts.version) return { facts, limits: null, rows: [], why: 'no_rules' };
   const limits = await limitsOn(q, facts.to);
   const { rules } = facts;
+  /* What Uber filed since for a month that was paid on what was known. */
+  const back = await fromBefore({ q, netSplit, before: month, today });
+  if (back.size) for (const f of facts.people) f.from_before = (back.get(f.person_id) || []).filter((b) => b.ready && b.amount);
   const rows = facts.people.map((f) => ({ f, r: workOut({ rules, limits, facts: f, month }), p: null }));
   if (history && !facts.over) {
     const weights = weekdayWeights(facts.fleetDays.filter((d) => d.day < today));
@@ -70,7 +74,7 @@ export function nearStep(r) {
    for men who worked other numbers of days: the first man's words over
    everybody. Where the words differ, these say what is true of all of them. */
 const ALL = {
-  no_plan: 'He has no category, or is marked Cancelled and has trips after his last day, so no pay plan applies',
+  no_plan: 'The driver has no category, or is marked Cancelled and has trips that no category covers, so no pay plan applies',
   plan_changed: 'His plan changed inside the month. The app does not split a month between two plans',
   part_month: 'He was with us for a part of the month, and nobody has decided what a part month pays',
   unmeasured: 'Net Revenue cannot be worked out for a platform he drove on',

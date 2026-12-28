@@ -61,6 +61,9 @@ export const INVESTOR_CHANGES = `SELECT id, person_id::text AS person_id, catego
       FROM driver_category_change
      WHERE person_id IN (SELECT person_id FROM driver_category_change WHERE category = 'investor' AND effective_from <= $1::date)`;
 
+/** An amount counts once a second person approved it (sql/schema_v190.sql). What
+    was typed before that rule stands as it was. */
+export const FEE_COUNTS = '(NOT needs_second OR approved_by IS NOT NULL) AND refused_by IS NULL';
 /** The entries that stand: not replaced by a later one, and not themselves a
     "that entry was a mistake". Pure. */
 export const standingFees = (fees) => {
@@ -117,7 +120,7 @@ export async function investorBlock(q, netSplit, p, today = dubaiToday()) {
   const net = short ? null : r2(platforms.reduce((x, b) => x + b.net_revenue, 0));
 
   const fees = (await q(`SELECT id, person_id::text AS person_id, monthly_aed::float AS monthly_aed, to_char(starts_on, 'YYYY-MM-DD') AS starts_on,
-      to_char(ends_on, 'YYYY-MM-DD') AS ends_on, replaces_id FROM investor_fee`));
+      to_char(ends_on, 'YYYY-MM-DD') AS ends_on, replaces_id FROM investor_fee WHERE ${FEE_COUNTS}`));
   const due = feesDue(who, fees, from, to);
   const none = `${due.without_fee} of ${due.investors} investor driver${due.investors === 1 ? '' : 's'} ${due.without_fee === 1 ? 'has' : 'have'} no monthly fee entered for some of these dates`;
   const feeLine = platform || fleet

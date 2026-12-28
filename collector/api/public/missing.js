@@ -100,6 +100,7 @@ export async function renderMissing(root) {
   };
   const p1 = panel(`Before ${T.GROSS_PROFIT} can be shown`, null, 'missing-gross'); p1.body.append(bar); root.append(p1.panel);
   if (d.gross.length) p1.body.append(table(d.gross)); else p1.body.append(note('Nothing is missing.', 'ok'));
+  if (d.gross.some((i) => i.kind === 'drivers')) p1.body.append(mustRead(`Which drivers have no pay recorded, and a way to say that nothing is due to them, is on <a class="lnk" href="${esc(href('month-close', d.month.slice(0, 7)))}">Month close</a>.`));
   const p2 = panel(`Before ${T.OPERATING_PROFIT} can be shown`, `${T.OPERATING_PROFIT} is shown only once the month is closed: until then a bill can still arrive.`, 'missing-operating'); root.append(p2.panel);
   if (d.operating.length) p2.body.append(table(d.operating)); else p2.body.append(note('Nothing is missing.', 'ok'));
   if (d.gross.length + d.operating.length) {

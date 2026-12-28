@@ -37,6 +37,14 @@
    drove in it. Somebody who did nothing and is owed nothing is not in the run
    at all: he would be a payslip about nothing.
 
+   PAID ON WHAT IS KNOWN (RUN, finding M16; src/pay/settle.js). A driver could
+   wait for ever for something nobody here can clear: a trip without a fare, or a
+   day Uber never put on its statement (21 of 126 drivers of November on a
+   practice copy, 2026-12-28). A named person may now pay him on what is known,
+   Uber's own fee standing in, with a reason; another person approves the run.
+   When Uber has filed the rest, the month is worked out again and the difference
+   is a line of its own in the next run. Every other reason still holds him.
+
    A TRIAL MONTH IS WORKED OUT AND NOT APPROVED. The rules say which month is
    the first one paid by them. Until 2026-12-25 nothing read that: the trial of
    December could be approved, and paid beside what payroll paid. */
@@ -44,11 +52,12 @@ import { dubaiIso } from '../src/util.js';
 import { makeNetSplit } from './net_split.js';
 import { fleetNames } from './cost_statement.js';
 import { closedMonthRefusal, monthOf, monthEnd, monthName, nextMonth, holdOpen } from './period_lock.js';
-import { payForms, audit, accountLine, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
+import { payForms, audit, accountLine, undoLines, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
 import { shownPay } from './pay_routes.js';
 import { workMonth, waitsOf } from '../src/pay/estimate.js';
+import { fromBefore } from '../src/pay/settle.js';
 import { versionFor, trialOf } from '../src/pay/rules.js';
-import { takeOff, overLimits, toFils, PLAN_WORDS } from '../src/pay/engine.js';
+import { takeOff, overLimits, toFils, PLAN_WORDS, KNOWN_ENOUGH } from '../src/pay/engine.js';
 import { limitsOn, prevMonth, ruleVersions } from '../src/pay/facts.js';
 
 const A = (f) => (f == null ? null : Math.round(f) / 100);
@@ -58,7 +67,9 @@ const people = (n) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
    out is a run nobody checked. Every figure the approval writes or keeps is in
    it: a refund that grew while nothing was charged moved only what is kept for
    next month, and the run kept the old amount. */
-const seal = (r) => JSON.stringify([r.plan, r.pay, r.base, r.share, r.salary, r.tips, r.tolls?.charged ?? null, r.tolls?.carry_in ?? null, r.tolls?.carry_out ?? null, r.take_off?.total ?? null, r.given_back || 0, r.waits.map((w) => w.code)]);
+const seal = (r) => JSON.stringify([r.plan, r.pay, r.base, r.share, r.salary, r.tips, r.tolls?.charged ?? null, r.tolls?.carry_in ?? null, r.tolls?.carry_out ?? null, r.take_off?.total ?? null, r.given_back || 0, (r.from_before || []).map((b) => [b.row, b.amount]), r.waits.map((w) => w.code)]);
+/* What a named person may pay on what is known: only reasons Uber alone can clear. */
+const mayBeKnown = (r) => r.pay != null && r.waits.length > 0 && r.waits.every((w) => KNOWN_ENOUGH.includes(w.code));
 /* Nothing to pay, to take, to give back or to keep, and he completed no trip.
    A part month nobody has decided on changes nothing for a man with nothing. */
 const nothing = ({ f, r }) => !f.trips && r.pay === 0 && !r.given_back && !r.tolls?.cost && !r.tolls?.refund && r.waits.every((w) => w.code === 'part_month');
@@ -100,7 +111,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
       const state = p.left_out ? 'left out' : p.salary_entry_id ? (p.stands ? (p.paid_on || p.transfer === 0 ? 'paid' : 'approved') : 'undone') : r.approved_by ? 'left out' : p.state;
       return { id: p.id, run_id: p.run_id, person_id: p.person_id, name: p.name, ext_id: p.result.ext_id ?? null, fleet_id: p.fleet_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, plan: p.plan, plan_label: PLAN_WORDS[p.plan], state,
         base: p.base, pct: p.pct, share: res.share, salary: res.salary, tips: res.tips, leave: res.leave, pay: p.pay, tolls: p.tolls, deductions: p.deductions, advance: p.advance, given_back: res.given_back || 0, transfer: p.transfer, kept_over: p.kept_over, take: p.take,
-        waits: res.waits, breaches: res.breaches, lines: res.lines, near_step: res.near_step, decided_by: p.decided_by, decided_why: p.decided_why, undone: p.undone || null, bank: bank.get(p.id) || null,
+        waits: res.waits, may_be_known: !p.salary_entry_id && mayBeKnown(p.result), known: p.result.known || null, from_before: (p.result.from_before || []).map((b) => ({ month: b.month, month_name: monthName(b.month), amount: A(b.amount), left: A(b.left) })), breaches: res.breaches, lines: res.lines, near_step: res.near_step, decided_by: p.decided_by, decided_why: p.decided_why, undone: p.undone || null, bank: bank.get(p.id) || null,
         paid_amount: p.paid_amount, paid_on: p.paid_on, paid_ref: p.paid_ref, paid_by: p.paid_by, difference: p.paid_amount == null || p.transfer == null ? null : r2(p.paid_amount - p.transfer), difference_why: p.difference_why };
     };
     const out = runs.map((r) => {
@@ -108,14 +119,19 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
       const pays = mine.filter((p) => ['ready', 'approved', 'paid'].includes(p.state)); const sum = (k, of = pays) => r2(of.reduce((a, p) => a + (p[k] || 0), 0));
       const paid = pays.filter((p) => p.paid_on);
       return { ...r, state: r.dropped_by ? 'put aside' : !r.approved_by ? 'waiting' : pays.length && pays.every((p) => p.state === 'paid') ? 'paid' : 'approved', people: mine,
-        totals: { drivers: pays.length, company: sum('share'), hotel: sum('salary'), tips: sum('tips'), leave: sum('leave'), pay: sum('pay'), tolls: sum('tolls'), deductions: sum('deductions'), advance: sum('advance'), given_back: sum('given_back'), transfer: sum('transfer'), company_drivers: pays.filter((p) => p.plan === 'company').length, hotel_drivers: pays.filter((p) => p.plan === 'hotel').length },
+        totals: { drivers: pays.length, company: sum('share'), hotel: sum('salary'), tips: sum('tips'), leave: sum('leave'), pay: sum('pay'), tolls: sum('tolls'), deductions: sum('deductions'), advance: sum('advance'), given_back: sum('given_back'), from_before: r2(pays.reduce((a, p) => a + p.from_before.reduce((x, b) => x + b.amount, 0), 0)), transfer: sum('transfer'), company_drivers: pays.filter((p) => p.plan === 'company').length, hotel_drivers: pays.filter((p) => p.plan === 'hotel').length },
         paid: { drivers: paid.length, amount: sum('paid_amount', paid), difference: sum('difference', paid), differ: paid.filter((p) => p.difference).length } };
     });
     const have = await standing(q, month); const typed = [...have.values()].filter((x) => !x.by_run);
     const live = out.find((r) => r.state === 'waiting'); const over = monthEnd(month) < now;
     const shut = await closedMonthRefusal(q, [month]);
+    /* Everybody who was paid on what was known, whatever month is on the screen:
+       what still waits for Uber, what goes into the next run, what is settled. */
+    const owedBack = [...(await fromBefore({ q, netSplit: makeNetSplit({ q, F, W }), before: nextMonth(monthOf(now)), today: now, all: true })).values()].flat()
+      .map((x) => ({ person_id: x.person_id, name: x.name, month: x.month, month_name: monthName(x.month), why: x.why, by: x.by, on: x.on, was: A(x.was), now: A(x.now), amount: A(x.amount), state: x.settled ? 'settled' : x.ready ? (x.amount ? 'next' : 'same') : 'waits', waits_for: x.waits_for || null, settled: x.settled ? { ...x.settled, amount: A(x.settled.amount), month_name: x.settled.month ? monthName(x.settled.month) : null } : null }));
+    const nil = (await q(`SELECT person_id FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [month])).length;
     const ver = versionFor(await ruleVersions(q), month); const trial = trialOf(month, ver?.rules);
-    return { month, month_name: monthName(month), today: now, over, trial, runs: out, typed: { drivers: typed.length, amount: r2(typed.reduce((a, x) => a + x.amount, 0)) },
+    return { month, month_name: monthName(month), today: now, over, trial, runs: out, on_known: owedBack, nothing_due: nil, typed: { drivers: typed.length, amount: r2(typed.reduce((a, x) => a + x.amount, 0)) },
       months: (await q(`SELECT to_char(x, 'YYYY-MM-DD') AS m FROM generate_series(date_trunc('month', $1::date) - interval '11 months', date_trunc('month', $1::date), interval '1 month') x ORDER BY 1 DESC`, [now])).map((r) => ({ month: r.m, name: monthName(r.m) })),
       can_prepare: over && !live && !shut && !!ver, why_not: !ver ? `No approved pay rules cover ${monthName(month)}.` : !over ? `${monthName(month)} is not over yet. The run can be worked out from 1 ${monthName(nextMonth(month))}.` : shut || (live ? 'A run already waits.' : null) };
   }));
@@ -132,7 +148,8 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const have = await standing(tq, month);
     /* A driver with trips and no plan is somebody to pay whom nobody can: he is
        listed as waiting, never left out in silence. */
-    const could = done.rows.filter(({ f, r }) => (['company', 'hotel'].includes(r.plan) || (r.plan === 'none' && f.trips)) && !have.has(f.person_id));
+    const nil = new Set((await tq(`SELECT person_id::text AS p FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [month])).map((x) => Number(x.p)));
+    const could = done.rows.filter(({ f, r }) => (['company', 'hotel'].includes(r.plan) || (r.plan === 'none' && f.trips)) && !have.has(f.person_id) && !nil.has(f.person_id));
     const all = could.filter((x) => !nothing(x)); const idle = could.length - all.length; const trial = trialOf(month, done.facts.rules);
     if (!all.length) no(have.size ? `Everybody of ${monthName(month)} is already paid or recorded.` : `Nobody has pay for ${monthName(month)}.`);
     const [run] = await tq(`INSERT INTO pay_run (month, version_id, prepared_by) VALUES ($1::date, $2::bigint, $3) RETURNING id`, [month, done.facts.version.id, by]);
@@ -147,12 +164,32 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
         SELECT $2::bigint, x.person_id, x.name, x.fleet_id, x.plan, x.state, x.base, x.pct, x.pay, x.tolls, x.toll_carry_out, x.deductions, x.advance, x.transfer, x.result FROM jsonb_to_recordset($1::jsonb)
           AS x(person_id bigint, name text, fleet_id text, plan text, state text, base numeric, pct numeric, pay numeric, tolls numeric, toll_carry_out numeric, deductions numeric, advance numeric, transfer numeric, result jsonb)`, [JSON.stringify(lines), run.id]);
     await audit(tq, { by, ip, action: 'pay_run', why: `worked out ${monthName(month)}`, payload: { month, ...count } });
-    return { id: dry ? null : Number(run.id), month, ...count, pay: A(pay), transfer: A(transfer), why: waitsOf(all.map((x) => x.r)).map((x) => ({ text: x.text, people: x.people })).slice(0, 8), left_out: have.size, idle, trial,
-      sentence: `${people(count.ready)} ready, ${aed(A(transfer))} to transfer.${count.waiting ? ` ${people(count.waiting)} ${count.waiting === 1 ? 'waits' : 'wait'} for something.` : ''}${count.stopped ? ` ${people(count.stopped)} stopped by a limit: a named person decides.` : ''}${have.size ? ` ${people(have.size)} already paid or recorded for ${monthName(month)} ${have.size === 1 ? 'is' : 'are'} not in it.` : ''}${idle ? ` ${people(idle)} ${idle === 1 ? 'has' : 'have'} no trip and nothing to be paid, so ${idle === 1 ? 'he is' : 'they are'} not in it.` : ''} ${trial || 'Nothing is paid until a second person approves it.'}` };
+    const known = all.filter(({ r }) => mayBeKnown(r)).length;
+    return { id: dry ? null : Number(run.id), month, ...count, may_be_known: known, pay: A(pay), transfer: A(transfer), why: waitsOf(all.map((x) => x.r)).map((x) => ({ text: x.text, people: x.people })).slice(0, 8), left_out: have.size, idle, trial,
+      sentence: `${people(count.ready)} ready, ${aed(A(transfer))} to transfer.${count.waiting ? ` ${people(count.waiting)} ${count.waiting === 1 ? 'waits' : 'wait'} for something.` : ''}${count.stopped ? ` ${people(count.stopped)} stopped by a limit: a named person decides.` : ''}${have.size ? ` ${people(have.size)} already paid or recorded for ${monthName(month)} ${have.size === 1 ? 'is' : 'are'} not in it.` : ''}${nil.size ? ` ${people(nil.size)} ${nil.size === 1 ? 'has' : 'have'} nothing due, as somebody said, and ${nil.size === 1 ? 'is' : 'are'} not in it.` : ''}${idle ? ` ${people(idle)} ${idle === 1 ? 'has' : 'have'} no trip and nothing to be paid, so ${idle === 1 ? 'he is' : 'they are'} not in it.` : ''} ${trial || 'Nothing is paid until a second person approves it.'}` };
   }));
+
+  /* ── paid on what is known: one, or everybody who waits for Uber alone ── */
+  const onKnown = async (tq, b, by, ip) => {
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : [b.id]).map((x) => id(x, 'That driver')))]; if (!ids.length) no('Choose who is paid on what is known.');
+    const why = reason(b.why, 'Say why they are paid on what is known. It is kept with your name.');
+    const rows = await tq(`SELECT * FROM pay_run_person WHERE id = ANY($1::bigint[]) ORDER BY name FOR UPDATE`, [ids]); if (rows.length !== ids.length) missing('One of them is not in that run.');
+    if (new Set(rows.map((p) => String(p.run_id))).size !== 1) no('They are not all in one run.'); const run = await runOf(tq, rows[0].run_id); waiting(run);
+    const trial = trialOf(run.m, versionFor(await ruleVersions(tq), run.m)?.rules); if (trial) clash(trial);
+    let sum = 0; let stopped = 0;
+    for (const p of rows) {
+      const r = p.result; if (r.known) clash(`${p.name} is paid on what is known already.`);
+      if (!mayBeKnown(r)) { const w = r.waits.find((x) => !KNOWN_ENOUGH.includes(x.code)); clash(w ? `${p.name} waits for something that can be cleared: ${w.text}. ${w.whose}. That comes first.` : r.pay == null ? `The pay of ${p.name} is not worked out.` : `${p.name} does not wait for anything.`); }
+      const known = { why, by, on: today(), text: r.waits.map((w) => w.text).join('. '), codes: r.waits.map((w) => w.code) }; const state = r.breaches.length ? 'stopped' : 'ready'; if (state === 'stopped') stopped += 1; else sum += r.transfer;
+      await tq(`UPDATE pay_run_person SET state = $2, left_out = false, decided_by = $3, decided_at = now(), decided_why = $4, result = $5::jsonb WHERE id = $1`, [p.id, state, by, why, JSON.stringify({ ...r, known })]);
+      await audit(tq, { by, ip, action: 'pay_run_decide', person: Number(p.person_id), why, payload: { on_known: known.codes } });
+    }
+    return { id: Number(rows[0].id), drivers: rows.length, transfer: A(sum), sentence: `${rows.length === 1 ? rows[0].name : people(rows.length)} ${rows.length === 1 ? 'is' : 'are'} paid on what is known, with Uber\u2019s own fee as the estimate: ${aed(A(sum))} to transfer.${stopped ? ` A limit stops ${people(stopped)}: decide how much comes off.` : ''} When Uber has filed the rest, the difference is a line of its own in the next run. Somebody else approves the run.` };
+  };
 
   /* ── a limit stopped him ───────────────────────────────────────────── */
   app.post('/api/pay/run/decide', write(async (tq, b, by, { ip }) => {
+    if (b.on_known === true) return onKnown(tq, b, by, ip);
     const [p] = await tq(`SELECT * FROM pay_run_person WHERE id = $1::bigint FOR UPDATE`, [id(b.id, 'That driver')]); if (!p) missing('He is not in that run.');
     waiting(await runOf(tq, p.run_id));
     const why = reason(b.why, 'Say why, in a few words. It is kept with your name.');
@@ -161,7 +198,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
       await audit(tq, { by, ip, action: 'pay_run_decide', person: Number(p.person_id), why, payload: { left_out: true } });
       return { id: Number(p.id), sentence: `${p.name} is left out of this run. He can be in the next one.` };
     }
-    const r = p.result; if (r.waits.length || r.pay == null) clash(`${p.name} waits for something: ${r.waits[0]?.text || 'his pay is not worked out'}. That comes first.`);
+    const r = p.result; if ((r.waits.length && !r.known) || r.pay == null) clash(`${p.name} waits for something: ${r.waits[0]?.text || 'his pay is not worked out'}. That comes first.`);
     if (!r.breaches.length) no(`No limit stops ${p.name}, so there is nothing to decide.`);
     const [run] = await tq(`SELECT to_char(month, 'YYYY-MM-DD') AS m FROM pay_run WHERE id = $1`, [p.run_id]);
     const most = Math.min(...r.breaches.map((x) => (x.code === 'all_deductions' ? x.most : Infinity)));
@@ -202,6 +239,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const go = rows.filter((p) => p.state === 'ready' && !p.left_out);
     if (!go.length) no('Nobody in this run is ready to be paid.');
     if (go.some((p) => p.decided_by && same(p.decided_by, by) && p.take != null)) no('You decided how much comes off one of these drivers, so another person must approve the run.');
+    if (go.some((p) => p.result.known && same(p.result.known.by, by))) no('You said that one of these drivers is paid on what is known, so another person must approve the run.');
     /* THE FIGURES ARE WORKED OUT ONCE MORE and must be the ones that were
        checked. A late charge or a corrected fare since then is a run nobody saw. */
     const fresh = new Map((await workMonth({ q: tq, netSplit: makeNetSplit({ q: tq, F, W }), month: r.m, today: today() })).rows.map((x) => [x.f.person_id, x.r]));
@@ -272,20 +310,15 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const sent = (await bankSays(tq, p.run_id)).get(Number(p.id));
     if (sent && sent.answer !== 'rejected') clash(sent.answer ? `The bank accepted ${aed(p.transfer)} for him in file ${sent.file_no}, so undoing his line would pay him twice. If the money came back, record that the bank rejected him first.` : `He is in file ${sent.file_no} and the bank\u2019s answer is not recorded. Record it first: if that file was never sent, record him as rejected and say so.`);
     await tq(`SELECT pg_advisory_xact_lock(hashtext('driver_ledger:' || $1::text))`, [p.person_id]);
-    const lines = await tq(`SELECT id, book, direction, to_char(effective_on, 'YYYY-MM-DD') AS on, type_code FROM driver_ledger_standing WHERE person_id = $1 AND source_ref = $2 ORDER BY id`, [p.person_id, refOf(p)]);
-    if (!lines.length) clash('That line was already undone.');
-    /* A later run counted on this one: the refund it kept over, and what it had
-       already taken. */
+    const [stands] = await tq(`SELECT 1 AS x FROM driver_ledger_standing WHERE person_id = $1 AND source_ref = $2 LIMIT 1`, [p.person_id, refOf(p)]); if (!stands) clash('That line was already undone.');
+    /* A later run counted on this one: the refund it kept over, what it had
+       already taken, and what was left from a month paid on what was known. */
     const [later] = await tq(`SELECT to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person x JOIN pay_run r ON r.id = x.run_id JOIN driver_ledger_standing s ON s.id = x.salary_entry_id WHERE x.person_id = $1 AND r.month > $2::date ORDER BY 1 LIMIT 1`, [p.person_id, p.m]);
     if (later) clash(`${p.name} was paid for ${monthName(later.m)} after it. Undo that line first.`);
-    const [taken] = await tq(`SELECT t.id FROM pay_run_take t JOIN pay_run_person x ON x.id = t.run_person_id JOIN driver_ledger_standing s ON s.id = x.salary_entry_id WHERE t.ledger_entry_id = ANY($1::bigint[]) AND t.run_person_id <> $2 LIMIT 1`, [lines.map((l) => l.id), p.id]);
-    if (taken) clash('A later run already took part of these tolls. Undo that one first.');
-    await holdOpen(tq); const shut = await closedMonthRefusal(tq, [...new Set(lines.map((l) => l.on))]); if (shut) clash(shut);
-    for (const l of lines) {
-      const [t] = await tq(`SELECT code, direction FROM ledger_type WHERE code = $1`, [`correction_${l.book}_${Number(l.direction) > 0 ? 'down' : 'up'}`]);
-      await tq(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, settles_via, effective_on, period_start, period_end, entered_by, entered_ip, note, source_ref, entry_source, reverses_id)
-          SELECT person_id, person_name, 'entry:' || id, $2, $3, book, -amount, 'none', effective_on, period_start, period_end, $4, $5, $6, source_ref, 'manual', id FROM driver_ledger WHERE id = $1`, [l.id, t.code, t.direction, by, ip, `Pay run line undone: ${why}`]);
-    }
+    const [last] = await tq(`SELECT 1 AS x FROM last_money WHERE person_id = $1 AND approved_by IS NOT NULL AND undone_by IS NULL AND last_day >= $2::date LIMIT 1`, [p.person_id, p.m]);
+    if (last) clash(`${p.name} left, and the last money counted on this month. Take that back on Leaving drivers first.`);
+    /* One hand writes every undoing (api/pay_form.js undoLines). */
+    const lines = await undoLines(tq, { person: p.person_id, ref: refOf(p), by, ip, note: `Pay run line undone: ${why}` });
     await audit(tq, { by, ip, action: 'pay_run_undo', person: Number(p.person_id), why, payload: { line: Number(p.id), entries: lines.length } });
     return { id: Number(p.id), sentence: `${p.name}\u2019s pay for ${monthName(p.m)} is undone, with everything the run wrote on his account${p.paid_on ? ', the payment too. Money that already reached him has to be recorded again with the next run' : ''}. He can be in the next run.` };
   }));
