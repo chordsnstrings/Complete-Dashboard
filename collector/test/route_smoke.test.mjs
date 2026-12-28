@@ -544,7 +544,7 @@ check('the trip table survived the injection attempt',
   check('a duplicate request is refused rather than silently merged',
     dup.status === 409 && dupBody.ok === false, `${dup.status} ${JSON.stringify(dupBody)}`);
   check('the refusal says what is already pending and since when',
-    /already queued/.test(dupBody.detail || '') && dupBody.job_id === a.job_id, dupBody.detail);
+    /already waiting to run/.test(dupBody.detail || '') && dupBody.job_id === a.job_id, dupBody.detail);
 
   // An unknown mode falls back rather than reaching the collector as an
   // instruction nobody validated.

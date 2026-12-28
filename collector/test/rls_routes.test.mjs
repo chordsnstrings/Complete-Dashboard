@@ -62,12 +62,14 @@ const KNOWN = {
   '/api/economics/drivers': 'the same alert coverage; a driver\'s alert distance and licence state include the other fleet',
   '/api/revenue': 'a platform\'s collection status is the other fleet\'s latest run',
   '/api/roster': 'a person\'s fleets worked, plates and lifetime trips include the other fleet',
+  '/api/to-do': 'the sources that bring nothing in are counted over the other fleet\'s collectors too',
   '/api/unauthorized/attributed': 'the attribution evidence (a driver\'s last trip) uses trips in the other fleet',
 };
 /* Bodies not comparable, with the reason. Their STATUS is still compared:
    a route that fails inside the scope fails here whatever its body. */
 const SKIP = {
   '/api/online/hours': 'carries the current clock (live_to), which moves between the two calls',
+  '/api/export/off-road.xlsx': 'a workbook, as below',
   '/api/export/money.xlsx': 'a workbook stamps the second it was made inside the file, so two calls a second apart differ',
 };
 /* Fields that differ between any two calls (timings), never data. */

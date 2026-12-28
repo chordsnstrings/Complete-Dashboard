@@ -628,7 +628,7 @@ console.log('\n9. the Owners are e-mailed, once each, and nothing carries an end
 console.log('\n10. v122 runs even where access_user is not this user’s to alter');
 {
   const fresh = new PGlite();
-  for (const f of SCHEMA_FILES.filter((x) => !['schema_v122.sql', 'schema_v193.sql'].includes(x))) {   // v193 changes v122's tables
+  for (const f of SCHEMA_FILES.filter((x) => !/_v(122|193)\.sql$/.test(x))) {   // v193 changes v122's tables
     await fresh.exec(readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8'));
   }
   await fresh.exec(`CREATE ROLE rev_not_owner NOLOGIN; GRANT CREATE, USAGE ON SCHEMA public TO rev_not_owner;`);

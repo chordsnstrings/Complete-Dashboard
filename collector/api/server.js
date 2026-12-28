@@ -7831,9 +7831,10 @@ tripRoutes(app, { q, wrap });
 authRoutes(app, { q, wrap });
 /* Sign-in, the account page and Set up → Access (api/access/routes.js). */
 /* A practice server never sends: a link or a code is said to have failed. */
-accessRoutes(app, { db: pool, layer: access, wrap, log, ...(payPractice() ? {
+const practiceSenders = payPractice() ? {
   smsSend: async () => ({ ok: false, error: 'practice', detail: 'This is a practice copy: nothing is sent.' }),
-  reportHttp: async () => ({ status: 0, data: { message: 'This is a practice copy: nothing is sent.' } }) } : {}) });
+  reportHttp: async () => ({ status: 0, data: { message: 'This is a practice copy: nothing is sent.' } }) } : {};
+accessRoutes(app, { db: pool, layer: access, wrap, log, ...practiceSenders });
 signinMethodRoutes(app, { db: pool, layer: access, wrap, log });
 /* Fleets named from the platforms (ULM-DESIGN §3): the names each platform
    gives, the accounts behind them, and the changes waiting for an Owner. */

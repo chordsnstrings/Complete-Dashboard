@@ -11,6 +11,7 @@
    A new action nobody has put into words yet falls back to its own name with
    the punctuation taken out, never to the code. */
 import { CAP, ROLE } from './access_model.js';
+import { TZ } from './tz.js';
 
 const DO = {
   'auth.login': 'Signed in', 'auth.login_failed': 'Tried to sign in with a wrong password', 'auth.login_refused': 'Tried to sign in with an account that is not active',
@@ -84,7 +85,7 @@ const READ = [
 
 const role = (c, w) => (w.role ? w.role(c) : ROLE[c]?.name) || 'a role';
 const roles = (l, w) => (Array.isArray(l) ? l : [l]).filter(Boolean).map((r) => role(typeof r === 'object' ? r.role : r, w)).join(', ') || 'a role';
-const day = (v) => { const d = new Date(v); return v && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Dubai' }) : null; };
+const day = (v) => { const d = new Date(v); return v && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) : null; };
 const bare = (a) => { const s = String(a).replace(/^[a-z]+[.:]/, '').replace(/[_.:/-]+/g, ' ').trim(); return s ? s[0].toUpperCase() + s.slice(1) : 'Changed something'; };
 
 /** The sentence. `w`: { person(id), role(code), team(id) } name what the entry holds by number. */

@@ -38,6 +38,7 @@ import { secretField, redactSampleValue, IDENTITY_DOCS, stripIdentity, withheldN
 import { vehicleLatest } from '../api/custody_sql.js';
 import { exportRoutes } from '../api/export_routes.js';
 import { hrForCompliance } from '../api/hr_roster.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from '../api/driver_papers.js';
 import { responseCache } from '../api/cache.js';
 
 let pass = 0, fail = 0;
@@ -283,7 +284,8 @@ function complianceApp() {
     counts: { people: 1, accounts: 2 },
   });
   return (app) => mount(app, F_COMPLIANCE, { q, wrap, isAdmin, vehicleLatest,
-    IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, personMap, hrForCompliance });
+    IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, personMap, hrForCompliance,
+    driverPapers, countPapers, DRIVER_WARN_DAYS });
 }
 
 console.log('\n/api/compliance/drivers — 123 Emirates IDs to anyone who knew the URL');

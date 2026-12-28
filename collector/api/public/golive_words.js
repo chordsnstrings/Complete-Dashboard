@@ -23,7 +23,7 @@ export const MAX_ROWS = 100;
 export const dayOf = (v) => { const d = dubai(v); return `${D[d.getUTCDay()]} ${d.getUTCDate()} ${M[d.getUTCMonth()]}`; };
 export const clockOf = (v) => { const d = dubai(v); return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`; };
 export const whenOf = (v) => `${dayOf(v)} at ${clockOf(v)}`;
-export const isoDay = (v) => dubai(v).toISOString().slice(0, 10);
+export const isoDay = (v) => { const d = dubai(v); return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`; };
 /** "today at 14:10", "tomorrow at 09:10", "on Tue 5 Jan at 09:10". */
 export function soonOf(v, now = Date.now()) {
   const gap = Math.round((Date.parse(isoDay(v)) - Date.parse(isoDay(now))) / (24 * HOURS));
