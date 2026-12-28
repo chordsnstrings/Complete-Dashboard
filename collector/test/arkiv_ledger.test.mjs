@@ -230,7 +230,7 @@ if (want('deposits')) {
   const held = answer('/api/money/cash-held');
   const carriers = ex.filter((p) => p.owes?.cash_taken != null);
   check('the order: 00, the form, who to collect from, the hand-ins, †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Record a hand-in',
-    'Who to collect from', 'Hand-ins recorded', '† What this page does not know']), JSON.stringify(s.heads));
+    'Who to collect from', 'Hand-ins recorded', 'Card payments with no driver', '† What this page does not know']), JSON.stringify(s.heads));
   /* AED 4,073,079.44 of cash fares since 2024 led this page, beside AED
      168,782.23 on Where the money is: two answers to one question. */
   check('the verdict is the one answer to cash held; the lifetime figure is only a tile that says it is not a balance',

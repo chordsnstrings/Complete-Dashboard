@@ -984,10 +984,17 @@ export function confirmIdentity(asked = '') {
   });
 }
 
+/* How this browser looks: phone or desktop, light or dark, the notes, motion. The
+   server empties the browser at sign-out so that nothing read stays behind; these
+   say nothing about anybody and are put back, or somebody who had chosen the phone
+   screens was asked to choose again each morning (2026-12-28). */
+const LOOKS = ['ui', 'theme', 'fleet.zen', 'fleet.focus', 'fleet.motion'];
 export async function signOut() {
+  const look = LOOKS.map((k) => { try { return [k, localStorage.getItem(k)]; } catch { return [k, null]; } });
   try { await post('/api/auth/logout', {}, { retry: false }); } catch { /* signed out either way */ }
   keep(HAD, null);
   await forgetKept();
+  for (const [k, v] of look) if (v != null) keep(k, v);
   location.assign('/signin?why=signedout');
 }
 

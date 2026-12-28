@@ -65,7 +65,7 @@
      · ledger_balances taking the pay book's stored sign as owed: money the
        company owes reads as money the driver owes — 1 fails.
      · platform_statements keeping cash lines past a role without CASH (the
-       shaper does not enforce `components[category=…]` paths) — 1 fails.
+       path components[category=payouts] taken off the manifest) — 1 fails.
      · start_times reading a withheld verdict as "not judged" — 1 fails.
      · live_cars reading the gate's refusal as "no car on record" — 1 fails.
      · whereabouts saying "0 stops" over a stretch with one position — 1

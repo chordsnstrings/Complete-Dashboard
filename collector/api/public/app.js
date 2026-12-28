@@ -1913,7 +1913,10 @@ async function freshness() {
         + `<span class="fr-sep" aria-hidden="true"> \u00b7 </span>updated ${timeStr(newest)} Dubai`;
     host.title = (bad.length ? `Not collecting: ${bad.map(sourceLabel).join(', ')}` : 'Every collector reported ok')
       + (oldest ? `. Oldest: ${sourceLabel(oldest[0])}, ${ageH < 1 ? `${Math.round(ageH * 60)} min` : `${Math.round(ageH)} h`} ago` : '');
-  } catch { host.textContent = 'status unavailable'; }
+  } catch (e) {
+    /* A role that reads no system page is refused this on purpose: nothing is wrong, and nothing is said. */
+    host.textContent = e?.name === 'WithheldError' ? '' : 'the data sources could not be checked';
+  }
 }
 
 /* A filter change rewrites the address rather than re-rendering in place, so

@@ -2885,7 +2885,8 @@
     "paths": [
      "periods[].cash_earnings",
      "statement_cash",
-     "components[category=cash_collected]"
+     "components[category=cash_collected]",
+     "components[category=payouts]"
     ]
    },
    {
@@ -2908,7 +2909,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:3236-3404, res.json :3391. {components[]{category, parent, amount, currency}, periods[]{platform, period_start, period_end, period_days, days_used, first_day_used, last_day_used, earnings, counted, cash_earnings, trips, hours_online, hours_on_trip, clipped, acceptance_rate, cancellation_rate, rating}, counted_total, counted_periods, counted_clipped, tips, fare, statement_cash,"
+  "notes": "api/driver_routes.js:3236-3404, res.json :3391. {components[]{category, parent, amount, currency}, periods[]{platform, period_start, period_end, period_days, days_used, first_day_used, last_day_used, earnings, counted, cash_earnings, trips, hours_online, hours_on_trip, clipped, acceptance_rate, cancellation_rate, rating}, counted_total, counted_periods, counted_clipped, tips, fare, statement_cash, The payouts line is under CASH with cash_collected (2026-12-28): it is that cash and the bank transfer added, so with the transfer beside it the cash was one subtraction away."
  },
  {
   "method": "GET",

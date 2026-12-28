@@ -885,8 +885,8 @@ if (want('sources')) {
     check('no tile wears a tone, none prints a bare dash', (await toned(page)).length === 0 && !s.bare.length);
     const ans = await txtOf(page, '#pageAnswer');
     check('the first line says which source is down and how many are partly collected', /1 source is down: Bolt/.test(ans) && /2 are partly collected/.test(ans), ans.slice(0, 220));
-    check('order: at a glance → money → sources → data sets → age | rows → refused → administrator → †',
-      JSON.stringify(s.heads.slice(0, 8)) === JSON.stringify(['At a glance', 'How far the money reaches, by channel', 'Last run of each source', 'What we hold of each data set',
+    check('order: at a glance → does the app answer → money → sources → data sets → age | rows → refused → administrator → †',
+      JSON.stringify(s.heads.slice(0, 9)) === JSON.stringify(['At a glance', 'Does the app itself answer?', 'How far the money reaches, by channel', 'Last run of each source', 'What we hold of each data set',
         'How old the newest data is', 'Rows on record, by source', 'Date ranges refused', 'For the administrator']) && /^† /.test(s.heads.at(-1)), JSON.stringify(s.heads));
     const rows = await page.evaluate(() => [...document.querySelectorAll('[data-panel="src-runs"] tbody tr')].map((tr) => ({ s: tr.children[1]?.textContent.trim(), html: tr.children[1]?.innerHTML || '' })));
     check('one row per source, not one per run', rows.length === srcs.length && srcs.length < status.length, `${rows.length} rows, ${srcs.length} sources, ${status.length} runs`);

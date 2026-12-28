@@ -1691,17 +1691,13 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
           rows, values, kinds,
           note: [`${NOTE} — a period that runs past the dates is counted only for its days inside them`, blankedNote(g, ['CASH', 'BK', 'COND'])].filter(Boolean).join(' — ') };
       }
-      /* THE CASH LINES, WHEN CASH IS WITHHELD. The manifest marks this route's
-         cash_collected component as CASH with a filter path
-         (components[category=cash_collected]) that api/access/shape.js does
-         not read, so the shaper leaves it in — measured by the review of
-         2026-10-13, and older than this tool. Until the shaper reads that
-         notation, the tool drops every line that is cash, and any group left
-         holding nothing but cash lines, whenever the gate withheld CASH
-         anywhere else on this answer. */
+      /* THE CASH LINES, WHEN CASH IS WITHHELD. The gate takes the figures off
+         cash_collected and off payouts, which is that cash and the bank transfer
+         added (api/access/manifest.json). A line it emptied is not a line, and a
+         group left holding nothing but such lines goes with them. */
       let comps = b.components || [];
       if (g.blanked?.has('CASH')) {
-        const drop = new Set(comps.filter((c) => /cash/i.test(`${c.category} ${c.parent || ''}`)).map((c) => c.category));
+        const drop = new Set(comps.filter((c) => c.amount == null || /cash/i.test(`${c.category} ${c.parent || ''}`)).map((c) => c.category));
         for (let changed = true; changed;) {
           changed = false;
           for (const c of comps) {

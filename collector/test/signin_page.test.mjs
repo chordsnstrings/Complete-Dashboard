@@ -568,9 +568,12 @@ try {
     /* Sign out from the page's own button. */
     await page.goto(`${base}/signin`);
     await waitH1(page, 'You are signed in');
+    /* The server empties the browser; how it looks says nothing about anybody and is put back (LOOKS in access.js emptied: this fails). */
+    await page.evaluate(() => { localStorage.setItem('ui', 'phone'); localStorage.setItem('theme', 'dark'); localStorage.setItem('fleet.swr.x', 'what was read'); });
     await page.click('[data-act=signout]');
     await page.waitForURL((x) => x.search.includes('why=signedout'));
     await waitH1(page, 'Sign in to FleetMirror');
+    { const left = await page.evaluate(() => [localStorage.getItem('ui'), localStorage.getItem('theme'), localStorage.getItem('fleet.swr.x')]); check('…the phone and dark choices are still there, and nothing that was read', left.join() === 'phone,dark,', left); await page.evaluate(() => { localStorage.removeItem('ui'); localStorage.removeItem('theme'); }); }
     check('Sign out ends the session and says so', (await me(ctx)).signedIn === false && (await noteText(page)).includes(WHY.signedout));
 
     await page.goto(`${base}${dispatchLink}`);

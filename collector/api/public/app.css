@@ -4085,7 +4085,7 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 @media (max-width:900px){.sp-two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){.sp-three{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-three>:first-child{grid-column:1/-1}}
 @media print{
-  .sp-noprint,.sp-says,body:has(.sp-cars) :is(.tabs,.topbar,.pagefoot,.authbanner,.m-head,.m-tabs,.foldbtn,#tt,.asst-fab){display:none !important}
+  .sp-noprint,.sp-says,body:has(.sp-cars) :is(.tabs,.topbar,.pagefoot,.authbanner,.m-head,.m-tabs,.foldbtn,#tt){display:none !important}
   .sp-only{display:inline}
 }
 /* ── a text a person writes (sendtext.js) ─────────────────────────────── */

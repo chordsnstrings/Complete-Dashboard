@@ -90,8 +90,12 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
      without the second record of a ride, and `seen_by` naming the sensor.
    - 2026-12-25 (Stage 7): Driving safety asks who to coach and the last
      twelve weeks. Neither was recorded: made-up people and figures, in the
-     routes' own shape. */
+     routes' own shape.
+   - 2026-12-28 (RUN): Cash hand-in ends with the card payments nobody is named on:
+     two lists, empty here. */
 const SAFETY_SINCE = {
+  '/api/card/review': { rows: [] },
+  '/api/card/machines': { today: null, machines: [], open: 0, net: 0, with_open: 0 },
   '/api/alerts/by-driver?period=month&grain=auto': { rows: [
     ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],
   ].map(([driver_name, n, alert_km, per_100km], i) => ({ driver_name, driver_ext_id: `test-${i + 1}`, alerts: n, driving_alerts: n, device_alerts: 0, booked_km: alert_km, alert_km, per_100km })), totals: { drivers: 4 } },

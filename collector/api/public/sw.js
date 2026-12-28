@@ -118,6 +118,8 @@ const SHELL_FILES = [
   '/pagemeta.js',
   /* onlinetime.js and m/screens.js: the Excel button of Late starts (2026-12-28). */
   '/listexcel.js',
+  /* lowperf.js names a month as the cost pages do, and cost_ui.js reads garage_ui.js (2026-12-28). */
+  '/cost_ui.js', '/garage_ui.js',
   /* m/screens.js: the unit of each measure on the driver card (2026-12-26). */
   '/metric_unit.js',
   /* ui.js imports ./tokens.js (the colour contract, since the reskin's STEP 0),
