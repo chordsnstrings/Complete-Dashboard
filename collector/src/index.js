@@ -27,6 +27,8 @@ import { dailyReportRun } from './daily_report.js';
 import { cashEmailRun } from './cash_sms_email.js';
 import { lowTripsRun } from './low_trips_email.js';
 import { monthlyReportRun } from './monthly_report.js';
+import { todoEmailRun } from './todo_email.js';
+import { appWatchTick } from './app_watch.js';
 import { getConfig as accessConfig } from '../api/access/service.js';
 import { dataRetentionPass } from './data_retention.js';
 import { carDayStateTick } from './car_day_state.js';
@@ -123,6 +125,9 @@ async function main() {
     return withPinnedSettings(async () => log.info('report', 'by hand',
       await dailyReportRun({ q: sq, ...(day ? { day } : {}), only: process.argv[4] || null })));
   }
+  /* `todo-email`: this morning's round by hand, to whoever is on the list and
+     has not had it. */
+  if (cmd === 'todo-email') return withPinnedSettings(async () => log.info('todo-email', 'by hand', await todoEmailRun({ q: sq })));
   /* `cash-email [YYYY-MM-DD] [address]`: the 08:00 cash email by hand, to
      one address, sent again even if that address already has the day's. */
   if (cmd === 'cash-email') {
@@ -197,6 +202,21 @@ async function main() {
       lowTripsRun({ q: sq, cfg: await accessConfig(pool, { fresh: true }) }))
       .catch((e) => log.error('low-trips', 'daily', { err: String(e?.message || e).slice(0, 200) })),
     { timezone: 'Asia/Dubai' });
+    /* The to-do e-mail (src/todo_email.js): 07:31 Dubai, Monday to Friday, to
+       whoever is written down on the To do page, and to nobody until somebody
+       is. 07:46, 08:31 and 08:46 are for a send that failed and for a list that
+       could not be read; one address gets one a day. Minutes 31 and 46 are free:
+       the daily report has the quarter hours, Uber's live money 7, 22, 37, 52. */
+    cron.schedule('31,46 7,8 * * 1-5', () => withPinnedSettings(() => todoEmailRun({ q: sq }))
+      .catch((e) => log.error('todo-email', 'daily', { err: String(e?.message || e).slice(0, 200) })),
+    { timezone: 'Asia/Dubai' });
+    /* Whether the app answers, every five minutes from two minutes after this
+       starts (src/app_watch.js): the other half of api/alerts.js, which watches
+       the collector and cannot see its own end. A timer and not a cron: it does
+       no work of the database worth placing, and must go on when that is down. */
+    const appWatch = () => withPinnedSettings(() => appWatchTick({ q: sq }))
+      .catch((e) => log.error('app-watch', 'asking', { err: String(e?.message || e).slice(0, 200) }));
+    setTimeout(() => { appWatch(); setInterval(appWatch, 5 * 60_000); }, 2 * 60_000);
     /* The monthly report: hourly from 10:05 Dubai on the 1st to the 3rd, sent
        once last month is complete and at the latest on the 3rd
        (src/monthly_report.js). */

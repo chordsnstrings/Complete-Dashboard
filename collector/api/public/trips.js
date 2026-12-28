@@ -71,7 +71,10 @@ export async function renderTrips(root) {
   root.innerHTML = '';
   loading(root);
 
-  let offset = 0, term = '', kind = 'bookings', outcome = '';
+  /* The To do list opens this page on the bookings that name no driver, so the
+     two choices it makes are read from the address (RUN, 2026-12-28). */
+  const asked = new URLSearchParams(location.hash.split('?')[1] || '');
+  let offset = 0, term = '', kind = 'bookings', outcome = ['completed', 'not_completed'].includes(asked.get('outcome')) ? asked.get('outcome') : '', driver = asked.get('driver') === 'none' ? 'none' : '';
   const bar = el('div', 'toolbar');
   const host = el('div');
   const foot = el('div');
@@ -82,7 +85,7 @@ export async function renderTrips(root) {
   const fetchPage = () => q('/api/trips/list', {
     limit: PAGE, offset, q: term,
     kind: kind === 'bookings' ? '' : kind,
-    outcome,
+    outcome, driver,
   });
 
   /* The window's own figures, from the answers the other pages read, so this
@@ -138,12 +141,13 @@ export async function renderTrips(root) {
   bar.append(box,
     sel('What to list', KINDS, kind, (v) => { kind = v; }),
     sel('How it ended', [['', 'Any outcome'], ['completed', 'Completed'], ['not_completed', 'Cancelled or not taken']],
-      outcome, (v) => { outcome = v; }));
+      outcome, (v) => { outcome = v; }),
+    sel('Who drove', [['', 'Any driver'], ['none', 'No driver named']], driver, (v) => { driver = v; }));
 
   function draw() {
     host.innerHTML = ''; foot.innerHTML = '';
     head.panel.querySelector('h3').textContent = KIND_TITLE[kind];
-    const narrowed = !!(term || outcome);
+    const narrowed = !!(term || outcome || driver);
     /* What the search holds and what this page of it holds: two different
        numbers, in one line, before a hundred rows of scroll. */
     said.textContent = `${narrowed ? 'Matching this search' : 'In these dates'}: ${nounOf(kind, d.total)}`

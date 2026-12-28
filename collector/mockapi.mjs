@@ -7013,8 +7013,9 @@ app.get('/api/trips/list', (req, r) => {
       requested_at: new Date(Date.now() - i * 37 * 60000).toISOString(),
       ended_at: new Date(Date.now() - i * 37 * 60000 + 19 * 60000).toISOString(),
       local_day: dayISO(Math.floor(i / 30)).slice(0, 10),
-      driver_name: ['Ahmed Tariq', 'Nora Said', 'Roy Ocdol', 'Khalid Gul'][i % 4],
-      driver_ext_id: `drv-${i % 4}`,
+      /* A few that name nobody, for `Who drove: no driver named` (RUN). */
+      driver_name: i % 97 === 5 ? null : ['Ahmed Tariq', 'Nora Said', 'Roy Ocdol', 'Khalid Gul'][i % 4],
+      driver_ext_id: i % 97 === 5 ? null : `drv-${i % 4}`,
       plate: `L${36000 + (i % 9)}`,
       pickup_addr: `Shop ${i} - ${AREAS[i % 5]} - Dubai - UAE`,
       dropoff_addr: `Villa ${i} - ${AREAS[(i + 2) % 5]} - Dubai - UAE`,
@@ -7048,6 +7049,7 @@ app.get('/api/trips/list', (req, r) => {
   let rows = all.filter((x) => (kind === 'telematics' ? !x.is_booking
     : kind === 'all' ? true : x.is_booking));
   if (req.query.outcome) rows = rows.filter((x) => x.outcome === req.query.outcome);
+  if (req.query.driver === 'none') rows = rows.filter((x) => x.driver_ext_id == null && !x.driver_name);
   if (term) {
     rows = rows.filter((x) => [x.plate, x.driver_name, x.pickup_addr, x.dropoff_addr, x.external_id]
       .some((v) => String(v).toLowerCase().includes(term)));

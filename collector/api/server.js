@@ -1377,8 +1377,13 @@ app.get('/api/trips/list', wrap(async (req, res) => {
     : req.query.kind === 'all' ? 'TRUE' : 'is_booking';
   const outcome = ['completed', 'not_completed'].includes(req.query.outcome)
     ? `AND outcome = '${req.query.outcome}'` : '';
+  /* `driver=none`: bookings that name nobody, by account or by name (RUN,
+     2026-12-28). A finished one is a fare on nobody's pay, and nothing listed
+     them: 65 in 60 days on the practice copy, 60 of them from Uber. The To do
+     list counts the same rows (api/todo_sources.js, no_driver). */
+  const nobody = req.query.driver === 'none' ? "AND driver_ext_id IS NULL AND coalesce(btrim(driver_name), '') = ''" : '';
 
-  const where = `${F} AND ${kind} ${outcome} ${search}`;
+  const where = `${F} AND ${kind} ${outcome} ${nobody} ${search}`;
   const [rows, [t]] = await Promise.all([
     q(`SELECT platform, fleet_id, external_id, requested_at, ended_at, local_day,
               driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr,
