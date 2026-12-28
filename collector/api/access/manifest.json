@@ -11490,13 +11490,14 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/investor_routes.js (docs/MASTER-PLAN.md stage 2). Everybody who was ever an Investor with every monthly fee ever entered for them, each entry naming the one it corrects or is corrected by. Read by the Driver category page."
+  "notes": "api/investor_routes.js (docs/MASTER-PLAN.md stage 2). Everybody who was ever an Investor with every monthly fee ever entered for them, each entry naming the one it corrects or is corrected by. Read by the Driver category page. fees[].waits, approved_by, refused_by and refused_why say where a second person stands (2026-12-28)."
  },
  {
   "method": "POST",
   "path": "/api/driver-category/investor-fees",
-  "subject": "ID",
+  "subject": "CASH",
   "carries": [
+   "CASH",
    "ID"
   ],
   "grain": "none",
@@ -11505,8 +11506,8 @@
   "fleet": "mixed",
   "fleetRows": [],
   "fleetKey": "",
-  "cap": "drivers.categorise",
-  "notes": "api/investor_routes.js. Body {person_id, monthly_aed, starts_on, ends_on, replaces_id, note}, or {person_id, remove: true, replaces_id, note} to mark an entry a mistake. Refused when he is not Investor on starts_on, when the days overlap a standing fee, or when the entry named is already corrected. Entries are never overwritten (sql/schema_v151.sql)."
+  "cap": "cost.record",
+  "notes": "api/investor_routes.js (2026-12-28, docs/RUN-PLAN.md M14 and Mb3: it was drivers.categorise, held by roles that are not shown the amount). Body {person_id, monthly_aed, starts_on, ends_on, replaces_id, note}, or {person_id, remove: true, replaces_id, note} to mark an entry a mistake; checked unless dry_run is false. Signed in, with cost.record and CASH in full. It counts once a second person approves it. Refused when the person is not Investor on starts_on, when the days overlap a standing fee, when the entry named is already corrected, while another entry waits, and when a closed month's income would change. Entries are never overwritten (sql/schema_v151.sql, v190)."
  },
  {
   "method": "GET",
@@ -15628,5 +15629,22 @@
   "fleetKey": "",
   "cap": "cost.record",
   "notes": "api/pay_month_routes.js. Takes that back, with the reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/driver-category/investor-fees/answer",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cost.approve",
+  "notes": "api/investor_routes.js. Body {id, answer: approve | refuse, why}. The second person: never the one who entered it. The rules of the entry are asked again."
  }
 ]

@@ -10445,20 +10445,26 @@ app.get('/api/driver-category/investor-fees', (_, r) => {
   const today = dayISO(0);
   const inv = drivers.map((_n, i) => dcatRow(i)).filter((x) => x.category === 'investor');
   if (inv.length && !INV_FEES.length) INV_FEES.push({ id: 1, person_id: inv[0].person_id, monthly_aed: 2500, starts_on: inv[0].since, ends_on: null, replaces_id: null, note: null, set_by: 'hr@example.test', set_at: `${dayISO(3)}T09:00:00.000Z` });
-  const by = (id) => INV_FEES.find((x) => x.replaces_id === id)?.id ?? null;
+  const by = (id) => INV_FEES.find((x) => x.replaces_id === id && !x.waits && !x.refused_by)?.id ?? null;
   r.json({ today, people: inv.map((x) => { const fees = INV_FEES.filter((f) => f.person_id === x.person_id)
-    .map(({ person_id: _p, ...f }) => ({ ...f, stands: f.monthly_aed != null && by(f.id) == null, replaced_by: by(f.id) }));
+    .map(({ person_id: _p, ...f }) => ({ waits: false, approved_by: null, approved_on: null, refused_by: null, refused_why: null, ...f, stands: f.monthly_aed != null && !f.waits && !f.refused_by && by(f.id) == null, replaced_by: by(f.id) }));
   return { person_id: x.person_id, name: x.name, is_investor: true, monthly_aed: fees.find((f) => f.stands && f.starts_on <= today && (!f.ends_on || f.ends_on >= today))?.monthly_aed ?? null, fees }; }) });
 });
 app.post('/api/driver-category/investor-fees', express.json(), (req, r) => {
   const b = req.body || {};
   const row = drivers.map((_n, i) => dcatRow(i)).find((x) => x.person_id === Number(b.person_id));
   if (!row) return r.status(404).json({ error: 'invalid', detail: `There is no person record ${b.person_id}.` });
-  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee must be more than nought.' });
+  if (!b.remove && !(Number(b.monthly_aed) > 0)) return r.status(400).json({ error: 'invalid', detail: 'The monthly fee is an amount above zero, in AED.' });
+  const open = INV_FEES.find((x) => x.person_id === row.person_id && x.waits); if (open) return r.status(409).json({ error: 'conflict', detail: `Entry ${open.id} of ${row.name} waits for a second person. Approve it or turn it down first.` });
   const f = { id: INV_FEES.length + 1, person_id: row.person_id, monthly_aed: b.remove ? null : Number(b.monthly_aed), starts_on: b.starts_on || INV_FEES.find((x) => x.id === b.replaces_id)?.starts_on,
-    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'you@example.test', set_at: new Date().toISOString() };
-  INV_FEES.push(f);
-  r.json({ ok: true, id: f.id, person_id: row.person_id, name: row.name, fee: f });
+    ends_on: b.ends_on || null, replaces_id: b.replaces_id || null, note: b.note || null, set_by: 'fin@example.test', set_at: new Date().toISOString(), waits: true };
+  if (b.dry_run === false) INV_FEES.push(f);
+  r.json({ ok: true, dry_run: b.dry_run !== false, id: f.id, person_id: row.person_id, name: row.name, fee: f, needs_second: true, sentence: `${b.remove ? `Entry ${f.replaces_id} of ${row.name} is a mistake and stops counting` : `${row.name} pays AED ${f.monthly_aed.toFixed(2)} a month from ${f.starts_on}`}, once a second person approves it.` });
+});
+app.post('/api/driver-category/investor-fees/answer', express.json(), (req, r) => {
+  const b = req.body || {}; const f = INV_FEES.find((x) => x.id === Number(b.id) && x.waits); if (!f) return r.status(409).json({ error: 'conflict', detail: 'That entry was already answered.' });
+  if (b.dry_run === false) { f.waits = false; if (b.answer === 'approve') Object.assign(f, { approved_by: 'mgt@example.test', approved_on: dayISO(0) }); else Object.assign(f, { refused_by: 'mgt@example.test', refused_why: b.why }); }
+  r.json({ ok: true, dry_run: b.dry_run !== false, id: f.id, sentence: b.answer === 'approve' ? 'It counts from now on.' : 'Turned down. Nothing changes.' });
 });
 app.get('/api/driver-category/:person/history', (req, r) => {
   const n = Number(String(req.params.person).replace(/^p/i, ''));

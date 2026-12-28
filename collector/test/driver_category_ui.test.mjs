@@ -34,6 +34,7 @@ const meAs = (caps, levels = LEVELS) => ({
   stepupFresh: true,
 });
 const HR = meAs(['drivers.categorise', 'export', 'agent.ask']);
+const FIN = { ...meAs(['cost.record', 'cost.approve', 'export']), user: { id: 32, email: 'test.fin@example.test', name: 'Test Finance', prefs: {}, totp: false } };
 /* The HR officer as the role model holds it: no bookings (BK), no cash. */
 const HRO_LEVELS = Object.fromEntries(['ID', 'CT', 'DOC', 'HR', 'MRG', 'COND', 'ACCUSE', 'VEH', 'SYS'].map((c) => [c, 'F']));
 const HRO = meAs(['drivers.categorise', 'hr.import', 'export', 'agent.ask'], HRO_LEVELS);
@@ -363,26 +364,28 @@ console.log('\n7. investor fees');
   check('a visitor sees the fee and no form', /2,500\.00/.test(await text(v.page, sel)) && (await v.page.locator(`${sel} form`).count()) === 0, (await text(v.page, sel)).slice(0, 200));
   await v.close();
 
-  const h = await open('driver-category', { me: HR });
-  const row = `${sel} tbody tr`;
-  check('the fee is listed with its days, its state and who entered it', /In force/i.test(await text(h.page, row)) && /no fee here has a last day yet/.test(await words(h.page, sel)) && /hr@example\.test/.test(await text(h.page, row)), await text(h.page, row));
+  /* HR marks a driver Investor and is not shown the amount: no form, and who enters it. */
+  const hr = await open('driver-category', { me: HR }); check('who sets categories reads who enters the amount, and has no form', (await hr.page.locator(`${sel} .inf-form, ${sel} button[data-do]`).count()) === 0 && /Finance enters these amounts/.test(await words(hr.page, sel)), await words(hr.page, sel)); await hr.close();
+
+  const h = await open('driver-category', { me: FIN });
+  const row = `${sel} tbody tr`; const go = async (scope, name) => { await h.page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await h.page.waitForTimeout(900); };
+  check('the fee is listed with its days, its state and who entered it', /In force/i.test(await text(h.page, row)) && /no fee here has a last day yet/.test(await words(h.page, sel)) && /2,500\.00/.test(await text(h.page, row)), await text(h.page, row));
   const bodies = [];
-  h.page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/investor-fees')) bodies.push(JSON.parse(q.postData())); });
-  await h.page.locator(`${sel} [data-fee]`).first().click();
-  await h.page.fill(`${sel} input[name="monthly_aed"]`, '2750.50');
-  await h.page.fill(`${sel} input[name="note"]`, 'The agreement says 2,750.50');
-  await h.page.locator(`${sel} button[type=submit]`).click();
-  await h.page.waitForTimeout(1200);
+  h.page.on('request', (q) => { if (q.method() === 'POST' && q.url().endsWith('/investor-fees')) { const b = JSON.parse(q.postData()); if (b.dry_run === false) bodies.push(b); } });
+  await go(sel, 'Correct');
+  await h.page.fill(`${sel} [data-field="inf-aed"] input`, '2750.50');
+  await h.page.fill(`${sel} [data-field="inf-note"] input`, 'The agreement says 2,750.50');
+  await go(`${sel} .inf-form`, 'See what it does'); check('the check says that a second person approves it, and saves nothing', /once a second person approves it/.test(await words(h.page, `${sel} .inf-form`)) && !bodies.length, await words(h.page, `${sel} .inf-form`));
+  await go(`${sel} .inf-form`, 'Save the correction');
   check('a correction names the entry it corrects', bodies.length === 1 && bodies[0].replaces_id === 1 && bodies[0].monthly_aed === 2750.5 && bodies[0].ends_on === null, JSON.stringify(bodies));
+  const mid = await words(h.page, sel); check('it waits, and the entry before it is still in force', /Waits for a second person/i.test(mid) && /In force/i.test(mid), mid.slice(0, 500));
+  await shot(h.page, 'dcat-investor-fees'); await go(row, 'Approve'); await go('tr.g-formrow', 'See what it does'); await go('tr.g-formrow', 'Approve');
   const after = (await h.page.locator(sel).innerText()).replace(/\s+/g, ' ');
-  check('…both entries stay on the list, the first one marked corrected', /2,500\.00/.test(after) && /2,750\.50/.test(after) && /Corrected by entry 2/i.test(after) && /corrects 1/.test(after), after.slice(0, 400));
-  await h.page.locator(`${sel} [data-fee="2"]`).click();
-  await h.page.locator('#inf-drop').click();
-  await h.page.waitForTimeout(1200);
-  check('an entry that should not be there is marked as a mistake by a third one', bodies[1]?.remove === true && bodies[1].replaces_id === 2 && /Marks a mistake/i.test((await h.page.locator(sel).innerText())), JSON.stringify(bodies[1]));
-  check('…and an investor with no fee in force is said', /1 investor with no fee in force today/.test(await words(h.page, sel)), await words(h.page, sel));
+  check('…approved, both entries stay on the list, the first one marked corrected', /2,500\.00/.test(after) && /2,750\.50/.test(after) && /Corrected by entry 2/i.test(after) && /corrects 1/.test(after), after.slice(0, 500));
+  await go(row, 'It is a mistake'); await h.page.fill(`tr.g-formrow [data-field="why"] input`, 'It is another driver'); await go('tr.g-formrow', 'Mark it as a mistake');
+  await go(row, 'Turn it down'); await h.page.fill(`tr.g-formrow [data-field="why"] input`, 'It is right'); await go('tr.g-formrow', 'Turn it down');
+  check('an entry named a mistake waits too, and turned down it changes nothing', bodies[1]?.remove === true && bodies[1].replaces_id === 2 && /turned it down: It is right/.test(await words(h.page, sel)) && /In force/i.test(await words(h.page, sel)), JSON.stringify(bodies[1]));
   check('no page error', h.errs.length === 0, h.errs.join(' | '));
-  await shot(h.page, 'dcat-investor-fees');
   await h.close();
 
   /* Nobody is or was an investor: no panel, no empty line. */
