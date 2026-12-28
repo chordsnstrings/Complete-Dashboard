@@ -5,7 +5,7 @@
    linkable address rather than a modal that vanishes on reload. */
 import { dubaiDay } from './tz.js';
 import { swr } from './swr.js';
-import { WithheldError, noteWithheld, toSignIn } from './access.js';
+import { WithheldError, noteWithheld, toSignIn, whyOut, gated } from './access.js';
 
 /* Storage access is guarded, not assumed. A browser with site data blocked
    THROWS on the getter rather than returning null, and this module is also
@@ -237,11 +237,26 @@ async function failure(r) {
     return `${r.status} — the server took too long to answer. It is usually still `
       + 'computing this; try again in a moment.';
   }
-  try {
-    const j = JSON.parse(text);
-    if (j?.error) return `${r.status} ${j.error}${j.detail ? `: ${j.detail}` : ''}`;
-  } catch { /* not JSON — fall through to the raw text */ }
-  return `${r.status} ${text.slice(0, 160)}`;
+  let j = null;
+  try { j = JSON.parse(text); } catch { /* not JSON: the raw text below */ }
+  return j && typeof j === 'object' ? saidBy(j, r.status) : `${r.status} ${text.slice(0, 160)}`;
+}
+/* The shared admin token, for a visitor while signing in is optional. A signed-in
+   person is judged by their role, and is never asked for one (api/admin_gate.js). */
+export const adminHeader = () => (!gated() && state.admin ? { 'x-admin-token': state.admin } : {});
+/* WHAT THE SERVER SAID, IN ITS OWN SENTENCE. A refusal is { error, detail }: `detail`
+   is for the person, `error` is a code word for the page's code. This printed both
+   ("403 stepup: Confirm it is you"), and forms with a fetch of their own printed the
+   word alone ("not_allowed"). The older routes put their sentence in `error`; a
+   sentence has a space in it and a code word has none. `internal` comes with the
+   reference the log was written under. */
+const isWords = (s) => typeof s === 'string' && /\S\s+\S/.test(s);
+export function saidBy(j, status, none = '') {
+  if (isWords(j?.detail)) return isWords(j.error) ? `${j.error.replace(/\.$/, '')}: ${j.detail}` : j.detail;
+  if (isWords(j?.error)) return j.error;
+  if (typeof j?.detail === 'string' && j.detail) return j.detail;
+  if (j?.ref) return `The server had a fault, and nothing is known to be changed. Quote ${j.ref} when you report it.`;
+  return none || `The server refused this and gave no reason${status ? ` (${status})` : ''}.`;
 }
 
 /* IN FLIGHT. How many of the page's own requests are still out, said on
@@ -286,7 +301,9 @@ export const api = async (path, opts) => {
       if (r.status === 401 || r.status === 403) {
         let j = null;
         try { j = await r.clone().json(); } catch { /* not json */ }
-        if (j?.error === 'signin') { toSignIn('expired'); }
+        /* Only what the guard passed on (access.js installFetchGuard): a visitor
+           who never signed in, on something that needs a name. */
+        if (j?.error === 'signin') { toSignIn(whyOut()); }
         if (j?.error === 'restricted') { toSignIn('setup'); }
         /* 'no_access' (api/access/middleware.js gate, PKY9): an account that
            holds no role at all. Before it had its own code it was sent
@@ -296,7 +313,9 @@ export const api = async (path, opts) => {
         if (r.status === 403 && j && ['withheld', 'fleet_scope', 'bad_fleet', 'undeclared', 'not_allowed',
           'preview', 'no_action', 'no_access'].includes(j.error)) throw new WithheldError(j, r.status);
       }
-      throw new Error(await failure(r));
+      /* The number goes beside the sentence, for a page that treats "there is no such
+         thing" (404) apart from a failed read. It was the first word of the sentence. */
+      throw Object.assign(new Error(await failure(r)), { status: r.status });
     }
     const body = await r.json();
     /* An answer the server marked no-store (contact details, documents, cash,

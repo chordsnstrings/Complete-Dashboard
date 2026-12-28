@@ -107,7 +107,7 @@ function documentPanel(i) {
 }
 
 export async function renderHotelInvoice(root, id) {
-  root.innerHTML = ''; loading(root); let i; try { i = await read(`/api/hotel-invoices/one?id=${encodeURIComponent(id || '')}`); } catch (e) { if (e?.name === 'WithheldError') throw e; root.innerHTML = ''; root.append(note(/^404/.test(e.message) ? 'There is no such invoice.' : `The invoice could not be read: ${e.message}`, 'err')); return { title: 'Hotel invoice' }; }
+  root.innerHTML = ''; loading(root); let i; try { i = await read(`/api/hotel-invoices/one?id=${encodeURIComponent(id || '')}`); } catch (e) { if (e?.name === 'WithheldError') throw e; root.innerHTML = ''; root.append(note(e.status === 404 ? 'There is no such invoice.' : `The invoice could not be read: ${e.message}`, 'err')); return { title: 'Hotel invoice' }; }
   if (!root.isConnected) return null; root.innerHTML = ''; const redraw = redrawer(root, (r) => renderHotelInvoice(r, id)); const name = i.no || 'The draft'; const may = mayRecordCost();
   const top = el('div', 'hi-noprint'); root.append(top); const { vHost, tilesHost } = glanceBand(top);
   verdict(vHost, { claim: { draft: `This is a draft for ${i.account}: ${bookings(i.lines.length)}, ${aed(i.gross)}. It has no number yet.`, to_send: `${name} asks ${i.account} for ${aed(i.gross)}. Nobody has said it was sent.`, sent: `${name} was sent on ${dayStr(i.sent_on)}. ${aed(i.left)} is not paid.`, part_paid: `${aed(i.settled)} of ${name} is paid, and ${aed(i.left)} is not.`, paid: `${name} is paid in full.`, cancelled: `${name} is cancelled by ${i.credit_no}.`, part_credited: `${aed(i.settled)} of ${name} is paid, and the rest is cancelled by ${i.credit_no}.`, dropped: 'This draft was dropped. Its bookings are free.' }[i.state] });

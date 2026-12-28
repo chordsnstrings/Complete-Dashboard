@@ -16,6 +16,7 @@
 .access-closed button, .access-dialog button { font: inherit; padding: 7px 14px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--ink, #111); background: var(--ink, #111); color: var(--paper, #fff); }
 .access-dialog button.ghost { background: transparent; color: var(--ink, #111); }
+.access-dialog button[hidden] { display: none; }
 
 .access-withheld { margin: 0 0 14px; padding: 9px 12px; border-left: 3px solid var(--grey, #6d6d72);
   background: var(--paper-2, var(--surface-2, #f4f4f4)); font-size: .92rem; line-height: 1.45; }
@@ -24,9 +25,26 @@
 .access-dialog { border: 1px solid var(--rule-strong, var(--hair, #ccc)); border-radius: 10px; padding: 0;
   background: var(--paper, #fff); color: var(--ink, #111); max-width: min(420px, calc(100vw - 32px)); }
 .access-dialog::backdrop { background: rgb(0 0 0 / .35); }
-.access-dialog form { display: grid; gap: 10px; padding: 20px 22px; }
+.access-dialog form { display: grid; gap: 10px; padding: 20px 22px; font-size: var(--t8); }
 .access-dialog h3 { margin: 0; }
-.access-dialog p { margin: 0; }
+.access-dialog p { margin: 0; line-height: 1.45; }
+/* A finger's size, on every screen: the box is opened over a phone as well. */
+.access-dialog button, .access-dialog input, .access-away button { min-height: 44px; }
+.access-dialog .ac-msg:empty { display: none; }
+.access-dialog .ac-msg[role="alert"] { color: var(--critical, #a3271f); font-weight: 600; }
+.access-dialog a { color: inherit; }
+.access-dialog .ac-more { display: grid; gap: 10px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--rule, var(--hair, #ddd)); color: var(--grey-strong, #555); }
+.access-dialog .ac-more .ghost { justify-self: start; }
+.access-away { margin: 12vh auto; width: min(62ch, calc(100vw - 32px)); box-sizing: border-box; font-family: var(--sans, system-ui, sans-serif); color: var(--ink, #111); }
+.access-away button { justify-self: start; }
+
+/* Nobody is signed in and something is typed on the page: one line over the page,
+   which stays (access.js bar). Sticky, so that a long form cannot scroll it away. */
+.access-bar { position: sticky; inset: 0 0 auto; z-index: 90; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; background: var(--ink, #111); color: var(--paper, #fff); font-size: var(--t8); line-height: 1.4; }
+.access-bar span { flex: 0 1 auto; min-width: 0; }
+.access-bar button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 16px; border-radius: 6px; cursor: pointer;
+  border: 1px solid currentColor; background: var(--paper, #fff); color: var(--ink, #111); }
 .access-dialog input { font: inherit; padding: 8px 10px; border: 1px solid var(--rule-strong, var(--hair, #ccc));
   border-radius: 6px; background: var(--paper, #fff); color: inherit; }
 

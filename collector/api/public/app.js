@@ -11,7 +11,7 @@ import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel, oneRecord,
-  applyWindow, MONTH_SHORT, resetRetention, retentionNow } from './data.js';
+  applyWindow, MONTH_SHORT, resetRetention, retentionNow, saidBy } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
    first screen under 20 modules and 1.3 MB, and the batch of 2026-11-12 had
@@ -50,7 +50,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
+  WithheldError, mayDraw, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -2023,9 +2023,9 @@ $('#xlsxBtn').onclick = async () => {
   try {
     const r = await fetch(t.url || `/api/export/money.xlsx?${params(t.extra)}`, { credentials: 'same-origin', cache: 'no-store' });
     if (!r.ok) {
-      let why = '';
-      try { why = (await r.json()).detail || ''; } catch { /* not json */ }
-      say(why || `The file could not be made (HTTP ${r.status}).`);
+      let j = null;
+      try { j = await r.json(); } catch { /* not json */ }
+      say(saidBy(j, r.status, `The file could not be made (HTTP ${r.status}).`));
       return;
     }
     const blob = await r.blob();
@@ -2239,8 +2239,7 @@ const swHeld = (() => {
 })();
 installFetchGuard();
 const whoReady = loadWho().then(() => {
-  if (who.mode === 'enforced' && !who.signedIn) { toSignIn('required'); return false; }
-  if (who.restricted) { toSignIn('setup'); return false; }
+  if (!mayDraw()) return false;                 // the sign-in page, or nothing at all (access.js)
   /* The fleet control lists the fleets the server names (fleet.name, from what
      the platforms call each fleet), not the two index.html was written with. */
   const fsel = $('#fFleet');

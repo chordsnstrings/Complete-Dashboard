@@ -32,7 +32,7 @@
    with no date sorts last; it is never "valid" and never "expired". */
 import { el, esc, panel, note, loading, kpiRow, tableFrom, entity, pill, sourceLabel,
   dateStr, fmt, foldRows, countOf, glance, glanceBand, bandTiles, absenceBand, pageFoot, chanChip, dayField } from './ui.js';
-import { api, state, href } from './data.js';
+import { api, href, adminHeader, saidBy, sendOnce } from './data.js';
 import { fleetLabel, fleetList, allFleetsLabel, closedBlock, who } from './access.js';
 /* The page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
@@ -195,6 +195,10 @@ function rosterTable(people, v) {
 /* ── the preview, as a reader needs it ───────────────────────────────────── */
 function renderPreview(host, p) {
   host.innerHTML = '';
+  if (!p.ok && p.unread) {                    // the request was refused, and nobody looked at the file
+    host.append(note(p.refusals[0], 'warn'), el('p', 'cap', 'Nothing was written.'));
+    return;
+  }
   if (!p.ok) {
     host.append(note(`This file cannot be imported${p.refusals?.length > 1 ? `, for ${p.refusals.length} reasons` : ''}:`, 'warn'));
     const ul = el('ul', 'hr-refusals');
@@ -349,7 +353,7 @@ export async function renderHrRoster(root, only = null) {
   let bytes = null;
   let fname = null;
   let previewed = null;
-  const headers = () => ({ 'content-type': XLSX, ...(state.admin ? { 'x-admin-token': state.admin } : {}) });
+  const headers = () => ({ 'content-type': XLSX, ...adminHeader() });
   const qs = (extra = {}) => {
     const u = new URLSearchParams({ filename: fname || '' });
     if (!dateFromName(fname) && dateIn.value) u.set('export_date', dateIn.value);
@@ -371,13 +375,20 @@ export async function renderHrRoster(root, only = null) {
     take(e.dataTransfer?.files?.[0]);
   });
   const send = async (path) => {
-    const r = await fetch(path, { method: 'POST', headers: headers(), body: bytes });
+    let r;
+    try { r = await sendOnce(path, { headers: headers(), body: bytes }); } catch (e) { return { ok: false, unread: true, refusals: [e.message] }; }
     let body = null;
     try { body = await r.json(); } catch { body = null; }
-    if (r.status === 401) {
-      return { ok: false, refusals: ['this server requires the admin token for an import. Enter it on the Settings page — it is kept in this browser only.'] };
+    /* WHY IT WAS REFUSED, IN THE SERVER'S WORDS. The gate's refusals are
+       { error, detail } and carry no list, so an HR officer was told "the server
+       gave no reason" under an answer that gave one; and every 401 was called a
+       missing admin token, to people who were signed in (ULM audit, 2026-12-28).
+       The token is named only when it is the token the server refused. */
+    if (r.status === 401 && body?.error === 'unauthorized') {
+      return { ok: false, unread: true, refusals: ['Uploading needs you to be signed in, or the admin token typed on the Settings page.'] };
     }
-    return body || { ok: false, refusals: [`the server answered ${r.status} with no reason`] };
+    if (body?.ok || body?.refusals?.length || body?.needs_export_date) return body;
+    return { ok: false, unread: true, refusals: [saidBy(body, r.status)] };
   };
   previewBtn.onclick = async () => {
     if (!bytes) return;

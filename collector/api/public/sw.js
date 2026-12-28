@@ -156,6 +156,8 @@ const SHELL_FILES = [
      ./access_model.js — both on the phone's path to its first screen — and
      every page links /access.css. */
   '/access.js', '/access_model.js', '/access.css',
+  /* …and the box access.js opens to sign in on the page (loaded when asked for). */
+  '/signin_box.js',
   /* access.js post() sends every change through it. */
   /* data.js imports ./retention_note.js too (2026-11-12): the line a page
      prints when its window reaches data the retention pass has thinned. */
@@ -245,7 +247,7 @@ function keepData(request, res, scope) {
 }
 /* The two lines the cache keeps about itself are not answers. A function, not
    a Set built here: SCOPE_KEY is declared further down. */
-const isMeta = (u) => { const p = new URL(u).pathname; return p === SCOPE_KEY || p === LEDGER_KEY; };
+const isMeta = (u) => { const p = new URL(u).pathname; return p === SCOPE_KEY || p === LEDGER_KEY || p === UNTIL_KEY; };
 async function keepOne(request, res, scope) {
   if (scope !== await currentScope()) return;          // the cache belongs to someone else now
   const c = await caches.open(DATA);
@@ -313,6 +315,36 @@ async function startScope(scope) {
     await caches.delete(DATA);
     await (await caches.open(DATA)).put(SCOPE_KEY, new Response(scope));
   } catch (err) { lastScope = undefined; throw err; }
+  lastUntil = 0;
+}
+
+/* WHOSE an answer is, or null when it does not say.
+   ────────────────────────────────────────────────────────────────────────
+   Every answer without x-fm-scope was read as "a visitor's". A gateway's 503, the
+   server's own while it starts, a refusal for too many requests, the health check
+   and a redirect carry none, because none of them knows who asked — so every
+   deploy emptied the offline copy of every signed-in person at the moment the
+   server could not answer (ULM audit, 2026-12-28). Only a good answer without the
+   mark is a visitor's; a 401 without it is nobody's. */
+const NO_MARK = /^\/api\/(health|ready)$/;
+const scopeOf = (res, path) => res.headers.get('x-fm-scope')
+  || (res.status === 401 ? 'signed-out' : res.ok && !NO_MARK.test(path) ? 'anonymous' : null);
+
+/* …AND FOR HOW LONG. A person's copy lives as long as their session could without
+   another request (x-fm-until, api/access/middleware.js); after that an open with
+   no signal is a stranger's. It had no end: a phone lost for a month still showed
+   what its owner had last read. A visitor's copy has none, as before. */
+const UNTIL_KEY = '/__fm-data-until';
+let lastUntil;
+async function keptUntil() {
+  if (lastUntil === undefined) { const m = await (await caches.open(DATA)).match(UNTIL_KEY); lastUntil = m ? Number(await m.text()) || 0 : 0; }
+  return lastUntil;
+}
+async function noteUntil(res) {
+  const t = Number(res.headers.get('x-fm-until'));
+  if (!t || Math.abs(t - await keptUntil()) < 60_000) return;
+  lastUntil = t;
+  await (await caches.open(DATA)).put(UNTIL_KEY, new Response(String(t)));
 }
 
 /* THE DRIVERS' OWN PAGE IS NOT THIS APP (api/driver_door.js). It lives on the same
@@ -363,8 +395,10 @@ self.addEventListener('fetch', (e) => {
            person, the same person with different access, or signed out —
            empties this cache before anything is kept, so an offline open can
            never paint one person's figures for another. A 401 empties it too. */
-        const scope = fresh.status === 401 ? 'signed-out' : (fresh.headers.get('x-fm-scope') || 'anonymous');
+        const scope = scopeOf(fresh, url.pathname);
+        if (scope === null) return fresh;                 // it does not say whose it is: nothing is emptied, nothing kept
         if (scope !== await currentScope()) await startScope(scope);
+        await noteUntil(fresh);
         /* Only a good answer is worth keeping, and never one the server marked
            no-store (contact details, documents, cash, HR, passengers, the
            audit log) nor anything about sign-in and access itself. A 500
@@ -377,7 +411,10 @@ self.addEventListener('fetch', (e) => {
         return fresh;
       } catch {
         /* The cache only ever holds ONE scope's answers (startScope empties it
-           on every change), so what is here belongs to the last reader seen. */
+           on every change), so what is here belongs to the last reader seen,
+           for as long as their session could still be alive. */
+        const until = await keptUntil().catch(() => 0);
+        if (until && Date.now() > until) await startScope('signed-out').catch(() => {});
         const hit = await caches.match(request, { cacheName: DATA });
         if (hit) {
           const h = new Headers(hit.headers);
@@ -386,6 +423,14 @@ self.addEventListener('fetch', (e) => {
           return new Response(await hit.blob(), { status: 200, headers: h });
         }
         e.waitUntil(tell(e.clientId, { cache: 'miss', path: url.pathname }));
+        /* A file's address, opened by itself with no signal: a sentence, not the
+           text the page's code reads. */
+        if (request.mode === 'navigate') {
+          return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FleetMirror</title>'
+            + '<style>:root{color-scheme:light dark}body{font:16px/1.55 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.25rem}a{color:inherit}</style>'
+            + '<h1>There is no connection</h1><p>This file is not kept on this device. Open it again when you have a signal.</p><p><a href="/">Go to FleetMirror</a></p></html>',
+          { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'x-sw-cache': 'miss' } });
+        }
         return new Response(JSON.stringify({ error: 'offline', offline: true }),
           { status: 503, headers: { 'content-type': 'application/json', 'x-sw-cache': 'miss' } });
       }

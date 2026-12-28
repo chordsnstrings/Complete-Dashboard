@@ -10,7 +10,7 @@
 
    The fields are the garage's (garage_ui.js), which are the deposit form's. */
 import { el, esc, note, dayStr, statement } from './ui.js';
-import { href, sendOnce } from './data.js';
+import { href, sendOnce, saidBy } from './data.js';
 import { canDo, post, csrfHeaders } from './access.js';
 import { compress, putReceipt, cameraButton } from './deposit_core.js';
 import { read, recorder, field, input } from './garage_ui.js';
@@ -53,7 +53,7 @@ export async function sendFile(path, bytes, about) {
     const r = await sendOnce(`${path}?${new URLSearchParams({ about: JSON.stringify(about) })}`, { method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'content-type': 'application/octet-stream', ...csrfHeaders() }, body: bytes });
     const j = await r.json().catch(() => ({}));
-    return r.ok ? { ok: true, ...j } : { ...j, ok: false, error: j.detail || (r.status === 413 ? 'The file is over 4 MB. Load a shorter period.' : `The server answered ${r.status} with no reason.`) };
+    return r.ok ? { ok: true, ...j } : { ...j, ok: false, error: r.status === 413 && !j.detail ? 'The file is over 4 MB. Load a shorter period.' : saidBy(j, r.status) };
   } catch (e) { return { ok: false, lost: !!e.lost, error: e.lost ? e.message : 'The server did not answer. Try again.' }; }
 }
 

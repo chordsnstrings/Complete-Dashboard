@@ -26,8 +26,8 @@
    second one with a 413 at the end of the flow, after the cash had already
    changed hands. */
 
-import { who, confirmIdentity } from './access.js';
-import { api, sendOnce } from './data.js';
+import { who } from './access.js';
+import { api, sendOnce, saidBy } from './data.js';
 import { money } from './ui.js';
 
 /* The route's limit is 1MB (api/ledger_routes.js). Aim under it with room for
@@ -103,14 +103,14 @@ export async function putReceipt(blob, by, door = 'cash') {
   } catch (e) { return { error: e.message, lost: true }; }
   const j = await r.json().catch(() => ({}));
   /* The sentence, never the code word: the form printed "withheld" and nothing else. */
-  if (!r.ok) return { error: j.detail || (/ /.test(j.error || '') ? j.error : `The picture was refused (${r.status}).`), detail: j.detail };
+  if (!r.ok) return { error: saidBy(j, r.status, `The picture was refused (${r.status}).`), detail: j.detail };
   return j;
 }
 
 /** Preview or record an entry. `commit` false is the dry run, which is the
  *  server's default and is stated explicitly here so a reader of this file does
  *  not have to know that. */
-export async function submitEntry(body, { commit = false } = {}, again = true) {
+export async function submitEntry(body, { commit = false } = {}) {
   let r;
   /* `lost`: no answer came. What was typed stays in the form, and the same
      entry sent again is written once (./data.js). */
@@ -121,16 +121,12 @@ export async function submitEntry(body, { commit = false } = {}, again = true) {
     });
   } catch (e) { return { error: e.message, lost: true, duplicate: null }; }
   const j = await r.json().catch(() => ({}));
-  /* An entry above the company's threshold asks the person recording it to
-     confirm it is them (api/access/middleware.js); once, then the entry is
-     sent again exactly as it was. A dialog closed without confirming leaves
-     the entry unrecorded and says so. */
-  if (r.status === 403 && j.error === 'stepup' && again) {
-    try { await confirmIdentity(); } catch { return { error: 'Not recorded: confirming it was you was cancelled.' }; }
-    return submitEntry(body, { commit }, false);
-  }
+  /* "Confirm it is you" above the company's threshold, and "sign in" when the
+     session has ended, are answered under the request itself (./access.js
+     installFetchGuard): the same entry goes again, once. What comes back here is
+     the entry, or a sentence saying why it was not sent. */
   if (!r.ok || j.ok === false) {
-    return { error: (j.refused || []).join(' ') || j.error || `refused (${r.status})`, duplicate: j.duplicate || null };
+    return { error: (j.refused || []).join(' ') || saidBy(j, r.status), duplicate: j.duplicate || null };
   }
   return j;
 }
