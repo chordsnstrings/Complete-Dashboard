@@ -65,7 +65,7 @@ function countPanel(root, d, b, redraw) {
   const p = panel('Count the box', b.counted_today ? 'It was counted today already. A second count takes its place.' : null, 'cash-count'); root.append(p.panel);
   const f = el('div', 'depform g-form'); p.body.append(f); const grid = el('div', 'cx-pieces'); f.append(grid); const boxes = new Map();
   for (const v of d.pieces) {
-    const w = el('label', 'cx-piece'); const i = el('input', 'depinput'); i.inputMode = 'numeric'; i.autocomplete = 'off'; i.dataset.piece = v; const says = el('span', 'cx-sub'); w.append(el('span', 'cx-face', esc(v < 1 ? `${v * 100} fils` : `AED ${v}`)), i, says); grid.append(w); boxes.set(v, { i, says });
+    const w = el('label', 'cx-piece'); const i = el('input', 'depinput'); i.inputMode = 'numeric'; i.autocomplete = 'off'; i.dataset.piece = v; const says = el('span', 'cx-sub'); w.append(el('span', 'cx-face', esc(v < 1 ? `${v * 100} fils` : `AED ${v.toLocaleString('en-US')}`)), i, says); grid.append(w); boxes.set(v, { i, says });
   }
   const sum = el('p', 'cx-sum'); sum.setAttribute('role', 'status'); sum.dataset.fx = 'keep'; f.append(sum);
   const why = input(f, 'Why it differs, as far as you know', { key: 'why' }); const whyBox = why.closest('.depfield'); whyBox.hidden = true;

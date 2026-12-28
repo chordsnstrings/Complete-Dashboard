@@ -33,7 +33,7 @@ export function mountCashboxMocks(app, { people = [] } = {}) {
 
   app.get('/api/cash/day', (req, r) => {
     const on = String(req.query.day || now); if (on > now) return bad(r, 'That day has not come yet.'); const done = slips.filter((s) => s.on === on);
-    const rows = folk.filter((p) => heldBy(p.id) > 0 || done.some((s) => s.person_id === p.id)).map((p) => ({ person_id: p.id, name: p.name, fleet: holds.get(p.id)?.fleet || null, holds: heldBy(p.id), since: heldBy(p.id) ? holds.get(p.id).since : null, days: heldBy(p.id) ? 3 : null, handed_in: r2(done.filter((s) => s.person_id === p.id).reduce((a, s) => a + s.amount, 0)) })).sort((a, b) => a.name.localeCompare(b.name));
+    const rows = folk.filter((p) => heldBy(p.id) > 0 || done.some((s) => s.person_id === p.id)).map((p) => ({ person_id: p.id, name: p.name, fleet: holds.get(p.id)?.fleet || null, holds: heldBy(p.id), since: heldBy(p.id) ? holds.get(p.id).since : null, days: heldBy(p.id) ? 3 : null, counted: false, handed_in: r2(done.filter((s) => s.person_id === p.id).reduce((a, s) => a + s.amount, 0)) })).sort((a, b) => a.name.localeCompare(b.name));
     return r.json({ day: on, today: now, holds_day: on, rows, done, holds: r2(rows.reduce((a, x) => a + x.holds, 0)), handed_in: r2(done.reduce((a, s) => a + s.amount, 0)), at_most: true, most: MOST_ROWS, closed: null });
   });
   post('/api/cash/day', (b, by, dry, r) => {
@@ -43,7 +43,7 @@ export function mountCashboxMocks(app, { people = [] } = {}) {
     const open = doubts.filter((d) => !d.sure); if (!dry && open.length) return clash(r, `${open.length === 1 ? 'One row needs' : `${open.length} rows need`} a second look. Say that ${open.length === 1 ? 'it is' : 'they are'} right, or change the amount.`, { doubts });
     const total = r2(want.reduce((a, x) => a + numb(x.amount), 0)); const before = r2(slips.filter((s) => s.on === b.day).reduce((a, s) => a + s.amount, 0)); const made = dry ? [] : want.map((x) => slip(Number(x.person_id), numb(x.amount), b.day, by));
     for (const s of made) moveIn({ key: `l${s.entry_id}`, source: 'ledger', id: s.entry_id, what: 'Cash handed in', kind: 'cash_deposit', person_id: s.person_id, name: s.name, amount: s.amount, entered_by: by, receipt_no: s.no, on: b.day });
-    return { day: b.day, count: want.length, total, doubts, ready: !open.length, before, entries: made.map((s) => ({ id: s.entry_id, person_id: s.person_id, receipt_no: s.no, amount: s.amount })), sentence: `${some(want.length, 'driver')} handed in ${aed(total)} on ${b.day}. ${dry ? 'Each gets an entry and a receipt with its own number.' : `Receipts ${made[0].no} to ${made.at(-1).no}.`}` };
+    return { day: b.day, count: want.length, total, doubts, ready: !open.length, before, entries: made.map((s) => ({ id: s.entry_id, person_id: s.person_id, receipt_no: s.no, amount: s.amount })), sentence: `${some(want.length, 'driver')} handed in ${aed(total)} on ${b.day}. ${dry ? `${want.length === 1 ? 'It' : 'Each'} gets an entry and a receipt with its own number.` : `Receipts ${made[0].no} to ${made.at(-1).no}.`}` };
   });
   app.get('/api/cash/receipts', (req, r) => { if (req.query.entry) { const s = slips.find((x) => x.entry_id === Number(req.query.entry)); return s ? r.json({ day: s.on, receipts: [s] }) : r.status(404).json({ error: 'not_found', detail: 'That entry has no receipt: only cash a driver handed in has one.' }); } return r.json({ day: String(req.query.day), receipts: slips.filter((s) => s.on === req.query.day) }); });
 

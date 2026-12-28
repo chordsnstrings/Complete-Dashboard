@@ -133,7 +133,9 @@ for (const [width, ui] of [[390, 'phone'], [820, 'desktop']]) {
     const g = await S.page.evaluate(([own, phone]) => { const hosts = [...document.querySelectorAll(own)]; const small = []; const low = []; for (const h of hosts) for (const n of h.querySelectorAll('*')) { /* The head of a table drawn as cards is for a screen reader only. */ if (!n.getClientRects().length || (n.closest('.tcards thead') && getComputedStyle(n.closest('thead')).position === 'absolute')) continue; if (phone && [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(n).fontSize) < 12) small.push(`${n.tagName}.${n.className}`); if (phone && n.matches('button, .btn, input:not([type=checkbox]), select') && n.getBoundingClientRect().height < 43.5) low.push(`${n.tagName} ${n.textContent.slice(0, 20)}`); }
       return { shown: hosts.length > 0, wide: document.documentElement.scrollWidth - innerWidth, small: [...new Set(small)].slice(0, 5), low: [...new Set(low)].slice(0, 5) }; }, [sel, ui === 'phone']);
     check(`${hash.replace(today, 'day')} at ${width}: it is there, nothing wider than the screen${ui === 'phone' ? ', nothing too small to read or to press' : ''}`, g.shown && g.wide <= 0 && !g.small.length && !g.low.length, g);
-  } await S.ctx.close();
+  }
+  if (ui === 'phone') { await S.go('cash-day'); await S.page.locator(amount(105)).fill('5'); const g = await S.page.evaluate(() => [document.querySelector('.cx-day>.cx-sum').getBoundingClientRect().bottom, document.querySelector('.m-deck').getBoundingClientRect().bottom]); check('the running total stands at the foot of the screen, over no driver\u2019s name', Math.abs(g[0] - g[1]) < 2 || g[0] < g[1] - 100, g); }
+  await S.ctx.close();
 }
 
 console.log('\n9. the practice server answers with the same names as the real one');

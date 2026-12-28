@@ -71,7 +71,10 @@ export async function renderCashDay(root, param, sub) {
   return null;
 }
 
-const holdsWords = (r) => [r.since ? `since ${dayStr(r.since)}` : null, r.fleet, r.handed_in ? `${aed(r.handed_in)} already handed in that day` : null].filter(Boolean).join(' \u00b7 ');
+/* A count stands at the end of its day (api/cash_held.js), so a hand-in of the
+   same day was before it and does not lower the figure: said, or the row reads
+   as if the hand-in was lost. */
+const holdsWords = (r) => [r.counted ? 'counted that day, after its hand-ins' : r.since ? `since ${dayStr(r.since)}` : null, r.fleet, r.handed_in ? `${aed(r.handed_in)} already handed in that day` : null].filter(Boolean).join(' \u00b7 ');
 function drawHeld(host, d) {
   const rows = d.rows.filter((r) => r.holds > 0); if (!rows.length) return;
   host.append(tableFrom(rows, [{ label: 'Driver', key: 'name', render: (r) => `${driverLink(r.person_id, r.name, 'money')}${small(esc(holdsWords(r)))}` }, { label: 'Holds at most', key: 'holds', num: true, render: (r) => esc(aed(r.holds)) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'cash-held', foot: { holds: esc(aed(d.holds)) } }));
