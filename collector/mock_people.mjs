@@ -1,6 +1,6 @@
 /* THE DRIVERS HR WRITES DOWN, MADE UP — every /api/people address, the driver
    sheet and the joining of two records, for the practice server (mockapi.mjs)
-   and the browser suite (test/people_pages.test.mjs).
+   and the browser suite (test/driver_sheet_pages.test.mjs).
    ────────────────────────────────────────────────────────────────────────
    THE REAL ROUTES, over the made-up company of mock_pay.mjs: Contracts, Leave
    and pay read the same database, so a sheet approved here is seen there, as on

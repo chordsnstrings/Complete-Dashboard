@@ -21,7 +21,7 @@ import { read, select, whoField, input, recorder, today } from './garage_ui.js';
 import { sendFile, sendCost, checkLine, checksList, mustRead, plainDays, whoName, asked, heading, reasonForm, personField, mayApprove } from './cost_ui.js';
 import { openUnder, nameForm } from './recordcost.js';
 import { again, begin, closedPage, lead, none } from './pay_ui.js';
-import { mayPeople, mayDecide, mayJoin, recordHref, withRecord, phoneForm, fleetForm, splitForm, joinForm } from './people_ui.js';
+import { mayPeople, mayDecide, mayJoin, recordHref, withRecord, phoneForm, fleetForm, splitForm, joinForm } from './driver_record_ui.js';
 
 const TABS = [{ id: 'sheet', label: 'All drivers from a spreadsheet' }, { id: 'add', label: 'One new driver' }, { id: 'one', label: 'One driver\u2019s record' }];
 const tabs = (root, tab) => root.append(tabBar(TABS, tab, (id) => href('driver-sheet', id === 'sheet' ? null : id)));
@@ -61,10 +61,11 @@ async function sheetPage(root) {
 const tabsAfter = (root) => { const bar = tabBar(TABS, 'sheet', (id) => href('driver-sheet', id === 'sheet' ? null : id)); (root.querySelector('.panel') || root.lastElementChild)?.before(bar); };
 
 const changeHtml = (c) => `<div data-fx="keep"><b>${esc(c.label)}</b>: ${esc(plainDays(c.to))}${c.from ? ` <span class="dim">was ${esc(plainDays(c.from))}</span>` : ''}</div>`;
-const rowsTable = (rows) => tableFrom(rows, [
-  { label: 'Row', key: 'row', num: true }, { label: 'Driver', key: 'name', render: (r) => `${esc(r.name || 'no name')}${small(r.is_new ? '<b>New here</b>' : r.person_id ? `driver number ${esc(r.person_id)}` : 'not found')}` },
+/* The row is the number a person needs to find the line in their own file. */
+const rowsTable = (rows) => { const t = tableFrom(rows, [
+  { label: 'Driver', key: 'name', render: (r) => `${esc(r.name || 'no name')}${small(`row ${esc(r.row)}${r.is_new ? ', <b>new here</b>' : r.person_id ? `, driver number ${esc(r.person_id)}` : ''}`)}` },
   { label: 'What changes', key: 'changes', sortValue: (r) => r.changes.length, render: (r) => (r.bad.length ? r.bad.map((b) => `<div class="ds-bad" data-fx="keep"><b>Refused:</b> ${esc(plainDays(b))}.</div>`).join('') : r.changes.map(changeHtml).join('') || none('nothing')) },
-  { label: 'To look at', key: 'notes', sortValue: (r) => r.notes.length, render: (r) => (r.notes.length ? r.notes.map((n) => `<div data-fx="keep">${esc(plainDays(n))}</div>`).join('') : none('nothing')) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'driver-sheet' });
+  { label: 'To look at', key: 'notes', sortValue: (r) => r.notes.length, render: (r) => (r.notes.length ? r.notes.map((n) => `<div data-fx="keep">${esc(plainDays(n))}</div>`).join('') : none('nothing')) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'driver-sheet' }); t.classList.add('ds-rows'); return t; };
 
 /* What the second person reads: all of it, and one answer. */
 function one(root, d, redraw) {

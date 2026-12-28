@@ -276,7 +276,7 @@ export function peopleRoutes(app, { q, wrap, tx }) {
     await tq(`UPDATE driver_identity_link SET rejected = true, rejected_reason = $3, rejected_at = now(), rejected_by = $4, confirmed_at = NULL, confirmed_by = NULL WHERE (alias_ext_id = $1 AND canonical_ext_id = ANY($2::text[])) OR (canonical_ext_id = $1 AND alias_ext_id = ANY($2::text[]))`, [a.external_id, a.stay, s.why.slice(0, 300), by]);
     await tq(`UPDATE driver_account_split SET to_person = $2, approved_by = $3, approved_at = now(), stayed = $4::text[], said = $5::jsonb WHERE id = $1`, [s.id, to, by, a.stay, JSON.stringify(money)]);
     for (const person of [s.from_person, to]) await audit(tq, { by, ip, action: 'account_split', person, why: s.why, payload: { answered: s.id, platform: a.platform, external_id: a.external_id, from: s.from_person, to } }); settled(dry);
-    const toName = await calledOf(tq, to); return { person_id: dry ? null : to, money, checks: tellSplit(money, { was, to: toName }), sentence: `The ${platformName(a.platform)} account is on ${toName}\u2019s record now${s.to_person ? '' : `, driver number ${to}`}. ${was} keeps the rest.` };
+    const toName = await calledOf(tq, to); return { person_id: dry ? null : to, money, checks: tellSplit(money, { was, to: s.to_person ? toName : `${toName}, driver number ${to}` }), sentence: `The ${platformName(a.platform)} account is on ${toName}\u2019s record now${s.to_person ? '' : `, driver number ${to}`}. ${was} keeps the rest.` };
   }));
 
   /* ── the driver sheet ──────────────────────────────────────────────── */

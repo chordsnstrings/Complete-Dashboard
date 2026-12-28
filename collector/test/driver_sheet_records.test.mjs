@@ -137,6 +137,8 @@ check('a new account of the one taken off goes to that record, not to the old on
 await q(`INSERT INTO driver_identity_link (alias_ext_id, alias_platform, alias_name, canonical_ext_id, canonical_platform, canonical_name, canonical_key, basis, evidence, confirmed_at, confirmed_by) VALUES ('b-seven', 'bolt', 'Test Driver Seventy', 'u-seven', 'uber', 'Test Driver Seven', 'k', 'same_name', '{}', now(), 'test') ON CONFLICT (alias_ext_id) DO UPDATE SET confirmed_at = now(), rejected = false`).catch((e) => console.log('   link', e.message));
 clearIdentityLinkCache(); const kept = await foldComponent(pg, 'b-seven');
 check('…nor by a link confirmed afterwards', kept.kept_apart === true && (await recordOf('b-seven')).id === eight, kept);
+const rejoined = await post('/api/person/merge', { keep: seven, drop: eight, why: 'The photo was his after all' }); clearIdentityLinkCache(); await refreshPersons(pg);
+check('joined again on purpose, it stays joined at the next pass', rejoined.status === 200 && rejoined.body.ok && (await recordOf('b-seven')).id === seven && (await recordOf('y-eight')).id === seven && (await recordOf('u-seven')).id === seven, [rejoined.body, await recordOf('b-seven')]);
 const lone = await post('/api/people/account', { platform: 'uber', external_id: 'u-six', why: 'Not theirs at all' });
 check('the only account of a record nobody typed anything on: refused, there is nobody else', lone.status === 400, lone);
 

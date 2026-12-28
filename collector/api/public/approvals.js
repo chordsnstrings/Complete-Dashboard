@@ -64,7 +64,10 @@ export async function approvalsPage(root) {
         e.target.disabled = true;
         try {
           const path = p.kind.split(' ')[1];
-          await post(path, { proposal: p.id });
+          /* dry_run said out loud (RUN, 2026-12-28): a merge without it is read as
+             a check, never as this proposal, so a merge sent for approval was
+             answered "send keep and drop" and could not be committed by anybody. */
+          await post(path, { proposal: p.id, dry_run: false });
           msg.textContent = 'Committed.';
           setTimeout(draw, 600);
         } catch (err) { msg.textContent = err.message; e.target.disabled = false; }

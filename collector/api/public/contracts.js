@@ -17,7 +17,7 @@ import { defaultRecorder } from './deposit_core.js';
 import { aed, sendCost, checkLine, checksList, reasonForm, whoName, mayApprove, mayRecordCost, mustRead, plainDays, asked } from './cost_ui.js';
 import { openUnder, nameForm } from './recordcost.js';
 import { again, begin, closedPage, lead, none } from './pay_ui.js';
-import { recordHref } from './people_ui.js';
+import { recordHref } from './driver_record_ui.js';
 
 const mayType = () => canDo('drivers.categorise');
 const btn = (d, id, label, prime) => `<button type="button" class="btn g-act${prime ? ' primary' : ''}" data-do="${d}" data-id="${id}">${label}</button>`;

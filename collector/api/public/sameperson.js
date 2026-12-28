@@ -34,7 +34,7 @@ import { fleetLabel } from './access.js';
 import { answer } from './answers.js';
 import { readReview, drawReview, reviewCounts } from './charging_review.js';
 import { mergeStatement, pairAcross } from './merge_statement.js';
-import { joinForm, mayJoin, recordHref } from './people_ui.js';
+import { joinForm, mayJoin, recordHref } from './driver_record_ui.js';
 
 /* Each side's channel, as a channel chip (ui.js chanChip): the old skin's
    plain pill exactly (tone null), and under the page contract the channel's
@@ -63,7 +63,7 @@ function sideBlock(s, label) {
   const li = (h) => { const x = el('li'); x.innerHTML = h; facts.append(x); };
   li(s.trips
     ? `<b>${fmt(s.trips)}</b> ${s.trips === 1 ? 'trip' : 'trips'}`
-    : '<b>no trips</b> on record');
+    : s.trips == null ? 'bookings are not shown to your role' : '<b>no trips</b> on record');
   if (s.first_trip) li(`first ${esc(dateStr(s.first_trip))}, last ${esc(dateStr(s.last_trip))}`);
   li((s.plates || []).length
     ? `drove ${(s.plates || []).slice(0, 3).map(esc).join(', ')}`
@@ -368,7 +368,7 @@ function glanceTiles(root, band, d, review) {
    A row opens its card under itself, with Reopen on it. */
 let spFilter = 'all';
 const recCell = (s) => `${entity('driver', s.driver_ext_id, s.name || 'No name on the record')}<br>${platPill(s.platform)} `
-  + `<span class="dim">${s.trips ? countOf(s.trips, 'trip') : 'no trips'}</span>`;
+  + `<span class="dim">${s.trips ? countOf(s.trips, 'trip') : s.trips == null ? 'bookings not shown to your role' : 'no trips'}</span>`;
 function decisions(host, d, onDecide) {
   host.innerHTML = '';
   if (!d.decided.length) { host.append(el('p', 'cap', 'No pair has been answered yet.')); return; }

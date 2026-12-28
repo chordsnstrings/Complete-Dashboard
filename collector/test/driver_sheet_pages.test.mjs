@@ -1,6 +1,6 @@
 /* ADD DRIVERS, CONTRACTS AND THE JOIN, WALKED BY A PERSON'S HANDS.
    ─────────────────────────────────────────────────────────────────────────
-   api/public/driversheet.js, people_ui.js, contracts.js and sameperson.js in a
+   api/public/driversheet.js, driver_record_ui.js, contracts.js and sameperson.js in a
    browser, over the real routes and the made-up company of the practice server
    (mock_people.mjs, mock_pay.mjs): one sheet is filled, checked, sent by one
    person and approved by another; a driver is added on the day of hiring; a
@@ -9,7 +9,7 @@
    roles that open them, and at a phone's width. Made-up people only.
 
    REVERSIONS (each run 2026-12-28, failed as named, then put back):
-     see the list at the foot of this file. */
+@@ */
 import { writeFileSync } from 'node:fs';
 process.env.PAY_BY_DRIVER = 'practice';
 const { app: mock } = await import('../mockapi.mjs');
@@ -68,7 +68,7 @@ check('each column has its own answer', await F('[data-panel="ds-load"]', 'col-i
 await by('[data-panel="ds-load"]', 'ahsan'); await press('[data-panel="ds-load"]', 'See what every row will do'); w = await until('[data-panel="ds-load"]', /Rows that go in/);
 check('a wrong IBAN is refused, in words', /Rows we refuse/.test(w) && /Refused:.*IBAN/i.test(w), w);
 check('what changes is said with what it was', /Mobile: 050 999 0001/.test(w) && /Joining date: 1 May 2024/.test(w) && /was /.test(w), w);
-check('a driver not here yet is marked new', /Test Driver New New here/.test(w), w);
+check('a driver not here yet is marked new', /Test Driver New row 4, new here/.test(w), w);
 check('nothing is saved by a check', (await get('/api/people/sheet')).sheets.length === 0); await shot('sheet-check');
 await press('[data-panel="ds-load"]', 'Send 2 drivers for approval'); w = await until('#view', /waits for a second person\./);
 check('the page says it waits, and for how many', /A sheet with 2 drivers waits for a second person/.test(w), w.slice(0, 400));
@@ -128,6 +128,13 @@ for (const [role, view, has, not] of [
   ['FIN', 'driver-sheet', /HR fills the sheet and loads it here/, /The filled file/i], ['OPS', 'driver-sheet/add', /Check it/, null], ['OPS', 'driver-sheet/one/403', /Set the mobile/, /Join with another record|This account is not theirs/], ['TEC', 'driver-sheet/one/408', /Mobile in use not shown to your role/, /Set the mobile|050 000/]]) {
   const R = await open({ role }); await R.go(view); const t = await R.words(); check(`${role} on ${view}`, has.test(t) && !(not && not.test(t)) && !R.errs.length, `${R.errs.join()} ${t.slice(0, 700)}`); await R.close();
 }
+/* A join sent by HR waits under Approvals. The page there sent the proposal
+   without saying it was not a check, and the server read it as one. */
+{ const R = await open({ role: 'OWN' }); let sent = null;
+  await R.page.route('**/api/access/proposals*', (x) => x.fulfill({ json: { proposals: [{ id: 5, kind: 'POST /api/person/merge', view: 'merge', status: 'open', summary: 'Fold person 2 into person 1', payload: { keep: 1, drop: 2, why: 'One Emirates ID on both', dry_run: false }, prepared_name: 'Test Person Two', prepared_at: new Date().toISOString(), mine: false, canCommit: true }] } }));
+  await R.page.route('**/api/person/merge*', (x) => { sent = x.request().postDataJSON(); return x.fulfill({ json: { ok: true, dry_run: false } }); });
+  await R.go('approvals'); await R.page.locator('.ap-commit').first().click({ timeout: 9000 }).catch(() => null); await R.page.waitForTimeout(300); check('the Owner\u2019s "Commit this" is sent as a commit, not as a check', sent?.proposal === 5 && sent?.dry_run === false, sent || (await R.words()).slice(0, 300)); await R.close(); }
+
 console.log('\n7. at a phone\u2019s width');
 const N = await open({ width: 390 }); N.page.setDefaultTimeout(9000);
 for (const view of ['driver-sheet', 'driver-sheet/add', 'driver-sheet/one/403', 'contracts', 'same-person']) {

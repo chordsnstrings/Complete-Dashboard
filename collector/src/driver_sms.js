@@ -87,7 +87,7 @@ export const HOLD_WHY = Object.freeze({
   identity_held: 'One of this driver’s accounts is in a same-person pair the register refused or holds back, so whose mobile is whose is not settled.',
   several_uber_numbers: 'Uber has more than one mobile for this driver.',
   several_hr_numbers: 'No Uber mobile, and HR’s roster has more than one.',
-  no_number: 'No mobile set by HR, on Uber or on HR’s roster for this driver.',
+  no_number: 'No UAE mobile set by HR, on Uber or on HR’s roster for this driver.',
   number_shared: 'This mobile is also on another driver’s or employee’s record, so it may not be this driver’s.',
   no_account: 'This driver has no platform account on the register.',
   amount_not_final: 'Every cash trip this driver took yesterday is on a channel with no amount yet, so there is nothing certain to ask for.',
