@@ -15,10 +15,11 @@
    A CLOSED MONTH KEEPS ITS INCOME. The fee is a line above Gross Profit, so a
    change that would move a closed month is refused: it starts later, or the
    month is reopened. */
-import { payForms, audit, no, missing, clash, reason, id, aed, same } from './pay_form.js';
+import { payForms, audit, no, missing, clash, reason, id, aed } from './pay_form.js';
 import { validateFee, standingFees, investorDays, feesDue } from './investor.js';
 import { closedMonths, holdOpen, monthEnd, monthName } from './period_lock.js';
 import { dubaiToday } from '../src/card_notes.js';
+import { refuseOwn } from './access/actor.js';
 
 /* Signed in, with the right, and shown the amount. The gate asks the first two
    from the manifest; asked here as well, because an amount changed by somebody
@@ -122,7 +123,7 @@ export function investorRoutes(app, { q, wrap, tx }) {
     await lock(tq, at.person_id); const fees = await read(at.person_id, tq); const f = fees.find((x) => String(x.id) === String(b.id));
     if (!waits(f)) clash(`Entry ${f.id} was already answered.`);
     const yes = b.answer === 'approve'; if (!yes && b.answer !== 'refuse') no('Say if it is approved or turned down.');
-    if (yes && same(f.set_by, by)) clash('You entered this amount, so another person must approve it.');
+    if (yes) refuseOwn(clash, by, f.set_by, 'You entered this amount, so another person must approve it.');
     const why = yes ? null : reason(b.why, 'Say why it is turned down.');
     if (yes) { await holds(tq, { ...f, person_id: at.person_id }, fees); await tq(`UPDATE investor_fee SET approved_by = $2, approved_at = now() WHERE id = $1`, [f.id, by]); }
     else await tq(`UPDATE investor_fee SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [f.id, by, why]);

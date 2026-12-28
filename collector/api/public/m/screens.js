@@ -37,7 +37,7 @@ import { sourceLabel, timeStr, dtStr, dateStr, plural, custodyText, standingNote
   countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth, monthYear } from '../tz.js';
-import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, mayJob, hides } from '../access.js';
+import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, mayJob, hides, NOT_SHOWN } from '../access.js';
 import { todayLive, tripValue, keptShare, netEstimate } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
@@ -1741,7 +1741,7 @@ async function driver(deck, ctx) {
     rows(deck, standing.metrics.slice(0, 6).map((m) => row({
       title: m.label,
       sub: m.median != null ? `middle driver ${val(m, m.median)}` : null,
-      value: val(m, m.value),
+      value: m.value == null ? NOT_SHOWN : val(m, m.value),
       /* In ui.js, with the desktop, because two of the sentences this block
          used to produce were false. See standingNote. */
       ...(() => { const sn = standingNote(m); return { note: sn.text, tone: sn.tone }; })(),

@@ -25,13 +25,14 @@
    A DOCUMENT NUMBER IS KEPT AND NOT SHOWN: these addresses say whether one is
    on file. The driver page alone prints a licence and an Emirates ID number
    (api/hr_roster.js hrForProfile). */
-import { payForms, personOf, audit, no, clash, missing, blank, text, reason, day, id, same, LONG_NUMBER } from './pay_form.js';
+import { payForms, personOf, audit, no, clash, missing, blank, text, reason, day, id, LONG_NUMBER } from './pay_form.js';
 import { payGate } from './pay_gate.js';
 import { rosterView } from './hr_roster.js';
 import { typedPapers, typedOnly, PAPER, PAPER_KINDS } from './papers_of_people.js';
 import { LEAVE, LEAVE_KINDS, ASKED_KINDS, awayLimit, leaveLeft, leaveChecks, freeDays, spanProblem, recordAbsence, undoAbsence } from './leave_book.js';
 import { between } from '../src/pay/service.js';
 import { dubaiIso } from '../src/util.js';
+import { refuseOwn } from './access/actor.js';
 
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const ON = (c) => `to_char(${c} AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')`;
@@ -170,7 +171,7 @@ export function hrRoutes(app, { q, wrap, tx }) {
       await audit(tq, { by, ip, action: 'leave_request', person: r.person_id, why, payload: { id: r.id, answer: 'refused' } });
       return { id: r.id, checks: [], sentence: `Refused: ${low(LEAVE[r.kind])} of ${r.name}, ${span}. Nothing changes in the pay.` };
     }
-    if (same(by, r.asked_by)) no('A second person must approve it: you asked for it yourself.');
+    refuseOwn(no, by, r.asked_by, 'A second person must approve it: you asked for it yourself.');
     const said = await leaveChecks(tq, { person: r.person_id, staff: r.staff_id, kind: r.kind, from: r.from_day, to: r.to_day });
     if (r.from_day < today()) said.unshift({ ok: false, text: 'The first day has passed already.' });
     const line = await recordAbsence(tq, { person: r.person_id, staff: r.staff_id, name: r.name, kind: r.kind, from: r.from_day, to: r.to_day, note: r.note, by, ip });

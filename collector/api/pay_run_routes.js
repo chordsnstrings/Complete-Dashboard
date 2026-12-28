@@ -59,6 +59,7 @@ import { fromBefore } from '../src/pay/settle.js';
 import { versionFor, trialOf } from '../src/pay/rules.js';
 import { takeOff, overLimits, toFils, PLAN_WORDS, KNOWN_ENOUGH } from '../src/pay/engine.js';
 import { limitsOn, prevMonth, ruleVersions } from '../src/pay/facts.js';
+import { refuseOwn } from './access/actor.js';
 
 const A = (f) => (f == null ? null : Math.round(f) / 100);
 const refOf = (p) => `pay_run:${p.run_id}:${p.id}`;
@@ -231,7 +232,7 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
   app.post('/api/pay/run/approve', write(async (tq, b, by, { ip }) => {
     const r = await runOf(tq, b.id); waiting(r);
     const trial = trialOf(r.m, versionFor(await ruleVersions(tq), r.m)?.rules); if (trial) clash(trial);
-    if (same(by, r.prepared_by)) no('A second person must approve it: you worked this run out yourself.');
+    refuseOwn(no, by, r.prepared_by, 'A second person must approve it: you worked this run out yourself.');
     await holdOpen(tq); const shut = await closedMonthRefusal(tq, [r.m]); if (shut) clash(shut);
     const rows = await tq(`SELECT * FROM pay_run_person WHERE run_id = $1 ORDER BY person_id`, [r.id]);
     const stop = rows.filter((p) => p.state === 'stopped' && !p.left_out);

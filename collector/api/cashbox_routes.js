@@ -31,6 +31,7 @@ import { sayWho, COUNTED, UNDONE, fleetNames, costSetting } from './cost_stateme
 import { payeesOf, PAID } from './supplier_book.js';
 import { dubaiToday, daysBack } from '../src/card_notes.js';
 import { cardMachines } from './card_machines.js';
+import { refuseOwn } from './access/actor.js';
 
 /* What the bank and the shops of the UAE give and take. */
 export const PIECES = Object.freeze([1000, 500, 200, 100, 50, 20, 10, 5, 1, 0.5, 0.25]);
@@ -143,7 +144,7 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
   const answerMove = async (tq, b, by, answer) => {
     await lockBox(tq); const m = await moveFor(tq, b.id); if (!m.waits) clash('That line does not wait for anybody.'); const mine = same(by, m.entered_by); const what = `${aed(m.size)} paid out for ${m.what}`;
     if (answer === 'approve') {
-      if (mine) no('A second person must approve it: you typed it yourself.');
+      refuseOwn(no, by, m.entered_by, 'A second person must approve it: you typed it yourself.');
       const shut = await closedMonthRefusal(tq, [m.on]); if (shut) clash(shut);
       await tq(`UPDATE cash_box_move SET approved_by = $2, approved_at = now() WHERE id = $1`, [m.id, by]);
       return { id: Number(m.id), sentence: `Approved: ${what}. It comes out of the box now, and it waits for Finance to put it in the cost book.` };

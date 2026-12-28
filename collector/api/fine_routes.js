@@ -28,11 +28,12 @@ import { normPlate } from '../src/config.js';
 import { garagePlatesSql } from './garage_sql.js';
 import { fleetNames, costSetting, sayWho, COUNTED, UNDONE } from './cost_statement.js';
 import { closedMonths, holdOpen, monthOf, monthName, nextMonth } from './period_lock.js';
-import { Refusal, payForms, personOf, audit, accountLine, no, missing, clash, blank, text, reason, day, id, money, aed, same } from './pay_form.js';
+import { Refusal, payForms, personOf, audit, accountLine, no, missing, clash, blank, text, reason, day, id, money, aed } from './pay_form.js';
 import { whoHadCar, whoHadCars } from '../src/toll_match.js';
 import { MAX_STATEMENT, fingerprint, readTable } from '../src/salik_statement.js';
 import { FINE_FIELDS, proposeFines, readFineRows, carOfPlate } from '../src/fine_file.js';
 import { TOLL_STEPS } from './salik_routes.js';
+import { refuseOwn, notSecond } from './access/actor.js';
 
 export const AUTHORITIES = Object.freeze(['Dubai Police', 'RTA', 'Abu Dhabi Police', 'Sharjah Police', 'Other']);
 const SURE = { strong: 'The app is sure.', suggested: 'Likely. A person confirms it.', choose: 'More than one driver is possible. A person chooses.', nobody: 'The app cannot say.' };
@@ -212,14 +213,14 @@ export function fineRoutes(app, { q, wrap, tx }) {
     if (driver) {
       if (!f.person_id) no('No driver is named on this fine. Name the driver first, or let the company pay.');
       p = await personOf(tq, f.person_id);
-      if (same(by, f.entered_by)) no('Someone other than the person who recorded the fine decides that a driver pays.'); if (put && same(by, put.by_whom)) no('Someone other than the person who named the driver decides that the driver pays.');
+      refuseOwn(no, by, f.entered_by, 'Someone other than the person who recorded the fine decides that a driver pays.'); if (put) refuseOwn(no, by, put.by_whom, 'Someone other than the person who named the driver decides that the driver pays.');
       if (!f.receipt_sha) no('A charge to a driver needs the picture of the notice, and this fine has none. Add the picture first, or let the company pay.');
-    } else if (same(by, f.entered_by) && f.amount > limit) no(`It is above ${aed(limit)}, so a second person decides it.`);
+    } else if (f.amount > limit) refuseOwn(no, by, f.entered_by, `It is above ${aed(limit)}, so a second person decides it.`);
     /* A closed month takes nothing more: the fine goes into the first open one
        and says which month it belongs to, as every late cost does. */
     const shut = (await holdOpen(tq)).filter((x) => x.month === monthOf(f.on)); let book = f.on; let late = null;
     if (shut.length) { const closed = new Set((await closedMonths(tq)).map((x) => x.month)); let x = nextMonth(monthOf(f.on)); while (closed.has(x)) x = nextMonth(x); book = x; late = monthOf(f.on); }
-    const needs = driver || f.amount > limit; const second = !same(by, f.entered_by);
+    const needs = driver || f.amount > limit; const second = !notSecond(by, f.entered_by, 'own');
     const [e] = await tq(`INSERT INTO cost_entry (category, belongs_to, fleet_id, plate, bill_date, service_from, service_to, book_from, book_to, late_for, net, vat, gross, invoice_number, description, receipt_sha, no_proof_why, needs_second, second_why, entered_by, entered_ip)
         VALUES ('traffic_fine', 'car', $1, $2, $3::date, $3::date, $3::date, $4::date, $4::date, $5::date, $6::numeric, 0, $6::numeric, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
     [f.fleet_id, f.plate, f.on, book, late, f.amount, f.number, `${f.authority}: ${f.reason}`, f.receipt_sha, f.no_proof_why, needs, driver ? 'A driver pays it.' : needs ? `It is above ${aed(limit)}.` : 'Decided on Fines.', f.entered_by, f.entered_ip]);

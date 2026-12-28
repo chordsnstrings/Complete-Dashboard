@@ -33,7 +33,7 @@
    the accounts do not see pay. */
 import { dubaiIso } from '../src/util.js';
 import { makeNetSplit } from './net_split.js';
-import { payForms, personOf, audit, accountLine, no, shut, missing, clash, blank, text, reason, day, id, aed, same } from './pay_form.js';
+import { payForms, personOf, audit, accountLine, no, shut, missing, clash, blank, text, reason, day, id, aed } from './pay_form.js';
 import { payGate } from './pay_gate.js';
 import { validateChange, CURRENT_CTE, CANCEL_REASONS, REASON_LABEL } from '../src/driver_category.js';
 import { categoriserOf } from './driver_category_routes.js';
@@ -45,6 +45,7 @@ import { addDays } from '../src/pay/facts.js';
 import { lastPay } from './service_routes.js';
 import { lastMoney, readSaid, sealOf, writeLastMoney, undoLastMoney, refOf, payPart } from './last_money.js';
 import { cashHeld } from './cash_held.js';
+import { refuseOwn } from './access/actor.js';
 
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const DXB = (c) => D(`${c} AT TIME ZONE 'Asia/Dubai'`);
@@ -251,7 +252,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
   app.post('/api/leavers/money/answer', gate(async (tq, b, by, { ip }) => {
     const m = await rowOf(tq, b.id); if (m.approved_by) clash('That was already approved.'); const now = today(); const person = { id: Number(m.person_id), name: m.name };
     if (b.answer === 'refuse') { const why = reason(b.why, 'Say why it is turned down.'); await tq(`UPDATE last_money SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [m.id, by, why]); await audit(tq, { by, ip, action: 'last_money', person: person.id, why, payload: { id: Number(m.id), answer: 'refused' } }); return { id: Number(m.id), sentence: 'Turned down. Nothing was written. It can be worked out again.' }; }
-    if (b.answer !== 'approve') no('Say whether you approve it or not.'); if (same(by, m.prepared_by)) no('A second person must approve it: you prepared it yourself.');
+    if (b.answer !== 'approve') no('Say whether you approve it or not.'); refuseOwn(no, by, m.prepared_by, 'A second person must approve it: you prepared it yourself.');
     const r = await one(tq, m.person_id, now); const x = await work(tq, r, now, m.worked_out.said || {});
     if (sealOf(x) !== sealOf(m.worked_out)) clash(`The figures of ${m.name} moved since this was prepared. Turn it down and prepare it again.`);
     const w = await writeLastMoney(tq, { id: m.id, x, person, today: now, by, ip });

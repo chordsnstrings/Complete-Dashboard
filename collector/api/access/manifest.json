@@ -965,7 +965,8 @@
      "now.loss",
      "contracts",
      "end.price",
-     "end.worth"
+     "end.worth",
+     "history[].amount"
     ]
    },
    {
@@ -3118,7 +3119,11 @@
      "product[].revenue",
      "payment[].revenue",
      "status[].revenue",
-     "platform[].revenue"
+     "platform[].revenue",
+     "product[].avg_fare",
+     "payment[].avg_fare",
+     "platform[].avg_fare",
+     "status[].avg_fare"
     ]
    },
    {
@@ -3218,7 +3223,9 @@
      "rating_platform",
      "rating_at",
      "rating_platforms",
-     "banned_on"
+     "banned_on",
+     "rating_series",
+     "rating_readings"
     ]
    },
    {
@@ -3357,7 +3364,8 @@
    {
     "class": "LOC",
     "paths": [
-     "lines[].detail"
+     "lines[].detail",
+     "lines[].area"
     ]
    },
    {
@@ -3404,7 +3412,11 @@
    {
     "class": "COND",
     "paths": [
-     "days[].jobs[].outcome"
+     "days[].jobs[].outcome",
+     "days[].cancelled",
+     "days[].cancelled_by",
+     "cancelled",
+     "cancelled_by"
     ]
    }
   ],
@@ -3482,14 +3494,17 @@
      "coverage.bookings",
      "coverage.positioned",
      "coverage.addressed",
-     "coverage.positioned_pct"
+     "coverage.positioned_pct",
+     "dropoff_areas[].n",
+     "dropoff_areas[].avg_km"
     ]
    },
    {
     "class": "EARN",
     "paths": [
      "pickups[].avg_fare",
-     "areas[].avg_fare"
+     "areas[].avg_fare",
+     "dropoff_areas[].avg_fare"
     ]
    }
   ],
@@ -3577,7 +3592,9 @@
     "class": "LOC",
     "paths": [
      "rows[].pickup_addr",
-     "rows[].dropoff_addr"
+     "rows[].dropoff_addr",
+     "rows[].pickup_area",
+     "rows[].dropoff_area"
     ]
    },
    {
@@ -3987,9 +4004,11 @@
   "subject": "ID",
   "carries": [
    "BK",
+   "COND",
    "EARN",
    "ID",
-   "PAY"
+   "PAY",
+   "VEH"
   ],
   "grain": "list",
   "fields": [
@@ -4013,6 +4032,20 @@
     "class": "BK",
     "paths": [
      "rows[].trips"
+    ]
+   },
+   {
+    "class": "COND",
+    "paths": [
+     "rows[].acceptance_rate",
+     "rows[].cancellation_rate",
+     "rows[].rating"
+    ]
+   },
+   {
+    "class": "VEH",
+    "paths": [
+     "rows[].plate"
     ]
    }
   ],
@@ -4288,7 +4321,9 @@
      "rows[].completion_pct",
      "rows[].state",
      "rows[].platform_state",
-     "rows[].can_earn"
+     "rows[].can_earn",
+     "rows[].alert_km",
+     "rows[].device_alerts"
     ]
    },
    {
@@ -4752,7 +4787,10 @@
    {
     "class": "REV",
     "paths": [
-     "corridors[].avg_fare"
+     "corridors[].avg_fare",
+     "corridors[].gross",
+     "corridors[].revenue_per_km",
+     "totals.revenue_per_km"
     ]
    },
    {
@@ -5026,7 +5064,10 @@
      "total.measured_impact",
      "total.modelled_impact",
      "by_code[].impact",
-     "modelled.aed"
+     "modelled.aed",
+     "total.total_impact",
+     "by_severity[].impact",
+     "modelled.assumption"
     ]
    }
   ],
@@ -5096,7 +5137,8 @@
      "uncounted_payouts",
      "uncounted_payout_platforms",
      "uncounted_payout_bases",
-     "undercovered_payouts"
+     "undercovered_payouts",
+     "payout_cash"
     ]
    },
    {
@@ -5313,12 +5355,12 @@
  {
   "method": "GET",
   "path": "/api/ledger/payroll",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -5636,7 +5678,8 @@
     "paths": [
      "[].revenue",
      "[].revenue_per_trip",
-     "[].revenue_per_km"
+     "[].revenue_per_km",
+     "[].priced_km_revenue"
     ]
    }
   ],
@@ -5813,7 +5856,8 @@
      "periods[].rates",
      "periods[].judgement",
      "periods[].jobs_position",
-     "periods[].intensity"
+     "periods[].intensity",
+     "periods[].rider_cancelled"
     ]
    },
    {
@@ -7578,7 +7622,9 @@
     ]
    }
   ],
-  "whole": [],
+  "whole": [
+   "PAY"
+  ],
   "fleet": "param",
   "fleetRows": [],
   "fleetKey": "",
@@ -7750,7 +7796,8 @@
      "operating_profit",
      "operating_margin_pct",
      "by_month[].operating_costs",
-     "by_fleet[].operating_costs"
+     "by_fleet[].operating_costs",
+     "cost_of_revenue.lines[].note"
     ]
    }
   ],
@@ -7786,6 +7833,26 @@
     "paths": [
      "by_platform[].riders_paid",
      "by_platform[].fee"
+    ]
+   },
+   {
+    "class": "EARN",
+    "paths": [
+     "earned",
+     "by_platform[].tips",
+     "by_platform[].tolls",
+     "by_platform[].adjustments",
+     "by_platform[].fee_parts",
+     "by_platform[].adjustment_parts",
+     "by_platform[].earned",
+     "by_platform[].bank",
+     "by_platform[].owed",
+     "places.bank",
+     "places.owed_platforms",
+     "places.owed_hotels",
+     "places.unexplained",
+     "check",
+     "by_platform[].tips_tolls_at_least_reason"
     ]
    }
   ],
@@ -8107,6 +8174,7 @@
   "subject": "CT",
   "carries": [
    "ACCUSE",
+   "CASH",
    "CT",
    "ID",
    "SYS"
@@ -8126,6 +8194,22 @@
      "rows[].message_text",
      "rows[].detail",
      "runs[].detail"
+    ]
+   },
+   {
+    "class": "CASH",
+    "paths": [
+     "rows[kind=cash_deposit].message_text",
+     "rows[kind=cash_deposit].detail",
+     "runs[].detail.unplaced_aed",
+     "rows[kind=cash_receipt].message_text",
+     "rows[kind=cash_receipt].detail"
+    ]
+   },
+   {
+    "class": "CT",
+    "paths": [
+     "rows[].destination"
     ]
    }
   ],
@@ -8162,7 +8246,9 @@
    {
     "class": "CASH",
     "paths": [
-     "decisions[].amount"
+     "decisions[].amount",
+     "unplaced_aed",
+     "decisions[].left_out[].known_aed"
     ]
    },
    {
@@ -8606,7 +8692,10 @@
      "months[].statement_net",
      "months[].undercovered_payouts",
      "months[].undercovered_income",
-     "months[].set_aside_fares"
+     "months[].set_aside_fares",
+     "months[].statement_cash",
+     "months[].statement_bank",
+     "months[].accounted_fares_uber_fee"
     ]
    }
   ],
@@ -10221,9 +10310,9 @@
  {
   "method": "POST",
   "path": "/api/settings/trigger",
-  "subject": "CRED",
+  "subject": "SYS",
   "carries": [
-   "CRED"
+   "SYS"
   ],
   "grain": "none",
   "fields": [],
@@ -12397,7 +12486,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/accident_routes.js. Records an accident. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+  "notes": "api/accident_routes.js. Records an accident. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "POST",
@@ -12413,7 +12505,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/accident_routes.js. Changes when, where, who drove and the police report; the garage visits joined to it follow. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+  "notes": "api/accident_routes.js. Changes when, where, who drove and the police report; the garage visits joined to it follow. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "POST",
@@ -12529,7 +12624,10 @@
   "fleetKey": "",
   "cap": "garage.record",
   "auditRead": true,
-  "notes": "api/accident_routes.js. Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back."
+  "notes": "api/accident_routes.js. Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
+  "capAny": [
+   "finding.own"
+  ]
  },
  {
   "method": "GET",
@@ -12896,7 +12994,8 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/supplier_book.js. The second person's answer to a payment. Refused for the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/supplier_book.js. The second person's answer to a payment. Refused for the person who entered it. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional.",
+  "stepup": true
  },
  {
   "method": "POST",
@@ -13549,7 +13648,10 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One case: the evidence as it was when the case opened, the estimate (never a charge), its history and its money."
+  "notes": "api/unbooked_routes.js (docs/COMPANY-SYSTEM-PLAN.md section 5A). One case: the evidence as it was when the case opened, the estimate (never a charge), its history and its money.",
+  "subjectFor": {
+   "FIN": "CASH"
+  }
  },
  {
   "method": "POST",
@@ -13771,9 +13873,9 @@
  {
   "method": "GET",
   "path": "/api/pay/rules",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [],
@@ -13787,9 +13889,9 @@
  {
   "method": "POST",
   "path": "/api/pay/rules/propose",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13803,9 +13905,9 @@
  {
   "method": "POST",
   "path": "/api/pay/rules/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13819,9 +13921,9 @@
  {
   "method": "POST",
   "path": "/api/pay/switch",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13835,13 +13937,13 @@
  {
   "method": "GET",
   "path": "/api/pay/drivers",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "COST",
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -13880,13 +13982,13 @@
  {
   "method": "GET",
   "path": "/api/pay/driver",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "COST",
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "record",
   "fields": [
@@ -13925,12 +14027,12 @@
  {
   "method": "GET",
   "path": "/api/pay/terms",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -13963,13 +14065,10 @@
   "cap": null,
   "liftForRoles": {
    "FIN": {
-    "HR": "PAY"
+    "HR": "SAL"
    },
    "MGT": {
-    "HR": "PAY"
-   },
-   "ANL": {
-    "HR": "PAY"
+    "HR": "SAL"
    }
   },
   "notes": "api/pay_routes.js. Hotel salaries and what comes off a month for an advance: who agreed, from which month, and who approved it. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
@@ -13977,10 +14076,10 @@
  {
   "method": "POST",
   "path": "/api/pay/term",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -13994,10 +14093,10 @@
  {
   "method": "POST",
   "path": "/api/pay/term/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14059,7 +14158,7 @@
    "COST",
    "EARN",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14080,7 +14179,7 @@
     ]
    },
    {
-    "class": "PAY",
+    "class": "SAL",
     "paths": [
      "rows[].driver_pay"
     ]
@@ -14096,13 +14195,13 @@
  {
   "method": "GET",
   "path": "/api/pay/run",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
    "EARN",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14139,10 +14238,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/prepare",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14156,10 +14255,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/decide",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14173,10 +14272,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/approve",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14185,14 +14284,15 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/pay_run_routes.js. A second person approves the run: the salary line and what came off it are written on each driver account. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/pay_run_routes.js. A second person approves the run: the salary line and what came off it are written on each driver account. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional.",
+  "stepup": true
  },
  {
   "method": "POST",
   "path": "/api/pay/run/drop",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14206,10 +14306,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/paid",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14223,10 +14323,10 @@
  {
   "method": "POST",
   "path": "/api/pay/run/undo",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14242,12 +14342,12 @@
   "path": "/api/pay/contracts",
   "subject": "HR",
   "subjectFor": {
-   "FIN": "PAY"
+   "FIN": "SAL"
   },
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14264,7 +14364,7 @@
     ]
    },
    {
-    "class": "PAY",
+    "class": "SAL",
     "paths": [
      "people[].basic_wage",
      "people[].bank_account",
@@ -14280,10 +14380,10 @@
   "cap": null,
   "liftForRoles": {
    "FIN": {
-    "HR": "PAY"
+    "HR": "SAL"
    },
    "HRO": {
-    "PAY": "HR"
+    "SAL": "HR"
    }
   },
   "notes": "api/work_routes.js. ?person= adds his history. What is on file for each driver: the day he joined, his basic wage, his leave when it was first recorded, and the last four of his worker number and account, with what is missing. Never a whole number of his. The numbers are behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
@@ -14295,7 +14395,7 @@
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14309,9 +14409,9 @@
  {
   "method": "POST",
   "path": "/api/pay/contract/company",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14327,12 +14427,12 @@
   "path": "/api/pay/contract/answer",
   "subject": "HR",
   "subjectFor": {
-   "FIN": "PAY"
+   "FIN": "SAL"
   },
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14341,14 +14441,15 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.approve",
-  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. {ids: []} answers many facts at once: all of them or none. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "notes": "api/work_routes.js. A second person approves a contract fact or the company's line, or turns it down with a reason. {ids: []} answers many facts at once: all of them or none. Behind api/pay_gate.js: closed, it answers the reason and nothing else. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional.",
+  "stepup": true
  },
  {
   "method": "GET",
   "path": "/api/pay/work-rules",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [],
@@ -14362,9 +14463,9 @@
  {
   "method": "POST",
   "path": "/api/pay/work-rules/propose",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14378,9 +14479,9 @@
  {
   "method": "POST",
   "path": "/api/pay/work-rules/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14394,9 +14495,9 @@
  {
   "method": "POST",
   "path": "/api/pay/work-rules/confirm",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14436,11 +14537,11 @@
  {
   "method": "GET",
   "path": "/api/pay/service",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14474,7 +14575,7 @@
   "cap": null,
   "liftForRoles": {
    "FIN": {
-    "HR": "PAY"
+    "HR": "SAL"
    }
   },
   "notes": "api/service_routes.js. End of service: what each driver would be owed today, what is missing for whom, the months recorded in the cost book, who left, and what they were paid. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
@@ -14482,10 +14583,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/month",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14499,10 +14600,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/paid",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14516,10 +14617,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14533,10 +14634,10 @@
  {
   "method": "POST",
   "path": "/api/pay/service/undo",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14550,11 +14651,11 @@
  {
   "method": "GET",
   "path": "/api/pay/bank-file",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -14585,11 +14686,11 @@
  {
   "method": "GET",
   "path": "/api/pay/bank-file/text",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [],
@@ -14600,15 +14701,16 @@
   "cap": "cost.record",
   "auditRead": true,
   "download": true,
-  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. `download`: the handler only reads, so a plain link may open it (api/access/middleware.js isDownload)."
+  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. `download`: the handler only reads, so a plain link may open it (api/access/middleware.js isDownload).",
+  "stepup": true
  },
  {
   "method": "POST",
   "path": "/api/pay/bank-file",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14622,10 +14724,10 @@
  {
   "method": "POST",
   "path": "/api/pay/bank-file/answers",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14644,7 +14746,7 @@
    "COST",
    "EARN",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [
@@ -14657,7 +14759,7 @@
     ]
    },
    {
-    "class": "PAY",
+    "class": "SAL",
     "paths": [
      "by_driver[].pays",
      "by_driver[].kept_over",
@@ -14680,7 +14782,7 @@
    "COST",
    "ID",
    "LOC",
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "list",
@@ -14885,7 +14987,7 @@
   "carries": [
    "COST",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -14923,10 +15025,10 @@
   "method": "GET",
   "path": "/api/me/start",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14941,10 +15043,10 @@
   "method": "POST",
   "path": "/api/me/code",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CT",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14959,10 +15061,10 @@
   "method": "POST",
   "path": "/api/me/sign-in",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CT",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14977,9 +15079,9 @@
   "method": "POST",
   "path": "/api/me/sign-out",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -14994,10 +15096,10 @@
   "method": "GET",
   "path": "/api/me/pay",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15012,10 +15114,10 @@
   "method": "GET",
   "path": "/api/me/trips",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "self",
@@ -15031,9 +15133,9 @@
   "method": "GET",
   "path": "/api/me/charging",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15048,9 +15150,9 @@
   "method": "GET",
   "path": "/api/me/tolls",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "self",
@@ -15066,10 +15168,10 @@
   "method": "GET",
   "path": "/api/me/account",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15084,10 +15186,10 @@
   "method": "GET",
   "path": "/api/me/fines",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ACCUSE",
-   "PAY",
+   "SAL",
    "VEH"
   ],
   "grain": "self",
@@ -15103,9 +15205,9 @@
   "method": "GET",
   "path": "/api/me/payslips",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15120,10 +15222,10 @@
   "method": "GET",
   "path": "/api/me/papers",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15138,10 +15240,10 @@
   "method": "GET",
   "path": "/api/me/questions",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15156,10 +15258,10 @@
   "method": "POST",
   "path": "/api/me/questions",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -15173,9 +15275,9 @@
  {
   "method": "GET",
   "path": "/api/driver-page",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "aggregate",
   "fields": [],
@@ -15189,12 +15291,12 @@
  {
   "method": "GET",
   "path": "/api/driver-page/people",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CT",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -15229,9 +15331,9 @@
  {
   "method": "POST",
   "path": "/api/driver-page/setting",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15245,10 +15347,10 @@
  {
   "method": "POST",
   "path": "/api/driver-page/person",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15262,9 +15364,9 @@
  {
   "method": "POST",
   "path": "/api/driver-page/language",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15278,11 +15380,11 @@
  {
   "method": "GET",
   "path": "/api/driver-questions",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "EARN",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -15305,10 +15407,10 @@
  {
   "method": "POST",
   "path": "/api/driver-questions/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15322,10 +15424,10 @@
  {
   "method": "POST",
   "path": "/api/driver-questions/pass",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15648,7 +15750,7 @@
    "CT",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [],
@@ -15660,7 +15762,7 @@
   "auditRead": true,
   "liftForRoles": {
    "HRO": {
-    "PAY": "HR"
+    "SAL": "HR"
    }
   },
   "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). Every current driver and what is already known, to fill in: an .xlsx file, not JSON, so the shaper never sees inside it. The handler writes “not shown to your role” for a wage or a mobile the reader does not hold, and only the last four of a worker number or an account."
@@ -15673,7 +15775,7 @@
    "CT",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -15689,13 +15791,13 @@
   "path": "/api/people/sheet",
   "subject": "HR",
   "subjectFor": {
-   "FIN": "PAY"
+   "FIN": "SAL"
   },
   "carries": [
    "CT",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [],
@@ -15707,10 +15809,10 @@
   "auditRead": true,
   "liftForRoles": {
    "FIN": {
-    "HR": "PAY"
+    "HR": "SAL"
    },
    "HRO": {
-    "PAY": "HR"
+    "SAL": "HR"
    }
   },
   "notes": "api/people_routes.js (docs/RUN-PLAN.md, sql/schema_v181.sql). The driver sheets loaded, and the rows of the waiting one or of ?id= with what each changes: worker numbers and accounts by their last four. A mobile is masked in the handler for a reader who holds contact details masked. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
@@ -15720,12 +15822,12 @@
   "path": "/api/people/sheet/answer",
   "subject": "HR",
   "subjectFor": {
-   "FIN": "PAY"
+   "FIN": "SAL"
   },
   "carries": [
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -16039,10 +16141,10 @@
   "method": "GET",
   "path": "/api/me/leave",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -16057,10 +16159,10 @@
   "method": "POST",
   "path": "/api/me/leave",
   "self": true,
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "HR",
-   "PAY"
+   "SAL"
   ],
   "grain": "self",
   "fields": [],
@@ -16137,12 +16239,12 @@
  {
   "method": "GET",
   "path": "/api/leavers/money",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
    "HR",
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "record",
   "fields": [
@@ -16168,7 +16270,7 @@
   "cap": null,
   "liftForRoles": {
    "FIN": {
-    "HR": "PAY"
+    "HR": "SAL"
    }
   },
   "notes": "api/leaver_routes.js, api/last_money.js. ?person=. The last money in one figure, line by line with where each comes from: last pay, end of service, leave not taken, less tolls, deductions, the advance and the cash of rides still held. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
@@ -16237,10 +16339,10 @@
  {
   "method": "POST",
   "path": "/api/leavers/money/prepare",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "CASH",
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -16254,9 +16356,9 @@
  {
   "method": "POST",
   "path": "/api/leavers/money/answer",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -16270,9 +16372,9 @@
  {
   "method": "POST",
   "path": "/api/leavers/money/paid",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -16286,9 +16388,9 @@
  {
   "method": "POST",
   "path": "/api/leavers/money/undo",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -16302,10 +16404,10 @@
  {
   "method": "GET",
   "path": "/api/pay/nothing-due",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
    "ID",
-   "PAY"
+   "SAL"
   ],
   "grain": "list",
   "fields": [
@@ -16330,9 +16432,9 @@
  {
   "method": "POST",
   "path": "/api/pay/nothing-due",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -16346,9 +16448,9 @@
  {
   "method": "POST",
   "path": "/api/pay/nothing-due/undo",
-  "subject": "PAY",
+  "subject": "SAL",
   "carries": [
-   "PAY"
+   "SAL"
   ],
   "grain": "none",
   "fields": [],
@@ -17740,10 +17842,18 @@
   "path": "/api/to-do/emails",
   "subject": "SYS",
   "carries": [
+   "CT",
    "SYS"
   ],
   "grain": "aggregate",
-  "fields": [],
+  "fields": [
+   {
+    "class": "CT",
+    "paths": [
+     "list[].address"
+    ]
+   }
+  ],
   "whole": [],
   "fleet": "global",
   "fleetRows": [],

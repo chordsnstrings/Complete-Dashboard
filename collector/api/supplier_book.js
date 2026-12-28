@@ -30,6 +30,7 @@
    api/cost_statement.js). */
 import { garageCarsSql, LINE_WAITS } from './garage_sql.js';
 import { WAITING, UNDONE, sayWho } from './cost_statement.js';
+import { refuseOwn } from './access/actor.js';
 
 const daysTo = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
 export const WAYS = Object.freeze([['bank', 'Bank transfer'], ['card', 'Company card'], ['cheque', 'Check'], ['cash', 'Cash']]);
@@ -224,7 +225,7 @@ export function supplierBook(app, kit) {
     const p = await paymentFor(tq, b.id); const yes = b.answer === 'approve';
     if (!yes && b.answer !== 'refuse') no('Say whether you approve it or not.');
     if (!p.needs_second || p.approved_by) clash('That payment does not wait for anybody.');
-    if (by === p.entered_by) clash('You entered this payment. A second person must approve it.');
+    refuseOwn(clash, by, p.entered_by, 'You entered this payment. A second person must approve it.');
     if (yes) await tq(`UPDATE supplier_payment SET approved_by = $2, approved_at = now() WHERE id = $1`, [p.id, by]);
     else await tq(`UPDATE supplier_payment SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [p.id, by, reason(b.why, 'Say why it is turned down.')]);
     return { id: Number(p.id), sentence: yes ? `${aed(p.amount)} to ${p.supplier} is approved and comes off what the company owes.` : `${aed(p.amount)} to ${p.supplier} is turned down. It paid nothing.` };

@@ -23,6 +23,7 @@ import { costSetting, sayWho } from './cost_statement.js';
 import { closedMonthRefusal } from './period_lock.js';
 import { LINE_WAITS, SECOND_OPEN as OPEN, garageWaiting } from './garage_sql.js';
 import { no, missing, clash, reason, id, aed } from './cost_routes.js';
+import { refuseOwn } from './access/actor.js';
 
 const sum = 'sum(l.parts + l.labour + l.vat)';
 
@@ -76,7 +77,7 @@ export async function answerGarage(tq, b, by, { fleet }) {
     await event(`The bill was turned down: ${why}`);
     return { garage_second_id: Number(g.id), sentence: `${name[0].toUpperCase()}${name.slice(1)} ${w.import_id ? 'are' : 'is'} turned down and ${w.import_id ? 'are' : 'is'} in no total. The lines stay on the visit, crossed out.` };
   }
-  if ([...(w.typed_by || []), String(g.asked_by).toLowerCase()].includes(by.toLowerCase())) no('A second person must approve it: you typed it, or a part of it, yourself.');
+  for (const x of [g.asked_by, ...(w.typed_by || [])]) refuseOwn(no, by, x, 'A second person must approve it: you typed it, or a part of it, yourself.');
   await tq(`UPDATE garage_second SET approved_by = $2, approved_at = now() WHERE id = $1`, [g.id, by]); await event('A second person approved the bill.');
   return { garage_second_id: Number(g.id), sentence: `Approved: ${name}, typed by ${sayWho(g.asked_by)}. ${w.who_pays === 'company' ? 'It is in the car\u2019s cost now.' : 'It counts by who pays for the visit.'}` };
 }

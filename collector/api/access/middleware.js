@@ -19,7 +19,7 @@
                sign-in routes and the health check.
    The Owner flips it in Set up → Access. */
 import { fullAccess, fingerprintOf, computeAccess } from './principal.js';
-import { shapeBody, needsShaping, liftLevels, liftForRoles, subjectsFor } from './shape.js';
+import { shapeBody, needsShaping, liftLevels, liftForRoles, subjectsFor, withBases } from './shape.js';
 import { lookupEntry } from './manifest.js';
 import { appendAudit, changeNote } from './audit.js';
 import * as svc from './service.js';
@@ -70,6 +70,8 @@ const ip = addressOf;
 /* Actions that must be re-confirmed within ten minutes (§5.1). */
 export const STEPUP_CAPS = new Set(['credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
 export const STEPUP_MINUTES = 10;
+/* The only lists a wall screen may ask for. */
+const SCREEN_LISTS = /^\/api\/target(\/|$)/;
 /* Actions that only read (a CSV download is a plain link, and changes nothing). */
 export const READ_CAPS = new Set(['export']);
 /* …and one address at a time, `"download": true` in the manifest: a file whose
@@ -99,7 +101,7 @@ const saidPage = (said) => `<!doctype html><html lang="en"><meta charset="utf-8"
 h1{font-size:1.3rem;margin:0 0 .5rem}a{color:inherit;display:inline-block;padding:.7rem 0}</style>
 <h1>This could not be opened</h1><p>${escHtml(said)}</p><p><a href="/">Go to FleetMirror</a></p></html>`;
 /* Classes whose answers must never be stored by a browser or a proxy (§9.2). */
-export const NO_STORE = new Set(['CT', 'DOC', 'CASH', 'HR', 'MRG', 'PAX', 'AUDIT', 'RAW', 'CRED']);
+export const NO_STORE = new Set(['CT', 'DOC', 'CASH', 'SAL', 'HR', 'MRG', 'PAX', 'AUDIT', 'RAW', 'CRED']);
 
 /* A request whose statements will run under row-level security for `fleets`
    (src/fleet_scope.js). Its answer is filed in the response cache under the
@@ -501,7 +503,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     /* …and a lift for one role (shape.js liftForRoles): the roles this reader
        holds, or the one an Owner is previewing. */
     const roleCodes = fm.kind !== 'user' ? []
-      : fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code);
+      : withBases(fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code), fm.access?.bases);
     liftForRoles(L, entry, roleCodes);
     /* What this reader sees on this route, lifts included, for a handler
        that must tell its page (api/driver_category_routes.js `sees`). */
@@ -511,6 +513,15 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       for (const c of Object.keys(L)) if (L[c] === 'M' && revealed(fm.session.id, c)) { L[c] = 'F'; usedReveal = true; }
     }
     const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+
+    /* A WALL SCREEN SHOWS TOTALS (ULM audit, 2026-12-28). Its role holds revenue
+       in full, so its link, which lives a year, opened every hotel's invoices
+       and the profit of each car. A screen reads totals and the day's target;
+       a list or one record is a person's to open. A checking tool is not a
+       screen: it holds a named role until its last day. */
+    if (fm.kind === 'device' && !fm.device?.tool && ['list', 'record'].includes(entry.grain) && !SCREEN_LISTS.test(req.path)) {
+      return refuse(res, 403, { error: 'withheld', class: entry.subject, reason: 'A wall screen shows totals only. Sign in on a computer to open this.' });
+    }
 
     /* The subject: what the route is about. */
     /* …or, for a role the entry names, the class it names (shape.js subjectsFor). */
@@ -580,7 +591,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
            asks; a preview changes nothing. */
         /* A hotel payment too (review of 2026-12-24): the same cap, and an
            AED 273,000 settlement is the largest single entry the desk makes. */
-        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment', '/api/cash/day', '/api/cash/box/move'].includes(req.path) && req.body?.dry_run === false) {
+        if (cap === 'cash.record' && ['/api/ledger/entry', '/api/money/hotel-payment', '/api/cash/day', '/api/cash/box/move', '/api/unbooked/money'].includes(req.path) && req.body?.dry_run === false) {
           const limit = Number((await svc.getConfig(db)).cash_stepup_aed);
           /* The list of one day is one save: the whole of it is the amount. */
           const amount = req.path === '/api/cash/day' ? (Array.isArray(req.body?.rows) ? req.body.rows : []).reduce((a, r) => a + Math.abs(Number(String(r?.amount ?? '').replace(/,/g, '')) || 0), 0) : Math.abs(Number(String(req.body?.amount ?? '').replace(/,/g, '')));

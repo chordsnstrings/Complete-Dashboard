@@ -42,7 +42,11 @@ for (const [cls, keys] of Object.entries(DICT)) for (const k of keys) DICT_KEY.s
 export const dictClassOf = (key) => DICT_KEY.get(String(key).toLowerCase()) || null;
 
 /* 'rows[].driver.name' → ['rows', '[]', 'driver', 'name']; '[].phone' → ['[]', 'phone'];
-   '**.phone' → ['**', 'phone']; 'a.*.b' → ['a', '*', 'b']. */
+   '**.phone' → ['**', 'phone']; 'a.*.b' → ['a', '*', 'b'];
+   'metrics[key=revenue]' → ['metrics', { field: 'key', is: 'revenue' }]: the ONE
+   line of a list whose `key` says revenue. Nine rules were written that way before
+   anything here read it, so they hid nothing: a Dispatcher was shown a driver's
+   revenue and rank (2026-12-28). Any other bracket is a mistake, and it stops. */
 export function parsePath(p) {
   const out = [];
   for (const part of String(p).split('.')) {
@@ -50,6 +54,9 @@ export function parsePath(p) {
     let s = part;
     const arr = [];
     while (s.endsWith('[]')) { arr.push('[]'); s = s.slice(0, -2); }
+    const one = /^(\w+)\[(\w+)=([\w-]+)\]$/.exec(s);
+    if (one) { out.push(one[1], { field: one[2], is: one[3] }, ...arr); continue; }
+    if (/[[\]]/.test(s)) throw new Error(`access: "${p}" is no path (only name[] and name[key=value] are read)`);
     if (s) out.push(s);
     out.push(...arr);
   }
@@ -63,6 +70,15 @@ export function transform(node, toks, fn) {
   if (!toks.length) return fn(node);
   if (node == null || typeof node !== 'object') return node;
   const [t, ...rest] = toks;
+  if (typeof t === 'object') {
+    for (const x of Array.isArray(node) ? node : []) {
+      if (!x || typeof x !== 'object' || String(x[t.field]) !== t.is) continue;
+      if (rest.length) { transform(x, rest, fn); continue; }
+      /* The line itself: its name stays, so the page can say WHAT is not shown. */
+      for (const k of Object.keys(x)) if (k !== t.field && k !== 'label') x[k] = fn(x[k]);
+    }
+    return node;
+  }
   if (t === '[]') {
     if (Array.isArray(node)) for (let i = 0; i < node.length; i += 1) node[i] = transform(node[i], rest, fn);
     return node;
@@ -269,6 +285,13 @@ export const atLeast = (l, min) => rank(l) >= rank(min);
    class named must be one the route carries, and a lift for that role may go to
    it, because it is what the gate judged him on. */
 export const subjectsFor = (entry, roles = []) => [entry?.subject, ...roles.map((r) => entry?.subjectFor?.[r]).filter(Boolean)];
+
+/* A ROLE THE COMPANY MADE FROM ONE OF THESE keeps that one's doors (ULM audit,
+   2026-12-28): "Finance assistant", made with exactly Finance's levels and
+   actions, was refused at Contracts, where Finance goes in by the door named for
+   it. Nothing is seen that way that the made role does not hold: a door still
+   asks for the class it names, and a lift for the level of the class it goes to. */
+export const withBases = (codes, bases) => [...new Set(codes.flatMap((c) => [c, bases?.[c]]).filter(Boolean))];
 
 export function liftForRoles(levels, entry, roles = []) {
   const by = entry?.liftForRoles || {};

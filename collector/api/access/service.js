@@ -614,7 +614,11 @@ export async function revokeDevice(db, id) {
 /* ── the caller ─────────────────────────────────────────────────────── */
 export async function accessForUser(db, userId, { viewAs = null, viewAsFleet = null } = {}) {
   const [grants, roles, fleets] = await Promise.all([effectiveGrants(db, userId), customRoles(db), allFleets(db)]);
-  return { grants, access: computeAccess({ grants, roles, allFleets: fleets.map((f) => f.id), viewAs, viewAsFleet }) };
+  const access = computeAccess({ grants, roles, allFleets: fleets.map((f) => f.id), viewAs, viewAsFleet });
+  /* Which of the app's own roles each of theirs was made from (shape.js withBases). */
+  const held = viewAs ? [viewAs] : grants.map((g) => g.role_code);
+  access.bases = Object.fromEntries(held.filter((c) => roles[c]?.basedOn).map((c) => [c, roles[c].basedOn]));
+  return { grants, access };
 }
 
 /* ── the first Owner ────────────────────────────────────────────────── */

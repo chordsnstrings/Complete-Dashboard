@@ -45,7 +45,7 @@ import { lastFour } from '../src/pay/iban.js';
 import { Workbook } from '../src/xlsx_write.js';
 import { seal } from './access/crypto.js';
 import { stampWorkbook, exportStamp } from './access/watermark.js';
-import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, id, same, LONG_NUMBER, isDay } from './pay_form.js';
+import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, id, LONG_NUMBER, isDay } from './pay_form.js';
 import { payGate, bankGate, practice, BANK_WHY, BANK_WHEN } from './pay_gate.js';
 import { categoriserOf } from './driver_category_routes.js';
 import { printOf } from './work_routes.js';
@@ -56,6 +56,7 @@ import { clearIdentityLinkCache } from './identity_links.js';
 import { personNames } from './person_names.js';
 import { personMap, clearPersonMapCache } from './person_map.js';
 import { sheetGround, planRows, sheetRows, sealRows, holdSheet, applySheet, currentDrivers, makeDrivers, setPhones, setFleets, setCategories, lockPeople, nameKey, saysCategory, catKey, AHEAD_DAYS } from './people_sheet.js';
+import { refuseOwn } from './access/actor.js';
 
 const one = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
@@ -269,7 +270,7 @@ export function peopleRoutes(app, { q, wrap, tx }) {
     const [s] = await tq(`SELECT id::int AS id, platform, external_id, from_person::int AS from_person, to_person::int AS to_person, why, entered_by, approved_by, refused_by FROM driver_account_split WHERE id = $1::bigint FOR UPDATE`, [id(b.id, 'That line')]);
     if (!s) missing('There is no such line.'); if (s.approved_by || s.refused_by) clash('That was already answered.'); const was = await calledOf(tq, s.from_person);
     if (b.answer === 'refuse') { const why = plainNote(b.why, 'Say why it is turned down.'); await tq(`UPDATE driver_account_split SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [s.id, by, why]); return { sentence: `Turned down. The account stays with ${was}.` }; }
-    if (b.answer !== 'approve') no('Say whether you agree or not.'); if (same(by, s.entered_by)) no('A second person must agree: you asked for it yourself.');
+    if (b.answer !== 'approve') no('Say whether you agree or not.'); refuseOwn(no, by, s.entered_by, 'A second person must agree: you asked for it yourself.');
     await alone(tq); const a = await accountOf(tq, s.platform, s.external_id); if (a.person_id !== s.from_person) clash(`The account is not on ${was}\u2019s record any more, so there is nothing to move.`);
     await lockPeople(tq, [s.from_person, s.to_person].filter(Boolean)); const money = await splitWords(tq, { ...a, from: a.person_id });
     const to = s.to_person || (await makeDrivers(tq, [{ name: a.display_name || `${platformName(a.platform)} driver`, note: `The ${platformName(a.platform)} account was taken off driver ${s.from_person}: ${s.why}` }], { by, how: 'account' }))[0];
@@ -339,14 +340,14 @@ export function peopleRoutes(app, { q, wrap, tx }) {
     signed(req, 'answer the driver sheet'); const [s] = await tq(`SELECT ${SHEET_COLS} FROM driver_sheet WHERE id = $1::bigint FOR UPDATE`, [id(b.id, 'That sheet')]);
     if (!s) missing('There is no such sheet.'); if (s.state !== 'waiting') clash('That was already answered.');
     if (b.answer === 'refuse') { const why = plainNote(b.why, 'Say why it is turned down.'); await tq(`UPDATE driver_sheet SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [s.id, by, why]); await audit(tq, { by, ip, action: 'driver_sheet', why, payload: { sheet: s.id, answer: 'turned down' } }); return { id: s.id, sentence: 'Turned down. Nothing of it was kept on any driver.' }; }
-    if (b.answer !== 'approve') no('Say whether you approve it or not.'); if (same(by, s.entered_by)) no('A second person must approve it: you loaded it yourself.');
+    if (b.answer !== 'approve') no('Say whether you approve it or not.'); refuseOwn(no, by, s.entered_by, 'A second person must approve it: you loaded it yourself.');
     await alone(tq); const did = await applySheet(tq, s, { by, today: today() }); await tq(`UPDATE driver_sheet SET approved_by = $2, approved_at = now() WHERE id = $1`, [s.id, by]);
     await audit(tq, { by, ip, action: 'driver_sheet', why: `Driver sheet approved: ${some(did.drivers, 'driver')}`, payload: { sheet: s.id, answer: 'approved', drivers: did.drivers, made: did.made, facts: did.facts } }); settled(dry);
     return { id: s.id, drivers: did.drivers, made: did.made, sentence: `${dry ? 'It would count' : 'Approved. It counts'} from now on for ${some(did.drivers, 'driver')}${did.made ? `, ${did.made} of them new here` : ''}. Contracts, Driver category, Leave and pay ${dry ? 'would use' : 'use'} the same facts.` };
   }, { gate: true }));
 
   app.get('/api/export/driver-sheet.xlsx', wrap(async (req, res) => {
-    const levels = req.fm?.kind === 'user' ? (req.fmLevels || req.fm.levels || {}) : null; const may = (c) => !levels || levels[c] === 'F'; const gate = await payGate(q, req); const pay = gate.shown && may('PAY');
+    const levels = req.fm?.kind === 'user' ? (req.fmLevels || req.fm.levels || {}) : null; const may = (c) => !levels || levels[c] === 'F'; const gate = await payGate(q, req); const pay = gate.shown && may('SAL');
     const now = today(); const g = await sheetGround(q, { today: now }); const list = await currentDrivers(q, g); const KIND = { person: 'text', day: 'date', money: 'money' };
     const wb = new Workbook(); const s = wb.sheet('Drivers', { widths: SHEET_FIELDS.map((f) => (f.key === 'name' ? 34 : Math.max(14, f.label.length + 4))) }); s.header(SHEET_FIELDS.map((f) => f.label), SHEET_FIELDS.map((f) => KIND[f.kind] || 'text'));
     for (const d of list) {

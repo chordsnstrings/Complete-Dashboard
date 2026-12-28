@@ -39,12 +39,13 @@ import { fleetNames } from './cost_statement.js';
 import { costTools } from './cost_routes.js';
 import { standingMonths, SERVICE } from './service_cost.js';
 import { closedMonthRefusal, holdOpen, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
-import { payForms, personOf, audit, undoLines, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same } from './pay_form.js';
+import { payForms, personOf, audit, undoLines, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed } from './pay_form.js';
 import { prevMonth, addDays } from '../src/pay/facts.js';
 import { accountOwed, share, writeTakes } from './last_money.js';
 import { readWork, needWords } from '../src/pay/work.js';
 import { serviceOn, leaveOn, leavePaid, monthOfService } from '../src/pay/service.js';
 import { toFils, toAed as A } from '../src/pay/engine.js';
+import { refuseOwn } from './access/actor.js';
 
 const drivers = (n) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
 
@@ -207,7 +208,7 @@ export function serviceRoutes(app, { q, wrap, tx }) {
     if (!blank(b.month_id)) { const m = await monthRow(tq, b.month_id); if (!m.cost_entry_id) clash('That month came to nothing, so there is no cost to answer.'); return costTools.answer(tq, { id: String(m.cost_entry_id), answer: b.answer, why: b.why }, by, o); }
     const p = await payRow(tq, b.payment_id); if (p.approved_by || p.refused_by) clash('That was already answered.');
     if (b.answer === 'refuse') { await tq(`UPDATE service_payment SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [p.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(p.id), sentence: 'Turned down. It is in no total.' }; }
-    if (b.answer !== 'approve') no('Say whether you approve it or not.'); if (same(by, p.entered_by)) no('A second person must approve it: you entered it yourself.');
+    if (b.answer !== 'approve') no('Say whether you approve it or not.'); refuseOwn(no, by, p.entered_by, 'A second person must approve it: you entered it yourself.');
     await openFor(tq, p);
     /* In the same transaction: what was taken off comes off the account. */
     const off = toFils(p.taken_off); let wrote = '';

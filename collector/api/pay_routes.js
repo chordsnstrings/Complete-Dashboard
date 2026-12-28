@@ -31,10 +31,10 @@ import { makeWhereStatement, incomeStatement, estimateAccepted, recoveredLine } 
 import { costStatement, fleetNames, COUNTED, UNDONE } from './cost_statement.js';
 import { investorBlock } from './investor.js';
 import { monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
-import { signedInActor } from './access/actor.js';
+import { signedInActor, refuseOwn } from './access/actor.js';
 import { payGate, practice } from './pay_gate.js';
 import { LEAVE, LEAVE_KINDS, recordAbsence, undoAbsence, spanProblem, leaveChecks } from './leave_book.js';
-import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
+import { payForms, personOf, audit, no, shut, missing, clash, blank, text, reason, day, aMonth, id, money, aed, r2 } from './pay_form.js';
 import { checkRules, versionFor, ruleLines, changesBetween, bandWords, trialOf, CHOICES } from '../src/pay/rules.js';
 import { readFacts, limitsOn, ruleVersions, prevMonth } from '../src/pay/facts.js';
 import { whatIf, LAST_MONTH_UNTIL } from '../src/pay/estimate.js';
@@ -149,7 +149,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
       return { log: { about: { type: 'pay rules', name: `from ${monthName(v.month)}` }, before: { state: 'waiting for a second person' }, after: { state: 'turned down', why } }, id: Number(v.id), sentence: `The change from ${monthName(v.month)} is turned down. The rules in force stay as they are.` };
     }
     if (b.answer !== 'approve') no('Say whether you approve it or not.');
-    if (same(by, v.prepared_by)) no('A second person must approve it: you prepared it yourself.');
+    refuseOwn(no, by, v.prepared_by, 'A second person must approve it: you prepared it yourself.');
     const free = await firstFree(tq);
     if (v.month < free) clash(`It was to start in ${monthName(v.month)}, and the first month it can start is now ${monthName(free)}. Turn it down and propose it again.`);
     await tq(`UPDATE pay_rule_version SET approved_by = $2, approved_at = now() WHERE id = $1`, [v.id, by]);
@@ -254,7 +254,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     if (t.approved_by || t.refused_by) clash('That was already answered.');
     if (b.answer === 'refuse') { await tq(`UPDATE pay_person_term SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [t.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(t.id), sentence: `Turned down. Nothing changes for ${t.name}.` }; }
     if (b.answer !== 'approve') no('Say whether you approve it or not.');
-    if (same(by, t.entered_by)) no('A second person must approve it: you entered it yourself.');
+    refuseOwn(no, by, t.entered_by, 'A second person must approve it: you entered it yourself.');
     const upTo = await paidUpTo(tq, t.person_id); if (upTo && t.m <= upTo) clash(`${t.name} was paid for ${monthName(upTo)} in the meantime. Turn this down and enter it again from a later month.`);
     await tq(`UPDATE pay_person_term SET approved_by = $2, approved_at = now() WHERE id = $1`, [t.id, by]);
     await audit(tq, { by, ip, action: 'pay_term', person: Number(t.person_id), why: t.note, payload: { id: Number(t.id), answer: 'approved' } });

@@ -100,7 +100,12 @@ console.log('\n3 · the HR list, as the HR officer');
 console.log('\n4 · files and pictures');
 await mode('enforced');
 {
-  let r = await fin.open(BANK);
+  /* It holds whole account numbers, so it asks who is there first (ULM audit r18). */
+  await C.db.query('UPDATE access_session SET stepup_at = NULL');
+  let r = await fin.get(BANK, { csrf: false });
+  check('the bank’s file asks to confirm it is them', r.status === 403 && r.j?.error === 'stepup', short(r));
+  await fin.post('/api/auth/stepup', { password: PW });
+  r = await fin.open(BANK);
   check('the bank’s file opens from a plain link', r.status === 404 && /could not be opened/.test(r.text), short(r));
   check('…and what is not there is said in a sentence, as a page', /text\/html/.test(r.headers['content-type']) && !/[{}]"/.test(r.text) && !/"error"/.test(r.text), short(r));
   r = await fin.get(BANK, { csrf: false });
@@ -189,12 +194,15 @@ console.log('\n7 · THE WALK: every action the server asks a confirmation for');
   const pages = ['', 'm/'].flatMap((d) => readdirSync(new URL(`../api/public/${d}`, import.meta.url)).filter((n) => /\.(js|html)$/.test(n)).map((n) => `${d}${n}`)).filter((n) => n !== 'sw.js');
   const src = Object.fromEntries(pages.map((n) => [n, read(`api/public/${n}`)]));
   const hidden = []; const unnamed = [];
+  /* A link to one of these is fetched by access.js (ASKED), where the guard sees it. */
+  const asked = new RegExp(read('api/public/access.js').match(/^const ASKED = \/(.+)\/;$/m)[1]);
   for (const [k] of asks) {
     const p = k.split(' ')[1]; const stem = p.split('/:')[0];
     const esc = stem.replace(/[/-]/g, '\\$&');
     const names = new RegExp(`['"\`]${esc}(?=['"\`/?$])`);
     const users = pages.filter((n) => names.test(src[n]));
     if (!users.length) unnamed.push(p);
+    if (asked.test(p)) continue;
     for (const n of users) if (new RegExp(`(?:href|action|src)\\s*=\\s*\\\\?["'\`]${esc}|(?:open|assign|replace|sendBeacon)\\(\\s*['"\`]${esc}|location(?:\\.href)?\\s*=\\s*['"\`]${esc}`).test(src[n])) hidden.push(`${n}: ${p}`);
   }
   check('no page reaches one of them by a link, a form’s action or a beacon', !hidden.length, hidden.join(' | '));

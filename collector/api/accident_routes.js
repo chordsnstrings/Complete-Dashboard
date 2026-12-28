@@ -33,7 +33,7 @@
    is the real save, rolled back; without it a write is a write. */
 import express from 'express';
 import { createHash } from 'node:crypto';
-import { signedInActor } from './access/actor.js';
+import { signedInActor, refuseOwn } from './access/actor.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { dubaiIso } from '../src/util.js';
 import { normPlate } from '../src/config.js';
@@ -569,7 +569,7 @@ export function accidentRoutes(app, { q, wrap, tx }) {
       await note(tq, a.id, by, 'share_decided', { now: 'The company pays it', say: reason });
       return { id: Number(a.id), share_id: Number(s.id), sentence: `The company pays ${aed(s.amount)}. Nothing is written on ${s.name}\u2019s account.` };
     }
-    if (by.toLowerCase() === String(s.asked_by).toLowerCase()) no('Someone other than the person who asked decides that a driver pays.');
+    refuseOwn(no, by, s.asked_by, 'Someone other than the person who asked decides that a driver pays.');
     if (a.fault === 'not_at_fault') no('The report is green: our driver was not at fault, so he pays nothing.');
     if (String(s.person_id) !== String(a.person_id ?? '')) clash('The driver on the accident changed since this was asked. Say the company pays it, and ask again.');
     /* Asked again now, not only when somebody asked: the bill, or the

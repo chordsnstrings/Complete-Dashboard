@@ -1,6 +1,6 @@
 /* WHO MAY SEE WHAT — the one definition, shared by the server and the page.
    ─────────────────────────────────────────────────────────────────────────
-   collector/docs/ULM-DESIGN.md §6 is the design this encodes: nineteen classes
+   collector/docs/ULM-DESIGN.md §6 is the design this encodes: the classes
    of data, four levels, fourteen built-in roles and the actions each may take.
    It lives in api/public/ so the browser imports the SAME object the server
    enforces with. Two copies — one deciding and one drawing — is how a page ends
@@ -27,6 +27,12 @@ export const CLASSES = Object.freeze([
     desc: 'Safety events, ratings, quality and cancellations by driver' },
   { code: 'ACCUSE', name: 'Accusations', plain: 'who is named as a likely culprit', group: 'People',
     desc: 'Pages that say who most likely did something, such as a trip without a booking' },
+  /* DRIVER PAY IS ITS OWN CLASS (2026-12-28). Pay sat under Payouts, which is what a
+     platform paid the company, so an Analyst read each driver's name beside the
+     salary the moment sign-in was required, and somebody refused was told that
+     "platform payouts" were withheld. */
+  { code: 'SAL', name: 'Driver pay', plain: 'driver pay', group: 'People',
+    desc: 'Salary, commission, pay runs, end of service, bank file and what a driver asks about pay' },
   { code: 'REV', name: 'Revenue', plain: 'company revenue', group: 'Company',
     desc: 'What the company earned, before and after platform fees' },
   { code: 'PAY', name: 'Payouts', plain: 'platform payouts', group: 'Company',
@@ -139,11 +145,11 @@ export const ROLES = Object.freeze([
     levels: lv(CLASS_CODES.join(' ')), caps: CAP_CODES },
   { code: 'MGT', name: 'Management',
     desc: 'Senior managers. Everything except platform logins and raw records; ID documents and HR rows masked.',
-    levels: lv('ID CT DOC:M EARN CASH COND ACCUSE REV PAY BK LOC VEH HR:M MRG SYS PAX GAR COST'),
-    caps: ['garage.assign', 'cost.approve', 'identity.decide', 'analyst.run', 'calendar.edit', 'finding.own', 'export', 'agent.ask'] },
+    levels: lv('ID CT DOC:M EARN CASH COND ACCUSE SAL REV PAY BK LOC VEH HR:M MRG SYS PAX GAR COST'),
+    caps: ['garage.assign', 'cost.approve', 'driver.charge', 'period.close', 'identity.decide', 'identity.merge', 'tiers.configure', 'analyst.run', 'calendar.edit', 'finding.own', 'export', 'agent.ask'] },
   { code: 'FIN', name: 'Finance manager',
-    desc: 'Money in and money out: revenue, platform payouts, driver earnings and driver cash.',
-    levels: lv('ID CT EARN CASH REV PAY BK VEH SYS PAX GAR COST'),
+    desc: 'Money in and money out: revenue, platform payouts, driver earnings, driver cash and driver pay.',
+    levels: lv('ID CT EARN CASH SAL REV PAY BK VEH SYS PAX GAR COST'),
     caps: ['cost.record', 'cost.approve', 'driver.charge', 'period.close', 'cash.record', 'cash.import', 'cash.import.commit', 'cash.policy', 'finance.import', 'finance.verify', 'export', 'agent.ask'] },
   { code: 'CLK', name: 'Cash desk',
     desc: 'Records cash handed in, advances and receipts. Sees drivers and their cash, nothing else — and, beside a PowerDrive wallet, that driver\'s phone numbers.',
@@ -152,7 +158,7 @@ export const ROLES = Object.freeze([
   { code: 'OPS', name: 'Operations manager',
     desc: 'Runs the fleets day to day: drivers, trips, conduct, earnings and the live map.',
     levels: lv('ID CT EARN COND ACCUSE REV BK LOC VEH SYS PAX:A GAR'),
-    caps: ['garage.record', 'garage.cost', 'garage.assign', 'garage.list', 'collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'export', 'agent.ask'] },
+    caps: ['garage.record', 'garage.cost', 'garage.assign', 'garage.list', 'collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'tiers.configure', 'export', 'agent.ask'] },
   { code: 'DSP', name: 'Dispatcher',
     desc: 'Live map, bookings and driver contact. Conduct as totals only; no money.',
     levels: lv('ID CT COND:A BK LOC VEH SYS PAX:A'),
@@ -170,17 +176,17 @@ export const ROLES = Object.freeze([
     levels: lv('ID VEH LOC SYS BK:A GAR'),
     caps: ['garage.record', 'garage.cost', 'export', 'agent.ask'] },
   { code: 'ANL', name: 'Analyst',
-    desc: 'Performance and revenue analysis under real names. No contact, cash or documents.',
+    desc: 'Performance and revenue analysis under real names. No contact, cash, pay or documents.',
     levels: lv('ID EARN COND REV PAY BK LOC VEH SYS PAX:A'),
     caps: ['analyst.run', 'export', 'agent.ask'] },
   { code: 'AUD', name: 'Auditor',
     desc: 'A time-boxed, read-only review of nearly everything. Contact, documents and HR masked — except the phone numbers beside a PowerDrive wallet, shown as its balance is.',
-    levels: lv('ID CT:M DOC:M EARN CASH COND ACCUSE REV PAY BK LOC VEH HR:M MRG SYS PAX:M AUDIT GAR COST'),
+    levels: lv('ID CT:M DOC:M EARN CASH COND ACCUSE SAL REV PAY BK LOC VEH HR:M MRG SYS PAX:M AUDIT GAR COST'),
     caps: ['agent.ask'], timeboxed: true },
   { code: 'ACC', name: 'Access admin',
     desc: 'Manages who has access and reads the audit log. Sees no business data.',
     levels: lv('SYS AUDIT'),
-    caps: ['access.manage', 'tiers.configure', 'agent.ask'] },
+    caps: ['access.manage', 'agent.ask'] },
   { code: 'CON', name: 'Connections admin',
     desc: 'Manages platform logins and links accounts to fleets. Sees no driver.',
     levels: lv('CRED SYS'),
@@ -195,7 +201,7 @@ export const ROLE = Object.freeze(Object.fromEntries(ROLES.map((r) => [r.code, r
 /* What only two Owners together may hand out (§6.4). A grant of any role that
    confers one of these waits for a second Owner — or, where the company has a
    single Owner, for 24 hours with every Access admin told. */
-export const SENSITIVE_CLASSES = Object.freeze({ DOC: 'F', CASH: 'A', CRED: 'A', ACCUSE: 'A', AUDIT: 'A', RAW: 'A' });
+export const SENSITIVE_CLASSES = Object.freeze({ DOC: 'F', SAL: 'A', CASH: 'A', CRED: 'A', ACCUSE: 'A', AUDIT: 'A', RAW: 'A' });
 export const SENSITIVE_CAPS = Object.freeze(['access.manage', 'credentials.write', 'credentials.test', 'fleets.link']);
 export function roleIsSensitive(role) {
   if (!role) return false;

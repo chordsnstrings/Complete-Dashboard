@@ -34,6 +34,7 @@ import { readWork, workRules, needWords, RULE_WORDS } from '../src/pay/work.js';
 import { leaveOn, NEEDS } from '../src/pay/service.js';
 import { tidyNumber, ibanProblem, routeProblem, workerProblem, sameBank, lastFour } from '../src/pay/iban.js';
 import { toAed } from '../src/pay/engine.js';
+import { refuseOwn } from './access/actor.js';
 
 export const FACTS = Object.freeze({
   joined: 'The day he joined', basic_wage: 'Basic wage a month', leave_left: 'Leave days he had left on a day', unpaid_before: 'Days without pay before leave was recorded here', worker_no: 'Worker number', bank_account: 'Bank account',
@@ -152,7 +153,7 @@ export function workRoutes(app, { q, wrap, tx }) {
     const people = new Set(rows.map((r) => r.person_id)).size; const many = `${rows.length} ${rows.length === 1 ? 'line' : 'lines'} of ${people} ${people === 1 ? 'driver' : 'drivers'}`;
     if (b.answer === 'refuse') { await tq(`UPDATE work_fact SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = ANY($1::bigint[])`, [ids, by, noNumbers(reason(b.why, 'Say why they are turned down.'))]); return { ids: ids.map(Number), sentence: `Turned down: ${many}. Nothing changes for them.` }; }
     if (b.answer !== 'approve') no('Say whether you approve them or not.');
-    const own = rows.filter((r) => same(by, r.entered_by)); if (own.length) no(`A second person must approve what you entered yourself. ${own.length === 1 ? 'One of these is yours' : `${own.length} of these are yours`}: ${own[0].name}, ${lower1(FACTS[own[0].kind])}. Take ${own.length === 1 ? 'it' : 'them'} out and send the rest.`);
+    for (const r of rows) if (!same(by, r.entered_by)) refuseOwn(no, by, r.entered_by); const own = rows.filter((r) => same(by, r.entered_by)); if (own.length) no(`A second person must approve what you entered yourself. ${own.length === 1 ? 'One of these is yours' : `${own.length} of these are yours`}: ${own[0].name}, ${lower1(FACTS[own[0].kind])}. Take ${own.length === 1 ? 'it' : 'them'} out and send the rest.`);
     await tq(`UPDATE work_fact SET approved_by = $2, approved_at = now() WHERE id = ANY($1::bigint[])`, [ids, by]);
     for (const r of rows) await audit(tq, { by, ip, action: 'contract', person: r.person_id, why: r.note, payload: { kind: r.kind, answer: 'approved', with: rows.length } });
     return { ids: ids.map(Number), sentence: `Approved: ${many}. They count from now on.` };
@@ -166,7 +167,7 @@ export function workRoutes(app, { q, wrap, tx }) {
     if (company || NUMBERS.includes(t.kind)) { const g = await bankGate(tq, req); if (!g.shown) no(`${g.why} ${g.opens_when}`); }
     if (b.answer === 'refuse') { await tq(`UPDATE ${table} SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [t.id, by, noNumbers(reason(b.why, 'Say why it is turned down.'))]); return { id: Number(t.id), sentence: `Turned down. Nothing changes for ${t.name}.` }; }
     if (b.answer !== 'approve') no('Say whether you approve it or not.');
-    if (same(by, t.entered_by)) no('A second person must approve it: you entered it yourself.');
+    refuseOwn(no, by, t.entered_by, 'A second person must approve it: you entered it yourself.');
     await tq(`UPDATE ${table} SET approved_by = $2, approved_at = now() WHERE id = $1`, [t.id, by]);
     await audit(tq, { by, ip, action: 'contract', person: company ? null : Number(t.person_id), why: t.note, payload: { kind: t.kind, answer: 'approved' } });
     return { id: Number(t.id), sentence: `Approved. It counts for ${t.name} from now on.` };
@@ -190,7 +191,7 @@ export function workRoutes(app, { q, wrap, tx }) {
   app.post('/api/pay/work-rules/answer', write(async (tq, b, by) => {
     const [t] = await tq(`SELECT id, code, set_by, approved_by, refused_by FROM work_rule WHERE id = $1::bigint FOR UPDATE`, [id(b.id, 'That rule')]); if (!t) missing('There is no such rule.'); if (t.approved_by || t.refused_by) clash('That was already answered.');
     if (b.answer === 'refuse') { await tq(`UPDATE work_rule SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [t.id, by, reason(b.why, 'Say why it is turned down.')]); return { id: Number(t.id), sentence: 'Turned down. The rule stays as it was.' }; }
-    if (b.answer !== 'approve') no('Say whether you approve it or not.'); if (same(by, t.set_by)) no('A second person must approve it: you entered it yourself.');
+    if (b.answer !== 'approve') no('Say whether you approve it or not.'); refuseOwn(no, by, t.set_by, 'A second person must approve it: you entered it yourself.');
     await tq(`UPDATE work_rule SET approved_by = $2, approved_at = now() WHERE id = $1`, [t.id, by]); return { id: Number(t.id), sentence: `Approved: ${lower1(RULE_WORDS[t.code][0])}.` };
   }));
   app.post('/api/pay/work-rules/confirm', write(async (tq, b, by, { dry }) => {

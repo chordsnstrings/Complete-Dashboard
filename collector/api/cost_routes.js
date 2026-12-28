@@ -32,7 +32,7 @@
 
    Every refusal is a 400, 404 or 409 whose `detail` says what to do. */
 import express from 'express';
-import { signedInActor } from './access/actor.js';
+import { signedInActor, refuseOwn } from './access/actor.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { dubaiIso } from '../src/util.js';
 import { normPlate } from '../src/config.js';
@@ -593,7 +593,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       if (!i) missing('There is no such statement.');
       if (i.status !== 'waiting') clash('That statement was already answered.');
       if (!yes) { await endImport(tq, i, 'refused', by, reason(b.why, 'Say why it is turned down.')); return { id: Number(i.id), sentence: `"${i.file_name}" is turned down and is in no total.` }; }
-      if (by.toLowerCase() === String(i.loaded_by).toLowerCase()) no('A second person must approve it: you loaded it yourself.');
+      refuseOwn(no, by, i.loaded_by, 'A second person must approve it: you loaded it yourself.');
       const shut = await closedMonthRefusal(tq, [[i.a, i.z]]); if (shut) clash(shut);
       await tq(`UPDATE statement_import SET status = 'ok', approved_by = $2, approved_at = now() WHERE id = $1`, [i.id, by]);
       const gone = await replaceTotals(tq, i, by, ip);
@@ -611,7 +611,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.`,
         log: { about: aboutCost(e), before: { state: 'waiting' }, after: { state: 'turned down', amount: e.g, why: String(b.why || '').slice(0, 200) } } };
     }
-    if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('A second person must approve it: you entered it yourself.');
+    refuseOwn(no, by, e.entered_by, 'A second person must approve it: you entered it yourself.');
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
     if (e.reverses_id) await giveBack(tq, e, by, ip);
     return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}`,
@@ -683,7 +683,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       await tq(`UPDATE cost_share SET decision = 'company', decided_by = $2, decided_at = now(), decision_why = $3 WHERE id = $1`, [s.id, by, why]);
       return { id: Number(s.id), sentence: `The company pays ${aed(s.amount)} of this ${e.label.toLowerCase()}. Nothing is written on ${s.name}\u2019s account.` };
     }
-    if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('Someone other than the person who entered the cost decides that a driver pays.');
+    refuseOwn(no, by, e.entered_by, 'Someone other than the person who entered the cost decides that a driver pays.');
     const [t] = await tq(`SELECT needs_proof FROM ledger_type WHERE code = $1`, [e.ledger_type]);
     if (t?.needs_proof && !e.receipt_sha) no('A charge to a driver needs the picture of the bill, and this cost has none. Undo it and enter it again with the picture, or let the company pay.');
     const today = dubaiIso();

@@ -2126,7 +2126,9 @@ export function avatar(name, pictureUrl, cls = '', absentReason = null) {
    carries neither, the tie branch cannot fire and the phrasing degrades to
    what it always was, minus the two sentences above. */
 export function standingNote(m) {
-  const p = Number(m?.percentile);
+  /* No place at all is not the bottom place: Number(null) is 0. */
+  if (m?.percentile == null) return { text: null, tone: null, tied: false };
+  const p = Number(m.percentile);
   const tied = Number(m?.tied);
   const n = Number(m?.population);
   if (Number.isFinite(tied) && Number.isFinite(n) && n > 0 && tied > 1 && tied / n >= 0.5) {

@@ -38,7 +38,7 @@ import { el, esc, panel, loading, tableFrom, statement, countOf, glance, glanceB
 import { api, qAll, href, personAddr, windowLabel, windowNote } from './data.js';
 import { cardMachineDriver } from './card_panel.js';
 import { canCorrect, correctionMark, correctForm } from './correct_entry.js';
-import { canOpenView } from './access.js';
+import { canOpenView, hides } from './access.js';
 import { say, readDriverMoney, drawIncome, drawWhere, placesTable } from './drivermoney.js';
 import { moneyTile } from './earnglance.js';
 import { T, areaName } from './terms.js';
@@ -301,11 +301,14 @@ export async function renderDriverLedger(root, id, prof) {
     !F.net.na && Number(P.owed_hotels?.value) ? { label: T.AR_HOTELS, value: money(P.owed_hotels.value), who: false, sub: 'not recorded as paid' } : null,
     book?.rows?.[0]?.net_owed != null ? { label: 'Net owed', value: money(book.rows[0].net_owed), who: false, sub: 'advances and deductions, less repaid' } : null].filter((t) => t && !t.na));
 
-  drawWhere(whereP.body, M);
+  /* What the driver earned, and where it is, is not for the role that counts the
+     cash: the two panels go, and the page says at its foot what is not shown. */
+  const cashOnly = Boolean(hides('EARN')) && S?.earned == null;
+  if (cashOnly) { whereP.panel.remove(); stmtP.panel.remove(); } else drawWhere(whereP.body, M);
   const byP = M.where ? placesTable(M.rows) : null;
   if (byP) { whereP.body.append(el('h4', 'subhead', 'By platform')); whereP.body.append(byP); }
   if (M.cashLines) { heldP.body.innerHTML = ''; heldP.body.append(statement(M.cashLines)); } else heldP.panel.remove();
-  if (!M.income) stmtP.panel.remove(); /* the reason is said once, in the panel above */
+  if (cashOnly) { /* gone above */ } else if (!M.income) stmtP.panel.remove(); /* the reason is said once, in the panel above */
   else drawIncome(stmtP.body, M, { platforms: false });
   const more = el('p', 'cap'); more.innerHTML = `<a class="lnk" href="${href('driver', pid != null ? personAddr(pid) : id, 'earnings')}">By platform, by day and by payment</a>`; stmtP.body.append(more);
   if (!S || S._err || S.absent_reason) daysP.panel.remove(); else cashDays(daysP.body, S);

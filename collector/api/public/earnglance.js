@@ -45,6 +45,7 @@
 import { money, countOf, dateStr, dayStr } from './ui.js';
 import { fmt } from './charts.js';
 import { T, NO_BANK_FEED } from './terms.js';
+import { hides, NOT_SHOWN } from './access.js';
 
 const PL = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const N = (v) => (v == null || v === '' ? null : Number(v));
@@ -202,7 +203,7 @@ export function driverMoney(S, prof, ctx = {}) {
     tips: part('tips', 'tips', T.TIPS),
     tolls: part('tolls', 'tolls', T.TOLLS),
     net: noFare ? none('net', T.NET_REVENUE, 'no booking in these dates reports a fare, so what this driver brought in is not measured')
-      : S.earned == null ? none('net', T.NET_REVENUE, S.earned_absent_reason || 'not measured for these dates')
+      : S.earned == null ? none('net', T.NET_REVENUE, S.earned_absent_reason || (hides('EARN') ? NOT_SHOWN : 'not measured for these dates'))
         : fig('net', T.NET_REVENUE, S.earned, 'the same figure on every tab of this driver and on the Drivers page'),
     cash,
   };

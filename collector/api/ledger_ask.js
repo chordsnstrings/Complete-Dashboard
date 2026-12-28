@@ -18,6 +18,7 @@
    damage (no money leaves), not a repayment or a hand-in (money comes in), and
    not the lines a pay run writes (a pay run has a second person of its own). */
 import { costSetting, sayWho } from './cost_statement.js';
+import { refuseOwn } from './access/actor.js';
 
 export const ASK_TYPES = Object.freeze(['cash_advance', 'salary_advance', 'charging_advance', 'refund', 'pay_out']);
 const aed = (n) => `AED ${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -91,7 +92,7 @@ export async function answerAsk(tq, { id, answer, why }, by, { ip, dry, write, k
   if (a.refused_by) clash(`${sayWho(a.refused_by)} already answered it: ${a.refused_why}`);
   const mine = by.toLowerCase() === String(a.entered_by).toLowerCase(); const what = `${a.label.toLowerCase()} of ${aed(a.size)} for ${a.person_name}`;
   if (answer === 'approve') {
-    if (mine) no('A second person must approve it: you typed it yourself.');
+    refuseOwn(no, by, a.entered_by, 'A second person must approve it: you typed it yourself.');
     const out = await write(tq, { ...a.body, person_id: a.person_id ?? a.body.person_id }, { by: a.entered_by, ip: a.entered_ip, dryRun: dry });
     if (out.refused) clash(`${out.refused.join(' ')} It was not approved.`, out.duplicate ? { duplicate: out.duplicate } : {});
     if (!dry) await tq(`UPDATE ledger_ask SET approved_by = $2, approved_at = now(), entry_id = $3::bigint WHERE id = $1`, [a.id, by, out.entry.id]);

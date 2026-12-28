@@ -23,12 +23,18 @@
 import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
 import { href, personAddr } from './data.js';
 import { excelButton } from './listexcel.js';
-import { fleetLabel } from './access.js';
+import { fleetLabel, canDo } from './access.js';
 import { REPORT_COLORS, reportLabel, WHOSE, ACCIDENT_FILES } from './accident_model.js';
 import { WORK_TYPE, labelOf } from './garage_model.js';
-import { read, mayRecord, mayCost, seesCosts, costsWhy, seesNames, noName, whoField, saveLine, input, area, select, choice, digits, today, localBox, fromBox } from './garage_ui.js';
+import { read, mayCost, seesCosts, costsWhy, seesNames, noName, whoField, saveLine, input, area, select, choice, digits, today, localBox, fromBox } from './garage_ui.js';
 import { checkLine, checksList, proofField, reasonForm, sendCost, mayRecordCost, mayApprove, mayCharge, aed, plainDays, whoName, mustRead } from './cost_ui.js';
 import { opener, kv, driverPick, fileForm } from './garagevisit.js';
+
+/* The garage's people open and update an accident, and so does whoever answers
+   for safety: Safety took the call about one and could only read (2026-12-28).
+   Joining it to a garage visit, or taking it out, stays with the garage. */
+const mayRecord = () => canDo('garage.record') || canDo('finding.own');
+const mayGarage = () => canDo('garage.record');
 
 const or = (v, none) => (v == null || v === '' ? `<span class="g-none">${esc(none)}</span>` : esc(v));
 const none = (t) => `<span class="g-none">${esc(t)}</span>`;
@@ -380,7 +386,7 @@ function repairPanel(root, d, costs, redraw) {
   else p.body.append(tableFrom(a.visits, [{ label: 'Came in', key: 'in_at', render: (v) => `<a class="ent" href="${href('garage-visit', v.id)}">${esc(dayStr(v.in_at))}</a>` }, { label: 'Garage', key: 'garage', render: (v) => or(v.garage, 'not decided yet') },
     { label: 'Work', key: 'work_type', render: (v) => esc(WORK_TYPE[v.work_type]?.label || '') }, { label: 'Now', key: 'state_label', render: (v) => esc(v.state_label || '') }, { label: 'Days', key: 'days', num: true },
     ...(costs ? [{ label: 'Cost with VAT', key: 'cost', num: true, render: (v) => (v.cost == null ? none(v.cost_waits != null ? `${aed(v.cost_waits)} waits for a second person` : 'no bill yet') : esc(aed(v.cost))) }] : [])], { cards: true, cardLead: 'in_at' }));
-  if (!mayRecord() || a.voided) return;
+  if (!mayGarage() || a.voided) return;
   const bar = el('div', 'g-next'); let under = null;
   if (d.visits_to_join.length) { const o = opener(p.body, 'Join a garage visit', (f, shut) => { const v = select(f, 'Which visit', d.visits_to_join.map((x) => ({ code: String(x.id), label: `${dayStr(x.in_at)}, ${x.garage || 'garage not decided'}` })), { value: String(d.visits_to_join[0].id), key: 'visit_id' }); whoField(f);
     saveLine(f, { label: 'Join it', path: '/api/accidents/visit', cancel: shut, done: redraw, body: () => ({ id: a.id, visit_id: Number(v.value) }) }); }, { key: 'join' }); bar.append(o.b); under = o.under; }

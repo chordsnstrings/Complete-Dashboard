@@ -52,7 +52,7 @@ import { renderDriverLedger } from './driverledger.js';
    explained none of them; a sentence that lives in one view is a sentence the
    other views do not say. */
 import { dubaiDay } from './tz.js';
-import { unlessWithheld, hides } from './access.js';
+import { unlessWithheld, hides, NOT_SHOWN } from './access.js';
 import { catBadge, noCategories, catFailure, tierBadge } from './category.js';
 import { drawPlatformStatements, hasPlatformStatements } from './earnwhere.js';
 import { payLines, outcomeWord } from './bookingwords.js';
@@ -87,9 +87,11 @@ function compareTable(host, metrics) {
   const figOf = (m, v) => { const u = unitFor(m); return u === 'AED' ? money(v) : `${fmt(v, 1)}${u === '%' ? '%' : u ? ` ${u}` : ''}`; };
   host.append(tableFrom(metrics.map((m) => ({ ...m, _sn: standingNote(m) })), [
     { label: 'Measure', key: 'label', render: (m) => esc(m.key === 'revenue' ? `${T.GROSS_REVENUE}, trips with a fare` : m.label) },
-    { label: 'This driver', key: 'value', num: true, render: (m) => `<b>${esc(figOf(m, m.value))}</b>` },
-    { label: 'Fleet median', key: 'median', num: true, render: (m) => esc(figOf(m, m.median)) },
+    /* A line whose figure this role is not shown keeps its name (api/access/shape.js). */
+    { label: 'This driver', key: 'value', num: true, render: (m) => (m.value == null ? `<span class="dim">${esc(NOT_SHOWN)}</span>` : `<b>${esc(figOf(m, m.value))}</b>`) },
+    { label: 'Fleet median', key: 'median', num: true, render: (m) => (m.median == null ? '' : esc(figOf(m, m.median))) },
     { label: 'Beside the other drivers', key: 'percentile', num: true, render: (m) => {
+      if (m.percentile == null) return '';
       const p = Math.max(0, Math.min(100, m.percentile));
       const sn = m._sn;
       const fill = sn.tied ? '--grey' : '--ink';

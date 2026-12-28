@@ -44,6 +44,7 @@ import { WORK_TYPE } from './public/garage_model.js';
 import { handoverRoutes, handoversOf } from './car_handover.js';
 import { stampWorkbook, exportStamp } from './access/watermark.js';
 import { addCar, vinOf } from './car_add.js';
+import { refuseOwn } from './access/actor.js';
 
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const span = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
@@ -313,7 +314,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     await start(tq);
     if (!blank(b.sheet_id)) {
       const [s] = await tq(`SELECT id::int AS id, file_name, loaded_by, cost_ids FROM car_sheet WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2)`, [id(b.sheet_id, 'That list'), fleet]); if (!s) missing('There is no such list.');
-      if (s.loaded_by.toLowerCase() === by.toLowerCase()) no('A second person must approve it: you loaded it yourself.');
+      refuseOwn(no, by, s.loaded_by, 'A second person must approve it: you loaded it yourself.');
       const rows = await tq(`UPDATE car_holding SET approved_by = $2, approved_at = clock_timestamp() WHERE sheet_id = $1 AND needs_second AND approved_at IS NULL AND undone_at IS NULL RETURNING id`, [s.id, by]);
       let costs = 0;
       const wait = s.cost_ids.length ? await tq(`SELECT e.id::int AS id FROM cost_entry e WHERE e.id = ANY($1::bigint[]) AND e.needs_second AND e.approved_by IS NULL AND e.refused_by IS NULL ORDER BY e.id`, [s.cost_ids]) : [];
@@ -324,13 +325,13 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     if (!blank(b.end_id)) {
       const [e] = await tq(`SELECT e.id::int AS id, e.price::float AS price, e.entered_by, e.needs_second, e.approved_by, e.undone_at FROM car_end e WHERE e.id = $1::bigint AND ($2::text IS NULL OR e.fleet_id = $2) FOR UPDATE`, [id(b.end_id, 'That sale'), fleet]);
       if (!e || e.undone_at) missing('There is no such sale.'); if (!e.needs_second || e.approved_by) clash('That sale does not wait for anybody.');
-      if (e.entered_by.toLowerCase() === by.toLowerCase()) no('A second person must approve it: you entered it yourself.');
+      refuseOwn(no, by, e.entered_by, 'A second person must approve it: you entered it yourself.');
       await tq(`UPDATE car_end SET approved_by = $2, approved_at = clock_timestamp() WHERE id = $1`, [e.id, by]);
       return { sentence: `Approved: the sale for ${aed(e.price)}. What it won or lost counts from now.` };
     }
     const [h] = await tq(`SELECT h.id::int AS id, h.car_id::int AS car_id, h.price::float AS price, h.entered_by, h.needs_second, h.approved_by, h.undone_at FROM car_holding h WHERE h.id = $1::bigint AND ($2::text IS NULL OR h.fleet_id = $2) FOR UPDATE`, [id(b.id, 'That price'), fleet]);
     if (!h || h.undone_at) missing('There is no such price.'); if (!h.needs_second || h.approved_by) clash('That price does not wait for anybody.');
-    if (h.entered_by.toLowerCase() === by.toLowerCase()) no('A second person must approve it: you entered it yourself.');
+    refuseOwn(no, by, h.entered_by, 'A second person must approve it: you entered it yourself.');
     await tq(`UPDATE car_holding SET approved_by = $2, approved_at = clock_timestamp() WHERE id = $1`, [h.id, by]);
     return { sentence: `Approved: the price of ${aed(h.price)}. The value the car loses counts from now.` };
   }));
@@ -521,17 +522,18 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
       const sum = (f) => r2(list.filter(f).reduce((a, i) => a + i.amount, 0)); const next = list.find((i) => ['due', 'to_come'].includes(i.state)) || null; const m = list.filter((i) => i.n > 0);
       return { ...k, instalments: list, monthly: m.length ? m[0].amount : null, count: m.length, recorded: k.kind === 'lease' ? sum((i) => i.state === 'recorded') : null, fallen_due: sum((i) => i.due_on <= today), left: sum((i) => i.due_on > today), finance_charge: k.kind === 'loan' && k.borrowed != null ? r2(k.total - k.borrowed) : null, next }; });
     const H = [];
-    const put = (d, what, more = '', kind = '', link = null) => { if (d) H.push({ day: d, what, more, kind, link }); };
+    /* The amount on its own, never inside the words: a technician read what a car cost in its history, where the rules of access could not see it (2026-12-28). */
+    const put = (d, what, more = '', kind = '', link = null, amount = null) => { if (d) H.push({ day: d, what, more, kind, link, amount }); };
     if (first[0]?.first) put(first[0].first, 'First booking', '', 'booking');
-    for (const h of held) put(h.from, `${h.name}${h.owner ? `: ${h.owner}` : ''}`, h.price ? aed(h.price) : '', 'holding');
+    for (const h of held) put(h.from, `${h.name}${h.owner ? `: ${h.owner}` : ''}`, '', 'holding', null, h.price || null);
     for (const p of c.plates) if (p.from && c.plates.length > 1) put(p.from, `Plate ${p.plate}`, p.why || '', 'plate');
-    for (const k of deals) put(k.signed_on, `${k.kind === 'lease' ? 'Lease' : 'Loan'} with ${k.supplier || 'a company that is not named'}`, `${aed(k.total)} until ${k.ends_on}`, 'contract');
+    for (const k of deals) put(k.signed_on, `${k.kind === 'lease' ? 'Lease' : 'Loan'} with ${k.supplier || 'a company that is not named'}`, `until ${k.ends_on}`, 'contract', null, k.total);
     for (const p of papers.cars[0] ? [...Object.values(papers.cars[0].papers).flatMap((x) => x.all), ...papers.cars[0].others] : []) if (p.source === 'typed') put(p.typed_on, `${p.name} recorded`, `valid until ${p.to}`, 'paper');
     for (const v of visits) put(v.in_on, `Garage: ${(WORK_TYPE[v.work_type]?.label || v.kind).toLowerCase()}`, `${v.garage || 'garage not named'}${v.back_on ? `, back ${v.back_on}` : ', not back yet'}`, 'garage', `#garage/${v.id}`);
     for (const h of handovers) put(h.day, h.sentence, h.place || '', 'handover', `#handover/${h.id}`);
-    for (const e of spent) put(e.day, `${e.label}: ${aed(e.gross)}`, `${e.supplier || ''}${e.waiting ? `${e.supplier ? ', ' : ''}waits for a second person` : ''}`, 'cost');
+    for (const e of spent) put(e.day, e.label, `${e.supplier || ''}${e.waiting ? `${e.supplier ? ', ' : ''}waits for a second person` : ''}`, 'cost', null, e.gross);
     for (const t of taken) put(t.day, `Taken back: ${UNDO[t.what][1].toLowerCase()}`, `${t.why} (${t.by})`, 'undone');
-    if (c.end) put(c.end.on, ENDS[c.end.kind], `${c.end.price != null ? aed(c.end.price) : ''}${c.end.to_whom ? ` to ${c.end.to_whom}` : ''}`, 'end');
+    if (c.end) put(c.end.on, ENDS[c.end.kind], c.end.to_whom ? `to ${c.end.to_whom}` : '', 'end', null, c.end.price ?? null);
     H.sort((a, b) => b.day.localeCompare(a.day));
     const lastHeld = held.at(-1);
     return { today, plate: c.plate, known: !none, fleet_id: c.fleet_id, name: c.name, make: c.make, model: c.model, year: c.year, plates: c.plates, holdings: held, now: lastHeld || null, contracts: deals, papers: papers.cars[0] || null, warn_days: papers.warn_days,
@@ -570,7 +572,7 @@ export function carRoutes(app, { q, wrap, F, W, range, tx }) {
     for (const x of Object.values(file.papers?.papers || {})) p.row([x.label, x.to, x.days_left == null ? '' : String(x.days_left), x.detail || x.by || '']);
     const k = wb.sheet('Payments', { widths: [12, 30, 12, 14, 14, 14, 16] }); k.header(['Contract', 'With', 'Payment', 'Due', 'From', 'To', 'AED'], ['text', 'text', 'text', 'date', 'date', 'date', 'money']);
     for (const d of file.contracts) for (const i of d.instalments) k.row([d.kind === 'lease' ? 'Lease' : 'Loan', d.supplier, i.n === 0 ? 'At signing' : String(i.n), i.due_on, i.covers_from, i.covers_to, i.amount]);
-    const h = wb.sheet('History', { widths: [14, 60, 60] }); h.header(['Date', 'What happened', 'More'], ['date', 'text', 'text']); for (const x of file.history) h.row([x.day, x.what, x.more]);
+    const h = wb.sheet('History', { widths: [14, 60, 60, 16] }); h.header(['Date', 'What happened', 'More', 'AED'], ['date', 'text', 'text', 'money']); for (const x of file.history) h.row([x.day, x.what, x.more, x.amount]);
     return sendBook(req, res, wb, `car-${file.plate}.xlsx`, `The whole file of car ${file.plate}`);
   }));
 

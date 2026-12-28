@@ -255,6 +255,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       ...(isOwner(fm) ? { companyRoles: Object.values(await svc.customRoles(db)).map((r) => ({ code: r.code, name: r.name, description: r.desc || '' })) } : {}),
       owners: owners.filter((o) => o.id !== u.id).map((o) => o.name || o.email),
       roles: [...new Set((fm.grants || []).map((g) => g.role_code))],
+      bases: fm.access.bases || {},
       grants: (fm.grants || []).map((g) => ({ id: g.id, role: g.role_code, name: roleName(g.role_code), fleets: g.fleets, expires_at: g.expires_at,
         via: g.team_id ? 'team' : 'direct', team_id: g.team_id })),
       waiting: later?.list || [], waiting_says: later?.detail || null,

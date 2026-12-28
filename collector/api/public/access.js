@@ -495,6 +495,7 @@ export const withheldNow = () => [...seen.entries()];
 const FIGURE = [
   [['CASH', 'COST'], /\bcash (held|in hand|handed|on hand|balance|hand-in)|\badvances?\b|\bwallets?\b|\bcharging cost|powerdrive charge/i],
   [['REV', 'EARN'], /\brevenue\b|\bfares?\b|\bpriced\b|\ba price\b|\bcommission\b|\btips?\b|\btolls?\b|\bearn(ed|s|ings?|er|ers)?\b|\bmoney\b|\bpaid trip|\bAED\b/i],
+  [['SAL'], /\bdriver pay\b|\bsalar(y|ies)\b|\bshare of the base\b/i],
   [['PAY'], /\bpayouts?\b|\bsettlements?\b|\bpaid out\b/i],
   [['COST', 'GAR'], /\bcosts?\b|\bcar profit\b|\bgross profit\b/i],
   [['BK', 'COND'], /\bcomplet(ed|ion)\b/i],
@@ -558,18 +559,18 @@ export const VIEW_SUBJECT = Object.freeze({
   /* A driver's and a vehicle's tabs are each about what their own routes are
      about (api/access/manifest.json): Quality is conduct, Territory is
      places, Trips is bookings, Unauthorized trips names a likely driver. */
-  'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE', 'driver/pay': 'PAY',
+  'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE', 'driver/pay': 'SAL',
   'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', accidents: 'VEH', accident: 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
   /* RUN (docs/RUN-PLAN.md): the pages added so that the company runs here alone. */
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR',
   /* One driver's record, without a wage on it: whoever may set a category. */
   'driver-sheet/add': 'ID', 'driver-sheet/one': 'ID', 'add-car': 'VEH', leavers: 'ID', 'driver-notes': 'HR', 'send-text': 'CT', 'service-due': 'VEH', parts: 'VEH', complaints: 'ID', 'office-staff': 'HR',
-  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'PAY', 'pay-run': 'PAY', 'pay-rules': 'PAY', leave: 'HR', salik: 'COST', 'salik/doubtful': 'COST', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'PAY', contracts: 'HR', 'end-of-service': 'PAY',
+  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'SAL', 'pay-run': 'SAL', 'pay-rules': 'SAL', leave: 'HR', salik: 'COST', 'salik/doubtful': 'COST', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'SAL', contracts: 'HR', 'end-of-service': 'SAL',
   performer: 'ID', platforms: 'BK', 'platforms/funnel': 'COND', 'platforms/tiers': 'BK', playbook: 'REV',
   policy: 'CASH', property: 'REV', 'property/drivers': 'ID', 'property/guests': 'PAX', provenance: 'REV',
   providers: 'SYS', receipts: 'PAY', reconcile: 'PAY', retention: 'BK', revenue: 'REV', roster: 'ID',
-  'roster/states': 'SYS', safety: 'COND', 'safety/events': 'VEH', 'safety/vehicles': 'VEH', salary: 'CASH',
+  'roster/states': 'SYS', safety: 'COND', 'safety/events': 'VEH', 'safety/vehicles': 'VEH', salary: 'SAL',
   /* The first page, the month's target hour by hour (2026-10-02): about
      revenue; its trip counts follow the reader's BK level. */
   target: 'REV',
@@ -637,7 +638,7 @@ export const VIEW_CAP_WHY = Object.freeze({
    address behind the page (api/access/manifest.json): { page: { role: class } }.
    A driver's joining date and basic wage are HR's to type and Finance's to pay
    by: Finance held the approval and was shown a closed page. */
-export const VIEW_FOR = Object.freeze({ contracts: { FIN: 'PAY' }, 'driver-sheet': { FIN: 'PAY' }, retention: { HRO: 'HR' }, 'driver-notes': { OPS: 'COND' },
+export const VIEW_FOR = Object.freeze({ contracts: { FIN: 'SAL' }, 'driver-sheet': { FIN: 'SAL' }, retention: { HRO: 'HR' }, 'driver-notes': { OPS: 'COND' },
   /* Operations records a fine and says who had the car; who pays is Finance's. */
   fine: { OPS: 'VEH' } });
 /* PAGES BUILT FROM TOTALS. A role may hold a class only as totals (level A:
@@ -676,7 +677,9 @@ function viewKey(view, sub, param, phone) {
    page may need two classes. */
 export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: ['VEH', 'REV'], 'unit/assets': ['VEH', 'REV'], 'unit/drivers': ['EARN', 'REV', 'BK'],
   'corporate/leakage': 'BK', 'platforms/tiers': 'VEH', 'profit-car': 'COST', 'cars-sold': 'COST', cancellations: 'COND',
-  performance: ['COND', 'BK'], 'top-performers': 'BK', corridors: 'BK' });
+  performance: ['COND', 'BK'], 'top-performers': 'BK', corridors: 'BK',
+  /* Where the money is opens on the company's Net Revenue: the Cash desk counts drivers' cash, on its own pages. */
+  where: 'PAY' });
 /* The tab comes as `param` from the address (parseHash: view/param/sub —
    `#platforms/tiers` is view platforms, param tiers), or as `sub` from a
    caller naming it; with neither, the page's own default tab. */
@@ -694,12 +697,15 @@ export function closingClass(view, sub = '', param = '', opts = {}) {
   if (need && rank(levelOf(need)) < rank('M')) return need;
   return subjectOf(view, sub, param, opts);
 }
+/* What a wall screen shows (api/access/middleware.js, SCREEN_LISTS). */
+const SCREEN_VIEWS = new Set(['target', 'overview']);
 export function canOpenView(view, sub = '', param = '', opts = {}) {
   if (!gated()) return true;
   if (VIEW_CAP[view]) return (who.access?.capsAny || []).includes(VIEW_CAP[view]);
   const s = subjectOf(view, sub, param, opts);
   if (s === null) return true;
-  if ((who.preview ? [who.preview] : who.roles || []).some((r) => VIEW_FOR[view]?.[r] && rank(levelOf(VIEW_FOR[view][r])) >= rank('M'))) return true;
+  if (who.kind === 'device' && !who.device?.tool) return SCREEN_VIEWS.has(view);
+  if ((who.preview ? [who.preview] : who.roles || []).flatMap((r) => [r, who.bases?.[r]]).some((r) => VIEW_FOR[view]?.[r] && rank(levelOf(VIEW_FOR[view][r])) >= rank('M'))) return true;
   const need = listNeed(view, sub, param, opts.phone);
   if (need && rank(levelOf(need)) < rank('M')) return false;
   const key = viewKey(view, sub, param, opts.phone);

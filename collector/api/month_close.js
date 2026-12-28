@@ -40,6 +40,7 @@ import { accountantFile, READERS } from './accountant_file.js';
 import { packOf, hotelsOn } from './monthly_pack.js';
 import { exportStamp, stampWorkbook } from './access/watermark.js';
 import { T } from './public/terms.js';
+import { refuseOwn } from './access/actor.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -205,7 +206,7 @@ export function monthClose(app, kit) {
     const already = (await closedMonths(tq)).find((c) => c.month === month); if (already) clash(closedSentence(already));
     const s = await standing(tq, month); const why = refusal(s, month); if (why) { if (!s.m.finished) no(why); clash(why, { missing: s.open.length }); }
     if (!s.ask) clash(`Nobody has asked for ${monthName(month)} to be closed. One person asks, and another closes it.`, { ask_first: true });
-    if (s.ask.asked_by === by) clash('You asked for this month to be closed. A second person must close it.');
+    refuseOwn(clash, by, s.ask.asked_by, 'You asked for this month to be closed. A second person must close it.');
     const [e] = await tq(`INSERT INTO period_lock_event (month, action, by_whom, why, set_aside, at) VALUES ($1::date, 'closed', $2, $3, $4, clock_timestamp()) RETURNING id`, [month, by, text(b.why, 'The note') || s.ask.note, s.m.st.set_aside.length + s.left.length]);
     await tq(`UPDATE period_close_ask SET ended_as = 'closed', ended_by = $2, ended_at = now() WHERE id = $1`, [s.ask.id, by]);
     /* Read once more with the month closed: only now is every cost line

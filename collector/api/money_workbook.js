@@ -459,7 +459,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     trips: cashRows.length, unpriced: cashRows.filter((t) => t.cash_amount == null).length,
     handIns: ledgerRows.filter((l) => l.type_code !== 'cash_advance').length,
   };
-  const everyTrip = !!person || days <= EVERY_TRIP_MAX_DAYS;
+  const everyTrip = !hide.has('BK') && (!!person || days <= EVERY_TRIP_MAX_DAYS);
 
   /* ── Read me ─────────────────────────────────────────────────────────── */
   const rm = wb.sheet('Read me', { widths: [34, 110] });
@@ -552,7 +552,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     ...(everyTrip ? [['Every trip', 'One row per booking, cash or not.']] : []),
   ];
   for (const [s, what] of guide) rm.pair(s, what);
-  if (!everyTrip) {
+  if (!everyTrip && !hide.has('BK')) {
     rm.text(`“Every trip” is included for ranges up to ${EVERY_TRIP_MAX_DAYS} days; this range is ${days}. `
       + 'For every booking over a longer range use the “every trip” CSV download on the Overview page.');
   }

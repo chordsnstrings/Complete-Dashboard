@@ -277,7 +277,7 @@ export function categoriserOf(req) {
 }
 
 /** May this caller set tier thresholds or override a tier? A signed-in
-    holder of tiers.configure (the Owner, the Access admin). */
+    holder of tiers.configure (the Owner, Management, Operations). */
 export function configurerOf(req) {
   const fm = req.fm;
   if (fm?.kind !== 'user') {
@@ -285,7 +285,7 @@ export function configurerOf(req) {
   }
   if (!(fm.access?.caps || []).includes('tiers.configure')) {
     return { status: 403, error: 'not_allowed',
-      detail: 'Only the Owner and the Access admin set tier thresholds; only the Owner overrides a tier (the Access admin sees no driver).' };
+      detail: 'Only the Owner, Management and Operations set tier thresholds or override a tier.' };
   }
   return { by: signedInActor(req) || String(fm.user?.name || fm.user?.id || '').toLowerCase() || null };
 }
@@ -464,7 +464,7 @@ export function driverCategoryRoutes(app, { q, wrap }) {
 
   /* ── TIERS (FIX-STATUS TIER) ──────────────────────────────────────────
      The threshold sets, a month's tiers, and the override. Writes need a
-     signed-in holder of tiers.configure (the Owner, the Access admin). */
+     signed-in holder of tiers.configure (the Owner, Management, Operations). */
   const setRow = (r) => ({
     id: Number(r.id), effective_month: String(r.effective_month).slice(0, 7),
     fleet_id: r.fleet_id || null, category: r.category || null, subcategory: r.subcategory || null,

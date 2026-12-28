@@ -10,7 +10,6 @@ import { leftPlates } from './car_file.js';
 import { isoDay } from './sources/ledger.js';
 import { licenceDays } from '../api/hr_roster.js';
 /* Money in a sentence, to the fils like every page (the ruling of 2026-09-23). */
-import { aedText } from './util.js';
 import { CABMAN_MOVING_KMH, TRACKER_SOURCES_SQL, REAL_FIX, TELEMETRY_PLATES } from '../api/telemetry_sql.js';
 import { HAS_FARE_SQL } from '../api/income_sql.js';
 import { DRIVING_EVENT_SQL } from '../api/alert_coverage_sql.js';
@@ -999,8 +998,8 @@ async function cancellations(from, to) {
         + (r.avg_price == null
           ? `${LABEL(r.platform)} reports no fare per trip, so the cash value of these `
             + `${r.cancels} is not something this product can size — the count is the finding.`
-          : `At an average fare of ${aedText(r.avg_price)}, this is real money `
-            + 'leaving before the meter starts.'),
+          /* The value is `impact_aed`, which the rules of access can keep; in the words it reached everybody. */
+          : 'Each one also loses a fare: the amount shown values them at this platform\u2019s average fare.'),
       action: `Split rider- vs driver-initiated cancels. Driver-side is a coaching problem; rider-side is usually ETA or vehicle-match.`,
       impact_aed: r.avg_price == null ? null : money((r.cancels || 0) * Number(r.avg_price) * 0.3),
       metric: r.rate, window_start: from, window_end: to,
@@ -1290,7 +1289,9 @@ async function tipSignal() {
       code: 'low_tip_rate', severity: 'info', category: 'safety',
       entity_type: 'driver', entity_id: r.driver_ext_id,
       title: `${r.driver_name || r.driver_ext_id} earns tips at ${(rate * 100).toFixed(1)}% of fare`,
-      detail: `${aedText(Number(r.tips || 0))} tipped on ${aedText(r.fare)} of fares, against a fleet median of ${(median * 100).toFixed(1)}%. Tipping is a rider-satisfaction signal that arrives before ratings do, and it is money the fleet never has to share.`,
+      /* No amounts in the words: everybody who reads insights reads this sentence, and not everybody is shown
+         what a driver earned (2026-12-28). The two percentages are the finding. */
+      detail: `Against a fleet median of ${(median * 100).toFixed(1)}%. Tipping is a rider-satisfaction signal that arrives before ratings do, and it is money the fleet never has to share.`,
       action: `Worth a look at vehicle cleanliness and rider interaction before it turns into a ratings problem.`,
       impact_aed: null, metric: rate,
       window_start: r.period_start, window_end: r.period_end,
