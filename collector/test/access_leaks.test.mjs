@@ -29,7 +29,7 @@ const KINDS = {
 /* Names that count things, whatever they are beside. */
 const COUNTS = new RegExp(`^(${[
   '(un)?priced(_.*)?', '.*_(days|trips|bookings|jobs|km|pct|n|h|min|share|coverage|total|drivers|vehicles|fixes|pickups|periods|days_priced|days_unpriced|days_charged|entry_id|href|basis|caveat)',
-  '(total|days|cars|worked|unpriced|value_coverage|share)_.*', '(chargeable|uncharged|accounted_fare|uber_fee)_bookings', 'charges', 'charged_without_booking', 'cost_unknown', 'in_totals',
+  '(days|cars|worked|unpriced|value_coverage|share)_.*', 'total_(so_far|rows)', '(chargeable|uncharged|accounted_fare|uber_fee)_bookings', 'charges', 'charged_without_booking', 'cost_unknown', 'in_totals',
   'earning', 'moved_unpaid', 'drove_unpaid', 'others_earning', 'cannot_earn', 'awaiting_feed', '[ab]_unvalued', 'derived_fares', 'channel_not_collected', 'number_shared', 'overdue', 'with_(pickup|dropoff)', 'same_area', 'second_person_aed', 'limit', 't_multiplier',
   'expired', 'expiring_45', 'with_emirates_id', 'licence_(from_hr|typed|disagreements|precedence)', 'distinct_licence_numbers', 'anything_expiring', 'no_address',
 ].join('|')})$`);

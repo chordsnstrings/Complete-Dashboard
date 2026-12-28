@@ -167,5 +167,8 @@ for (const [hash, sel] of [['driver-notes', '[data-panel="note-list"]'], ['offic
   const m = await N.page.evaluate((at) => { const v = document.querySelector(at)?.closest('#view, main, body') || document.body; return { there: Boolean(document.querySelector(at)), over: document.documentElement.scrollWidth - innerWidth, short: [...v.querySelectorAll('.btn.g-act, .depfield input:not([type=file]):not([type=radio]), .depfield select, .depactions .btn, .depchip')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => `${e.className}|${e.textContent.slice(0, 20)}`) }; }, sel);
   check(`#${hash}, ${ui}: nothing wider than the screen, every control tall enough`, m.there && m.over <= 0 && !m.short.length, m); await N.close();
 }
+/* Papers due did not open on a phone for anybody: the phone passes null where the page expected nothing (2026-12-28). */
+{ const N = await open({ width: 390, ui: 'phone' }); await N.go('compliance', '#view .panel, .m-page .panel, [data-panel]').catch(() => {}); const t = await N.page.innerText('body');
+  check('Papers due opens on a phone', !/Could not load/.test(t) && /licen[cs]e|registration/i.test(t), t.slice(0, 200)); await N.close(); }
 check('nothing thrown on any page', !errs.length, errs);
 await browser.close(); srv.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

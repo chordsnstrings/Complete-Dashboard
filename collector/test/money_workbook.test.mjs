@@ -224,6 +224,9 @@ check('over 31 days: no Every trip sheet, and the notes say where to get it', !l
   && /“Every trip” is included for ranges up to 31 days; this range is 61/.test(text(readWorkbook(long.wb.toBuffer()), 'Read me')));
 
 console.log('\n3. a role without cash or contact details');
+/* The Cash desk, which no page shows a booking, was handed all of them here (ULM audit r21, 2026-12-28). */
+const noBk = await make({ hide: new Set(['BK']) }); const noBkText = text(readWorkbook(noBk.wb.toBuffer()), 'Read me');
+check('a reader who may not see bookings gets no Every trip sheet, and the notes do not send them to a page that has it', !noBk.sheets.includes('Every trip') && /bookings/.test(noBkText) && !/“Every trip”/.test(noBkText), noBk.sheets.join('|'));
 const w = await make({ hide: new Set(['CASH', 'CT']) });
 const wA = table(w.file, 'Cash to collect').find((r) => r.Driver === 'Test Driver A');
 check('cash cells read (withheld), never empty', wA?.['To hand in (AED)'] === '(withheld)' && wA?.['Cash from trips (AED)'] === '(withheld)');

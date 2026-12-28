@@ -527,8 +527,12 @@ export function causeWords(key, c, r) {
   if (key === 'abandons') return `${countOf(r.abandoned, 'booking')} cancelled after accepting (${n1(c.value)}%); on-target median ${c.rest == null ? '—' : `${n1(c.rest)}%`}`;
   return '';
 }
+/** The causes this reader may read. One kept from their role comes without its
+    figures: Finance, who sees no conduct, had a chip saying which driver cancels
+    after accepting, and the page then crashed reading the missing figure (2026-12-28). */
+export const causesOf = (r) => Object.keys(r?.causes || {}).filter((k) => r.causes[k]);
 const causeChips = (r) => {
-  const ks = Object.keys(r.causes || {});
+  const ks = causesOf(r);
   if (!r.causes) return '';
   return ks.map((k) => `<span class="lp-chip" title="${esc(causeWords(k, r.causes[k], r))}">${esc(CAUSE_LABEL[k] || k)}</span>`).join('');
 };
@@ -574,7 +578,7 @@ export function weekdayBars(list, rest = null) {
 }
 export function detailHtml(r, v) {
   const days = v.days || [];
-  const ks = Object.keys(r.causes || {});
+  const ks = causesOf(r);
   const causes = r.causes ? `<ul class="lp-why">${ks.length ? ks.map((k) => `<li><b>${esc(CAUSE_LABEL[k] || k)}</b> — ${esc(causeWords(k, r.causes[k], r))}</li>`).join('')
     : '<li>No single cause stands out against the on-target drivers.</li>'}</ul>` : '';
   const cancelled = r.abandoned == null ? '—' : `${fmt(r.abandoned)}${r.abandon_pct != null ? ` (${fmt(r.abandon_pct, 1)}% of accepted)` : ''}`;

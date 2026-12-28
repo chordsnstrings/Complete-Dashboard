@@ -109,7 +109,9 @@ export function lowperfWorkbookOf(v, { now = new Date(), hide = new Set() } = {}
    the causes are judged on. [header, kind, width, (row, hid) => value]. */
 const hm = (m) => (m == null ? null : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
 const CAUSE_WORD = { days_off: 'days off', short_days: 'short days', low_rate: 'low revenue per hour on trip', late_start: 'late starts', few_trips: 'few trips', abandons: 'driver cancellations after accepting' };
-const causeText = (r) => (r.causes ? Object.keys(r.causes).map((k) => CAUSE_WORD[k] || k).join(', ') || 'no single cause' : null);
+/* Whose figure each cause is (the paths of /api/lowperf in access/manifest.json): the word alone says it too. */
+const CAUSE_CLASS = { low_rate: 'EARN', short_days: 'BK', late_start: 'BK', few_trips: 'BK', abandons: 'COND' };
+const causeText = (r, h) => (r.causes ? Object.keys(r.causes).filter((k) => h(CAUSE_CLASS[k], k) === k).map((k) => CAUSE_WORD[k] || k).join(', ') || 'no single cause' : null);
 const MORE = [
   /* A target set for one driver (api/own_target.js): the amount a month and why. */
   ['Target set for this driver', 'text', 34, (r, h) => h('EARN', r.own_target ? `AED ${r.own_target.amount} a month from ${r.own_target.from}: ${r.own_target.why}` : null)],
@@ -128,7 +130,7 @@ const MORE = [
   ['Cancelled after accepting', 'int', 9, (r, h) => h('COND', r.abandoned)],
   ['Declined offers', 'int', 9, (r, h) => h('COND', r.declined)],
   ['Cancelled after accepting, % of accepted', 'num1', 9, (r, h) => h('COND', r.abandon_pct)],
-  ['Why below target', 'wrap', 36, (r) => causeText(r)],
+  ['Why below target', 'wrap', 36, (r, h) => causeText(r, h)],
 ];
 const more = (r, hid) => MORE.map(([, , , f]) => f(r, hid));
 const mean = (xs) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null);
@@ -204,7 +206,7 @@ function causesSheet(wb, v, hid) {
     [hid('EARN', md.aed_per_job_h), 'money'], [hid('BK', hm(md.start_med)), 'text'], [hid('BK', md.trips_day), 'num1'], [hid('COND', md.abandon_pct), 'num1'], [null]]);
   for (const r of v.rows) {
     s.row([hid('ID', r.name), FLEET[r.fleet] || r.fleet, hid('EARN', r.gross_pct), r.days_active ? r1((100 * r.days_off) / r.days_active) : null,
-      hid('BK', r.job_h_day), hid('EARN', r.aed_per_job_h), hid('BK', hm(r.start_med)), hid('BK', r.trips_day), hid('COND', r.abandon_pct), causeText(r)]);
+      hid('BK', r.job_h_day), hid('EARN', r.aed_per_job_h), hid('BK', hm(r.start_med)), hid('BK', r.trips_day), hid('COND', r.abandon_pct), causeText(r, hid)]);
   }
 }
 

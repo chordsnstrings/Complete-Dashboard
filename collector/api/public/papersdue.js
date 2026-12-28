@@ -76,7 +76,8 @@ const phoneHtml = (n) => (!n && hides('CT') ? `<span class="ent-off">${NOT_SHOWN
 /* `saved`: drawn again after a save. The answers are then asked for with a
    method, so none comes from this browser's own copy: that one still had the old
    date, and the second drawing that corrected it took "what was saved" away. */
-export async function renderPapersDue(root, _param = null, { saved = false } = {}) {
+export async function renderPapersDue(root, _param = null, opts = null) {
+  const saved = opts?.saved === true;   // the phone passes null for what it has not got, and a default takes only undefined
   root.innerHTML = '';
   const { band, vHost, tilesHost } = glanceBand(root);
   tilesHost.append(note('Reading the papers of every car and every driver.'));

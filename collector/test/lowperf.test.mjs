@@ -408,6 +408,12 @@ const shId = shapeBody(structuredClone(v), entry('GET', '/api/lowperf'), { ...FU
 check('without names: no name, id, person key or account', shId.rows.every((x) => x.name === null && x.driver_ext_id === null && x.pk === null && x.ids === null), j(shId.rows[0]));
 const scoped = shapeBody(structuredClone(v), entry('GET', '/api/lowperf'), FULL, { fleets: ['egari'] }).body;
 check('one fleet’s reader: that fleet’s rows, and how many are not listed', scoped.rows.every((x) => x.fleet === 'egari') && Number(scoped._withheld?.FLEET) > 0, j(scoped._withheld));
+/* A cause names the conduct by its word alone (the walk through every role, 2026-12-28): Finance, who sees none, read which driver cancels after accepting. */
+{ const one = { ...v, rows: [{ ...v.rows[0], causes: { days_off: { value: 10, rest: 5 }, abandons: { value: 9, rest: 2 } } }] };
+  const said = (hide) => { const bk = readWorkbook(lowperfWorkbookOf(one, { hide: new Set(hide) }).wb.toBuffer()); return bk.sheetNames.map((n) => flat(bk, n)).join('|'); };
+  check('the file says why, and leaves out a cause kept from the reader', /days off, driver cancellations/.test(said([])) && !/days off, driver cancellations/.test(said(['COND'])));
+  const { causesOf } = await import('../api/public/lowperf.js');
+  check('…and so does the page', causesOf({ causes: { days_off: { value: 1 }, abandons: null } }).join() === 'days_off' && !causesOf({}).length); }
 const wbHidden = readWorkbook(lowperfWorkbookOf(v, { hide: new Set(['ID', 'EARN']) }).wb.toBuffer());
 check('the file: names and earnings written “(withheld)”, never blank or zero', !/Driver [OXYZ]/.test(flat(wbHidden, 'Below target'))
   && /\(withheld\)/.test(flat(wbHidden, 'Below target')), flat(wbHidden, 'Below target').slice(0, 300));
