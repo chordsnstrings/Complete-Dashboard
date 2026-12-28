@@ -60,7 +60,7 @@ as('ANL'); check('…and who holds what the tab shows opens it', open('unit', 'd
 /* Papers due has two halves, the drivers' papers and the cars' (role walk, 2026-12-28). */
 as('CLK'); check('a page with neither of its halves is not offered (Papers due for the cash desk)', open('compliance', '') === false && access.closingClass('compliance') === 'DOC');
 check('…and one half is enough to open it', ['HRO', 'TEC', 'OPS', 'FIN'].every((r) => { as(r); return open('compliance', '') === true; }));
-as('FIN'); check('Where cars wait is about places, on both screens', open('optimise', '') === false && access.closingClass('optimise') === 'LOC');
+as('FIN'); check('Where cars wait is about places, on both screens', open('optimise', '') === false && access.canOpenView('optimise', '', '', { phone: true }) === false && access.closingClass('optimise') === 'LOC');
 
 console.log('\n3. the closed page names the class that closes it');
 as('WALL');
