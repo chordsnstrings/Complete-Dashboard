@@ -95,7 +95,7 @@ import { makeNetSplit } from './net_split.js';
 import { cashHeld, STANDING } from './cash_held.js';
 import { OPEN_TAKES } from '../src/pay/facts.js';
 import { undoneElsewhere, questionOf } from './question_line.js';
-import { secondFor, askSecond } from './ledger_ask.js';
+import { giveOrAsk } from './ledger_ask.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 /* A DATE column arrives as a JS Date at local midnight; its calendar day. */
@@ -1160,11 +1160,9 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
 
     try {
       const out = await tx(async (tq) => {
-        /* Money that leaves the company, above the cost book's limit, waits for
-           a second person (api/ledger_ask.js). */
-        const second = await secondFor(tq, typeCode, amount);
-        return second.needs ? askSecond(tq, b, { by, ip: req.ip || null, dry: dryRun, limit: second.limit, write: writeEntry })
-          : writeEntry(tq, b, { by, ip: req.ip || null, dryRun });
+        /* Money that leaves the company, above the cost book's limit for one
+           driver and one day, waits for a second person (api/ledger_ask.js). */
+        return giveOrAsk(tq, b, { typeCode, amount, by, ip: req.ip || null, dry: dryRun, write: writeEntry });
       }, { rollback: dryRun });
 
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused, ...(out.duplicate ? { duplicate: out.duplicate } : {}) });
@@ -1761,7 +1759,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
          he holds 100 (api/cash_held.js walks the days and says by how much a
          hand-in was more than he held). */
       const overHanded = cashKnown ? (his?.over_handed || 0) : 0;
-      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard + overHanded)) : null;
+      const kept = cashKnown ? (his?.kept || 0) : 0; // cash he kept as an advance is in `advance` now
+      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard - kept + overHanded)) : null;
       const cashReason = cashKnown ? null
         : 'no opening cash count has been entered for this driver, so what he held before the '
           + 'fares on record began is not known. It is not zero. Once a count and its date are '
@@ -1848,6 +1847,7 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             collected_fare_only_trips: fareOnly,
             handed_in_since: round2(handed),
             paid_by_card_since: round2(byCard),
+            kept_as_advance_since: round2(kept),
             handed_in_entries: r.handed_n || 0,
             collected_at_most_trips: atMostN,
             is_at_most: atMostN > 0,

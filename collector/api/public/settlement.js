@@ -179,6 +179,7 @@ async function settleCash(host) {
         render: (r) => (r.opening == null ? '<span class="dim">not counted</span>' : `${esc(money(r.opening))} <span class="dim">${esc(dateStr(r.start_on))}</span>`) } : null,
       { label: 'Cash collected', key: 'collected', num: true, render: (r) => esc(money(r.collected)) },
       some('advanced') ? { label: 'Cash advances', key: 'advanced', num: true, render: (r) => esc(money(r.advanced)) } : null,
+      some('kept') ? { label: 'Kept as an advance', key: 'kept', num: true, render: (r) => esc(money(r.kept)) } : null,
       { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null
         ? '<span class="dim" title="card payments could not be taken off here">—</span>' : esc(money(r.paid_by_card))) },
       { label: 'Handed in', key: 'handed_in', num: true, render: (r) => (r.handed_in ? esc(money(r.handed_in)) : '<span class="dim">none</span>') },
@@ -192,7 +193,7 @@ async function settleCash(host) {
         + (r.plates.length > 3 ? ` <span class="dim">and ${r.plates.length - 3} more</span>` : '') : '<span class="dim">—</span>') },
     ].filter(Boolean), { sortable: true, sortId: 'cash', defaultSort: { key: 'days_held', dir: 'desc' }, cards: true, cardLead: 'name',
       foot: { name: 'Total', with_driver: esc(money(sum(people, 'with_driver'))),
-        opening: esc(money(sum(people, 'opening'))), collected: esc(money(sum(people, 'collected'))), advanced: esc(money(sum(people, 'advanced'))),
+        opening: esc(money(sum(people, 'opening'))), collected: esc(money(sum(people, 'collected'))), advanced: esc(money(sum(people, 'advanced'))), kept: esc(money(sum(people, 'kept'))),
         paid_by_card: people.every((r) => r.paid_by_card == null) ? '—' : esc(money(sum(people, 'paid_by_card'))),
         handed_in: sum(people, 'handed_in') ? esc(money(sum(people, 'handed_in'))) : 'none', statement_cash: `<span class="dim">${esc(money(c.statement_cash))}</span>`,
         cash_trips: fmt(sum(people, 'cash_trips')) } }));

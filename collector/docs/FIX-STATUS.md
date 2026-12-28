@@ -9610,6 +9610,30 @@ shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 
 | Four tabs squeezed to the left on a narrow phone | the tab bar had a fixed number of columns | seen at 390 px |
 | The app without a network missed two modules | `cost_ui.js` and `garage_ui.js` were not in the shell the phone keeps | the service worker suite |
 
+## RUN-M – the money review of the same day (2026-12-28)
+
+**On the branch, NOT deployed.** One reader who had built none of it read the money code of RUN. Thirteen faults, each
+fixed with a check that fails without the fix.
+
+| # | What was wrong | What it does now | Proof |
+|---|---|---|---|
+| 1 | An advance kept from the cash a driver holds raised his cash, and so did one paid by bank | `ADVANCE_AS` (api/cash_held.js): kept from it, his cash goes down and the advance up; by bank, his cash does not move | `cash_held`, `where_money` |
+| 2 | A cost bought from the box and turned down left its supplier paid | the payment goes with it (`dropWithIt`, api/cost_routes.js) | `cash_box` |
+| 3 | Parts of a bill that waits could be used, and stood on the shelf when it was turned down | they wait with the bill; a bill whose parts are gone is not turned down | `spare_parts` |
+| 4 | A month closed over cash that left the box and is in no cost, and over what waited | both hold the close, with count, amount and page | `cash_box` |
+| 5 | The approval limit was tested entry by entry: 1,000 and then 999 went out on one name | the sum of a day is tested (`giveOrAsk`, api/ledger_ask.js), and Reimbursement waits too | `cash_box` |
+| 6 | A run paid a driver who was said since to be due nothing | it is not approved, and names him | `pay_run` |
+| 7 | A last money lost the toll refund one month kept over for the next | the first month's own figure starts the second; what is left at the end is said | `leavers` |
+| 8 | A last money paid on what is known was promised a correction nobody made | the form and the line say that it is final | `leavers` |
+| 9 | What a driver paid back beyond his advance was cut to nothing | a line in his favour, on both sides of the account | `leavers` |
+| 10 | End of service and a charging advance paid by bank were not on our side of the bank match | both are, and a last money adds up from its two rows | `bank_match` |
+| 11 | The day's hand-ins at the desk counted cash paid into the bank and cash a last money kept back | the desk's own only; the rest is said under it | `cash_box` |
+| 12 | A hand-in typed after the count, for its day, made the box "should hold" too much | the page asks whether the count came after it, and keeps the answer (`cash_box_seen`) | `cash_box`, `cash_pages` |
+| 13 | The box could pay a bill into a closed month | refused, as on Suppliers | `cash_box` |
+
+**Still open.** A refund to a driver lowers his advance (sql/schema_v78.sql), although it is money that reached him: a
+refund of a cost he bore stands as owed to him for ever. The last money does not pay it a second time.
+
 ## ULM – ready for sign-in (2026-12-28)
 
 **On the branch, NOT deployed. Sign-in is still optional on production, and nothing in this work makes it required.** The

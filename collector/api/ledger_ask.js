@@ -13,14 +13,22 @@
    (api/ledger_routes.js), under the name of the person who typed it, and the
    request keeps the name of the one who approved.
 
+   THE LIMIT IS OF A DAY, NOT OF AN ENTRY (review of 2026-12-28). Each entry was
+   tested alone, so 1,000 and then 999 to one driver on one day went out on one
+   name. What is tested is this entry and every other one of these kinds dated the
+   same day for the same driver that no second person approved, standing or
+   waiting. One that was approved is out of the sum: two people have seen it. So
+   are the lines of a pay run and of a last money, for the same reason.
+
    WHAT IT COVERS: money that leaves the company for a driver. A cash, salary or
-   charging advance, a refund, and pay handed over. Not a toll, a fine or a
+   charging advance, a refund, a reimbursement, and pay handed over. Not a toll, a fine or a
    damage (no money leaves), not a repayment or a hand-in (money comes in), and
    not the lines a pay run writes (a pay run has a second person of its own). */
 import { costSetting, sayWho } from './cost_statement.js';
 import { refuseOwn } from './access/actor.js';
+import { STANDING } from './cash_held.js';
 
-export const ASK_TYPES = Object.freeze(['cash_advance', 'salary_advance', 'charging_advance', 'refund', 'pay_out']);
+export const ASK_TYPES = Object.freeze(['cash_advance', 'salary_advance', 'charging_advance', 'refund', 'reimbursement', 'pay_out']);
 const aed = (n) => `AED ${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const OPEN_ASK = (a) => `${a}.approved_by IS NULL AND ${a}.refused_by IS NULL`;
 const today = `to_char(now() AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')`;
@@ -34,9 +42,36 @@ export async function secondFor(tq, typeCode, amount) {
   return { needs: Number(amount) > above, limit: above };
 }
 
+/** What this driver was given on that day, or is asked for, on one name alone. */
+async function aloneOn(tq, { person_id: person, person_name: name, effective_on: on }) {
+  const [r] = await tq(`SELECT (SELECT coalesce(sum(abs(l.amount)), 0) FROM driver_ledger l WHERE l.person_id = $1::bigint AND l.type_code = ANY($3::text[]) AND l.effective_on = $4::date AND ${STANDING('l')}
+        AND coalesce(l.source_ref, '') !~ '^(pay_run|last_money):' AND NOT EXISTS (SELECT 1 FROM ledger_ask k WHERE k.entry_id = l.id AND k.approved_by IS NOT NULL))::float
+      + (SELECT coalesce(sum(a.amount), 0) FROM ledger_ask a WHERE ${OPEN_ASK('a')} AND a.type_code = ANY($3::text[]) AND a.effective_on = $4::date AND (a.person_id = $1::bigint OR (a.person_id IS NULL AND lower(a.person_name) = lower($2))))::float AS sum`,
+  [person, name, ASK_TYPES, on]);
+  return Math.round(r.sum * 100) / 100;
+}
+
+/** Write the entry, or keep it for a second person: the one way in for a typed
+    entry. Written first and then added up with the day's others, because only
+    the ledger's own function knows whose account it is; over the limit it is
+    undone and asked for. */
+export async function giveOrAsk(tq, b, { typeCode, amount, by, ip, dry, write }) {
+  if (!ASK_TYPES.includes(typeCode)) return write(tq, b, { by, ip, dryRun: dry });
+  /* Before any account is locked, as answerAsk does: two people who give the
+     same driver money at once are added up one after the other. */
+  await tq(`SELECT pg_advisory_xact_lock(hashtext('ledger_ask'))`);
+  const { needs, limit } = await secondFor(tq, typeCode, amount);
+  if (needs) return askSecond(tq, b, { by, ip, dry, limit, write });
+  await tq('SAVEPOINT ledger_day_sum');
+  const out = await write(tq, b, { by, ip, dryRun: dry }); if (out.refused) return out;
+  const total = await aloneOn(tq, out.entry); if (total <= limit) return out;
+  await tq('ROLLBACK TO SAVEPOINT ledger_day_sum');
+  return askSecond(tq, b, { by, ip, dry, limit, total, write });
+}
+
 /** Try the entry, undo it, and keep what was typed for the second person.
     `write` is the ledger's own function; `dry` leaves nothing behind. */
-export async function askSecond(tq, b, { by, ip, dry, limit, write }) {
+export async function askSecond(tq, b, { by, ip, dry, limit, total = null, write }) {
   await tq('SAVEPOINT ledger_ask_try');
   const tried = await write(tq, b, { by, ip, dryRun: true });
   await tq('ROLLBACK TO SAVEPOINT ledger_ask_try');
@@ -66,7 +101,7 @@ export async function askSecond(tq, b, { by, ip, dry, limit, write }) {
       [by, ip, known ? e.person_id : null, JSON.stringify({ ask: id, type: e.type, amount: e.magnitude, effective_on: e.effective_on })]);
   }
   return { entry: { ...e, id: null }, balances: { before: tried.balances.before, after: tried.balances.before }, waits: { id, limit },
-    sentence: `${sayWho(by)} asks for ${e.label.toLowerCase()} of ${aed(e.magnitude)} for ${e.person_name}, dated ${e.effective_on}. It is above ${aed(limit)}, so a second person must approve it. `
+    sentence: `${sayWho(by)} asks for ${e.label.toLowerCase()} of ${aed(e.magnitude)} for ${e.person_name}, dated ${e.effective_on}. ${total == null ? `It is above ${aed(limit)}` : `With what one person alone already gave this driver for that day, or asked for, it comes to ${aed(total)}, above ${aed(limit)}`}, so a second person must approve it. `
       + 'Until then it is not on the driver\u2019s account. Do not hand the money over before it is approved.' };
 }
 

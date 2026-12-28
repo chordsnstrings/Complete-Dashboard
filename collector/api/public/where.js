@@ -171,7 +171,7 @@ export async function renderWhere(root) {
   if (!people.length) p3.body.append(note('No driver holds cash from these dates.'));
   else {
     const add = (k) => r2(people.reduce((a, r) => a + (Number(r[k]) || 0), 0));
-    const anyAdv = people.some((r) => r.advanced > 0);
+    const anyAdv = people.some((r) => r.advanced > 0); const anyKept = people.some((r) => r.kept > 0);
     const noCard = people.every((r) => r.paid_by_card == null);
     p3.body.append(tableFrom(people.slice(0, SHOWN), [
       { label: 'Driver', key: 'name', render: (r) => (canDriver && r.person_id
@@ -179,6 +179,7 @@ export async function renderWhere(root) {
         + `<div class="dim">${esc([fleetName(r.fleet_id), (r.platforms || []).map(platformName).join(', ')].filter(Boolean).join(' · '))}</div>` },
       { label: `${T.CASH_FARES} since ${dateStr(d.from)}`, key: 'collected', num: true, render: (r) => esc(money(r.collected)) },
       ...(anyAdv ? [{ label: 'Advanced', key: 'advanced', num: true, render: (r) => esc(money(r.advanced || 0)) }] : []),
+      ...(anyKept ? [{ label: 'Kept as an advance', key: 'kept', num: true, render: (r) => esc(money(r.kept || 0)) }] : []),
       { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null ? '<span class="dim">not split</span>' : esc(money(r.paid_by_card))) },
       { label: 'Handed in', key: 'handed_in', num: true, render: (r) => esc(money(r.handed_in)) },
       { label: 'Cash held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
@@ -186,7 +187,7 @@ export async function renderWhere(root) {
       ...(canRecord ? [{ label: 'Record', render: (r) => (r.person_id
         ? `<a class="lnk where-recv" href="${esc(href('deposits', r.person_id, Number(r.with_driver).toFixed(2)))}">Received</a>` : '') }] : []),
     ], { compact: true, sortable: true, sortId: 'wherecash',
-      foot: { name: `All ${countOf(people.length, 'driver')}`, collected: esc(money(add('collected'))), ...(anyAdv ? { advanced: esc(money(add('advanced'))) } : {}),
+      foot: { name: `All ${countOf(people.length, 'driver')}`, collected: esc(money(add('collected'))), ...(anyAdv ? { advanced: esc(money(add('advanced'))) } : {}), ...(anyKept ? { kept: esc(money(add('kept'))) } : {}),
         paid_by_card: noCard ? '<span class="dim">not split</span>' : esc(money(add('paid_by_card'))), handed_in: esc(money(add('handed_in'))), with_driver: esc(money(add('with_driver'))) } }));
     if (people.length > SHOWN) p3.body.append(go(`The ${SHOWN} who have held cash longest. ${linkTo('settlement', `All ${countOf(people.length, 'driver')}`, 'cash')}.`));
   }

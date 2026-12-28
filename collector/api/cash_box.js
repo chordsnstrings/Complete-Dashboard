@@ -72,7 +72,11 @@ const countSql = `SELECT c.id, c.box, to_char(c.counted_on, 'YYYY-MM-DD') AS cou
 /** The standing counts, newest first, of the boxes as they are set up now. */
 export const countsOf = async (q, setting, { limit = 40 } = {}) => (await q(`${countSql} WHERE c.undone_at IS NULL AND ($1::timestamptz IS NULL OR c.entered_at >= $1) ORDER BY c.id DESC LIMIT ${Number(limit)}`, [setting.set_at])).map((c) => ({ ...c, id: Number(c.id) }));
 
-/** Every box with what should be in it, line by line since its last count. */
+/** Every box with what should be in it, line by line since its last count.
+    A line for a day before the count was in the box already. One for the DAY OF
+    the count may have been or not: 600 handed in at four, counted at five with
+    it inside and typed at six made the box "should hold" 600 too much (review of
+    2026-12-28). It counts as after, and Office cash box asks (cash_box_seen). */
 export async function boxState(q) {
   const setting = await boxSetting(q); const boxes = await boxesOf(q, setting);
   const last = await q(`SELECT DISTINCT ON (box) * FROM (${countSql} WHERE c.undone_at IS NULL AND ($1::timestamptz IS NULL OR c.entered_at >= $1)) c ORDER BY box, id DESC`, [setting.set_at]);
@@ -82,7 +86,8 @@ export async function boxState(q) {
      count kept the names of the lines it had seen (`recent`). */
   const oldest = [...boxes.map((b) => by.get(b.box)?.entered_at), setting.per_fleet ? setting.set_at : null].filter(Boolean).map((t) => new Date(t).getTime());
   const rows = await q(`SELECT e.*, to_char(e.day, 'YYYY-MM-DD') AS on, to_char(e.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS typed, c.id AS count_id,
-        c.id IS NOT NULL AND e.at > c.entered_at - interval '10 minutes' AND NOT (e.key = ANY(c.recent)) AS after, e.day < c.counted_on AS older
+        c.id IS NOT NULL AND e.at > c.entered_at - interval '10 minutes' AND NOT (e.key = ANY(c.recent)) AS after,
+        e.day < c.counted_on OR coalesce((SELECT s.was_in FROM cash_box_seen s WHERE s.count_id = c.id AND s.key = e.key ORDER BY s.id DESC LIMIT 1), false) AS older
       FROM (${eventsSql(setting.per_fleet)}) e LEFT JOIN LATERAL (SELECT c.id, c.entered_at, c.recent, c.counted_on FROM cash_box_count c WHERE c.box = e.box AND c.undone_at IS NULL AND ($2::timestamptz IS NULL OR c.entered_at >= $2) ORDER BY c.id DESC LIMIT 1) c ON true
      ORDER BY e.at DESC, e.key DESC`, [new Date((oldest.length ? Math.min(...oldest) : Date.now()) - 20 * 60e3).toISOString(), setting.set_at]);
   const line = (e) => ({ key: e.key, source: e.source, id: Number(e.id), on: e.on, typed: e.typed, what: e.what, kind: e.kind, person_id: e.person_id == null ? null : Number(e.person_id), name: e.name, amount: r2(e.amount), entered_by: e.entered_by, receipt_no: e.receipt_no == null ? null : Number(e.receipt_no) });

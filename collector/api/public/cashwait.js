@@ -29,7 +29,7 @@ export async function waitingPanel(host, { done, only = null } = {}) {
   let d; try { d = await read('/api/cash/waiting'); } catch (e) { if (e?.name === 'WithheldError') { host.innerHTML = ''; return null; } d = { failed: e.message }; }
   if (!host.isConnected) return null; host.innerHTML = ''; const mine = (l) => (l || []).filter((a) => !only || only(a));
   const waiting = mine(d.waiting); const answered = mine(d.answered); if (!d.failed && !waiting.length && !answered.length) return d;
-  const p = panel('Waiting for a second person', d.failed ? null : `Above ${aed(d.limit)} a second person must say yes. Until then nothing is on the driver\u2019s account.`, 'cash-waiting'); host.append(p.panel);
+  const p = panel('Waiting for a second person', d.failed ? null : `Above ${aed(d.limit)} for one driver in one day a second person must say yes. Until then nothing is on the driver\u2019s account.`, 'cash-waiting'); host.append(p.panel);
   if (d.failed) { p.body.append(note(`What waits could not be read: ${d.failed}`, 'err')); return null; }
   if (!waiting.length) p.body.append(note('Nothing waits now.', 'ok'));
   else p.body.append(onAct(tableFrom(waiting, [

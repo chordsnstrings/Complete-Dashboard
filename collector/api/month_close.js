@@ -34,7 +34,9 @@ import { closedMonths, holdToClose, closedSentence, monthEnd, monthName } from '
 import { sayWho, COUNTED, UNDONE } from './cost_statement.js';
 import { payeesOf, PAY_WAITS } from './supplier_book.js';
 import { bankMonth } from './bank_book.js';
-import { boxCounted } from './cash_box.js';
+import { boxCounted, MOVE_WAITS } from './cash_box.js';
+import { NO_COST_YET } from './cashbox_routes.js';
+import { OPEN_ASK } from './ledger_ask.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
 import { accountantFile, READERS } from './accountant_file.js';
 import { packOf, hotelsOn } from './monthly_pack.js';
@@ -141,7 +143,17 @@ export async function checksOf(q, month, { m, statement, today }) {
   add('bank', 'Bank matched to the last line', 'Finance', `bank-match/${month}`, !b.accounts || b.not_covered.length > 0 || b.unmatched > 0, !b.accounts ? 'No bank account is on the list for this month, so no bank line was read.'
     : b.not_covered.length ? `The statements loaded for ${list(b.not_covered)} do not cover every day of the month.${b.unmatched ? ` ${some(b.unmatched, 'line is', 'lines are')} not matched yet.` : ''}` : b.unmatched ? `${b.unmatched} of ${some(b.lines, 'line')} ${b.unmatched === 1 ? 'is' : 'are'} not matched yet.` : `All ${some(b.lines, 'line')} are matched.`, { count: b.unmatched || null });
   const boxes = await boxCounted(q, last); const open = boxes.filter((x) => !x.count);
-  add('cashbox', 'Office cash counted', 'Cash desk', 'cash-box', open.length > 0, cashWords(boxes, last), { count: open.length || null });
+  /* CASH THAT LEFT AND IS IN NO COST, AND WHAT WAITS (review of 2026-12-28). The
+     check looked for a count alone. AED 800 paid out of the box on the 30th and
+     never put in the cost book let the month close with a profit 800 too high;
+     and what waits for a second person can no longer be approved once the month
+     is closed. None of the three can be left, as with a supplier's payment. */
+  const [mv] = await q(`SELECT count(*) FILTER (WHERE ${NO_COST_YET('m')})::int AS bare, coalesce(sum(m.amount) FILTER (WHERE ${NO_COST_YET('m')}), 0)::float AS bare_sum, count(*) FILTER (WHERE ${MOVE_WAITS('m')})::int AS waits, coalesce(sum(m.amount) FILTER (WHERE ${MOVE_WAITS('m')}), 0)::float AS waits_sum FROM cash_box_move m WHERE m.kind = 'paid' AND m.on_day BETWEEN $1::date AND $2::date`, [month, last]);
+  const [ask] = await q(`SELECT count(*)::int AS n, coalesce(sum(a.amount), 0)::float AS sum FROM ledger_ask a WHERE ${OPEN_ASK('a')} AND a.effective_on BETWEEN $1::date AND $2::date`, [month, last]);
+  const held = [mv.bare ? `${some(mv.bare, 'purchase')} from the office cash, AED ${f2(mv.bare_sum)}, ${mv.bare === 1 ? 'is' : 'are'} in no cost yet, on Office cash box.` : null, mv.waits ? `${some(mv.waits, 'payment')} out of the office cash, AED ${f2(mv.waits_sum)}, ${mv.waits === 1 ? 'waits' : 'wait'} for a second person, on Office cash box.` : null,
+    ask.n ? `${some(ask.n, 'advance or payment', 'advances or payments')} to drivers, AED ${f2(ask.sum)}, ${ask.n === 1 ? 'waits' : 'wait'} for a second person, on Advance or deduction.` : null].filter(Boolean);
+  add('cashbox', 'Office cash counted', held.length ? 'Finance' : 'Cash desk', !mv.bare && !mv.waits && ask.n ? 'advance' : 'cash-box', open.length > 0 || held.length > 0, [...held, cashWords(boxes, last)].join(' '),
+    { count: open.length + mv.bare + mv.waits + ask.n || null, leave: !held.length, must: 'Finance puts each purchase in the cost book, and a second person approves or turns down what waits. After the month closes nobody can.' });
   return out;
 }
 /** A check that was left open is not a check that is met, and the page said that

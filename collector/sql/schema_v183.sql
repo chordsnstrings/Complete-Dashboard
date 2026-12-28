@@ -21,6 +21,16 @@
 --
 -- Nothing is edited or deleted (leaver_keep below).
 
+-- WHAT A DRIVER PAID BACK BEYOND HIS ADVANCE goes out with his last money. Like a
+-- deduction that is given back (sql/schema_v165.sql) it is on both sides of his
+-- account: the advance is level again, and his pay is owed that much more.
+INSERT INTO ledger_type (code, book, label, direction, needs_proof, active, sort, note) VALUES
+  ('repayment_given_back',  'advance', 'Paid back too much, given back', 1, false, false, 424,
+   'What a driver paid back beyond the advance, given back with his last money. Written only by the last money.'),
+  ('repayment_back_in_pay', 'pay',     'Paid back too much, given back', -1, false, false, 425,
+   'The same money on his pay: owed to him on top of the last pay. It is not driver pay. Written only by the last money.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, needs_proof = EXCLUDED.needs_proof, active = EXCLUDED.active, sort = EXCLUDED.sort, note = EXCLUDED.note;
+
 CREATE TABLE IF NOT EXISTS leaver (
   id          bigserial PRIMARY KEY,
   person_id   bigint NOT NULL REFERENCES driver(id),
@@ -83,7 +93,7 @@ CREATE TABLE IF NOT EXISTS last_money (
   undone_by      text,
   undone_at      timestamptz,
   undone_why     text,
-  CHECK (transfer + kept = pay + service_amount + leave_amount + (coalesce((worked_out->>'given_back')::numeric, 0) + coalesce((worked_out->>'unpaid')::numeric, 0)) / 100),
+  CHECK (transfer + kept = pay + service_amount + leave_amount + (coalesce((worked_out->>'given_back')::numeric, 0) + coalesce((worked_out->>'unpaid')::numeric, 0) + coalesce((worked_out->>'overpaid')::numeric, 0)) / 100),
   CHECK (approved_by IS NULL OR refused_by IS NULL),
   CHECK (approved_by IS NULL OR lower(approved_by) <> lower(prepared_by)),
   CHECK ((refused_by IS NULL) = (refused_why IS NULL)),

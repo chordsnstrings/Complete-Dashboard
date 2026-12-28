@@ -65,6 +65,7 @@ export async function renderCashDay(root, param, sub) {
       { label: 'Taken by', key: 'entered_by', render: (r) => `${esc(whoName(r.entered_by))}${small(esc(r.typed.slice(11)))}` },
       { label: 'Picture', key: 'receipt_sha', render: (r) => (r.receipt_sha ? `<a class="lnk" href="/api/ledger/receipt/${esc(r.receipt_sha)}" target="_blank" rel="noopener">Open</a>` : '<span class="g-none">none</span>') },
     ], { cards: true, cardLead: 'name', sortable: true, sortId: 'cash-day-done', foot: { amount: esc(aed(d.handed_in)) } }));
+    if (d.elsewhere?.count) q.body.append(mustRead(`${esc(aed(d.elsewhere.amount))} more came off drivers\u2019 cash that day and never reached the desk: paid into the bank, or kept back in a last money.`));
     q.body.append(mustRead(`A mistake is corrected on the driver\u2019s own page or under ${lnk('deposits', null, 'Cash hand-in')}. The receipt then says that it does not count.`));
   }
   pageFoot({ basis: 'What a driver holds is at most: cash fares of the last 30 days, less card payments and what was handed in.' });

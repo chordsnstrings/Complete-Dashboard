@@ -25,6 +25,12 @@
    that lay there before this list began are counted in and carry no price: they
    were paid for before.
 
+   A PART WHOSE BILL STILL WAITS for a second person lies on the shelf and cannot
+   be used: the car would carry the price of a bill nobody approved, and still
+   carry it once the bill was turned down (review of 2026-12-28). So what waits
+   is counted apart (`waits`), the average is of the rest, and a bill turned down
+   takes its parts off the shelf (dropWithIt in api/cost_routes.js).
+
    Nothing is edited. A thing taken back leaves its row with the reason; what was
    bought cannot be taken back once some of it was used or counted. A work line
    crossed out on the visit puts its part back by itself (putBack). */
@@ -40,12 +46,18 @@ export const STOCK = 'parts_stock'; export const LOST = 'parts_lost';
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`; const LOOK_BACK = 45;
 const many = (n) => (Math.round(Number(n) * 100) / 100).toLocaleString('en-US'); const some = (n, one, more = `${one}s`) => `${many(n)} ${Number(n) === 1 ? one : more}`;
 
-const PARTS_SQL = `SELECT p.id::int AS id, p.name, p.number, p.fits, p.place, p.keep_at_least::float AS keep_at_least, p.work_type, p.retired_by, ${ymd(`(p.retired_at AT TIME ZONE 'Asia/Dubai')`)} AS retired_on,
-      coalesce(m.qty, 0)::float AS on_shelf, coalesce(m.net, 0)::float AS net, coalesce(m.vat, 0)::float AS vat, m.moves::int AS moves, ${ymd('m.counted_on')} AS counted_on, ${ymd('m.bought_on')} AS bought_on, m.used_90::float AS used_90
+/* a function: cost_statement.js imports this file, so WAITING is not there yet as it loads */
+const partsSql = () => `SELECT p.id::int AS id, p.name, p.number, p.fits, p.place, p.keep_at_least::float AS keep_at_least, p.work_type, p.retired_by, ${ymd(`(p.retired_at AT TIME ZONE 'Asia/Dubai')`)} AS retired_on,
+      coalesce(m.qty, 0)::float AS on_shelf, coalesce(m.net, 0)::float AS net, coalesce(m.vat, 0)::float AS vat, m.moves::int AS moves, ${ymd('m.counted_on')} AS counted_on, ${ymd('m.bought_on')} AS bought_on, m.used_90::float AS used_90, coalesce(m.waits, 0)::float AS waits, coalesce(m.waits_net, 0)::float AS waits_net, coalesce(m.waits_vat, 0)::float AS waits_vat
     FROM part p LEFT JOIN LATERAL (SELECT sum(x.qty) AS qty, sum(x.net) AS net, sum(x.vat) AS vat, count(*) AS moves, max(x.on_day) FILTER (WHERE x.kind = 'counted') AS counted_on, max(x.on_day) FILTER (WHERE x.kind = 'bought') AS bought_on,
-        -sum(x.qty) FILTER (WHERE x.kind = 'used' AND x.on_day > (now() AT TIME ZONE 'Asia/Dubai')::date - 90) AS used_90
-      FROM part_move x WHERE x.part_id = p.id AND x.undone_at IS NULL) m ON true`;
-const partShape = ({ net, vat, moves, used_90, ...p }) => ({ ...p, work: WORK_TYPE[p.work_type]?.label || p.work_type, moves: moves || 0, used_90: used_90 || 0, worth: r2(net + vat), each: p.on_shelf > 0 ? r2((net + vat) / p.on_shelf) : null, low: !p.retired_by && p.on_shelf < p.keep_at_least, buy: !p.retired_by && p.on_shelf < p.keep_at_least ? r2(p.keep_at_least - p.on_shelf) : 0 });
+        -sum(x.qty) FILTER (WHERE x.kind = 'used' AND x.on_day > (now() AT TIME ZONE 'Asia/Dubai')::date - 90) AS used_90,
+        sum(x.qty) FILTER (WHERE w.id IS NOT NULL) AS waits, sum(x.net) FILTER (WHERE w.id IS NOT NULL) AS waits_net, sum(x.vat) FILTER (WHERE w.id IS NOT NULL) AS waits_vat
+      FROM part_move x LEFT JOIN cost_entry w ON w.id = x.cost_entry_id AND ${WAITING('w')} WHERE x.part_id = p.id AND x.undone_at IS NULL) m ON true`;
+const partShape = ({ net, vat, moves, used_90, waits_net: _n, waits_vat: _v, ...p }) => ({ ...p, work: WORK_TYPE[p.work_type]?.label || p.work_type, moves: moves || 0, used_90: used_90 || 0, worth: r2(net + vat), each: p.on_shelf > 0 ? r2((net + vat) / p.on_shelf) : null, low: !p.retired_by && p.on_shelf < p.keep_at_least, buy: !p.retired_by && p.on_shelf < p.keep_at_least ? r2(p.keep_at_least - p.on_shelf) : 0 });
+
+/** What may be used or counted off now, and what it cost: all but the pieces whose bill waits. */
+const freeOf = (p) => ({ qty: r2(p.on_shelf - p.waits), net: r2(p.net - p.waits_net), vat: r2(p.vat - p.waits_vat) });
+const billWaits = (p, then) => `${some(p.waits, 'piece')} of ${p.name} came with a bill that still waits for a second person. Management or the Owner answers it first, on Cost or supplier bill, ${then}.`;
 
 /** What a count wrote off, less what one found, between two days: a vehicle
     cost of no one car (api/cost_statement.js). */
@@ -61,7 +73,7 @@ export async function putBack(tq, lines, by, why) {
 
 export function partRoutes(app, { q, read, write, oneAtATime, fleetOf }) {
   const lockPart = async (tq, v, { retiredOk = false } = {}) => {
-    const n = id(v, 'That part'); await tq(`SELECT id FROM part WHERE id = $1::bigint FOR UPDATE`, [n]); const [p] = await tq(`${PARTS_SQL} WHERE p.id = $1::bigint`, [n]);
+    const n = id(v, 'That part'); await tq(`SELECT id FROM part WHERE id = $1::bigint FOR UPDATE`, [n]); const [p] = await tq(`${partsSql()} WHERE p.id = $1::bigint`, [n]);
     if (!p) missing('That part is not on the list.'); if (p.retired_by && !retiredOk) clash(`${p.name} was taken off the list.`); return p;
   };
   const howMany = (v, what, zero = false) => { const s = String(v ?? '').trim().replace(/,/g, ''); if (!/^\d{1,6}(\.\d{1,2})?$/.test(s) || (!zero && !(Number(s) > 0))) no(`${what} is a number${zero ? '' : ' above 0'}, for example 4.`); return Number(s); };
@@ -72,7 +84,7 @@ export function partRoutes(app, { q, read, write, oneAtATime, fleetOf }) {
 
   app.get('/api/upkeep/parts', read(async (req) => {
     const fleet = fleetOf(req); const today = dubaiIso();
-    const [parts, moves, visits, bills, suppliers] = await Promise.all([q(`${PARTS_SQL} ORDER BY p.retired_at NULLS FIRST, lower(p.name), p.id`),
+    const [parts, moves, visits, bills, suppliers] = await Promise.all([q(`${partsSql()} ORDER BY p.retired_at NULLS FIRST, lower(p.name), p.id`),
       q(`SELECT m.id::int AS id, m.part_id::int AS part_id, p.name, p.number, m.kind, ${ymd('m.on_day')} AS on_day, m.qty::float AS qty, (m.net + m.vat)::float AS worth, m.counted::float AS counted, m.cost_entry_id::int AS cost_entry_id, m.visit_id::int AS visit_id, v.plate, m.why, m.entered_by, ${ymd(`(m.entered_at AT TIME ZONE 'Asia/Dubai')`)} AS entered_on, m.undone_by, m.undone_why,
             (m.undone_at IS NULL AND (m.kind = 'used' OR NOT EXISTS (SELECT 1 FROM part_move y WHERE y.part_id = m.part_id AND y.undone_at IS NULL AND y.id > m.id AND y.kind <> 'bought'))) AS may_undo
            FROM part_move m JOIN part p ON p.id = m.part_id LEFT JOIN garage_visit v ON v.id = m.visit_id LEFT JOIN (${carListSql}) c ON c.plate = v.plate WHERE $1::text IS NULL OR m.visit_id IS NULL OR c.fleet_id = $1 ORDER BY m.id DESC LIMIT 201`, [fleet]),
@@ -129,7 +141,8 @@ export function partRoutes(app, { q, read, write, oneAtATime, fleetOf }) {
     await openDay(tq, v.in_day); const out = []; let sum = 0;
     for (const r of rows) {
       const p = await lockPart(tq, r.part_id); const n = howMany(r.qty, `How many of ${p.name}`); if (n > p.on_shelf) clash(`Only ${some(p.on_shelf, 'piece')} of ${p.name} ${p.on_shelf === 1 ? 'is' : 'are'} on the shelf by this list. Count the shelf if there are more.`);
-      const net = r2(p.net * n / p.on_shelf); const vat = r2(p.vat * n / p.on_shelf);
+      const f = freeOf(p); if (n > f.qty) clash(`${billWaits(p, 'then they can be used')}${f.qty > 0 ? ` ${some(f.qty, 'piece')} can be used now.` : ''}`);
+      const net = r2(f.net * n / f.qty); const vat = r2(f.vat * n / f.qty);
       const [l] = await tq(`INSERT INTO garage_line (visit_id, work_type, description, quantity, parts, labour, vat, added_by, from_shelf) VALUES ($1,$2,$3,$4::numeric,$5::numeric,0,$6::numeric,$7,true) RETURNING id`, [v.id, p.work_type, `${label(p)}, from our shelf`, String(n), String(net), String(vat), by]);
       await tq(`INSERT INTO garage_visit_event (visit_id, by_whom, what, now_is) VALUES ($1,$2,'line',$3)`, [v.id, by, WORK_TYPE[p.work_type]?.label || null]);
       await tq(`INSERT INTO part_move (part_id, kind, on_day, qty, net, vat, visit_id, line_id, entered_by) VALUES ($1,'used',$2::date,$3::numeric,$4::numeric,$5::numeric,$6,$7,$8)`, [p.id, today, String(-n), String(-net), String(-vat), v.id, l.id, by]);
@@ -145,7 +158,8 @@ export function partRoutes(app, { q, read, write, oneAtATime, fleetOf }) {
     for (const r of rows) {
       const p = await lockPart(tq, r.part_id); const n = howMany(r.counted, `What you found of ${p.name}`, true); const diff = r2(n - p.on_shelf); const first = !p.moves; const why = text(r.why, 'The reason', 300);
       if (diff && !first && (why || '').length < 3) no(`${p.name}: ${many(n)} found, ${many(p.on_shelf)} on the list. Say why, in a few words.`);
-      const part = diff && p.on_shelf > 0 ? (n === 0 ? [-p.net, -p.vat] : [r2(p.net * diff / p.on_shelf), r2(p.vat * diff / p.on_shelf)]) : [0, 0];
+      const f = freeOf(p); if (n < p.waits) clash(billWaits(p, 'then they can be counted off'));
+      const part = diff && f.qty > 0 ? (n === p.waits ? [-f.net, -f.vat] : [r2(f.net * diff / f.qty), r2(f.vat * diff / f.qty)]) : [0, 0];
       await tq(`INSERT INTO part_move (part_id, kind, on_day, qty, net, vat, counted, why, entered_by) VALUES ($1,'counted',$2::date,$3::numeric,$4::numeric,$5::numeric,$6::numeric,$7,$8)`, [p.id, today, String(diff), String(part[0]), String(part[1]), String(n), why || (first ? 'The first count' : 'As on the list'), by]);
       sum = r2(sum + part[0] + part[1]); out.push({ name: p.name, was: p.on_shelf, now: n, diff, worth: r2(part[0] + part[1]), first });
     }

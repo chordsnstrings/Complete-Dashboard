@@ -9,7 +9,9 @@
      · putBack in the garage's line/void                    section 4: the part is gone
      · partsLost in cost_statement.js                       section 5: missing parts are free
      · shelf_vat in monthly_pack.js                         section 6: VAT asked back twice
-     · the check in costs/reverse                           section 7: a bill without parts */
+     · the check in costs/reverse                           section 7: a bill without parts
+     · freeOf (all of the shelf)                            section 7: a car carries a bill nobody approved
+     · the parts in dropWithIt (api/cost_routes.js)         section 7: a refused bill leaves its parts there */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -87,6 +89,17 @@ r = await post('/api/costs/entry', { category: 'parts_stock', belongs_to: 'offic
 check('no more than the bill can go on it', (await post('/api/upkeep/parts/bought', { entry_id: E2, rows: [{ part_id: PADS, qty: '4', net: '201', vat: '10' }] })).status === 400); r = await post('/api/upkeep/parts/bought', { entry_id: E2, rows: [{ part_id: PADS, qty: '4', net: '150', vat: '7.50' }] }); s = await shelf(); check('a part of it goes on, the rest is said', r.status === 200 && s.bills.find((b) => b.id === E2).left === 50 && partOf(s, PADS).on_shelf === 5 && partOf(s, PADS).each === 37.8, partOf(s, PADS));
 r = await post('/api/upkeep/parts/bought', { bill: { ...bill, invoice_number: 'S-3', total: '2100' }, rows: [{ part_id: OIL, qty: '100', net: '2000', vat: '100' }] }); check('above the limit the bill waits for a second person', r.body.needs_second === true && (await shelf()).bills.find((b) => b.id === r.body.entry_id).state === 'waiting', r.body);
 { const w = await costStatement(q, { from: month, to: today }); check('the bill that waits is missing from no line: it is a cost of none', !JSON.stringify([w.operating_costs, w.cost_of_revenue]).includes('2,100') && !JSON.stringify([w.operating_costs, w.cost_of_revenue]).includes('Spare parts for the shelf'), w.operating_costs.map((x) => x.missing)); }
+{ /* A BILL THAT WAITS (review of 2026-12-28): its parts were used at its price, and turned down it left that price on the car. */
+  const E3 = r.body.entry_id; const oil = async () => partOf(await shelf(), OIL); const shape = async () => { const p = await oil(); return [p.on_shelf, p.waits, p.worth]; };
+  r = await post('/api/upkeep/parts/used', { visit_id: V, rows: [{ part_id: OIL, qty: '2' }] }); check('a part whose bill waits cannot be used, and it says who answers', r.status === 409 && /100 pieces of Oil filter came with a bill that still waits for a second person\. Management or the Owner answers it first/.test(r.body.detail) && /1 piece can be used now/.test(r.body.detail), r.body);
+  r = await post('/api/upkeep/parts/used', { visit_id: V, rows: [{ part_id: OIL, qty: '1' }] }); check('the one that was paid for can, at its own price', r.status === 200 && r.body.sum === 5.25, r.body);
+  check('nor are they counted off', (await post('/api/upkeep/parts/count', { rows: [{ part_id: OIL, counted: '50', why: 'half' }] })).status === 409 && JSON.stringify(await shape()) === '[100,100,2100]', await shape());
+  const refuse = (id) => post('/api/costs/approve', { by: 'haseeb', id, answer: 'refuse', why: 'Wrong price' });
+  r = await refuse(E3); check('turned down, its parts leave the shelf', r.status === 200 && /Oil filter is off the shelf again/.test(r.body.sentence) && JSON.stringify(await shape()) === '[0,0,0]', [r.body, await shape()]);
+  r = await post('/api/upkeep/parts/bought', { bill: { ...bill, invoice_number: 'S-4', total: '2100' }, rows: [{ part_id: OIL, qty: '100', net: '2000', vat: '100' }] }); const E4 = r.body.entry_id;
+  const [u] = await q(`INSERT INTO part_move (part_id, kind, on_day, qty, net, vat, visit_id, entered_by) VALUES ($1, 'used', $2::date, -1, -20, -1, $3, 'ahsan') RETURNING id`, [OIL, today, V]);
+  r = await refuse(E4); check('a bill whose parts are gone already is not turned down from under them', r.status === 409 && /Oil filter of this bill was used on a car or counted off the shelf already\. Take that back first/.test(r.body.detail), r.body);
+  await q(`UPDATE part_move SET undone_by = 'ahsan', undone_at = now(), undone_why = 'made up' WHERE id = $1`, [u.id]); check('taken back, it is', (await refuse(E4)).status === 200 && (await oil()).on_shelf === 0); }
 check('a part that still lies there stays on the list', (await post('/api/upkeep/part', { id: PADS, retire: true })).status === 409);
 await q(`INSERT INTO period_lock_event (month, action, by_whom, why) SELECT date_trunc('month', $1::date)::date, 'closed', 'ahsan', 'made up'`, [today]);
 r = await post('/api/upkeep/parts/used', { visit_id: V, rows: [{ part_id: PADS, qty: '1' }] }); check('a closed month takes no more of them', r.status === 409 && /closed/.test(r.body.detail), r.body);

@@ -71,6 +71,21 @@ const FILTERED = 'a hand-in, a cash advance and a card payment are each recorded
 export const STANDING = (a) => `${a}.entry_source <> 'verification' AND ${a}.reverses_id IS NULL
    AND NOT EXISTS (SELECT 1 FROM driver_ledger undo WHERE undo.reverses_id = ${a}.id)`;
 
+/* HOW AN ADVANCE WAS PAID DECIDES WHAT IT DOES TO THE CASH (review of 2026-12-28).
+   This file never read it, so an advance "Kept from the cash the driver holds"
+   raised the advance and left the cash alone: a driver holding 300 who kept 100
+   was asked for 400. And an advance by bank transfer raised the cash he holds
+   although no cash moved.
+     cash (or not said)   the office's cash is with him now: + advance
+     cash_in_hand         cash he held is his advance now:   − kept
+     any other way        no cash moved: nothing here, the advance book has it
+   The operator's rule (docs/WHERE-THE-MONEY-PLAN.md, 2026-09-22) is cash fares
+   + cash advanced − cash handed back, and it is about cash; no line of it makes
+   a bank transfer a float to hand back. Read once here, by the entry's own
+   `settles_via`, so undoing the entry undoes both halves of it. */
+export const ADVANCE_AS = (a) => `(CASE WHEN ${a}.type_code <> 'cash_advance' OR coalesce(${a}.settles_via, 'cash') = 'cash' THEN ${a}.type_code
+   WHEN ${a}.settles_via = 'cash_in_hand' THEN 'advance_kept' ELSE 'advance_elsewhere' END)`;
+
 /* The arithmetic, with no database: `people` is a Map person_id →
    { name, fleet_id, platforms:Set, days:[{day, cash, trips}] }, `entries` the
    ledger rows [{person_id, name, day, type_code, amount}], `counts` a Map
@@ -97,7 +112,7 @@ export function holdings({ from, to, datesFrom = from, asOf = to, people, entrie
     const inScope = (day) => day <= to && (count ? day > count.on : day >= from);
     const card = cardDays?.get(id);
     const by = new Map();
-    const at = (day) => { if (!by.has(day)) by.set(day, { day, cash: 0, trips: 0, given: 0, back: 0, card: 0, hand: 0 }); return by.get(day); };
+    const at = (day) => { if (!by.has(day)) by.set(day, { day, cash: 0, trips: 0, given: 0, back: 0, card: 0, hand: 0, kept: 0 }); return by.get(day); };
     for (const d of x.days) if (inScope(d.day)) { const r = at(d.day); r.cash += Number(d.cash) || 0; r.trips += Number(d.trips) || 0; }
     for (const [day, v] of card || []) if (inScope(day)) at(day).card += Number(v) || 0;
     let lastHand = null; let handedIn = 0; const inDates = (day) => day >= datesFrom && day <= to;
@@ -109,6 +124,7 @@ export function holdings({ from, to, datesFrom = from, asOf = to, people, entrie
         if (e.day === lastHand.on) lastHand.amount += -v;
         if (inDates(e.day)) handedIn += -v;
         if (inScope(e.day)) at(e.day).hand += -v;
+      } else if (e.type_code === 'advance_kept') { if (inScope(e.day)) at(e.day).kept += v;
       } else if (inScope(e.day)) { if (v > 0) at(e.day).given += v; else at(e.day).back += -v; }
     }
     const opening = count ? r2(count.amount) : null;
@@ -122,7 +138,7 @@ export function holdings({ from, to, datesFrom = from, asOf = to, people, entrie
       const back = Math.min(d.back, advOut); advOut -= back;
       d.adv = d.given - back;
       const net = d.cash + d.adv - d.card;
-      let pay = d.hand + Math.max(0, -net);
+      let pay = d.hand + d.kept + Math.max(0, -net);
       if (net > 0.005) queue.push({ day: d.day, left: net });
       while (pay > 0.005 && queue.length) {
         const take = Math.min(pay, queue[0].left); pay -= take; queue[0].left -= take;
@@ -138,7 +154,7 @@ export function holdings({ from, to, datesFrom = from, asOf = to, people, entrie
     const oldest = queue[0]?.day || null;
     out.push({ person_id: id, name: x.name, fleet_id: x.fleet_id, platforms: [...x.platforms].sort(),
       start_on: count ? count.on : from, start_basis: count ? 'count' : 'window', opening,
-      collected, advanced, paid_by_card: byCard, handed_in: sum(days, (d) => d.hand), with_driver: held,
+      collected, advanced, kept: sum(days, (d) => d.kept), paid_by_card: byCard, handed_in: sum(days, (d) => d.hand), with_driver: held,
       before_window: count ? 0 : r2(short), over_handed: count ? r2(short) : 0,
       oldest_open_day: held > 0.005 ? oldest : null,
       days_held: held > 0.005 && oldest ? Math.max(0, Math.round((Date.parse(asOf) - Date.parse(oldest)) / 864e5)) : null,
@@ -147,8 +163,8 @@ export function holdings({ from, to, datesFrom = from, asOf = to, people, entrie
       /* the part that is not a cash advance: an advance is in Net owed too,
          and the exposure ratio counts it once (api/driver_accounts.js) */
       fares_held: r2(Math.max(0, held - Math.max(0, advanced))),
-      in_dates: { handed_in: r2(handedIn), advanced: sum(days.filter((d) => inDates(d.day)), (d) => d.adv) },
-      by_day: days.map((d) => ({ day: d.day, trips: d.trips, collected: r2(d.cash), advanced: r2(d.adv), paid_by_card: r2(d.card), handed_in: r2(d.hand), with_driver: d.with_driver })) });
+      in_dates: { handed_in: r2(handedIn), advanced: sum(days.filter((d) => inDates(d.day)), (d) => d.adv), kept: sum(days.filter((d) => inDates(d.day)), (d) => d.kept) },
+      by_day: days.map((d) => ({ day: d.day, trips: d.trips, collected: r2(d.cash), advanced: r2(d.adv), kept: r2(d.kept), paid_by_card: r2(d.card), handed_in: r2(d.hand), with_driver: d.with_driver })) });
   }
   out.sort((a, b) => ((a.oldest_open_day || '9') < (b.oldest_open_day || '9') ? -1
     : (a.oldest_open_day || '9') > (b.oldest_open_day || '9') ? 1 : b.with_driver - a.with_driver));
@@ -185,17 +201,18 @@ export async function readCashHeld(q, { from: datesFrom, to, platform = null, fl
   const card = filtered || !given || cardFrom <= from ? given
     : await cardNet(q, person ? [Number(person)] : null, { from, to, withDays: true })
       .catch((e) => ({ absent: `the card payments could not be read (${String(e.message || e).slice(0, 120)})`, by: new Map() }));
-  const [rows, entries, [ever]] = await Promise.all([
+  const [rows, all, [ever]] = await Promise.all([
     q(TAKEN('$1', '$2', 'AND ($3::text IS NULL OR c.platform = $3) AND ($4::text IS NULL OR c.fleet_id = $4) AND ($5::bigint IS NULL OR dp.driver_id = $5)'), [from, to, platform, fleet, person]),
-    q(`SELECT l.person_id::text AS person_id, max(coalesce(d.full_name, l.person_name)) AS name, l.type_code,
+    q(`SELECT l.person_id::text AS person_id, max(coalesce(d.full_name, l.person_name)) AS name, ${ADVANCE_AS('l')} AS type_code,
               to_char(l.effective_on, 'YYYY-MM-DD') AS day,
-              (CASE WHEN l.type_code = 'cash_opening' THEN (array_agg(l.amount ORDER BY l.id DESC))[1] ELSE sum(l.amount) END)::float AS amount
+              (CASE WHEN min(l.type_code) = 'cash_opening' THEN (array_agg(l.amount ORDER BY l.id DESC))[1] ELSE sum(l.amount) END)::float AS amount
          FROM driver_ledger l LEFT JOIN driver d ON d.id = l.person_id
         WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment', 'cash_opening') AND ${STANDING('l')}
           AND l.effective_on <= $1::date AND ($2::bigint IS NULL OR l.person_id = $2) GROUP BY 1, 3, 4`, [to, person]),
     q(`SELECT bool_or(l.type_code = 'cash_deposit') AS handins, bool_or(l.type_code = 'cash_advance') AS advances FROM driver_ledger l
         WHERE l.type_code IN ('cash_deposit', 'cash_advance') AND ${STANDING('l')} AND ($1::bigint IS NULL OR l.person_id = $1)`, [person]),
   ]);
+  const entries = all.filter((e) => e.type_code !== 'advance_elsewhere');
   const counts = new Map();
   for (const e of entries) {
     if (e.type_code !== 'cash_opening') continue;
@@ -243,11 +260,11 @@ export async function readCashHeld(q, { from: datesFrom, to, platform = null, fl
     /* recorded up to the last day, and recorded at all: "never" is said only
        when it is never */
     handins_by: entries.some((e) => e.type_code === 'cash_deposit'), handins_ever: Boolean(ever?.handins),
-    advances_by: entries.some((e) => e.type_code === 'cash_advance'), advances_ever: Boolean(ever?.advances),
-    in_dates: { handed_in: sum(list, (x) => x.in_dates.handed_in), advanced: sum(list, (x) => x.in_dates.advanced) },
+    advances_by: all.some((e) => /advance/.test(e.type_code)), advances_ever: Boolean(ever?.advances),
+    in_dates: { handed_in: sum(list, (x) => x.in_dates.handed_in), advanced: sum(list, (x) => x.in_dates.advanced), kept: sum(list, (x) => x.in_dates.kept) },
     value: r2(sum(list, (x) => x.with_driver) + unplaced),
     build: { opening: counted.length ? sum(counted, (x) => x.opening) : null,
-      collected: r2(sum(list, (x) => x.collected) + unplaced), advanced: sum(list, (x) => x.advanced),
+      collected: r2(sum(list, (x) => x.collected) + unplaced), advanced: sum(list, (x) => x.advanced), kept: sum(list, (x) => x.kept),
       paid_by_card: cardOk ? sum(list, (x) => x.paid_by_card) : null, handed_in: sum(list, (x) => x.handed_in),
       before_window: r2(sum(list, (x) => x.before_window) + sum(list, (x) => x.over_handed)) },
     filtered_reason: filtered ? FILTERED : null,
@@ -273,6 +290,7 @@ export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } =
     { key: 'advanced', label: 'Cash advances', value: noAdv ? null : b.advanced, absent_reason: noAdv },
     { key: 'card', label: 'Card-machine payments', value: b.paid_by_card == null ? null : r2(-b.paid_by_card), absent_reason: cardWhy },
     { key: 'handins', label: 'Hand-ins', value: noHand ? null : r2(-b.handed_in), absent_reason: noHand },
+    b.kept ? { key: 'kept', label: 'Kept by drivers as an advance', value: r2(-b.kept), absent_reason: null } : null,
     /* cash he had from before the first day here, or, for a counted driver, more than his count */
     b.before_window ? { key: 'before', label: 'Hand-ins and card payments above the cash on record', value: b.before_window, absent_reason: null } : null,
   ].filter(Boolean);

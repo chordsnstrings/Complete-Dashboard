@@ -184,6 +184,10 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
   await q(`UPDATE trip SET price = price + 1 WHERE driver_ext_id = 'U-1' AND external_id = 't1'`);
   check('a fare that moved since: not approved, and the man is named', /changed since/.test((await save('/api/pay/run/approve', { id: p2.body.id }, 'haseeb')).body.detail));
   await q(`UPDATE trip SET price = price - 1 WHERE driver_ext_id = 'U-1' AND external_id = 't1'`);
+  /* Said to be due nothing while the run waits (review of 2026-12-28): it was paid all the same. */
+  const [nil] = await q(`INSERT INTO pay_nothing_due (month, person_id, why, said_by) VALUES ($1::date, 1, 'made up', 'hossam') RETURNING id`, [M]); const stopped = await save('/api/pay/run/approve', { id: p2.body.id }, 'haseeb');
+  check('somebody said since to be due nothing stops the approval, by name and with what to do', stopped.status === 409 && /1 driver in this run is due nothing for .*: Test Driver One, said by hossam\. Put this run aside and work it out again\./.test(stopped.body.detail) && (await q(`SELECT 1 FROM driver_ledger WHERE person_id = 1 AND type_code = 'salary'`)).length === 0, stopped);
+  await q(`UPDATE pay_nothing_due SET undone_by = 'hossam', undone_at = now(), undone_why = 'made up' WHERE id = $1`, [nil.id]);
   const ok = await save('/api/pay/run/approve', { id: p2.body.id }, 'haseeb'); check('approved', ok.status === 200 && ok.body.drivers === 2, ok);
   const led = await q(`SELECT type_code, amount::float AS a, source_ref, to_char(effective_on, 'YYYY-MM-DD') AS on FROM driver_ledger WHERE person_id = 1 AND source_ref LIKE 'pay_run:%' ORDER BY id`);
   check('One\u2019s account: one salary line, tolls, what was taken, his advance, and what was kept', JSON.stringify(led.map((l) => [l.type_code, l.a])) === JSON.stringify([['salary', -5656.08], ['salik', 32], ['deduction_taken', -632], ['repayment', -200], ['kept_from_pay', 832]]) && led.every((l) => l.on === E && l.source_ref === led[0].source_ref), led);

@@ -83,6 +83,33 @@ const c2 = (await get('/api/money/cash-held')).body.people.find((x) => Number(x.
 const ex = (await get(`/api/ledger/exposure?person_id=${one}`)).body.people[0];
 check('a counted driver holds 500 + 80 − 30 by card − 50 on both reads', c2.with_driver === 500 && c2.paid_by_card === 30 && ex.owes.cash === 500, JSON.stringify([c2.with_driver, ex.owes.cash]));
 
+/* HOW AN ADVANCE WAS PAID (review of 2026-12-28): the entry's settles_via was
+   never read. PROVED BY TAKING IT OUT: with ADVANCE_AS answering the entry's own
+   type, the kept 25 and the bank's 70 each raise the cash held, and four checks
+   below fail. */
+console.log('\nan advance kept from the cash he holds, and one by bank transfer');
+{
+  const paid = async (p, name, way, amount) => { const at = await entry({ p, name, type: 'cash_advance', dir: 1, book: 'advance', amount, on: today }); await q('UPDATE driver_ledger SET settles_via = $2 WHERE id = $1', [at, way]); return at; };
+  const read = async () => { const h = (await get('/api/money/cash-held')).body; const w2 = (await get(`/api/money/where?from=${back(29)}&to=${today}`)).body; const b2 = (await get('/api/ledger/advance-book')).body;
+    const x = h.people.find((y) => Number(y.person_id) === two); const row = b2.rows.find((y) => y.person_id === two);
+    return { held: x.with_driver, fares: x.fares_held, asked: x.fares_held + (row.net_owed || 0), adv: row.net_owed || 0, all: h.value, lines: h.lines, gap: w2.places.find((y) => y.key === 'unexplained').value, check: w2.check,
+      parts: w2.places.find((y) => y.key === 'drivers') }; };
+  const was = await read(); const kept = await paid(two, 'Test Driver Two', 'cash_in_hand', 25); const now = await read();
+  check('kept from the cash: the cash goes down by it, the advance up by it, and what he is asked for is the same', was.held === 60 && now.held === 35 && now.adv === was.adv + 25 && now.asked === was.asked, JSON.stringify([was.held, now.held, now.adv, was.asked, now.asked]));
+  check('and the parts name it and add up', now.lines.find((l) => l.key === 'kept')?.value === -25 && Math.round(now.lines.reduce((x, l) => x + (l.value || 0), 0) * 100) / 100 === now.all, JSON.stringify(now.lines));
+  check('and Where the money is still explains the same amount: the cash was earned, and it is on the advance now', now.gap === was.gap && now.check.kept_as_advance === 25 && Math.round(now.parts.parts.reduce((x, l) => x + (l.value || 0), 0) * 100) / 100 === now.parts.value, JSON.stringify([was.gap, now.gap, now.parts]));
+  const reg = (await get(`/api/driver/register?person=${two}&from=${back(29)}&to=${today}`)).body.over_window;
+  check('and the cash taken on his own list takes it off as well', reg?.cash_taken === 35 && reg?.cash_taken_terms.cash_kept_as_advance === 25, JSON.stringify(reg?.cash_taken_terms));
+  const his = (await get(`/api/driver/money-statement?person=${two}&from=${back(29)}&to=${today}`)).body;
+  check('and on his own page the days end on the same figure', his.places?.driver.value === 35 && his.days?.at(-1)?.with_driver === 35 && his.days.reduce((x, d) => x + d.kept, 0) === 25, JSON.stringify([his.error, his.places?.driver, his.days?.at(-1)]));
+  await entry({ p: two, name: 'Test Driver Two', type: 'correction_advance_down', dir: -1, book: 'advance', amount: -25, on: today, reverses: kept }); const undone = await read();
+  check('undoing it undoes both', undone.held === was.held && undone.adv === was.adv && undone.asked === was.asked, JSON.stringify([undone.held, undone.adv]));
+  await paid(two, 'Test Driver Two', 'bank', 70); const wired = await read();
+  check('an advance by bank transfer raises the advance and no cash', wired.held === was.held && wired.adv === was.adv + 70 && wired.gap === was.gap, JSON.stringify([wired.held, wired.adv]));
+  await paid(two, 'Test Driver Two', 'cash', 15); const given = await read();
+  check('and one in cash from the office is with him, as before', given.held === was.held + 15 && given.fares === was.fares && given.adv === was.adv + 85, JSON.stringify([given.held, given.fares, given.adv]));
+}
+
 console.log('\nan "at most" is said with its reasons');
 const ans = cashHeldAnswer({ ...{ from: 'a', to: 'b', filtered: false, people: [], unplaced_cash: 0, unvalued_trips: 0, counted: 0, handins_ever: false, advances_ever: true, value: 0 },
   build: { opening: null, collected: 0, advanced: 0, paid_by_card: null, handed_in: 0, before_window: 0 } }, { card: { absent: 'the sheet was never read' } });

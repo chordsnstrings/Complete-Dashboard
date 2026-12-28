@@ -73,16 +73,20 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
      most" here too. */
   const dayOf = async (rq, on) => {
     const [{ held, answer }, done] = [await cashHeld(rq, { from: daysBack(on, HELD_DAYS - 1), to: on }), await receiptsOf(rq, `l.effective_on = $1::date AND l.type_code = 'cash_deposit' AND ${STANDING('l')}`, [on])];
-    return { people: held.people, answer, done };
+    /* What came to the desk. A hand-in paid into the bank and the cash a last
+       money kept back are hand-ins on the account too and never were in the box
+       (api/cash_box.js leaves both out), so the day's total does as well. */
+    const desk = (d) => (d.settles_via || 'cash') === 'cash';
+    return { people: held.people, answer, all: done, done: done.filter(desk), elsewhere: done.filter((d) => !desk(d)) };
   };
   app.get('/api/cash/day', read(async (req) => {
     const today = dubaiToday(); const on = blank(req.query.day) ? today : day(req.query.day, 'The day'); if (on > today) no('That day has not come yet.');
-    const { people, answer, done } = await dayOf(q, on); const nameOf = await fleetNames(q); const gave = new Map(); for (const d of done) gave.set(d.person_id, [...(gave.get(d.person_id) || []), d]);
+    const { people, answer, done, elsewhere } = await dayOf(q, on); const nameOf = await fleetNames(q); const gave = new Map(); for (const d of done) gave.set(d.person_id, [...(gave.get(d.person_id) || []), d]);
     const rows = people.filter((p) => p.with_driver > 0 || gave.has(Number(p.person_id))).map((p) => ({ person_id: Number(p.person_id), name: p.name, fleet: p.fleet_id ? nameOf(p.fleet_id) : null, holds: r2(Math.max(p.with_driver, 0)), since: p.oldest_open_day || null, days: p.days_held ?? null, counted: p.start_basis === 'count' && p.start_on === on, handed_in: r2((gave.get(Number(p.person_id)) || []).reduce((a, x) => a + x.amount, 0)) }));
     for (const [pid, list] of gave) if (!rows.some((r) => r.person_id === pid)) rows.push({ person_id: pid, name: list[0].name, fleet: list[0].fleet_name, holds: 0, since: null, days: null, counted: false, handed_in: r2(list.reduce((a, x) => a + x.amount, 0)) });
     rows.sort((a, b) => String(a.name || '\uffff').localeCompare(String(b.name || '\uffff')));
     const shut = await closedMonthRefusal(q, [on]);
-    return { day: on, today, holds_day: on, rows, done, holds: r2(rows.reduce((a, r) => a + r.holds, 0)), handed_in: r2(done.reduce((a, d) => a + d.amount, 0)), at_most: Boolean(answer?.at_most), most: MOST_ROWS, closed: shut || null };
+    return { day: on, today, holds_day: on, rows, done, holds: r2(rows.reduce((a, r) => a + r.holds, 0)), handed_in: r2(done.reduce((a, d) => a + d.amount, 0)), elsewhere: { count: elsewhere.length, amount: r2(elsewhere.reduce((a, d) => a + d.amount, 0)) }, at_most: Boolean(answer?.at_most), most: MOST_ROWS, closed: shut || null };
   }));
 
   app.post('/api/cash/day', write(async (tq, b, by, { dry, ip }) => {
@@ -102,7 +106,7 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
        save two lists at once then wait for each other in turn. Taken one by one
        in the order of the lists they could each wait for the other for good. */
     await tq(`SELECT pg_advisory_xact_lock(k) FROM (SELECT DISTINCT hashtext('driver_ledger:' || p) AS k FROM unnest($1::text[]) AS p ORDER BY 1) x`, [rows.map((r) => String(r.id))]);
-    const { people, done } = await dayOf(tq, on); const holds = new Map(people.map((p) => [Number(p.person_id), r2(Math.max(p.with_driver, 0))]));
+    const { people, all: done, done: desk } = await dayOf(tq, on); const holds = new Map(people.map((p) => [Number(p.person_id), r2(Math.max(p.with_driver, 0))]));
     const sure = new Set((Array.isArray(b.sure) ? b.sure : []).map(Number)); const doubts = [];
     for (const r of rows) {
       const has = holds.get(r.id) || 0; const before = done.filter((d) => d.person_id === r.id); const why = [];
@@ -120,9 +124,9 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
       if (out.refused) bad.push({ person_id: r.id, name: r.name, why: out.refused.join(' ') }); else saved.push(out);
     }
     if (bad.length) no(`Nothing is saved. ${bad.slice(0, 5).map((x) => `${x.name}: ${x.why}`).join(' ')}${bad.length > 5 ? ` And ${bad.length - 5} more.` : ''}`, { bad });
-    return { [SENT]: saved.map((s) => s.entry), day: on, count: rows.length, total, doubts, ready: !open.length, before: r2(done.reduce((a, d) => a + d.amount, 0)),
+    return { [SENT]: saved.map((s) => s.entry), day: on, count: rows.length, total, doubts, ready: !open.length, before: r2(desk.reduce((a, d) => a + d.amount, 0)),
       entries: dry ? [] : saved.map((s) => ({ id: Number(s.entry.id), person_id: Number(s.entry.person_id), receipt_no: s.entry.receipt_no, amount: s.entry.magnitude })),
-      sentence: `${some(rows.length, 'driver')} handed in ${aed(total)} on ${on}. ${dry ? `${rows.length === 1 ? 'It' : 'Each'} gets an entry and a receipt with its own number.` : `Receipts ${saved[0].entry.receipt_no} to ${saved.at(-1).entry.receipt_no}.`}` };
+      sentence: `${some(rows.length, 'driver')} handed in ${aed(total)} on ${on}. ${dry ? `${rows.length === 1 ? 'It' : 'Each'} gets an entry and a receipt with its own number.` : `Receipts ${saved[0].entry.receipt_no} to ${saved.at(-1).entry.receipt_no}.`}${(await boxState(tq)).boxes.some((x) => x.count?.counted_on === on) ? ' The cash box was counted that day already. If the count came after this cash, say so on Office cash box.' : ''}` };
   }, { after: committed }));
 
   app.get('/api/cash/receipts', read(async (req) => {
@@ -189,13 +193,20 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
        a cost there. The number is asked for so that it can be found. */
     if (invoice) { const [had] = await tq(`SELECT e.id, s.name FROM cost_entry e LEFT JOIN supplier s ON s.id = e.supplier_id WHERE lower(e.invoice_number) = lower($1) AND e.gross = $2::numeric AND e.reverses_id IS NULL AND e.refused_by IS NULL AND NOT ${UNDONE('e')} LIMIT 1`, [invoice, amount]);
       if (had) checks.push({ ok: false, text: `Bill ${invoice} of ${aed(amount)} is already in the cost book. Finance says that this cash paid it, so that it counts once.` }); }
-    const need = kind === 'paid' ? await costTools.second(tq, { second_person: 'above_limit' }, amount, on) : { needs: false, why: 'Only cash paid out needs a second person.' };
+    /* The limit is of a day here too (api/ledger_ask.js): what the same shop was
+       paid that day, or the same person wrote down, and nobody else approved. */
+    const day1 = kind === 'paid' ? (await tq(`SELECT coalesce(sum(m.amount) FILTER (WHERE $3::text IS NOT NULL AND lower(btrim(m.paid_to)) = lower($3)), 0)::float AS shop, coalesce(sum(m.amount) FILTER (WHERE lower(m.entered_by) = lower($2)), 0)::float AS mine
+        FROM cash_box_move m WHERE m.kind = 'paid' AND m.on_day = $1::date AND m.undone_by IS NULL AND m.refused_by IS NULL AND m.approved_by IS NULL`, [on, by, paidTo]))[0] : null;
+    const before1 = day1 ? Math.max(day1.shop, day1.mine) : 0;
+    const need = kind === 'paid' ? await costTools.second(tq, { second_person: 'above_limit' }, r2(amount + before1), on) : { needs: false, why: 'Only cash paid out needs a second person.' };
+    if (need.needs && amount <= need.limit) need.why = `With the ${aed(before1)} ${day1.shop >= day1.mine ? `already paid to ${paidTo} for that day` : 'you already wrote down for that day'} it comes to ${aed(r2(amount + before1))}, above ${aed(need.limit)}.`;
     const holds = state.should_hold; const settled = state.count && on < state.count.counted_on;
     if (out && holds != null && !settled && amount > holds + 0.005 && b.more_ok !== true) clash(`The box should hold ${aed(holds)}, and this is ${aed(amount)}. Is it right?`, { ask_more: true });
     const pic = await costTools.proof(tq, { label: 'Cash paid out', needs_proof: kind === 'paid' }, b, dry);
     if (pic.used) checks.push({ ok: false, text: `The same picture is already on ${some(pic.used, 'other entry', 'other entries')}.` });
     if (kind === 'paid') checks.push({ ok: !need.needs, text: need.needs ? `${need.why} It waits for a second person, and the money stays in the box until then.` : need.why }, { ok: true, text: 'It is in no cost yet. Finance puts it in the cost book from here.' });
     if (kind === 'to_bank' || fromBank) checks.push({ ok: true, text: 'The bank\u2019s own line is matched to it on Bank match when the statement comes.' });
+    if (state.count && on === state.count.counted_on) checks.push({ ok: false, text: `The box was counted that day already. If the count came after this, say so on the line, under In and out since the last count.` });
     if (settled) checks.push({ ok: false, text: `The box was counted on ${state.count.counted_on}, after this day. The count already has it, so what should be in the box does not change.` });
     const [row] = await tq(`INSERT INTO cash_box_move (box, kind, amount, on_day, what, paid_to, invoice_number, from_bank, receipt_sha, no_proof_why, needs_second, second_why, entered_by, entered_ip) VALUES ($1,$2,$3::numeric,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [x.box, kind, amount, on, what, paidTo, invoice, fromBank, pic.sha, pic.why, need.needs, need.why, by, ip]);
@@ -205,7 +216,13 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
   }));
 
   app.post('/api/cash/box/count', write(async (tq, b, by, { dry, ip }) => {
-    await lockBox(tq); const x = await boxFor(tq, b.box); const given = b.pieces && typeof b.pieces === 'object' ? b.pieces : {}; const pieces = {}; let fils = 0;
+    await lockBox(tq); const x = await boxFor(tq, b.box);
+    if (!blank(b.line)) { // no count: whether a line of that day was in the last one
+      const s = (await boxState(tq)).boxes.find((y) => y.box === x.box); const l = [...s.lines, ...s.settled].find((y) => y.key === String(b.line)); const was = b.was_in === true;
+      if (!s.count || !l || l.on !== s.count.counted_on) clash('That line is not of the day of the last count. Load the page again.'); if (s.settled.includes(l) === was) clash('That is what the box says already.');
+      await tq(`INSERT INTO cash_box_seen (count_id, key, was_in, by_whom) VALUES ($1, $2, $3, $4)`, [s.count.id, l.key, was, by]); const now = r2(s.should_hold + (was ? -l.amount : l.amount));
+      return { id: s.count.id, sentence: `The count of ${s.count.counted_on} came ${was ? 'after' : 'before'} this: ${l.what.toLowerCase()}, ${aed(Math.abs(l.amount))}. The box should hold ${aed(now)}. It was ${aed(s.should_hold)}.` };
+    } const given = b.pieces && typeof b.pieces === 'object' ? b.pieces : {}; const pieces = {}; let fils = 0;
     for (const p of PIECES) { const s = String(given[p] ?? '').trim(); if (!s) continue; if (!/^\d{1,6}$/.test(s)) no(`How many of AED ${p} must be a whole number.`); if (Number(s)) { pieces[p] = Number(s); fils += Math.round(p * 100) * Number(s); } }
     if (Object.keys(given).some((k) => !PIECES.includes(Number(k)))) no('One of the notes is not one we know.');
     if (!fils && b.empty !== true) clash('No note and no coin is typed. Is the box empty?', { ask_empty: true });
@@ -255,7 +272,7 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
      payment in cash typed on Suppliers, a cost of the same amount. */
   const mayBe = async (rq, m) => {
     const { bills } = await payeesOf(rq, dubaiToday());
-    return { bills: bills.filter((x) => x.left > 0 && r2(x.left - (x.paying || 0)) >= m.amount).map((x) => ({ key: x.key, payee: x.payee, supplier: x.supplier, number: x.number, day: x.bill_date, left: x.left })).sort((a, b) => Math.abs(a.left - m.amount) - Math.abs(b.left - m.amount)).slice(0, 60),
+    return { bills: bills.filter((x) => x.left > 0 && r2(x.left - (x.paying || 0)) >= m.amount).map((x) => ({ key: x.key, payee: x.payee, supplier: x.supplier, number: x.number, day: x.bill_date, left: x.left, waits: x.state === 'waiting' })).sort((a, b) => Math.abs(a.left - m.amount) - Math.abs(b.left - m.amount)).slice(0, 60),
       payments: (await rq(`SELECT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS on, coalesce(s.name, g.name) AS supplier, p.amount::float AS amount FROM supplier_payment p LEFT JOIN supplier s ON s.id = p.supplier_id LEFT JOIN garage g ON g.id = p.garage_id
           WHERE p.way = 'cash' AND p.amount = $1::numeric AND ${PAID('p')} AND NOT EXISTS (SELECT 1 FROM cash_box_cost k WHERE k.payment_id = p.id) AND abs(p.paid_on - $2::date) <= 31 ORDER BY abs(p.paid_on - $2::date), p.id LIMIT 10`, [m.amount, m.on])).map((p) => ({ ...p, id: Number(p.id) })),
       costs: (await rq(`SELECT e.id, to_char(e.bill_date, 'YYYY-MM-DD') AS on, c.label, e.description, e.gross::float AS amount FROM cost_entry e JOIN cost_category c ON c.code = e.category
@@ -265,6 +282,8 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
   app.get('/api/cash/box/purchase', read(async (req) => { const m = await purchase(q, req.query.id); return { purchase: m, ...(m.wants_cost ? await mayBe(q, m) : { bills: [], payments: [], costs: [] }) }; }));
 
   const payFromBox = async (tq, { payee, amount, on, note, sha, by, ip, part }) => {
+    /* As on Suppliers: a payment is not dated in a month that is closed. */
+    const shut = await closedMonthRefusal(tq, [on]); if (shut) clash(shut);
     const [sid, gid] = payee[0] === 's' ? [payee.slice(1), null] : [null, payee.slice(1)];
     const [p] = await tq(`INSERT INTO supplier_payment (supplier_id, garage_id, paid_on, amount, way, reference, note, receipt_sha, needs_second, second_why, entered_by, entered_ip) VALUES ($1::bigint,$2::bigint,$3::date,$4::numeric,'cash','office cash box',$5,$6,false,'A second person is asked at the cash box.',$7,$8) RETURNING id`, [sid, gid, on, amount, note, sha, by, ip]);
     await tq(`INSERT INTO supplier_payment_part (payment_id, entry_id, garage_invoice_id, amount) VALUES ($1, $2::bigint, $3::bigint, $4::numeric)`, [p.id, part[0] === 'c' ? part.slice(1) : null, part[0] === 'g' ? part.slice(1) : null, amount]);
@@ -288,6 +307,7 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
     const can = await mayBe(tq, m);
     if (how === 'bill') {
       const x = can.bills.find((y) => y.key === String(b.bill || '')); if (!x) clash('That bill is not open any more, or has less left than was paid. Load the page again.');
+      if (x.waits) clash(`Bill ${x.number || x.key} still waits for a second person. It is approved first, then this cash pays it.`);
       const pay = await payFromBox(tq, { payee: x.payee, amount: m.amount, on: m.on, note: m.what, sha: m.receipt_sha, by, ip, part: x.key }); await link(m.cost ? m.cost.entry_id : null, pay);
       return { id: dry ? null : pay, payment_id: dry ? null : pay, checks: [{ ok: true, text: `The bill is a cost already, so ${aed(m.amount)} adds no cost.` }], sentence: `The cash paid bill ${x.number || x.key} of ${x.supplier}. ${aed(r2(x.left - m.amount))} of it is left to pay.` };
     }

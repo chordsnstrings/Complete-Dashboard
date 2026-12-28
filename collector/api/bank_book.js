@@ -20,6 +20,12 @@
        and its total (bank_file, sql/schema_v179.sql). The pay of a driver in it
        is then not offered by itself, and the other way round: one payment is
        never seen in the bank twice.
+     · End of service that was paid is a row, and so is a charging advance paid by
+       bank (review of 2026-12-28: neither was, so the largest payments to
+       drivers could only be called "Something else"). A last money is one
+       transfer and two rows, its pay and its end of service, which add up. The
+       month's cost of end of service is none: it is what the month added, and
+       the bank never sees it.
      · Cash the office took to the bank is a row too (cash_box_move), and a cost
        paid in cash from the box is none: the bank never sees it.
      · A SUGGESTION IS ONLY A SUGGESTION. It is made when the amount is the same
@@ -73,7 +79,7 @@ const registerSql = () => `WITH ${ALL_PAYOUTS}
   UNION ALL SELECT 'supplier', p.id::text, -p.amount::float, to_char(p.paid_on, 'YYYY-MM-DD'), NULL, coalesce(s.name, g.name), p.reference, NULL
     FROM supplier_payment p LEFT JOIN supplier s ON s.id = p.supplier_id LEFT JOIN garage g ON g.id = p.garage_id WHERE ${PAID('p')} AND p.way <> 'cash' AND p.paid_on BETWEEN $1::date AND $2::date
   UNION ALL SELECT CASE WHEN e.category IN ('payroll_total', 'office_staff') THEN 'pay' ELSE 'cost' END, e.id::text, -e.gross::float, to_char(e.bill_date, 'YYYY-MM-DD'), e.fleet_id, c.label, coalesce(e.plate, ''), NULL
-    FROM cost_entry e JOIN cost_category c ON c.code = e.category WHERE e.supplier_id IS NULL AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.bill_date BETWEEN $1::date AND $2::date AND NOT EXISTS (SELECT 1 FROM cash_box_cost k WHERE k.entry_id = e.id)
+    FROM cost_entry e JOIN cost_category c ON c.code = e.category WHERE e.supplier_id IS NULL AND e.reverses_id IS NULL AND ${COUNTED('e')} AND NOT ${UNDONE('e')} AND e.bill_date BETWEEN $1::date AND $2::date AND NOT EXISTS (SELECT 1 FROM cash_box_cost k WHERE k.entry_id = e.id) AND NOT EXISTS (SELECT 1 FROM service_month m WHERE m.cost_entry_id = e.id)
   UNION ALL SELECT 'pay', 'f' || f.id, -f.total::float, to_char(f.made_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD'), NULL, 'Salary bank file ' || f.file_no || ' of ' || to_char(r.month, 'FMMonth YYYY'), f.people || CASE WHEN f.people = 1 THEN ' driver' ELSE ' drivers' END, NULL
     FROM bank_file f JOIN pay_run r ON r.id = f.run_id WHERE (f.made_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date AND $2::date AND NOT EXISTS (SELECT 1 FROM bank_file g WHERE g.run_id = f.run_id AND g.file_no > f.file_no AND g.who = 'everybody')
   UNION ALL SELECT 'cash', 'b' || b.id, (CASE WHEN b.kind = 'to_bank' THEN b.amount ELSE -b.amount END)::float, to_char(b.on_day, 'YYYY-MM-DD'), CASE WHEN b.box <> 'office' THEN b.box END, CASE WHEN b.kind = 'to_bank' THEN 'Cash the office took to the bank' ELSE 'Cash taken out of the bank for the office' END, 'line ' || b.id || ' of the cash box', NULL
@@ -84,7 +90,9 @@ const registerSql = () => `WITH ${ALL_PAYOUTS}
     FROM unbooked_money m WHERE m.kind = 'received' AND m.way = 'bank' AND m.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM unbooked_money u WHERE u.reverses_id = m.id) AND m.received_on BETWEEN $1::date AND $2::date) x
   UNION ALL SELECT 'pay', 'l' || l.id, -abs(l.amount)::float, to_char(l.effective_on, 'YYYY-MM-DD'), NULL, 'Paid to a driver', 'entry ' || l.id, NULL,
       (SELECT array_agg(fp.file_id) FROM pay_run_person rp JOIN bank_file_person fp ON fp.run_person_id = rp.id WHERE rp.paid_entry_id = l.id)
-    FROM driver_ledger_standing l WHERE l.settles_via = 'bank' AND l.type_code IN ('pay_out', 'cash_advance', 'salary_advance', 'refund', 'reimbursement') AND l.effective_on BETWEEN $1::date AND $2::date`;
+    FROM driver_ledger_standing l WHERE l.settles_via = 'bank' AND l.type_code IN ('pay_out', 'cash_advance', 'salary_advance', 'charging_advance', 'refund', 'reimbursement') AND l.effective_on BETWEEN $1::date AND $2::date
+  UNION ALL SELECT 'pay', 's' || s.id, -s.paid::float, to_char(s.paid_on, 'YYYY-MM-DD'), NULL, 'End of service paid to a driver', 'line ' || s.id || ' of End of service', NULL, NULL
+    FROM service_payment s WHERE s.approved_by IS NOT NULL AND s.undone_by IS NULL AND s.paid_on BETWEEN $1::date AND $2::date`;
 const wordsFor = (r, nameOf) => {
   const f = r.fleet_id ? `, ${nameOf(r.fleet_id)}` : '';
   if (r.kind === 'payout') return `${PLATFORM[r.what] || r.what} settlement${f}`;

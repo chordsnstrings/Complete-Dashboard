@@ -175,7 +175,7 @@ function addTipsTolls(P, tt, wireDays, today, lands, byFleet) {
 export function assembleWhere(parts) {
   const { from, to, today, uberDays = [], others = [], commission = {}, hotel = null,
     card = null, handins = { ever: 0, amount: 0 }, advances = { ever: 0, amount: 0 }, wireDays = new Map(), wireChecks = [],
-    cashBasis = {}, cashHeld: held = null, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
+    cashBasis = {}, cashHeld: held = null, kept = 0, platform = null, fleet = null, tipsTolls = { rows: [], bolt: { priced: 0, in_feed: 0 }, yango: { held: false } } } = parts;
   const reasons = [];          // unexplained, itemised
   const notes = [];
 
@@ -365,7 +365,7 @@ export function assembleWhere(parts) {
      the window's cash paid for cash taken before it. Both are money from
      outside these dates, so they are carried on the check line rather than
      read as unexplained. Neither exists until somebody records one. */
-  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced);
+  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced - kept);
   const carried = held == null ? 0 : r2(held - windowCash);
   const drivers = { key: 'drivers', label: 'Cash held by Drivers',
     value: r2(windowCash + carried),
@@ -374,6 +374,7 @@ export function assembleWhere(parts) {
         absent_reason: advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded') },
       { key: 'card', label: 'less paid by card', value: onCash == null ? null : r2(-onCash), absent_reason: onCash == null ? (card?.absent || 'the card payments could not be read') : null },
       { key: 'handins', label: 'less handed in', value: handinsKnown ? r2(-handed) : null, absent_reason: handinsKnown ? null : office.parts[0].absent_reason },
+      ...(kept ? [{ key: 'kept', label: 'less kept as an advance', value: r2(-kept), note: 'cash fares the drivers kept as an advance; it is owed on the advance now' }] : []),
       ...(Math.abs(carried) >= 0.05 ? [{ key: 'carried', label: 'from before these dates', value: carried,
         note: 'cash he was counted with or took before these dates and has not handed in, less hand-ins that paid for cash from before them' }] : [])],
     at_most_reasons: [] };
@@ -441,7 +442,7 @@ export function assembleWhere(parts) {
 
   const placed = [bank, office, drivers, owedPlatforms, owedHotels];
   const placedSum = r2(placed.reduce((a, p) => a + (p.value || 0), 0));
-  const unexplainedValue = top.earned == null ? null : r2(top.earned + advanced + carried - placedSum);
+  const unexplainedValue = top.earned == null ? null : r2(top.earned + advanced - kept + carried - placedSum);
   top.cash_advanced = advancesKnown ? r2(advanced) : null;
   top.cash_advanced_absent_reason = advancesKnown ? null : (advances.absent || 'no cash advance has ever been recorded');
   const traced = sum(reasons, (x) => x.amount);
@@ -488,7 +489,7 @@ export function assembleWhere(parts) {
     top,
     places,
     platform_places: platformPlaces,
-    check: { earned: top.earned, cash_advanced: top.cash_advanced, carried_in: carried, placed: placedSum, unexplained: unexplainedValue,
+    check: { earned: top.earned, cash_advanced: top.cash_advanced, kept_as_advance: kept || null, carried_in: carried, placed: placedSum, unexplained: unexplainedValue,
       balanced: unexplainedValue != null },
     not_in_sum: notInSum,
     notes,
@@ -622,7 +623,8 @@ export function assembleDriver(parts) {
      one who handed in more than he took (review of 2026-12-25). What comes
      from before these dates is carried on the check line, as it is for the
      fleet. */
-  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced);
+  const kept = r2(held?.in_dates?.kept || 0); const keptOn = new Map((held?.by_day || []).map((d) => [d.day, d.kept || 0]));
+  const windowCash = r2(tripCash - (onCash || 0) - handed + advanced - kept);
   const withDriver = held ? held.with_driver : windowCash;
   const carried = r2(withDriver - windowCash);
   const owed = earnedNull ? null : r2(U.owed + U.unstated + P.bolt.owed + P.yango.owed);
@@ -645,7 +647,7 @@ export function assembleDriver(parts) {
     if (Math.abs(hr) >= 0.01) reasons.push({ key: 'hotel_other', amount: hr, why: 'hotel fares paid some other way, or on a booking that did not complete' });
   }
   const placed = r2(bank + (officeVal || 0) + withDriver + (owed || 0) + hotelOwed);
-  const unexplained = earned == null ? null : r2(earned + advanced + carried - placed);
+  const unexplained = earned == null ? null : r2(earned + advanced - kept + carried - placed);
   const traced = sum(reasons, (x) => x.amount);
   const left = unexplained == null ? 0 : r2(unexplained - traced);
   if (Math.abs(left) >= 0.01) {
@@ -660,7 +662,7 @@ export function assembleDriver(parts) {
   const heldOn = held ? new Map(held.by_day.map((d) => [d.day, d.with_driver])) : null;
   const cardByDay = new Map((cardOk ? card.days || [] : []).map((x) => [x.day, N(x.on_cash) || 0]));
   const dayKeys = new Set([...cashDays.map((x) => x.day), ...cardByDay.keys(), ...(handins.byDay ? handins.byDay.keys() : []),
-    ...(advances.byDay ? advances.byDay.keys() : [])]);
+    ...(advances.byDay ? advances.byDay.keys() : []), ...[...keptOn].filter(([, v]) => v).map(([d]) => d)]);
   let run = 0;
   const days = [...dayKeys].filter((d) => d >= from && d <= to).sort().map((day) => {
     const c = cashDays.find((x) => x.day === day);
@@ -668,8 +670,9 @@ export function assembleDriver(parts) {
     const byCard = cardOk ? (cardByDay.get(day) || 0) : null;
     const hand = handins.byDay?.get(day) || 0;
     const adv = advances.byDay?.get(day) || 0;
-    run = r2(run + cashIn + adv - (byCard || 0) - hand);
-    return { day, cash_trips: c?.trips || 0, collected: r2(cashIn), advanced: advancesKnown ? r2(adv) : null,
+    const keep = keptOn.get(day) || 0;
+    run = r2(run + cashIn + adv - (byCard || 0) - hand - keep);
+    return { day, cash_trips: c?.trips || 0, collected: r2(cashIn), advanced: advancesKnown ? r2(adv) : null, kept: keep,
       paid_by_card: byCard == null ? null : r2(byCard), handed_in: handinsKnown ? r2(hand) : null,
       with_driver: heldOn ? heldOn.get(day) ?? null : run };
   });
@@ -700,7 +703,7 @@ export function assembleDriver(parts) {
       office: { value: officeVal, at_least: !handinsKnown && supervisor > 0, handed_in: handinsKnown ? r2(handed) : null,
         supervisor: supervisor || 0,
         absent_reason: handinsKnown ? null : `no hand-in ${handins.later ? `is recorded for this driver up to ${DMY(handins.later)}` : 'has ever been recorded for this driver'}, so any cash they handed in is still counted under With the driver` },
-      driver: { value: withDriver, collected: r2(tripCash), advanced: advancesKnown ? r2(advanced) : null,
+      driver: { value: withDriver, collected: r2(tripCash), advanced: advancesKnown ? r2(advanced) : null, kept,
         advanced_absent_reason: advancesKnown ? null : 'no cash advance has ever been recorded for this driver', oldest_open_day: oldest,
         carried: Math.abs(carried) >= 0.05 ? carried : null, start_on: held?.start_on || from, start_basis: held?.start_basis || 'window', opening: held?.opening ?? null,
         at_most: !handinsKnown || !cardOk,
@@ -712,7 +715,7 @@ export function assembleDriver(parts) {
       unexplained: { value: unexplained, absent_reason: unexplained == null ? (rows.find((x) => x.earned == null)?.absent_reason || null) : null, reasons },
     },
     cash_advanced: advancesKnown ? r2(advanced) : null,
-    check: { earned, cash_advanced: advancesKnown ? r2(advanced) : null, carried_in: carried, placed, unexplained },
+    check: { earned, cash_advanced: advancesKnown ? r2(advanced) : null, kept_as_advance: kept || null, carried_in: carried, placed, unexplained },
     days,
   };
 }
@@ -1244,7 +1247,7 @@ export function makeWhereStatement({ q, F, W }) {
             : held && !held.handins_by ? `no hand-in is recorded up to ${DMY(held.to)}, so any cash a driver handed in by then is still counted under With drivers` : null },
       advances: { ever: r.handRow?.adv_ever || 0, amount: held?.in_dates.advanced || 0,
         absent: (fleet || platform) && (r.handRow?.adv_ever || 0) > 0 ? 'a cash advance is recorded against a person, not a fleet or a platform, so it is not split here' : null },
-      wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null,
+      wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null, kept: held?.in_dates.kept || 0,
     });
     out.collect = { people: (held?.people || []).filter((x) => x.with_driver > 0), unplaced_cash: held?.unplaced_cash || 0,
       from, to, note: held?.counted

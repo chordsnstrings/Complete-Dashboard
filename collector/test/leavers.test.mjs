@@ -11,7 +11,10 @@
      the OPEN_TAKES union without account_take      the same, and section 6
      lastMoney() reading with_driver, not fares     section 3, the cash advance
      undoLastMoney() left out of the undo route     section 5
-     writeTakes() left out of service_routes.js     section 6 (Pb7) */
+     writeTakes() left out of service_routes.js     section 6 (Pb7)
+     the two months worked out side by side again   section 8, both checks of the
+                                                    refund kept over
+     `overpaid` 0 in accountOwed(), or not written  section 8, four checks */
 process.env.PAY_BY_DRIVER = 'practice';
 const { buildPractice } = await import('../mock_pay.mjs');
 const { lookupEntry } = await import('../api/access/manifest.js');
@@ -131,7 +134,31 @@ r = await save('/api/leavers/money/answer', { id: r.body.id, answer: 'approve', 
 check('the account keeps the rest as owed, and the pay book is even', r.status === 200 && now.deduction === 3300 && now.pay === 0, [r.body, now]);
 check('the step says end of service is left for later', /Left for later/.test(step(await get('/api/leavers/one?person=191'), 'service').sees || ''));
 
-console.log('\n8. who may, and the To do list');
+console.log('\n8. tolls kept over, an advance paid back twice, and a figure that is final (review of 2026-12-28)');
+{
+  const lines = async () => (await get('/api/leavers/money?person=190')).now.lines; const of = (x, k, month = null) => x.find((i) => i.key === k && (!month || i.month === month)); const EM = plus(`${plus(M1, 32).slice(0, 7)}-01`, -1);
+  await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, tips, salik, source) VALUES ('uber', 'ecosine', 'Driver 40', 'U-PAY-GONE', $1, 0, 150, 'statement')`, [plus(M0, 9)]);
+  let x = await lines(); check('a toll refund kept over, and the next statement not in: nothing is said of what is left yet', !of(x, 'tolls_kept') && !of(x, 'tolls'), x.map((i) => i.key));
+  const [i] = await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by) VALUES ('salik', 'ecosine', 'practice-ecosine', $1, $2, 'x.csv', 'made-up-x', 'x', '{}', 400, 400, 1, 1, 0, 'ok', 'ahsan') RETURNING id`, [M1, EM]);
+  x = await lines(); check('what is left at the end stands on a line that says it is not paid out', of(x, 'tolls_kept')?.amount === null && /AED 150\.00 .*it is not paid out/.test(of(x, 'tolls_kept').note), x.map((k) => [k.key, k.note]));
+  await q(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, gate, plate, amount) SELECT $1, 'ecosine', 'practice-ecosine', 1, requested_at + interval '10 minutes', (requested_at AT TIME ZONE 'Asia/Dubai')::date, 'Gate 1', plate, 400 FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date >= $2::date ORDER BY requested_at LIMIT 1`, [i.id, M1]); await (await import('../src/toll_match.js')).matchTolls(q, {});
+  x = await lines(); check('the refund kept over from the month before comes off the tolls of the next', of(x, 'tolls', M1)?.amount === -250 && !of(x, 'tolls_kept'), x.map((k) => [k.key, k.month, k.amount]));
+
+  /* 700.00 is advanced: 900.00 paid back is 200.00 too much, and a refund already reached him. */
+  const put = (code, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT 190, 'Driver 40', 'made up', $1::date, code, direction, book, $3::numeric * direction, 'Made up', 'cash', 'ahsan' FROM ledger_type WHERE code = $2 RETURNING id`, [plus(today, -6), code, amount]);
+  await put('repayment', 900); const b0 = await book(190); const was = await get('/api/leavers/money?person=190'); x = was.now.lines;
+  check('what was paid back beyond the advance is a line of its own, in the driver\u2019s favour', b0.advance === -200 && of(x, 'overpaid')?.amount === 200 && !of(x, 'advance'), x.map((k) => [k.key, k.amount]));
+  const ask = { person_id: 190, ...said }; let w = await save('/api/leavers/money/prepare', ask); check('\u2026and in the one figure', w.status === 200 && r2(w.body.lines.reduce((s, k) => s + (k.amount || 0), 0)) === w.body.net && of(w.body.lines, 'overpaid').amount === 200, w.body);
+  const yes = await save('/api/leavers/money/answer', { id: w.body.id, answer: 'approve', by: 'haseeb' }); await save('/api/leavers/money/paid', { id: w.body.id, paid_on: today, ref: 'MADE-UP-3' }); const b1 = await book(190);
+  check('approved and paid, the advance is level and so is the pay', yes.status === 200 && b1.advance === 0 && b1.pay === 0, [yes.body, b1]);
+  await save('/api/leavers/money/undo', { id: w.body.id, why: 'made up', by: 'haseeb' }); check('taken back, the 200.00 stands again', (await book(190)).advance === -200, await book(190));
+  await put('refund', 60); check('a refund that reached the driver is not paid out again', (await accountOwed(q, 190)).overpaid === 14000 && (await accountOwed(q, 190)).advance === 0, await accountOwed(q, 190));
+
+  await q(`UPDATE trip SET price = NULL, raw = '{}'::jsonb WHERE external_id = (SELECT min(external_id) FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date + 9 AND $1::date + 20)`, [M0]);
+  const p0 = of(await lines(), 'pay', M0); check('pay on what is known says that it is final', p0.state === 'estimate' && /on what is known and final/.test(p0.note), p0);
+}
+
+console.log('\n9. who may, and the To do list');
 const lv = (code, e) => liftForRoles({ ...ROLE[code].levels }, e, [code]);
 const opens = (code, method, path) => { const e = lookupEntry(method, path); const L = lv(code, e); return subjectsFor(e, [code]).some((c) => ['M', 'F'].includes(L[c])) && (!e.cap || [e.cap, ...(e.capAny || [])].some((c) => ROLE[code].caps.includes(c))); };
 for (const [code, path, what] of [['HRO', '/api/leavers/open', 'HR starts a list'], ['OPS', '/api/leavers/step', 'Operations closes the car'], ['CLK', '/api/leavers/step', 'the Cash desk closes the cash'], ['FIN', '/api/leavers/money/prepare', 'Finance prepares the last money'], ['MGT', '/api/leavers/money/answer', 'Management approves it']]) check(what, opens(code, 'POST', path));

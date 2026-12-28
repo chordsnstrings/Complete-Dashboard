@@ -10,6 +10,10 @@
    missing, the month is worked out again and the difference is a line of its own
    in the next run, or in the last money of a driver who left.
 
+   A LAST MONEY PAID ON WHAT WAS KNOWN IS FINAL, and is not in here: there is no
+   next run to carry a difference, and nobody asks a man who left for AED 12. The
+   form and the line say so (api/public/leavers.js).
+
    WORKED OUT AGAIN BY THE SAME ENGINE from the same facts, so the difference is
    what Uber filed and nothing else a person decided. SETTLED ONCE: a run or a
    last money that carries the line closes it. What could not be taken in one go
