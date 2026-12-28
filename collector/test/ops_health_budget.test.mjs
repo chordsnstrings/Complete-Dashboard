@@ -231,7 +231,7 @@ check('/api/agent/chat is the chat budget', budgetFor('POST', '/api/agent/chat')
 check('/api/probe/* is the provider budget', budgetFor('GET', '/api/probe/uber/rest') === 'provider');
 check('the four named provider actions are the provider budget',
   budgetFor('POST', '/api/finance/payouts/verify') === 'provider' && budgetFor('POST', '/api/uber/fares/run') === 'provider'
-  && budgetFor('POST', '/api/analyst/run') === 'provider' && budgetFor('GET', '/api/tesla/connect') === 'provider');
+  && budgetFor('POST', '/api/analyst/run') === 'provider' && budgetFor('POST', '/api/tesla/connect') === 'provider');
 check('/api/probe/results reads the stored probe: a read, not a provider call', budgetFor('GET', '/api/probe/results') === 'reads');
 check('capitals and a trailing slash do not move a provider call into reads',
   budgetFor('GET', '/api/Probe/Uber/Rest/') === 'provider' && budgetFor('POST', '/API/AGENT/CHAT') === 'chat');

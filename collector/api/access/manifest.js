@@ -31,6 +31,9 @@
      public    answers without signing in
      self      the handler makes its own access decision (/api/auth, /api/access)
      auditRead reading it is recorded in the audit log
+     download  a file whose handler only READS, though its action is not a
+               reading one: a plain link may open it, so the gate does not ask
+               a GET of it for the anti-forgery header (middleware.js isDownload)
      fleetFrom 'body': a 'param' route whose handler takes the fleet from
                req.body.fleet, not ?fleet= — the gate judges that one
      search    { param, classes }: a search box whose matches may only reach

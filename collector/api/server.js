@@ -4731,6 +4731,21 @@ app.get('/api/coverage', wrap(async (req, res) => {
    gate: a page that cannot say whether writes are open until it is authorised
    to write cannot tell an operator why their write was refused. */
 app.get('/api/admin-mode', wrap(async (req, res) => {
+  /* …and which of the THREE states this is. Where signing in is required the
+     shared token opens nothing at all: the gate has refused everybody who is
+     not signed in before any write handler runs, and a signed-in person is
+     judged by their role (api/admin_gate.js adminGate). This went on saying
+     "a request without one is accepted" and the page drew its token box over
+     it, in front of the very people who no longer need one (ULM audit,
+     2026-12-28). For a visitor while sign-in is optional, nothing changed. */
+  if (req.fm?.mode === 'enforced' || req.fm?.kind === 'user') {
+    const required = req.fm.mode === 'enforced';
+    return res.json({ open: !required && !process.env.ADMIN_TOKEN, by: 'signin', signin_required: required,
+      you_are_admin: isAdmin(req, undefined, 'CRED'),
+      detail: required ? 'Only a person who is signed in, and whose role lets them, can change a login or start a collection.'
+        : process.env.ADMIN_TOKEN ? 'You are signed in, so your role decides what you can change here.'
+          : 'You are signed in, so your role decides what you can change here. Signing in is still optional, so somebody who is not signed in can change these logins too.' });
+  }
   const open = !process.env.ADMIN_TOKEN;
   res.json({
     open,
@@ -5216,11 +5231,10 @@ app.post('/api/settings/trigger', requireAdmin, wrap(async (req, res) => {
       WHERE mode = $1 AND fleet IS NOT DISTINCT FROM $2
         AND status IN ('queued', 'running') ORDER BY requested_at LIMIT 1`, [mode, fleet]);
   if (existing) {
-    const scope = fleet ? `${mode} for ${fleet}` : mode;
     return res.status(409).json({
       ok: false, mode, fleet, already: existing.status, job_id: existing.id,
       requested_at: existing.requested_at,
-      detail: `a ${scope} is already ${existing.status}; queuing another would do the same work twice`,
+      detail: `This is already ${existing.status === 'running' ? 'running' : 'waiting to run'}${fleet ? ' for this fleet' : ''}, so nothing was added.`,
     });
   }
   const [job] = await q(

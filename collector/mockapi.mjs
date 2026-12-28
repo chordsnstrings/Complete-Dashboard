@@ -8502,6 +8502,11 @@ app.get('/api/admin-mode', (req, r) => r.json({
     + 'one. Reads stay redacted either way.',
 }));
 
+/* POST /api/tesla/connect (api/tesla_routes.js), in the state the practice server
+   is in: no Tesla client ID saved, so the server's own refusal. */
+app.post('/api/tesla/connect', (_, r) => r.status(400).json({ error: 'not_set', detail: 'The Tesla client ID is not saved yet, so no sign-in link '
+  + 'can be made. Save the client ID and the client secret on this page first.' }));
+
 /* The Settings page's Data retention panel (api/data_retention_routes.js), in
    the state production is in from the deploy until the first nightly pass:
    the policy that would apply, computed by the real helpers from their
