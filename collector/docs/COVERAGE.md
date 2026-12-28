@@ -13707,3 +13707,8 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   "now", "as of" on two pages, the stamp on three workbooks). `rls_routes` compared a pair of them across a turning minute
   and called row-level security at fault, on a commit of notes only. A test that compares two answers asks the first again
   before it judges.
+- **A test's last line can be lost in a pipe, and the last line is its result.** A test prints and calls `process.exit`;
+  what the runner has not read by then is thrown away. With the runner busy, 171 lines of about a hundred characters arrived
+  out of 237, 300 or 1,000 (measured 2026-12-28), so a test of 237 passing checks was "NO TALLY REPORTED" on CI and fine
+  everywhere else. The runner now gives each test a file to write to (`captured`, `test/run_all_lib.mjs`). Read a child
+  process's result from a file, or make the child wait for its output to drain.

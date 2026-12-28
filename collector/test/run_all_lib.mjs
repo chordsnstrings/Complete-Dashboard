@@ -33,8 +33,10 @@
    Counted on 2026-11-12: 88 of the 397 files — 86 by the first rule, then
    audit_tools_detect by the second and numbers_audit_identity by the third.
    The third rule exists because the first two missed exactly that file. */
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, mkdtempSync, openSync, closeSync, rmSync } from 'node:fs';
 import { resolve, dirname, join, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
 
 export function parseRunArgs(argv) {
   const o = { skipBrowser: false, allowFail: new Set(), shard: null, jobs: null, only: null, list: false };
@@ -131,4 +133,27 @@ export function verdict(results, allowFail = new Set()) {
     allowed: results.filter((r) => bad(r) && allowFail.has(r.file)),
     allowedPassed: results.filter((r) => !bad(r) && allowFail.has(r.file)),
   };
+}
+
+/** Run one node file and keep every word it prints: { code, out, timedOut }.
+    ─────────────────────────────────────────────────────────────────────────
+    Through a FILE and not a pipe. A test prints its lines and calls
+    process.exit; what a full pipe has not taken by then is thrown away, and
+    the tally is the last line. While this runner was busy with another file,
+    171 lines of about a hundred characters reached it out of 237, 300 or
+    1,000 (measured 2026-12-28), so `pinned_identity`, 237 checks and all of
+    them passed, was "NO TALLY REPORTED" on CI. A file takes every write. */
+export function captured(args, { timeoutMs = 300_000 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'run-all-')); const path = join(dir, 'out'); const fd = openSync(path, 'w');
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, args, { stdio: ['ignore', fd, fd] });
+    let timedOut = false;
+    /* SIGKILL, not SIGTERM: the thing that hangs is a browser page whose own
+       process tree ignores a polite ask, and a suite that waited on the
+       shutdown would be back where it started. */
+    const timer = setTimeout(() => { timedOut = true; p.kill('SIGKILL'); }, timeoutMs);
+    const end = (code, extra = '') => { clearTimeout(timer); closeSync(fd); const out = readFileSync(path, 'utf8') + extra; rmSync(dir, { recursive: true, force: true }); resolve({ code, out, timedOut }); };
+    p.on('error', (e) => end(1, `\nError: ${e.message}\n`));
+    p.on('close', (code) => end(code));
+  });
 }

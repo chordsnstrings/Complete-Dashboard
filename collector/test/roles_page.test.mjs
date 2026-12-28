@@ -120,6 +120,13 @@ console.log('\nthe pages opened by a link, not from the menu');
   const u = await as('DSP'); await u.go(`day/${day}`); const t = await u.words(main);
   check('the Dispatcher opens one day', !u.errs.length && !/could not load|cannot read/i.test(t) && /Trips Completed/.test(t) && !/Net Revenue AED/.test(t), u.errs[0] || t.slice(0, 200));
   check('…and it asks for no money it may not see', !u.refused.some((x) => /income-statement/.test(x)), u.refused); await u.close(); }
+/* One journey, opened by HR for the driver's conduct. Bookings are not HR's:
+   the list arrives as nothing and `.length` of it ended the page. REVERSION:
+   take the `== null` line out of segments.js. */
+{ const list = await (await fetch(`${base}/api/segments`)).json(); const s = (list.rows || [])[0] || {};
+  const u = await as('HRO'); await u.go(`segment/${encodeURIComponent(s.plate)}/${encodeURIComponent(s.started_at)}`); const t = await u.words(main);
+  check('HR opens one unauthorized journey', !!s.plate && !u.errs.length && !/could not load|cannot read/i.test(t) && /What the tracker recorded/.test(t), u.errs[0] || t.slice(0, 200));
+  check('…and reads that the bookings near it are not shown, not that there were none', /4 hours before and after Every booking near the journey, not only the nearest one not shown to your role/i.test(t) && !/No booking on any platform we read touched this car/.test(t), t.match(/.{80}4 hours before and after.{160}/)?.[0]); await u.close(); }
 
 console.log('\n5. Download (Excel)');
 { const u = await as('TEC'); await u.go('off-road'); const b = u.page.getByRole('button', { name: 'Download (Excel)' }).first(); await b.waitFor({ timeout: 8000 });

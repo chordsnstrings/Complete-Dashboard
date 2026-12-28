@@ -754,7 +754,12 @@ export async function renderSegment(root, plate, at) {
   const nv = panel('Bookings on this car, 4 hours before and after',
     'Every booking near the journey, not only the nearest one');
   g2.append(nv.panel);
-  if (d.nearby_vehicle_trips.length) {
+  /* A LIST A ROLE MAY NOT READ ARRIVES AS null, NOT AS []. HR opens this page
+     for the driver's conduct and is not shown bookings: `.length` of null ended
+     the page there, and "no booking touched this car" would have been a finding
+     nobody made. The walk of every linked page as every role, 2026-12-28. */
+  if (d.nearby_vehicle_trips == null) empty(nv.body, `The bookings near this journey are ${NOT_SHOWN}`);
+  else if (d.nearby_vehicle_trips.length) {
     nv.body.append(tableFrom(d.nearby_vehicle_trips, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
@@ -781,7 +786,8 @@ export async function renderSegment(root, plate, at) {
   const nd = panel('Bookings of the driver who had this car, 90 minutes before and after',
     'A driver on a booking in another car did not drive this one');
   g2.append(nd.panel);
-  if (d.nearby_driver_trips.length) {
+  if (d.nearby_driver_trips == null) empty(nd.body, `The driver\u2019s bookings are ${NOT_SHOWN}`);
+  else if (d.nearby_driver_trips.length) {
     nd.body.append(tableFrom(d.nearby_driver_trips, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
       { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
@@ -871,7 +877,7 @@ export async function renderSegment(root, plate, at) {
     ], { compact: true }));
   }
 
-  if (d.channels_that_day.length) {
+  if (d.channels_that_day?.length) {
     const ch = panel('Bookings we collected that day, by platform',
       '“No booking” means nothing if a platform was not being read');
     root.append(ch.panel);
