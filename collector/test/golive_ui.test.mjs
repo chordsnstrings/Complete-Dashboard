@@ -14,6 +14,7 @@
    REVERSIONS, each run on 2026-12-28 and each failing as named:
      A  golive_invite.js: save without the words answered (drop the `words` box)
           → "a word that is no role is asked about, with a proposal"
+     A2 golive_invite.js asked(): drop fleetSaid → "a fleet nobody knows never turns into every fleet"
      B  app.js accountBox(): drop the noticeBand import → "every page says it"
      C  golive_send.js: say "Sent" for a refused address → "what did not leave is said"
      D  access.css: drop the rule for html:has(body.gl-printing) → "no slip is cut off on the phone"
@@ -33,7 +34,9 @@ const owner = await W.signIn('owner1@example.test'); const acc = await W.signIn(
 
 const browser = await launchChromium();
 const open = async (who, path, { width = 1500, ui = '', theme = 'light' } = {}) => {
-  const c = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme });
+  /* The phone build loads itself a second time on the first visit of a browser, when its worker takes over
+     (m/app.js controllerchange), and an open box goes with it. That is not what is tested here. */
+  const c = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme, serviceWorkers: 'block' });
   if (who) await c.addCookies(Object.entries(who.jar).map(([name, value]) => ({ name, value: decodeURIComponent(value), domain: '127.0.0.1', path: '/' })));
   const p = await c.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(String(e)));
   await p.addInitScript(() => { window.print = () => { window.__printed = document.body.className; }; });
@@ -49,7 +52,7 @@ try {
   console.log('1. invite many people from one list');
   let p = await open(owner, 'access/invite');
   await p.see('paste');
-  await p.at('paste').fill(['Full name\tE-mail address\tMobile\tJob\tFleet', 'Test Ten\tperson10@example.test\t050 000 0010\tcashier\t', 'Test Eleven\t\t0500000011\tDispatcher\tEgari', 'Test Twelve\tnot an address\t\tDispatcher\t', 'Test Thirteen\tperson13@example.test\t\tdispatcher\t'].join('\n'));
+  await p.at('paste').fill(['Full name\tE-mail address\tMobile\tJob\tFleet', 'Test Ten\tperson10@example.test\t050 000 0010\tcashier\t', 'Test Eleven\t\t0500000011\tDispatcher\tEgari', 'Test Twelve\tnot an address\t\tDispatcher\t', 'Test Thirteen\tperson13@example.test\t\tdispatcher\t', 'Test Fourteen\tperson14@example.test\t\tdispatcher\tMars'].join('\n'));
   await p.at('read').click();
   check('the columns are proposed from their titles', await p.see('columns') && await p.locator('[data-acx="columns"] select').evaluateAll((s) => s.map((x) => x.selectedOptions[0].textContent)).then((x) => x.join('|') === 'Full name|E-mail address|Mobile|Job|Fleet'), await p.locator('[data-acx="columns"] select').evaluateAll((s) => s.map((x) => x.selectedOptions[0].textContent)));
   const before = (await svc.listUsers(db)).length;
@@ -57,11 +60,12 @@ try {
   check('a word that is no role is asked about, with a proposal', await p.see('words', 3000) && await p.locator('[data-acx="words"] select').first().evaluate((s) => s.selectedOptions[0].textContent) === 'Cash desk');
   if (await p.at('words-yes').count()) await p.at('words-yes').click();
   check('the wrong line says what is wrong, in words', await p.says(/"not an address" is not a real e-mail address/), p.last?.slice(-900));
-  check('a line that lacks only the reason says so, and is not marked wrong', await p.says(/waits for the reason above/) && await p.locator('.gl-line.bad').count() === 1);
+  check('a line that lacks only the reason says so, and is not marked wrong', await p.says(/waits for the reason above/) && await p.locator('.gl-line.bad').count() === 2);
+  check('a fleet nobody knows never turns into every fleet after the next check', await p.says(/We do not know the fleet "Mars"/, 2000), p.last?.slice(-900));
   check('the check wrote nothing', (await svc.listUsers(db)).length === before);
   await p.at('many-reason').fill('Takes the cash'); await p.at('many-reason').press('Tab');
   await p.says(/Invite these 3 people/);
-  check('the page counts them before the button', await p.says(/3 of 4 are ready/), p.last?.slice(-700));
+  check('the page counts them before the button', await p.says(/3 of 5 are ready/), p.last?.slice(-700));
   await p.at('many-save').click();
   check('one save makes them all', await p.see('many-done') && (await svc.listUsers(db)).length === before + 3, (await svc.listUsers(db)).length);
   W.mails.length = 0; W.texts.length = 0;
@@ -160,6 +164,6 @@ try {
   check('one press makes it optional again', await p.says(/Sign-in is optional again/) && await mode() === 'open', await mode());
   check('nothing thrown', !p.errs.length, p.errs); await p.context().close();
   check('the server threw nothing', !W.errors.length, W.errors);
-} catch (e) { fail++; console.log(`  ✗ the suite stopped: ${e.stack || e}`); } finally { await browser.close(); await W.close(); }
+} catch (e) { fail++; console.log(`  ✗ the suite stopped: ${String(e.stack || e).slice(0, 1500)}`); } finally { await browser.close(); await W.close(); }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

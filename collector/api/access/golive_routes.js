@@ -539,12 +539,12 @@ export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, 
       { grantDecision, parseExpiry, ctx, reason, taken });
       if (!r.name) r.problems.push('No name.');
       if (p.fleetSaid) r.problems.push(`We do not know the fleet "${p.fleetSaid}". Leave it empty for every fleet.`);
-      out.push({ ...r, said: p.said || '', sure: p.sure !== false, role });
+      out.push({ ...r, said: p.said || '', fleetSaid: p.fleetSaid ? String(p.fleetSaid).slice(0, 60) : null, sure: p.sure !== false, role });
     }
     return { out, reason };
   };
   const shown = (r, now) => ({ n: r.n, name: r.name, email: r.email, mobile: r.phone ? mobileWords(r.phone) : r.typedMob || null, signin: nameOfSignin(r.signin), role: r.role, said: r.said, sure: r.sure,
-    fleets: r.grants[0]?.fleets || null, starts: r.grants[0] ? startWords(r.grants[0].d, now) : null, problems: r.problems });
+    fleets: r.grants[0]?.fleets || null, fleetSaid: r.fleetSaid || null, starts: r.grants[0] ? startWords(r.grants[0].d, now) : null, problems: r.problems });
 
   app.post('/api/access/invites/check', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true }); if (!fm) return undefined;

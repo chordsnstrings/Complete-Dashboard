@@ -75,7 +75,9 @@ function columns(host, r, ctx, again) {
 }
 
 /* ── every line, and what is wrong with it ── */
-const asked = (r) => ({ n: r.n, name: r.name, email: r.email, mobile: r.mobile, role: r.role, said: r.said, sure: r.sure, fleets: r.fleets });
+/* `fleetSaid` travels with the line until somebody chooses: without it a fleet the list
+   spelled wrongly came back from the next check as every fleet, and nobody was told. */
+const asked = (r) => ({ n: r.n, name: r.name, email: r.email, mobile: r.mobile, role: r.role, said: r.said, sure: r.sure, fleets: r.fleets, fleetSaid: r.fleetSaid });
 function checked(host, first, ctx) {
   let c = first; const off = new Set(); let reason = ''; let ends = ''; let editing = null;
   const roles = ctx.roles.filter((x) => !x.device); const roleSel = (value, key) => { const s = h('select', { class: 'depinput acx-in', ...(key ? { 'data-word': key } : {}) }, h('option', { value: '' }, 'Choose a role'), roles.map((x) => h('option', { value: x.code }, x.name))); s.value = value || ''; return s; };
@@ -108,7 +110,7 @@ function checked(host, first, ctx) {
       const fix = h('button', { type: 'button', class: 'btn', 'data-fix': r.n }, 'Correct'); fix.addEventListener('click', () => { editing = editing === r.n ? null : r.n; draw(); });
       const role = roles.find((x) => x.code === r.role);
       list.append(h('li', { class: `gl-line${ok || why(r) ? '' : ' bad'}`, 'data-line': r.n }, h('span', { class: 'gl-tick' }, tick), h('span', { class: 'gl-line-n' }, h('b', null, r.name || `Line ${r.n}`), h('span', { class: 'acx-sub' }, [r.email, r.mobile].filter(Boolean).join(' · ') || 'no e-mail address, no mobile')),
-        h('span', { class: 'gl-line-r' }, role?.name || (r.said ? `"${r.said}"` : 'no role'), h('span', { class: 'acx-sub' }, r.fleets ? `only ${fleetsText(r.fleets, ctx.fleets)}` : 'every fleet')),
+        h('span', { class: 'gl-line-r' }, role?.name || (r.said ? `"${r.said}"` : 'no role'), h('span', { class: 'acx-sub' }, r.fleetSaid ? `"${r.fleetSaid}"` : r.fleets ? `only ${fleetsText(r.fleets, ctx.fleets)}` : 'every fleet')),
         h('span', { class: 'gl-line-s' }, ok ? r.starts : why(r) ? 'waits for the reason above' : r.problems.join(' ')), fix));
       if (editing === r.n) list.append(h('li', { class: 'gl-edit' }, edit(r, ctx, roleSel, msg, (next) => again(null, msg, c.rows.map((x) => (x.n === r.n ? next : asked(x)))))));
     }
