@@ -29,6 +29,7 @@
    Money owed, money at stake and an estimated gain are three different things
    and are never added together. */
 
+import { hides, NOT_SHOWN } from './access.js';
 import { dec, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, pill, money,
          entity, custody, custodyAsOf, foldRows, dateStr, countOf, verdict, glance, secHead, absenceBand, pageFoot, statement } from './ui.js';
@@ -312,9 +313,9 @@ function evidence(a) {
     pct: (r) => (r.pct == null ? '\u2014' : `${dec(r.pct, 1)}%`),
     avg_return_km: (r) => (r.avg_return_km == null ? '\u2014' : `${dec(r.avg_return_km, 1)} km`),
     /* Uber marks an expired registration EXPIRED and gives no date. */
-    expires_at: (r) => (r.expires_at ? dateStr(r.expires_at) : r.expired ? 'expired, no date given' : '\u2014'),
+    expires_at: (r) => (r.expires_at ? dateStr(r.expires_at) : r.expired ? 'expired, no date given' : r.driver && hides('DOC') ? NOT_SHOWN : '\u2014'),
     last_booking: (r) => dateStr(r.last_booking),
-    days_left: (r) => (r.expired ? pill(r.days_left < 0 ? `${countOf(-r.days_left, 'day')} ago` : 'expired', 'critical') : r.days_left == null ? '\u2014'
+    days_left: (r) => (r.expired ? pill(r.days_left < 0 ? `${countOf(-r.days_left, 'day')} ago` : 'expired', 'critical') : r.days_left == null ? (r.driver && hides('DOC') ? NOT_SHOWN : '\u2014')
       : (Number(r.days_left) <= 0 ? pill('today', 'critical')
         : `${fmt(r.days_left)}${Number(r.days_left) <= 7 ? ' ' + pill('soon', 'warn') : ''}`)),
     state: (r) => pill(String(r.state ?? ''), 'warn'),

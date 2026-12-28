@@ -12,7 +12,7 @@ import { isMobileName, recordName } from './service.js';
    with a mobile writes its name and account number, never the number of the phone
    (service.js recordName, and why the name in it does not change). */
 export const signedInActor = (req) => (req?.fm?.kind === 'user' && req.fm.user?.email
-  ? noteOwner(isMobileName(req.fm.user.email) ? recordName(req.fm.user) : String(req.fm.user.email).toLowerCase(), (req.fm.roles || []).includes('OWN')) : null);
+  ? noteOwner(isMobileName(req.fm.user.email) ? recordName(req.fm.user) : String(req.fm.user.email).toLowerCase(), (req.fm.grants || []).some((g) => g.role_code === 'OWN')) : null);
 
 /* A SECOND PERSON, ACROSS THE DAY SIGN-IN STARTS.
    ─────────────────────────────────────────────────────────────

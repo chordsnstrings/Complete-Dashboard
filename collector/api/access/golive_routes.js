@@ -248,7 +248,7 @@ export async function readiness(db, { rescue = RESCUE, me = null, owner = true, 
 
   row('typed', typed == null || typed.length ? 'todo' : 'done', 'Nothing old is waiting for a second person',
     typed == null ? 'These could not be counted just now. Open the page again.'
-      : typed.length ? `Waiting: ${listOf(typed.map((x) => x.words), 12)}. They were entered under a typed name, so the app cannot tell whether the person who approves them is the same one. Approve them or turn them down${on ? '' : ' before the day'}.`
+      : typed.length ? `Waiting: ${listOf(typed.map((x) => x.words), 12)}. They were entered under a typed name, so the app cannot tell whether the person who approves them is the same one. ${on ? 'Only an Owner approves them now; anybody who may answer them can turn them down.' : 'Approve them or turn them down before the day; from that day on only an Owner approves them.'}`
         : 'No record waits that was entered under a typed name.', { typed: typed || [] });
 
   row('public', 'done', 'What stays open to everybody',

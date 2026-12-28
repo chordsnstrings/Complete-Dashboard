@@ -4437,7 +4437,7 @@
    "LOC",
    "REV"
   ],
-  "grain": "none",
+  "grain": "record",
   "fields": [],
   "whole": [],
   "fleet": "mixed",
@@ -6122,6 +6122,7 @@
   "carries": [
    "BK",
    "CASH",
+   "DOC",
    "ID",
    "LOC",
    "REV",
@@ -6175,6 +6176,13 @@
     "paths": [
      "actions[].detail[].place",
      "actions[].why"
+    ]
+   },
+   {
+    "class": "DOC",
+    "paths": [
+     "actions[id=renew_licences].detail[].expires_at",
+     "actions[id=renew_licences].detail[].days_left"
     ]
    }
   ],
@@ -8023,7 +8031,7 @@
    "PAY",
    "REV"
   ],
-  "grain": "none",
+  "grain": "record",
   "fields": [
    {
     "class": "LOC",
