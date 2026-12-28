@@ -652,7 +652,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const [users, teams, grants, custom, requests, devices, cfg, owners, fleets, state] = await Promise.all([
       svc.listUsers(db), svc.listTeams(db), svc.listGrants(db, {}), svc.customRoles(db),
       svc.listRequests(db, { status: 'open' }), svc.listDevices(db), svc.getConfig(db, { fresh: true }),
-      svc.activeOwners(db), svc.allFleets(db), peopleState(db)]);
+      svc.activeOwners(db), svc.allFleets(db), peopleState(db, { owner: isOwner(fm) })]);
     /* When each role would start if this reader gave it now, so the form can say
        "starts at once" or "waits for …" before anything is pressed. */
     const starts = {};
@@ -764,7 +764,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     await audit(req, 'access.user_invited', 'user', user.id, {
       grants: who.grants.map((x) => ({ role: x.role.code, fleets: x.fleets, status: x.d.status, expires: x.exp })),
       teams: teamIds, reason });
-    const l = await issueLink(db, { fm, owner: isOwner(fm), target: user, via: Array.isArray(req.body?.send) ? req.body.send : null, mailHttp: reportHttp, smsSend });
+    const l = await issueLink(db, { fm, owner: isOwner(fm), target: user, via: req.body?.send ?? req.body?.via ?? null, mailHttp: reportHttp, smsSend });
     return res.json({ ok: true, user, link: l.link || null, sent: l.sent || null, detail: l.refuse || null, expiresInDays: 7,
       notes: who.grants.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`) });
   }));
@@ -839,11 +839,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       await removePasskeys(db, id);
       await unlinkSso(db, id);
     } else if (action === 'reset') {
-      const l = await issueLink(db, { fm, owner: isOwner(fm), target, via: Array.isArray(req.body?.send) ? req.body.send : null, mailHttp: reportHttp, smsSend });
+      const l = await issueLink(db, { fm, owner: isOwner(fm), target, via: req.body?.send ?? req.body?.via ?? null, mailHttp: reportHttp, smsSend });
       if (l.refuse) return fail(res, l.status, l.error, l.refuse);
       await audit(req, 'access.link_issued', 'user', id, { purpose: l.purpose, email: l.sent.email, text: l.sent.text });
       noStore(res);
-      return res.json({ ok: true, link: l.link || null, sent: l.sent, hours: l.hours });
+      return res.json({ ok: true, ...(l.link ? { link: l.link } : {}), sent: l.sent, hours: l.hours });
     } else if (action === 'signout') {
       const n = await svc.revokeUserSessions(db, id, `signed out by ${fm.user.email}`);
       await audit(req, 'access.sessions_revoked', 'user', id, { n });

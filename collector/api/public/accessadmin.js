@@ -420,7 +420,7 @@ function invitePanel(ctx) {
   /* How the link leaves: ticked as soon as there is an address for it. */
   const ways = ctx.ov.ways || {}; const touched = new Set();
   const way = (key, label, input, off) => { const i = h('input', { type: 'checkbox', id: uid(), 'data-acx': `invite-by-${key}` }); i.addEventListener('change', () => touched.add(key));
-    const set = () => { const has = Boolean(input.value.trim()); i.disabled = !ways[key] || !has; if (!touched.has(key) || i.disabled) i.checked = Boolean(ways[key]) && has && (key === 'email' || !email.value.trim()); }; [email, mobile].forEach((x) => x.addEventListener('input', set)); set();
+    const set = () => { const has = Boolean(input.value.trim()) && (key === 'email' || ctx.owner || !email.value.trim()); i.disabled = !ways[key] || !has; if (!touched.has(key) || i.disabled) i.checked = Boolean(ways[key]) && has && (key === 'email' || !email.value.trim()); }; [email, mobile].forEach((x) => x.addEventListener('input', set)); set();
     return { i, node: h('label', { class: 'acx-check gl-check', for: i.id }, i, h('span', null, label, ways[key] ? null : h('span', { class: 'dim' }, ` ${off}`))) }; };
   const parts = ctx.ov.text_parts || 1;
   const byMail = way('email', 'Send the link by e-mail', email, 'E-mail is not set up in this app.');
@@ -996,6 +996,8 @@ function requestCard(r, ctx) {
    page. Here they are one list to read, a tick to take off anything that should not
    go through, and one press. The server judges each one again. */
 function allOfThese(host, mine, ctx) {
+  /* The name is what the asker typed; the address is where the link went. */
+  const signsIn = (g) => { const u = g.user_id && ctx.byId.get(g.user_id); return u ? `signs in with ${nameOfSignin(u.email)}, ` : ''; };
   if (mine.length < 2) return;
   const box = h('div', { class: 'acx-inline', 'data-acx': 'approve-box' });
   const open = h('button', { type: 'button', class: 'btn', 'data-acx': 'approve-all' }, 'Approve all of these');
@@ -1012,7 +1014,7 @@ function allOfThese(host, mine, ctx) {
     });
     const no = h('button', { type: 'button', class: 'btn', onclick: () => { box.replaceChildren(); row.hidden = false; } }, 'Not now');
     box.replaceChildren(h('div', { class: 'acx-confirm' }, line('Take off the tick of any you do not want.'), h('div', { class: 'gl-ticks' }, ticks.map(({ g, i }) => h('label', { class: 'acx-check gl-check', for: i.id }, i,
-      h('span', null, h('b', null, g.user_id ? ctx.nameOf(g.user_id) : `The team ${ctx.teamById.get(g.team_id)?.name || ''}`), `: ${roleName(g.role_code)}, ${fleetsText(g.fleets, ctx.fleets)}`, h('span', { class: 'acx-sub' }, `asked by ${ctx.nameOf(g.granted_by)}${g.reason ? `: ${g.reason}` : ''}`))))),
+      h('span', null, h('b', null, g.user_id ? ctx.nameOf(g.user_id) : `The team ${ctx.teamById.get(g.team_id)?.name || ''}`), `: ${roleName(g.role_code)}, ${fleetsText(g.fleets, ctx.fleets)}`, h('span', { class: 'acx-sub' }, signsIn(g), `asked by ${ctx.nameOf(g.granted_by)}${g.reason ? `: ${g.reason}` : ''}`))))),
       h('div', { class: 'acx-actions' }, yes, no, msg)));
   });
   const row = h('div', { class: 'acx-actions gl-over' }, open);
@@ -1035,7 +1037,7 @@ function approvalsTab(host, ctx) {
   } else {
     allOfThese(p.body, pending.filter((g) => ctx.owner && g.granted_by !== ctx.me.id && g.user_id !== ctx.me.id), ctx);
     p.body.append(tableFrom(pending, [
-      { label: 'For', key: 'user_id', render: forWhom },
+      { label: 'For', key: 'user_id', render: (g) => `${forWhom(g)}${g.user_id ? `<div class="acx-sub">${esc(nameOfSignin(ctx.byId.get(g.user_id)?.email))}</div>` : ''}` },
       { label: 'Role', key: 'role_code', render: (g) => `<b>${esc(roleName(g.role_code))}</b><div class="acx-sub">${esc(fleetsText(g.fleets, ctx.fleets))} · ${g.expires_at ? `until ${esc(dateStr(g.expires_at))}` : 'no end date'}</div>` },
       { label: 'Why', key: 'reason', render: (g) => esc(g.reason || '—') },
       { label: 'Asked', key: 'created_at', render: (g) => `${esc(dtStr(g.created_at))}<div class="acx-sub">by ${esc(ctx.nameOf(g.granted_by))}</div>` },

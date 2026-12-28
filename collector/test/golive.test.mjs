@@ -16,6 +16,8 @@
        "nobody of a list that failed half-way is left behind" fails.
      golive_routes.js issueLink: return `link` whoever asks → "an Access admin is
        never shown a link" fails.
+     golive_routes.js textable: drop `owner &&` → "an Access admin cannot have the link texted
+       to a mobile nobody confirmed" fails.
      middleware.js: drop waitingSentence → "a person whose role waits is told so" fails.
      POST /api/access/ask: answer differently when the address has an account → "the
        answer does not tell who has an account" fails. */
@@ -144,6 +146,14 @@ let pendingId;
   const f = await acc.post('/api/access/users', { email: 'person5@example.test', name: 'Test Five', grants: [{ role: 'FIN' }], reason: 'month end' });
   const [g] = await svc.listGrants(db, { userId: f.json.user.id }); pendingId = g.id;
   check('a sensitive one waits for an Owner and opens nothing', g.status === 'pending' && (await svc.effectiveGrants(db, f.json.user.id)).length === 0 && /Owner/.test(f.json.notes[0]));
+  /* The name says "Finance", the e-mail is theirs, the mobile is whoever typed it. */
+  const trap = await acc.post('/api/access/users', { email: 'person44@example.test', mobile: '0500000040', name: 'Test Forty A', grants: [{ role: 'FIN' }], reason: 'month end' }); const nt = texts.length;
+  const via = [await acc.post(`/api/access/users/${trap.json.user.id}`, { action: 'reset', send: ['text'] }), await acc.post('/api/access/links', { ids: [trap.json.user.id], via: ['text'] })];
+  check('an Access admin cannot have the link texted to a mobile nobody confirmed', via[0].status === 409 && via[1].json.people[0].ok === false && texts.length === nt
+    && (await acc.get('/api/access/overview')).json.users.find((u) => u.id === trap.json.user.id).mobile === null, via.map((x) => x.json));
+  W.say.mail = 429; const no = await acc.post(`/api/access/users/${trap.json.user.id}`, { action: 'reset' }); W.say.mail = 200;
+  check('a link that did not leave is ended, and it says so', no.status === 502 && /did not leave/.test(no.json.detail) && !(await db.query('SELECT count(*)::int AS n FROM access_link WHERE user_id = $1 AND used_at IS NULL', [trap.json.user.id])).rows[0].n, no.json);
+  await db.query(`UPDATE access_grant SET status = 'revoked' WHERE user_id = $1`, [trap.json.user.id]); await db.query(`UPDATE access_user SET status = 'offboarded' WHERE id = $1`, [trap.json.user.id]);
   check('…and cannot make an Owner', (await acc.post('/api/access/users', { email: 'person6@example.test', name: 'X', grants: [{ role: 'OWN' }], reason: 'why not' })).status === 403);
   const team = await svc.createTeam(db, { name: 'Test Finance', by: 1 }); await svc.createGrant(db, { teamId: team.id, roleCode: 'FIN', by: 1 });
   const viaTeam = await acc.post('/api/access/users', { email: 'person6@example.test', name: 'X', grants: [], teams: [team.id] });
@@ -173,7 +183,7 @@ console.log('\n7. approving many, and telling the other Owner');
   const n = mails.length; await goliveSweep(db, { mailHttp: W.mailHttp, rescue: W.rescue });
   const told = mails.slice(n);
   check('each Owner is told once, in one message, of what waits for them', told.length === 2 && told.some((m) => m.to[0] === ONE && /3 roles wait/.test(m.subject)) && told.some((m) => m.to[0] === TWO && /2 roles wait/.test(m.subject)), told.map((m) => [m.to[0], m.subject]));
-  check('…and of a role that was given with nobody beside it', told.find((m) => m.to[0] === TWO).text.includes('Cash desk for Test Clerk, from Test Owner One') && !told.find((m) => m.to[0] === ONE).text.includes('Cash desk for Test Clerk'), told.map((m) => m.text));
+  check('…and of a role that was given with nobody beside it', told.find((m) => m.to[0] === TWO).text.includes('Cash desk for Test Clerk (person1@example.test), from Test Owner One') && !told.find((m) => m.to[0] === ONE).text.includes('Cash desk for Test Clerk'), told.map((m) => m.text));
   await goliveSweep(db, { mailHttp: W.mailHttp, rescue: W.rescue });
   check('…and not again the next minute', mails.length === n + 2);
   const r = await o2.post('/api/access/grants/approve', { ids: [pendingId, g7.id, mine.id] });

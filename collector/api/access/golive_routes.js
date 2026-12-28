@@ -132,13 +132,13 @@ export async function typedWaiting(db) {
 /* ═════════════════ people ═════════════════ */
 
 /** Per person: the newest link, how it was sent, the mobile it can go to. */
-export async function peopleState(db) {
+export async function peopleState(db, { owner = true } = {}) {
   const [links, sends, phones] = await Promise.all([
     all(db, `SELECT DISTINCT ON (user_id) user_id, purpose, expires_at, used_at, created_at FROM access_link ORDER BY user_id, created_at DESC, expires_at DESC`),
     all(db, `SELECT DISTINCT ON (user_id, via) user_id, via, status, sent_at FROM access_link_send ORDER BY user_id, via, sent_at DESC, id DESC`),
     all(db, 'SELECT id, email_norm, status, phone, phone_verified_at FROM access_user')]);
   const out = {};
-  for (const p of phones) out[Number(p.id)] = { link: null, sent: {}, mobile: textable(p) ? mobileWords(p.phone) : null };
+  for (const p of phones) out[Number(p.id)] = { link: null, sent: {}, mobile: textable(p, owner) ? mobileWords(p.phone) : null };
   for (const l of links) {
     const o = out[Number(l.user_id)]; if (!o) continue;
     o.link = { purpose: l.purpose, made_at: iso(l.created_at), ends_at: iso(l.expires_at), used: Boolean(l.used_at), live: !l.used_at && new Date(l.expires_at).getTime() > Date.now() };
@@ -149,8 +149,10 @@ export async function peopleState(db) {
 /* A link may be texted to a mobile the person confirmed, to the one that is their
    sign-in name, or — before the account was ever opened — to the one the invitation
    was given. A number somebody else typed on an account in use is not the person's:
-   a reset sent there would hand the account over. */
-const textable = (u) => (u.phone && (u.phone_verified_at || u.status === 'invited' || u.email_norm === `+${u.phone}`) ? u.phone : null);
+   a reset sent there would hand the account over. The invitation's number is an
+   Owner's to use: an Access admin could type a number of their own next to somebody's
+   e-mail address, wait until the Owner had approved the role, and be sent the link. */
+const textable = (u, owner) => (u.phone && (u.phone_verified_at || (owner && u.status === 'invited') || u.email_norm === `+${u.phone}`) ? u.phone : null);
 
 /** The day that is set, for a page that is not signed in: { at, message } or null. */
 export async function planNotice(db) {
@@ -180,10 +182,10 @@ const TWO = [
 ];
 const SKIPS = ['screens', ...JOBS.map((j) => `job:${j.id}`)];
 
-export async function readiness(db, { rescue = RESCUE, me = null, now = Date.now(), canSend = waysToSend({ email: 'a@example.test', phone: '971501234567' }) } = {}) {
+export async function readiness(db, { rescue = RESCUE, me = null, owner = true, now = Date.now(), canSend = waysToSend({ email: 'a@example.test', phone: '971501234567' }) } = {}) {
   const cfg = await svc.getConfig(db, { fresh: true });
   const [ways, users, grants, custom, teams, devices, state, typed, plans, asks] = await Promise.all([
-    waysIn(db, { rescue }), svc.listUsers(db), svc.listGrants(db, {}), svc.customRoles(db), svc.listTeams(db), svc.listDevices(db), peopleState(db), typedWaiting(db),
+    waysIn(db, { rescue }), svc.listUsers(db), svc.listGrants(db, {}), svc.customRoles(db), svc.listTeams(db), svc.listDevices(db), peopleState(db, { owner }), typedWaiting(db),
     all(db, `SELECT id, at, message, status, why, decided_at FROM access_switch_plan ORDER BY (status = 'planned') DESC, id DESC LIMIT 1`),
     all(db, `SELECT id, name, contact, times, asked_at, last_at FROM access_account_ask WHERE handled_at IS NULL ORDER BY last_at DESC LIMIT 100`)]);
   const skips = new Set(Array.isArray(cfg.ready_skip) ? cfg.ready_skip : []);
@@ -337,7 +339,7 @@ async function tellOwners(db, { log, mailHttp, now }) {
   const ids = new Set(owners.map((o) => o.id)); let told = 0; let failed = false;
   for (const o of owners) {
     const mine = rows.filter((g) => Number(g.granted_by) !== o.id && Number(g.user_id) !== o.id);
-    const line = (g) => `${ROLE[g.role_code]?.name || custom[g.role_code]?.name || 'A role'} for ${g.team ? `the team ${g.team}` : g.name || nameOfSignin(g.email)}, from ${g.by_name || nameOfSignin(g.by_email)}`;
+    const line = (g) => `${ROLE[g.role_code]?.name || custom[g.role_code]?.name || 'A role'} for ${g.team ? `the team ${g.team}` : g.name ? `${g.name} (${nameOfSignin(g.email)})` : nameOfSignin(g.email)}, from ${g.by_name || nameOfSignin(g.by_email)}`;
     const wait = mine.filter((g) => g.status === 'pending');
     const given = mine.filter((g) => g.status === 'active' && (roleIsSensitive(ROLE[g.role_code] || custom[g.role_code]) || !ids.has(Number(g.granted_by))));
     if (!wait.length && !given.length) continue;
@@ -360,8 +362,9 @@ const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
 export const textParts = () => { const n = 64 + base().length + '/signin#invite='.length + 43; return n <= 160 ? 1 : Math.ceil(n / 153); };
 
 /** Makes a link for `target` and sends it by the ways asked. → { refuse } or { sent, link? }.
-    `link` is there only for an Owner. */
-export async function issueLink(db, { fm, owner, target, via = null, mailHttp, smsSend = sendSms, hours = null }) {
+    `link` is there only for an Owner who did not ask for it to be sent (`via: true` sends it
+    the usual way and shows it to nobody). */
+export async function issueLink(db, { fm, owner, target, via: asked = null, mailHttp, smsSend = sendSms, hours = null }) {
   if (target.status === 'offboarded') return { status: 409, error: 'offboarded', refuse: 'This person has left the company.' };
   if (target.status === 'suspended') return { status: 409, error: 'suspended', refuse: 'This account is suspended. Reinstate it first, then send a link.' };
   if (!owner) {
@@ -371,17 +374,17 @@ export async function issueLink(db, { fm, owner, target, via = null, mailHttp, s
       return { status: 403, error: 'ceiling', refuse: 'Only an Owner can send a new link to an Owner or an Access admin.' };
     }
   }
-  const p = await svc.getPhone(db, target.id);
-  const phone = textable({ ...target, phone: p.phone, phone_verified_at: p.verifiedAt });
+  const p = await svc.getPhone(db, target.id); const show = owner && asked !== true; const via = Array.isArray(asked) ? asked : null;
+  const phone = textable({ ...target, phone: p.phone, phone_verified_at: p.verifiedAt }, owner);
   const can = waysToSend({ email: target.email, phone });
   const ok = { email: can.email || Boolean(mailHttp && svc.validEmail(target.email)), text: can.text || Boolean(smsSend !== sendSms && phone) };
-  const want = (via || (owner ? [] : [ok.email || !ok.text ? 'email' : 'text'])).filter((v) => ['email', 'text'].includes(v));
+  const want = (via || (show ? [] : [ok.email || !ok.text ? 'email' : 'text'])).filter((v) => ['email', 'text'].includes(v));
   const go = want.filter((v) => ok[v]);
   const why = go.length === want.length ? null : want.filter((v) => !ok[v]).map((v) => (v === 'email'
     ? (svc.validEmail(target.email) ? can.why || 'E-mail is not set up in this app.' : 'They have no e-mail address.')
     : phone ? can.why || 'Texting is not set up in this app.' : 'There is no mobile they confirmed.')).join(' ');
   /* Nothing would leave and nobody may be shown it: the link they have now stays good. */
-  if (!owner && !go.length) return { status: 409, error: 'cannot_send', refuse: `Nothing was sent. ${why} An Owner can print the link instead.` };
+  if (!show && !go.length) return { status: 409, error: 'cannot_send', refuse: `Nothing was sent. ${why} An Owner can print the link instead.` };
   const purpose = target.status === 'invited' ? 'invite' : 'reset'; const h = hours || (purpose === 'invite' ? 7 * 24 : 24);
   const token = await svc.createLink(db, target.id, purpose, fm.user.id, h);
   const send = (ways) => sendLink(db, { user: target, phone, purpose, token, hours: h, byId: fm.user.id, byName: fm.user.name || null, via: ways, mailHttp, smsSend });
@@ -389,7 +392,12 @@ export async function issueLink(db, { fm, owner, target, via = null, mailHttp, s
   /* Resend takes a couple of messages a second and refuses the next one. Tried once
      more with the SAME link: a new one would end the link that was just texted. */
   if (sent.email === 'failed') { await pause(mailHttp ? 0 : 1200); sent.email = (await send(['email'])).email; }
-  return { purpose, hours: h, sent: { email: sent.email, text: sent.text, why }, ...(owner ? { link: `/signin#${purpose}=${token}` } : {}) };
+  /* Nobody holds it, so it may not stay open. */
+  if (!show && ![sent.email, sent.text].includes('sent')) {
+    await db.query('UPDATE access_link SET used_at = now() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL', [target.id, purpose]);
+    return { status: 502, error: 'not_sent', refuse: `It did not leave, so the link was ended. Try again in a few minutes${owner ? '' : ', or ask an Owner to print it'}.` };
+  }
+  return { purpose, hours: h, sent: { email: sent.email, text: sent.text, why }, ...(show ? { link: `/signin#${purpose}=${token}` } : {}) };
 }
 
 /* ═════════════════ the addresses ═════════════════ */
@@ -404,7 +412,7 @@ export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, 
   app.get('/api/access/ready', wrap(async (req, res) => {
     const fm = manager(req, res); if (!fm) return undefined;
     noStore(res);
-    return res.json({ ...(await readiness(db, { rescue, me: fm.user?.id ?? null, canSend: canSend() })), owner: isOwner(fm), text_parts: textParts() });
+    return res.json({ ...(await readiness(db, { rescue, me: fm.user?.id ?? null, owner: isOwner(fm), canSend: canSend() })), owner: isOwner(fm), text_parts: textParts() });
   }));
 
   app.post('/api/access/ready/skip', wrap(async (req, res) => {
@@ -583,7 +591,7 @@ export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, 
     for (const { user, r } of made) {
       await audit(req, 'access.user_invited', 'user', user.id, { grants: r.grants.map((g) => ({ role: g.role.code, fleets: g.fleets, status: g.d.status, expires: g.exp })), list: made.length });
     }
-    return res.json({ ok: true, made: made.map(({ user, r }) => ({ id: user.id, name: r.name, signin: nameOfSignin(r.signin), role: r.grants[0]?.role.name || null, email: r.email, mobile: r.phone ? mobileWords(r.phone) : null, starts: r.grants[0] ? startWords(r.grants[0].d) : null })) });
+    return res.json({ ok: true, made: made.map(({ user, r }) => ({ id: user.id, name: r.name, signin: nameOfSignin(r.signin), role: r.grants[0]?.role.name || null, email: r.email, mobile: r.phone && (isOwner(fm) || !r.email) ? mobileWords(r.phone) : null, starts: r.grants[0] ? startWords(r.grants[0].d) : null })) });
   }));
 
   /* A new link for each of these people, a few at a time so the page can say how
