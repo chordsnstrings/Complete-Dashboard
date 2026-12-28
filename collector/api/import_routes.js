@@ -45,6 +45,7 @@ import { matchName } from './name_match.js';
 import { resolvePerson, personKey } from './ledger_person.js';
 import { identityLinks } from './identity_links.js';
 import { STANDING } from './cash_held.js';
+import { ASK_TYPES, secondFor } from './ledger_ask.js';
 
 const TYPES_ALLOWED = ['opening_balance', 'cash_opening', 'cash_advance', 'salary_advance',
   'charging_advance', 'repayment', 'salik', 'traffic_fine', 'damage', 'salary'];
@@ -153,6 +154,10 @@ export function importRoutes(app, { q, wrap, tx }) {
     const types = Object.fromEntries((await q(
       `SELECT code, label, needs_proof, active FROM ledger_type`)).map((t) => [t.code, t]));
 
+    /* An advance above the limit waits for a second person, one entry at a time
+       (api/ledger_ask.js): a sheet may not carry it past that. */
+    const { limit } = await secondFor(q, 'cash_advance', 0);
+
     const out = rows.map((r, i) => {
       const problems = [];
       const name = String(r.name ?? '').trim();
@@ -176,6 +181,7 @@ export function importRoutes(app, { q, wrap, tx }) {
       if (amount == null) problems.push(`"${r.amount}" is not an amount`);
       /* A counted nought is a count (sql/schema_v160.sql). */
       else if (amount < 0 || (amount === 0 && code !== 'cash_opening')) problems.push('the amount must be above zero; write a repayment as a positive amount too');
+      if (ASK_TYPES.includes(code) && amount > limit) problems.push(`an advance above AED ${limit.toLocaleString('en-US')} needs a second person, so record it on Advance or deduction`);
       if (!isDay(day)) problems.push(`"${r.effective_on}" is not a YYYY-MM-DD date`);
       if (String(r.note ?? '').trim().length < 3) problems.push('every row needs a note');
 
@@ -294,6 +300,8 @@ export function importRoutes(app, { q, wrap, tx }) {
             [r.type_code]);
           if (!t) throw new Error(`row ${i + 1}: unknown type`);
           if (t.needs_proof) throw new Error(`row ${i + 1}: ${r.type_code} requires a photograph`);
+          const two = await secondFor(tq, String(r.type_code), amount);
+          if (two.needs) throw new Error(`row ${i + 1}: an advance above AED ${two.limit.toLocaleString('en-US')} needs a second person. Record it on Advance or deduction.`);
           /* THE SAME SHEET TWICE. Nothing stopped a sheet being imported a second
              time until 2026-12-25, and every balance on it would have doubled.
              A row identical to a standing entry (person, kind, amount, day)

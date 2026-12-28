@@ -20,6 +20,8 @@
    the figures that take card off — the ceiling, the tiles, the history —
    take it off fare days from NET_FROM on; the preview still shows any window
    asked for. */
+import { ON_PERSON } from './card_holder.js';
+
 const r2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 export const NET_FROM = '2026-08-01';
 export const daysBack = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
@@ -157,13 +159,16 @@ export async function notesByPerson(q, { from, to, personIds = null, withDays = 
      November asked alone took it off neither. It is read for that carry only:
      its own card and fares stay out of the window. Never past today. */
   const after = to < today ? daysBack(to, -1) : to;
-  const card = await q(`SELECT m.person_id::text AS person_id, d.full_name AS name, to_char(p.txn_day, 'YYYY-MM-DD') AS day,
+  /* Whose each payment is: the sheet's Emirates ID, or who had the machine
+     that day where the sheet names nobody (src/card_holder.js). */
+  const card = await q(`SELECT p.person_id::text AS person_id, d.full_name AS name, to_char(p.txn_day, 'YYYY-MM-DD') AS day,
            coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS pay,
            coalesce(sum(p.amount) FILTER (WHERE p.amount < 0), 0)::float AS chargebacks
-      FROM card_payment p JOIN card_id_person m ON m.emirates_id = p.emirates_id LEFT JOIN driver d ON d.id = m.person_id
-     WHERE m.person_id IS NOT NULL AND p.txn_day BETWEEN $1::date - 1 AND $2
-       AND ($3::bigint[] IS NULL OR m.person_id = ANY($3::bigint[]))
-     GROUP BY m.person_id, d.full_name, p.txn_day`, [from, after, ids]);
+      FROM (SELECT c.txn_day, c.amount, ${ON_PERSON('c')} AS person_id
+              FROM card_payment c LEFT JOIN card_id_person m ON m.emirates_id = c.emirates_id
+             WHERE c.txn_day BETWEEN $1::date - 1 AND $2) p LEFT JOIN driver d ON d.id = p.person_id
+     WHERE p.person_id IS NOT NULL AND ($3::bigint[] IS NULL OR p.person_id = ANY($3::bigint[]))
+     GROUP BY p.person_id, d.full_name, p.txn_day`, [from, after, ids]);
   const people = new Map();
   for (const c of card) {
     const p = people.get(c.person_id) || { person_id: c.person_id, name: c.name || null, pay: new Map(), chargebacks: 0, inWindow: false };
@@ -255,7 +260,8 @@ export async function cardNet(q, personIds, { from = null, to, today = dubaiToda
      (the review of 2026-11-24). */
   const ids = (personIds || []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
   if (ids.length) {
-    const known = new Set((await q(`SELECT DISTINCT person_id::text AS p FROM card_id_person WHERE person_id = ANY($1::bigint[])`, [ids])).map((r) => r.p));
+    const known = new Set((await q(`SELECT person_id::text AS p FROM card_id_person WHERE person_id = ANY($1::bigint[])
+        UNION SELECT person_id::text FROM card_machine_hold WHERE undone_at IS NULL AND person_id = ANY($1::bigint[])`, [ids])).map((r) => r.p));
     for (const id of ids) if (!known.has(String(id))) out.noId.add(String(id));
   }
   return out;

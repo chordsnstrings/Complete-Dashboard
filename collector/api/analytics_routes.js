@@ -21,6 +21,7 @@
       a zero-kilometre one. */
 import { dubaiDay, winDays } from './window.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
+import { ON_PERSON } from '../src/card_holder.js';
 import { peopleCount, personKey, personKeyStored, NAMED } from './custody_sql.js';
 import { spanGaps, lastWholeDay, dayAnswer } from './coverage_gaps.js';
 import { filedStatement, runningWeekSql, runningWeekOf } from './statement_fill_sql.js';
@@ -156,7 +157,7 @@ export function analyticsRoutes(app, { q, wrap, range, F, FB }) {
       if (!net.absent && net.from && net.card_to) {
         const [u] = await q(`SELECT count(*)::int AS n, coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS amount
             FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id
-           WHERE p.txn_day BETWEEN $1::date AND $2::date AND m.person_id IS NULL AND p.amount > 0`, [net.from, net.card_to]);
+           WHERE p.txn_day BETWEEN $1::date AND $2::date AND ${ON_PERSON('p')} IS NULL AND p.amount > 0`, [net.from, net.card_to]);
         posCard.unplaced = { payments: u?.n || 0, amount: round(NUM(u?.amount) || 0, 2) };
       }
     }

@@ -67,12 +67,14 @@ import { createHash } from 'node:crypto';
    is on, and so the netted ceiling and tiles (CARD-3b), without touching a
    run — the review of 2026-11-24 found the cached ceiling showing pre-link
    figures beside the live card panel. Count and newest decision, so an unlink
-   moves it too. */
+   moves it too. A machine's holder does the same (sql/schema_v184.sql), typed
+   or taken back. */
 export const VERSION_SQL =
   `SELECT (SELECT max(finished_at) FROM collection_run
             WHERE mode IS DISTINCT FROM 'realtime')     AS c,
           (SELECT max(finished_at) FROM rollup_state)   AS r,
-          (SELECT count(*)::text || ':' || coalesce(max(decided_at)::text, '') FROM card_id_link) AS l,
+          (SELECT (SELECT count(*)::text || ':' || coalesce(max(decided_at)::text, '') FROM card_id_link) || ',' ||
+                  (SELECT count(*)::text || ':' || count(undone_at)::text FROM card_machine_hold)) AS l,
           /* d: a salary entry moves Driver pay on the Income Statement
              (REV1), and no collection run or rollup does — count and newest
              id, so a reversal moves it too. */

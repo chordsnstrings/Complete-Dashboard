@@ -28,6 +28,7 @@
    these payments are shown beside it, and every answer says so. */
 import crypto from 'node:crypto';
 import { deciderOf } from './charging_routes.js';
+import { HOLDER, ON_PERSON } from '../src/card_holder.js';
 /* CARD-3: the fares, the allocation and the per-person sums live in
    src/card_notes.js, so the preview, the ceiling (api/ledger_routes.js), the
    driver's tile (api/register_routes.js), the ceiling's history and the cash
@@ -37,6 +38,16 @@ export { allocate };
 
 const r2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/* WHO MAY SAY WHOSE A PAYMENT IS. The Owner, Management and HR, who decide who
+   is one person, and the people who record cash: the list is their daily work,
+   and the route's own check still sent the cash desk and Finance away after
+   the access list had let them in (RUN, M3). */
+function cardDecider(req) {
+  const w = deciderOf(req);
+  if (w.error === 'signin') return { ...w, detail: 'Sign in to say whose a card payment is: it moves money to a driver.' };
+  if (w.error && (req.fm?.access?.caps || []).includes('cash.record')) return { by: req.fm.user?.email || String(req.fm.user?.id ?? 'user') };
+  return w.error ? { ...w, detail: 'The Owner, Management, HR, Finance and the cash desk say whose a card payment is.' } : w;
+}
 const dayParam = (v) => (DAY.test(String(v || '').trim()) ? String(v).trim() : null);
 /* An unplaced Emirates ID is named on the review list by an opaque ref, so a
    decision can be sent back without the number travelling again — and a
@@ -123,8 +134,11 @@ export function cardRoutes(app, { q, wrap }) {
        a call); the payments are then read by the IDs it placed here. */
     const ids = await q(`SELECT emirates_id, basis FROM card_id_person WHERE person_id = $1`, [person]);
     const E = ids.map((x) => x.emirates_id);
-    const W = `p.emirates_id = ANY($1::text[]) AND ($2::date IS NULL OR p.txn_day >= $2) AND ($3::date IS NULL OR p.txn_day <= $3)`;
-    const P3 = [E, from, to];
+    /* Under his Emirates ID, or on a machine the office wrote down as his where
+       the sheet names nobody (src/card_holder.js). */
+    const MINE = (n) => `(p.emirates_id = ANY($1::text[]) OR ${HOLDER('p')} = $${n}::bigint)`;
+    const W = `${MINE(4)} AND ($2::date IS NULL OR p.txn_day >= $2) AND ($3::date IS NULL OR p.txn_day <= $3)`;
+    const P3 = [E, from, to, person];
     const [t] = await q(`SELECT count(*)::int AS payments, coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS card,
              coalesce(sum(p.amount) FILTER (WHERE p.amount < 0), 0)::float AS chargebacks, coalesce(sum(p.amount), 0)::float AS net,
              count(*) FILTER (WHERE p.amount < 0)::int AS chargeback_n,
@@ -140,12 +154,14 @@ export function cardRoutes(app, { q, wrap }) {
        ORDER BY p.txn_day DESC, p.row_no DESC LIMIT 200`, P3);
     /* CARD-2: each day against that day's cash trips (and the day before's
        leftover). Card per day over the same span, for the day-before term. */
+    /* How many of them are his only because he had the machine. */
+    const [held] = await q(`SELECT count(*)::int AS n FROM card_payment p WHERE ${HOLDER('p')} = $1::bigint`, [person]);
     const dayList = days.map((d) => d.day).sort();
     const cashMap = dayList.length ? await cashByDay(q, [person], dayBefore(dayList[0]), dayList[dayList.length - 1]) : new Map();
     const cardRows = dayList.length ? await q(`SELECT to_char(p.txn_day, 'YYYY-MM-DD') AS day, sum(p.amount)::float AS card,
              coalesce(sum(p.amount) FILTER (WHERE p.amount > 0), 0)::float AS pay
-        FROM card_payment p WHERE p.emirates_id = ANY($1::text[]) AND p.txn_day BETWEEN $2 AND $3 GROUP BY 1`,
-    [E, dayBefore(dayList[0]), dayList[dayList.length - 1]]) : [];
+        FROM card_payment p WHERE ${MINE(4)} AND p.txn_day BETWEEN $2 AND $3 GROUP BY 1`,
+    [E, dayBefore(dayList[0]), dayList[dayList.length - 1], person]) : [];
     const cardByDay = new Map(cardRows.map((x) => [x.day, x.card]));
     const checkDay = (d) => {
       const k = cashMap.get(`${person}|${d.day}`) || NONE;
@@ -188,14 +204,14 @@ export function cardRoutes(app, { q, wrap }) {
             LEFT JOIN card_id_person m ON m.emirates_id = r.emirates_id
            WHERE r.emirates_id ~ '^784[0-9]{12}$'`, [person]);
         why = !hr.length
-          ? 'No Emirates ID is known for this driver: it is not on the HR export and nobody has linked one, so no card payment can be placed on them.'
+          ? 'No Emirates ID is known for this driver: it is not on the HR export and nobody has linked one, and no card machine is written down as theirs, so no card payment can be placed on them.'
           : hr.some((x) => x.basis === 'hr_ambiguous')
             ? 'This driver\'s Emirates ID is on the HR export under more than one driver record, so no card payment is placed on any of them — fold the records into one person (Same person page).'
             : 'This driver\'s Emirates ID on an older HR export is placed on another driver record by a newer one (or by a person\'s link), so its card payments are shown there.';
       }
     }
     return res.json({ person_id: String(person), from, to, ...s, why, currency: 'AED',
-      placed_by: { hr_export: ids.filter((x) => x.basis === 'hr').length, linked: ids.filter((x) => x.basis === 'linked').length },
+      placed_by: { hr_export: ids.filter((x) => x.basis === 'hr').length, linked: ids.filter((x) => x.basis === 'linked').length, machine: held.n },
       totals: { payments: t.payments, card: r2(t.card), chargebacks: r2(t.chargebacks), chargeback_n: t.chargeback_n, net: r2(t.net),
         first_day: t.first_day, last_day: t.last_day },
       days: days.map((d) => ({ ...d, net: r2(d.net), pay: r2(d.pay), ...checkDay(d), ...(notesBy.get(d.day) || {}) })),
@@ -249,21 +265,22 @@ export function cardRoutes(app, { q, wrap }) {
     res.set('Cache-Control', 'private, no-store');
     const from = dayParam(req.query.from); const to = dayParam(req.query.to);
     const s = await readState(q);
-    const card = await q(`SELECT m.person_id::text AS person_id, d.full_name AS name, to_char(p.txn_day, 'YYYY-MM-DD') AS day,
+    const card = await q(`SELECT p.person_id::text AS person_id, d.full_name AS name, to_char(p.txn_day, 'YYYY-MM-DD') AS day,
              count(*)::int AS payments, sum(p.amount)::float AS card, array_agg(DISTINCT p.terminal_id ORDER BY p.terminal_id) AS terminals
-        FROM card_payment p JOIN card_id_person m ON m.emirates_id = p.emirates_id
-        LEFT JOIN driver d ON d.id = m.person_id
-       WHERE m.person_id IS NOT NULL AND ($1::date IS NULL OR p.txn_day >= $1) AND ($2::date IS NULL OR p.txn_day <= $2)
-       GROUP BY m.person_id, d.full_name, p.txn_day`, [from, to]);
+        FROM (SELECT c.*, ${ON_PERSON('c')} AS person_id FROM card_payment c LEFT JOIN card_id_person m ON m.emirates_id = c.emirates_id
+               WHERE ($1::date IS NULL OR c.txn_day >= $1) AND ($2::date IS NULL OR c.txn_day <= $2)) p
+        LEFT JOIN driver d ON d.id = p.person_id
+       WHERE p.person_id IS NOT NULL
+       GROUP BY p.person_id, d.full_name, p.txn_day`, [from, to]);
     const days = card.map((c) => c.day).sort();
     const cashMap = days.length ? await cashByDay(q, card.map((c) => c.person_id), dayBefore(days[0]), days[days.length - 1]) : new Map();
     const cardKey = new Map(card.map((c) => [`${c.person_id}|${c.day}`, c.card]));
     /* The day before a window's first day is read for its cash, and its card
        too — else a window starting mid-month would call a covered day "over". */
     if (days.length) {
-      for (const r of await q(`SELECT m.person_id::text AS person_id, to_char(p.txn_day, 'YYYY-MM-DD') AS day, sum(p.amount)::float AS card
-          FROM card_payment p JOIN card_id_person m ON m.emirates_id = p.emirates_id
-         WHERE m.person_id IS NOT NULL AND p.txn_day = $1::date - 1 GROUP BY 1, 2`, [days[0]])) cardKey.set(`${r.person_id}|${r.day}`, r.card);
+      for (const r of await q(`SELECT ${ON_PERSON('p')}::text AS person_id, to_char(p.txn_day, 'YYYY-MM-DD') AS day, sum(p.amount)::float AS card
+          FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id
+         WHERE ${ON_PERSON('p')} IS NOT NULL AND p.txn_day = $1::date - 1 GROUP BY 1, 2`, [days[0]])) cardKey.set(`${r.person_id}|${r.day}`, r.card);
     }
     const rows = card.map((c) => {
       const k = cashMap.get(`${c.person_id}|${c.day}`) || NONE;
@@ -310,23 +327,26 @@ export function cardRoutes(app, { q, wrap }) {
              count(DISTINCT p.emirates_id)::int AS ids, count(DISTINCT p.terminal_id)::int AS terminals
         FROM card_payment p WHERE ${W} GROUP BY 1, 2 ORDER BY 1 DESC, 2`, [from, to]);
     const [placed] = await q(`SELECT
-             count(*) FILTER (WHERE m.person_id IS NOT NULL)::int AS placed_n, coalesce(sum(p.amount) FILTER (WHERE m.person_id IS NOT NULL), 0)::float AS placed,
-             count(DISTINCT m.person_id)::int AS people,
-             count(*) FILTER (WHERE p.emirates_id IS NULL)::int AS no_driver_n, coalesce(sum(p.amount) FILTER (WHERE p.emirates_id IS NULL), 0)::float AS no_driver,
-             count(*) FILTER (WHERE p.emirates_id IS NOT NULL AND m.person_id IS NULL)::int AS unplaced_n,
-             coalesce(sum(p.amount) FILTER (WHERE p.emirates_id IS NOT NULL AND m.person_id IS NULL), 0)::float AS unplaced,
-             count(DISTINCT p.emirates_id) FILTER (WHERE p.emirates_id IS NOT NULL AND m.person_id IS NULL)::int AS unplaced_ids,
-             count(*)::int AS payments, coalesce(sum(p.amount), 0)::float AS net
-        FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id WHERE ${W}`, [from, to]);
+             count(*) FILTER (WHERE x.person_id IS NOT NULL)::int AS placed_n, coalesce(sum(x.amount) FILTER (WHERE x.person_id IS NOT NULL), 0)::float AS placed,
+             count(DISTINCT x.person_id)::int AS people,
+             count(*) FILTER (WHERE x.person_id IS NOT NULL AND x.emirates_id IS NULL)::int AS by_machine_n,
+             coalesce(sum(x.amount) FILTER (WHERE x.person_id IS NOT NULL AND x.emirates_id IS NULL), 0)::float AS by_machine,
+             count(*) FILTER (WHERE x.emirates_id IS NULL AND x.person_id IS NULL)::int AS no_driver_n, coalesce(sum(x.amount) FILTER (WHERE x.emirates_id IS NULL AND x.person_id IS NULL), 0)::float AS no_driver,
+             count(*) FILTER (WHERE x.emirates_id IS NOT NULL AND x.person_id IS NULL)::int AS unplaced_n,
+             coalesce(sum(x.amount) FILTER (WHERE x.emirates_id IS NOT NULL AND x.person_id IS NULL), 0)::float AS unplaced,
+             count(DISTINCT x.emirates_id) FILTER (WHERE x.emirates_id IS NOT NULL AND x.person_id IS NULL)::int AS unplaced_ids,
+             count(*)::int AS payments, coalesce(sum(x.amount), 0)::float AS net
+        FROM (SELECT p.amount, p.emirates_id, ${ON_PERSON('p')} AS person_id FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id WHERE ${W}) x`, [from, to]);
     const noDriver = await q(`SELECT p.terminal_id, count(*)::int AS payments, sum(p.amount)::float AS net,
              array_agg(DISTINCT p.id_label) AS labels,
              to_char(min(p.txn_day), 'YYYY-MM-DD') AS first_day, to_char(max(p.txn_day), 'YYYY-MM-DD') AS last_day,
              EXISTS (SELECT 1 FROM card_payment o WHERE o.terminal_id = p.terminal_id AND o.emirates_id IS NOT NULL) AS ever_mapped
-        FROM card_payment p WHERE p.emirates_id IS NULL AND ${W}
+        FROM card_payment p WHERE p.emirates_id IS NULL AND ${HOLDER('p')} IS NULL AND ${W}
        GROUP BY p.terminal_id ORDER BY sum(p.amount) DESC LIMIT 40`, [from, to]);
-    const [ndT] = await q(`SELECT count(DISTINCT p.terminal_id)::int AS n FROM card_payment p WHERE p.emirates_id IS NULL AND ${W}`, [from, to]);
+    const [ndT] = await q(`SELECT count(DISTINCT p.terminal_id)::int AS n FROM card_payment p WHERE p.emirates_id IS NULL AND ${HOLDER('p')} IS NULL AND ${W}`, [from, to]);
     return res.json({ from, to, ...s, currency: 'AED',
       totals: { payments: placed.payments, net: r2(placed.net), placed_payments: placed.placed_n, placed: r2(placed.placed), people: placed.people,
+        by_machine_payments: placed.by_machine_n, by_machine: r2(placed.by_machine),
         no_driver_payments: placed.no_driver_n, no_driver: r2(placed.no_driver),
         unplaced_payments: placed.unplaced_n, unplaced: r2(placed.unplaced), unplaced_ids: placed.unplaced_ids },
       months: months.map((m) => ({ ...m, net: r2(m.net), chargebacks: r2(m.chargebacks) })),
@@ -365,6 +385,10 @@ export function cardRoutes(app, { q, wrap }) {
            by key name (api/access/shape.js), so a role without documents
            gets null. */
         emirates_id: r.on_hr ? null : r.emirates_id,
+        /* The last four digits tell two rows apart for everybody who may
+           decide, and are not the document's number: the cash desk and HR saw
+           rows that differed in nothing but their days (RUN, M3). */
+        last4: String(r.emirates_id).slice(-4),
         why: whyOf(r),
         payments: r.payments, net: r2(r.net), first_day: r.first_day, last_day: r.last_day,
         fleets: (r.fleets || []).filter(Boolean), terminals: r.terminals || [] })),
@@ -372,7 +396,7 @@ export function cardRoutes(app, { q, wrap }) {
   }));
 
   app.post('/api/card/link', wrap(async (req, res) => {
-    const who = deciderOf(req);
+    const who = cardDecider(req);
     if (who.error) return res.status(who.status).json({ error: who.error, detail: who.detail });
     const b = req.body || {};
     const ref = String(b.ref || '');
