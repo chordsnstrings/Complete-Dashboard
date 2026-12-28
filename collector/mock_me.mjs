@@ -34,7 +34,9 @@ export async function seedDriverPage(q, P, { today }) {
   const ask = (p, about, key, label, amount, reason, note, days) => q(`INSERT INTO driver_question (person_id, about, month, line_key, line_label, line_day, amount, reason, note, assigned_to, answer_by, asked_at) VALUES ($1, $2, CASE WHEN $2 IN ('pay', 'trip', 'charging', 'toll') THEN $3::date END, $4, $5, NULL, $6::numeric, $7, $8, 'ahsan', $9::date, ($9::date - 3)::timestamptz) RETURNING id::int AS id`, [p.id, about, month, key, label, amount, reason, note, plus(today, days)]);
   const co = P.filter((p) => p.plan === 'company');
   await ask(co[1], 'pay', 'charging', 'Less charging', -512.5, 'not_mine', 'I was on leave for two days and there is a charge on one of them.', -2);
-  await ask(co[2], 'account', 'practice', 'Damage / excess', 2600, 'amount', 'We agreed on half of the damage with my supervisor.', 2);
+  /* The line of the account it is about, so the office can undo it from the question. */
+  const [line] = await q(`SELECT id::text AS id FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'damage' ORDER BY id LIMIT 1`, [co[2].id]);
+  await ask(co[2], 'account', line?.id || 'practice', 'Damage / excess', 2600, 'amount', 'We agreed on half of the damage with my supervisor.', 2);
   const [d] = await ask(co[0], 'pay', 'recovered', 'Plus recovered trips', null, 'missing', 'I handed in one airport trip and it is not here.', 1);
   await q(`UPDATE driver_question SET outcome = 'will_correct', answer = 'You are right. The money for that trip was received and is entered this week.', answered_by = 'ahsan', answered_at = now() WHERE id = $1`, [d.id]);
 }

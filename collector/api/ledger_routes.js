@@ -94,6 +94,7 @@ import { advanceBook, overLimit } from './driver_accounts.js';
 import { makeNetSplit } from './net_split.js';
 import { cashHeld, STANDING } from './cash_held.js';
 import { OPEN_TAKES } from '../src/pay/facts.js';
+import { undoneElsewhere, questionOf } from './question_line.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 /* A DATE column arrives as a JS Date at local midnight; its calendar day. */
@@ -853,11 +854,13 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         /* Money for an unauthorized trip belongs to a case, and is undone there
            (api/unbooked_routes.js), where the case hears of it too. */
         if (e.book === 'unbooked') return { refused: [`entry ${id} is money for an unauthorized trip. Undo it on the trip’s own page, Recovered trip.`] };
-        /* The lines of one payslip stand or fall together (api/pay_run_routes.js):
-           his salary corrected alone would leave his tolls charged twice. */
-        if (String(e.source_ref || '').startsWith('pay_run:')) return { refused: [`entry ${id} is part of a pay run. Undo his line on Pay run, which undoes all of it.`] };
-        if (String(e.source_ref || '').startsWith('last_money:')) return { refused: [`entry ${id} is part of a leaving driver\u2019s last money. Take that back on Leaving drivers, which takes back all of it.`] };
-        if (String(e.source_ref || '').startsWith('service_payment:')) return { refused: [`entry ${id} was kept back from an end of service. Undo that payment on End of service, which undoes both.`] };
+        const elsewhere = undoneElsewhere(e.source_ref);
+        if (elsewhere) return { refused: [`entry ${id} ${elsewhere.why}`] };
+        /* From a driver's question (api/driver_page_routes.js): the entry must
+           be the one the driver asked about, and the question keeps what
+           corrected it, in this transaction. */
+        const question = b.question_id == null || b.question_id === '' ? null : await questionOf(tq, b.question_id, id);
+        if (question?.refused) return { refused: [question.refused] };
         const size = Math.abs(Number(e.amount));
         if (amount != null && Math.abs(amount - size) >= 0.005) {
           return { refused: [`entry ${id} is for ${aedText(size)}, not ${aedText(amount)}`] };
@@ -876,6 +879,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
              FROM driver_ledger WHERE id = $1
            RETURNING id, to_char(entered_at, 'YYYY-MM-DD"T"HH24:MI:SSOF') AS entered_at`,
         [id, type.code, type.direction, by, req.ip || null, `Corrects entry ${id} (${e.label || e.type_code}): ${why}`]);
+        if (question) await tq(`INSERT INTO driver_question_fix (question_id, entry_id, correction_id, by_name) VALUES ($1, $2, $3, $4)`, [question.id, id, row.id, by]);
         const after = await balance();
         /* A pay run may have taken it already: his next run gives it back
            (src/pay/facts.js backOf), and the person correcting it is told. */

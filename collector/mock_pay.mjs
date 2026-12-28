@@ -102,6 +102,8 @@ export async function buildPractice(people, { access = null } = {}) {
   await seedDriverPage(q, P, { today });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
   for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['leaver_routes', 'leaverRoutes'], ['pay_month_routes', 'payMonthRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  /* An entry undone from a driver's question is undone on this made-up account. */
+  (await import('./api/ledger_routes.js')).ledgerWriteRoutes(app, { wrap, tx: deps.tx });
   return { app, pg, q, P, today, THIS, M, ...me };
 }
 
@@ -127,5 +129,6 @@ export function mountPayMocks(app, { people = [] } = {}) {
   app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);
   /* The page itself is not there while it is off, as on the real server. */
   app.use((req, res, next) => (/^\/me(\/|$)/.test(req.path) ? real(req, res, next) : next()));
+  app.post('/api/ledger/entry', (req, res, next) => (req.body?.question_id != null ? real(req, res, next) : next()));
   app.post(/^\/api\/(pay|salik|fines|me|driver-page|driver-questions)(\/|$)/, real);
 }

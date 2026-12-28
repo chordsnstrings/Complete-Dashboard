@@ -80,12 +80,12 @@ export async function renderProfitCar(root) {
   const NAME = { charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES };
   const line = (label, v, why, kind = 'line') => ({ label, kind, ...(v == null ? { na: cap1(plainDays(why || 'not known yet')) } : { value: aed(v), note: '' }) });
   const some = (l) => ({ ...line(NAME[l.key] || l.key, l.value, l.absent_reason || l.state_text), ...(l.value != null && l.state === 'incomplete' ? { note: cap1(plainDays(l.state_text || 'not whole yet')) } : {}) });
-  const profit = (label, p, kind) => ({ ...line(label, p?.value, p?.absent_reason, kind), ...(p?.estimate ? { value: `estimate ${aed(p.value)}`, note: cap1(plainDays(p.estimate_reason)) } : {}) });
+  const ended = (label, p, kind) => ({ ...line(label, p?.value, p?.absent_reason, kind), ...(p?.estimate ? { value: `estimate ${aed(p.value)}`, note: cap1(plainDays(p.estimate_reason)) } : {}) });
   C.body.append(statement([
     line(T.NET_REVENUE, I.net_revenue, 'not measured for these dates'),
     ...(I.investor_fees?.value ? [line(T.INVESTOR_FEES, I.investor_fees.value)] : []), ...(I.recovered?.value ? [line(T.RECOVERED_TRIPS, I.recovered.value)] : []),
-    ...(I.lines || []).filter((l) => !l.after).map(some), profit(T.GROSS_PROFIT, I.gross_profit, 'sub'),
-    ...(I.lines || []).filter((l) => l.after).map(some), profit(T.OPERATING_PROFIT, I.operating_profit, 'total')]));
+    ...(I.lines || []).filter((l) => !l.after).map(some), ended(T.GROSS_PROFIT, I.gross_profit, 'sub'),
+    ...(I.lines || []).filter((l) => l.after).map(some), ended(T.OPERATING_PROFIT, I.operating_profit, 'total')]));
   C.body.append(mustRead(`These are the <a class="lnk" href="${href('income')}">Income Statement</a>\u2019s own figures. The cars carry the first part of them; the drivers\u2019 papers and the office belong to no car.`, 'cap'));
 
   /* ── what stands out ────────────────────────────────────────────────── */
