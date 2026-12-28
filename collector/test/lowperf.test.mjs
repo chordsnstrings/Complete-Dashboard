@@ -593,7 +593,7 @@ check('the cell switch: the first request in the cells and the rows under the he
   && /On-target drivers, average, start<\/th><td[^>]*>07:00</.test(refStart) && !/Target per driver/.test(refStart) && !/average, AED/.test(refStart), refStart.slice(0, 400));
 check('a figure opens that driver’s day', /href="#driver\/u-x\/day\?[^"]*on=2026-10-01"/.test(ref));
 const why = pg.causesHtml(G);
-check('“why below target”: each cause, how many drivers carry it, the rule and the median of the on-target drivers', /Median of on-target drivers/.test(why) && /Low revenue per hour on trip/.test(why) && /Driver cancellations after accepting/.test(why) && /Short days<\/th><td>1</.test(why)
+check('“why below target”: each cause, how many drivers carry it, the rule and the median of the on-target drivers', /Median of on-target drivers/.test(why) && /Low revenue per hour on a trip/.test(why) && /Driver cancellations after accepting/.test(why) && /Short days<\/th><td>1</.test(why)
   && /Few trips<\/th><td>3</.test(why) && /07:00/.test(why) && /8 h on trip per day worked/.test(why), why.slice(0, 800));
 const dx = pg.detailHtml(gb.x, G);
 check('a driver opened: the causes in words, their figures, a line a day, the weekdays and the hours against the fleet',

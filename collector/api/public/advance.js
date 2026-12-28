@@ -29,7 +29,7 @@ export const KINDS = [
   { code: 'cash_advance', grp: ADDS, label: 'Cash advance', hint: 'Cash given to the driver.', ways: [CASH, BANK, ['cash_in_hand', 'Kept from the cash the driver holds']], way: 'cash' },
   { code: 'salary_advance', grp: ADDS, label: 'Salary advance', hint: 'Part of a coming salary, paid early.', ways: [CASH, BANK] },
   { code: 'charging_advance', grp: ADDS, label: 'Charging advance', hint: 'Charging the fleet paid for the driver.', ways: [CASH, BANK, ['third_party', 'On the charging account']] },
-  { code: 'salik', grp: ADDS, label: 'Salik / tolls', needs_proof: false, hint: 'Tolls he owes, read off a statement.' },
+  { code: 'salik', grp: ADDS, label: 'Tolls', needs_proof: false, hint: 'Tolls he owes, read off a statement.' },
   { code: 'traffic_fine', grp: ADDS, label: 'Traffic fine', needs_proof: false, hint: 'A fine that is his to pay.' },
   { code: 'damage', grp: ADDS, label: 'Damage / insurance excess', needs_proof: false, hint: 'His share of a repair or an insurance claim.' },
   { code: 'repayment', grp: CUTS, label: 'Repayment', hint: 'Money the driver pays back.', ways: [['cash', 'Cash to the office'], BANK] },

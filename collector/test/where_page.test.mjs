@@ -47,11 +47,11 @@ console.log('\nthe page');
   const txt = await page.evaluate(() => document.querySelector('#view').innerText);
   const tiles = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#view .kpis.glance > .kpi')]
     .map((k) => [k.querySelector('.l').textContent.trim(), k.innerText.replace(/\s+/g, ' ')])));
-  check('the six places are tiles, by the names every page uses', ['Settlements for these trips', 'Cash on Hand (office)', 'Cash held by Drivers',
+  check('the six places are tiles, by the names every page uses', ['Settlements for these trips', 'Cash on Hand (office)', 'Cash held by drivers',
     'Accounts Receivable: Platforms', 'Accounts Receivable: Hotels & Corporate', 'Unreconciled Difference'].every((l) => tiles[l]), JSON.stringify(Object.keys(tiles)));
   check('Net Revenue is the hero, at the figure the API returned', (tiles['Net Revenue'] || '').includes(aed(d.top.earned)), tiles['Net Revenue']);
   check('the office’s cash is AT LEAST while no hand-in is recorded, and the drivers’ AT MOST',
-    /at least AED/.test(tiles['Cash on Hand (office)']) && /at most AED/.test(tiles['Cash held by Drivers']));
+    /at least AED/.test(tiles['Cash on Hand (office)']) && /at most AED/.test(tiles['Cash held by drivers']));
   const stmt = await page.evaluate(() => [...document.querySelectorAll('[data-panel="where-places"] table.stmt tr')].map((r) => ({ cls: r.className, c: [...r.children].map((x) => x.textContent.trim()) })));
   const line = (l) => stmt.find((r) => r.c[0] === l)?.c || [];
   check('the cash position holds each place at its figure', d.places.every((p) => line(p.label)[1]?.endsWith(aed(p.value))), JSON.stringify(stmt.map((r) => r.c.slice(0, 2))));

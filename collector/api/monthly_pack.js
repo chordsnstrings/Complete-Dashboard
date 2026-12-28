@@ -72,7 +72,7 @@ export function appRows(statement, rows) {
   const lines = [...(statement.cost_of_revenue?.lines || []), ...(statement.operating_costs?.lines || [])]; const lineOf = (k) => lines.find((l) => l.key === k) || null;
   const app = []; const read = (type, line, amount, extra = {}) => { if (amount) app.push({ id: null, type, line, belongs_to: 'app', fleet_id: null, net: null, vat: null, gross: amount, here: amount, by_app: true, ...extra }); };
   const pay = lineOf('driver_pay'); if (pay?.value) read('Driver pay, one total', 'driver_pay', r2(-pay.value), { net: r2(-pay.value), vat: 0, pay: true });
-  read('Charging', 'charging', r2(-(lineOf('charging')?.value || 0)));
+  read('Charging cost', 'charging', r2(-(lineOf('charging')?.value || 0)));
   for (const p of (lineOf('salik_paid')?.parts || []).filter((x) => x.basis === 'statement')) read('Salik, from the statement', 'salik_paid', r2(-p.value), { fleet_id: p.fleet_id });
   const card = (lineOf('fees')?.parts || []).find((p) => p.category === 'card_fees'); if (card) read('Card machine fees', 'fees', r2(-card.value - sumOf(rows.filter((r) => r.category === 'card_fees'), (r) => r.here)));
   const lost = (lineOf('vehicle')?.parts || []).find((p) => p.category === LOST); if (lost) read('Spare parts missing or broken', 'vehicle', r2(-lost.value), { category: LOST });

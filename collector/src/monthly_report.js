@@ -241,16 +241,16 @@ export function compare(key, cur, base, { now = new Date() } = {}) {
 }
 
 export const METRICS = [
-  ['fares', 'Fares — what riders paid', 'aed'],
-  ['earned', 'Earned after platform commission', 'aed'],
+  ['fares', 'Gross Revenue, what riders paid', 'aed'],
+  ['earned', 'After platform commission', 'aed'],
   ['bank', 'Paid into the bank', 'aed'],
   ['cash', 'Cash taken by drivers', 'aed'],
-  ['completed', 'Completed trips', 'int'],
-  ['vehicles', 'Active vehicles', 'int'],
-  ['drivers', 'Active drivers', 'int'],
-  ['per_vehicle', 'Fares per active vehicle', 'aed'],
-  ['per_driver', 'Fares per active driver', 'aed'],
-  ['trips_per_driver', 'Trips per active driver', 'dec'],
+  ['completed', 'Trips Completed', 'int'],
+  ['vehicles', 'Active Cars', 'int'],
+  ['drivers', 'Active Drivers', 'int'],
+  ['per_vehicle', 'Gross Revenue per Active Car', 'aed'],
+  ['per_driver', 'Gross Revenue per Active Driver', 'aed'],
+  ['trips_per_driver', 'Trips per Active Driver', 'dec'],
 ];
 
 /* ── vehicle by vehicle, driver by driver ─────────────────────────────────── */
@@ -374,13 +374,13 @@ export function guardText(text, allowed) {
 const ANALYST = 'You are the analyst for a Dubai ride-hailing fleet of two companies, Ecosine and Egari, '
   + 'working on Uber, Bolt, Yango and a hotel channel. You are given one month beside the month before and '
   + 'the same month last year, for both companies together and for each, with every percentage change '
-  + 'already worked out, the vehicles and drivers that moved most, and the comparisons that cannot be made '
+  + 'already worked out, the cars and drivers that moved most, and the comparisons that cannot be made '
   + 'and why. Write for the owners. Reply with JSON only, no markdown: {"summary": "4-6 sentences: how the '
   + 'month went against the month before and a year ago, where the two companies differ, and what drove '
   + 'it", "points": ["up to 5 one-sentence observations the owners should know or act on, most important '
   + 'first"]}. Use ONLY numbers that appear in the data, written as they appear there; do not add, subtract, '
   + 'divide or work out any percentage yourself. Where a comparison is marked not comparable, do not make '
-  + 'it. Fares are what riders paid, before the platforms’ commission. Name drivers and vehicles exactly '
+  + 'it. Gross Revenue is what riders paid, before the platforms’ commission. Name drivers and cars exactly '
   + 'as written. Plain English, specific, no filler.';
 
 /* The summary built from the figures alone: what the email says when the
@@ -393,8 +393,8 @@ export function ruleSummary(f) {
   };
   const both = (x) => [chg(x, 'vs_prev'), chg(x, 'vs_ly')].filter(Boolean).join(' and ');
   const lines = [];
-  if (r.fares.cur != null) lines.push(`Riders paid AED ${aed(r.fares.cur)} in fares in ${monthName(f.month)}${both(r.fares) ? ` — ${both(r.fares)}` : ''}.`);
-  lines.push(`${int(r.completed.cur)} completed trips by ${int(r.drivers.cur)} drivers in ${int(r.vehicles.cur)} vehicles${both(r.completed) ? ` (trips ${both(r.completed)})` : ''}.`);
+  if (r.fares.cur != null) lines.push(`Gross Revenue was AED ${aed(r.fares.cur)} in ${monthName(f.month)}${both(r.fares) ? ` — ${both(r.fares)}` : ''}.`);
+  lines.push(`${int(r.completed.cur)} completed trips by ${int(r.drivers.cur)} drivers in ${int(r.vehicles.cur)} cars${both(r.completed) ? ` (trips ${both(r.completed)})` : ''}.`);
   for (const c of f.companies) {
     const x = c.rows.find((y) => y.key === 'fares');
     if (x.cur != null) lines.push(`${c.name}: AED ${aed(x.cur)} in fares${both(x) ? `, ${both(x)}` : ''}.`);
@@ -498,7 +498,7 @@ export function renderMonthlyEmail(f, note, { dashboard = null } = {}) {
         : !baseTrips ? '<span class="n">new</span>'
           : `<span class="n">${int(baseTrips)} trip${baseTrips === 1 ? '' : 's'}</span>`);
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      <tr><th align="left" class="th">${first}</th><th align="right" class="th r">Trips</th><th align="right" class="th r">Fares AED</th>
+      <tr><th align="left" class="th">${first}</th><th align="right" class="th r">Trips</th><th align="right" class="th r">Gross Revenue AED</th>
       <th align="right" class="th r">vs ${esc(shortName(f.prev))}</th><th align="right" class="th r">vs ${esc(shortName(f.ly))}</th></tr>
       ${shown.map((r) => `<tr><td class="td">${esc(r.label)}<span class="n"> · ${esc(FLEET[r.fleet] || r.fleet || '')}</span></td>`
         + `<td class="td r">${int(r.trips)}</td><td class="td r b">${fmt(r.fares, 'aed')}</td>`
@@ -546,14 +546,14 @@ export function renderMonthlyEmail(f, note, { dashboard = null } = {}) {
 ${section('Both companies', 'n/c: the two months do not measure the same thing — the reason is under the tables.', totalTable)}
 ${section('By company', null, companyTables)}
 ${reasons.length ? `<tr><td class="pad" style="padding:12px 36px 0 36px"><div class="note">${[...new Set(reasons)].map(esc).join('<br>')}</div></td></tr>` : ''}
-${section('Vehicles', `Every vehicle with a completed trip in ${esc(monthName(f.month))}, by fares. A change is shown against a month with at least ${MIN_BASE_TRIPS} of its trips; otherwise that month’s trips, or “new” for none.`, listTable(f.vehicles, MAX_ROWS.vehicles, 'Vehicle'))}
-${section('Drivers', `Every driver with a completed trip in ${esc(monthName(f.month))}, by fares; one person across platforms is one row.`, listTable(f.drivers, MAX_ROWS.drivers, 'Driver'))}
+${section('Cars', `Every car with a completed trip in ${esc(monthName(f.month))}, by Gross Revenue. A change is shown against a month with at least ${MIN_BASE_TRIPS} of its trips; otherwise that month’s trips, or “new” for none.`, listTable(f.vehicles, MAX_ROWS.vehicles, 'Car'))}
+${section('Drivers', `Every driver with a completed trip in ${esc(monthName(f.month))}, by Gross Revenue; one person across platforms is one row.`, listTable(f.drivers, MAX_ROWS.drivers, 'Driver'))}
 <tr><td class="pad" style="padding:28px 36px 36px 36px;font:400 12px/1.6 ${SANS};color:${T.grey}">
-  Fares are what riders paid on priced trips, before the platforms’ commission; they are the only money every month here carries, so every year-on-year comparison is made on them.
-  Earned after commission is the dashboard’s net earnings: each platform counted once, on its statement where one is filed, its payout or its fares otherwise.
+  Gross Revenue is what riders paid on priced trips, before the platforms’ commission; it is the only money every month here carries, so every year-on-year comparison is made on it.
+  After platform commission counts each platform once, on its statement where one is filed, its payout or its fares otherwise. The company’s own result is Net Revenue on the Income Statement.
   Paid into the bank is what Uber and Yango say they paid; Bolt and the hotel channel file no payout there.
   Cash taken by drivers is the cash riders handed over — Uber’s own figure, the fare elsewhere.
-  Active vehicles and drivers had at least one completed trip in the month. Months are Dubai calendar months.
+  Active cars and drivers had at least one completed trip in the month. Months are Dubai calendar months.
   ${dashboard ? `<br><a href="${esc(dashboard)}/#revenue" style="color:${T.ink}">Open the dashboard</a>` : ''}
 </td></tr>
 </table></td></tr></table></body></html>`;
@@ -565,8 +565,8 @@ ${section('Drivers', `Every driver with a completed trip in ${esc(monthName(f.mo
     'Both companies:', ...f.total.map(line), '',
     ...f.companies.flatMap((c) => [`${c.name}:`, ...c.rows.map(line), '']),
     ...[...new Set(reasons)],
-    '', 'Vehicles by fares:', ...f.vehicles.slice(0, MAX_ROWS.vehicles).map((r) => `${r.label} (${FLEET[r.fleet] || r.fleet}) — ${r.trips} trips, AED ${fmt(r.fares, 'aed')}`),
-    '', 'Drivers by fares:', ...f.drivers.slice(0, MAX_ROWS.drivers).map((r) => `${r.label} (${FLEET[r.fleet] || r.fleet}) — ${r.trips} trips, AED ${fmt(r.fares, 'aed')}`),
+    '', 'Cars by Gross Revenue:', ...f.vehicles.slice(0, MAX_ROWS.vehicles).map((r) => `${r.label} (${FLEET[r.fleet] || r.fleet}) — ${r.trips} trips, AED ${fmt(r.fares, 'aed')}`),
+    '', 'Drivers by Gross Revenue:', ...f.drivers.slice(0, MAX_ROWS.drivers).map((r) => `${r.label} (${FLEET[r.fleet] || r.fleet}) — ${r.trips} trips, AED ${fmt(r.fares, 'aed')}`),
   ].filter((l) => l != null).join('\n');
   const faresRow = f.total.find((r) => r.key === 'fares');
   const subject = `${monthName(f.month)} — fares AED ${fmt(faresRow.cur, 'aed')}`

@@ -67,7 +67,7 @@ export function visitsTable(rows, { car = true, costs = seesCosts() } = {}) {
 /* The same work on the same car again. Whether the first garage still owes the
    repair is the question that matters, so it is worded, and unknown says so. */
 export const warrantyAnswer = (r) => (r.under_warranty === true ? '<span class="th-good">Yes, ask the garage</span>'
-  : r.under_warranty === false ? 'No, it had ended' : off('not known', 'None was entered on the first visit\u2019s lines, or it is by kilometres and they were not written down.'));
+  : r.under_warranty === false ? 'No, it had ended' : off('not known', 'None was entered on the first visit\u2019s lines, or it is by kilometers and they were not written down.'));
 export function repeatsTable(host, rows, { car = true, costs = seesCosts() } = {}) {
   const leg = (x) => (x ? `<a class="ent" href="${href('garage-visit', x.visit_id)}">${esc(dayStr(x.at))}</a><div class="dim">${esc(garageName(x.garage))}</div>`
     + (costs ? `<div class="dim">${x.cost == null ? 'no cost yet' : esc(money(x.cost))}</div>` : '') : off('not known'));

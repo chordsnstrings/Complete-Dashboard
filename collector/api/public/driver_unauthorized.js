@@ -92,7 +92,7 @@ const table = (rows, driver, { shared = false, sortId }) => tableFrom(rows, [
   { label: 'Evidence', key: 'attribution_evidence', render: (r) => evidenceCell(r, driver) },
   { label: 'From → to', key: 'start_place', sortValue: (r) => placeText(r.start_place), render: fromTo },
   { label: 'Distance', key: 'distance_km', num: true, render: (r) => (r.distance_km == null ? '<span class="ent-off">not measured</span>' : `${fmt(r.distance_km, 1)} km`) },
-  { label: 'Est. lost revenue', key: 'forgone_aed', num: true, render: (r) => (r.forgone_aed == null
+  { label: 'Estimated lost revenue', key: 'forgone_aed', num: true, render: (r) => (r.forgone_aed == null
     ? `<span class="ent-off">${r.distance_km == null ? 'no distance' : 'no rate'}</span>` : money(r.forgone_aed)) },
   { label: 'Seen by', key: 'source', render: (r) => { const s = seenBy(r); return `<div class="wrap" style="min-width:18ch">${esc(s.text)}${s.of ? `<div class="dim">${esc(s.of)}</div>` : ''}</div>`; } },
 ], { sortable: true, sortId, defaultSort: { key: 'started_at', dir: 'desc' }, cards: true, cardLead: 'started_at',

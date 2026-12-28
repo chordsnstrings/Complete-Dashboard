@@ -96,7 +96,7 @@ function areaTable(body, rows, placement, end) {
       render: (r) => (r.unplaced ? `<span class="ent-off" title="${esc(r.label || '')}">${OPS.NO_AREA}</span>`
         : r.by_basis && Object.keys(r.by_basis).some((b) => b !== 'address') ? `<span title="${esc(tip(r))}">${esc(r.area)}</span>` : esc(r.area)) },
     { label: end === 'dropoff' ? 'Drop-offs' : 'Pickups', key: 'n', num: true },
-    { label: 'Average km', key: 'avg_km', num: true, render: (r) => (r.avg_km ? fmt(r.avg_km, 1) : dash(`no ${word} here carries a distance`)) },
+    { label: 'Average trip distance (km)', key: 'avg_km', num: true, render: (r) => (r.avg_km ? fmt(r.avg_km, 1) : dash(`no ${word} here carries a distance`)) },
     { label: T.REVENUE_PER_TRIP, key: 'avg_fare', num: true, absent: UBER_FARE,
       render: (r) => (r.avg_fare ? money(r.avg_fare, 'AED', 2) : dash(`no ${word} in this area carries a fare: ${UBER_FARE_WHY}`)) },
   ], { compact: true, sortable: true, sortId: end === 'dropoff' ? 'dropoff-areas' : 'areas', defaultSort: { key: 'n', dir: 'desc' },
@@ -153,7 +153,7 @@ export async function renderDriverPlaces(root, id, prof) {
   loading(KB.vHost);
   const g2 = el('div', 'grid g2'); root.append(g2);
   const areas = panel('Busiest pickup areas', null, 'driver-pickup-areas'); g2.append(areas.panel);
-  const drops = panel('Busiest drop-off areas', 'Completed trips', 'driver-dropoff-areas'); g2.append(drops.panel);
+  const drops = panel('Busiest drop-off areas', 'Trips Completed', 'driver-dropoff-areas'); g2.append(drops.panel);
   const timeP = panel('Hours in the car', 'From the car\u2019s tracker, inside the hours the car was this driver\u2019s', 'driver-car-time'); root.append(timeP.panel);
   const parkP = panel('Where they park', 'Stops of ten minutes or more', 'driver-parking'); root.append(parkP.panel);
   /* THE GRANULAR VIEW (2026-11-24, the operator: "in territory let's focus
@@ -447,7 +447,7 @@ export async function renderDriverPlaces(root, id, prof) {
       { label: 'Area', key: 'area', render: (r) => areaCell(r.area) },
       { label: 'Stopped', key: 'stopped_min', num: true, render: (r) => `<span title="waiting for a trip ${esc(durWords(r.wait_min))} \u00b7 parked off-duty ${esc(durWords(r.parked_offline_min))}">${durWords(r.stopped_min ?? (r.wait_min + r.parked_offline_min))}</span>` },
       { label: 'Driving', key: 'drive', num: true, render: (r) => `<span title="with a passenger ${esc(durWords(r.with_passenger_min))}">${durWords(r.drive)}</span>` },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
     ], { compact: true, sortable: true, sortId: 'move-areas', defaultSort: { key: 'stopped_min', dir: 'desc' } }));
     if (mv.areas.length > 12) byArea.body.append(el('p', 'cap', `12 of the ${fmt(mv.areas.length)} areas the car was in.`));
   }
@@ -466,7 +466,7 @@ export async function renderDriverPlaces(root, id, prof) {
       { label: 'Hours in the car', key: 'car', num: true, render: (r) => cell(r, durWords(r.car)) },
       { label: 'With a passenger', key: 'with_passenger_min', num: true, render: (r) => cell(r, durWords(r.with_passenger_min)) },
       { label: 'Waiting for a trip', key: 'wait_min', num: true, render: (r) => cell(r, durWords(r.wait_min)) },
-      { label: 'Km', key: 'km', num: true, render: (r) => cell(r, fmt(r.km, 1)) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => cell(r, fmt(r.km, 1)) },
       { label: 'Pickup area known', key: 'pickups_placed', num: true, absent: hides('BK') ? NOT_SHOWN : undefined, render: (r) => (r.pickups ? `${fmt(r.pickups_placed)} of ${fmt(r.pickups)}` : dash('no pickup on this day')) },
     ], { compact: true, foot: rows.length > 1 ? { day: `Total, ${countOf(seen.length, 'day')} read`, car: durWords(s('car')), with_passenger_min: durWords(s('with_passenger_min')), wait_min: durWords(s('wait_min')),
       km: fmt(s('km'), 1), pickups_placed: hides('BK') ? '' : `${fmt(rows.reduce((a, r) => a + (+r.pickups_placed || 0), 0))} of ${fmt(rows.reduce((a, r) => a + (+r.pickups || 0), 0))}` } : null }));

@@ -51,8 +51,8 @@ export async function renderVehicles(root) {
   const st = panel('Revenue and running cost of the cars', 'The same Net Revenue as the Income Statement, and each cost FleetMirror holds against it.', 'veh-money');
   const docs = panel('Documents due', 'Expired, or expiring within 30 days: the car, the document and the date.', 'veh-docs');
   pair(st, docs);
-  const dots = panel('Booked km against Net Revenue', 'One dot per car. Below the line, a car brings in less per km than the fleet does.', 'veh-scatter');
-  const perKm = panel(`${T.NET_REVENUE} per booked km: the twelve lowest cars`, 'Cars with 100 booked km or more.', 'veh-perkm');
+  const dots = panel('Distance (km) against Net Revenue', 'One dot per car. Below the line, a car brings in less per km than the fleet does.', 'veh-scatter');
+  const perKm = panel(`${T.NET_PER_KM}: the twelve lowest cars`, 'Cars with 100 booked km or more.', 'veh-perkm');
   pair(dots, perKm);
   const tbl = panel('Every car in service', 'Click a column to rank by it. Click a row to open the car.', 'veh-list');
   tbl.panel.classList.add('wide-list');
@@ -125,7 +125,7 @@ export async function renderVehicles(root) {
     { label: 'Never moved', needs: 'BK', value: fmt(still), sub: 'no booking and no journey', cohort: still ? 'vehicles-still' : null },
     { label: 'Moved with no booking', value: fmt(moved), sub: 'the tracker saw it drive', cohort: moved ? 'vehicles-moved-no-booking' : null },
     { label: T.NET_REVENUE, ...(total == null ? { na: netWhy, sub: 'after commission' } : { value: money(total), sub: `of ${countOf(paid.length, 'car')}, after commission` }) },
-    { label: `${T.NET_REVENUE} per booked km`, ...(perKmFleet == null ? { na: netWhy || 'no car has both revenue and a booked distance' } : { value: money(perKmFleet), sub: `${fmt(km)} booked km of ${countOf(paid.length, 'car')}` }) },
+    { label: `${T.NET_PER_KM}`, ...(perKmFleet == null ? { na: netWhy || 'no car has both revenue and a booked distance' } : { value: money(perKmFleet), sub: `${fmt(km)} booked km of ${countOf(paid.length, 'car')}` }) },
     { label: 'Tracker silent over 24 h', value: fmt(silent), sub: `${fmt(cars.filter((r) => trackerAge(r) === 'late').length)} more late today · ${fmt(cars.filter((r) => !r.last_fix).length)} with no tracker`, cohort: silent ? 'vehicles-stale' : null },
     { label: 'Documents due', value: fmt(due), sub: `${plural(due, 'car', 'cars')} · expired or within 30 days`, cohort: due ? 'vehicles-docs-due' : null },
   ]).tiles);
@@ -146,7 +146,7 @@ export async function renderVehicles(root) {
   const both = cars.filter((r) => r.km > 0 && r.telematics_km > 0).map((r) => ({ plate: r.plate, km: Number(r.km), tkm: Number(r.telematics_km) }));
   if (!both.length) empty(booked.body, 'No car has both a booked and a tracked distance in these dates.');
   else {
-    scatter(booked.body, both, { x: 'km', y: 'tkm', label: 'plate', xLabel: 'booked km', yLabel: 'tracked km', xFmt: (v) => fmt(v), yFmt: (v) => fmt(v), refLine: { slope: 1 }, onClick: openCar });
+    scatter(booked.body, both, { x: 'km', y: 'tkm', label: 'plate', xLabel: 'Distance (km)', yLabel: 'Tracked km', xFmt: (v) => fmt(v), yFmt: (v) => fmt(v), refLine: { slope: 1 }, onClick: openCar });
     const b = sum(both, (r) => r.km), t = sum(both, (r) => r.tkm);
     booked.body.append(el('p', 'cap', esc(`${countOf(both.length, 'car')}: ${fmt(b)} km booked, ${fmt(t)} km tracked. ${t >= b ? `${fmt(t - b)} km were driven with no booking behind them.` : `${fmt(b - t)} km more were booked than the tracker saw.`}`)));
   }
@@ -168,7 +168,7 @@ export async function renderVehicles(root) {
     { label: 'Costs of the cars', none: 'On another page', html: true,
       why: `Charging is in the statement above. Driver pay, Salik, lease, insurance and garage work are taken off on <a href="${href('profit-car')}">Profit per car</a>, car by car.` },
     { label: 'Cars that never moved', hl: still > 0, fig: still ? `${fmt(still)} of ${fmt(cars.length)}` : 'None in these dates', why: still ? 'No booking and no journey. The car may be off the road, or its tracker may be dead: the record cannot say which.' : 'Every car took a booking or made a journey.' },
-    { label: 'Which distance is right', none: 'Neither alone', why: 'Booked km run from pickup to drop-off. The tracker counts every km the car drove.' },
+    { label: 'Which distance is right', none: 'Neither alone', why: 'Distance (km) runs from pickup to drop-off. The tracker counts every km the car drove.' },
   ]);
   pageFoot({ colophon: [windowLabel(), `${countOf(cars.length, 'car')} in service`] }, root);
 }
@@ -229,7 +229,7 @@ function documentsPanel(host, d, cars) {
 function moneyCharts(host1, host2, paid, perKmFleet, netWhy) {
   const dots = paid.filter((r) => r.booked_km > 0).map((r) => ({ plate: r.plate, km: r.booked_km, money: r.net_revenue }));
   if (!dots.length) { const why = netWhy ? `${T.NET_REVENUE} is not measured for these dates: ${netWhy}.` : 'No car has both revenue and a booked distance in these dates.'; empty(host1, why); empty(host2, why); return; }
-  scatter(host1, dots, { x: 'km', y: 'money', label: 'plate', xLabel: 'booked km', yLabel: `${T.NET_REVENUE} (AED)`, yFmt: (v) => money(v), xFmt: (v) => fmt(v),
+  scatter(host1, dots, { x: 'km', y: 'money', label: 'plate', xLabel: 'Distance (km)', yLabel: `${T.NET_REVENUE} (AED)`, yFmt: (v) => money(v), xFmt: (v) => fmt(v),
     ...(perKmFleet != null ? { refLine: { slope: perKmFleet } } : {}), onClick: openCar });
   const per = dots.filter((r) => r.km >= 100).map((r) => ({ plate: r.plate, label: r.plate, n: Math.round(r.money / r.km * 100) / 100 })).sort((a, b) => a.n - b.n);
   if (!per.length) { empty(host2, 'No car with revenue has 100 booked km or more in these dates.'); return; }
@@ -262,10 +262,10 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
     revenue: [car,
       { label: `${T.NET_REVENUE} (AED)`, key: 'net_revenue', num: true, render: v('net_revenue', (r) => r.net_why) },
       driver,
-      { label: 'Trips', key: 'trips_done', num: true, render: (r) => fmt(r.trips_done) },
-      { label: 'Booked km', key: 'booked_km', num: true, render: v('booked_km', 'no trip on this car carries a distance', 0) },
+      { label: 'Trips Completed', key: 'trips_done', num: true, render: (r) => fmt(r.trips_done) },
+      { label: 'Distance (km)', key: 'booked_km', num: true, render: v('booked_km', 'no trip on this car carries a distance', 0) },
       { label: `${T.GROSS_REVENUE} (AED)`, key: 'gross_revenue', num: true, render: v('gross_revenue', (r) => r.net_why) },
-      { label: 'Per booked km (AED)', key: 'net_per_km', num: true, render: v('net_per_km', (r) => (r.gross_revenue > 0 && r.net_revenue == null ? r.net_why : 'no revenue, or no booked distance')) },
+      { label: `${T.NET_PER_KM} (AED)`, key: 'net_per_km', num: true, render: v('net_per_km', (r) => (r.gross_revenue > 0 && r.net_revenue == null ? r.net_why : 'no revenue, or no booked distance')) },
       { label: `${T.CHARGING_COST} (AED)`, key: 'charging', num: true, absent: chWhy || 'no PowerDrive charge was put on any of these cars',
         render: (r) => (r.charging == null ? absent(chWhy || (r.charge ? 'PowerDrive has not said what these charges cost' : 'no PowerDrive charge on this car in these dates; it may charge elsewhere'))
           : `<span title="${esc(`${countOf(r.charge.charges, 'charge')}, ${fmt(r.charge.kwh, 1)} kWh`)}">${amt(r.charging)}</span>`) },
@@ -276,7 +276,7 @@ function carTable(p, cars, others, { perKmFleet, ch, idleWhy }) {
       { label: 'Days in use', key: 'days_moved', num: true, render: (r) => (r.days_moved == null ? absent('no tracker on this car')
         : r.cab_days_moved ? `<span title="${fmt(r.cab_days_moved)} of them seen by CABMAN positions">${fmt(r.days_moved)}</span>` : fmt(r.days_moved)) },
       { label: 'Tracker journeys', key: 'telematics_journeys', num: true, render: (r) => fmt(r.telematics_journeys || 0) },
-      { label: 'Booked km', key: 'km', num: true, render: (r) => fmt(r.km || 0) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km || 0) },
       { label: 'Tracked km', key: 'telematics_km', num: true, render: (r) => (r.telematics_km == null
         ? absent(r.last_fix ? 'this car’s tracker sends positions, not journeys, so it has no tracked distance' : 'no tracker has reported this car') : fmt(r.telematics_km)) },
       { label: 'Tracked over booked', key: '_over', num: true, sortValue: (r) => (r.km > 0 && r.telematics_km != null ? r.telematics_km / r.km : null),

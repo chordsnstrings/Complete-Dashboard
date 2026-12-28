@@ -277,7 +277,7 @@ export async function renderOverview(root) {
     aria: `Bookings per ${per}, completed and not completed`,
     onClick: per === 'day' ? (d) => { location.hash = href('day', dayKey(d.d)); } : null });
   /* The legend's first mark takes the series' own colour. */
-  trend.body.insertAdjacentHTML('afterbegin', legendHtml([['lg-ink', 'Trips completed'], ['lg-grey', 'Not completed'],
+  trend.body.insertAdjacentHTML('afterbegin', legendHtml([['lg-ink', 'Trips Completed'], ['lg-grey', 'Not completed'],
     journeys ? ['lg-line', 'Tracker trips (GPS): the same work seen from the car'] : null,
     daily.some((d) => d.uncollected) ? ['lg-now', `Nothing was collected ${inPer}: not zero`] : null]));
   if (ch) trend.body.querySelector('.lg-ink').style.background = `var(${ink})`;

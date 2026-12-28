@@ -139,8 +139,8 @@ function tilesOf(p) {
       : { label: T.GROSS_REVENUE, value: money(p.value), sub: priced != null && priced < p.completed ? `${fmt(priced)} of ${countOf(p.completed, 'trip')} with a fare so far`
         : vp ? `middle driver ${money(vp.median)}` : 'every trip with a fare' },
     vp ? { label: `${T.GROSS_REVENUE} rank`, value: better(vp), sub: placed(vp) ? 'drivers with a fare on most trips' : rankOf(vp) } : { label: `${T.GROSS_REVENUE} rank`, na: p.value_absent || kept || 'no completed trip in that time, so there is nothing to rank' },
-    p.intensity == null ? { label: 'Trips per day', na: kept || 'no day worked in that time' }
-      : { label: 'Trips per day', value: dec(p.intensity, 1), sub: v ? `usually ${dec(v.split.rate_then, 1)}` : 'on the days worked' },
+    p.intensity == null ? { label: 'Trips per day worked', na: kept || 'no day worked in that time' }
+      : { label: 'Trips per day worked', value: dec(p.intensity, 1), sub: v ? `usually ${dec(v.split.rate_then, 1)}` : 'on the days worked' },
     p.offered_only_days ? { label: 'Days with offers, none taken', value: fmt(p.offered_only_days), sub: 'Bolt offers' } : null,
   ]);
 }
@@ -156,7 +156,7 @@ function recordTable(host, rec) {
   host.innerHTML = '';
   host.append(tableFrom(rows, [
     { label: grain === 'month' ? 'Month' : 'Week of', key: 'period', render: (p) => `<span class="nb">${esc(periodShort(p.period, grain))}</span>${p.complete ? '' : ' <span class="dim">so far</span>'}` },
-    { label: 'Trips', key: 'completed', num: true, render: (p) => fmt(p.completed) },
+    { label: 'Trips Completed', key: 'completed', num: true, render: (p) => fmt(p.completed) },
     { label: 'Trips rank', key: 'jobs_position', num: true, sortValue: (p) => p.jobs_position?.percentile, render: (p) => pos(p.jobs_position) || dash(`took no booking in this ${L}`) },
     { label: 'vs usual', key: 'change', num: true, sortValue: (p) => p.judgement?.verdict?.split.total,
       /* The number of trips more or fewer, and in words whether that is a
@@ -170,7 +170,7 @@ function recordTable(host, rec) {
     { label: T.GROSS_REVENUE, key: 'value', num: true, render: (p) => (p.value == null ? dash(p.completed ? 'no completed trip of this time carries a fare yet' : 'no completed trip') : money(p.value, 'AED', 2)) },
     { label: 'Revenue rank', key: 'value_position', num: true, sortValue: (p) => p.value_position?.percentile, render: (p) => pos(p.value_position) || dash(p.value_absent || 'no completed trip to rank') },
     { label: 'Days worked', key: 'active_days', num: true, render: (p) => fmt(p.active_days) },
-    { label: 'Trips per day', key: 'intensity', num: true, render: (p) => (p.intensity == null ? dash('no day worked') : dec(p.intensity, 1)) },
+    { label: 'Trips per day worked', key: 'intensity', num: true, render: (p) => (p.intensity == null ? dash('no day worked') : dec(p.intensity, 1)) },
     ...(rate ? [{ label: 'Completion Rate', key: 'rates', num: true, sortValue: (p) => p.rates?.completion?.pct,
       render: (p) => (p.rates?.completion ? `${dec(p.rates.completion.pct, 1)}%` : dash(`fewer than ${fmt(rec.rate_gates.show)} bookings taken, too few for a rate`)) }] : []),
   ], { compact: true, foot: { period: countOf(rows.length, L), completed: fmt(sum((p) => p.completed)), value: money(sum((p) => p.value), 'AED', 2), active_days: fmt(sum((p) => p.active_days)) } }));

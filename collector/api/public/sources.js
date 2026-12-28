@@ -404,7 +404,7 @@ function engineering(root, coverage, gen) {
    the whole history on each visit. Their age is shown because a stale figure
    served instantly looks exactly like a fresh one. */
 const SUMMARY_NAME = { cash_fare_day: 'Cash fares by day', coverage_day: 'Rows by day', driver_day: 'Drivers by day',
-  driver_first_online: 'First time online', driver_lifetime: 'Drivers, whole record', driver_online_hour: 'Online hours',
+  driver_first_online: 'First time online', driver_lifetime: 'Drivers, whole record', driver_online_hour: 'Online Hours',
   driver_payout_day: 'Statements by day', driver_statement_day: 'Statement money by day', money_event: 'Money movements',
   rollup_day: 'Trips by day', rollup_month: 'Trips by month', rollup_week: 'Trips by week', rollup_person_month: 'Drivers by month',
   vehicle_driver_day: 'Cars and drivers by day' };

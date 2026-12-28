@@ -323,10 +323,10 @@ const COLS = (v) => {
       foot: S.scoped || lastTwo(v).open || Y?.weeks?.[1]?.pct == null || Y.weeks[2]?.pct == null ? dash : esc(pts(Math.round((Y.weeks[2].pct - Y.weeks[1].pct) * 10) / 10)) },
     { more: 1, h: `${T.GROSS_REVENUE} per day worked (AED)`, cell: (r) => f(r.per_day_driven), foot: sum('days_driven') && S.achieved != null ? f(S.achieved / sum('days_driven')) : dash },
     { more: 1, h: 'Target per day (AED)', cell: (r) => f(r.per_day_target), foot: sum('days_active') && S.target != null ? f(S.target / sum('days_active')) : dash },
-    { more: 1, h: 'Trips completed', cell: (r) => n(r.trips), foot: rows.some((r) => r.trips != null) ? n(sum('trips')) : dash },
+    { more: 1, h: 'Trips Completed', cell: (r) => n(r.trips), foot: rows.some((r) => r.trips != null) ? n(sum('trips')) : dash },
     { more: 1, h: 'Trips target', cell: (r) => n(r.trips_target), foot: n(sum('trips_target')) },
-    { more: 1, h: 'Hours on trip, per day worked', t: 'From the request to the drop-off, added up', cell: (r) => n(r.job_h_day, 1), foot: dash },
-    { more: 1, h: 'Hours online (Uber)', t: 'Only Uber sends hours online', cell: (r) => n(r.online_h, 1), foot: hasH ? n(sum('online_h'), 1) : dash },
+    { more: 1, h: 'Hours on a trip, per day worked', t: 'From the request to the drop-off, added up', cell: (r) => n(r.job_h_day, 1), foot: dash },
+    { more: 1, h: 'Online Hours (Uber)', t: 'Only Uber sends Online Hours', cell: (r) => n(r.online_h, 1), foot: hasH ? n(sum('online_h'), 1) : dash },
     { more: 1, h: 'Cash share of bookings, %', cell: (r) => (r.cash_pct == null ? dash : esc(pc(r.cash_pct))), foot: cashB ? esc(pc(Math.round((1000 * cash.reduce((s, r) => s + r.cash_bookings, 0)) / cashB) / 10)) : dash },
     { more: 1, h: 'In words', cls: 'l lp-read', cell: (r) => esc(readingOf(r)), foot: '' },
   ];
@@ -388,8 +388,8 @@ export const hhmm = (m) => (m == null ? '—' : `${String(Math.floor(m / 60)).pa
 export const GRID_METRICS = [
   { key: 'fares', label: `${T.GROSS_REVENUE}, AED` },
   { key: 'pct', label: '% of that day’s target' },
-  { key: 'trips', label: 'Trips completed' },
-  { key: 'hours', label: 'Hours on trip' },
+  { key: 'trips', label: 'Trips Completed' },
+  { key: 'hours', label: 'Hours on a trip' },
   { key: 'start', label: 'First request' },
 ];
 /* The grid's fares are to the fils, like every other money figure (ruling 2).
@@ -508,20 +508,20 @@ export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
   const pick = `<div class="chips lp-metric lp-noprint" role="group" aria-label="What each day shows">${GRID_METRICS.map((m) => `<button type="button" class="chip${m.key === metric ? ' on' : ''}" data-metric="${m.key}" aria-pressed="${m.key === metric}">${esc(m.label)}</button>`).join('')}</div>`;
   const rule = '<p class="cap mt-rule">Average per day available: their Gross Revenue over the counted days they were available, a day not worked counting as nothing. '
     + 'Average per day worked: over the days they worked. The two average rows take the drivers available on each day in the same way; '
-    + 'hours on trip and the first request are over those who worked it, the first request as the middle value. '
-    + 'Hours on trip: from the request to the drop-off, added up. First request: the day’s first booking.</p>';
+    + 'Hours on a trip and the first request are over those who worked it, the first request as the middle value. '
+    + 'Hours on a trip: from the request to the drop-off, added up. First request: the day’s first booking.</p>';
   return `${pick}${key}<div class="tablewrap lp-gridwrap"><table class="lp-grid">${head}<tbody>${body}</tbody></table></div>${rule}`;
 }
 
 /* ── why below target ─────────────────────────────────────────────────────── */
-const CAUSE_LABEL = { days_off: 'Days off', short_days: 'Short days', low_rate: 'Low revenue per hour on trip', late_start: 'Late starts', few_trips: 'Few trips', abandons: 'Driver cancellations after accepting' };
+const CAUSE_LABEL = { days_off: 'Days off', short_days: 'Short days', low_rate: 'Low revenue per hour on a trip', late_start: 'Late starts', few_trips: 'Few trips', abandons: 'Driver cancellations after accepting' };
 /** One cause in words: their figure and the on-target median. */
 export function causeWords(key, c, r) {
   const n1 = (x) => fmt(x, 1);
   if (key === 'days_off') return r.days_driven === 0 ? `worked none of their ${countOf(r.days_active, 'available day')}`
     : `${r.days_off} of ${countOf(r.days_active, 'available day')} not worked (${n1(c.value)}%; on-target median ${c.rest == null ? '—' : `${n1(c.rest)}%`})`;
   if (key === 'short_days') return `${n1(c.value)} h on trip per day worked; on-target median ${n1(c.rest)} h`;
-  if (key === 'low_rate') return `${money(c.value)} per hour on trip; on-target median ${money(c.rest)}`;
+  if (key === 'low_rate') return `${money(c.value)} per hour on a trip; on-target median ${money(c.rest)}`;
   if (key === 'late_start') return `first request typically ${hhmm(c.value)}; on-target median ${hhmm(c.rest)}`;
   if (key === 'few_trips') return `${n1(c.value)} trips per day worked; on-target median ${n1(c.rest)}`;
   if (key === 'abandons') return `${countOf(r.abandoned, 'booking')} cancelled after accepting (${n1(c.value)}%); on-target median ${c.rest == null ? '—' : `${n1(c.rest)}%`}`;
@@ -542,7 +542,7 @@ export function causesHtml(v) {
   const md = v.medians || {};
   const restOf = { days_off: md.off_share == null ? '—' : `${fmt(md.off_share, 1)}% of available days off`,
     short_days: md.job_h_day == null ? '—' : `${fmt(md.job_h_day, 1)} h on trip per day worked`,
-    low_rate: md.aed_per_job_h == null ? '—' : `${money(md.aed_per_job_h)} per hour on trip`,
+    low_rate: md.aed_per_job_h == null ? '—' : `${money(md.aed_per_job_h)} per hour on a trip`,
     late_start: md.start_med == null ? '—' : `first request ${hhmm(md.start_med)}`,
     few_trips: md.trips_day == null ? '—' : `${fmt(md.trips_day, 1)} trips per day worked`,
     abandons: md.abandon_pct == null ? '—' : `${fmt(md.abandon_pct, 1)}% of accepted bookings` };
@@ -587,22 +587,22 @@ export function detailHtml(r, v) {
     [`${T.GROSS_REVENUE} per day worked`, r.avg_driven == null ? '—' : `${money(r.avg_driven)} (${pc(r.avg_driven_pct)} of target)`],
     ['Target per day', aed(r.per_day_target)],
     ...(r.own_target ? [['Target set for this driver', `${money(r.own_target.amount)} a month from ${monthName(r.own_target.from)}. ${r.own_target.why}`]] : []),
-    ['Hours on trip, per day worked', r.job_h_day == null ? '—' : `${fmt(r.job_h_day, 1)} h`],
-    [`${T.GROSS_REVENUE} per hour on trip`, aed(r.aed_per_job_h)],
-    [`${T.GROSS_REVENUE} per trip completed`, r.trips && r.gross != null ? money(r.gross / r.trips) : '—'],
-    ['Trips completed per day worked', r.trips_day == null ? '—' : fmt(r.trips_day, 1)],
+    ['Hours on a trip, per day worked', r.job_h_day == null ? '—' : `${fmt(r.job_h_day, 1)} h`],
+    [`${T.GROSS_REVENUE} per hour on a trip`, aed(r.aed_per_job_h)],
+    [T.REVENUE_PER_TRIP, r.trips && r.gross != null ? money(r.gross / r.trips) : '—'],
+    ['Trips Completed per day worked', r.trips_day == null ? '—' : fmt(r.trips_day, 1)],
     ['First request, last drop-off', r.start_med == null ? '—' : `${hhmm(r.start_med)} – ${hhmm(r.finish_med)} typically`],
-    ['Hours online (Uber), per day', r.online_h_day == null ? 'none sent by Uber' : `${fmt(r.online_h_day, 1)} h`],
-    ['Booked km per day worked', r.km_day == null ? '—' : fmt(r.km_day, 1)],
+    ['Online Hours (Uber), per day', r.online_h_day == null ? 'none sent by Uber' : `${fmt(r.online_h_day, 1)} h`],
+    ['Distance (km) per day worked', r.km_day == null ? '—' : fmt(r.km_day, 1)],
     ['Driver cancellations after accepting', cancelled],
     ['Offers declined (Bolt sends these)', r.declined == null ? '—' : fmt(r.declined)],
   ];
   const factList = `<dl class="lp-facts">${facts.map(([k, x]) => `<div><dt>${esc(k)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>`;
   const lines = (r.days || []).map((c, i) => ({ c, d: days[i] })).filter(({ c }) => c.share != null || c.trips || c.bookings);
   const table = '<div class="tablewrap"><table class="mt-t lp-dt"><thead><tr><th scope="col" class="l">Day</th><th scope="col">Target per day (AED)</th>'
-    + `<th scope="col">${T.GROSS_REVENUE} (AED)</th><th scope="col">% of target</th><th scope="col">Trips completed</th><th scope="col">Bookings</th>`
-    + '<th scope="col">First request</th><th scope="col">Last drop-off</th><th scope="col">Hours on trip</th><th scope="col">Hours online (Uber)</th><th scope="col">Booked km</th>'
-    + `<th scope="col">${T.GROSS_REVENUE} per hour on trip (AED)</th><th scope="col">${T.GROSS_REVENUE} per trip (AED)</th><th scope="col">Cancelled after accepting</th><th scope="col">Declined</th>`
+    + `<th scope="col">${T.GROSS_REVENUE} (AED)</th><th scope="col">% of target</th><th scope="col">Trips Completed</th><th scope="col">Bookings</th>`
+    + '<th scope="col">First request</th><th scope="col">Last drop-off</th><th scope="col">Hours on a trip</th><th scope="col">Online Hours (Uber)</th><th scope="col">Distance (km)</th>'
+    + `<th scope="col">${T.GROSS_REVENUE} per hour on a trip (AED)</th><th scope="col">${T.REVENUE_PER_TRIP} (AED)</th><th scope="col">Cancelled after accepting</th><th scope="col">Declined</th>`
     + '<th scope="col" class="l">Platforms</th><th scope="col" class="l">Car</th></tr></thead><tbody>'
     + lines.map(({ c, d }) => {
       const link = dayHref(r, d.day);
@@ -631,7 +631,7 @@ export function patternsHtml(v) {
   if (!v.weekdays || !v.rows?.length) return '';
   const h = v.hours || {};
   return `<p class="lp-sub">% of their own ${esc(TARGET)} by weekday, over the counted days</p>${weekdayBars(v.weekdays.below, v.weekdays.rest)}`
-    + `<p class="lp-sub">Completed trips by the hour they were requested, against the fleet’s bookings</p>`
+    + `<p class="lp-sub">Trips Completed by the hour they were requested, against the fleet’s bookings</p>`
     + hoursStrip([['Below target', h.below || [], 'trips'], ['On-target drivers', h.rest || [], 'trips'], ['Fleet bookings', h.fleet || [], 'bookings']])
     + '<p class="cap mt-rule">Each row is shaded against its own busiest hour. Hover an hour for its count.</p>';
 }

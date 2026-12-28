@@ -7849,7 +7849,7 @@ smsRoutes(app, { q, wrap, access: smsAccess });
    file withholds its own, per sheet. */
 moneyExportRoutes(app, { q, wrap, winDays, log });
 listExportRoutes(app, { wrap, log });
-targetRoutes(app, { q, wrap, log });
+targetRoutes(app, { q, wrap, log, F, W });
 /* The Low performers page and its watch lists (api/lowperf_routes.js). */
 lowperfRoutes(app, { q, wrap, log });
 /* The chat assistant (api/agent_routes.js): a read-only conversation over the

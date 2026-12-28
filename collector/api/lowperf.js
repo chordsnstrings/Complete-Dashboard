@@ -446,7 +446,7 @@ export function measuresOf(t) {
                    available day;
      short days    under three-quarters of the on-target hours on trip a day
                    worked;
-     low rate      under 85% of the on-target revenue per hour on trip;
+     low rate      under 85% of the on-target revenue per hour on a trip;
      late starts   the day's first request typically two hours or more after
                    the on-target drivers' AND short days — a night driver who
                    works full hours is not "late";
@@ -459,7 +459,7 @@ export function measuresOf(t) {
 export const CAUSES = [
   { key: 'days_off', label: 'Days off', rule: '25% or more of available days not worked, and at least twice the on-target median' },
   { key: 'short_days', label: 'Short days', rule: 'under ¾ of the on-target median hours on trip, per day worked' },
-  { key: 'low_rate', label: 'Low revenue per hour on trip', rule: 'under 85% of the on-target median' },
+  { key: 'low_rate', label: 'Low revenue per hour on a trip', rule: 'under 85% of the on-target median' },
   { key: 'late_start', label: 'Late starts', rule: 'first request 2 hours or more after the on-target median, and short days' },
   { key: 'few_trips', label: 'Few trips', rule: 'under ¾ of the on-target median trips, per day worked' },
   { key: 'abandons', label: 'Driver cancellations after accepting', rule: '3 or more, at 5% or more of accepted bookings and twice the on-target median' },

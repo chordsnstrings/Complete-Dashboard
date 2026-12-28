@@ -117,10 +117,10 @@ export async function renderSupply(root) {
   const vHost = el('div'); band.append(vHost);
   const tilesHost = el('div');
   band.append(tilesHost);
-  const gridP = panel('Bookings per online hour, by weekday and hour',
+  const gridP = panel('Bookings per Online Hour, by weekday and hour',
     'The stronger the shade, the more bookings an online hour brought.', 'supply-grid');
   root.append(gridP.panel);
-  const weekP = panel('Online hours and hours on a trip, by hour of day', 'The space above the line is idle time.', 'supply-week');
+  const weekP = panel('Online Hours and Hours on a trip, by hour of day', 'The space above the line is idle time.', 'supply-week');
   const buyP = panel('Bookings per 100 online hours, by hour of day', 'Each hour against the average of all these dates.', 'supply-buys');
   const g = el('div', 'grid g2'); g.append(weekP.panel, buyP.panel); root.append(g);
   const areaP = panel('Where drivers wait after a drop-off',

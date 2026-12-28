@@ -228,7 +228,7 @@ function setHeader(detail) {
   } else if (state.view === 'vehicle') {
     const tab = VEHICLE_TABS.find((t) => t.id === (state.sub || 'overview')) || VEHICLE_TABS[0];
     const spec = detail?.spec || {};
-    $('#viewTitle').textContent = detail?.name || state.param || 'Vehicle';
+    $('#viewTitle').textContent = detail?.name || state.param || 'Car';
     $('#viewSub').textContent = `${tab.label} — ${[spec.year, spec.make, spec.model].filter(Boolean).join(' ') || 'every source that describes this asset'}`;
     crumb.innerHTML = `<a href="${href('vehicles')}">${esc(viewLabel('vehicles'))}</a><span>/</span><b>${esc(detail?.name || state.param || '')}</b>`;
     crumb.style.display = 'flex';

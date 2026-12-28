@@ -42,7 +42,7 @@ console.log('\n1 · by driver');
   check('drivers by alert rate: every rated driver in exactly one band', sp.length > 0 && sp.length <= 6 && sp.reduce((a, b) => a + +b.v, 0) === rated.length, JSON.stringify(sp));
   const t = await table(page, 'saf-drivers'); const at = (h) => t.heads.indexOf(h); const by = new Map(t.rows.map((r) => [r[0], r]));
   check('every driver sent is a row; the alerts nobody is on record for are the line under them', t.rows.length === rows.length && t.foot[0] === 'No driver on record that day' && t.foot[at('Driving alerts')] === n(D.rows.find((r) => r.driver_name === NB).driving_alerts), JSON.stringify(t.foot));
-  check('a driver under the floor has a dash, one with only tracker faults is not measured, the rest their rate', rows.every((r) => { const v = by.get(r.driver_name)[at('Alerts per 100 km')];
+  check('a driver under the floor has a dash, one with only tracker faults is not measured, the rest their rate', rows.every((r) => { const v = by.get(r.driver_name)[at('Driving alerts per 100 km')];
     return r.per_100km == null ? v === 'not measured' : +r.alert_km < floor ? v === '—' : v === n(r.per_100km, 1); }), JSON.stringify(t.rows.map((r) => r[1])));
   check('tracker faults are in their own column and in nobody’s driving alerts', rows.every((r) => { const x = by.get(r.driver_name); return x[at('Driving alerts')] === n(r.driving_alerts) && x[at('Tracker faults')] === (r.device_alerts ? n(r.device_alerts) : '—'); }), JSON.stringify(t.rows));
   check('the kinds of a row add up to its driving alerts', t.rows.every((r) => ['Harsh brake', 'Harsh acceleration', 'Sharp turn', 'Speeding', 'Other'].reduce((a, h) => a + +r[at(h)], 0) === +r[at('Driving alerts')]), JSON.stringify(t.rows));

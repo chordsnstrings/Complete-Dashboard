@@ -156,7 +156,7 @@ function levelTable(root, att, { kind, value, tier, who }) {
     { label: 'Journeys', key: 'n', num: true, render: (r) => fmt(r.n) },
     { label: 'Distance', key: 'km', num: true, render: (r) => (r.km == null
       ? `<span class="ent-off" title="${r.n ? 'no distance was measured on these journeys' : 'no journey on this level'}">—</span>` : `${fmt(r.km, 1)} km`) },
-    { label: 'Est. lost revenue', key: 'aed', num: true, render: (r) => (r.aed == null
+    { label: 'Estimated lost revenue', key: 'aed', num: true, render: (r) => (r.aed == null
       ? `<span class="ent-off" title="${esc(r.n ? lost.basis : 'no journey on this level')}">—</span>` : money(r.aed)) },
   ], { compact: true, cards: true, foot: { key: 'Every level', n: fmt(dist.segments || 0),
     km: km == null ? '—' : `${fmt(km, 1)} km`, aed: lost.aed == null ? '—' : money(lost.aed) } }));
@@ -210,7 +210,7 @@ function whoPanel(root, rows, { kind, value, tier }, truncated) {
     { label: 'Only driver that day', key: 'sole_custodian', num: true, render: (r) => num(r.sole_custodian) },
     { label: 'One of several', key: 'ambiguous', num: true, render: (r) => num(r.ambiguous) },
     { label: 'Km, proven only', key: 'km', num: true, render: (r) => (r.bracketed ? `${fmt(r.km, 1)} km` : '<span class="ent-off" title="no proven journey">—</span>') },
-    { label: 'Est. lost revenue, proven only', key: 'aed', num: true,
+    { label: 'Estimated lost revenue, proven only', key: 'aed', num: true,
       render: (r) => (r.aed ? money(r.aed) : `<span class="ent-off" title="${r.bracketed ? 'not valued' : 'no proven journey'}">—</span>`) },
     { label: '', key: 'key', render: (r) => `<a class="lnk" href="${esc(href('segments', kind, value, { tier, who: r.key }))}">open them</a>` },
   ], { compact: true, sortable: true, sortId: 'segwho', cards: true, defaultSort: { key: 'name', dir: 'asc' } });
@@ -565,7 +565,7 @@ export function segmentTable(rows, opts = {}) {
         + `${placeCell(r.start_place, r.start_lat, r.start_lng)}`
         + '<span class="dim"> \u2192 </span>'
         + `${placeCell(r.end_place, r.end_lat, r.end_lng)}</span>` }] : []),
-    ...(anyValue ? [{ label: 'Est. lost revenue', key: 'forgone_aed', num: true, render: lostCell }] : []),
+    ...(anyValue ? [{ label: 'Estimated lost revenue', key: 'forgone_aed', num: true, render: lostCell }] : []),
     ...(anyFleet ? [{ label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(sourceLabel(r.fleet_id)) : '—') }] : []),
     /* WHICH SENSOR SAW IT, and how many. The FMS live count and the FMS trip
        are two records of one device; CABMAN is another (seenBy). */
@@ -784,7 +784,7 @@ export async function renderSegment(root, plate, at) {
   if (d.nearby_driver_trips.length) {
     nd.body.append(tableFrom(d.nearby_driver_trips, [
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Plate', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       { label: 'Requested', key: 'requested_at', render: (r) => timeStr(r.requested_at) },
       { label: 'Offset', key: 'gap_min', num: true, render: (r) => (r.gap_min > 0 ? '+' : '') + r.gap_min + ' min' },
       { label: 'Outcome', key: 'outcome', render: (r) => esc(r.outcome || r.status || '—') },
@@ -867,7 +867,7 @@ export async function renderSegment(root, plate, at) {
       { label: 'Day', key: 'day', render: (r) => dayStr(r.day) },
       { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
       { label: 'Platform', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Trips', key: 'trips', num: true },
+      { label: 'Bookings', key: 'trips', num: true },
     ], { compact: true }));
   }
 

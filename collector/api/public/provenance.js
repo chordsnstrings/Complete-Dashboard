@@ -51,7 +51,7 @@ export function trail(inc) {
     const basis = b.basis ? `${b.basis[0].toUpperCase()}${b.basis.slice(1)}` : '';
     out.push({ label: `${name}: ${T.NET_REVENUE}`, kind: 'sub',
       ...(b.net_revenue == null ? { na: b.absent_reason || 'not measured for these dates' } : { value: money(b.net_revenue), note: `${basis}${est}` }) });
-    part('Gross fares, before any commission', b.gross_revenue, `${feedName(FARES[p])}, trip by trip`);
+    part('Gross Revenue, before any commission', b.gross_revenue, `${feedName(FARES[p])}, trip by trip`);
     if (p === 'hotel') { out.push({ label: 'Commission', value: 'none', note: 'our own channel', kind: 'of' }); continue; }
     if (p === 'uber' && b.commission_parts?.service_fee != null) {
       part('Uber’s service fee', b.commission_parts.service_fee, `${feedName('uber_trips')}, the fee on each trip`);

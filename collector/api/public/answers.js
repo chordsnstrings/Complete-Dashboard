@@ -155,7 +155,7 @@ export const RULES = {
     if (!s) return absent(t.why || `No target is set for ${month}.`);
     const days = Array.isArray(t.days) ? t.days : [];
     const past = days.filter((d) => d.state === 'past');
-    const basis = 'Basis: the month’s plan against gross fares before platform commission, both fleets; '
+    const basis = 'Basis: the month’s plan against Gross Revenue before platform commission, both fleets; '
       + 'a past day is called over or under once it has settled.';
     let text;
     if (s.met) {
@@ -272,7 +272,7 @@ export const RULES = {
     const days = Array.isArray(v.days) ? v.days : [];
     const past = days.filter((d) => d.state === 'past');
     const tj = v.trajectory || {};
-    const basis = 'Basis: the month’s plan against gross fares before commission, both fleets; the pace is '
+    const basis = 'Basis: the month’s plan against Gross Revenue before commission, both fleets; the pace is '
       + 'the average settled day so far, carried over the days left by weekday.';
     let text;
     if (s.days_left === 0 && past.length) {
@@ -476,11 +476,11 @@ export const RULES = {
      data: { rows: /api/vehicles/directory } — counted with cohorts.js, the
      same predicates the page's verdict and tiles use. */
   vehicles({ rows } = {}, ctx) {
-    if (!Array.isArray(rows)) return absent('The vehicle directory did not load.');
+    if (!Array.isArray(rows)) return absent('The car directory did not load.');
     const cars = rows.filter((r) => r.vin);
     if (!cars.length) {
       return absent(rows.length ? `None of the ${C(rows.length, 'plate')} on record carries a VIN, so no car can be counted.`
-        : 'No vehicle has any record in this window.');
+        : 'No car has any record in this window.');
     }
     const moved = membersOf('vehicles-moved-no-booking', rows).length;
     const still = membersOf('vehicles-still', rows).length;

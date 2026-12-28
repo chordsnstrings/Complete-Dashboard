@@ -142,11 +142,11 @@ check('each send carries its own idempotency key, so Resend drops a duplicate',
 check('one address per email — no recipient sees the others', sends.every((c) => c.body.to.length === 1));
 const html = sends.at(-1)?.body?.html || '';
 check('the email carries the commentary the model wrote', html.includes('Yesterday brought 5 bookings'));
-check('…the figures asked for', ['Revenue — fares', 'Cash trips', 'Active cars', 'Cars that earned',
+check('…the figures asked for', ['Gross Revenue', 'Cash trips', 'Cars used', 'Cars that earned',
   'Drivers who earned', 'Average per driver', 'Average per car'].every((w) => html.includes(w)));
 check('…every driver who drove, by name', html.includes('Test Driver A') && html.includes('Test Driver C'));
 check('…and the channel that did not deliver', /Not in these figures: Bolt · Ecosine/.test(html));
-check('the subject says the day and its headline', /^Fleet 2026-09-27 — AED 200\.00 fares/.test(sends.at(-1)?.body?.subject || ''),
+check('the subject says the day and its headline', /^Fleet 2026-09-27 — Gross Revenue AED 200\.00 ·/.test(sends.at(-1)?.body?.subject || ''),
   sends.at(-1)?.body?.subject);
 
 /* A commentary that invents a number is left out, and the email says so. */
@@ -163,7 +163,7 @@ const list = await recipients(q, { initial: 'someone-else@example.test' });
 check('seeded once from the environment, and not again', list.join() === 'ops@example.test,boss@example.test', list.join());
 const rendered = renderEmail({ ...f, fares: null, priced: 0, avg_per_driver: null, avg_per_car: null }, null);
 check('a figure that cannot be measured says so, in words, never a nought',
-  /Revenue — fares[\s\S]*not measured — no booking had a fare yet/.test(rendered.html)
+  />Gross Revenue<[\s\S]*not measured — no booking had a fare yet/.test(rendered.html)
   && /Average per driver[\s\S]*not measured/.test(rendered.html), '');
 
 console.log(`\n${pass} passed, ${fail} failed`);

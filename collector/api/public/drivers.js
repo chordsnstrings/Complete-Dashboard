@@ -155,8 +155,8 @@ function columns(rows, { cats, tierMonth, shared, walletWhy }) {
         return pill(...STATUS[statusOf(r)], said) + (stop ? ` <small class="dim">${esc(String(stop).toLowerCase())}</small>` : '');
       } },
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? pill(sourceLabel(r.fleet_id), r.identity_from_history ? 'dim' : 'plat') : absent('no trip of theirs names a fleet')) },
-    { label: 'Trips completed', key: 'completed', num: true, render: v('completed', 'no platform of theirs reports how a booking ended', 0) },
-    { label: 'Completion rate', key: 'completion_pct', num: true,
+    { label: 'Trips Completed', key: 'completed', num: true, render: v('completed', 'no platform of theirs reports how a booking ended', 0) },
+    { label: 'Completion Rate', key: 'completion_pct', num: true,
       render: (r) => (r.completion_pct == null ? absent('no booking in these dates')
         : pct(r.completion_pct) + (Number(r.completion_pct) < COMPLETION_TARGET ? ` <small class="dim">(target ${COMPLETION_TARGET}%)</small>` : '')) },
     { label: `${T.GROSS_REVENUE} (AED)`, key: 'gross', num: true,
@@ -164,10 +164,10 @@ function columns(rows, { cats, tierMonth, shared, walletWhy }) {
         : `<span title="${esc(r.fee_only ? `${DEF[T.GROSS_REVENUE]} Includes ${countOf(r.fee_only, 'booking')} not completed that still carried a fare.` : DEF[T.GROSS_REVENUE])}">${amt(r.gross)}</span>`) },
     { label: `${T.NET_REVENUE} (AED)`, key: 'net', num: true,
       render: (r) => (r.net == null ? absent(r.net_why) : `<span title="${esc(DEF[T.NET_REVENUE])}">${amt(r.net)}</span>`) },
-    { label: 'Net Revenue per trip (AED)', key: 'per_trip', num: true, 
+    { label: 'Net Revenue per Trip (AED)', key: 'per_trip', num: true, 
       render: (r) => (r.per_trip == null ? absent('no revenue, or no completed trip')
         : `<span title="${esc(`${money(r.net)} over ${countOf(r.paid_trips, 'completed trip')}${r.no_fare ? `, ${fmt(r.no_fare)} of them with no fare on record` : ''}`)}">${amt(r.per_trip)}</span>`) },
-    { label: 'Booked km', key: 'km', num: true, render: v('km', 'no booking of theirs carries a distance', 0) },
+    { label: 'Distance (km)', key: 'km', num: true, render: v('km', 'no booking of theirs carries a distance', 0) },
     { label: 'Licence expiry', key: 'licence_days_left', num: true,
       sortValue: (r) => (r.licence_placeholder ? null : r.licence_days_left),
       render: (r) => {
@@ -194,7 +194,7 @@ function columns(rows, { cats, tierMonth, shared, walletWhy }) {
       render: (r) => (r.payout ? `<span title="${esc(`payout statements for ${countOf(r.payout_days || 0, 'day')} of these dates; cash the driver already holds is not in it`)}">${amt(r.payout)}</span>` : absent(r.trips ? 'no payout statement reaches this driver in these dates' : 'no booking in these dates')) },
     ...(cats ? [{ label: 'Category', key: '_catk', sortValue: (r) => (r._cat ? CAT_KEYS.indexOf(r._catk) : 99), render: (r) => (r._cat ? catBadge(r._cat) : absent(r.person_id == null ? 'this account is not placed on a person, and a category belongs to a person' : 'this person is not on the category list your role reads')) },
       { label: tierMonth ? `Tier, ${monthLong(tierMonth)}` : 'Tier', key: '_tierk', sortValue: (r) => (r._cat?.tier ? ['A', 'B', 'C', 'none'].indexOf(tierKey(r._cat.tier)) : 99), render: (r) => (r._cat ? tierBadge(r._cat.tier) : '') }] : []),
-    { label: 'Rating', key: 'platform_rating', num: true, absent: 'no rating is on file for anybody. Uber publishes a rating and is asked for it once a week; Bolt, Yango and the hotel channel have sent none',
+    { label: 'Rider rating', key: 'platform_rating', num: true, absent: 'no rating is on file for anybody. Uber publishes a rating and is asked for it once a week; Bolt, Yango and the hotel channel have sent none',
       render: (r) => (r.platform_rating == null ? absent('no platform has sent a rating for this driver') : `${fmt(r.platform_rating, 2)} <small class="dim">(Uber)</small>`) },
     { label: 'Trips on Uber, all time', key: 'platform_lifetime_trips', num: true, absent: 'Uber has sent no lifetime count for anybody', render: v('platform_lifetime_trips', 'Uber has sent no lifetime count for this driver', 0) },
     { label: 'Bookings on record, all time', key: 'lifetime_trips', num: true, render: v('lifetime_trips', 'no trip history is held for this driver’s platforms', 0) },
@@ -271,7 +271,7 @@ export async function renderDriverDirectory(root) {
   const tiles = el('div'); B.tilesHost.append(tiles); loading(tiles);
   const g = el('div', 'grid g2'); root.append(g);
   const st = panel('How the drivers add up', 'What riders paid, less commission, and what no trip places on a driver.', 'drivers-money');
-  const km = panel(`${T.NET_REVENUE} per booked km: the twelve lowest`, 'Drivers with 100 booked km or more. A long drive to a low fare, or a car taken home, shows here.', 'drivers-perkm');
+  const km = panel(`${T.NET_PER_KM}: the twelve lowest`, 'Drivers with 100 booked km or more. A long drive to a low fare, or a car taken home, shows here.', 'drivers-perkm');
   g.append(st.panel, km.panel);
   const bar = el('div', 'toolbar');
   bar.innerHTML = `<input id="dq" type="search" placeholder="Search by name, plate or platform…">
@@ -328,9 +328,9 @@ export async function renderDriverDirectory(root) {
   rows.forEach((r) => { if (r.fleet_id) fleets.set(r.fleet_id, (fleets.get(r.fleet_id) || 0) + 1); });
   glance(B.tilesHost, bandTiles([
     { label: 'Drove', value: fmt(active.length), sub: `of ${countOf(rows.length, 'driver')} on the books`, hero: true },
-    { label: 'Trips completed', value: fmt(completed), sub: `of ${countOf(bookings, 'booking')}${bookable ? ` · ${pct(completed / bookable * 100, 1)}, target ${COMPLETION_TARGET}%` : ''}` },
+    { label: 'Trips Completed', value: fmt(completed), sub: `of ${countOf(bookings, 'booking')}${bookable ? ` · ${pct(completed / bookable * 100, 1)}, target ${COMPLETION_TARGET}%` : ''}` },
     { label: `${T.NET_REVENUE} of the drivers`, ...(net == null ? { na: why } : { value: money(net), sub: `after commission, on ${money(r2(sum(rows, (r) => r.gross)))} gross` }) },
-    { label: `${T.NET_REVENUE} per trip`, ...(net == null || !paidTrips ? { na: net == null ? why : 'no completed trip in these dates' } : { value: money(net / paidTrips), sub: `over ${countOf(paidTrips, 'completed trip')} of drivers with revenue` }) },
+    { label: T.NET_PER_TRIP, ...(net == null || !paidTrips ? { na: net == null ? why : 'no completed trip in these dates' } : { value: money(net / paidTrips), sub: `over ${countOf(paidTrips, 'completed trip')} of drivers with revenue` }) },
     { label: 'On the books', value: fmt(rows.length), sub: [...fleets.entries()].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${fmt(n)} ${sourceLabel(f)}`).join(' · ') || 'no row names a fleet' },
     { label: 'Idle', needs: 'BK', value: fmt(idle.length), sub: 'drove before, not in these dates' },
     { label: 'Never driven', value: fmt(never.length), sub: 'no booking on any platform' },
@@ -403,7 +403,7 @@ export async function renderDriverDirectory(root) {
   const noDate = rows.filter((r) => !r.licence_expires).length, noRating = rows.filter((r) => r.platform_rating == null).length;
   absenceBand(absHost, [
     { label: 'Licence date', hl: true, fig: noDate ? `${fmt(noDate)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noDate ? 'No platform files an expiry date for them, so nobody can say from here whether they may drive.' : 'Every driver has a licence date on file.' },
-    { label: 'Rating', fig: noRating ? `${fmt(noRating)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noRating ? 'No platform has sent a rating for them. Uber is asked once a week.' : 'Every driver has a platform rating.' },
+    { label: 'Rider rating', fig: noRating ? `${fmt(noRating)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noRating ? 'No platform has sent a rating for them. Uber is asked once a week.' : 'Every driver has a platform rating.' },
     { label: 'Driver pay and profit', none: 'On another page', html: true,
       why: `Driver pay is on <a href="${href('salary')}">Monthly payroll</a>. What each driver leaves the company is on <a href="${href('profit-driver')}">Profit per driver</a>.` },
   ]);
@@ -433,7 +433,7 @@ function crossPanel(host, cross, nameOf) {
     ...(journeys ? [{ label: 'Tracker journeys', key: 'telematics_journeys', num: true, render: (r) => fmt(r.telematics_journeys || 0) }] : []),
     { label: 'Main car', key: 'main_plate', absent: 'no trip of these people names a car',
       render: (r) => (r.main_plate ? entity('vehicle', r.main_plate, r.main_plate) + (r.plate_n > 1 ? ` <small class="dim" title="${esc((r.plates || []).join(', '))}">and ${fmt(r.plate_n - 1)} more</small>` : '') : absent('no trip of theirs in these dates names a car')) },
-    { label: 'Booked km', key: 'km', num: true, absent: 'no trip of these people carries a distance', render: (r) => (r.km == null ? absent('no distance on their trips') : fmt(r.km)) },
+    { label: 'Distance (km)', key: 'km', num: true, absent: 'no trip of these people carries a distance', render: (r) => (r.km == null ? absent('no distance on their trips') : fmt(r.km)) },
   ], { sortable: true, sortId: 'cross', defaultSort: { key: 'booking_trips', dir: 'desc' },
     foot: { label: `${countOf(multi.length, 'driver')} listed`, ...Object.fromEntries(plats.map((p) => [col(p), S((r) => r[col(p)])])), booking_trips: S((r) => r.booking_trips), ...(journeys ? { telematics_journeys: S((r) => r.telematics_journeys) } : {}), km: S((r) => r.km) } }),
   { shown: 10, total: multi.length, noun: 'driver', key: 'drivers-cross' });

@@ -99,7 +99,7 @@ async function corpProperties(host) {
       render: (r) => (r.priced == null ? '—'
         : `${fmt(r.priced)}${r.priced < r.bookings
           ? ` <small class="dim">of ${fmt(r.bookings)}</small>` : ''}`) },
-    { label: 'Avg fare', key: 'avg_fare', num: true, render: (r) => money(r.avg_fare, 'AED', 2) },
+    { label: 'Revenue per Trip', key: 'avg_fare', num: true, render: (r) => money(r.avg_fare, 'AED', 2) },
     ...(rows.some((r) => r.cost != null && r.cost !== r.revenue) ? [
       { label: 'Cost', key: 'cost', num: true, absent: COST, render: (r) => money(r.cost) },
       { label: 'Gross Profit', key: 'm', num: true, render: (r) => { const f = r.costed_revenue ?? r.revenue; return (f != null && r.cost != null
@@ -117,7 +117,7 @@ async function corpProperties(host) {
        hotel channel's, so every row carries its mark under the contract. */
   ], { sortable: true, sortId: 'props', defaultSort: { key: 'revenue', dir: 'desc' }, rowMark: () => 'hotel' }));
   pp.body.append(el('p', 'cap',
-    'The average fare is over the bookings that have a fare. AED/km is over the distance of every booking.'));
+    'Revenue per Trip is over the bookings that have a fare. AED/km is over the distance of every booking.'));
   /* The reason on an unnamed row is a title under the contract, and a title
      is read by a pointer, not by a phone — so it is also said. */
   const nameless = rows.filter((r) => r.partner_id == null);
@@ -267,7 +267,7 @@ const GUEST_COLS = [
   { label: 'Room', key: 'room_no', absent: ROOM },
   { label: 'Bookings', key: 'bookings', num: true },
   { label: 'Gross Revenue', key: 'revenue', num: true, render: (r) => money(r.revenue) },
-  { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+  { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
   { label: 'When', key: 'first_at', render: (r) => dayStr(r.first_at) },
   { label: 'Purpose', key: 'purpose', render: (r) => esc((r.purpose || '').replace(/\s+/g, ' ').slice(0, 40) || '—') },
 ];
@@ -338,7 +338,7 @@ async function corpLeakage(host, kind = state.sub) {
     { label: 'When', key: 'requested_at', render: (r) => tripTime(r.plate, r.requested_at) },
     { label: 'Hotel', key: 'property', absent: HOTEL_NAME, render: (r) => entity('property', r.partner_id, r.property) },
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
-    { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+    { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Type', key: 'product', render: (r) => esc(String(r.product || '—').replace(/_/g, ' ')) },
     { label: 'Paid by', key: 'payment_type', render: (r) => esc(r.payment_type || '—') },
     { label: 'Fare', key: 'price', num: true,
@@ -346,7 +346,7 @@ async function corpLeakage(host, kind = state.sub) {
         + 'charges a property for, and a ride free of charge is not one of them',
       render: (r) => money(r.price) },
     { label: 'Cost', key: 'cost', num: true, absent: COST, render: (r) => money(r.cost) },
-    { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
+    { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
     { label: 'Empty km to pickup', key: 'deadhead_km', num: true, render: (r) => (r.deadhead_km == null ? '—' : `${fmt(r.deadhead_km, 1)} km`) },
     { label: 'Room', key: 'room_no', absent: ROOM },
     /* A green "yes" for a stub nobody has approved. has_authorization was
@@ -490,10 +490,10 @@ async function corpApproach(host) {
 const propertyTiles = (pr) => [
   { label: 'Bookings', value: fmt(pr.bookings) },
   { label: 'Gross Revenue', value: money(pr.revenue), sub: `over ${countOf(pr.priced, 'booking')} with a fare` },
-  { label: 'Average fare', value: money(pr.avg_fare, 'AED', 2) },
+  { label: 'Revenue per Trip', value: money(pr.avg_fare, 'AED', 2) },
   { label: 'Guests', value: fmt(pr.guests) },
   { label: 'Drivers', value: fmt(pr.drivers) },
-  { label: 'Vehicles', value: fmt(pr.vehicles) },
+  { label: 'Cars', value: fmt(pr.vehicles) },
   { label: 'First booking', value: dayStr(pr.first_at) },
   { label: 'Last booking', value: dayStr(pr.last_at) },
 ];
@@ -628,8 +628,8 @@ async function corpOverview(host) {
     owedTile('Owed from staff salaries, today', staff),
     s.gross_profit == null ? { label: 'Gross Profit', na: (s.cost_absent_reason || 'No real cost is filed.').replace(/\.$/, '') }
       : { label: 'Gross Profit', value: money(s.gross_profit), sub: `after a cost of ${money(s.cost)}, ${countOf(s.costed_bookings, 'booking')}` },
-    { label: 'Average fare', ...(s.avg_fare == null ? { na: 'no booking here has a fare' } : { value: money(s.avg_fare, 'AED', 2), sub: `over ${countOf(s.priced, 'booking')} with a fare` }) },
-    { label: 'Gross Revenue per km', ...(s.revenue_per_km == null ? { na: 'no booking here has a fare and a distance' } : { value: money(s.revenue_per_km, 'AED', 2), sub: `over ${fmt(s.km)} km` }) },
+    { label: 'Revenue per Trip', ...(s.avg_fare == null ? { na: 'no booking here has a fare' } : { value: money(s.avg_fare, 'AED', 2), sub: `over ${countOf(s.priced, 'booking')} with a fare` }) },
+    { label: 'Revenue per km', ...(s.revenue_per_km == null ? { na: 'no booking here has a fare and a distance' } : { value: money(s.revenue_per_km, 'AED', 2), sub: `over ${fmt(s.km)} km` }) },
     { label: 'Empty km to pickup (unpaid)', ...(s.deadhead_km == null ? { na: 'no booking here says where the driver set off' }
       : { value: `${fmt(s.deadhead_km)} km`, sub: `measured on ${pct(s.deadhead_measured_pct, 0)} of bookings` }) },
     { label: 'Rides free of charge', value: fmt(s.foc_trips), sub: lk?.summary?.foc_fare ? `${money(lk.summary.foc_fare)} not charged` : 'given free on purpose' },
@@ -709,7 +709,7 @@ async function corpOverview(host) {
   /* ── when, and who ── */
   const repeat = guests && !guests.id_is_per_booking ? guests.bookings_from_repeat_pct ?? null : null;
   const g2 = grid(); host.append(g2);
-  add(g2, 'Empty km to pickup, by time of day', 'Kilometres to reach each pickup, on average. Nobody pays for them.', async (body) => {
+  add(g2, 'Empty km to pickup, by time of day', 'Kilometers to reach each pickup, on average. Nobody pays for them.', async (body) => {
     const rows = await q('/api/corporate/approach', { by: 'daypart' });
     body.innerHTML = '';
     if (!rows.length) return empty(body, 'No booking here says where the driver set off from');
@@ -740,7 +740,7 @@ async function corpOverview(host) {
   }
 
   /* ── where a driver is left after the drop: one table ── */
-  const drop = panel('Empty km after the drop', 'Unpaid kilometres after the guest got out. Areas with three or more measured drops.', 'corp-strand');
+  const drop = panel('Empty km after the drop', 'Unpaid kilometers after the guest got out. Areas with three or more measured drops.', 'corp-strand');
   host.append(drop.panel);
   strandTable(drop.body, strandRes);
 

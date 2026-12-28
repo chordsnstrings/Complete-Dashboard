@@ -143,15 +143,15 @@ const trips = [T.overview, T.activity, T.earnings, T.trips].map((x) => tile(x, /
 check('24 of 25 bookings on Overview, Activity, Earnings, Trips and the fleet’s', same(24, ...trips, row.trips, eco.completed) && ['overview', 'activity', 'earnings', 'trips'].every((n) => /of 25 bookings/.test(tileText(T[n], /^Trips Completed/))) && row.bookings === 25, [trips, row.trips, eco.completed, row.bookings]);
 check('…and his pay counts the same 24 trips on 24 days', /24 trips on 24 days/.test(T.pay.text), T.pay.text.slice(1200, 1800));
 const cmp = (re) => { const r = T.overview.tables.flatMap((x) => x.rows).find((x) => re.test(x[0])); return num(r?.[1]); };
-check('Completion Rate 96%: Overview, Quality and the row beside the fleet', same(96, tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion rate/)), [tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion rate/)]);
-check('Cancellation Rate 4%: Quality and the row beside the fleet', same(4, tile(T.quality, /^Cancellation Rate/), cmp(/^Cancellation rate/)), cmp(/^Cancellation rate/));
+check('Completion Rate 96%: Overview, Quality and the row beside the fleet', same(96, tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion Rate/)), [tile(T.overview, /^Completion Rate/), tile(T.quality, /^Completion Rate/), cmp(/^Completion Rate/)]);
+check('Cancellation Rate 4%: Quality and the row beside the fleet', same(4, tile(T.quality, /^Cancellation Rate/), cmp(/^Cancellation Rate/)), cmp(/^Cancellation Rate/));
 check('24 days worked: Activity and the row beside the fleet, over both accounts', same(24, tile(T.activity, /^Days worked/), cmp(/^Days worked/), row.days), [tile(T.activity, /^Days worked/), cmp(/^Days worked/), row.days]);
 check('…and so are the bookings, the km and the fares of that table', same(25, cmp(/^Bookings$/)) && same(250, cmp(/^Distance/), tile(T.trips, /^Distance/)) && same(GROSS, cmp(/^Gross Revenue/)), [cmp(/^Bookings$/), cmp(/^Distance/), cmp(/^Gross/)]);
 check('Online Hours 69: Overview and Activity; Utilization too', same(69, tile(T.overview, /^Online Hours/), tile(T.activity, /^Online Hours/)) && same(tile(T.overview, /^Utilization/), tile(T.activity, /^Utilization/)), T.activity.tiles);
 check('Hours on a trip: Activity and Territory', same(12.5, tile(T.activity, /^Hours on a trip/), tile(T.territory, /^Hours on a trip/)), [tile(T.activity, /^Hours on a trip/), tile(T.territory, /^Hours on a trip/)]);
 {
   const t = T.activity.tables.find((x) => x.foot.length), at = (re) => t.head.findIndex((h) => re.test(h)), f = t?.foot[0] || [];
-  check('Activity’s day table adds up to its own tiles: trips, km, Gross Revenue, hours', !!t && same(24, num(f[at(/^Trips Completed/)])) && same(250, num(f[at(/^Km/)])) && same(GROSS, num(f[at(/^Gross/)])) && same(69, num(f[at(/^Online/)])) && same(12.5, num(f[at(/^Hours on a trip/)])), [t?.head, f]);
+  check('Activity’s day table adds up to its own tiles: trips, km, Gross Revenue, hours', !!t && same(24, num(f[at(/^Trips Completed/)])) && same(250, num(f[at(/^Distance/)])) && same(GROSS, num(f[at(/^Gross/)])) && same(69, num(f[at(/^Online/)])) && same(12.5, num(f[at(/^Hours on a trip/)])), [t?.head, f]);
   const day = t.rows.find((r) => /^9 Dec/.test(r[0]));
   check('…and a day runs to the last drop-off, as the strip below it draws it', /10:00\u201314:30 4\.5 h/.test(day[at(/First/)]) && /9 Dec\s+10:00\u201314:30/.test(T.activity.text), [day, T.activity.text.match(/9 Dec\s+10:00.{0,40}/)]);
 }
@@ -171,7 +171,7 @@ console.log('\n5. the pages beside his');
   check('the sum is the engine’s', same(pay.result.pay, line(T.pay, /^Driver pay$/)), [pay.result.pay, line(T.pay, /^Driver pay$/)]);
   const D = await open(`drivers?${WIN}`); const r = D.tables.flatMap((x) => x.rows.map((c) => ({ head: x.head, c }))).find((x) => x.c.some((c) => /Test Driver One/.test(c)));
   const cell = (re) => num(r?.c[r.head.findIndex((h) => re.test(h))]);
-  check('the Drivers page prints the same Net Revenue, Gross Revenue and trips for him', same(NET, cell(/^Net Revenue \(AED\)|^Net Revenue$/)) && same(GROSS, cell(/^Gross Revenue/)) && same(24, cell(/^Trips completed/i)), r);
+  check('the Drivers page prints the same Net Revenue, Gross Revenue and trips for him', same(NET, cell(/^Net Revenue \(AED\)|^Net Revenue$/)) && same(GROSS, cell(/^Gross Revenue/)) && same(24, cell(/^Trips Completed/i)), r);
 }
 {
   await page.setViewportSize({ width: 390, height: 844 });

@@ -116,8 +116,8 @@ export async function renderReceipts(root) {
     { label: 'Statements received', value: fmt(rows.length), hero: true,
       sub: `${fmt(daily)} for one day, ${fmt(rows.length - daily)} for longer · ${andList([...new Set(rows.map((r) => sourceLabel(r.platform)))])}`
         + (d.truncated ? ` · the newest ${fmt(rows.length)} only: these dates hold more than the list can carry` : '') },
-    fares == null ? { label: 'Gross fares', na: 'no platform sent a fare for these dates' }
-      : { label: 'Gross fares', value: money(fares), sub: 'the fares Gross Revenue is built from, trip by trip' },
+    fares == null ? { label: 'Fare statements', na: 'no platform sent a fare for these dates' }
+      : { label: 'Fare statements', value: money(fares), sub: 'the fares Gross Revenue is built from, trip by trip' },
     paid == null ? { label: 'Payout statements', na: 'no platform sent a payout statement for these dates' }
       : { label: 'Payout statements', value: money(paid), sub: 'what the platforms say they paid, every day once. A settlement, not revenue' },
     { label: 'Replaced by a later statement', value: money(sum(rows.map((r) => ({ x: noSum(r.source) ? 0 : replacedOf(r) })), 'x')),
@@ -142,7 +142,7 @@ export async function renderReceipts(root) {
     { label: 'Replaced by a later statement', key: 'replaced', num: true, render: (f) => (f.replaced_n || f.replaced ? `${f.replaced == null ? '' : `${esc(money(f.replaced))}<br>`}<span class="dim">${countOf(f.replaced_n, 'statement')}</span>` : '<span class="dim">none</span>') },
     { label: 'Used in Net Revenue?', key: '_used', render: (f) => `${esc(feedOf(f.source).used)}<br><span class="dim">${esc(feedOf(f.source).why)}</span>` },
   ], { compact: true, cards: true, cardLead: 'source', foot: [
-    ...(nf > 1 ? [{ source: 'Gross fares, every platform', amount: `<b>${esc(money(fares))}</b>`, n: fmt(sum(feeds.filter((f) => f.kind === 'fare'), 'n')) }] : []),
+    ...(nf > 1 ? [{ source: 'Gross Revenue, every platform', amount: `<b>${esc(money(fares))}</b>`, n: fmt(sum(feeds.filter((f) => f.kind === 'fare'), 'n')) }] : []),
     { source: 'Every kind', n: fmt(rows.length), lines: fmt(sum(rows, 'rows_seen')), amount: 'no total' }] }));
   if (feeds.some((f) => noSum(f.source))) kp.body.append(el('p', 'cap', `${esc(`¹ ${NO_SUM[0].toUpperCase()}${NO_SUM.slice(1)}. The lines are laid out from fare to payout on `)}<a class="lnk" href="${href('finance')}">Revenue in detail</a>.`));
   root.append(kp.panel);

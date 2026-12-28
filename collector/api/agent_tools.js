@@ -415,7 +415,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         /* km: /api/kpis sums every BOOKING with a distance, cancelled ones
            included — the chat called it "km across all completed trips"
            (2026-12-14); trip_distance_bands counts completed trips' km. */
-        note: 'gross fares are the fares on priced trips, before commission; a trip not priced yet counts in trips but adds no fare. '
+        note: 'Gross Revenue is the fares on priced trips, before commission; a trip not priced yet counts in trips but adds no fare. '
           + 'km is over every booking that carries a distance, cancelled ones included — not completed trips alone (trip_distance_bands has completed trips\' km)' };
     },
 
@@ -437,8 +437,8 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       const rows = (b.bands || []).map((x) => ({ band: x.label, trips: num(x.trips), share_pct: num(x.pct), km: num(x.km),
         gross_fares_aed: num(x.fares), avg_fare_aed: num(x.avg_fare) }));
       return { kind: 'table', definition, period: p, filters: { platform, fleet }, source: '/api/trips/distance-bands',
-        columns: [col('band', 'Distance', 'text'), col('trips', 'Trips', 'int'), col('share_pct', 'Share', 'pct'), col('km', 'Km', 'km'),
-          col('gross_fares_aed', 'Gross fares', 'aed'), col('avg_fare_aed', 'Average fare', 'aed')],
+        columns: [col('band', 'Distance', 'text'), col('trips', 'Trips', 'int'), col('share_pct', 'Share', 'pct'), col('km', 'Distance (km)', 'km'),
+          col('gross_fares_aed', 'Gross Revenue', 'aed'), col('avg_fare_aed', 'Revenue per Trip', 'aed')],
         rows,
         values: { trips_with_distance: num(t.with_distance), trips_no_distance: num(t.no_distance),
           trips_over_500_km: num(t.implausible), trips_counted: num(t.trips), km: num(t.km) },
@@ -460,9 +460,9 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       }));
       const missing = rows.filter((r) => r.uncollected).map((r) => r.day);
       return { kind: 'table', definition, period: p, filters: { platform, fleet }, source: '/api/trips/daily',
-        columns: [col('day', 'Day', 'date'), col('completed', 'Completed', 'int'), col('all_trips', 'All trips', 'int'),
-          col('cancelled', 'Cancelled', 'int'), col('gross_fares_aed', 'Gross fares', 'aed'), col('drivers', 'Drivers', 'int'),
-          col('km', 'Km', 'km'), col('uncollected', 'Data', 'text')],
+        columns: [col('day', 'Day', 'date'), col('completed', 'Trips Completed', 'int'), col('all_trips', 'Bookings', 'int'),
+          col('cancelled', 'Cancelled', 'int'), col('gross_fares_aed', 'Gross Revenue', 'aed'), col('drivers', 'Drivers', 'int'),
+          col('km', 'Distance (km)', 'km'), col('uncollected', 'Data', 'text')],
         rows, values: totalsOf(rows, ['completed', 'all_trips', 'cancelled', 'gross_fares_aed'], { days: rows.length }),
         note: missing.length ? `${missing.length} day(s) were not fully collected: ${missing.join(', ')} — say so` : undefined };
     },
@@ -508,7 +508,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       return { kind: 'table', definition, period: p, filters: { driver: one.name, platform }, source: '/api/driver/trips',
         columns: [col('day', 'Day', 'date'), col('time', 'Time', 'text'), col('platform', 'Platform', 'text'),
           col('plate', 'Car', 'text'), col('outcome', 'Outcome', 'text'), col('fare_aed', 'Fare', 'aed'),
-          col('payment', 'Payment', 'text'), col('product', 'Product', 'text'), col('km', 'Km', 'km')],
+          col('payment', 'Payment', 'text'), col('product', 'Product', 'text'), col('km', 'Distance (km)', 'km')],
         rows: out,
         values: { trips: out.length, completed: done.length,
           fares_aed: r2(done.reduce((s, t) => s + (t.fare_aed || 0), 0)),
@@ -537,7 +537,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       sortRows(rows, a.sort_by || 'trips', a.order);
       return { kind: 'table', definition, period: p, filters: { fleet, plate: a.plate || null }, source: '/api/vehicles/directory',
         columns: [col('plate', 'Car', 'text'), col('fleet', 'Fleet', 'text'), col('make_model', 'Model', 'text'),
-          col('trips', 'Trips', 'int'), col('gross_fares_aed', 'Gross fares', 'aed'), col('km', 'Km', 'km'),
+          col('trips', 'Bookings', 'int'), col('gross_fares_aed', 'Gross Revenue', 'aed'), col('km', 'Distance (km)', 'km'),
           col('days_moved', 'Days moved', 'int'), col('drivers', 'Drivers', 'int'), col('payout_aed', 'Payout', 'aed'),
           col('current_driver', 'Current driver', 'text'), col('status', 'Status', 'text'), col('last_trip', 'Last trip', 'date')],
         rows, values: totalsOf(rows, ['trips', 'gross_fares_aed', 'km', 'payout_aed'], { cars: rows.length }) };
@@ -613,7 +613,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         columns: [col('driver', 'Driver', 'text'), col('fleet', 'Fleet', 'text'), col('platforms', 'Platforms', 'text'),
           col('days_active', 'Days active', 'int'), col('gross_aed', 'Gross', 'aed'), col('gross_target_aed', 'Gross target', 'aed'),
           col('gross_short_aed', 'Gross short', 'aed'), col('gross_pct', 'Gross %', 'pct'), col('on_target_money', 'On target (AED)', 'text'),
-          col('trips', 'Trips', 'int'), col('trips_target', 'Trips target', 'int'), col('trips_short', 'Trips short', 'int'),
+          col('trips', 'Trips Completed', 'int'), col('trips_target', 'Trips target', 'int'), col('trips_short', 'Trips short', 'int'),
           col('on_target_trips', 'On target (trips)', 'text')],
         rows,
         note: 'say "behind plan by {{behind_plan_aed}}" or "ahead by {{ahead_of_plan_aed}}", not a negative number; figures are gross fares before commission, counted to the last settled day. '
@@ -749,10 +749,10 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         figure_platform: uberHours ? UBER_FIGURES(['online_h', 'on_job_h', 'waiting_online_h', 'days_with_online_hours', 'online_hours',
           'on_job_hours', 'waiting_online_hours', 'average_online_hours_per_day', 'on_job_share_of_online_pct',
           'on_job_hours_every_day', 'longest_online_day_hours']) : undefined,
-        columns: [col('day', 'Day', 'date'), col('online_h', 'Online', 'hours'), col('on_job_h', 'On a job', 'hours'),
-          col('waiting_online_h', 'Waiting online', 'hours'), col('first_trip', 'First trip', 'time'),
+        columns: [col('day', 'Day', 'date'), col('online_h', 'Online Hours', 'hours'), col('on_job_h', 'Hours on a trip', 'hours'),
+          col('waiting_online_h', 'Idle Time', 'hours'), col('first_trip', 'First trip', 'time'),
           col('last_trip', 'Last trip', 'time'), col('first_to_last_trip_h', 'First to last trip', 'hours'),
-          col('trips', 'Trips', 'int'), col('completed', 'Completed', 'int'), col('hours_from', 'Hours from', 'text')],
+          col('trips', 'Bookings', 'int'), col('completed', 'Trips Completed', 'int'), col('hours_from', 'Hours from', 'text')],
         rows, values, kinds,
         note: [HOURS_NOTE, blankedNote(g, ['BK']),
           measured.length < rows.length ? `${rows.length - measured.length} of ${rows.length} days carry no online figure — not reported, which is not zero and not a day off` : null,
@@ -858,7 +858,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
     async fleet_hours(a) {
       const p = period(a); if (!p) return badDates;
       const fleet = fleetOf(a);
-      const definition = defn('Online hours by driver', { period: p, fleet });
+      const definition = defn('Online Hours by driver', { period: p, fleet });
       const g = await get(`/api/economics/drivers?${qs({ from: p.from, to: p.to, fleet })}`);
       if (g.withheld || g.error) return { kind: 'table', definition, period: p, filters: { fleet }, ...g };
       const b = g.body; const t = b.totals || {};
@@ -875,10 +875,10 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       }).filter((r) => (r.online_h || 0) > 0 || (r.bookings || 0) > 0);
       sortRows(rows, a.sort_by || 'online_h', a.order);
       return { kind: 'table', definition, period: p, filters: { fleet }, source: '/api/economics/drivers',
-        columns: [col('driver', 'Driver', 'text'), col('online_h', 'Online', 'hours'), col('on_job_h', 'On a job', 'hours'),
-          col('waiting_online_h', 'Waiting online', 'hours'), col('days_with_hours', 'Days with hours', 'int'),
-          col('days_worked', 'Days worked', 'int'), col('bookings', 'Bookings', 'int'), col('completed', 'Completed trips', 'int'), col('money_aed', 'Net Revenue', 'aed'),
-          col('aed_per_online_h', 'Net Revenue per online hour', 'aed'), col('platforms', 'Platforms', 'text'), col('driver_id', 'Driver id', 'text')],
+        columns: [col('driver', 'Driver', 'text'), col('online_h', 'Online Hours', 'hours'), col('on_job_h', 'Hours on a trip', 'hours'),
+          col('waiting_online_h', 'Idle Time', 'hours'), col('days_with_hours', 'Days with hours', 'int'),
+          col('days_worked', 'Days worked', 'int'), col('bookings', 'Bookings', 'int'), col('completed', 'Trips Completed', 'int'), col('money_aed', 'Net Revenue', 'aed'),
+          col('aed_per_online_h', 'Net Revenue per Online Hour', 'aed'), col('platforms', 'Platforms', 'text'), col('driver_id', 'Driver id', 'text')],
         rows,
         values: { drivers: rows.length, drivers_with_online_hours: num(t.people_with_availability),
           online_hours: num(t.measured_hours_online), waiting_online_hours: num(t.measured_idle_h),
@@ -1389,7 +1389,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       const reasons = one ? [...new Set(rows.flatMap((r) => r.__reasons))] : [];
       for (const r of rows) delete r.__reasons;
       const columns = [col('driver', 'Driver', 'text'), col('advance_owed_aed', 'Advances owed', 'aed'),
-        col('deductions_owed_aed', 'Deductions owed', 'aed'), col('cash_held_aed', 'Cash held', 'aed'),
+        col('deductions_owed_aed', 'Deductions owed', 'aed'), col('cash_held_aed', 'Cash held by driver', 'aed'),
         col('cash_taken_aed', 'Cash taken (ceiling, less card from 1 Aug 2026)', 'aed'), col('cash_trips', 'Cash trips', 'int'),
         col('total_owed_aed', 'Total owed', 'aed'), col('pay_owed_to_driver_aed', 'Pay owed to driver', 'aed'),
         col('net_revenue_aed', 'Net Revenue, last 90 days', 'aed'), col('exposure_pct', 'Exposure', 'pct'), col('against_line', 'Against the line', 'text'),
@@ -1686,8 +1686,8 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         return { kind: 'table', definition, period: p, filters, source: '/api/driver/earnings',
           columns: [col('platform', 'Platform', 'text'), col('from', 'From', 'date'), col('to', 'To', 'date'),
             col('statement_aed', 'Statement', 'aed'), col('counted_in_dates_aed', 'Counted in these dates', 'aed'),
-            col('cash_aed', 'Cash', 'aed'), col('trips', 'Trips', 'int'), col('hours_online', 'Hours online', 'hours'),
-            col('rating', 'Rating', 'num'), col('part', 'Note', 'text')],
+            col('cash_aed', 'Cash', 'aed'), col('trips', 'Trips', 'int'), col('hours_online', 'Online Hours', 'hours'),
+            col('rating', 'Rider rating', 'num'), col('part', 'Note', 'text')],
           rows, values, kinds,
           note: [`${NOTE} — a period that runs past the dates is counted only for its days inside them`, blankedNote(g, ['CASH', 'BK', 'COND'])].filter(Boolean).join(' — ') };
       }
@@ -1924,19 +1924,22 @@ const blankedNote = (g, classes) => {
 /* Said on every hours result, because the absence it explains is the one a
    reader most easily mistakes for a fact about the driver. */
 const HOURS_NOTE = 'online hours are Uber\'s own record of when the driver was logged in (or a platform\'s own daily figure where one files it); Uber is the only channel that reports log-ins, so a driver or a day with none was not reported, which is not zero and not a day off; on a job runs from the request to the drop-off, so it includes the drive to the rider; waiting = logged in and not on a job';
-/* A figure's key as a reader would say it: gross_fares_aed → Gross fares
-   (AED), completion_pct → Completion %. */
+/* A figure's key as a reader would say it, under the app's one name for it
+   (api/public/terms.js): gross_fares_aed → Gross Revenue (AED). */
 export function labelOf(key) {
   const k = String(key || '');
-  const named = { all_trips: 'All trips', avg_fare_aed: 'Average fare (AED)', km: 'Km', cars: 'Cars', drivers: 'Drivers' };
+  const named = { all_trips: 'Bookings', trips: 'Bookings', completed: 'Trips Completed', completed_trips: 'Trips Completed', cancelled_trips: 'Cancelled',
+    completion_pct: 'Completion Rate', cancellation_pct: 'Cancellation Rate', acceptance_pct: 'Acceptance Rate', gross_fares_aed: 'Gross Revenue (AED)',
+    avg_fare_aed: 'Revenue per Trip (AED)', km: 'Distance (km)', cars: 'Cars', drivers: 'Drivers', online_h: 'Online Hours', hours_online: 'Online Hours',
+    on_job_h: 'Hours on a trip', waiting_online_h: 'Idle Time', rating: 'Rider rating' };
   if (named[k]) return named[k];
   const t = k.replace(/_aed$/, ' (AED)').replace(/_pct$/, ' %').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   return t ? t[0].toUpperCase() + t.slice(1) : k;
 }
 const DRIVER_COLS = [col('driver', 'Driver', 'text'), col('platforms', 'Platforms', 'text'), col('plate', 'Car', 'text'),
-  col('fleet', 'Fleet', 'text'), col('trips', 'Trips', 'int'), col('completed', 'Completed', 'int'), col('days', 'Days worked', 'int'),
-  col('gross_fares_aed', 'Gross fares', 'aed'), col('money_aed', 'Money', 'aed'), col('money_source', 'Money from', 'text'),
-  col('payout_aed', 'Payout', 'aed'), col('km', 'Km', 'km'), col('rating', 'Rating', 'num'), col('last_trip', 'Last trip', 'date'),
+  col('fleet', 'Fleet', 'text'), col('trips', 'Bookings', 'int'), col('completed', 'Trips Completed', 'int'), col('days', 'Days worked', 'int'),
+  col('gross_fares_aed', 'Gross Revenue', 'aed'), col('money_aed', 'Money', 'aed'), col('money_source', 'Money from', 'text'),
+  col('payout_aed', 'Payout', 'aed'), col('km', 'Distance (km)', 'km'), col('rating', 'Rider rating', 'num'), col('last_trip', 'Last trip', 'date'),
   col('driver_id', 'Driver id', 'text')];
 function driverRow(r) {
   return {

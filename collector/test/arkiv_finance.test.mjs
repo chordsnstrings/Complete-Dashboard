@@ -135,7 +135,7 @@ if (want('receipts')) {
     check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(HEADS), JSON.stringify(s.heads));
     check('the recording holds every kind, a replaced statement and an open week’s length', new Set(rows.map((r) => r.kind)).size === 5 && rows.some((r) => r.superseded) && rows.some((r) => r.days === 7));
     check('the hero is the number of statements', s.hero === 'Statements received' && s.values[s.hero] === String(rows.length), JSON.stringify(s.values));
-    check('the fares and the payouts stand apart, each its own sum', s.values['Gross fares'] === aed(counted('fare')) && s.values['Payout statements'] === aed(counted('payout')), JSON.stringify(s.values));
+    check('the fares and the payouts stand apart, each its own sum', s.values['Fare statements'] === aed(counted('fare')) && s.values['Payout statements'] === aed(counted('payout')), JSON.stringify(s.values));
     const text = await txtOf(page, '#view');
     const every = rows.reduce((n, r) => n + (r.superseded ? 0 : +r.amount || 0), 0);
     check('the sum of every kind is nowhere on the page', !text.includes(aed(every)) && !/Credited/.test(text), aed(every));
@@ -157,7 +157,7 @@ if (want('receipts')) {
     await press('Hotel');
     const hotel = rows.filter((r) => r.platform === 'hotel');
     const sub = await txtOf(page, '[data-panel="rcpt-register"]');
-    check('one platform, with its own sum beside the count', await count() === hotel.length && sub.includes(`${hotel.length} statements. Gross fares (per trip): ${hotel.length}, ${aed(hotel.reduce((n, r) => n + r.amount, 0))}`), sub.slice(0, 500));
+    check('one platform, with its own sum beside the count', await count() === hotel.length && sub.includes(`${hotel.length} statements. Gross Revenue (per trip): ${hotel.length}, ${aed(hotel.reduce((n, r) => n + r.amount, 0))}`), sub.slice(0, 500));
     await ctx.close();
   }
   {
@@ -354,11 +354,11 @@ if (want('settlement')) {
     check('…what is still to be collected is the cash held plus what these dates’ rides are still owed, each the other tabs’ own figure',
       s.vdctIn00 && left.includes(aed(H.value + R.window.still_owed)), left);
     check('…cash held and what hotels owe are the server’s figures, each a link to its page',
-      s.values['Cash held by Drivers'].includes(aed(H.value)) && s.hrefs['Cash held by Drivers']?.startsWith('#settlement/cash')
+      s.values['Cash held by drivers'].includes(aed(H.value)) && s.hrefs['Cash held by drivers']?.startsWith('#settlement/cash')
         && s.hrefs['Hotels and companies owe']?.startsWith('#settlement/receivables'), JSON.stringify([s.values, s.hrefs]));
     const t = await footOf(page, '[data-panel="pay-methods"]');
     check('one row per way of paying, with fares, share, bookings, average fare and where the money goes',
-      t.rows === M.methods.length && ['Gross Revenue', 'Share', 'Bookings', 'Average fare', 'Where the money goes'].every((h) => t.heads.includes(h)), JSON.stringify(t.heads));
+      t.rows === M.methods.length && ['Gross Revenue', 'Share', 'Bookings', 'Revenue per Trip', 'Where the money goes'].every((h) => t.heads.includes(h)), JSON.stringify(t.heads));
     check('and a total that is the answer’s own', t.foot.includes(aed(M.methods_total.revenue)) && t.foot.includes(M.methods_total.trips.toLocaleString('en-US')), JSON.stringify(t.foot));
     const body = await txtOf(page, '[data-panel="pay-methods"]');
     check('cash to a driver and cash to a supervisor are two rows, because only one of them is still out', /Cash to the driver/.test(body) && /Cash to a supervisor/.test(body), body.slice(0, 200));
@@ -387,7 +387,7 @@ if (want('settlement')) {
     check('and its total row adds up, with the cash on no driver’s name said apart', t.foot[t.heads.indexOf('Still held')] === aed(listed)
       && Math.abs(listed + C.unplaced_cash - C.value) < 0.005 && s.abs.some((x) => x.label === 'Cash on no driver’s name' && x.fig === aed(C.unplaced_cash)), JSON.stringify([t.foot, C.unplaced_cash, C.value]));
     check('a hand-in nobody has recorded is absent with the reason, never AED 0.00', /no hand-in/.test(s.na['Handed in'] || ''), JSON.stringify(s.na));
-    check('† the cash held before the first day is Not known, not zero', s.abs.some((x) => x.label === 'Cash held before the first day' && x.none), JSON.stringify(s.abs));
+    check('† the cash held before the first day is Not known, not zero', s.abs.some((x) => x.label === 'Cash held by drivers before the first day' && x.none), JSON.stringify(s.abs));
     await ctx.close();
   }
 

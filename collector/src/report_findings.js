@@ -123,9 +123,9 @@ export async function reportFindings(q, day, { facts = null } = {}) {
   const usable = prior.filter((d) => (byDay.get(d)?.bookings || 0) > 0);
   const METRICS = [
     ['bookings', 'Bookings', (d) => byDay.get(d)?.bookings ?? 0, 0],
-    ['completed', 'Completed', (d) => byDay.get(d)?.completed ?? 0, 0],
-    ['fares', 'Fares (AED)', (d) => r2(byDay.get(d)?.fares ?? 0), 2],
-    ['active_cars', 'Active cars', (d) => byDay.get(d)?.active_cars ?? 0, 0],
+    ['completed', 'Trips Completed', (d) => byDay.get(d)?.completed ?? 0, 0],
+    ['fares', 'Gross Revenue (AED)', (d) => r2(byDay.get(d)?.fares ?? 0), 2],
+    ['active_cars', 'Cars used', (d) => byDay.get(d)?.active_cars ?? 0, 0],
     ['earning_cars', 'Cars that earned', (d) => byDay.get(d)?.earning_cars ?? 0, 0],
     ['earning_drivers', 'Drivers who earned', (d) => byDay.get(d)?.earning_drivers ?? 0, 0],
     ['cash_trips', 'Cash trips', (d) => cashBy.get(d)?.trips ?? 0, 0],

@@ -120,7 +120,7 @@ function tripSpeed(root, d) {
     const name = src === 'tracker' ? 'Feed not named' : sourceLabel(src);
     if (!rows.some((r) => r.v != null)) {
       p.body.append(el('p', 'cap', `<b>${esc(name)}</b> — ${esc(countOf(rows.length, 'fix', 'fixes'))}, none carrying a speed: `
-        + (src === 'fms' || src === 'cabman' ? 'this tracker reports one only while the vehicle moves.'
+        + (src === 'fms' || src === 'cabman' ? 'this tracker reports one only while the car moves.'
           : 'this feed sends a status, not a speed.')));
       continue;
     }
@@ -223,7 +223,7 @@ export async function renderTrip(root, platform, id) {
   tripGlance(AKB, TRIP_TILES, d);
 
   if (!t.is_booking) {
-    root.append(note('This is a telematics journey, not a booking. The tracker recorded the vehicle '
+    root.append(note('This is a tracker journey, not a booking. The tracker recorded the car '
       + 'moving; no channel sold it. It appears here because the same table holds both.', 'warn'));
   }
 
@@ -561,8 +561,8 @@ export async function renderTrip(root, platform, id) {
       { label: '', key: '_this', render: (r) => (r._this ? pill('this trip', 'ok') : '') },
       { label: 'Time', key: 'requested_at', render: (r) => timeStr(r.requested_at) },
       { label: 'Channel', key: 'platform', render: (r) => sourceLabel(r.platform) },
-      { label: 'Vehicle', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
-      { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
+      { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
       { label: 'Product', key: 'product', render: (r) => (r.product ? tierLabel(r.product) : '—') },
       { label: 'Status', key: 'status', render: (r) => pill(r.status || '—', OUTCOME_TONE[r.outcome] || null) },
       { label: 'Fare', key: 'price', num: true,
@@ -576,7 +576,7 @@ export async function renderTrip(root, platform, id) {
 
   /* ── what the trackers saw ────────────────────────────────────────────── */
   const tp = panel(`What the trackers saw — ${countOf(d.telemetry?.length || 0, 'fix', 'fixes')}`,
-    'Every position reported for this vehicle while the booking was running, ten minutes either side. '
+    'Every position reported for this car while the booking was running, ten minutes either side. '
     + 'A booking with no fixes behind it is a booking the trackers did not see.');
   root.append(tp.panel);
   if (d.telemetry?.length) {
@@ -605,7 +605,7 @@ export async function renderTrip(root, platform, id) {
     empty(tp.body, t.plate
       ? `No tracker reported ${t.plate} while this booking was running. That is a gap in the `
         + 'telemetry, not evidence the trip did not happen.'
-      : 'This booking names no vehicle, so there is nothing to look up.');
+      : 'This booking names no car, so there is nothing to look up.');
   }
 
   /* ── occupancy ────────────────────────────────────────────────────────── */
@@ -619,7 +619,7 @@ export async function renderTrip(root, platform, id) {
       { label: 'Started', key: 'started_at', render: (r) => timeStr(r.started_at) },
       { label: 'Provider', key: 'source', render: (r) => esc(segSourceLabel(r)) },
       { label: 'Minutes', key: 'duration_min', num: true },
-      { label: 'Km', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
+      { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => fmt(r.distance_km, 1) },
       { label: 'Verdict', key: 'verdict', render: (r) => pill(r.verdict || '—',
         r.verdict === 'unauthorized' ? 'bad' : r.verdict === 'authorized' ? 'ok' : 'warn') },
       { label: 'Matched this trip', key: '_m',
@@ -640,7 +640,7 @@ export async function renderTrip(root, platform, id) {
         render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
       { label: 'Channel', key: 'platform', render: (r) => sourceLabel(r.platform) },
       { label: 'Bookings', key: 'trips', num: true },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km, 1) },
       { label: 'First', key: 'first_trip_at', render: (r) => timeStr(r.first_trip_at) },
       { label: 'Last', key: 'last_trip_at', render: (r) => timeStr(r.last_trip_at) },
       { label: 'Primary', key: 'is_primary', render: (r) => (r.is_primary ? pill('yes', 'ok') : '') },
@@ -676,7 +676,7 @@ export async function renderTrip(root, platform, id) {
   root.append(el('p', 'cap',
     `Ingested ${t.ingested_at ? dtStr(t.ingested_at) : 'at an unrecorded time'} · `
     + `provider id <code>${esc(t.external_id)}</code> on ${esc(sourceLabel(t.platform))}`
-    + (t.plate ? ` · <a href="${href('vehicle', t.plate, 'trips')}">this vehicle’s trips</a>` : '')
+    + (t.plate ? ` · <a href="${href('vehicle', t.plate, 'trips')}">this car’s trips</a>` : '')
     + (t.driver_ext_id ? ` · <a href="${href('driver', t.driver_ext_id, 'trips')}">this driver’s trips</a>` : '')));
   tripAbsence(root, d);
   return d;

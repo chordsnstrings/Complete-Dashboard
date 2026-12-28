@@ -629,7 +629,7 @@ export function gapBars(host, data, { x, y, label, color = '--b400', gapKey = 'u
   // What the background bar IS. It was hardcoded as "telematics journeys" in the
   // tooltip, which is true on the one page that first used it and a lie on any
   // other — the unauthorized page draws total occupancy intervals there.
-  secondaryLabel = 'telematics journeys',
+  secondaryLabel = 'tracker journeys',
   // What an uncollected day MEANS (hatched in the old skin, an empty outline
   // under Arkiv). "nothing was collected" is right for a trip series and wrong
   // for a seat sensor, where the honest statement is narrower.

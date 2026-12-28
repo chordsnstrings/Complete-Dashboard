@@ -49,7 +49,7 @@ function actionNotOpen(root, page, narrowed, code, entityId) {
   return { title: 'Finding' };
 }
 const actionModelled = (r) => r.impact_kind === 'modelled' || r.code === 'idle_vehicle' || r.code === 'cancellation_rate';
-const modelledWhy = (r) => (r.code === 'cancellation_rate' ? 'an estimate: 30% of the average fare for each job lost'
+const modelledWhy = (r) => (r.code === 'cancellation_rate' ? 'an estimate: 30% of Revenue per Trip for each job lost'
   : 'a modelled holding cost, not a measurement');
 function actionTiles(r, view) {
   return [
@@ -172,7 +172,7 @@ const hasFig = (v) => v != null && v !== '' && Number.isFinite(Number(v));
 /* How each rule that sets impact_aed sizes it (src/insights.js). A "measured"
    figure that does not say this is claiming three different things are one. */
 const INSIGHT_COST_BASIS = {
-  cancellation_rate: 'cancellations × the average fare × an assumed 30%',
+  cancellation_rate: 'cancellations × Revenue per Trip × an assumed 30%',
   low_utilisation: 'hours online without a fare × the car\'s own earnings per hour',
   partner_concentration: 'the leading partner\'s fares — revenue at risk, not a loss',
 };

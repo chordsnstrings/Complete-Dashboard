@@ -347,7 +347,7 @@ function dayGlance(B, j, plate, day) {
       /* Two trackers on one car are two answers: each under its own name, never added. */
       : { value: 'Two answers', sub: (j.occupancy_by_source || []).map((o) => `${o.label} ${fmt(o.occupied_km)} km`).join(', ') };
   glance(B.tilesHost, bandTiles([
-    { label: 'Distance driven (at least)', value: `${fmt(j.distance_km)} km`, hero: true,
+    { label: 'Tracked km (at least)', value: `${fmt(j.distance_km)} km`, hero: true,
       sub: `straight lines between reports; ${countOf(gaps, 'gap')} over ${fmt(gapMin)} minutes${feeds.length > 1 ? `. ${andList(feeds.map(sourceLabel))} both track this car: this is the longer of the two, not their sum` : ''}` },
     { label: 'Position reports', value: fmt(j.fixes), sub: pts.length ? `${timeStr(pts[0].t)} to ${timeStr(pts[pts.length - 1].t)}` : dayStr(day) },
     { label: 'Distance with a passenger', ...seat },

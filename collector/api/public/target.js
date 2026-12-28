@@ -157,7 +157,7 @@ export function targetView(t, live = null) {
   const s = t.summary;
   const vm = {
     title: `${monthWord(t.month)} target`,
-    scope: 'Both fleets · gross fares, before platform commission',
+    scope: 'Both fleets · Gross Revenue, before platform commission',
     /* Under daily targets by vehicle class (api/revenue_target.js, since
        2026-10-29) each car is asked its own class's figure, so "a car" is
        an average over today's cars, and says so. */

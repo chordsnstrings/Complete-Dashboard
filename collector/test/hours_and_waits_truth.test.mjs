@@ -142,7 +142,7 @@ const open = async (hash, stubs = {}, { phone = false, act, width } = {}) => {
   check('an empty list is not “no driver came online after 06:00”', /^No driver with an Uber account is on record/.test(e.claim) && !/nobody who came online on this day/.test(e.view), e.claim);
   const pe = await open('online-time', { '/api/online-time': none }, { phone: true });
   check('phone: an empty list praises nobody', /No driver with an Uber account on this day/.test(pe.view) && !/Nobody came online after|was online by/.test(pe.view), pe.view.slice(0, 900));
-  const NAMES = { supply: 'Online time', forecast: 'Forecast', capacity: 'Driver cover', corridors: 'Routes', 'online-hours': 'Online hours', optimise: 'Where cars wait', 'online-time': 'Late starts' };
+  const NAMES = { supply: 'Online time', forecast: 'Forecast', capacity: 'Driver cover', corridors: 'Routes', 'online-hours': 'Online Hours', optimise: 'Where cars wait', 'online-time': 'Late starts' };
   const wrong = [];
   for (const [v, name] of Object.entries(NAMES)) { const p = await open(v, {}, { phone: true }); if (!p.head.startsWith(name)) wrong.push([v, p.head]); }
   check('phone: each page carries its menu name', wrong.length === 0, J(wrong));

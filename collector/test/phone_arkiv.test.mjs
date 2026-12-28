@@ -563,7 +563,7 @@ console.log('\n4.1 · Today: the livebar, 00 at a glance, the sections, † what
     t.jobs.length >= 5 && t.jobs.every((x) => x.h >= 44 && /^#[a-z-]+/.test(x.href)), JSON.stringify(t.jobs));
   check('the hour card says what this hour needs, in money and in trips', /This hour, \d\d:00–\d\d:00/.test(t.hour) && /needs AED [\d,.]+ to stay on today\u2019s target, and \d+ trips?/.test(t.hour), t.hour.slice(0, 240));
   check('the likely driver: the count and the estimated lost revenue, the latest journeys (each to its car), and that no name is proof',
-    t.whoCard && /est\. lost revenue AED [\d,.]+/.test(t.whoCard.text) && t.whoCard.cars >= 1 && /not proof of who drove/.test(t.whoCard.text),
+    t.whoCard && /estimated lost revenue AED [\d,.]+/.test(t.whoCard.text) && t.whoCard.cars >= 1 && /not proof of who drove/.test(t.whoCard.text),
     JSON.stringify(t.whoCard && { ...t.whoCard, text: t.whoCard.text.slice(0, 300) }));
   check('At a glance, over the window the control bar names', /At a glance This month$/i.test(t.head || ''), t.head);
   const INC = ans('/api/finance/income-statement?period=month&grain=auto');
@@ -1007,9 +1007,9 @@ console.log('\n4.10 · Corporate: what hotels owe leads, a Gross Profit only whe
   await q2.open('corporate');
   const u = await tiles(q2);
   check('a real cost filed: Gross Profit is the server’s figure', u['Gross Profit']?.v === moneyOf(40) && !u['Gross Profit'].na, JSON.stringify(u['Gross Profit']));
-  check('…Gross Revenue per km and Empty km to pickup say why they have no figure',
-    u['Gross Revenue per km']?.v === 'no booking here has a fare and a distance'
-      && u['Empty km to pickup']?.v === 'no booking here says where the driver set off', JSON.stringify([u['Gross Revenue per km'], u['Empty km to pickup']]));
+  check('…Revenue per km and Empty km to pickup say why they have no figure',
+    u['Revenue per km']?.v === 'no booking here has a fare and a distance'
+      && u['Empty km to pickup']?.v === 'no booking here says where the driver set off', JSON.stringify([u['Revenue per km'], u['Empty km to pickup']]));
   await q2.close();
   const gone = { ...fixture, answers: { ...fixture.answers } };
   delete gone.answers[key];
@@ -1246,7 +1246,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const ph = await phonePage(browser, { skin: 'arkiv', fixture });
   await ph.open('online-time');
   const card = await ph.page.evaluate(() => {
-    const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online hours');
+    const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online Hours');
     return c && { spark: !!c.querySelector('svg'), rows: Object.fromEntries([...c.querySelectorAll('.m-row')]
       .map((r) => [r.querySelector('.k b')?.textContent, { v: r.querySelector('.v b')?.textContent, href: r.getAttribute('href') }])) };
   });

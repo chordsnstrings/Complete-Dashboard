@@ -313,7 +313,7 @@ function drawBySensor(p, sum) {
     { label: 'Cars', key: 'plates', num: true, render: cell('plates') },
     { label: 'Records', key: 'segments', num: true, render: (r) => (r.segments ? fmt(r.segments) : none(r)) },
     { label: 'Matched to a booking', key: 'authorized', num: true, render: cell('authorized') },
-    { label: 'Unauthorized', key: 'unauthorized', num: true, render: cell('unauthorized') },
+    { label: 'Unauthorized trips', key: 'unauthorized', num: true, render: cell('unauthorized') },
     { label: 'Their distance', key: 'unauth_km', num: true, render: (r) => (r.unauthorized == null ? none(r) : r.unauth_km == null
       ? '<span class="ent-off" title="no distance was measured on these journeys">—</span>' : `${fmt(r.unauth_km)} km`) },
   ], { compact: true, cards: true }));

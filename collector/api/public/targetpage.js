@@ -469,7 +469,7 @@ export async function targetPage(root) {
       tMonth.innerHTML = '';
       const tiles = monthTiles(t);
       if (tiles.length) drawTiles(tMonth, tiles); else tMonth.innerHTML = `<p class="tg-absent">${esc(t.why || 'No target is set.')}</p>`;
-      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips') + STRIP_KEY}</div>${minimumLine(t)}`;
+      strips.innerHTML = `<div class="targetnow tp-strips">${stripHtml(vm, 'Gross Revenue') + stripHtml(vm?.trips, 'Trips Completed') + STRIP_KEY}</div>${minimumLine(t)}`;
       const more = monthFiguresHtml(t);
       how.hidden = !more;
       if (more) { const open = how.open; how.innerHTML = `<summary>How the target is shared out, best and worst day, and each fleet</summary>${more}`; how.open = open; }

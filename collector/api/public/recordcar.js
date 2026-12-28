@@ -52,7 +52,7 @@ export async function renderRecordCar(root, param) {
   if (tab === 'one') one(root, d, redraw, { waits, sheets, sales });
   else if (tab === 'sheet') sheet(root, d, redraw);
   else settings(root, d, redraw);
-  pageFoot({ basis: 'The list of cars is the vehicle records\u2019 own, with each car\u2019s plates over time. Nothing here is edited or deleted: a wrong row is taken back with a reason, and stays.' }, root);
+  pageFoot({ basis: 'The list of cars is the car records\u2019 own, with each car\u2019s plates over time. Nothing here is edited or deleted: a wrong row is taken back with a reason, and stays.' }, root);
 }
 
 function one(root, d, redraw, { waits, sheets, sales }) {

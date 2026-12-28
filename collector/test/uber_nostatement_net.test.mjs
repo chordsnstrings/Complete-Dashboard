@@ -32,7 +32,6 @@ import { refreshRollups } from '../src/rollup.js';
 import { companyMonth } from '../src/monthly_report.js';
 import { chooseBasis, faresMoney } from '../api/income_sql.js';
 import { readFileSync } from 'node:fs';
-import { inFaresWord } from '../api/public/ui.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -184,8 +183,8 @@ const src = (f) => readFileSync(new URL(`../api/public/${f}`, import.meta.url), 
 const revSrc = src('revenue.js'); const ecoSrc = src('economics.js'); const vehSrc = src('vehicles.js');
 /* Revenue by platform left the two bases on 2026-12-25: Net Revenue on every
    platform, so its figure per km is Net Revenue too and needs no such word. */
-check('the Revenue page\u2019s figure per km is Net Revenue per booked km, with no second basis to name',
-  /NET_REVENUE\} per booked km/.test(revSrc) && !/fareMoneyWord|revenue_per_km|per_km_basis|gross fare/.test(revSrc));
+check('the Revenue page\u2019s figure per km is Net Revenue per km, with no second basis to name',
+  /NET_PER_KM/.test(revSrc) && !/fareMoneyWord|revenue_per_km|per_km_basis|gross fare/.test(revSrc));
 /* Revenue per car and driver has one basis on every platform since 2026-12-25
    (api/net_ledgers.js), so it has no basis to put a word on. */
 check('Revenue per car and driver reads Net Revenue on every platform, and names no other basis',
@@ -206,17 +205,15 @@ check('fleetIncome names Uber\u2019s fee inside accounted_fares (\u221275) on ev
   j([R.totals?.accounted_fares_uber_fee, K.accounted_fares_uber_fee, FD.totals?.accounted_fares_uber_fee,
     DY.headline?.accounted_fares_uber_fee, VK1.accounted_fares_uber_fee, VKF.accounted_fares_uber_fee,
     RF.totals?.accounted_fares_uber_fee]));
-check('\u2026and the tiles\u2019 words follow it: "in fares (Uber\u2019s less Uber\u2019s own fee)" there, "in fares" on the filed day',
-  inFaresWord(K) === 'in fares (Uber\u2019s less Uber\u2019s own fee)' && inFaresWord(VKF) === 'in fares',
-  j([inFaresWord(K), inFaresWord(VKF)]));
 const carSrc = src('vehicle.js'); const appSrc = src('app.js'); const daySrc = src('day.js'); const mSrc = src('m/screens.js');
 const bare = /\$\{money\(n?\(?[a-z]\.accounted_fares\)?\)\} in fares/;
-check('every Net earnings / Accounted sub-line takes the word from inFaresWord, none says a bare "in fares"',
+check('no page prints the halves of the mixed-basis sum, and none says a bare "in fares"',
   /* app.js left the list at REV1: Fleet activity's money tile is Net Revenue
      from the Income Statement and no longer captions the mixed-basis halves —
      but it still may not print a bare "in fares". */
   /* The phone left it on 2026-12-25 the same way: Net Revenue, no halves. */
-  [daySrc].every((x) => /inFaresWord\([a-z]\)/.test(x) && !bare.test(x)) && !bare.test(mSrc) && !bare.test(appSrc) && !bare.test(revSrc)
+  /* day.js left on 2026-12-28 (TERMS), the last: with it went inFaresWord. */
+  !bare.test(daySrc) && !/h\.accounted/.test(daySrc.replace(/\/\*[^]*?\*\//g, '')) && !bare.test(mSrc) && !bare.test(appSrc) && !bare.test(revSrc)
     /* vehicle.js left it on 2026-12-25 (Stage 7): the car's money is Net Revenue
        from its own statement, and neither half of the mixture is on the page. */
     && !/accounted/.test(carSrc.replace(/\/\*[^]*?\*\//g, ''))

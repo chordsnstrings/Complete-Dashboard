@@ -259,7 +259,7 @@ export async function renderDriverLedger(root, id, prof) {
   loading(AKB.vHost);
   const whereP = mk('Cash position', 'Where the Net Revenue of these dates is today. The lines add up to it', 'driver-money-where');
   const heldP = mk('Cash held by driver', 'How the figure is made up', 'driver-money-held');
-  const stmtP = mk('Income statement', 'From what riders paid to what the fleet keeps', 'driver-money-statement');
+  const stmtP = mk('Income Statement', 'From what riders paid to what the fleet keeps', 'driver-money-statement');
   const daysP = mk('Cash, day by day', null, 'driver-money-days');
   const head = mk('Advances and exposure', 'As of today, whatever dates are chosen', 'driver-money');
   const pdP = mk('Charging: PowerDrive', null, 'driver-charging');

@@ -78,7 +78,7 @@ export async function renderPolicy(root) {
     ready.body.append(tableFrom([
       { what: 'A limit is saved', have: cur ? `yes, ${pctOf(cur.pct)}` : 'no', next: cur ? '' : 'Use the form above.' },
       { what: 'Net Revenue in the last 90 days', have: `${fmt(s.measured)} of ${countOf(n, 'driver')}`, next: s.measured < n ? `Not known for ${whyNot(book.rows)}` : '' },
-      { what: 'An opening cash count. Without one, Cash held starts 30 days ago', have: `${fmt(count)} of ${countOf(n, 'driver')}`, next: count < n ? formLink('opening', 'Enter opening cash balances') : '' },
+      { what: 'An opening cash count. Without one, Cash held by drivers starts 30 days ago', have: `${fmt(count)} of ${countOf(n, 'driver')}`, next: count < n ? formLink('opening', 'Enter opening cash balances') : '' },
       { what: 'Advances and deductions recorded', have: `${fmt(s.recorded)} of ${countOf(n, 'driver')}`, next: s.recorded < n ? formLink('advance', 'Record an advance or deduction') : '' },
     ], [
       { label: 'Needed', key: 'what' }, { label: 'In place', key: 'have' },
@@ -150,7 +150,7 @@ function drawOver(host, out) {
     { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money') },
     { label: 'Exposure', key: 'exposure_pct', num: true, render: (r) => `<b>${fmt(r.exposure_pct, 1)}%</b>` },
     { label: 'Net owed', key: 'net_owed', num: true, render: (r) => (r.net_owed == null ? '<span class="dim">none</span>' : esc(money(r.net_owed))) },
-    { label: 'Cash held', key: 'cash_held', num: true, render: (r) => esc(money(r.cash_held)) },
+    { label: 'Cash held by driver', key: 'cash_held', num: true, render: (r) => esc(money(r.cash_held)) },
     { label: 'Net Revenue (90 days)', key: 'net_revenue', num: true, render: (r) => esc(money(r.net_revenue)) },
   ], { compact: true, cards: true, cardLead: 'name' }));
   if (o.count > o.drivers.length) host.append(el('p', 'cap', `The first ${fmt(o.drivers.length)} of ${fmt(o.count)} are shown.`));

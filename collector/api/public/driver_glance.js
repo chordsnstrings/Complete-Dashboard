@@ -104,7 +104,7 @@ export function workTiles(D, { days = null, to = null, completedTo = null } = {}
     k.hours_online == null ? { label: OPS.ONLINE_HOURS, key: 'online', na: noOnline }
       : { label: OPS.ONLINE_HOURS, key: 'online', value: `${fmt(k.hours_online, 1)} h`, sub: `Uber, over ${countOf(+k.hours_days, 'day')} \u00b7 ${fmt(k.hours_on_job, 1)} h on a trip on those days`, to: to?.activity, who: false },
     k.utilisation_pct == null ? { label: OPS.UTILIZATION, key: 'utilization', na: k.hours_online == null ? noOnline : 'it needs both the hours online and the hours on a trip' }
-      : { label: OPS.UTILIZATION, key: 'utilization', value: pct(k.utilisation_pct), sub: 'hours on a trip, of the hours online', to: to?.activity, who: false },
+      : { label: OPS.UTILIZATION, key: 'utilization', value: pct(k.utilisation_pct), sub: 'Hours on a trip, of Online Hours', to: to?.activity, who: false },
   ];
 }
 

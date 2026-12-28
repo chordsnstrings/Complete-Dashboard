@@ -80,7 +80,7 @@ export async function renderOpening(root) {
         + (p.same ? ` <span class="dim">same name as ${p.same} other ${plural(p.same, 'record', 'records')}</span>` : '') },
       { label: 'Last count', key: 'count', render: (p) => (counted(p)
         ? `${esc(money(p.owes.cash_basis.opening))} <span class="dim">${esc(dateStr(counted(p)))}</span>` : '<span class="dim">not counted</span>') },
-      { label: 'Cash held now', key: 'held', num: true, render: (p) => (p.held == null ? '<span class="dim" title="the cash read did not load">\u2014</span>' : esc(money(p.held))) },
+      { label: 'Cash held by driver', key: 'held', num: true, render: (p) => (p.held == null ? '<span class="dim" title="the cash read did not load">\u2014</span>' : esc(money(p.held))) },
       { label: 'Upper limit (all dates)', key: 'limit', num: true, render: (p) => (p.limit == null ? '<span class="dim">no cash fare</span>'
         : `${esc(money(p.limit))}${p.owes.cash_taken_card == null && p.owes.cash_taken_card_absent_reason
           ? `<br><span class="dim" title="${esc(p.owes.cash_taken_card_absent_reason)}">card payments not known</span>` : ''}`) },

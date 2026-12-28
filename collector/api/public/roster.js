@@ -230,7 +230,7 @@ function columns(shown) {
       render: (r) => `${(r.platforms || []).map(sourceLabel).join(', ')}${r.accounts > (r.platforms || []).length
         ? ` <small class="dim">${r.accounts} accounts</small>` : ''}` },
     { label: 'Bookings', key: 'trips', num: true },
-    { label: 'Trips completed', key: 'completed', num: true, render: (r) => (r.completed == null
+    { label: 'Trips Completed', key: 'completed', num: true, render: (r) => (r.completed == null
       ? '<span class="ent-off" title="no platform of theirs says how a booking ended">—</span>' : fmt(r.completed)) },
     /* The trips' fares where the trips carry them; the statement's own fare
        line where they do not, marked. Gross either way (terms.js). */
@@ -259,7 +259,7 @@ function columns(shown) {
       render: (r) => ((r.plates || []).length
         ? (r.plates || []).slice(0, 2).map((p2) => entity('vehicle', p2, p2)).join(' ')
         : '<span class="ent-off" title="no record attaches a car to this person">none</span>') },
-    ...(any((r) => r.km != null) ? [{ label: 'Km', key: 'km', num: true, render: (r) => (r.km == null
+    ...(any((r) => r.km != null) ? [{ label: 'Distance (km)', key: 'km', num: true, render: (r) => (r.km == null
       ? '<span class="ent-off" title="no booking of theirs in these dates carries a distance">—</span>' : fmt(r.km)) }] : []),
     { label: 'Bookings ever', key: 'lifetime_trips', num: true,
       render: (r) => (r.lifetime_trips != null ? fmt(r.lifetime_trips) : neverOrUnknown(r)) },

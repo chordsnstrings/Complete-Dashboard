@@ -69,18 +69,18 @@ console.log('\nthe floor is on the person, not on one of their accounts');
 console.log('\na count of bookings is not a count of completions');
 {
   const routes = readFileSync('api/driver_routes.js', 'utf8');
-  check('the row is no longer labelled "Trips completed"',
-    !/label: 'Trips completed'/.test(routes),
+  check('the row is no longer labelled "Trips Completed"',
+    !/label: 'Trips Completed'/.test(routes),
     'the measure is count(*) — there is no completion filter in that query');
   check('…it is named for what it counts',
     /\{ key: 'trips', label: 'Bookings', \.\.\.pct\('trips'\) \}/.test(routes));
   check('…and so is the row derived from it',
-    /label: 'Bookings a working day'/.test(routes));
+    /label: 'Bookings per day worked'/.test(routes));
   /* The measure is deliberately unchanged: the panel already carries
      Completion rate and Cancellation rate as their own rows, taken over
      outcome, so bookings-taken is the workload rank this row is for. */
   check('completion is still ranked, on its own row, over outcome',
-    /\{ key: 'completion', label: 'Completion rate'/.test(routes)
+    /\{ key: 'completion', label: 'Completion Rate'/.test(routes)
       && /outcome='completed'/.test(routes));
 }
 

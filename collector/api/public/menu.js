@@ -145,7 +145,7 @@ export const VIEWS = [
   { id: 'contracts', label: 'Contracts', ic: '⊡', sec: 'Drivers', sub: 'When each driver joined, his basic wage, where his pay goes, and what is missing', at: ['contracts.js', 'renderContracts'] },
   { id: 'driver-notes', label: 'Warnings and notes', ic: '✎', sec: 'Drivers', sub: 'What was said or written to a driver, when, why, and by whom', at: ['drivernotes.js', 'renderDriverNotes'] },
   { id: 'driver-questions', label: 'Drivers’ questions', ic: '⍰', sec: 'Drivers', sub: 'What drivers say is wrong with their pay, who answers, and the page they ask it on', at: ['driverquestions.js', 'renderDriverQuestions'] },
-  { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
+  { id: 'online-hours', label: 'Online Hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
   { id: 'cancellations', label: 'Cancellations', ic: '⊘', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off', at: ['cancellations.js', 'renderCancellations'] },
   /* Because the fold is now partly a RULE, and a rule that joins two humans

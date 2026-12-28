@@ -281,10 +281,10 @@ function drawDay(host, { h, now, kept, why }) {
     { label: `${T.NET_REVENUE} (est.)`, key: 'net', value: x.net == null ? '—' : money(x.net),
       na: x.net == null ? (x.gross == null ? 'needs Gross Revenue first' : kept?.why || 'the Income Statement did not load') : null,
       sub: x.net == null ? null : `${fmt(100 * kept.share, 1)}% of Gross Revenue`, href: href('income') },
-    now?.expected != null && now.fares != null ? { label: 'Fares on record', key: 'priced', value: money(now.fares), sub: `${fmt(now.priced)} of ${fmt(now.bookings)} bookings priced`, href: day } : null,
+    now?.expected != null && now.fares != null ? { label: `${T.GROSS_REVENUE} on record`, key: 'priced', value: money(now.fares), sub: `${fmt(now.priced)} of ${fmt(now.bookings)} bookings priced`, href: day } : null,
     now?.fresh != null ? { label: 'Cars reporting (tracker)', key: 'reporting', value: fmt(now.fresh), sub: now.tracked ? `of ${fmt(now.tracked)} with a tracker` : null, href: href('live') } : null,
     now?.km != null ? { label: 'Distance', key: 'km', value: `${fmt(now.km)} km`, sub: now.drivers != null ? `${countOf(now.drivers, 'driver')} in ${countOf(now.vehicles, 'car')}` : null } : null,
-    now?.lastAt ? { label: 'Latest booking', key: 'latest', value: timeStr(now.lastAt), sub: 'on any platform', href: day } : null,
+    now?.lastAt ? { label: 'Last booking', key: 'latest', value: timeStr(now.lastAt), sub: 'on any platform', href: day } : null,
   ], false, { hero: true });
   /* What the reader needs to trust the figures above, a line each. */
   const notes = [
@@ -303,7 +303,7 @@ function drawHours(host, h) {
   if (!h || (R?.absent && P?.absent)) return;
   const isMoney = !R.absent;
   const x = isMoney ? R : P;
-  const c = card('Hour by hour', `${isMoney ? T.GROSS_REVENUE : 'Trips'} each hour, against its target`);
+  const c = card('Hour by hour', `${isMoney ? T.GROSS_REVENUE : 'Trips Completed'} each hour, against its target`);
   c.card.classList.add('m-target', 'm-hours');
   const box = el('div', 'targetnow tg-phone tg-page');
   box.innerHTML = `${hourChart(x, { isMoney, W: 320, every: 6 })}`
@@ -367,12 +367,12 @@ function unauthWhoCard(u, why) {
   }
   const top = [...tally.values()].sort((a, b) => b.n - a.n || b.km - a.km).slice(0, 5);
   c.body.append(el('p', 'm-cap', esc(`${fmt(u.rides ?? once.length)} ${(u.rides ?? once.length) === 1 ? 'journey' : 'journeys'}`
-    + ` · est. lost revenue ${money(lost)}${u.truncated ? ' (the most recent shown)' : ''}`)));
+    + ` · estimated lost revenue ${money(lost)}${u.truncated ? ' (the most recent shown)' : ''}`)));
   if (top.length) {
     c.body.append(el('p', 'm-cap', '<b>Linked most often</b> · journeys each'));
     rows(c.body, top.map((t) => row({ title: t.name, sub: `${fmt(t.km, 1)} km`, value: `${fmt(t.n)}`, to: href('driver', t.id) })));
   }
-  c.body.append(el('p', 'm-cap', '<b>Latest</b> · est. lost revenue at the fleet’s rate'));
+  c.body.append(el('p', 'm-cap', '<b>Latest</b> · estimated lost revenue at the fleet’s rate'));
   rows(c.body, once.slice(0, 8).map((r) => row({
     title: `${r.plate || '—'} · ${dtStr(r.started_at)} · ${fmt(r.distance_km, 1)} km`,
     sub: namedBy(r),
@@ -875,7 +875,7 @@ async function people(deck, ctx) {
     cut(list, book, 'drivers on the books', 'shown');
   };
   search(bar, 'Search drivers', (v) => { term = v; draw(); });
-  if (!blind) seg(bar, [{ id: 'trips', label: 'Trips' }, ...(noMoney ? [] : [{ id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }]), { id: 'km', label: 'Distance' }],
+  if (!blind) seg(bar, [{ id: 'trips', label: 'Bookings' }, ...(noMoney ? [] : [{ id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }]), { id: 'km', label: 'Distance' }],
     sort, (id) => { sort = id; draw(); });
   draw();
 }
@@ -974,7 +974,7 @@ async function fleet(deck, ctx) {
     cut(list, book, 'cars on the books', 'shown');
   };
   search(bar, 'Search plates or drivers', (v) => { term = v; draw(); });
-  seg(bar, [{ id: 'trips', label: 'Trips' }, { id: 'gross', label: 'Gross' }, { id: 'km', label: 'Distance' }], sort, (id) => { sort = id; draw(); });
+  seg(bar, [{ id: 'trips', label: 'Bookings' }, { id: 'gross', label: 'Gross' }, { id: 'km', label: 'Distance' }], sort, (id) => { sort = id; draw(); });
   draw();
 }
 
@@ -1875,7 +1875,7 @@ async function vehicle(deck, ctx) {
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
-  if (!profile) { failed(deck, new Error('No vehicle in the record carries this plate.')); return; }
+  if (!profile) { failed(deck, new Error('No car in the record carries this plate.')); return; }
   const k = kpis?._err ? {} : kpis || {}, spec = profile.spec || {};
   const people2 = dd?._err ? null : dd?.totals || [];
   const t = profile.telemetry, w = profile.last_position, b = profile.last_booking_ever;
@@ -2169,8 +2169,8 @@ async function corporate(deck, ctx) {
     tile('Owed by hotels, today', owed('on_account') == null ? null : money(n(owed('on_account'))), noOwed, 'as of today', { hero: true }),
     tile('Owed from staff salaries, today', owed('salary') == null ? null : money(n(owed('salary'))), noOwed, 'as of today'),
     tile('Gross Profit', sum.gross_profit == null ? null : money(n(sum.gross_profit)), (sum.cost_absent_reason || 'no real cost is filed').replace(/\.$/, '')),
-    tile('Average fare', sum.avg_fare == null ? null : money(n(sum.avg_fare)), 'no booking here has a fare'),
-    tile('Gross Revenue per km', sum.revenue_per_km ? money(n(sum.revenue_per_km)) : null, sum.priced ? 'no booking here has a fare and a distance' : 'no booking here has a fare'),
+    tile('Revenue per Trip', sum.avg_fare == null ? null : money(n(sum.avg_fare)), 'no booking here has a fare'),
+    tile('Revenue per km', sum.revenue_per_km ? money(n(sum.revenue_per_km)) : null, sum.priced ? 'no booking here has a fare and a distance' : 'no booking here has a fare'),
     tile('Empty km to pickup', sum.deadhead_km == null ? null : `${fmt(sum.deadhead_km)} km`, 'no booking here says where the driver set off',
       sum.deadhead_ratio_pct != null ? `unpaid, ${n(sum.deadhead_ratio_pct)}% of the paid km` : 'unpaid', { tone: n(sum.deadhead_ratio_pct) > 20 ? 'warn' : null }),
     { label: 'Rides free of charge', value: fmt(sum.foc_trips ?? 0), sub: 'given free on purpose' },
@@ -2428,12 +2428,12 @@ async function onlineTime(deck, ctx) {
     hoursHost.innerHTML = '';
     let h;
     try { h = await q('/api/online/hours', { day }); } catch (e) {
-      const c = card('Online hours', null); hoursHost.append(c.card);
+      const c = card('Online Hours', null); hoursHost.append(c.card);
       failed(c.body, chWithheld(e) ? e : new Error('The hours could not be fetched.')); return;
     }
     if (!ctx.alive()) return;
     const past = (h.hours || []).filter((x) => x.state !== 'future');
-    const c = card('Online hours', `Uber accounts online in each hour of ${dayStr(`${day}T12:00:00`)}`);
+    const c = card('Online Hours', `Uber accounts online in each hour of ${dayStr(`${day}T12:00:00`)}`);
     hoursHost.append(c.card);
     if (!past.some((x) => x.drivers)) {
       c.body.append(el('p', 'm-cap', esc(h.absent_why ? `Nobody to show: ${h.absent_why}.` : 'No Uber account was online on this day.')));
@@ -2709,7 +2709,7 @@ async function optimise(deck, ctx) {
       note: 'per online hour',
     });
     const c = card('Best hours to be online',
-      'Bookings per online hour on Uber: a rate, so a quiet hour with two drivers can beat a busy one with twenty.');
+      'Bookings per Online Hour on Uber: a rate, so a quiet hour with two drivers can beat a busy one with twenty.');
     body.append(c.card);
     rows(c.body, rated.slice(0, 12).map(line));
     if (gain.median != null) c.body.append(el('p', 'm-cap', `Half of the hours of the week are below ${gain.median.toFixed(2)}.`));
@@ -2775,7 +2775,7 @@ async function optimise(deck, ctx) {
    travels (2026-10-19): the count of each measured cause at the top, and per
    person the two averages a day — active (a day off as nothing) and driven —
    and the causes they carry, in words. */
-const LP_CAUSE = { days_off: 'days off', short_days: 'short days', low_rate: 'low revenue per hour on trip', late_start: 'late starts', few_trips: 'few trips', abandons: 'driver cancellations after accepting' };
+const LP_CAUSE = { days_off: 'days off', short_days: 'short days', low_rate: 'low revenue per hour on a trip', late_start: 'late starts', few_trips: 'few trips', abandons: 'driver cancellations after accepting' };
 /* Their OWN change first, the arrow on it (lowperf.js trendCell). */
 const lpMove = (t) => (!t?.verdict ? (/provisional/.test(t?.why || '') ? 'last week provisional' : 'too few days to judge')
   : `${{ improving: '▲ ', slipping: '▼ ', steady: '' }[t.verdict]}${lpPts(t.change)} last week`);

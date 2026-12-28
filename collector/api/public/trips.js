@@ -263,7 +263,7 @@ function bookingTable(d, kind, narrowed) {
       render: (r) => `<span title="${esc(r.pickup_addr || '')}">${esc(area(r.pickup_addr))}</span>` },
     { label: 'To', key: 'dropoff_addr',
       render: (r) => `<span title="${esc(r.dropoff_addr || '')}">${esc(area(r.dropoff_addr))}</span>` },
-    { label: 'Km', key: 'distance_km', num: true,
+    { label: 'Distance (km)', key: 'distance_km', num: true,
       render: (r) => (r.distance_km == null ? DASH : Number(r.distance_km).toFixed(1)) },
     { label: 'Outcome', key: 'outcome', absent: kind === 'telematics' ? 'a tracker journey is a movement of the car, not a booking' : 'no channel says how these ended',
       /* The word is also the link: the whole row opens the booking, and a
@@ -277,7 +277,7 @@ function bookingTable(d, kind, narrowed) {
           ? `<span class="dlt dlt-negative" aria-hidden="true">▼</span> ${words}` : words;
         return opens(r) ? `<a class="lnk" href="${go(r)}">${text}</a>` : text;
       } },
-    { label: 'Fare (gross)', key: 'price', num: true, absent: d.priced > 0 ? null : 'no booking here has a fare', render: fareCell },
+    { label: 'Fare', key: 'price', num: true, absent: d.priced > 0 ? null : 'no booking here has a fare', render: fareCell },
     { label: 'Car type', key: 'product', absent: 'no row on this page names a car type',
       render: (r) => (r.product ? esc(carType(r.platform, r.product)) : dim(DASH, 'not filed')) },
     { label: 'Paid by', key: 'payment_type', absent: 'no row on this page says how it was paid',

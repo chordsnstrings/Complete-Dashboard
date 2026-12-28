@@ -958,7 +958,7 @@ export function fleetPicker(fleets = [], { name = uid() } = {}) {
      (api/access/middleware.js judge()). */
   const limits = h('p', { class: 'depnote acx-fleet-limits' },
     'Limited to some fleets, this person sees those fleets’ lists and totals. Pages that combine every '
-    + 'fleet’s records — the overview figures, the day, a driver’s or a car’s page, the HR documents, the vehicle feeds — '
+    + 'fleet’s records — the overview figures, the day, a driver’s or a car’s page, the HR documents, the car feeds — '
     + 'stay closed to them, '
     + 'and say why. Choose every fleet if they need those pages.');
   limits.hidden = true;

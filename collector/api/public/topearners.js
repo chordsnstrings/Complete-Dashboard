@@ -39,7 +39,7 @@ import { isWeek, weekName } from './pagemeta.js';
 /* Enough of a week to rank on. */
 export const MIN_DAYS = 4;
 export const MIN_BOOKINGS = 15;
-const NET_DAY = `${T.NET_REVENUE} per day worked`;
+const NET_DAY = T.NET_PER_DAY;
 
 const eligible = (r) => (r.days_worked || 0) >= MIN_DAYS && (r.bookings || 0) >= MIN_BOOKINGS;
 const amt = (v) => money(v).replace('AED ', '');
@@ -82,12 +82,12 @@ export function twoEnds({ ranked, basis }) {
   const row = (measure, f, show, diff) => { const a = avg(best, f), b = avg(low, f); return { measure, best: a == null ? null : show(a), low: b == null ? null : show(b), diff: diff(a, b) }; };
   return { n, rows: [
     ...(basis.money ? [row(NET_DAY, basis.of, money, times)] : []),
-    row('Bookings a day', (r) => (r.bookings || 0) / r.days_worked, (v) => fmt(v, 1), times),
-    ...(basis.money ? [row(`${T.NET_REVENUE} per trip completed`, (r) => r.aed_per_trip, money, times)] : []),
-    row('Booked km a day', (r) => (r.km == null ? null : r.km / r.days_worked), (v) => `${fmt(v)} km`, times),
-    row('Hours online on Uber, a day', (r) => (r.measured_hours_online ? r.measured_hours_online / r.days_worked : null), (v) => `${fmt(v, 1)} h`, times),
+    row('Bookings per day worked', (r) => (r.bookings || 0) / r.days_worked, (v) => fmt(v, 1), times),
+    ...(basis.money ? [row(T.NET_PER_TRIP, (r) => r.aed_per_trip, money, times)] : []),
+    row('Distance (km) per day worked', (r) => (r.km == null ? null : r.km / r.days_worked), (v) => `${fmt(v)} km`, times),
+    row('Online Hours on Uber, a day', (r) => (r.measured_hours_online ? r.measured_hours_online / r.days_worked : null), (v) => `${fmt(v, 1)} h`, times),
     row('Days worked', (r) => r.days_worked, (v) => fmt(v, 1), (a, b) => plus(a, b, 1, 'days')),
-    row('Completion rate', (r) => r.completion_pct, (v) => pct(v), (a, b) => plus(a, b, 0, 'pts')),
+    row('Completion Rate', (r) => r.completion_pct, (v) => pct(v), (a, b) => plus(a, b, 0, 'pts')),
   ].filter((r) => r.best != null || r.low != null) };
 }
 
@@ -113,15 +113,15 @@ function columns(basis) {
     ...(basis.money ? [{ label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => (r.money == null ? absent(noMoney(r)) : `<span title="${esc(DEF[T.NET_REVENUE])}">${amt(r.money)}</span>`) }] : []),
     { label: 'Days worked', key: 'days_worked', num: true, render: (r) => fmt(r.days_worked) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => `<span title="every booking given to them, cancelled ones included">${fmt(r.bookings)}</span>` },
-    { label: 'Trips completed', key: 'completed', num: true, render: cell('completed', 'no platform of theirs reports how a booking ended', fmt) },
-    { label: 'Completion rate', key: 'completion_pct', num: true, render: cell('completion_pct', 'no platform of theirs reports how a booking ended', (v) => pct(v)) },
-    ...(basis.money ? [{ label: `${T.NET_REVENUE} per trip (AED)`, key: 'aed_per_trip', num: true, render: cell('aed_per_trip', noMoney) }] : []),
-    { label: 'Booked km', key: 'km', num: true, render: cell('km', 'no booking of theirs carries a distance', (v) => fmt(v)) },
-    { label: 'Hours online (Uber)', key: 'measured_hours_online', num: true, absent: 'Uber’s timeline of who was online does not reach this week', render: cell('measured_hours_online', 'Uber’s timeline has no online time for this driver in this week', (v) => fmt(v, 1)) },
+    { label: 'Trips Completed', key: 'completed', num: true, render: cell('completed', 'no platform of theirs reports how a booking ended', fmt) },
+    { label: 'Completion Rate', key: 'completion_pct', num: true, render: cell('completion_pct', 'no platform of theirs reports how a booking ended', (v) => pct(v)) },
+    ...(basis.money ? [{ label: `${T.NET_PER_TRIP} (AED)`, key: 'aed_per_trip', num: true, render: cell('aed_per_trip', noMoney) }] : []),
+    { label: 'Distance (km)', key: 'km', num: true, render: cell('km', 'no booking of theirs carries a distance', (v) => fmt(v)) },
+    { label: 'Online Hours (Uber)', key: 'measured_hours_online', num: true, absent: 'Uber’s timeline of who was online does not reach this week', render: cell('measured_hours_online', 'Uber’s timeline has no online time for this driver in this week', (v) => fmt(v, 1)) },
   ];
   if (!more) return main;
   return [...main,
-    ...(basis.money ? [{ label: `${T.NET_REVENUE} per hour online (AED)`, key: 'aed_per_measured_hour', num: true, absent: 'Uber’s timeline of who was online does not reach this week', render: cell('aed_per_measured_hour', 'no online time is measured for this driver in this week') },
+    ...(basis.money ? [{ label: `${T.NET_PER_HOUR} (AED)`, key: 'aed_per_measured_hour', num: true, absent: 'Uber’s timeline of who was online does not reach this week', render: cell('aed_per_measured_hour', 'no online time is measured for this driver in this week') },
       { label: `${T.GROSS_REVENUE} (AED)`, key: 'gross_revenue', num: true, render: cell('gross_revenue', noMoney) }] : []),
     { label: 'Fleet', key: 'fleet_id', render: (r) => (r.fleet_id ? esc(sourceLabel(r.fleet_id)) : absent('no trip of theirs names a fleet')) },
     { label: 'Platforms', key: '_plats', nosort: true, render: (r) => chips(r.platforms) || absent('no platform is named on their bookings') },
@@ -194,9 +194,9 @@ export async function renderTopEarners(root, param) {
     glance(B.tilesHost, bandTiles([
       { label: `Best: ${basis.name}`, hero: true, ...(top ? { value: basis.fmt(top._rate), sub: `${top.driver_name}, ${countOf(top.days_worked, 'day')}` } : { na: 'nobody worked enough of this week to be ranked' }) },
       { label: `Fleet average: ${basis.name}`, ...(perDay == null ? { na: 'nobody drove in this week' } : { value: basis.fmt(perDay), sub: 'every driver, every day worked' }), ...(prev?.basis === basis ? chg(perDay, prev.perDay) : {}) },
-      { label: 'Trips completed', value: fmt(sum(rows, (r) => r.completed)), sub: `by ${countOf(rows.length, 'driver')}`, ...chg(sum(rows, (r) => r.completed), prev?.trips, { neutral: true }) },
-      { label: 'Hours online (Uber)', ...(hours ? { value: `${fmt(hours, 0)} h`, sub: `${fmt(t.people_with_availability)} drivers with a timeline` } : { na: 'Uber’s timeline does not reach this week' }), ...(hours ? chg(hours, prev?.hours, { neutral: true }) : {}) },
-      { label: `${T.NET_REVENUE} per hour online`, ...(t.aed_per_measured_hour ? { value: money(t.aed_per_measured_hour), sub: 'all their revenue, hours on Uber' } : { na: hours ? noNet : 'Uber’s timeline does not reach this week' }) },
+      { label: 'Trips Completed', value: fmt(sum(rows, (r) => r.completed)), sub: `by ${countOf(rows.length, 'driver')}`, ...chg(sum(rows, (r) => r.completed), prev?.trips, { neutral: true }) },
+      { label: 'Online Hours (Uber)', ...(hours ? { value: `${fmt(hours, 0)} h`, sub: `${fmt(t.people_with_availability)} drivers with a timeline` } : { na: 'Uber’s timeline does not reach this week' }), ...(hours ? chg(hours, prev?.hours, { neutral: true }) : {}) },
+      { label: T.NET_PER_HOUR, ...(t.aed_per_measured_hour ? { value: money(t.aed_per_measured_hour), sub: 'all their revenue, hours on Uber' } : { na: hours ? noNet : 'Uber’s timeline does not reach this week' }) },
       { label: 'Drivers ranked', value: `${fmt(ranked.length)} of ${fmt(rows.length)}`, sub: 'who drove in this week', ...(prev ? { delta: { value: ranked.length - prev.ranked, d: 0, of, neutral: true } } : {}) },
       { label: 'Worked all 7 days', value: `${fmt(rows.filter((r) => r.days_worked >= 7).length)} of ${fmt(rows.length)}`, sub: 'who drove in this week' },
       { label: 'Best against lowest ranked', ...(times ? { value: `${fmt(times, 1)}×`, sub: `the lowest is ${basis.fmt(last._rate)}` } : { na: ranked.length < 2 ? 'fewer than two drivers are ranked' : 'the lowest ranked driver has no revenue to divide by' }) },
@@ -237,7 +237,7 @@ export async function renderTopEarners(root, param) {
     { label: 'Driver', key: 'driver_name', render: (r) => entity('driver', r.driver_ext_id, r.driver_name) },
     { label: 'Days worked', key: 'days_worked', num: true, render: (r) => fmt(r.days_worked) },
     { label: 'Bookings', key: 'bookings', num: true, render: (r) => fmt(r.bookings) },
-    { label: 'Trips completed', key: 'completed', num: true, render: (r) => fmt(r.completed || 0) },
+    { label: 'Trips Completed', key: 'completed', num: true, render: (r) => fmt(r.completed || 0) },
     ...(basis.money ? [{ label: `${T.NET_REVENUE} (AED)`, key: 'money', num: true, render: (r) => (r.money == null ? absent(r.money_absent_reason || 'no fare is on record for this driver in this week') : amt(r.money)) }] : []),
     { label: 'Why not ranked', key: '_why', render: (r) => esc(r._why) },
   ], { sortable: true, sortId: 'top-out', defaultSort: { key: 'days_worked', dir: 'desc' }, onRow: openWeek,
@@ -265,7 +265,7 @@ export async function renderTopEarners(root, param) {
   const cells = [];
   if (!basis.money) cells.push({ label: `${T.NET_REVENUE} in this week`, none: hidden ? 'Not shown' : t.money_absent_reason ? 'Not measured' : 'Not on record', why: `${hidden ? 'Money is not shown to your role' : noNet[0].toUpperCase() + noNet.slice(1)}, so the ranking is on bookings a day. The money columns are left out, not shown as zero.` });
   const noTime = rows.filter((r) => !r.measured_hours_online).length;
-  cells.push({ label: 'Hours online', fig: noTime ? `${fmt(noTime)} of ${fmt(rows.length)}` : null, none: 'Everyone has them',
+  cells.push({ label: 'Online Hours', fig: noTime ? `${fmt(noTime)} of ${fmt(rows.length)}` : null, none: 'Everyone has them',
     why: noTime ? 'have none. The hours come from Uber’s timeline, so a driver on other platforms only, or before 28 Jul 2026, has none.' : 'From Uber’s timeline of who was online. Bolt, Yango and the hotel channel send none.' });
   cells.push({ label: 'Why somebody did little', none: 'Not recorded', why: 'Leave, a car off the road and a lapsed licence are not on this page. Read a driver’s own week before you speak to them.' });
   absenceBand(absHost, cells);

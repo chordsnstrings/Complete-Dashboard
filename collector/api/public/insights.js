@@ -54,8 +54,8 @@ const areaOf = (c) => AREA[c] || sentence(String(c || ''));
 const day = (n) => countOf(Math.abs(Math.round(n)), 'day');
 const pct = (d = 1) => (v) => `${fmt(Number(v) * 100, d)}%`;
 const KIND = {
-  vehicle_doc_expired: ['Vehicle document expired', 'Fleet manager', (v) => `${day(v)} ago`],
-  vehicle_doc_expiring: ['Vehicle document expiring', 'Fleet manager', (v) => (Number(v) <= 0 ? 'expires today' : `${day(v)} left`)],
+  vehicle_doc_expired: ['Car document expired', 'Fleet manager', (v) => `${day(v)} ago`],
+  vehicle_doc_expiring: ['Car document expiring', 'Fleet manager', (v) => (Number(v) <= 0 ? 'expires today' : `${day(v)} left`)],
   licence_expired: ['Driving licence expired', 'HR', (v) => `${day(v)} ago`],
   licence_expiring: ['Driving licence expiring', 'HR', (v) => (Number(v) <= 0 ? 'expires today' : `${day(v)} left`)],
   drivers_online_no_trips: ['Online, nothing completed', 'Operations supervisor', (v) => countOf(v, 'driver')],
@@ -76,7 +76,7 @@ const KIND = {
   deadhead_waste: ['Driving empty between jobs', 'Operations supervisor', (v) => `${fmt(v * 100, 0)} km per 100 paid`],
   low_tip_rate: ['Low tip rate', 'Operations supervisor', (v) => `${pct()(v)} of fares`],
   licence_data_unreliable: ['Licence dates cannot be trusted', 'HR', (v) => `${pct(0)(v)} on one date`],
-  utilisation_not_measured: ['Online hours per car not reported', 'Fleet technician', () => ''],
+  utilisation_not_measured: ['Online Hours per car not reported', 'Fleet technician', () => ''],
   weather_rain: ['Rain ahead', 'Operations supervisor', (v) => `${fmt(v, 1)} mm`],
   weather_heat: ['Extreme heat ahead', 'Operations supervisor', (v) => `${fmt(v, 0)} \u00b0C`],
 };
@@ -234,7 +234,7 @@ export async function renderInsights(root) {
       na: idle ? undefined : has('idle_vehicle') ? 'not priced' : 'no idle car on the list', sub: idle ? `${countOf(idle.n, 'car')}, 14 days, AED 120 a day` : null },
     { label: 'Lost to cancellations (est.)', key: 'cancel', value: canc ? money(canc.impact) : null,
       na: canc ? undefined : has('cancellation_rate') ? 'not priced' : 'none flagged at the last check',
-      sub: canc ? `${span ? `${countOf(span.days, 'day')}, ` : ''}30% of the average fare` : 'only platforms with over 50 jobs are checked' },
+      sub: canc ? `${span ? `${countOf(span.days, 'day')}, ` : ''}30% of Revenue per Trip` : 'only platforms with over 50 jobs are checked' },
     { label: 'With no cost estimate', key: 'unpriced', value: fmt(total - priced), sub: 'ranked by urgency' },
     { label: 'Resolved so far', key: 'cleared', value: fmt(cleared), sub: 'found before, gone at the last check' },
   ]);
@@ -284,7 +284,7 @@ export async function renderInsights(root) {
   const rec = panel('What Uber asks the fleet to meet', 'Missing a target affects how Uber shares out trips', 'ins-recs'); root.append(rec.panel);
   const g2 = el('div', 'grid g2'); root.append(g2);
   const lic = panel('How old the expired licences are', null, 'ins-lic');
-  const docs = panel('Vehicle documents expiring', 'Total by days from today', 'ins-docs');
+  const docs = panel('Car documents expiring', 'Total by days from today', 'ins-docs');
   g2.append(lic.panel, docs.panel);
   const dark = panel('Cars with a silent tracker', 'Hours since the last position', 'ins-dark'); root.append(dark.panel);
   [rec.body, docs.body].forEach((b) => loading(b));
@@ -339,11 +339,11 @@ export async function renderInsights(root) {
   docs.body.innerHTML = '';
   const undated = Number(cv?.totals?.expired_undated || 0), dated = Number(cv?.totals?.expired || 0) - undated;
   const ahead = (cv?.rows || []).map((r) => (hasFig(r.days_left) ? Number(r.days_left) : null)).filter((d) => d != null && d >= 0 && d <= 45);
-  if (!cv) empty(docs.body, unread('/api/compliance/vehicles', 'The vehicle documents did not load.', 'The dates of car papers are not shown to your role.'));
-  else if (!ahead.length) empty(docs.body, 'No vehicle document expires in the next 45 days.');
+  if (!cv) empty(docs.body, unread('/api/compliance/vehicles', 'The car documents did not load.', 'The dates of car papers are not shown to your role.'));
+  else if (!ahead.length) empty(docs.body, 'No car document expires in the next 45 days.');
   else {
     areaChart(docs.body, Array.from({ length: 46 }, (_, i) => ({ d: i ? `${i}` : 'today', n: ahead.filter((x) => x <= i).length })),
-      { x: 'd', y: 'n', color: '--ink', aria: 'Vehicle documents expiring, by days from today' });
+      { x: 'd', y: 'n', color: '--ink', aria: 'Car documents expiring, by days from today' });
     docs.body.append(el('p', 'cap', esc(`${fmt(ahead.filter((x) => x <= 7).length)} in the next 7 days, ${fmt(ahead.length)} in the next 45.`
       + (dated > 0 ? ` ${fmt(dated)} more have already expired.` : ''))));
   }
@@ -357,7 +357,7 @@ export async function renderInsights(root) {
   how.body.append(statement([
     { label: 'Which dates', note: 'None. This page always shows the fleet as it is now.' , value: '' },
     { label: 'Costs', note: 'Estimates on the assumption printed under each. What a car really costs to hold is not recorded in FleetMirror.', value: '' },
-    canc && span ? { label: 'Cancellations', note: `Each cancelled booking is taken as 30% of the average fare lost, ${dayStr(span.from)} to ${dayStr(span.to)}.`, value: '' } : null,
+    canc && span ? { label: 'Cancellations', note: `Each cancelled booking is taken as 30% of Revenue per Trip lost, ${dayStr(span.from)} to ${dayStr(span.to)}.`, value: '' } : null,
     { label: 'For information', note: 'News with no date to act by, such as bookings rising or rain ahead.', value: '' },
     { label: 'Resolved', note: 'Raised by an earlier check and not by the last one. Who took and closed a finding is on the finding\u2019s own page.', value: '' },
   ]));

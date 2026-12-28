@@ -317,7 +317,7 @@ export function assembleWhere(parts) {
   const onPos = cardOk ? N(card.on_pos) || 0 : null;
   const handinsKnown = Number(handins.ever) > 0 && !handins.absent;
   const handed = handinsKnown ? N(handins.amount) || 0 : 0;
-  const handinsWhy = handins.absent || 'no hand-in has ever been recorded, so any cash a driver handed in is still counted under Cash held by Drivers';
+  const handinsWhy = handins.absent || 'no hand-in has ever been recorded, so any cash a driver handed in is still counted under Cash held by drivers';
   /* A CASH ADVANCE is the company's money handed to a driver: not earned, but
      with the driver all the same (the operator, 2026-09-22: cash taken is
      "cash trip amount + cash advance − cash deposited"). So it adds to With
@@ -367,7 +367,7 @@ export function assembleWhere(parts) {
      read as unexplained. Neither exists until somebody records one. */
   const windowCash = r2(tripCash - (onCash || 0) - handed + advanced - kept);
   const carried = held == null ? 0 : r2(held - windowCash);
-  const drivers = { key: 'drivers', label: 'Cash held by Drivers',
+  const drivers = { key: 'drivers', label: 'Cash held by drivers',
     value: r2(windowCash + carried),
     parts: [{ key: 'collected', label: 'Cash fares', value: r2(tripCash) },
       { key: 'advanced', label: 'plus cash advanced to them', value: advancesKnown ? r2(advanced) : null,
@@ -384,7 +384,7 @@ export function assembleWhere(parts) {
   if (N(cashBasis.bolt_price) > 0) drivers.at_most_reasons.push(`AED ${f2(cashBasis.bolt_price)} of Bolt cash fares may be too high: Bolt sometimes gives the rider a discount, and it did not send us these orders`);
   drivers.at_most = drivers.at_most_reasons.length > 0;
   if (N(cashBasis.unvalued) > 0) {
-    notes.push(`${cnt(cashBasis.unvalued, 'cash trip')} ${Number(cashBasis.unvalued) === 1 ? 'has' : 'have'} no fare to value, so Cash held by Drivers leaves ${Number(cashBasis.unvalued) === 1 ? 'it' : 'them'} out`);
+    notes.push(`${cnt(cashBasis.unvalued, 'cash trip')} ${Number(cashBasis.unvalued) === 1 ? 'has' : 'have'} no fare to value, so Cash held by drivers leaves ${Number(cashBasis.unvalued) === 1 ? 'it' : 'them'} out`);
   }
   if (N(cashBasis.fare_only) > 0) {
     notes.push(`AED ${f2(cashBasis.fare_only)} of cash is at the fare alone; a rider who paid tolls on top paid more`);
@@ -931,7 +931,7 @@ export function flagsOf(out, { today, staleDays = 3, handinsEver = 0 } = {}) {
       text: `${l.platform === 'uber' ? 'Uber' : l.platform === 'bolt' ? 'Bolt' : l.platform}${l.fleet ? ` (${fleetName(l.fleet)})` : ''} was due to pay AED ${f2(l.amount)} on ${onDay(l.on)} and no payment is on record` });
   }
   if (!Number(handinsEver)) {
-    flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so Cash on Hand (office) is not fully known and Cash held by Drivers is an upper limit' });
+    flags.push({ key: 'no_handins', text: 'No cash hand-in has ever been recorded, so Cash on Hand (office) is not fully known and Cash held by drivers is an upper limit' });
   }
   return raw;
 }

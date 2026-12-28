@@ -86,7 +86,7 @@ if (want('drivers')) {
       t.rows.filter((r) => r.net !== '—').every((r) => by.has(r.name) && Math.round(by.get(r.name) * 100) === fils(r.net)), JSON.stringify(t.rows.slice(0, 3)));
     await page.click('#dmore'); await page.waitForTimeout(200);
     const wide = await page.evaluate(() => [...document.querySelectorAll('[data-panel="drivers-list"] thead th')].map((x) => x.textContent.replace(/[▲▼↑↓\s]+$/, '').trim()));
-    check('More columns adds the rest, each with its own name', wide.length > 18 && ['Main car', 'Days worked', 'Accounts held', 'Settled by platform (AED)', 'Rating'].every((h) => wide.includes(h)), JSON.stringify(wide));
+    check('More columns adds the rest, each with its own name', wide.length > 18 && ['Main car', 'Days worked', 'Accounts held', 'Settled by platform (AED)', 'Rider rating'].every((h) => wide.includes(h)), JSON.stringify(wide));
     const chipRows = await page.evaluate(() => [...document.querySelectorAll('#view tr')].map((tr) =>
       [...tr.querySelectorAll('.pchip')].map((c) => c.querySelector('.sw')?.className.match(/ch-(\w+)/)?.[1] || '')).filter((a) => a.length > 1));
     const anyChip = await page.evaluate(() => document.querySelectorAll('#view td .pchip .sw').length);
@@ -112,6 +112,8 @@ if (want('driver-overview')) {
      dates, and two of them were not places the fleet's money is in. */
   {
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0');
+    /* The car and people groups come with the second reads (readRest). */
+    await page.waitForFunction(() => [...document.querySelectorAll('#view .cband .l')].some((x) => x.textContent.trim() === 'Driver pay'), null, { timeout: 15000 });
     const s = await shape(page);
     const k = answer('/api/driver/kpis');
     const st = answer('/api/driver/standing');
@@ -120,8 +122,9 @@ if (want('driver-overview')) {
     const f = await vfig(page);
     check('00: the first line is Net Revenue, over the trips and the days that brought it in', f === aedOf(S.earned)
       && (await txtOf(page, '#view .cband .vdct')).includes(`${Number(k.completed).toLocaleString('en-US')} trips over ${k.days_worked} days`), f);
-    check('then the statement: Trips Completed, Gross Revenue, Platform Commission, Cash held by driver, and the work after them',
-      s.labels.join('|') === 'Trips Completed|Gross Revenue|Platform Commission|Cash held by driver|Revenue per Trip|Revenue per km|Completion Rate|Online Hours|Utilization', JSON.stringify(s.labels));
+    /* Grouped by the team that reads them since 2026-12-28 (api/public/driver_glance.js). */
+    check('then every team\u2019s figures, one tile each: work, money, the car, whether he can work',
+      s.labels.join('|') === 'Trips Completed|Completion Rate|Days worked|Online Hours|Utilization|Gross Revenue|Platform Commission|Tips|Tolls (Salik)|Revenue per Trip|Revenue per km|Cash fares|Cash held by driver|Still owed|Month target|Car|Driving alerts per 100 km|Rider rating|Unauthorized trips|Fines|Accidents|Can take work|Driver category|Next paper to end|Warnings|Complaints|Driver pay', JSON.stringify(s.labels));
     check('…each from the answer the tab was sent, bookings said beside trips', s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US')
       && s.subs['Trips Completed'].startsWith(`of ${k.bookings ?? k.trips} bookings`) && s.values['Gross Revenue'] === aedOf(sumOf('riders_paid'))
       && s.values['Platform Commission'] === aedOf(sumOf('fee')) && s.values['Cash held by driver'].endsWith(aedOf(S.places.driver.value)), JSON.stringify(s.values));
@@ -303,8 +306,8 @@ if (want('driver-earnings')) {
     earnedHere = await vfig(page);
     check('the tab asked for the money statement by the profile\u2019s person', !!S && S.person_id === 401, JSON.stringify(S && S.person_id));
     check('00: the first line is Net Revenue; the tiles are worked out from the statement and none is a second total', earnedHere === aedOf(S.earned)
-      && s.labels.join('|') === 'Trips Completed|Revenue per Trip|Revenue per km|Tips, % of fares' && s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US') && (await toned(page)).length === 0, JSON.stringify([earnedHere, s.values]));
-    const I = await P(page, /Income statement/); const L = I.lines; const at = (l) => num(L[Object.keys(L).find((x) => x.startsWith(l))]);
+      && s.labels.join('|') === 'Trips Completed|Completion Rate|Days worked|Online Hours|Utilization|Gross Revenue|Platform Commission|Tips|Tolls (Salik)|Revenue per Trip|Revenue per km|Cash fares|Cash held by driver|Still owed|Month target' && s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US') && (await toned(page)).length === 0, JSON.stringify([earnedHere, s.values]));
+    const I = await P(page, /Income Statement/); const L = I.lines; const at = (l) => num(L[Object.keys(L).find((x) => x.startsWith(l))]);
     check('the statement\u2019s own figures: Gross Revenue, commission, tips, tolls, Net Revenue', at('Gross Revenue') === sumOf('riders_paid') && at('Less Platform Commission') === sumOf('fee')
       && at('Plus Tips') === sumOf('tips') && at('Plus Tolls') === sumOf('tolls') && at('Net Revenue') === S.earned, JSON.stringify(L));
     check('\u2026which add up, line by line', Math.abs(at('Gross Revenue') + at('Less Platform Commission') + at('Plus Tips') + at('Plus Tolls') + (at('Plus Refunds') || 0) - at('Net Revenue')) < 0.015, JSON.stringify(L));
@@ -314,7 +317,7 @@ if (want('driver-earnings')) {
     const mix = answer('/api/driver/mix'); const Q = await P(page, /How riders paid/);
     check('how riders paid: every booking once, and the total is the bookings of the dates', Q.rows.length === (mix.payment || []).length && Q.rows.reduce((a, r) => a + Number(r[1].replace(/,/g, '')), 0) === (mix.payment || []).reduce((a, r) => a + r.n, 0)
       && Q.foot[2] === '100%' && Q.rows.every((r) => r[4].length > 10), JSON.stringify(Q.rows));
-    check('every panel in statement order, the colophon set', s.heads.join('|').startsWith('At a glance|Income statement|Where the Net Revenue is now|Gross Revenue by day|How riders paid|What the platforms\u2019 own statements say')
+    check('every panel in statement order, the colophon set', s.heads.join('|').startsWith('At a glance|Income Statement|Where the Net Revenue is now|Gross Revenue by day|How riders paid|What the platforms\u2019 own statements say')
       && /income statement/.test(s.colophon), JSON.stringify([s.heads, s.colophon]));
     await ctx.close();
   }
@@ -337,7 +340,7 @@ if (want('driver-earnings')) {
        (api/public/earnglance.js). */
     const { ctx, page, answer } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
       '/api/driver/profile': (_q, real) => ({ ...real, person_id: null, person_ids: [] }) } });
-    const I = await P(page, /Income statement/);
+    const I = await P(page, /Income Statement/);
     check('not placed on a person: no income statement and no Net Revenue, with that reason; what Uber itself states for the account is said as Uber\u2019s', /No income statement: this account is not placed on a person yet/.test(I.txt) && !Object.keys(I.lines).length
       && /Uber\u2019s own daily statements cover \d+ days/.test(I.txt) && !(await vfig(page)), I.txt);
     check('\u2026the statement was not even asked for', !answer('/api/driver/money-statement'));
@@ -350,7 +353,7 @@ if (want('driver-earnings')) {
        figure. */
     const { ctx, page } = await open('arkiv', 'driver/drv-0/earnings', { fixtures: {
       '/api/driver/money-statement': (_q, real) => ({ ...real, by_platform: [], earned: 0 }) } });
-    const I = await P(page, /Income statement/);
+    const I = await P(page, /Income Statement/);
     check('no line on the statement: no Net Revenue, with the true reason, not nought', /not one of the \d[\d,]* bookings in these dates carries an amount/i.test(I.txt) && !Object.keys(I.lines).length && !/AED 0/.test(I.txt), I.txt);
     await ctx.close();
   }
@@ -441,7 +444,7 @@ if (want('driver-record')) {
     /* "96th of 108 \u00b7 9th percentile \u00b7 level with 2 others" (driver-record 3). */
     check('a rank is said once: the share they did better than, and the place behind it', /^(Better than \d+%|Best of \d+|Lowest of \d+)$/.test(s.values['Trips rank'])
       && !/percentile/.test(all), JSON.stringify(s.values));
-    check('every figure is kept, under its one name', ['Trips Completed', 'Trips rank', 'Gross Revenue', 'Gross Revenue rank', 'Trips per day'].every((l) => l in s.values)
+    check('every figure is kept, under its one name', ['Trips Completed', 'Trips rank', 'Gross Revenue', 'Gross Revenue rank', 'Trips per day worked'].every((l) => l in s.values)
       && !/Jobs|Value position|w\/c/.test(all), JSON.stringify(s.values));
     const T = await page.evaluate(() => { const t = document.querySelector('[data-panel="driver-record-table"]'); const x = (e) => e.textContent.replace(/\s+/g, ' ').trim();
       return { heads: [...t.querySelectorAll('thead th')].map(x), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => [x(c), c.querySelector('.ent-off')?.title || ''])), foot: [...t.querySelectorAll('tfoot td, tfoot th')].map(x) }; });
@@ -525,7 +528,7 @@ if (want('driver-money')) {
 if (want('driver-trips')) {
   console.log('\n#driver/trips');
   const read = (page) => page.evaluate(() => { const x = (e) => e.textContent.replace(/\s+/g, ' ').trim(); const p = document.querySelector('[data-panel="driver-trips"]');
-    return { heads: [...p.querySelectorAll('thead th')].map((h) => x(h).replace(/\W+$/, '').replace(/ \(min$/, ' (min)')), foot: [...p.querySelectorAll('tfoot tr:first-child > *')].map(x),
+    return { heads: [...p.querySelectorAll('thead th')].map((h) => x(h).replace(/\W+$/, '').replace(/ \((min|km)$/, ' ($1)')), foot: [...p.querySelectorAll('tfoot tr:first-child > *')].map(x),
       rows: [...p.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => [x(c), c.querySelector('[title]')?.title || ''])), count: x(p.querySelector('.toolbar .cap')),
       un: x(document.querySelector('[data-panel="driver-trips-unauth"]')), to: document.querySelector('[data-panel="driver-trips-unauth"] a.lnk')?.getAttribute('href') || '' }; });
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
@@ -542,7 +545,7 @@ if (want('driver-trips')) {
     const s = await shape(page), T = await read(page), K = answer('/api/driver/kpis'), R = answer('/api/driver/trips');
     const cell = (r, h) => r[T.heads.indexOf(h)];
     check('the columns, in plain words: what is paid by, what is revenue, and what the minutes run from',
-      JSON.stringify(T.heads) === JSON.stringify(['Requested', 'Platform', 'Car', 'From', 'To', 'Km', 'Request to drop-off (min)', 'Service', 'Paid by', 'Outcome', 'Gross Revenue']), JSON.stringify(T.heads));
+      JSON.stringify(T.heads) === JSON.stringify(['Requested', 'Platform', 'Car', 'From', 'To', 'Distance (km)', 'Request to drop-off (min)', 'Service', 'Paid by', 'Outcome', 'Gross Revenue']), JSON.stringify(T.heads));
     check('no code is on the screen: every outcome and payment is a word, and the code is on hover',
       T.rows.length > 50 && !T.rows.some((r) => r.some(([t]) => /_|braintree|\bcompleted\b|\bUberX\b/.test(t))) && T.rows.some((r) => cell(r, 'Paid by')[0] === 'Card in the app' && /braintree/.test(cell(r, 'Paid by')[1])),
       JSON.stringify(T.rows[0]));
@@ -678,7 +681,7 @@ if (want('online-hours')) {
   const T = await page.evaluate(() => { const t = document.querySelector('[data-panel="oh-hours"] table'); const x = (n) => n.innerText.replace(/\s+/g, ' ').trim();
     return { heads: [...t.querySelectorAll('thead th')].map((h) => x(h).replace(/ ?[↑↓]$/, '')), rows: [...t.querySelectorAll('tbody tr')].map((r) => [...r.cells].map(x)), foot: [...t.querySelectorAll('tfoot tr > *')].map(x) }; });
   check('each hour: one column of hours, the trips and the time on them, and its source in a reader\'s words', JSON.stringify(T.heads)
-    === JSON.stringify(['Hour', 'Uber accounts online', 'Online Hours (h)', 'Trips completed', 'Hours on a trip (h)', 'Utilization', 'Source']), JSON.stringify(T.heads));
+    === JSON.stringify(['Hour', 'Uber accounts online', 'Online Hours (h)', 'Trips Completed', 'Hours on a trip (h)', 'Utilization', 'Source']), JSON.stringify(T.heads));
   check('…Confirmed, Mixed, Provisional', T.rows[8][6] === 'Confirmed' && T.rows[16][6] === 'Mixed' && T.rows[17][6] === 'Provisional', JSON.stringify([T.rows[8], T.rows[16], T.rows[17]]));
   check('…a provisional hour has no trips and no Utilization, not a zero', T.rows[17].slice(3, 6).every((x) => x === '—'), JSON.stringify(T.rows[17]));
   check('…and the last row is the day', T.foot[2] === '741.1' && T.foot[3] === '153' && T.foot[5] === '34%', JSON.stringify(T.foot));
@@ -824,11 +827,11 @@ if (want('performer')) {
     const d = await txtOf(page, '#view .kpis.glance .is-hero .t-d');
     check('…set against the mean of everybody who earned that week, worded', d.includes(`the average of the ${earners.length} who brought in revenue`), d);
     check('the five live tiles kept with their figures, the three rates beside them', s.values.Bookings === (+p.bookings).toLocaleString('en-US')
-      && ['Days worked', 'Carrying someone', 'Of time on the road', 'Waiting between jobs', 'Net Revenue per day worked', 'Net Revenue per hour online', 'Net Revenue per trip'].every((l) => l in s.values || l in s.na),
+      && ['Days worked', 'Carrying someone', 'Of time on the road', 'Waiting between jobs', 'Net Revenue per day worked', 'Net Revenue per Online Hour', 'Net Revenue per Trip'].every((l) => l in s.values || l in s.na),
       JSON.stringify(Object.keys(s.values)));
     const t = await page.evaluate(() => { const panel = [...document.querySelectorAll('#view .panel')].find((x) => /day by day/.test(x.querySelector('h3')?.textContent || ''));
       return panel ? [...panel.querySelectorAll('thead th')].map((th) => th.textContent.trim()) : []; });
-    check('the day-by-day table keeps its eleven columns and gains Fares', t.length === 12 && /^Fares/.test(t[11]), JSON.stringify(t));
+    check('the day-by-day table keeps its eleven columns and gains Gross Revenue', t.length === 12 && /^Gross Revenue/.test(t[11]), JSON.stringify(t));
     const areas = await page.evaluate(() => { const panel = [...document.querySelectorAll('#view .panel')].find((x) => /Where they picked up/.test(x.querySelector('h3')?.textContent || ''));
       return { bars: [...panel.querySelectorAll('.hb .k')].map((k) => k.textContent.trim()), cap: panel.textContent }; });
     const unrecN = (p.areas || []).filter((a) => /unrecorded/i.test(a.area)).reduce((x, a) => x + a.picked_up, 0);
@@ -1037,7 +1040,7 @@ if (want('roster')) {
     const plat = await table(page, 'roster-platforms');
     check('platforms each driver has an account on, adding up to the headcount', plat.body.reduce((a, r) => a + +r[1].replace(/,/g, ''), 0) === P.length, JSON.stringify(plat.body));
     const tbl = await table(page, 'roster-table');
-    check('the table: the audit\'s column names, no old one', ['Driver', 'Status', 'Platform status', 'Accounts held', 'Bookings', 'Trips completed', 'Gross Revenue', 'Settled by platform', 'Last booking', 'Bolt driver score (0–100)', 'Last seen on a platform roster', 'Platform’s reason'].every((h) => tbl.head.includes(h))
+    check('the table: the audit\'s column names, no old one', ['Driver', 'Status', 'Platform status', 'Accounts held', 'Bookings', 'Trips Completed', 'Gross Revenue', 'Settled by platform', 'Last booking', 'Bolt driver score (0–100)', 'Last seen on a platform roster', 'Platform’s reason'].every((h) => tbl.head.includes(h))
       && !tbl.head.some((h) => /Standing|Reported as|Roster seen|Fares|Paid|Possibly/.test(h)), JSON.stringify(tbl.head));
     check('…its statuses plain chips, and a total row that adds the column', tbl.pills.length > 0 && tbl.toned === 0
       && tbl.foot[0][tbl.head.indexOf('Bookings')] === n(P.reduce((a, r) => a + (r.trips || 0), 0)) && tbl.foot[0][0] === `Total, ${n(P.length)} drivers`, JSON.stringify(tbl.foot));
@@ -1129,7 +1132,7 @@ if (want('performers')) {
       s.hero === 'Best: Net Revenue per day worked' && s.values[s.hero] === aedOf(ranked[0].aed_per_day_worked), JSON.stringify([s.hero, s.values]));
     check('#top: who is ranked, who worked all seven days, and the hours online that Uber does send', s.values['Drivers ranked'] === `${n(ranked.length)} of ${n(rows.length)}`
       && s.values['Worked all 7 days'] === `${n(rows.filter((r) => r.days_worked >= 7).length)} of ${n(rows.length)}`
-      && s.values['Hours online (Uber)'] === `${n(d.totals.measured_hours_online)} h` && s.values['Net Revenue per hour online'] === aedOf(d.totals.aed_per_measured_hour), JSON.stringify(s.values));
+      && s.values['Online Hours (Uber)'] === `${n(d.totals.measured_hours_online)} h` && s.values['Net Revenue per Online Hour'] === aedOf(d.totals.aed_per_measured_hour), JSON.stringify(s.values));
     check('#top: no tone, no bare dash; an absent tile says why in words', (await toned(page)).length === 0 && !s.bare.length
       && Object.values(s.na).every((w) => w.length > 20), JSON.stringify(s.na));
     const dl = await page.evaluate(() => [...document.querySelectorAll('#view .cband .kpi')].filter((k) => k.querySelector('.dlt-of'))
@@ -1278,9 +1281,9 @@ if (want('performance')) {
       && (d.movers.length ? /(below|above) their normal/ : /Nobody is outside/).test(head.answer), head.answer);
     check(`#${hash}: no jobs, no sigma, no "usual", no "middle driver"`, !/\bjobs?\b|σ|vs usual|middle driver|one-in-twenty/i.test(head.text), (head.text.match(/.{20}(\bjobs?\b|σ|vs usual|middle driver|one-in-twenty).{20}/i) || [''])[0]);
     const up = d.movers.filter((m) => m.direction === 'up').length;
-    check(`#${hash}: the tiles off the summary`, s.hero === 'Trips completed' && s.values['Trips completed'] === n(S.completed) && s.values['Active drivers'] === n(S.drivers)
+    check(`#${hash}: the tiles off the summary`, s.hero === 'Trips Completed' && s.values['Trips Completed'] === n(S.completed) && s.values['Active Drivers'] === n(S.drivers)
       && s.values['Outside their normal range'] === `${d.movers.length - up} below · ${up} above`
-      && (S.value == null ? 'Gross Revenue' in s.na : s.values['Gross Revenue'] === aedOf(S.value) && s.values['Gross Revenue per trip'] === aedOf(S.value / S.value_trips)), JSON.stringify([s.hero, s.values]));
+      && (S.value == null ? 'Gross Revenue' in s.na : s.values['Gross Revenue'] === aedOf(S.value) && s.values['Revenue per Trip'] === aedOf(S.value / S.value_trips)), JSON.stringify([s.hero, s.values]));
     check(`#${hash}: no tone, no bare dash`, (await toned(page)).length === 0 && !s.bare.length);
     const at = d.periods.findIndex((x) => x.period === d.period);
     const prev = d.period_complete && at > 0 ? [...d.periods.slice(0, at)].reverse().find((x) => x.complete) : null;
@@ -1289,7 +1292,7 @@ if (want('performance')) {
     const chg = prev ? (S.completed - prev.completed) / prev.completed * 100 : 0;
     const want = prev ? `${chg > 0 ? '+' : chg < 0 ? '−' : ''}${Math.abs(chg).toFixed(1)}%` : null;
     check(`#${hash}: a complete period carries its change on the last complete one; the running one none`,
-      prev ? dl.some(([l, v]) => l === 'Trips completed' && v === want) : dl.length === 0, JSON.stringify([dl, want, d.period_complete]));
+      prev ? dl.some(([l, v]) => l === 'Trips Completed' && v === want) : dl.length === 0, JSON.stringify([dl, want, d.period_complete]));
     const dots = await page.evaluate(() => document.querySelectorAll('[data-panel="perf-scatter"] svg circle.sc-dot').length);
     check(`#${hash}: every placeable driver a dot, trips against Gross Revenue`, dots === (d.rows || []).filter((r) => r.value_rankable && r.value != null && r.completed != null).length, String(dots));
     const extra = await page.evaluate(() => ({ line: document.querySelectorAll('[data-panel="perf-scatter"] .sc-ref').length, names: [...document.querySelectorAll('[data-panel="perf-scatter"] .sc-name')].map((x) => x.textContent) }));
@@ -1318,15 +1321,15 @@ if (want('performance')) {
       && (!(d.movers || []).length || cells.signed.length > 0) && (!moverDown || cells.signed.some((v) => v.startsWith('−'))), JSON.stringify(cells));
     const tr = await page.evaluate(() => { const p = [...document.querySelectorAll('#view .panel')].find((x) => /^The fleet, /.test(x.querySelector('h3')?.textContent || ''));
       return { svgs: p ? p.querySelectorAll('svg').length : 0, h4: p ? [...p.querySelectorAll('h4')].map((h) => h.textContent) : [] }; });
-    check(`#${hash}: the trend, and active drivers as their own chart`, tr.svgs >= 2 && JSON.stringify(tr.h4) === JSON.stringify(['Median trips per driver', 'Active drivers']), JSON.stringify(tr));
+    check(`#${hash}: the trend, and active drivers as their own chart`, tr.svgs >= 2 && JSON.stringify(tr.h4) === JSON.stringify(['Median trips per driver', 'Active Drivers']), JSON.stringify(tr));
     const ab = Object.fromEntries(s.abs.map((a) => [a.label, a]));
     const R = d.rows || [];
     const dropped = R.reduce((a, r) => a + (+r.dropped || 0), 0);
     const limbo = S.accepted - S.completed - dropped;
     check(`#${hash}: †: no usual, accepted-then-neither, and rates under the gate — counted from the rows`,
       (limbo > 0 ? ab['Cancelled by the rider or not reported']?.fig === n(limbo) : true)
-      && ab[`Completion rate, under ${d.rate_gates?.show ?? 30} bookings`] != null
-      && (R.filter((r) => r.rates?.absent).length ? ab[`Completion rate, under ${d.rate_gates?.show ?? 30} bookings`].fig === `${R.filter((r) => r.rates?.absent).length} of ${R.length}` : true),
+      && ab[`Completion Rate, under ${d.rate_gates?.show ?? 30} bookings`] != null
+      && (R.filter((r) => r.rates?.absent).length ? ab[`Completion Rate, under ${d.rate_gates?.show ?? 30} bookings`].fig === `${R.filter((r) => r.rates?.absent).length} of ${R.length}` : true),
       JSON.stringify(s.abs.map((a) => [a.label, a.fig])));
     check(`#${hash}: the legend stands in the open, three lines, not behind a note`, await page.evaluate(() => [...document.querySelectorAll('[data-panel="perf-movers"] p.cap')].filter((x) => x.offsetParent && x.getClientRects().length).length >= 4), 'fewer than four visible lines');
     await ctx.close();
@@ -1338,8 +1341,8 @@ if (want('performance')) {
     const { ctx, page } = await open('arkiv', 'performance', { fixtures: { '/api/performance/fleet': empty } });
     const s = await shape(page);
     check('a period nobody worked: the counts ABSENT with the reason, and so is who is off their normal — never 0',
-      ['Active drivers', 'Trips completed', 'Median trips per day worked'].every((l) => /^nobody accepted a booking in /.test(s.na[l] || ''))
-      && /enough earlier weeks/.test(s.na['Outside their normal range'] || '') && !['Active drivers', 'Trips completed', 'Median trips per day worked', 'Outside their normal range'].some((l) => /^0/.test(s.values[l] || '')),
+      ['Active Drivers', 'Trips Completed', 'Median trips per day worked'].every((l) => /^nobody accepted a booking in /.test(s.na[l] || ''))
+      && /enough earlier weeks/.test(s.na['Outside their normal range'] || '') && !['Active Drivers', 'Trips Completed', 'Median trips per day worked', 'Outside their normal range'].some((l) => /^0/.test(s.values[l] || '')),
       JSON.stringify([s.values, s.na]));
     await ctx.close();
   }
@@ -1380,7 +1383,7 @@ if (want('retention')) {
     check('00: how many came in and left, its month written as a month, never 2026-11', s.vdctIn00 && vt.includes(`${n(last.joined + last.returning)} driver`) && !/\b\d{4}-\d{2}\b/.test(vt), vt.slice(0, 200));
     const band = await txtOf(page, '#view .cband');
     check('the header names the months counted and the one that is not', band.includes(`Months ${MON(F[0].m)} – ${M} · ${MON(d.current_month_excluded)} in progress, not counted`), band.slice(0, 160));
-    const L = `Active drivers (${M})`;
+    const L = `Active Drivers (${M})`;
     const real = d.cohorts.filter((c) => !c.is_left_censored);
     const rec = real.reduce((x, c) => x + c.size, 0), kept = real.reduce((x, c) => x + c.still_active, 0);
     check('the tiles: active, new, returning and leavers, off flow[]', s.hero === L && s.values[L] === n(last.active) && s.values['New drivers'] === n(last.joined)

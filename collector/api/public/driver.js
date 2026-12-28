@@ -960,7 +960,7 @@ function identityCard(p) {
         ${pid != null
     ? `<span><b>Driver ID</b> <span class="mono" title="The address of this page. It is the person, not one platform account, so it stays the same when accounts are joined.">p${esc(String(pid))}</span></span>`
     : '<span><b>Driver ID</b> <span class="dim">not placed on a person yet</span></span>'}
-        ${p.rating != null ? `<span><b>Rating</b> ${Number(p.rating).toFixed(2)}<span class="dim" title="${
+        ${p.rating != null ? `<span><b>Rider rating</b> ${Number(p.rating).toFixed(2)}<span class="dim" title="${
   esc(sourceLabel(p.rating_platform))}'s own rating, read ${p.rating_at ? dateStr(p.rating_at) : 'daily'}"> ${
   esc(sourceLabel(p.rating_platform))}</span></span>` : ''}
       </div>
@@ -1138,7 +1138,7 @@ async function tabOverview(root, id, prof) {
       { label: 'Main driver', key: 'ever_primary', render: (r) => (r.ever_primary ? 'Yes, on some day' : 'No') },
       { label: 'Days', key: 'days', num: true },
       { label: 'Bookings', key: 'trips', num: true },
-      { label: 'Km', key: 'km', num: true, render: (r) => fmt(r.km) },
+      { label: 'Distance (km)', key: 'km', num: true, render: (r) => fmt(r.km) },
     ], { compact: true, sortable: true, sortId: 'held', defaultSort: { key: 'last_day', dir: 'desc' } }));
     if (all) veh.body.append(el('p', 'cap', all));
   }
@@ -1212,7 +1212,7 @@ async function tabActivity(root, id, prof) {
   const tbl = panel('Day by day', null, 'driver-days'); root.append(tbl.panel);
   const sh = panel('How each day was spent', 'Trips on a 24-hour line, one row a day', 'driver-ribbon'); root.append(sh.panel);
   const g0 = el('div', 'grid g2'); root.append(g0);
-  const hrs = panel('Hours online and on a trip', 'Days with a reading of the hours online'); g0.append(hrs.panel);
+  const hrs = panel('Online Hours and Hours on a trip', 'Days with a reading of the hours online'); g0.append(hrs.panel);
   const dist = panel('Distance per day', 'Km of the trips, by the day they were requested'); g0.append(dist.panel);
   const cust = panel('Cars, day by day', null, 'driver-custody'); root.append(cust.panel);
   const absHost = el('div'); root.append(absHost);
@@ -1255,7 +1255,7 @@ async function tabActivity(root, id, prof) {
     k.hours_online == null || k.hours_idle_online == null ? { label: OPS.IDLE_TIME, na: noOnline }
       : { label: OPS.IDLE_TIME, value: `${fmt(k.hours_idle_online, 1)} h`, sub: 'online with no trip' },
     k.utilisation_pct == null ? { label: OPS.UTILIZATION, na: k.hours_online == null ? noOnline : 'it needs both the hours online and the hours on a trip' }
-      : { label: OPS.UTILIZATION, value: pct(k.utilisation_pct), sub: 'hours on a trip, of the hours online' },
+      : { label: OPS.UTILIZATION, value: pct(k.utilisation_pct), sub: 'Hours on a trip, of Online Hours' },
   ]);
   if (shown.length) glance(AKB.tilesHost, shown);
 
@@ -1287,7 +1287,7 @@ async function tabActivity(root, id, prof) {
   const workedDays = (daily || []).filter((d) => +d.trips > 0);
   if (!kmDays.length) {
     dist.body.append(say(workedDays.length
-      ? `No trip on any of the ${countOf(workedDays.length, 'day')} worked reports a distance. Nobody measured it: that is not zero kilometres.`
+      ? `No trip on any of the ${countOf(workedDays.length, 'day')} worked reports a distance. Nobody measured it: that is not zero kilometers.`
       : 'No booking in these dates, so there is no distance.'));
   } else {
     barChart(dist.body, daily.map((d) => ({ label: dayStr(d.day), km: d.km == null ? 0 : +d.km, measured: d.km != null, worked: +d.trips > 0 })),
@@ -1333,7 +1333,7 @@ function dayTable(host, daily, worked) {
       : `${hourStr(r.first_hour)}\u2013${r.last_end_hour == null ? '?' : hourStr(r.last_end_hour)}${r.first_to_last_h ? ` <span class="dim" title="from the first request to the last drop-off">${fmt(r.first_to_last_h, 1)} h</span>` : ''}`) },
     { label: 'Trips Completed', key: 'completed', num: true, render: (r) => (idle(r) ? dash('no booking this day') : r.outcome_n ? fmt(r.completed) : dash(`${countOf(+r.trips, 'booking')}: the platform does not say how they ended`)) },
     ...(t.off ? [{ label: 'Not completed', key: 'cancelled', num: true, render: (r) => (off(r) == null ? dash('no outcome reported') : off(r) ? fmt(off(r)) : '0') }] : []),
-    { label: 'Km', key: 'km', num: true, render: (r) => (r.km == null ? dash(idle(r) ? 'no trip this day' : 'no trip this day reports a distance') : fmt(r.km)) },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => (r.km == null ? dash(idle(r) ? 'no trip this day' : 'no trip this day reports a distance') : fmt(r.km)) },
     { label: T.GROSS_REVENUE, key: 'revenue', num: true, render: (r) => (+r.revenue ? esc(money(r.revenue)) : dash(fareWhy(r))) },
     ...(t.on != null ? [{ label: OPS.ONLINE_HOURS, key: 'hours_online', num: true, render: (r) => (r.hours_online == null ? dash('no reading of the hours online this day') : `${fmt(r.hours_online, 1)} h`) }] : []),
     { label: OPS.HOURS_ON_TRIP, key: 'hours_on_job', num: true, render: (r) => (r.hours_on_job ? `${fmt(r.hours_on_job, 1)} h` : dash(idle(r) ? 'no trip this day' : 'no trip this day carries both a request and a drop-off time')) },
@@ -1373,7 +1373,7 @@ function drawCustody(p, custody, workedDays) {
     { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
     { label: 'Platform', key: 'platform', render: (r) => esc(sourceLabel(r.platform)) },
     { label: 'Bookings', key: 'trips', num: true },
-    { label: 'Km', key: 'km', num: true, render: (r) => (r.km == null ? '\u2014' : fmt(r.km)) },
+    { label: 'Distance (km)', key: 'km', num: true, render: (r) => (r.km == null ? '\u2014' : fmt(r.km)) },
     { label: 'First', key: 'first_trip_at', render: (r) => timeStr(r.first_trip_at) },
     { label: 'Last', key: 'last_trip_at', render: (r) => timeStr(r.last_trip_at) },
     { label: 'Main car that day', key: 'is_primary', render: (r) => (r.is_primary ? 'Yes' : 'No') },
@@ -1420,7 +1420,7 @@ function drawCustody(p, custody, workedDays) {
 async function tabEarnings(root, id, prof) {
   const AKB = glanceBand(root, whenOf(prof));
   loading(AKB.vHost);
-  const inc = panel('Income statement', 'From what riders paid to what the fleet keeps', 'earn-income'); root.append(inc.panel);
+  const inc = panel(T.INCOME_STATEMENT, 'From what riders paid to what the fleet keeps', 'earn-income'); root.append(inc.panel);
   const now = panel('Where the Net Revenue is now', 'Each line is a place. Together they are the Net Revenue above', 'earn-now'); root.append(now.panel);
   const line = panel('Gross Revenue by day', null, 'earn-days'); root.append(line.panel);
   const pay = panel('How riders paid', 'Every booking of these dates, by the way it was paid', 'earn-paid'); root.append(pay.panel);

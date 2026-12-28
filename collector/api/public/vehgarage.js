@@ -91,7 +91,7 @@ function teslaBlock(host, d, plate) {
     ['Battery', batteryHtml(c)], ['Range', rangeHtml(c)],
     r.basis === 'predicted' && span ? ['Likely between', esc(span)] : null,
     r.basis && r.why ? ['About our prediction', esc(r.why)] : null,
-    has(r.km_per_pct) ? ['Kilometres for each 1%', `${esc(fmt(r.km_per_pct, 2))} km${has(r.samples) ? `<div class="dim">${esc(`over ${countOf(r.samples, 'drive')} between charges`)}</div>` : ''}`] : null,
+    has(r.km_per_pct) ? ['Kilometers for each 1%', `${esc(fmt(r.km_per_pct, 2))} km${has(r.samples) ? `<div class="dim">${esc(`over ${countOf(r.samples, 'drive')} between charges`)}</div>` : ''}`] : null,
     ['Tyres, bar', tyresHtml(c)],
   ]);
   const rest = kv([

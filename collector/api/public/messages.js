@@ -226,7 +226,7 @@ function runPanels(host, runs, why) {
     const n = (r, k) => (ran(r) && r.detail?.[k] != null ? fmt(r.detail[k]) : NOT_RUN);
     const tbl = tableFrom(target, [
       { label: 'Run', key: 'created_at', render: (r) => `${r.business_day ? esc(day(r.business_day)) : ''}${r.detail?.slot ? `, ${esc(String(r.detail.slot).replace(/:00$/, ''))}:00` : ''}` },
-      { label: 'Active drivers', key: 'active', num: true, sortValue: (r) => r.detail?.active ?? null, render: (r) => n(r, 'active') },
+      { label: 'Active Drivers (8-day)', key: 'active', num: true, sortValue: (r) => r.detail?.active ?? null, render: (r) => n(r, 'active') },
       { label: 'Behind', key: 'behind', num: true, sortValue: (r) => r.detail?.behind ?? null, render: (r) => n(r, 'behind') },
       { label: 'Texted', key: 'sent', num: true, sortValue: (r) => r.detail?.sent ?? null, render: (r) => (ran(r) ? fmt(r.detail?.sent || 0) : '0') },
       { label: 'Held back, by reason', key: 'held', sortValue: (r) => r.detail?.held ?? null, render: (r) => (ran(r) ? holdsCell(r.detail || {}, why) : esc(runStopped(r))) },
@@ -396,7 +396,7 @@ async function renderNext(root) {
       if (!rows.length) { out.append(note('No journey with no booking is waiting. Each is judged two hours after it ends.', '')); return; }
       out.append(el('p', 'cap', esc(`${countOf(r.candidates || 0, 'journey')} with no booking; ${fmt(r.skipped || 0)} already decided; ${fmt(r.held || 0)} would be held back.`)));
       list([
-        { label: 'Vehicle', key: 'plate', render: (x) => `${entity('vehicle', x.plate, x.plate)}<div class="dim">${esc(dtStr(x.started_at))}</div>` },
+        { label: 'Car', key: 'plate', render: (x) => `${entity('vehicle', x.plate, x.plate)}<div class="dim">${esc(dtStr(x.started_at))}</div>` },
         { label: 'Journey', key: 'km', render: (x) => esc(x.from && x.to_place ? `${x.from} to ${x.to_place}, ${x.km} km` : `${x.km} km, a place with no readable name`) },
         { label: 'Driver', key: 'person', render: (x) => (x.person ? entity('driver', `p${x.person}`, x.name || 'name not on file') : `<span class="ent-off">${esc(EVIDENCE[x.tier] || 'nobody named')}</span>`) },
         { label: 'What would happen', key: 'hold', render: wouldCell },

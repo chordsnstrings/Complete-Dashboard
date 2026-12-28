@@ -52,7 +52,7 @@ const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} a
 
 /* A label is a finished statement ("Salik is all in"), so a sentence that lists
    what is NOT done read as its opposite. In a sentence the check has this name. */
-export const SHORT = Object.freeze({ trips: 'Trips and fares', statements: 'Platform statements', charging: 'Charging', salik: 'Salik', unbooked: 'Unauthorized trips', pay: 'Driver pay', cars: 'Car costs', garage: 'Garage visits', suppliers: 'Supplier bills', office: 'Office and bank costs', cashbox: 'Office cash', bank: 'Bank' });
+export const SHORT = Object.freeze({ trips: 'Trips and fares', statements: 'Platform statements', charging: 'Charging', salik: 'Salik', unbooked: 'Unauthorized trips', pay: 'Driver pay', cars: 'Vehicle costs', garage: 'Garage visits', suppliers: 'Supplier bills', office: 'Office and bank costs', cashbox: 'Office cash', bank: 'Bank' });
 
 /** The lines of a statement in the order it is read, each with its figure. */
 export function linesOf(d) {

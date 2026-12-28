@@ -152,7 +152,7 @@ function list(host, S) {
       { label: 'Car', key: 'plate', render: (r) => (r.plate ? entity('vehicle', r.plate, r.plate) : dim(DASH, 'the booking names no car')) },
       { label: 'From', key: 'pickup_area', render: (r) => place(r.pickup_area, r.pickup_addr) },
       { label: 'To', key: 'dropoff_area', render: (r) => place(r.dropoff_area, r.dropoff_addr) },
-      { label: 'Km', key: 'distance_km', num: true, render: (r) => (r.distance_km == null ? dim(DASH, 'no distance on the booking') : Number(r.distance_km).toFixed(1)) },
+      { label: 'Distance (km)', key: 'distance_km', num: true, render: (r) => (r.distance_km == null ? dim(DASH, 'no distance on the booking') : Number(r.distance_km).toFixed(1)) },
       /* From the request, not from the pick-up: Uber and the hotels file no
          pick-up time, so the drive to the rider is inside it. */
       { label: 'Request to drop-off (min)', key: 'minutes', num: true, absent: 'no booking here carries a drop-off time',

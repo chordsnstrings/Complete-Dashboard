@@ -49,7 +49,7 @@ export const T = Object.freeze({
   CAR_PROFIT: 'Car Profit',
   INCOME_STATEMENT: 'Income Statement',
   // ── where the money is ────────────────────────────────────────────────
-  CASH_DRIVERS: 'Cash held by Drivers',
+  CASH_DRIVERS: 'Cash held by drivers',
   CASH_DRIVER: 'Cash held by driver',
   CASH_OFFICE: 'Cash on Hand (office)',
   AR_PLATFORMS: 'Accounts Receivable: Platforms',
@@ -72,6 +72,14 @@ export const T = Object.freeze({
   // ── rates ─────────────────────────────────────────────────────────────
   REVENUE_PER_TRIP: 'Revenue per Trip',
   REVENUE_PER_KM: 'Revenue per km',
+  /* The same three over Net Revenue, and what a car earns on a day it earns.
+     "Revenue per Trip" is Gross Revenue; these say Net, so two pages can never
+     print two figures under one name. */
+  NET_PER_TRIP: 'Net Revenue per Trip',
+  NET_PER_KM: 'Net Revenue per km',
+  NET_PER_HOUR: 'Net Revenue per Online Hour',
+  NET_PER_CAR_DAY: 'Net Revenue per Car-Day',
+  NET_PER_DAY: 'Net Revenue per day worked',
   MONTH_TARGET: 'Month target',
   // ── unauthorized trips ────────────────────────────────────────────────
   LOST_REVENUE: 'Estimated lost revenue',
@@ -127,6 +135,11 @@ export const DEF = Object.freeze({
   [T.PAYOUT_REPORT]: 'What Uber’s daily report, driver by driver, says it paid out: after its commission and the cash the drivers kept.',
   [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',
   [T.REVENUE_PER_TRIP]: 'Gross Revenue divided by the bookings that carry a fare.',
+  [T.NET_PER_TRIP]: 'Net Revenue divided by the completed trips it came from.',
+  [T.NET_PER_KM]: 'Net Revenue divided by the kilometers of the trips that report a distance.',
+  [T.NET_PER_HOUR]: 'Net Revenue divided by the hours drivers were online on Uber, over the drivers whose hours were measured.',
+  [T.NET_PER_DAY]: 'Net Revenue of the drivers divided by the days they worked.',
+  [T.NET_PER_CAR_DAY]: 'Net Revenue of the cars divided by the days on which a car earned.',
   [T.REVENUE_PER_KM]: 'Gross Revenue divided by the kilometers of the trips that report both a fare and a distance.',
   [T.MONTH_TARGET]: 'The Gross Revenue a driver is asked for in the month: an equal part of each day’s target on the days they were active, or the amount set for that driver.',
   [T.LOST_REVENUE]: 'What the distance would have earned at the fleet’s own fares for each km. An estimate: nobody owes it.',
@@ -173,6 +186,18 @@ export const OPS = Object.freeze({
   DAYS_WORKED: 'Days worked',
   DISTANCE: 'Distance',
   RIDER_RATING: 'Rider rating',
+  BOOKINGS: 'Bookings',
+  LAST_BOOKING: 'Last booking',
+  TRIPS_PER_DAY: 'Trips per day worked',
+  BOOKINGS_PER_DAY: 'Bookings per day worked',
+  AVERAGE_DISTANCE: 'Average trip distance',
+  TRACKED_KM: 'Tracked km',
+  TRACKER_JOURNEYS: 'Tracker journeys',
+  CARS_USED: 'Cars used',
+  DRIVERS_OUT: 'Drivers out',
+  ACTIVE_CARS: 'Active Cars',
+  ACTIVE_DRIVERS: 'Active Drivers',
+  PER_ACTIVE_CAR: 'Bookings per Active Car',
   ALERTS: 'Driving alerts',
   ALERT_RATE: 'Driving alerts per 100 km',
   UNAUTHORIZED: 'Unauthorized trips',
@@ -195,6 +220,18 @@ export const OPS_DEF = Object.freeze({
   [OPS.DAYS_WORKED]: 'Dubai days with at least one booking.',
   [OPS.DISTANCE]: 'Kilometers of the trips that report a distance. The drive to the rider is not in it.',
   [OPS.RIDER_RATING]: 'The platform’s own rating of the driver, out of 5.',
+  [OPS.BOOKINGS]: 'Every request a platform or a hotel sent that a driver took, driven to the end or not.',
+  [OPS.LAST_BOOKING]: 'The newest booking of any platform, driven to the end or not.',
+  [OPS.TRIPS_PER_DAY]: 'Trips Completed divided by the days worked.',
+  [OPS.BOOKINGS_PER_DAY]: 'Bookings divided by the days worked.',
+  [OPS.AVERAGE_DISTANCE]: 'Distance divided by the trips that report one.',
+  [OPS.TRACKED_KM]: 'Kilometers the tracker in the car measured, with a booking or without.',
+  [OPS.TRACKER_JOURNEYS]: 'Drives the tracker in the car recorded, with a booking or without. Not bookings.',
+  [OPS.CARS_USED]: 'Cars with a booking or a journey on their tracker that day.',
+  [OPS.DRIVERS_OUT]: 'Drivers named on a booking or a journey that day. One person on two platforms is one.',
+  [OPS.ACTIVE_CARS]: 'Cars with a booking in these dates.',
+  [OPS.ACTIVE_DRIVERS]: 'Drivers with a booking in these dates.',
+  [OPS.PER_ACTIVE_CAR]: 'Bookings divided by the Active Cars.',
   [OPS.ALERTS]: 'Hard braking, sharp acceleration, sharp turns and speeding, from the tracker in the car. A tracker fault is not one.',
   [OPS.ALERT_RATE]: 'Driving alerts for every 100 km driven on the days the tracker was reporting.',
   [OPS.UNAUTHORIZED]: 'Journeys with a passenger in the car and no booking on any platform.',
@@ -216,3 +253,26 @@ export const PAPER_NAME = Object.freeze(Object.fromEntries(PAPERS));
 
 /* The server marks a drop-off whose address names no area "(unrecorded)". */
 export const areaName = (a) => (a == null || a === '' || /^\(?unrecorded\)?$/i.test(String(a).trim()) ? OPS.NO_AREA : String(a));
+
+/* THE OTHER NAMES EACH FIGURE HAD (the operator, 2026-12-28: "remember
+   terminology should be all consistent everywhere"). Counted over every page,
+   the phone, the Excel files, the e-mails and the assistant's columns: Trips
+   Completed was written four ways, the driving-alert rate three, Gross Revenue
+   five, the distance of the bookings four. Each old name, and the one that
+   stands for it now. test/terms.test.mjs fails on any of them in any of those
+   files, and on a name of this list written with other capitals. */
+export const JOINED = Object.freeze({
+  'Trips completed': OPS.TRIPS_COMPLETED, 'Completed trips': OPS.TRIPS_COMPLETED,
+  'Completion rate': OPS.COMPLETION_RATE, Completion: OPS.COMPLETION_RATE,
+  'Hours online': OPS.ONLINE_HOURS, 'Online h': OPS.ONLINE_HOURS,
+  'Hours on trip': OPS.HOURS_ON_TRIP, 'On a job': OPS.HOURS_ON_TRIP, 'Waiting online': OPS.IDLE_TIME,
+  'Alerts per 100 km': OPS.ALERT_RATE, Rating: OPS.RIDER_RATING,
+  'Average fare': T.REVENUE_PER_TRIP, 'Avg fare': T.REVENUE_PER_TRIP, 'Gross Revenue per trip': T.REVENUE_PER_TRIP, 'Gross Revenue per km': T.REVENUE_PER_KM,
+  'Est. lost revenue': T.LOST_REVENUE, 'Gross fares': T.GROSS_REVENUE, 'Fare (gross)': 'Fare',
+  'Booked km': OPS.DISTANCE, Km: OPS.DISTANCE, 'Distance driven': OPS.DISTANCE, 'Average km': OPS.AVERAGE_DISTANCE, 'Average trip length': OPS.AVERAGE_DISTANCE,
+  'Cash held': T.CASH_DRIVER, 'Cash held now': T.CASH_DRIVER, 'Latest booking': OPS.LAST_BOOKING, 'Telematics journeys': OPS.TRACKER_JOURNEYS,
+  'Bookings a working day': OPS.BOOKINGS_PER_DAY, 'Days driven': OPS.DAYS_WORKED,
+  'Net Revenue per trip': T.NET_PER_TRIP, 'Net Revenue per trip completed': T.NET_PER_TRIP, 'Gross Revenue per trip completed': T.REVENUE_PER_TRIP, 'Net Revenue per day driven': T.NET_PER_DAY,
+  'Net Revenue per booked km': T.NET_PER_KM, 'Net Revenue per hour online': T.NET_PER_HOUR, 'Revenue per Online Hour': T.NET_PER_HOUR, 'Revenue per Car-Day': T.NET_PER_CAR_DAY,
+  Vehicle: 'Car', Vehicles: 'Cars', 'Car costs': T.CAR_COSTS,
+});

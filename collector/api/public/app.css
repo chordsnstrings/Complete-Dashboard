@@ -2002,7 +2002,14 @@ table.compact thead th.sortable button{padding:8px 10px}
 table{min-width:min(560px,100%)}
 /* Money and timestamps were wrapping onto two lines, roughly doubling the
    height of every long table. */
-td.num,th.num{white-space:nowrap}
+td.num{white-space:nowrap}
+/* A heading is words, not a figure. One line was fine while a column could be
+   called "Per day"; its full name ("Net Revenue per Car-Day (AED)", one name
+   for each figure since 2026-12-28) is four times the width of the amounts
+   under it, and four half-page lists scrolled sideways for their headings
+   alone. A table that has the room still writes the heading on one line; one
+   that has not breaks it between words. */
+th.num{white-space:normal;vertical-align:bottom}
 td .pill,td .tag{white-space:nowrap}
 
 /* `.cap` outside a panel had no rule at all, so a throwaway note rendered at

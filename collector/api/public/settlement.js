@@ -207,7 +207,7 @@ async function settleCash(host) {
   absenceBand(absHost, [
     { label: 'Cash trips with no amount', hl: noAmt > 0, fig: c.trips?.no_amount == null ? null : fmt(noAmt), none: 'Not shown to your role',
       why: c.trips?.no_amount == null ? null : noAmt ? `${why}. Their cash is not in the figure.` : 'Every cash trip in these dates has an amount.' },
-    { label: 'Cash held before the first day', fig: null, none: 'Not known',
+    { label: 'Cash held by drivers before the first day', fig: null, none: 'Not known',
       why: c.note ? 'An opening count is recorded against a driver, not a fleet or a platform, so none is used here.' : c.counted ? `${countOf(c.counted, 'driver')} ${plural(c.counted, 'has', 'have')} an opening count. Nobody has counted the others.`
         : 'No driver has an opening count yet. Enter one under Record, Opening cash balances.' },
     { label: 'Cash on no driver’s name', fig: money(c.unplaced_cash || 0),

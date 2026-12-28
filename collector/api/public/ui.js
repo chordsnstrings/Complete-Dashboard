@@ -376,6 +376,10 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
       + `${lab(A)}${lab(B)}</th>`;
   };
 
+  /* A long name breaks into three or four lines, never into one word a line:
+     "Net Revenue per Online Hour (AED)" over a column of "24.86" stood six
+     lines tall. The floor is a quarter of the name's own length. */
+  const wide = (c) => (c.num && String(c.label).length >= 24 ? ` style="min-width:calc(${Math.ceil(String(c.label).length / 4)}ch + 28px)"` : '');
   const head = () => `<thead><tr>${units.map((u) => (u.length === 2 ? pairHead(u) : u[0])).map((c) => {
     if (typeof c === 'string') return c;
     const on = active && active.key === c.key;
@@ -393,9 +397,9 @@ export function tableFrom(rows, cols, { compact = false, sortable = false,
          the page that uses it also prints the sentence, for a touch screen. */
       + (c.hint ? ` title="${esc(c.hint)}"` : '');
     return sortable && c.key
-      ? `<th class="${cls}"${dk} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
+      ? `<th class="${cls}"${dk}${wide(c)} aria-sort="${aria}"><button type="button" data-sk="${esc(c.key)}">`
         + `${esc(c.label)}${mark}</button></th>`
-      : `<th class="${cls}"${dk} aria-sort="none">${esc(c.label)}</th>`;
+      : `<th class="${cls}"${dk}${wide(c)} aria-sort="none">${esc(c.label)}</th>`;
   }).join('')}</tr></thead>`;
 
   /* Which column heads the card. Resolved once, against the columns that
@@ -947,17 +951,6 @@ export const custodyAsOf = (ref) => (ref && ref.name
 export const pill = (text, tone, title = null) => `<span class="pill${tone ? ` ${tone}` : ''}"${
   title ? ` title="${esc(title)}"` : ''}>${esc(text)}</span>`;
 
-/* THE WORD FOR MONEY COUNTED ON FARES (FIX-STATUS UNS, 2026-12-18).
-   Since UNS an Uber figure counted on fares is those fares LESS Uber's own fee
-   on each trip, so "in fares" alone reads as what riders were charged. Two
-   helpers beside this one said the same for the per-km and per-car figures;
-   those pages show Net Revenue since 2026-12-25 and need no such word.
-   This one is for the fares half of an Accounted tile
-   (api/income_sql.js fleetIncome accounted_fares), whose Uber part is its
-   fares less Uber's fee wherever accounted_fares_uber_fee is set. */
-export const inFaresWord = (k) => (k?.accounted_fares_uber_fee != null
-  ? 'in fares (Uber\u2019s less Uber\u2019s own fee)' : 'in fares');
-
 /* A CHANNEL CHIP — the platform pill under the page contract.
    ─────────────────────────────────────────────────────────────────────────
    docs/UI-REDESIGN-PLAN.md §3 Components: ".pill.plat becomes a channel chip
@@ -1422,10 +1415,10 @@ export const trackerSpeed = { label: 'Speed', key: 'speed', num: true,
      wrong about all of them. Without the two halves the column rendered forty
      dashes on a parked car and bin/render-audit.mjs read it as dead, which is
      what a reader would have read it as too. */
-  absent: 'no fix in this table was taken while the vehicle was moving, and this tracker reports '
+  absent: 'no fix in this table was taken while the car was moving, and this tracker reports '
     + 'a speed only when it is — the State column beside it is what these fixes have to say',
   render: (r) => (r.speed != null ? `${fmt(r.speed)} km/h`
-    : `<span class="ent-off" title="this tracker reports a speed only while the vehicle is moving${
+    : `<span class="ent-off" title="this tracker reports a speed only while the car is moving${
       r.status ? `; this fix is ${esc(String(r.status).toLowerCase())}` : ''}">—</span>`) };
 
 /** The sentence under such a table, or null when there is nothing to explain —
@@ -1436,7 +1429,7 @@ export const stillNote = (rows) => {
   const words = [...new Set(still.map((r) => String(r.status || '').toLowerCase()).filter(Boolean))];
   return el('p', 'cap',
     `Speed is empty on ${fmt(still.length)} of these ${countOf(rows.length, 'fix', 'fixes')}: this `
-    + 'tracker reports a speed only while the vehicle is moving'
+    + 'tracker reports a speed only while the car is moving'
     + (words.length ? `, and those fixes are ${words.join(' or ')}` : '')
     + '. A dash there is a stationary car, not a reading that went missing — the State column '
     + 'beside it says which.');

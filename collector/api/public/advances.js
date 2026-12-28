@@ -79,7 +79,7 @@ export async function renderAdvances(root) {
       ...(s.written_off ? [owed('Written off', 'written_off')] : []),
       { label: 'Net owed', key: 'net_owed', num: true, sortValue: (r) => r.net_owed ?? -1,
         render: (r) => (r.net_owed == null ? '<span class="dim">none</span>' : `<b>${esc(money(r.net_owed))}</b>`) }] : []),
-    { label: 'Cash held', key: 'cash_held', num: true, render: (r) => esc(money(r.cash_held)) },
+    { label: 'Cash held by driver', key: 'cash_held', num: true, render: (r) => esc(money(r.cash_held)) },
     { label: 'Holding since', key: 'holding_since', render: (r) => sinceCell({ oldest_open_day: r.holding_since }) },
     { label: 'Net Revenue (90 days)', key: 'net_revenue', num: true, sortValue: (r) => r.net_revenue ?? -1,
       render: (r) => (r.net_revenue == null ? dash(r.net_revenue_absent_reason) : esc(money(r.net_revenue))) },

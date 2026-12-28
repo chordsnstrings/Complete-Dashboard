@@ -232,10 +232,10 @@ function draw(root, d, where) {
   const onList = f.on_list ?? f.vehicles_seen;
   const idleOn = f.idle_on_list ?? (f.vehicles_seen - f.earning);
   glance(cHost, [
-    { label: 'Active Cars', key: 'active', hero: true, value: fmt(f.earning), sub: `of ${fmt(onList)} on the fleet list` },
+    { label: 'Cars that earned', key: 'active', hero: true, value: fmt(f.earning), sub: `of ${fmt(onList)} on the fleet list` },
     { label: 'Idle cars', key: 'idle', value: fmt(idleOn),
       sub: f.off_list ? `${fmt(f.off_list)} more on record, no longer tracked` : 'took no booking' },
-    { label: 'Bookings per active car', key: 'median', value: f.median_bookings == null ? null : fmt(f.median_bookings),
+    { label: 'Bookings per Active Car', key: 'median', value: f.median_bookings == null ? null : fmt(f.median_bookings),
       na: f.median_bookings == null ? 'no car took a booking' : undefined, sub: 'the median, per 30 days' },
     { label: 'Revenue per Trip', key: 'rate', value: as.measuredRate == null ? null : money(as.measuredRate),
       na: as.measuredRate == null ? 'no booking here carries a fare' : undefined, sub: `${fmt(f.priced_trips || 0)} bookings with a fare` },

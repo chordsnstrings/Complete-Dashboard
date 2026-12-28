@@ -69,8 +69,8 @@ export function repeatSays(r, { now = false } = {}) {
       : w === null ? 'Nothing here says it is still under warranty. Ask the garage before paying.'
       : !w ? (now ? 'Its warranty has ended.' : 'Its warranty had ended when the car came in.')
       : left === 0 ? `Its warranty ${now ? 'ends today' : 'ended the day the car came in'}. Ask them to do it free.`
-      : now ? `${days ? `Its warranty has ${days} left` : 'It is still under warranty, by kilometres'}. Ask them to do it free.`
-      : `It was still under warranty when the car came in${days ? `, with ${days} left` : ', by kilometres'}. Ask them to do it free.` };
+      : now ? `${days ? `Its warranty has ${days} left` : 'It is still under warranty, by kilometers'}. Ask them to do it free.`
+      : `It was still under warranty when the car came in${days ? `, with ${days} left` : ', by kilometers'}. Ask them to do it free.` };
 }
 /* What an earlier visit's own lines still promise on a day, by the server's
    rule: months count from the day the car came back, and a line that promises
@@ -301,11 +301,11 @@ function stepsPanel(root, d, redraw) {
       const back = n.to === 'back'; let at; let km;
       if (back) {
         at = input(f, 'Back on the road at', { type: 'datetime-local', value: backFrom(v) || localBox(), min: localBox(v.in_at), max: localBox(), key: 'back_at' });
-        km = input(f, 'Kilometres now', { mode: 'numeric', placeholder: 'Optional', key: 'km_out' });
+        km = input(f, 'Kilometers now', { mode: 'numeric', placeholder: 'Optional', key: 'km_out' });
       }
       whoField(f);
       saveLine(f, { label: n.label, path: '/api/garage/visit/update', cancel: shut, done: redraw,
-        check: () => [back && !fromBox(at.value) ? 'Say when it was back.' : null, back && km.value.trim() && digits(km.value) == null ? 'Kilometres are digits only.' : null].filter(Boolean),
+        check: () => [back && !fromBox(at.value) ? 'Say when it was back.' : null, back && km.value.trim() && digits(km.value) == null ? 'Kilometers are digits only.' : null].filter(Boolean),
         body: () => ({ id: v.id, state: n.to, ...(back ? { back_at: fromBox(at.value), ...(km.value.trim() ? { km_out: digits(km.value) } : {}) } : {}) }) });
     };
     const o = opener(p.body, n.label, draw, { primary, key: `step-${n.to}` }); const slow = o.b.onclick;
@@ -387,7 +387,7 @@ function moneyPanels(root, d, redraw) {
       const vat = input(f, 'VAT (AED)', { mode: 'decimal', placeholder: '0.00', key: 'vat' });
       const says = el('div', 'depnote', 'Filled in as 5% of parts and labour.'); vat.after(says);
       const inv = invs.length ? select(f, 'Invoice', [{ code: '', label: 'Not billed yet' }, ...invs.map((i) => ({ code: String(i.id), label: i.number }))], { key: 'invoice_id' }) : null;
-      const months = input(f, 'Warranty, months', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_months' }); const km = input(f, 'Warranty, kilometres', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_km' });
+      const months = input(f, 'Warranty, months', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_months' }); const km = input(f, 'Warranty, kilometers', { mode: 'numeric', placeholder: 'Optional', key: 'warranty_km' });
       const total = el('p', 'g-total'); f.append(total);
       /* 5% until a person types another figure; clearing it brings 5% back. */
       let own = false; const amount = (i) => (i.value.trim() ? digits(i.value) : 0);
@@ -397,7 +397,7 @@ function moneyPanels(root, d, redraw) {
       whoField(f);
       saveLine(f, { label: 'Save the line', path: '/api/garage/line', cancel: shut, done: redraw,
         check: () => [what.value.trim() ? null : 'Say what was done.', [parts, labour, vat].some((i) => amount(i) == null) ? 'Amounts are digits, with at most two decimals.' : !parts.value.trim() && !labour.value.trim() ? 'Give the parts, the labour, or both. Type 0 if it was free.' : null,
-          digits(qty.value) > 0 ? null : 'Give the quantity.', [months, km].some((i) => i.value.trim() && !/^\d+$/.test(i.value.trim())) ? 'A warranty is whole months or kilometres.' : null].filter(Boolean),
+          digits(qty.value) > 0 ? null : 'Give the quantity.', [months, km].some((i) => i.value.trim() && !/^\d+$/.test(i.value.trim())) ? 'A warranty is whole months or kilometers.' : null].filter(Boolean),
         body: () => ({ visit_id: v.id, work_type: type.value, description: what.value.trim(), quantity: digits(qty.value), parts: amount(parts), labour: amount(labour), vat: amount(vat),
           warranty_months: months.value.trim() ? Number(months.value) : null, warranty_km: km.value.trim() ? Number(km.value) : null, invoice_id: inv?.value ? Number(inv.value) : null }) });
     }, { key: 'line' });
@@ -501,7 +501,7 @@ function factsPanel(root, d, garages, redraw) {
     ...(v.accident_id ? [['The accident', `<a class="ent" href="${href('accident', v.accident_id)}">Open the accident</a> <span class="dim">the driver, the report and the claim are written there</span>`]] : []),
     ...(v.kind === 'accident' ? [['Driver', v.driver ? entity('driver', v.driver_id == null ? null : personAddr(v.driver_id), v.driver) : or(null, noName('not said'))], ['Fault', or(labelOf(FAULTS, v.fault), 'not said')],
       ['Police report', or(v.police_report, 'no number yet')], ['Insurer', or(v.insurer, 'not named')], ['Surveyed', or(v.surveyed_on && dayStr(v.surveyed_on), 'not yet')], ['Approved', or(v.approved_on && dayStr(v.approved_on), 'not yet')]] : []),
-    ['Kilometres in', kmHtml(v.km_in, v.km_in_from)], v.back_at || v.km_out != null ? ['Kilometres out', kmHtml(v.km_out, v.km_out_from)] : null,
+    ['Kilometers in', kmHtml(v.km_in, v.km_in_from)], v.back_at || v.km_out != null ? ['Kilometers out', kmHtml(v.km_out, v.km_out_from)] : null,
     d.costs ? ['Who pays', or(labelOf(PAYERS, v.who_pays), 'not said')] : null]));
   if (!mayRecord() || v.voided) return;
   const ed = opener(p.body, 'Correct the details', async (f, shut) => {
@@ -509,7 +509,7 @@ function factsPanel(root, d, garages, redraw) {
     const known = garages.some((g) => g.id === v.garage_id);
     put('garage_id', select(f, 'Garage', [{ code: '', label: 'Not decided yet' }, ...garages.filter((g) => !g.retired_at || g.id === v.garage_id).map((g) => ({ code: String(g.id), label: g.name })), ...(v.garage_id && !known ? [{ code: String(v.garage_id), label: v.garage || 'This garage' }] : [])], { value: v.garage_id ?? '', key: 'garage_id' }), (x) => (x.value ? Number(x.value) : null));
     put('work_type', select(f, 'Main work', workChoices(v.kind, v.work_type), { value: v.work_type, key: 'work_type' }), (x) => x.value);
-    put('reason', area(f, 'What is wrong', { value: v.reason, key: 'reason' })); const km = put('km_in', input(f, 'Kilometres in', { value: v.km_in ?? '', mode: 'numeric', key: 'km_in' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_in == null ? null : Number(v.km_in));
+    put('reason', area(f, 'What is wrong', { value: v.reason, key: 'reason' })); const km = put('km_in', input(f, 'Kilometers in', { value: v.km_in ?? '', mode: 'numeric', key: 'km_in' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_in == null ? null : Number(v.km_in));
     /* A finished visit: when it was back decides the days off the road, and the
        kilometres are often read off the car afterwards. Neither could be put
        right without opening the visit again, though the server takes both. */
@@ -517,7 +517,7 @@ function factsPanel(root, d, garages, redraw) {
     if (v.state === 'back' && v.back_at) {
       const box = localBox(v.back_at);
       back = put('back_at', input(f, 'Back on the road at', { type: 'datetime-local', value: box, min: localBox(v.in_at), max: localBox(), key: 'back_at' }), (x) => fromBox(x.value), fromBox(box));
-      out = put('km_out', input(f, 'Kilometres out', { value: v.km_out ?? '', mode: 'numeric', key: 'km_out' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_out == null ? null : Number(v.km_out));
+      out = put('km_out', input(f, 'Kilometers out', { value: v.km_out ?? '', mode: 'numeric', key: 'km_out' }), (x) => (x.value.trim() ? digits(x.value) : null), v.km_out == null ? null : Number(v.km_out));
     }
     if (d.costs) put('who_pays', select(f, 'Who pays', [{ code: '', label: 'Not said yet' }, ...PAYERS], { value: v.who_pays, key: 'who_pays' }), (x) => x.value || null);
     let drv = { check: () => null };
@@ -529,7 +529,7 @@ function factsPanel(root, d, garages, redraw) {
     }
     const changes = () => Object.fromEntries(Object.keys(got).map((k) => [k, got[k]()]).filter(([k, x]) => String(x ?? '') !== String(was[k] ?? '')));
     whoField(f);
-    saveLine(f, { label: 'Save the changes', path: '/api/garage/visit/update', cancel: shut, done: redraw, check: () => [[km, out].some((x) => x && x.value.trim() && digits(x.value) == null) ? 'Kilometres are digits only.' : null, back && !fromBox(back.value) ? 'Say when it was back.' : null, drv.check(), Object.keys(changes()).length ? null : 'Nothing was changed.'].filter(Boolean), body: () => ({ id: v.id, ...changes() }) });
+    saveLine(f, { label: 'Save the changes', path: '/api/garage/visit/update', cancel: shut, done: redraw, check: () => [[km, out].some((x) => x && x.value.trim() && digits(x.value) == null) ? 'Kilometers are digits only.' : null, back && !fromBox(back.value) ? 'Say when it was back.' : null, drv.check(), Object.keys(changes()).length ? null : 'Nothing was changed.'].filter(Boolean), body: () => ({ id: v.id, ...changes() }) });
   }, { key: 'edit' });
   const vd = opener(p.body, 'This visit was a mistake', cancelForm('/api/garage/visit/void', v.id, 'Cancel the visit', { redraw }), { key: 'void' });
   const bar = el('div', 'g-next'); bar.append(ed.b, vd.b);
@@ -555,7 +555,7 @@ function teslaPanel(root, t) {
 }
 
 /* ── the changes, in words ────────────────────────────────────────────── */
-const FIELD = { garage_id: 'Garage', reason: 'What is wrong', work_type: 'Main work', driver_id: 'Driver', fault: 'Fault', police_report: 'Police report', insurer: 'Insurer', surveyed_on: 'Surveyed', approved_on: 'Approved', who_pays: 'Who pays', km_in: 'Kilometres in', km_out: 'Kilometres out', back_at: 'Back at' };
+const FIELD = { garage_id: 'Garage', reason: 'What is wrong', work_type: 'Main work', driver_id: 'Driver', fault: 'Fault', police_report: 'Police report', insurer: 'Insurer', surveyed_on: 'Surveyed', approved_on: 'Approved', who_pays: 'Who pays', km_in: 'Kilometers in', km_out: 'Kilometers out', back_at: 'Back at' };
 const isDate = (x) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
 export function eventSays(e, garages = []) {
   const say = (x) => { if (x == null || x === '') return 'nothing'; if (isDate(x)) return dayStr(x);

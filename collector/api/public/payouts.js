@@ -440,7 +440,7 @@ function booksPanel(root, days) {
     { label: 'Date', key: 'day', render: (r) => `<b>${esc(dateStr(r.day))}</b>` }, platformCol, fleetCol,
     { label: 'Kind', key: 'basis', render: (r) => (r.basis === 'statement' ? pill('statement', null, 'the platform’s own balances, which close against each other') : pill('added up', null, 'added up here from the platform’s dated entries; there is no balance to check it against')) },
     { label: 'Opening balance', key: 'opening_balance', num: true, render: signedCell('opening_balance', noBalance) },
-    { label: 'Earned', key: 'earnings', num: true, render: signedCell('earnings', none('earnings line')) },
+    { label: 'Added by the platform', key: 'earnings', num: true, render: signedCell('earnings', none('earnings line')) },
     { label: CASH_KEPT, key: 'cash_collected', num: true, render: m('cash_collected', none('cash line')) },
     { label: 'Platform fee', key: 'commission', num: true, render: m('commission', () => 'taken out before the money reaches the account, so there is no fee line') },
     { label: 'Paid out', key: 'bank_transferred', num: true, render: m('bank_transferred', none('payout to the company')) },
