@@ -6,6 +6,7 @@
        --expect trip>=705000,alert>=905000,app_setting=31
 
      node bin/restore-drill.mjs --counts            # print counts to record
+     node bin/restore-drill.mjs --between counts-before.json counts-after.json
      node bin/restore-drill.mjs --expect-file counts.json --allow-pending
      node bin/restore-drill.mjs --json              # the report as JSON
 
@@ -20,7 +21,7 @@
    failed but something could not be measured, 3 it could not connect. */
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
-import { runDrill, parseExpect, countsNow } from '../src/restore_drill.js';
+import { runDrill, parseExpect, between, countsNow } from '../src/restore_drill.js';
 
 const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
@@ -83,7 +84,10 @@ async function main() {
     let spec = value('--expect');
     if (value('--expect-file')) spec = JSON.parse(readFileSync(value('--expect-file'), 'utf8'));
     if (spec && typeof spec === 'object') delete spec.taken_at;
-    const { expects, bad } = parseExpect(spec);
+    const file = (p) => { const f = JSON.parse(readFileSync(p, 'utf8')); delete f.taken_at; return f; };
+    const pair = args.indexOf('--between');
+    if (pair >= 0 && !(args[pair + 1] && args[pair + 2])) { console.error('--between takes two files: the counts recorded before the backup and those recorded after it.'); return 1; }
+    const { expects, bad } = pair >= 0 ? between(file(args[pair + 1]), file(args[pair + 2])) : parseExpect(spec);
     if (bad.length) { console.error(`unreadable expectation(s): ${bad.join(', ')}`); return 1; }
 
     const report = await runDrill(client, { env: process.env, expects, allowPending: flag('--allow-pending') });

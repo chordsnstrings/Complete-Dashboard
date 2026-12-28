@@ -16,6 +16,8 @@ Every statement about DigitalOcean is marked:
   understands it, NOT verified in this session (no DigitalOcean API calls
   were allowed). Check it against the control panel before relying on it in
   an incident.
+- **[read 2026-12-28]** — from DigitalOcean's own public documentation and
+  price pages that day. Nothing was created and the account was not opened.
 
 ## 1. What exists today
 
@@ -47,6 +49,14 @@ cd collector
 DATABASE_URL=<production URL> node bin/restore-drill.mjs --counts > counts-$(date +%F).json
 ```
 
+**One file is not enough: keep them, week after week.** A fleet writes every
+minute, so the counts of any other moment than the backup's own match no
+backup to the row. Two files do: one recorded BEFORE the backup and one
+AFTER it, handed to the drill with `--between` (§5). The weekly files are
+such a pair for every daily backup of that week. (Found on the first whole
+run, 2026-12-28: `--expect-file` alone asks every table for the exact
+number and would have failed every good restore of the live database.)
+
 It prints whole-table row counts of the major tables (trip, alert,
 telemetry_snapshot, driver_timeline_event, driver_payout_day, ledger_entry,
 app_setting, access_user, schema_applied, …) and nothing else — no names, no
@@ -59,11 +69,13 @@ values. Keep the file beside the export. The session is READ ONLY.
    **[knowledge]**.
 2. **Create the restored cluster** **[knowledge — confirm the field names
    in the control panel or the API reference]**:
-   - Control panel: Databases → `fleet-dashboard-db` → Backups → choose a
-     backup or a point in time → Restore. Same engine (PG 16), region fra1,
-     size at least `db-s-4vcpu-8gb` with 140 GiB (the source's disk, since
-     2026-12-18 — a smaller plan cannot take it), a new name such as
-     `fleet-dashboard-db-restore-YYYYMMDD`.
+   - Control panel: Databases → `fleet-dashboard-db` → Overview → **Actions →
+     Restore from backup** → the latest transaction, or a point in time → a
+     name such as `fleet-dashboard-db-restore-YYYYMMDD` → **Restore to New
+     Cluster** **[read 2026-12-28]**. If the action is grey, the account has
+     as many clusters as it may have. Same engine (PG 16), region fra1, size
+     at least `db-s-4vcpu-8gb` with 140 GiB (the source's disk, since
+     2026-12-18 — a smaller plan cannot take it).
    - Or the API: `POST /v2/databases` with the usual cluster fields plus
      `"backup_restore": {"database_name": "fleet-dashboard-db",
      "backup_created_at": "<ISO time>"}`.
@@ -162,8 +174,12 @@ re-sealed under the new key. No tool for that exists yet.)
 ```bash
 cd collector
 DATABASE_URL=<restored cluster URL> SETTINGS_KEY=<production value> \
-  node bin/restore-drill.mjs --expect-file counts-2026-11-12.json
+  node bin/restore-drill.mjs --between counts-2026-12-20.json counts-2026-12-27.json
 ```
+
+`--between` takes the last counts recorded before the backup and the first
+recorded after it. `--expect-file <one file>` asks for exact numbers and is
+for a copy of a database nobody writes to.
 
 It never prints `DATABASE_URL`, `SETTINGS_KEY` or any stored secret — and a
 failed connection's message has the URL's password, user, host and port cut
@@ -176,7 +192,7 @@ you tell which one you are pointed at). The session is READ ONLY.
 | check | passes when | otherwise |
 |---|---|---|
 | ledger | every file in `src/schema_files.js` has a `schema_applied` row with this checkout's SHA | a file missing before the last applied one is a **hole** (fail); missing files at the end are newer migrations the first boot applies (fail, or warn with `--allow-pending` before cutover); a changed SHA re-runs once at boot (warn) |
-| counts | every `--expect table=N` / `table>=N` (or `--expect-file`) holds | a short or missing table fails; nothing given is **not measured**, never a pass |
+| counts | every table lies between the two files of `--between`, or every `--expect table=N` / `table>=N` (or `--expect-file`) holds | a short or missing table fails; nothing given is **not measured**, never a pass |
 | secret | every `app_setting` secret decrypts under the key this environment derives, as `src/settings.js` derives it | none decrypt: fail (wrong key); some do: warn, naming the settings to re-enter; a key from `DATABASE_URL` instead of `SETTINGS_KEY` warns even when it works |
 
 Exit codes: 0 pass (warnings allowed), 1 a check failed, 2 nothing failed but
@@ -214,9 +230,12 @@ node bin/restore-drill.mjs --counts | aws s3 cp - "s3://<bucket>/fleet/counts-$(
   dump and the key in the same place.
 - **Keep a lifecycle rule** on the bucket, e.g. twelve weeklies and twelve
   monthlies.
-- **Size**: the physical backup is 5.95 GB **[verified]**; a compressed
-  custom-format dump is usually much smaller because indexes are not dumped,
-  but measure the first one rather than trusting an estimate.
+- **Size**: the physical backup is 5.95 GB **[verified]**. The first dump
+  that was measured (2026-12-28, the practice copy of 5.9 GB, 771,853 trips)
+  is **0.65 GB** encrypted, at `--compress=1`, and took two minutes. A year
+  of weekly dumps is about 35 GB.
+- **Cost**: a Spaces subscription is $5 a month and holds 250 GiB
+  **[knowledge]**, so the whole year fits in the smallest one.
 - **Restoring an export**: create an empty cluster (or database), decrypt
   the dump with the operator's private key, then restore it:
   `age -d -i <operator key file> fleet.dump.age > fleet.dump` (on a machine
@@ -229,13 +248,56 @@ node bin/restore-drill.mjs --counts | aws s3 cp - "s3://<bucket>/fleet/counts-$(
 
 ## 7. Practise it
 
-A restore nobody has rehearsed is a hope. Quarterly: restore last night's
-backup into a throwaway cluster (§3 steps 1-4), run the drill against it with
-the counts recorded that night, add a row below with the date and the drill's
-summary lines (it prints no secrets), destroy the throwaway cluster.
+A restore nobody has rehearsed is a hope. Quarterly, by the operator (it
+creates a cluster and needs `SETTINGS_KEY`, so nobody else can):
+
+1. **The day before**: record the counts (§2) and keep the file.
+2. **The next day**: record them again. The night's backup lies between.
+3. **Restore into a new cluster** (§3 step 2): the latest transaction, the name
+   `fleet-dashboard-db-drill-YYYYMMDD`, no standby.
+4. When it is online: Settings → **Trusted sources** → add only the address of
+   the computer that runs the drill. The list starts empty **[knowledge]**, and
+   an empty list lets every address try.
+5. On that computer, in a checkout of the commit that is live
+   (`/api/health` names it):
+
+   ```bash
+   cd collector && npm ci
+   read -rs DATABASE_URL; read -rs SETTINGS_KEY; export DATABASE_URL SETTINGS_KEY   # typed, so not in the shell's history
+   node bin/restore-drill.mjs --between counts-<day before>.json counts-<day after>.json; echo "exit $?"
+   ```
+
+   The first line must name a server that started **today**. If it says it has
+   been up for weeks, this is production: stop. Exit 0 is a pass.
+6. **Nothing else is started against it.** Never the collector: it holds the
+   stored logins of every platform, and some of those are used up by the
+   first program that uses them, which must be production.
+7. Add a row below, then **destroy the drill cluster the same day** and
+   `unset DATABASE_URL SETTINGS_KEY`.
+
+**What it costs [read 2026-12-28]**: `db-s-4vcpu-8gb` with 140 GiB is $0.1817
+an hour, $122.10 a month; more disk is $0.215 per GiB a month. A drill of three
+hours is **about $0.55**, a whole day $4.36, and a cluster somebody forgot
+$122.10 every month: that is why step 7 is a step. Moving production to a
+restored cluster for real (§3) means paying for both for the week the old one
+is kept, about $30.
+
+## 8. Watching from outside
+
+Since 2026-12-28 the collector asks the app's public address every five
+minutes and sends one push after three failures in a row, and one when it is
+back (src/app_watch.js; the last answer is on Collection health). The app has
+watched the collector since 2026-08 (api/alerts.js). **Both run on one account
+in one region, so neither can say that the platform itself is down.**
+DigitalOcean Uptime can: control panel → Monitoring → Uptime → Create check →
+`https://<the app's address>/api/health`, alert when it is down for two minutes,
+to an e-mail address that is not on this domain. The first check is free, each
+more is $1 a month, and it alerts by e-mail and Slack **[read 2026-12-28]**.
+Not set up: it is the operator's account.
 
 ## Drills run
 
 | date | backup restored | drill result | by |
 |---|---|---|---|
-| — | none yet: the drill was written 2026-11-12 and has run only against PGlite in the tests | | |
+| 2026-12-28 | NOT a DigitalOcean backup: §6 end to end on the practice copy, on one local PostgreSQL 16.16. `pg_dump \| age`: 120 s, 0.65 GB, no error. `pg_restore --jobs=2` into an empty database: 143 s, no error. Same number of tables (268), indexes (622), triggers (78), constraints, functions and views in both; no invalid index | ledger: all 174 schema files; counts: 15 tables; secret: a made-up one sealed by the app opens with the right key and is refused with another or with none. First boot of the app on it: 3 s, `ran 0, skipped 174`; To do and Every booking gave the same figures as the original. The run found and repaired the exact-counts fault (§2). The copy was dropped | the builder of RUN |
+| — | **a DigitalOcean backup: still none.** The steps are in §7 and wait for the operator | | |

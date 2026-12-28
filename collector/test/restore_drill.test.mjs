@@ -25,7 +25,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { applySchema, SCHEMA_FILES } from './schema.mjs';
 
-const { ledgerCheck, countsCheck, secretCheck, parseExpect, runDrill, exitCode, keyFrom, decryptWith, countsNow }
+const { between, ledgerCheck, countsCheck, secretCheck, parseExpect, runDrill, exitCode, keyFrom, decryptWith, countsNow }
   = await import('../src/restore_drill.js');
 const { setSetting } = await import('../src/settings.js');
 
@@ -88,6 +88,14 @@ console.log('\n2. row counts against what was recorded');
   check('an injection-shaped or non-identifier name is refused before SQL', evil.expects.length === 0 && evil.bad.length === 2, JSON.stringify(evil));
   const file = parseExpect({ taken_at: undefined, trip: 3, alert: '>=0' });
   check('the JSON form parses (exact numbers and ">=")', file.expects.length === 2 && file.expects.find((e) => e.table === 'alert').op === '>=');
+  /* The procedure compares a backup with counts of other moments (RUN,
+     2026-12-28): two files around it, and it must lie between them. */
+  const pair = (a, b) => countsCheck(db, between(a, b).expects);
+  check('a backup taken between two recorded counts passes, on a table that grew and on one that shrank', (await pair({ trip: 2, alert: 5 }, { trip: 9, alert: 0 })).status === 'pass');
+  const under = await pair({ trip: 4 }, { trip: 9 });
+  check('one that holds less than the first file fails and says both', under.status === 'fail' && /expected 4 to 9, found 3/.test(under.detail), under.detail);
+  check('one that holds more than the second fails', (await pair({ trip: 1 }, { trip: 2 })).status === 'fail');
+  check('a table named in one file only is said, not skipped', between({ trip: 1, alert: 1 }, { trip: 2 }).bad.join() === 'alert is only in the first file');
   check('nothing named is not_measured, never a pass', (await countsCheck(db, [])).status === 'not_measured');
   const now = await countsNow(db);
   check('--counts lists the major tables that exist', now.trip === 3 && 'schema_applied' in now && !('no_such_table' in now));
