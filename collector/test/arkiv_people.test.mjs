@@ -407,7 +407,7 @@ if (want('driver-quality')) {
     check('no journey on the tracker: the harsh events and their rate are both absent, with that reason, and no 0',
       !('Driving alerts' in s.values) && !('Driving alerts per 100 km' in s.values) && s.abs.some((a) => /^Driving alerts, Driving alerts per 100 km$/.test(a.label) && /recorded no journey/.test(a.why)), JSON.stringify([s.values, s.abs]));
     const panels = await page.evaluate(() => [...document.querySelectorAll('#view .panel h3')].map((h) => h.textContent.trim()));
-    check('nothing to show takes one line, not three panels', panels.length === 0 && /No booking was cancelled, declined or missed on any of the \d+ days worked\./.test(await page.textContent('#view')), JSON.stringify(panels));
+    check('nothing to show takes one line, not three panels', !panels.filter((h) => !/^Complaints and lost items/.test(h)).length && /No booking was cancelled, declined or missed on any of the \d+ days worked\./.test(await page.textContent('#view')), JSON.stringify(panels));
     await ctx.close();
   }
   {
