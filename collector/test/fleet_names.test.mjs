@@ -165,6 +165,20 @@ console.log('\n5. deriveFleetName: linked accounts only; no name; disagreement; 
     stale.name === 'Egari' && stale.basis === 'brand' && stale.choiceStale === true, JSON.stringify({ n: stale.name, s: stale.choiceStale }));
   const splitChosen = deriveFleetName({ id: 'ecosine', accounts: split.reported.map((r) => acct(r.platform, r.account_id, r.name)), choice: 'Sahalat' });
   check('a disagreement is settled by choosing one of the names', splitChosen.name === 'Sahalat' && splitChosen.basis === 'chosen');
+
+  /* 2026-12-28: Bolt began to put "Dubai Fleet" in front of both companies' names and both fleets lost theirs on every
+     page. REVERSION: make commonRunKeys return the leading run only: the first two fail with basis 'disagree'. */
+  const label = 'Dubai Fleet ';
+  const four = deriveFleetName({ id: 'ecosine', accounts: [acct('bolt', '1', `${label}ECOSINE TRANSPORTS LLC`), acct('fms', '2', 'Ecosine transport'),
+    acct('uber', '3', UBER_ECOSINE), acct('yango', '4', YANGO_ECOSINE)] });
+  check('a label one platform puts in front does not take the name away', four.basis === 'brand' && four.name === 'Ecosine', `${four.basis} ${four.name}`);
+  const three = deriveFleetName({ id: 'egari', accounts: [acct('bolt', '1', `${label}EGARI LUXURY CARS TRANSPORT LLC`), acct('fms', '2', 'EGARI LUXURY CARS TRANSPORT L.L.C'),
+    acct('uber', '3', UBER_EGARI)] });
+  check('…with the long common name kept for finance', three.name === 'Egari' && three.common === 'Egari Luxury Cars Transport', `${three.name} | ${three.common}`);
+  const trade = deriveFleetName({ id: 'x', accounts: [acct('uber', '1', 'Alpha Transport LLC'), acct('fms', '2', 'Beta Transport LLC')] });
+  check('a trade two companies share is not their name', trade.basis === 'disagree', trade.name);
+  const city = deriveFleetName({ id: 'x', accounts: [acct('uber', '1', 'Dubai Alpha LLC'), acct('fms', '2', 'Beta Dubai LLC')] });
+  check('a word only one of them opens with is not their name', city.basis === 'disagree', city.name);
 }
 
 /* ══ 6. account labels ═══════════════════════════════════════════════════ */

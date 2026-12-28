@@ -131,6 +131,34 @@ export function commonLeadingKeys(names) {
   return out;
 }
 
+/* A WORD PUT IN FRONT BY ONE PLATFORM (2026-12-28).
+   Measured on production: Bolt's portal began to report "Dubai Fleet <company>"
+   for both fleets while Uber, Yango and FMS kept "<company>". No first word was
+   shared any more, so both fleets fell to 'disagree', and every masthead, picker
+   and sign-in answer lost their names (GET /api/auth/me: name null). The company
+   had not changed its name; one platform had put a label in front of it.
+   So, only when the names share no first word: the longest run that EVERY name
+   contains and that MORE THAN HALF of them start with. Both halves matter. Words
+   everybody has somewhere may be a trade or a city ("Alpha Transport", "Beta
+   Transport"); a run most names open with is what the company is called. A run
+   that opens with a trade word is no name, and is not taken. */
+export function commonRunKeys(names) {
+  const lead = commonLeadingKeys(names);
+  if (lead.length) return lead;
+  const lists = (names || []).map((n) => wordsOf(n).map((w) => w.key)).filter((w) => w.length);
+  const holds = (l, run) => l.some((_, i) => run.every((k, j) => l[i + j] === k));
+  let best = [];
+  for (const l of lists) {
+    for (let len = l.length; len > best.length; len -= 1) {
+      const run = l.slice(0, len);
+      if (tradeIndex(run) === 0 || !lists.every((x) => holds(x, run))) continue;
+      const leads = lists.filter((x) => run.every((k, j) => x[j] === k)).length;
+      if (leads * 2 > lists.length) best = run;
+    }
+  }
+  return best;
+}
+
 /* How a run of words (keys) is SHOWN: in the spelling of the first reported
    name that starts with the run and does not shout; failing that, the
    shouted spelling title-cased. `names` in a stable order, so the same names
@@ -167,11 +195,11 @@ export function brandKeys(commonKeys) {
 }
 
 export function commonLeading(names) {
-  const keys = commonLeadingKeys(names);
+  const keys = commonRunKeys(names);
   return { keys, words: keys.join(' '), display: displayRun(keys, names) };
 }
 export function brandOf(names) {
-  const keys = brandKeys(commonLeadingKeys(names));
+  const keys = brandKeys(commonRunKeys(names));
   return { keys, words: keys.join(' '), display: displayRun(keys, names) };
 }
 
@@ -247,7 +275,7 @@ export const NO_NAME_REASON = Object.freeze({
    basis:
      chosen    the admin's choice, still one of the candidates
      brand     the common run cut at its first trade word
-     disagree  names were reported and share no first word: every name shown
+     disagree  names were reported and share no words most of them open with: every name shown
      unnamed   no linked account reported a name */
 export function deriveFleetName({ id, accounts = [], choice = null } = {}) {
   const linked = accounts
