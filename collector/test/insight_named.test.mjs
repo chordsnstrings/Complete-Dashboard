@@ -140,7 +140,7 @@ check('…and "nothing in four weeks" is a sentence too',
   noor.absent.some((t) => /nothing completed in the last four weeks/i.test(t)),
   JSON.stringify(noor.absent));
 check('a driver with no vehicle assigned is told so',
-  noor.absent.some((t) => /no vehicle is assigned/i.test(t)), JSON.stringify(noor.absent));
+  noor.absent.some((t) => /no car is assigned/i.test(t)), JSON.stringify(noor.absent));
 /* No em-dash placeholders anywhere on a card. The house rule is that an
    unmeasured figure renders absent WITH A REASON — a dash is the failure. */
 check('no card falls back to a bare dash for anything',

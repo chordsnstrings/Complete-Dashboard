@@ -108,7 +108,7 @@ test('did we pay for this before', () => {
   const r = { days_ago: 37, garage: 'Garage A' }; const say = (w, left, o) => repeatSays({ ...r, under_warranty: w, warranty_left_days: left }, o).then;
   assert.equal(repeatSays({ ...r, under_warranty: true, warranty_left_days: 53 }).head, 'The same work was done 37 days before, at Garage A.');
   assert.match(say(true, 53, { now: true }), /^Its warranty has 53 days left\. Ask/); assert.match(say(true, 53), /was still under warranty when the car came in, with 53 days left\. Ask/);
-  assert.match(say(true, 0, { now: true }), /ends today\. Ask/); assert.match(say(true, null), /by kilometres\. Ask them to do it free/);
+  assert.match(say(true, 0, { now: true }), /ends today\. Ask/); assert.match(say(true, null), /by kilometers\. Ask them to do it free/);
   assert.match(say(false, null), /had ended/); assert.match(say(null, null), /Nothing here says it is still under warranty/);
   assert.match(say(undefined, undefined), /Look for its warranty/, 'not read is not "none"');
   const visit = V({ state: 'back', back_at: '2026-11-15T10:00:00Z' }); const l = (o) => ({ work_type: 'brakes', warranty_months: null, warranty_km: null, ...o });

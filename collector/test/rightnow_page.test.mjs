@@ -150,7 +150,7 @@ console.log('\n3 · one car’s day');
   check('the car’s own days are asked for, not a list of the whole fleet that stops at 400', answers.some((a) => a.path === '/api/map/days' && a.query.plate === 'L45235') && !answers.some((a) => a.path === '/api/map/days' && !a.query.plate));
   check('car, driver and date are three controls, set to the address', JSON.stringify(await page.evaluate(() => ['lvCar', 'lvDriver', 'lvDay'].map((i) => document.getElementById(i)?.value))) === JSON.stringify(['L45235', '', '2026-08-21'])
     && answers.filter((a) => a.path === '/api/map/journey').every((a) => a.query.day === '2026-08-21'), JSON.stringify(answers.filter((a) => a.path === '/api/map/journey').map((a) => a.query)));
-  check('the distance is "at least", with how many gaps', s.values['Distance driven (at least)'] === `${n(Math.round(j.distance_km))} km` && /straight lines between reports; 1 gap over 20 minutes/.test(s.subs['Distance driven (at least)']), JSON.stringify([s.values, s.subs]));
+  check('the distance is "at least", with how many gaps', s.values['Tracked km (at least)'] === `${n(Math.round(j.distance_km))} km` && /straight lines between reports; 1 gap over 20 minutes/.test(s.subs['Tracked km (at least)']), JSON.stringify([s.values, s.subs]));
   check('the top speed leaves out the readings no car reaches, and says how many', s.values['Top speed'] === `${n(j.top_speed)} km/h` && /1 implausible reading above 200 km\/h excluded/.test(s.subs['Top speed']), JSON.stringify(s.subs));
   const lines = (await paths(page)).filter((p) => /jb-/.test(p.cls));
   const jobs = new Set(j.segments.flatMap((x) => x.points).map((p) => p.job));

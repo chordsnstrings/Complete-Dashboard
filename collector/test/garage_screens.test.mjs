@@ -91,7 +91,7 @@ await past(HELD, { line: { warranty_months: 3 } }); const held = await again(HEL
   let t = await said(ended); const a = await answer(ended);
   check('the server leaves the days out of an ended promise, so the page must not read them as "none"', a.warranty_left_days === null && a.under_warranty === false, a);
   check('an ended warranty is said to have ended', /same work was done 79 days before, at Garage A\. Its warranty had ended when the car came in\./.test(t), t);
-  t = await said(byKm); check('one held by kilometres is asked for', /still under warranty when the car came in, by kilometres\. Ask them to do it free\./.test(t), t);
+  t = await said(byKm); check('one held by kilometers is asked for', /still under warranty when the car came in, by kilometers\. Ask them to do it free\./.test(t), t);
   t = await said(over); check('one past its kilometres has ended', /Its warranty had ended/.test(t), t);
   t = await said(none); check('none written down is not called ended', /Nothing here says it is still under warranty\. Ask the garage before paying\./.test(t), t);
   t = await said(held); check('one held by months names the days', /still under warranty when the car came in, with \d+ days? left\. Ask them to do it free\./.test(t), t);
