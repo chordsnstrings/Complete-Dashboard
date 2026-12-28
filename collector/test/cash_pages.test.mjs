@@ -11,7 +11,20 @@
    answers of mock_cashbox.mjs beside the real ones, name by name.
    Made-up people, plates and shops only.
 
-   PROVED BY TAKING IT OUT: at the end of the file. */
+   PROVED BY TAKING IT OUT, each watched to fail and put back (2026-12-28). The
+   first four are how the pages were written at first, so this suite found them:
+     · the paper's size given as "A6" (cash_receipt.js), which no browser knows:
+       "all receipts of the day print at once, one A6 page each";
+     · the cost form drawn before its button existed (cashbox.js): no button to
+       press, and the walk stops in section 4;
+     · the doubtful row written as a plain paragraph (cashday.js), which the
+       notes layer folds away: "the check names the row that looks wrong";
+     · the phone's total 82 px up the list (app.css): "the running total stands
+       at the foot of the screen, over no driver's name";
+     · one of the two ticked rows sent (bankmatch.js): the walk stops in
+       section 7;
+     · the machine's last day not sent (card_review.js): "how many payments go to
+       the driver" and "only the payments of those days moved". */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { company, counter, plus, today, M, E } from './company_money_world.mjs';

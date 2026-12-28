@@ -5,11 +5,26 @@
    the month close's check and the to-do lines (docs/RUN-PLAN.md, part CASH).
 
    Measured before, on a practice copy, 2026-12-28: the cash desk saved an
-   advance of AED 50,000 alone; a bank line of AED 99,051.37 for the salaries of a
-   month was matched to nothing; 464 payments on 89 machines had no action.
+   advance of any size alone; the bank's one line for a month's salaries was
+   matched to nothing; card payments on a machine with no name had no action.
 
    PROVED BY TAKING IT OUT, each watched to fail and put back (2026-12-28):
-   see the end of this file. */
+     · secondFor() (api/ledger_ask.js) asking nobody: nine checks of section 3,
+       then the suite stops;
+     · a doubtful row let through without a tick (POST /api/cash/day): "is not
+       saved until a person says that it is right" and six after it;
+     · a purchase that is a cost still offered to Finance (`wants_cost`): "it
+       waits for nobody now, and the box did not pay twice";
+     · the reopened cost not asked about (POST /api/cash/box/cost): "a new cost
+       for it is refused, and the bill is named";
+     · the lines a count has seen forgotten (`recent`, api/cash_box.js): sixteen
+       checks of sections 4 and 5;
+     · one row of the two undone at the bank (api/bank_book.js): "undoing puts
+       all of them back";
+     · the machine's holder left out of the matching (src/card_holder.js): three
+       checks of section 7;
+     · the box always taken as counted (api/month_close.js): "the month asks for
+       both to be counted". */
 import { company, counter, close, why, plus, today, M, E } from './company_money_world.mjs';
 import { addsUp } from '../api/bank_book.js';
 import { todoItems } from '../api/cash_todo.js';
@@ -146,6 +161,12 @@ console.log('\n5. cash paid out becomes a cost once');
   const bill = await save('/api/costs/entry', { category: cost.category, belongs_to: 'office', bill_date: today, net: '100', vat: '5', description: 'paper', invoice_number: 'P-9', supplier: { name: 'Test Paper', kind: 'other' }, no_proof_why: 'made up' });
   const mv = await save('/api/cash/box/move', { kind: 'paid', amount: '45', on_day: today, what: 'Part of the paper bill', receipt_sha: B }); const pb = await get(`/api/cash/box/purchase?id=${mv.body.id}`); const x = pb.bills.find((y) => y.number === 'P-9');
   const pay = await save('/api/cash/box/cost', { id: mv.body.id, how: 'bill', bill: x?.key }); check('cash that pays an open bill adds no cost', pay.status === 200 && /AED 60\.00 of it is left to pay/.test(said(pay)), [said(bill), pb.bills, said(pay)]);
+  /* The cost stands, and somebody undoes only its payment on Suppliers: the
+     cash is that bill's again, and never a second cost. */
+  const ink = await save('/api/cash/box/move', { kind: 'paid', amount: '84', on_day: today, what: 'Ink', receipt_sha: B }); const i1 = await save('/api/cash/box/cost', { id: ink.body.id, category: cost.category, belongs_to: 'office', vat: '4', supplier: { name: 'Test Ink', kind: 'other' } });
+  const un = await save('/api/costs/payment/undo', { id: i1.body.payment_id, why: 'made up' }); d = await get('/api/cash/box'); check('its payment undone on Suppliers, the cash waits for Finance again', un.status === 200 && d.moves.find((m) => m.id === ink.body.id).wants_cost, [said(i1), said(un)]);
+  const i2 = await save('/api/cash/box/cost', { id: ink.body.id, category: cost.category, belongs_to: 'office', vat: '4' }); check('…a new cost for it is refused, and the bill is named', i2.status === 409 && /Choose the bill/.test(said(i2)), i2);
+  const i3 = await save('/api/cash/box/cost', { id: ink.body.id, how: 'bill', bill: `c${i1.body.entry_id}` }); check('…and it pays that bill again, with one cost in the book', i3.status === 200 && (await q(`SELECT 1 FROM cost_entry WHERE gross = 84 AND reverses_id IS NULL`)).length === 1, i3);
   const before = (await box()).should_hold; const direct = await save('/api/costs/payment', { payee: x.payee, paid_on: today, amount: '10', way: 'cash', parts: [{ bill: x.key, amount: '10' }] }); check('a supplier paid in cash on Suppliers comes out of the box by itself', close((await box()).should_hold, before - 10), [said(direct), before, (await box()).should_hold]);
 }
 

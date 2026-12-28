@@ -54,6 +54,7 @@ import { METRICS as H_METRICS, PAGES as H_PAGES, historyWindow, addDays as hAddD
    a shape the server stopped returning. */
 import { computeMonth, addDays as tgAddDays, monthOf as tgMonthOf, daysIn as tgDaysIn, monthName as tgMonthName,
   classKey as tgClassKey, classLabel as tgClassLabel } from './api/revenue_target.js';
+import { ASK_TYPES } from './api/ledger_ask.js';
 import { hoursOf, withPeople } from './api/target_hours.js';
 import { monthViewOf, monthWorkbookOf } from './api/target_month.js';
 import { lowperfOf, watchOf, periodOf, spansOf, HOTEL_MODES as LP_HOTEL } from './api/lowperf.js';
@@ -9977,10 +9978,13 @@ app.post('/api/ledger/entry', (req, r) => {
       sentence: `${b.entered_by} is correcting entry ${line.entry_id}: ${line.detail.toLowerCase()} of AED ${size.toFixed(2)} for Tariq Mahmood, dated ${line.on}. Both entries stay on record.` });
   }
   const amt = Number(b.amount) || 0;
+  /* Money given to a driver above the limit waits for a second person, by the
+     server's own list of kinds (api/ledger_ask.js). */
+  const waits = ASK_TYPES.includes(b.type_code) && amt > 1000 ? { id: dry ? null : 72, limit: 1000 } : null;
   return r.json({
-    ok: true, dry_run: dry, wrote: !dry,
-    note: dry ? 'Nothing was written.' : null,
-    entry: { id: dry ? null : 91, person_id: b.person_id, person_name: b.person_name,
+    ok: true, dry_run: dry, wrote: !dry && !waits, ...(waits ? { waits } : {}),
+    note: waits ? 'It waits for a second person and is not on the account yet.' : dry ? 'Nothing was written.' : null,
+    entry: { id: dry || waits ? null : 91, receipt_no: !dry && b.type_code === 'cash_deposit' ? 42 : null, person_id: b.person_id, person_name: b.person_name,
       type: b.type_code, label: 'Cash handed in', book: 'cash', amount: -amt,
       magnitude: amt, direction: -1, settles_via: b.settles_via,
       effective_on: b.effective_on, entered_by: b.entered_by, note: b.note },
@@ -10141,7 +10145,7 @@ app.get('/api/card/crosscheck', (_req, r) => {
 });
 app.get('/api/card/summary', (_req, r) => {
   r.json({ from: null, to: null, ...CARD_READ(), currency: 'AED',
-    totals: { payments: 8034, net: 542744.8, placed_payments: 6031, placed: 387230, people: 101, no_driver_payments: 572, no_driver: 67306.15,
+    totals: { payments: 8034, net: 542744.8, placed_payments: 6031, placed: 387230, by_machine_payments: 0, by_machine: 0, people: 101, no_driver_payments: 572, no_driver: 67306.15,
       unplaced_payments: 1431, unplaced: 88208.65, unplaced_ids: 45 },
     months: [{ month: '2026-11', fleet_id: 'ecosine', payments: 585, net: 41002.17, chargebacks: -120, ids: 55, terminals: 57 },
       { month: '2026-11', fleet_id: 'egari', payments: 298, net: 21185.93, chargebacks: 0, ids: 28, terminals: 28 }],

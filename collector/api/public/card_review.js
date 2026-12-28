@@ -1,9 +1,9 @@
 /* CARD PAYMENTS WITH NO DRIVER: two lists, for whoever can say whose they are.
    ─────────────────────────────────────────────────────────────────────────
-   Measured on a practice copy, 2026-12-28 (docs/RUN-PLAN.md, finding M3): 37
-   Emirates IDs on nobody, whose rows a cash clerk and HR could not tell apart,
-   and 464 payments on 89 machines with no action at all. A payment on nobody
-   leaves a driver holding cash the card has already paid.
+   Measured on a practice copy, 2026-12-28 (docs/RUN-PLAN.md, finding M3): a
+   cash clerk and HR could not tell the rows of Emirates IDs on nobody apart, and
+   the payments of a machine that names nobody had no action at all. A payment on
+   nobody leaves a driver holding cash the card has already paid.
 
      idList       an Emirates ID the sheet names and we cannot place: its last
                   four digits tell the rows apart, and a person says whose it is;

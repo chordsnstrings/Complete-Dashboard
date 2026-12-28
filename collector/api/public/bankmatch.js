@@ -17,8 +17,8 @@
    is a row of ours like any other, and its line is matched to it.
 
    ONE LINE CAN BE SEVERAL ROWS. The bank pays the salaries of a month as one
-   amount, a hotel pays two invoices with one transfer: a line of AED 99,051.37
-   could be matched to nothing (docs/RUN-PLAN.md, M13). A person ticks the rows
+   amount, a hotel pays two invoices with one transfer: such a line could
+   be matched to nothing (docs/RUN-PLAN.md, M13). A person ticks the rows
    that make up the line; the salary bank file is one row of its own, with its
    number and its total. Undoing the line gives every row back. */
 import { el, esc, panel, note, loading, tableFrom, countOf, dayStr, fmt, plural, verdict, glance, glanceBand, pageFoot, pill, statement, foldRows } from './ui.js';
