@@ -11,7 +11,8 @@
    paperState counting a passed date as fine (1); `id_card` named emirates_id
    again, which the gate blanks (1); car.net_revenue (2); cost.record in
    deciderOf (3); /api/driver-page off the NEVER list (3); the no-driver filter
-   and its count (4); worth_why in the sale check (5); tabName (6). */
+   and its count (4); worth_why in the sale check (5); tabName (6); the whole `value` of
+   /api/unauthorized/attributed under money again. */
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
@@ -56,6 +57,12 @@ const papers = (await get('/api/compliance/drivers')).body; const mine = papers.
 const lic = (b) => (b.papers_by_kind || []).find((k) => k.kind === 'licence');
 check('the address counts them: one of each', JSON.stringify([lic(papers).expired, lic(papers).soon, lic(papers).ok, lic(papers).none]) === '[1,1,1,1]' && mine.length === 4, lic(papers));
 check('and the counts are the rows’ own', JSON.stringify(countPapers(papers.people)) === JSON.stringify(papers.papers_by_kind));
+{
+  /* The kilometers sat in one object with the money, so the whole object was
+     left out and the page said that no distance had been measured. */
+  const v = as('SAF', 'GET', '/api/unauthorized/attributed', { rows: [], value: { aed_per_km: 3, basis: 'made up', km: 41.5, forgone_aed: 124.5 } }).body?.value;
+  check('Safety reads the distance under the unauthorized trips, and no money', v?.km === 41.5 && v.forgone_aed == null && v.aed_per_km == null && v.basis == null, v);
+}
 for (const role of ['SAF', 'OPS', 'DSP', 'MGT']) {
   const { body } = as(role, 'GET', '/api/compliance/drivers', papers); const text = JSON.stringify(body);
   check(`${role} is sent the state of every paper and the counts`, lic(body)?.expired === 1 && body.people.filter((p) => p.papers?.licence?.state === 'expired').length === 1 && body.people.every((p) => p.papers?.id_card), lic(body));

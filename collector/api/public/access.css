@@ -20,6 +20,8 @@
 .access-withheld { margin: 0 0 14px; padding: 9px 12px; border-left: 3px solid var(--grey, #6d6d72);
   background: var(--paper-2, var(--surface-2, #f4f4f4)); font-size: .92rem; line-height: 1.45; }
 .access-withheld a { color: inherit; }
+/* A thumb types the reason and presses the button (2026-12-28: 27 px high). */
+:root[data-ui="phone"] .ac-reveal :is(input, button) { min-height: 44px; }
 
 .access-dialog { border: 1px solid var(--rule-strong, var(--hair, #ccc)); border-radius: 10px; padding: 0;
   background: var(--paper, #fff); color: var(--ink, #111); max-width: min(420px, calc(100vw - 32px)); }

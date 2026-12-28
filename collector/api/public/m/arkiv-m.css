@@ -652,6 +652,8 @@
    struck through the next line). */
 :root[data-skin="arkiv"][data-ui="phone"] .m-page :is(button,select,summary,.btn,.tabs a,input:not([type=checkbox]):not([type=radio]):not([type=range])){min-height:44px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page summary{display:flex;align-items:center;gap:8px}
+/* The Excel button on a screen of the phone's own (Late starts), which is not a framed page (2026-12-28). */
+:root[data-skin="arkiv"][data-ui="phone"] .xl-row .btn{display:inline-flex;align-items:center;min-height:44px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page :is(.btn,label.btn){display:inline-flex;align-items:center;justify-content:center;min-width:44px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page label:has(>:is(input[type=checkbox],input[type=radio])){display:inline-flex;align-items:center;gap:8px;min-height:44px}
 :root[data-skin="arkiv"][data-ui="phone"] .m-page a:not(.btn):not(.kpi):not(.tg-d):not(.leaflet-bar a):not(.tabs a){position:relative}

@@ -327,11 +327,14 @@ function statusBar(host, people) {
     keyOf[label] = k;
     return { label, n };
   }).filter((x) => x.n);
-  /* Its own box: a redraw after layout clears its host. */
+  /* On the page before it is drawn (2026-12-28): drawn first, the strip had no
+     width yet, was drawn at 720 units and shown on a phone at half size, 6 px
+     words, until the next redraw: 5 of 72 openings still showed it after a
+     second. Its own box: a redraw after layout clears its host. */
+  host.append(p1);
   const box = el('div'); body.append(box);
   donut(box, parts, { as: 'bar100', clickable: (x) => !!to[keyOf[x.label]],
     onClick: (x) => { const go = to[keyOf[x.label]]; if (go) location.hash = href(...go); } });
-  host.append(p1);
 }
 
 /* Days since the last booking, every driver in exactly one row.

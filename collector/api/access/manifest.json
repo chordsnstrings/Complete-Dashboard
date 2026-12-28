@@ -8935,7 +8935,9 @@
      "rows[].aed_per_km",
      "rows[].rate_basis",
      "distribution.by_tier[].forgone_aed",
-     "value"
+     "value.forgone_aed",
+     "value.aed_per_km",
+     "value.basis"
     ]
    }
   ],
