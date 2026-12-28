@@ -25,7 +25,7 @@ import { el, esc, note, loading, dateStr, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   personRef } from './deposit_core.js';
-import { receiptHref } from './receipts.js';
+import { receiptHref } from './cash_receipt.js';
 
 /* The supervisor sticks for the session, across every screen that uses this
    form. Somebody working through a pile should name themselves once — and

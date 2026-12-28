@@ -9,6 +9,7 @@ import { canDo } from './access.js';
 import { whoField, recorder } from './garage_ui.js';
 import { read, aed, whoName, sendCost, reasonForm, mayApprove, plainDays } from './cost_ui.js';
 import { nameForm, onAct, acts, small } from './company_ui.js';
+import { driverLink } from './money_parts.js';
 
 export const mayCash = () => canDo('cash.record');
 const WAY = { cash: 'in cash', bank: 'by bank transfer', cash_in_hand: 'kept from the cash held' };
@@ -31,7 +32,7 @@ export async function waitingPanel(host, { done, only = null } = {}) {
   if (d.failed) { p.body.append(note(`What waits could not be read: ${d.failed}`, 'err')); return null; }
   if (!waiting.length) p.body.append(note('Nothing waits now.', 'ok'));
   else p.body.append(onAct(tableFrom(waiting, [
-    { label: 'Driver', key: 'person_name', render: (a) => `<b>${esc(a.person_name || 'no name on record')}</b>${small(esc(a.note || ''))}` },
+    { label: 'Driver', key: 'person_name', render: (a) => `<b>${driverLink(a.person_id, a.person_name)}</b>${small(esc(a.note || ''))}` },
     { label: 'Kind', key: 'label', render: (a) => `${esc(a.label)}${small(esc(WAY[a.settles_via] || ''))}` },
     { label: 'Amount', key: 'amount', num: true, render: (a) => `<b>${esc(aed(a.amount))}</b>` },
     { label: 'Day', key: 'on', render: (a) => `<span class="g-nw">${esc(dayStr(a.on))}</span>${small(esc(`typed by ${whoName(a.entered_by)}`))}` },

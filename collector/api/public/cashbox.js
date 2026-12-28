@@ -23,7 +23,7 @@ import { whoField, field, input, select, choice, digits, today } from './garage_
 import { read, aed, sendCost, proofField, checkLine, checksList, heading, sums, mustRead, whoName, plainDays, reasonForm, mayRecordCost, peopleList, shortLabel } from './cost_ui.js';
 import { redrawer, onAct, acts, small } from './company_ui.js';
 import { mayCash, waitActs, waitForm } from './cashwait.js';
-import { receiptLink } from './receipts.js';
+import { receiptLink } from './cash_receipt.js';
 
 const KIND = { put_in: 'Put in', paid: 'Paid out', to_bank: 'Taken to the bank' };
 const mayPolicy = () => canDo('cash.policy');

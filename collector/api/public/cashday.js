@@ -24,7 +24,7 @@ import { read, aed, sendCost, proofField, checkLine, checksList, heading, mustRe
 import { redrawer, lnk, small } from './company_ui.js';
 import { mayCash } from './cashwait.js';
 import { driverLink } from './money_parts.js';
-import { renderReceipts, renderSheet, receiptLink } from './receipts.js';
+import { renderReceipts, renderSheet, receiptLink } from './cash_receipt.js';
 
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(d));
 const cents = (s) => { const n = digits(s); return n == null ? null : Math.round(n * 100); };

@@ -9,7 +9,7 @@
 import { el, esc, money, signedMoney, tableFrom, entity, dateStr, note, glance, notRepeated, secHead, dayField } from './ui.js';
 import { recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
 import { correctionMark } from './correct_entry.js';
-import { receiptLink } from './receipts.js';
+import { receiptLink } from './cash_receipt.js';
 
 /** The band a page opens with: heading, then the tiles without the verdict's own figure. */
 export const pageBand = (host, when) => {
