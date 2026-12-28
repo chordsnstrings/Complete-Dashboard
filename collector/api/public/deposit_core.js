@@ -86,16 +86,22 @@ export function cameraButton(pick) {
   return b;
 }
 
+/* WHICH DOOR A PICTURE GOES THROUGH (api/picture_routes.js). One store, three
+   doors: cash and costs, a car, a person. A handover's signature sent through
+   the cash door was refused to the people standing at the car. */
+const DOOR = { cash: '/api/ledger/receipt', car: '/api/picture/car', person: '/api/picture/person' };
+export const pictureHref = (sha, door = 'cash') => `${DOOR[door]}/${encodeURIComponent(sha)}`;
 /** Upload the compressed bytes. Returns { sha256, … } or { error }. */
-export async function putReceipt(blob, by) {
+export async function putReceipt(blob, by, door = 'cash') {
   let r;
   try {
-    r = await sendOnce(`/api/ledger/receipt?by=${encodeURIComponent(by)}`, {
+    r = await sendOnce(`${DOOR[door]}?by=${encodeURIComponent(by)}`, {
       method: 'POST', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob,
     });
   } catch (e) { return { error: e.message, lost: true }; }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return { error: j.error || `the receipt was refused (${r.status})`, detail: j.detail };
+  /* The sentence, never the code word: the form printed "withheld" and nothing else. */
+  if (!r.ok) return { error: j.detail || (/ /.test(j.error || '') ? j.error : `The picture was refused (${r.status}).`), detail: j.detail };
   return j;
 }
 

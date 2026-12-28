@@ -108,7 +108,7 @@ export function paperForm(host, o) {
   const f = shell(host, o.title); const p = plateBox(f, o);
   const kind = o.kind ? { value: o.kind } : select(f, 'Which paper', [{ code: '', label: 'Choose' }, ...Object.entries(PAPER).map(([code, label]) => ({ code, label })), { code: 'other', label: 'Another paper' }], { key: 'kind' });
   const which = input(f, 'What that paper is', { key: 'which' }); const to = input(f, 'Last day it is valid', { type: 'date', key: 'valid_to' }); const from = input(f, 'First day it is valid', { type: 'date', key: 'valid_from' });
-  const number = input(f, 'Number on it', { key: 'number' }); const issuer = input(f, 'Who issued it', { key: 'issuer' }); const pic = proofField(f, { label: 'Picture of the paper' }); whoField(f);
+  const number = input(f, 'Number on it', { key: 'number' }); const issuer = input(f, 'Who issued it', { key: 'issuer' }); const pic = proofField(f, { label: 'Picture of the paper', door: 'car' }); whoField(f);
   const sync = () => { which.closest('.depfield').hidden = kind.value !== 'other'; }; kind.addEventListener?.('change', sync); sync();
   checkLine(f, { check: 'See what it will do', save: 'Save the paper', cancel: o.cancel,
     missing: () => [String(p.value).trim() ? null : 'Type the plate.', kind.value ? null : 'Choose which paper it is.', to.value ? null : 'Type the last day it is valid.', pic.has() ? null : 'Add a picture of the paper, or say why there is none.'].filter(Boolean),

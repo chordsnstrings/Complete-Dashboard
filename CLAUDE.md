@@ -27,6 +27,7 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/docs/COMPANY-SYSTEM-PLAN.md` | One app that runs the whole company: every cost attributed to a driver, vehicle management, live driver salary with the operator's share bands, how each input is kept right, phases C0–C9 and the open questions (P1–P13, decisions 1–11). A PLAN: nothing is built until the operator approves it. |
 | `collector/docs/GARAGE-PLAN.md` | The garage: visits, invoices, downtime, the operator's rulings. Built 2026-12-25 (FIX-STATUS GAR); its first lines say what is still to build. |
 | `collector/docs/REVAMP-PLAN.md` | The revamp: one vocabulary (api/public/terms.js), one number per idea, the Income Statement; phases R1–R9 and the operator's decisions RD1–RD6. Read before renaming any figure. |
+| `collector/docs/RUN-PLAN.md` | What was missing so that the company runs through this app alone: the audit of 2026-12-28 (73 jobs tried as each role), the shared base, the parts built and what is assumed. |
 | `collector/docs/UAEPASS-PLAN.md` | UAE PASS sign-in: PARKED. The audit (what UAE PASS requires, onboarding, the build list) and the operator's open decisions. |
 | `docs/*.md` | Upstream API references (fleet tracking, analytics/reporting, unauthorized trips). |
 
@@ -41,7 +42,7 @@ collector/
   api/           server.js (read API) + public/ (the front end, plain ESM)
   api/public/    one file per view; ui.js = shared components; charts.js = SVG
   sql/           schema_vNN.sql, replayed in order on every boot
-  test/          595 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
+  test/          596 .test.mjs files, run with `npm test` (CI: .github/workflows/ci.yml)
   bin/           audit + local-serving tools
   docs/          the standing notes above
 ```
@@ -120,7 +121,7 @@ the screens a change touched:
 
 ```bash
 cd collector
-npm test                        # all 595 suites; ONE run at a time (see traps)
+npm test                        # all 596 suites; ONE run at a time (see traps)
 node bin/live-ui.mjs            # :8100 — working-tree UI against production data
 node bin/prod-mirror.mjs        # :8200 — production bytes, exactly as deployed
 npm run audit:pages             # every endpoint behind every view, five windows

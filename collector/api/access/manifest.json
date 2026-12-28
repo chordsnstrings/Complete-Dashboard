@@ -118,7 +118,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:2086-2091: top-level array [{alert_type, n, device}] \u2014 fleet-level telematics event counts by type, filtered fleet_id=$3 (platform deliberately not applied). No driver attribution, so VEH not COND, matching the design's safety/events page (VEH subject, reachable by FIN/TEC/WALL who lack COND). The design appendix's view:VEH agrees. Also called by the phone m:safety screen (api/public"
+  "notes": "api/server.js:2086-2091: top-level array [{alert_type, n, device}] — fleet-level telematics event counts by type, filtered fleet_id=$3 (platform deliberately not applied). No driver attribution, so VEH not COND, matching the design's safety/events page (VEH subject, reachable by FIN/TEC/WALL who lack COND). The design appendix's view:VEH agrees. Also called by the phone m:safety screen (api/public"
  },
  {
   "method": "GET",
@@ -688,6 +688,10 @@
   "method": "GET",
   "path": "/api/card/review",
   "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
   "carries": [
    "CASH",
    "DOC",
@@ -774,7 +778,12 @@
   "method": "POST",
   "path": "/api/card/link",
   "subject": "MRG",
+  "subjectFor": {
+   "CLK": "CASH",
+   "FIN": "CASH"
+  },
   "carries": [
+   "CASH",
    "ID",
    "MRG"
   ],
@@ -792,6 +801,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "identity.decide",
+  "capAny": [
+   "cash.record"
+  ],
   "notes": "api/card_routes.js (FIX-STATUS CARD-1). Body {ref (from /api/card/review), decision: link | unlink, person_id to link}. Writes card_id_link: an Emirates ID on the card payments belongs to this driver (a link wins over the HR export). The cap that decides same-person pairs, as POST /api/charging/link."
  },
  {
@@ -1161,6 +1173,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
+  "capAny": [
+   "finding.own"
+  ],
   "notes": "api/car_routes.js (docs/MASTER-PLAN.md Stage 7). Records a registration, an insurance or a permit with its dates and a picture. A check unless dry_run is false."
  },
  {
@@ -1638,10 +1653,14 @@
   "method": "GET",
   "path": "/api/charging/review",
   "subject": "MRG",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
   "carries": [
    "CT",
    "ID",
    "MRG",
+   "PAY",
    "SYS"
   ],
   "grain": "list",
@@ -2779,7 +2798,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:2609-2923, res.json :2891-2922. {day, driver{id (always undefined \u2014 d has no driver_ext_id, so it is dropped), name, keys[]}, trips[] (:2619-2633: external_id, platform, fleet_id, plate, requested_at, ended_at, status, outcome, distance_km, price, currency, product, payment_type, pickup_addr, dropoff_addr, s, e, past_midnight), online[]{s, e, open_ended, closed_by, went_online"
+  "notes": "api/driver_routes.js:2609-2923, res.json :2891-2922. {day, driver{id (always undefined — d has no driver_ext_id, so it is dropped), name, keys[]}, trips[] (:2619-2633: external_id, platform, fleet_id, plate, requested_at, ended_at, status, outcome, distance_km, price, currency, product, payment_type, pickup_addr, dropoff_addr, s, e, past_midnight), online[]{s, e, open_ended, closed_by, went_online"
  },
  {
   "method": "GET",
@@ -2895,7 +2914,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:2928-2931. Top-level array [{dow, h, trips, revenue}] \u2014 weekday x hour counts and sum(price) (no has_fare filter) over the addressed person's trips. No fleet filter."
+  "notes": "api/driver_routes.js:2928-2931. Top-level array [{dow, h, trips, revenue}] — weekday x hour counts and sum(price) (no has_fare filter) over the addressed person's trips. No fleet filter."
  },
  {
   "method": "GET",
@@ -3090,7 +3109,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:3214-3233, res.json :3232. {distance[]{label, ord, n, revenue, avg_fare}, product[]{label, n, revenue}, payment[]{label, n, revenue}, status[]{label, n, revenue}, platform[]{label, n, revenue}} \u2014 aggregates over the addressed person's trips. status[] is the raw provider status breakdown including cancellation / no-show words, i.e. cancellations attributed to this driver (COND)"
+  "notes": "api/driver_routes.js:3214-3233, res.json :3232. {distance[]{label, ord, n, revenue, avg_fare}, product[]{label, n, revenue}, payment[]{label, n, revenue}, status[]{label, n, revenue}, platform[]{label, n, revenue}} — aggregates over the addressed person's trips. status[] is the raw provider status breakdown including cancellation / no-show words, i.e. cancellations attributed to this driver (COND)"
  },
  {
   "method": "GET",
@@ -3412,7 +3431,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:2978-3141, res.json :3075 (under the 5-trip floor: {n_peers, peer_floor, trips_in_window, metrics: []}) and :3118 ({n_peers, peer_floor, trips_in_window, metrics[]{key, label, value, percentile, median, tied, population}}). PATH NOTATION: 'metrics[key=X]' means the whole element of metrics[] whose key field equals X (value, percentile, median, tied, population together) \u2014 the "
+  "notes": "api/driver_routes.js:2978-3141, res.json :3075 (under the 5-trip floor: {n_peers, peer_floor, trips_in_window, metrics: []}) and :3118 ({n_peers, peer_floor, trips_in_window, metrics[]{key, label, value, percentile, median, tied, population}}). PATH NOTATION: 'metrics[key=X]' means the whole element of metrics[] whose key field equals X (value, percentile, median, tied, population together) — the "
  },
  {
   "method": "GET",
@@ -3700,7 +3719,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/driver_routes.js:3645-3657. Top-level array [{plate, days, trips, km, revenue, first_day, last_day, primary_days, platforms[]}] grouped by plate from vehicle_driver_day. A pre-middleware copies ?driver_id into ?id (:3645-3647) \u2014 mutates req.query only, no DB side effect. No front-end view calls it (inventory views: []). No fleet filter."
+  "notes": "api/driver_routes.js:3645-3657. Top-level array [{plate, days, trips, km, revenue, first_day, last_day, primary_days, platforms[]}] grouped by plate from vehicle_driver_day. A pre-middleware copies ?driver_id into ?id (:3645-3647) — mutates req.query only, no DB side effect. No front-end view calls it (inventory views: []). No fleet filter."
  },
  {
   "method": "GET",
@@ -3748,7 +3767,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1616-1683: {platforms[], drivers[], people, multi_platform, shown, truncated, note}. drivers[] (top 150 by total_trips): person (person_key), driver_name, one column per platform named `<platform>_trips` built dynamically from the platforms with named trips in the window (server.js:1588-1592; platforms written today are uber, yango, bolt, hotel, fms \u2014 a new platform adds a new key th"
+  "notes": "api/server.js:1616-1683: {platforms[], drivers[], people, multi_platform, shown, truncated, note}. drivers[] (top 150 by total_trips): person (person_key), driver_name, one column per platform named `<platform>_trips` built dynamically from the platforms with named trips in the window (server.js:1588-1592; platforms written today are uber, yango, bolt, hotel, fms — a new platform adds a new key th"
  },
  {
   "method": "GET",
@@ -3976,7 +3995,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1700-1748: {rows, periods, totals, shown, truncated}. rows[] from driver_payout (up to 300): platform, driver_name, driver_ext_id, period_start, period_end, period_days, days_used, trips, hours_online, hours_on_trip, distance_km, earnings, counted, cash_earnings \u2014 one platform payout record per named driver per period. totals (1719-1734): total, periods, payout_days, people, earnings"
+  "notes": "api/server.js:1700-1748: {rows, periods, totals, shown, truncated}. rows[] from driver_payout (up to 300): platform, driver_name, driver_ext_id, period_start, period_end, period_days, days_used, trips, hours_online, hours_on_trip, distance_km, earnings, counted, cash_earnings — one platform payout record per named driver per period. totals (1719-1734): total, periods, payout_days, people, earnings"
  },
  {
   "method": "GET",
@@ -5417,7 +5436,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": true,
-  "notes": "api/ledger_routes.js:1099-1133. Returns the raw image BYTES (res.end(row.bytes), :1132) with the stored Content-Type \u2014 cash-handover photographs and bank slips that can depict named people; a JSON shaper cannot filter it, so it is all-or-nothing on CASH. Errors: 400 {error} bad digest, 404 {error, detail} (+x-receipt header), 410 {error, expires_on, detail}. Access today is only knowledge of the s"
+  "notes": "api/ledger_routes.js:1099-1133. Returns the raw image BYTES (res.end(row.bytes), :1132) with the stored Content-Type — cash-handover photographs and bank slips that can depict named people; a JSON shaper cannot filter it, so it is all-or-nothing on CASH. Errors: 400 {error} bad digest, 404 {error, detail} (+x-receipt header), 410 {error, expires_on, detail}. Access today is only knowledge of the s"
  },
  {
   "method": "GET",
@@ -5456,7 +5475,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all \u2014 ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} \u2014 the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
+  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all — ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} — the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
  },
  {
   "method": "GET",
@@ -5600,7 +5619,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1306-1379. Top-level array of {label, platform, n, revenue, priced_n, priced_km, avg_km, revenue_per_trip, revenue_per_km} (fold at server.js:1353-1362); telematics count goes out as the x-telematics-journeys header (1377), not in the body. ?by= picks one of MIX_DIMS (server.js:1297-1304: payment_type, status, platform, fleet_id, service_type, product) \u2014 no person dimension. Both que"
+  "notes": "api/server.js:1306-1379. Top-level array of {label, platform, n, revenue, priced_n, priced_km, avg_km, revenue_per_trip, revenue_per_km} (fold at server.js:1353-1362); telematics count goes out as the x-telematics-journeys header (1377), not in the body. ?by= picks one of MIX_DIMS (server.js:1297-1304: payment_type, status, platform, fleet_id, service_type, product) — no person dimension. Both que"
  },
  {
   "method": "GET",
@@ -6167,7 +6186,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "collector.probe",
-  "notes": "api/probe_movement.js handler, mounted from probeRoutes in api/probe.js. ?which= one of fms_activity, yango_track, bolt_states, cabman_cadence (anything else 400); optional fleet (ecosine|egari, else 400) and small integers (plates, days, back, limit, calls, interval), all clamped. Body: {which, ran_at, elapsed_ms, asked, fleets[...], notes[], error?} \u2014 field names with fill rates, counts, dates, duration/spacing stats, and enumeration-shaped distributions only (acttype, order_status, state). Cars and orders are indexed (car 1, order 1), drivers a count; no coordinate (fill rates only), id, plate, name, phone, address or credential; every string is scrubbed of configured credentials and of the plates/order ids the request chose. SIDE EFFECTS: calls FMS GetVehicleActivity with each fleet's username AND password in the URL query, Yango's track with the API key pair, Bolt's getFleetStateLogs on a freshly minted fleet-integration token (Egari, and one Ecosine call to record its refusal), or CABMAN GetIVDData up to six times; reads telemetry_snapshot and trip to choose cars and orders. Writes nothing."
+  "notes": "api/probe_movement.js handler, mounted from probeRoutes in api/probe.js. ?which= one of fms_activity, yango_track, bolt_states, cabman_cadence (anything else 400); optional fleet (ecosine|egari, else 400) and small integers (plates, days, back, limit, calls, interval), all clamped. Body: {which, ran_at, elapsed_ms, asked, fleets[...], notes[], error?} — field names with fill rates, counts, dates, duration/spacing stats, and enumeration-shaped distributions only (acttype, order_status, state). Cars and orders are indexed (car 1, order 1), drivers a count; no coordinate (fill rates only), id, plate, name, phone, address or credential; every string is scrubbed of configured credentials and of the plates/order ids the request chose. SIDE EFFECTS: calls FMS GetVehicleActivity with each fleet's username AND password in the URL query, Yango's track with the API key pair, Bolt's getFleetStateLogs on a freshly minted fleet-integration token (Egari, and one Ecosine call to record its refusal), or CABMAN GetIVDData up to six times; reads telemetry_snapshot and trip to choose cars and orders. Writes nothing."
  },
  {
   "method": "GET",
@@ -6298,7 +6317,7 @@
   "fleetKey": "",
   "cap": "collector.probe",
   "auditRead": true,
-  "notes": "api/probe.js:1028 handler. The OK body at :1089-1101 is {fleet, driver_uuid_asked, recognitionRating, completedTripsCount, isBanned, compliance_status, vehicles (a count), fields_present{driverInfo[], driver[], vehicle[] \u2014 key names only}}. Error branches: :1047 {error}; :1076 {error: the first GraphQL error (up to 400 chars), errors}; :1080-1083 {error, keys, data_keys, body: the first 600 chars "
+  "notes": "api/probe.js:1028 handler. The OK body at :1089-1101 is {fleet, driver_uuid_asked, recognitionRating, completedTripsCount, isBanned, compliance_status, vehicles (a count), fields_present{driverInfo[], driver[], vehicle[] — key names only}}. Error branches: :1047 {error}; :1076 {error: the first GraphQL error (up to 400 chars), errors}; :1080-1083 {error, keys, data_keys, body: the first 600 chars "
  },
  {
   "method": "GET",
@@ -7356,7 +7375,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:3911-3914. describeSettings (src/settings.js:491-553) returns an array of {key, group, label, hint, secret (boolean flag), source, default_value, configured, value, updated_at, expiry, seen_by[{component, source, observed_at}]}. value is IN CLEAR for non-secret keys (org uuids, client ids, park id, usernames, hosts) and '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022'+last4 for secret keys. Without a matching x-admin-tok"
+  "notes": "api/server.js:3911-3914. describeSettings (src/settings.js:491-553) returns an array of {key, group, label, hint, secret (boolean flag), source, default_value, configured, value, updated_at, expiry, seen_by[{component, source, observed_at}]}. value is IN CLEAR for non-secret keys (org uuids, client ids, park id, usernames, hosts) and '••••••••'+last4 for secret keys. Without a matching x-admin-tok"
  },
  {
   "method": "GET",
@@ -7883,6 +7902,11 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "LOC": "REV"
+   }
+  },
   "notes": "api/hotel_invoices.js (docs/MASTER-PLAN.md Stage 10). The unpaid bookings of one hotel's fleet and month that are on no invoice yet, so a person can tick the hotel's. Pickup and drop-off are addresses."
  },
  {
@@ -8076,7 +8100,7 @@
   "fleetKey": "fleet_id",
   "cap": null,
   "auditRead": true,
-  "notes": "api/sms_routes.js: sms_outbox \u2014 every driver message and code sent, queued, failed or held with its reason. destination is a mobile (CT, the subject); message_text is what was texted (an amount of cash, a route). Refuses a caller who is not signed in, whatever the mode. NARROW (2026-11-12, api/access/one_fleet.js): for a reader whose access covers one fleet the gate writes that fleet into _fmfleet and fleet, and the handler narrows every row, total and count to it; an unrestricted reader is judged exactly as mixed was."
+  "notes": "api/sms_routes.js: sms_outbox — every driver message and code sent, queued, failed or held with its reason. destination is a mobile (CT, the subject); message_text is what was texted (an amount of cash, a route). Refuses a caller who is not signed in, whatever the mode. NARROW (2026-11-12, api/access/one_fleet.js): for a reader whose access covers one fleet the gate writes that fleet into _fmfleet and fleet, and the handler narrows every row, total and count to it; an unrestricted reader is judged exactly as mixed was."
  },
  {
   "method": "GET",
@@ -8125,7 +8149,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": true,
-  "notes": "api/sms_routes.js: a dry run of src/driver_sms.js cashDepositRun / tripRegisterRun \u2014 decides now, writes and sends nothing. decisions[].to is already masked to the last two digits. Refuses a caller who is not signed in."
+  "notes": "api/sms_routes.js: a dry run of src/driver_sms.js cashDepositRun / tripRegisterRun — decides now, writes and sends nothing. decisions[].to is already masked to the last two digits. Refuses a caller who is not signed in."
  },
  {
   "method": "GET",
@@ -8484,7 +8508,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/where_routes.js (2026-10-13). One car, by ?plate, on ?day, either at one moment (?at=HH:MM: {mode:'moment', position (the nearest fix within tolerance_min, with area/area_votes/area_seen from the gazetteer, lat/lng, speed, motion, passenger, source) or null with position_why, gap_min, before, after, driver_at {name, driver_ext_id, basis on_trip|between_their_trips, trip times, platform} or null with driver_at_why (which names drivers), fixes_that_day}) or over a stretch (?from/?to or the whole day: {mode:'span', fixes, first, last, distance_km, stops[{from,to,minutes,area,lat,lng,fixes,longest_silence_min}], stopped_min, areas_in_order, longest_silence_min, why}). Always: plate, day, fleet_id, held_by[{name, driver_ext_id, trips, first_trip, last_trip, primary}] from vehicle_driver_day, tolerance_min, place_basis. Subject LOC like /api/track: a role without locations is refused the route, not handed a stripped answer. 'mixed' like /api/track: the plate is the key and the handler does not filter by fleet, so a one-fleet reader is refused with that reason. Driver names are ID; trip times are BK; speed/motion/seat are VEH, as /api/track classes them. driver_at_why is under BOTH ID and BK: it names drivers and quotes their booking times (review, 2026-10-13 \u2014 a Fleet technician, who holds ID but bookings only as totals, read the times through it)."
+  "notes": "api/where_routes.js (2026-10-13). One car, by ?plate, on ?day, either at one moment (?at=HH:MM: {mode:'moment', position (the nearest fix within tolerance_min, with area/area_votes/area_seen from the gazetteer, lat/lng, speed, motion, passenger, source) or null with position_why, gap_min, before, after, driver_at {name, driver_ext_id, basis on_trip|between_their_trips, trip times, platform} or null with driver_at_why (which names drivers), fixes_that_day}) or over a stretch (?from/?to or the whole day: {mode:'span', fixes, first, last, distance_km, stops[{from,to,minutes,area,lat,lng,fixes,longest_silence_min}], stopped_min, areas_in_order, longest_silence_min, why}). Always: plate, day, fleet_id, held_by[{name, driver_ext_id, trips, first_trip, last_trip, primary}] from vehicle_driver_day, tolerance_min, place_basis. Subject LOC like /api/track: a role without locations is refused the route, not handed a stripped answer. 'mixed' like /api/track: the plate is the key and the handler does not filter by fleet, so a one-fleet reader is refused with that reason. Driver names are ID; trip times are BK; speed/motion/seat are VEH, as /api/track classes them. driver_at_why is under BOTH ID and BK: it names drivers and quotes their booking times (review, 2026-10-13 — a Fleet technician, who holds ID but bookings only as totals, read the times through it)."
  },
  {
   "method": "GET",
@@ -9511,7 +9535,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/server.js:1769-1803: {rows, total, shown, truncated}. rows[] (top 200 plates): plate, trips, telematics_journeys, km, telematics_km, revenue, priced_trips, drivers (count), platforms (count), last_trip, last_movement, current_driver, current_driver_id, driver_as_of (from vehicle_current_driver, today's custodian). W('n')/W('t') honour ?fleet \u2014 param; the custody join is by plate only but only "
+  "notes": "api/server.js:1769-1803: {rows, total, shown, truncated}. rows[] (top 200 plates): plate, trips, telematics_journeys, km, telematics_km, revenue, priced_trips, drivers (count), platforms (count), last_trip, last_movement, current_driver, current_driver_id, driver_as_of (from vehicle_current_driver, today's custodian). W('n')/W('t') honour ?fleet — param; the custody join is by plate only but only "
  },
  {
   "method": "GET",
@@ -9619,7 +9643,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/feed_routes.js feedRoutes(), the second handler; cabmanSeat() builds the answer. One row per plate on CABMAN's roster (source_state 'cabman'/'roster', members only), both fleets, no fleet predicate. Per car: the newest CABMAN reading's time, status, speed and ignition (no coordinates); readings, seat readings and occupied counts over 7 days; km measured along CABMAN's own fixes; days moved; and counts of the completed bookings on the car (trip_norm, is_booking) with how many had the seat occupied inside them \u2014 counts only, no booking ids, times, people or places. departed{} counts the plates CABMAN stopped listing and how many ever had a booking. Classed as the feeds list beside it: the vehicle's device health (VEH) and the system's feed state (SYS), whole on SYS."
+  "notes": "api/feed_routes.js feedRoutes(), the second handler; cabmanSeat() builds the answer. One row per plate on CABMAN's roster (source_state 'cabman'/'roster', members only), both fleets, no fleet predicate. Per car: the newest CABMAN reading's time, status, speed and ignition (no coordinates); readings, seat readings and occupied counts over 7 days; km measured along CABMAN's own fixes; days moved; and counts of the completed bookings on the car (trip_norm, is_booking) with how many had the seat occupied inside them — counts only, no booking ids, times, people or places. departed{} counts the plates CABMAN stopped listing and how many ever had a booking. Classed as the feeds list beside it: the vehicle's device health (VEH) and the system's feed state (SYS), whole on SYS."
  },
  {
   "method": "GET",
@@ -9683,9 +9707,13 @@
   "method": "POST",
   "path": "/api/charging/link",
   "subject": "MRG",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
   "carries": [
    "ID",
-   "MRG"
+   "MRG",
+   "PAY"
   ],
   "grain": "none",
   "fields": [
@@ -9702,6 +9730,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "identity.decide",
+  "capAny": [
+   "cost.record"
+  ],
   "notes": "api/charging_routes.js. Body {yc_user_id, person_id, decision confirm|refuse}. deciderOf: 401 unsigned, 403 without identity.decide (the same cap that decides same-person pairs). Confirming DELETEs the customer's other auto/candidate rows and upserts tier 'confirmed' with decided_by = the signed-in email; refusing upserts 'refused'. The collector never touches either tier. Answers {ok, yc_user_id, person_id, tier}."
  },
  {
@@ -10174,7 +10205,7 @@
     "fares": "collector.run"
    }
   },
-  "notes": "api/server.js:4327-4358, behind requireAdmin. body.mode is one of backfill|incremental|analyst|probe|timeline|timeline-roster|profile|audit; anything else becomes incremental. The strictest capability is collector.backfill. Suggested per-mode gate: backfill and audit (one Uber report per window, spends report quota, src/run.js:589) \u2192 collector.backfill; probe \u2192 collector.probe; analyst \u2192 analyst.r"
+  "notes": "api/server.js:4327-4358, behind requireAdmin. body.mode is one of backfill|incremental|analyst|probe|timeline|timeline-roster|profile|audit; anything else becomes incremental. The strictest capability is collector.backfill. Suggested per-mode gate: backfill and audit (one Uber report per window, spends report quota, src/run.js:589) → collector.backfill; probe → collector.probe; analyst → analyst.r"
  },
  {
   "method": "PUT",
@@ -11389,7 +11420,7 @@
     "CASH": "ID"
    }
   },
-  "notes": "2026-12-25: rows[].company_account marks the fleet's own account on a platform's driver roster (true or false, no class). api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column. liftForRoles (api/access/shape.js): the HR officer sees bookings (last trip, drove-after, not-yet-set) and driver cash (owes) on this route only, at his level of ID \u2014 the operator, 2026-12-17: \"Yes let HR see both\". Every other role keeps its own levels. The body's `sees` says which classes this reader sees."
+  "notes": "2026-12-25: rows[].company_account marks the fleet's own account on a platform's driver roster (true or false, no class). api/driver_category_routes.js (FIX-STATUS DCT). Every person record with his current category (src/driver_category.js CURRENT_CTE: the latest driver_category_change row effective on or before today), the one dated ahead (next), new_since and day 91 (new_since + 90), and the five flags {drove_after (BK), still_live {accounts, car} (COND; car VEH; a platform row counts only if seen within two days of that platform's latest roster read), owes {state owes|settled|credit|nothing_recorded} (CASH), not_set (BK, booking-derived), nearing_90}. The fleet is read from his latest driver_day (driver.fleet_id is NULL on production), so rows filter by fleet_id. Body {today, rules, rows[], notes, _withheld}. Read by the Driver category page and the Drivers list's Category column. liftForRoles (api/access/shape.js): the HR officer sees bookings (last trip, drove-after, not-yet-set) and driver cash (owes) on this route only, at his level of ID — the operator, 2026-12-17: \"Yes let HR see both\". Every other role keeps its own levels. The body's `sees` says which classes this reader sees."
  },
  {
   "method": "GET",
@@ -13876,6 +13907,11 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "PAY"
+   }
+  },
   "notes": "api/pay_routes.js. Hotel salaries and what comes off a month for an advance: who agreed, from which month, and who approved it. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
@@ -14143,6 +14179,9 @@
   "method": "GET",
   "path": "/api/pay/contracts",
   "subject": "HR",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
   "carries": [
    "HR",
    "ID",
@@ -14177,6 +14216,14 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "PAY"
+   },
+   "HRO": {
+    "PAY": "HR"
+   }
+  },
   "notes": "api/work_routes.js. ?person= adds his history. What is on file for each driver: the day he joined, his basic wage, his leave when it was first recorded, and the last four of his worker number and account, with what is missing. Never a whole number of his. The numbers are behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
@@ -14217,6 +14264,9 @@
   "method": "POST",
   "path": "/api/pay/contract/answer",
   "subject": "HR",
+  "subjectFor": {
+   "FIN": "PAY"
+  },
   "carries": [
    "HR",
    "ID",
@@ -14360,6 +14410,11 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
+  "liftForRoles": {
+   "FIN": {
+    "HR": "PAY"
+   }
+  },
   "notes": "api/service_routes.js. End of service: what each driver would be owed today, what is missing for whom, the months recorded in the cost book, who left, and what they were paid. Behind api/pay_gate.js: closed, it answers the reason and nothing else."
  },
  {
@@ -14599,11 +14654,10 @@
  {
   "method": "GET",
   "path": "/api/salik/doubtful",
-  "subject": "LOC",
+  "subject": "COST",
   "carries": [
    "COST",
    "ID",
-   "LOC",
    "VEH"
   ],
   "grain": "list",
@@ -14635,7 +14689,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/salik_routes.js. ?month= and ?decided=1. The crossings no driver is surely named for, with the drivers who could have had the car, for a person to settle. ?fleet= narrows. Like /api/costs/who-had, it names who had a car and no pay."
+  "notes": "api/salik_routes.js. ?month= and ?decided=1. The crossings no driver is surely named for, with the drivers who could have had the car, for a person to settle. ?fleet= narrows. Like /api/costs/who-had, it names who had a car and no pay. RUN 2026-12-28: subject LOC -> COST. Deciding asks for COST and driver.charge, so nobody but the Owner could both see and decide; the gate and the minute are printed on the statement Finance loads."
  },
  {
   "method": "POST",
@@ -15198,5 +15252,91 @@
   "fleetKey": "",
   "cap": "cost.record",
   "notes": "api/driver_page_routes.js. Gives one question to another named person, with a reason and a new day to answer by. Behind api/pay_gate.js. A check unless dry_run is false."
+ },
+ {
+  "method": "GET",
+  "path": "/api/people/names",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/people_routes.js (docs/RUN-PLAN.md). people[{person_id, name}]: the names a form chooses from. ?fleet= keeps those with an account of that fleet. No cash, no phone, no account id. 503 {people:[], error} when the list could not be read."
+ },
+ {
+  "method": "POST",
+  "path": "/api/picture/car",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "finding.own",
+   "cost.record"
+  ],
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/picture/car/:sha",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.car): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "POST",
+  "path": "/api/picture/person",
+  "subject": "HR",
+  "carries": [
+   "HR"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "drivers.categorise",
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/picture/person/:sha",
+  "subject": "HR",
+  "carries": [
+   "HR"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
  }
 ]

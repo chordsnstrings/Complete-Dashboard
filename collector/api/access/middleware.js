@@ -19,7 +19,7 @@
                sign-in routes and the health check.
    The Owner flips it in Set up → Access. */
 import { fullAccess, fingerprintOf, computeAccess } from './principal.js';
-import { shapeBody, needsShaping, liftLevels, liftForRoles } from './shape.js';
+import { shapeBody, needsShaping, liftLevels, liftForRoles, subjectsFor } from './shape.js';
 import { lookupEntry } from './manifest.js';
 import { appendAudit } from './audit.js';
 import * as svc from './service.js';
@@ -27,7 +27,7 @@ import { isInternal } from './internal.js';
 import { NARROW_PARAM, mixedReason, onlyFleet } from './one_fleet.js';
 import { safeEqual, newToken } from './crypto.js';
 import { createHash } from 'node:crypto';
-import { rank, withheldSentence, CLASS, ROLE } from '../public/access_model.js';
+import { rank, withheldSentence, cannotSentence, maxLevel, CLASS, ROLE } from '../public/access_model.js';
 import { fleetScopeReady, rlsCacheKey, enterFleetScope, validFleets } from '../../src/fleet_scope.js';
 
 export const SID = 'fm_sid';
@@ -404,8 +404,9 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     liftLevels(L, entry);
     /* …and a lift for one role (shape.js liftForRoles): the roles this reader
        holds, or the one an Owner is previewing. */
-    liftForRoles(L, entry, fm.kind !== 'user' ? []
-      : fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code));
+    const roleCodes = fm.kind !== 'user' ? []
+      : fm.access?.preview ? [fm.access.preview] : (fm.grants || []).map((g) => g.role_code);
+    liftForRoles(L, entry, roleCodes);
     /* What this reader sees on this route, lifts included, for a handler
        that must tell its page (api/driver_category_routes.js `sees`). */
     req.fmLevels = L;
@@ -416,7 +417,8 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
     /* The subject: what the route is about. */
-    const sl = L[entry.subject] || '';
+    /* …or, for a role the entry names, the class it names (shape.js subjectsFor). */
+    const sl = subjectsFor(entry, roleCodes).reduce((a, c) => maxLevel(a, L[c] || ''), '');
     if (!sl) return refuse(res, 403, withheldBody(entry.subject, ''));
     if (sl === 'A' && (entry.grain === 'record' || entry.grain === 'list')) {
       return refuse(res, 403, withheldBody(entry.subject, 'A'));
@@ -450,11 +452,13 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
          import the other fleet's statement rows (security review,
          2026-09-28). */
       const capTargets = entry.fleet === 'param' ? j.targets : access.allFleets;
-      if (!access.capsOver(capTargets).includes(cap)) {
+      /* `capAny` (RUN, 2026-12-28): other actions that open the same change. A
+         card payment with no driver may be answered by whoever decides who is
+         the same person AND by the cash desk, whose cash it is. */
+      const wanted = four || byBody ? [cap] : [cap, ...(entry.capAny || [])];
+      if (!access.capsOver(capTargets).some((c) => wanted.includes(c))) {
         return refuse(res, 403, { error: 'not_allowed', cap,
-          detail: capTargets === access.allFleets && !access.allScope
-            ? `Your role can do this for some fleets only, and this acts on every fleet: ${cap}.`
-            : `Your role cannot do this: ${cap}.` });
+          detail: cannotSentence(wanted, { everyFleet: capTargets === access.allFleets && !access.allScope }) });
       }
       if (fm.kind === 'user' && !READ_CAPS.has(cap)) {
         /* CSRF: a change must carry the token from the cookie in a header — a

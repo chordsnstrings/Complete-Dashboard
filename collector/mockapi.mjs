@@ -19,6 +19,16 @@ import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
 import { mountUnbookedMocks } from './mock_unbooked.mjs';
+import { mountPeopleMocks } from './mock_people.mjs';
+import { mountTodoMocks } from './mock_todo.mjs';
+import { mountShiftMocks } from './mock_shift.mjs';
+import { mountCashboxMocks } from './mock_cashbox.mjs';
+import { mountFleetAddMocks } from './mock_fleet_add.mjs';
+import { mountLeaverMocks } from './mock_leavers.mjs';
+import { mountHrMocks } from './mock_hr.mjs';
+import { mountTextMocks } from './mock_texts.mjs';
+import { mountUpkeepMocks } from './mock_upkeep.mjs';
+import { mountDeskMocks } from './mock_desk.mjs';
 import { stuckRule, stuckReason } from './api/seat_sensor_sql.js';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
@@ -9822,6 +9832,22 @@ const LEDGER_PEOPLE_ANSWER = {
     + 'shows, because both read one table — see src/persons.js.',
 };
 app.get('/api/ledger/people', (_, r) => r.json(LEDGER_PEOPLE_ANSWER));
+/* RUN: the names every form chooses from, over the same made-up people. */
+app.get('/api/people/names', (_, r) => r.json({ people: LEDGER_PEOPLE_ANSWER.people.filter((p) => p.name).map((p) => ({ person_id: p.person_id, name: p.name })) }));
+for (const kind of ['car', 'person']) {
+  app.post(`/api/picture/${kind}`, (_, r) => r.json({ ok: true, sha256: 'c'.repeat(64), byte_len: 84210, content_type: 'image/jpeg', expires_on: '2027-12-28', already_held: false }));
+  app.get(`/api/picture/${kind}/:sha`, (_, r) => r.status(404).json({ error: 'No record here points at that picture.' }));
+}
+mountPeopleMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountTodoMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountShiftMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountCashboxMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountFleetAddMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountLeaverMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountUpkeepMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one

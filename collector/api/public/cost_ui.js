@@ -60,9 +60,11 @@ export async function sendFile(path, bytes, about) {
 /* ── the picture of the bill ───────────────────────────────────────────────
    Made smaller here and kept in the store cash hand-ins use. Pictures only:
    that store takes no PDF. When there is none, one sentence says why. */
-export function proofField(form, { need = true, hint = null, label = 'Picture of the bill' } = {}) {
-  const pick = input(form, need ? label : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || 'A photo or a screenshot. PDF files are not accepted.' });
-  pick.accept = 'image/*'; pick.classList.add('depfile');
+export function proofField(form, { need = true, hint = null, label = 'Picture of the bill', door = 'cash' } = {}) {
+  /* The doors of a car and of a person take a PDF as it is (api/picture_routes.js). */
+  const pdf = door !== 'cash';
+  const pick = input(form, need ? label : 'Picture, if there is one', { type: 'file', value: null, key: 'proof', hint: hint || (pdf ? 'A photo, a screenshot or a PDF.' : 'A photo or a screenshot. PDF files are not accepted.') });
+  pick.accept = pdf ? 'image/*,application/pdf' : 'image/*'; pick.classList.add('depfile');
   const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });
   let ready = null; let sha = null; let work = null;
@@ -72,6 +74,10 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
   pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
   const reading = async () => {
     ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return;
+    if (pdf && f.type === 'application/pdf') {
+      if (f.size > 4e6) { says.className = 'depnote bad'; says.textContent = 'This PDF is larger than 4 MB. Send a photo of the page instead.'; return; }
+      ready = f; says.textContent = 'Ready.'; return;
+    }
     const out = await compress(f); if (!form.isConnected) return;
     if (out.error) { says.className = 'depnote bad'; says.textContent = `${out.error[0].toUpperCase()}${out.error.slice(1)}.`; return; }
     ready = out.blob; says.textContent = 'Ready.';
@@ -82,7 +88,7 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
        same bytes however often it arrives. */
     async send() {
       await work;
-      if (ready && !sha) { const r = await putReceipt(ready, recorder()); if (r.error) return { error: r.error }; sha = r.sha256; }
+      if (ready && !sha) { const r = await putReceipt(ready, recorder(), door); if (r.error) return { error: r.error }; sha = r.sha256; }
       return { receipt_sha: sha, no_proof_why: why.value.trim() || null };
     } };
 }
@@ -167,11 +173,12 @@ export function reasonForm(host, { title, label = 'Why', send, save, done, cance
   return { f, who: wf, why };
 }
 
-/* One driver, chosen by name. The list is the one the account pages use; it is
-   fetched the first time somebody needs it. */
+/* One driver, chosen by name, from the names anybody who may name a driver may
+   read (api/people_routes.js). It was the cash pages' list, and was empty for
+   the HR officer, Operations, the Technician and Safety, who hold no cash. */
 let PEOPLE = null;
 export async function peopleList() {
-  PEOPLE = PEOPLE || read('/api/ledger/people').then((d) => (d.people || []).filter((p) => p.person_id != null && p.name).sort((a, b) => a.name.localeCompare(b.name)));
+  PEOPLE = PEOPLE || read('/api/people/names').then((d) => (d.people || []).filter((p) => p.person_id != null && p.name).sort((a, b) => a.name.localeCompare(b.name)));
   try { return await PEOPLE; } catch { PEOPLE = null; return []; }
 }
 export function personField(form, label, o = {}) {

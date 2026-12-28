@@ -334,7 +334,7 @@ function agreeForm(host, c, redraw) {
 function driverBox(f) {
   const i = input(f, 'The driver', { list: 'ub-people', placeholder: 'Type a name', key: 'person' }); i.autocomplete = 'off';
   const dl = el('datalist'); dl.id = 'ub-people'; i.after(dl); const by = new Map();
-  read('/api/ledger/people').then((d) => { for (const p of d.people || []) if (p.person_id != null) { const k = by.has(p.name) ? `${p.name} (${p.person_id})` : p.name; by.set(k, p.person_id); }
+  read('/api/people/names').then((d) => { for (const p of d.people || []) if (p.person_id != null) { const k = by.has(p.name) ? `${p.name} (${p.person_id})` : p.name; by.set(k, p.person_id); }
     dl.innerHTML = [...by.keys()].map((k) => `<option value="${esc(k)}"></option>`).join(''); }).catch(() => { i.placeholder = 'The list of drivers could not be read'; });
   return { id: () => by.get(i.value.trim()) || null, name: () => i.value.trim() };
 }

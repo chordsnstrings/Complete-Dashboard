@@ -14,7 +14,7 @@
    or deleted. A wrong one is taken back with a reason. */
 import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, glance, glanceBand, pageFoot, entity, fmt } from './ui.js';
 import { href, q, windowLabel } from './data.js';
-import { compress, putReceipt } from './deposit_core.js';
+import { compress, putReceipt, pictureHref } from './deposit_core.js';
 import { read, recorder, localBox } from './garage_ui.js';
 import { asked } from './cost_ui.js';
 import { field, input, select, choice, area, digits, whoField, personField, sendCost, checkLine, checksList, mustRead, cap1, plainDays, whoName, heading, undoForm, dayY, mayPaper } from './car_ui.js';
@@ -22,7 +22,7 @@ import { field, input, select, choice, area, digits, whoField, personField, send
 const SIDES = [['front', 'Front'], ['back', 'Back'], ['left', 'Left side'], ['right', 'Right side'], ['inside', 'Inside']];
 const OFFICE = 'The office';
 const person = (id, name) => (id ? entity('driver', id, name) : OFFICE);
-const pic = (sha, alt) => `<a href="/api/ledger/receipt/${esc(sha)}" target="_blank" rel="noopener"><img class="ho-pic" src="/api/ledger/receipt/${esc(sha)}" alt="${esc(alt)}" loading="lazy"></a>`;
+const pic = (sha, alt) => `<a href="${esc(pictureHref(sha, 'car'))}" target="_blank" rel="noopener"><img class="ho-pic" src="${esc(pictureHref(sha, 'car'))}" alt="${esc(alt)}" loading="lazy"></a>`;
 const signWords = (h) => (h.signed ? 'Both signed' : `Not signed${h.unsigned_why ? `: ${h.unsigned_why}` : ''}`);
 
 export async function renderHandover(root, param) {
@@ -62,7 +62,7 @@ function photoField(form0, label, key) {
   /* As in cost_ui.js proofField: send() waits for a picture still being made smaller. */
   pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
   const reading = async () => { ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return; const out = await compress(f); if (!form0.isConnected) return; if (out.error) { says.className = 'depnote bad'; says.textContent = `${cap1(out.error)}.`; return; } ready = out.blob; says.textContent = 'Ready.'; };
-  return { key, async send() { await work; if (ready && !sha) { const r = await putReceipt(ready, recorder()); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  return { key, async send() { await work; if (ready && !sha) { const r = await putReceipt(ready, recorder(), 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
 /* A signature is drawn with a finger and kept as a picture in the same store
    as every other proof: one store, one retention rule (docs/COVERAGE.md). */
@@ -76,7 +76,7 @@ function signField(form0, label, key) {
   c.addEventListener('pointermove', (e) => { if (!on) return; g.lineTo(...at(e)); g.stroke(); any = true; sha = null; });
   for (const ev of ['pointerup', 'pointercancel']) c.addEventListener(ev, () => { if (on && any) form0.dispatchEvent(new Event('input', { bubbles: true })); on = false; });
   const b = el('button', 'btn g-act', 'Clear'); b.type = 'button'; b.onclick = wipe; c.after(b);
-  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder()); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder(), 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
 async function form(root) {
   const { band, vHost, tilesHost } = glanceBand(root); tilesHost.remove(); verdict(vHost, { claim: 'Fill this in beside the car, with both drivers there.' });

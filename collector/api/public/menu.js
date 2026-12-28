@@ -17,6 +17,8 @@
 export const VIEWS = [
   /* ── Today ───────────────────────────────────────────────────────────── */
   { id: 'target', label: 'Today', ic: '◎', sec: 'Today', sub: 'The month, today and every hour — on target or not, live for everyone', at: ['targetpage.js', 'targetPage'] },
+  { id: 'to-do', label: 'To do', ic: '✓', sec: 'Today', sub: 'What is late, what waits for you and what runs out, each with whose job it is', at: ['todo.js', 'renderTodo'] },
+  { id: 'shift-plan', label: 'Shift plan', ic: '▥', sec: 'Today', sub: 'Who drives which car on which day, the cars with nobody, and the drivers with no car', at: ['shiftplan.js', 'renderShiftPlan'] },
   /* The operator, 2026-10-08: "next to target there should be a page for
      monthly view of the target, per day" — every day against its target on
      one chart, where the month lands at today's pace, and the 30 drivers
@@ -100,15 +102,19 @@ export const VIEWS = [
      last page, What is missing, was off the edge at 1500 px with no sign that it
      was there, and it is the page that says what to record. */
   { id: 'deposits', label: 'Cash hand-in', ic: '⇩', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds', at: ['deposits.js', 'renderDeposits'] },
+  { id: 'cash-day', label: 'Cash of one day', ic: '⇓', sec: 'Record', grp: 'Drivers and hotels', sub: 'Every hand-in of one day on one list, with one picture of the signed sheet', at: ['cashday.js', 'renderCashDay'] },
+  { id: 'cash-box', label: 'Office cash box', ic: '⊟', sec: 'Record', grp: 'Drivers and hotels', sub: 'What came into the box, what went out, and what was counted', at: ['cashbox.js', 'renderCashBox'] },
   { id: 'advance', label: 'Advance or deduction', ic: '⊕', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record money a driver now owes the fleet, or has paid back', at: ['advance.js', 'renderAdvance'] },
   { id: 'salary', label: 'Monthly payroll', ic: '⊞', sec: 'Record', grp: 'Drivers and hotels', sub: 'One salary per driver per month, as the payroll decided it', at: ['salary.js', 'renderSalary'] },
   { id: 'recovered-trip', label: 'Recovered trip', ic: '↩', sec: 'Record', grp: 'Drivers and hotels', sub: 'Money received for a trip that was on no booking. It is not a cash hand-in, and it changes no cash balance', at: ['recovered.js', 'renderRecoveredTrip'] },
   { id: 'make-invoice', label: 'Hotel invoice', ic: '⊟', sec: 'Record', grp: 'Drivers and hotels', sub: 'Put a month of one hotel’s rides on an invoice, and set who it is from and its VAT', at: ['makeinvoice.js', 'renderMakeInvoice'] },
   { id: 'hotel-payment', label: 'Hotel payment', ic: '❑', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record money a hotel, a company or the payroll paid for rides it was billed for', at: ['hotelpayment.js', 'renderHotelPayment'] },
   { id: 'opening', label: 'Opening cash balances', ic: '⊙', sec: 'Record', grp: 'Drivers and hotels', sub: 'Count the cash each driver holds on one day. His cash held starts from there', at: ['opening.js', 'renderOpening'] },
+  { id: 'driver-sheet', label: 'Add drivers', ic: '⊞', sec: 'Record', grp: 'Drivers and hotels', sub: 'Add a driver before the first trip, or load every driver’s contract from one sheet', at: ['driversheet.js', 'renderDriverSheet'] },
   { id: 'policy', label: 'Advance limit', ic: '⊨', sec: 'Record', grp: 'Drivers and hotels', sub: 'The most a driver may owe the fleet, as a share of his Net Revenue', at: ['policy.js', 'renderPolicy'] },
   { id: 'monthly-totals', label: 'Payroll and Salik totals', ic: '⊠', sec: 'Record', grp: 'Costs, cars and files', sub: 'One total a fleet for what the drivers were paid and one for Salik: the two figures Gross Profit waits for', at: ['monthlytotals.js', 'renderMonthlyTotals'] },
   { id: 'salik-statement', label: 'Salik statement', ic: '⊝', sec: 'Record', grp: 'Costs, cars and files', sub: 'Load the statement as a file: every crossing kept, and the file refused if its lines do not add up to its own total', at: ['salikstatement.js', 'renderSalikStatement'] },
+  { id: 'add-car', label: 'Add a car', ic: '⊕', sec: 'Record', grp: 'Costs, cars and files', sub: 'A new car, before any platform reports it', at: ['addcar.js', 'renderAddCar'] },
   /* How a car is held, its price, its contracts, papers, plates and the day it
      left (docs/MASTER-PLAN.md Stage 7), one car or one spreadsheet of all. */
   { id: 'record-car', label: 'Car file', ic: '▣', sec: 'Record', grp: 'Costs, cars and files', sub: 'Who owns each car, what it cost, its lease or loan and its papers, one car or all from a spreadsheet', at: ['recordcar.js', 'renderRecordCar'] },
@@ -122,6 +128,7 @@ export const VIEWS = [
   { id: 'drivers', label: 'Drivers', ic: '◧', sec: 'Drivers', sub: 'Who drove, and what each one brought in', at: ['drivers.js', 'renderDriverDirectory'] },
   { id: 'roster', label: 'Headcount and status', ic: '☰', sec: 'Drivers', sub: 'Every driver on the books, who is working, and who is idle, new or blocked', at: ['roster.js', 'renderRoster'] },
   { id: 'retention', label: 'Joiners and leavers', ic: '⇅', sec: 'Drivers', sub: 'Whether the driver count fell because people left or because nobody joined', at: ['retention.js', 'renderRetention'] },
+  { id: 'leavers', label: 'Leaving drivers', ic: '⇤', sec: 'Drivers', sub: 'Each driver who leaves: the steps, who does them, and the last money', at: ['leavers.js', 'renderLeavers'] },
   { id: 'top-performers', label: 'Top earners', ic: '▲', sec: 'Drivers', sub: 'The last complete week, and what the best did differently', at: ['topearners.js', 'renderTopEarners'] },
   { id: 'low-performers', label: 'Below target', ic: '▼', sec: 'Drivers', sub: 'Gross Revenue against each driver’s own Gross Revenue target, and who is improving', at: ['lowperf.js', 'lowPerformersPage'] },
   /* Beneath the two ranking pages because it is the question they cannot
@@ -136,6 +143,7 @@ export const VIEWS = [
   { id: 'pay-rules', label: 'Pay rules', ic: '⊟', sec: 'Drivers', sub: 'How pay is worked out, every version of the rules, and how one is changed', at: ['payrules.js', 'renderPayRules'] },
   { id: 'leave', label: 'Leave', ic: '☂', sec: 'Drivers', sub: 'Who is away, on which days, and why, and the days each driver has left', at: ['leave.js', 'renderLeave'] },
   { id: 'contracts', label: 'Contracts', ic: '⊡', sec: 'Drivers', sub: 'When each driver joined, his basic wage, where his pay goes, and what is missing', at: ['contracts.js', 'renderContracts'] },
+  { id: 'driver-notes', label: 'Warnings and notes', ic: '✎', sec: 'Drivers', sub: 'What was said or written to a driver, when, why, and by whom', at: ['drivernotes.js', 'renderDriverNotes'] },
   { id: 'driver-questions', label: 'Drivers’ questions', ic: '⍰', sec: 'Drivers', sub: 'What drivers say is wrong with their pay, who answers, and the page they ask it on', at: ['driverquestions.js', 'renderDriverQuestions'] },
   { id: 'online-hours', label: 'Online hours', ic: '◷', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
   { id: 'online-time', label: 'Late starts', ic: '◔', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
@@ -147,12 +155,15 @@ export const VIEWS = [
      the request to register a trip — and every one held back, with why.
      Under People: each row is a message to a person. */
   { id: 'messages', label: 'SMS log', ic: '✉', sec: 'Drivers', sub: 'Every text sent to a driver, and every one held back with its reason', at: ['messages.js', 'renderMessages'] },
+  { id: 'send-text', label: 'Send a text', ic: '✉', sec: 'Drivers', sub: 'Write one text to a driver, a fleet or a list, and see who will get it first', at: ['sendtext.js', 'renderSendText'] },
   /* ── Fleet ───────────────────────────────────────────────────────────── */
   { id: 'live', label: 'Fleet right now', ic: '◉', sec: 'Fleet', sub: 'Positions from the FMS and CABMAN trackers and Uber’s driver status, checked every few minutes', at: ['rightnow.js', 'renderRightNow'] },
   { id: 'vehicles', label: 'Cars', ic: '▤', sec: 'Fleet', sub: 'How much each car is used, and how much money it brings in', at: ['vehicles.js', 'renderVehicles'] },
   /* The garage (docs/GARAGE-PLAN.md) and Tesla's own record of our cars. */
   { id: 'off-road', label: 'Off the road', ic: '⊖', sec: 'Fleet', sub: 'Every car that is not working, why, since when, and when it is expected back', at: ['offroad.js', 'renderOffRoad'] },
   { id: 'garage', label: 'Garage', ic: '⚒', sec: 'Fleet', sub: 'Every garage visit, what was done, what it cost, and work that was done twice', at: ['garage.js', 'renderGarage'] },
+  { id: 'service-due', label: 'Service due', ic: '⟳', sec: 'Fleet', sub: 'Which cars are due for service by km or by date, and what was last read on each', at: ['servicedue.js', 'renderServiceDue'] },
+  { id: 'parts', label: 'Spare parts', ic: '⚙', sec: 'Fleet', sub: 'What is on the shelf, what was used on which car, and what to buy', at: ['parts.js', 'renderParts'] },
   { id: 'accidents', label: 'Accidents', ic: '⚠', sec: 'Fleet', sub: 'What happened, who pays, and whether the insurer has paid', at: ['accidents.js', 'renderAccidents'] },
   { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them', at: ['carhealth.js', 'renderCarHealth'] },
   { id: 'handover', label: 'Handover', ic: '⇋', sec: 'Fleet', sub: 'Who gave which car to whom, when, its km and its marks, signed by both', at: ['handover.js', 'renderHandover'] },
@@ -186,6 +197,7 @@ export const VIEWS = [
      one lists it, which is what an operator wants when they remember a job
      and not a statistic. */
   { id: 'trips', label: 'Every booking', ic: '≣', sec: 'Operations', sub: 'One row per booking, completed or not, newest first', at: ['trips.js', 'renderTrips'] },
+  { id: 'complaints', label: 'Complaints and lost property', ic: '⍰', sec: 'Operations', sub: 'What a passenger or a hotel reported, who follows it up, and how it ended', at: ['complaints.js', 'renderComplaints'] },
   { id: 'platforms', label: 'Platforms', ic: '◨', sec: 'Operations', sub: 'Uber, Bolt, Yango and the hotel channel side by side: bookings, money, completion and offers accepted', at: ['platforms.js', 'renderPlatforms'] },
   { id: 'demand', label: 'When bookings come in', ic: '◷', sec: 'Operations', sub: 'Bookings by hour, weekday and day for the chosen dates', at: ['demand.js', 'renderDemand'] },
   /* The other half of the market, and the only page in the product that
@@ -205,6 +217,7 @@ export const VIEWS = [
   { id: 'analyst', label: 'Automated findings', ic: '◑', sec: 'Operations', sub: 'Patterns a model finds in the bookings each night, and which of them the data confirms', at: ['analyst.js', 'renderAnalyst'] },
   /* ── Records and set-up ──────────────────────────────────────────────── */
   { id: 'hr-roster', label: 'HR documents', ic: '⊟', sec: 'Records and set-up', sub: 'Whose passport, Emirates ID, licence, visa or RTA driver permit has expired by HR’s dates, and the upload of a new HR export', at: ['hrroster.js', 'renderHrRoster'] },
+  { id: 'office-staff', label: 'Office staff', ic: '☺', sec: 'Records and set-up', sub: 'People who work in the office: their job, papers, leave and last day', at: ['officestaff.js', 'renderOfficeStaff'] },
   { id: 'identity', label: 'Driver records', ic: '⧉', sec: 'Records and set-up', sub: 'Platform records joined into one driver, and the evidence for each', at: ['identity.js', 'renderIdentity'] },
   { id: 'same-person', label: 'Possible duplicates', ic: '⩸', sec: 'Records and set-up', twin: 'identity', sub: 'Pairs of records only a person can settle: one driver, or two', at: ['sameperson.js', 'renderSamePerson'] },
   { id: 'suppliers', label: 'Suppliers', ic: '⊡', sec: 'Records and set-up', sub: 'What the company owes each supplier, what is late, and what is expected every month', at: ['suppliers.js', 'renderSuppliers'] },

@@ -171,6 +171,18 @@ import { bankFileRoutes } from './bank_file_routes.js';
 /* Unauthorized trips that become money: cases, decisions, what was received
    (docs/COMPANY-SYSTEM-PLAN.md section 5A). */
 import { unbookedRoutes } from './unbooked_routes.js';
+/* RUN (docs/RUN-PLAN.md): what the company needed so that it runs here alone. */
+import { peopleRoutes } from './people_routes.js';
+import { pictureRoutes } from './picture_routes.js';
+import { todoRoutes } from './todo_routes.js';
+import { shiftRoutes } from './shift_routes.js';
+import { cashboxRoutes } from './cashbox_routes.js';
+import { fleetAddRoutes } from './fleet_add_routes.js';
+import { leaverRoutes } from './leaver_routes.js';
+import { hrRoutes } from './hr_routes.js';
+import { textRoutes } from './text_routes.js';
+import { upkeepRoutes } from './upkeep_routes.js';
+import { deskRoutes } from './desk_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
 import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
@@ -8031,6 +8043,19 @@ workRoutes(app, { q, wrap, tx: pgTx(pool) });
 serviceRoutes(app, { q, wrap, tx: pgTx(pool) });
 bankFileRoutes(app, { q, wrap, tx: pgTx(pool) });
 unbookedRoutes(app, { q, wrap, tx: pgTx(pool) });
+/* RUN (docs/RUN-PLAN.md): names and pictures for every form, then one line for
+   each part. */
+peopleRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+pictureRoutes(app, { q, wrap });
+todoRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+shiftRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+cashboxRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+fleetAddRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+leaverRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+hrRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+textRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+upkeepRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+deskRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare

@@ -251,11 +251,20 @@ export const atLeast = (l, min) => rank(l) >= rank(min);
    their own levels; the Dispatcher, who also reads the category list, still
    sees no driver cash on it. `roles` are the reader's role codes (an Owner
    previewing a role passes that role alone). Mutates and returns `levels`. */
+/* ANOTHER DOOR FOR ONE ROLE (RUN, 2026-12-28). `subjectFor: { FIN: 'PAY' }`:
+   a reader holding that role is judged on PAY where everybody else is judged on
+   the route's subject. A driver's joining date and basic wage are HR's to type
+   and Finance's to pay by; Finance held the approval and was refused at the
+   door, so on the practice copy nobody but the Owner could approve one. The
+   class named must be one the route carries, and a lift for that role may go to
+   it, because it is what the gate judged him on. */
+export const subjectsFor = (entry, roles = []) => [entry?.subject, ...roles.map((r) => entry?.subjectFor?.[r]).filter(Boolean)];
+
 export function liftForRoles(levels, entry, roles = []) {
   const by = entry?.liftForRoles || {};
   for (const role of roles) {
     for (const [cls, to] of Object.entries(by[role] || {})) {
-      if (to !== entry.subject) continue;
+      if (!subjectsFor(entry, [role]).includes(to)) continue;
       const lvl = minLevel(levels[to] || '', levels.ID || '');
       if (rank(lvl) > rank(levels[cls] || '')) levels[cls] = lvl;
     }

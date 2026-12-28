@@ -83,13 +83,21 @@ for (const e of allEntries()) {
     if (by !== e.subject) bad.push(`${k}: lift ${cls} to ${by}, not to the subject ${e.subject}`);
     if (!e.carries.includes(cls)) bad.push(`${k}: lifts ${cls} but does not carry it`);
   }
+  /* Another door for one role (RUN, 2026-12-28): a role that exists, a class the
+     route carries and that role holds. More than one action: known ones. */
+  for (const [role, cls] of Object.entries(e.subjectFor || {})) {
+    if (!ROLE[role]) bad.push(`${k}: subjectFor names no role ${role}`);
+    else if (!ROLE[role].levels[cls]) bad.push(`${k}: subjectFor judges ${role} on ${cls}, which it does not hold`);
+    if (!e.carries.includes(cls)) bad.push(`${k}: subjectFor ${cls} is not carried`);
+  }
+  for (const c of e.capAny || []) if (!CAP_CODES.includes(c) || !e.cap) bad.push(`${k}: capAny ${c}`);
   /* A lift for one role (api/access/shape.js liftForRoles) obeys the same
      rules, and names a role that exists. */
   for (const [role, lifts] of Object.entries(e.liftForRoles || {})) {
     if (!ROLE[role]) bad.push(`${k}: liftForRoles names no role ${role}`);
     for (const [cls, by] of Object.entries(lifts || {})) {
       if (!CLASS_CODES.includes(cls)) bad.push(`${k}: liftForRoles ${role} ${cls}`);
-      if (by !== e.subject) bad.push(`${k}: liftForRoles ${role} lifts ${cls} to ${by}, not to the subject ${e.subject}`);
+      if (by !== e.subject && by !== e.subjectFor?.[role]) bad.push(`${k}: liftForRoles ${role} lifts ${cls} to ${by}, not to the subject ${e.subject}`);
       if (!e.carries.includes(cls)) bad.push(`${k}: liftForRoles ${role} lifts ${cls} but does not carry it`);
     }
   }
@@ -97,8 +105,11 @@ for (const e of allEntries()) {
 check('classes, grains, fleet rules and actions are all known values', bad.length === 0, bad.slice(0, 20).join('; '));
 const pub = allEntries().filter((e) => e.public).map((e) => e.path);
 const roleLifted = allEntries().filter((e) => e.liftForRoles).map((e) => `${e.method} ${e.path}`).sort();
-check('only the Driver category list lifts for one role (the HR officer: bookings and driver cash)',
-  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/driver-category']), roleLifted.join(', '));
+/* RUN, 2026-12-28 (docs/RUN-PLAN.md): each of these was a job its own role could
+   not do. Finance: the hotel plan and the last day it pays by, the pick-up that
+   says which hotel a ride is, the wage it approves. HR: the wage it typed. */
+check('one role is lifted on these reads and no other, each named with its reason',
+  JSON.stringify(roleLifted) === JSON.stringify(['GET /api/driver-category', 'GET /api/hotel-invoices/rides', 'GET /api/pay/contracts', 'GET /api/pay/service', 'GET /api/pay/terms']), roleLifted.join(', '));
 const lifted = allEntries().filter((e) => e.lift).map((e) => `${e.method} ${e.path}`).sort();
 check('only the two PowerDrive wallet reads lift a class (contact details, to the reader\'s driver cash)',
   JSON.stringify(lifted) === JSON.stringify(['GET /api/charging/driver', 'GET /api/charging/wallets'])

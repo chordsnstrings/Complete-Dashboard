@@ -240,3 +240,16 @@ export function withheldSentence(cls, { level = '', min = 'A' } = {}) {
   if (level === 'M') return `${what[0].toUpperCase()}${what.slice(1)} are masked for your role.`;
   return `Not shown to your role: ${what}.${who.length ? ` ${who.join(', ')} and the Owner can see ${what}.` : ' The Owner can see them.'}`;
 }
+/* The same courtesy for an ACTION (RUN, 2026-12-28). A refusal printed the
+   code of the right ("Your role cannot do this: garage.record.") and named
+   nobody who has it, so the person at the car knew neither what was refused nor
+   whom to call. */
+export function rolesThatCan(caps) {
+  return ROLES.filter((r) => !r.device && r.code !== 'OWN' && caps.some((c) => r.caps.includes(c))).map((r) => r.name);
+}
+export function cannotSentence(caps, { everyFleet = false } = {}) {
+  const name = CAP[caps[0]]?.name || 'this change';
+  const who = rolesThatCan(caps);
+  if (everyFleet) return `Your role can do this for some fleets only, and this acts on every fleet: ${name.toLowerCase()}. Ask somebody whose access covers every fleet.`;
+  return `Your role cannot do this: ${name.toLowerCase()}. ${who.length ? `${who.join(', ')} and the Owner can.` : 'Only the Owner can.'}`;
+}

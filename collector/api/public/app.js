@@ -612,6 +612,19 @@ const PAGE_OF = {
   salik: './salik.js',
   fine: './fine.js',
   'profit-driver': './profitdriver.js',
+  'to-do': './todo.js',
+  'shift-plan': './shiftplan.js',
+  'cash-day': './cashday.js',
+  'cash-box': './cashbox.js',
+  'driver-sheet': './driversheet.js',
+  'add-car': './addcar.js',
+  leavers: './leavers.js',
+  'driver-notes': './drivernotes.js',
+  'send-text': './sendtext.js',
+  'service-due': './servicedue.js',
+  parts: './parts.js',
+  complaints: './complaints.js',
+  'office-staff': './officestaff.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
   segment: './segments.js',
@@ -823,6 +836,21 @@ V['record-car'] = async (root) => (await page('record-car')).renderRecordCar(roo
 V.garage = async (root) => (await page('garage')).renderGarage(root, state.param);
 /* #garage-visit/<id>, #garage-visit/new and #garage-visit/new/<plate>. */
 V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVisit(root, state.param, state.sub);
+/* The pages added so that the company runs through this app alone
+   (docs/RUN-PLAN.md). Each takes the two parts of its address. */
+V['to-do'] = async (root) => (await page('to-do')).renderTodo(root, state.param, state.sub);
+V['shift-plan'] = async (root) => (await page('shift-plan')).renderShiftPlan(root, state.param, state.sub);
+V['cash-day'] = async (root) => (await page('cash-day')).renderCashDay(root, state.param, state.sub);
+V['cash-box'] = async (root) => (await page('cash-box')).renderCashBox(root, state.param, state.sub);
+V['driver-sheet'] = async (root) => (await page('driver-sheet')).renderDriverSheet(root, state.param, state.sub);
+V['add-car'] = async (root) => (await page('add-car')).renderAddCar(root, state.param, state.sub);
+V.leavers = async (root) => (await page('leavers')).renderLeavers(root, state.param, state.sub);
+V['driver-notes'] = async (root) => (await page('driver-notes')).renderDriverNotes(root, state.param, state.sub);
+V['send-text'] = async (root) => (await page('send-text')).renderSendText(root, state.param, state.sub);
+V['service-due'] = async (root) => (await page('service-due')).renderServiceDue(root, state.param, state.sub);
+V.parts = async (root) => (await page('parts')).renderParts(root, state.param, state.sub);
+V.complaints = async (root) => (await page('complaints')).renderComplaints(root, state.param, state.sub);
+V['office-staff'] = async (root) => (await page('office-staff')).renderOfficeStaff(root, state.param, state.sub);
 /* #accidents; #accident/<id>, #accident/new and #accident/new/<plate>. */
 V.accidents = async (root) => (await page('accidents')).renderAccidents(root);
 V.accident = async (root) => (await page('accident')).renderAccident(root, state.param, state.sub);
