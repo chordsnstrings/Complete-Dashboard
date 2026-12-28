@@ -169,6 +169,10 @@ console.log('A visit: steps, lines, VAT, the invoice');
   await page.fill(box('vat'), ''); await page.fill(box('labour'), '0.01'); check('cleared, 5% comes back', await page.inputValue(box('vat')) === '5.00');
   await page.fill(box('labour'), ''); const was = (await api('/api/garage/visit?id=101')).visit.cost.total;
   await page.click('.g-under [data-by="hossam"]'); await page.click('.g-under .depactions .btn.primary'); await settle(page);
+  /* The bill passes the limit with this line, so a second person answers first (api/garage_second.js). */
+  check('above the limit it waits, and is not in the cost yet', (await api('/api/garage/visit?id=101')).visit.cost.total === was && /AED 104\.99 .*waits for a second person/.test(await words(page, '#view')), (await words(page, '#view')).slice(0, 500));
+  for (const g of (await api('/api/costs/entries')).garage.filter((x) => x.visit_id === 101)) await fetch(`${base}/api/costs/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ garage_second_id: g.id, answer: 'approve', by: 'haseeb', dry_run: false }) });
+  await page.evaluate(() => dispatchEvent(new Event('hashchange'))); await settle(page); await page.waitForTimeout(500);
   const now = (await api('/api/garage/visit?id=101')).visit.cost.total;
   check('the cost is the sum of the lines', Math.abs(now - was - 104.99) < 0.001 && (await words(page, '#view')).includes(`AED ${now.toLocaleString('en-US', { minimumFractionDigits: 2 })}`), `${was} ${now}`);
   await page.locator('[data-cancel]').first().click(); await page.click('.g-formrow .btn.primary'); check('a line is not cancelled without a reason', /Write why/.test(await words(page, '.g-formrow')));

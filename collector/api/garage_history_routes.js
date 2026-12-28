@@ -36,6 +36,7 @@ import { readTable, proposeColumns, historyFields, readInvoices, readLog, HISTOR
 import { closedMonthRefusal, monthOf } from './period_lock.js';
 import { sayWho } from './cost_statement.js';
 import { garageDay } from './garage_sql.js';
+import { settleImport, dropImport } from './garage_second.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -105,16 +106,17 @@ export function statedAgrees(kind, b, says, today, back) {
 /** What a load does, in words, for the check and for the save. */
 export function loadSays(kind, says, made, undatedDay, garagesAdded) {
   const K = HISTORY_KINDS[kind];
-  const { alike = [], ...counts } = made;
+  const { alike = [], waits = null, ...counts } = made;
   return { made: { ...counts, garages: garagesAdded }, alike,
     checks: [{ ok: true, text: `${many(says.kept, K.noun)} and ${aed(says.total)}, as you typed.` },
       { ok: true, text: `${many(says.documents - says.kept, K.unit)} of ${says.documents.toLocaleString('en-US')} left out, each by a rule shown above.` },
       ...(says.undated ? [{ ok: false, text: `${many(says.undated, K.noun)} with no date ${says.undated === 1 ? 'is' : 'are'} put on ${undatedDay} and marked "day not known".` }] : []),
       ...(says.no_car ? [{ ok: false, text: `${many(says.no_car, K.noun)} ${says.no_car === 1 ? 'names' : 'name'} no single car, so ${says.no_car === 1 ? 'it belongs' : 'they belong'} to no car and to no fleet.` }] : []),
       ...(alike.length ? [{ ok: false, text: `${many(alike.length, 'invoice')} ${alike.length === 1 ? 'looks' : 'look'} like work somebody already typed: the same car and the same amount within a month. ${alike.slice(0, 5).map((a) => `${a.ref}, ${a.plate}, ${aed(a.total)}, is on visit ${a.visit_id}`).join('; ')}${alike.length > 5 ? ` and ${alike.length - 5} more` : ''}. If it is the same work, cancel what was typed first, or it counts twice.` }] : []),
+      ...(waits ? [{ ok: false, text: `${many(waits.bills, 'bill')} of them, ${aed(waits.total)}, ${waits.bills === 1 ? 'is' : 'are'} above the limit for one person, so ${waits.bills === 1 ? 'it waits' : 'they wait'} for a second person and ${waits.bills === 1 ? 'counts' : 'count'} in no month until then.` }] : []),
       ...(garagesAdded ? [{ ok: false, text: `${many(garagesAdded, 'garage')} not on the list ${garagesAdded === 1 ? 'is' : 'are'} added. Check for the same garage spelled two ways.` }] : [])],
     sentence: kind === 'invoices'
-      ? `${many(says.kept, 'invoice')} become ${many(made.visits, 'garage visit')}, marked as history. Each is a cost of the month it is dated in, so the Income Statement${says.from ? ` from ${says.from} to ${says.to}` : ''} goes up by ${aed(says.total)} of cost in all.`
+      ? `${many(says.kept, 'invoice')} become ${many(made.visits, 'garage visit')}, marked as history. Each is a cost of the month it is dated in, so the Income Statement${says.from ? ` from ${says.from} to ${says.to}` : ''} goes up by ${aed(says.total)} of cost in all${waits ? `, ${aed(waits.total)} of it once a second person approves` : ''}.`
       : `${many(says.kept, 'job')}: ${made.joined} written on the visit of ${made.joined === 1 ? 'its' : 'their'} invoice, ${made.visits} as visits of their own, all marked as history. Their amounts are what was approved, not costs, so no cost changes.` };
 }
 
@@ -259,7 +261,8 @@ export function garageHistoryRoutes(app, { q, wrap, tx }) {
     const [sum] = await tq(`SELECT coalesce(sum(l.parts + l.labour + l.vat), 0)::float AS total, count(DISTINCT l.invoice_id)::int AS invoices FROM garage_line l JOIN garage_visit v ON v.id = l.visit_id WHERE v.import_id = $1`, [id]);
     const want = r2(kept.reduce((s, k) => s + k.total, 0));
     if (r2(sum.total) !== want || sum.invoices !== kept.length) throw new Error(`the history load wrote ${sum.invoices} invoices and ${sum.total}, not ${kept.length} and ${want}`);
-    return { visits: visits.size, invoices: kept.length, lines, joined: 0, alike };
+    const waits = await settleImport(tq, id, by, dubaiIso());
+    return { waits, visits: visits.size, invoices: kept.length, lines, joined: 0, alike };
   }
 
   async function writeLog(tq, { id, by, kept, G, dayOf }) {
@@ -306,7 +309,7 @@ export function garageHistoryRoutes(app, { q, wrap, tx }) {
       if (hand.length) clash(`Work was added by hand to ${many(hand.length, 'of these visits', 'of these visits')} since (visit ${hand.slice(0, 5).map((h) => h.id).join(', ')}). Cancel what was added first, or it would be lost with the load.`, { visit_id: Number(hand[0].id) });
       const reason = `The load of "${i.file_name}" was undone: ${say}`;
       const gone = await tq(`UPDATE garage_visit SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE import_id = $1 AND voided_at IS NULL RETURNING id`, [i.id, by, reason]);
-      const ids = gone.map((g) => g.id);
+      const ids = gone.map((g) => g.id); await dropImport(tq, i.id);
       await tq(`UPDATE garage_line SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE visit_id = ANY($1::bigint[]) AND voided_at IS NULL`, [ids, by, reason]);
       await tq(`UPDATE garage_invoice SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE visit_id = ANY($1::bigint[]) AND voided_at IS NULL`, [ids, by, reason]);
       await tq(`INSERT INTO garage_visit_event (visit_id, by_whom, what, note) SELECT x, $2, 'voided', $3 FROM unnest($1::bigint[]) x`, [ids, by, reason]);

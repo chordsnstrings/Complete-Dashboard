@@ -135,7 +135,7 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
 /* …the questions drivers send about their pay and the switch of their own page
    (2026-12-28): each is read again straight after an answer or a switch, and
    both carry `may_switch`, which is about the person asking. */
-export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/cash/', '/api/card/machine', '/api/pay/', '/api/leavers', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/cash/', '/api/card/machine', '/api/pay/', '/api/leavers', '/api/salik', '/api/fines', '/api/fleet/cars', '/api/upkeep/', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).
@@ -368,7 +368,8 @@ export const COST_SALT_SQL = `SELECT
   (SELECT count(*)::text || '/' || count(undone_at)::text FROM expected_exception) AS x,
   (SELECT count(*)::text FROM period_lock_event) AS l,
   (SELECT count(*)::text FROM cost_setting) AS t,
-  (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || count(second_id)::text FROM garage_line) AS g,
+  (SELECT count(*)::text || '/' || count(approved_at)::text || '/' || count(dropped_at)::text FROM garage_second) AS gb,
   (SELECT count(*)::text || '/' || count(voided_at)::text FROM garage_invoice) AS gi,
   (SELECT count(*)::text || '/' || count(voided_at)::text || '/' || coalesce(string_agg(who_pays, ',' ORDER BY id), '-') FROM garage_visit) AS v,
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM driver_ledger WHERE type_code = 'salary') AS p,

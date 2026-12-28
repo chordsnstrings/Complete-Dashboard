@@ -37,7 +37,7 @@ import { signedInActor } from './access/actor.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { dubaiIso } from '../src/util.js';
 import { normPlate } from '../src/config.js';
-import { garageCarsSql, garageDay } from './garage_sql.js';
+import { garageCarsSql, garageDay, LINE_COUNTS, LINE_WAITS } from './garage_sql.js';
 import { GARAGE_FILE_TYPES, fileTypeOf } from './garage_routes.js';
 import { costTools } from './cost_routes.js';
 import { costSetting, sayWho, COUNTED, WAITING, UNDONE } from './cost_statement.js';
@@ -106,11 +106,12 @@ const MONEY_SQL = `SELECT m.accident_id, m.kind, m.claim_id, m.share_id, m.refer
   FROM accident_money m JOIN cost_entry e ON e.id = m.cost_entry_id`;
 const LIVE = `e.refused_by IS NULL AND NOT ${UNDONE('e')}`;
 
-const VISITS_SQL = `SELECT v.accident_id, v.id, v.kind, v.work_type, v.state, v.in_at, v.back_at, g.name AS garage, v.who_pays, k.total::float AS cost, k.ours::float AS ours, k.theirs::float AS theirs,
+const VISITS_SQL = `SELECT v.accident_id, v.id, v.kind, v.work_type, v.state, v.in_at, v.back_at, g.name AS garage, v.who_pays, k.total::float AS cost, k.ours::float AS ours, k.theirs::float AS theirs, kw.waits AS cost_waits,
     greatest(0, coalesce(${garageDay('v.back_at')}, $1::date) - ${garageDay('v.in_at')})::int AS days
   FROM garage_visit v LEFT JOIN garage g ON g.id = v.garage_id
   LEFT JOIN LATERAL (SELECT sum(l.parts + l.labour + l.vat) AS total, sum(l.parts + l.labour + l.vat) FILTER (WHERE ${companyLine()}) AS ours,
-       sum(l.parts + l.labour + l.vat) FILTER (WHERE NOT ${companyLine()}) AS theirs FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL) k ON true
+       sum(l.parts + l.labour + l.vat) FILTER (WHERE NOT ${companyLine()}) AS theirs FROM garage_line l WHERE l.visit_id = v.id AND ${LINE_COUNTS()}) k ON true
+  LEFT JOIN LATERAL (SELECT sum(l.parts + l.labour + l.vat)::float AS waits FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL AND ${LINE_WAITS()}) kw ON true
   WHERE v.voided_at IS NULL`;
 /* `ours` and `theirs`: whose cost its lines are, by the Income Statement's own
    rule (api/accident_money.js). Null when it has no such line. */
@@ -137,7 +138,7 @@ export function accidentShape(r, { visits, claim, cash, shares, files }) {
     what_happened: r.what_happened, recorded_by: r.recorded_by, recorded_at: r.recorded_at,
     voided: r.voided_at ? { at: r.voided_at, by: r.voided_by, reason: r.void_reason } : null,
     visits: visits.map((v) => ({ id: Number(v.id), garage: v.garage, work_type: v.work_type, state: v.state, state_label: VISIT_STATE[v.state]?.label || null, open: Boolean(VISIT_STATE[v.state]?.open) && !v.back_at,
-      in_at: v.in_at, back_at: v.back_at, days: v.days, who_pays: v.who_pays, cost: v.cost })),
+      in_at: v.in_at, back_at: v.back_at, days: v.days, who_pays: v.who_pays, cost: v.cost, cost_waits: v.cost_waits ?? null })),
     claim: claim ? { id: Number(claim.id), insurer: claim.insurer, whose: claim.whose, claim_number: claim.claim_number, asked: claim.asked, asked_on: claim.asked_on, agreed: claim.agreed, agreed_on: claim.agreed_on,
       refused_on: claim.refused_on, refused_why: claim.refused_why, received, waiting: total(got.filter((x) => x.state === 'waiting')), owed: state.owed } : null,
     claim_state: state.code, claim_label: state.label, claim_open: state.open,

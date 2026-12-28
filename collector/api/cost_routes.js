@@ -52,6 +52,8 @@ import { monthClose } from './month_close.js';
 import { hotelInvoices } from './hotel_invoices.js';
 import { saleInLater } from './car_sales.js';
 import { matchTolls } from '../src/toll_match.js';
+import { garageWaiting } from './garage_sql.js';
+import { answerGarage } from './garage_second.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -308,7 +310,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   app.get('/api/costs/form', read(async (req) => {
     const fleet = fleetOf(req); const today = dubaiIso();
     const [types, suppliers, cars, closed, fleets] = await Promise.all([
-      q(`SELECT code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
+      q(`SELECT code, label, coalesce(line, 'stock') AS line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
       q(`SELECT id, name, kind, trn FROM supplier WHERE retired_at IS NULL ORDER BY lower(name)`),
       q(`SELECT plate, fleet_id, make, model FROM (${carListSql}) c WHERE ($1::text IS NULL OR fleet_id = $1) ORDER BY plate`, [fleet]),
       closedMonths(q),
@@ -470,8 +472,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         + (driver ? ` ${driver.person.name}\u2019s part of ${aed(driver.amount)} stays with the company until a named person decides he pays it.` : ''),
     };
   };
-  app.post('/api/costs/entry', write(recordCost));
-  costTools.record = recordCost; // cash paid out of the office box becomes a cost through it (api/cashbox_routes.js)
+  app.post('/api/costs/entry', write(recordCost)); 
+  /* The two other doors a cost comes through: a bill for spare parts (api/upkeep_parts.js) and cash paid out of the office box (api/cashbox_routes.js). */
+  costTools.record = recordCost;
 
   /* ── the two monthly totals ────────────────────────────────────────── */
   app.post('/api/costs/monthly', write(async (tq, b, by, { dry, fleet, ip }) => {
@@ -540,7 +543,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   /* ── the second person ─────────────────────────────────────────────── */
   const rowFor = async (tq, v, fleet) => {
     const [e] = await tq(`SELECT e.*, e.gross::float AS g, to_char(e.book_from, 'YYYY-MM-DD') AS bf, to_char(e.book_to, 'YYYY-MM-DD') AS bt, to_char(e.service_from, 'YYYY-MM-DD') AS sf, to_char(e.service_to, 'YYYY-MM-DD') AS st,
-          to_char(e.bill_date, 'YYYY-MM-DD') AS bd, c.label, c.line, c.ledger_type, c.source FROM cost_entry e JOIN cost_category c ON c.code = e.category
+          to_char(e.bill_date, 'YYYY-MM-DD') AS bd, c.label, coalesce(c.line, 'stock') AS line, c.ledger_type, c.source FROM cost_entry e JOIN cost_category c ON c.code = e.category
         WHERE e.id = $1::bigint AND ($2::text IS NULL OR e.fleet_id = $2) FOR UPDATE OF e`, [id(v, 'That cost'), fleet]);
     if (!e) missing('There is no such cost.');
     return e;
@@ -594,6 +597,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       await matchTolls(tq, { importId: i.id }); // who had the car at each crossing (src/toll_match.js)
       return { id: Number(i.id), sentence: `Approved: "${i.file_name}", ${aed(i.total)}.${gone}` };
     }
+    if (!blank(b.garage_second_id)) return answerGarage(tq, b, by, { fleet });
     const e = await rowFor(tq, b.id, fleet);
     if (e.refused_by) clash('That cost was already turned down.');
     if (e.approved_by) clash(`That cost was already approved by ${sayWho(e.approved_by)}.`);
@@ -643,6 +647,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (paid) clash(`${aed(paid.amount)} was paid against it on ${paid.paid_on} (payment ${paid.id}). Undo that payment first, on Suppliers.`);
     const seen = await costAtBank(tq, e.id);
     if (seen) clash(`The bank line of ${seen.booked_on} is matched to it. Undo that match first, on Bank match.`);
+    /* Nor from under the parts it put on the shelf (api/upkeep_parts.js). */
+    const [shelf] = await tq(`SELECT count(*)::int AS n FROM part_move WHERE cost_entry_id = $1 AND undone_at IS NULL`, [e.id]);
+    if (shelf.n) clash(`${shelf.n} ${shelf.n === 1 ? 'part' : 'parts'} on the shelf came with this bill. Take ${shelf.n === 1 ? 'it' : 'them'} back first, on Spare parts.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
       sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
@@ -686,7 +693,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const month = blank(req.query.month) ? null : aMonth(req.query.month);
     const from = month || (isDay(String(req.query.from || '')) ? String(req.query.from) : monthOf(today));
     const to = month ? monthEnd(month) : isDay(String(req.query.to || '')) ? String(req.query.to) : today;
-    const rows = await q(`SELECT e.id, e.category, c.label, c.line, e.belongs_to, e.fleet_id, e.plate, e.person_id::text AS person_id, d.full_name AS person_name, to_char(e.bill_date, 'YYYY-MM-DD') AS bill_date,
+    const rows = await q(`SELECT e.id, e.category, c.label, coalesce(c.line, 'stock') AS line, e.belongs_to, e.fleet_id, e.plate, e.person_id::text AS person_id, d.full_name AS person_name, to_char(e.bill_date, 'YYYY-MM-DD') AS bill_date,
           to_char(e.service_from, 'YYYY-MM-DD') AS service_from, to_char(e.service_to, 'YYYY-MM-DD') AS service_to, to_char(e.late_for, 'YYYY-MM-DD') AS late_for,
           e.net::float AS net, e.vat::float AS vat, e.gross::float AS gross, e.people, sp.name AS supplier, e.invoice_number, e.description, e.receipt_sha, e.no_proof_why, e.reverses_id, e.reversal_why,
           (SELECT r.id FROM cost_entry r WHERE r.reverses_id = e.id AND r.refused_by IS NULL) AS undone_by_id,
@@ -699,10 +706,12 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        WHERE ($1::text IS NULL OR e.fleet_id = $1) AND ((e.book_from <= $3::date AND e.book_to >= $2::date) OR ${WAITING('e')}) ORDER BY e.entered_at DESC, e.id DESC LIMIT 501`, [fleet, from, to]);
     const nameOf = await fleetNames(q);
     const statements = await statementsOf(q, fleet, from, to);
+    /* Garage bills above the limit wait here too (api/garage_second.js). */
+    const garage = (await garageWaiting(q, { fleet })).map((g) => ({ ...g, fleet_name: g.fleet_id ? nameOf(g.fleet_id) : null }));
     const N = (v) => (v == null ? null : Number(v));
     return { from, to, truncated: rows.length > 500, entries: rows.slice(0, 500).map((e) => ({ ...e, id: Number(e.id), person_id: N(e.person_id), reverses_id: N(e.reverses_id), undone_by_id: N(e.undone_by_id), fleet_name: e.fleet_id ? nameOf(e.fleet_id) : null })),
-      waiting: rows.filter((e) => e.state === 'waiting').length + statements.filter((s) => s.status === 'waiting').length,
-      to_decide: rows.filter((e) => e.state === 'counts' && (e.shares || []).some((s) => s.bearer === 'driver' && !s.decision)).length, statements };
+      waiting: rows.filter((e) => e.state === 'waiting').length + statements.filter((s) => s.status === 'waiting').length + garage.length,
+      to_decide: rows.filter((e) => e.state === 'counts' && (e.shares || []).some((s) => s.bearer === 'driver' && !s.decision)).length, statements, garage };
   }));
 
   app.post('/api/costs/supplier/retire', write(async (tq, b, by) => {

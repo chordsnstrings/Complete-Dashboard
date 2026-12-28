@@ -62,6 +62,12 @@ export const garageCarsSql = `SELECT p.plate, coalesce(nullif(btrim(v.fleet_id),
     LEFT JOIN vehicle v ON v.plate = p.plate
     LEFT JOIN vehicle_plate vp ON vp.plate = p.plate
    WHERE coalesce(nullif(btrim(v.vin), ''), vp.vin) IS NOT NULL`;
+/** The same, and the plates of our cars that the vehicle records do not carry:
+    a new plate typed on the car file, and an old one a car gave up. What was
+    recorded under such a plate (a visit, a fine) is still that car's. */
+export const garagePlatesSql = `SELECT gx.plate, gx.fleet_id, gx.make, gx.model, gx.year, gx.vin FROM (${garageCarsSql}) gx
+    UNION ALL SELECT DISTINCT ON (cp.plate) cp.plate, coalesce(cp.fleet_id, kx.fleet_id), kx.make, kx.model, kx.year, kx.vin FROM car_plate cp JOIN car kx ON kx.id = cp.car_id
+     WHERE cp.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM (${garageCarsSql}) gy WHERE gy.plate = cp.plate)`;
 
 /* Straight-line metres between two points, good to well under a metre at the
    30–2,000 m a garage's circle can be. */
@@ -81,7 +87,7 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
          coalesce(f.captured_at < now() - interval '${GARAGE_SILENT_H} hours', false) AS tracker_silent,
          coalesce(f.captured_at >= now() - interval '${GARAGE_FIX_MAX_H} hours', false) AS fix_fresh,
          o.person AS responsible,
-         x.id AS out_id, x.reason AS out_reason, x.note AS out_note, ${ymd('x.from_day')} AS out_from,
+         x.id AS out_id, x.reason AS out_reason, x.note AS out_note, ${ymd('x.from_day')} AS out_from, ${ymd('x.expected_back')} AS out_back,
          s.first_seen
     FROM c
     LEFT JOIN LATERAL (
@@ -100,7 +106,7 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
       SELECT w.person FROM car_owner w WHERE w.plate = c.plate AND w.from_day <= $2::date
        ORDER BY w.from_day DESC, w.id DESC LIMIT 1) o ON true
     LEFT JOIN LATERAL (
-      SELECT w.id, w.reason, w.note, w.from_day FROM car_out_of_service w
+      SELECT w.id, w.reason, w.note, w.from_day, w.expected_back FROM car_out_of_service w
        WHERE w.plate = c.plate AND w.from_day <= $2::date
          /* Put out today and ended today is over: a row cannot end before it
             begins, so "working again" an hour later can only be written as
@@ -110,7 +116,7 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
     /* Only a car with no booking on record at all needs this: the first
        finished day the nightly record watched it. Empty until it has run. */
     LEFT JOIN LATERAL (
-      SELECT ${ymd('min(s.day)')} AS first_seen FROM car_day_state s
+      SELECT ${ymd('coalesce((SELECT max(ad.first_day) FROM car_added ad WHERE ad.plate = c.plate AND ad.undone_at IS NULL), min(s.day))')} AS first_seen FROM car_day_state s
        WHERE s.plate = c.plate AND b.requested_at IS NULL) s ON true
    WHERE ($1::text IS NULL OR c.fleet_id = $1) AND ($3::text IS NULL OR c.plate = $3)
      /* A plate the car file says the car has given up is not a second car: the
@@ -124,6 +130,28 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
      AND ($3::text IS NOT NULL OR NOT ${leftBy('c.plate', '$2::date')})
    ORDER BY c.plate`;
 
+/** A garage bill that waits for a second person (sql/schema_v187.sql
+    garage_second; api/garage_second.js), and a work line that counts: not
+    voided, and on no bill that still waits. Every sum of garage work reads
+    LINE_COUNTS; `l` is the garage_line. */
+export const SECOND_OPEN = (g = 'g') => `${g}.approved_at IS NULL AND ${g}.refused_at IS NULL AND ${g}.dropped_at IS NULL`;
+export const LINE_WAITS = (l = 'l') => `EXISTS (SELECT 1 FROM garage_second gw WHERE gw.id = ${l}.second_id AND ${SECOND_OPEN('gw')})`;
+export const LINE_COUNTS = (l = 'l') => `(${l}.voided_at IS NULL AND (${l}.second_id IS NULL OR NOT ${LINE_WAITS(l)}))`;
+
+/* The garage bills that wait for a second person (api/garage_second.js). The day
+   is the day its cost has. */
+const WAIT_SQL = `SELECT g.id::int AS id, g.visit_id::int AS visit_id, g.import_id::int AS import_id, g.why AS second_why, g.asked_by, to_char(g.asked_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on, m.file_name, x.*,
+    CASE WHEN v.plate IS NULL OR v.plate = '' THEN NULL ELSE v.plate END AS plate, (SELECT max(p.fleet_id) FROM vehicle_profile p WHERE p.plate = v.plate) AS fleet_id, n.name AS garage, i.number AS invoice_number, v.reason, coalesce(v.who_pays, 'company') AS who_pays
+  FROM garage_second g LEFT JOIN garage_visit v ON v.id = g.visit_id LEFT JOIN garage_invoice i ON i.id = g.invoice_id LEFT JOIN garage n ON n.id = coalesce(i.garage_id, v.garage_id) LEFT JOIN garage_import m ON m.id = g.import_id
+  CROSS JOIN LATERAL (SELECT sum(l.parts + l.labour + l.vat)::float AS gross, sum(l.vat)::float AS vat, count(*)::int AS lines, count(DISTINCT l.invoice_id)::int AS bills, array_agg(DISTINCT lower(l.added_by)) AS typed_by,
+       to_char(min(coalesce(li.invoice_date, ${garageDay('lv.in_at')})), 'YYYY-MM-DD') AS a, to_char(max(coalesce(li.invoice_date, ${garageDay('lv.in_at')})), 'YYYY-MM-DD') AS b
+     FROM garage_line l JOIN garage_visit lv ON lv.id = l.visit_id LEFT JOIN garage_invoice li ON li.id = l.invoice_id WHERE l.second_id = g.id AND l.voided_at IS NULL AND lv.voided_at IS NULL) x
+ WHERE ${SECOND_OPEN()} AND x.lines > 0`;
+const shape = (r) => ({ ...r, label: r.import_id ? 'Old garage bills' : 'Garage bill', entered_by: r.asked_by, description: r.import_id ? `The list ${r.file_name}: ${r.bills} bills above the limit` : [r.garage, r.reason].filter(Boolean).join(': ') || 'Garage visit' });
+/** Garage bills that wait, for the cost book's list. `fleet` narrows; a load of
+    old bills holds cars of every fleet and shows only without one. */
+export const garageWaiting = async (q, { fleet = null, from = null, to = null, one = null } = {}) => (await q(`SELECT * FROM (${WAIT_SQL}) w WHERE ($1::text IS NULL OR w.fleet_id = $1) AND ($2::date IS NULL OR w.b::date >= $2::date) AND ($3::date IS NULL OR w.a::date <= $3::date) AND ($4::int IS NULL OR w.id = $4::int) ORDER BY w.id`, [fleet, from, to, one])).map(shape);
+
 /** Garage visits with everything a VISIT carries but `repeat_of`, which
     garageRepeatsSql answers for a list at once. `where` is written by this
     file's callers over `v` and `c`, never by a request. $1 is today (Dubai).
@@ -131,7 +159,7 @@ export const garageBoardSql = `WITH c AS (${garageCarsSql})
     back, and must not gather days for ever; nor may a voided one. No LIMIT: the totals beside the
     list are the list's own, and a fleet of 139 makes about a thousand a year. */
 export const garageVisitsSql = (where = 'true') => `
-  WITH c AS (${garageCarsSql})
+  WITH c AS (${garagePlatesSql})
   SELECT v.id, v.plate, c.fleet_id, c.make, c.model, v.kind, v.work_type, v.reason, v.garage_id, g.name AS garage,
          v.state, v.in_at, ${ymd('v.expected_back')} AS expected_back, v.back_at,
          ${ymd(DAY('v.in_at'))} AS in_day, ${ymd('e.last_day')} AS last_day,
@@ -143,7 +171,7 @@ export const garageVisitsSql = (where = 'true') => `
          ${ymd('v.surveyed_on')} AS surveyed_on, ${ymd('v.approved_on')} AS approved_on, v.who_pays,
          v.km_in, v.km_in_from, v.km_out, v.km_out_from, o.person AS responsible, v.tesla_visit_id,
          v.opened_by, v.opened_at, v.voided_at, v.voided_by, v.void_reason, v.accident_id, v.import_id, v.import_ref, v.history_undated, v.log_ref, v.log_amount,
-         k.net, k.vat, k.total, k.lines
+         k.net, k.vat, k.total, k.lines, k.waits
     FROM garage_visit v
     LEFT JOIN c ON c.plate = v.plate
     LEFT JOIN garage g ON g.id = v.garage_id
@@ -156,9 +184,9 @@ export const garageVisitsSql = (where = 'true') => `
       SELECT w2.person FROM car_owner w2 WHERE w2.plate = v.plate AND w2.from_day <= e.last_day
        ORDER BY w2.from_day DESC, w2.id DESC LIMIT 1) o ON true
     LEFT JOIN LATERAL (
-      SELECT sum(l.parts + l.labour) AS net, sum(l.vat) AS vat, sum(l.parts + l.labour + l.vat) AS total,
-             count(*)::int AS lines
-        FROM garage_line l WHERE l.visit_id = v.id AND l.voided_at IS NULL) k ON true
+      SELECT sum(l.parts + l.labour) FILTER (WHERE x.ok) AS net, sum(l.vat) FILTER (WHERE x.ok) AS vat, sum(l.parts + l.labour + l.vat) FILTER (WHERE x.ok) AS total,
+             (count(*) FILTER (WHERE x.ok))::int AS lines, sum(l.parts + l.labour + l.vat) FILTER (WHERE NOT x.ok) AS waits
+        FROM garage_line l CROSS JOIN LATERAL (SELECT ${LINE_COUNTS()} AS ok) x WHERE l.visit_id = v.id AND l.voided_at IS NULL) k ON true
    WHERE ${where} ORDER BY v.in_at DESC, v.id DESC`;
 
 /** The same work on the same car again: each visit joined to the nearest
@@ -182,7 +210,7 @@ export const garageRepeatsSql = `WITH c AS (${garageCarsSql}),
     SELECT v.id, v.plate, t.work_type, v.in_at, v.back_at, ${DAY('v.in_at')} AS in_day, ${DAY('v.back_at')} AS back_day,
            v.garage_id, g.name AS garage, coalesce(v.km_out, v.km_in) AS km_done, v.km_in,
            (SELECT sum(l.parts + l.labour + l.vat) FROM garage_line l
-             WHERE l.visit_id = v.id AND l.work_type = t.work_type AND l.voided_at IS NULL) AS cost
+             WHERE l.visit_id = v.id AND l.work_type = t.work_type AND ${LINE_COUNTS()}) AS cost
       FROM t JOIN garage_visit v ON v.id = t.visit_id LEFT JOIN garage g ON g.id = v.garage_id
      WHERE t.work_type <> 'excess')
   SELECT b.plate, c.fleet_id, c.make, c.model, b.work_type,
@@ -321,6 +349,8 @@ export function garageVisit(r, pairs = []) {
        happened (sql/schema_v170.sql): its times are the paper's. */
     history: r.import_id == null ? null : { ref: r.import_ref ?? null, undated: r.history_undated === true, log_ref: r.log_ref ?? null, log_amount: n(r.log_amount) },
     cost: r.lines ? { net: n(r.net), vat: n(r.vat), total: n(r.total), lines: r.lines } : null,
+    /* The part of its bill that waits for a second person: in no cost yet. */
+    cost_waits: n(r.waits),
     repeat_of: best && !r.voided_at ? { visit_id: Number(best.p.first_id), days_ago: best.p.days_between,
       garage: best.p.first_garage, work_type: best.p.work_type,
       /* Both, always: the days are null for a promise that has run out, for one
@@ -352,5 +382,5 @@ export function garageStanding(r, visit, today) {
 
 export const garageTracker = (r) => (!r.has_tracker ? 'none' : r.tracker_silent ? 'silent' : 'reporting');
 export const garageOut = (r) => (r.out_id == null ? null
-  : { id: Number(r.out_id), reason: r.out_reason, note: r.out_note, from_day: r.out_from });
+  : { id: Number(r.out_id), reason: r.out_reason, note: r.out_note, from_day: r.out_from, expected_back: r.out_back ?? null });
 export const garageRepeatWindow = REPEAT_DAYS;

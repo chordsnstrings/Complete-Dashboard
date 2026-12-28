@@ -28,7 +28,7 @@
    driver pays the garage (garage_visit.who_pays), only the excess lines are the
    company's, exactly as the Income Statement counts them (garageSql in
    api/cost_statement.js). */
-import { garageCarsSql } from './garage_sql.js';
+import { garageCarsSql, LINE_WAITS } from './garage_sql.js';
 import { WAITING, UNDONE, sayWho } from './cost_statement.js';
 
 const daysTo = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
@@ -53,10 +53,10 @@ const billsSql = () => `WITH car AS (${garageCarsSql}), paid AS (
   UNION ALL
   SELECT 'g' || i.id, 'g' || i.garage_id, i.number, to_char(coalesce(i.invoice_date, (i.added_at AT TIME ZONE 'Asia/Dubai')::date), 'YYYY-MM-DD'), 'Garage visit', v.plate,
          (CASE WHEN coalesce(v.who_pays, 'company') = 'company' THEN coalesce(i.total_incl, l.whole) WHEN v.who_pays = 'driver' THEN 0 ELSE coalesce(l.excess, 0) END)::float,
-         false, coalesce(paid.paid, 0)::float, coalesce(paid.paying, 0)::float, to_char(coalesce(due.due_on, coalesce(i.invoice_date, (i.added_at AT TIME ZONE 'Asia/Dubai')::date) + term.days), 'YYYY-MM-DD'),
+         coalesce(l.waits, false), coalesce(paid.paid, 0)::float, coalesce(paid.paying, 0)::float, to_char(coalesce(due.due_on, coalesce(i.invoice_date, (i.added_at AT TIME ZONE 'Asia/Dubai')::date) + term.days), 'YYYY-MM-DD'),
          CASE WHEN due.due_on IS NOT NULL THEN 'bill' WHEN term.days IS NOT NULL THEN 'terms' END, i.added_by, false, v.id, nullif(coalesce(v.who_pays, 'company'), 'company')
     FROM garage_invoice i JOIN garage_visit v ON v.id = i.visit_id LEFT JOIN car ON car.plate = v.plate
-    LEFT JOIN LATERAL (SELECT sum(x.parts + x.labour + x.vat) AS whole, sum(x.parts + x.labour + x.vat) FILTER (WHERE x.work_type = 'excess') AS excess FROM garage_line x WHERE x.invoice_id = i.id AND x.voided_at IS NULL) l ON true
+    LEFT JOIN LATERAL (SELECT sum(x.parts + x.labour + x.vat) AS whole, sum(x.parts + x.labour + x.vat) FILTER (WHERE x.work_type = 'excess') AS excess, bool_or(${LINE_WAITS('x')}) AS waits FROM garage_line x WHERE x.invoice_id = i.id AND x.voided_at IS NULL) l ON true
     LEFT JOIN paid ON paid.garage_invoice_id = i.id LEFT JOIN due ON due.garage_invoice_id = i.id LEFT JOIN term ON term.garage_id = i.garage_id
    WHERE i.voided_at IS NULL AND v.voided_at IS NULL AND coalesce(i.invoice_date, (i.added_at AT TIME ZONE 'Asia/Dubai')::date) <= $1::date`;
 

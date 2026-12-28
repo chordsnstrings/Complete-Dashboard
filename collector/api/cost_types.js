@@ -22,9 +22,11 @@ import { bookByPlateSql, garageByPlateSql, operatingLine, WAITING } from './cost
 import { carOwnCosts } from './car_cost.js';
 import { readCars } from '../src/car_file.js';
 import { monthEnd, monthName } from './period_lock.js';
+import { partsLost, LOST } from './upkeep_parts.js';
 import { T } from './public/terms.js';
 
-export const TYPE_LINES = Object.freeze({ charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES });
+export const TYPE_LINES = Object.freeze({ charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES,
+  /* On no line: a part is a cost when it is used (sql/schema_v188.sql). */ stock: 'On no line until used' });
 /* What each line's costs can belong to; the first is the usual one. */
 export const BELONGS = Object.freeze({ vehicle: '{car,fleet}', employment: '{person,fleet}', fees: '{fleet,office}', office: '{office}' });
 export const COMES = Object.freeze({ as_it_happens: 'as it happens', monthly: 'every month', cover: 'for a period, like a policy' });
@@ -39,7 +41,7 @@ export function costTypes(app, kit) {
 
   app.get('/api/costs/types', read(async () => {
     const [types, used, changes, limit] = await Promise.all([
-      q(`SELECT code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, due_day, active, note, added_by,
+      q(`SELECT code, label, coalesce(line, 'stock') AS line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, due_day, active, note, added_by,
              to_char(added_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS added_on FROM cost_category ORDER BY sort, code`),
       q(`SELECT category, count(*) FILTER (WHERE reverses_id IS NULL)::int AS entries, to_char(max(bill_date), 'YYYY-MM-DD') AS last_on FROM cost_entry GROUP BY 1`),
       q(`SELECT id, category, what, was, now_is, why, by_whom, to_char(at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on_day FROM cost_type_change ORDER BY id DESC LIMIT 200`),
@@ -81,7 +83,7 @@ export function costTypes(app, kit) {
       return { code, sentence: `${label} is a cost type now, on the ${TYPE_LINES[b.line]} line. It is offered on Cost or supplier bill.` };
     }
 
-    const [t] = await tq(`SELECT * FROM cost_category WHERE code = $1 FOR UPDATE`, [String(b.code)]);
+    const [t] = await tq(`SELECT *, coalesce(line, 'stock') AS line FROM cost_category WHERE code = $1 FOR UPDATE`, [String(b.code)]);
     if (!t) missing('There is no such cost type.');
     if (!blank(b.line) && b.line !== t.line) no(`${t.label} stays on the ${TYPE_LINES[t.line]} line. Moving it would change every month it was ever used in, the closed ones too. Add a new type on the other line instead.`);
     const want = { ...(label ? { label } : {}), ...(b.note === undefined ? {} : { note: text(b.note, 'The note', 200) }), ...(blank(b.owner) ? {} : { owner: text(b.owner, 'Who looks after it', 60) }), ...(due == null ? {} : { due_day: Number(due) }),
@@ -126,6 +128,7 @@ export function costTypes(app, kit) {
     };
     for (const b of book) if (kinds.has(b.category)) place(b.plate, b.day, b.category, fils(b.value), b.entries);
     for (const g of garage) place(g.plate, g.day, g.category, fils(g.value), g.entries);
+    const shelf = await partsLost(q, { from: a, to: z, fleet }); if (shelf.entries) put('none', { plate: null, ours: false }, LOST, fils(shelf.value), shelf.entries);
     for (const [id, v] of own.byCar) { const c = cars.find((x) => x.id === id); if (c && v) put(`c${id}`, { plate: c.plate, ours: true, name: c.name || null }, 'car_depreciation', v, 1); }
     const list = [...rows.values()].map(({ fils: f, kinds: k, ...r }) => ({ ...r, value: f / 100, parts: [...k].map(([code, x]) => ({ code, label: kinds.get(code)?.label || code, value: x / 100 })).sort((x, y) => y.value - x.value) })).sort((x, y) => y.value - x.value);
     const months = [];

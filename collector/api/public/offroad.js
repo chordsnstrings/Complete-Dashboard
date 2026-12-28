@@ -23,7 +23,12 @@
    cards, 19,588 pixels down a phone, and the big figure read "0 in a garage".
    So the big figure is the cars not working; the long-standing ones, which
    have probably left the fleet, are one folded list under the others; and
-   among the unexplained the newest stop comes first. */
+   among the unexplained the newest stop comes first.
+
+   TWENTY CARS, ONE REASON (audit C14, 2026-12-28). The same reason was typed
+   once a car, and the list could not be taken away. So "One reason for many
+   cars" ticks them and saves once, a car out of service has an expected day
+   like one in a garage, and the list is a file. */
 import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, foldChildren, foldRows,
   verdict, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { href } from './data.js';
@@ -58,7 +63,7 @@ export function suggestionHref(s) {
    can still do something about today; elsewhere the longest does. */
 export const LONG_DAYS = 30;
 export const isLong = (r) => r.why === 'no_reason' && (r.days || 0) > LONG_DAYS;
-const rankOf = (r) => (r.why === 'no_reason' ? 0 : (r.visit?.days_late || 0) > 0 ? 1 : r.why === 'garage' ? 2 : 3);
+const rankOf = (r) => (r.why === 'no_reason' ? 0 : (r.days_late ?? r.visit?.days_late ?? 0) > 0 ? 1 : r.why === 'garage' ? 2 : 3);
 export const inOrder = (rows) => [...rows].sort((a, b) => rankOf(a) - rankOf(b)
   || (rankOf(a) === 0 ? (a.days || 0) - (b.days || 0) : (b.days || 0) - (a.days || 0)) || String(a.plate).localeCompare(String(b.plate)));
 
@@ -82,7 +87,7 @@ function actionsHtml(r) {
   if (!mayRecord()) return '';
   const send = `<a class="btn g-act" href="${href('garage-visit', 'new', r.plate)}">Send to a garage</a>`;
   return r.why === 'out_of_service'
-    ? `<button type="button" class="btn g-act" data-do="end" data-plate="${esc(r.plate)}">Working again</button>${send}`
+    ? `<button type="button" class="btn g-act" data-do="end" data-plate="${esc(r.plate)}">Working again</button><button type="button" class="btn g-act" data-do="day" data-plate="${esc(r.plate)}">${r.out?.expected_back ? 'Move the day' : 'Say when'}</button>${send}`
     : `<button type="button" class="btn g-act" data-do="why" data-plate="${esc(r.plate)}">Say why</button>${send}`;
 }
 
@@ -92,12 +97,43 @@ function whyForm(host, r, { done, cancel }) {
   f.append(el('p', 'g-formhead', `Why is ${esc(r.plate)} not working?`));
   const why = choice(f, 'The reason', OUT_REASONS, { key: 'reason' });
   const from = input(f, 'Since', { type: 'date', value: r.since || today(), max: today(), key: 'from_day' });
+  const back = input(f, 'Expected back', { type: 'date', min: today(), key: 'expected_back', hint: 'Leave it empty if nobody knows.' });
   const words = area(f, 'Note', { hint: 'Needed for "Another reason".', key: 'note' });
   whoField(f);
   saveLine(f, { label: 'Save the reason', path: '/api/garage/out', cancel, done,
     check: () => [why.value ? null : 'Choose the reason.', from.value ? null : 'Say since when.', why.value === 'other' && words.value.trim().length < 3 ? 'Say what the other reason is.' : null].filter(Boolean),
-    body: () => ({ plate: r.plate, reason: why.value, from_day: from.value, note: words.value.trim() || null }) });
+    body: () => ({ plate: r.plate, reason: why.value, from_day: from.value, expected_back: back.value || null, note: words.value.trim() || null }) });
 }
+function dayForm(host, r, { done, cancel }) {
+  const f = el('div', 'depform g-form'); host.append(f);
+  f.append(el('p', 'g-formhead', `When is ${esc(r.plate)} expected back?`));
+  const back = input(f, 'Expected back', { type: 'date', value: r.out?.expected_back || '', min: today(), key: 'expected_back' }); whoField(f);
+  saveLine(f, { label: 'Save the day', path: '/api/garage/out', cancel, done, check: () => (back.value ? [] : ['Choose the day.']), body: () => ({ plate: r.plate, reason: r.out?.reason, expected_back: back.value }) });
+}
+/* Many cars, one reason, one day. The ticks are kept while the search box
+   narrows the list, and a car the server left as it was is named. */
+function manyForm(host, rows, { done, cancel }) {
+  const f = el('div', 'depform g-form'); host.append(f); const picked = new Set();
+  const free = rows.filter((r) => r.why !== 'garage'); f.append(el('p', 'g-formhead', 'One reason for many cars'));
+  if (rows.length > free.length) f.append(el('p', 'cap', esc(`${countOf(rows.length - free.length, 'car')} in a garage ${plural(rows.length - free.length, 'is', 'are')} not listed: the visit is the reason.`)));
+  const bar = el('div', 'gr-bar'); bar.innerHTML = '<input type="search" aria-label="Find a car" placeholder="Find a car"><button type="button" class="btn" data-tick>Tick all shown</button>';
+  const box = el('div', 'g-carticks'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The cars'); const says = el('p', 'cap'); says.setAttribute('role', 'status'); f.append(bar, box, says);
+  const find = bar.querySelector('input'); const shown = () => free.filter((r) => [r.plate, r.make, r.model, r.last_driver].join(' ').toLowerCase().includes(find.value.trim().toLowerCase()));
+  const count = () => { says.textContent = picked.size ? `${countOf(picked.size, 'car')} ticked.` : 'Tick the cars.'; };
+  const draw = () => { box.innerHTML = ''; const l = shown(); if (!l.length) box.append(el('p', 'cap', 'No car matches that.'));
+    for (const r of l) box.append(el('label', 'g-tickrow', `<input type="checkbox" data-plate="${esc(r.plate)}"${picked.has(r.plate) ? ' checked' : ''}><span><b>${esc(r.plate)}</b> ${esc([r.make, r.model].filter(Boolean).join(' '))}<span class="dim">${esc(r.out ? labelOf(OUT_REASONS, r.out.reason) || 'out of service' : r.days == null ? 'no reason given' : `no reason given, ${countOf(r.days, 'day')}`)}</span></span>`)); count(); };
+  find.oninput = draw; box.onchange = (e) => { const c = e.target.closest('[data-plate]'); if (!c) return; if (c.checked) picked.add(c.dataset.plate); else picked.delete(c.dataset.plate); count(); };
+  bar.querySelector('[data-tick]').onclick = () => { const l = shown(); const all = l.length && l.every((r) => picked.has(r.plate)); for (const r of l) { if (all) picked.delete(r.plate); else picked.add(r.plate); } draw(); };
+  draw();
+  const why = choice(f, 'The reason', OUT_REASONS, { key: 'reason' }); const from = input(f, 'Since', { type: 'date', value: today(), max: today(), key: 'from_day' });
+  const back = input(f, 'Expected back', { type: 'date', min: today(), key: 'expected_back', hint: 'Leave it empty if nobody knows.' }); const words = area(f, 'Note', { hint: 'Needed for "Another reason".', key: 'note' });
+  whoField(f);
+  saveLine(f, { label: 'Save for the ticked cars', path: '/api/garage/out', cancel, done: (out) => done(out),
+    check: () => [picked.size ? null : 'Tick the cars first.', why.value ? null : 'Choose the reason.', from.value ? null : 'Say since when.', why.value === 'other' && words.value.trim().length < 3 ? 'Say what the other reason is.' : null].filter(Boolean),
+    body: () => ({ plates: [...picked], reason: why.value, from_day: from.value, expected_back: back.value || null, note: words.value.trim() || null }) });
+}
+/* What a save for many cars did, once, over the list it changed. */
+let FLASH = null;
 function endForm(host, r, { done, cancel }) {
   const f = el('div', 'depform g-form'); host.append(f);
   f.append(el('p', 'g-formhead', `${esc(r.plate)} is working again`));
@@ -166,12 +202,12 @@ export async function renderOffRoad(root) {
   const SHORT = { no_driver: 'no driver', papers: 'papers', for_sale: 'for sale', held: 'held', other: 'other' };
   const by = OUT_REASONS.map((o) => [SHORT[o.code] || o.label, rows.filter((r) => r.out?.reason === o.code).length]).filter(([, n]) => n);
   tilesHost.classList.add('g-two');
-  const fresh = (t.no_reason || 0) - long.length;
+  const fresh = (t.no_reason || 0) - long.length; const lateIn = rows.filter((r) => r.why === 'garage' && r.visit?.days_late > 0).length;
   glance(tilesHost, [
     { key: 'off-road', label: 'Not working', value: t.off_road, sub: t.cars == null ? null : `of ${countOf(t.cars, 'car')}` },
     { key: 'no-reason', label: 'No reason given', value: t.no_reason, sub: !t.no_reason ? 'every car has one'
       : long.length ? `${fresh} stopped in the last ${LONG_DAYS} days` : `${plural(t.no_reason, 'needs', 'need')} an answer today` },
-    { key: 'in-garage', label: 'In a garage', value: t.in_garage, sub: !t.in_garage ? null : t.late ? `${t.late} ${plural(t.late, 'is', 'are')} late` : 'none is late' },
+    { key: 'in-garage', label: 'In a garage', value: t.in_garage, sub: !t.in_garage ? null : lateIn ? `${lateIn} ${plural(lateIn, 'is', 'are')} late` : 'none is late' },
     { key: 'out', label: 'Out of service', value: t.out_of_service, sub: by.map(([w, n]) => `${n} ${w}`).join(', ') || null },
     { key: 'dark', label: 'Not heard from', value: t.dark, sub: 'of these, no tracker signal' },
   ].map((x) => (x.value == null ? { ...x, na: 'not counted today', sub: null } : x)));
@@ -190,13 +226,22 @@ export async function renderOffRoad(root) {
   askPanel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks', still, 6);
   if (working.length) askPanel('Working, but may need a garage', 'These cars are taking bookings. Tesla reports something about each.', 'off-road-working', working, 3);
 
+  /* What people do with the whole list: one reason for many, and the file. */
+  if (rows.length) {
+    const p = panel('The whole list', null, 'off-road-many'); root.append(p.panel); if (FLASH) { const n = note(FLASH, 'ok'); n.dataset.fx = 'keep'; p.body.append(n); FLASH = null; }
+    const acts = el('div', 'depactions'); const under = el('div', 'g-under'); p.body.append(acts, under);
+    if (mayRecord()) { const b = el('button', 'btn primary', 'One reason for many cars'); b.type = 'button'; b.dataset.do = 'many'; acts.append(b);
+      b.onclick = () => { if (under.firstChild) { under.innerHTML = ''; return; } manyForm(under, rows, { cancel: () => { under.innerHTML = ''; }, done: async (out) => { FLASH = [out.sentence, ...(out.left || []).slice(0, 6).map((x) => x.why)].filter(Boolean).join(' '); await redraw(); root.querySelector('[data-panel="off-road-many"]')?.scrollIntoView({ block: 'nearest' }); } }); under.querySelector('input')?.focus({ preventScroll: true }); }; }
+    const x = el('a', 'btn', 'Save the list as Excel'); x.href = '/api/export/off-road.xlsx'; x.setAttribute('download', ''); acts.append(x);
+  }
+
   const table = (list, sortId) => {
     const node = tableFrom(list, [
       { label: 'Car', key: 'plate', render: (r) => carHtml(r) },
       { label: 'Why', key: 'why', render: whyHtml },
       { label: 'Since', key: 'since', render: sinceHtml },
       { label: 'Days', key: 'days', num: true, render: (r) => (r.days == null ? '<span class="g-none">not known</span>' : r.days === 0 ? 'today' : `${r.days}${r.since_at_least ? ' or more' : ''}`) },
-      { label: 'Expected back', key: 'due', sortValue: (r) => r.visit?.expected_back || null, render: (r) => (r.why === 'garage' ? dueHtml(r.visit?.expected_back) : '<span class="g-none">not in a garage</span>') },
+      { label: 'Expected back', key: 'due', sortValue: (r) => r.visit?.expected_back || r.out?.expected_back || null, render: (r) => (r.why === 'garage' ? dueHtml(r.visit?.expected_back) : r.why === 'out_of_service' ? dueHtml(r.out?.expected_back) : '<span class="g-none">not in a garage</span>') },
       { label: 'Responsible', key: 'responsible', render: (r) => (r.responsible ? esc(r.responsible) : `<span class="g-none">${esc(noName('nobody yet'))}</span>`) },
       { label: 'Tesla battery', key: 'tesla', sortValue: (r) => r.tesla?.battery ?? null, render: (r) => batteryHtml(r.tesla) || `<span class="g-none">${/tesla/i.test(r.make || '') ? 'no reading from Tesla' : 'not a Tesla'}</span>` },
       { label: 'Action', render: (r) => `<div class="g-acts">${actionsHtml(r) || '<span class="g-none">view only</span>'}</div>` },
@@ -209,7 +254,7 @@ export async function renderOffRoad(root) {
       node.querySelectorAll('.g-formrow').forEach((x) => x.remove());
       if (was === b.dataset.do) return;
       const fr = el('tr', 'g-formrow'); fr.dataset.do = b.dataset.do; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
-      (b.dataset.do === 'end' ? endForm : whyForm)(td, r, { done: redraw, cancel: () => fr.remove() });
+      ({ end: endForm, day: dayForm }[b.dataset.do] || whyForm)(td, r, { done: redraw, cancel: () => fr.remove() });
       td.querySelector('button,input')?.focus({ preventScroll: true });
     });
     return node;

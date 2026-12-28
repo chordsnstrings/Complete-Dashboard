@@ -27,7 +27,7 @@ export function stateNow(now) {
   const since = now?.since ? `since ${now.since_at_least ? 'at least ' : ''}${dayStr(noon(now.since))}` : 'no first day known';
   const v = now?.visit;
   if (now?.state === 'garage') return { word: 'In a garage', tone: 'down', sub: [v ? garageName(v.garage) : null, since].filter(Boolean).join(', ') };
-  if (now?.state === 'out_of_service') return { word: 'Out of service', tone: 'down', sub: `${outReason(now.out)}, ${since}` };
+  if (now?.state === 'out_of_service') return { word: 'Out of service', tone: 'down', sub: `${outReason(now.out)}, ${since}${now.out?.expected_back ? `, expected back ${dayStr(noon(now.out.expected_back))}` : ''}` };
   if (now?.state === 'no_reason') return { word: 'Idle, no reason given', tone: 'down', sub: since };
   if (now?.state === 'working') return { word: 'Working', tone: null, sub: now.since ? since : 'taking bookings' };
   return { word: 'Not known', tone: null, sub: 'the garage records gave no answer' };
@@ -36,14 +36,14 @@ export function stateNow(now) {
 function garageBlock(host, d, plate) {
   const top = panel('Now', null, 'car-garage-now'); host.append(top.panel);
   const s = stateNow(d.now); const v = d.now?.visit;
-  const visits = d.visits || []; const live = visits.filter((x) => !x.voided); const noCost = live.filter((x) => x.cost?.total == null).length;
+  const visits = d.visits || []; const live = visits.filter((x) => !x.voided); const noCost = live.filter((x) => x.cost?.total == null && x.cost_waits == null).length; const held = live.filter((x) => x.cost_waits != null).reduce((s, x) => s + Number(x.cost_waits), 0);
   top.body.append(kpiRow([
     { label: 'State', value: s.word, sub: s.sub, tone: s.tone },
     { label: 'Responsible', value: d.responsible || (seesNames() ? 'Nobody yet' : 'Not shown'), sub: d.responsible ? 'answers for this car' : noName('no person is set') },
     { label: 'Days off the road', value: d.days_off_30 == null ? 'Not known' : fmt(d.days_off_30), sub: d.days_off_30 == null ? (d.days_off_why || 'the garage records gave no answer')
       : `of the last 30${d.days_off_year == null ? '' : `; ${fmt(d.days_off_year)} this year`}` },
     seesCosts() ? { label: 'Cost to date', value: d.cost?.total == null ? 'None entered' : money(d.cost.total),
-      sub: !live.length ? 'no visit yet' : noCost ? `${countOf(noCost, 'visit')} with no cost yet` : 'VAT included' } : null,
+      sub: !live.length ? 'no visit yet' : held ? `${money(held)} more waits for a second person` : noCost ? `${countOf(noCost, 'visit')} with no cost yet` : 'VAT included' } : null,
     { label: 'Done twice', value: fmt((d.repeats || []).length), sub: `same work within ${REPEAT_DAYS} days` },
   ]));
   if (v) {

@@ -9883,11 +9883,11 @@ mountPeopleMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountTodoMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountShiftMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashboxMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountFleetAddMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountFleetAddMocks(app, { plates: () => plates });
 mountLeaverMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, hr: HR_PEOPLE, compliance: COMPLIANCE_PEOPLE });
 mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountUpkeepMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountUpkeepMocks(app, { plates: () => plates });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
@@ -10581,7 +10581,7 @@ app.post('/api/driver-category', express.json(), (req, r) => {
 });
 
 /* The garage (mock_garage.mjs), before the catch-all below answers for it. */
-const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
+const garageBook = mountGarageMocks(app); accidentBook.use(garageBook); costBook.use(garageBook); mountGarageHistoryMocks(app, garageBook);
 /* The car file (mock_cars.mjs): on the same plates as every page above. */
 const carBook = mountCarMocks(app, { plates, drivers });
 /* What each Tesla says of itself (mock_tesla.mjs); two of them are cars above. */

@@ -119,6 +119,8 @@ export function mountCostMocks(app) {
   };
   const entriesFor = (from, to) => entries.filter((e) => e.state === 'waiting' || (e.service_from <= to && e.service_to >= from)).sort((a, b) => b.id - a.id);
 
+  /* The garage bills that wait stand in the same list (mock_garage.mjs, joined in mockapi.mjs). */
+  let garage = { garageWaiting: () => [], answerGarage: () => ({ status: 409, detail: 'That garage bill was already answered, or no longer waits.' }) };
   /* ── reads ─────────────────────────────────────────────────────────── */
   const setting = (k) => { const s = settings.filter((x) => x.key === k && !x.fleet_id).at(-1); return { value: s.value, since: s.since, set_by: s.set_by, why: s.why }; };
   app.get('/api/costs/form', (_, r) => r.json({ today: now, types: types.filter((t) => t.active !== false).map(({ code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note, may_type }) => ({ code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note, may_type })),
@@ -132,7 +134,7 @@ export function mountCostMocks(app) {
   });
   app.get('/api/costs/entries', (req, r) => {
     const from = req.query.month || req.query.from || THIS; const to = req.query.month ? monthEnd(from) : req.query.to || now; const list = entriesFor(from, to); const s = statements.filter((x) => x.status === 'waiting' || (x.covers_from <= to && x.covers_to >= from)).map(({ sha, ...x }) => x);
-    r.json({ from, to, truncated: false, entries: list.map((e) => ({ ...e, fleet_name: e.fleet_id ? nameOf(e.fleet_id) : null, company_part: e.gross })), waiting: list.filter((e) => e.state === 'waiting').length + s.filter((x) => x.status === 'waiting').length,
+    r.json({ from, to, truncated: false, entries: list.map((e) => ({ ...e, fleet_name: e.fleet_id ? nameOf(e.fleet_id) : null, company_part: e.gross })), waiting: list.filter((e) => e.state === 'waiting').length + s.filter((x) => x.status === 'waiting').length + garage.garageWaiting().length, garage: garage.garageWaiting().map((g) => ({ ...g, fleet_name: nameOf(g.fleet_id) })),
       to_decide: list.filter((e) => e.state === 'counts' && e.shares.some((x) => x.bearer === 'driver' && !x.decision)).length, statements: s });
   });
   app.get('/api/costs/missing', (req, r) => {
@@ -186,6 +188,7 @@ export function mountCostMocks(app) {
     return say(r, dry, { month, saved, cost_of_revenue: cost, sentence: saved.map((s) => s.sentence).join(' ') });
   });
   post('approve', (r, b, by) => {
+    if (b.garage_second_id) { const a = garage.answerGarage({ ...b, by }); return a.detail ? no(r, a.detail, a.status) : say(r, b.dry_run !== false, { sentence: a.sentence }); }
     const e = b.statement_id ? statements.find((s) => s.id === Number(b.statement_id)) : entries.find((x) => x.id === Number(b.id)); if (!e) return no(r, 'There is no such cost.', { status: 404 });
     const mine = e.entered_by || e.loaded_by; if ((e.state || e.status) !== 'waiting') return no(r, 'It does not wait for anybody.', { status: 409 });
     if (b.answer === 'approve') { if (mine === by) return no(r, `${by} entered it, so somebody else must approve it.`); if (e.status) { e.status = 'ok'; e.approved_by = by; } else { e.state = 'counts'; e.approved_by = by; e.approved_on = now; } } else { if (String(b.why || '').trim().length < 3) return no(r, 'Say why, in a few words.'); if (e.status) { e.status = 'refused'; e.why = b.why; } else { e.state = 'turned down'; e.refused_by = by; e.refused_why = b.why; } }
@@ -216,5 +219,5 @@ export function mountCostMocks(app) {
   });
 
   /* The lines of the Income Statement for the same made-up month. */
-  return { book: { now, THIS, M, entries, suppliers, aside, locks, overheads, types, typeOf: T, closedNow, missingOf, limit, next, RECORDERS, FLEETS }, lines: (month) => ({ cor: ['charging', 'driver_pay', 'salik_paid'].map((k) => lineOf(k, month)), ops: ['vehicle', 'employment', 'fees', 'office'].map((k) => lineOf(k, month)) }) };
+  return { use(g) { garage = g; }, book: { now, THIS, M, entries, suppliers, aside, locks, overheads, types, typeOf: T, closedNow, missingOf, limit, next, RECORDERS, FLEETS }, lines: (month) => ({ cor: ['charging', 'driver_pay', 'salik_paid'].map((k) => lineOf(k, month)), ops: ['vehicle', 'employment', 'fees', 'office'].map((k) => lineOf(k, month)) }) };
 }

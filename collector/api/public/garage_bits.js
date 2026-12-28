@@ -33,7 +33,7 @@ export const historyHtml = (v) => (v.history ? `<div class="th-soft" title="Load
 export const isOpenVisit = (v) => !v.voided && !v.back_at && VISIT_STATE[v.state]?.open !== false;
 
 /* A cost is a sum of lines, so null means no line was entered yet. */
-export const costHtml = (c) => (c && c.total != null ? `<span class="num">${esc(money(c.total))}</span>` : off('no cost yet'));
+export const costHtml = (c, waits = null) => `${c && c.total != null ? `<span class="num">${esc(money(c.total))}</span>` : waits != null ? '' : off('no cost yet')}${waits != null ? `<div class="dim">${esc(money(waits))} waits for a second person</div>` : ''}`;
 
 export function stateHtml(v) {
   if (v.voided) return `${off('cancelled')}<div class="dim">${esc(v.voided.reason || 'no reason given')}</div>`;
@@ -59,7 +59,7 @@ export function visitsTable(rows, { car = true, costs = seesCosts() } = {}) {
     { label: 'Expected back', key: 'expected_back', render: (v) => dueHtml(v.expected_back, { open: isOpenVisit(v) }) },
     { label: 'Days', key: 'days', num: true, render: (v) => (v.days == null ? off('not known', v.history ? 'An old invoice gives one day, not how long the car stayed.' : null) : esc(fmt(v.days))) },
     { label: 'Responsible', key: 'responsible', render: (v) => (v.responsible ? esc(v.responsible) : v.history ? dash('An old record names nobody.') : off(noName('nobody yet'))) },
-    costs ? { label: 'Cost', key: 'cost', num: true, sortValue: (v) => v.cost?.total ?? null, render: (v) => costHtml(v.cost) } : null,
+    costs ? { label: 'Cost', key: 'cost', num: true, sortValue: (v) => v.cost?.total ?? null, render: (v) => costHtml(v.cost, v.cost_waits) } : null,
   ].filter(Boolean), { sortable: true, sortId: car ? 'gvisits' : 'gcar', cards: true, cardLead: car ? 'plate' : 'work_type',
     onRow: (v) => { location.hash = href('garage-visit', v.id); } });
 }

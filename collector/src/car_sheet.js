@@ -7,7 +7,9 @@
    is which, a person confirms the columns against the file's own first rows,
    and every row that is not understood is refused BY NAME, with its number and
    its reason. The other rows go in. An empty cell says nothing: it changes
-   nothing and is never read as nought.
+   nothing and is never read as nought. A plate we do not have yet is added by
+   the same row when its VIN and the rest are on it (api/car_add.js), so twenty
+   new cars are one file.
 
    Cells are read by the reader the Salik statement uses (src/salik_statement.js):
    the same CSV and .xlsx, the same amounts, the same dates, and the same
@@ -15,10 +17,19 @@
 import { cellText, orderOf, moneyOf, whenOf } from './salik_statement.js';
 import { normPlate } from './config.js';
 
-const F = (key, label, kind, like, eg, note = '') => ({ key, label, kind, like, eg, note });
+const F = (key, label, kind, like, eg, note = '', more = {}) => ({ key, label, kind, like, eg, note, ...more });
 /** The columns, in the order of the template. `kind` is how a cell is read. */
 export const SHEET_FIELDS = Object.freeze([
-  F('plate', 'Plate', 'plate', /^plate|^(car|vehicle)s?$|plate.*(no|number)|car.*(no|number)|vehicle.*(no|number)/i, 'A12345', 'Needed on every row. The car must be on our car list.'),
+  F('plate', 'Plate', 'plate', /^plate|^(car|vehicle)s?$|plate.*(no|number)|car.*(no|number)|vehicle.*(no|number)/i, 'A12345', 'Needed on every row.'),
+  /* A car that is not on our list yet (api/car_add.js): with these seven filled
+     in, the row adds it first. On a car we have they change nothing. */
+  F('vin', 'VIN', 'text', /^vin\b|chassis|vehicle identification/i, 'MADEUPVN000000001', 'Only for a new car: 17 letters and digits, from the registration card.', { fresh: true }),
+  F('make', 'Make', 'text', /^(make|brand|manufacturer)$/i, 'Toyota', 'Only for a new car.', { fresh: true }),
+  F('model', 'Model', 'text', /^(model|car model)$/i, 'Camry', 'Only for a new car.', { fresh: true }),
+  F('year', 'Model year', 'number', /^(model )?year$|year of (make|manufacture)/i, 2026, 'Only for a new car.', { fresh: true }),
+  F('color', 'Color', 'text', /^colou?r$/i, 'White', 'Only for a new car.', { fresh: true }),
+  F('fleet_id', 'Fleet', 'text', /^(fleet|our fleet)$/i, 'Ecosine', 'Only for a new car: which of our fleets it is in.', { fresh: true }),
+  F('first_day', 'First day with us', 'day', /first day|in service|joined/i, '2026-12-01', 'Only for a new car: the day it became ours.', { fresh: true }),
   F('held_as', 'Ownership', 'held', /held|owner.*type|ownership|status/i, 'Owned', 'Owned, Financed, Leased or Investor.'),
   F('owner', 'Owner or company', 'text', /^owner$|owner.*name|registered.*(to|name)|owner or/i, 'The company', 'The investor, the bank or the leasing company, if it is not ours.'),
   F('from_day', 'Held since', 'day', /purchase.*date|bought|^since$|held since|date.*(purchase|acqui)|start.*date/i, '2025-03-01', 'The day we got the car.'),

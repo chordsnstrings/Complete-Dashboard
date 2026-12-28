@@ -266,6 +266,8 @@ export async function reportFindings(q, day, { facts = null } = {}) {
   const [{ n: laidUp } = { n: 0 }] = await q(
     `SELECT count(*)::int n FROM vehicle_plate v
       WHERE v.vin IS NOT NULL AND NOT ${leftBy('v.plate', '$1::date')}
+        /* A car we have had for a week took no booking in thirty days of which most were not ours. */
+        AND NOT EXISTS (SELECT 1 FROM car_added ad WHERE ad.plate = v.plate AND ad.undone_at IS NULL AND ad.first_day > $1::date - $2::int)
         AND NOT EXISTS (SELECT 1 FROM trip_ext t WHERE t.plate = v.plate AND t.is_booking
                           AND t.local_day BETWEEN $1::date - $2::int AND $1::date)`, [day, T.idleLookbackDays]);
   if (idle.length || laidUp) {

@@ -22,6 +22,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { applySchema } from './schema.mjs';
+import { addedPlatesSql } from '../src/car_join.js';
 import { seedFleet, PLATES, WIDE_PLATES } from './fixture.mjs';
 import { rebuildCustody } from '../src/custody.js';
 import { peopleCountStored, personKey, JOIN_TRIP } from '../api/custody_sql.js';
@@ -133,6 +134,8 @@ NEW = NEW.replace("${CABMAN_MOVE_DAYS('$1', '$2')}", CABMAN_MOVE_DAYS('$1', '$2'
 /* The tracker vocabulary (FIXLIST V6), from the same module. */
 NEW = NEW.replace("${QUIET_SQL('t.')}", QUIET_SQL('t.')).replace("${TRACKER_STATE_SQL('t.')}", TRACKER_STATE_SQL('t.'))
   .replace('${TRACKER_SOURCES_SQL}', TRACKER_SOURCES_SQL);
+/* The cars a person added (RUN, 2026-12-28), from the module the route imports. */
+NEW = NEW.replace('${addedPlatesSql({ live: true })}', addedPlatesSql({ live: true }));
 if (/\$\{/.test(NEW)) throw new Error(`the route interpolates something this test does not substitute: ${NEW.match(/\$\{[^}]*\}/g)}`);
 
 const WIN = ['2026-08-01', '2026-08-31'];
