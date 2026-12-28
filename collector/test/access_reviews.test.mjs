@@ -11,13 +11,27 @@
 
    REVERSIONS, each run on 2026-11-12 and each failing as named:
      reviews.js mayDecide: drop the `num(it.user_id) === num(actor.id)` test
-       → "nobody attests their own access" fails.
+       → "nobody confirms their own access" fails.
      reviews.js collectItems: push only membership lines (skip direct
        grants) → "the review lists every direct grant" fails.
      reviews.js closeCycle: leave pending lines pending → "the close makes
        every undecided line unattested" fails.
-     reviews.js expireUnattested: skip the lastOwner() check → "the last
-       Owner is never ended by a review" fails.
+     (2026-12-28: a review ends NOTHING by itself; docs/ULM-DESIGN.md §17.
+      Sections 4, 5, 8 and 9 were rewritten for it. Until then they proved
+      that late access ended 14 days after the close.)
+     reviews.js reviewSweep: end every `unattested` line again → "a year on,
+       nothing has ended" fails.
+     reviews.js endLate: drop the lastOwner() check → "the last Owner's role
+       is never ended" fails; drop the owner check → "an Access admin cannot
+       end the late ones" fails.
+     reviews.js firstReviewDay: return the switch's own day → "the first
+       review waits for the first quarter start 60 days on" fails.
+     reviews.js reviewNotices: drop the look at access_review_notice → "each
+       e-mail once" fails.
+     reviews.js openLines: return every row → "the same access is counted
+       once" fails.
+     schema_v193.sql: drop the two UPDATEs → "an end date written by the old
+       rule is taken away" fails.
      routes.js reinstate: drop markReinstated() → "a reinstated person is
        not suspended again by the next sweep" fails.
      routes.js login: put back the fixed "This account is suspended" text →
@@ -26,9 +40,6 @@
        Owner is suspended" fails.
      findings.js: take the fleet from the request body instead of the
        finding → "the finding's own fleet decides" fails.
-     reviews.js reviewSweep: open the month's review before ending what is
-       due → "the due grant ended, and the review that opened in the same
-       pass does not list it" fails.
      schema_v122.sql: the two ALTERs on access_user bare, outside their DO
        block → "v122 runs for a user that does not own access_user" fails
        ("must be owner of table access_user").
@@ -63,10 +74,11 @@ import { accessRoutes, housekeeping } from '../api/access/routes.js';
 import * as svc from '../api/access/service.js';
 import { hotp, totpStep, hashPassword } from '../api/access/crypto.js';
 import {
-  periodOf, scheduledKind, monthlyReviewed, reviewSweep, dormantSweep, expireUnattested, DORMANT_DAYS, UNATTESTED_DAYS,
-  closeCycle, markReinstated,
+  periodOf, scheduledKind, monthlyReviewed, reviewSweep, dormantSweep, DORMANT_DAYS, firstReviewDay, scheduleOf,
+  closeCycle, endLate, markReinstated, reviewsWaiting, reviewNotices,
 } from '../api/access/reviews.js';
 import { ROLE } from '../api/public/access_model.js';
+import { todoItems } from '../api/access_todo.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -292,7 +304,7 @@ let cycle = null;
   check('the Owner sees every line, each with its owner and its state', og.status === 200 && og.json.items.length === 9
     && og.json.items.every((i) => i.state === 'pending') && og.json.cycles[0]?.counts?.pending === 9, JSON.stringify(og.json.cycles));
   /* REVERSION: drop the self test in mayDecide. */
-  check('nobody attests their own access', mineOwn && mineOwn.canDecide === false && /your own access/.test(mineOwn.why), JSON.stringify(mineOwn));
+  check('nobody confirms their own access', mineOwn && mineOwn.canDecide === false && /your own access/.test(mineOwn.why), JSON.stringify(mineOwn));
   const lg = await people.lead.b.get('/api/access/reviews');
   const leadLines = lg.json.items.map((i) => `${i.kind}:${i.user_id}`).sort();
   check('the team lead sees the people in their team — not their own place, not direct grants',
@@ -321,16 +333,16 @@ let cycle = null;
   const r2 = await people.lead.b.post(`/api/access/reviews/${cycle}/attest`, { decisions: [{ item: cashPlace.id, keep: false }] });
   check('a decided line cannot be decided again', r2.status === 409 && r2.json.error === 'decided', JSON.stringify(r2.json));
   const r3 = await people.lead.b.post(`/api/access/reviews/${cycle}/attest`, { decisions: [{ item: line('grant', 'cash').id, keep: true }] });
-  check('a lead cannot attest a direct grant', r3.status === 403 && /directly/.test(r3.json.detail), JSON.stringify(r3.json));
+  check('a lead cannot confirm a direct grant', r3.status === 403 && /directly/.test(r3.json.detail), JSON.stringify(r3.json));
   const r4 = await people.acc.b.post(`/api/access/reviews/${cycle}/attest`, { decisions: [{ item: mineOwn.id, keep: true }] });
-  check('an Access admin cannot attest an Owner’s access', r4.status === 403 && /another Owner/.test(r4.json.detail), JSON.stringify(r4.json));
+  check('an Access admin cannot confirm an Owner’s access', r4.status === 403 && /another Owner/.test(r4.json.detail), JSON.stringify(r4.json));
   const r5 = await people.acc.b.post(`/api/access/reviews/${cycle}/attest`, { decisions: [{ item: line('grant', 'lead').id, keep: true }] });
-  check('an Access admin attests a direct grant', r5.status === 200 && r5.json.kept === 1, JSON.stringify(r5.json));
+  check('an Access admin confirms a direct grant', r5.status === 200 && r5.json.kept === 1, JSON.stringify(r5.json));
   const r6 = await owner.post(`/api/access/reviews/${cycle}/attest`, { decisions: [{ item: mineOwn.id, keep: true }] });
-  check('…and the Owner cannot attest their own', r6.status === 403 && r6.json.error === 'self');
+  check('…and the Owner cannot confirm their own', r6.status === 403 && r6.json.error === 'self');
 
   /* Close early: the Owner's own line is the last Owner's, so it is kept;
-     every other undecided line becomes unattested for 14 days.
+     every other undecided line becomes late, with no end date.
      REVERSION: leave pending lines pending in closeCycle. */
   const c0 = await people.lead.b.post(`/api/access/reviews/${cycle}/close`, {});
   check('only an Access admin or the Owner closes a review', c0.status === 403);
@@ -340,54 +352,97 @@ let cycle = null;
   check('the close makes every undecided line unattested — and keeps the only Owner',
     c1.status === 200 && c1.json.unattested === 5 && c1.json.keptOwner === ownerId
       && states.unattested === 5 && states.kept === 3 && states.revoked === 1, `${JSON.stringify(c1.json)} ${JSON.stringify(states)}`);
-  const ends = new Date(c1.json.expires_at).getTime();
-  check(`…ending ${UNATTESTED_DAYS} days after the close`, Math.abs(ends - Date.now() - UNATTESTED_DAYS * DAY) < 60_000);
   const ag = await owner.get('/api/access/reviews');
-  check('the unattested lines stay listed, with when they end', ag.json.items.length === 5
-    && ag.json.items.every((i) => i.state === 'unattested' && i.expires_at), JSON.stringify(ag.json.items.map((i) => i.state)));
+  check('the late lines stay listed, with no end date', ag.json.items.length === 5 && !('expires_at' in c1.json)
+    && ag.json.items.every((i) => i.state === 'unattested' && !i.expires_at) && ag.json.waiting.late === 5, JSON.stringify(ag.json.waiting));
+  const ov = await owner.get('/api/access/overview');
+  check('…and are counted on the first page of Access', ov.json.reviews?.late === 5 && ov.json.reviews?.open === 0 && ov.json.reviews?.mine === 5,
+    JSON.stringify(ov.json.reviews));
 
-  /* A late attestation inside the 14 days keeps the access. */
+  const todo = await todoItems(async (t, v) => (await db.query(t, v)).rows);
+  check('…and for the To do page, as one sentence with its count', todo.find((x) => x.key === 'access-review-late')?.count === 5
+    && /5 roles were not confirmed in time/.test(todo[0].text) && todo[0].owners.includes('OWN') && !/@|Test /.test(JSON.stringify(todo)), JSON.stringify(todo));
+
+  /* A late line can be kept, long after the close. */
   const late = ag.json.items.find((i) => i.kind === 'grant' && i.user_id === people.cash.id);
   const k1 = await owner.post(`/api/access/reviews/${cycle}/attest`, { decisions: [{ item: late.id, keep: true }] });
   const { rows: lateAudit } = await db.query(`SELECT detail FROM access_audit WHERE action = 'access.review_kept' ORDER BY id DESC LIMIT 1`);
-  check('a late attestation keeps it, and the log says it was late', k1.status === 200 && k1.json.kept === 1 && lateAudit[0].detail.late === true);
+  check('a late yes keeps it, and the log says it was late', k1.status === 200 && k1.json.kept === 1 && lateAudit[0].detail.late === true);
 
-  /* Fifteen days on: what nobody attested has ended. */
-  const hk = await housekeeping(db, { now: new Date(Date.now() + 15 * DAY) });
+  /* A year of hourly sweeps later: nothing has ended. */
   const g = async (key, role) => (await db.query('SELECT status FROM access_grant WHERE user_id = $1 AND role_code = $2', [people[key].id, role])).rows[0]?.status;
-  const leadTeams = await svc.teamsOf(db, people.lead.id);
-  check('fifteen days on, the unattested grants have ended',
-    (await g('acc', 'ACC')) === 'revoked' && (await g('ops', 'OPS')) === 'revoked' && (await g('opsegari', 'OPS')) === 'revoked',
-    JSON.stringify(hk.reviews?.expired));
-  check('…and the unattested team place too (the lead’s own, which nobody else attested)', !leadTeams.some((t) => t.id === people.team));
-  check('…while what was attested stands', (await g('cash', 'CLK')) === 'active' && (await g('lead', 'DSP')) === 'active');
-  const { rows: own } = await db.query(`SELECT status FROM access_grant WHERE user_id = $1 AND role_code = 'OWN'`, [ownerId]);
-  check('the last Owner is never ended by a review', own[0]?.status === 'active');
+  const inTeam = async () => (await svc.teamsOf(db, people.lead.id)).some((t) => t.id === people.team);
+  for (const d of [15, 40, 365]) await reviewSweep(db, { now: new Date(Date.now() + d * DAY) });
+  check('a year on, nothing has ended by itself',
+    (await g('acc', 'ACC')) === 'active' && (await g('ops', 'OPS')) === 'active' && (await g('opsegari', 'OPS')) === 'active' && await inTeam());
+
+  /* "End these": an Owner, the lines named, a fresh confirmation. */
+  const lateNow = (await owner.get('/api/access/reviews')).json.items;
+  const lineOf = (key) => lateNow.find((i) => i.kind === 'grant' && i.user_id === people[key].id)?.id;
+  const e1 = await people.acc.b.post('/api/access/reviews/end', { items: [lineOf('ops')] });
+  check('an Access admin cannot end the late ones', e1.status === 403 && /Only an Owner/.test(e1.json.detail) && (await g('ops', 'OPS')) === 'active',
+    JSON.stringify(e1.json));
+  const ids = lateNow.map((i) => i.id);
+  const e2 = await owner.post('/api/access/reviews/end', { items: ids });
+  check('an Owner ends the late lines they name', e2.status === 200 && e2.json.ended === ids.length
+    && (await g('acc', 'ACC')) === 'revoked' && (await g('ops', 'OPS')) === 'revoked' && (await g('opsegari', 'OPS')) === 'revoked', JSON.stringify(e2.json));
+  check('…and the late team place too', !(await inTeam()));
+  check('…while what was confirmed stands', (await g('cash', 'CLK')) === 'active' && (await g('lead', 'DSP')) === 'active');
+  const e3 = await owner.post('/api/access/reviews/end', { items: ids });
+  check('…once: a second press says they were already decided', e3.status === 409 && /already decided/.test(e3.json.detail), JSON.stringify(e3.json));
   const accNow = await people.acc.b.get('/api/access/overview');
   check('the Access admin whose access ended is refused at once', accNow.status === 403, String(accNow.status));
-  const { rows: sys } = await db.query(`SELECT actor_label FROM access_audit WHERE action = 'access.review_expired'`);
-  check('the ending is in the audit log, as the schedule', sys.length === 1 && sys[0].actor_label === 'system:schedule');
+  const { rows: sys } = await db.query(`SELECT actor_id FROM access_audit WHERE action = 'access.review_ended'`);
+  check('each ending is in the audit log, by the Owner who pressed it', sys.length === ids.length && sys.every((r) => Number(r.actor_id) === ownerId),
+    JSON.stringify(sys));
 }
 
-/* ══ 5. the schedule ═════════════════════════════════════════════════════ */
-console.log('\n5. the schedule: nothing while sign-in is optional; the 1st of the month once it is required');
+/* ══ 5. the schedule ═════════════════════════════════════════════════════
+   The first review waits for the first quarter start at least 60 days after
+   sign-in became required (access_config 'enforced_at'). */
+console.log('\n5. the schedule: nothing while optional, nothing without the day, then the first quarter start 60 days on');
 {
-  const dec1 = new Date('2026-12-01T06:00:00Z');   // 10:00 Dubai, 1 December
-  const off = await reviewSweep(db, { now: dec1 });
+  const day = (s) => firstReviewDay(s)?.toISOString() ?? null;
+  check('the first review waits for the first quarter start 60 days on',
+    day('2027-01-04T05:00:00Z') === '2027-03-31T20:00:00.000Z'           // 1 April, Dubai
+      && day('2027-02-15T05:00:00Z') === '2027-06-30T20:00:00.000Z'      // 1 April is only 45 days on: 1 July
+      && day({ at: '2026-10-30T20:00:00Z' }) === '2026-12-31T20:00:00.000Z',
+    [day('2027-01-04T05:00:00Z'), day('2027-02-15T05:00:00Z'), day({ at: '2026-10-30T20:00:00Z' })].join(' '));
+  check('…and no day is made up where none is recorded', day(null) === null && day('') === null && day('soon') === null);
+  const apr1 = new Date('2027-04-01T06:00:00Z');   // 10:00 Dubai, 1 April
+  const off = await reviewSweep(db, { now: apr1 });
   check('while sign-in is optional, no review opens by itself', off.opened === null, JSON.stringify(off));
   await svc.setConfig(db, 'mode', 'enforced', ownerId);
-  const on = await reviewSweep(db, { now: dec1 });
-  /* December is a quarter's last month: the monthly review — sensitive
-     classes only. Left: the Owner (OWN) and the cash desk (CLK). */
-  check('once required, the 1st opens the month’s review of sensitive access',
-    on.opened?.kind === 'monthly' && on.opened?.period === '2026-12' && on.opened?.items === 2, JSON.stringify(on));
-  const again = await reviewSweep(db, { now: new Date(dec1.getTime() + 3600_000) });
+  const noDay = await reviewSweep(db, { now: apr1 });
+  check('required, but the day is not recorded: nothing opens, and the page says so', noDay.opened === null
+    && /not recorded/.test(scheduleOf({ mode: 'enforced' }, null, apr1).why), JSON.stringify(noDay));
+  const setDay = (at) => db.query(`INSERT INTO access_config (key, value) VALUES ('enforced_at', $1)
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [JSON.stringify(at)]);
+  await setDay('2027-01-04T05:00:00Z');
+  const early = await reviewSweep(db, { now: new Date('2027-03-31T19:00:00Z') });   // 23:00 Dubai, the evening before
+  check('the evening before the day, still nothing', early.opened === null, JSON.stringify(early));
+  const w = scheduleOf({ mode: 'enforced' }, '2027-01-04T05:00:00Z', new Date('2027-02-01T06:00:00Z'));
+  check('…and the page names the day', /1 Apr 2027/.test(w.why) && w.next.first === true, JSON.stringify(w));
+  const on = await reviewSweep(db, { now: apr1 });
+  check('on the day the quarterly review opens, for everybody', on.opened?.kind === 'quarterly' && on.opened?.period === '2027-Q2', JSON.stringify(on));
+  const again = await reviewSweep(db, { now: new Date(apr1.getTime() + 3600_000) });
   check('…once', again.opened === null);
   const { rows: who } = await db.query(`SELECT actor_label FROM access_audit WHERE action = 'access.review_opened' ORDER BY id DESC LIMIT 1`);
   check('…recorded as the schedule', who[0]?.actor_label === 'system:schedule');
-  const due = await reviewSweep(db, { now: new Date(dec1.getTime() + 15 * DAY) });
-  check('a review past its due date closes by itself', due.closed.length === 1 && due.closed[0].unattested === 1 && due.closed[0].keptOwner === ownerId,
-    JSON.stringify(due.closed));
+  const due = await reviewSweep(db, { now: new Date(apr1.getTime() + 15 * DAY) });
+  check('a review past its due date closes by itself, and ends nothing', due.closed.length === 1 && due.closed[0].unattested >= 1
+    && due.closed[0].keptOwner === ownerId, JSON.stringify(due.closed));
+  const before = await reviewsWaiting(db);
+  /* May is a quarter's second month: only roles that see sensitive things. */
+  const may = await reviewSweep(db, { now: new Date('2027-05-01T06:00:00Z') });
+  check('the month after, the monthly review of sensitive access', may.opened?.kind === 'monthly' && may.opened?.period === '2027-05', JSON.stringify(may));
+  /* The cash desk's role is late in April's review and asked again in May's. */
+  const after = await reviewsWaiting(db);
+  const mine = (await owner.get('/api/access/reviews')).json.items.filter((i) => i.user_id === people.cash.id && i.kind === 'grant' && i.roles.includes('CLK'));
+  check('the same access is counted once, as the line that is open now', mine.length === 1 && mine[0].state === 'pending' && mine[0].late_before === true
+    && after.open + after.late === before.open + before.late, JSON.stringify({ before, after, mine }));
+  await db.query('DELETE FROM access_review_cycle WHERE id = ANY($1::bigint[])', [[on.opened?.cycle ?? -1, may.opened?.cycle ?? -1]]);
+  await db.query(`DELETE FROM access_config WHERE key = 'enforced_at'`);
   await svc.setConfig(db, 'mode', 'open', ownerId);
   await svc.getConfig(db, { fresh: true });
 }
@@ -479,56 +534,81 @@ console.log('\n7. a decision must name its line');
   check('the 2026-09 body (a person per team) is refused, saying what to send', bad.status === 400 && /item/.test(bad.json.detail), JSON.stringify(bad.json));
 }
 
-/* ══ 8. an Owner's unattested access, at its end ══════════════════════════
-   The close keeps the last Owner (section 4), but an Owner's line can be
-   unattested while a second Owner exists — and by the time its 14 days are
-   up that second Owner may be gone. REVERSION: skip the lastOwner() check
-   in expireUnattested — the only remaining Owner's grant is ended. */
-console.log('\n8. an Owner\u2019s unattested access ends only while another Owner remains');
+/* ══ 8. an Owner's late access ════════════════════════════════════════════
+   With two Owners each can end the other's late role. The last one's never
+   ends, whoever presses. REVERSION: drop the lastOwner() check in endLate. */
+console.log('\n8. an Owner\u2019s late access is ended by another Owner, and the last Owner\u2019s never');
 {
   const o2 = people.owner2.id;
   await db.query(`UPDATE access_user SET status = 'active', dormant_since = NULL WHERE id = ANY($1::bigint[])`, [[ownerId, o2]]);
   const grantOf = async (id) => (await db.query(
     `SELECT id, status FROM access_grant WHERE user_id = $1 AND role_code = 'OWN' ORDER BY id DESC LIMIT 1`, [id])).rows[0];
-  const c = await db.query(`INSERT INTO access_review_cycle (kind, period, due_at, closed_at, expires_at, items)
-    VALUES ('adhoc', 'test', now(), now(), now(), 2) RETURNING id`);
-  const cid = c.rows[0].id;
-  for (const id of [o2, ownerId]) {
-    await db.query(`INSERT INTO access_review_item (cycle_id, kind, grant_id, user_id, roles, owner_only, state, expires_at)
-      VALUES ($1, 'grant', $2, $3, '{OWN}', true, 'unattested', now() - interval '1 minute')`, [cid, (await grantOf(id)).id, id]);
-  }
+  const c = await db.query(`INSERT INTO access_review_cycle (kind, period, due_at, closed_at, items) VALUES ('adhoc', 'test', now(), now(), 2) RETURNING id`);
+  const mk = async (id) => Number((await db.query(`INSERT INTO access_review_item (cycle_id, kind, grant_id, user_id, roles, owner_only, state)
+    VALUES ($1, 'grant', $2, $3, '{OWN}', true, 'unattested') RETURNING id`, [c.rows[0].id, (await grantOf(id)).id, id])).rows[0].id);
+  const l2 = await mk(o2); const l1 = await mk(ownerId);
   check('two active Owners before the end', (await svc.activeOwners(db)).length === 2);
-  const ex = await expireUnattested(db);
-  const { rows: lines } = await db.query('SELECT user_id, state, reason FROM access_review_item WHERE cycle_id = $1 ORDER BY id', [cid]);
-  check('the first Owner\u2019s unattested grant ends while another Owner remains',
-    (await grantOf(o2)).status === 'revoked' && lines[0].state === 'expired', JSON.stringify(ex));
-  check('the last Owner is never ended by a review — kept, saying why',
-    (await grantOf(ownerId)).status === 'active' && lines[1].state === 'kept' && /only active Owner/.test(lines[1].reason), JSON.stringify(lines));
+  await renew(ownerId);
+  const own = await owner.post('/api/access/reviews/end', { items: [l1] });
+  check('nobody ends their own', own.status === 403 && own.json.error === 'self', JSON.stringify(own.json));
+  const ex = await owner.post('/api/access/reviews/end', { items: [l2, l1] });
+  check('the other Owner\u2019s late role ends, and the answer says line by line what did not', ex.status === 200 && ex.json.ended === 1 && ex.json.refused === 1
+    && (await grantOf(o2)).status === 'revoked', JSON.stringify(ex.json));
+  const last = await endLate(db, { itemId: l1, actor: { id: o2, owner: true, manager: true } });
+  check('the last Owner\u2019s role is never ended', last.error === 'last_owner' && (await grantOf(ownerId)).status === 'active', JSON.stringify(last));
+  await db.query(`DELETE FROM access_review_cycle WHERE id = $1`, [c.rows[0].id]);
 }
 
-/* ══ 9. one pass: what ends first, then what opens ═══════════════════════
-   The hourly sweep ends due access before it opens the month's review, so
-   the new review never lists a line that ends in the same pass.
-   REVERSION: open before expiring in reviewSweep — the new review lists
-   the grant that ended a moment later. */
-console.log('\n9. the sweep ends what is due before it opens the month’s review');
+/* ══ 9. the Owners are told ══════════════════════════════════════════════
+   One e-mail when a review opens and one three days before it closes, to
+   every Owner, once; and an end date the old rule wrote is taken away.
+   Every sender here is a fake. */
+console.log('\n9. the Owners are e-mailed, once each, and nothing carries an end date');
 {
   await invite('sens', 'CLK', { name: 'Test Sensitive' });
   const g = (await db.query(`SELECT id FROM access_grant WHERE user_id = $1 AND role_code = 'CLK'`, [people.sens.id])).rows[0];
-  const feb1 = new Date('2027-02-01T06:00:00Z');
-  const c = await db.query(`INSERT INTO access_review_cycle (kind, period, due_at, closed_at, expires_at, items)
-    VALUES ('adhoc', 'test-9', now(), now(), now(), 1) RETURNING id`);
-  await db.query(`INSERT INTO access_review_item (cycle_id, kind, grant_id, user_id, roles, state, expires_at)
-    VALUES ($1, 'grant', $2, $3, '{CLK}', 'unattested', $4)`, [c.rows[0].id, g.id, people.sens.id, new Date(feb1.getTime() - 60_000)]);
-  await svc.setConfig(db, 'mode', 'enforced', ownerId);
-  const r = await reviewSweep(db, { now: feb1 });
-  await svc.setConfig(db, 'mode', 'open', ownerId);
-  await svc.getConfig(db, { fresh: true });
-  const { rows: lines } = await db.query('SELECT grant_id FROM access_review_item WHERE cycle_id = $1', [r.opened?.cycle ?? -1]);
+  const now = new Date();
+  const c = (await db.query(`INSERT INTO access_review_cycle (kind, period, due_at, items) VALUES ('adhoc', 'test-9', $1, 1) RETURNING id`,
+    [new Date(now.getTime() + 14 * DAY)])).rows[0].id;
+  const line = (await db.query(`INSERT INTO access_review_item (cycle_id, kind, grant_id, user_id, roles) VALUES ($1, 'grant', $2, $3, '{CLK}') RETURNING id`,
+    [c, g.id, people.sens.id])).rows[0].id;
+  const others = await db.query(`UPDATE access_review_cycle SET closed_at = now() WHERE closed_at IS NULL AND id <> $1`, [c]);
+  const sent = [];
+  let up = true;
+  const mail = async (url, o) => { sent.push(JSON.parse(o.body)); return up ? { status: 200, data: { id: `m${sent.length}` } } : { status: 500, data: { message: 'down' } }; };
+  const quiet = await reviewNotices(db, { now });
+  check('without a sender nothing is sent and nothing is recorded', quiet.sent === 0
+    && (await db.query('SELECT 1 FROM access_review_notice')).rows.length === 0);
+  process.env.RESEND_API_KEY = 'test-key'; process.env.PUBLIC_URL = 'https://app.example.test';
+  up = false;
+  const f = await reviewNotices(db, { now, mailHttp: mail });
+  up = true;
+  const n1 = await reviewSweep(db, { now, mailHttp: mail });
+  await reviewSweep(db, { now: new Date(now.getTime() + 3600_000), mailHttp: mail });
+  const owners = (await svc.activeOwners(db)).length;
+  check('a failed e-mail is tried again an hour later, and then each e-mail once', f.failed === owners && n1.mail.sent === owners && sent.length === owners * 2,
+    JSON.stringify({ f, n1: n1.mail, sent: sent.length, owners }));
+  check('the opening e-mail says what to do, by when, where, and that nothing ends by itself',
+    /1 role waits/.test(sent.at(-1).text) && /Please answer by/.test(sent.at(-1).text) && /#access\/reviews/.test(sent.at(-1).text) && /Nothing ends by itself/.test(sent.at(-1).text),
+    sent.at(-1).text);
+  const near = await reviewSweep(db, { now: new Date(now.getTime() + 11.5 * DAY), mailHttp: mail });
+  await reviewSweep(db, { now: new Date(now.getTime() + 12 * DAY), mailHttp: mail });
+  check('…and one more three days before it closes', near.mail.sent === owners && sent.length === owners * 3 && /closes on/.test(sent.at(-1).text), sent.at(-1).text);
+  delete process.env.RESEND_API_KEY; delete process.env.PUBLIC_URL;
+
+  /* The migration on a database where the old rule left a date behind. */
+  await db.query(`UPDATE access_review_item SET state = 'unattested', expires_at = now() - interval '1 day' WHERE id = $1`, [line]);
+  await db.query(`UPDATE access_review_cycle SET closed_at = now(), expires_at = now() - interval '1 day' WHERE id = $1`, [c]);
+  await reviewSweep(db, { now });
   const st = (await db.query('SELECT status FROM access_grant WHERE id = $1', [g.id])).rows[0].status;
-  check('the due grant ended, and the review that opened in the same pass does not list it',
-    r.expired?.grants?.includes(Number(g.id)) && st === 'revoked' && r.opened?.period === '2027-02'
-      && !lines.some((l) => Number(l.grant_id) === Number(g.id)), JSON.stringify({ r, lines }));
+  await pg.exec(readFileSync(new URL('../sql/schema_v193.sql', import.meta.url), 'utf8'));
+  await pg.exec(readFileSync(new URL('../sql/schema_v193.sql', import.meta.url), 'utf8'));
+  const left = (await db.query('SELECT expires_at FROM access_review_item WHERE id = $1', [line])).rows[0].expires_at;
+  check('an end date written by the old rule ends nobody, and is taken away', st === 'active' && left === null, JSON.stringify({ st, left }));
+  await svc.endGrant(db, Number(g.id), ownerId, 'revoked');
+  const tidy = await reviewSweep(db, { now });
+  check('a late line whose access ended another way is marked so', tidy.gone >= 1
+    && (await db.query('SELECT state FROM access_review_item WHERE id = $1', [line])).rows[0].state === 'gone', JSON.stringify(tidy));
 }
 
 /* ══ 10. the migration, run by a user that does not own access_user ═════
@@ -541,7 +621,7 @@ console.log('\n9. the sweep ends what is due before it opens the month’s revie
 console.log('\n10. v122 runs even where access_user is not this user’s to alter');
 {
   const fresh = new PGlite();
-  for (const f of SCHEMA_FILES.filter((x) => x !== 'schema_v122.sql')) {
+  for (const f of SCHEMA_FILES.filter((x) => !['schema_v122.sql', 'schema_v193.sql'].includes(x))) {   // v193 changes v122's tables
     await fresh.exec(readFileSync(new URL(`../sql/${f}`, import.meta.url), 'utf8'));
   }
   await fresh.exec(`CREATE ROLE rev_not_owner NOLOGIN; GRANT CREATE, USAGE ON SCHEMA public TO rev_not_owner;`);
@@ -578,10 +658,10 @@ console.log('\n10. v122 runs even where access_user is not this user’s to alte
    its fix; the reversions are in the header. The Owner's re-confirmation
    is renewed in the database (as a code would renew it) so these sections
    do not depend on how long the ones above took. */
-const renew = async (id) => {
+async function renew(id) {
   await db.query('UPDATE access_session SET stepup_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
   svc.bumpAccess();
-};
+}
 let dayReview = null;
 console.log('\n11. the team’s lead NOW decides its lines — a replaced lead does not');
 {
@@ -613,12 +693,12 @@ console.log('\n11. the team’s lead NOW decides its lines — a replaced lead d
     (n.json?.items || []).some((i) => i.id === memLine?.id && i.canDecide), JSON.stringify(n.json?.items).slice(0, 300));
 }
 
-console.log('\n12. one attestation settles the same access in every open review');
+console.log('\n12. one answer settles the same access in every open review');
 {
   /* Two reviews open side by side (the Reviews tab has three Open buttons),
      both listing one grant. REVERSION: drop the keep's settling of the
-     other lines in decideItem — the second line stays pending, the close
-     makes it unattested, and the grant someone attested would end. */
+     other lines in decideItem — the second line stays pending, and reads as
+     access nobody answered for. */
   const g = (await db.query(`SELECT id FROM access_grant WHERE user_id = $1 AND role_code = 'DSP' AND status = 'active'`, [people.mem.id])).rows[0];
   const mk = async (period) => (await db.query(
     `INSERT INTO access_review_cycle (kind, period, due_at, items) VALUES ('adhoc', $1, now() + interval '14 days', 1) RETURNING id`, [period])).rows[0].id;
@@ -640,11 +720,10 @@ console.log('\n12. one attestation settles the same access in every open review'
     JSON.stringify(c));
 }
 
-console.log('\n13. a team place made after the review opened is not ended as unattested');
+console.log('\n13. a team place made after the review opened is not the one it listed');
 {
   /* REVERSION: drop the added_at test from stillHeld — the close makes
-     the re-added member's line unattested, and the sweep would take them
-     out of the team 14 days later. */
+     the re-added member's line late. */
   await renew(ownerId);
   const off = await owner.post(`/api/access/teams/${people.day}`, { member: { userId: people.mem.id, on: false } });
   const on = await owner.post(`/api/access/teams/${people.day}`, { member: { userId: people.mem.id, on: true } });

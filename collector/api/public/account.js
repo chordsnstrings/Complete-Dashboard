@@ -39,7 +39,8 @@
    accessadmin.js, which imports it from here: both pages are loaded on
    demand, and this is the one of the two every signed-in person opens. */
 import { el, esc, panel, note, tableFrom, dtStr, dateStr } from './ui.js';
-import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel } from './access.js';
+import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel, roleLabel, askForm, firstPage } from './access.js';
+import { VIEWS, DRILL_LABEL, viewLabel } from './menu.js';
 import { ROLE, ROLES, CLASS, CLASSES, CAP, CAPS, rank } from './access_model.js';
 import { registerPasskey, passkeySupported } from './signin_methods.js';
 
@@ -65,7 +66,6 @@ export async function accountPage(root, _param, _sub) {
     return { title: 'This screen', sub: 'A wall display, signed in with its own screen link' };
   }
 
-  if (who.preview) root.append(previewStrip());
   if (who.restricted) {
     /* app.js sends a restricted session to /signin before any page is drawn;
        this is for the phone build and for an address opened directly. The
@@ -82,9 +82,11 @@ export async function accountPage(root, _param, _sub) {
     return { title: 'Your account', sub: 'Finish setting up your account' };
   }
 
+  const first = startPanel();
+  if (first) root.append(first);
   root.append(youPanel());
   if (who.owner && !who.preview) root.append(emergencyPanel());
-  root.append(seesPanel());
+  if (firstPage(VIEWS) !== 'account' || who.preview) root.append(seesPanel());
   /* Access reviews waiting for this person as a team's lead (ULM §11.3,
      api/public/reviews_ui.js); nothing is drawn when none wait. */
   const reviewsHost = h('div'); root.append(reviewsHost);
@@ -114,12 +116,32 @@ function devicePanel(root) {
   root.append(p.panel);
 }
 
-function previewStrip() {
-  const r = ROLE[who.preview];
-  const box = h('div', { class: 'note warn acx-preview-note', 'data-acx': 'preview-on' },
-    h('span', null, `You are previewing the ${r?.name || who.preview} role. Every page shows what a ${r?.name || who.preview} sees; nothing can be changed until you end the preview. `),
-    h('button', { type: 'button', class: 'btn', onclick: (e) => endPreview(e.currentTarget) }, 'End the preview'));
-  return box;
+/* WHAT WAITS, FOR WHOM, AND WHO CAN HELP (./access.js firstPage sends a person
+   who can open nothing here). Two people were told the same untrue sentence,
+   "you hold no role, ask the Owner": somebody nobody had given a role, and
+   somebody whose role waited for an Owner's yes. /api/auth/me now names what
+   waits (api/access/team_joins.js). Drawn for them only: a person whose pages
+   open and who waits for nothing sees no panel. */
+const names = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+const anyOf = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`);
+function startPanel() {
+  if (who.preview) return null;
+  const waiting = who.waiting || [];
+  const nothing = firstPage(VIEWS) === 'account';
+  if (!waiting.length && !nothing) return null;
+  const p = panel(nothing ? 'No page is open to you yet' : 'A role that does not work yet', null, 'acct-start');
+  for (const w of waiting) {
+    const over = w.fleets?.length ? ` in ${names(w.fleets.map((f) => fleetLabel(f)))}` : '';
+    const how = w.starts_at ? `It starts by itself on ${dtStr(w.starts_at)}, Dubai time.`
+      : w.waits_for?.length ? `It waits for ${anyOf(w.waits_for)} to say yes.`
+        : 'It waits for an Owner who did not ask for it. There is no such Owner yet.';
+    p.body.append(h('p', { class: 'acx-p', 'data-acx': 'waits' }, h('b', null, `${w.name}${over}. `),
+      w.team ? `Comes with the team ${w.team}. ` : '', how));
+  }
+  if (nothing && !waiting.length) p.body.append(h('p', { class: 'acx-p' }, 'Nobody has given you a role yet. A role decides which pages you see.'));
+  if (who.owners?.length) p.body.append(h('p', { class: 'acx-p', 'data-acx': 'owners' }, `${who.owners.length > 1 ? 'The Owners are' : 'The Owner is'} ${names(who.owners)}. Ask them if this is urgent.`));
+  if (nothing && !waiting.length) p.body.append(askForm({ label: 'Ask for a role: say what you do and what you need to see' }));
+  return p.panel;
 }
 
 async function endPreview(btn, msg = null) {
@@ -142,14 +164,13 @@ function youPanel() {
   row('You sign in with', signInShown(u.email) || '—');
   row('Last sign-in', u.lastLoginAt ? `${dtStr(u.lastLoginAt)} Dubai` : 'This is the first');
   row('Fleets', fleetScopeText());
-  if (who.owner) row('Standing', 'Owner — you can see and do everything, and approve the sensitive grants.');
+  if (!who.owner && who.owners?.length) row(who.owners.length > 1 ? 'Owners' : 'Owner', names(who.owners));
   p.body.append(dl);
 
   const grants = who.grants || [];
   p.body.append(h('h4', { class: 'acx-h4' }, 'Your roles'));
   if (!grants.length) {
-    p.body.append(el('p', 'acx-p dim', who.waiting_says || ('You hold no role, so every page is closed to you. Ask the Owner or an '
-      + 'Access admin — or use “Ask for access” on any page that says it is not shown to your role.')));
+    p.body.append(el('p', 'acx-p dim', (who.waiting || []).length ? 'No role works for you yet. See what waits, above.' : 'You have no role yet.'));
   } else {
     const ul = h('ul', { class: 'acx-list' });
     const teamName = (id) => (who.teams || []).find((t) => t.id === id)?.name;
@@ -167,7 +188,7 @@ function youPanel() {
   p.body.append(h('h4', { class: 'acx-h4' }, 'Your teams'));
   p.body.append(teams.length
     ? h('ul', { class: 'acx-list' }, teams.map((t) => h('li', null, t.name, t.lead ? h('span', { class: 'dim' }, ' · you lead it') : null)))
-    : el('p', 'acx-p dim', 'You are in no team. Your roles are given to you directly.'));
+    : el('p', 'acx-p dim', 'You are in no team.'));
   p.body.append(signOutRow());
   return p.panel;
 }
@@ -267,8 +288,8 @@ function seesPanel() {
   const any = a.levelsAny || {};
   const all = a.levels || {};
   const p = panel('What the pages show you', who.preview
-    ? `While you preview, this is the ${esc(roleName(who.preview))} role’s view, not yours.`
-    : 'Worked out from your roles. Anything not shown is left out of every page and every download, with the reason printed where it would have been.',
+    ? `While you preview, this is what ${esc(roleLabel(who.preview))} sees, not you.`
+    : 'Your roles decide this. What is not shown is left out of pages and downloads, and the page says so.',
   'acct-sees');
   const groups = [['F', 'In full'], ['M', 'Masked — the last characters only'], ['A', 'Totals only'], ['', 'Not shown']];
   const dl = h('dl', { class: 'acx-dl acx-levels' });
@@ -295,25 +316,36 @@ function seesPanel() {
 
 /* ── the Owner previews a role ─────────────────────────────────────────── */
 function previewPanel() {
-  const p = panel('Preview as a role', 'See every page exactly as one role sees it, over every fleet. A preview is read-only: '
-    + 'every change is refused until you end it. Starting and ending one is recorded in the audit log.', 'acct-preview');
+  const p = panel('Preview as a role', 'See the app as one role sees it. You can look, and change nothing until you end it.', 'acct-preview');
   const msg = msgLine();
   if (who.preview) {
-    p.body.append(el('p', 'acx-p', `Previewing <b>${esc(roleName(who.preview))}</b> now.`),
+    p.body.append(el('p', 'acx-p', `You are previewing <b>${esc(roleLabel(who.preview))}</b>${who.previewFleet ? ` in ${esc(fleetLabel(who.previewFleet))}` : ''}.`),
       h('div', { class: 'acx-actions' },
         h('button', { type: 'button', class: 'btn primary', 'data-acx': 'end-preview', onclick: (e) => endPreview(e.currentTarget, msg) }, 'End the preview'), msg));
     return p.panel;
   }
-  const sel = h('select', { class: 'depinput acx-in', id: uid() },
-    ROLES.filter((r) => r.code !== 'OWN').map((r) => h('option', { value: r.code }, r.name)));
-  const desc = h('p', { class: 'depnote' }, ROLE[sel.value]?.desc || '');
-  sel.addEventListener('change', () => { desc.textContent = ROLE[sel.value]?.desc || ''; });
+  /* People, the company's own roles, and the wall display, which is a screen
+     and not a person, each under its own heading. */
+  const own = who.companyRoles || [];
+  const group = (label, rows) => (rows.length ? h('optgroup', { label }, rows.map((r) => h('option', { value: r.code }, r.name))) : null);
+  const sel = h('select', { class: 'depinput acx-in', id: uid(), 'data-acx': 'preview-role' },
+    group('People', ROLES.filter((r) => r.code !== 'OWN' && !r.device)),
+    group('Roles your company made', own),
+    group('Screens, not people', ROLES.filter((r) => r.device)));
+  const say = () => (ROLE[sel.value] || own.find((r) => r.code === sel.value))?.[ROLE[sel.value] ? 'desc' : 'description'] || '';
+  const desc = h('p', { class: 'depnote' }, say());
+  sel.addEventListener('change', () => { desc.textContent = say(); });
+  const fleets = who.fleets || [];
+  const fsel = h('select', { class: 'depinput acx-in', id: uid(), 'data-acx': 'preview-fleet' },
+    h('option', { value: '' }, 'Every fleet'), fleets.map((f) => h('option', { value: f.id }, fleetLabel(f.id))));
   const btn = h('button', { type: 'button', class: 'btn primary', 'data-acx': 'start-preview' }, 'Preview this role');
   btn.addEventListener('click', async () => {
-    const ok = await act(btn, msg, () => post('/api/auth/preview', { role: sel.value }));
-    if (ok) location.reload();
+    const ok = await act(btn, msg, () => post('/api/auth/preview', { role: sel.value, fleet: fsel.value || null }));
+    /* With no page in the address, the app opens the role's own first page. */
+    if (ok) location.replace(location.pathname + location.search);
   });
-  p.body.append(h('div', { class: 'acx-form' }, field('Role', sel, desc), h('div', { class: 'acx-actions' }, btn, msg)));
+  p.body.append(h('div', { class: 'acx-form' }, field('Role', sel, desc), fleets.length > 1 ? field('Fleet', fsel) : null,
+    h('div', { class: 'acx-actions' }, btn, msg)));
   return p.panel;
 }
 
@@ -711,8 +743,7 @@ const REQ_STATE = {
   declined: ['declined', 'bad'], withdrawn: ['withdrawn', 'dim'],
 };
 function requestsPanel() {
-  const p = panel('Access you asked for', 'From “Ask for access” on a page that said it was not shown to your role. '
-    + 'The Owner or an Access admin decides; the answer lands here.', 'acct-requests');
+  const p = panel('Access you asked for', 'An Owner or an Access admin decides, and the answer comes here.', 'acct-requests');
   (async () => {
     let d;
     try { d = await getJson('/api/auth/requests'); } catch (e) {
@@ -721,8 +752,7 @@ function requestsPanel() {
     }
     const rows = d.requests || [];
     if (!rows.length) {
-      p.body.append(el('p', 'acx-p dim', 'You have not asked for any access. When a page says “not shown to your role”, '
-        + 'it offers a box to ask; what you ask and the answer will be listed here.'));
+      p.body.append(el('p', 'acx-p dim', 'You have asked for nothing. A page that is not shown to your role has a box to ask with.'));
       return;
     }
     p.body.append(tableFrom(rows, [
@@ -741,10 +771,13 @@ function requestsPanel() {
 
 export function requestWhat(r) {
   const parts = [];
-  if (r.class_code) parts.push(CLASS[r.class_code]?.plain || r.class_code);
+  const codes = r.classes?.length ? r.classes : r.class_code ? [r.class_code] : [];
+  if (codes.length) parts.push(codes.map((c) => CLASS[c]?.plain || c).join(', '));
   if (r.role_code) parts.push(`the ${roleName(r.role_code)} role`);
-  if (r.view) parts.push(`on #${r.view}`);
-  return parts.join(' · ') || 'unspecified';
+  /* The page by the name the menu gives it: it read "on #driver/12/money". */
+  const view = String(r.view || '').split('/')[0];
+  if (view) { const name = DRILL_LABEL[view] || viewLabel(view); parts.push(name === view ? 'on a page of the app' : `on ${name}`); }
+  return parts.join(' · ') || 'a role';
 }
 
 /* ═════════════════ the form kit, shared with accessadmin.js ═════════════════ */
@@ -843,13 +876,13 @@ function download(name, text) {
    link): shown this once, because the server keeps only its hash and cannot
    show it again. The full address is printed, not just the path, because it
    is going to be pasted into a message to somebody else. */
-export function oneTimeLink({ heading, path, lines = [], key = 'link' }) {
-  const url = `${location.origin}${path}`;
+export function oneTimeLink({ heading, path, text = null, copy = 'Copy the link', lines = [], key = 'link' }) {
+  const url = text || `${location.origin}${path}`;
   const input = h('input', { class: 'depinput acx-in acx-link-url', readOnly: true, value: url, 'aria-label': heading, 'data-acx': key });
   input.addEventListener('focus', () => input.select());
   return h('div', { class: 'acx-link', 'data-acx': `${key}-box` },
     h('p', { class: 'acx-link-h' }, heading),
-    h('div', { class: 'acx-link-row' }, input, copyButton(url, 'Copy the link')),
+    h('div', { class: 'acx-link-row' }, input, copyButton(url, copy)),
     lines.filter(Boolean).map((l) => h('p', { class: 'depnote' }, l)));
 }
 

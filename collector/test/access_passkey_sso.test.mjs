@@ -235,7 +235,7 @@ console.log('\n2. the Owner turns passkeys on');
   const m = await browser().get('/api/auth/methods');
   check('the sign-in page is now offered passkeys', m.json.passkeys === true && m.json.sso === null);
   const cl = (await auditOf('access.config_changed')).at(-1);
-  check('the change is in the audit log, by the Owner', cl && Number(cl.actor_id) === owner.id && cl.detail.passkeys === 'on');
+  check('the change is in the audit log, by the Owner', cl && Number(cl.actor_id) === owner.id && cl.detail.after?.passkeys === 'on' && cl.detail.before?.passkeys === 'off');
 }
 
 console.log('\n3. adding a passkey to your own account');

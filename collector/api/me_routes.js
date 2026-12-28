@@ -247,6 +247,7 @@ export function meRoutes(app, { q, wrap, tx }) {
     });
     if (got === 'same') return answer(res, 409, 'already', 'You already asked about this line. It is being checked.');
     if (got === 'many') return answer(res, 409, 'too_many', `You have ${OPEN_AT_ONCE} questions open. Wait for an answer to one of them first.`);
+    res.locals.audit = { by: 'driver', action: 'driver.question', cls: 'PAY', about: { type: 'driver', id: Number(me), name: req.driver.name || null }, after: { line: line.label, reason: b.reason, to: sayWho(setting.answers_by) } };
     return res.json({ sent: true, with: sayWho(setting.answers_by), answer_by: by });
   }));
 

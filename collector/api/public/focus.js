@@ -126,8 +126,15 @@ export function decide(b, view, foot) {
      invitation and "saved" were folded, so "Your roles" and "Not shown" were
      headings with nothing under them (found 2026-12-25 by
      test/access_pages.test.mjs). A <dd> is the answer to its <dt>, so none
-     is folded on any page. */
-  if (b.closest('dd, .acx-list, .acx-link, .acx-msg, .acx-flash, .err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, .depverdict, .depsentence, [role="alert"]')) return 'keep';
+     is folded on any page.
+     Since 2026-12-28 every block of the Access and Account pages (.acx-page)
+     stays whole. The list above named the pieces one by one, and the next
+     piece was cut again: "Nobody is obliged to sign in to attest, and
+     unattested access would end. Open one here; once sign-in is required they
+     open on the 1st …", and the question before "End these" itself. The
+     sentences there say what is about to happen to somebody's access. They are
+     written in one or two sentences instead (test/access_pages.test.mjs). */
+  if (b.closest('.acx-page, dd, .acx-list, .acx-link, .acx-msg, .acx-flash, .err, .error, .failbox, .empty, .access-closed, .access-withheld, .idcard, .phone-only, .sp-pair, .sp-said, .depverdict, .depsentence, [role="alert"]')) return 'keep';
   const warn = b.matches('.note.warn, .note.err, .warn') || !!b.closest('.note.warn, .note.err');
   if (w <= LEAD_WORDS) return 'keep';
   if (warn) return 'flag';

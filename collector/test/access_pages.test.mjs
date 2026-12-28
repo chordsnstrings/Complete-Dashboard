@@ -64,7 +64,7 @@ import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const PORT = Number(process.env.ACCESS_PAGES_PORT || 8412);
+const PORT = Number(process.env.ACCESS_PAGES_PORT) || 8412;
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_URL = process.env.ACCESS_PAGES_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
 const DB = process.env.ACCESS_PAGES_DB || 'fleet_access_pages';
@@ -373,14 +373,17 @@ await section('8', async () => {
   await go('access/reviews');
   await page.locator('[data-acx="review-open"]').click();
   const f = await waitFlash(/Opened|already/);
-  check('this quarter’s review is opened, line by line', /Opened the \d{4}-Q\d quarterly review: \d+ lines? to attest/.test(f), f);
+  check('this quarter’s review is opened, line by line', /^Opened: \d+ lines? to answer by \d+ \w+ \d{4}\./.test(f.trim()), f);
   const card = page.locator('[data-review-group="direct"]').first();
   const t = await card.innerText().catch(() => '');
   check('…listing the roles given directly, the cash-desk person’s among them', t.includes('Test Cash Desk'), t.slice(0, 200));
-  check('…and the Owner’s own line, which they cannot attest', /cannot attest your own access/.test(t), t.slice(0, 200));
+  check('…and the Owner’s own line, which they cannot attest', /You cannot confirm your own access/.test(t), t.slice(0, 200));
+  /* Nothing is chosen for them since 2026-12-28: every line is answered by a
+     press on it, or by "Keep all". Here: the cash-desk person's, kept. */
+  await card.locator('.acx-rv:has-text("Test Cash Desk") input[type="radio"]').first().check();
   await card.locator('[data-acx="attest"]').click();
-  const f2 = await waitFlash(/attested/);
-  check('the lines are attested, everyone kept', /Roles given directly attested for \d{4}-Q\d: everyone kept/.test(f2), f2);
+  const f2 = await waitFlash(/kept/);
+  check('the line is confirmed and the person kept', /: 1 kept\./.test(f2), f2);
   noErrorsSoFar('Reviews');
 });
 
@@ -412,14 +415,14 @@ await section('10', async () => {
   await page.waitForSelector('[data-panel="acx-audit"] table', { timeout: 15000 }).catch(() => {});
   const rows = await page.locator('[data-panel="acx-audit"] tbody tr').count();
   check('the log lists what was just done', rows >= 10, String(rows));
-  check('…in words', /invited a person/.test(await page.locator('[data-panel="acx-audit"]').innerText()));
+  check('…in words', /Invited /.test(await page.locator('[data-panel="acx-audit"]').innerText()));
   await page.locator('[data-acx="chain-check"]').click();
-  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
+  await page.waitForFunction(() => /^(No|Yes)\./.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
   const v = await page.locator('[data-acx="chain"]').innerText();
-  check('the chain is checked and intact', /^Intact\. All \d+ entries/.test(v.trim()), v);
+  check('the log is checked: nobody changed it', /^No\. All \d+ entries/.test(v.trim()), v);
   await page.locator('[data-acx="audit-kind"]').selectOption('access.');
   await settle();
-  const actions = await page.locator('[data-panel="acx-audit"] [data-action-code]').allInnerTexts();
+  const actions = await page.locator('[data-panel="acx-audit"] [data-action]').evaluateAll((l) => l.map((e) => e.dataset.action));
   check('the kind filter narrows it', actions.length > 0 && actions.every((a) => a.startsWith('access.')), actions.slice(0, 4).join(','));
   noErrorsSoFar('Audit');
 });
@@ -427,6 +430,10 @@ await section('10', async () => {
 console.log('\n11 · Settings: require sign-in, then make it optional again');
 await section('11', async () => {
   await ensureStepup();
+  await go('access/settings');
+  const panelMode = async () => { await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('[data-panel="acx-mode"]', { timeout: 20000 }); return page.locator('[data-panel="acx-mode"]').innerText(); };
+  check('Settings says that sign-in is optional, and leads to the page with the switch', /Sign-in is optional/.test(await panelMode())
+    && (await page.locator('[data-panel="acx-mode"] a[href="#access/ready"]').count()) === 1);
   /* Since 2026-12-28 the switch is on "Ready to switch on", and the server refuses it while one lost
      phone would shut every Owner out (test/golive.test.mjs has the rules). A second Owner is in here. */
   await go('access/ready');
@@ -444,10 +451,13 @@ await section('11', async () => {
   await page.locator('[data-acx="switch-yes"]').click();
   const f = await waitFlash(/asked to sign in/);
   check('sign-in is now required', /asked to sign in from now on/.test(f), f);
+  await go('access/settings');
+  check('…and Settings says that it is required once it is', /Sign-in is required/.test(await panelMode()));
   const anon = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…and the server says so to a stranger', anon.mode === 'enforced', anon.mode);
   const refusedAnon = await fetch(`${BASE}/api/kpis?days=1`);
   check('…and refuses a stranger the data', refusedAnon.status === 401, String(refusedAnon.status));
+  await go('access/ready');
   await page.locator('[data-acx="switch-back"]').click();
   const f2 = await waitFlash(/optional again/);
   check('sign-in is optional again', /Sign-in is optional again/.test(f2), f2);
@@ -465,12 +475,12 @@ await section('11', async () => {
   if (await trips.count()) {
     await trips.fill('8');
     await page.locator('[data-acx="save-low_trips_min"]').click();
-    const f3 = await waitFlash(/under 8 trips/);
+    const f3 = await waitFlash(/Saved: 8 trips/);
     const saved = await page.evaluate(() => fetch('/api/access/overview').then((r) => r.json()).then((j) => j.config?.low_trips_min));
     /* Since 2026-10-11 the setting is the minimum on an AVERAGE day: each
        weekday asks its own share of it (api/target_weights.js minimumOn). */
     check('…the Owner changes it to 8, is told so, and the server has 8',
-      /under the day’s share of 8 trips on an average day are listed/.test(f3) && saved === 8, `${f3} / ${saved}`);
+      /Saved: 8 trips on an average day/.test(f3) && saved === 8, `${f3} / ${saved}`);
   }
   /* The monthly revenue target (api/revenue_target.js), the operator's of
      2026-10-02: on the settings page with the cars it will be shared over,
@@ -679,13 +689,16 @@ await section('13', async () => {
   check('…while the old phone still works', (await own.call('GET', '/api/auth/me')).j?.user?.totp === true);
   noErrorsSoFar('The account page');
   check('your roles are listed', /Owner[\s\S]*every fleet/.test(await page.locator('[data-panel="acct-you"]').innerText()));
-  await page.locator('[data-panel="acct-preview"] select').selectOption('DSP');
+  await page.locator('[data-acx="preview-role"]').selectOption('DSP');
   await Promise.all([page.waitForEvent('load'), page.locator('[data-acx="start-preview"]').click()]);
-  await page.waitForSelector('[data-acx="preview-on"]', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('#previewBand', { timeout: 20000 }).catch(() => {});
   await settle();
+  /* It opens the role's own first page, not the account page again (2026-12-28). */
+  check('…it opens a page of that role', !/account/.test(page.url()) && await page.locator('.access-closed').count() === 0, page.url());
+  await go('account');
   const me = await own.call('GET', '/api/auth/me');
   check('preview as Dispatcher starts', me.j?.preview === 'DSP', me.j?.preview);
-  check('…and the page says it is read-only', /previewing the Dispatcher role[\s\S]*nothing can be changed/i.test(await page.locator('[data-acx="preview-on"]').innerText().catch(() => '')));
+  check('…and the page says it is read-only', /what Dispatcher sees\. Nothing can be changed/i.test(await page.locator('#previewBand').innerText().catch(() => '')));
   check('…and shows what a Dispatcher sees', /Not shown[\s\S]*driver cash/.test(await page.locator('[data-panel="acct-sees"]').innerText()));
   await go('access', { skin: 'arkiv' });
   check('Access is closed while previewing, with the reason', /cannot be changed while you preview/.test(await page.locator('.access-closed').innerText().catch(() => '')));
@@ -770,13 +783,11 @@ await section('14', async () => {
   /* An Access admin never gets the link itself (2026-12-28): it is sent to the
      person's own address, and this server can send nothing. REVERSION: give the
      link back in routes.js — the second check fails. */
-  await p2.locator('[data-acx="reset"]').click();
-  await p2.waitForFunction(() => /cannot be sent/.test(document.querySelector('.acx-page')?.innerText || ''), null, { timeout: 10000 }).catch(() => {});
+  check('an Access admin is not offered to see the link', await p2.locator('[data-acx="reset"]').count() === 0);
+  await p2.locator('[data-acx="link-open"]').click();
   const reset = await p2.locator('.acx-page').innerText();
-  check('a reset an Access admin asks for says that it cannot be sent, and why', /It cannot be sent: the app has no e-mail or text service/.test(reset), reset.slice(0, 200));
+  check('a new link that nothing can carry says why, and cannot be pressed', /not set up/i.test(reset) && await p2.locator('[data-acx="send-go"]').isDisabled(), reset.slice(-500));
   check('…and shows no link', !/signin#/.test(reset) && await p2.locator('[data-acx="reset-box"]').count() === 0);
-  const at = mine.findIndex((e) => /409 \(Conflict\) @ .*\/api\/access\/users\//.test(e));
-  if (at >= 0) mine.splice(at, 1);   // that refusal is the answer this check asked for
   const give = p2.locator('[data-panel="acx-person-give"]');
   /* Since 2026-12-28 an Access admin prepares a sensitive role for an Owner to approve (ULM-DESIGN 17.2
      point 7); making somebody an Owner stays an Owner's. */
@@ -791,8 +802,8 @@ await section('14', async () => {
   mine.splice(0, mine.length, ...mine.filter((m) => !expected.includes(m)));
   check('…and it is the only console error it caused', expected.length === 1, String(expected.length));
   await go('access/settings', { p: p2 });
-  check('Settings are read-only for an Access admin, and say so', /Only the Owner changes these/.test(await p2.locator('.acx-tab').innerText())
-    && await p2.locator('[data-acx="mode-save"]').isDisabled());
+  check('Settings are read-only for an Access admin, and say so', /Only an Owner changes these/.test(await p2.locator('.acx-tab').innerText())
+    && await p2.locator('[data-acx="save-mfa"]').isDisabled());
   await go('access/audit', { p: p2 });
   await p2.waitForSelector('[data-panel="acx-audit"] table', { timeout: 15000 }).catch(() => {});
   check('the audit log opens for an Access admin', await p2.locator('[data-panel="acx-audit"] tbody tr').count() > 5);

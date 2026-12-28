@@ -23,10 +23,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { keyedFetch } from './audit_token.mjs';
 
 process.env.DATABASE_URL ||= 'postgres://fleet@127.0.0.1:55432/fleet_sweep';
 process.env.DATABASE_SSL ||= 'false';
 const UP = process.env.UPSTREAM || 'https://fleet-dashboard-wpeqb.ondigitalocean.app';
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(UP);
 const CACHE_DIR = process.env.GATEWAY_CACHE || join(dirname(fileURLToPath(import.meta.url)), '..', '.gateway-cache');
 mkdirSync(CACHE_DIR, { recursive: true });
 

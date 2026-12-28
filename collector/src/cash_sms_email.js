@@ -47,7 +47,8 @@ import { http as realHttp } from './http.js';
 import { get } from './settings.js';
 import { log } from './log.js';
 import { HOLD_WHY, addDays, dubaiStart } from './driver_sms.js';
-import { yesterdayDubai, resendSend, EMAIL, T, SERIF, SANS, esc, aed, int, longDay } from './daily_report.js';
+import { yesterdayDubai, resendSend, T, SERIF, SANS, esc, aed, int, longDay } from './daily_report.js';
+import { listAddresses, NOBODY } from './email_lists.js';
 
 const SRC = 'cash-email';
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
@@ -77,10 +78,9 @@ const LEFT_OUT_WHY = {
   hotel_by_name: 'hotel account keyed by a name',
 };
 
-/** The addresses, from the setting (the Settings page, else the
-    environment — never the repository). */
-export const cashRecipients = (raw = get('CASH_REPORT_RECIPIENTS', '')) =>
-  [...new Set(String(raw || '').split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => EMAIL.test(s)))];
+/** The addresses, from the list an Owner keeps on Access, Settings
+    (src/email_lists.js — never the repository). */
+export const cashRecipients = (q, only = null) => listAddresses(q, 'cash', only);
 
 /** Everything the email says about one cash day, read from the texts. */
 export async function cashEmailFacts(q, day) {
@@ -280,8 +280,8 @@ ${f.drivers.length ? `<tr><td class="pad" style="padding:8px 36px 8px 36px">
     hand) sends to one address now; `force` sends it again. */
 export async function cashEmailRun({ q, now = new Date(), http = realHttp, day = yesterdayDubai(now),
   only = null, force = false, dashboard = get('PUBLIC_URL', '') || null } = {}) {
-  const list = only ? cashRecipients(only) : cashRecipients();
-  if (!list.length) return { day, due: 0, why: only ? 'not an email address' : 'CASH_REPORT_RECIPIENTS is empty' };
+  const list = await cashRecipients(q, only);
+  if (!list.length) return { day, due: 0, why: only ? 'not an email address' : NOBODY };
   const sent = new Set((await q(
     `SELECT recipient FROM cash_email_send WHERE business_day = $1::date AND status = 'sent'`, [day])).map((r) => r.recipient));
   const due = only && force ? list : list.filter((e) => !sent.has(e));

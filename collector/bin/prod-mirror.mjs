@@ -33,9 +33,13 @@
        node bin/prod-mirror.mjs --verify          # hash every asset both ways
 */
 import express from 'express';
+import { keyedFetch, listenHost, localOnly } from './audit_token.mjs';
 
 const UP = process.env.UPSTREAM || 'https://fleet-dashboard-wpeqb.ondigitalocean.app';
 const PORT = Number(process.env.PORT || 8200);
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(UP);
 
 /* Retried, because a render pass is a thousand requests through the egress
    proxy and a handful come back ECONNRESET. A non-2xx is passed straight
@@ -79,6 +83,7 @@ if (process.argv.includes('--verify')) {
 }
 
 const app = express();
+app.use(localOnly());
 app.use(async (req, res) => {
   if (req.method !== 'GET') return res.status(405).send('mirror is read-only');
   try {
@@ -94,4 +99,4 @@ app.use(async (req, res) => {
     return res.status(502).send('upstream unreachable');
   }
 });
-app.listen(PORT, () => console.log(`production mirror on http://127.0.0.1:${PORT} → ${UP}`));
+app.listen(PORT, ...listenHost(), () => console.log(`production mirror on http://127.0.0.1:${PORT} → ${UP}`));

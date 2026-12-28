@@ -35,7 +35,10 @@ import { get } from '../../src/settings.js';
 import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePasskeys } from './signin_methods.js';
 /* ULM Phase 4 (2026-11-12): reviews as a cycle, dormant suspension, finding
    ownership — each its own module, mounted below. */
-import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
+import { reviewRoutes, reviewSweep, reviewsWaiting, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
+import { http as realHttp } from '../../src/http.js';
+import { LISTS, listMembers, addToList, removeFromList, takeOffLists } from '../../src/email_lists.js';
+import { openJoins, decideJoin, askJoin, approveJoin, declineJoin, dropJoins, dueJoins } from './team_joins.js';
 import { findingRoutes } from './findings.js';
 import { appSends, textParts, goliveRoutes, waysIn, switchMode, issueLink, peopleState, planNotice, RESCUE } from './golive_routes.js';
 import { context, decide, save, inTx } from './invite.js';
@@ -224,9 +227,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     /* Their own mobile, masked even to themselves: the page only needs to say
        which number a reset code would go to, and this answer is cached by
        the browser like any other. */
-    const ph = await svc.getPhone(db, u.id); const later = await waitingSentence(db, u.id);
+    const ph = await svc.getPhone(db, u.id);
     const { rows: [rc] } = u.totp_enabled ? await db.query(
       `SELECT cardinality(recovery_codes) AS left_over, to_jsonb(access_user) ->> 'codes_kept_at' AS kept_at FROM access_user WHERE id = $1`, [u.id]) : { rows: [null] };
+    /* What was given and does not work yet, and who the Owners are: the first
+       page of somebody who can open nothing says both (./waiting.js). */
+    const owners = await svc.activeOwners(db);
+    const later = await waitingSentence(db, u.id, { owners });
+    const pv = fm.access.preview ? await svc.roleByCode(db, fm.access.preview) : null;
     return res.json({
       ...base, signedIn: true, kind: 'user',
       /* How long this one stays signed in, in the server's own figures: the
@@ -243,7 +251,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       restricted: fm.restricted || null,
       mfaRequired: layer.mfaRequired(cfg, fm),
       owner: isOwner(fm),
-      preview: fm.access.preview,
+      preview: fm.access.preview, previewName: pv?.name || null, previewFleet: fm.access.previewFleet || null,
+      ...(isOwner(fm) ? { companyRoles: Object.values(await svc.customRoles(db)).map((r) => ({ code: r.code, name: r.name, description: r.desc || '' })) } : {}),
+      owners: owners.filter((o) => o.id !== u.id).map((o) => o.name || o.email),
       roles: [...new Set((fm.grants || []).map((g) => g.role_code))],
       grants: (fm.grants || []).map((g) => ({ id: g.id, role: g.role_code, name: roleName(g.role_code), fleets: g.fleets, expires_at: g.expires_at,
         via: g.team_id ? 'team' : 'direct', team_id: g.team_id })),
@@ -847,11 +857,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner can preview a role.');
     const role = req.body?.role || null;
-    if (role && (!ROLE[role] || role === 'OWN')) return fail(res, 400, 'bad_role', 'Choose one of the built-in roles.');
-    await svc.patchSession(db, fm.session.id, { viewAs: role });
+    const fleet = role && req.body?.fleet ? String(req.body.fleet) : null;
+    const r = role ? await svc.roleByCode(db, role) : null;
+    if (role && (!r || role === 'OWN')) return fail(res, 400, 'bad_role', 'Choose a role from the list.');
+    if (fleet && !(await svc.allFleets(db)).some((f) => f.id === fleet)) return fail(res, 400, 'bad_fleet', 'Choose a fleet from the list.');
+    await svc.patchSession(db, fm.session.id, { viewAs: role, viewAsFleet: fleet });
     layer.cache.clear();
-    await audit(req, role ? 'access.preview_started' : 'access.preview_ended', 'role', role, {});
-    return res.json({ ok: true, preview: role });
+    await audit(req, role ? 'access.preview_started' : 'access.preview_ended', 'role', role, role ? { name: r.name, fleet } : {});
+    return res.json({ ok: true, preview: role, fleet });
   }));
 
   /* Showing a masked class in full, for ten minutes, on this session only —
@@ -884,13 +897,19 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     const reason = String(req.body?.reason || '').trim();
     if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say briefly why you need it.');
-    const cls = CLASS_CODES.includes(req.body?.class) ? req.body.class : null;
+    /* A page can leave several things out; the first one stays `class`, as before. */
+    const classes = [...new Set([req.body?.class, ...(Array.isArray(req.body?.classes) ? req.body.classes : [])])].filter((c) => CLASS_CODES.includes(c));
+    const cls = classes[0] || null;
     const role = ROLE[req.body?.role] || null;
     const open = await svc.listRequests(db, { status: 'open', userId: fm.user.id });
     if (open.length >= 10) return fail(res, 429, 'too_many', 'You already have ten open requests.');
-    const r = await svc.createRequest(db, { userId: fm.user.id, view: req.body?.view || '', classCode: cls,
+    /* Pressed twice for the same page and the same things: the one request, not two. */
+    const view = String(req.body?.view || '').slice(0, 120);
+    const same = open.find((o) => o.view === view && [...(o.classes || (o.class_code ? [o.class_code] : []))].sort().join() === [...classes].sort().join());
+    if (same) return res.json({ ok: true, id: same.id, already: true });
+    const r = await svc.createRequest(db, { userId: fm.user.id, view, classCode: cls, classes: classes.length ? classes : null,
       roleCode: role?.code || null, reason });
-    await audit(req, 'access.requested', 'request', r.id, { view: r.view, class: cls, role: role?.code });
+    await audit(req, 'access.requested', 'request', r.id, { view: r.view, class: cls, classes, role: role?.code });
     return res.json({ ok: true, id: r.id });
   }));
   app.get('/api/auth/requests', wrap(async (req, res) => {
@@ -907,8 +926,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const at = `dev:${addressOf(req)}`;
     if (failures(at) >= 20) return slowDown(res);
     const d = await svc.deviceForToken(db, String(req.body?.token || ''));
-    if (!d) failed(at);
-    if (!d) return fail(res, 401, 'bad_device', 'This screen link is not valid. Ask the Owner for a new one.');
+    if (!d || d.kind === 'tool') { failed(at); return fail(res, 401, 'bad_device', 'This screen link is not valid. Ask the Owner for a new one.'); }
     setCookie(res, req, DEV, String(req.body.token), { maxAge: 365 * 86400 });
     await appendAudit(db, { actorLabel: `device:${d.name}`, action: 'auth.device_signed_in', subjectType: 'device', subjectId: d.id, detail: {}, ip: addressOf(req) });
     return res.json({ ok: true, name: d.name });
@@ -929,8 +947,10 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const starts = {};
     const ctx = { owners, cfg, custom, all: fm.access.allFleets };
     for (const r of [...ROLES, ...Object.values(custom)]) if (!r.device) starts[r.code] = await grantDecision(fm, r, null, { ctx });
+    /* What waits in the reviews, for the count on the first page and the tab. */
+    const reviews = await reviewsWaiting(db, { actor: { id: fm.user.id, owner: isOwner(fm), manager: true } });
     return res.json({
-      users: users.map((u) => ({ ...u, ...state[u.id] })), starts, ways: appSends({ mailHttp: reportHttp, smsSend }), text_parts: textParts(), teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
+      users: users.map((u) => ({ ...u, ...state[u.id] })), starts, ways: appSends({ mailHttp: reportHttp, smsSend }), text_parts: textParts(), teams, grants, requests, devices, reviews, joins: await openJoins(db), owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
       config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off', sms_person: cfg.sms_person || 'on',
@@ -990,25 +1010,6 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     return { status: 'active' };
   }
 
-  /* Being in a team gives a person the team's roles, so putting somebody in one is
-     giving them each role. An invitation put people in teams with no question asked:
-     an Access admin could hand the Finance team's access to an address of their own
-     (measured, 2026-12-28). The same answer now from the invitation and the Teams page. */
-  async function teamsRefusal(fm, teamIds) {
-    if (!teamIds.length) return null;
-    const teams = await svc.listTeams(db);
-    for (const id of teamIds) {
-      const t = teams.find((x) => x.id === id);
-      if (!t) return 'There is no such team.';
-      for (const g of await svc.listGrants(db, { teamId: id, statuses: ['active', 'pending'] })) {
-        const role = await svc.roleByCode(db, g.role_code);
-        const ok = isOwner(fm) ? covers({ levels: fm.access.levels, caps: fm.access.caps }, role || {}) : (await grantDecision(fm, role, g.fleets)).status === 'active';
-        if (!ok) return isOwner(fm) ? 'This team gives access you do not hold yourself.' : `The team ${t.name} gives the ${role?.name || g.role_code} role, so only an Owner can put somebody in it.`;
-      }
-    }
-    return null;
-  }
-
   const parseFleets = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : null);
   const parseExpiry = (v) => {
     if (!v) return null;
@@ -1028,16 +1029,30 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (who.problems.length) {
       return fail(res, who.codes[0] === 'exists' ? 409 : who.codes[0] === 'refused' ? 403 : 400, who.codes[0], who.problems.join(' '));
     }
-    const refusal = await teamsRefusal(fm, teamIds);
-    if (refusal) return fail(res, 403, 'refused', refusal);
-    const user = await inTx(db, (c) => save(c, who, { by: fm.user.id, reason, teams: teamIds }));
+    /* …and every team's roles, by the same rules: being in a team gives a person its
+       roles, so an invitation into the Finance team is held like the role itself
+       (2026-12-28: it was checked by nothing, neither the ceiling nor a second Owner). */
+    const joins = [];
+    for (const t of await svc.listTeams(db)) {
+      if (!teamIds.includes(t.id)) continue;
+      const d = await decideJoin(db, { teamId: t.id, decide: (role, fleets) => grantDecision(fm, role, fleets) });
+      if (d.refuse) return fail(res, 403, 'refused', `${t.name}: ${d.refuse}`);
+      joins.push({ team: t, d });
+    }
+    if (joins.length !== new Set(teamIds).size) return fail(res, 404, 'not_found', 'There is no such team.');
+    const waits = (d) => d.status === 'pending' || Boolean(d.effectiveAt);
+    const user = await inTx(db, async (c) => {
+      const u = await save(c, who, { by: fm.user.id, reason, teams: joins.filter((j) => !waits(j.d)).map((j) => j.team.id) });
+      for (const { team, d } of joins) if (waits(d)) await askJoin(c, { teamId: team.id, userId: u.id, by: fm.user.id, effectiveAt: d.effectiveAt || null });
+      return u;
+    });
     layer.cache.clear();
     await audit(req, 'access.user_invited', 'user', user.id, {
       grants: who.grants.map((x) => ({ role: x.role.code, fleets: x.fleets, status: x.d.status, expires: x.exp })),
-      teams: teamIds, reason });
+      teams: joins.map((j) => j.team.id), reason });
     const l = await issueLink(db, { fm, owner: isOwner(fm), target: user, via: req.body?.send ?? req.body?.via ?? null, mailHttp: reportHttp, smsSend });
     return res.json({ ok: true, user, link: l.link || null, sent: l.sent || null, detail: l.refuse || null, expiresInDays: 7,
-      notes: who.grants.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`) });
+      notes: [...who.grants.filter((x) => x.d.why).map((x) => `${x.role.name}: ${x.d.why}`), ...joins.filter((j) => j.d.why).map((j) => `${j.team.name}: ${j.d.why}`)] });
   }));
 
   app.post('/api/access/users/:id', wrap(async (req, res) => {
@@ -1088,12 +1103,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
         return fail(res, 403, 'ceiling', 'This person holds access you do not hold yourself, so only an Owner can do that.');
       }
     }
+    let offLists = null; // the e-mail lists a stopped person was taken off (src/email_lists.js)
     if (action === 'rename') {
       await svc.updateUser(db, id, { name: svc.cleanName(req.body?.name) });
     } else if (action === 'suspend') {
       if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say why.');
       await svc.updateUser(db, id, { status: 'suspended', suspended_reason: reason });
       await svc.revokeUserSessions(db, id, 'suspended');
+      offLists = await takeOffLists(reportQ, target.email, fm.user.email);
     } else if (action === 'reinstate') {
       /* Back to active if they had finished setting up: a password, or — for
          an account single sign-on opened, which has none — a link or a
@@ -1111,10 +1128,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       await svc.revokeUserSessions(db, id, 'offboarded');
       for (const g of await svc.listGrants(db, { userId: id })) await svc.endGrant(db, g.id, fm.user.id);
       for (const t of await svc.teamsOf(db, id)) await svc.setMember(db, t.id, id, false);
+      await dropJoins(db, { userId: id, by: fm.user.id });
       await svc.endLinks(db, id);
       /* Every way in goes, not only the sessions: a rehire starts afresh. */
       await removePasskeys(db, id);
       await unlinkSso(db, id);
+      offLists = await takeOffLists(reportQ, target.email, fm.user.email);
     } else if (action === 'reset') {
       const l = await issueLink(db, { fm, owner: isOwner(fm), target, via: req.body?.send ?? req.body?.via ?? null, mailHttp: reportHttp, smsSend });
       if (l.refuse) return fail(res, l.status, l.error, l.refuse);
@@ -1146,8 +1165,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       return fail(res, 400, 'bad_action', 'Unknown action.');
     }
     layer.cache.clear();
-    await audit(req, `access.user_${action}`, 'user', id, { reason });
-    return res.json({ ok: true, user: await svc.getUser(db, id) });
+    await audit(req, `access.user_${action}`, 'user', id, { reason, lists: offLists?.length ? offLists : undefined });
+    return res.json({ ok: true, user: await svc.getUser(db, id),
+      ...(offLists?.length ? { off_lists: offLists, note: `Their address was taken off these e-mail lists: ${offLists.join(', ')}.` } : {}) });
   }));
 
   app.post('/api/access/grants', wrap(async (req, res) => {
@@ -1191,7 +1211,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (g.team_id && teams.find((x) => x.id === g.team_id)?.members.includes(fm.user.id)) return { status: 403, error: 'self', why: 'You are in this team.' };
     const out = await svc.approveGrant(db, g.id, fm.user.id);
     if (!out) return { status: 404, error: 'not_found', why: 'Nothing waiting to approve.' };
-    await audit(req, 'access.grant_approved', 'grant', g.id, { role: g.role_code });
+    await audit(req, 'access.grant_approved', 'grant', g.id, { role: g.role_code, user: g.user_id, team: g.team_id });
     return { grant: out };
   };
   app.post('/api/access/grants/:id/approve', wrap(async (req, res) => {
@@ -1230,7 +1250,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     }
     const out = await svc.endGrant(db, g.id, fm.user.id, g.status === 'pending' ? 'declined' : 'revoked');
     layer.cache.clear();
-    await audit(req, 'access.grant_revoked', 'grant', g.id, { role: g.role_code, reason: req.body?.reason || '' });
+    await audit(req, 'access.grant_revoked', 'grant', g.id, { role: g.role_code, user: g.user_id, team: g.team_id, was: g.status, reason: req.body?.reason || '' });
     return res.json({ ok: true, grant: out });
   }));
 
@@ -1256,19 +1276,57 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!team) return fail(res, 404, 'not_found', 'No such team.');
     if (req.body?.member) {
       const uid = Number(req.body.member.userId);
+      if (!(Number.isInteger(uid) && uid > 0)) return fail(res, 400, 'bad_person', 'Choose a person.');
       if (uid === fm.user.id && req.body.member.on) return fail(res, 403, 'self', 'You cannot add yourself to a team.');
       /* Adding someone to a team gives them the team's grants: the ceiling
-         applies exactly as if each grant were given directly. */
-      if (req.body.member.on) { const no = await teamsRefusal(fm, [id]); if (no) return fail(res, 403, 'refused', no); }
+         and the second Owner apply exactly as if each grant were given
+         directly (./team_joins.js). */
+      if (req.body.member.on && !team.members.includes(uid)) {
+        const person = await svc.getUser(db, uid);
+        if (!person || person.status === 'offboarded') return fail(res, 404, 'not_found', 'No such person.');
+        const d = await decideJoin(db, { teamId: id, decide: (role, fleets) => grantDecision(fm, role, fleets, { targetUserId: uid }) });
+        if (d.refuse) return fail(res, 403, 'refused', /you do not hold/.test(d.refuse) ? 'This team gives access you do not hold yourself.' : d.refuse);
+        if (d.status === 'pending' || d.effectiveAt) {
+          const join = await askJoin(db, { teamId: id, userId: uid, by: fm.user.id, effectiveAt: d.effectiveAt || null });
+          if (join) await audit(req, 'access.team_join_asked', 'team', id, { user: uid, join, effective_at: d.effectiveAt || null });
+          return res.json({ ok: true, waiting: true, effective_at: d.effectiveAt || null,
+            note: d.why?.replace('This role needs', 'This team gives a sensitive role, so it needs').replace('so this role takes effect', 'so this place in the team starts') || null });
+        }
+      }
+      if (!req.body.member.on) await dropJoins(db, { userId: uid, teamId: id, by: fm.user.id });
       await svc.setMember(db, id, uid, Boolean(req.body.member.on), fm.user.id);
       await audit(req, req.body.member.on ? 'access.team_member_added' : 'access.team_member_removed', 'team', id, { user: uid });
     } else {
       await svc.updateTeam(db, id, { name: req.body?.name, description: req.body?.description,
         leadUserId: req.body?.lead === undefined ? undefined : (req.body.lead ? Number(req.body.lead) : null),
         archived: req.body?.archived === true });
-      await audit(req, 'access.team_updated', 'team', id, { name: req.body?.name, lead: req.body?.lead, archived: req.body?.archived });
+      const lead = req.body?.lead === undefined ? team.lead_user_id : Number(req.body.lead) || null;
+      await audit(req, 'access.team_updated', 'team', id, { archived: req.body?.archived === true || undefined,
+        before: { name: team.name, lead: team.lead_user_id }, after: { name: req.body?.name || team.name, lead } });
     }
     layer.cache.clear();
+    return res.json({ ok: true });
+  }));
+
+  /* A place in a team that waits: another Owner's yes or no. */
+  app.post('/api/access/joins/:id', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true, stepup: Boolean(req.body?.approve) });
+    if (!fm) return undefined;
+    const j = (await openJoins(db)).find((x) => x.id === Number(req.params.id));
+    if (!j) return fail(res, 404, 'not_found', 'Nothing waits under that number.');
+    if (!req.body?.approve) {
+      if (!isOwner(fm) && j.asked_by !== fm.user.id) return fail(res, 403, 'not_allowed', 'Only an Owner, or the person who asked, can take this back.');
+      await declineJoin(db, j.id, fm.user.id);
+      await audit(req, 'access.team_join_declined', 'team', j.team_id, { user: j.user_id, join: j.id });
+      return res.json({ ok: true });
+    }
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
+    if (j.status !== 'pending') return fail(res, 409, 'waiting', 'This starts by itself when its time comes.');
+    if (j.asked_by === fm.user.id) return fail(res, 403, 'self', 'Someone other than the person who asked must approve it.');
+    if (j.user_id === fm.user.id) return fail(res, 403, 'self', 'You cannot approve access for yourself.');
+    await approveJoin(db, j.id, fm.user.id);
+    layer.cache.clear();
+    await audit(req, 'access.team_member_added', 'team', j.team_id, { user: j.user_id, join: j.id, asked_by: j.asked_by });
     return res.json({ ok: true });
   }));
 
@@ -1305,7 +1363,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const reason = String(req.body?.reason || '').trim();
     if (!req.body?.approve) {
       await svc.decideRequest(db, id, { status: 'declined', by: fm.user.id, reason });
-      await audit(req, 'access.request_declined', 'request', id, { reason });
+      await audit(req, 'access.request_declined', 'request', id, { user: r.user_id, reason });
       return res.json({ ok: true });
     }
     const role = await svc.roleByCode(db, req.body?.role);
@@ -1318,7 +1376,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       expiresAt: exp, effectiveAt: d.effectiveAt || null, status: d.status, reason: `request #${id}: ${reason || r.reason}`, by: fm.user.id });
     await svc.decideRequest(db, id, { status: 'approved', by: fm.user.id, reason, grantId: g.id });
     layer.cache.clear();
-    await audit(req, 'access.request_approved', 'request', id, { grant: g.id, role: role.code, expires: exp });
+    await audit(req, 'access.request_approved', 'request', id, { user: r.user_id, grant: g.id, role: role.code, expires: exp });
     return res.json({ ok: true, grant: g, note: d.why || null });
   }));
 
@@ -1336,7 +1394,18 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
           AND ($3::bigint IS NULL OR actor_id = $3)
         ORDER BY id DESC LIMIT $4`,
       [before, req.query.action || null, req.query.actor ? Number(req.query.actor) : null, limit]);
-    return res.json({ rows: rows.map((r) => ({ ...r, id: Number(r.id), actor_id: r.actor_id == null ? null : Number(r.actor_id) })) });
+    /* §12.2: the log is answered by the reader's own levels like any other
+       page. Who did what is theirs to read; what a value was before and after,
+       and which driver it was about, only where their role shows that class. */
+    const lv = fm.access.levels;
+    const forReader = (d) => {
+      if (!d || typeof d !== 'object') return d;
+      const out = { ...d };
+      if (d.cls && lv[d.cls] !== 'F' && (d.before || d.after)) Object.assign(out, { before: null, after: null, withheld: true });
+      if (d.about?.type === 'driver' && !lv.ID) out.about = { type: 'driver' };
+      return out;
+    };
+    return res.json({ rows: rows.map((r) => ({ ...r, id: Number(r.id), actor_id: r.actor_id == null ? null : Number(r.actor_id), detail: forReader(r.detail) })) });
   }));
   app.get('/api/access/audit/verify', wrap(async (req, res) => {
     const fm = me(req, res);
@@ -1345,6 +1414,22 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     noStore(res);
     return res.json(await verifyChain(db));
   }));
+
+  /* A checking tool: the Auditor role is a sensitive one, so only an Owner
+     makes one, and its end date is at most ninety days away (service.js). */
+  async function makeTool(req, res, fm, { name, fleets }) {
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner makes one: it reads nearly everything.');
+    if (fleets && fleets.some((f) => !fm.access.allFleets.includes(f))) return fail(res, 400, 'bad_fleet', 'Choose a fleet from the list.');
+    const exp = parseExpiry(req.body?.expires_at);
+    if (!exp) return fail(res, 400, 'needs_expiry', 'Choose the last day it works.');
+    /* One day more than ninety from now: the last day is typed as a day and ends at midnight. */
+    if (exp === 'bad' || new Date(exp).getTime() > Date.now() + (svc.TOOL_DAYS + 1) * 864e5) {
+      return fail(res, 400, 'bad_expiry', `The last day must be within ${svc.TOOL_DAYS} days from now.`);
+    }
+    const d = await svc.createDevice(db, { name, fleets, by: fm.user.id, kind: 'tool', expiresAt: exp });
+    await audit(req, 'access.device_created', 'device', d.id, { name, kind: 'tool', expires: exp });
+    return res.json({ ok: true, id: d.id, key: `fmd_${d.token}`, expires_at: exp });
+  }
 
   app.post('/api/access/devices', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true, stepup: true });
@@ -1357,6 +1442,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        2026-09-28). The ceiling, as for any grant: the maker must hold what
        the screen shows, over the fleets it shows. */
     const fleets = parseFleets(req.body?.fleets);
+    if (req.body?.kind === 'tool') return makeTool(req, res, fm, { name, fleets });
     const wall = await svc.roleByCode(db, 'WALL');
     if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, wall || {})
       || (fleets || fm.access.allFleets).some((f) => !fm.access.scope.includes(f))) {
@@ -1369,9 +1455,11 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
   app.post('/api/access/devices/:id/revoke', wrap(async (req, res) => {
     const fm = manager(req, res, { write: true });
     if (!fm) return undefined;
-    await svc.revokeDevice(db, Number(req.params.id));
+    const dev = (await svc.listDevices(db)).find((x) => x.id === Number(req.params.id));
+    if (!dev) return fail(res, 404, 'not_found', 'It is not on the list.');
+    await svc.revokeDevice(db, dev.id);
     layer.cache.clear();
-    await audit(req, 'access.device_revoked', 'device', Number(req.params.id), {});
+    await audit(req, 'access.device_revoked', 'device', dev.id, { name: dev.name, kind: dev.kind });
     return res.json({ ok: true });
   }));
 
@@ -1426,7 +1514,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     }
     /* The two driver messages by SMS (src/driver_sms.js): on or off, each.
        Off stops new messages AND the ones waiting for 07:00. */
-    for (const k of ['sms_cash', 'sms_trip', 'sms_receipt', 'sms_person']) {
+    for (const k of ['sms_cash', 'sms_trip', 'sms_receipt', 'sms_person', 'public_drivers']) {
       if (req.body?.[k] === undefined) continue;
       if (!['on', 'off'].includes(req.body[k])) return fail(res, 400, 'bad_switch', 'Choose on or off.');
       changes[k] = req.body[k];
@@ -1442,11 +1530,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const sm = signinMethodChanges(req.body, { cfg: await svc.getConfig(db, { fresh: true }) });
     if (sm.error) return fail(res, sm.error === 'not_ready' ? 409 : 400, sm.error, sm.detail);
     Object.assign(changes, sm.changes);
+    const was = await svc.getConfig(db, { fresh: true });
     for (const [k, v] of Object.entries(changes)) if (k !== 'mode') await svc.setConfig(db, k, v, fm.user.id);
     if (changes.mode) await switchMode(db, changes.mode, { by: fm.user.id });
     await svc.getConfig(db, { fresh: true });
     layer.cache.clear();
-    await audit(req, 'access.config_changed', 'config', null, changes);
+    await audit(req, 'access.config_changed', 'config', null, { before: Object.fromEntries(Object.keys(changes).map((k) => [k, was[k] ?? null])), after: changes });
     return res.json({ ok: true, config: await svc.getConfig(db, { fresh: true }) });
   }));
 
@@ -1610,7 +1699,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
               (SELECT max(error) FROM report_send s WHERE s.business_day = r.business_day AND s.status = 'failed') AS error,
               r.detail->>'why' AS why
          FROM report_run r ORDER BY r.business_day DESC LIMIT 14`);
-    return res.json({ recipients: list.map((r) => ({ ...r, id: Number(r.id) })), runs,
+    const lists = [];
+    for (const [key, l] of Object.entries(LISTS)) lists.push({ key, name: l.name, members: await listMembers(reportQ, key) });
+    return res.json({ recipients: list.map((r) => ({ ...r, id: Number(r.id) })), runs, lists,
       schedule: 'Every day at 07:00 Dubai, for the day before; retried every 15 minutes until 09:45 for anyone it has not reached.' });
   }));
   app.post('/api/access/report/recipients', wrap(async (req, res) => {
@@ -1637,6 +1728,36 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     await audit(req, 'report.recipient_removed', 'report_recipient', Number(req.params.id), { email: rows[0].email });
     noStore(res);
     return res.json({ ok: true, email: rows[0].email });
+  }));
+  /* The three other lists (src/email_lists.js): an Owner's to change. The cash
+     e-mail carries drivers' names, mobiles and cash, which an Access admin may
+     not read, so they may not put an address on it either. */
+  app.post('/api/access/report/lists/:list', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner changes this list.');
+    const l = Object.hasOwn(LISTS, req.params.list) ? LISTS[req.params.list] : null;
+    if (!l) return fail(res, 404, 'not_found', 'There is no such list.');
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!svc.validEmail(email)) return fail(res, 400, 'bad_email', 'That is not an email address.');
+    const u = await svc.getUserByEmail(db, email);
+    if (['suspended', 'offboarded'].includes(u?.status)) return fail(res, 409, 'stopped', 'That person\'s account is stopped, so they get no company e-mails.');
+    const id = await addToList(reportQ, req.params.list, email, fm.user.email);
+    if (!id) return fail(res, 409, 'already', `${email} is already on this list.`);
+    await audit(req, 'report.recipient_added', 'email_list', id, { email, list: l.name });
+    noStore(res);
+    return res.json({ ok: true, id, email });
+  }));
+  app.post('/api/access/report/lists/:list/:id/remove', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true });
+    if (!fm) return undefined;
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner changes this list.');
+    const l = Object.hasOwn(LISTS, req.params.list) ? LISTS[req.params.list] : null;
+    const email = l && await removeFromList(reportQ, req.params.list, Number(req.params.id) || 0, fm.user.email);
+    if (!email) return fail(res, 404, 'not_found', 'That address is not on the list.');
+    await audit(req, 'report.recipient_removed', 'email_list', Number(req.params.id), { email, list: l.name });
+    noStore(res);
+    return res.json({ ok: true, email });
   }));
   /* "Send me yesterday's report now": the real email, composed exactly as
      07:00 composes it (the model's summary and actions included), sent to
@@ -1751,7 +1872,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      · the review cycle: the schedule's review opened once sign-in is
        required, reviews past their due date closed, and access nobody
        attested ended 14 days after the close (reviewSweep). */
-export async function housekeeping(db, { log = { info() {} }, now = new Date() } = {}) {
+export async function housekeeping(db, { log = { info() {} }, now = new Date(), mail = false } = {}) {
   /* A failed dormancy pass is logged and does not stop the other two. */
   const dormant = await dormantSweep(db, { now }).catch((e) => {
     log.warn?.('access', 'dormancy sweep failed', { err: String(e).slice(0, 160) });
@@ -1766,5 +1887,10 @@ export async function housekeeping(db, { log = { info() {} }, now = new Date() }
       detail: { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)) } });
     log.info('access', 'housekeeping', { suspended: dormant.length, grants_ended: ended.rowCount });
   }
-  return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log }) };
+  /* A place in a team the only Owner gave, whose delay is over. */
+  for (const j of await dueJoins(db, { now })) {
+    await appendAudit(db, { actorLabel: 'system:housekeeping', action: 'access.team_member_added', subjectType: 'team', subjectId: j.team_id,
+      detail: { user: j.user_id, join: j.id, asked_by: j.asked_by } });
+  }
+  return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log, mailHttp: mail === true ? realHttp : mail || null }) };
 }

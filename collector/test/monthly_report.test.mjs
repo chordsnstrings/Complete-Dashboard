@@ -261,7 +261,7 @@ check('…and says what was short', /Bolt · Egari had not delivered the month�
 calls.length = 0;
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-08', now: new Date('2026-09-03T07:05:00Z') });
 check('an hour later nothing is sent again', r.due === 0 && calls.length === 0, j(r));
-process.env.MONTHLY_REPORT_RECIPIENTS = 'owner@example.test, partner@example.test, late@example.test';
+await (await import('../src/email_lists.js')).addToList(q, 'monthly', 'late@example.test', 'test');
 calls.length = 0;
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-08', now: new Date('2026-09-03T08:05:00Z') });
 check('an address added later gets the kept report: one send, the model asked once a month', r.sent === 1 && calls.length === 1, j([r, calls]));
@@ -271,9 +271,9 @@ check('the one-shot test: one address, composed fresh, sent', r.sent === 1 && ca
 calls.length = 0;
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-07', only: 'tester@example.test', now: NOW });
 check('…and a restart does not send it twice', r.due === 0 && calls.length === 0, j(r));
-process.env.MONTHLY_REPORT_RECIPIENTS = '';
+await q(`UPDATE email_list_member SET removed_at = now(), removed_by = 'test' WHERE list = 'monthly'`);
 r = await monthlyReportRun({ q, http: modelSays(good), month: '2026-06', now: NOW });
-check('no address set: nothing sent, and why', /MONTHLY_REPORT_RECIPIENTS is empty/.test(r.why || ''), j(r));
+check('nobody on the list: nothing sent, and why', /nobody is on this list/.test(r.why || ''), j(r));
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);

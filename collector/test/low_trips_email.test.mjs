@@ -145,7 +145,7 @@ const http = async (url, opt) => {
   posts.push({ url, headers: opt.headers, body: JSON.parse(opt.body) });
   return status === 200 ? { status: 200, data: { id: `re_${posts.length}` } } : { status, data: { message: 'down' } };
 };
-check('the addresses from the setting, lower-cased', j(lowTripsRecipients()) === '["ops@example.test","boss@example.test"]');
+check('the addresses the hosting setting starts the list with, lower-cased', j(await lowTripsRecipients(q)) === '["ops@example.test","boss@example.test"]');
 status = 500;
 let r = await lowTripsRun({ q, http, day: D, cfg: { low_trips_min: 10 }, now: new Date('2026-09-30T04:00:00Z') });
 check('08:00: Resend down — both recorded as failed', r.failed === 2 && r.sent === 0, j(r));
@@ -158,9 +158,10 @@ check('the Resend call: one address each, the day’s idempotency key',
   j(posts.at(-1).body.to) === '["boss@example.test"]' && posts.at(-1).headers['Idempotency-Key'] === `low-trips/${D}/boss@example.test`);
 r = await lowTripsRun({ q, http, day: D, cfg: { low_trips_min: 10 }, now: new Date('2026-09-30T04:30:00Z') });
 check('a second run the same morning sends nothing', r.due === 0 && posts.length === 4, j([r, posts.length]));
-process.env.LOW_TRIPS_RECIPIENTS = '';
+process.env.LOW_TRIPS_RECIPIENTS = 'ops@example.test'; // the setting starts the list once: an emptied list stays empty
+await q(`UPDATE email_list_member SET removed_at = now(), removed_by = 'test' WHERE list = 'low_trips'`);
 r = await lowTripsRun({ q, http, day: '2026-09-28', cfg: {}, now: new Date('2026-09-29T04:00:00Z') });
-check('no address set: nothing sent, and the reason returned', /LOW_TRIPS_RECIPIENTS is empty/.test(r.why || '') && posts.length === 4, j(r));
+check('nobody on the list: nothing sent, and the reason returned', /nobody is on this list/.test(r.why || '') && posts.length === 4, j(r));
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);

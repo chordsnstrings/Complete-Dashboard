@@ -147,6 +147,8 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
        this). */
     if (!dryRun) { clearPersonMapCache(); clearIdentityLinkCache(); }
 
+    res.locals.audit = { dry: dryRun, about: { type: 'driver', id: keep, name: pre.keep.name },
+      before: { 'separate record': pre.drop.name || `person ${drop}` }, after: { 'joined into': pre.keep.name || `person ${keep}`, entries_moved: out.moved } };
     return res.json({
       ok: true,
       dry_run: dryRun,

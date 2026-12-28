@@ -43,7 +43,7 @@ console.log('\n1. the words');
   check('a Tuesday morning in the middle of a month has no warning', dayWarnings('2027-01-12T05:00:00Z', '2026-12-28T06:00:00Z').length === 0);
   check('"starts at once", "starts tomorrow", "waits for"', startWords({ status: 'active' }) === 'starts at once'
     && startWords({ status: 'active', hours: 24 }, '2027-01-04T05:10:00Z') === 'starts tomorrow at 09:10' && startWords({ status: 'pending', waitsFor: ['Test Two'] }) === 'waits for Test Two');
-  check('a person is told the role and the time', waitingWords([{ name: 'Cash desk', status: 'later', startsAt: '2027-01-05T05:10:00Z' }], '2027-01-04T05:10:00Z') === 'Your Cash desk role starts tomorrow at 09:10.');
+  check('a person is told the role and the time', waitingWords([{ name: 'Cash desk', starts_at: '2027-01-05T05:10:00Z' }], '2027-01-04T05:10:00Z') === 'Your Cash desk role starts tomorrow at 09:10.');
 }
 
 console.log('\n2. a list is read');
@@ -157,7 +157,11 @@ let pendingId;
   check('…and cannot make an Owner', (await acc.post('/api/access/users', { email: 'person6@example.test', name: 'X', grants: [{ role: 'OWN' }], reason: 'why not' })).status === 403);
   const team = await svc.createTeam(db, { name: 'Test Finance', by: 1 }); await svc.createGrant(db, { teamId: team.id, roleCode: 'FIN', by: 1 });
   const viaTeam = await acc.post('/api/access/users', { email: 'person6@example.test', name: 'X', grants: [], teams: [team.id] });
-  check('…nor reach a sensitive role through a team', viaTeam.status === 403 && !(await svc.getUserByEmail(db, 'person6@example.test')), viaTeam.json);
+  /* A place in such a team waits for an Owner by the same rule as the role itself (team_joins.js). */
+  const six = await svc.getUserByEmail(db, 'person6@example.test');
+  check('…nor reach a sensitive role through a team: the place waits for an Owner', viaTeam.status === 200 && viaTeam.json.notes.some((n) => /^Test Finance: .*Owner/.test(n))
+    && (await svc.effectiveGrants(db, six.id)).length === 0 && !(await svc.listTeams(db)).find((t) => t.id === team.id).members.includes(six.id), viaTeam.json);
+  await db.query(`UPDATE access_user SET status = 'offboarded' WHERE id = $1`, [six.id]);
   const r = await acc.post(`/api/access/users/${clerkId}`, { action: 'reset' });
   check('a new link for a cashier leaves by e-mail and is not shown', r.status === 200 && !r.json.link && r.json.sent.email === 'sent' && mails.at(-1).to[0] === 'person1@example.test', r.json);
   const own = (await svc.getUserByEmail(db, TWO)).id; const self = (await svc.getUserByEmail(db, 'access@example.test')).id;
@@ -247,7 +251,7 @@ console.log('\n9. a role that waits is told to the person it is for');
   check('with nothing given or waiting: ask for a role', none.status === 403 && none.json.error === 'no_access' && /Ask the Owner/.test(none.json.detail), none.json);
   await svc.createGrant(db, { userId: u.id, roleCode: 'CLK', effectiveAt: new Date(Date.now() + 20 * 3600_000).toISOString(), by: 1 });
   const me = (await b.get('/api/auth/me')).json; const later = await b.get('/api/kpis');
-  check('a person whose role starts later is told which and when', me.waiting.length === 1 && me.waiting[0].name === 'Cash desk' && me.waiting[0].status === 'later' && later.status === 403 && /^Your Cash desk role starts (today|tomorrow) at \d\d:\d\d\.$/.test(later.json.detail), [me.waiting, later.json]);
+  check('a person whose role starts later is told which and when', me.waiting.length === 1 && me.waiting[0].name === 'Cash desk' && Boolean(me.waiting[0].starts_at) && later.status === 403 && /^Your Cash desk role starts (today|tomorrow) at \d\d:\d\d\.$/.test(later.json.detail), [me.waiting, later.json]);
   await db.query(`DELETE FROM access_grant WHERE user_id = $1`, [u.id]);
   await svc.createGrant(db, { userId: u.id, roleCode: 'FIN', status: 'pending', by: (await svc.getUserByEmail(db, ONE)).id });
   const w = await b.get('/api/kpis');

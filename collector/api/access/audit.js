@@ -31,6 +31,31 @@ export function scrub(detail, depth = 0) {
   return out;
 }
 
+/* WHAT CHANGED, for the row a saved change leaves (§12.1).
+   ─────────────────────────────────────────────────────────────────────────
+   The log said "act:cash.record, POST /api/ledger/entry, status 200": that a
+   person used an action, never on whom or what changed (measured 2026-12-28:
+   the ten changes an Owner asks about all read alike). A handler that knows
+   says so before it answers:
+
+     res.locals.audit = { about: { type, id, name }, before, after, cls, dry }
+
+   `dry` is a check that saved nothing, and is said as one. `cls` is the class
+   the values belong to; without it, the address's own class. Values of a class
+   that may not be copied here (documents, contact details, logins, cash, raw
+   records) are kept as keyed hashes, all but the words that carry no such
+   value (PLAIN): the log proves an amount was changed and holds no amount. */
+const NEVER_FULL = new Set(['DOC', 'CT', 'CRED', 'CASH', 'RAW']);
+const PLAIN = new Set(['kind', 'day', 'from', 'to', 'month', 'state', 'answer', 'shown', 'set', 'cleared', 'undoes', 'entries_moved']);
+export function changeNote(n, entry = null) {
+  if (!n || typeof n !== 'object') return {};
+  const cls = n.cls || entry?.subject || null;
+  const side = (o) => (o == null || typeof o !== 'object' ? null : Object.fromEntries(Object.entries(o)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => [k, NEVER_FULL.has(cls) && !PLAIN.has(k) && v != null && v !== '' ? { hashed: keyed(v) } : v])));
+  return { about: n.about || null, before: side(n.before), after: side(n.after), cls, ...(n.dry ? { dry: true } : {}) };
+}
+
 /* Keys sorted at every depth: jsonb stores an object's keys in its own order,
    so the detail read back is not the detail written, key for key, and a hash
    over JSON.stringify of each would never agree. */

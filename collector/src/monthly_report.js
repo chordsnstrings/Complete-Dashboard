@@ -79,7 +79,8 @@ import { config } from './config.js';
 import { get } from './settings.js';
 import { log } from './log.js';
 import { dubaiIso } from './util.js';
-import { resendSend, channelsCollected, numbersIn, EMAIL, T, SERIF, SANS, esc, aed, int } from './daily_report.js';
+import { resendSend, channelsCollected, numbersIn, T, SERIF, SANS, esc, aed, int } from './daily_report.js';
+import { listAddresses, NOBODY } from './email_lists.js';
 
 const SRC = 'monthly-report';
 const FLEETS = ['ecosine', 'egari'];
@@ -575,8 +576,7 @@ ${section('Drivers', `Every driver with a completed trip in ${esc(monthName(f.mo
 }
 
 /* ── recipients and sending ───────────────────────────────────────────────── */
-export const monthlyRecipients = (raw = get('MONTHLY_REPORT_RECIPIENTS', '')) =>
-  [...new Set(String(raw || '').split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => EMAIL.test(s)))];
+export const monthlyRecipients = (q, only = null) => listAddresses(q, 'monthly', only);
 
 /** The monthly run: hourly on the 1st to 3rd of each month. Sends last
     month's report to each address not yet sent it, once the month is
@@ -587,8 +587,8 @@ export const monthlyRecipients = (raw = get('MONTHLY_REPORT_RECIPIENTS', '')) =>
     test) sends to one address now, composed fresh; `force` sends it again. */
 export async function monthlyReportRun({ q, now = new Date(), http = realHttp, month = lastCompleteMonth(now),
   only = null, force = false, dashboard = get('PUBLIC_URL', '') || null } = {}) {
-  const list = only ? monthlyRecipients(only) : monthlyRecipients();
-  if (!list.length) return { month, due: 0, why: only ? 'not an email address' : 'MONTHLY_REPORT_RECIPIENTS is empty' };
+  const list = await monthlyRecipients(q, only);
+  if (!list.length) return { month, due: 0, why: only ? 'not an email address' : NOBODY };
   const sent = new Set((await q(
     `SELECT recipient FROM monthly_report_send WHERE month = $1::date AND status = 'sent'`, [`${month}-01`])).map((r) => r.recipient));
   const due = only && force ? list : list.filter((e) => !sent.has(e));

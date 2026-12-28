@@ -163,7 +163,7 @@ try {
   await db.query(`UPDATE access_grant SET effective_at = now() + interval '20 hours' WHERE user_id = (SELECT id FROM access_user WHERE email_norm = 'person30@example.test')`);
   const late = await open(await W.signIn('person30@example.test'), 'drivers');
   check('somebody whose role starts later reads which and when, and is not told to ask for it', await late.says(/Your Cash desk role starts (today|tomorrow) at \d\d:\d\d\./) && await late.locator('.ac-ask').count() === 0, late.last?.slice(-500));
-  await late.goto(`${W.base}/#account`); check('and on Your account', await late.says(/YOUR ROLES|Your roles/) && await late.says(/Your Cash desk role starts/) && !/You hold no role/.test(late.last || ''), late.last?.slice(-400)); await late.context().close();
+  await late.goto(`${W.base}/#account`); check('and on Your account', await late.says(/YOUR ROLES|Your roles/) && await late.says(/Cash desk\. It starts by itself on /) && !/You hold no role/.test(late.last || ''), late.last?.slice(-400)); await late.context().close();
   const v = await open(null, 'overview'); check('a visitor now meets the sign-in page', await v.waitForURL(/\/signin/, { timeout: 9000 }).then(() => true, () => false), v.url()); await v.context().close();
   await p.goto(`${W.base}/#access/people`); check('the same card stands on People for an Owner', await p.says(/Got in since the switch: /));
   await p.goto(`${W.base}/#access/ready`); await p.see('switch-back'); await p.at('switch-back').click();

@@ -62,9 +62,9 @@ export function startWords(s, now = Date.now()) {
 
 /** The same, for the person it is for: "Your Cash desk role starts tomorrow at 09:10." */
 export function waitingWords(list, now = Date.now()) {
-  return (list || []).map((w) => (w.status === 'pending'
-    ? `Your ${w.name} role waits for ${w.waitsFor?.length ? listOf(w.waitsFor, 3) : 'an Owner'} to approve it.`
-    : `Your ${w.name} role starts ${soonOf(w.startsAt, now)}.`)).join(' ');
+  return (list || []).map((w) => (w.starts_at
+    ? `Your ${w.name} role starts ${soonOf(w.starts_at, now)}.`
+    : `Your ${w.name} role waits for ${w.waits_for?.length ? listOf(w.waits_for, 3) : 'an Owner'} to approve it.`)).join(' ');
 }
 
 /** A UAE mobile as people write it: 971501234567 → 050 123 4567. */

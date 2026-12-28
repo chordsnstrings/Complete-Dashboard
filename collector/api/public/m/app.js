@@ -24,13 +24,14 @@ import { rangePanel } from '../daterange.js';
    desktop shell renders every clock through, and it names timeZone: TZ. */
 import { el, esc, sourceLine, timeStr, pageFoot } from '../ui.js';
 import { TABS, tabOf, titleFor, screenFor, jobList } from './screens.js';
+import { VIEWS } from '../menu.js';
 import { framed } from './frame.js';
 /* Sign-in and access, the same library the desktop uses (../access.js): the
    server decides, the phone draws what it decided. */
 import { mountAssistant } from '../agentchat.js';
 import { resetRetention, retentionBanner } from '../retention_note.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, installFetchGuard, fleetList, fleetNames, allFleetsLabel, roleHome, VIEW_CAP_WHY } from '../access.js';
+  WithheldError, toSignIn, installFetchGuard, previewBand, opensForRole, firstPage, fleetList, fleetNames, allFleetsLabel, roleHome, VIEW_CAP_WHY } from '../access.js';
 /* The desktop shell's two sentences about the window, imported rather than
    re-worded: what the masthead calls the window and why a control does not
    apply on a page. A phone that described either differently from the
@@ -284,7 +285,8 @@ let lastDepth = 0;
    else the first tab they open. The jobs done on the move stand on top of it
    whichever it is; Today draws them itself, under the day. Until 2026-12-28
    only Today had them, so nobody without revenue was ever offered one. */
-const homeOf = () => (gated() ? roleHome() || TABS.find((t) => canOpenView(t.route, '', '', { phone: true }))?.route || 'more' : 'today');
+/* A role with pages but no tab starts on the menu; a person with no page at all on Your account, which says what waits (access.js). */
+const homeOf = () => (gated() ? roleHome() || TABS.find((t) => opensForRole(t.route, { phone: true }))?.route || (firstPage(VIEWS) === 'account' ? 'account' : 'more') : 'today');
 const isHome = (id, param, sub) => !param && !sub && id === homeOf();
 async function render() {
   const g = ++gen;
@@ -534,7 +536,9 @@ loadWho().then(() => {
     const t = TABS.find((x) => x.id === b.dataset.tab);
     b.hidden = Boolean(t) && !canOpenView(t.route, '', '', { phone: true });
   }
-  if (!location.hash) location.hash = href(homeOf());
+  const band = previewBand();
+  if (band) head.after(band);
+  if (!location.hash || (gated() && homeOf() === 'account' && parseHash().view === 'today')) location.hash = href(homeOf());
   render();
   /* The chat assistant: the whole screen when open, a button in the header
      when not (agentchat.js). */

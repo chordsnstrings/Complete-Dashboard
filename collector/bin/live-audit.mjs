@@ -27,8 +27,12 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { keyedFetch } from './audit_token.mjs';
 
 const B = process.env.BASE || 'https://fleet-dashboard-wpeqb.ondigitalocean.app';
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(B);
 const W = process.env.WIN || 'from=2026-07-23&to=2026-08-22';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++) : (fail++, console.log(`  ✗ ${n}  ${x}`)); };

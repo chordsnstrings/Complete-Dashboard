@@ -39,7 +39,8 @@ driverAccountRoutes(app, { q, wrap: (fn) => (req, res) => Promise.resolve(fn(req
    all of them runs PGlite out of memory. */
 for (const p of P) await q(`UPDATE trip SET pickup_addr = 'Secretplace Street', dropoff_addr = 'Secretplace Tower' WHERE ctid IN (SELECT ctid FROM trip WHERE driver_ext_id = $1 ORDER BY requested_at DESC LIMIT 10)`, [p.ext]);
 await q(`UPDATE charging_session SET property_name = 'Secretplace Mall' WHERE ctid IN (SELECT ctid FROM charging_session ORDER BY started_at DESC LIMIT 200)`);
-const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
+const told = []; // what the audit log is told (api/access/middleware.js publicNote)
+const srv = app.listen(0); srv.on('request', (_q, res) => res.on('finish', () => { if (res.locals?.audit && res.statusCode < 400) told.push(res.locals.audit); })); const base = `http://127.0.0.1:${srv.address().port}`;
 const call = async (method, path, body, cookie = '') => { const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json', 'x-fm-driver': '1' } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined }); const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch { /* not json */ } return { status: r.status, body: j, text, cookie: r.headers.getSetCookie()[0]?.split(';')[0] }; };
 const staff = async (path) => (await call('GET', path)).body;
 const save = (path, body, by = 'ahsan') => call('POST', path, { by, dry_run: false, ...body });
@@ -128,6 +129,7 @@ console.log('\n3. "this is wrong"');
   check('it says what is missing first', (await send({ reason: 'x' })).status === 400 && (await send({ note: 'no' })).status === 400 && (await send({ about: 'other' })).status === 400);
   const before = JSON.stringify(await staff(`/api/pay/driver?person=${a.id}`)); const s = await send({ amount: 1, line_label: 'x' }); const due = new Date(Date.parse(`${today}T12:00:00Z`) + 3 * 864e5).toISOString().slice(0, 10);
   check('sent: a name and a day come back', s.status === 200 && s.body.with === 'Ahsan' && s.body.answer_by === due, s.body);
+  check('and the audit log is told: who asked, about which line', told.at(-1)?.action === 'driver.question' && told.at(-1).about.id === Number(a.id) && told.at(-1).after.line === 'Less charging', told);
   check('the line says it is being checked, on his page', (await my('pay')).lines.find((l) => l.key === 'charging').asked === true && (await send({})).body.error === 'already');
   const row = (await staff('/api/driver-questions')).rows.find((r) => r.person_id === a.id); check('the office sees the line and the amount as he saw it, whatever he sent', row.line_label === 'Less charging' && fils(row.amount) === fils(line.amount) && row.name === a.name && row.state === 'open' && row.note === 'I charged less than this.', row);
   const p1 = await save('/api/driver-questions/pass', { id: row.id, to: 'haseeb', why: 'He looks after charging' }); const q1 = (await my('questions')).questions[0]; check('passed on: he reads the new name', p1.status === 200 && q1.with === 'Haseeb' && !JSON.stringify(q1).includes('looks after'), q1);

@@ -4795,6 +4795,9 @@ app.put('/api/settings', requireAdmin, wrap(async (req, res) => {
        own environment value, and the API's is not the collector's. */
     cleared: new Set(Object.entries(updates).filter(([, v]) => v === null || v === '').map(([k]) => k)),
   });
+  /* For the audit log: which logins, by name. Never a value (api/access/audit.js). */
+  res.locals.audit = { about: { type: 'credentials', name: Object.keys(updates).join(', ') },
+    after: { set: done.filter((d) => d.endsWith(':set')).map((d) => d.slice(0, -4)), cleared: done.filter((d) => d.endsWith(':cleared')).map((d) => d.slice(0, -8)) } };
   res.json({ ok: true, updated: done, checked });
 }));
 
@@ -4987,6 +4990,7 @@ app.post('/api/settings/paste', requireAdmin, wrap(async (req, res) => {
      page must not answer a Bolt paste with "capture a fresh one" — that is
      the errand that performs the suspected cause — and must instead send the
      operator to look at the other fleet while the answer is still cheap. */
+  res.locals.audit = { dry: !applied.length, about: { type: 'credentials', name: (applied.length ? applied : tested.map((t) => t.key).filter(Boolean)).join(', ') || 'nothing that was recognised' }, after: { set: applied } };
   if (tested.some((t) => t.provider === 'Bolt')) {
     findings.push(boltFollowUp(tested.filter((t) => t.provider === 'Bolt').map((t) => t.fleet)));
   }
@@ -8413,7 +8417,7 @@ migrate()
          2026-10-11). A no-op once a month's latest save carries weights. */
       .then(() => applyWeightCutover(pool, { log: (m) => log.info('target', m) }))
       .catch((e) => log.error('target', 'weekday re-shape failed', { err: String(e).slice(0, 200) }));
-    const tidy = () => accessHousekeeping(pool, { log })
+    const tidy = () => accessHousekeeping(pool, { log, mail: true })
       .catch((e) => log.warn('access', 'housekeeping failed', { err: String(e).slice(0, 160) }));
     setTimeout(tidy, 60_000);
     setInterval(tidy, 3600_000).unref?.();
