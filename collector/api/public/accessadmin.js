@@ -43,7 +43,11 @@ import {
 } from './account.js';
 /* Passkeys and single sign-on: the Owner's switches and a person's methods. */
 import { signinMethodsPanel, personSigninMethods } from './signin_methods_admin.js';
-import { goLiveTab } from './golive.js';
+/* Going to required sign-in: the readiness page, a list of people, sending links. */
+import { goLiveTab, afterOnPeople, asked } from './golive.js';
+import { inviteManyTab } from './golive_invite.js';
+import { sendBox, sentWords, line } from './golive_send.js';
+import { startWords, wholeCompany, nameOfSignin, whenOf, dayOf, listOf, count } from './golive_words.js';
 
 const TABS = [
   { id: 'ready', label: 'Ready to switch on', sub: 'What must be true before everyone is asked to sign in, and the switch itself' },
@@ -58,11 +62,6 @@ const TABS = [
   { id: 'settings', label: 'Settings', sub: 'Whether sign-in is required, and the company-wide sign-in rules' },
 ];
 const TAB = Object.fromEntries(TABS.map((t) => [t.id, t]));
-
-const STATUS = {
-  active: ['active', 'ok'], invited: ['invited', 'warn'],
-  suspended: ['suspended', 'bad'], offboarded: ['offboarded', 'dim'],
-};
 
 /* ═════════════════════════ the page ═════════════════════════ */
 
@@ -93,13 +92,17 @@ export async function accessPage(root, param, sub) {
   }
 
   const tabId = param === 'person' ? 'people' : (TAB[param] ? param : 'people');
+  const drawn = { person: personTab, invite: inviteManyTab }[param] || RENDER[tabId];
   const bar = h('div');
   const flash = h('div', { class: 'acx-flash', 'data-acx': 'flash' });
-  const host = h('div', { class: 'acx-tab', 'data-acx-tab': param === 'person' ? 'person' : tabId });
+  const host = h('div', { class: 'acx-tab', 'data-acx-tab': ['person', 'invite'].includes(param) ? param : tabId });
   /* Under the page contract: 00 after the tabs, † and the colophon after the
      tab, both redrawn on every reload from the same overview (accessContract). */
   const band = h('div', { 'data-acx': 'glance' });
   const tail = h('div', { 'data-acx': 'absence' });
+  /* The readiness page opens with where things stand, and a list of people with the
+     list: six counts above either would be read first. */
+  band.hidden = tail.hidden = [goLiveTab, inviteManyTab].includes(drawn);
   root.append(bar, band, flash, host, tail);
 
   const ctx = { flash, host, sub, param };
@@ -122,7 +125,7 @@ export async function accessPage(root, param, sub) {
       bar.replaceChildren(tabBar(TABS.map((t) => ({ ...t, label: tabLabel(t, ctx) })), tabId,
         (id) => (id === 'people' ? '#access' : `#access/${id}`)));
       host.replaceChildren();
-      await (param === 'person' ? personTab : RENDER[tabId])(host, ctx);
+      await drawn(host, ctx);
       accessContract(band, tail, root, ctx);
     } finally {
       reloading = false;
@@ -134,6 +137,7 @@ export async function accessPage(root, param, sub) {
     const u = ctx.byId?.get(Number(sub));
     return { title: u ? (u.name || u.email) : 'Access', sub: u ? `${u.email} — their access, teams and sign-in` : 'No such person' };
   }
+  if (param === 'invite') return { title: 'Access', sub: 'Invite many people from one list' };
   return { title: 'Access', sub: TAB[tabId].sub };
 }
 
@@ -222,10 +226,6 @@ function grantText(g, ctx) {
   else if (g.effective_at && new Date(g.effective_at).getTime() > Date.now()) bits.push(`takes effect ${dtStr(g.effective_at)}`);
   return bits.join(' · ');
 }
-const statusPill = (u) => {
-  const [t, tone] = STATUS[u.status] || [u.status, 'dim'];
-  return `<span class="pill ${tone}">${esc(t)}</span>`;
-};
 const empty = (text) => el('p', 'acx-p acx-empty', esc(text));
 
 /* A reason, asked for in place before a change that ends something. */
@@ -246,32 +246,40 @@ function askReason(host, { prompt, confirm, onConfirm, danger = false }) {
 }
 
 /* A role, its fleets and an optional end date — the three things every grant
-   carries — plus a line saying what the chosen role is and, where it is one,
-   that it is sensitive (§6.4: it may wait for a second Owner). */
-function grantFields(ctx, { selected = '', mark = null } = {}) {
+   carries — plus what the chosen role is and WHEN IT STARTS, before anything is
+   pressed (docs/ULM-DESIGN.md §17.2 points 6, 7 and 12). The form used to say only
+   that a role "can need a second Owner", and an Owner learned from the answer whether
+   it did. The server says it for every role (overview `starts`), by the rule it will
+   judge the press with.
+   Cash desk, HR and Finance are always every fleet: one safe, one set of papers, one
+   set of books. Choosing one fleet for them opened half their pages. */
+function grantFields(ctx, { selected = '', mark = null, onRole = null } = {}) {
   const role = roleSelect(ctx.roles, { selected, mark });
-  const about = h('p', { class: 'depnote' });
+  const about = h('p', { class: 'depnote', 'data-fx': 'keep' });
+  const starts = h('p', { class: 'gl-starts', 'data-fx': 'keep', 'data-acx': 'starts' });
   const fleets = fleetPicker(ctx.fleets);
+  const whole = h('p', { class: 'depnote', 'data-fx': 'keep' }, 'Every fleet. This role is never given for one fleet: the cash, the books and the HR papers are kept for the company as a whole.');
   const ends = h('input', { type: 'date', class: 'depinput acx-in', min: dubaiDay() });
   const explainRole = () => {
     const r = ctx.roleBy.get(role.value);
-    if (!r) { about.textContent = ''; return; }
-    const bits = [r.desc || ''];
-    if (roleIsSensitive(r)) bits.push('Sensitive: giving it can need a second Owner’s approval before it takes effect.');
-    if (r.timeboxed) bits.push('This role must have an end date.');
-    about.textContent = bits.filter(Boolean).join(' ');
+    about.textContent = r ? [r.desc || '', r.timeboxed ? 'This role must have an end date.' : ''].filter(Boolean).join(' ') : '';
+    const s = r && ctx.ov.starts?.[r.code]; const w = s ? startWords(s) : '';
+    starts.textContent = !w ? '' : s.refuse ? w : `This role ${w}.${s.status === 'pending' || s.hours ? ` ${s.why || ''}` : ''}`.trim();
+    starts.classList.toggle('bad', Boolean(s?.refuse));
+    whole.hidden = !wholeCompany(r); fleets.node.hidden = !whole.hidden;
+    onRole?.(r);
   };
   role.addEventListener('change', explainRole);
   explainRole();
   const node = h('div', { class: 'acx-grant' },
-    field('Role', role, about), fleets.node,
+    field('Role', role, h('div', null, about, starts)), h('div', null, fleets.node, whole),
     field('Ends (optional)', dayField(ends), 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.'));
   return {
     node, role,
     value() {
       const r = ctx.roleBy.get(role.value);
       if (!r) return { error: 'Choose a role.' };
-      const f = fleets.value();
+      const f = wholeCompany(r) ? null : fleets.value();
       if (f && !f.length) return { error: `Tick at least one fleet for ${r.name}, or choose every fleet.` };
       if (r.timeboxed && !ends.value) return { error: `${r.name} must have an end date.` };
       return { role: r.code, fleets: f, expires_at: endOfDay(ends.value) };
@@ -295,69 +303,110 @@ function armed(label, sure, onFire) {
 }
 
 /* ═════════════════════════ People ═════════════════════════ */
+/* WHERE A PERSON STANDS, IN WORDS. "invited" said the same for a link sent an hour
+   ago, one that ended last month and one nobody ever sent (found 2026-12-28), and an
+   account that was opened and never used again looked like everybody's. */
+function standing(u) {
+  const l = u.link; const went = ['email', 'text'].filter((v) => u.sent?.[v]?.ok && (!l || new Date(u.sent[v].at) >= new Date(new Date(l.made_at).getTime() - 5000)));
+  const by = went.length ? ` by ${listOf(went.map((v) => (v === 'email' ? 'e-mail' : 'text')))}` : '';
+  if (u.status === 'offboarded') return ['Left', 'dim', u.offboarded_at ? dayOf(u.offboarded_at) : ''];
+  if (u.status === 'suspended') return ['Suspended', 'bad', u.suspended_reason || ''];
+  if (u.last_login_at) return ['Signed in', 'ok', `last ${whenOf(u.last_seen_at && new Date(u.last_seen_at) > new Date(u.last_login_at) ? u.last_seen_at : u.last_login_at)}`];
+  if (u.status === 'active') return ['Never signed in', 'warn', 'the account is made and nobody used it'];
+  if (!l) return ['No link yet', 'warn', 'nothing was sent'];
+  return l.live ? [went.length ? 'Link sent' : 'Link made', 'warn', `${went.length ? `${dayOf(l.made_at)}${by}, ` : 'not sent from here, '}works until ${whenOf(l.ends_at)}`]
+    : ['Link ended', 'bad', `on ${dayOf(l.ends_at)}, never used`];
+}
+const waitingToEnter = (u) => ['invited', 'active'].includes(u.status) && !u.last_login_at;
+const asPerson = (u) => ({ id: u.id, name: u.name || nameOfSignin(u.email), signin: nameOfSignin(u.email), email: u.email.includes('@') ? u.email : null, mobile: u.mobile });
+
 function peopleTab(host, ctx) {
   const users = ctx.users;
   /* Under the page contract these counts are 00's (accessContract): printed
      here as well they would be the same figures twice, one band apart. */
+  if (ctx.owner && ctx.config.mode === 'enforced') { const box = h('div'); host.append(box); afterOnPeople(box, ctx); }
 
   const p = panel('Everyone with an account', 'Click a name to change their roles, teams or sign-in.', 'acx-people');
-  const q = h('input', { type: 'search', class: 'depinput acx-in', placeholder: 'Name or email', 'data-acx': 'people-search' });
-  const st = h('select', { class: 'depinput acx-in' },
-    h('option', { value: 'current' }, 'Not offboarded'), h('option', { value: 'all' }, 'Everyone'),
-    Object.keys(STATUS).map((s) => h('option', { value: s }, `Only ${s}`)));
+  const q = h('input', { type: 'search', class: 'depinput acx-in', placeholder: 'Name, e-mail or mobile', 'data-acx': 'people-search' });
+  const st = h('select', { class: 'depinput acx-in', 'data-acx': 'people-status' },
+    h('option', { value: 'current' }, 'Everybody who works here'), h('option', { value: 'waiting' }, 'Not signed in yet'), h('option', { value: 'all' }, 'Also people who left'),
+    h('option', { value: 'suspended' }, 'Suspended'), h('option', { value: 'offboarded' }, 'Left'));
   const rl = h('select', { class: 'depinput acx-in' }, h('option', { value: '' }, 'Any role'),
     ctx.roles.filter((r) => !r.device).map((r) => h('option', { value: r.code }, r.name)));
-  const tableHost = h('div');
-  p.body.append(h('div', { class: 'acx-filters' }, field('Find', q), field('Status', st), field('Role', rl)), tableHost);
+  const tableHost = h('div'); const sendHost = h('div');
+  p.body.append(h('div', { class: 'acx-filters' }, field('Find', q), field('Show', st), field('Role', rl)), sendHost, tableHost);
+  const digits = (s) => String(s || '').replace(/\D/g, '').replace(/^(971|0)/, '');
   const draw = () => {
-    const needle = q.value.trim().toLowerCase();
-    const rows = users.filter((u) => (st.value === 'all' ? true : st.value === 'current' ? u.status !== 'offboarded' : u.status === st.value))
-      .filter((u) => !needle || `${u.name} ${u.email}`.toLowerCase().includes(needle))
+    const needle = q.value.trim().toLowerCase(); const num = digits(needle);
+    const rows = users.filter((u) => ({ all: true, current: u.status !== 'offboarded', waiting: waitingToEnter(u) }[st.value] ?? u.status === st.value))
+      .filter((u) => !needle || `${u.name} ${u.email}`.toLowerCase().includes(needle) || (num.length > 3 && (digits(u.email).includes(num) || digits(u.mobile).includes(num))))
       .filter((u) => !rl.value || ctx.directGrants(u.id).some((g) => g.role_code === rl.value)
         || ctx.teamsOf(u.id).some((t) => ctx.teamGrants(t.id).some((g) => g.role_code === rl.value)));
-    tableHost.replaceChildren();
+    tableHost.replaceChildren(); sendHost.replaceChildren();
     if (!rows.length) {
-      tableHost.append(empty(users.length ? 'Nobody matches these filters.'
-        : 'Nobody has an account yet. Invite the first person below.'));
+      tableHost.append(empty(!users.length ? 'Nobody has an account yet. Invite the first person below.'
+        : st.value === 'waiting' && !needle && !rl.value ? 'Everybody with an account has signed in.' : 'Nobody matches these filters.'));
       return;
     }
-    tableHost.append(tableFrom(rows, [
+    /* A link for many is asked for where the list of them is on the screen. */
+    const some = rows.filter((u) => waitingToEnter(u) && u.id !== ctx.me.id);
+    if (st.value === 'waiting' && some.length) {
+      const b = h('button', { type: 'button', class: 'btn', 'data-acx': 'people-send' }, some.length === 1 ? `Send ${some[0].name || nameOfSignin(some[0].email)} a new link` : `Send new links to these ${some.length}`);
+      b.addEventListener('click', () => sendHost.replaceChildren(sendBox(some.map(asPerson), { owner: ctx.owner, ways: ctx.ov.ways || {}, textParts: ctx.ov.text_parts || 1, onClose: () => ctx.reload() })));
+      sendHost.append(h('div', { class: 'acx-actions gl-over' }, b));
+    }
+    const table = tableFrom(rows, [
       { label: 'Person', key: 'name', sortValue: (u) => (u.name || u.email).toLowerCase(),
-        render: (u) => `${ctx.personLink(u.id)}<div class="acx-sub">${esc(u.email)}</div>` },
-      { label: 'Status', key: 'status', render: (u) => `${statusPill(u)}${ctx.owners.includes(u.id) ? ' <span class="pill">Owner</span>' : ''}`
-        + (u.locked_until && new Date(u.locked_until) > new Date() ? `<div class="acx-sub">locked until ${esc(dtStr(u.locked_until))}</div>` : '')
-        + (u.suspended_reason && u.status !== 'active' ? `<div class="acx-sub">${esc(u.suspended_reason)}</div>` : '') },
+        render: (u) => `${ctx.personLink(u.id)}${ctx.owners.includes(u.id) ? ' <span class="pill">Owner</span>' : ''}<div class="acx-sub">${esc(nameOfSignin(u.email))}</div>` },
+      { label: 'Sign-in', key: 'status', sortValue: (u) => (u.last_login_at ? Date.parse(u.last_login_at) : waitingToEnter(u) ? 0 : -1), render: (u) => { const [t, tone, more] = standing(u);
+        return `<span class="pill ${tone}">${esc(t)}</span>${more ? `<div class="acx-sub">${esc(more)}</div>` : ''}`
+          + (u.locked_until && new Date(u.locked_until) > new Date() ? `<div class="acx-sub">locked until ${esc(whenOf(u.locked_until))}, after wrong passwords</div>` : ''); } },
       { label: 'Roles', key: 'roles', sortValue: (u) => ctx.directGrants(u.id).length, render: (u) => {
         const own = ctx.directGrants(u.id).map((g) => `<div>${esc(grantText(g, ctx))}</div>`);
         const viaTeams = ctx.teamsOf(u.id).flatMap((t) => ctx.teamGrants(t.id)
           .map((g) => `<div>${esc(grantText(g, ctx))} <span class="dim">· through ${esc(t.name)}</span></div>`));
-        return [...own, ...viaTeams].join('') || '<span class="dim">no role — every page is closed to them</span>';
+        return [...own, ...viaTeams].join('') || '<span class="dim">no role, so every page is closed to them</span>';
       } },
       { label: 'Teams', key: 'teams', sortValue: (u) => ctx.teamsOf(u.id).length,
         render: (u) => esc(ctx.teamsOf(u.id).map((t) => t.name).join(', ')) || '<span class="dim">none</span>' },
-      { label: 'Last sign-in', key: 'last_login_at', sortValue: (u) => (u.last_login_at ? Date.parse(u.last_login_at) : null),
-        render: (u) => (u.last_login_at ? esc(dtStr(u.last_login_at)) : '<span class="dim">never</span>') },
       { label: 'Two-step', key: 'totp_enabled', sortValue: (u) => (u.totp_enabled ? 1 : 0),
         render: (u) => (u.totp_enabled ? '<span class="pill ok">on</span>' : '<span class="pill dim">off</span>') },
-    ], { sortable: true, sortId: 'acx-people', defaultSort: { key: 'name', dir: 'asc' }, cards: true, cardLead: 'name' }));
+    ], { sortable: true, sortId: 'acx-people', defaultSort: { key: 'name', dir: 'asc' }, cards: false });
+    table.classList.add('gl-people');
+    /* On a phone, one line a person: a card with five labels made forty people 18
+       screens long. The name opens everything else. */
+    const list = h('ul', { class: 'gl-plist' }, rows.slice().sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map((u) => { const [t, tone, more] = standing(u);
+      const held = [...new Set([...ctx.directGrants(u.id), ...ctx.teamsOf(u.id).flatMap((x) => ctx.teamGrants(x.id))].map((g) => roleName(g.role_code)))];
+      return h('li', null, h('a', { href: `#access/person/${u.id}` }, h('span', { class: 'gl-pn' }, h('b', null, u.name || nameOfSignin(u.email)), h('span', { class: 'acx-sub' }, held.join(', ') || 'no role')),
+        h('span', { class: 'gl-ps' }, h('span', { class: `pill ${tone}` }, t), h('span', { class: 'acx-sub' }, more)))); }));
+    tableHost.append(table, list);
   };
   [q, st, rl].forEach((c) => c.addEventListener(c === q ? 'input' : 'change', draw));
   draw();
   host.append(p.panel, invitePanel(ctx));
 }
 
+/* ONE PERSON. The link leaves by e-mail or text now; it used to be shown to whoever
+   made it, with "nothing is emailed from here". Only an Owner still sees it, as the
+   way that is left when neither works. */
 function invitePanel(ctx) {
-  const p = panel('Invite a person', 'They get a one-time link to choose their own password. Nothing is emailed from here: '
-    + 'you send the link to them yourself.', 'acx-invite');
-  const email = h('input', { type: 'email', class: 'depinput acx-in', required: true, autocomplete: 'off', 'data-acx': 'invite-email' });
-  const name = h('input', { class: 'depinput acx-in', autocomplete: 'off', 'data-acx': 'invite-name' });
+  const p = panel('Invite a person', null, 'acx-invite'); const from = asked.invite; asked.invite = null;
+  p.body.append(line('They get a link that works once and choose their own password.'),
+    h('div', { class: 'acx-actions gl-over' }, h('a', { class: 'btn', href: '#access/invite', 'data-acx': 'many' }, 'Invite many from a list')));
+  const email = h('input', { type: 'email', class: 'depinput acx-in', autocomplete: 'off', value: from?.contact.includes('@') ? from.contact : '', 'data-acx': 'invite-email' });
+  const mobile = h('input', { type: 'tel', class: 'depinput acx-in', autocomplete: 'off', value: from && !from.contact.includes('@') ? from.contact : '', placeholder: '050 123 4567', 'data-acx': 'invite-mobile' });
+  const name = h('input', { class: 'depinput acx-in', autocomplete: 'off', value: from?.name || '', 'data-acx': 'invite-name' });
+  const reason = h('input', { class: 'depinput acx-in', 'data-acx': 'invite-reason' });
+  const whyLabel = () => (needsWhy() ? 'Why they need it' : 'Why they need it (optional)');
+  const why = field('Why they need it (optional)', reason, 'Needed for a role that opens cash, pay, HR papers or who may see what.');
   const rows = h('div', { class: 'acx-grants' });
   const grants = [];
+  const needsWhy = () => grants.some((g) => { const r = ctx.roleBy.get(g.role.value); return r && roleIsSensitive(r); });
   const addRow = () => {
-    const g = grantFields(ctx);
+    const g = grantFields(ctx, { onRole: () => { why.querySelector('label').textContent = whyLabel(); } });
     const box = h('div', { class: 'acx-grant-row' }, g.node);
     const drop = h('button', { type: 'button', class: 'btn acx-drop' }, 'Remove this role');
-    drop.addEventListener('click', () => { grants.splice(grants.indexOf(g), 1); box.remove(); });
+    drop.addEventListener('click', () => { grants.splice(grants.indexOf(g), 1); box.remove(); why.querySelector('label').textContent = whyLabel(); });
     box.append(drop);
     grants.push(g);
     rows.append(box);
@@ -367,20 +416,28 @@ function invitePanel(ctx) {
   const teams = ctx.teams.length
     ? h('fieldset', { class: 'acx-fleets' }, h('legend', { class: 'deplabel' }, 'Teams'),
       ctx.teams.map((t, i) => h('label', { class: 'acx-check', for: teamBoxes[i].id }, teamBoxes[i], t.name)))
-    : h('p', { class: 'depnote' }, 'No teams yet — a team gives all its members the same roles. Make one under Teams.');
-  const reason = h('input', { class: 'depinput acx-in', required: true, 'data-acx': 'invite-reason' });
+    : null;
+  /* How the link leaves: ticked as soon as there is an address for it. */
+  const ways = ctx.ov.ways || {}; const touched = new Set();
+  const way = (key, label, input, off) => { const i = h('input', { type: 'checkbox', id: uid(), 'data-acx': `invite-by-${key}` }); i.addEventListener('change', () => touched.add(key));
+    const set = () => { const has = Boolean(input.value.trim()); i.disabled = !ways[key] || !has; if (!touched.has(key) || i.disabled) i.checked = Boolean(ways[key]) && has && (key === 'email' || !email.value.trim()); }; [email, mobile].forEach((x) => x.addEventListener('input', set)); set();
+    return { i, node: h('label', { class: 'acx-check gl-check', for: i.id }, i, h('span', null, label, ways[key] ? null : h('span', { class: 'dim' }, ` ${off}`))) }; };
+  const parts = ctx.ov.text_parts || 1;
+  const byMail = way('email', 'Send the link by e-mail', email, 'E-mail is not set up in this app.');
+  const byText = way('text', `Send the link by text${parts > 1 ? `, charged as ${parts} texts` : ''}`, mobile, 'Texting is not set up in this app.');
   const msg = msgLine();
-  const send = h('button', { type: 'submit', class: 'btn primary', 'data-acx': 'invite-send' }, 'Make the invitation');
-  const form = h('form', { class: 'acx-form' },
-    field('Email', email),
-    field('Name (optional)', name, 'As it should read on every page and in the audit log. They can be renamed later.'),
+  const send = h('button', { type: 'submit', class: 'btn primary', 'data-acx': 'invite-send' }, 'Invite them');
+  const form = h('form', { class: 'acx-form', novalidate: true },
+    field('Name', name, 'As it should read on every page. It can be changed later.'),
+    h('div', { class: 'gl-when' }, field('E-mail', email), field('Mobile', mobile)),
+    line('One of the two is enough. They sign in with the e-mail address, or with the mobile when there is none.', 'depnote'),
     h('h4', { class: 'acx-h4' }, 'Roles'), rows,
     h('div', { class: 'acx-actions' }, h('button', { type: 'button', class: 'btn', onclick: addRow }, 'Add another role')),
-    teams,
-    field('Why they need it', reason, 'Kept with each grant and in the audit log.'),
+    teams, why, byMail.node, byText.node,
     h('div', { class: 'acx-actions' }, send, msg));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!email.value.trim() && !mobile.value.trim()) { msg.set('Write an e-mail address or a mobile.', 'bad'); return; }
     const picked = [];
     for (const g of grants) {
       const v = g.value();
@@ -389,23 +446,32 @@ function invitePanel(ctx) {
     }
     const teamIds = teamBoxes.filter((b) => b.checked).map((b) => Number(b.value));
     if (!picked.length && !teamIds.length) {
-      msg.set('Give them at least one role or one team — without one they could sign in and see nothing at all.', 'bad');
+      msg.set('Give them at least one role or one team. Without one they could sign in and see nothing at all.', 'bad');
       return;
     }
-    if (reason.value.trim().length < 3) { msg.set('Say briefly why they need it.', 'bad'); return; }
+    if (needsWhy() && reason.value.trim().length < 3) { msg.set('Say briefly why they need it. One of these roles opens sensitive records.', 'bad'); return; }
+    const by = [byMail.i.checked ? 'email' : null, byText.i.checked ? 'text' : null].filter(Boolean);
     const r = await act(send, msg, () => post('/api/access/users', {
-      email: email.value.trim(), name: name.value.trim(), grants: picked, teams: teamIds, reason: reason.value.trim() }));
+      email: email.value.trim(), mobile: mobile.value.trim(), name: name.value.trim(), grants: picked, teams: teamIds, reason: reason.value.trim(), send: by }));
     if (!r) return;
-    const who2 = name.value.trim() || email.value.trim();
+    if (from) await post(`/api/access/asks/${from.id}`, { how: 'invited' }).catch(() => null);
+    const who2 = name.value.trim() || email.value.trim() || mobile.value.trim();
     await ctx.reload();
-    ctx.showLink(oneTimeLink({ key: 'invite', heading: `Invitation for ${who2}`, path: r.link, lines: [
-      `Send it to them privately — in a message only they will read. It works once, for ${r.expiresInDays || 7} days.`,
-      'It is shown only this once: copy it now. If it is lost, open their page and make a new one.',
-      ...(r.notes || []),
-    ] }));
+    ctx.showLink(linkAnswer(r, { heading: `Invitation for ${who2}`, key: 'invite', days: r.expiresInDays || 7, notes: r.notes }));
   });
   p.body.append(form);
+  if (from) queueMicrotask(() => p.panel.scrollIntoView?.({ block: 'start' }));
   return p.panel;
+}
+/* What became of a link: that it left, and for an Owner the link itself — small once
+   it was sent, whole when nothing left. */
+function linkAnswer(r, { heading, key, days, notes = [] }) {
+  const left = r.sent?.email === 'sent' || r.sent?.text === 'sent'; const words = r.detail || sentWords(r.sent);
+  const says = [words || null, left ? `It works once, for ${days === 1 ? '24 hours' : `${days} days`}.` : null, ...notes].filter(Boolean);
+  if (!r.link) return h('div', { class: 'acx-link', 'data-acx': `${key}-box` }, h('p', { class: 'acx-link-h' }, heading), says.map((t) => h('p', { class: 'depnote' }, t)));
+  return oneTimeLink({ key, heading, path: r.link, lines: [...says,
+    left ? 'You can also hand it over yourself. Whoever has it can open the account, so give it to them only. It is shown only this once.'
+      : `Send it to them privately, in a message only they will read. It works once, for ${days === 1 ? '24 hours' : `${days} days`}. It is shown only this once: copy it now.`] });
 }
 
 /* ═════════════════════════ One person ═════════════════════════ */
@@ -423,12 +489,10 @@ function personTab(host, ctx) {
   const who1 = panel(esc(u.name || u.email), null, 'acx-person');
   const dl = h('dl', { class: 'acx-dl' });
   const row = (k, v) => dl.append(h('dt', null, k), h('dd', null, v));
-  row('Email', u.email);
-  row('Status', h('span', { html: `${statusPill(u)} ${esc({
-    active: 'Can sign in.', invited: 'Has not used their invitation yet.',
-    suspended: `Cannot sign in${u.suspended_reason ? `: ${u.suspended_reason}` : '.'}`,
-    offboarded: `Has left${u.offboarded_at ? ` (${dateStr(u.offboarded_at)})` : ''}; kept so their name stays on what they recorded.`,
-  }[u.status] || '')}` }));
+  row('Signs in with', nameOfSignin(u.email));
+  if (u.mobile && u.mobile !== nameOfSignin(u.email)) row('Mobile', u.mobile);
+  const [st, tone, more] = standing(u);
+  row('Where they stand', h('span', { html: `<span class="pill ${tone}">${esc(st)}</span> ${esc(more ? `${more[0].toUpperCase()}${more.slice(1)}.` : '')}${u.status === 'offboarded' ? ' The account is kept so their name stays on what they recorded.' : ''}` }));
   if (isOwner) row('Standing', 'Owner');
   row('Account made', `${dtStr(u.created_at)}${u.created_by ? ` by ${ctx.nameOf(u.created_by)}` : ''}`);
   row('Last sign-in', u.last_login_at ? dtStr(u.last_login_at) : 'Never');
@@ -481,16 +545,16 @@ function personTab(host, ctx) {
       give.body.append(empty('You cannot give access to yourself. Another Owner or Access admin can.'));
     } else {
       const g = grantFields(ctx);
-      const reason = h('input', { class: 'depinput acx-in', required: true, 'data-acx': 'grant-reason' });
+      const reason = h('input', { class: 'depinput acx-in', 'data-acx': 'grant-reason' });
       const msg = msgLine();
       const btn = h('button', { type: 'submit', class: 'btn primary', 'data-acx': 'grant-give' }, 'Give this role');
-      const form = h('form', { class: 'acx-form' }, g.node, field('Why', reason, 'Kept with the grant and in the audit log.'),
+      const form = h('form', { class: 'acx-form' }, g.node, field('Why', reason, 'Needed for a role that opens cash, pay, HR papers or who may see what.'),
         h('div', { class: 'acx-actions' }, btn, msg));
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const v = g.value();
         if (v.error) { msg.set(v.error, 'bad'); return; }
-        if (reason.value.trim().length < 3) { msg.set('Say briefly why.', 'bad'); return; }
+        if (roleIsSensitive(ctx.roleBy.get(v.role)) && reason.value.trim().length < 3) { msg.set('Say briefly why. This role opens sensitive records.', 'bad'); return; }
         const r = await act(btn, msg, () => post('/api/access/grants', { userId: u.id, ...v, reason: reason.value.trim() }));
         if (!r) return;
         ctx.say(r.note ? `${roleName(v.role)} given to ${u.name || u.email}. ${r.note}`
@@ -582,15 +646,21 @@ function actionsPanel(u, ctx, { self, isOwner }) {
   item('Name', 'The name shown for them on every page and in the audit log. Their email, which they sign in with, does not change.',
     [field('Name', newName)], plainBtn('Rename', (b, m) => run('rename', { name: newName.value.trim() }, () => ctx.say(`Renamed to ${newName.value.trim() || '(no name)'}.`))(b, m), 'rename-go'));
 
-  item(u.status === 'invited' ? 'A new invitation link' : 'A password reset link',
-    u.status === 'invited'
-      ? 'Makes a fresh invitation link for them, for 7 days, and stops the old one working. Use it if they lost the first.'
-      : 'Makes a one-time link for them to choose a new password, valid for 24 hours; any earlier link stops working. Their current password keeps working until they use it.',
-    [], plainBtn(u.status === 'invited' ? 'Make a new invitation link' : 'Make a reset link', run('reset', {}, (r) => ctx.showLink(oneTimeLink({
-      key: 'reset', heading: `${u.status === 'invited' ? 'Invitation' : 'Password reset'} link for ${who2}`, path: r.link, lines: [
-        `Send it to them privately. It works once, for ${u.status === 'invited' ? '7 days' : '24 hours'}.`,
-        'It is shown only this once: copy it now.',
-      ] }))), 'reset'));
+  /* The link goes to the person. An Owner can still be shown it, for when neither
+     e-mail nor text reaches them; an Access admin never is (§17.2 point 7). */
+  const linkBox = h('div', { class: 'acx-inline' }); const invited = u.status === 'invited';
+  const linkItem = h('div', { class: 'acx-action', 'data-action': 'link' }, h('h4', { class: 'acx-h4' }, 'A new sign-in link'), line(invited
+    ? 'For somebody who has not used the first one. It works once, for 7 days, and the one before it stops working.'
+    : 'For a forgotten password. They choose a new one with it. It works once, for 24 hours, and their password keeps working until then.'));
+  if (u.status === 'suspended') linkItem.append(line('They are suspended, so no link can be sent. Reinstate them first.', 'depnote'));
+  else {
+    const lmsg = msgLine(); const open = h('button', { type: 'button', class: 'btn', 'data-acx': 'link-open' }, 'Send a new link');
+    open.addEventListener('click', () => linkBox.replaceChildren(sendBox([asPerson(u)], { owner: ctx.owner, ways: ctx.ov.ways || {}, textParts: ctx.ov.text_parts || 1 })));
+    const show = ctx.owner ? h('button', { type: 'button', class: 'btn', 'data-acx': 'reset' }, 'Show me the link') : null;
+    show?.addEventListener('click', () => run('reset', { send: [] }, (r) => ctx.showLink(linkAnswer(r, { heading: `Sign-in link for ${who2}`, key: 'reset', days: invited ? 7 : 1 })))(show, lmsg));
+    linkItem.append(h('div', { class: 'acx-actions' }, open, show, lmsg), linkBox);
+  }
+  p.body.append(linkItem);
 
   item('Sign them out everywhere', 'Ends every session they have open, on every browser and phone. They can sign straight back in — use Suspend to stop that.',
     [], plainBtn('Sign them out', run('signout', {}, (r) => ctx.say(`Signed ${who2} out of ${plural(r.revoked, 'session', 'sessions')}.`)), 'signout'));
@@ -922,6 +992,33 @@ function requestCard(r, ctx) {
 }
 
 /* ═════════════════════════ Approvals ═════════════════════════ */
+/* Thirty roles prepared by an Access admin were thirty presses, each redrawing the
+   page. Here they are one list to read, a tick to take off anything that should not
+   go through, and one press. The server judges each one again. */
+function allOfThese(host, mine, ctx) {
+  if (mine.length < 2) return;
+  const box = h('div', { class: 'acx-inline', 'data-acx': 'approve-box' });
+  const open = h('button', { type: 'button', class: 'btn', 'data-acx': 'approve-all' }, 'Approve all of these');
+  open.addEventListener('click', () => {
+    row.hidden = true;
+    const msg = msgLine(); const yes = h('button', { type: 'button', class: 'btn primary', 'data-acx': 'approve-yes' });
+    const ticks = mine.map((g) => ({ g, i: h('input', { type: 'checkbox', checked: true, id: uid(), value: String(g.id) }) }));
+    const draw = () => { const n = ticks.filter((t) => t.i.checked).length; yes.textContent = n ? `Approve ${n === 1 ? 'this one' : `these ${n}`}` : 'Approve'; yes.disabled = !n; };
+    ticks.forEach((t) => t.i.addEventListener('change', draw)); draw();
+    yes.addEventListener('click', async () => {
+      const r = await act(yes, msg, () => post('/api/access/grants/approve', { ids: ticks.filter((t) => t.i.checked).map((t) => t.g.id) })); if (!r) return;
+      const name = (id) => { const g = mine.find((x) => x.id === id); return g ? `${g.user_id ? ctx.nameOf(g.user_id) : 'the team'}, ${roleName(g.role_code)}` : 'one role'; };
+      ctx.say(`Approved ${count(r.approved.length, 'role', 'roles')}. ${r.approved.length === 1 ? 'It applies' : 'They apply'} from now.${r.refused.length ? ` Not approved: ${r.refused.map((x) => `${name(x.id)}: ${x.why}`).join(' ')}` : ''}`, r.refused.length ? 'warn' : 'ok'); await ctx.reload();
+    });
+    const no = h('button', { type: 'button', class: 'btn', onclick: () => { box.replaceChildren(); row.hidden = false; } }, 'Not now');
+    box.replaceChildren(h('div', { class: 'acx-confirm' }, line('Take off the tick of any you do not want.'), h('div', { class: 'gl-ticks' }, ticks.map(({ g, i }) => h('label', { class: 'acx-check gl-check', for: i.id }, i,
+      h('span', null, h('b', null, g.user_id ? ctx.nameOf(g.user_id) : `The team ${ctx.teamById.get(g.team_id)?.name || ''}`), `: ${roleName(g.role_code)}, ${fleetsText(g.fleets, ctx.fleets)}`, h('span', { class: 'acx-sub' }, `asked by ${ctx.nameOf(g.granted_by)}${g.reason ? `: ${g.reason}` : ''}`))))),
+      h('div', { class: 'acx-actions' }, yes, no, msg)));
+  });
+  const row = h('div', { class: 'acx-actions gl-over' }, open);
+  host.append(row, box);
+}
+
 function approvalsTab(host, ctx) {
   const pending = ctx.grants.filter((g) => g.status === 'pending');
   const later = ctx.grants.filter((g) => g.status === 'active' && new Date(g.effective_at).getTime() > Date.now());
@@ -929,13 +1026,14 @@ function approvalsTab(host, ctx) {
   const ask = h('div', { class: 'acx-inline' });
   const msg = msgLine();
 
-  const p = panel('Waiting for an Owner', 'A sensitive role — Owner, Access admin, Connections admin, or one that shows driver cash, ID documents in full, '
-    + 'who is named as a likely culprit, the audit log, platform logins or raw records — takes a second Owner’s approval (ULM §6.4). '
-    + 'Nobody approves a grant they gave, or one for themselves.', 'acx-approvals');
+  const p = panel('Waiting for an Owner', 'A role that opens cash, pay, HR papers, the platforms\u2019 logins or who may see what needs an Owner beside the person who gave it. '
+    + 'Nobody approves a role they gave, or one for themselves.', 'acx-approvals');
   if (!ctx.owner && pending.length) p.body.append(note('Only an Owner approves these. You can decline one.', 'warn'));
   if (!pending.length) {
-    p.body.append(empty('Nothing is waiting. A sensitive grant made while the company has more than one Owner, or made by an Access admin, waits here.'));
+    p.body.append(empty(ctx.config.mode === 'enforced' ? 'Nothing is waiting. A sensitive role waits here when an Access admin gives it, or when one of several Owners does.'
+      : 'Nothing is waiting. While sign-in is optional, what an Owner gives starts at once. A sensitive role waits here when an Access admin gives it.'));
   } else {
+    allOfThese(p.body, pending.filter((g) => ctx.owner && g.granted_by !== ctx.me.id && g.user_id !== ctx.me.id), ctx);
     p.body.append(tableFrom(pending, [
       { label: 'For', key: 'user_id', render: forWhom },
       { label: 'Role', key: 'role_code', render: (g) => `<b>${esc(roleName(g.role_code))}</b><div class="acx-sub">${esc(fleetsText(g.fleets, ctx.fleets))} · ${g.expires_at ? `until ${esc(dateStr(g.expires_at))}` : 'no end date'}</div>` },
@@ -965,9 +1063,9 @@ function approvalsTab(host, ctx) {
   });
   host.append(p.panel);
 
-  const l = panel('Starting later', 'Given by the only Owner while sign-in is required: a sensitive role then waits before it takes effect, '
-    + 'so a single stolen Owner account cannot hand out access at once. Add a second Owner to approve grants straight away.', 'acx-later');
-  if (!later.length) l.body.append(empty('No grant is waiting to start.'));
+  const l = panel('Starting later', 'A sensitive role given by the only Owner, while sign-in is required, waits before it starts, '
+    + 'so that one stolen account cannot open everything at once. With a second Owner, they approve it and it starts straight away.', 'acx-later');
+  if (!later.length) l.body.append(empty('No role is waiting to start.'));
   else {
     const lmsg = msgLine();
     l.body.append(tableFrom(later, [

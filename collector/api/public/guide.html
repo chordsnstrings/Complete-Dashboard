@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How to sign in · FleetMirror</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icons/fleetmirror-192.png" type="image/png">
+<!-- THE ONE PAGE THE STAFF ARE GIVEN (docs/ULM-DESIGN.md §17.3, "the day before").
+     It opens with no account, because the people who need it have none yet, and so it
+     names nobody and shows nothing of the company's. The one line that is the
+     company's own, who to call, is read from GET /api/access/guide. Its own small
+     sheet, so that it prints on one A4 page and opens on any phone at once. -->
+<script>try{var t=localStorage.getItem('theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<style>
+:root{--ink:rgb(20 21 23);--soft:rgb(84 87 92);--paper:rgb(255 255 255);--rule:rgb(214 216 220);--tint:rgb(244 245 247);color-scheme:light}
+:root[data-theme="dark"]{--ink:rgb(238 239 241);--soft:rgb(178 182 188);--paper:rgb(30 31 34);--rule:rgb(70 73 79);--tint:rgb(42 44 48);color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 20px 48px}
+h1{font-size:1.7rem;line-height:1.2;margin:0 0 6px}
+h2{font-size:1.1rem;margin:26px 0 6px;padding-top:14px;border-top:1px solid var(--rule)}
+p{margin:0 0 8px}ol,ul{margin:0;padding-left:22px}li{margin:4px 0}
+.lead{color:var(--soft)}
+.call{padding:12px 14px;background:var(--tint);border-left:3px solid var(--ink);font-weight:600;overflow-wrap:anywhere}
+.do{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 0}
+.do a,.do button{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border:1px solid var(--ink);border-radius:4px;background:var(--paper);color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
+.do a{background:var(--ink);color:var(--paper)}
+@media print{
+  :root,:root[data-theme="dark"]{--ink:rgb(0 0 0);--soft:rgb(60 60 60);--paper:rgb(255 255 255);--rule:rgb(170 170 170);--tint:rgb(255 255 255);color-scheme:light}
+  @page{size:A4;margin:14mm}
+  body{font-size:11.5pt;line-height:1.38}main{padding:0;max-width:none}.do{display:none}h1{font-size:18pt}h2{margin:12px 0 3px;padding-top:8px;break-after:avoid;font-size:12.5pt}li{margin:2px 0}.call{border:1px solid var(--ink)}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>How to sign in to FleetMirror</h1>
+<p class="lead">You need your own account to open FleetMirror. It takes two minutes, once.</p>
+<div class="do"><a href="/signin">Sign in</a><button type="button" id="print">Print this page</button></div>
+
+<h2>The first time</h2>
+<ol>
+<li>You get a link by e-mail or text, or a slip of paper with a square to scan with your phone's camera.</li>
+<li>Open it and choose a password: at least 12 characters. Three or four words that do not belong together are easy to remember. Do not use one you use somewhere else.</li>
+<li>The link works once, for 7 days. If it says it has ended, ask for a new one.</li>
+</ol>
+
+<h2>After that</h2>
+<p>Open <b id="where">/signin</b> and type your e-mail address and password. If you have no company e-mail, type your mobile number instead.</p>
+<p>Some people are also asked for a six-digit code from an app on their phone. The page shows how to set that up.</p>
+
+<h2>Put it on your phone</h2>
+<ul>
+<li><b>iPhone:</b> open the address in Safari, press the Share button, then "Add to Home Screen".</li>
+<li><b>Android:</b> open it in Chrome, press the three dots, then "Add to Home screen" or "Install app".</li>
+</ul>
+
+<h2>If you forget your password</h2>
+<p>On the sign-in page press "Forgot your password?" and follow it. If nothing arrives, ask for a new link. After several wrong tries the page makes you wait. That is normal.</p>
+
+<h2>Please</h2>
+<ul>
+<li>Do not give your password or your link to anybody, not even to somebody from the office. What is recorded under your name is yours.</li>
+<li>On a computer that others use, press "Sign out" when you leave.</li>
+<li>If a page says your role does not open it, press "Send request" on that page and say why you need it.</li>
+</ul>
+
+<h2>Help</h2>
+<p class="call" id="call">Ask an Owner of the company, or whoever gave you this page.</p>
+</main>
+<script>
+document.getElementById('where').textContent = location.host + '/signin';
+document.getElementById('print').onclick = function () { window.print(); };
+fetch('/api/access/guide', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { if (j && j.call) document.getElementById('call').textContent = j.call; }).catch(function () {});
+</script>
+</body>
+</html>

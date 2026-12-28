@@ -68,9 +68,9 @@ export function waitingWords(list, now = Date.now()) {
 }
 
 /** A UAE mobile as people write it: 971501234567 → 050 123 4567. */
-export const mobileWords = (p) => { const m = /^971(\d{2})(\d{3})(\d{4})$/.exec(String(p || '')); return m ? `0${m[1]} ${m[2]} ${m[3]}` : String(p || ''); };
+export const mobileWords = (p) => { const m = /^\+?971(\d{2})(\d{3})(\d{4})$/.exec(String(p || '')); return m ? `0${m[1]} ${m[2]} ${m[3]}` : String(p || ''); };
 /** A sign-in name is an e-mail address or a UAE mobile. */
-export const nameOfSignin = (s) => (/^971\d{9}$/.test(String(s || '')) ? mobileWords(s) : String(s || ''));
+export const nameOfSignin = (s) => (/^\+?971\d{9}$/.test(String(s || '')) ? mobileWords(s) : String(s || ''));
 
 /** Roles that are always given over every fleet (docs/ULM-DESIGN.md §17.2 point 12). */
 const WHOLE = ['CLK', 'FIN', 'HRO'];

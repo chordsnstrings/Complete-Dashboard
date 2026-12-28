@@ -31,7 +31,10 @@ export async function world({ pages = false, port = 0 } = {}) {
   const errors = [];
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { errors.push(String(e?.stack || e)); res.status(500).json({ error: 'internal', detail: String(e) }); });
   accessRoutes(app, { db, layer, wrap, smsSend, reportHttp: mailHttp, rescue });
-  if (pages) { const { app: mock } = await import('../mockapi.mjs'); app.use(mock); }
+  if (pages) {
+    for (const f of ['guide', 'signin']) app.get(`/${f}`, (_q, r) => r.sendFile(new URL(`../api/public/${f}.html`, import.meta.url).pathname));
+    const { app: mock } = await import('../mockapi.mjs'); app.use(mock);
+  }
   const server = app.listen(port); await new Promise((r) => { server.once('listening', r); });
   const base = `http://127.0.0.1:${server.address().port}`; cache.setPort(server.address().port);
 

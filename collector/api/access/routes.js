@@ -32,7 +32,7 @@ import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePassk
    ownership — each its own module, mounted below. */
 import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
 import { findingRoutes } from './findings.js';
-import { goliveRoutes, waysIn, switchMode, issueLink, peopleState, planNotice, RESCUE } from './golive_routes.js';
+import { appSends, textParts, goliveRoutes, waysIn, switchMode, issueLink, peopleState, planNotice, RESCUE } from './golive_routes.js';
 import { context, decide, save, inTx } from './invite.js';
 import { waitingRoles } from './waiting.js';
 import { wholeCompany } from '../public/golive_words.js';
@@ -659,7 +659,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     const ctx = { owners, cfg, custom, all: fm.access.allFleets };
     for (const r of [...ROLES, ...Object.values(custom)]) if (!r.device) starts[r.code] = await grantDecision(fm, r, null, { ctx });
     return res.json({
-      users: users.map((u) => ({ ...u, ...state[u.id] })), starts, teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
+      users: users.map((u) => ({ ...u, ...state[u.id] })), starts, ways: appSends({ mailHttp: reportHttp, smsSend }), text_parts: textParts(), teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
       config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off',

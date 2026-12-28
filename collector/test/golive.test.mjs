@@ -129,7 +129,7 @@ let clerkId;
   check('the Cash desk is always every fleet, and it says why', one.status === 403 && /always covers every fleet/.test(one.json.detail), one.json);
   check('a mobile that is not one is named', /not a UAE mobile/.test((await o1.post('/api/access/users', { email: 'person2@example.test', name: 'T', mobile: '12345', grants: [] })).json.detail));
   const m = await o1.post('/api/access/users', { mobile: '0500000009', name: 'Test Mobile Only', grants: [{ role: 'TEC' }], send: ['text'] });
-  check('a person with only a mobile: the mobile is the sign-in name and the link is texted', m.status === 200 && m.json.user.email_norm === '971500000009' && m.json.sent.text === 'sent' && texts.at(-1).to === '971500000009' && /#invite=/.test(texts.at(-1).text), [m.json, texts.length]);
+  check('a person with only a mobile: the mobile is the sign-in name and the link is texted', m.status === 200 && m.json.user.email_norm === '+971500000009' && m.json.sent.text === 'sent' && texts.at(-1).to === '971500000009' && /#invite=/.test(texts.at(-1).text), [m.json, texts.length]);
   const again = await o1.post('/api/access/users', { mobile: '+971 50 000 0009', name: 'Again', grants: [] });
   check('the same mobile written another way is the same person', again.status === 409 && again.json.error === 'exists', again.json);
 }
@@ -317,7 +317,7 @@ console.log('\n12. somebody with no account asks');
 console.log('\n13. the other lines');
 {
   check('nothing typed waits on an empty book', JSON.stringify(await typedWaiting(db)) === '[]', await typedWaiting(db));
-  await db.query(`INSERT INTO bank_file_company (employer_no, route_code, note, entered_by) SELECT '0000000000001', '000000001', 'test', x FROM (VALUES ('test name'), ('person1@example.test')) v(x)`).catch((e) => console.log(String(e.message)));
+  await db.query(`INSERT INTO bank_file_company (employer_no, route_code, note, entered_by) SELECT '0000000000001', '000000001', 'test', x FROM (VALUES ('test name'), ('person1@example.test'), ('Test Mobile (account 9)')) v(x)`).catch((e) => console.log(String(e.message)));
   const t = await typedWaiting(db);
   check('a record typed under a name waits; one under an account does not count', t?.length === 1 && t[0].words === '1 line of the bank file', t);
   const r = await ready();

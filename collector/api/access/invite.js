@@ -130,11 +130,12 @@ export async function decide(db, fm, asked, { grantDecision, parseExpiry, ctx, r
   if (typedMail && !svc.validEmail(typedMail)) bad('bad_email', `"${typedMail}" is not a real e-mail address.`);
   if (!typedMail && !typedMob) bad('bad_email', 'No e-mail address and no mobile.');
   /* A sign-in name is an e-mail address or a UAE mobile (§17.2 point 3). With no
-     e-mail address the mobile IS the name, kept the one way uaeMobile writes it. */
-  const signin = typedMail || phone || '';
+     e-mail address the mobile IS the name, kept one way however it was typed:
+     +9715XXXXXXXX, as service.js looks it up at sign-in. */
+  const signin = typedMail || (phone ? `+${phone}` : '');
   if (signin && !problems.length) {
     const have = await svc.getUserByEmail(db, signin);
-    if (have) bad('exists', have.status === 'offboarded' ? `${have.name || signin} left the company with that ${typedMail ? 'address' : 'number'}. Bring the account back on their page.` : `Someone already has an account with that ${typedMail ? 'email' : 'mobile'}.`);
+    if (have) bad('exists', have.status === 'offboarded' ? `${have.name || nameOfSignin(signin)} left the company with that ${typedMail ? 'address' : 'number'}. Bring the account back on their page.` : `Someone already has an account with that ${typedMail ? 'email' : 'mobile'}.`);
     const key = svc.normEmail(signin);
     if (taken?.has(key)) bad('twice', `The same ${typedMail ? 'e-mail address' : 'mobile'} is on line ${taken.get(key)} too.`);
     else taken?.set(key, asked.n);
@@ -152,7 +153,7 @@ export async function decide(db, fm, asked, { grantDecision, parseExpiry, ctx, r
     if (roleIsSensitive(role) && String(reason).trim().length < NEEDS_WHY) bad('reason', `Say briefly why: the ${role.name} role opens sensitive records.`);
     grants.push({ role, fleets: g.fleets && g.fleets.length ? g.fleets : null, exp, d });
   }
-  return { n: asked.n, name: String(asked.name || '').trim().slice(0, 120), signin, email: typedMail || null, phone, grants, problems, codes };
+  return { n: asked.n, name: String(asked.name || '').trim().slice(0, 120), signin, email: typedMail || null, phone, typedMob, grants, problems, codes };
 }
 
 /** Writes one decided person on `c`, a connection inside a transaction. */

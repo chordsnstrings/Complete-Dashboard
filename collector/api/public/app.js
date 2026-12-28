@@ -1217,6 +1217,9 @@ function accountBox() {
     band.innerHTML = `Previewing the ${esc(roleNames()[0] || who.preview)} role — read-only, exactly what they see. <button type="button">End preview</button>`;
     band.querySelector('button').onclick = async () => { await accessPost('/api/auth/preview', { role: null }); location.reload(); };
   } else if (band) band.remove();
+  /* The day everybody must sign in: only while one is set, only to a visitor
+     (golive_notice.js, fetched only then). */
+  if (who.notice) import('./golive_notice.js').then((m) => m.noticeBand(who.notice)).catch(() => {});
 }
 
 async function render() {

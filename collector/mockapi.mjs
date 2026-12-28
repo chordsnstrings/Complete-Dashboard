@@ -15,6 +15,7 @@ import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
 import { mountCarMocks } from './mock_cars.mjs';
 import { mountPayMocks } from './mock_pay.mjs';
+import { mountGoliveMocks } from './mock_golive.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
@@ -9853,6 +9854,7 @@ mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one
    investor, the rest on the company plan. */
 mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))] });
+mountGoliveMocks(app);
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

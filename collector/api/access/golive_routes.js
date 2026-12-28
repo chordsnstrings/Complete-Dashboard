@@ -108,24 +108,24 @@ export async function switchMode(db, mode, { by = null, planId = null } = {}) {
    people from a list, so the app cannot tell whether the person who approves today,
    under an account, is the one who typed it. */
 const TYPED = [
-  ['cost_entry', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL', 'cost', 'costs'],
-  ['supplier_payment', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'payment to a supplier', 'payments to suppliers'],
-  ['car_holding', 'entered_by', 'needs_second AND approved_by IS NULL AND undone_at IS NULL', 'car price', 'car prices'],
-  ['car_end', 'entered_by', 'needs_second AND approved_by IS NULL AND undone_at IS NULL', 'car sale', 'car sales'],
-  ['statement_import', 'loaded_by', "status = 'waiting'", 'Salik statement', 'Salik statements'],
-  ['pay_run', 'prepared_by', 'approved_by IS NULL AND dropped_by IS NULL', 'pay run', 'pay runs'],
-  ['pay_rule_version', 'prepared_by', 'approved_by IS NULL AND refused_by IS NULL', 'change of the pay rules', 'changes of the pay rules'],
-  ['pay_person_term', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'pay term of one driver', 'pay terms of one driver'],
-  ['service_payment', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'end of service payment', 'end of service payments'],
-  ['work_fact', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'contract or bank detail', 'contract or bank details'],
-  ['work_rule', 'set_by', 'approved_by IS NULL AND refused_by IS NULL', 'change of the leave rules', 'changes of the leave rules'],
-  ['bank_file_company', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'line of the bank file', 'lines of the bank file'],
+  ['cost_entry', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL', 'cost', 'costs', 'record-cost'],
+  ['supplier_payment', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'payment to a supplier', 'payments to suppliers', 'suppliers'],
+  ['car_holding', 'entered_by', 'needs_second AND approved_by IS NULL AND undone_at IS NULL', 'car price', 'car prices', 'record-car'],
+  ['car_end', 'entered_by', 'needs_second AND approved_by IS NULL AND undone_at IS NULL', 'car sale', 'car sales', 'record-car'],
+  ['statement_import', 'loaded_by', "status = 'waiting'", 'Salik statement', 'Salik statements', 'salik-statement'],
+  ['pay_run', 'prepared_by', 'approved_by IS NULL AND dropped_by IS NULL', 'pay run', 'pay runs', 'pay-run'],
+  ['pay_rule_version', 'prepared_by', 'approved_by IS NULL AND refused_by IS NULL', 'change of the pay rules', 'changes of the pay rules', 'pay-rules'],
+  ['pay_person_term', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'pay term of one driver', 'pay terms of one driver', 'pay-rules'],
+  ['service_payment', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'end of service payment', 'end of service payments', 'end-of-service'],
+  ['work_fact', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'contract or bank detail', 'contract or bank details', 'contracts'],
+  ['work_rule', 'set_by', 'approved_by IS NULL AND refused_by IS NULL', 'change of the leave rules', 'changes of the leave rules', 'contracts'],
+  ['bank_file_company', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'line of the bank file', 'lines of the bank file', 'contracts'],
 ];
-/** [{ n, words }] of records typed under a name, or null when they could not be counted. */
+/** [{ n, words, page }] of records typed under a name, or null when they could not be counted. */
 export async function typedWaiting(db) {
   try {
-    const rows = await all(db, TYPED.map(([t, who, when], i) => `SELECT ${i} AS i, count(*)::int AS n FROM ${t} WHERE ${when} AND ${who} NOT LIKE '%@%' AND ${who} !~ '^971[0-9]{9}$'`).join(' UNION ALL '));
-    return rows.filter((r) => r.n > 0).sort((a, b) => a.i - b.i).map((r) => ({ n: r.n, words: count(r.n, TYPED[r.i][3], TYPED[r.i][4]) }));
+    const rows = await all(db, TYPED.map(([t, who, when], i) => `SELECT ${i} AS i, count(*)::int AS n FROM ${t} WHERE ${when} AND ${who} NOT LIKE '%@%' AND ${who} !~ '(^|\\()account [0-9]+\\)?$'`).join(' UNION ALL '));
+    return rows.filter((r) => r.n > 0).sort((a, b) => a.i - b.i).map((r) => ({ n: r.n, words: count(r.n, TYPED[r.i][3], TYPED[r.i][4]), page: TYPED[r.i][5] }));
   } catch { return null; }
 }
 
@@ -150,7 +150,7 @@ export async function peopleState(db) {
    sign-in name, or — before the account was ever opened — to the one the invitation
    was given. A number somebody else typed on an account in use is not the person's:
    a reset sent there would hand the account over. */
-const textable = (u) => (u.phone && (u.phone_verified_at || u.status === 'invited' || u.email_norm === u.phone) ? u.phone : null);
+const textable = (u) => (u.phone && (u.phone_verified_at || u.status === 'invited' || u.email_norm === `+${u.phone}`) ? u.phone : null);
 
 /** The day that is set, for a page that is not signed in: { at, message } or null. */
 export async function planNotice(db) {
@@ -180,7 +180,7 @@ const TWO = [
 ];
 const SKIPS = ['screens', ...JOBS.map((j) => `job:${j.id}`)];
 
-export async function readiness(db, { rescue = RESCUE, now = Date.now(), canSend = waysToSend({ email: 'a@example.test', phone: '971501234567' }) } = {}) {
+export async function readiness(db, { rescue = RESCUE, me = null, now = Date.now(), canSend = waysToSend({ email: 'a@example.test', phone: '971501234567' }) } = {}) {
   const cfg = await svc.getConfig(db, { fresh: true });
   const [ways, users, grants, custom, teams, devices, state, typed, plans, asks] = await Promise.all([
     waysIn(db, { rescue }), svc.listUsers(db), svc.listGrants(db, {}), svc.customRoles(db), svc.listTeams(db), svc.listDevices(db), peopleState(db), typedWaiting(db),
@@ -225,10 +225,10 @@ export async function readiness(db, { rescue = RESCUE, now = Date.now(), canSend
   row('jobs', open.length || alone.length ? 'todo' : 'done', 'Every job has a person',
     open.length ? `Nobody yet for: ${listOf(open.map((j) => j.title.toLowerCase().replace('(hr)', '(HR)')), 8)}.` : alone.length ? 'Every job has a person, but one more is needed to approve.' : 'Every job has a person, and there are two for everything that needs two.', { jobs, alone });
 
-  const staff = people.filter((u) => !isOwner(u));
+  const on = cfg.mode === 'enforced'; const staff = people.filter((u) => !isOwner(u));
   const not = people.filter((u) => !u.last_login_at);
   row('people', !staff.length || not.length ? 'todo' : 'done', 'Everybody has signed in once',
-    !staff.length && !not.length ? 'Nobody but the Owner has an account yet. Invite the others while sign-in is optional.'
+    !staff.length && !not.length ? `Nobody but the Owner has an account yet. Invite the others${on ? '' : ' while sign-in is optional'}.`
       : not.length ? `${people.length - not.length} of ${people.length} have. Not yet: ${listOf(not.map(called), 8)}.` : `All ${people.length} have signed in.`,
     { not: not.map((u) => ({ id: u.id, name: called(u), signin: nameOfSignin(u.email), ...state[u.id] })), all: people.length });
 
@@ -236,7 +236,7 @@ export async function readiness(db, { rescue = RESCUE, now = Date.now(), canSend
   row('screens', dark.length ? 'todo' : screens.length ? 'done' : skips.has('screens') ? 'skip' : 'todo', 'Screens on the wall',
     dark.length ? `Not opened with its own link yet: ${listOf(dark.map((d) => d.name))}.`
       : screens.length ? `${count(screens.length, 'screen has', 'screens have')} opened with a link of ${screens.length === 1 ? 'its' : 'their'} own: ${listOf(screens.map((d) => d.name))}.`
-        : skips.has('screens') ? 'You have none.' : 'A screen that shows the app today will ask for a password on the day. Give each one its own link first.');
+        : skips.has('screens') ? 'You have none.' : `A screen that shows the app without a link of its own ${on ? 'asks for a password now' : 'will ask for a password on the day'}. Give each one its own link${on ? '' : ' first'}.`);
 
   const t = cfg.send_test || {}; const mailOk = t.email?.ok; const textOk = t.text?.ok;
   const say = (k, can, name) => (!can ? `${name} is not set up in this app` : t[k] ? (t[k].ok ? `${name} works, tested ${dayOf(t[k].at)}` : `the last ${name === 'E-mail' ? 'e-mail' : 'text'} did not leave (${dayOf(t[k].at)}): ${t[k].why}`) : `${name === 'E-mail' ? 'e-mail' : 'texting'} is not tested yet`);
@@ -246,14 +246,14 @@ export async function readiness(db, { rescue = RESCUE, now = Date.now(), canSend
 
   row('typed', typed == null || typed.length ? 'todo' : 'done', 'Nothing old is waiting for a second person',
     typed == null ? 'These could not be counted just now. Open the page again.'
-      : typed.length ? `Waiting: ${listOf(typed.map((x) => x.words), 12)}. They were entered under a typed name, so the app cannot tell whether the person who approves them is the same one. Approve them or turn them down before the day.`
-        : 'No record waits that was entered under a typed name.');
+      : typed.length ? `Waiting: ${listOf(typed.map((x) => x.words), 12)}. They were entered under a typed name, so the app cannot tell whether the person who approves them is the same one. Approve them or turn them down${on ? '' : ' before the day'}.`
+        : 'No record waits that was entered under a typed name.', { typed: typed || [] });
 
   row('public', 'done', 'What stays open to everybody',
-    'The driver list for your other website stays public, as you decided: each driver\u2019s name, photo, earnings and place in the ranking. Drivers keep their own page, with a code sent to their mobile. Everything else asks for an account.');
+    'The driver list for your other website stays public, as you decided: each driver\u2019s name, photo, earnings and place in the ranking. The page a driver opens for themselves, when you turn it on, asks for a code sent to their mobile. The guide for staff opens for everybody too. Everything else asks for an account.');
 
   const todo = rows.filter((r) => r.state === 'todo');
-  const plan = plans[0]; const on = cfg.mode === 'enforced';
+  const plan = plans[0];
   const since = cfg.enforced_at || null;
   const left = `${count(todo.length, 'thing is', 'things are')} still open below`;
   const first = on ? `Sign-in is required${since ? ` since ${whenOf(since)}` : ''}. ${people.length - not.length} of ${people.length} people have signed in.`
@@ -262,17 +262,20 @@ export async function readiness(db, { rescue = RESCUE, now = Date.now(), canSend
         : todo.length ? `You can require sign-in, but ${left}.` : 'Everything is ready. Choose the day.';
   return { mode: cfg.mode, pinned: process.env.ACCESS_MODE === 'enforced', enforced_at: since, now: new Date(now).toISOString(), can: ways.can, reasons: ways.reasons, first, rows,
     plan: plan ? { at: iso(plan.at), message: plan.message, usual: usualMessage(plan.at), status: plan.status, why: plan.why, decided_at: iso(plan.decided_at), warnings: dayWarnings(plan.at, now) } : null,
-    asks: asks.map((a) => ({ id: Number(a.id), name: a.name, contact: nameOfSignin(a.contact), times: a.times, at: iso(a.last_at), account: users.find((u) => u.email_norm === a.contact)?.id ?? null })),
-    call: cfg.guide_call || '', after: on && since ? await afterSwitch(db, since, people, state, now) : null };
+    asks: asks.map((a) => ({ id: Number(a.id), name: a.name, contact: nameOfSignin(a.contact), times: a.times, at: iso(a.last_at), account: users.find((u) => [a.contact, `+${a.contact}`].includes(u.email_norm))?.id ?? null })),
+    call: cfg.guide_call || '', after: on && since ? await afterSwitch(db, since, people, state, now, me) : null };
 }
 
 /* The seven days after: who has been in, who tried and could not, who has not come. */
 const WHY = { 'auth.login_failed': 'wrong password', 'auth.code_failed': 'wrong code from the two-step app', 'auth.login_refused': 'the account is suspended or closed' };
-async function afterSwitch(db, since, people, state, now) {
+async function afterSwitch(db, since, people, state, now, me) {
   if (new Date(now).getTime() - new Date(since).getTime() > 7 * DAY) return null;
   const tries = await all(db, `SELECT subject_type, subject_id, action, count(*)::int AS n, max(at) AS last FROM access_audit
      WHERE at >= $1 AND action = ANY($2::text[]) GROUP BY 1, 2, 3 ORDER BY last DESC`, [since, Object.keys(WHY)]);
-  const seen = (u) => [u.last_login_at, u.last_seen_at].some((d) => d && new Date(d).getTime() >= new Date(since).getTime());
+  /* Somebody who was signed in when the switch was pressed is in, and need not type the password again.
+     `me` is reading this page now; a session is written down once a minute. */
+  const used = new Set((await all(db, 'SELECT DISTINCT user_id FROM access_session WHERE user_id IS NOT NULL AND last_seen_at >= $1', [since])).map((r) => Number(r.user_id)));
+  const seen = (u) => u.id === me || used.has(u.id) || (u.last_login_at && new Date(u.last_login_at).getTime() >= new Date(since).getTime());
   const failed = [];
   for (const u of people) {
     const mine = tries.filter((t) => t.subject_type === 'user' && Number(t.subject_id) === u.id && (!u.last_login_at || new Date(t.last) > new Date(u.last_login_at)));
@@ -391,14 +394,17 @@ export async function issueLink(db, { fm, owner, target, via = null, mailHttp, s
 
 /* ═════════════════ the addresses ═════════════════ */
 
+/** What this app can send at all, whoever it is for. */
+export const appSends = ({ mailHttp, smsSend = sendSms } = {}) => { const w = waysToSend({ email: 'a@example.test', phone: '971501234567' }); return { email: w.email || Boolean(mailHttp), text: w.text || smsSend !== sendSms }; };
+
 export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, manager, isOwner, grantDecision, parseFleets, parseExpiry, smsSend = sendSms, mailHttp, rescue = RESCUE }) {
-  const canSend = () => { const w = waysToSend({ email: 'a@example.test', phone: '971501234567' }); return { email: w.email || Boolean(mailHttp), text: w.text || smsSend !== sendSms }; };
+  const canSend = () => appSends({ mailHttp, smsSend });
   const ownerOnly = (req, res, o) => { const fm = manager(req, res, o); if (fm && !isOwner(fm)) { fail(res, 403, 'not_allowed', 'Only an Owner does this.'); return null; } return fm; };
 
   app.get('/api/access/ready', wrap(async (req, res) => {
     const fm = manager(req, res); if (!fm) return undefined;
     noStore(res);
-    return res.json({ ...(await readiness(db, { rescue, canSend: canSend() })), owner: isOwner(fm), text_parts: textParts() });
+    return res.json({ ...(await readiness(db, { rescue, me: fm.user?.id ?? null, canSend: canSend() })), owner: isOwner(fm), text_parts: textParts() });
   }));
 
   app.post('/api/access/ready/skip', wrap(async (req, res) => {
@@ -427,7 +433,7 @@ export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, 
       r = await mail(fm.user.email, { subject: 'A test from FleetMirror', lines: ['This is the test you asked for. E-mails from FleetMirror reach you.'], open: 'Open FleetMirror', path: '/' }, { mailHttp, idem: `golive-test-${fm.user.id}-${Date.now()}` });
     } else {
       const p = await svc.getPhone(db, fm.user.id);
-      if (!p.phone || !(p.verifiedAt || p.phone === fm.user.email_norm)) return fail(res, 409, 'no_mobile', 'Add and confirm your own mobile first, on your account page.');
+      if (!p.phone || !(p.verifiedAt || `+${p.phone}` === fm.user.email_norm)) return fail(res, 409, 'no_mobile', 'Add and confirm your own mobile first, on your account page.');
       if (!canSend().text) r = { ok: false, error: 'Texting is not set up in this app.' };
       else { const s = await smsSend({ to: p.phone, text: 'FleetMirror: this is the test you asked for. Texts reach you.', type: 'transactional' }).catch((e) => ({ ok: false, error: String(e?.message || e) })); r = { ok: s?.ok !== false, error: s?.detail || s?.error }; }
     }
@@ -537,7 +543,7 @@ export function goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, 
     }
     return { out, reason };
   };
-  const shown = (r, now) => ({ n: r.n, name: r.name, email: r.email, mobile: r.phone ? mobileWords(r.phone) : null, signin: nameOfSignin(r.signin), role: r.role, said: r.said, sure: r.sure,
+  const shown = (r, now) => ({ n: r.n, name: r.name, email: r.email, mobile: r.phone ? mobileWords(r.phone) : r.typedMob || null, signin: nameOfSignin(r.signin), role: r.role, said: r.said, sure: r.sure,
     fleets: r.grants[0]?.fleets || null, starts: r.grants[0] ? startWords(r.grants[0].d, now) : null, problems: r.problems });
 
   app.post('/api/access/invites/check', wrap(async (req, res) => {
