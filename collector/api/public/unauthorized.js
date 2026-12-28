@@ -99,7 +99,7 @@ export async function renderUnauthorized(root) {
   drawStatement(st.body, sum, t, n, examined);
   coverageNote(st.panel, sum.coverage);
   drawDays(trend.body, daily);
-  drawCars(veh.body, vehRows, byVeh);
+  drawCars(veh.body, vehRows, byVeh, examined);
 
   /* ── the latest journeys ───────────────────────────────────────────────── */
   list.body.innerHTML = '';
@@ -245,9 +245,9 @@ function drawDays(host, daily) {
     onClick: (d) => { location.hash = href('segments', 'day', dayKey(d.d)); } });
 }
 
-function drawCars(host, vehRows, byVeh) {
+function drawCars(host, vehRows, byVeh, examined) {
   host.innerHTML = '';
-  if (!vehRows.length) { empty(host, 'No car has an unauthorized trip in this period'); return; }
+  if (!vehRows.length) { empty(host, examined ? 'No car has an unauthorized trip in this period' : 'No journey was examined in this period, so no car can be named'); return; }
   const box = el('div'); host.append(box);
   hbars(box, vehRows.slice(0, 12).map((r) => ({ label: `${r.plate} · ${r.drivers || 'no driver on record'}`, plate: r.plate, n: r.unauthorized, km: r.unauth_km })),
     { signed: false, color: '--mk-fill', shareOf: (d) => (d.km != null ? `${fmt(d.km)} km` : 'no distance'),

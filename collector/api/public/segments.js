@@ -370,7 +370,7 @@ export async function renderSegments(root, kind, value) {
     pp.body.append(el('p', 'cap', [plates.length > 12 ? `The 12 with the most, of ${countOf(plates.length, 'car')}.` : `${countOf(plates.length, 'car')}.`,
       att?.coverage?.plates_with_sensor != null ? `Only a car with a seat sensor can appear here: ${fmt(+att.coverage.plates_with_sensor)}${att.coverage.plates_held != null ? ` of our ${fmt(+att.coverage.plates_held)} cars have` : ` ${plural(+att.coverage.plates_with_sensor, 'has', 'have')}`} one.` : '',
       ft.plate > ft.plate_shown ? `${fmt(ft.plate)} cars had a journey in this period; the ${fmt(ft.plate_shown)} busiest are searched here.` : ''].filter(Boolean).join(' ')));
-  } else empty(pp.body, 'No car has an unauthorized trip in this period');
+  } else empty(pp.body, vf.length ? 'No car has an unauthorized trip in this period' : 'No journey was examined in this period, so no car can be named');
 
   // ── why, in plain words, counted per journey ────────────────────────────
   const rp = panel('Why each journey was classified so', 'What the match against the bookings found, each journey counted once', 'seg-reasons');

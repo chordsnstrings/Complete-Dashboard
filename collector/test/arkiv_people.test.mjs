@@ -712,6 +712,13 @@ if (want('online-hours')) {
 /* ══ #online-time ═════════════════════════════════════════════════════════ */
 if (want('online-time')) {
   console.log('\n#online-time');
+  /* Both trackers silent: every cell of the area column is a dash, and the
+     reason stood in a hover alone. REVERSION: the sentence under the table. */
+  for (const [none, ui] of [[true, 'no tracker'], [false, 'with trackers']]) {
+    const { ctx, page } = await open('arkiv', 'online-time', none ? { fixtures: { '/api/online-time': (_, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, where: null, where_why: 'no position' })) }) } } : {});
+    check(`${ui}: the empty area column ${none ? 'says why under the table' : 'has no such sentence'}`, /No area is known for this day: no tracker placed any of these cars/.test(await page.locator('#view').innerText()) === none);
+    await ctx.close();
+  }
   /* The Classic screen was removed (2026-12-25): the old skin's page is no
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
