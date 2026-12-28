@@ -71,6 +71,11 @@ export async function driversOf(q, day) {
           SELECT r.requested_at AS at, r.plate FROM trip r WHERE r.driver_ext_id = a.external_id AND r.platform = a.platform AND r.requested_at < now() ORDER BY r.requested_at DESC LIMIT 1) x
         WHERE a.driver_id = d.id AND a.detached_at IS NULL ORDER BY x.at DESC LIMIT 1) b ON true
      WHERE d.full_name IS NOT NULL ORDER BY d.full_name, d.id`, [day]);
+  /* Two working people with one name: the record number tells them apart, as in
+     every list a driver is chosen from (cost_ui.js personField). */
+  const month = plusDays(day, -60); const works = (r) => !r.left_us && (['company', 'investor'].includes(r.category) || (r.last_day && r.last_day >= month));
+  const same = new Map(); for (const r of rows) if (works(r)) same.set(r.name, (same.get(r.name) || 0) + 1);
+  for (const r of rows) if (works(r) && same.get(r.name) > 1) r.name = `${r.name} (record ${r.id})`;
   return new Map(rows.map((r) => [r.id, r]));
 }
 
@@ -92,8 +97,9 @@ async function carsOf(q, { day, today, fleet }) {
     else if (v) asks.push(`It is in the garage since ${say(v.since)} and should be back on ${say(v.back)}.`);
     if (c.out_id) stops.push(`It is off the road since ${say(c.out_from)}.`);
     /* Uber marks some papers expired beside a date of its own that is still to
-       come, and acts on the mark (api/papers.js), so it is said that way. */
-    for (const k of p?.stops || []) { const x = p.papers[k]; stops.push(!x.to || x.to >= day ? `${x.by} marks its ${PAPER[k] || k} expired${x.to ? `, though the date on it is ${say(x.to)}` : ''}.` : `Its ${PAPER[k] || k} ran out on ${say(x.to)}.`); }
+       come (api/papers.js). The two do not agree, so a person is asked; a date
+       that is over, or a mark with no date, refuses. */
+    for (const k of p?.stops || []) { const x = p.papers[k]; const what = PAPER[k] || k; if (x.to && x.to >= day) asks.push(`${x.by} marks its ${what} expired, though the date on it is ${say(x.to)}.`); else stops.push(x.to ? `Its ${what} ran out on ${say(x.to)}.` : `${x.by} marks its ${what} expired.`); }
     const h = hand.get(c.plate); const byHand = h && (!c.last_booking_at || new Date(h.at) >= new Date(c.last_booking_at));
     const last = byHand ? { person_id: h.person_id, name: h.person_id ? h.name : 'the office', on: dubaiIso(new Date(h.at)), from: 'handover' }
       : c.last_booking_at ? { person_id: c.last_driver_id == null ? null : Number(c.last_driver_id), name: c.last_driver, on: c.last_day, from: 'booking' } : null;
@@ -149,6 +155,7 @@ export async function readDay(q, { day, fleet = null, now = new Date(), light = 
   const [rows, cars, drivers, away, licence, usual] = await Promise.all([
     planned(q, day, day), carsOf(q, { day, today, fleet }), driversOf(q, day), awayBetween(q, { from: day }), licencesOut(q, { day }), usualCars(q)]);
   const seen = light || day > today ? null : await happenedOn(q, { day, shifts: t.shifts });
+  for (const r of [...rows, ...usual]) r.name = drivers.get(r.person_id)?.name || r.name;
   return { day, today, now: now.getTime(), fleet, times, t, rows, cars, drivers, usual, seen,
     away: new Map(away.map((a) => [a.person_id, a])), licence };
 }

@@ -13,8 +13,9 @@
 --     and a new one is written: the day keeps its whole history.
 --   · The times of the shifts are a setting with a date. A day already planned
 --     keeps the times it was planned under. The first times are measured, not
---     ruled: over 10 to 24 December, 160 of 220 drivers took eight in ten or
---     more of their bookings between 06:00 and 18:00 and the rest outside it.
+--     ruled: over 10 to 24 December 2026, of 142 driver accounts with at least
+--     ten bookings, 81 took nine in ten or more between 06:00 and 18:00 and the
+--     other 61 fewer than two in ten. Nobody stood in between.
 CREATE TABLE IF NOT EXISTS shift_times (
   id          bigserial PRIMARY KEY,
   from_day    date NOT NULL,

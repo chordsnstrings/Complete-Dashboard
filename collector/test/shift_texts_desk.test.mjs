@@ -72,6 +72,7 @@ check('a driver in two cars at once is refused', (await save('/api/shift/row', r
 check('a driver who is away is refused, whoever agrees', /is away until/.test((await save('/api/shift/row', row({ plate: 'T00002', person_id: 2, agreed: true }))).body.detail || ''));
 check('a driver who left is refused', /has left us/.test((await save('/api/shift/row', row({ plate: 'T00002', person_id: 7, agreed: true }))).body.detail || ''));
 check('a car in the garage and a car with a paper that ran out are refused', /in the garage/.test((await save('/api/shift/row', row({ plate: 'T00004', person_id: 4, agreed: true }))).body.detail || '') && /registration ran out/.test((await save('/api/shift/row', row({ plate: 'T00005', person_id: 4, agreed: true }))).body.detail || ''));
+r = await post('/api/shift/row', row({ plate: 'T00002', person_id: 3, dry_run: true })); check('the check asks it already, not only the save', r.status === 409 && /licence that ran out/.test(r.body.asks?.[0]), r.body);
 r = await save('/api/shift/row', row({ plate: 'T00002', person_id: 3 }));
 check('a licence that ran out is asked about, not refused', r.status === 409 && /licence that ran out/.test(r.body.asks?.[0]) , r.body);
 r = await save('/api/shift/row', row({ plate: 'T00002', person_id: 3, agreed: true }));

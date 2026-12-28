@@ -61,7 +61,7 @@ export function shiftRoutes(app, { q, wrap, tx }) {
      only a question comes back as `asks`; sent again with agreed: true it is
      saved and the question stays on the row. `replaces` moves a driver or a car:
      the old row is taken back in the same save. */
-  app.post('/api/shift/row', write(async (tq, b, by, { dry, fleet }) => {
+  app.post('/api/shift/row', write(async (tq, b, by, { fleet }) => {
     const day = aDay(b.day, 'The day'); await lock(tq, day);
     const d = await readDay(tq, { day, fleet, light: true }); open(d);
     const plate = String(b.plate || '').trim().toUpperCase(); if (!plate) no('Choose the car.'); if (blank(b.person_id)) no('Choose the driver.');
@@ -69,7 +69,9 @@ export function shiftRoutes(app, { q, wrap, tx }) {
     const gone = blank(b.replaces) ? null : d.rows.find((x) => x.id === Number(b.replaces)); if (!blank(b.replaces) && !gone) missing('The row this replaces is not on the plan any more. Load the page again.');
     const { stops, asks } = checkRow(d, r, d.rows.filter((x) => x !== gone));
     if (stops.length) clash(stops.join(' '), { stops });
-    if (asks.length && !dry && b.agreed !== true) clash(`${asks.join(' ')} Say that it is right to save it.`, { asks });
+    /* Asked at the check already: what a person is shown before Save is what
+       Save does (found by the page suite: the question came only after it). */
+    if (asks.length && b.agreed !== true) clash(`${asks.join(' ')} Say that it is right to save it.`, { asks });
     if (gone) await back(tq, [gone.id], by, gone.person_id === r.person_id ? `Moved to ${plate}` : `${person.name} instead`);
     const s = d.t.shifts.find((x) => x.code === r.shift);
     const id = await put(tq, { ...r, fleet_id: d.cars.get(plate)?.fleet_id || null, how: 'typed', asked: asks.join(' ') || null, why: text(b.why, 'The note') }, by);
