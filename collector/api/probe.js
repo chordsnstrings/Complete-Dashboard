@@ -46,6 +46,8 @@ import { log } from '../src/log.js';
    Mounted from probeRoutes below so server.js — and test/mount.mjs, which
    slices it — does not change. */
 import { movementRoutes } from './probe_movement.js';
+/* How a charging wallet was recharged: may our key read it (2026-12-28). */
+import { rechargeRoutes } from './probe_recharge.js';
 
 /* The org a probe asks about: the first with a full credential pair. The
    legacy fields carry Ecosine's values where they are set, but on a component
@@ -2951,6 +2953,7 @@ export function probeRoutes(app, { wrap }) {
   /* GET /api/probe/movement?which=fms_activity|yango_track|bolt_states|cabman_cadence
      — read-only, one probe per request, shape only. See api/probe_movement.js. */
   movementRoutes(app, { wrap });
+  rechargeRoutes(app, { wrap });
 
   log.info('api', 'probe routes mounted (read-only, allowlisted)');
 }

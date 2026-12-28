@@ -178,6 +178,9 @@ const EXEMPT = {
     + 'Trip UUIDs against ours, by hand and for a week at a time. The PAGE reads /api/coverage/verified, '
     + 'which is where the nightly audit job stores the same comparison for whole months — a report costs '
     + 'minutes at the provider and cannot be produced inside a page load',
+  '/api/probe/charging/recharges': 'operator tool: asks PowerDrive, from the server that holds the key, whether it '
+    + 'lets us read how a charging wallet was recharged (a credit by an admin, or a payment), before a collector is written '
+    + 'against it. Not a page: statuses, field names and counts by kind, never a name',
   '/api/probe/bolt/payouts': 'operator tool: asks Bolt\u2019s Fleet Owner Portal what it has paid '
     + 'this company and on which date \u2014 getPayouts, getFleetBalanceSummary, '
     + 'getFleetBalanceDetails, three paths the collector has never called. It settles whether '

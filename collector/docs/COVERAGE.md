@@ -421,6 +421,10 @@ repository, never in it). Investigated read-only: **GET requests only**.
     invoice), and a **credit typed by a portal user** ("Wallet Credit" / "Wallet Debit" with remarks; the wallet's
     history then reads "Amount credited by" and that user's name). A fleet wallet with a limit per driver is a
     third way to pay, not a way to recharge.
+    **The kind of each entry is kept there:** the wallet history is filtered by `remarks` = `CREDITED_BY_ADMIN`,
+    `DEBITED_BY_ADMIN`, `RECHARGE` or `TRANSACTION_PAYMENTS`, the portal's whole list. The first is the office (or
+    PowerDrive), the third is a payment by card or the like. A "Wallet Top Up Report" and a "Wallet Recon Report" can be
+    produced there too, by a POST, so not by us.
   - *What our own readings show.* Money in = change in balance + the charges between the two readings. Worked out
     for 25 to 28 December over the linked wallets, people with two or more wallets left out: the top-ups land in the
     drivers' OWN wallets, one by one, in round amounts. Every wallet came out round once a charge that was running
@@ -431,6 +435,8 @@ repository, never in it). Investigated read-only: **GET requests only**.
     (with who credited it, the remarks and the closing balance) and `/v3/wallets/gross-ledger/?user_id=`. Our key
     already reads `/v3/mini-transactions/`, which proves nothing about these. The POST beside them is on the list
     below.
+    `GET /api/probe/charging/recharges` asks them from the server that holds the key and answers with statuses, field
+    names and counts by kind (api/probe_recharge.js; not live yet). Read its answer before writing a collector.
 - **NEVER CALL** (they move money, interrupt a live charge, or may rotate the token):
   `/open/v1/payments/wallet-transaction/` (credit/debit), `/open/v1/remote-action/` and
   `/v3/transactions/{id}/stop-transaction/` (start/stop a charge), `/v3/transactions/` POST,
