@@ -203,8 +203,14 @@ const [{ bal: liveAdv }] = (await db.query(
 check('and it does not reach a balance that excludes it', liveAdv === 0, String(liveAdv));
 
 /* ── receipts, policy, audit ─────────────────────────────────────────────── */
+/* A PDF was the example here until sql/schema_v180.sql: a renewed card arrives as
+   one, so the store keeps it. The cash desk's own address still refuses it
+   (test/ledger_receipt.test.mjs). A type nobody declared is refused as before. */
 check('a receipt of an undeclared type is refused',
   await refuses(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, expires_on)
+                 VALUES ('a', '\\x00', 'text/html', 1, '2027-09-21')`));
+check('a PDF is a proof the store keeps',
+  await accepts(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, expires_on)
                  VALUES ('a', '\\x00', 'application/pdf', 1, '2027-09-21')`));
 check('a jpeg receipt is accepted, with an expiry',
   await accepts(`INSERT INTO driver_ledger_receipt (sha256, bytes, content_type, byte_len, expires_on)
