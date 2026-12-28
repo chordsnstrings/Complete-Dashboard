@@ -281,11 +281,11 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
 .gl-paper { display: none; }
 @media print {
   /* The phone build fixes the page to the height of the screen: without this the paper ends after six slips. */
-  html:has(body.gl-printing), body.gl-printing { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static !important; }
+  html:has(body.gl-printing), body.gl-printing { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static !important; background: none !important; }
   body.gl-printing > :not(.gl-paper) { display: none !important; }
-  body.gl-printing .gl-paper { display: block; color: black; background: white; }
+  body.gl-printing .gl-paper { display: block; color: black; background: none; }
   .gl-paper .gl-sheet { grid-template-columns: 1fr 1fr; }
-  .gl-paper .gl-slip { border-color: black; background: white; }
+  .gl-paper .gl-slip { border-color: black; background: none; }
 }
 @media (max-width: 820px) {
   .gl-people { display: none; }

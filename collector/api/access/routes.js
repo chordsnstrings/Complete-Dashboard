@@ -34,7 +34,7 @@ import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail
 import { findingRoutes } from './findings.js';
 import { appSends, textParts, goliveRoutes, waysIn, switchMode, issueLink, peopleState, planNotice, RESCUE } from './golive_routes.js';
 import { context, decide, save, inTx } from './invite.js';
-import { waitingRoles } from './waiting.js';
+import { waitingSentence } from './waiting.js';
 import { wholeCompany } from '../public/golive_words.js';
 
 const MIN_REASON = 3;
@@ -147,7 +147,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     /* Their own mobile, masked even to themselves: the page only needs to say
        which number a reset code would go to, and this answer is cached by
        the browser like any other. */
-    const ph = await svc.getPhone(db, u.id);
+    const ph = await svc.getPhone(db, u.id); const later = await waitingSentence(db, u.id);
     return res.json({
       ...base, signedIn: true, kind: 'user',
       user: { id: u.id, email: u.email, name: u.name, prefs: u.prefs || {}, totp: u.totp_enabled,
@@ -160,7 +160,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       roles: [...new Set((fm.grants || []).map((g) => g.role_code))],
       grants: (fm.grants || []).map((g) => ({ id: g.id, role: g.role_code, name: roleName(g.role_code), fleets: g.fleets, expires_at: g.expires_at,
         via: g.team_id ? 'team' : 'direct', team_id: g.team_id })),
-      waiting: await waitingRoles(db, u.id),
+      waiting: later?.list || [], waiting_says: later?.detail || null,
       teams,
       access: summary(fm.access),
       stepupFresh: Boolean(stepupFresh(fm)),

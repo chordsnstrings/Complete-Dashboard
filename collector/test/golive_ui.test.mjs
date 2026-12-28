@@ -19,6 +19,7 @@
      C  golive_send.js: say "Sent" for a refused address → "what did not leave is said"
      D  access.css: drop the rule for html:has(body.gl-printing) → "no slip is cut off on the phone"
      E  golive.js switchPanel: post without the confirmation → "one press asks first"
+     G  access.js closedBlock(): drop `later` → "somebody whose role starts later reads which and when"
      F  accessadmin.js grantFields: always say "starts at once" → "the Access admin reads who it waits for" */
 import { world } from './golive_world.mjs';
 import { launchChromium } from './browser.mjs';
@@ -158,6 +159,11 @@ try {
   if (await p.at('switch-yes').count()) await p.at('switch-yes').click();
   check('then everybody is asked', await p.says(/Sign-in is required since /) && await mode() === 'enforced', await mode());
   check('the Owner who pressed it counts as in, without signing in again', await p.says(/Got in since the switch: [1-9]\d* of /), p.last?.slice(0, 500));
+  await W.person('person30@example.test', 'Test Later', [{ role: 'CLK' }], { seen: true });
+  await db.query(`UPDATE access_grant SET effective_at = now() + interval '20 hours' WHERE user_id = (SELECT id FROM access_user WHERE email_norm = 'person30@example.test')`);
+  const late = await open(await W.signIn('person30@example.test'), 'drivers');
+  check('somebody whose role starts later reads which and when, and is not told to ask for it', await late.says(/Your Cash desk role starts (today|tomorrow) at \d\d:\d\d\./) && await late.locator('.ac-ask').count() === 0, late.last?.slice(-500));
+  await late.goto(`${W.base}/#account`); check('and on Your account', await late.says(/YOUR ROLES|Your roles/) && await late.says(/Your Cash desk role starts/) && !/You hold no role/.test(late.last || ''), late.last?.slice(-400)); await late.context().close();
   const v = await open(null, 'overview'); check('a visitor now meets the sign-in page', await v.waitForURL(/\/signin/, { timeout: 9000 }).then(() => true, () => false), v.url()); await v.context().close();
   await p.goto(`${W.base}/#access/people`); check('the same card stands on People for an Owner', await p.says(/Got in since the switch: /));
   await p.goto(`${W.base}/#access/ready`); await p.see('switch-back'); await p.at('switch-back').click();

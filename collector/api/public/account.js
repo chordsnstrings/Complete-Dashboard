@@ -133,8 +133,8 @@ function youPanel() {
   const grants = who.grants || [];
   p.body.append(h('h4', { class: 'acx-h4' }, 'Your roles'));
   if (!grants.length) {
-    p.body.append(el('p', 'acx-p dim', 'You hold no role, so every page is closed to you. Ask the Owner or an '
-      + 'Access admin — or use “Ask for access” on any page that says it is not shown to your role.'));
+    p.body.append(el('p', 'acx-p dim', who.waiting_says || ('You hold no role, so every page is closed to you. Ask the Owner or an '
+      + 'Access admin — or use “Ask for access” on any page that says it is not shown to your role.')));
   } else {
     const ul = h('ul', { class: 'acx-list' });
     const teamName = (id) => (who.teams || []).find((t) => t.id === id)?.name;

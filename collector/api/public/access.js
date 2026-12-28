@@ -312,14 +312,18 @@ export function closedBlock({ cls, view = '', title = 'This page is not open to 
   const box = document.createElement('section');
   box.className = 'access-closed';
   const c = CLASS[cls];
+  /* A role that is given but waits, or starts later: said here, or the reader asks for what they already
+     have (api/access/waiting.js). With nothing else to their name there is nothing to ask for either. */
+  const later = who.preview ? null : who.waiting_says; const only = Boolean(later) && !who.roles?.length;
   const holders = cls ? holdersOf(cls).filter((n) => n !== 'Owner') : [];
   box.innerHTML = `
-    <p class="ac-eyebrow">Not shown to your role</p>
+    <p class="ac-eyebrow">${only ? 'Not open yet' : 'Not shown to your role'}</p>
     <h2>${esc(title)}</h2>
-    <p class="ac-why">${esc(detail || (cls ? withheldSentence(cls, { level: levelOf(cls) === 'A' ? 'A' : '' }) : 'Your role does not include this.'))}</p>
+    <p class="ac-why">${only ? esc(later) : esc(detail || (cls ? withheldSentence(cls, { level: levelOf(cls) === 'A' ? 'A' : '' }) : 'Your role does not include this.'))}</p>
     ${c ? `<p class="ac-who">This page is about <b>${esc(c.plain)}</b>. ${holders.length ? `${esc(holders.join(', '))} and the Owner` : 'The Owner'} can open it.</p>` : ''}
     ${who.preview ? `<p class="ac-who">You are previewing the <b>${esc(ROLE[who.preview]?.name || who.preview)}</b> role.</p>` : ''}
-    ${who.signedIn && who.kind === 'user' && !who.preview ? `
+    ${later && !only ? `<p class="ac-who">${esc(later)}</p>` : ''}
+    ${who.signedIn && who.kind === 'user' && !who.preview && !only ? `
     <form class="ac-ask">
       <label for="ac-reason">Ask for access — say briefly why you need it</label>
       <textarea id="ac-reason" rows="3" maxlength="600" required></textarea>
