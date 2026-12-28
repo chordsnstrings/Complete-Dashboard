@@ -111,7 +111,7 @@ async function appWatch(host) {
   try { d = await api('/api/app-watch', { cache: 'no-store' }); } catch (e) { host.innerHTML = ''; host.append(note(`Whether it answers could not be read: ${e.message}`, 'err')); return; }
   if (!host.isConnected) return; host.innerHTML = '';
   const t = appWords(d); const first = note(t.text, t.tone); first.dataset.fx = 'keep'; host.append(first);
-  if (d.last) { const p = d.last.tell_how ? el('p', 'cap', `If it stops, a warning goes out by ${esc(d.last.tell_how)} after ${d.tells_after} questions with no answer, and one more when it is back.`) : note(`If it stops, nobody is told: ${d.last.tell_why || 'no way to tell anybody is set'}.`, 'warn'); p.dataset.fx = 'keep'; host.append(p); }
+  if (d.last) { const p = d.last.tell_how ? el('p', 'cap', `If it stops, a warning goes out by ${esc(d.last.tell_how)} after ${d.tells_after} questions with no answer, and one more when it is back. Then nothing for one hour: the next warning says how often it stopped in between.`) : note(`If it stops, nobody is told: ${d.last.tell_why || 'no way to tell anybody is set'}.`, 'warn'); p.dataset.fx = 'keep'; host.append(p); }
   if (d.outages.length) host.append(tableFrom(d.outages, [
     { label: 'Stopped', key: 'began_at', render: (r) => dtStr(r.began_at) },
     { label: 'Back', key: 'ended_at', render: (r) => (r.ended_at ? dtStr(r.ended_at) : 'not yet') },

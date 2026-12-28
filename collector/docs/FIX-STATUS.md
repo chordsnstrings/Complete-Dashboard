@@ -9623,6 +9623,11 @@ shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 
 | A driver's fleet was read from the accounts, whatever was set by hand | the newest `driver_fleet` row in force, else the accounts, else the fleet he starts in (`src/person_fleet.js`) | `driver_sheet_records` 10 |
 | Paying a new driver before the night's join made a second record | `resolvePerson` asks the typed claims before it makes a record | `ledger_resolve_person` |
 | "Added, no account yet" went on after the driver left | a driver who left is passed over | `driver_sheet_records` 10 |
+| A text left by a restart went out at any hour, and a text of days ago went out today | the sender keeps the hours itself (`src/driver_sms.js` `whenMayGo`): a text a person wrote and a receipt 22:00 to 07:00, a cash text 22:00 to 05:00, a trip request its own night, the goal of a day on that day only; a text a person wrote or a cash text over 24 hours old is held with the reason | `driver_sms`, `shift_texts_desk` 6 |
+| A text approved late went to people who had left, twice to one person, or about a day that was over | refused once the planned day is over; who left is left out and named; one text for one person | `shift_texts_desk` 6 |
+| An app that went up and down sent two messages each time | after "it answers again" one hour of silence, then the next message says how often it stopped in between | `todo_routes` 7 |
+| To do did not count a planned driver who had left, a car that had left, or a paper that is over by that day | it counts what the plan's own page refuses, held equal to the page | `shift_texts_desk` 8b |
+| "1,450 km late" where the car drove at least so much | "at least 1,450 km late", "at most 350 km left" | `service_due` 4, `service_page` 3 |
 
 ## ULM – ready for sign-in (2026-12-28)
 

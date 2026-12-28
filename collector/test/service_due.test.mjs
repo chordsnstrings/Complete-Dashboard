@@ -8,7 +8,8 @@
      · greatest() of the tracker and the bookings         section 1
      · the reason for a lower reading                     section 2
      · a model's own rule before the one for all          section 3
-     · the lines of a finished visit (array_append)       section 4 */
+     · the lines of a finished visit (array_append)       section 4
+     · `least` in dueOf, or its reading in serviceState    section 4, "at least" */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -72,7 +73,7 @@ check('a fleet’s own reader sets no rule for both', (await post('/api/upkeep/r
 
 console.log('\n4. the last time, and what resets it');
 r = await post('/api/upkeep/done', { plate: 'T00001', work_type: 'service', on_day: ago(200), km: '39,000', why: 'The sticker' }); s = await service(); let d = dueFor(s, 'T00001');
-check('said by a person: 11,450 km since, so 1,450 late', r.status === 200 && /1,450 km late/.test(r.body.sentence) && d.state === 'late' && d.left_km === -1450 && d.share === 1.145 && s.due[0].plate === 'T00001' && s.totals.late === 1, [r.body, d]);
+check('said by a person: 11,450 km since, so 1,450 late', r.status === 200 && /It is at least 1,450 km late/.test(r.body.sentence) && d.at_least === true && d.state === 'late' && d.left_km === -1450 && d.share === 1.145 && s.due[0].plate === 'T00001' && s.totals.late === 1, [r.body, d]);
 check('not a day after the last one, nor kilometers above the dashboard', (await post('/api/upkeep/done', { plate: 'T00001', work_type: 'service', on_day: ago(300), why: 'The book' })).status === 409 && (await post('/api/upkeep/done', { plate: 'T00001', work_type: 'tyres', on_day: ago(100), km: '90000', why: 'The book' })).status === 400);
 const v = (await post('/api/garage/visit', { plate: 'T00001', kind: 'maintenance', work_type: 'brakes', state: 'repair', in_at: `${ago(1)}T10:00:00+04:00` })).body.id; await post('/api/garage/line', { visit_id: v, work_type: 'service', parts: 100, labour: 0, vat: 0 });
 s = await service(); check('in a garage for it now: said, and not asked again', dueFor(s, 'T00001').state === 'in_garage' && dueFor(s, 'T00001').visit_id === Number(v), dueFor(s, 'T00001'));
@@ -80,7 +81,8 @@ await post('/api/garage/visit/update', { id: v, state: 'back', back_at: `${today
 check('a finished visit with that work on a line resets it', d.state === 'ok' && d.last.visit_id === Number(v) && d.last.day === today && d.left_km === 10000, d);
 check('and the kilometers typed on it are the car’s now', carOf(s, 'T00001').km.read === 50500 && carOf(s, 'T00001').km.how === 'garage');
 await post('/api/upkeep/done', { plate: 'T00003', work_type: 'service', on_day: ago(9), why: 'The driver said' }); await drove('T00003', 3, 9200); d = dueFor(await service(), 'T00003');
-check('no dashboard ever read, but the day is known: what it drove since that day counts', d.driven === 9200 && d.left_km === 800 && d.state === 'soon', d);
+check('no dashboard ever read, but the day is known: what it drove since that day counts', d.driven === 9200 && d.left_km === 800 && d.state === 'soon' && d.at_least === false, d);
+await booked('T00003', 2, 40); d = dueFor(await service(), 'T00003'); check('a day only the bookings know makes it at least so much', d.driven === 9240 && d.at_least === true, d); await q(`DELETE FROM vehicle_driver_day WHERE plate = 'T00003'`);
 check('its kilometers still say that nobody read them', carOf(await service(), 'T00003').km === null);
 
 console.log('\n5. a calendar, by hand');
