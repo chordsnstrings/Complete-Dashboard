@@ -3765,4 +3765,6 @@ each tried as the role whose job it is, on a practice database with sign-in requ
 | Every answer searched for a figure no rule covers | 21 addresses had one; closed (`test/access_leaks.test.mjs`) |
 | Signing in, signing out, a forgotten password, a new phone, a lost phone, the emergency code | each works to the end, on both builds |
 | An independent reading of the sign-in code | twelve points, fixed |
+| Every browser test file, on the joined code (160 files, 7,671 checks) | 158 files green. Two looked too soon on a busy machine and now wait for what they look at: `arkiv_motion` (the busy line, before the page had asked its first question) and `phone_menu` (a chart one frame before it is redrawn at its real width) |
+| After the last join: the 164 steps again, and 78 openings of the pages the readings changed | the same eight refused on purpose; no page with a fault. "Ready for sign-in" said "Open missing" on a button and ran two Owners together in one sentence: fixed (`test/golive.test.mjs`) |
 
