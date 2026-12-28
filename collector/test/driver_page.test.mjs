@@ -148,7 +148,7 @@ console.log('\n4. the office\u2019s side');
   const pg1 = await staff('/api/driver-page'); check('open, and it names nobody', pg1.open === true && pg1.setting.answers_by === 'ahsan' && !P.some((p) => JSON.stringify(pg1).includes(p.name)), pg1);
   const on = await save('/api/driver-page/setting', { open: false, why: 'a test' }); check('nobody but a signed-in Owner turns it on or off', on.status === 403, on.body);
   const ppl = (await staff('/api/driver-page/people')).people; const at = (i) => ppl.find((x) => x.person_id === P[i].id);
-  check('it says who can sign in and what is in the way', at(0).can && at(0).phones >= 1 && at(0).number.endsWith('01') && !at(0).number.includes('0500') && /another driver/.test(at(7).why_not) && /another driver/.test(at(8).why_not) && /No mobile/.test(at(10).why_not), [at(0), at(7), at(10)]);
+  check('it says who can sign in and what is in the way', at(0).can && at(0).phones >= 1 && at(0).number.endsWith('01') && !at(0).number.includes('0500') && /another driver/.test(at(7).why_not) && /another driver/.test(at(8).why_not) && /No UAE mobile set by HR/.test(at(10).why_not), [at(0), at(7), at(10)]);
   const some = P.find((p) => !ppl.find((x) => x.person_id === p.id).listed); const add = await save('/api/driver-page/person', { person_ids: [some.id], allowed: true }); check('put on the list', add.status === 200 && (await staff('/api/driver-page/people')).people.find((x) => x.person_id === some.id).listed, add.body);
   check('once', (await save('/api/driver-page/person', { person_ids: [some.id], allowed: true })).status === 409);
   await q(`INSERT INTO driver_page_setting (open, audience, answers_by, answer_days, why, set_by) VALUES (true, 'listed', 'ahsan', 3, 'a test', 'owner')`);

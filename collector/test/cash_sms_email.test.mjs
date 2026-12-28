@@ -121,7 +121,7 @@ check('…in the plain text too', text.includes('Not in this amount: Yango, 1 ca
 check('a text the gateway reported undelivered, and one not reported yet, say so',
   html.includes('The gateway reported it “Undelivered”') && html.includes('The gateway has not reported delivery yet'));
 check('the foot counts the drivers not texted, with the reason in words',
-  /3 more drivers took cash on Tuesday and were not texted: 2 — no mobile on Uber or on HR’s roster for this driver; 1 — the SMS gateway refused the text\./.test(text), text.split('\n').slice(-1)[0]);
+  /3 more drivers took cash on Tuesday and were not texted: 2 — no UAE mobile set by HR, on Uber or on HR’s roster for this driver; 1 — the SMS gateway refused the text\./.test(text), text.split('\n').slice(-1)[0]);
 check('it links the Messages page', html.includes('https://fleet.example.test/#messages'));
 check('readable mobile: UAE numbers grouped, anything else as stored',
   readablePhone('971501234567') === '+971 50 123 4567' && readablePhone('4412345') === '4412345');

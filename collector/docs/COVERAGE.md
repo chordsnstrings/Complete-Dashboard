@@ -13668,3 +13668,20 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   and lowers nothing. On a first day, when every driver is counted, Cash of one day says so beside each name.
 - **The practice server's `/api/history` stamps the time of the answer.** A page that reads it beside real routes never comes
   to rest, because each fresh answer differs from the kept one: send it to the real route too.
+
+### What signing in as each role taught — 2026-12-28
+
+- **Hiding a total does not hide it when its parts are answered beside it.** A driver's cash collected was withheld from the
+  Analyst, and "platform payouts" (cash collected plus bank transfer) was not, with the bank transfer on the next line. When
+  a rule is written for a class, ask what else in the same answer adds up to it (`components[category=payouts]`).
+- **A figure withheld arrives as nothing, and nothing reads as nought.** Every page that adds up, sorts or counts must ask
+  first whether its rows may be read: `hides(...)`, `NOT_SHOWN`, `trueWhy`, `trueTile`, `hiddenColumns` (api/public/access.js).
+  A driver was called "no longer driving" and a month "0 trips" for a role that sees no trips.
+- **A refusal is not a failure.** "could not be read: Not shown to your role" says that something broke. `trueWhy` drops the
+  first half when the second is a refusal, and `note()` does not draw it in the alarm colour.
+- **The phone calls a page with `null` where the computer passes nothing.** `render(root, { saved } = {})` throws on `null`;
+  Papers due broke on every phone. A page's last argument is read as `opts?.saved`.
+- **`Clear-Site-Data` at sign-out also forgets light or dark, and phone or computer.** `signOut()` keeps those five choices
+  (`LOOKS`) and puts them back; nothing that was read is among them.
+- **`test/run-all.mjs` uses whatever answers on port 8099.** A practice server of another copy left there makes a hundred
+  browser suites test the wrong code. Look at the port first.
