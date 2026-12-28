@@ -13712,3 +13712,20 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   out of 237, 300 or 1,000 (measured 2026-12-28), so a test of 237 passing checks was "NO TALLY REPORTED" on CI and fine
   everywhere else. The runner now gives each test a file to write to (`captured`, `test/run_all_lib.mjs`). Read a child
   process's result from a file, or make the child wait for its output to drain.
+- **"Outside its span" is also what a source looks like while it is down.** A day is judged against a source's first and last
+  day; during an outage the day is always after the last one. The day page therefore warned of nothing on 27 December 2026,
+  the first whole day without the tracker, and printed "Tracker journeys 0". `/api/day` now marks such a row `stopped`, with
+  the last day it sent anything, and says what the silence touches: the tracker carries no booking and no money.
+- **The tracker (FMS) does not answer our server, and did answer another network.** Measured 2026-12-28. From production,
+  12:29 to 13:02 UTC, every call in the collector's log to `103.185.74.197` ended in `UND_ERR_CONNECT_TIMEOUT`: no connection
+  is made, so the credential plays no part. From the development sandbox, 13:06 UTC, five calls of five to the same address
+  answered 200 in about half a second. The last fix arrived on 26 December at 15:33 UTC, and three containers started since
+  were refused alike. **The likely cause is a block on our hosting's addresses, or a broken route to them; neither is
+  proven.** The tracker company has to say, and to let our server in. The app's outgoing address changes with every deploy,
+  so they would need a fixed one to allow: DigitalOcean sells it ("dedicated egress IP", up to USD 25 a month for the app,
+  its pricing page read the same day). CABMAN answers neither from production nor from the sandbox, so nothing is learned
+  about it this way.
+- **`telemetry_snapshot` is not a table of tracker positions.** Uber files a driver's status in it every few minutes, under the
+  car's plate and without a position. Anything the page calls "tracker" must read `source IN ${TRACKER_SOURCES_SQL}`
+  (`api/telemetry_sql.js`). While the trackers work nobody sees the difference; it showed on 28 December 2026, two days into an
+  outage, when "Cars reporting" and every car's page still looked live.

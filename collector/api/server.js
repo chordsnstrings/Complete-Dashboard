@@ -919,6 +919,12 @@ app.get('/api/kpis', wrap(async (req, res) => {
      only fixes in that fleet are set aside is then `tracked_set_aside`, not
      silently "the other fleet's". The exclusion stays $1; the fleet is $2. */
   const roster = rosterFor(await fleetRoster(q), onlyTrk);
+  /* AND ONLY A TRACKER'S FIXES (2026-12-28). Uber writes a row of its own for a
+     car whose driver has the app open, a status without a place, and this
+     statement took the newest row whoever wrote it. While both trackers were
+     silent the phone's Today said "Cars reporting (tracker) 54 of 136" and the
+     live page, which reads the tracker's own newest fix, said 0 of 136. One
+     name, one number: the same `source <> 'uber'` as NEWEST_TRACKER. */
   const [v] = await q(`WITH RECURSIVE ${TELEMETRY_PLATES}
       SELECT
         count(*) FILTER (WHERE now() - captured_at < ${FIX_FRESH})::int live_vehicles,
@@ -930,7 +936,7 @@ app.get('/api/kpis', wrap(async (req, res) => {
          DISTINCT ON this replaced kept. See api/telemetry_sql.js. */
       FROM (SELECT p.plate,
                    (SELECT max(t.captured_at) FROM telemetry_snapshot t WHERE t.plate = p.plate
-                       AND ${ROSTER_KEEP('t.')}${onlyTrk ? ' AND t.fleet_id = $2' : ''}) AS captured_at${
+                       AND t.source <> 'uber' AND ${ROSTER_KEEP('t.')}${onlyTrk ? ' AND t.fleet_id = $2' : ''}) AS captured_at${
                      onlyTrk ? `,
                    EXISTS (SELECT 1 FROM telemetry_snapshot t WHERE t.plate = p.plate AND t.fleet_id = $2) AS filed` : ''}
               FROM plates p WHERE p.plate IS NOT NULL) s${onlyTrk ? ' WHERE s.filed' : ''}`,

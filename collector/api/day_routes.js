@@ -27,11 +27,26 @@ import { isoDay } from '../src/sources/ledger.js';
    and the Target page's hours value the same bookings with the same rule. */
 import { PRICING_LOOKBACK_DAYS, PRICING_RATE_SQL, projectUnpriced } from './projection_sql.js';
 import { resolveOpenFill, applyFillToPlatforms, nameDerived } from './statement_fill_sql.js';
+import { dubaiDay } from './window.js';
 
 const round = (v, d = 1) => (v == null || !Number.isFinite(Number(v)) ? null
   : Math.round(Number(v) * 10 ** d) / 10 ** d);
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
   && !Number.isNaN(new Date(`${v}T00:00:00Z`).getTime());
+
+/** What a quiet source does to the day, in words. The tracker carries no
+    booking and no money, so its silence is said to touch what it touches: every
+    figure was called understated when only the tracker's own were missing. */
+const QUIET = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel', fms: 'FMS telematics', cabman: 'CABMAN' };
+const TRACKER = new Set(['fms', 'cabman']);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function quietWords(silent) {
+  const one = (c) => { const last = c.stopped ? isoDay(c.last_day) : null;
+    return `${QUIET[c.source] || c.source} sent nothing for this day (${last ? `nothing since ${Number(last.slice(8, 10))} ${MON[Number(last.slice(5, 7)) - 1]}; ` : ''}it normally sends about ${Math.round(Number(c.median_rows)).toLocaleString('en-US')} rows a day)`; };
+  return `${silent.map(one).join('. ')}. ${silent.every((c) => TRACKER.has(c.source))
+    ? 'The tracker\u2019s figures are missing on this page and an unauthorized trip may be too; bookings and money do not come from it.'
+    : 'Every figure on this page is over what did arrive, so all of them are understated.'}`;
+}
 
 /* The day, as data. Lifted out of the route on 2026-09-29 so the 07:00 daily
    report email (src/daily_report.js) states exactly the figures this page
@@ -340,7 +355,22 @@ export async function buildDay(q, day) {
        most important thing on this page: every rate below is computed over
        whatever did land, and if a source is missing they are all understated.
        Reported before the numbers, not as a footnote. */
-    const silent = coverage.filter((c) => c.inside_span && c.rows === 0 && Number(c.median_rows) > 0);
+    /* A SOURCE THAT STOPPED IS SILENT TOO (seen on production, 2026-12-28). The
+       test asked only inside a source's own span, first day to last day, so
+       that a day before its history is no accusation. While an outage goes on
+       the day is always AFTER the last day: the tracker had sent nothing since
+       26 December, and the page of the 27th said "0 tracker journeys" and
+       warned of nothing. So a day after the last one counts as silent when
+       other sources did report on it. Not for today (a small platform's first
+       booking may still come) unless yesterday is missing as well. */
+    const today = dubaiDay(new Date());
+    const some = coverage.some((c) => c.rows > 0);
+    for (const c of coverage) {
+      const last = isoDay(c.last_day);
+      const gap = last ? Math.round((Date.parse(day) - Date.parse(last)) / 864e5) : 0;
+      c.stopped = some && c.rows === 0 && Number(c.median_rows) > 0 && gap > 0 && (day < today ? true : day === today && gap > 1);
+    }
+    const silent = coverage.filter((c) => (c.inside_span || c.stopped) && c.rows === 0 && Number(c.median_rows) > 0);
     const thin = coverage.filter((c) => c.inside_span && c.rows > 0
       && Number(c.median_rows) > 0 && c.rows < Number(c.median_rows) * 0.3);
 
@@ -546,13 +576,10 @@ export async function buildDay(q, day) {
       corridors: corridors.filter((c) => c.from_area !== '(unrecorded)' || c.to_area !== '(unrecorded)'),
       coverage,
       collection: {
-        silent: silent.map((c) => ({ source: c.source, normally: Number(c.median_rows) })),
+        silent: silent.map((c) => ({ source: c.source, normally: Number(c.median_rows), last_day: c.stopped ? isoDay(c.last_day) : null })),
         thin: thin.map((c) => ({ source: c.source, rows: c.rows, normally: Number(c.median_rows) })),
         // The sentence a reader needs before they believe any number above it.
-        warning: silent.length
-          ? `${silent.map((c) => c.source).join(', ')} collected nothing on this day and normally `
-            + `report around ${silent.map((c) => Math.round(Number(c.median_rows))).join('/')} rows. `
-            + 'Every figure on this page is over what did land, so all of them are understated.'
+        warning: silent.length ? quietWords(silent)
           : thin.length
             ? `${thin.map((c) => c.source).join(', ')} reported far less than usual on this day, so the `
               + 'figures here may be incomplete rather than low.'

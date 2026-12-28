@@ -414,6 +414,13 @@ export async function renderOnlineTime(root) {
     if (d.rows.some((r) => r.plate && probableCar(r))) {
       list.body.append(el('p', 'cap', '(probable): the car Uber lists for this driver. Nobody saw them in it that day.'));
     }
+    /* A whole column of dashes says why where it can be read: the reason in
+       each cell is a hover, and a phone has none (28 December 2026, both
+       trackers silent). */
+    if (d.rows.some((r) => r.online_minute != null) && !d.rows.some((r) => r.where?.area)) {
+      const why = el('p', 'cap', 'No area is known for this day: no tracker placed any of these cars within half an hour of its driver coming online.');
+      why.dataset.fx = 'keep'; list.body.append(why);
+    }
 
     /* Dubai, like every other clock on this page. The reader's expected start
        is a Dubai wall time and the online moments are compared against it, so

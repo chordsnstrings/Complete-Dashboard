@@ -3785,3 +3785,39 @@ The whole suite, browser included, once on the same day: 636 files, 26,559 check
 that had changed that day and one (`driver_day_page`) only while another walk was loading the machine; all thirteen pass.
 Two faults were in the tests and not in the app (COVERAGE, traps): a comparison across a turning minute, and a runner that
 lost the last lines of a test.
+
+## Production sweep after PR 107 — 2026-12-28
+
+Read-only, through `bin/prod-mirror.mjs`, 12:29 to 13:26 UTC, on `67639d1`. That is inside Dubai's working day, because the
+operator asked for the deploy at that hour; so the 90-day run of `page-audit` was **not** made. Production did not restart, refused no
+request, and the API stood at 38–55% of its memory.
+
+| Pass | Result |
+|---|---|
+| Income Statement, November and 1–27 December, before and after the deploy | the same to the fils |
+| Migrations v180–v193 | ran on the first boot, none failed |
+| Endpoints (`page-audit`), 7 and 30 days, 126 views, 1,102 calls | no 5xx. The 404s take only a POST or need an id, the 400s need a parameter, two 401s are the SMS and sign-in addresses |
+| Live invariants (`live-audit`) | 47 hold, 5 do not: people (twice) and trips a few apart, forecast percentages out of range, and addresses that need a parameter |
+| Every page drawn: 1500 px light, 390 px light, 820 px dark, 181 routes each | none broken. Seven pages were still loading when their turn came; reopened, each filled in 3.5 to 18.5 s while other passes were running |
+| Figures against the API, 181 routes at 1500 and 390 px | no wrong figure that the pass can see; see "false findings" below |
+| Links, 181 routes | none malformed |
+| Cut lists (`slice-audit`) | 15, one named: Where the money is, "Who is holding cash". It says "The 10 who have held cash longest" and links to all |
+
+**Found, fixed in PR 108 (not deployed when this was written):**
+- the day page did not notice a source that had stopped;
+- "Page not found" linked to the wrong page;
+- "Cars reporting" counted cars that only Uber had placed;
+- Unauthorized trips and Segments gave an untrue reason for an empty list of cars, and Online time gave none for an empty column;
+- a car's page counted Uber's driver-status rows as tracker positions. With no tracker reporting since 26 December, twelve
+  cars of twelve asked said their newest was under two hours old. Idle days and the chart of what the tracker saw read the
+  same rows.
+
+**False findings of `numbers-audit`, so nobody measures them again.** The strip at the top of every page asks `/api/day` for
+today, and the pass holds today's rows against any table on the page with the same car or platform: that gave one car's
+Gross Revenue on yesterday's day page, and an "average trip distance" on Platforms that is today's total. Top performers is
+still read against the week before (91 of 91 distances right against its own week). Phone numbers are printed with spaces.
+"In these dates" does name a window.
+
+**Slow.** In the minutes after the restart single lookups took up to 32 s; later about 2.5 to 2.8 s.
+
+**Not caused by this release:** the tracker outage (COVERAGE, traps).

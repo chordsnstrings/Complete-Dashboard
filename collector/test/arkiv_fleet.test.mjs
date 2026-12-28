@@ -1138,7 +1138,7 @@ if (want('notfound')) {
     const r = await look(page);
     check('an ink notice: no error class, no red dot — a missing page is an absence, not a worse number', !!r && r.cls === 'note' && (r.dot === 'none' || r.dot === 'normal'), JSON.stringify(r));
     check('the sentence kept whole, and the fallback link', !!r && /^#zzz-not-a-page is not a page in this product, so there is nothing below to read\. Nothing has been filtered out/.test(r.text)
-      && r.near.some((h) => /^#unit(\?|$)/.test(h)), JSON.stringify(r));
+      && r.near.some((h) => /^#target(\?|$)/.test(h)), JSON.stringify(r));
     check('nothing else drawn under it', !!r && r.panels === 1, JSON.stringify(r));
     await ctx.close();
   }

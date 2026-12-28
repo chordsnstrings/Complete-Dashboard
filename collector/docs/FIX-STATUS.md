@@ -9599,7 +9599,7 @@ fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes`
 
 ## RUN – the company runs through this app alone (2026-12-28)
 
-**On the branch, NOT deployed** (PR 107). The operator: "audit all changes required then build it". What was tried, the
+**Live since 2026-12-28, 12:28 UTC** (PR 107, `67639d1`). The operator: "audit all changes required then build it". What was tried, the
 shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 to v193, nothing released was changed.
 
 | Fault met while joining and walking it | What it was | Proof (each fix taken out, its test fails) |
@@ -9631,7 +9631,7 @@ shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 
 
 ## RUN-M – the money review of the same day (2026-12-28)
 
-**On the branch, NOT deployed.** One reader who had built none of it read the money code of RUN. Thirteen faults, each
+**Live since 2026-12-28, 12:28 UTC** (PR 107, `67639d1`). One reader who had built none of it read the money code of RUN. Thirteen faults, each
 fixed with a check that fails without the fix.
 
 | # | What was wrong | What it does now | Proof |
@@ -9655,7 +9655,7 @@ refund of a cost he bore stands as owed to him for ever. The last money does not
 
 ## ULM – ready for sign-in (2026-12-28)
 
-**On the branch, NOT deployed. Sign-in is still optional on production, and nothing in this work makes it required.** The
+**Live since 2026-12-28, 12:28 UTC** (PR 107, `67639d1`). **Sign-in is still optional on production, and nothing in this work makes it required.** The
 operator: "Audit the ULM design and make the app ready for sign in." The 75 findings, what is decided and the day it
 starts: docs/ULM-DESIGN.md section 17.
 
@@ -9702,7 +9702,7 @@ copy of the API. A second copy needs them in the database first.
 
 ## GLANCE and TERMS – every team's figures at the top of a driver, and one name for each figure (2026-12-28)
 
-**On the branch (PR 107), NOT deployed.** The operator, looking at a driver's Earnings tab: "this should have more modals
+**Live since 2026-12-28, 12:28 UTC** (PR 107, `67639d1`). The operator, looking at a driver's Earnings tab: "this should have more modals
 that will give required data to everyone at one glance", and then: "remember terminology should be all consistent
 everywhere".
 
@@ -9732,3 +9732,19 @@ one more of the kind: one journey's page broke for HR (`segments.js`; `roles_pag
 
 **Left as it is.** A platform's own statement keeps that platform's words ("Trips" on a statement, the columns of Uber's
 CSV). "Vehicle costs" stays, the accounting line.
+
+## SWEEP107 — six faults found while checking the live app after PR 107 (2026-12-28)
+
+**In PR 108, NOT deployed.** No database change. The check itself: docs/AUDIT.md, "Production sweep after PR 107".
+
+| What was wrong | Now | Test, and what was seen |
+|---|---|---|
+| The day page did not notice a source that had stopped: it judged a source only inside its own first and last day | `/api/day` marks the source `stopped` with its last day; the page warns, the tile and the table of sources say since when | `day_routes`, `roles_page`: fail without the fix. The table's check first passed without it, was corrected, and then failed |
+| "Page not found" linked to the wrong page | It opens Today | `arkiv_fleet`: the old check failed against the new link |
+| "Cars reporting" counted cars that only Uber had placed | Trackers only | `live_fix`: fails without the fix |
+| Unauthorized trips and Segments gave an untrue reason for an empty list of cars | "No journey was examined in this period, so no car can be named" | `unbooked_pages_real`: fails without the fix |
+| Online time showed an empty area column without a word | One sentence under the table | `arkiv_people`: fails without the fix |
+| A car's page counted Uber's driver-status rows as tracker positions: count, age, idle days, daily chart | The trackers' own rows (`TRACKER_SOURCES_SQL`) | `vehicle_routes`: three checks fail without the fix |
+
+The first, third, fourth, fifth and sixth showed because both trackers were silent; the second has nothing to do with that. The
+whole suite was still running on this branch when this was written.

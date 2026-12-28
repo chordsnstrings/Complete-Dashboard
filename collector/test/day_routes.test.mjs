@@ -13,7 +13,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import express from 'express';
 import { readFileSync } from 'node:fs';
-import { dayRoutes } from '../api/day_routes.js';
+import { dayRoutes, quietWords } from '../api/day_routes.js';
 
 const db = new PGlite();
 const q = (t, p = []) => db.query(t, p).then((r) => r.rows);
@@ -157,6 +157,24 @@ check('completion is over bookable rows only',
   check('but it is still listed, marked as having no history here',
     d3.coverage.some((c) => c.source === 'bolt' && c.inside_span === false),
     JSON.stringify(d3.coverage.map((c) => [c.source, c.inside_span])));
+
+  /* AN OUTAGE THAT IS STILL GOING ON (production, 2026-12-28): the tracker had
+     sent nothing since the 26th, the 27th was after its last day, and so the
+     page warned of nothing and said "0 tracker journeys". REVERSION: `c.stopped`
+     taken out of `silent` in day_routes.js fails the first three. */
+  await q(`INSERT INTO trip (platform,external_id,fleet_id,plate,requested_at,status,price)
+           SELECT 'uber','late'||g,'ecosine','L100','2026-08-27T12:00:00+04:00'::timestamptz,'completed',30 FROM generate_series(1,20) g`);
+  const lastFms = d3.coverage.find((c) => c.source === 'fms');
+  const d4 = await get('/api/day?day=2026-08-27');
+  const quiet = d4.collection.silent.find((s) => s.source === 'fms');
+  check('a source that stopped before this day is silent on it, with its last day',
+    quiet && quiet.last_day === String(lastFms.last_day).slice(0, 10), JSON.stringify([quiet, lastFms]));
+  check('…and its row says it stopped', d4.coverage.find((c) => c.source === 'fms')?.stopped === true && d4.coverage.find((c) => c.source === 'uber')?.stopped === false, JSON.stringify(d4.coverage));
+  check('…and the warning says since when', /FMS telematics sent nothing for this day \(nothing since \d+ Aug;/.test(d4.collection.warning || ''), d4.collection.warning);
+  const d5 = await get('/api/day?day=2027-01-20');
+  check('a day nobody reported on accuses no single source', d5.collection.silent.length === 0 && d5.collection.warning === null, JSON.stringify(d5.collection));
+  const only = quietWords([{ source: 'fms', median_rows: 323, stopped: true, last_day: '2026-12-26' }]);
+  check('the tracker alone: nothing is called understated that does not come from it', !/understated/.test(only) && /nothing since 26 Dec; it normally sends about 323 rows/.test(only) && /bookings and money do not come from it/.test(only), only);
 }
 
 /* ── everything else the day consisted of ─────────────────────────────── */

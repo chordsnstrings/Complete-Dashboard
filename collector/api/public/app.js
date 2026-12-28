@@ -745,7 +745,7 @@ V.notfound = async (root) => {
         + near.map((v) => `<a class="ent" href="${href(v.id)}">${esc(v.label)}</a>`).join(' · ')
         + '</p>'
       : '')
-    + `<p class="cap">Or start at <a class="ent" href="${href('unit')}">Revenue per car and driver</a>, `
+    + `<p class="cap">Or start at <a class="ent" href="${href(LANDING)}">${esc(VIEWS.find((v) => v.id === LANDING).label)}</a>, `
     + 'or pick a page from the menu above.</p>';
   root.append(p);
 };
@@ -2174,7 +2174,7 @@ function applyRoute() {
      the panel would have no address to quote back. */
   const known = r.view !== 'notfound'
     && (VIEWS.some((v) => v.id === r.view) || !!V[r.view]);
-  /* An EMPTY address lands on the ledger, not on the activity page. This is
+  /* An EMPTY address lands on LANDING (the Today page since 2026-12-25; the ledger before). This is
      the whole point of the reshuffle: somebody opening the product with no
      address in mind should be looking at what earns.
 

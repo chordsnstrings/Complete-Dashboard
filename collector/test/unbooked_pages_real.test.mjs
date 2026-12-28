@@ -88,6 +88,9 @@ console.log('\nNothing in the database');
   const g = T.segments;
   check('The full list: no zero, no "0 of 0", no table of five zeros',
     /Unauthorized trips\s+no seat sensor recorded a journey/i.test(g) && !/of 0 journeys|0 records of these|these journeys|Every level/.test(g), (g.match(/.{60}(of 0 journeys|0 records of these|these journeys|Every level).{60}/s) || [g.slice(0, 900)])[0]);
+  /* REVERSION: the reason back to 'No car has an unauthorized trip in this period' -> both fail. */
+  check('…and no page says that no car has one, when nobody could have seen it', [u, g].every((x) => !/No car has an unauthorized trip/.test(x) && /No journey was examined in this period, so no car can be named/.test(x)),
+    [u, g].map((x) => (x.match(/No (car has|journey was).{60}/g) || []).join(' ; ')));
   const f = T.feeds;
   check('Vehicle feeds: no car to look at is not "every car sent something", nor "every car is on this list"',
     !/every car sent|Every car in service|\n\. /i.test(f) && /marks no car as active, so there is no car to look at/.test(f), f.slice(0, 900));
