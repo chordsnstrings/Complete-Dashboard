@@ -29,7 +29,7 @@ import { DROVE_SQL, PAID_SQL } from './cost_statement.js';
 import { investorDays, INVESTOR_CHANGES } from './investor.js';
 import { closedMonthRefusal, holdOpen, monthOf, monthEnd, monthName } from './period_lock.js';
 import { prevMonth } from '../src/pay/facts.js';
-import { CURRENT_CTE } from '../src/driver_category.js';
+import { CURRENT_CTE, CATEGORY_LABEL, SUBCATEGORY_LABEL } from '../src/driver_category.js';
 
 const people = (n) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
@@ -54,7 +54,7 @@ export function payMonthRoutes(app, { q, wrap, tx }) {
 
   app.get('/api/pay/nothing-due', read(async (req) => {
     const now = today(); const month = blank(req.query.month) ? prevMonth(monthOf(now)) : aMonth(req.query.month);
-    return { month, month_name: monthName(month), today: now, over: monthEnd(month) < now, closed: await closedMonthRefusal(q, [month]), people: await unpaidOf(q, { month, today: now }), said: await saidOf(q, month) };
+    return { month, month_name: monthName(month), today: now, over: monthEnd(month) < now, closed: await closedMonthRefusal(q, [month]), people: (await unpaidOf(q, { month, today: now })).map((p) => ({ ...p, category_label: p.category ? SUBCATEGORY_LABEL[p.subcategory] || CATEGORY_LABEL[p.category] : null })), said: await saidOf(q, month) };
   }));
 
   app.post('/api/pay/nothing-due', write(async (tq, b, by, { ip, fleet }) => {

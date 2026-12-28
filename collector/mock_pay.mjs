@@ -49,6 +49,8 @@ export async function buildPractice(people, { access = null } = {}) {
   /* Everybody on the company plan charges from a wallet, but one who has none. */
   await q(`INSERT INTO charging_link (yc_user_id, person_id, tier) SELECT 'w' || x.i, x.id, 'confirmed' FROM jsonb_to_recordset($1::jsonb) AS x(id bigint, plan text, i int) WHERE x.i <> 5`, [J]);
   await q(`INSERT INTO charging_session (id, yc_user_id, started_at, kwh, cost_incl_vat) SELECT 'pc-' || x.i || '-' || d::date, 'w' || x.i, (d::date + interval '23 hours')::timestamp AT TIME ZONE 'Asia/Dubai', 32 + x.i % 9, round((32 + x.i % 9) * 0.42, 2) FROM jsonb_to_recordset($1::jsonb) AS x(i int) CROSS JOIN generate_series($2::date, $3::date, interval '1 day') d WHERE (extract(dow FROM d)::int + x.i) % 7 <> 0 AND (d::date + interval '23 hours')::timestamp AT TIME ZONE 'Asia/Dubai' < now()`, [J, from, today]);
+  /* One trip Uber never priced: that driver waits for Uber alone, and can be paid on what is known. */
+  await q(`UPDATE trip SET price = NULL, raw = '{}'::jsonb WHERE external_id = (SELECT min(external_id) FROM trip WHERE driver_ext_id = $1 AND (requested_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $2::date AND $3::date)`, [P[10].ext, M, E]);
   /* The finished month's Salik statement, one a fleet; none for this month. */
   for (const f of ['ecosine', 'egari']) {
     const [i] = await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by) VALUES ('salik', $1, $2, $3, $4, $5, $2, 'x', '{}', 0, 0, 0, 0, 0, 'ok', 'ahsan') RETURNING id`, [f, `practice-${f}`, M, E, `Salik ${M.slice(0, 7)} ${f}.csv`]);
@@ -119,7 +121,7 @@ export function mountPayMocks(app, { people = [] } = {}) {
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);
-  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
+  app.get('/api/pay/contracts', real); app.get('/api/pay/work-rules', real); app.get('/api/pay/leave/days', real); app.get('/api/pay/service', real); app.get('/api/pay/nothing-due', real); app.get('/api/pay/bank-file', real); app.get('/api/pay/bank-file/text', real);
   app.get('/api/salik', real); app.get('/api/salik/crossings', real); app.get('/api/salik/doubtful', real); app.get('/api/fines', real); app.get('/api/fines/who', real);
   app.get('/api/me/start', real); app.get('/api/me/pay', real); app.get('/api/me/trips', real); app.get('/api/me/charging', real); app.get('/api/me/tolls', real); app.get('/api/me/account', real); app.get('/api/me/fines', real); app.get('/api/me/payslips', real); app.get('/api/me/papers', real); app.get('/api/me/questions', real);
   app.get('/api/driver-page', real); app.get('/api/driver-page/people', real); app.get('/api/driver-questions', real);

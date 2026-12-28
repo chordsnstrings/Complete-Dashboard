@@ -23,6 +23,7 @@ import { canDo } from './access.js';
 import { T } from './terms.js';
 import { whoField, input } from './garage_ui.js';
 import { read, aed, asked, sendCost, mustRead, whoName, plainDays, heading, reasonForm, mayRecordCost, mayApprove } from './cost_ui.js';
+import { nothingDue } from './nothingdue.js';
 import { nameForm, monthPick, redrawer, acts, onAct, linkBtn, small, asMonth } from './company_ui.js';
 
 const STATE = { done: ['done', 'good'], left: ['left open, with a reason', 'warn'], open: ['not done', 'warn'] };
@@ -102,6 +103,8 @@ export async function renderMonthClose(root, param = null) {
   }));
   for (const n of d.not_checked) p1.body.append(mustRead(`<b>${esc(n.label)}</b>, ${esc(n.whose)}: ${esc(n.says)}`));
   if (d.set_aside.length) p1.body.append(mustRead(`${esc(countOf(d.set_aside.length, 'cost'))} ${plural(d.set_aside.length, 'is', 'are')} set aside with a reason: <a class="lnk" href="${esc(href('missing', null, null, { month: d.month }))}">read the reasons</a>.`));
+
+  if (!d.closed) { const due = el('div'); root.append(due); nothingDue(due, d.month, redraw); }
 
   const p2 = panel(d.closed ? `${d.month_name} is closed` : `Close ${d.month_name}`, null, 'close-do'); root.append(p2.panel);
   p2.body.append(note(plainDays(d.closed ? `${whoName(d.closed.by)} closed it on ${stamp(d.closed.at)}${d.closed.asked_by ? `, after ${whoName(d.closed.asked_by)} asked for it` : ''}.` : d.close_why), d.closed || d.can_ask || d.can_close ? 'ok' : 'warn'));
