@@ -108,7 +108,9 @@ console.log('\n3. what is expected every month');
 console.log('\n4. the month close');
 {
   let c = await get(`/api/costs/month?month=${M}`); const by = Object.fromEntries(c.checks.map((x) => [x.key, x]));
-  check('eleven checks and one the app cannot make, each with whose job it is', c.checks.length === 11 && c.checks.every((x) => x.says && x.whose) && c.not_checked.length === 1, c.checks.map((x) => x.key));
+  /* Twelve since RUN: the office cash box was the one thing the app could not
+     check, and it has a count of its own now (test/cash_box.test.mjs). */
+  check('twelve checks, each with whose job it is, and nothing left that the app cannot check', c.checks.length === 12 && c.checks.every((x) => x.says && x.whose) && c.not_checked.length === 0, c.checks.map((x) => x.key));
   check('the costs are in; the bank and the collector are not', ['charging', 'salik', 'pay', 'cars', 'suppliers', 'office', 'garage', 'unbooked'].every((k) => by[k].state === 'done') && by.bank.state === 'open' && by.trips.state === 'open', c.checks);
   /* Second reading, 2026-12-26. The month printed the charging as an exact figure
      where the Income Statement says "at most", and named the checks that are NOT
@@ -116,7 +118,7 @@ console.log('\n4. the month close');
      and add(), both checks fail. */
   const is = await statement(); const ch = is.cost_of_revenue.lines.find((l) => l.key === 'charging'); const line = (k) => c.statement.find((l) => l.key === k);
   check('the month says "at most" and "at least" where the Income Statement does', ch.at_most === true && line('charging').at_most === true && line('gross_profit').at_least === Boolean(is.gross_profit.at_least), [ch, line('charging'), line('gross_profit'), is.gross_profit]);
-  check('what is not done is named by a name, not by a finished sentence', /^\d+ of 11 checks (is|are) not met: .*Bank/.test(c.close_why) && !/all in|matched to|collected/.test(c.close_why), c.close_why);
+  check('what is not done is named by a name, not by a finished sentence', /^\d+ of 12 checks (is|are) not met: .*Bank/.test(c.close_why) && !/all in|matched to|collected/.test(c.close_why), c.close_why);
   check('nobody can ask while a check is open', (await save('month/ask', { month: M }, 'haseeb')).status === 409);
   const x = await save('overhead', { category: 'office_other', label: 'Water', starts_on: M }); const lv = await save('month/leave', { month: M, check: 'office', who: 'Test Person', why: 'made up' });
   check('a missing cost cannot be left open: Operating Profit is made of it', lv.status === 409 && /part of the profit/.test(why(lv)), lv); await save('set-aside', { overhead_id: x.body.id, month: M, why: 'made up' });
@@ -185,8 +187,8 @@ console.log('\n6. what the review found (2026-12-25)');
   await q(`INSERT INTO garage_line (visit_id, invoice_id, work_type, parts, labour, vat, added_by) SELECT $1, id, 'ac', 0, 476.19, 23.81, 'ahsan' FROM garage_invoice WHERE visit_id = $1`, [v.id]); check('\u2026with its lines it is done', ck(await c0(), 'garage').state === 'done', ck(await c0(), 'garage'));
   /* Left open is not met. */
   const ready = await readyToClose(post, get, M); c = await c0(); const n = c.checks.filter((x) => x.state === 'left').length;
-  check('a check that is left open is not counted as met', ready.status === 200 && n > 0 && c.met === 11 - n && c.left_open === n && c.of === 11, [c.met, c.left_open]); await save('month/ask', { month: M, end: true, why: 'made up' }); c = await c0();
-  check('\u2026and the page does not say that every check is met', c.can_ask === true && c.close_why.startsWith(`${11 - n} of 11 checks are met and ${n} ${n === 1 ? 'is' : 'are'} left open with a reason.`), c.close_why);
+  check('a check that is left open is not counted as met', ready.status === 200 && n > 0 && c.met === 12 - n && c.left_open === n && c.of === 12, [c.met, c.left_open]); await save('month/ask', { month: M, end: true, why: 'made up' }); c = await c0();
+  check('\u2026and the page does not say that every check is met', c.can_ask === true && c.close_why.startsWith(`${12 - n} of 12 checks are met and ${n} ${n === 1 ? 'is' : 'are'} left open with a reason.`), c.close_why);
   /* Late bills. */
   const oy = await save('overhead', { category: 'office_other', label: 'Water of the review', starts_on: M, ends_on: M }); const we = await save('entry', bill({ category: 'office_other', invoice_number: 'W-1', net: '20', vat: '1' })); await save('overhead/bill', { id: oy.body.id, entry_id: we.body.id });
   check('(the month closes)', (await closeMonth(post, get, M)).status === 200); const l0 = (await c0()).late;

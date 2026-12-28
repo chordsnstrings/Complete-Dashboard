@@ -34,6 +34,7 @@ import { closedMonths, holdToClose, closedSentence, monthEnd, monthName } from '
 import { sayWho, COUNTED, UNDONE } from './cost_statement.js';
 import { payeesOf, PAY_WAITS } from './supplier_book.js';
 import { bankMonth } from './bank_book.js';
+import { boxCounted } from './cash_box.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
 import { accountantFile, READERS } from './accountant_file.js';
 import { packOf, hotelsOn } from './monthly_pack.js';
@@ -48,7 +49,7 @@ const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} a
 
 /* A label is a finished statement ("Salik is all in"), so a sentence that lists
    what is NOT done read as its opposite. In a sentence the check has this name. */
-export const SHORT = Object.freeze({ trips: 'Trips and fares', statements: 'Platform statements', charging: 'Charging', salik: 'Salik', unbooked: 'Unauthorized trips', pay: 'Driver pay', cars: 'Car costs', garage: 'Garage visits', suppliers: 'Supplier bills', office: 'Office and bank costs', bank: 'Bank' });
+export const SHORT = Object.freeze({ trips: 'Trips and fares', statements: 'Platform statements', charging: 'Charging', salik: 'Salik', unbooked: 'Unauthorized trips', pay: 'Driver pay', cars: 'Car costs', garage: 'Garage visits', suppliers: 'Supplier bills', office: 'Office and bank costs', cashbox: 'Office cash', bank: 'Bank' });
 
 /** The lines of a statement in the order it is read, each with its figure. */
 export function linesOf(d) {
@@ -138,13 +139,23 @@ export async function checksOf(q, month, { m, statement, today }) {
   const b = await bankMonth(q, month, today);
   add('bank', 'Bank matched to the last line', 'Finance', `bank-match/${month}`, !b.accounts || b.not_covered.length > 0 || b.unmatched > 0, !b.accounts ? 'No bank account is on the list for this month, so no bank line was read.'
     : b.not_covered.length ? `The statements loaded for ${list(b.not_covered)} do not cover every day of the month.${b.unmatched ? ` ${some(b.unmatched, 'line is', 'lines are')} not matched yet.` : ''}` : b.unmatched ? `${b.unmatched} of ${some(b.lines, 'line')} ${b.unmatched === 1 ? 'is' : 'are'} not matched yet.` : `All ${some(b.lines, 'line')} are matched.`, { count: b.unmatched || null });
+  const boxes = await boxCounted(q, last); const open = boxes.filter((x) => !x.count);
+  add('cashbox', 'Office cash counted', 'Cash desk', 'cash-box', open.length > 0, cashWords(boxes, last), { count: open.length || null });
   return out;
 }
 /** A check that was left open is not a check that is met, and the page said that
     every one was. */
 export const readyWords = (checks) => { const l = checks.filter((c) => c.state === 'left').length; return l ? `${checks.length - l} of ${checks.length} checks are met and ${l} ${l === 1 ? 'is' : 'are'} left open with a reason.` : 'Every check is met.'; };
-/* Said, and not counted: the app has nothing to check it against. */
-export const NOT_CHECKED = Object.freeze([{ label: 'Office cash counted', whose: 'Cash desk', says: 'The app keeps no count of the office cash box, so it cannot say if the box was right on the last day.' }]);
+/* Said, and not counted: what the app has nothing to check against. The office
+   cash box was the one line of it until RUN (2026-12-28) gave the box a count of
+   its own (api/cash_box.js); the list stays for the next such thing. */
+export const NOT_CHECKED = Object.freeze([]);
+/** One sentence for the office cash: counted on or after the last day, and what
+    the count said. A difference cannot be saved without its reason. */
+export function cashWords(boxes, last) {
+  return boxes.map(({ name, count: c, before }) => (!c ? `${name} ${before ? `was last counted on ${before}, before the last day of the month` : 'was never counted'}. Count it on ${last} or later.`
+    : `${name} was counted on ${c.counted_on} by ${c.counted_by}: AED ${f2(c.total)}${c.difference == null ? ', the first count' : c.difference === 0 ? ', as it should be' : `, AED ${f2(Math.abs(c.difference))} ${c.difference > 0 ? 'more' : 'less'} than it should hold: ${String(c.why).replace(/[.\s]+$/, '')}`}.`)).join(' ');
+}
 
 export function monthClose(app, kit) {
   const { q, wrap, read, write, no, missing, clash, text, reason, aMonth, id, blank, addDays, today, monthOf, missingOf, everyFleet, answer, F, W } = kit;

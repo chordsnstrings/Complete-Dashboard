@@ -134,7 +134,7 @@ export async function carRows(q, { month, last, today }) {
 export const bankRows = (q, { month, last }) => q(`SELECT a.id::int AS id, a.name, min(${ymd('s.covers_from')}) AS covers_from, max(${ymd('s.covers_to')}) AS covers_to, count(l.id)::int AS lines, count(m.id)::int AS matched,
         coalesce(sum(l.amount) FILTER (WHERE l.amount > 0), 0)::float AS money_in, coalesce(-sum(l.amount) FILTER (WHERE l.amount < 0), 0)::float AS money_out, coalesce(sum(abs(l.amount)) FILTER (WHERE m.id IS NULL), 0)::float AS open
       FROM bank_account a LEFT JOIN bank_statement s ON s.account_id = a.id AND s.status = 'ok' AND s.covers_from <= $2::date AND s.covers_to >= $1::date
-      LEFT JOIN bank_line l ON l.statement_id = s.id AND l.booked_on BETWEEN $1::date AND $2::date LEFT JOIN bank_match m ON m.line_id = l.id AND m.undone_at IS NULL
+      LEFT JOIN bank_line l ON l.statement_id = s.id AND l.booked_on BETWEEN $1::date AND $2::date LEFT JOIN LATERAL (SELECT x.id FROM bank_match x WHERE x.line_id = l.id AND x.undone_at IS NULL LIMIT 1) m ON true -- a line can be several rows of ours
      WHERE a.starts_on <= $2::date AND (a.retired_on IS NULL OR a.retired_on >= $1::date) GROUP BY a.id, a.name ORDER BY a.id`, [month, last]);
 
 /* ── VAT, for the tax adviser ────────────────────────────────────────────

@@ -139,7 +139,9 @@ CREATE TABLE IF NOT EXISTS cash_box_count (
   counted_on date NOT NULL,
   pieces     jsonb NOT NULL,                        -- {"1000": 3, "0.25": 2}
   total      numeric(12,2) NOT NULL CHECK (total >= 0),
-  expected   numeric(12,2),
+  expected   numeric(12,2),                         -- empty on a first count: nothing to compare it with
+  came_in    numeric(12,2),                         -- since the count before it
+  went_out   numeric(12,2),
   difference numeric(12,2),
   why        text,
   counted_by text NOT NULL,                         -- who had the notes in hand
@@ -148,7 +150,7 @@ CREATE TABLE IF NOT EXISTS cash_box_count (
   entered_ip text,
   entered_at timestamptz NOT NULL DEFAULT now(),
   undone_by  text, undone_at timestamptz, undone_why text,
-  CHECK ((expected IS NULL) = (difference IS NULL)),
+  CHECK ((expected IS NULL) = (difference IS NULL) AND (expected IS NULL) = (came_in IS NULL) AND (expected IS NULL) = (went_out IS NULL)),
   CHECK (difference IS NULL OR difference = total - expected),
   CHECK (difference IS NULL OR difference = 0 OR why IS NOT NULL),
   CHECK ((undone_by IS NULL) = (undone_why IS NULL))
