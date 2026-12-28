@@ -234,6 +234,7 @@ import { RAW_ALIASES } from '../src/probe.js';
    run for a cached answer. collector/docs/ULM-DESIGN.md is the design. */
 import { accessLayer } from './access/middleware.js';
 import { accessRoutes, housekeeping as accessHousekeeping } from './access/routes.js';
+import { goliveSweep } from './access/golive_routes.js';
 /* Passkeys and single sign-on, off until the Owner turns them on (ULM-DESIGN
    §5.1, §14 decision 3): api/access/signin_methods.js. */
 import { signinMethodRoutes } from './access/signin_methods.js';
@@ -8360,6 +8361,12 @@ app.use(express.static(join(__dir, 'public'), {
     if (shellHash && (code || path.endsWith('.html'))) res.setHeader('X-FM-Build', shellHash);
   },
 }));
+/* The one page the staff are given for the first day (api/public/guide.html): it
+   asks for no account and names no person. */
+app.get('/guide', (_, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(join(__dir, 'public', 'guide.html'));
+});
 /* The sign-in page: its own small document, so it loads with no data and
    works whether or not sign-in is required yet. api/public/signin.html. */
 app.get('/signin', (_, res) => {
@@ -8410,6 +8417,12 @@ migrate()
       .catch((e) => log.warn('access', 'housekeeping failed', { err: String(e).slice(0, 160) }));
     setTimeout(tidy, 60_000);
     setInterval(tidy, 3600_000).unref?.();
+    /* The day everybody must sign in, to the minute, and the roles that wait for an
+       Owner told to that Owner (api/access/golive_routes.js goliveSweep). */
+    const golive = () => goliveSweep(pool, { log })
+      .catch((e) => log.warn('access', 'the go-live minute failed', { err: String(e).slice(0, 160) }));
+    setTimeout(golive, 20_000);
+    setInterval(golive, 60_000).unref?.();
     /* The payout table is filled by the worker's rollup pass. On the deploy
        that transitions it from a view — and on any fresh database — it is
        empty until that pass runs, which is up to a quarter hour of every money

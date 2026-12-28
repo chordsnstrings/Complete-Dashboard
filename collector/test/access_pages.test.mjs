@@ -46,8 +46,8 @@
        url (account.js) → "the invitation link is shown whole".
      accessadmin.js personTab: post the grant without `userId` →
        "Dispatcher is given".
-     accessadmin.js settingsTab: send `mode: 'open'` from the Yes button
-       whatever was chosen → "sign-in is now required".
+     golive.js switchPanel: send `mode: 'open'` from the Yes button
+       → "sign-in is now required".
    Each was reverted and run on 2026-09-28; each failed as named. And on
    2026-12-28:
      account.js twoStepPanel: a sentence of more than fifteen words →
@@ -427,26 +427,34 @@ await section('10', async () => {
 console.log('\n11 · Settings: require sign-in, then make it optional again');
 await section('11', async () => {
   await ensureStepup();
-  await go('access/settings');
-  await page.locator('[data-acx="mode-enforced"]').check();
-  await page.locator('[data-acx="mode-save"]').click();
-  const conf = await page.locator('[data-acx="mode-confirm"]').innerText();
-  check('the confirmation counts the active accounts', /2 people have an active account/.test(conf), conf.slice(0, 120));
-  check('…and names the Owners', conf.includes(`Owners: ${OWNER}`), conf.slice(0, 300));
-  await page.locator('[data-acx="mode-yes"]').click();
-  const f = await waitFlash(/now required/);
-  check('sign-in is now required', /Sign-in is now required/.test(f), f);
+  /* Since 2026-12-28 the switch is on "Ready to switch on", and the server refuses it while one lost
+     phone would shut every Owner out (test/golive.test.mjs has the rules). A second Owner is in here. */
+  await go('access/ready');
+  await page.locator('[data-panel="gl-switch"]').waitFor({ timeout: 15000 });
+  check('with one Owner and no emergency code the switch is not offered, and the page says why',
+    (await page.locator('[data-acx="switch"]').count()) === 0 && /There is no second way in/.test(await page.locator('[data-panel="gl-switch"]').innerText()));
+  const sql = new pg.Client({ connectionString: DB_URL }); await sql.connect();
+  await sql.query(`WITH u AS (INSERT INTO access_user (email, email_norm, name, status, password_hash, totp_enabled, recovery_codes, last_login_at)
+    SELECT 'spare@example.test', 'spare@example.test', 'Spare Owner', 'active', password_hash, true, ARRAY['a','b','c','d','e'], now() FROM access_user WHERE password_hash IS NOT NULL LIMIT 1 RETURNING id)
+    INSERT INTO access_grant (user_id, role_code) SELECT id, 'OWN' FROM u`);
+  await go('access'); await go('access/ready');
+  await page.locator('[data-acx="switch"]').click();
+  const conf = await page.locator('[data-acx="switch-confirm"]').innerText();
+  check('the confirmation says who cannot get in yet and how to go back', /Cannot get in yet|Everybody with an account has signed in once/.test(conf) && /To go back/.test(conf), conf.slice(0, 300));
+  await page.locator('[data-acx="switch-yes"]').click();
+  const f = await waitFlash(/asked to sign in/);
+  check('sign-in is now required', /asked to sign in from now on/.test(f), f);
   const anon = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…and the server says so to a stranger', anon.mode === 'enforced', anon.mode);
   const refusedAnon = await fetch(`${BASE}/api/kpis?days=1`);
   check('…and refuses a stranger the data', refusedAnon.status === 401, String(refusedAnon.status));
-  await page.locator('[data-acx="mode-open"]').check();
-  await page.locator('[data-acx="mode-save"]').click();
-  await page.locator('[data-acx="mode-yes"]').click();
+  await page.locator('[data-acx="switch-back"]').click();
   const f2 = await waitFlash(/optional again/);
   check('sign-in is optional again', /Sign-in is optional again/.test(f2), f2);
   const anon2 = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…on the server', anon2.mode === 'open', anon2.mode);
+  await sql.query(`DELETE FROM access_user WHERE email_norm = 'spare@example.test'`); await sql.end();
+  await go('access/settings');
   /* The 08:00 low-trips email's minimum (src/low_trips_email.js), which the
      operator asked to set "in admin panel" (2026-09-30). REVERSION (run
      2026-09-30): drop its panel from accessadmin.js -> 144 passed, 1 FAILED
@@ -770,12 +778,14 @@ await section('14', async () => {
   const at = mine.findIndex((e) => /409 \(Conflict\) @ .*\/api\/access\/users\//.test(e));
   if (at >= 0) mine.splice(at, 1);   // that refusal is the answer this check asked for
   const give = p2.locator('[data-panel="acx-person-give"]');
-  await give.locator('.acx-grant select').selectOption('FIN');
+  /* Since 2026-12-28 an Access admin prepares a sensitive role for an Owner to approve (ULM-DESIGN 17.2
+     point 7); making somebody an Owner stays an Owner's. */
+  await give.locator('.acx-grant select').selectOption('OWN');
   await give.locator('[data-acx="grant-reason"]').fill('Month end');
   await give.locator('[data-acx="grant-give"]').click();
-  await p2.waitForFunction(() => /cannot give access/.test(document.querySelector('[data-panel="acx-person-give"] .acx-msg')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+  await p2.waitForFunction(() => /Only an Owner can make/.test(document.querySelector('[data-panel="acx-person-give"] .acx-msg')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
   const refusal = await give.locator('.acx-msg').innerText();
-  check('the ceiling: the server’s refusal is shown in place, in its words', /You cannot give access you do not hold yourself/.test(refusal), refusal);
+  check('the ceiling: the server’s refusal is shown in place, in its words', /Only an Owner can make somebody an Owner/.test(refusal), refusal);
   /* That refusal is a 403 the browser logs; it is the one this step caused on purpose. */
   const expected = mine.filter((m) => /status of 403/.test(m) && /\/api\/access\/grants/.test(m));
   mine.splice(0, mine.length, ...mine.filter((m) => !expected.includes(m)));

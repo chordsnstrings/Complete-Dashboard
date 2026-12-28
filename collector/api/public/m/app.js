@@ -527,6 +527,8 @@ installFetchGuard();
 loadWho().then(() => {
   if (who.mode === 'enforced' && !who.signedIn) { toSignIn('required'); return; }
   if (who.restricted) { toSignIn('setup'); return; }
+  /* The day everybody must sign in, while one is set (golive_notice.js). */
+  if (who.notice) import('../golive_notice.js').then((m) => m.noticeBand(who.notice, { host: root })).catch(() => {});
   /* Tabs whose screen this role does not open are not offered. */
   for (const b of tabs.children) {
     const t = TABS.find((x) => x.id === b.dataset.tab);

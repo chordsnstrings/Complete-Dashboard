@@ -851,6 +851,10 @@ try {
   /* ── 10. sign-in required ────────────────────────────────────────────── */
   console.log('\n10. once sign-in is required');
   {
+    /* The switch is refused while a lost phone would shut everybody out: a second Owner is in too. */
+    await db.query(`WITH u AS (INSERT INTO access_user (email, email_norm, name, status, password_hash, totp_enabled, recovery_codes, last_login_at)
+      SELECT 'spare@example.test', 'spare@example.test', 'Spare Owner', 'active', password_hash, true, ARRAY['a','b','c','d','e'], now() FROM access_user WHERE password_hash IS NOT NULL LIMIT 1 RETURNING id)
+      INSERT INTO access_grant (user_id, role_code) SELECT id, 'OWN' FROM u`);
     const c = await freshCode(ownerSecret, ownerLast);
     const s = await api(A.ctx, '/api/auth/stepup', { code: c.code });
     ownerLast = c.step;

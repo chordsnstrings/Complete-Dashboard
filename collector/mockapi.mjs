@@ -17,6 +17,7 @@ import { mountAccidentMocks } from './mock_accidents.mjs';
 import { mountGarageHistoryMocks } from './mock_garage_history.mjs';
 import { mountCarMocks } from './mock_cars.mjs';
 import { mountPayMocks } from './mock_pay.mjs';
+import { mountGoliveMocks } from './mock_golive.mjs';
 import { mountCashBookMocks, mockHeld, mockAdvanceBook } from './mock_cash_books.mjs';
 import { overLimit } from './api/driver_accounts.js';
 import { matchName } from './api/name_match.js';
@@ -9896,6 +9897,7 @@ mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))],
   /* Papers due and HR documents name these; api/hr_routes.js must know them to take a renewed paper. */
   also: [...COMPLIANCE_PEOPLE.filter((p) => p.person_id != null).map((p) => ({ person_id: p.person_id, name: p.name })), ...HR_PEOPLE.filter((p) => p.on_list).map((p) => ({ ...(p.person_id == null ? { fleet_id: p.fleet_id, employee_id: p.employee_id } : { person_id: p.person_id }), name: p.name, dates: Object.fromEntries(Object.entries(p.documents).map(([k, d]) => [k, d.expires])) }))] });
+mountGoliveMocks(app);
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

@@ -225,3 +225,104 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
   .acx-matrix tbody th .acx-sub { display: none; }
   .acx-matrix thead th { min-width: 58px; }
 }
+
+/* ── going to required sign-in: golive.js, golive_send.js, golive_invite.js ──
+   Rows that keep a title, a state and one button on one line where there is room and
+   under each other where there is not. Every control a finger meets is 44px high. */
+.acx-tab:is([data-acx-tab="ready"], [data-acx-tab="people"], [data-acx-tab="person"], [data-acx-tab="approvals"]) > .panel + .panel { margin-top: 30px; }
+.gl-first { font-size: var(--t9); }
+.gl-over { margin: 0 0 14px; }
+.gl-h { margin-top: 0; }
+.gl-rows { margin: 0; display: grid; }
+.gl-row { display: grid; gap: 4px; padding: 14px 0; border-top: 1px solid var(--rule); min-width: 0; }
+.gl-row:first-child { border-top: 0; padding-top: 2px; }
+.gl-row dt { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.gl-title { font-weight: 600; font-size: var(--t8); }
+.gl-row dd { margin: 0; min-width: 0; }
+.gl-text { margin: 0; line-height: 1.5; max-width: var(--measure); overflow-wrap: anywhere; }
+.gl-do { margin-top: 10px; }
+.gl-more:not(:empty) { margin-top: 12px; display: grid; gap: 10px; }
+.gl-jobs, .gl-list, .gl-plist { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.gl-job { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) 210px; gap: 4px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); min-height: 44px; box-sizing: border-box; }
+.gl-job:first-child { border-top: 0; }
+.gl-job > .btn, .gl-two { justify-self: end; }
+.gl-job-t, .gl-job-w { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.gl-job[data-state="todo"] .gl-job-w { font-weight: 600; }
+.gl-two { display: flex; flex-wrap: wrap; gap: 8px; }
+.gl-when { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); align-items: start; }
+.gl-warn { display: grid; gap: 8px; }
+.gl-warn:empty { display: none; }
+.gl-warn .note { margin: 0; }
+.gl-stop { font-weight: 600; }
+.gl-call { margin-top: 16px; }
+.gl-starts { margin: 6px 0 0; font-weight: 600; line-height: 1.45; }
+.gl-starts:empty { display: none; }
+.gl-starts.bad { color: var(--critical); }
+.gl-send { display: grid; gap: 10px; }
+.gl-send > * { margin: 0; }
+.gl-check { min-height: 44px; line-height: 1.4; }
+.gl-check .acx-sub { display: block; }
+.gl-ticks { display: grid; }
+.gl-words { display: grid; gap: 14px; }
+.gl-words > * { margin: 0; }
+.gl-paste { font-family: var(--mono); font-size: var(--t6); resize: vertical; }
+.gl-step { margin-top: 20px; padding-top: 4px; border-top: 1px solid var(--rule); display: grid; gap: 12px; }
+.gl-step > * { margin-bottom: 0; }
+.gl-steps { min-width: 0; }
+.gl-cols { display: grid; gap: 12px 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); align-items: end; }
+.gl-line { display: grid; grid-template-columns: 32px minmax(0, 1.3fr) minmax(0, .9fr) minmax(0, 1.4fr) auto; gap: 4px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--rule); }
+.gl-line > span { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.gl-line .acx-sub { display: block; }
+.gl-line.bad .gl-line-s { color: var(--critical); font-weight: 600; }
+.gl-tick input { width: 20px; height: 20px; margin: 0; }
+.gl-edit { padding: 12px 14px; border: 1px solid var(--rule-strong); background: var(--surface); margin-bottom: 10px; }
+.gl-savebar { position: sticky; bottom: 0; background: var(--paper); padding: 10px 0; border-top: 1px solid var(--rule); }
+/* People: a table where there is room, one line a person on a phone. */
+.gl-plist { display: none; }
+/* paper */
+.gl-print { display: grid; gap: 10px; margin-top: 8px; }
+.gl-print > * { margin: 0; }
+.gl-sheet { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.gl-slip { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; padding: 14px; border: 1px solid var(--rule-strong); background: var(--surface); break-inside: avoid; }
+.gl-slip p { margin: 0 0 6px; font-size: var(--t6); line-height: 1.4; overflow-wrap: anywhere; }
+.gl-slip p.gl-slip-n { font-size: var(--t8); font-weight: 600; }
+.gl-slip.gl-code { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
+.gl-slip p.gl-code-v { font-family: var(--mono); font-size: 1.25rem; letter-spacing: .04em; margin: 10px 0; user-select: all; }
+.gl-qr svg { display: block; width: 100%; height: auto; }
+.gl-paper { display: none; }
+@media print {
+  /* The phone build fixes the page to the height of the screen: without this the paper ends after six slips. */
+  html:has(body.gl-printing), body.gl-printing { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; position: static !important; background: none !important; }
+  body.gl-printing > :not(.gl-paper) { display: none !important; }
+  body.gl-printing .gl-paper { display: block; color: black; background: none; }
+  .gl-paper .gl-sheet { grid-template-columns: 1fr 1fr; }
+  .gl-paper .gl-slip { border-color: black; background: none; }
+}
+@media (max-width: 820px) {
+  .gl-people { display: none; }
+  .gl-plist { display: grid; }
+  .gl-plist a { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; align-items: center; min-height: 56px; padding: 6px 0; border-top: 1px solid var(--rule); color: inherit; text-decoration: none; }
+  .gl-plist .acx-sub { display: block; }
+  .gl-pn, .gl-ps { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+}
+@media (max-width: 640px) {
+  .gl-job { grid-template-columns: minmax(0, 1fr); padding: 10px 0; }
+  .gl-job > .btn, .gl-two { justify-self: start; }
+  .gl-line { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .gl-line-n { grid-column: 2 / 3; }
+  .gl-line-r, .gl-line-s { grid-column: 2 / -1; }
+  .gl-line > .btn { grid-column: 3; grid-row: 1; }
+  .gl-slip:not(.gl-code) { grid-template-columns: 104px minmax(0, 1fr); gap: 10px; padding: 10px; }
+}
+
+/* The day, on every page, to somebody who is not signed in (golive_notice.js). */
+.gl-band { position: relative; z-index: 40; background: var(--ink); color: var(--paper); padding: 10px 16px; font-size: var(--t7); line-height: 1.45; }
+.gl-band-in { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: center; max-width: 1100px; margin: 0 auto; }
+.gl-band-t { flex: 1 1 320px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.gl-band a, .gl-band button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 14px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; box-sizing: border-box; }
+.gl-band a.on, .gl-band button.on { background: var(--paper); color: var(--ink); }
+.gl-band form { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; width: 100%; }
+.gl-band label { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; }
+.gl-band input { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--paper); border-radius: 4px; background: var(--paper); color: var(--ink); width: 100%; box-sizing: border-box; }
+.gl-band [role="status"] { flex: 1 1 100%; margin: 0; }
+@media print { .gl-band { display: none; } }
