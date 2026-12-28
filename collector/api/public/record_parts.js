@@ -9,6 +9,7 @@
 import { el, esc, money, signedMoney, tableFrom, entity, dateStr, note, glance, notRepeated, secHead, dayField } from './ui.js';
 import { recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
 import { correctionMark } from './correct_entry.js';
+import { receiptLink } from './receipts.js';
 
 /** The band a page opens with: heading, then the tiles without the verdict's own figure. */
 export const pageBand = (host, when) => {
@@ -85,8 +86,9 @@ export function entriesTable(entries, { kinds = true, day = 'Date', signed = tru
       + (e.entry_source === 'verification' ? ' <span class="pill warn" title="A test entry. No total counts it.">test entry</span>' : '') } : null,
     { label: 'Amount', key: 'amount', num: true, sortValue: (e) => Number(e.amount) || 0,
       render: (e) => (signed ? esc(signedMoney(e.amount)) : esc(money(Math.abs(Number(e.amount) || 0)))) },
-    { label: 'Receipt', key: 'receipt', render: proofCell },
-    { label: 'Recorded by', key: 'entered_by', render: (e) => esc(recorderLabel(String(e.entered_by || '?'))) },
+    /* A hand-in has a number of its own, and its paper prints from here. */
+    { label: 'Receipt', key: 'receipt', render: (e) => [receiptLink(e), proofCell(e)].filter(Boolean).join('<br>') },
+    { label: 'Recorded by', key: 'entered_by', render: (e) => `${esc(recorderLabel(String(e.entered_by || '?')))}${e.approved_by ? `<div class="dim" data-fx="keep">approved by ${esc(recorderLabel(String(e.approved_by)))}</div>` : ''}` },
     /* An entry that was corrected stays in the list and says so; no total
        counts it (sql/schema_v151.sql). */
     { label: 'Note', key: 'note', render: (e) => esc(e.note) + correctionMark(e) },

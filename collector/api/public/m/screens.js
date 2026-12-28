@@ -3139,7 +3139,10 @@ async function deposits(deck, ctx) {
     }
     sentence.textContent = out.sentence;
     sentence.style.display = '';
-    state1.textContent = 'Recorded.';
+    /* The receipt's own number, and the paper the desk can print of it
+       (receipts.js). */
+    const no = out.entry?.receipt_no; state1.textContent = no == null ? 'Recorded.' : `Recorded. Receipt ${no}. `;
+    if (no != null) { const a = el('a', 'm-link', 'Open the receipt'); a.href = href('cash-day', 'receipt', out.entry.id); state1.append(a); }
     state1.classList.remove('bad');
     tone(state1, 'ok');
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';

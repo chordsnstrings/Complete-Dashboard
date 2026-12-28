@@ -10105,7 +10105,7 @@ app.get('/api/card/driver', (req, r) => {
     { day: '2026-11-18', terminal_id: '10401871', amount: 100, fleet_id: 'ecosine', chargeback: false }] : [];
   r.json({ person_id: person, from: null, to: null, ...CARD_READ(),
     why: has ? null : 'No Emirates ID is known for this driver: it is not on the HR export and nobody has linked one, so no card payment can be placed on them.',
-    currency: 'AED', placed_by: { hr_export: has ? 1 : 0, linked: 0 },
+    currency: 'AED', placed_by: { hr_export: has ? 1 : 0, linked: 0, machine: 0 },
     totals: { payments: payments.length, card: has ? 160 : 0, chargebacks: has ? -25 : 0, chargeback_n: has ? 1 : 0, net: has ? 135 : 0,
       first_day: has ? '2026-11-18' : null, last_day: has ? '2026-11-21' : null },
     days: has ? [{ day: '2026-11-21', payments: 1, net: -25, chargebacks: 1, terminals: ['10389537'], cash_trips: 2, cash: 140.5, cash_unvalued: 0, pos_trips: 0, pos: 0, status: 'covered', over_by: null, pay: 0, on_cash: 0, on_pos: 0, unexplained: 0, notes: 140.5, paid_next_day: 0, paid_prev_day: 0 },
@@ -10152,9 +10152,9 @@ app.get('/api/card/summary', (_req, r) => {
 });
 app.get('/api/card/review', (_req, r) => {
   r.json({ ...CARD_READ(),
-    rows: [{ ref: '0a1b2c3d4e5f6071', emirates_id: '784199000000099', why: 'not on the HR export — upload a newer export, or link it to a driver here',
+    rows: [{ ref: '0a1b2c3d4e5f6071', emirates_id: '784199000000099', last4: '0099', why: 'not on the HR export — upload a newer export, or link it to a driver here',
       payments: 14, net: 1210.5, first_day: '2026-09-02', last_day: '2026-11-19', fleets: ['egari'], terminals: ['10397225'] },
-    { ref: '1a2b3c4d5e6f7081', emirates_id: null, why: 'on the HR export, under 2 driver records — fold those records into one person (Same person page) and it places itself',
+    { ref: '1a2b3c4d5e6f7081', emirates_id: null, last4: '0042', why: 'on the HR export, under 2 driver records — fold those records into one person (Same person page) and it places itself',
       payments: 3, net: 140, first_day: '2026-11-01', last_day: '2026-11-03', fleets: ['ecosine'], terminals: ['10389542'] }],
     totals: { ids: 2, payments: 17, net: 1350.5 } });
 });

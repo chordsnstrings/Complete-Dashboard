@@ -27,9 +27,9 @@ export function cardMachines(app, { q, read, write }) {
   app.get('/api/card/machines', read(async () => {
     /* A machine is on this list while the sheet names nobody on one of its
        payments, or the office has written down who had it. */
-    const rows = await q(`WITH p AS (SELECT p.terminal_id, p.txn_day, p.amount, p.fleet_id, p.emirates_id, ${HOLDER('p')} AS holder FROM card_payment p)
+    const rows = await q(`WITH p AS (SELECT p.terminal_id, p.txn_day, p.amount, p.fleet_id, p.emirates_id, p.id_label, ${HOLDER('p')} AS holder FROM card_payment p)
         SELECT p.terminal_id, count(*) FILTER (WHERE p.emirates_id IS NULL)::int AS unnamed, count(*) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL)::int AS open, coalesce(sum(p.amount) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL), 0)::float AS open_net,
-             to_char(min(p.txn_day) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL), 'YYYY-MM-DD') AS first_day, to_char(max(p.txn_day) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL), 'YYYY-MM-DD') AS last_day, array_remove(array_agg(DISTINCT p.fleet_id), NULL) AS fleets
+             to_char(min(p.txn_day) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL), 'YYYY-MM-DD') AS first_day, to_char(max(p.txn_day) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL), 'YYYY-MM-DD') AS last_day, array_remove(array_agg(DISTINCT p.fleet_id), NULL) AS fleets, array_remove(array_agg(DISTINCT p.id_label) FILTER (WHERE p.emirates_id IS NULL AND p.holder IS NULL), NULL) AS labels
           FROM p GROUP BY 1 HAVING count(*) FILTER (WHERE p.emirates_id IS NULL) > 0 ORDER BY 3 DESC, 1`);
     const holds = (await q(holdsSql('true'))).map(holdOut); const by = new Map(); for (const h of holds) by.set(h.terminal_id, [...(by.get(h.terminal_id) || []), h]);
     /* Whom the sheet itself names on the same machine, newest first: the
@@ -38,7 +38,7 @@ export function cardMachines(app, { q, read, write }) {
         WHERE p.terminal_id = ANY($1::text[]) GROUP BY 1, 2, 3 ORDER BY max(p.txn_day) DESC`, [rows.map((r) => r.terminal_id)]);
     const seen = new Map(); for (const s of sheet) { const l = seen.get(s.terminal_id) || []; if (l.length < 4) seen.set(s.terminal_id, [...l, { person_id: Number(s.person_id), name: s.name, first_day: s.first_day, last_day: s.last_day }]); }
     const machines = rows.map((r) => ({ ...r, net: r2(r.open_net), open_net: undefined, holds: by.get(r.terminal_id) || [], sheet: seen.get(r.terminal_id) || [] }));
-    for (const [t, l] of by) if (!machines.some((m) => m.terminal_id === t)) machines.push({ terminal_id: t, unnamed: 0, open: 0, net: 0, first_day: null, last_day: null, fleets: [], holds: l, sheet: [] });
+    for (const [t, l] of by) if (!machines.some((m) => m.terminal_id === t)) machines.push({ terminal_id: t, unnamed: 0, open: 0, net: 0, first_day: null, last_day: null, fleets: [], labels: [], holds: l, sheet: [] });
     return { today: dubaiToday(), machines, open: machines.reduce((a, m) => a + m.open, 0), net: r2(machines.reduce((a, m) => a + m.net, 0)), with_open: machines.filter((m) => m.open).length };
   }));
 

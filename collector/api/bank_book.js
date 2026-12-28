@@ -41,6 +41,7 @@ import express from 'express';
 import { ALL_PAYOUTS } from './payout_routes.js';
 import { COUNTED, UNDONE, sayWho, fleetNames } from './cost_statement.js';
 import { PAID } from './supplier_book.js';
+import { MOVED } from './cash_box.js';
 import { monthEnd, monthName } from './period_lock.js';
 import { fingerprint } from '../src/salik_statement.js';
 import { formatOf, readMt940, readCamt053, openTable, readTableStatement, amountOf, accountPrint, accountLast4, sameAccount, BANK_FIELDS, MAX_BANK_FILE } from '../src/bank_statement.js';
@@ -242,6 +243,7 @@ export function bankBook(app, kit) {
     const groups = new Map();
     for (const p of pays) { const k = p.kind === 'card' ? 'card' : p.platform; const g = groups.get(k) || { key: k, label: k === 'card' ? 'Card machines' : PLATFORM[k] || k, said: 0, rows: 0, bank: 0, found: 0, said_found: 0 }; const m = p.kind === 'card' ? byC.get(p.target) : byP.get(p.target); g.said += p.amount; g.rows += 1; if (m) { g.bank += m.amount; g.found += 1; g.said_found += p.amount; } groups.set(k, g); }
     const [cash] = await q(`SELECT coalesce(sum(abs(amount)), 0)::float AS handed_in FROM driver_ledger_standing WHERE type_code = 'cash_deposit' AND coalesce(settles_via, 'cash') <> 'bank' AND effective_on BETWEEN $1::date AND $2::date`, [month, last]);
+    const [box] = await q(`SELECT coalesce(sum(m.amount), 0)::float AS taken FROM cash_box_move m WHERE m.kind = 'to_bank' AND ${MOVED('m')} AND m.on_day BETWEEN $1::date AND $2::date`, [month, last]);
     const months = []; for (let m = monthOf(now), i = 0; i < 14; i += 1) { months.push({ month: m, name: monthName(m), loaded: good.some((s) => s.covers_from <= monthEnd(m) && s.covers_to >= m) }); m = monthOf(plus(m, -1)); }
     const sug = here.filter((l) => l.suggestion); const none = here.filter((l) => !l.suggestion);
     return { today: now, month, month_name: monthName(month), months, account: only ? Number(only) : null, ever: good.length,
@@ -249,7 +251,7 @@ export function bankBook(app, kit) {
       statements: st.filter((s) => mine(s) && (s.status === 'refused' ? s.loaded_on >= plus(now, -30) : s.covers_from <= last && s.covers_to >= month)).map((s) => ({ ...s, id: Number(s.id), account_id: Number(s.account_id), format_label: FORMAT[s.format], out_lines: s.lines - s.in_lines })),
       lines: { total: here.length + matched.length, matched: matched.length, suggested: sug.length, none: none.length }, matched, suggested: sug, none, undone: undone.map((u) => ({ ...u, id: Number(u.id) })), older: { lines: older.length, from: older[0]?.booked_on || null }, holes,
       platforms: [...groups.values()].map((g) => ({ ...g, said: r2(g.said), bank: g.found ? r2(g.bank) : null, difference: g.found ? r2(g.bank - g.said_found) : null, said_found: undefined, not_found: g.rows - g.found })).sort((a, b) => b.said - a.said),
-      cash: { handed_in: r2(cash.handed_in), banked: r2(matched.filter((m) => m.kind === 'cash' && m.amount > 0).reduce((a, m) => a + m.amount, 0)) }, named: NAMED.map(([code, label]) => ({ code, label })), columns: BANK_FIELDS.map(({ key, label, need }) => ({ key, label, need })),
+      cash: { handed_in: r2(cash.handed_in), taken: r2(box.taken), banked: r2(matched.filter((m) => m.kind === 'cash' && m.amount > 0).reduce((a, m) => a + m.amount, 0)) }, named: NAMED.map(([code, label]) => ({ code, label })), columns: BANK_FIELDS.map(({ key, label, need }) => ({ key, label, need })),
       fleets: (await q(`SELECT DISTINCT fleet_id AS id FROM vehicle WHERE fleet_id IS NOT NULL ORDER BY 1`)).map((f) => ({ id: f.id, name: nameOf(f.id) })) };
   }));
 
