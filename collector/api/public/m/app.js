@@ -24,13 +24,14 @@ import { rangePanel } from '../daterange.js';
    desktop shell renders every clock through, and it names timeZone: TZ. */
 import { el, esc, sourceLine, timeStr, pageFoot } from '../ui.js';
 import { TABS, tabOf, titleFor, screenFor } from './screens.js';
+import { VIEWS } from '../menu.js';
 import { framed } from './frame.js';
 /* Sign-in and access, the same library the desktop uses (../access.js): the
    server decides, the phone draws what it decided. */
 import { mountAssistant } from '../agentchat.js';
 import { resetRetention, retentionBanner } from '../retention_note.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, installFetchGuard, fleetList, fleetNames, allFleetsLabel } from '../access.js';
+  WithheldError, toSignIn, installFetchGuard, previewBand, opensForRole, firstPage, fleetList, fleetNames, allFleetsLabel } from '../access.js';
 /* The desktop shell's two sentences about the window, imported rather than
    re-worded: what the masthead calls the window and why a control does not
    apply on a page. A phone that described either differently from the
@@ -525,8 +526,12 @@ loadWho().then(() => {
     const t = TABS.find((x) => x.id === b.dataset.tab);
     b.hidden = Boolean(t) && !canOpenView(t.route, '', '', { phone: true });
   }
-  const home = TABS.find((t) => canOpenView(t.route, '', '', { phone: true }))?.route || 'more';
-  if (!location.hash) location.hash = href(gated() ? home : 'today');
+  /* …and a role with pages but no tab starts on the menu; a person with no
+     page at all starts on Your account, which says what waits (access.js). */
+  const home = TABS.find((t) => opensForRole(t.route, { phone: true }))?.route || (firstPage(VIEWS) === 'account' ? 'account' : 'more');
+  const band = previewBand();
+  if (band) head.after(band);
+  if (!location.hash || (gated() && home === 'account' && parseHash().view === 'today')) location.hash = href(gated() ? home : 'today');
   render();
   /* The chat assistant: the whole screen when open, a button in the header
      when not (agentchat.js). */

@@ -32,6 +32,7 @@ import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePassk
    ownership — each its own module, mounted below. */
 import { reviewRoutes, reviewSweep, reviewsWaiting, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
 import { http as realHttp } from '../../src/http.js';
+import { waitingFor, openJoins, decideJoin, askJoin, approveJoin, declineJoin, dropJoins, dueJoins } from './waiting.js';
 import { findingRoutes } from './findings.js';
 import { goliveRoutes } from './golive_routes.js';
 
@@ -144,6 +145,12 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        which number a reset code would go to, and this answer is cached by
        the browser like any other. */
     const ph = await svc.getPhone(db, u.id);
+    /* What was given and does not work yet, and who the Owners are: the first
+       page of somebody who can open nothing says both (./waiting.js). A
+       database without v193 has no such list, and signing in must not fail. */
+    const owners = await svc.activeOwners(db);
+    const waiting = await waitingFor(db, u.id, { owners }).catch((e) => { if (e?.code !== '42P01') throw e; return []; });
+    const pv = fm.access.preview ? await svc.roleByCode(db, fm.access.preview) : null;
     return res.json({
       ...base, signedIn: true, kind: 'user',
       user: { id: u.id, email: u.email, name: u.name, prefs: u.prefs || {}, totp: u.totp_enabled,
@@ -152,7 +159,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       restricted: fm.restricted || null,
       mfaRequired: layer.mfaRequired(cfg, fm),
       owner: isOwner(fm),
-      preview: fm.access.preview,
+      preview: fm.access.preview, previewName: pv?.name || null, previewFleet: fm.access.previewFleet || null,
+      ...(isOwner(fm) ? { companyRoles: Object.values(await svc.customRoles(db)).map((r) => ({ code: r.code, name: r.name, description: r.desc || '' })) } : {}),
+      waiting, owners: owners.filter((o) => o.id !== u.id).map((o) => o.name || o.email),
       roles: [...new Set((fm.grants || []).map((g) => g.role_code))],
       grants: (fm.grants || []).map((g) => ({ id: g.id, role: g.role_code, name: roleName(g.role_code), fleets: g.fleets, expires_at: g.expires_at,
         via: g.team_id ? 'team' : 'direct', team_id: g.team_id })),
@@ -573,11 +582,14 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only the Owner can preview a role.');
     const role = req.body?.role || null;
-    if (role && (!ROLE[role] || role === 'OWN')) return fail(res, 400, 'bad_role', 'Choose one of the built-in roles.');
-    await svc.patchSession(db, fm.session.id, { viewAs: role });
+    const fleet = role && req.body?.fleet ? String(req.body.fleet) : null;
+    const r = role ? await svc.roleByCode(db, role) : null;
+    if (role && (!r || role === 'OWN')) return fail(res, 400, 'bad_role', 'Choose a role from the list.');
+    if (fleet && !(await svc.allFleets(db)).some((f) => f.id === fleet)) return fail(res, 400, 'bad_fleet', 'Choose a fleet from the list.');
+    await svc.patchSession(db, fm.session.id, { viewAs: role, viewAsFleet: fleet });
     layer.cache.clear();
-    await audit(req, role ? 'access.preview_started' : 'access.preview_ended', 'role', role, {});
-    return res.json({ ok: true, preview: role });
+    await audit(req, role ? 'access.preview_started' : 'access.preview_ended', 'role', role, role ? { name: r.name, fleet } : {});
+    return res.json({ ok: true, preview: role, fleet });
   }));
 
   /* Showing a masked class in full, for ten minutes, on this session only —
@@ -610,13 +622,19 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     if (!fm) return undefined;
     const reason = String(req.body?.reason || '').trim();
     if (reason.length < MIN_REASON) return fail(res, 400, 'reason', 'Say briefly why you need it.');
-    const cls = CLASS_CODES.includes(req.body?.class) ? req.body.class : null;
+    /* A page can leave several things out; the first one stays `class`, as before. */
+    const classes = [...new Set([req.body?.class, ...(Array.isArray(req.body?.classes) ? req.body.classes : [])])].filter((c) => CLASS_CODES.includes(c));
+    const cls = classes[0] || null;
     const role = ROLE[req.body?.role] || null;
     const open = await svc.listRequests(db, { status: 'open', userId: fm.user.id });
     if (open.length >= 10) return fail(res, 429, 'too_many', 'You already have ten open requests.');
-    const r = await svc.createRequest(db, { userId: fm.user.id, view: req.body?.view || '', classCode: cls,
+    /* Pressed twice for the same page and the same things: the one request, not two. */
+    const view = String(req.body?.view || '').slice(0, 120);
+    const same = open.find((o) => o.view === view && [...(o.classes || (o.class_code ? [o.class_code] : []))].sort().join() === [...classes].sort().join());
+    if (same) return res.json({ ok: true, id: same.id, already: true });
+    const r = await svc.createRequest(db, { userId: fm.user.id, view, classCode: cls, classes: classes.length ? classes : null,
       roleCode: role?.code || null, reason });
-    await audit(req, 'access.requested', 'request', r.id, { view: r.view, class: cls, role: role?.code });
+    await audit(req, 'access.requested', 'request', r.id, { view: r.view, class: cls, classes, role: role?.code });
     return res.json({ ok: true, id: r.id });
   }));
   app.get('/api/auth/requests', wrap(async (req, res) => {
@@ -651,7 +669,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     /* What waits in the reviews, for the count on the first page and the tab. */
     const reviews = await reviewsWaiting(db, { actor: { id: fm.user.id, owner: isOwner(fm), manager: true } });
     return res.json({
-      users, teams, grants, requests, devices, reviews, owners: owners.map((o) => o.id), fleets,
+      users, teams, grants, requests, devices, reviews, joins: await openJoins(db), owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
       config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off',
@@ -795,6 +813,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       await svc.revokeUserSessions(db, id, 'offboarded');
       for (const g of await svc.listGrants(db, { userId: id })) await svc.endGrant(db, g.id, fm.user.id);
       for (const t of await svc.teamsOf(db, id)) await svc.setMember(db, t.id, id, false);
+      await dropJoins(db, { userId: id, by: fm.user.id });
       await db.query(`UPDATE access_link SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, [id]);
       /* Every way in goes, not only the sessions: a rehire starts afresh. */
       await removePasskeys(db, id);
@@ -924,15 +943,21 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       const uid = Number(req.body.member.userId);
       if (uid === fm.user.id && req.body.member.on) return fail(res, 403, 'self', 'You cannot add yourself to a team.');
       /* Adding someone to a team gives them the team's grants: the ceiling
-         applies exactly as if each grant were given directly. */
-      if (req.body.member.on) {
-        for (const g of await svc.listGrants(db, { teamId: id, statuses: ['active', 'pending'] })) {
-          const role = await svc.roleByCode(db, g.role_code);
-          if (!covers({ levels: fm.access.levels, caps: fm.access.caps }, role || {})) {
-            return fail(res, 403, 'refused', 'This team gives access you do not hold yourself.');
-          }
+         and the second Owner apply exactly as if each grant were given
+         directly (./waiting.js). */
+      if (req.body.member.on && !team.members.includes(uid)) {
+        const person = await svc.getUser(db, uid);
+        if (!person || person.status === 'offboarded') return fail(res, 404, 'not_found', 'No such person.');
+        const d = await decideJoin(db, { teamId: id, decide: (role, fleets) => grantDecision(fm, role, fleets, { targetUserId: uid }) });
+        if (d.refuse) return fail(res, 403, 'refused', /you do not hold/.test(d.refuse) ? 'This team gives access you do not hold yourself.' : d.refuse);
+        if (d.status === 'pending' || d.effectiveAt) {
+          const join = await askJoin(db, { teamId: id, userId: uid, by: fm.user.id, effectiveAt: d.effectiveAt || null });
+          if (join) await audit(req, 'access.team_join_asked', 'team', id, { user: uid, join, effective_at: d.effectiveAt || null });
+          return res.json({ ok: true, waiting: true, effective_at: d.effectiveAt || null,
+            note: d.why?.replace('This role needs', 'This team gives a sensitive role, so it needs').replace('so this role takes effect', 'so this place in the team starts') || null });
         }
       }
+      if (!req.body.member.on) await dropJoins(db, { userId: uid, teamId: id, by: fm.user.id });
       await svc.setMember(db, id, uid, Boolean(req.body.member.on), fm.user.id);
       await audit(req, req.body.member.on ? 'access.team_member_added' : 'access.team_member_removed', 'team', id, { user: uid });
     } else {
@@ -942,6 +967,28 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       await audit(req, 'access.team_updated', 'team', id, { name: req.body?.name, lead: req.body?.lead, archived: req.body?.archived });
     }
     layer.cache.clear();
+    return res.json({ ok: true });
+  }));
+
+  /* A place in a team that waits: another Owner's yes or no. */
+  app.post('/api/access/joins/:id', wrap(async (req, res) => {
+    const fm = manager(req, res, { write: true, stepup: Boolean(req.body?.approve) });
+    if (!fm) return undefined;
+    const j = (await openJoins(db)).find((x) => x.id === Number(req.params.id));
+    if (!j) return fail(res, 404, 'not_found', 'Nothing waits under that number.');
+    if (!req.body?.approve) {
+      if (!isOwner(fm) && j.asked_by !== fm.user.id) return fail(res, 403, 'not_allowed', 'Only an Owner, or the person who asked, can take this back.');
+      await declineJoin(db, j.id, fm.user.id);
+      await audit(req, 'access.team_join_declined', 'team', j.team_id, { user: j.user_id, join: j.id });
+      return res.json({ ok: true });
+    }
+    if (!isOwner(fm)) return fail(res, 403, 'not_allowed', 'Only an Owner approves these.');
+    if (j.status !== 'pending') return fail(res, 409, 'waiting', 'This starts by itself when its time comes.');
+    if (j.asked_by === fm.user.id) return fail(res, 403, 'self', 'Someone other than the person who asked must approve it.');
+    if (j.user_id === fm.user.id) return fail(res, 403, 'self', 'You cannot approve access for yourself.');
+    await approveJoin(db, j.id, fm.user.id);
+    layer.cache.clear();
+    await audit(req, 'access.team_member_added', 'team', j.team_id, { user: j.user_id, join: j.id, asked_by: j.asked_by });
     return res.json({ ok: true });
   }));
 
@@ -1423,6 +1470,11 @@ export async function housekeeping(db, { log = { info() {} }, now = new Date(), 
     await appendAudit(db, { actorLabel: 'system:housekeeping', action: 'access.housekeeping', subjectType: 'system',
       detail: { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)) } });
     log.info('access', 'housekeeping', { suspended: dormant.length, grants_ended: ended.rowCount });
+  }
+  /* A place in a team the only Owner gave, whose delay is over. */
+  for (const j of await dueJoins(db, { now })) {
+    await appendAudit(db, { actorLabel: 'system:housekeeping', action: 'access.team_member_added', subjectType: 'team', subjectId: j.team_id,
+      detail: { user: j.user_id, join: j.id, asked_by: j.asked_by } });
   }
   return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log, mailHttp: mail === true ? realHttp : mail || null }) };
 }

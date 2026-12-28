@@ -59,10 +59,10 @@ import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const PORT = 8412;
+const PORT = Number(process.env.ACCESS_PAGES_PORT) || 8412;
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_URL = process.env.ACCESS_PAGES_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
-const DB = 'fleet_access_pages';
+const DB = process.env.ACCESS_PAGES_DB || 'fleet_access_pages';
 const DB_URL = (() => { const u = new URL(ADMIN_URL); u.pathname = `/${DB}`; return u.toString(); })();
 const OWNER = 'owner@example.test';
 const FIRST = 'first handover phrase 2026';
@@ -368,14 +368,17 @@ await section('8', async () => {
   await go('access/reviews');
   await page.locator('[data-acx="review-open"]').click();
   const f = await waitFlash(/Opened|already/);
-  check('this quarter’s review is opened, line by line', /Opened the \d{4}-Q\d quarterly review: \d+ lines? to attest/.test(f), f);
+  check('this quarter’s review is opened, line by line', /^Opened: \d+ lines? to answer by \d+ \w+ \d{4}\./.test(f.trim()), f);
   const card = page.locator('[data-review-group="direct"]').first();
   const t = await card.innerText().catch(() => '');
   check('…listing the roles given directly, the cash-desk person’s among them', t.includes('Test Cash Desk'), t.slice(0, 200));
-  check('…and the Owner’s own line, which they cannot attest', /cannot attest your own access/.test(t), t.slice(0, 200));
+  check('…and the Owner’s own line, which they cannot attest', /You cannot confirm your own access/.test(t), t.slice(0, 200));
+  /* Nothing is chosen for them since 2026-12-28: every line is answered by a
+     press on it, or by "Keep all". Here: the cash-desk person's, kept. */
+  await card.locator('.acx-rv:has-text("Test Cash Desk") input[type="radio"]').first().check();
   await card.locator('[data-acx="attest"]').click();
-  const f2 = await waitFlash(/attested/);
-  check('the lines are attested, everyone kept', /Roles given directly attested for \d{4}-Q\d: everyone kept/.test(f2), f2);
+  const f2 = await waitFlash(/kept/);
+  check('the line is confirmed and the person kept', /: 1 kept\./.test(f2), f2);
   noErrorsSoFar('Reviews');
 });
 
@@ -578,13 +581,16 @@ await section('13', async () => {
   const s = await page.locator('[data-panel="acct-sessions"]').innerText();
   check('the sessions list shows this browser', /this browser/i.test(s), s.slice(0, 120));
   check('your roles are listed', /Owner[\s\S]*every fleet/.test(await page.locator('[data-panel="acct-you"]').innerText()));
-  await page.locator('[data-panel="acct-preview"] select').selectOption('DSP');
+  await page.locator('[data-acx="preview-role"]').selectOption('DSP');
   await Promise.all([page.waitForEvent('load'), page.locator('[data-acx="start-preview"]').click()]);
-  await page.waitForSelector('[data-acx="preview-on"]', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('#previewBand', { timeout: 20000 }).catch(() => {});
   await settle();
+  /* It opens the role's own first page, not the account page again (2026-12-28). */
+  check('…it opens a page of that role', !/account/.test(page.url()) && await page.locator('.access-closed').count() === 0, page.url());
+  await go('account');
   const me = await own.call('GET', '/api/auth/me');
   check('preview as Dispatcher starts', me.j?.preview === 'DSP', me.j?.preview);
-  check('…and the page says it is read-only', /previewing the Dispatcher role[\s\S]*nothing can be changed/i.test(await page.locator('[data-acx="preview-on"]').innerText().catch(() => '')));
+  check('…and the page says it is read-only', /what Dispatcher sees\. Nothing can be changed/i.test(await page.locator('#previewBand').innerText().catch(() => '')));
   check('…and shows what a Dispatcher sees', /Not shown[\s\S]*driver cash/.test(await page.locator('[data-panel="acct-sees"]').innerText()));
   await go('access', { skin: 'arkiv' });
   check('Access is closed while previewing, with the reason', /cannot be changed while you preview/.test(await page.locator('.access-closed').innerText().catch(() => '')));

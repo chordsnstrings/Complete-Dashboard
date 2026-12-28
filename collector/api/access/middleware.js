@@ -122,9 +122,10 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       if (user && user.status === 'active') {
         let viewAs = s.view_as || null;
         const { grants, access: own } = await svc.accessForUser(db, user.id);
-        /* Only an Owner may preview, and only a built-in role. */
-        if (viewAs && !(own.caps.includes('access.manage') && grants.some((g) => g.role_code === 'OWN') && ROLE[viewAs])) viewAs = null;
-        const access = viewAs ? (await svc.accessForUser(db, user.id, { viewAs })).access : own;
+        /* Only an Owner may preview, and only a role that exists: a built-in
+           one or one the company made. */
+        if (viewAs && !(own.caps.includes('access.manage') && grants.some((g) => g.role_code === 'OWN') && (await svc.roleByCode(db, viewAs)))) viewAs = null;
+        const access = viewAs ? (await svc.accessForUser(db, user.id, { viewAs, viewAsFleet: s.view_as_fleet || null })).access : own;
         value = { kind: 'user', session: s, user, grants, access, owner: grants.some((g) => g.role_code === 'OWN') };
       }
     } else if (s && s.kind === 'device' && s.device_id) {

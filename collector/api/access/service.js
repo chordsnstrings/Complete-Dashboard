@@ -236,7 +236,8 @@ export async function heldOrWaiting(db, userId) {
         AND (g.expires_at IS NULL OR g.expires_at > now())
         AND (g.user_id = $1 OR g.team_id IN (
               SELECT m.team_id FROM access_team_member m JOIN access_team t ON t.id = m.team_id
-               WHERE m.user_id = $1 AND t.archived_at IS NULL))`, [userId]);
+               WHERE m.user_id = $1 AND t.archived_at IS NULL
+              UNION SELECT j.team_id FROM access_team_join j WHERE j.user_id = $1 AND j.status IN ('pending', 'waiting')))`, [userId]);
   return rows.map(grantOut);
 }
 export async function listGrants(db, { userId = null, teamId = null, statuses = ['active', 'pending'] } = {}) {
@@ -360,13 +361,18 @@ export async function touchSession(db, id) {
   await db.query(
     `UPDATE access_session SET last_seen_at = now() WHERE id = $1 AND last_seen_at < now() - interval '1 minute'`, [id]);
 }
-export async function patchSession(db, id, { stepup = false, mfaOk = null, viewAs } = {}) {
+export async function patchSession(db, id, { stepup = false, mfaOk = null, viewAs, viewAsFleet = null } = {}) {
   await db.query(
     `UPDATE access_session SET
        stepup_at = CASE WHEN $2::boolean THEN now() ELSE stepup_at END,
        mfa_ok = COALESCE($3, mfa_ok),
        view_as = CASE WHEN $4::boolean THEN $5 ELSE view_as END
      WHERE id = $1`, [id, stepup, mfaOk, viewAs !== undefined, viewAs ?? null]);
+  /* The one fleet of a preview (v193), apart: where that column was refused, a preview of every fleet still works. */
+  if (viewAs !== undefined) {
+    await db.query('UPDATE access_session SET view_as_fleet = $2 WHERE id = $1', [id, viewAsFleet])
+      .catch((e) => { if (e?.code !== '42703' || viewAsFleet) throw e; });
+  }
   bumpAccess();
 }
 export async function revokeSession(db, id, reason = 'signed out') {
@@ -417,10 +423,10 @@ export async function useLink(db, tokenHashValue) {
 }
 
 /* ── access requests ────────────────────────────────────────────────── */
-export async function createRequest(db, { userId, view = '', classCode = null, roleCode = null, reason = '' }) {
+export async function createRequest(db, { userId, view = '', classCode = null, classes = null, roleCode = null, reason = '' }) {
   const { rows } = await db.query(
-    `INSERT INTO access_request (user_id, view, class_code, role_code, reason) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-    [userId, String(view).slice(0, 120), classCode, roleCode, String(reason).slice(0, 600)]);
+    `INSERT INTO access_request (user_id, view, class_code, role_code, reason, classes) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [userId, String(view).slice(0, 120), classCode, roleCode, String(reason).slice(0, 600), classes]);
   return { ...rows[0], id: num(rows[0].id), user_id: num(rows[0].user_id) };
 }
 export async function listRequests(db, { status = null, userId = null } = {}) {
@@ -463,9 +469,9 @@ export async function revokeDevice(db, id) {
 }
 
 /* ── the caller ─────────────────────────────────────────────────────── */
-export async function accessForUser(db, userId, { viewAs = null } = {}) {
+export async function accessForUser(db, userId, { viewAs = null, viewAsFleet = null } = {}) {
   const [grants, roles, fleets] = await Promise.all([effectiveGrants(db, userId), customRoles(db), allFleets(db)]);
-  return { grants, access: computeAccess({ grants, roles, allFleets: fleets.map((f) => f.id), viewAs }) };
+  return { grants, access: computeAccess({ grants, roles, allFleets: fleets.map((f) => f.id), viewAs, viewAsFleet }) };
 }
 
 /* ── the first Owner ────────────────────────────────────────────────── */

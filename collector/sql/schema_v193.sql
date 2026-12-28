@@ -54,3 +54,29 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE 'access_session not changed: %', SQLERRM;
 END $$;
+
+-- 4. A PLACE IN A TEAM THAT GIVES A SENSITIVE ROLE WAITS like the role itself
+--    (docs/ULM-DESIGN.md §6.4). Giving somebody Finance manager needed a second Owner;
+--    putting them in a team that holds Finance manager took one press of one person.
+--    `status`: pending (another Owner must say yes), waiting (the only Owner: it starts at
+--    effective_at), done, declined.
+CREATE TABLE IF NOT EXISTS access_team_join (
+  id            bigserial PRIMARY KEY,
+  team_id       bigint NOT NULL REFERENCES access_team(id) ON DELETE CASCADE,
+  user_id       bigint NOT NULL REFERENCES access_user(id) ON DELETE CASCADE,
+  asked_by      bigint,
+  asked_at      timestamptz NOT NULL DEFAULT now(),
+  effective_at  timestamptz,
+  status        text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'waiting', 'done', 'declined')),
+  decided_by    bigint,
+  decided_at    timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS access_team_join_open
+  ON access_team_join (team_id, user_id) WHERE status IN ('pending', 'waiting');
+
+-- 5. "ASK FOR ACCESS" names everything the page left out, not only one thing.
+DO $$ BEGIN
+  ALTER TABLE access_request ADD COLUMN IF NOT EXISTS classes text[];
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'access_request not changed: %', SQLERRM;
+END $$;

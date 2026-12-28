@@ -50,7 +50,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, signOut, roleNames, post as accessPost, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
+  WithheldError, toSignIn, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -141,7 +141,7 @@ const DOW_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
    a section with nothing open to the role is left out of the rail entirely,
    rather than leading to a door that says "not shown to your role". */
 const openIn = (secId) => VIEWS.find((v) => v.sec === secId && canOpenView(v.id)) || null;
-export const firstOpenView = () => (VIEWS.find((v) => canOpenView(v.id)) || { id: 'account' }).id;
+export const firstOpenView = () => firstPage(VIEWS);
 function renderNav() {
   const nav = $('#nav'); nav.innerHTML = '';
   const here = sectionOf(state.view, state.param);
@@ -1211,12 +1211,8 @@ function accountBox() {
   } else if (who.loaded) {
     box.innerHTML = '<a href="/signin" class="acct-link">Sign in</a>';
   }
-  let band = $('#previewBand');
-  if (who.preview) {
-    if (!band) { band = el('div', 'access-preview'); band.id = 'previewBand'; document.body.prepend(band); }
-    band.innerHTML = `Previewing the ${esc(roleNames()[0] || who.preview)} role — read-only, exactly what they see. <button type="button">End preview</button>`;
-    band.querySelector('button').onclick = async () => { await accessPost('/api/auth/preview', { role: null }); location.reload(); };
-  } else if (band) band.remove();
+  $('#previewBand')?.remove();
+  if (who.preview) document.body.prepend(previewBand());
 }
 
 async function render() {
@@ -2250,7 +2246,8 @@ const whoReady = loadWho().then(() => {
     fsel.value = cur;
   }
   /* The landing page, or a page this role cannot open: go to the first one it can. */
-  if (gated() && !location.hash && !canOpenView(state.view)) { location.replace(`#${firstOpenView()}`); return false; }
+  /* …and a person who can open nothing, sent back here with the landing page's own address, goes to Your account too. */
+  if (gated() && !canOpenView(state.view) && (!location.hash || (state.view === 'overview' && firstOpenView() === 'account'))) { location.replace(`#${firstOpenView()}`); return false; }
   return true;
 });
 whoReady.then((go) => {

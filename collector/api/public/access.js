@@ -14,6 +14,7 @@ import { sendOnce } from './data.js';
 export const who = {
   loaded: false, signedIn: false, kind: 'anonymous', mode: 'open',
   user: null, access: null, roles: [], owner: false, preview: null, fleets: [], restricted: null,
+  waiting: [], owners: [],
 };
 
 export async function loadWho() {
@@ -305,7 +306,59 @@ export function canOpenView(view, sub = '', param = '', opts = {}) {
   return rank(levelOf(s)) >= (totals ? rank('A') : rank('M'));
 }
 
+/* THE FIRST PAGE: the first one of the menu that is ABOUT something this
+   reader may see. Your account, Approvals and the like open for everybody and
+   say nothing about access, so a person with no role yet is sent to Your
+   account, which says what waits and who can help (2026-12-28: they landed on
+   a closed Overview). */
+export const opensForRole = (view, opts = {}) => canOpenView(view, '', '', opts)
+  && (!gated() || Boolean(VIEW_CAP[view]) || subjectOf(view, '', '', opts) !== null);
+export const firstPage = (views) => (views.find((v) => opensForRole(v.id)) || { id: 'account' }).id;
+
+/* THE PREVIEW BAND, the same on the desktop and the phone: whose eyes these
+   are, that nothing can be changed, and the way out. It used to name the
+   Owner's own role on the desktop and was missing on the phone. */
+export function previewBand() {
+  if (!who.preview) return null;
+  const box = document.createElement('div');
+  box.className = 'access-preview'; box.id = 'previewBand';
+  const text = document.createElement('span');
+  text.textContent = `You see what ${roleLabel(who.preview)} sees${who.previewFleet ? ` in ${fleetLabel(who.previewFleet)}` : ''}. Nothing can be changed.`;
+  const end = document.createElement('button');
+  end.type = 'button'; end.textContent = 'End';
+  end.setAttribute('aria-label', 'End the preview');
+  end.onclick = async () => {
+    end.disabled = true;
+    try { await post('/api/auth/preview', { role: null }); location.reload(); } catch (e) { text.textContent = e.message; end.disabled = false; }
+  };
+  box.append(text, ' ', end);
+  return box;
+}
+
 /* ── the closed page, and asking for access ───────────────────────────── */
+/* THE ASK BOX, in place wherever something is not shown. It sends the page
+   and everything that page left out, so whoever decides reads one request,
+   not a sentence to guess from. */
+let asks = 0;
+export function askForm({ view = '', classes = [], label = 'Ask for access: say briefly why you need it' } = {}) {
+  const id = `ac-reason-${++asks}`;
+  const form = document.createElement('form');
+  form.className = 'ac-ask';
+  form.innerHTML = `<label for="${id}">${esc(label)}</label>
+      <textarea id="${id}" rows="3" maxlength="600" required></textarea>
+      <div class="ac-row"><button type="submit">Send request</button><span class="ac-msg" role="status"></span></div>`;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = form.querySelector('.ac-msg'); const btn = form.querySelector('button');
+    btn.disabled = true;
+    try {
+      const r = await post('/api/auth/request', { view, class: classes[0] || null, classes, reason: form.querySelector('textarea').value.trim() });
+      msg.textContent = r?.already ? 'You asked for this already. It is still waiting for an answer.'
+        : 'Sent. An Owner or an Access admin decides. The answer comes on your account page.';
+    } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+  });
+  return form;
+}
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 export function closedBlock({ cls, view = '', title = 'This page is not open to your role', detail = null } = {}) {
@@ -318,26 +371,9 @@ export function closedBlock({ cls, view = '', title = 'This page is not open to 
     <h2>${esc(title)}</h2>
     <p class="ac-why">${esc(detail || (cls ? withheldSentence(cls, { level: levelOf(cls) === 'A' ? 'A' : '' }) : 'Your role does not include this.'))}</p>
     ${c ? `<p class="ac-who">This page is about <b>${esc(c.plain)}</b>. ${holders.length ? `${esc(holders.join(', '))} and the Owner` : 'The Owner'} can open it.</p>` : ''}
-    ${who.preview ? `<p class="ac-who">You are previewing the <b>${esc(ROLE[who.preview]?.name || who.preview)}</b> role.</p>` : ''}
-    ${who.signedIn && who.kind === 'user' && !who.preview ? `
-    <form class="ac-ask">
-      <label for="ac-reason">Ask for access — say briefly why you need it</label>
-      <textarea id="ac-reason" rows="3" maxlength="600" required></textarea>
-      <div class="ac-row"><button type="submit">Send request</button><span class="ac-msg" role="status"></span></div>
-    </form>` : ''}`;
-  const form = box.querySelector('.ac-ask');
-  if (form) {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const msg = form.querySelector('.ac-msg');
-      const reason = form.querySelector('textarea').value.trim();
-      try {
-        await post('/api/auth/request', { view, class: cls, reason });
-        msg.textContent = 'Sent. The Owner or an Access admin will decide; you will see it on your account page.';
-        form.querySelector('button').disabled = true;
-      } catch (err) { msg.textContent = err.message; }
-    });
-  }
+    ${who.preview ? `<p class="ac-who">You are previewing the <b>${esc(roleLabel(who.preview))}</b> role.</p>` : ''}
+    ${who.waiting?.length && !who.preview ? '<p class="ac-who">A role was given to you and does not work yet. <a href="#account">See what it waits for</a></p>' : ''}`;
+  if (who.signedIn && who.kind === 'user' && !who.preview) box.append(askForm({ view, classes: cls ? [cls] : [] }));
   return box;
 }
 
@@ -355,7 +391,21 @@ export function withheldBanner() {
   if (hidden.length) parts.push(`<b>Not shown to your role:</b> ${esc(hidden.join(', '))}`);
   if (masked.length) parts.push(`<b>Masked:</b> ${esc(masked.join(', '))} (last characters only)`);
   if (totals.length) parts.push(`<b>Totals only:</b> ${esc(totals.join(', '))}`);
-  el.innerHTML = `${parts.join(' · ')}. Where a value is left out on this page, this is why. <a href="#account">Ask for access</a>`;
+  el.innerHTML = `${parts.join(' · ')}. Where a value is left out on this page, this is why.`;
+  if (who.kind === 'user' && !who.preview) {
+    /* The box opens here, under the notice, and carries the page and
+       everything it left out (it was a link to the account page, which has no
+       box to ask with). */
+    const codes = rows.filter(([c, l]) => CLASS[c] && l === (hidden.length ? '' : l)).map(([c]) => c);
+    const ask = document.createElement('button');
+    ask.type = 'button'; ask.className = 'ac-link'; ask.textContent = 'Ask for access';
+    ask.setAttribute('aria-expanded', 'false');
+    const form = askForm({ view: location.hash.slice(1), classes: codes,
+      label: `Ask to see ${(hidden.length ? hidden : [...masked, ...totals]).join(', ')}: say briefly why you need it` });
+    form.hidden = true;
+    ask.onclick = () => { form.hidden = !form.hidden; ask.setAttribute('aria-expanded', String(!form.hidden)); if (!form.hidden) form.querySelector('textarea').focus(); };
+    el.append(' ', ask, form);
+  }
   /* Masked values can be shown in full for ten minutes, with a reason — the
      server records who, what and why (ULM-DESIGN §6.2). */
   const maskedCodes = rows.filter(([, l]) => l === 'M').map(([c]) => c);
@@ -488,7 +538,11 @@ export async function signOut() {
   location.assign('/signin?why=signedout');
 }
 
-export const roleNames = () => (who.roles || []).map((r) => ROLE[r]?.name || r);
+/* A role by the name people gave it: a built-in one, or one the company made
+   (its code, C_…, is never shown). */
+export const roleLabel = (code) => ROLE[code]?.name || (who.grants || []).find((g) => g.role === code)?.name
+  || (code === who.preview && who.previewName) || 'a role your company made';
+export const roleNames = () => (who.roles || []).map(roleLabel);
 
 /* ── the fleets, by the names the platforms give them ─────────────────────
    The operator's ruling (2026-09-26): a fleet is called what the platforms
