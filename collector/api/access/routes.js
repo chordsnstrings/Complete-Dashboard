@@ -33,7 +33,7 @@ import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePassk
 import { reviewRoutes, reviewSweep, reviewsWaiting, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
 import { http as realHttp } from '../../src/http.js';
 import { LISTS, listMembers, addToList, removeFromList, takeOffLists } from '../../src/email_lists.js';
-import { waitingFor, openJoins, decideJoin, askJoin, approveJoin, declineJoin, dropJoins, dueJoins } from './waiting.js';
+import { waitingFor, openJoins, decideJoin, askJoin, approveJoin, declineJoin, dropJoins, dueJoins } from './team_joins.js';
 import { findingRoutes } from './findings.js';
 import { goliveRoutes } from './golive_routes.js';
 
@@ -147,7 +147,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
        the browser like any other. */
     const ph = await svc.getPhone(db, u.id);
     /* What was given and does not work yet, and who the Owners are: the first
-       page of somebody who can open nothing says both (./waiting.js). A
+       page of somebody who can open nothing says both (./team_joins.js). A
        database without v193 has no such list, and signing in must not fail. */
     const owners = await svc.activeOwners(db);
     const waiting = await waitingFor(db, u.id, { owners }).catch((e) => { if (e?.code !== '42P01') throw e; return []; });
@@ -962,7 +962,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       if (uid === fm.user.id && req.body.member.on) return fail(res, 403, 'self', 'You cannot add yourself to a team.');
       /* Adding someone to a team gives them the team's grants: the ceiling
          and the second Owner apply exactly as if each grant were given
-         directly (./waiting.js). */
+         directly (./team_joins.js). */
       if (req.body.member.on && !team.members.includes(uid)) {
         const person = await svc.getUser(db, uid);
         if (!person || person.status === 'offboarded') return fail(res, 404, 'not_found', 'No such person.');

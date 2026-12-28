@@ -764,7 +764,7 @@ function teamPanel(t, ctx, personOptions) {
 }
 
 /* A place in a team that holds a sensitive role waits like the role itself would
-   (api/access/waiting.js): for another Owner, or for the hour it starts. */
+   (api/access/team_joins.js): for another Owner, or for the hour it starts. */
 /* What adding somebody to a team came to: in it now, or waiting. */
 const joined = (r, u, t) => (r.waiting ? [`${u.name || u.email} is not in ${t.name} yet. ${r.note || 'Another Owner approves it first.'}`, 'warn']
   : [`${u.name || u.email} added to ${t.name}. They have its roles now.`, 'ok']);

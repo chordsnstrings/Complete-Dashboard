@@ -106,7 +106,7 @@ function devicePanel(root) {
    who can open nothing here). Two people were told the same untrue sentence,
    "you hold no role, ask the Owner": somebody nobody had given a role, and
    somebody whose role waited for an Owner's yes. /api/auth/me now names what
-   waits (api/access/waiting.js). Drawn for them only: a person whose pages
+   waits (api/access/team_joins.js). Drawn for them only: a person whose pages
    open and who waits for nothing sees no panel. */
 const names = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
 const anyOf = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`);

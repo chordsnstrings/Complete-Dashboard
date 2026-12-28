@@ -6,7 +6,7 @@
    required (test/access_harness.mjs). Made-up people; nothing is ever sent.
 
    REVERSIONS, each made and run on 2026-12-28, each failing as named:
-     waiting.js waitingFor: name every Owner, the asking one too → "for whom".
+     team_joins.js waitingFor: name every Owner, the asking one too → "for whom".
      principal.js: forget the fleet of a preview → "for one fleet".
      routes.js /api/auth/request: drop the look for the same open request →
        "asking twice is one request".
