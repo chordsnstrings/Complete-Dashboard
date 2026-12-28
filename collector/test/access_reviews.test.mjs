@@ -102,6 +102,9 @@ app.use(layer.gate);
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(500).json({ error: 'internal', detail: String(e) }));
 accessRoutes(app, { db, layer, wrap, smsSend: async () => ({ ok: true }) });
 const server = app.listen(0);
+/* §10 replays every schema file in this process, longer than Node's five seconds of keep-alive on a busy computer: the
+   next request then met a connection the server had just closed (2026-12-28, "ECONNRESET"). */
+server.keepAliveTimeout = 300_000;
 const B = `http://127.0.0.1:${server.address().port}`;
 
 const browser = () => {

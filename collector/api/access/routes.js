@@ -32,6 +32,7 @@ import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePassk
    ownership — each its own module, mounted below. */
 import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
 import { findingRoutes } from './findings.js';
+import { goliveRoutes } from './golive_routes.js';
 
 const MIN_REASON = 3;
 
@@ -1043,6 +1044,9 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
     await audit(req, 'access.device_revoked', 'device', Number(req.params.id), {});
     return res.json({ ok: true });
   }));
+
+  goliveRoutes(app, { db, layer, wrap, log, audit, fail, noStore, me, manager, isOwner, grantDecision, parseFleets, parseExpiry,
+    smsSend, mailHttp: reportHttp });
 
   /* The sign-in mode and the other company-wide settings: the Owner only,
      re-confirmed. Turning sign-in on is refused while no Owner could sign in

@@ -43,8 +43,10 @@ import {
 } from './account.js';
 /* Passkeys and single sign-on: the Owner's switches and a person's methods. */
 import { signinMethodsPanel, personSigninMethods } from './signin_methods_admin.js';
+import { goLiveTab } from './golive.js';
 
 const TABS = [
+  { id: 'ready', label: 'Ready to switch on', sub: 'What must be true before everyone is asked to sign in, and the switch itself' },
   { id: 'people', label: 'People', sub: 'Everyone with an account: their roles, fleets, teams and sign-in' },
   { id: 'teams', label: 'Teams', sub: 'Named groups whose members all hold the team’s roles' },
   { id: 'roles', label: 'Roles', sub: 'What each role sees, class by class, and what it can do' },
@@ -208,6 +210,7 @@ function build(ctx, ov) {
 }
 
 const RENDER = {
+  ready: goLiveTab,
   people: peopleTab, teams: teamsTab, roles: rolesTab, requests: requestsTab, approvals: approvalsTab,
   reviews: reviewsTab, screens: screensTab, audit: auditTab, settings: settingsTab,
 };

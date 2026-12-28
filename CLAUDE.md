@@ -28,6 +28,7 @@ A finding nobody can look up later is a finding that gets found again.
 | `collector/docs/GARAGE-PLAN.md` | The garage: visits, invoices, downtime, the operator's rulings. Built 2026-12-25 (FIX-STATUS GAR); its first lines say what is still to build. |
 | `collector/docs/REVAMP-PLAN.md` | The revamp: one vocabulary (api/public/terms.js), one number per idea, the Income Statement; phases R1–R9 and the operator's decisions RD1–RD6. Read before renaming any figure. |
 | `collector/docs/RUN-PLAN.md` | What was missing so that the company runs through this app alone: the audit of 2026-12-28 (73 jobs tried as each role), the shared base, the parts built and what is assumed. |
+| `collector/docs/ULM-DESIGN.md` | Sign-in and access: the design, what is built, and **section 17: the audit of 2026-12-28, what is decided and the day sign-in starts**. |
 | `collector/docs/UAEPASS-PLAN.md` | UAE PASS sign-in: PARKED. The audit (what UAE PASS requires, onboarding, the build list) and the operator's open decisions. |
 | `docs/*.md` | Upstream API references (fleet tracking, analytics/reporting, unauthorized trips). |
 

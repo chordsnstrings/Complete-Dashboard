@@ -1,7 +1,8 @@
 # FleetMirror — user and access lifecycle management (ULM): the design
 
-**Status: design only. Nothing here is implemented.** The operator's asks,
-2026-09-26:
+**Status: built and live since 2026-09-28, sign-in OPTIONAL. Section 17 (2026-12-28) is the
+current word: the audit, what was decided, and the day sign-in starts. Where an older
+section disagrees with 17, 17 wins.** The operator's asks, 2026-09-26:
 1. "Go through the complete view and design ULM for a multi team company. Just
    design, don't implement."
 2. "The fleet names should be taken from the platforms. I should be able to add
@@ -1732,3 +1733,63 @@ nothing. Its entry is marked `sourcedTables`. Each stored table names the route 
 reader now, lift included. Everything else in the body is shaped at the reader's own levels. An empty
 list counts as nothing to withhold, the same as `''`.
 
+---
+
+## 17. Making sign-in ready — audit of 2026-12-28 and what it changes
+
+The operator, 2026-12-28: "Audit the ULM design and make the app ready for sign in." Four checkers ran the
+sign-in and access code on made-up people: getting in, roles and rules, everything that is not a person at a
+page, and the screens. 75 findings, 13 of them reasons not to press Required (several are the same fault seen
+from two sides). What holds: deny by default on 467 addresses, the session and link tokens, the grantor's
+ceiling, two different people for a stored proposal, one-fleet narrowing, no-store by class, the audit chain.
+
+### 17.1 What stopped it
+
+| what | why it matters |
+|---|---|
+| An Owner who has lost the password or the phone cannot get back in, and nothing on the hosting side helps | one lost phone locks the whole company out |
+| Required could be pressed with one Owner, nobody invited and no warning in view | the same |
+| 30 sign-ins and 20 invitations per 15 minutes for a whole office, right ones counted too, by an address that may be the proxy's | the first morning fails at the 31st person |
+| People are invited one at a time and nothing is sent | thirty links copied by hand |
+| Pages that must ask "confirm it is you" never ask (HR list, platform logins) | Bolt's weekly login could not be renewed |
+| A review opens within the hour of Required and ends every role nobody confirmed, 28 days later | the company loses its access without a word |
+| Drivers' pay sat in the class of platform payouts | the Analyst could read every salary |
+
+### 17.2 What is decided (the operator can change any of it)
+
+1. **Two ways in before Required.** At least one Owner has signed in with two-step on and five recovery codes
+   left, and there is a second such Owner or a printed emergency code. The server refuses the switch otherwise.
+2. **The emergency code** lets one Owner choose a new password and set two-step again. It works once, tells
+   every Owner by e-mail, and never opens the app to anybody else. Behind it: `OWNER_RESCUE` in the hosting
+   settings, and `node bin/access-rescue.mjs` in its console; both send the Owner's own address a one-hour link.
+3. **Links are sent to the person** by e-mail, and by text when a UAE mobile is given and chosen (a text costs
+   money: the count is shown first). A sign-in name is an e-mail address or a UAE mobile.
+4. **Phones stay signed in for 30 days since last use**; Owners, Access admins and Connections admins 7. An
+   office computer: 12 hours without use, 7 days at most.
+5. **Only failures are counted** per address, by the address the platform passes on, and each person has their
+   own allowance of requests.
+6. **While sign-in is optional an Owner's invitations work at once**, however many Owners there are. After it,
+   a sensitive role waits for the other Owner, who can approve a list in one step.
+7. **An Access admin** gives ordinary roles at once and prepares sensitive ones for an Owner. Resets go to the
+   person's own address and are never shown to the Access admin.
+8. **A review never ends access by itself.** The first opens at the first quarter start at least 60 days after
+   Required; an Owner presses "end these".
+9. **Driver pay is its own class (SAL)**: Owner, Management, Finance, Auditor. The Analyst loses it. The Cash
+   desk no longer sees what the company earned or what the bank received.
+10. **Management is the second person** beside one Finance manager: closes a month, decides that a driver pays,
+    finishes a merge of two records.
+11. **A wall screen** shows the target and company totals from a named list of answers. **A checking tool** is a
+    device with the Auditor role, reading only, 90 days at most.
+12. **Everyone gets every fleet** unless chosen otherwise; Cash desk, HR and Finance always every fleet.
+13. **Leaving the company** also takes the address off every e-mail list.
+14. The driver list for the other website stays public (the ruling of 2026-12-16); the switch page says so.
+15. Passkeys stay off until everybody has signed in once. Single sign-on and UAE PASS stay off.
+
+### 17.3 The day it starts
+
+1. The Owner signs in and sets two-step. 2. Invites everybody from one list, while sign-in is optional.
+3. Invites the second Owner, or prints the emergency code. 4. Sets up wall screens. 5. Chooses the day: every
+page then tells visitors from when they need an account. 6. Watches who has not signed in and sends new links.
+7. Requires sign-in, on a Tuesday or Wednesday morning, never in the last three days of a month.
+**Back:** any Owner can make it optional again. No Owner can get in: the second Owner, then the emergency
+code, then the hosting setting.

@@ -585,4 +585,10 @@ export const SCHEMA_FILES = [
   'schema_v189.sql',
   /* A waiting driver paid on what is known, and a driver to whom nothing is due. */
   'schema_v190.sql',
+  /* v191–v194: sign-in made ready (docs/ULM-DESIGN.md §17): links that are sent and a way back, the day it starts,
+     the Access pages, rules and rights. */
+  'schema_v191.sql',
+  'schema_v192.sql',
+  'schema_v193.sql',
+  'schema_v194.sql',
 ];
