@@ -11,6 +11,7 @@ import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { clearPersonMapCache } from '../api/person_map.js';
 import { flushQueued } from '../src/driver_sms.js';
+import { smsRoutes } from '../api/sms_routes.js';
 import { smsLength, plainLetters } from '../api/public/sms_length.js';
 import { followPayFold } from '../src/pay/fold.js';
 import { todoItems as shiftTodo } from '../api/shift_todo.js';
@@ -101,6 +102,12 @@ r = await save('/api/shift/usual', { from_day: next }); check('the usual cars ar
 r = await save('/api/shift/usual', { person_id: 1, plate: 'T00002', shift: 'day' }); check('a new usual car takes the old one back', r.status === 200 && (await get('/api/shift/settings')).body.usual.filter((u) => u.person_id === 1).map((u) => u.plate).join() === 'T00002', r.body);
 r = await save('/api/shift/undo', { day: later, why: 'Made up for the test' }); check('a whole day is taken back with a reason, and one without a reason is refused', r.body.taken === 4 && (await save('/api/shift/undo', { day: next })).status === 400, r.body);
 
+/* Uber's mark beside its own later date, and two working people of one name. */
+await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, plate, fleet_id, doc_type, status, expires_at) VALUES ('uber', 'V6', 'T00006', 'egari', 'Vehicle Insurance', 'EXPIRED', $1)`, [at(plus(today, 90), '00:00')]);
+r = await post('/api/shift/row', { day: plus(today, 6), shift: 'day', plate: 'T00006', person_id: 8 }); check('Uber marks a paper expired beside a later date: asked about, not refused', r.status === 409 && /Uber marks its insurance expired, though the date on it is/.test(r.body.asks?.[0]) && !r.body.stops, r.body);
+await q(`UPDATE driver SET full_name = 'Test Driver Five' WHERE id = 8`); r = (await get(`/api/shift/day?day=${plus(today, 6)}`)).body.no_car.filter((x) => /^Test Driver Five/.test(x.name)).map((x) => x.name); await q(`UPDATE driver SET full_name = 'Test Driver Eight' WHERE id = 8`);
+check('two drivers of one name are told apart by the record number', r.join() === 'Test Driver Five (record 5),Test Driver Five (record 8)', r);
+
 console.log('\n4. the plan against what happened');
 const was = async (p, s, person) => q(`INSERT INTO shift_plan (day, shift, plate, fleet_id, person_id, how, entered_by) VALUES ($1, $2, $3, 'ecosine', $4, 'typed', 'ahsan')`, [old, s, p, person]);
 await was('T00001', 'day', 1); await was('T00002', 'day', 8); await was('T00003', 'day', 6); await was('T00002', 'night', 4);
@@ -148,7 +155,9 @@ check('it is on the To do page', (await shiftTodo(q, { today })).some((i) => i.k
 check('the writer cannot say yes', (await save('/api/texts/approve', { id: big }, 'writer@example.test')).status === 403);
 r = await save('/api/texts/approve', { id: big }, 'second@example.test'); check('a second person can, and then it goes', r.status === 200 && r.body.gets === 25 && (await q(`SELECT count(*)::int AS n FROM sms_outbox WHERE status = 'queued'`))[0].n === 25, r.body);
 r = await post('/api/texts/send', { words: 'Made up.', to: 'planned', day: next }); check('everybody planned on a day', r.body.people === 4, r.body);
-const log = lookupEntry('GET', '/api/sms/log'); check('the SMS log keeps them apart from the automatic texts', !!log && /const BY_HAND = \['person_text'\]/.test((await import('node:fs')).readFileSync(new URL('../api/sms_routes.js', import.meta.url), 'utf8')) && !/DRIVER_TEXTS = \[[^\]]*person_text/.test((await import('node:fs')).readFileSync(new URL('../api/sms_routes.js', import.meta.url), 'utf8')));
+/* The SMS log's own route, called with a request and an answer made here. */
+const smsLog = async (group) => { let h; smsRoutes({ get: (p, fn) => { if (p === '/api/sms/log') h = fn; }, post: () => {} }, { q, wrap: (fn) => fn, access: { getConfig: async () => ({}) } }); let out; await h({ query: group ? { group } : {}, fm: { kind: 'user', user: { id: 1 } } }, { set: () => {}, json: (j) => { out = j; } }); return out.counts.sent; };
+const apart = [await smsLog('person'), await smsLog('driver'), await smsLog('')]; check('the SMS log counts them apart from the automatic texts', apart.join() === '2,0,0', apart);
 
 console.log('\n7. complaints and lost property');
 r = await get(`/api/desk/find?plate=t00001&at=${encodeURIComponent(`${old}T09:20`)}`);
