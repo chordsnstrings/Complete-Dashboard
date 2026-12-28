@@ -388,12 +388,12 @@ export const BANK_SALT_SQL = `SELECT
    collection. */
 export const OWED_SALT_SQL = `SELECT count(*)::text || '/' || coalesce(max(id), 0)::text AS p FROM hotel_payment`;
 /* A PAPER TYPED BY HAND, AND A DAY OF LEAVE (api/hr_routes.js, RUN 2026-12-28).
-   Papers due and the driver page print the later of HR's date and the typed
+   Papers due, the driver page and the plan of the day print the later of HR's date and the typed
    one, and Headcount prints who is away. Somebody who types either looks there
    next; the lists themselves move with the version, as before. */
 export const PAPER_SALT_SQL = `SELECT count(*)::text || '/' || count(undone_at)::text AS p, (SELECT count(*)::text FROM hr_roster_upload) AS u FROM person_paper`;
 export const AWAY_SALT_SQL = `SELECT count(*)::text || '/' || count(undone_at)::text AS a FROM person_absence`;
-const SALTED = new Map([['/api/compliance/drivers', PAPER_SALT_SQL], ['/api/driver/profile', PAPER_SALT_SQL], ['/api/roster', AWAY_SALT_SQL], ['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL], ['/api/settlement/receivables', OWED_SALT_SQL]]);
+const SALTED = new Map([['/api/compliance/drivers', PAPER_SALT_SQL], ['/api/driver/profile', PAPER_SALT_SQL], ['/api/playbook', PAPER_SALT_SQL], ['/api/roster', AWAY_SALT_SQL], ['/api/lowperf', TARGET_SALT_SQL], ['/api/finance/income-statement', COST_SALT_SQL], ['/api/finance/payouts', BANK_SALT_SQL], ['/api/settlement/receivables', OWED_SALT_SQL]]);
 
 export function responseCache({ pool, ttlMs = 30000, enabled = true, port, refreshConcurrency = 2,
   maxBytes = MAX_BYTES, dayOf = dubaiIso } = {}) {
