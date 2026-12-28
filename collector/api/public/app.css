@@ -3874,6 +3874,8 @@ a.btn{text-decoration:none;display:inline-block}
 .cx-amt .btn{min-height:44px;white-space:nowrap}
 .cx-row .depinput[aria-invalid],.cx-piece .depinput[aria-invalid]{border-color:var(--bad);border-width:2px}
 .cx-day>.cx-sum{position:sticky;bottom:0;z-index:1}
+/* … and the box that is typed into never comes to rest under it. */
+.cx-row input{scroll-margin-block:76px}
 /* The phone's page ends above its tab bar and keeps that room empty at the foot:
    without this the total stood over a driver's name, 82 px up the list. */
 :root[data-ui="phone"] .cx-day>.cx-sum{bottom:calc(-26px - var(--m-tabs) - var(--m-bot))}

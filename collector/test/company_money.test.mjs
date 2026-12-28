@@ -14,6 +14,8 @@
      · `asked_by === by`: "the person who asked cannot close it" fails;
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails.
+     · today's count of checks beside the answers of the closing (2026-12-28):
+       "a month closed with eleven checks says eleven" fails.
    SECTION 6 is the review of the same day. Against the files as they were,
    18 of its 21 checks fail; the three that pass are the steps between them. */
 import { readWorkbook } from '../src/salary/xlsx.js';
@@ -138,6 +140,9 @@ console.log('\n4. the month close');
   const all = (whole) => incomeStatement({ earned: 100, by_platform: [] }, { charging: { value: -1 }, driver_pay: { value: -2 }, salik_paid: { value: -3 } }, { from: M, to: plus(M, 9), ops: [{ key: 'office', value: -4 }], whole }).operating_profit;
   check('ten days with every cost in them have none either, and a whole month has one', all(false).value === null && /whole months only/.test(all(false).absent_reason) && all(true).value === 90, [all(false), all(true)]);
   c = await get(`/api/costs/month?month=${M}`); check('nothing has changed since', c.frozen === true && c.changes.length === 0 && s.closed_month.changes.length === 0 && s.closed_month.kept === true, [c.changes, s.closed_month]);
+  /* A month closed before a check was added keeps the list it was closed with. The page read "10 of 12" for a month
+     closed with eleven, 2026-12-28: the count of today's list beside the answers of that day's. */
+  await q('ALTER TABLE period_snapshot DISABLE TRIGGER USER'); await q(`UPDATE period_snapshot SET checks = checks - (jsonb_array_length(checks) - 1) WHERE month = $1`, [first(M)]); await q('ALTER TABLE period_snapshot ENABLE TRIGGER USER'); c = await get(`/api/costs/month?month=${M}`); check('a month closed with eleven checks says eleven, not today\u2019s twelve', c.checks.length === 11 && c.of === 11, [c.checks.length, c.of]);
   const was = s.operating_profit.value; await q(`UPDATE platform_account_day SET closing_balance = 760, refunds_expenses = 10 WHERE fleet_id = 'ecosine'`); await q(`UPDATE trip SET price = 1010 WHERE external_id = 'x1'`); const s2 = await statement(); c = await get(`/api/costs/month?month=${M}`);
   const net = c.changes.find((y) => y.key === 'net_revenue');
   check('a restatement after the close is listed, line by line', net && close(net.was, 1500) && close(net.now, s2.net_revenue) && !close(s2.net_revenue, 1500) && c.changes.some((y) => y.key === 'operating_profit' && close(y.was, was)), [c.changes, s2.net_revenue]);

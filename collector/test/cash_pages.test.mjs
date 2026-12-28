@@ -21,6 +21,8 @@
        notes layer folds away: "the check names the row that looks wrong";
      · the phone's total 82 px up the list (app.css): "the running total stands
        at the foot of the screen, over no driver's name";
+     · the room a box keeps from that total (app.css, scroll-margin): "never over
+       the box that is typed into";
      · one of the two ticked rows sent (bankmatch.js): the walk stops in
        section 7;
      · the machine's last day not sent (card_review.js): "how many payments go to
@@ -147,7 +149,8 @@ for (const [width, ui] of [[390, 'phone'], [820, 'desktop']]) {
       return { shown: hosts.length > 0, wide: document.documentElement.scrollWidth - innerWidth, small: [...new Set(small)].slice(0, 5), low: [...new Set(low)].slice(0, 5) }; }, [sel, ui === 'phone']);
     check(`${hash.replace(today, 'day')} at ${width}: it is there, nothing wider than the screen${ui === 'phone' ? ', nothing too small to read or to press' : ''}`, g.shown && g.wide <= 0 && !g.small.length && !g.low.length, g);
   }
-  if (ui === 'phone') { await S.go('cash-day'); await S.page.locator(amount(105)).fill('5'); const g = await S.page.evaluate(() => [document.querySelector('.cx-day>.cx-sum').getBoundingClientRect().bottom, document.querySelector('.m-deck').getBoundingClientRect().bottom]); check('the running total stands at the foot of the screen, over no driver\u2019s name', Math.abs(g[0] - g[1]) < 2 || g[0] < g[1] - 100, g); }
+  if (ui === 'phone') { await S.go('cash-day'); await S.page.locator(amount(105)).fill('5'); const g = await S.page.evaluate(() => [document.querySelector('.cx-day>.cx-sum').getBoundingClientRect().bottom, document.querySelector('.m-deck').getBoundingClientRect().bottom]); check('the running total stands at the foot of the screen, over no driver\u2019s name', Math.abs(g[0] - g[1]) < 2 || g[0] < g[1] - 100, g);
+    const under = await S.page.evaluate(() => [...document.querySelectorAll('.cx-row input')].slice(0, 12).filter((i) => { i.focus(); const a = i.getBoundingClientRect(), t = document.querySelector('.cx-day>.cx-sum').getBoundingClientRect(); return a.bottom > t.top && a.top < t.bottom; }).length); check('\u2026and never over the box that is typed into', under === 0, under); }
   await S.ctx.close();
 }
 
