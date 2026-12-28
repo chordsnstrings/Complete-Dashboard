@@ -651,7 +651,7 @@ function actionsPanel(u, ctx, { self, isOwner }) {
   }
 
   const newName = h('input', { class: 'depinput acx-in', value: u.name || '', 'data-acx': 'rename' });
-  item('Name', 'The name shown for them on every page and in the audit log. Their email, which they sign in with, does not change.',
+  item('Name', 'The name shown for them on every page and in the audit log. The email or mobile they sign in with does not change.',
     [field('Name', newName)], plainBtn('Rename', (b, m) => run('rename', { name: newName.value.trim() }, () => ctx.say(`Renamed to ${newName.value.trim() || '(no name)'}.`))(b, m), 'rename-go'));
 
   /* The link goes to the person. An Owner can still be shown it, for when neither

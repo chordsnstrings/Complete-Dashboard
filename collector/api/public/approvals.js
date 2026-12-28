@@ -138,5 +138,5 @@ function contractTail(host, all, open, done) {
     { label: 'Proposals your role may not see', fig: null, none: 'Not counted',
       why: 'The server sends each reader only the proposals their role may see, and does not say how many others there are.' },
   ]);
-  pageFoot({ colophon: ['Four-eyes changes', `${fmt(open.length)} waiting`, `${fmt(done.length)} decided in 30 days`] }, host);
+  pageFoot({ colophon: ['Changes that need two people', `${fmt(open.length)} waiting`, `${fmt(done.length)} decided in 30 days`] }, host);
 }

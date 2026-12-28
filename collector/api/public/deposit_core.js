@@ -142,10 +142,12 @@ export const SUPERVISORS = ['ahsan', 'haseeb', 'hossam', 'shohaib'];
    a signed-in person is offered only themselves, already chosen — and the
    server records the session's person whatever a form sends, so this is the
    form telling the truth rather than the enforcement. */
-export const recorders = () => (who.signedIn && who.kind === 'user' ? [who.user.email] : SUPERVISORS);
-export const defaultRecorder = () => (who.signedIn && who.kind === 'user' ? who.user.email : null);
-export const recorderLabel = (s) => (who.signedIn && who.kind === 'user' && s === who.user.email
-  ? (who.user.name || who.user.email) : `${s[0].toUpperCase()}${s.slice(1)}`);
+/* How the server names this account on a record: never the mobile one signs in with (service.js recordName). */
+const accountName = () => who.user.label || who.user.email;
+export const recorders = () => (who.signedIn && who.kind === 'user' ? [accountName()] : SUPERVISORS);
+export const defaultRecorder = () => (who.signedIn && who.kind === 'user' ? accountName() : null);
+export const recorderLabel = (s) => (who.signedIn && who.kind === 'user' && s === accountName()
+  ? (who.user.name || accountName()) : `${s[0].toUpperCase()}${s.slice(1)}`);
 
 /** AED with two decimals, always — a handover is counted in fils at the car.
  *  Since the money ruling of 2026-09-23 that is true of every page, so this is

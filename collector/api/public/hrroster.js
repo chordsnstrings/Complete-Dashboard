@@ -344,7 +344,7 @@ export async function renderHrRoster(root, only = null) {
   /* Signed in, the uploader is the account: the server records that whatever
      the form sends (api/access/actor.js), so a box asking for a name asked for
      something it then ignored. Not signed in, a name is still asked for. */
-  const me = who.signedIn && who.kind === 'user' && who.user?.email ? who.user.email : null;
+  const me = who.signedIn && who.kind === 'user' && who.user?.email ? who.user.label || who.user.email : null;
   const whoW = el('div', 'depfield');
   whoW.append(el('label', 'deplabel', 'Uploaded by'));
   const whoIn = el('input', 'depinput');

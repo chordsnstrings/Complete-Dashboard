@@ -1408,7 +1408,7 @@ function accountBlock() {
   const link = (to, text) => { const a = el('a', 'm-btn', esc(text)); a.href = to; return a; };
   if (who.signedIn && who.kind === 'user') {
     const caps = who.access?.caps || [];
-    const p = el('p', 'm-cap', `Signed in as <b>${esc(who.user?.name || who.user?.email || '')}</b>`
+    const p = el('p', 'm-cap', `Signed in as <b>${esc(who.user?.name || who.user?.label || who.user?.email || '')}</b>`
       + `${roleNames().length ? ` — ${esc(roleNames().join(', '))}` : ''}.`);
     p.style.margin = '14px 0 0';
     box.append(p, link('#account', 'Your account'));

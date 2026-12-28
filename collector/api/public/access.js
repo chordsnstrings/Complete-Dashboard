@@ -35,7 +35,7 @@ export const who = { ...BLANK };
 let drawnFor = null;
 let mark = '';
 const keyOf = (w) => (w?.signedIn ? `${w.kind}:${w.user?.id ?? w.device?.id ?? ''}` : null);
-const nameOf = (w) => w?.user?.name || w?.user?.email || w?.device?.name || 'Somebody else';
+const nameOf = (w) => w?.user?.name || w?.user?.label || w?.user?.email || w?.device?.name || 'Somebody else';
 const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage blocked */ } };
 const kept = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 /* Two things outlive the kept figures: whether this browser ever had a session

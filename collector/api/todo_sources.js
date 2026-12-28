@@ -57,15 +57,16 @@ import { dubaiSpanSql } from './window.js';
 import { ROLE } from './public/access_model.js';
 import { KINDS } from './public/todo_words.js';
 import { sourceStates } from './public/source_health.js';
+import * as access from './access_todo.js';
 import { CADENCE as BY_HAND } from '../src/sources/ledger.js';
 import { dubaiIso } from '../src/util.js';
 
-/* The nine parts that hand in their own (docs/RUN-PLAN.md). The label is what a
+/* The ten parts that hand in their own (docs/RUN-PLAN.md). The label is what a
    reader is told when that part does not answer. */
 export const PARTS = Object.freeze([
   ['people', people, 'Joining, leave and drivers’ papers'], ['hr', hr, 'Papers of drivers and staff'], ['leaver', leaver, 'Leaving drivers'],
   ['pay', pay, 'Pay'], ['cash', cash, 'The office cash box'], ['shift', shift, 'The shift plan'], ['desk', desk, 'Complaints and texts'],
-  ['cars', cars, 'Cars that joined or left'], ['upkeep', upkeep, 'Service and spare parts'],
+  ['cars', cars, 'Cars that joined or left'], ['upkeep', upkeep, 'Service and spare parts'], ['access', access, 'Who has access'],
 ]);
 /** Older than this, the HR export no longer says who works here. */
 export const HR_DAYS = 30;

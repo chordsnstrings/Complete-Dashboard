@@ -1201,7 +1201,7 @@ function accountBox() {
   if (!box) { box = el('div', 'acct-box'); box.id = 'acctBox'; host.prepend(box); }
   else if (box.parentElement !== host) host.prepend(box);
   if (who.signedIn && who.kind === 'user') {
-    const name = who.user?.name || who.user?.email || 'Account';
+    const name = who.user?.name || who.user?.label || who.user?.email || 'Account';
     const caps = who.access?.caps || [];
     const admin = caps.includes('access.manage');
     /* Approvals is for whoever prepares or commits a four-eyes change (a cash
