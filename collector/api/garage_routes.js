@@ -840,7 +840,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
                                       ORDER BY w.from_day DESC, w.id DESC LIMIT 1) o ON true
           WHERE ($1::text IS NULL OR c.fleet_id = $1) AND NOT ${leftBy('c.plate', '$2::date')} ORDER BY c.plate`, [fleetOf(req), dubaiIso()]),
       /* Anyone with a dashboard account (ruling 15), and anyone already named. */
-      q(`SELECT u.id AS user_id, coalesce(nullif(btrim(u.name), ''), split_part(u.email, '@', 1)) AS name FROM access_user u WHERE u.status = 'active'
+      q(`SELECT u.id AS user_id, coalesce(nullif(btrim(u.name), ''), CASE WHEN u.email LIKE '+%' THEN 'Mobile ending ' || right(u.email, 4) ELSE split_part(u.email, '@', 1) END) AS name FROM access_user u WHERE u.status = 'active'
          UNION ALL
          SELECT NULL, w.person FROM car_owner w WHERE w.user_id IS NULL AND w.person IS NOT NULL GROUP BY w.person
          ORDER BY 2`),
@@ -853,7 +853,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (!list.length || list.length > 500) no('Choose at least one car.');
     let user = null; let person = text(b.person, { max: 120, what: 'The name' });
     if (!blank(b.user_id)) {
-      const [u] = await tq(`SELECT id, status, coalesce(nullif(btrim(name), ''), split_part(email, '@', 1)) AS name FROM access_user WHERE id = $1::bigint`, [rowId(b.user_id, 'That account')]);
+      const [u] = await tq(`SELECT id, status, coalesce(nullif(btrim(name), ''), CASE WHEN email LIKE '+%' THEN 'Mobile ending ' || right(email, 4) ELSE split_part(email, '@', 1) END) AS name FROM access_user WHERE id = $1::bigint`, [rowId(b.user_id, 'That account')]);
       if (!u) missing('There is no such account.');
       if (u.status !== 'active') clash(`${u.name}’s account is not active. Choose someone else.`);
       user = u.id; person = u.name;

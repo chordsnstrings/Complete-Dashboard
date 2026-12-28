@@ -59,6 +59,9 @@ services:
     run_command: node --max-old-space-size=320 api/server.js
     http_port: 8080
     instance_size_slug: basic-xxs
+    # One copy only. The sign-in limits, the two-step tickets and the request
+    # budgets are kept in this process's memory (api/access/routes.js, api/ops.js):
+    # with two, every second code would meet a copy that never gave the ticket.
     instance_count: 1
     # The platform's liveness probe. /api/health answers from memory, before
     # the access layer touches the database (api/server.js, api/ops.js), and
@@ -142,6 +145,11 @@ services:
       - key: BOOTSTRAP_OWNER_PASSWORD_HASH
         type: SECRET
         value: "<set in DigitalOcean>"
+      # OWNER_RESCUE is not set, and must not stay set. When every Owner is
+      # locked out and the emergency code is gone, add it here as a SECRET with
+      # the value <the Owner's sign-in name>:<any new word> and let the app
+      # restart: that Owner is sent a one-hour link, once per value
+      # (api/access/rescue.js; the log says what happened). Then remove it.
       - key: RESEND_API_KEY
         type: SECRET
         value: "<set in DigitalOcean>"

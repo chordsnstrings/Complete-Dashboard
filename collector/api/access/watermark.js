@@ -39,13 +39,14 @@
    (its name). A visitor while sign-in is optional gets exactly the file they
    always got: there is no one to name, and §16 promises that open mode is
    the product as it was. */
+import { shownName, isMobileName } from './service.js';
 
 /* Who and when, or null when there is nobody to name. */
 export function exportStamp(req, now = new Date()) {
   const fm = req?.fm;
   if (!fm) return null;
   let by = null; let email = null;
-  if (fm.kind === 'user' && fm.user) { by = fm.user.name || fm.user.email; email = fm.user.email || null; }
+  if (fm.kind === 'user' && fm.user) { by = shownName(fm.user); email = isMobileName(fm.user.email) ? null : fm.user.email || null; }
   else if (fm.kind === 'device' && fm.device) by = `the screen “${fm.device.name}”`;
   if (!by) return null;
   const clean = (s) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').trim();

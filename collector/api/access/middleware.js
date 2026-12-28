@@ -26,6 +26,7 @@ import * as svc from './service.js';
 import { isInternal } from './internal.js';
 import { NARROW_PARAM, mixedReason, onlyFleet } from './one_fleet.js';
 import { safeEqual, newToken } from './crypto.js';
+import { addressOf } from './address.js';
 import { createHash } from 'node:crypto';
 import { rank, withheldSentence, cannotSentence, maxLevel, CLASS, ROLE } from '../public/access_model.js';
 import { fleetScopeReady, rlsCacheKey, enterFleetScope, validFleets } from '../../src/fleet_scope.js';
@@ -57,13 +58,13 @@ export function clearCookies(res, req) {
   setCookie(res, req, SID, '', { maxAge: 0 });
   setCookie(res, req, CSRF, '', { maxAge: 0, httpOnly: false, sameSite: 'Strict' });
 }
-export function issueCsrf(res, req) {
+export function issueCsrf(res, req, { maxAge = 7 * 86400 } = {}) {
   const t = newToken(18);
-  setCookie(res, req, CSRF, t, { httpOnly: false, sameSite: 'Strict', maxAge: 7 * 86400 });
+  setCookie(res, req, CSRF, t, { httpOnly: false, sameSite: 'Strict', maxAge });
   return t;
 }
 
-const ip = (req) => req.ip || null;
+const ip = addressOf;
 
 /* Actions that must be re-confirmed within ten minutes (§5.1). */
 export const STEPUP_CAPS = new Set(['credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
@@ -125,7 +126,11 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         /* Only an Owner may preview, and only a built-in role. */
         if (viewAs && !(own.caps.includes('access.manage') && grants.some((g) => g.role_code === 'OWN') && ROLE[viewAs])) viewAs = null;
         const access = viewAs ? (await svc.accessForUser(db, user.id, { viewAs })).access : own;
-        value = { kind: 'user', session: s, user, grants, access, owner: grants.some((g) => g.role_code === 'OWN') };
+        /* A phone's thirty days are seven for the people who manage (service.js
+           phoneIdleMinutes): asked here, because a role can be given to somebody
+           who is already signed in. */
+        const held = s.phone ? await svc.holdPhoneTo(db, s, svc.phoneIdleMinutes(grants, own.capsAny || own.caps)) : s;
+        if (held) value = { kind: 'user', session: held, user, grants, access, owner: grants.some((g) => g.role_code === 'OWN') };
       }
     } else if (s && s.kind === 'device' && s.device_id) {
       value = await resolveDeviceById(s.device_id, s);
@@ -199,12 +204,18 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       req.fm = { ...base, kind: 'anonymous' };
       return next();
     } catch (e) {
-      /* Fail closed: a caller we could not identify is treated as nobody,
-         which under 'enforced' means refused, and under 'open' means exactly
-         what an anonymous visitor always saw. The error is logged, not shown. */
+      /* CLOSED, AND SAID TRULY. A caller we could not identify gets nothing —
+         but until 2026-12-28 that was a 401, as if they had never signed in:
+         two seconds without the database sent every open screen to the sign-in
+         page saying "your session ended", while sign-in was not even required.
+         Nobody's session ended. So: 503, try again, and the cookie stays. The
+         sign-in routes answer the same, for the same reason. */
       log.error('access', 'identify failed', { err: String(e).slice(0, 200) });
       req.fm = { mode: 'enforced', kind: 'anonymous', broken: true };
-      return next();
+      res.set('Cache-Control', 'no-store');
+      res.set('Retry-After', '5');
+      return res.status(503).json({ error: 'try_again',
+        detail: 'The app could not reach its records just now, so it did not answer. Nothing was changed. Try again in a minute.' });
     }
   }
 
@@ -629,7 +640,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [`${req.method} ${req.path}`, summary, JSON.stringify(payload), hashOf(payload), fm.user.id]);
     const id = Number(rows[0].id);
-    await appendAudit(db, { actorId: fm.user.id, actorLabel: fm.user.email, action: `propose:${entry.fourEyes.commit}`,
+    await appendAudit(db, { actorId: fm.user.id, actorLabel: svc.recordName(fm.user), action: `propose:${entry.fourEyes.commit}`,
       subjectType: 'proposal', subjectId: id, detail: { route: `${req.method} ${req.path}`, summary }, ip: ip(req), ua: req.get('user-agent') });
     res.set('Cache-Control', 'no-store');
     return res.status(202).json({ ok: true, proposal: id, status: 'awaiting',
@@ -713,7 +724,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
       const actor = fm.kind === 'user' ? fm.user : null;
       appendAudit(db, {
         actorId: actor?.id ?? null,
-        actorLabel: actor ? actor.email : fm.kind === 'device' ? `device:${fm.device?.name}` : fm.kind,
+        actorLabel: actor ? svc.recordName(actor) : fm.kind === 'device' ? `device:${fm.device?.name}` : fm.kind,
         action: isWrite || entry.cap ? `act:${entry.cap || req.method}` : `read:${req.path}`,
         subjectType: 'route',
         subjectId: `${req.method} ${req.path}`,

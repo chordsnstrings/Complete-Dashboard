@@ -44,7 +44,11 @@ export function passwordProblem(plain, { email = '' } = {}) {
   if (s.length > 200) return 'Use at most 200 characters.';
   if (/^(.)\1+$/.test(s)) return 'Use more than one repeated character.';
   const local = String(email).toLowerCase().split('@')[0];
-  if (local && local.length >= 4 && s.toLowerCase().includes(local)) return 'Do not include your email name in the password.';
+  if (/^\+?\d[\d\s-]*$/.test(local)) {
+    /* A mobile as the sign-in name: its last seven digits, however the front is written. */
+    const d = local.replace(/\D/g, '');
+    if (d.length >= 7 && s.replace(/[\s-]/g, '').includes(d.slice(-7))) return 'Do not include your mobile number in the password.';
+  } else if (local && local.length >= 4 && s.toLowerCase().includes(local)) return 'Do not include your email name in the password.';
   if (['password1234', '123456789012', 'qwertyuiopas', 'fleetmirror12', 'fleetmirror123'].includes(s.toLowerCase())) {
     return 'That password is too easy to guess.';
   }
@@ -149,6 +153,20 @@ export function verifyTotp(secretB32, code, { now = Date.now(), lastStep = null 
     if (safeEqual(hotp(secretB32, s), c)) return s;
   }
   return null;
+}
+/* WHY a code did not match, for the person who typed it. `used`: right a moment
+   ago and spent already (a code signs in once), which used to be called wrong
+   while it was still on the phone's screen. `clock`: it belongs to another half
+   minute, up to ten minutes away, so the phone's clock is off; asked for only
+   while two-step is being set up, where the key is on the reader's own screen:
+   at sign-in it would tell a guesser that a code is about to become right. */
+export function whyNotTotp(secretB32, code, { now = Date.now(), lastStep = null, clock = false } = {}) {
+  const c = String(code || '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(c)) return { why: 'wrong' };
+  const t = totpStep(now);
+  for (const s of [t, t - 1, t + 1]) if (lastStep != null && s <= Number(lastStep) && safeEqual(hotp(secretB32, s), c)) return { why: 'used' };
+  if (clock) for (let i = 2; i <= 20; i += 1) for (const s of [t - i, t + i]) if (safeEqual(hotp(secretB32, s), c)) return { why: 'clock', minutes: Math.round(i / 2), ahead: s > t };
+  return { why: 'wrong' };
 }
 export const otpauthUri = (secret, email, issuer = 'FleetMirror') =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;

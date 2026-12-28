@@ -54,6 +54,7 @@ import {
 } from '../src/fleet_names.js';
 import * as svc from './access/service.js';
 import { appendAudit } from './access/audit.js';
+import { addressOf } from './access/address.js';
 import { computeAccess } from './access/principal.js';
 import { safeEqual } from './access/crypto.js';
 import { withheldSentence } from './public/access_model.js';
@@ -157,7 +158,7 @@ export async function fleetViews(q) {
       renames,
       nameChoices: chosen.filter((c) => c.fleet_id === f.id).slice(0, 20).map((c) => ({
         words: c.words, display: c.words ? displayRun(c.words.split(' '), v.reported.map((r) => r.name)) : null,
-        at: c.approved_at || c.proposed_at, by: c.by_name || c.by_email || null, reason: c.reason })),
+        at: c.approved_at || c.proposed_at, by: svc.shownName({ name: c.by_name, email: c.by_email }) || null, reason: c.reason })),
     };
   });
 }
@@ -180,7 +181,7 @@ export async function visibilityImpact(dbh, { from = null, to = null, newFleet =
     if (!grants.length) continue;
     const a = computeAccess({ grants, roles, allFleets: fleets });
     const sees = (f) => Boolean(f) && a.scope.includes(f);
-    const who = { id: u.id, label: u.name || u.email };
+    const who = { id: u.id, label: svc.shownName(u) };
     if (!sees(from) && sees(target)) gains.push(who);
     else if (sees(from) && !sees(target)) loses.push(who);
     else if (sees(from) || sees(target)) unaffected += 1;
@@ -312,8 +313,8 @@ export function fleetNameRoutes(app, { q, wrap, db = null, tx = null, log = { in
   const inTx = tx ? (fn) => tx(fn) : (fn) => fn(q);
   const audit = (req, entry) => appendAudit(dbh, {
     actorId: req?.fm?.user?.id ?? null,
-    actorLabel: req?.fm?.user?.email || (req ? req.fm?.kind || 'anonymous' : 'system'),
-    ip: req?.ip ?? null, ua: req?.get?.('user-agent') ?? null, ...entry,
+    actorLabel: svc.recordName(req?.fm?.user) || (req ? req.fm?.kind || 'anonymous' : 'system'),
+    ip: req ? addressOf(req) : null, ua: req?.get?.('user-agent') ?? null, ...entry,
   }).catch((e) => log.error('fleets', 'audit failed', { err: String(e).slice(0, 200) }));
 
   const noStore = (res) => res.set('Cache-Control', 'no-store');
@@ -393,8 +394,8 @@ export function fleetNameRoutes(app, { q, wrap, db = null, tx = null, log = { in
         id: Number(c.id), kind: c.kind, account: c.account_pk == null ? null : Number(c.account_pk),
         fleet_id: c.fleet_id, from_fleet: c.from_fleet, words: c.words, status: c.status, basis: c.basis,
         reason: c.reason, proposed_at: c.proposed_at, approved_at: c.approved_at, decided_reason: c.decided_reason,
-        proposed_by: c.proposed_by == null ? null : (c.proposed_name || c.proposed_email || `person ${c.proposed_by}`),
-        approved_by: c.approved_by == null ? null : (c.approved_name || c.approved_email || `person ${c.approved_by}`),
+        proposed_by: c.proposed_by == null ? null : (svc.shownName({ name: c.proposed_name, email: c.proposed_email }) || `person ${c.proposed_by}`),
+        approved_by: c.approved_by == null ? null : (svc.shownName({ name: c.approved_name, email: c.approved_email }) || `person ${c.approved_by}`),
         impact: impactFor(c.impact, manager),
         mine,
         canApprove: c.status === 'pending' && owner && fm.kind === 'user' && (!mine || (soleOwner && Date.now() >= Date.parse(readyAt))),

@@ -48,7 +48,12 @@
        "Dispatcher is given".
      accessadmin.js settingsTab: send `mode: 'open'` from the Yes button
        whatever was chosen → "sign-in is now required".
-   Each was reverted and run on 2026-09-28; each failed as named. */
+   Each was reverted and run on 2026-09-28; each failed as named. And on
+   2026-12-28:
+     account.js twoStepPanel: a sentence of more than fifteen words →
+       "nothing a person must know is folded away".
+     sources.js renderSources: drop the line that reads who.problems →
+       "Collection health says it whole, with what to do". */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -59,10 +64,10 @@ import { readWorkbook, sheetNamed } from '../src/salary/xlsx.js';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
 
-const PORT = 8412;
+const PORT = Number(process.env.ACCESS_PAGES_PORT || 8412);
 const BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN_URL = process.env.ACCESS_PAGES_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
-const DB = 'fleet_access_pages';
+const DB = process.env.ACCESS_PAGES_DB || 'fleet_access_pages';
 const DB_URL = (() => { const u = new URL(ADMIN_URL); u.pathname = `/${DB}`; return u.toString(); })();
 const OWNER = 'owner@example.test';
 const FIRST = 'first handover phrase 2026';
@@ -263,7 +268,7 @@ await section('3', async () => {
   const r = await cash.call('POST', '/api/auth/link/accept', { token: inviteToken, password: CASH_PW });
   check('the link sets their password', r.status === 200 && r.j?.email === CASH, JSON.stringify(r.j));
   const again = await cash.call('POST', '/api/auth/link/accept', { token: inviteToken, password: CASH_PW });
-  check('…and works only once', again.status === 404);
+  check('…and works only once', again.status === 410 && again.j?.error === 'used', JSON.stringify(again.j));
   const l = await cash.call('POST', '/api/auth/login', { email: CASH, password: CASH_PW });
   check('they can sign in', l.status === 200 && l.j?.ok === true, JSON.stringify(l.j));
   cashId = (await dbc.query('SELECT id FROM access_user WHERE email_norm = $1', [CASH])).rows[0]?.id;
@@ -568,6 +573,9 @@ const sweep = async ({ skin, width, ui = 'desktop', scheme = 'light', addrs = AD
   check(`${tag}: the document scrolls sideways no further than a control page does (#policy, ${control}px)`, wide.length === 0, wide.join(' · '));
   noErrorsSoFar(tag);
 };
+/* A stored login locked with a key this server does not have, as after a changed
+   SETTINGS_KEY; read in 13b (looked at once a minute, so it is put in early). */
+await dbc.query("INSERT INTO app_setting (key, value, is_secret) VALUES ('TEST_ONLY_LOGIN', 'v1:bm90LW91ci1rZXk=:AAAA:AAAA', true)");
 for (const width of [390, 1440]) await sweep({ skin: 'arkiv', width });
 await sweep({ skin: 'arkiv', width: 390, scheme: 'dark', addrs: ['account', 'access', 'access/roles', 'access/settings'] });
 await sweep({ skin: 'arkiv', width: 390, ui: 'phone', addrs: ['account', 'access', 'access/roles'] });
@@ -576,7 +584,92 @@ console.log('\n13 · Your account: sessions, preview as Dispatcher, the look');
 await section('13', async () => {
   await go('account');
   const s = await page.locator('[data-panel="acct-sessions"]').innerText();
-  check('the sessions list shows this browser', /this browser/i.test(s), s.slice(0, 120));
+  check('the sessions list shows which one this is', /this one/i.test(s), s.slice(0, 120));
+  check('…and how long it lasts, and a phone', /signs you out after 12 hours without use/.test(s) && /stays signed in for 7 days/.test(s), s.slice(0, 300));
+  const you = page.locator('[data-panel="acct-you"]');
+  await you.locator('[data-acx="my-name"] button').click();
+  await you.locator('[data-acx="my-name"] input').fill('Test Owner One');
+  await you.locator('[data-acx="my-name"] button[type=submit]').click();
+  await page.waitForFunction(() => /Test Owner One/.test(document.querySelector('[data-acx="my-name"]')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+  check('a person can change their own name', (await own.call('GET', '/api/auth/me')).j?.user?.name === 'Test Owner One');
+
+  /* ── the emergency code (2026-12-28) ────────────────────────────────── */
+  await ensureStepup();
+  const em = page.locator('[data-panel="acct-emergency"]');
+  await page.waitForSelector('[data-acx="emergency-make"]');
+  check('an Owner is told there is no emergency code yet', /There is no emergency code/.test(await em.innerText()), await em.innerText());
+  await em.locator('[data-acx="emergency-make"]').click();
+  await page.waitForSelector('[data-acx="emergency-code"]');
+  const code = await em.locator('[data-acx="emergency-code"]').innerText();
+  check('…makes one, shown once: six words and four digits', /^([a-z]+-){6}\d{4}$/.test(code.trim()), code.length + ' characters');
+  if (SHOTS) await em.screenshot({ path: `${SHOTS}/emergency-code.png` });
+  /* What goes on paper: the sheet, and nothing of the page. */
+  await page.evaluate(() => { window.print = () => { window.printed = true; }; });
+  await em.locator('button', { hasText: 'Print it' }).click();
+  await page.emulateMedia({ media: 'print' });
+  const paper = await page.evaluate(() => ({ asked: window.printed, body: [...document.body.children].filter((e) => getComputedStyle(e).display !== 'none' && e.tagName !== 'SCRIPT').map((e) => e.className),
+    text: document.querySelector('.acx-sheet')?.innerText || '' }));
+  check('…printed as one sheet with the code and what to do with it', paper.asked && JSON.stringify(paper.body) === '["acx-sheet"]'
+    && paper.text.includes(code.trim()) && /I am an Owner and cannot get in/.test(paper.text), JSON.stringify(paper).slice(0, 300).replace(code.trim(), '(code)'));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/emergency-sheet.png` });
+  await page.emulateMedia({ media: null });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  check('…and the page is back after printing', await page.evaluate(() => !document.querySelector('.acx-sheet') && !document.body.classList.contains('acx-printing')));
+  await em.locator('button', { hasText: 'I have put it away' }).click();
+  await page.waitForFunction(() => /A code was made on/.test(document.querySelector('[data-panel="acct-emergency"]')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+  check('…then only the day it was made is shown', /Kept[\s\S]*A code was made on/i.test(await em.innerText()) && !(await em.innerText()).includes(code.trim()));
+
+  /* What the page is there to say stands on it: focus.js folds a sentence of
+     more than fifteen words, and the state of two-step was one of them. */
+  check('nothing a person must know is folded away', await page.evaluate(() => ['acct-emergency', 'acct-twostep', 'acct-mobile', 'acct-sessions']
+    .every((n) => [...document.querySelectorAll(`[data-panel="${n}"] .acx-p, [data-panel="${n}"] .note`)].every((e) => e.offsetParent !== null && e.scrollWidth <= e.clientWidth + 1))));
+
+  /* The same four panels in the phone build: big enough to press and to read,
+     with the longest things open (the setup steps, a new emergency code). */
+  const phone = await ctx.newPage();
+  watch(phone);
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await go('account', { ui: 'phone', p: phone });
+  await phone.locator('[data-panel="acct-emergency"] [data-acx="emergency-make"]').click();
+  await phone.waitForSelector('[data-acx="emergency-code"]');
+  await phone.locator('[data-acx="totp-move"]').click();
+  await phone.waitForSelector('[data-acx="secret"]');
+  const small = await phone.evaluate(() => {
+    const bad = [];
+    for (const n of ['acct-you', 'acct-emergency', 'acct-twostep', 'acct-mobile', 'acct-sessions']) {
+      const p = document.querySelector(`[data-panel="${n}"]`);
+      for (const e of p.querySelectorAll('button, a.btn, input')) if (e.offsetParent && e.getBoundingClientRect().height < 43.5) bad.push(`${n}: ${e.innerText || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px high`);
+      for (const e of p.querySelectorAll('*')) {
+        if (e.offsetParent && [...e.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11.99) bad.push(`${n}: "${e.innerText.slice(0, 20)}" ${getComputedStyle(e).fontSize}`);
+        if (e.offsetParent && !e.closest('thead') && e.getBoundingClientRect().right > 390.5) bad.push(`${n}: ${e.className || e.tagName} is wider than the screen`);
+      }
+    }
+    return bad;
+  });
+  check('in the phone build every control is 44px, every text 12px, nothing wider than the screen', !small.length, small.slice(0, 8).join(' | '));
+  if (SHOTS) for (const n of ['acct-emergency', 'acct-twostep', 'acct-sessions']) await phone.locator(`[data-panel="${n}"]`).screenshot({ path: `${SHOTS}/phone-${n}.png` });
+  await phone.close();
+
+  /* ── the recovery codes ──────────────────────────────────────────────── */
+  const two = page.locator('[data-panel="acct-twostep"]');
+  check('two-step says the ten codes were never confirmed as kept', /Did you keep your 10 recovery codes\?/.test(await two.innerText()), await two.innerText());
+  await two.locator('[data-acx="recovery-new"]').click();
+  await page.waitForSelector('[data-acx="recovery-codes"]');
+  check('new ones are shown', await two.locator('[data-acx="recovery-codes"] li').count() === 10);
+  if (SHOTS) await two.screenshot({ path: `${SHOTS}/recovery-new.png` });
+  await two.locator('[data-acx="recovery-kept"]').click();
+  await page.waitForFunction(() => /Recovery codes: 10 left/.test(document.querySelector('[data-panel="acct-twostep"]')?.innerText || ''), null, { timeout: 8000 }).catch(() => {});
+  check('…and once confirmed, counted', /Recovery codes: 10 left/.test(await two.innerText()), await two.innerText());
+  await two.locator('[data-acx="totp-move"]').click();
+  await page.waitForSelector('[data-acx="secret"]');
+  const k1 = await two.locator('[data-acx="secret"]').innerText();
+  check('two-step can move to another phone, with a key, a picture and a button', await two.locator('[data-acx="otpauth"][href^="otpauth://"]').count() === 1 && await two.locator('[data-acx="qr"] svg').count() === 1);
+  await two.locator('[data-acx="totp-fresh"]').click();
+  await page.waitForFunction((k) => { const t = document.querySelector('[data-acx="secret"]')?.innerText; return t && t !== k; }, k1, { timeout: 8000 }).catch(() => {});
+  check('…and "Start with a new key" gives another', await two.locator('[data-acx="secret"]').innerText() !== k1);
+  if (SHOTS) await two.screenshot({ path: `${SHOTS}/totp-move.png` });
+  check('…while the old phone still works', (await own.call('GET', '/api/auth/me')).j?.user?.totp === true);
+  noErrorsSoFar('The account page');
   check('your roles are listed', /Owner[\s\S]*every fleet/.test(await page.locator('[data-panel="acct-you"]').innerText()));
   await page.locator('[data-panel="acct-preview"] select').selectOption('DSP');
   await Promise.all([page.waitForEvent('load'), page.locator('[data-acx="start-preview"]').click()]);
@@ -616,19 +709,32 @@ await section('13', async () => {
 
   /* The mobile a reset code goes to (2026-09-28). This server has no SMS
      token, so a send cannot happen: the panel must say so in the server's
-     words rather than pretend a code is on its way. */
+     words rather than pretend a code is on its way (and, since 2026-12-28,
+     offer no box at all). */
   const mob = page.locator('[data-panel="acct-mobile"]');
-  check('the account page offers a mobile for reset codes', await mob.count() === 1
-    && /reset code/i.test(await mob.innerText()), await mob.innerText().catch(() => ''));
-  await ensureStepup();   // setting the mobile needs a fresh re-confirmation
-  await mob.locator('input[type="tel"]').fill('050 123 4567');
-  await mob.locator('button[type="submit"]').click();
-  await page.waitForFunction(() => /could not be sent/i.test(document.querySelector('[data-panel="acct-mobile"]')?.innerText || ''),
-    null, { timeout: 8000 }).catch(() => {});
-  check('…and with no SMS gateway set up it says the text could not be sent', /could not be sent/i.test(await mob.innerText()), await mob.innerText());
-  /* That 502 is the answer this check asked for; any OTHER error still fails. */
-  const otherErrors = mine.splice(0).filter((e) => !/\/api\/auth\/phone/.test(e));
+  check('the account page has the mobile for a forgotten password', await mob.count() === 1
+    && /forgotten password/i.test(await mob.innerText()), await mob.innerText().catch(() => ''));
+  check('…and with no text service set up it says so, and offers no box that cannot work',
+    /cannot send text messages yet/i.test(await mob.innerText()) && await mob.locator('input').count() === 0, await mob.innerText());
+  await ensureStepup();
+  const noText = await own.call('POST', '/api/auth/phone', { phone: '050 123 4567' });
+  check('…and the server says the same', noText.status === 503 && noText.j?.error === 'cannot_send', JSON.stringify(noText.j));
+  const otherErrors = mine.splice(0);
   check('…and the page raised no other console error', otherErrors.length === 0, otherErrors.join(' | ').slice(0, 400));
+});
+
+console.log('\n13b · a lost or changed key is said on Collection health');
+await section('13b', async () => {
+  let told = null;
+  for (const t0 = Date.now(); !told && Date.now() - t0 < 65_000;) { told = (await own.call('GET', '/api/auth/me')).j?.problems?.[0]; if (!told) await new Promise((r) => setTimeout(r, 2000)); }
+  check('the server tells the Owner', told?.code === 'settings_key' && /1 stored platform login cannot be read/.test(told.detail), JSON.stringify(told));
+  await page.goto(`${BASE}/?ui=desktop#sources`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => /SETTINGS_KEY/.test(document.querySelector('.note.err')?.innerText || ''), null, { timeout: 20000 }).catch(() => {});
+  const seen = await page.evaluate(() => { const n = [...document.querySelectorAll('.note.err')].find((e) => /SETTINGS_KEY/.test(e.innerText)); return n && { text: n.innerText, whole: n.scrollWidth <= n.clientWidth + 1, shown: n.offsetParent !== null }; });
+  check('Collection health says it whole, with what to do', seen?.shown && seen.whole && /Put the old value back and restart the app/.test(seen.text), JSON.stringify(seen));
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/sources-key.png` });
+  await dbc.query("DELETE FROM app_setting WHERE key = 'TEST_ONLY_LOGIN'");
+  noErrorsSoFar('Collection health');
 });
 
 console.log('\n14 · the same pages for an Access admin, and for someone who manages nothing');
@@ -653,6 +759,16 @@ await section('14', async () => {
   await go('access', { p: p2 });
   check('People opens for an Access admin', await p2.locator('[data-panel="acx-people"]').count() === 1);
   await go(`access/person/${cashId}`, { p: p2 });
+  /* An Access admin never gets the link itself (2026-12-28): it is sent to the
+     person's own address, and this server can send nothing. REVERSION: give the
+     link back in routes.js — the second check fails. */
+  await p2.locator('[data-acx="reset"]').click();
+  await p2.waitForFunction(() => /cannot be sent/.test(document.querySelector('.acx-page')?.innerText || ''), null, { timeout: 10000 }).catch(() => {});
+  const reset = await p2.locator('.acx-page').innerText();
+  check('a reset an Access admin asks for says that it cannot be sent, and why', /It cannot be sent: the app has no e-mail or text service/.test(reset), reset.slice(0, 200));
+  check('…and shows no link', !/signin#/.test(reset) && await p2.locator('[data-acx="reset-box"]').count() === 0);
+  const at = mine.findIndex((e) => /409 \(Conflict\) @ .*\/api\/access\/users\//.test(e));
+  if (at >= 0) mine.splice(at, 1);   // that refusal is the answer this check asked for
   const give = p2.locator('[data-panel="acx-person-give"]');
   await give.locator('.acx-grant select').selectOption('FIN');
   await give.locator('[data-acx="grant-reason"]').fill('Month end');

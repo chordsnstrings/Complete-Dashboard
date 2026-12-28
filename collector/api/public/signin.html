@@ -145,7 +145,7 @@ a:hover{text-decoration-thickness:2px}
 .si-mark-d{display:none}
 .si-main{flex:1 0 auto;display:flex;justify-content:center;padding:clamp(24px,8vh,88px) 0 40px}
 .si-card{width:100%;max-width:420px;min-width:0}
-.si-foot{font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;color:var(--grey);
+.si-foot{font-family:var(--mono);font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:var(--grey);
   border-top:1px solid var(--hair);padding-top:12px}
 /* The footer under the page contract, as the dashboard's (arkiv.css
    .pagefoot): an ink rule, the basis in grey, the principle in ink at
@@ -156,7 +156,7 @@ a:hover{text-decoration-thickness:2px}
 .si-foot .pf-text{max-width:560px;min-width:0}
 .si-foot .pf-p{margin:0;font-size:.82rem;line-height:1.55;color:var(--grey)}
 .si-foot .pf-principle{margin:4px 0 0;font-size:.86rem;font-weight:700;line-height:1.5;color:var(--ink)}
-.si-foot .pf-colophon{font-family:var(--mono);font-size:.62rem;letter-spacing:.15em;text-transform:uppercase;
+.si-foot .pf-colophon{font-family:var(--mono);font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;
   color:var(--grey);text-align:right;line-height:1.95}
 .si-foot .pf-colophon span{display:block}
 @media (max-width: 480px){
@@ -165,7 +165,7 @@ a:hover{text-decoration-thickness:2px}
 }
 
 /* The step. */
-.si-eyebrow{margin:0 0 10px;font-family:var(--mono);font-size:.7rem;font-weight:500;letter-spacing:.16em;
+.si-eyebrow{margin:0 0 10px;font-family:var(--mono);font-size:.76rem;font-weight:500;letter-spacing:.14em;
   text-transform:uppercase;color:var(--grey)}
 .si-card h1{margin:0 0 12px;font-family:var(--disp);font-weight:600;font-size:1.9rem;line-height:1.12;
   letter-spacing:-.015em}
@@ -188,7 +188,7 @@ a:hover{text-decoration-thickness:2px}
 .si-form{display:grid;gap:16px;margin:0}
 .si-field{display:grid;gap:6px;min-width:0}
 .si-lab{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px}
-.si-field label,.si-label{font-family:var(--mono);font-size:.72rem;font-weight:500;letter-spacing:.12em;
+.si-field label,.si-label{font-family:var(--mono);font-size:.76rem;font-weight:500;letter-spacing:.12em;
   text-transform:uppercase;color:var(--ink)}
 .si-field input{width:100%;min-width:0;min-height:48px;padding:10px 12px;font:inherit;font-size:16px;
   color:var(--ink);background:var(--paper);border:1px solid var(--grey-2);border-radius:2px;
@@ -201,7 +201,7 @@ a:hover{text-decoration-thickness:2px}
 /* 44px to the thumb, 22px to the layout: the negative margins let the
    touch target overhang the label row instead of pushing the field down. */
 .si-show{min-height:44px;min-width:44px;margin:-11px -6px -11px 0;padding:0 6px;font-family:var(--mono);
-  font-size:.7rem;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--grey);
+  font-size:.76rem;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--grey);
   background:none;border:0;cursor:pointer}
 .si-show:hover{color:var(--ink)}
 
@@ -225,7 +225,7 @@ a:hover{text-decoration-thickness:2px}
 .si-quiet p{margin:0}
 .si-quiet p + p{margin-top:6px}
 .si-who{margin:0 0 22px;font-size:1rem;color:var(--grey)}
-.si-roles{display:block;margin-top:4px;font-family:var(--mono);font-size:.72rem;letter-spacing:.12em;
+.si-roles{display:block;margin-top:4px;font-family:var(--mono);font-size:.76rem;letter-spacing:.12em;
   text-transform:uppercase;color:var(--grey)}
 
 /* Two-step set-up: numbered parts, the QR on white in both themes (a
@@ -252,9 +252,21 @@ a:hover{text-decoration-thickness:2px}
   padding:14px 16px;list-style:none;border:1.5px solid var(--ink);font-family:var(--mono);font-size:1rem;
   font-weight:500;letter-spacing:.04em}
 .si-codes li{white-space:nowrap}
-.si-codes li::before{content:attr(data-n);display:inline-block;width:2.1em;color:var(--grey);font-size:.8em}
+.si-codes li::before{content:attr(data-n);display:inline-block;width:2.6em;color:var(--grey);font-size:.8em}
+.si-printhead{display:none}
 .si-save{margin:0 0 18px;padding:12px 14px;border:1px solid var(--ink);border-left-width:3px;font-size:.98rem;line-height:1.45}
 .si-save b{font-weight:700}
+.si-quietlink{margin:-6px 0 14px}
+.si-more summary{min-height:44px;display:flex;align-items:center;cursor:pointer;text-decoration:underline;text-underline-offset:.18em}
+.si-more[open] summary{margin-bottom:6px}
+/* What is printed is the ten codes and whose they are, in black on white. */
+@media print{
+  .si-top,.si-foot,.si-card > *:not(.si-print){display:none !important}
+  .si,.si-main,.si-card{display:block;min-height:0;padding:0}
+  body{background:none;color:#000}
+  .si-printhead{display:block;font-size:12pt;margin:0 0 8pt}
+  .si-codes{color:#000;border-color:#000;width:max-content}
+}
 
 .si-wait{display:flex;align-items:center;gap:12px;min-height:48px;color:var(--grey)}
 .si-wait::before{content:"";width:14px;height:14px;border:2px solid var(--hair);border-top-color:var(--ink);

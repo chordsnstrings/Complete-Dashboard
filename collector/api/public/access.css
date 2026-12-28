@@ -168,6 +168,15 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 .acx-codes code { font-size: var(--t8); }
 .acx-offscreen { position: fixed; left: -9999px; top: 0; }
+.acx-emergency { font-size: var(--t9); user-select: all; }
+/* A code printed from the account page: one sheet, and nothing of the page. */
+.acx-sheet { display: none; }
+@media print {
+  body.acx-printing > *:not(.acx-sheet) { display: none !important; }
+  body.acx-printing > .acx-sheet { display: block; color: black; font-size: 13pt; line-height: 1.5; max-width: 160mm; }
+  .acx-sheet h1 { font-size: 18pt; margin: 0 0 8mm; }
+  .acx-sheet .acx-sheet-main { font-family: var(--mono); font-size: 16pt; font-weight: 600; margin: 0 0 3mm; }
+}
 
 /* the look, and the sign-in mode: two choices, each with its sentence */
 .acx-looks { display: grid; gap: 10px; max-width: 660px; }

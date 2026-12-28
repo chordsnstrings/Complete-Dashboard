@@ -9,7 +9,7 @@ import { NO_COST_YET } from './cashbox_routes.js';
 import { OPEN_ASK } from './ledger_ask.js';
 import { ON_PERSON } from '../src/card_holder.js';
 
-const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const some = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en-US')} ${n === 1 ? one : many}`;
 /* The bank shows cash that was paid in within a week. */
 export const BANK_DAYS = 7;
 
@@ -33,7 +33,7 @@ export async function todoItems(q, { today, fleet = null }) {
   const [c] = await q(`SELECT count(*) FILTER (WHERE p.emirates_id IS NOT NULL)::int AS ids, count(*) FILTER (WHERE p.emirates_id IS NULL)::int AS bare, to_char(min(p.txn_day), 'YYYY-MM-DD') AS on
       FROM card_payment p LEFT JOIN card_id_person m ON m.emirates_id = p.emirates_id WHERE ${ON_PERSON('p')} IS NULL AND p.amount > 0`);
   const card = `${some(c.ids + c.bare, 'card payment')} ${c.ids + c.bare === 1 ? 'is' : 'are'} on no driver. Say whose ${c.ids + c.bare === 1 ? 'it is' : 'they are'}, or who had the machine.`;
-  add('cash:card', 'waiting', c.ids + c.bare, card, ['CLK', 'FIN'], ['deposits'], c.on);
-  add('cash:card-hr', 'waiting', c.ids + c.bare, card, ['HRO'], ['same-person'], c.on);
+  /* One line for the three who can settle it; HR's way to it is Possible duplicates (Cash hand-in is closed to HR). */
+  if (c.ids + c.bare) out.push({ key: 'cash:card', kind: 'waiting', text: card, count: c.ids + c.bare, owners: ['CLK', 'FIN', 'HRO'], href: ['deposits'], href_for: { HRO: ['same-person'] }, due: null, oldest: c.on });
   return out;
 }

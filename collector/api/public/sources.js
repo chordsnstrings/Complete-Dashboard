@@ -15,6 +15,7 @@ import { el, esc, panel, loading, tableFrom, foldRows, note, money, pct, dateStr
   verdict, pill, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, andList } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { api, href, currentGen, alive, MONTH_SHORT } from './data.js';
+import { who } from './access.js';
 import { personalField } from './field_words.js';
 import { answer } from './answers.js';
 import { sourceStates, retiredRuns, liveRuns, oldestData, collectionDebt, STATE_WORD, runName, runState, plainError, whyLost, WHY,
@@ -30,6 +31,11 @@ const agoWords = (h) => (h == null ? '—' : h < 1 ? 'under 1 h' : h < 48 ? `${f
 const issueText = (s) => s.issues.map((i) => `${i.text}${i.fleets.length ? ` (${andList(i.fleets.map(sourceLabel))})` : ''}`).join('. ');
 
 export async function renderSources(root) {
+  /* The key the stored logins and the two-step secrets are locked with was
+     changed or lost: every source then fails with its own reason, and none of
+     them is the true one. Told by the server only to those who can act on it
+     (/api/auth/me `problems`, api/access/rescue.js keyState). */
+  for (const x of who.problems || []) root.append(note(x.detail, 'err'));
   const AKB = glanceBand(root, null);
   /* The longest page in the product to load: an abandoned render must stop
      writing (data.js currentGen). */

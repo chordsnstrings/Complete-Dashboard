@@ -17,7 +17,11 @@
      3. the budget: which requests spend which budget, 429 with Retry-After
         and a plain reason, separate clients, windows that end, the exempt
         callers (the process's own warmer; health), and RATE_LIMIT=off;
-     4. memory: the key map stops at its cap and new keys share one entry. */
+     4. memory: the key map stops at its cap and new keys share one entry;
+     5. two budgets since 2026-12-28: a wide one per address before anybody is
+        known, and the table itself per person after it, because a whole office
+        shares one address. Taking `callerKey` out of makeRateLimiter, or `wide`
+        out of server.js, fails this part. */
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import {
@@ -41,11 +45,15 @@ const at = (re) => { const m = SRC.match(re); return m ? m.index : -1; };
 const iHealth = at(/^app\.get\('\/api\/health', /m);
 const iBudget = at(/^app\.use\(requestBudget\);$/m);
 const iIdentify = at(/^app\.use\(access\.identify\);$/m);
+const iPerson = at(/^app\.use\(personBudget\);$/m);
+const iGate = at(/^app\.use\(access\.gate\);$/m);
 const iCache = at(/^app\.use\('\/api', \(req, res, next\) => \($/m);
 check('/api/health is registered before app.use(access.identify)',
   iHealth > 0 && iIdentify > 0 && iHealth < iIdentify, `health@${iHealth} identify@${iIdentify}`);
 check('the request budget is mounted before identify() and before the cache',
   iBudget > 0 && iBudget < iIdentify && iBudget < iCache, `budget@${iBudget} identify@${iIdentify} cache@${iCache}`);
+check('the per-person budget is mounted after identify() and before the gate and the cache',
+  iPerson > iIdentify && iPerson < iCache && (iGate < 0 || iPerson < iGate), `person@${iPerson} gate@${iGate}`);
 check('there is exactly one /api/health route in server.js',
   (SRC.match(/^app\.get\('\/api\/health'/gm) || []).length === 1);
 check('the old registration below identify() is gone',
@@ -84,7 +92,8 @@ const getJson = async (base, path, headers = {}, timeoutMs = 3000) => {
 {
   const saved = { ...process.env };
   process.env.COMMIT_SHA = '52CBF9D949AB52CBF9D949AB52CBF9D949AB52CB';
-  process.env.RATE_LIMIT_READS_PER_MIN = '5';
+  process.env.RATE_LIMIT_READS_PER_MIN = '1';
+  process.env.RATE_LIMIT_ADDRESS_TIMES = '5';
   delete process.env.RATE_LIMIT;
   const app = express();
   const shipped = mountShipped(app);
@@ -125,7 +134,7 @@ const getJson = async (base, path, headers = {}, timeoutMs = 3000) => {
   for (let i = 0; i < 6; i += 1) {
     try { codes.push((await getJson(base, '/api/kpis', ip, 250)).status); } catch { codes.push('passed-to-identify'); }
   }
-  check('the shipped budget honours RATE_LIMIT_READS_PER_MIN=5: five reach identify(), the sixth is 429',
+  check('the shipped wide budget is the table times RATE_LIMIT_ADDRESS_TIMES (1 x 5): five reach identify(), the sixth is 429',
     codes.slice(0, 5).every((c) => c === 'passed-to-identify') && codes[5] === 429, codes.join(','));
   const h3 = await getJson(base, '/api/health', ip).catch(() => ({ status: 'no answer', body: {} }));
   check('health is never budgeted, even for a client over budget', h3.status === 200);
@@ -402,6 +411,30 @@ console.log('\nthe key map stops at its cap');
   const n2 = drive(lim, k(102));
   check('a newcomer gets an entry of its own once the earliest window has ended, between minute sweeps',
     n2.passed && lim.size() === 2, `passed ${n2.passed}, ${lim.size()} held`);
+}
+
+/* ── 5. one address is not one person ───────────────────────────────────── */
+console.log('\na wide budget per address, the real one per person');
+{
+  const OFFICE = { 'do-connecting-ip': '203.0.113.50' };
+  const as = (id, path = '/api/kpis', method = 'GET', kind = 'user') => ({ ...fakeReq(method, path, OFFICE), fm: { kind, [kind]: { id } } });
+  const env = { RATE_LIMIT_READS_PER_MIN: '3', RATE_LIMIT_WRITES_PER_MIN: '2' };
+  const lim = makeRateLimiter({ env });
+  const ten = Array.from({ length: 10 }, (_, p) => [1, 2, 3].map(() => drive(lim, as(p + 1)).passed)).flat();
+  check('ten people behind one address each have their own three reads', ten.every(Boolean), ten.join(','));
+  const over = drive(lim, as(1));
+  check('one of them past theirs is told it is theirs, and the others go on',
+    !over.passed && over.res.code === 429 && /^One person can make/.test(over.res.body.detail) && /nobody else is held up/.test(over.res.body.detail)
+    && !/address/.test(over.res.body.detail) && !drive(lim, as(2)).passed && drive(lim, as(11)).passed, JSON.stringify(over.res.body));
+  check('a wall screen counts as itself', [1, 2, 3].every(() => drive(lim, as(1, '/api/kpis', 'GET', 'device')).passed) && !drive(lim, as(1, '/api/kpis', 'GET', 'device')).passed);
+  const anon = [1, 2, 3, 4].map(() => drive(lim, fakeReq('GET', '/api/kpis', OFFICE)).passed);
+  check('a visitor who is not signed in is counted per address, as before', anon.join() === 'true,true,true,false', anon.join());
+  const signins = Array.from({ length: 40 }, () => drive(lim, fakeReq('POST', '/api/auth/login', OFFICE)).passed);
+  check('signing in spends no per-address budget here: forty people in one minute', signins.every(Boolean));
+  const wide = makeRateLimiter({ env, wide: true });
+  const flood = Array.from({ length: 31 }, () => drive(wide, fakeReq('GET', '/api/kpis', OFFICE)).passed);
+  check('the wide one is ten times the table by default: thirty pass, the thirty-first does not', flood.slice(0, 30).every(Boolean) && !flood[30]);
+  check('…and it is not lifted by saying who one is: it runs before anybody is known', !drive(wide, as(77)).passed);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

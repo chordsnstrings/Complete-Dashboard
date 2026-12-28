@@ -316,6 +316,10 @@ try {
     await passwordIn(p, owner);
     await p.goto(`${BASE}/harness/access-settings`);
     await p.waitForSelector('[data-acx="save-passkeys"]');
+    /* The code typed at sign-in counts for ten minutes (2026-12-28), so the
+       dialog is asked for once that is over. */
+    await db.query("UPDATE access_session SET stepup_at = now() - interval '11 minutes' WHERE user_id = $1", [owner.id]);
+    svc.bumpAccess();
     const t = await p.$eval('[data-acx="signin-methods"]', (n) => n.innerText);
     check('the panel says each method is ready, and never shows the secret', /Ready: passkeys belong to localhost/.test(t) && /Ready: /.test(t)
       && t.includes(`${BASE}/api/auth/sso/callback`) && !t.includes(idp.clientSecret));

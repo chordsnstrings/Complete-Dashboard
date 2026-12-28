@@ -238,6 +238,7 @@ import { accessRoutes, housekeeping as accessHousekeeping } from './access/route
    §5.1, §14 decision 3): api/access/signin_methods.js. */
 import { signinMethodRoutes } from './access/signin_methods.js';
 import { bootstrapOwner } from './access/service.js';
+import { bootRescue, keyState } from './access/rescue.js';
 import { INTERNAL_TOKEN } from './access/internal.js';
 /* Liveness and the per-client request budget, both mounted before the caller
    is identified — api/ops.js. */
@@ -362,16 +363,18 @@ app.use((req, res, next) => {
    and the measurements.
 
    The budget (api/ops.js): 600 reads and 60 changes a minute, 20 assistant
-   questions per 10 minutes and 10 provider-calling actions an hour per client,
-   429 with Retry-After beyond that. Before identify() too, so a client over
-   budget costs no access_config query. The process's own warmer and refresh
+   questions per 10 minutes and 10 provider-calling actions an hour, 429 with
+   Retry-After beyond that. Two of them: a wide one per network address before
+   identify(), so a flood costs no access_config query, and the real one after
+   it, per person signed in (the office shares one address). The process's own warmer and refresh
    are exempt by the same isInternal() rule identify() uses for kind 'system',
    and so is every other self-call — the assistant's tool calls above all,
    which come over loopback with the asker's cookie (api/ops.js, selfCall()).
 
    `shellHash` is read through a getter: it is computed far below, with the
    static files, and is initialised long before anything can connect. */
-const requestBudget = makeRateLimiter({ log });
+const requestBudget = makeRateLimiter({ log, wide: true });
+const personBudget = makeRateLimiter({ log });
 /* A driver signed in on his own page opens /api/me/* and nothing else, this
    address included (api/driver_door.js). It sends no text while the page is off,
    and none at all on a server started for practice. */
@@ -381,6 +384,7 @@ app.get('/api/health', makeHealth({
   migrating: () => !migrationsDone,
   frontend: () => shellHash,
   limiter: requestBudget,
+  people: personBudget,
 }));
 app.use(requestBudget);
 
@@ -395,6 +399,7 @@ app.use(requestBudget);
 const access = accessLayer({ db: pool, log });
 app.use(access.identify);
 app.use(door.stand);
+app.use(personBudget);
 app.use(access.gate);
 /* After the gate, so a second send is allowed or refused like the first. */
 app.use(onceOnly());
@@ -7806,7 +7811,10 @@ wageSheetRoutes(app, { wrap });
 tripRoutes(app, { q, wrap });
 authRoutes(app, { q, wrap });
 /* Sign-in, the account page and Set up → Access (api/access/routes.js). */
-accessRoutes(app, { db: pool, layer: access, wrap, log });
+/* A practice server never sends: a link or a code is said to have failed. */
+accessRoutes(app, { db: pool, layer: access, wrap, log, ...(payPractice() ? {
+  smsSend: async () => ({ ok: false, error: 'practice', detail: 'This is a practice copy: nothing is sent.' }),
+  reportHttp: async () => ({ status: 0, data: { message: 'This is a practice copy: nothing is sent.' } }) } : {}) });
 signinMethodRoutes(app, { db: pool, layer: access, wrap, log });
 /* Fleets named from the platforms (ULM-DESIGN §3): the names each platform
    gives, the accounts behind them, and the changes waiting for an Owner. */
@@ -8379,7 +8387,14 @@ migrate()
        once and only while no Owner exists (api/access/service.js). Then the
        hourly housekeeping: dormant accounts suspended, ended grants marked. */
     bootstrapOwner(pool, { log: (m) => log.info('access', m) })
-      .catch((e) => log.error('access', 'owner bootstrap failed', { err: String(e).slice(0, 200) }));
+      .catch((e) => log.error('access', 'owner bootstrap failed', { err: String(e).slice(0, 200) }))
+      /* Then the hosting's way back for an Owner who cannot get in: OWNER_RESCUE,
+         once per value (api/access/rescue.js). A practice server sends nothing. */
+      .then(() => bootRescue(pool, { log: (m) => log.warn('access', m), ...(payPractice() ? { value: '' } : {}) }))
+      .catch((e) => log.error('access', 'OWNER_RESCUE failed, nothing was sent', { err: String(e).slice(0, 200) }))
+      /* And whether the two-step secrets still open with today's key. */
+      .then(() => keyState(pool)).then((k) => { if (k && !k.ok) log.error('access', k.detail); })
+      .catch((e) => log.warn('access', 'the key of the stored secrets could not be checked', { err: String(e).slice(0, 160) }));
     /* TARGET_SEED, once: the revenue target and trips a day the operator asked
        for on 2026-10-02, the same way the first Owner is created above. A no-op
        once applied, and it never overwrites a month that has a target. */

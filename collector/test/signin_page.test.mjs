@@ -42,16 +42,23 @@
        action — "…without a 'leave this page?' on the way" fails.
      · signin.js stepLogin: drop `Boolean(who.now) &&` from `open` — "…and
        does not claim sign-in is optional" fails when /api/auth/me is 503.
+     · 2026-12-28, the ways in and back (docs/ULM-DESIGN.md section 17). With
+       each of the first three out, the screen that should follow never comes and
+       the run stops there: signin.js route() without stepFirst (after the
+       recovery codes); letIn() signing out first, as the page used to do after a
+       link; linkProblem() without its `used` branch (a used invitation). With
+       stepFirst() asking every Owner for an emergency code, "an Owner whose
+       emergency code is kept is not asked to make one" fails.
      · signin.js forgetPreviousReader: make it delete nothing — "…and the
        service worker's copies of them too" fails. (The localStorage half is
        access.js partitionStorage's, and is checked, not owned, here.) */
 import pg from 'pg';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hotp, totpStep, hashPassword } from '../api/access/crypto.js';
+import { hotp, totpStep, hashPassword, tokenHash } from '../api/access/crypto.js';
 import { safeBack, readLink, normaliseCode, newPasswordProblem, keyGroups, WHY } from '../api/public/signin.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -92,7 +99,7 @@ console.log('\n1. where the page may send you, and what it reads');
 
 /* ══ 2. the real server ════════════════════════════════════════════════ */
 const ADMIN_URL = process.env.SIGNIN_TEST_PG || 'postgres://fleet@127.0.0.1:55432/fleet';
-const DB = 'fleet_signin_test';
+const DB = process.env.SIGNIN_TEST_DB || 'fleet_signin_test';
 const admin = new pg.Client({ connectionString: ADMIN_URL, connectionTimeoutMillis: 3000 });
 try {
   await admin.connect();
@@ -200,7 +207,8 @@ try {
   async function newPage({ phone = false } = {}) {
     const ctx = await browser.newContext({
       viewport: { width: 390, height: 844 },
-      ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
+      ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36' } : {}),
     });
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
     if (!REAL_APP) {
@@ -226,6 +234,7 @@ try {
   const h1 = (page) => page.locator('#signin h1').innerText();
   const errText = (page) => page.locator('#signin .si-err:not([hidden])').innerText({ timeout: 5000 }).catch(() => '');
   const noteText = (page) => page.locator('#signin .si-note').first().innerText({ timeout: 3000 }).catch(() => '');
+  const card = (page) => page.locator('#signin').innerText();
   const waitH1 = (page, text) => page.waitForFunction((t) => document.querySelector('#signin h1')?.textContent.includes(t), text, { timeout: 15000 });
   const landed = async (page) => {
     await page.waitForURL((u) => !u.pathname.startsWith('/signin'), { timeout: 15000 });
@@ -270,7 +279,7 @@ try {
   async function layout(rec, label) {
     const { page } = rec;
     const bad = [];
-    for (const w of [390, 1280]) {
+    for (const w of [390, 820, 1280]) {
       for (const scheme of ['light', 'dark']) {
         await page.setViewportSize({ width: w, height: w === 390 ? 844 : 900 });
         await page.emulateMedia({ colorScheme: scheme });
@@ -282,7 +291,11 @@ try {
             .filter((x) => x.h < 43.5)
             .map((x) => `${x.e.tagName.toLowerCase()}${x.e.id ? `#${x.e.id}` : ''}.${x.e.className}=${Math.round(x.h)}`) : [];
           const marks = [...document.querySelectorAll('.si-mark')].filter((i) => getComputedStyle(i).display !== 'none');
-          return { sw: document.documentElement.scrollWidth, iw: window.innerWidth, bg: cs.backgroundColor, small,
+          /* Text a reader has to read is never under 12px. */
+          const tiny = [...document.querySelectorAll('.si *')].filter((e) => e.offsetParent !== null
+            && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11.99)
+            .map((e) => `${e.className || e.tagName}=${getComputedStyle(e).fontSize}`);
+          return { sw: document.documentElement.scrollWidth, iw: window.innerWidth, bg: cs.backgroundColor, small, tiny,
             marks: marks.map((i) => ({ src: new URL(i.src).pathname, ok: i.complete && i.naturalWidth > 0 })) };
         }, w === 390);
         if (m.sw > m.iw) bad.push(`${w}/${scheme}: scrolls sideways (${m.sw} > ${m.iw})`);
@@ -293,12 +306,13 @@ try {
           bad.push(`${w}/${scheme}: the mark shown is ${JSON.stringify(m.marks)}, not a loaded ${wantMark}`);
         }
         if (m.small.length) bad.push(`${w}/${scheme}: under 44px: ${m.small.join(', ')}`);
+        if (m.tiny.length) bad.push(`${w}/${scheme}: text under 12px: ${m.tiny.join(', ')}`);
         if (SHOTS) await page.screenshot({ path: join(SHOTS, `${String(++shotN).padStart(2, '0')}-${label.replace(/\W+/g, '-')}-${w}-${scheme}.png`), fullPage: true });
       }
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'light' });
-    check(`${label}: no sideways scroll, right paper and mark, 44px controls — 390/1280 × light/dark`, !bad.length, bad.join(' | '));
+    check(`${label}: no sideways scroll, right paper and mark, 44px controls — 12px text — 390/820/1280 × light/dark`, !bad.length, bad.join(' | '));
   }
 
   /* ── 3. the first Owner ─────────────────────────────────────────────── */
@@ -319,7 +333,7 @@ try {
     await page.fill('#si-password', 'not the handover password');
     await page.click('#si-login button[type=submit]');
     check('a wrong password shows the server\'s sentence beside the form',
-      (await errText(page)).includes('That email and password do not match an account.'), await errText(page));
+      (await errText(page)).includes('That name and password do not match an account.'), await errText(page));
 
     await page.fill('#si-password', BOOT_PW);
     await page.click('#si-login button[type=submit]');
@@ -361,6 +375,16 @@ try {
     await page.waitForFunction(() => document.querySelector('.si-status')?.textContent.includes('copied'));
     check('Copy key puts the key on the clipboard', (await page.evaluate(() => navigator.clipboard.readText())) === ownerSecret);
     await layout(A, 'two-step set-up');
+    /* On one phone the page is left for the authenticator and often loads again
+       on return: the key saved there must still be the right one. */
+    await page.reload();
+    await page.waitForSelector('#si-secret');
+    check('the key is the same after a reload', (await page.locator('#si-secret').innerText()).replace(/\s+/g, '') === ownerSecret);
+    check('…and says so', /same key as before/.test(await card(page)));
+    await page.click('[data-act=fresh]');
+    await page.waitForFunction((k) => { const t = document.querySelector('#si-secret')?.textContent.replace(/\s+/g, ''); return t && t !== k; }, ownerSecret);
+    ownerSecret = (await page.locator('#si-secret').innerText()).replace(/\s+/g, '');
+    check('"Start with a new key" gives a new one, and says what to do with the old one', /Remove the older FleetMirror/.test(await card(page)));
 
     await page.fill('#si-totp', wrongCode(ownerSecret));
     await page.click('#si-totpform button[type=submit]');
@@ -369,23 +393,46 @@ try {
     await page.fill('#si-totp', c.code);
     await page.click('#si-totpform button[type=submit]');
     ownerLast = c.step;
-    await waitH1(page, 'Save your recovery codes');
+    await waitH1(page, 'Keep your recovery codes');
     ownerRecovery = await page.locator('#si-codes li').allInnerTexts();
     check('ten recovery codes, each xxxxx-xxxxx', ownerRecovery.length === 10 && ownerRecovery.every((x) => /^[0-9a-f]{5}-[0-9a-f]{5}$/.test(x.trim())));
-    check('…with a plain "save these now"', (await page.locator('.si-save').innerText()).includes('Save these now.'));
+    check('…with a plain "keep these now"', (await page.locator('.si-save').innerText()).includes('Keep these now.'));
     await page.click('[data-act=copycodes]');
-    await page.waitForFunction(() => document.querySelector('.si-status')?.textContent.includes('copied'));
+    await page.waitForFunction(() => /copied/i.test(document.querySelector('.si-status')?.textContent));
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     check('Copy codes copies all ten', ownerRecovery.every((x) => clip.includes(x.trim())));
     await layout(A, 'recovery codes');
+    const file = page.waitForEvent('download');
+    await page.click('[data-act=savecodes]');
+    const saved = readFileSync(await (await file).path(), 'utf8');
+    check('Save as a file saves all ten, and says whose they are', ownerRecovery.every((x) => saved.includes(x.trim())) && saved.includes(OWNER));
+    /* On paper: the ten codes and whose they are, nothing else of the page. */
+    await page.emulateMedia({ media: 'print' });
+    const paper = await page.evaluate(() => [...document.querySelectorAll('#signin h1, #signin button, .si-foot, #si-codes li, .si-printhead')]
+      .filter((e) => e.offsetParent !== null).map((e) => e.id || e.className || e.tagName));
+    check('what is printed is the codes and whose they are', paper.length === 11 && paper[0] === 'si-printhead', JSON.stringify(paper));
+    await page.emulateMedia({ media: null });
     check('leaving the codes unsaved asks first (beforeunload is held)', await page.evaluate(() => {
       const e = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(e);
       return e.defaultPrevented;
     }));
     await page.click('[data-act=saved]');
+    /* THE FIRST STEPS, once: the first Owner is made without a name, and has a
+       way back in to make. */
+    await waitH1(page, 'Welcome to FleetMirror');
+    check('the first steps are shown once: a name, the app, the address for tomorrow, an Owner\'s emergency code',
+      /Your name/i.test(await card(page)) && /on your phone/i.test(await card(page)) && (await card(page)).includes(new URL(base).host)
+      && /emergency code/i.test(await card(page)), await card(page));
+    check('…the codes are noted as kept', (await me(A.ctx)).user.recovery?.kept === true);
+    await layout(A, 'first steps, Owner');
+    await page.fill('#si-name', 'Test Owner');
+    await page.click('#si-nameform button[type=submit]');
+    await page.waitForFunction(() => /Saved: Test Owner/.test(document.querySelector('#signin').textContent));
+    check('…the name is saved there', (await me(A.ctx)).user.name === 'Test Owner');
+    await page.click('[data-act=go]');
     const u = await landed(page);
-    check('"I have saved them" lands on "/"', u.pathname === '/' && !u.hash, u.href);
+    check('"Open FleetMirror" lands on "/"', u.pathname === '/' && !u.hash, u.href);
     check('…without a "leave this page?" on the way', !A.dialogs.includes('beforeunload'), A.dialogs.join(','));
     const m = await me(A.ctx);
     check('…signed in, nothing still owed, two-step on', m.signedIn && m.restricted === null && m.user.totp === true, JSON.stringify(m).slice(0, 200));
@@ -429,7 +476,7 @@ try {
     await page.click('#si-login button[type=submit]');
     await waitH1(page, 'Enter your code');
     check('with two-step on, the password leads to the code step', true);
-    check('…which says a recovery code works too', (await page.locator('#si-code-hint').innerText()).includes('xxxxx-xxxxx'));
+    check('…which says a recovery code works too', /recovery code/.test(await page.locator('#si-code-hint').innerText()));
     await layout(A, 'code');
     await page.fill('#si-code', wrongCode(ownerSecret));
     await page.click('#si-codeform button[type=submit]');
@@ -450,16 +497,14 @@ try {
   }
 
   /* ── 5. the Owner hands out links ───────────────────────────────────── */
-  console.log('\n5. step-up, then an invite, an Access admin, a screen');
-  let dispatchLink, adminLink, deviceLink, dispatchId;
+  console.log('\n5. an invite, an Access admin, a screen, an emergency code');
+  let dispatchLink, adminLink, deviceLink, dispatchId, emergency, endedLink;
   {
     const { ctx } = A;
-    const c = await freshCode(ownerSecret, ownerLast);
-    const s = await api(ctx, '/api/auth/stepup', { code: c.code });
-    ownerLast = c.step;
-    check('the Owner re-confirms with a fresh code', s.status === 200, JSON.stringify(s.body));
+    /* No step-up here: the code typed at sign-in a moment ago counts for ten
+       minutes. REVERSION: startSession without `stepup` — 403 step_up. */
     const d = await api(ctx, '/api/access/users', { email: 'dispatch@example.test', grants: [{ role: 'DSP' }], reason: 'test invite' });
-    check('an invite is created through the API', d.status === 200 && /^\/signin#invite=/.test(d.body?.link || ''), JSON.stringify(d.body));
+    check('an invite is created through the API, without confirming a second time', d.status === 200 && /^\/signin#invite=/.test(d.body?.link || ''), JSON.stringify(d.body));
     dispatchLink = d.body?.link; dispatchId = d.body?.user?.id;
     const a = await api(ctx, '/api/access/users', { email: 'access.admin@example.test', grants: [{ role: 'ACC' }], reason: 'test invite' });
     check('…and one for an Access admin', a.status === 200 && /^\/signin#invite=/.test(a.body?.link || ''), JSON.stringify(a.body));
@@ -467,6 +512,12 @@ try {
     const w = await api(ctx, '/api/access/devices', { name: 'Test wall screen' });
     check('…and a wall screen', w.status === 200 && /^\/signin#device=/.test(w.body?.link || ''), JSON.stringify(w.body));
     deviceLink = w.body?.link;
+    const e = await api(ctx, '/api/auth/emergency-code');
+    check('…and an emergency code: six words and four digits', e.status === 200 && /^([a-z]+[- ]){6}\d{4}$/.test(e.body?.code || ''), String(e.status));
+    emergency = e.body?.code;
+    const g = await api(ctx, '/api/access/users', { email: 'late.person@example.test', name: 'Late Person', grants: [{ role: 'DSP' }], reason: 'test invite' });
+    endedLink = g.body?.link;
+    await db.query("UPDATE access_link SET expires_at = now() - interval '2 days' WHERE user_id = $1", [g.body?.user?.id]);
   }
 
   /* ── 6. the invite, in a browser of its own ─────────────────────────── */
@@ -499,19 +550,20 @@ try {
     await page.fill('#si-new', 'amber cedar delta onyx');
     await page.fill('#si-confirm', 'amber cedar delta onyx');
     await page.click('#si-linkform button[type=submit]');
-    await waitH1(page, 'Sign in to FleetMirror');
-    check('accepting leads to sign-in, saying the password is set', (await noteText(page)).includes('Your password is set — sign in.'));
-    check('…with the email filled in', (await page.inputValue('#si-email')) === 'dispatch@example.test');
-    await page.fill('#si-password', 'amber cedar delta onyx');
-    await page.click('#si-login button[type=submit]');
+    await waitH1(page, 'Welcome, Test Dispatcher');
+    check('accepting signs them in, and shows the first steps', (await me(ctx)).signedIn === true);
+    check('…without asking for the name again, or for a mobile no text can confirm',
+      await page.locator('#si-nameform, #si-mobform').count() === 0 && (await card(page)).includes('dispatch@example.test'));
+    await layout(B, 'first steps');
+    await page.click('[data-act=go]');
     const u = await landed(page);
     check('the new person lands on "/"', u.pathname === '/', u.href);
     const m = await me(ctx);
     check('…signed in with their name and role', m.signedIn && m.user.name === 'Test Dispatcher' && m.roles.includes('DSP'), JSON.stringify(m).slice(0, 200));
 
     await page.goto(`${base}${dispatchLink}`);
-    await waitH1(page, 'This link cannot be used');
-    check('a used invite says so, in the server\'s words', (await noteText(page)).includes('expired or was already used'));
+    await waitH1(page, 'You are signed in');
+    check('a used invite opened by the person who used it says they are signed in', (await noteText(page)).includes('used this link already'), await noteText(page));
 
     /* Sign out from the page's own button. */
     await page.goto(`${base}/signin`);
@@ -520,6 +572,29 @@ try {
     await page.waitForURL((x) => x.search.includes('why=signedout'));
     await waitH1(page, 'Sign in to FleetMirror');
     check('Sign out ends the session and says so', (await me(ctx)).signedIn === false && (await noteText(page)).includes(WHY.signedout));
+
+    await page.goto(`${base}${dispatchLink}`);
+    await waitH1(page, 'Sign in to FleetMirror');
+    check('a used invite leads to sign-in with the name filled in', /already|used/i.test(await noteText(page))
+      && (await page.inputValue('#si-email')) === 'dispatch@example.test', await noteText(page));
+    check('…and the password box waiting', await page.evaluate(() => document.activeElement?.id) === 'si-password');
+    await page.goto(`${base}${endedLink}`);
+    await waitH1(page, 'This invitation has ended');
+    check('an ended invitation says when it ended and who to ask', /ended on|ended/i.test(await noteText(page)) && /Test Owner/.test(await noteText(page)), await noteText(page));
+    await layout(B, 'ended invitation');
+    const waits = await page.locator('[data-act=again]').count();
+    check('…and "Send me a new one" is offered only when a message can be sent', waits === 0, String(waits));
+    /* This server can send nothing. The same page with a server that can. */
+    await ctx.route('**/api/auth/link/check', async (route) => {
+      const a = await route.fetch();
+      await route.fulfill({ response: a, json: { ...(await a.json()), again: true } });
+    });
+    await page.goto(`${base}${endedLink}`);
+    await waitH1(page, 'This invitation has ended');
+    await page.click('[data-act=again]');
+    await page.waitForFunction(() => /on its way/.test(document.querySelector('.si-note')?.textContent));
+    check('…pressing it says what happened without saying whether anything was sent', /If a new link can be sent/.test(await noteText(page)));
+    await ctx.unroute('**/api/auth/link/check');
   }
 
   /* ── 7. an Access admin, on a phone: invite → password → two-step ─────── */
@@ -531,14 +606,12 @@ try {
     await waitH1(page, 'Set up your FleetMirror account');
     await page.fill('#si-new', 'birch flint hazel orbit');
     await page.fill('#si-confirm', 'birch flint hazel orbit');
+    await page.fill('#si-name', 'Test Admin');
     await page.click('#si-linkform button[type=submit]');
-    await waitH1(page, 'Sign in to FleetMirror');
-    await page.fill('#si-password', 'birch flint hazel orbit');
-    await page.click('#si-login button[type=submit]');
     await waitH1(page, 'Set up two-step sign-in');
     check('an Access admin is asked for two-step at first sign-in', true);
     await page.waitForSelector('#si-secret');
-    check('on a phone the "Open in authenticator app" button comes first', await page.evaluate(() => {
+    check('on a phone the "Open my authenticator app" button comes first', await page.evaluate(() => {
       const q = document.getElementById('si-qr'); const a = document.getElementById('si-otpauth');
       return Boolean(q && a && (a.compareDocumentPosition(q) & Node.DOCUMENT_POSITION_FOLLOWING));
     }));
@@ -547,12 +620,18 @@ try {
     const c = await freshCode(secret, null);
     await page.fill('#si-totp', c.code);
     await page.click('#si-totpform button[type=submit]');
-    await waitH1(page, 'Save your recovery codes');
+    await waitH1(page, 'Keep your recovery codes');
     const codes = (await page.locator('#si-codes li').allInnerTexts()).map((x) => x.trim());
     await layout(C, 'recovery codes, phone');
     await page.click('[data-act=saved]');
+    await waitH1(page, 'Welcome, Test Admin');
+    check('on a phone the first steps say how long it stays signed in', /stays signed in for 7 days/.test(await card(page)), await card(page));
+    await layout(C, 'first steps, phone');
+    await page.click('[data-act=go]');
     const u = await landed(page);
     check('lands on "/" after the codes', u.pathname === '/');
+    const cookie = (await ctx.cookies(base)).find((x) => x.name === 'fm_sid');
+    check('…and the cookie lives as long', Math.abs(cookie.expires - Date.now() / 1000 - 7 * 86400) < 600, String(cookie.expires));
 
     await api(ctx, '/api/auth/logout');
     await page.goto(`${base}/signin?back=%2F%23drivers`);
@@ -567,8 +646,16 @@ try {
     check('"Use a recovery code instead" switches to a keyboard with letters', (await page.getAttribute('#si-code', 'inputmode')) === 'text');
     await page.fill('#si-code', codes[3].replace('-', ''));
     await page.click('#si-codeform button[type=submit]');
+    await waitH1(page, 'You used a recovery code');
+    check('a recovery code signs in, and says how many are left', /You have 9 left/.test(await card(page)), await card(page));
+    await layout(C, 'used a recovery code');
+    await page.click('[data-act=move]');
+    await waitH1(page, 'Move two-step sign-in to another phone');
+    await page.waitForSelector('#si-secret');
+    check('…and offers the new phone its own key', (await page.locator('#si-secret').innerText()).replace(/\s+/g, '') !== secret);
+    await page.click('[data-act=later]');
     const v = await landed(page);
-    check('a recovery code signs in, and ?back= is honoured', v.pathname === '/' && v.hash === '#drivers', v.href);
+    check('…"Not now" goes on, and ?back= is honoured', v.pathname === '/' && v.hash === '#drivers', v.href);
 
     await api(ctx, '/api/auth/logout');
     await page.goto(`${base}/signin`);
@@ -578,7 +665,7 @@ try {
     await waitH1(page, 'Enter your code');
     await page.fill('#si-code', codes[3]);
     await page.click('#si-codeform button[type=submit]');
-    check('the same recovery code does not work twice', (await errText(page)).includes('That code is not right'), await errText(page));
+    check('the same recovery code does not work twice', (await errText(page)).includes('That recovery code is not right, or it was used before'), await errText(page));
   }
 
   /* ── 8. a reset, a screen, and a screen link opened by a person ──────── */
@@ -596,11 +683,36 @@ try {
     await page.fill('#si-new', 'lotus maple mesa nectar');
     await page.fill('#si-confirm', 'lotus maple mesa nectar');
     await page.click('#si-linkform button[type=submit]');
-    await waitH1(page, 'Sign in to FleetMirror');
-    await page.fill('#si-password', 'lotus maple mesa nectar');
-    await page.click('#si-login button[type=submit]');
+    await waitH1(page, 'Your new password is saved');
+    check('saving it signs them in', (await me(B.ctx)).signedIn === true);
+    /* A server with a text service: the mobile is asked for here, and "Later"
+       puts it away. The three answers are the server's own shapes. */
+    await B.ctx.route('**/api/auth/me', async (route) => { const a = await route.fetch(); await route.fulfill({ response: a, json: { ...(await a.json()), canText: true } }); });
+    await B.ctx.route('**/api/auth/phone', (route) => route.fulfill({ json: { ok: true, detail: 'A code is on its way to 05x xxx xx01.' } }));
+    await B.ctx.route('**/api/auth/phone/verify', (route) => (route.request().postDataJSON().code === '123456' ? route.fulfill({ json: { ok: true } })
+      : route.fulfill({ status: 400, json: { error: 'bad_code', detail: 'That code is not right.' } })));
+    const again = await api(ctx, `/api/access/users/${dispatchId}`, { action: 'reset' });
+    await page.goto(`${base}${again.body.link}`);
+    await waitH1(page, 'Choose a new password');
+    await page.fill('#si-new', 'lotus maple mesa nectar two');
+    await page.fill('#si-confirm', 'lotus maple mesa nectar two');
+    await page.click('#si-linkform button[type=submit]');
+    await page.waitForSelector('#si-mobform');
+    await layout(B, 'first steps with a mobile');
+    await page.fill('#si-mob', '050 000 0001');
+    await page.click('#si-mobform button[type=submit]');
+    await page.waitForSelector('#si-mobcode');
+    await page.fill('#si-mcode', '000000');
+    await page.click('#si-mobcode button[type=submit]');
+    check('a wrong code from the text is said beside the box', (await errText(page)).includes('not right'));
+    await page.fill('#si-mcode', '123456');
+    await page.click('#si-mobcode button[type=submit]');
+    await page.waitForFunction(() => /Saved\. A code can go there/.test(document.querySelector('#signin').textContent));
+    check('the right one saves the mobile', true);
+    await B.ctx.unroute('**/api/auth/me'); await B.ctx.unroute('**/api/auth/phone'); await B.ctx.unroute('**/api/auth/phone/verify');
+    await page.click('[data-act=go]');
     const u = await landed(page);
-    check('the new password signs in', u.pathname === '/' && (await me(B.ctx)).signedIn === true);
+    check('…and on to the dashboard', u.pathname === '/');
   }
   {
     /* The Owner, signed in, opens the screen link by mistake: asked, and
@@ -645,23 +757,28 @@ try {
 
     /* Forgot password: a reset code by text message (2026-09-28). The server
        answers alike for any address and this server has no SMS token, so
-       nothing is sent; what is tested is that the page walks the reader to
-       the code step, says where a code goes, and reports a wrong code with the
+       nothing is sent and it says that; with a server that can send, the page
+       walks the reader to the code step and reports a wrong code with the
        server's sentence. REVERSION: drop the data-act="forgot" button — the
        first check fails. */
     await page.locator('[data-act=forgot]').click();
-    await waitH1(page, 'Get a reset code');
-    check('"Forgot your password?" leads to a reset-code form', await page.locator('#si-femail').count() === 1);
+    await waitH1(page, 'Get back in');
+    check('"Forgot your password?" leads to one box', await page.locator('#signin input').count() === 1 && await page.locator('#si-femail').count() === 1);
     await page.fill('#si-femail', OWNER);
     await page.click('#si-forgot button[type=submit]');
-    await waitH1(page, 'Enter the code and a new password');
-    check('…asking for one says where it would go, without saying whether the address exists',
-      /confirmed mobile/.test(await noteText(page)), await noteText(page));
+    check('…a server that can send nothing says so, and who to ask', /cannot send e-mails or texts yet/.test(await errText(page)), await errText(page));
+    /* A server that can send: its answer, in its own shape. */
+    await ctx.route('**/api/auth/reset/request', (route) => route.fulfill({ json: { ok: true, detail: 'If this name has an account, a message is on its way.', ways: { email: true, text: true } } }));
+    await page.click('#si-forgot button[type=submit]');
+    await waitH1(page, 'Look at your messages');
+    check('…asking says where it would go, without saying whether the name has an account',
+      /^If /.test(await noteText(page)), await noteText(page));
+    await layout(E, 'forgot, look at your messages');
     await page.fill('#si-fcode', '000000');
     await page.fill('#si-fpass', 'a long enough new password');
     await page.click('#si-forgotcode button[type=submit]');
     await page.waitForFunction(() => !document.querySelector('.si-err')?.hidden, null, { timeout: 5000 }).catch(() => {});
-    check('…a wrong code is refused with the three-tries sentence', /three wrong tries/.test(await errText(page)), await errText(page));
+    check('…a wrong code is refused with the three-tries sentence', /three wrong tries/i.test(await errText(page)), await errText(page));
     await page.locator('[data-act=back]').click();
     await waitH1(page, 'Sign in to FleetMirror');
     check('…and "Back to sign in" goes back', true);
@@ -744,7 +861,7 @@ try {
     await waitH1(F.page, 'Sign in to FleetMirror');
     check('the optional-sign-in line is gone', await F.page.locator('.si-open').count() === 0);
     await F.page.fill('#si-email', 'dispatch@example.test');
-    await F.page.fill('#si-password', 'lotus maple mesa nectar');
+    await F.page.fill('#si-password', 'lotus maple mesa nectar two');
     await F.page.click('#si-login button[type=submit]');
     const u = await landed(F.page);
     check('signing in still works when it is required', u.pathname === '/');
@@ -765,10 +882,13 @@ try {
       (await noteText(page)).includes(`signed in as ${OWNER}`), await noteText(page));
     await page.fill('#si-new', 'garnet iris jade kestrel');
     await page.fill('#si-confirm', 'garnet iris jade kestrel');
+    await page.fill('#si-name', 'Second Dispatcher');
     await page.click('#si-linkform button[type=submit]');
-    await waitH1(page, 'Sign in to FleetMirror');
-    check('…finishing it ends the Owner\'s session here, as it said', (await me(ctx)).signedIn === false);
-    check('…and offers sign-in for the new account', (await page.inputValue('#si-email')) === 'second.dispatch@example.test');
+    await waitH1(page, 'Welcome, Second Dispatcher');
+    const now = await me(ctx);
+    check('…finishing it signs the new person in here, in the Owner\'s place', now.user?.email === 'second.dispatch@example.test', JSON.stringify(now).slice(0, 160));
+    const { rows: [n] } = await db.query("SELECT count(*)::int AS n FROM access_session s JOIN access_user u ON u.id = s.user_id WHERE u.email = $1 AND s.revoked_at IS NULL AND s.kind = 'browser'", [OWNER]);
+    check('…and the Owner\'s session on it is over', n.n === 0, String(n.n));
 
     /* A screen link opened where a person is signed in, and accepted. */
     const { page: bp, ctx: bctx } = B;
@@ -780,6 +900,66 @@ try {
     check('"Sign out and make this browser the screen" does both', m.kind === 'device' && m.device?.name === 'Test second screen', JSON.stringify(m).slice(0, 160));
   }
 
+  /* ── 10c. an Owner who cannot get in ─────────────────────────────────── */
+  console.log('\n10c. an Owner who cannot get in, with the emergency code');
+  {
+    const G = await newPage();
+    const { page, ctx } = G;
+    await page.goto(`${base}/signin`);
+    await waitH1(page, 'Sign in to FleetMirror');
+    await page.click('[data-act=rescue]');
+    await waitH1(page, 'Get in with the emergency code');
+    await layout(G, 'emergency code');
+    const tryIt = async (name, code) => {
+      await page.fill('#si-rname', name); await page.fill('#si-rcode', code); await page.fill('#si-rnew', 'willow anchor copper meadow');
+      await page.click('#si-rescue button[type=submit]');
+    };
+    await tryIt(OWNER, 'one two three four five six 1234');
+    const wrong = await errText(page);
+    await tryIt('nobody@example.test', emergency);
+    const nobody = await errText(page);
+    check('a wrong code and a name that is not an Owner get the same sentence', Boolean(wrong) && wrong === nobody, `${wrong} | ${nobody}`);
+    /* As somebody reads it off paper: capitals, spaces for dashes. */
+    await tryIt(OWNER, ` ${emergency.replace(/-/g, '  ').toUpperCase()} `);
+    await waitH1(page, 'Set up two-step sign-in');
+    check('the right one lets the Owner in, and asks for two-step again', (await me(ctx)).restricted === 'mfa');
+    await page.waitForSelector('#si-secret');
+    const secret = (await page.locator('#si-secret').innerText()).replace(/\s+/g, '');
+    check('…with a key of its own', secret !== ownerSecret);
+    const used = await freshCode(secret, null);
+    await page.fill('#si-totp', used.code);
+    await page.click('#si-totpform button[type=submit]');
+    await waitH1(page, 'Keep your recovery codes');
+    await page.click('[data-act=saved]');
+    await waitH1(page, 'You are back in');
+    check('…then the first steps, asking for a new emergency code', /emergency code is used up/.test(await card(page)), await card(page));
+    await layout(G, 'back in');
+    /* The next time this Owner only forgets the password: a link, then the code
+       from the app, and no word about an emergency code that is in the safe. */
+    const made = await api(ctx, '/api/auth/emergency-code');
+    check('a new one is made straight away: getting in was the confirmation', made.status === 200 && made.body.code !== emergency, String(made.status));
+    const token = 'linkForAnOwnerOfThisTest0123456789abcd';
+    await db.query(`INSERT INTO access_link (token_hash, user_id, purpose, expires_at) SELECT $1, id, 'reset', now() + interval '1 hour' FROM access_user WHERE email = $2`, [tokenHash(token), OWNER]);
+    const L = await newPage();
+    await L.page.goto(`${base}/signin#reset=${token}`);
+    await waitH1(L.page, 'Choose a new password');
+    await L.page.fill('#si-new', 'copper willow meadow anchor'); await L.page.fill('#si-confirm', 'copper willow meadow anchor');
+    await L.page.click('#si-linkform button[type=submit]');
+    await waitH1(L.page, 'Enter your code');
+    check('with two-step on, a link asks for the code before it lets anybody in', (await me(L.ctx)).signedIn === false && /Your new password is saved/.test(await noteText(L.page)));
+    await L.page.fill('#si-code', (await freshCode(secret, used.step)).code);
+    await L.page.click('#si-codeform button[type=submit]');
+    await waitH1(L.page, 'Your new password is saved');
+    check('…and an Owner whose emergency code is kept is not asked to make one', !/emergency code/i.test(await card(L.page)), await card(L.page));
+    const H = await newPage();
+    await H.page.goto(`${base}/signin`);
+    await waitH1(H.page, 'Sign in to FleetMirror');
+    await H.page.click('[data-act=rescue]');
+    await waitH1(H.page, 'Get in with the emergency code');
+    await H.page.fill('#si-rname', OWNER); await H.page.fill('#si-rcode', emergency); await H.page.fill('#si-rnew', 'willow anchor copper meadow');
+    await H.page.click('#si-rescue button[type=submit]');
+    check('the code does not work a second time, and says no more than for a wrong one', (await errText(H.page)) === wrong, await errText(H.page));
+  }
 
   /* ── 11. the console ─────────────────────────────────────────────────── */
   console.log('\n11. the console');

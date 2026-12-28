@@ -46,6 +46,7 @@
 import { dubaiDay, winDays } from './window.js';
 import { get } from '../src/settings.js';
 import { uaeMobile } from '../src/smsala.js';
+import { recordName } from './access/service.js';
 
 const tail = (p) => (p ? `•••••••${String(p).slice(-3)}` : null);
 /* One number however it was written (05…, +9715…, 009715…): two records
@@ -104,7 +105,7 @@ export function deciderOf(req) {
   if (!caps.includes('identity.decide') && !caps.includes('cost.record')) {
     return { status: 403, error: 'not_allowed', detail: 'Only the Owner, Management, the Finance manager and HR officers decide whose a charging wallet is.' };
   }
-  return { by: fm.user?.email || String(fm.user?.id ?? 'user') };
+  return { by: recordName(fm.user) || String(fm.user?.id ?? 'user') };
 }
 
 /* WHEN PowerDrive WAS LAST READ — successfully. The first build took the

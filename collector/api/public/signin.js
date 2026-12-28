@@ -9,14 +9,19 @@
    ONE DOCUMENT, STEPS NOT MODALS. Each thing a person can be asked to do here
    replaces the one before it in the same column:
 
-     sign in        email + password                 POST /api/auth/login
+     sign in        e-mail or UAE mobile + password  POST /api/auth/login
      code           six digits, or a recovery code   POST /api/auth/login/code
+     forgot         one box: a link by e-mail, a code by text
+                                                     POST /api/auth/reset/request, …/confirm
+     an Owner's way back   the emergency code        POST /api/auth/rescue
      password       a first password somebody else set must be replaced
                                                      POST /api/auth/password
-     two-step       key as a QR, as typed groups, and as an otpauth: link
+     two-step       a button that opens the app, a QR, the key in groups
                                                      POST /api/auth/totp/setup, …/enable
-     recovery       the ten codes, shown ONCE        (from …/enable)
-     invite/reset   #invite=… / #reset=…             POST /api/auth/link/check, …/accept
+     recovery       the ten codes, shown ONCE        (from …/enable), …/recovery/kept
+     invite/reset   #invite=… / #reset=…             POST /api/auth/link/check, …/accept, …/again
+     first steps    your name, your mobile, the app on the phone, the address
+                                                     POST /api/auth/name, …/phone, …/phone/verify
      screen         #device=…                        POST /api/auth/device
 
    After any sign-in the page asks /api/auth/me what is still owed — the
@@ -132,7 +137,27 @@ export const WHY = Object.freeze({
   setup: 'Finish setting up your account to continue.',
 });
 
-export const RULES = 'At least 12 characters. A few ordinary words together are long enough and easy to type on a phone. Not your email name.';
+/* How a sign-in name is read back to the person it belongs to: the mobile as
+   it is dialled here, an e-mail as it is. */
+export const nameShown = (n) => (/^\+9715\d{8}$/.test(String(n || '')) ? `0${n.slice(4, 6)} ${n.slice(6, 9)} ${n.slice(9)}` : String(n || ''));
+
+/* What this page says about the device it is on: the app on the home screen, the
+   phone screens (the same rule as index.html), or neither. A hint and no more:
+   the server looks at the browser as well before it gives a phone its longer
+   sign-in (api/access/address.js onPhone). */
+export function onWhat(w = typeof window === 'undefined' ? null : window) {
+  if (!w) return '';
+  try {
+    if (w.navigator?.standalone === true || w.matchMedia('(display-mode: standalone)').matches) return 'app';
+    let ui = null;
+    try { ui = w.localStorage.getItem('ui'); } catch { /* storage refused */ }
+    if (ui === 'phone') return 'phone';
+    if (ui !== 'desktop' && w.matchMedia('(pointer: coarse)').matches && Math.min(w.innerWidth, w.innerHeight) <= 600) return 'phone';
+  } catch { /* an old browser: it is treated as a computer */ }
+  return '';
+}
+
+export const RULES = 'At least 12 characters. Three or four ordinary words are long enough and easy to type on a phone. Do not use your e-mail name.';
 
 /* ── the page ─────────────────────────────────────────────────────────── */
 const esc = (s) => String(s ?? '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -140,6 +165,8 @@ const root = () => document.getElementById('signin');
 
 const S = {
   back: '/', why: '', email: '', notice: null, ticket: null, meError: '',
+  recoveryLeft: null, // a recovery code was used to sign in just now: this many are left
+  welcome: '',   // 'invite' | 'reset' | 'first' | 'rescue' (a link) | 'code' (the emergency code): the first-steps screen is still owed
   acts: {},      // what each data-act button in the current step does
   methods: null, // /api/auth/methods: { passkeys, sso: { name } | null }
 };
@@ -151,10 +178,14 @@ function field({ id, label, type = 'text', value = '', auto = '', extra = '', hi
     <div class="si-field">
       <div class="si-lab"><label for="${id}">${esc(label)}</label>${show
         ? `<button type="button" class="si-show" data-show="${id}" aria-pressed="false" aria-label="Show ${esc(label.toLowerCase())}">Show</button>` : ''}</div>
-      <input id="${id}" name="${id}" type="${type}" value="${esc(value)}"${auto ? ` autocomplete="${auto}"` : ''}${readonly ? ' readonly' : ''}${cls ? ` class="${cls}"` : ''}${hint ? ` aria-describedby="${id}-hint"` : ''} ${extra}>
+      <input id="${id}" name="${id}" type="${type}"${type === 'password' ? ' autocapitalize="none" autocorrect="off" spellcheck="false"' : ''} value="${esc(value)}"${auto ? ` autocomplete="${auto}"` : ''}${readonly ? ' readonly' : ''}${cls ? ` class="${cls}"` : ''}${hint ? ` aria-describedby="${id}-hint"` : ''} ${extra}>
       ${hint ? `<p class="si-hint" id="${id}-hint">${hint}</p>` : ''}
     </div>`;
 }
+/* The sign-in name's box. type=text, because type=email refuses a mobile; the
+   e-mail keyboard has the digits as well. */
+const nameField = (id, value) => field({ id, label: 'E-mail or mobile', value, auto: 'username',
+  extra: 'inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" required' });
 const errLine = '<p class="si-err" role="alert" hidden></p>';
 const wait = (text) => `<p class="si-wait" role="status">${esc(text)}</p>`;
 
@@ -248,7 +279,7 @@ function onClick(e) {
    server's reason. */
 const BLANK = Object.freeze({
   loaded: false, signedIn: false, kind: 'anonymous', mode: 'open', user: null, access: null, roles: [],
-  owner: false, preview: null, fleets: [], restricted: null, device: null, now: undefined,
+  owner: false, preview: null, fleets: [], restricted: null, device: null, session: null, canText: false, now: undefined,
 });
 function resetWho() { Object.assign(who, BLANK); }
 async function refreshWho() {
@@ -291,7 +322,8 @@ function route({ done = false } = {}) {
   if (who.signedIn && who.kind === 'user') {
     if (who.restricted === 'password') return stepPassword();
     if (who.restricted === 'mfa') return who.user?.totp ? stepCodeAgain() : stepTotp();
-    if (done) return leave(S.back);
+    if (done && S.recoveryLeft != null) return stepUsedRecovery();
+    if (done) return S.welcome || !who.user?.name ? stepFirst() : leave(S.back);
     S.why = '';
     return stepSignedIn();
   }
@@ -319,7 +351,7 @@ async function afterSignIn(label = 'Signing you in…') {
 function signedInAs() {
   const email = who.user?.email;
   if (!email) return '';
-  return `<div class="si-quiet"><p>Signed in as <b class="si-email">${esc(email)}</b>. <button type="button" class="si-link" data-act="signout">Not you? Sign out</button></p></div>`;
+  return `<div class="si-quiet"><p>Signed in as <b class="si-email">${esc(nameShown(email))}</b>.</p><p><button type="button" class="si-link" data-act="signout">Not you? Sign out</button></p></div>`;
 }
 const signOutAct = { signout: () => signOut() };
 
@@ -334,14 +366,16 @@ function altWays() {
   const pk = m.passkeys && passkeySupported();
   const sso = m.sso && m.sso.name;
   if (!pk && !sso) return '';
-  const href = `/api/auth/sso/start${S.back && S.back !== '/' ? `?back=${encodeURIComponent(S.back)}` : ''}`;
+  const on = onWhat();
+  const ask = new URLSearchParams({ ...(S.back && S.back !== '/' ? { back: S.back } : {}), ...(on ? { on } : {}) }).toString();
+  const href = `/api/auth/sso/start${ask ? `?${ask}` : ''}`;
   return `
     <div class="si-actions si-alt">
       ${pk ? '<button class="si-btn" type="button" data-act="passkey">Continue with passkey</button>' : ''}
       ${sso ? `<a class="si-btn ghost" href="${esc(href)}" data-sso="1">Continue with ${esc(sso)}</a>` : ''}
       <p class="si-err" id="si-alt-err" role="alert" hidden></p>
     </div>
-    <p class="si-or">Or with your email and password:</p>`;
+    <p class="si-or">Or with your password:</p>`;
 }
 
 /* The passkey ceremony, from a button on any step. The answer is the
@@ -354,7 +388,7 @@ async function passkeyIn(btn) {
   btn.textContent = 'Waiting for your passkey…';
   if (err) err.hidden = true;
   try {
-    const r = await signInWithPasskey(post);
+    const r = await signInWithPasskey(post, { on: onWhat() });
     if (r?.ok) { await forgetPreviousReader(); await afterSignIn(); return; }
     if (err) { err.textContent = 'The server did not confirm the sign-in. Try again.'; err.hidden = false; }
   } catch (e) {
@@ -372,28 +406,27 @@ function stepLogin() {
     ${notice()}
     ${altWays()}
     <form class="si-form" id="si-login" novalidate>
-      ${field({ id: 'si-email', label: 'Email', type: 'email', value: S.email, auto: 'username',
-    extra: 'inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" required' })}
+      ${nameField('si-email', S.email)}
       ${field({ id: 'si-password', label: 'Password', type: 'password', auto: 'current-password', show: true, extra: 'required' })}
       ${errLine}
       <div class="si-actions"><button class="si-btn" type="submit">Sign in</button></div>
     </form>
     <div class="si-quiet">
-      <p>Forgot your password? <button type="button" class="si-link" data-act="forgot">Get a reset code by text message</button>
-        — it goes to the mobile you confirmed on your account page. Without one, ask the Owner or an Access admin to send you a reset link.</p>
-      ${open ? `<p class="si-open">Signing in is optional for now — you can also <a href="${esc(S.back)}">continue without an account</a>.</p>` : ''}
-    </div>`, { title: 'Sign in', focus: S.email ? '#si-password' : 'input', acts: { forgot: () => stepForgot(), passkey: (b) => passkeyIn(b) } });
+      <p><button type="button" class="si-link" data-act="forgot">Forgot your password?</button></p>
+      ${open ? `<p class="si-open">Signing in is optional for now. You can also <a href="${esc(S.back)}">continue without an account</a>.</p>` : ''}
+      <p class="si-owner"><button type="button" class="si-link" data-act="rescue">I am an Owner and cannot get in</button></p>
+    </div>`, { title: 'Sign in', focus: S.email ? '#si-password' : 'input', acts: { forgot: () => stepForgot(), rescue: () => stepRescue(), passkey: (b) => passkeyIn(b) } });
 
   const form = box.querySelector('form');
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const email = form.querySelector('#si-email').value.trim();
     const pw = form.querySelector('#si-password');
-    if (!email || !pw.value) { showErr(form, 'Enter your email and your password.'); return; }
+    if (!email || !pw.value) { showErr(form, 'Enter your e-mail or mobile, and your password.'); return; }
     S.email = email;
     submitting(form, 'Signing in…', async () => {
       try {
-        const r = await post('/api/auth/login', { email, password: pw.value }, { retry: false });
+        const r = await post('/api/auth/login', { email, password: pw.value, on: onWhat() }, { retry: false });
         if (r?.mfa === 'code' && r.ticket) { S.ticket = r.ticket; stepCode(); return; }
         if (r?.ok) { await forgetPreviousReader(); await afterSignIn(); return; }
         showErr(form, 'The server did not confirm the sign-in. Try again.');
@@ -405,71 +438,132 @@ function stepLogin() {
   });
 }
 
-/* ── 1a. a forgotten password: a reset code by text message ──────────────
-   The server answers the same whether or not the address has an account
-   (api/access/routes.js /api/auth/reset/request), so this page cannot say
-   "no such account" either: it says where a code would go and moves on. One
-   code per five minutes, three tries — the operator's rule, said here so a
-   reader who waits is not left guessing. */
+/* ── 1a. a forgotten password ───────────────────────────────────────────
+   One box. The server sends whatever can reach that person: a link to the
+   e-mail they sign in with, a code by text to the mobile on their account. It
+   answers the same whether or not the name has an account (api/access/routes.js
+   /api/auth/reset/request), so this page cannot say "no such account" either.
+   It is told only what the app can send at all (`ways`), and does not ask for a
+   code when no text can ever leave. */
 function stepForgot() {
   const box = paint(`
     <p class="si-eyebrow">Forgot password</p>
-    <h1 tabindex="-1">Get a reset code</h1>
+    <h1 tabindex="-1">Get back in</h1>
+    <p class="si-lede">Write the e-mail address or mobile you sign in with. We send a link to that e-mail, or a code to the mobile on your account.</p>
     ${notice()}
     <form class="si-form" id="si-forgot" novalidate>
-      ${field({ id: 'si-femail', label: 'Email', type: 'email', value: S.email, auto: 'username',
-    extra: 'inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" required' })}
+      ${nameField('si-femail', S.email)}
       ${errLine}
-      <div class="si-actions"><button class="si-btn" type="submit">Text me a code</button></div>
+      <div class="si-actions"><button class="si-btn" type="submit">Send it</button></div>
     </form>
-    <div class="si-quiet"><p>The code goes to the mobile confirmed on your account, and only there. One code can be sent every five minutes.
-      <button type="button" class="si-link" data-act="back">Back to sign in</button></p></div>`,
+    <div class="si-quiet"><p><button type="button" class="si-link" data-act="back">Back to sign in</button></p></div>`,
   { title: 'Forgot password', acts: { back: () => stepLogin() } });
   const form = box.querySelector('form');
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const email = form.querySelector('#si-femail').value.trim();
-    if (!email) { showErr(form, 'Enter the email you sign in with.'); return; }
+    if (!email) { showErr(form, 'Enter the e-mail or mobile you sign in with.'); return; }
     S.email = email;
     submitting(form, 'Sending…', async () => {
       try {
         const r = await post('/api/auth/reset/request', { email }, { retry: false });
-        S.notice = { tone: '', text: r?.detail || 'If this address has a confirmed mobile, a code is on its way.' };
-        stepForgotCode();
+        S.notice = { tone: '', text: r?.detail || 'If this name has an account, a message is on its way.' };
+        stepForgotCode(r?.ways || { text: true });
       } catch (err) { showErr(form, says(err)); }
     });
   });
 }
 
-function stepForgotCode() {
+function stepForgotCode(ways) {
+  const again = `<div class="si-quiet"><p>Nothing after a few minutes? Look in the junk folder, or ask an Owner or an Access admin to send you a link.</p>
+      <p><button type="button" class="si-link" data-act="again">Ask again</button></p>
+      <p><button type="button" class="si-link" data-act="back">Back to sign in</button></p></div>`;
+  const acts = { again: () => stepForgot(), back: () => stepLogin() };
+  if (!ways.text) {
+    paint(`
+    <p class="si-eyebrow">Forgot password</p>
+    <h1 tabindex="-1">Open the link in the e-mail</h1>
+    ${notice()}
+    <p class="si-lede">The link opens this page, and you choose a new password there. It works for one hour.</p>
+    ${again}`, { title: 'Forgot password', focus: 'h1', acts });
+    return;
+  }
   const box = paint(`
     <p class="si-eyebrow">Forgot password</p>
-    <h1 tabindex="-1">Enter the code and a new password</h1>
+    <h1 tabindex="-1">Look at your messages</h1>
     ${notice()}
+    ${ways.email === false ? '' : '<p class="si-lede"><b>An e-mail?</b> Open the link in it. You are done here.</p>'}
+    <p class="si-lede"><b>A text message?</b> Type its code here and choose a new password.</p>
     <form class="si-form" id="si-forgotcode" novalidate>
       ${field({ id: 'si-fcode', label: 'Code from the text message', auto: 'one-time-code',
-    extra: 'inputmode="numeric" pattern="[0-9]*" maxlength="6" required', hint: 'Six digits. Three wrong tries and the code stops working.' })}
+    extra: 'inputmode="numeric" pattern="[0-9]*" maxlength="6" required', hint: 'Six digits. After three wrong tries it stops working.' })}
       ${field({ id: 'si-fpass', label: 'New password', type: 'password', auto: 'new-password', show: true,
-    extra: 'required', hint: 'At least 12 characters. A few words you will remember is best.' })}
+    extra: 'required', hint: esc(RULES) })}
       ${errLine}
-      <div class="si-actions"><button class="si-btn" type="submit">Set the new password</button></div>
+      <div class="si-actions"><button class="si-btn" type="submit">Save it and sign in</button></div>
     </form>
-    <div class="si-quiet"><p>No text after a few minutes? <button type="button" class="si-link" data-act="again">Ask for another code</button>
-      (one every five minutes). <button type="button" class="si-link" data-act="back">Back to sign in</button></p></div>`,
-  { title: 'Forgot password', acts: { again: () => stepForgot(), back: () => stepLogin() } });
+    ${again}`, { title: 'Forgot password', focus: 'h1', acts });
   const form = box.querySelector('form');
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const code = form.querySelector('#si-fcode').value.trim();
     const password = form.querySelector('#si-fpass').value;
     if (!/^\d{6}$/.test(code)) { showErr(form, 'Enter the six digits from the text message.'); return; }
-    if (!password) { showErr(form, 'Choose a new password.'); return; }
+    if (password.length < 12) { showErr(form, 'Use at least 12 characters for the new password.'); return; }
     submitting(form, 'Saving…', async () => {
-      try {
-        await post('/api/auth/reset/confirm', { email: S.email, code, password }, { retry: false });
-        S.notice = { tone: 'ok', text: 'Your password is changed. Sign in with it now.' };
-        stepLogin();
-      } catch (err) { showErr(form, says(err)); }
+      try { await letIn(await post('/api/auth/reset/confirm', { email: S.email, code, password, on: onWhat() }, { retry: false }), 'reset'); } catch (err) { showErr(form, says(err)); }
+    });
+  });
+}
+
+/* A link or a code set a password: in, or the two-step code first. The first
+   steps are shown once whatever is still owed is done. */
+async function letIn(r, welcome) {
+  S.welcome = welcome;
+  S.email = r?.email || S.email;
+  if (r?.mfa === 'code' && r.ticket) {
+    S.ticket = r.ticket;
+    S.notice = { tone: 'good', text: 'Your new password is saved. Now the code from your authenticator app.' };
+    return stepCode();
+  }
+  await forgetPreviousReader();
+  return afterSignIn();
+}
+
+/* ── 1a-2. an Owner who cannot get in ───────────────────────────────────
+   The emergency code an Owner printed (api/access/rescue.js). Every failure is
+   one sentence from the server, so this page says beforehand what the code looks
+   like and what happens, and what to do without one. */
+function stepRescue() {
+  const box = paint(`
+    <p class="si-eyebrow">For an Owner</p>
+    <h1 tabindex="-1">Get in with the emergency code</h1>
+    <p class="si-lede">The code is on the page an Owner printed and put away: six words and four digits. It works once.</p>
+    ${notice()}
+    <form class="si-form" id="si-rescue" novalidate>
+      ${nameField('si-rname', S.email)}
+      ${field({ id: 'si-rcode', label: 'Emergency code', extra: 'autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required',
+    hint: 'Capitals, spaces and dashes do not matter.' })}
+      ${field({ id: 'si-rnew', label: 'New password', type: 'password', auto: 'new-password', show: true, hint: esc(RULES) })}
+      ${errLine}
+      <div class="si-actions"><button class="si-btn" type="submit">Get in</button></div>
+    </form>
+    <div class="si-quiet">
+      <p>Two-step sign-in is turned off and set up again right after. You are signed out everywhere else, and every Owner gets a message about it.</p>
+      <p>No code? Another Owner can send you a link. If there is none, the person who runs the app’s hosting can send you one from there.</p>
+      <p><button type="button" class="si-link" data-act="back">Back to sign in</button></p>
+    </div>`, { title: 'For an Owner', acts: { back: () => stepLogin() } });
+  const form = box.querySelector('form');
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const email = form.querySelector('#si-rname').value.trim();
+    const code = form.querySelector('#si-rcode').value.trim();
+    const password = form.querySelector('#si-rnew').value;
+    if (!email || !code) { showErr(form, 'Enter your sign-in name and the emergency code.'); return; }
+    if (password.length < 12) { showErr(form, 'Use at least 12 characters for the new password.'); return; }
+    S.email = email;
+    submitting(form, 'Checking…', async () => {
+      try { await letIn(await post('/api/auth/rescue', { email, code, password, on: onWhat() }, { retry: false }), 'code'); } catch (err) { showErr(form, says(err)); }
     });
   });
 }
@@ -479,13 +573,14 @@ function stepCode({ recovery = false } = {}) {
   const box = paint(`
     <p class="si-eyebrow">Two-step sign-in</p>
     <h1 tabindex="-1">Enter your code</h1>
-    <p class="si-lede">Signing in as <b class="si-email">${esc(S.email)}</b>.</p>
+    <p class="si-lede">Signing in as <b class="si-email">${esc(nameShown(S.email))}</b>.</p>
     ${notice()}
     <form class="si-form" id="si-codeform" novalidate>
       ${field({ id: 'si-code', label: recovery ? 'Recovery code' : 'Code', auto: 'one-time-code', cls: 'code',
     extra: recovery ? 'inputmode="text" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="16"'
       : 'inputmode="numeric" maxlength="16"',
-    hint: 'The six digits your authenticator app shows for FleetMirror — or, without your phone, one of your recovery codes (xxxxx-xxxxx). Each recovery code works once.' })}
+    hint: recovery ? 'One of the ten codes you kept, for example 1a2b3-c4d5e. Each works once.'
+      : 'The six digits your authenticator app shows for FleetMirror. You cannot open the app? Use a recovery code.' })}
       ${errLine}
       <div class="si-actions"><button class="si-btn" type="submit">Continue</button></div>
     </form>
@@ -505,11 +600,11 @@ function stepCode({ recovery = false } = {}) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const n = normaliseCode(input.value);
-    if (!n) { showErr(form, 'Enter the six digits from your app, or a recovery code of ten letters and digits (xxxxx-xxxxx).'); return; }
+    if (!n) { showErr(form, 'Enter the six digits from your app, or a recovery code of ten letters and digits.'); return; }
     submitting(form, 'Checking…', async () => {
       try {
-        const r = await post('/api/auth/login/code', { ticket: S.ticket, code: n.code }, { retry: false });
-        if (r?.ok) { S.ticket = null; await forgetPreviousReader(); await afterSignIn(); return; }
+        const r = await post('/api/auth/login/code', { ticket: S.ticket, code: n.code, on: onWhat() }, { retry: false });
+        if (r?.ok) { S.ticket = null; S.recoveryLeft = r.recoveryLeft; await forgetPreviousReader(); await afterSignIn(); return; }
         showErr(form, 'The server did not confirm the code. Try again.');
       } catch (err) {
         /* The ticket is gone (five minutes, or five wrong codes): the
@@ -542,7 +637,8 @@ function stepSsoCode({ recovery = false } = {}) {
     <form class="si-form" id="si-ssocode" novalidate>
       ${field({ id: 'si-scode', label: recovery ? 'Recovery code' : 'Code', auto: 'one-time-code', cls: 'code',
     extra: recovery ? 'inputmode="text" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="16"' : 'inputmode="numeric" maxlength="16"',
-    hint: 'The six digits your authenticator app shows for FleetMirror — or, without your phone, one of your recovery codes (xxxxx-xxxxx).' })}
+    hint: recovery ? 'One of the ten codes you kept, for example 1a2b3-c4d5e. Each works once.'
+      : 'The six digits your authenticator app shows for FleetMirror. You cannot open the app? Use a recovery code.' })}
       ${errLine}
       <div class="si-actions"><button class="si-btn" type="submit">Continue</button></div>
     </form>
@@ -558,11 +654,11 @@ function stepSsoCode({ recovery = false } = {}) {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const n = normaliseCode(input.value);
-    if (!n) { showErr(form, 'Enter the six digits from your app, or a recovery code of ten letters and digits (xxxxx-xxxxx).'); return; }
+    if (!n) { showErr(form, 'Enter the six digits from your app, or a recovery code of ten letters and digits.'); return; }
     submitting(form, 'Checking…', async () => {
       try {
         const r = await post('/api/auth/sso/code', { code: n.code }, { retry: false });
-        if (r?.ok) { await forgetPreviousReader(); await afterSignIn(); return; }
+        if (r?.ok) { S.recoveryLeft = r.recoveryLeft; await forgetPreviousReader(); await afterSignIn(); return; }
         showErr(form, 'The server did not confirm the code. Try again.');
       } catch (err) {
         if (['expired', 'slow_down'].includes(err.body?.error)) { S.notice = { tone: 'bad', text: says(err) }; stepLogin(); return; }
@@ -595,7 +691,7 @@ function stepPassword() {
     <p class="si-lede">${first ? 'You signed in with a password somebody else set.' : 'This account needs a new password.'} Choose one only you know before you continue.</p>
     ${notice()}
     <form class="si-form" id="si-pwform" novalidate>
-      ${field({ id: 'si-account', label: 'Account', type: 'email', value: email, auto: 'username', readonly: true })}
+      ${field({ id: 'si-account', label: 'Account', value: email, auto: 'username', readonly: true })}
       ${field({ id: 'si-current', label: 'Current password', type: 'password', auto: 'current-password', show: true })}
       ${field({ id: 'si-new', label: 'New password', type: 'password', auto: 'new-password', show: true, hint: esc(RULES) })}
       ${field({ id: 'si-confirm', label: 'New password again', type: 'password', auto: 'new-password', show: true })}
@@ -610,12 +706,13 @@ function stepPassword() {
     const current = form.querySelector('#si-current').value;
     const next = form.querySelector('#si-new').value;
     const confirm = form.querySelector('#si-confirm').value;
-    if (!current) { showErr(form, 'Enter your current password — the one you just signed in with.'); return; }
+    if (!current) { showErr(form, 'Enter your current password, the one you just signed in with.'); return; }
     const problem = newPasswordProblem(next, confirm);
     if (problem) { showErr(form, problem); return; }
     submitting(form, 'Saving…', async () => {
       try {
         await post('/api/auth/password', { current, next }, { retry: false });
+        if (first) S.welcome = 'first';
         S.notice = { tone: 'good', text: 'Your new password is saved.' };
         await afterSignIn('Saving…');
       } catch (err) { showErr(form, says(err)); }
@@ -656,24 +753,30 @@ async function usePasskeyInstead() {
   stepLogin();
 }
 
-const TOTP_HEAD = `
+const totpHead = (move) => `
     <p class="si-eyebrow">Two-step sign-in</p>
-    <h1 tabindex="-1">Set up two-step sign-in</h1>
-    <p class="si-lede">Your role needs a second step when you sign in: a six-digit code from an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.</p>`;
+    <h1 tabindex="-1">${move ? 'Move two-step sign-in to another phone' : 'Set up two-step sign-in'}</h1>
+    <p class="si-lede">${move ? 'Your old phone keeps working for sign-in until the new one has shown its first code here.'
+    : 'Your role needs a second step when you sign in: a six-digit code from an app on your phone. Google Authenticator, Microsoft Authenticator and Apple Passwords all work.'}</p>`;
 
-async function stepTotp() {
+/* ON ONE PHONE this step is left and come back to: the button opens the
+   authenticator, and the browser may load the page again on return. The server
+   gives the same key for half an hour (totp/setup), so the key just saved in the
+   app stays the right one; "Start with a new key" is the way to throw it away. */
+async function stepTotp({ fresh = false, move = false } = {}) {
   /* The notice (say, "your new password is saved") is taken once and drawn
      on both paints of this step, the wait and the finished one. */
   const note = notice();
-  paint(`${TOTP_HEAD}${note}${wait('Making your key…')}`, { title: 'Set up two-step sign-in', focus: 'h1' });
+  const HEAD = totpHead(move);
+  paint(`${HEAD}${note}${wait('Getting your key…')}`, { title: 'Set up two-step sign-in', focus: 'h1' });
   let setup;
   try {
-    setup = await post('/api/auth/totp/setup', {}, { retry: false });
+    setup = await post('/api/auth/totp/setup', { ...(fresh ? { fresh: true } : {}), ...(move ? { move: true } : {}) }, { retry: false });
   } catch (err) {
     if (err.body?.error === 'already') { await afterSignIn(); return; }
-    paint(`${TOTP_HEAD}<p class="si-note bad" role="status">${esc(says(err))}</p>
+    paint(`${HEAD}<p class="si-note bad" role="status">${esc(says(err))}</p>
       <div class="si-actions"><button type="button" class="si-btn" data-act="retry">Try again</button></div>${signedInAs()}`,
-    { title: 'Set up two-step sign-in', focus: 'h1', acts: { ...signOutAct, retry: () => stepTotp() } });
+    { title: 'Set up two-step sign-in', focus: 'h1', acts: { ...signOutAct, retry: () => stepTotp({ move }) } });
     return;
   }
   let qr = '';
@@ -683,27 +786,28 @@ async function stepTotp() {
   }
   const groups = keyGroups(setup.secret);
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  /* On a phone the link is the way in, so it is the first, filled button.
-     On a laptop it usually opens nothing (no authenticator is registered for
-     otpauth: there), so it is a quiet line under the key, for the reader
-     whose laptop does have one. */
-  const open = coarse
-    ? `<a class="si-btn" id="si-otpauth" href="${esc(setup.uri)}" rel="noreferrer">Open in authenticator app</a>`
-    : `<p class="si-or">Authenticator on this computer? <a class="si-link" id="si-otpauth" href="${esc(setup.uri)}" rel="noreferrer">Open it with the key filled in</a></p>`;
-  const box = paint(`${TOTP_HEAD}${note}
-    <ol class="si-steps">
-      <li>
-        <span class="si-label">Add FleetMirror to your app</span>
-        ${coarse ? `${open}<p class="si-or">On this phone, the button above opens your authenticator app with the key filled in. From another device, scan:</p>` : '<p class="si-or">Scan this code with the app:</p>'}
-        ${qr ? `<div class="si-qr" id="si-qr" role="img" aria-label="QR code that adds FleetMirror to an authenticator app">${qr}</div>`
-    : `<p class="si-note bad" role="status">${esc(qrWhy)}</p>`}
-        <p class="si-or">Or type this key into the app (time-based, six digits):</p>
+  const qrBox = qr ? `<div class="si-qr" id="si-qr" role="img" aria-label="QR code that adds FleetMirror to an authenticator app">${qr}</div>`
+    : `<p class="si-note bad" role="status">${esc(qrWhy)}</p>`;
+  const keyBox = `
         <p class="si-key" id="si-secret">${groups.map((g) => `<span>${esc(g)}</span>`).join(' ')}</p>
         <div class="si-row">
           <button type="button" class="si-btn ghost" data-act="copykey">Copy key</button>
           <span class="si-status" role="status"></span>
-        </div>
-        ${coarse ? '' : open}
+        </div>`;
+  /* On a phone the button is the way in, so it is first and filled; the picture
+     is for another phone, so it is folded away. On a laptop the picture is the
+     way in and the link usually opens nothing. */
+  const box = paint(`${HEAD}${note}
+    ${setup.same && !fresh ? '<p class="si-note" role="status">This is the same key as before. If FleetMirror is already in your app, go straight to the code.</p>' : ''}
+    <ol class="si-steps">
+      <li>
+        <span class="si-label">Add FleetMirror to your app</span>
+        ${coarse ? `<a class="si-btn" id="si-otpauth" href="${esc(setup.uri)}" rel="noreferrer">Open my authenticator app</a>
+        <p class="si-or">Save FleetMirror there, then come back to this page. Nothing opened? Install an authenticator app first, or copy the key into it:</p>${keyBox}
+        <details class="si-more"><summary>The app is on another phone</summary><p class="si-or">Scan this code with that phone:</p>${qrBox}</details>`
+    : `<p class="si-or">Scan this code with the app on your phone:</p>${qrBox}
+        <p class="si-or">Or type this key into the app (time-based, six digits):</p>${keyBox}
+        <p class="si-or"><a class="si-link" id="si-otpauth" href="${esc(setup.uri)}" rel="noreferrer">Open an authenticator on this computer</a></p>`}
       </li>
       <li>
         <span class="si-label">Enter the code the app shows</span>
@@ -714,7 +818,8 @@ async function stepTotp() {
         </form>
       </li>
     </ol>
-    ${passkeyInstead()}
+    <div class="si-quiet"><p>This key stays the same for 30 minutes.</p><p><button type="button" class="si-link" data-act="fresh">Start with a new key</button></p></div>
+    ${move ? '<div class="si-quiet"><p><button type="button" class="si-link" data-act="later">Not now</button></p></div>' : passkeyInstead()}
     ${signedInAs()}`, {
     title: 'Set up two-step sign-in',
     focus: 'h1',
@@ -722,6 +827,8 @@ async function stepTotp() {
       ...signOutAct,
       copykey: (btn) => copy(groups.join(''), btn.parentElement.querySelector('.si-status'), 'Key copied.'),
       usepasskey: () => usePasskeyInstead(),
+      fresh: () => { S.notice = { tone: '', text: 'This is a new key. Remove the older FleetMirror from your authenticator app: its codes do not work.' }; stepTotp({ fresh: true, move }); },
+      later: () => route({ done: true }),
     },
   });
 
@@ -736,7 +843,7 @@ async function stepTotp() {
         const r = await post('/api/auth/totp/enable', { code }, { retry: false });
         if (Array.isArray(r?.recoveryCodes) && r.recoveryCodes.length) { stepRecovery(r.recoveryCodes); return; }
         /* On, but no codes came back: say so rather than pretend. */
-        S.notice = { tone: 'bad', text: 'Two-step sign-in is on, but no recovery codes came back. Ask the Owner or an Access admin to reset your two-step sign-in if you ever lose your phone.' };
+        S.notice = { tone: 'bad', text: 'Two-step sign-in is on, but no recovery codes came back. Make new ones on your account page.' };
         await afterSignIn();
       } catch (err) { showErr(form, says(err)); input.select(); }
     });
@@ -765,25 +872,187 @@ async function copy(text, status, done) {
   say(ok ? done : 'This browser would not copy. Select the text and copy it by hand.');
 }
 
-/* ── 2c. the recovery codes, once ─────────────────────────────────────── */
+/* ── 2c. the recovery codes, once ───────────────────────────────────────
+   Kept in one of three ways, then said to be kept: the server notes the day
+   (recovery/kept), and the account page asks again when nobody said it. */
 function stepRecovery(codes) {
-  const email = who.user?.email || S.email;
+  const email = nameShown(who.user?.email || S.email);
+  const text = `FleetMirror recovery codes for ${email}\nUse one instead of the code from your app when you do not have your phone. Each works once.\n\n${codes.join('\n')}\n`;
   guardLeaving(true);
   paint(`
     <p class="si-eyebrow">Two-step sign-in is on</p>
-    <h1 tabindex="-1">Save your recovery codes</h1>
-    <p class="si-save"><b>Save these now.</b> This is the only time they are shown: FleetMirror keeps only a scrambled copy, and cannot show them to you or anyone else again.</p>
-    <p class="si-lede">If you lose your phone, each code signs you in once in place of the app's code. Keep them in a password manager or on paper — not on the phone that has the app.</p>
-    <ol class="si-codes" id="si-codes" aria-label="Recovery codes">${codes.map((c, i) => `<li data-n="${i + 1}.">${esc(c)}</li>`).join('')}</ol>
-    <div class="si-row"><button type="button" class="si-btn ghost" data-act="copycodes">Copy codes</button><span class="si-status" role="status"></span></div>
-    <div class="si-actions" style="margin-top:22px"><button type="button" class="si-btn" data-act="saved">I have saved them — continue</button></div>`, {
-    title: 'Save your recovery codes',
+    <h1 tabindex="-1">Keep your recovery codes</h1>
+    <p class="si-save"><b>Keep these now.</b> They are shown once. Nobody can show them to you again, but you can make new ones on your account page.</p>
+    <p class="si-lede">When you lose your phone, one of these lets you in instead of the app’s code. Print them, or save them in a password manager. Do not keep them only on the phone that has the app.</p>
+    <div class="si-print">
+      <p class="si-printhead">FleetMirror recovery codes for ${esc(email)}. Each works once.</p>
+      <ol class="si-codes" id="si-codes" aria-label="Recovery codes">${codes.map((c, i) => `<li data-n="${i + 1}.">${esc(c)}</li>`).join('')}</ol>
+    </div>
+    <div class="si-row">
+      <button type="button" class="si-btn ghost" data-act="printcodes">Print</button>
+      <button type="button" class="si-btn ghost" data-act="savecodes">Save as a file</button>
+      <button type="button" class="si-btn ghost" data-act="copycodes">Copy</button>
+    </div>
+    <p class="si-status" role="status"></p>
+    <div class="si-actions" style="margin-top:22px"><button type="button" class="si-btn" data-act="saved">I have kept them</button></div>`, {
+    title: 'Keep your recovery codes',
     focus: 'h1',
     acts: {
-      copycodes: (btn) => copy(`FleetMirror recovery codes for ${email}\nEach code works once.\n\n${codes.join('\n')}\n`,
-        btn.parentElement.querySelector('.si-status'), 'Codes copied. Paste them somewhere safe now.'),
-      saved: () => { guardLeaving(false); afterSignIn('Opening FleetMirror…'); },
+      copycodes: () => copy(text, root().querySelector('.si-status'), 'Copied. Paste them somewhere safe now.'),
+      printcodes: () => window.print(),
+      savecodes: () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+        a.download = 'fleetmirror-recovery-codes.txt';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        root().querySelector('.si-status').textContent = 'Saved with your downloads. Move the file to a safe place.';
+      },
+      saved: async () => {
+        guardLeaving(false);
+        try { await post('/api/auth/recovery/kept', {}, { retry: false }); } catch { /* the account page asks again */ }
+        afterSignIn('Opening FleetMirror…');
+      },
     },
+  });
+}
+
+/* Signed in with a recovery code: usually the phone is gone, and that is the
+   moment to say how two-step moves to another one. The sign-in just now counts as
+   "confirm it is you", so nothing more is asked. */
+function stepUsedRecovery() {
+  const left = Number(S.recoveryLeft);
+  S.recoveryLeft = null;
+  paint(`
+    <p class="si-eyebrow">Two-step sign-in</p>
+    <h1 tabindex="-1">You used a recovery code</h1>
+    <p class="si-lede">${left ? `You have ${left} left. That one does not work again.` : 'That was the last one. Make new ones on your account page, or set up two-step again now.'}</p>
+    <p class="si-lede">Is your old phone lost or replaced? Set up two-step sign-in on the phone you have now.</p>
+    <div class="si-actions">
+      <button type="button" class="si-btn" data-act="move">Set up my new phone</button>
+      <button type="button" class="si-btn ghost" data-act="go">Not now, open FleetMirror</button>
+    </div>`, { title: 'You used a recovery code', focus: 'h1', acts: { move: () => stepTotp({ move: true }), go: () => route({ done: true }) } });
+}
+
+/* ── the first steps ──────────────────────────────────────────────────────
+   ONE short screen after a link or a code (docs/ULM-DESIGN.md section 17), once
+   everything owed is done: the name when the account has none (the first Owner is
+   made without one), the mobile, the app on the phone, and the address to use
+   tomorrow. A link is opened from a message, and the next day the person has
+   neither the address nor the app. "Open FleetMirror" is always there: nothing on
+   this screen holds anybody back. */
+const DAYS = (min) => Math.round(Number(min) / 1440);
+function stayLine() {
+  const s = who.session;
+  if (!s?.idle_minutes) return '';
+  if (s.phone) return `This phone stays signed in for ${DAYS(s.idle_minutes)} days after you last use it.`;
+  /* The two lengths are the server's (service.js phone sessions): the short one
+     for whoever can change people or passwords. */
+  const short = who.owner || (who.access?.capsAny || []).some((c) => c === 'access.manage' || c === 'credentials.write');
+  return `This computer signs you out after ${Math.round(s.idle_minutes / 60)} hours without use. A phone stays signed in for ${short ? 7 : 30} days after you last use it.`;
+}
+function appLines(on) {
+  const ua = navigator.userAgent || '';
+  if (on === 'app') return '<p class="si-or">You are using the app from your home screen already.</p>';
+  if (/iPhone|iPod|iPad/.test(ua)) {
+    return `<p class="si-or">Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>. Open FleetMirror from there and sign in once more: the iPhone keeps the app’s sign-in apart from Safari’s.</p>`;
+  }
+  if (/Android/.test(ua)) return '<p class="si-or">Open the browser’s menu (three dots), then <b>Add to Home screen</b> or <b>Install app</b>.</p>';
+  return `<p class="si-or">On your phone, open <b class="si-email">${esc(location.host)}</b> and sign in. Then add it to the home screen from the browser’s menu.</p>`;
+}
+async function stepFirst() {
+  /* An Owner is asked to make the emergency code only while none is kept: after
+     an ordinary "forgot password" the paper in the safe still works. */
+  const code = who.owner && !who.preview ? await getJson('/api/auth/emergency-code').catch(() => null) : null;
+  const why = S.welcome;
+  S.welcome = '';
+  const u = who.user || {};
+  const on = onWhat();
+  const needName = !u.name;
+  /* A mobile account has its mobile already; without a text service there is no
+     code to confirm one with. */
+  const askMobile = who.canText && !u.phone && u.signsInWith !== 'mobile' && !who.preview;
+  const head = why === 'rescue' || why === 'code' ? 'You are back in' : why === 'reset' ? 'Your new password is saved' : u.name ? `Welcome, ${u.name}` : 'Welcome to FleetMirror';
+  const lab = (t) => `<span class="si-label">${esc(t)}</span>`;
+  const items = [];
+  if (needName) {
+    items.push(`<li>${lab('Your name')}
+        <form class="si-form" id="si-nameform" novalidate>
+          ${field({ id: 'si-name', label: 'As people in the company know you', auto: 'name', extra: 'maxlength="120" autocapitalize="words"' })}
+          ${errLine}
+          <div class="si-row"><button class="si-btn ghost" type="submit">Save my name</button></div>
+        </form></li>`);
+  }
+  if (askMobile) {
+    items.push(`<li>${lab('Save your mobile')}<div id="si-mobile"></div></li>`);
+  }
+  items.push(`<li>${lab('FleetMirror on your phone')}${appLines(on)}</li>`);
+  items.push(`<li>${lab('Tomorrow')}<p class="si-or">Open <b class="si-email">${esc(location.host)}</b> and sign in with <b class="si-email">${esc(nameShown(u.email))}</b>. ${esc(stayLine())}</p></li>`);
+  const box = paint(`
+    <p class="si-eyebrow">You are signed in</p>
+    <h1 tabindex="-1">${esc(head)}</h1>
+    ${notice()}
+    ${code && !code.live ? `<p class="si-save"><b>You are an Owner.</b> ${why === 'code' ? 'The emergency code is used up. Make a new one' : 'Make an emergency code'} on your account page and print it: with it you get back in when your phone or password is lost.</p>
+    <p class="si-quietlink"><a class="si-link" href="/#account" data-act="account">Make the emergency code now</a></p>` : `<p class="si-lede">${items.length > 2 ? 'A few things' : 'Two things to know'} before you start.</p>`}
+    <ol class="si-steps">${items.join('')}</ol>
+    <div class="si-actions" style="margin-top:22px"><a class="si-btn" href="${esc(S.back)}" data-act="go">Open FleetMirror</a></div>`,
+  { title: 'Welcome', focus: 'h1', acts: { go: () => leave(S.back), account: () => leave('/#account') } });
+
+  const nf = box.querySelector('#si-nameform');
+  nf?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = nf.querySelector('#si-name').value.trim();
+    if (!name) { showErr(nf, 'Write your name first.'); return; }
+    submitting(nf, 'Saving…', async () => {
+      try {
+        const r = await post('/api/auth/name', { name }, { retry: false });
+        who.user.name = r.name;
+        nf.replaceWith(Object.assign(document.createElement('p'), { className: 'si-or', textContent: `Saved: ${r.name}.` }));
+      } catch (err) { showErr(nf, says(err)); }
+    });
+  });
+  const mob = box.querySelector('#si-mobile');
+  if (mob) askMobileIn(mob);
+}
+/* The number, then the code from the text message, then the line that says it is
+   saved. "Later" folds it away; the account page has the same thing. */
+function askMobileIn(host) {
+  const later = () => { host.innerHTML = '<p class="si-or">You can save it any day on your account page.</p>'; };
+  host.innerHTML = `
+    <form class="si-form" id="si-mobform" novalidate>
+      ${field({ id: 'si-mob', label: 'UAE mobile', type: 'tel', auto: 'tel', extra: 'inputmode="tel" placeholder="050 123 4567"', hint: 'If you forget your password, we text a code to it. We text a code now to check the number.' })}
+      ${errLine}
+      <div class="si-row"><button class="si-btn ghost" type="submit">Text me a code</button><button type="button" class="si-link" data-later="1">Later</button></div>
+    </form>`;
+  host.querySelector('[data-later]').addEventListener('click', later);
+  const f = host.querySelector('form');
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const phone = f.querySelector('#si-mob').value.trim();
+    if (!phone) { showErr(f, 'Enter your mobile number, or choose Later.'); return; }
+    submitting(f, 'Sending…', async () => {
+      let sent;
+      try { sent = await post('/api/auth/phone', { phone }); } catch (err) { showErr(f, says(err)); return; }
+      host.innerHTML = `
+        <form class="si-form" id="si-mobcode" novalidate>
+          <p class="si-or">${esc(sent?.detail || 'A code is on its way.')}</p>
+          ${field({ id: 'si-mcode', label: 'Code from the text message', auto: 'one-time-code', extra: 'inputmode="numeric" maxlength="6"' })}
+          ${errLine}
+          <div class="si-row"><button class="si-btn ghost" type="submit">Save this mobile</button><button type="button" class="si-link" data-later="1">Later</button></div>
+        </form>`;
+      host.querySelector('[data-later]').addEventListener('click', later);
+      const c = host.querySelector('form');
+      c.querySelector('input').focus();
+      c.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        submitting(c, 'Checking…', async () => {
+          try {
+            await post('/api/auth/phone/verify', { code: c.querySelector('#si-mcode').value.trim() }, { retry: false });
+            host.innerHTML = '<p class="si-or">Saved. A code can go there when you forget your password.</p>';
+          } catch (err) { showErr(c, says(err)); }
+        });
+      });
+    });
   });
 }
 
@@ -812,7 +1081,7 @@ function stepSignedIn() {
     <p class="si-eyebrow">Signed in</p>
     <h1 tabindex="-1">You are signed in</h1>
     ${notice()}
-    <p class="si-who">Signed in as <b class="si-email">${esc(u.email)}</b>${u.name ? ` (${esc(u.name)})` : ''}.${roles.length
+    <p class="si-who">Signed in as <b class="si-email">${esc(nameShown(u.email))}</b>${u.name ? ` (${esc(u.name)})` : ''}.${roles.length
     ? `<span class="si-roles">${esc(roles.join(' · '))}</span>` : ''}</p>
     <div class="si-actions">
       <a class="si-btn" href="${esc(S.back)}" data-act="continue">Continue</a>
@@ -821,13 +1090,44 @@ function stepSignedIn() {
 }
 
 /* ── the one-time links ───────────────────────────────────────────────── */
-function stepBadLink(text) {
+function stepBadLink(text, { title = 'This link cannot be used', email = '', token = null, tone = 'bad' } = {}) {
+  if (email) S.email = email;
   paint(`
     <p class="si-eyebrow">Link</p>
-    <h1 tabindex="-1">This link cannot be used</h1>
-    <p class="si-note bad" role="status">${esc(text)}</p>
-    <div class="si-actions"><button type="button" class="si-btn" data-act="tologin">Go to sign in</button></div>`,
-  { title: 'Link', focus: 'h1', acts: { tologin: () => route() } });
+    <h1 tabindex="-1">${esc(title)}</h1>
+    <p class="si-note ${tone}" role="status">${esc(text)}</p>
+    ${token ? '<p class="si-lede">A new one goes to the e-mail or mobile of the account, and nowhere else.</p>' : ''}
+    <div class="si-actions">
+      ${token ? '<button type="button" class="si-btn" data-act="again">Send me a new one</button>' : ''}
+      <button type="button" class="si-btn${token ? ' ghost' : ''}" data-act="tologin">Go to sign in</button>
+    </div>`,
+  { title: 'Link', focus: 'h1', acts: {
+    tologin: () => route(),
+    again: async (btn) => {
+      btn.disabled = true;
+      let say; let ok = true;
+      try { say = (await post('/api/auth/link/again', { token }, { retry: false }))?.detail; } catch (err) { say = says(err); ok = false; }
+      stepBadLink(say, { title: ok ? 'Look at your messages' : title, email, tone: ok ? '' : 'bad' });
+    },
+  } });
+}
+/* What the server says is true about a link that does not open (service.js
+   linkState). A used one is not an error to somebody who only has to sign in:
+   they are taken to the form with their name filled in. */
+function linkProblem(err, token) {
+  const b = err.body || {};
+  if (b.error === 'used') {
+    if (who.signedIn && who.kind === 'user' && who.user?.email === b.email) {
+      S.notice = { tone: '', text: 'You have used this link already, and you are signed in.' };
+      return stepSignedIn();
+    }
+    S.email = b.email || S.email;
+    S.notice = { tone: '', text: says(err) };
+    return stepLogin();
+  }
+  const title = { ended: b.purpose === 'invite' ? 'This invitation has ended' : 'This link has ended', replaced: 'There is a newer link',
+    closed: 'This account is closed' }[b.error];
+  return stepBadLink(says(err), { ...(title ? { title } : {}), email: b.email, token: b.again ? token : null });
 }
 
 function openLink(link) {
@@ -844,7 +1144,7 @@ function openLink(link) {
 async function stepLink(token) {
   paint(wait('Checking your link…'), { title: 'Link', focus: 'none' });
   let l;
-  try { l = await post('/api/auth/link/check', { token }, { retry: false }); } catch (err) { stepBadLink(says(err)); return; }
+  try { l = await post('/api/auth/link/check', { token }, { retry: false }); } catch (err) { linkProblem(err, token); return; }
   const invite = l.purpose === 'invite';
   /* This browser may already be signed in as somebody else — the person who
      sent the invite, testing it. Setting the password here ends nothing of
@@ -853,19 +1153,20 @@ async function stepLink(token) {
   const other = who.signedIn && who.kind === 'user' && who.user?.email && who.user.email.toLowerCase() !== String(l.email).toLowerCase()
     ? who.user.email : null;
   const box = paint(`
-    <p class="si-eyebrow">${invite ? 'New account' : 'Password reset'}</p>
+    <p class="si-eyebrow">${invite ? 'New account' : l.rescue ? 'For an Owner' : 'New password'}</p>
     <h1 tabindex="-1">${invite ? 'Set up your FleetMirror account' : 'Choose a new password'}</h1>
     <p class="si-lede">${invite
-    ? 'You have been invited to FleetMirror. Say how your name should appear to colleagues, and choose a password.'
-    : 'Choose a new password for this account. Every place it is signed in now will be signed out.'}</p>
-    ${other ? `<p class="si-note" role="status">This browser is signed in as ${esc(other)}. Finishing here signs that session out on this browser.</p>` : ''}
+    ? 'You have been invited to FleetMirror. Write your name as colleagues know you, and choose a password.'
+    : l.rescue ? 'Two-step sign-in is turned off and set up again right after. You are signed out everywhere else, and every Owner gets a message about it.'
+      : 'You are signed out everywhere else when you save it.'}</p>
+    ${other ? `<p class="si-note" role="status">This browser is signed in as ${esc(nameShown(other))}. When you finish here, that person is signed out on this browser.</p>` : ''}
     <form class="si-form" id="si-linkform" novalidate>
-      ${field({ id: 'si-account', label: 'Account', type: 'email', value: l.email, auto: 'username', readonly: true })}
+      ${field({ id: 'si-account', label: 'You sign in with', value: l.email, auto: 'username', readonly: true })}
       ${invite ? field({ id: 'si-name', label: 'Your name', value: l.name || '', auto: 'name', extra: 'maxlength="120" autocapitalize="words"' }) : ''}
       ${field({ id: 'si-new', label: 'New password', type: 'password', auto: 'new-password', show: true, hint: esc(RULES) })}
       ${field({ id: 'si-confirm', label: 'New password again', type: 'password', auto: 'new-password', show: true })}
       ${errLine}
-      <div class="si-actions"><button class="si-btn" type="submit">${invite ? 'Create my account' : 'Save new password'}</button></div>
+      <div class="si-actions"><button class="si-btn" type="submit">${invite ? 'Create my account' : 'Save it and sign in'}</button></div>
     </form>`, { title: invite ? 'Set up your account' : 'Choose a new password' });
 
   const form = box.querySelector('form');
@@ -876,18 +1177,12 @@ async function stepLink(token) {
     const problem = newPasswordProblem(password, form.querySelector('#si-confirm').value);
     if (problem) { showErr(form, problem); return; }
     submitting(form, 'Saving…', async () => {
-      let r;
-      try { r = await post('/api/auth/link/accept', { token, name, password }, { retry: false }); } catch (err) { showErr(form, says(err)); return; }
-      /* Whoever this browser was signed in as — somebody else, or this very
-         person, whose sessions the new password has just ended — that
-         session is over here: end it properly rather than orphan it. */
-      if (who.signedIn && who.kind === 'user') {
-        try { await post('/api/auth/logout', {}, { retry: false }); } catch { /* ended either way */ }
+      /* The server ends the session this browser held until now and opens the new
+         one in the same answer; nothing is signed out from here. */
+      try { await letIn(await post('/api/auth/link/accept', { token, name, password, on: onWhat() }, { retry: false }), invite ? 'invite' : l.rescue ? 'rescue' : 'reset'); } catch (err) {
+        if (['used', 'ended', 'replaced', 'closed', 'bad_link'].includes(err.body?.error)) { linkProblem(err, token); return; }
+        showErr(form, says(err));
       }
-      await refreshWho();
-      S.email = r?.email || l.email;
-      S.notice = { tone: 'good', text: 'Your password is set — sign in.' };
-      stepLogin();
     });
   });
 }
@@ -901,7 +1196,7 @@ function stepDevice(token) {
     paint(`
       <p class="si-eyebrow">Screen</p>
       <h1 tabindex="-1">Make this browser a screen?</h1>
-      <p class="si-lede">This is a link for a wall screen. This browser is signed in as <b class="si-email">${esc(who.user?.email)}</b>, and while it is, it keeps showing what that person sees — not what the screen is allowed to.</p>
+      <p class="si-lede">This is a link for a wall screen. This browser is signed in as <b class="si-email">${esc(nameShown(who.user?.email))}</b>, and while it is, it shows what that person sees, not what the screen may show.</p>
       <div class="si-actions">
         <button type="button" class="si-btn" data-act="go">Sign out and make this browser the screen</button>
         <button type="button" class="si-btn ghost" data-act="cancel">Cancel</button>
