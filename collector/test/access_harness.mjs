@@ -7,6 +7,7 @@ import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { accessLayer } from '../api/access/middleware.js';
 import { accessRoutes } from '../api/access/routes.js';
+import { signinMethodRoutes } from '../api/access/signin_methods.js';
 import * as svc from '../api/access/service.js';
 import { hashPassword } from '../api/access/crypto.js';
 
@@ -25,6 +26,7 @@ export async function harness({ mode = 'enforced', front = false } = {}) {
     accessRoutes(app, { db, layer, wrap, log: { info() {}, warn() {}, error() {}, debug() {} },
       smsSend: async () => ({ ok: false, error: 'a test sends nothing' }),
       reportHttp: async (url, o) => { mails.push(JSON.parse(o?.body || '{}')); return { ok: true, status: 200, json: async () => ({ id: 'm' }), text: async () => '{}' }; } });
+    signinMethodRoutes(app, { db, layer, wrap, log: { info() {}, warn() {}, error() {}, debug() {} } });
     if (front) {
       app.get('/signin', (_q, res) => res.sendFile(`${process.cwd()}/api/public/signin.html`));
       app.use(express.static('api/public', { etag: false }));

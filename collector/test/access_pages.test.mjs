@@ -46,8 +46,6 @@
        url (account.js) → "the invitation link is shown whole".
      accessadmin.js personTab: post the grant without `userId` →
        "Dispatcher is given".
-     accessadmin.js settingsTab: send `mode: 'open'` from the Yes button
-       whatever was chosen → "sign-in is now required".
    Each was reverted and run on 2026-09-28; each failed as named. */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -410,14 +408,14 @@ await section('10', async () => {
   await page.waitForSelector('[data-panel="acx-audit"] table', { timeout: 15000 }).catch(() => {});
   const rows = await page.locator('[data-panel="acx-audit"] tbody tr').count();
   check('the log lists what was just done', rows >= 10, String(rows));
-  check('…in words', /invited a person/.test(await page.locator('[data-panel="acx-audit"]').innerText()));
+  check('…in words', /Invited /.test(await page.locator('[data-panel="acx-audit"]').innerText()));
   await page.locator('[data-acx="chain-check"]').click();
-  await page.waitForFunction(() => /Intact|Broken/.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
+  await page.waitForFunction(() => /^(No|Yes)\./.test(document.querySelector('[data-acx="chain"]')?.innerText || ''), null, { timeout: 45000 }).catch(() => {});
   const v = await page.locator('[data-acx="chain"]').innerText();
-  check('the chain is checked and intact', /^Intact\. All \d+ entries/.test(v.trim()), v);
+  check('the log is checked: nobody changed it', /^No\. All \d+ entries/.test(v.trim()), v);
   await page.locator('[data-acx="audit-kind"]').selectOption('access.');
   await settle();
-  const actions = await page.locator('[data-panel="acx-audit"] [data-action-code]').allInnerTexts();
+  const actions = await page.locator('[data-panel="acx-audit"] [data-action]').evaluateAll((l) => l.map((e) => e.dataset.action));
   check('the kind filter narrows it', actions.length > 0 && actions.every((a) => a.startsWith('access.')), actions.slice(0, 4).join(','));
   noErrorsSoFar('Audit');
 });
@@ -426,23 +424,20 @@ console.log('\n11 · Settings: require sign-in, then make it optional again');
 await section('11', async () => {
   await ensureStepup();
   await go('access/settings');
-  await page.locator('[data-acx="mode-enforced"]').check();
-  await page.locator('[data-acx="mode-save"]').click();
-  const conf = await page.locator('[data-acx="mode-confirm"]').innerText();
-  check('the confirmation counts the active accounts', /2 people have an active account/.test(conf), conf.slice(0, 120));
-  check('…and names the Owners', conf.includes(`Owners: ${OWNER}`), conf.slice(0, 300));
-  await page.locator('[data-acx="mode-yes"]').click();
-  const f = await waitFlash(/now required/);
-  check('sign-in is now required', /Sign-in is now required/.test(f), f);
+  /* Since 2026-12-28 the switch itself is on "Ready to switch on" (its own part
+     and suite); Settings says how it stands and leads there. */
+  const setMode = (m) => page.evaluate(async (x) => { const { post } = await import('/access.js'); return post('/api/access/config', { mode: x }); }, m);
+  const panelMode = async () => { await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('[data-panel="acx-mode"]', { timeout: 20000 }); return page.locator('[data-panel="acx-mode"]').innerText(); };
+  check('Settings says that sign-in is optional, and leads to the page with the switch', /Sign-in is optional/.test(await panelMode())
+    && (await page.locator('[data-panel="acx-mode"] a[href="#access/ready"]').count()) === 1);
+  await setMode('enforced');
+  check('…and that it is required once it is', /Sign-in is required/.test(await panelMode()));
   const anon = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…and the server says so to a stranger', anon.mode === 'enforced', anon.mode);
   const refusedAnon = await fetch(`${BASE}/api/kpis?days=1`);
   check('…and refuses a stranger the data', refusedAnon.status === 401, String(refusedAnon.status));
-  await page.locator('[data-acx="mode-open"]').check();
-  await page.locator('[data-acx="mode-save"]').click();
-  await page.locator('[data-acx="mode-yes"]').click();
-  const f2 = await waitFlash(/optional again/);
-  check('sign-in is optional again', /Sign-in is optional again/.test(f2), f2);
+  await setMode('open');
+  check('…and optional again', /Sign-in is optional/.test(await panelMode()));
   const anon2 = await (await fetch(`${BASE}/api/auth/me`)).json();
   check('…on the server', anon2.mode === 'open', anon2.mode);
   /* The 08:00 low-trips email's minimum (src/low_trips_email.js), which the
@@ -455,12 +450,12 @@ await section('11', async () => {
   if (await trips.count()) {
     await trips.fill('8');
     await page.locator('[data-acx="save-low_trips_min"]').click();
-    const f3 = await waitFlash(/under 8 trips/);
+    const f3 = await waitFlash(/Saved: 8 trips/);
     const saved = await page.evaluate(() => fetch('/api/access/overview').then((r) => r.json()).then((j) => j.config?.low_trips_min));
     /* Since 2026-10-11 the setting is the minimum on an AVERAGE day: each
        weekday asks its own share of it (api/target_weights.js minimumOn). */
     check('…the Owner changes it to 8, is told so, and the server has 8',
-      /under the day’s share of 8 trips on an average day are listed/.test(f3) && saved === 8, `${f3} / ${saved}`);
+      /Saved: 8 trips on an average day/.test(f3) && saved === 8, `${f3} / ${saved}`);
   }
   /* The monthly revenue target (api/revenue_target.js), the operator's of
      2026-10-02: on the settings page with the cars it will be shared over,
@@ -671,8 +666,8 @@ await section('14', async () => {
   mine.splice(0, mine.length, ...mine.filter((m) => !expected.includes(m)));
   check('…and it is the only console error it caused', expected.length === 1, String(expected.length));
   await go('access/settings', { p: p2 });
-  check('Settings are read-only for an Access admin, and say so', /Only the Owner changes these/.test(await p2.locator('.acx-tab').innerText())
-    && await p2.locator('[data-acx="mode-save"]').isDisabled());
+  check('Settings are read-only for an Access admin, and say so', /Only an Owner changes these/.test(await p2.locator('.acx-tab').innerText())
+    && await p2.locator('[data-acx="save-mfa"]').isDisabled());
   await go('access/audit', { p: p2 });
   await p2.waitForSelector('[data-panel="acx-audit"] table', { timeout: 15000 }).catch(() => {});
   check('the audit log opens for an Access admin', await p2.locator('[data-panel="acx-audit"] tbody tr').count() > 5);

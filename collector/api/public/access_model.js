@@ -14,25 +14,25 @@
    a person reads in "not shown to your role: <plain>". */
 export const CLASSES = Object.freeze([
   { code: 'ID', name: 'Driver identity', plain: 'driver names and ids', group: 'People',
-    desc: 'Names, photos and platform ids of drivers' },
+    desc: 'Names, photos and platform numbers of drivers' },
   { code: 'CT', name: 'Contact', plain: 'contact details', group: 'People',
     desc: 'Phone numbers and email addresses' },
   { code: 'DOC', name: 'ID documents', plain: 'ID document numbers', group: 'People',
     desc: 'Emirates ID, licence, passport and permit numbers and their expiry dates' },
   { code: 'EARN', name: 'Driver earnings', plain: 'what each driver earned', group: 'People',
-    desc: 'Money earned per named driver' },
+    desc: 'What each driver earned' },
   { code: 'CASH', name: 'Driver cash', plain: 'driver cash', group: 'People',
     desc: 'Deposits, advances, salary lines, balances, the advance limit and receipts' },
   { code: 'COND', name: 'Conduct', plain: 'driver conduct', group: 'People',
     desc: 'Safety events, ratings, quality and cancellations by driver' },
   { code: 'ACCUSE', name: 'Accusations', plain: 'who is named as a likely culprit', group: 'People',
-    desc: 'Pages that name a person as the likely culprit, such as unbooked-trip attribution' },
+    desc: 'Pages that say who most likely did something, such as a trip without a booking' },
   { code: 'REV', name: 'Revenue', plain: 'company revenue', group: 'Company',
-    desc: 'Fleet-level gross revenue and net earnings' },
+    desc: 'What the company earned, before and after platform fees' },
   { code: 'PAY', name: 'Payouts', plain: 'platform payouts', group: 'Company',
-    desc: 'Platform payouts, bank transfers and reconciliation' },
+    desc: 'What the platforms paid out, and what reached the bank' },
   { code: 'BK', name: 'Bookings', plain: 'individual bookings', group: 'Company',
-    desc: 'Trip rows' },
+    desc: 'Every trip' },
   { code: 'LOC', name: 'Location', plain: 'locations', group: 'Company',
     desc: 'Live positions, routes, pickup and drop-off places' },
   { code: 'VEH', name: 'Vehicles', plain: 'vehicles', group: 'Company',
@@ -42,19 +42,19 @@ export const CLASSES = Object.freeze([
   { code: 'COST', name: 'Company costs', plain: 'company costs', group: 'Company',
     desc: 'Supplier bills, office costs, monthly pay and Salik totals, and which months are closed' },
   { code: 'PAX', name: 'Passengers', plain: 'passenger details', group: 'Company',
-    desc: 'Hotel guest ids, room numbers and trip purposes' },
+    desc: 'Hotel guests, room numbers and trip purposes' },
   { code: 'HR', name: 'HR export', plain: 'HR records', group: 'Records',
-    desc: 'Rows of the HR active-drivers export' },
+    desc: 'The list of drivers kept by HR' },
   { code: 'MRG', name: 'Same-person decisions', plain: 'same-person decisions', group: 'Records',
     desc: 'Which records are one person, and merges' },
   { code: 'AUDIT', name: 'Audit log', plain: 'the audit log', group: 'Records',
     desc: 'Who saw and did what' },
   { code: 'CRED', name: 'Platform logins', plain: 'platform logins and collection controls', group: 'System',
-    desc: 'Provider credentials, collector runs and probes' },
+    desc: 'The logins of the platforms, and collecting from them' },
   { code: 'SYS', name: 'System health', plain: 'system health', group: 'System',
-    desc: 'Sources, coverage and freshness' },
+    desc: 'What is collected, and how new it is' },
   { code: 'RAW', name: 'Raw records', plain: 'raw provider records', group: 'System',
-    desc: 'Providers’ raw payloads and query diagnostics' },
+    desc: 'Exactly what a platform sent, before it is read' },
 ]);
 export const CLASS_CODES = Object.freeze(CLASSES.map((c) => c.code));
 export const CLASS = Object.freeze(Object.fromEntries(CLASSES.map((c) => [c.code, c])));
@@ -72,30 +72,30 @@ export const minLevel = (a, b) => (rank(a) <= rank(b) ? (a || '') : (b || ''));
 /* Actions. Reading is never implied by an action and an action is never
    implied by reading (§8). */
 export const CAPS = Object.freeze([
-  { code: 'cash.record', name: 'Record cash, advances and receipts', note: 'Re-confirm identity above the cash threshold' },
-  { code: 'cash.import', name: 'Preview an imported cash sheet', note: 'Assigns rows to existing people only; never merges' },
-  { code: 'cash.import.commit', name: 'Commit an imported cash sheet', note: 'Four-eyes: someone other than the preparer commits the stored preview' },
+  { code: 'cash.record', name: 'Record cash, advances and receipts', note: 'Above a limit they confirm it is them' },
+  { code: 'cash.import', name: 'Preview an imported cash sheet', note: 'Only for people already on file' },
+  { code: 'cash.import.commit', name: 'Record an imported cash sheet', note: 'Never the person who prepared it' },
   { code: 'cash.policy', name: 'Move the advance limit', note: 'A reason is required' },
   { code: 'finance.import', name: 'Import statement days', note: '' },
-  { code: 'finance.verify', name: 'Ask Uber to confirm payouts', note: 'Uses Uber quota' },
-  { code: 'hr.import', name: 'Import the HR export', note: 'Re-confirm identity on commit' },
+  { code: 'finance.verify', name: 'Ask Uber to confirm payouts', note: 'Counts against Uber’s daily limit' },
+  { code: 'hr.import', name: 'Import the HR export', note: 'They confirm it is them first' },
   { code: 'identity.decide', name: 'Decide same-person pairs', note: '' },
-  { code: 'identity.merge', name: 'Merge two people', note: 'Four-eyes; the approver must see cash if a balance moves' },
+  { code: 'identity.merge', name: 'Merge two people', note: 'A second person approves it, and must see cash if a balance moves' },
   { code: 'credentials.test', name: 'Test platform logins', note: '' },
-  { code: 'credentials.write', name: 'Apply platform logins', note: 'Re-confirm identity; values are never shown back' },
-  { code: 'fleets.link', name: 'Link platform accounts to fleets and choose fleet names', note: 'Changes who can see which rows; the Owner confirms' },
+  { code: 'credentials.write', name: 'Apply platform logins', note: 'They confirm it is them first. What is saved is never shown again' },
+  { code: 'fleets.link', name: 'Link platform accounts to fleets and choose fleet names', note: 'Changes who can see which cars and drivers' },
   { code: 'collector.run', name: 'Run collection now', note: '' },
-  { code: 'collector.backfill', name: 'Run the 12-month backfill', note: 'Uses platform quota; one at a time' },
-  { code: 'collector.probe', name: 'Probe a platform', note: 'Uses platform quota' },
+  { code: 'collector.backfill', name: 'Collect the last 12 months again', note: 'Counts against the platforms’ limits. One at a time' },
+  { code: 'collector.probe', name: 'Try a platform connection', note: 'Counts against the platform’s limits' },
   { code: 'analyst.run', name: 'Run the analyst', note: 'Sends a brief with real names to an outside AI model' },
   { code: 'calendar.edit', name: 'Add a calendar event', note: '' },
-  { code: 'finding.own', name: 'Take and close a finding', note: 'Records who acted' },
-  { code: 'access.manage', name: 'Invite people, grant and revoke access', note: 'Never above your own access; sensitive grants need a second Owner' },
-  { code: 'export', name: 'Download CSV exports', note: 'Only of data you hold in full; stamped with your name and the time' },
+  { code: 'finding.own', name: 'Take and close a finding', note: 'Kept with who did it' },
+  { code: 'access.manage', name: 'Invite people, give and take back access', note: 'Never more than they hold themselves. A sensitive role needs a second Owner' },
+  { code: 'export', name: 'Download CSV exports', note: 'Only what is shown in full. Every file carries the name and the time' },
   /* The chat assistant (api/agent_routes.js). Every person role holds it —
      "for now anyone" (the operator, 2026-10-09) — and it reads nothing a role
      cannot already read: each of its tools is that role's own GET. */
-  { code: 'agent.ask', name: 'Ask the assistant', note: 'Reads only what this role can already see; remembers for 24 hours' },
+  { code: 'agent.ask', name: 'Ask the assistant', note: 'Reads only what this role already sees. Forgets after 24 hours' },
   /* Low-performer watch lists (api/lowperf_routes.js): save the people below
      target on a day and follow them. The Owner and the Operations managers —
      the operator's ruling of 2026-10-19. */
@@ -108,7 +108,7 @@ export const CAPS = Object.freeze([
   /* Driver tiers (FIX-STATUS TIER): the threshold sets and a person's
      override, "as set by admin" (the operator, 2026-12-17) — the Owner and
      the Access admin, as the plan agreed. */
-  { code: 'tiers.configure', name: 'Set tier thresholds and override a tier', note: 'Every set and override is kept, with a reason for an override' },
+  { code: 'tiers.configure', name: 'Set tier thresholds and override a tier', note: 'Every change is kept, with its reason' },
   /* The garage (docs/GARAGE-PLAN.md "Access"): the plan's split, approved with
      the garage rulings of 2026-10-14. */
   { code: 'garage.record', name: 'Open and update garage visits', note: 'Every change is kept, with who made it' },

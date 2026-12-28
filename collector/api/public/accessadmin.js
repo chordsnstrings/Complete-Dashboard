@@ -966,9 +966,8 @@ function approvalsTab(host, ctx) {
   const ask = h('div', { class: 'acx-inline' });
   const msg = msgLine();
 
-  const p = panel('Waiting for an Owner', 'A sensitive role — Owner, Access admin, Connections admin, or one that shows driver cash, ID documents in full, '
-    + 'who is named as a likely culprit, the audit log, platform logins or raw records — takes a second Owner’s approval (ULM §6.4). '
-    + 'Nobody approves a grant they gave, or one for themselves.', 'acx-approvals');
+  const p = panel('Waiting for an Owner', 'A role that opens cash, pay, HR papers, the platforms\u2019 logins or who may see what needs an Owner beside the person who gave it. '
+    + 'Nobody approves a role they gave, or one for themselves.', 'acx-approvals');
   if (!ctx.owner && pending.length) p.body.append(note('Only an Owner approves these. You can decline one.', 'warn'));
   if (!pending.length) {
     p.body.append(empty('Nothing is waiting. A sensitive grant made while the company has more than one Owner, or made by an Access admin, waits here.'));
