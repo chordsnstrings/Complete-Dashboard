@@ -102,7 +102,7 @@ await fill({ name: 'Test Driver Day One' }); await press(A, 'Check it'); await p
 await press(A, 'Add the driver'); w = await until('#view', /2 drivers added here have no platform account yet/); check('the driver is on the list at once', /Test Driver Day One/.test(await words('[data-panel="da-list"]')), w.slice(0, 500)); await shot('add-list');
 
 console.log('\n3. one driver: the mobile, the fleet, the accounts');
-await go('driver-sheet/one'); w = await words(); check('without a driver chosen, the page names those no text can reach', /drivers have no mobile/.test(w) && await page.locator('[data-panel="do-mute"] a.btn').count() > 1, w.slice(0, 500));
+await go('driver-sheet/one'); w = await words(); check('without a driver chosen, the page names those no text can reach', /\d+ drivers? ha(s|ve) no mobile/.test(w) && await page.locator('[data-panel="do-mute"] a.btn').count() === (await get('/api/people/added')).no_mobile.length, w.slice(0, 500));
 await go('driver-sheet/one/402'); await press('[data-panel="do-phone"]', 'Set the mobile'); const M = '[data-panel="do-phone"] .depform'; await F(M, 'phone').fill('0500000012'); await F(M, 'note').fill('A call with the driver'); await by(M, 'ahsan'); await press(M, 'Check it');
 w = await until(M, /number now/); check('a mobile another driver uses is asked about', /Yes, it is this driver\u2019s number now/.test(w), w);
 await F(M, 'phone').fill('0509990004'); await press(M, 'Check it'); await page.locator(`${M} button`, { hasText: 'Use this mobile' }).waitFor(); await press(M, 'Use this mobile'); w = await until('#view', /mobile set by HR|050 999 0004/);
