@@ -7,100 +7,408 @@
 
    While sign-in is not yet required ('open' mode) and nobody is signed in, the
    product behaves exactly as it always has: every page opens, nothing is
-   withheld. Signed in, the page follows the person's role. */
-import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, cannotSentence, holdersOf } from './access_model.js';
-import { sendOnce } from './data.js';
+   withheld. Signed in, the page follows the person's role.
 
-export const who = {
-  loaded: false, signedIn: false, kind: 'anonymous', mode: 'open',
-  user: null, access: null, roles: [], owner: false, preview: null, fleets: [], restricted: null,
+   THE SERVER ASKS TWO QUESTIONS, AND ONE PLACE ANSWERS THEM (ULM audit,
+   2026-12-28). "Confirm it is you" (403 stepup) was answered in three of the
+   forms and unknown to the rest: saving a login, pasting one and the whole HR
+   list import ended in a code word, for the very people whose job they are.
+   "Sign in" (401 signin) left the page from wherever it was met: a background
+   read threw away a half-typed cash entry, and a form with a fetch of its own
+   printed the word. Both are now answered under fetch() itself
+   (installFetchGuard), so every request of both builds gets the same: the box
+   opens once however many ask, the same request goes again with its body, its
+   file and its request key, and what was typed stays on the page. */
+import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, cannotSentence, holdersOf } from './access_model.js';
+import { sendOnce, saidBy } from './data.js';
+
+const BLANK = Object.freeze({
+  loaded: false, answered: false, signedIn: false, kind: 'anonymous', mode: 'open',
+  user: null, device: null, access: null, roles: [], owner: false, preview: null, fleets: [], restricted: null,
   waiting: [], owners: [],
-};
+});
+export const who = { ...BLANK };
+
+/* WHO THIS PAGE WAS DRAWN FOR. Everything on the screen, and everything typed on
+   it, is theirs: a change is sent in their name or not at all. `mark` is the
+   anti-forgery cookie as it was then: a sign-in in another tab changes it. */
+let drawnFor = null;
+let mark = '';
+const keyOf = (w) => (w?.signedIn ? `${w.kind}:${w.user?.id ?? w.device?.id ?? ''}` : null);
+const nameOf = (w) => w?.user?.name || w?.user?.email || w?.device?.name || 'Somebody else';
+const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage blocked */ } };
+const kept = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+/* Two things outlive the kept figures: whether this browser ever had a session
+   (so that "your session ended" is said only to somebody who had one), and
+   whether signing in was required the last time the server answered (so that an
+   open with no signal does not show the figures of the days when it was not). */
+const HAD = 'fm.had'; const MODE = 'fm.mode';
+
+const plainFetch = (...a) => (raw || fetch)(...a);
+let asking = null;
+const whoNow = () => (asking ||= (async () => {
+  const r = await plainFetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+  if (!r.ok) return null;
+  noteUntil(r);
+  return r.json();
+})().catch(() => null).finally(() => { asking = null; }));
 
 export async function loadWho() {
-  let answered = false;
-  try {
-    const r = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-    if (r.ok) { Object.assign(who, await r.json(), { loaded: true }); answered = true; } else who.loaded = true;
-  } catch { who.loaded = true; }
+  const now = await whoNow();
+  Object.assign(who, BLANK, now || {}, { loaded: true, answered: Boolean(now) });
   /* Only on an ANSWER. A 503 or no connection says nothing about who is
      here, and treating it as "anonymous" threw away a signed-in person's
      kept figures exactly when they were offline and needed them.
      …but not for ever: what was kept for a signed-in person is kept only as
-     long as their session could still be alive (12 hours idle). A shared
-     browser whose last reader's session simply ran out, opened while the
-     server does not answer (every deploy's migrations, or no signal), used to
-     paint that reader's figures (security review, 2026-09-28). */
-  if (answered) partitionStorage();
-  else forgetIfExpired();
+     long as their session could still be alive. A shared browser whose last
+     reader's session simply ran out, opened while the server does not answer
+     (every deploy's migrations, or no signal), used to paint that reader's
+     figures (security review, 2026-09-28). */
+  if (now) await take(now);
+  else { await forgetIfExpired(); asLastKnown(); }
   return who;
 }
+/* No answer, and the last person's session could still be alive: the page is drawn
+   for them, by name and by role, as the server last said. It was drawn for a
+   visitor: every door in the menu open, and "Sign in" beside figures that were
+   theirs. Kept with the figures, and dropped with them. */
+const ME = 'fleet.swr.me';
+function asLastKnown() {
+  let last = null;
+  try { last = kept(KEPT_UNTIL) ? JSON.parse(kept(ME)) : null; } catch { /* not readable: nobody */ }
+  if (!last?.signedIn || last.restricted) return;
+  Object.assign(who, last, { loaded: true, answered: false });
+  drawnFor = personOf(last); mark = csrf();
+}
+const personOf = (now) => ({ key: keyOf(now), name: nameOf(now), email: now.user?.email || '' });
+/* An answer about who is here, taken as the page's own. */
+async function take(now) {
+  Object.assign(who, BLANK, now, { loaded: true, answered: true });
+  mark = csrf();
+  keep(MODE, who.mode);
+  if (who.signedIn) { drawnFor = personOf(now); keep(HAD, '1'); }
+  await partitionStorage();
+  keep(ME, who.signedIn ? JSON.stringify(now) : null);
+}
+/* Until when what is kept may be shown with no answer from the server: as long
+   as the session itself could live without another request. The server says it on
+   every answer (x-fm-until, api/access/middleware.js), so a thirty-day session
+   keeps for as long as it lasts and a one-hour one no longer. IDLE_MS stands in
+   for a server that does not say. */
 const KEPT_UNTIL = 'fleet.swr.until';
 const IDLE_MS = 12 * 3600_000;
-function forgetKept() {
+let until = 0;
+function noteUntil(r) {
+  const t = Number(r.headers?.get?.('x-fm-until'));
+  if (!t || Math.abs(t - until) < 60_000) return;
+  until = t; keep(KEPT_UNTIL, String(t));
+}
+async function forgetKept() {
+  until = 0;
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith('fleet.swr') || k === 'adminToken') localStorage.removeItem(k);
   } catch { /* storage blocked */ }
+  await dropWorkerCopies();
+}
+async function dropWorkerCopies() {
   try {
-    if (typeof caches !== 'undefined') {
-      caches.keys().then((ks) => ks.filter((k) => /-data(-\d+)?$/.test(k)).forEach((k) => caches.delete(k))).catch(() => {});
-    }
+    if (typeof caches === 'undefined') return;
+    await Promise.all((await caches.keys()).filter((k) => /-data(-\d+)?$/.test(k)).map((k) => caches.delete(k)));
   } catch { /* no Cache Storage */ }
 }
-function forgetIfExpired() {
-  try {
-    const until = Number(localStorage.getItem(KEPT_UNTIL) || 0);
-    if (until && Date.now() > until) forgetKept();
-  } catch { /* storage blocked */ }
+async function forgetIfExpired() {
+  const t = Number(kept(KEPT_UNTIL) || 0);
+  if (t ? Date.now() > t : kept(MODE) === 'enforced') await forgetKept();
 }
 
-/* The browser keeps recent answers (swr.js) for a fast first paint. Those are
-   shaped for the person who read them, so when a different person — or the
-   same person with different access — uses this browser, what is kept is
-   thrown away before anything is painted from it. */
-function partitionStorage() {
+/* The browser keeps recent answers (swr.js, and the worker's copy) for a fast
+   first paint and for no signal. Those are shaped for the person who read them,
+   so when a different person, or the same person with different access, uses this
+   browser, what is kept is thrown away before anything is painted from it.
+   …AND WHEN SIGNING IN BECOMES REQUIRED. What was read while the app was open to
+   everybody is a stranger's to see from that moment on; nothing dropped it,
+   because an unsigned reader before the switch and one after it looked the same
+   ("anonymous") to the check below (ULM audit, 2026-12-28). */
+async function partitionStorage() {
+  if (!who.signedIn && who.mode === 'enforced') { await forgetKept(); return; }
   const tag = who.signedIn
-    ? `${who.kind}:${who.user?.id ?? who.device?.id ?? ''}:${JSON.stringify(who.access?.byFleet || {})}:${who.preview || ''}`
+    ? `${keyOf(who)}:${JSON.stringify(who.access?.byFleet || {})}:${who.preview || ''}`
     : 'anonymous';
   try {
-    if (localStorage.getItem('fleet.swr.who') !== tag) {
+    if (kept('fleet.swr.who') !== tag) {
       for (const k of Object.keys(localStorage)) if (k.startsWith('fleet.swr.v')) localStorage.removeItem(k);
       /* The shared admin token the old Settings page kept here goes too: it is
          a write key, and the next person at this browser is not the one who
          typed it (security review, 2026-09-28). */
       localStorage.removeItem('adminToken');
       localStorage.setItem('fleet.swr.who', tag);
+      await dropWorkerCopies();
     }
-    if (who.signedIn) localStorage.setItem(KEPT_UNTIL, String(Date.now() + IDLE_MS));
-    else localStorage.removeItem(KEPT_UNTIL);
+    if (!who.signedIn) localStorage.removeItem(KEPT_UNTIL);
+    else if (!until) localStorage.setItem(KEPT_UNTIL, String(Date.now() + IDLE_MS));
   } catch { /* storage blocked: nothing is kept anyway */ }
 }
 
-/* Every change this page sends carries the CSRF header, including the forms
-   written before sign-in existed that call fetch() directly. Same-origin only,
-   and only where the caller did not set one. */
-let guarded = false;
+/* May this screen be drawn? Both shells ask, once, after loadWho(). */
+export function mayDraw() {
+  if (who.restricted) { toSignIn('setup'); return false; }
+  if (who.signedIn || (who.answered && who.mode !== 'enforced')) { openAskedFile(); return true; }
+  if (who.answered) { toSignIn(whyOut()); return false; }
+  /* The server did not answer. While signing in is optional, or while the last
+     person's session could still be alive, the kept copy is drawn as before.
+     Otherwise there is nothing this browser may show, and it says so: the
+     sign-in page cannot be asked for either. */
+  if (kept(MODE) !== 'enforced' || kept(KEPT_UNTIL)) return true;
+  const box = document.createElement('main');
+  box.className = 'access-closed access-away'; box.setAttribute('role', 'alert');
+  box.innerHTML = '<h2>FleetMirror cannot be reached</h2><p>You are not signed in on this device, so nothing is shown while there is no connection. Sign in when it is back.</p><button type="button">Try again</button>';
+  box.querySelector('button').onclick = () => location.reload();
+  document.body.replaceChildren(box);
+  return false;
+}
+
+/* ── something typed here ──────────────────────────────────────────────
+   A page with something typed on it is never left by itself. Not a search box
+   and not a filter: those are one press to put back. */
+const touched = new Set();
+const FILTER = '[type=search]:not(.depform *, .m-form *), [type=range], .toolbar *, .lp-range *, .access-dialog *, .access-bar *, .inp, .m-inp, #fFleet, [data-filter]';
+const FIELD = 'form *, .depform *, .m-form *, .depfield *, .depinput, .setrow *, textarea, [type=file], [type=password]';
+const hasValue = (i) => (['checkbox', 'radio'].includes(i.type) ? i.checked !== i.defaultChecked
+  : i.type === 'file' ? i.files?.length > 0 : i.isContentEditable ? i.textContent.trim() !== '' : i.value !== '' && i.value != null);
+if (typeof document !== 'undefined' && document.addEventListener) {
+  for (const ev of ['input', 'change']) {
+    document.addEventListener(ev, (e) => {
+      const i = e.target;
+      if (i?.matches?.(FIELD) && !i.matches(FILTER)) touched.add(i);
+    }, true);
+  }
+}
+export const typedHere = () => {
+  for (const i of touched) if (!i.isConnected) touched.delete(i);
+  return [...touched].some(hasValue);
+};
+
+/* ── the guard: every request this page sends ─────────────────────────────
+   Same-origin /api/ only. Not the driver's own page (/api/me), whose door is
+   its own (api/driver_door.js), and not signing in itself, whose answers belong
+   to the form that sent them. Each question is answered at most once for one
+   request: a server that goes on asking is shown, not looped. */
+let raw = null;
+const DOOR = /^\/api\/(me|auth\/(me|login|link|reset|logout|sso|device|methods|stepup|passkey\/(login|stepup)))(\/|$)/;
+const answerOf = (status, error, detail) => new Response(JSON.stringify({ error, detail }),
+  { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const NOT_SENT = 'What you typed is still here.';
 export function installFetchGuard() {
-  if (guarded || typeof window === 'undefined' || !window.fetch) return;
-  guarded = true;
-  const orig = window.fetch.bind(window);
+  if (raw || typeof window === 'undefined' || !window.fetch) return;
+  raw = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
+    let call = null;
     try {
-      const method = String(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
-      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+      const isReq = typeof Request !== 'undefined' && input instanceof Request;
+      const url = new URL(isReq ? input.url : input, location.href);
       /* Every same-origin API call, GETs included: a few GETs act (a probe
-         spends provider quota, the Tesla link writes OAuth state), and the
-         server asks those for the header too. A custom header on a same-origin
-         request costs nothing and triggers no preflight. */
-      const apiCall = url.origin === location.origin && url.pathname.startsWith('/api/');
-      if (apiCall && csrf()) {
-        const h = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
-        if (!h.has('x-fm-csrf')) h.set('x-fm-csrf', csrf());
-        init = { ...init, headers: h, credentials: init.credentials || 'same-origin' };
+         spends provider quota), and the server asks those for the header too. A
+         custom header on a same-origin request costs nothing and triggers no
+         preflight. */
+      if (url.origin === location.origin && url.pathname.startsWith('/api/')) {
+        call = { path: url.pathname, isReq, method: String(init?.method || (isReq ? input.method : 'GET')).toUpperCase() };
       }
     } catch { /* leave the request exactly as it was */ }
-    return orig(input, init);
+    return call ? send(input, init || {}, call) : raw(input, init);
   };
+  fileLinks();
+  watchDoor();
+}
+async function send(input, init, { path, isReq, method }) {
+  const change = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  const own = new Headers(init.headers || (isReq ? input.headers : undefined));
+  const askable = !DOOR.test(path);
+  const did = {};
+  /* A request object's body can be read once: each send gets a copy. FormData,
+     files and strings can be sent again as they are. */
+  const go = async () => {
+    const h = new Headers(own);
+    /* The cookie's value now, not the one the caller read before the sign-in
+       that has just changed it. */
+    if (csrf()) h.set('x-fm-csrf', csrf());
+    const r = await raw(isReq ? input.clone() : input, { ...init, headers: h, credentials: init.credentials || 'same-origin' });
+    noteUntil(r);
+    return r;
+  };
+  /* Somebody may have signed in or out in another tab since this page was drawn:
+     the cookie has changed. A change waits for the answer to who is here now. */
+  if (change && askable && drawnFor && csrf() !== mark && location.pathname !== '/signin') {
+    const o = await signedOut(null, change);
+    if (o.answer) return o.answer;
+  }
+  for (;;) {
+    const r = await go();
+    if (path === '/api/auth/logout' && r.ok) keep(HAD, null);
+    if ((r.status !== 401 && r.status !== 403) || !askable) return r;
+    let error = null; let detail = null;
+    try { ({ error, detail } = await r.clone().json()); } catch { return r; }
+    if (did[error]) return r;
+    did[error] = true;
+    if (error === 'csrf') { await whoNow(); if (csrf()) continue; return r; }
+    if (error === 'stepup') {
+      const said = await confirmOnce(detail);
+      if (said === 'yes') continue;
+      if (said === 'no') return answerOf(403, 'not_confirmed', `Not ${change ? 'sent' : 'opened'}: you did not confirm it is you.${change ? ` ${NOT_SENT}` : ''}`);
+      error = 'signin'; did.signin = true;           // the session ended while the box was open
+    }
+    if (error === 'signin' && location.pathname !== '/signin') {
+      const o = await signedOut(r, change);
+      if (o.answer) return o.answer;
+      continue;
+    }
+    if (error === 'restricted' && location.pathname !== '/signin') {
+      if (typedHere()) { bar('setup'); return answerOf(403, 'setup_first', `${detail || 'Finish setting up your account first.'} ${NOT_SENT}`); }
+      return leaving('setup', r);
+    }
+    return r;
+  }
+}
+/* One box for everybody who asks at the same moment. */
+let confirming = null;
+const confirmOnce = (detail) => (confirming ||= confirmIdentity(detail)
+  .then(() => 'yes', (e) => (e?.signedOut ? 'out' : 'no')).finally(() => { confirming = null; }));
+
+/* The page is being left for the sign-in page: the answer is held back a moment,
+   so that no panel paints a failure on the way out. */
+let left = false;
+async function leaving(why, r) {
+  if (!left) { left = true; toSignIn(why); }
+  await new Promise((ok) => { setTimeout(ok, 4000); });
+  return r || answerOf(401, 'signed_out', 'You are signed out. Sign in to go on.');
+}
+const otherPerson = (now) => `${nameOf(now)} is signed in now. This page was opened by ${drawnFor.name}, so nothing was sent. Reload the page to go on as ${nameOf(now)}.`;
+/* 401: is nobody here, or somebody else? Asked again before anything is said. */
+async function signedOut(r, change) {
+  const now = await whoNow();
+  /* No answer: whose name a change would go under is not known, so it waits. */
+  if (!now) return r ? { answer: r } : { answer: answerOf(503, 'unavailable', `${change ? 'Not sent: ' : ''}FleetMirror could not check who is signed in. ${change ? `${NOT_SENT} ` : ''}Try again.`) };
+  if (now.signedIn) return adopt(now);
+  /* A visitor who never signed in, while signing in is optional: the answer is
+     the form's own, as it always was. */
+  if (now.mode !== 'enforced' && !drawnFor) return r ? { answer: r } : {};
+  keep(MODE, now.mode);
+  const why = whyOut(now.mode);
+  if (!change) {
+    if (typedHere()) { bar(why); return { answer: answerOf(401, 'signed_out', 'You are signed out. Sign in to go on.') }; }
+    return { answer: await leaving(why, null) };
+  }
+  const box = await boxModule();
+  if (!box) return { answer: answerOf(401, 'signed_out', `Not sent: you are not signed in. ${NOT_SENT} Sign in on another tab, then press the button again.`) };
+  const said = await askOnce(why, true);
+  if (said) return adopt(said);
+  bar(why);
+  return { answer: answerOf(401, 'signed_out', `Not sent: you are not signed in. ${NOT_SENT}`) };
+}
+/* Somebody is signed in: the person this page is about, the first one on it, or
+   another one. */
+async function adopt(now) {
+  if (drawnFor && keyOf(now) !== drawnFor.key) {
+    boxModule().then((m) => m?.showBar({ text: `${nameOf(now)} is signed in now. This page was opened by ${drawnFor.name}. Nothing can be sent from it.`, button: 'Reload the page', go: () => location.reload() }));
+    return { answer: answerOf(409, 'other_person', otherPerson(now)) };
+  }
+  /* A page drawn for a visitor shows every door open; once this form is sent, the
+     next page is drawn for the person who signed in. */
+  if (!drawnFor) addEventListener('hashchange', () => location.reload(), { once: true });
+  await take(now);
+  boxModule().then((m) => m?.hideBar());
+  return {};
+}
+let boxLoad = null;
+const boxModule = () => (boxLoad ||= import('./signin_box.js').catch(() => { boxLoad = null; return null; }));
+let askingIn = null;
+const askOnce = (why, sending = false) => (askingIn ||= boxModule()
+  .then((m) => m.askSignIn({ why, sending, email: drawnFor?.email || '', name: drawnFor?.name || '', whoNow, post }))
+  .finally(() => { askingIn = null; }));
+const BAR = {
+  expired: 'You are signed out. Sign in to go on. What you typed stays here.',
+  required: 'FleetMirror now asks everyone to sign in. Sign in to go on. What you typed stays here.',
+  '': 'Sign in to go on. What you typed stays here.',
+};
+async function bar(why) {
+  const m = await boxModule();
+  if (!m) return;
+  if (why === 'setup') { m.showBar({ text: 'Your account is not set up yet. What you typed stays here.', button: 'Finish setting up', go: () => window.open(signInUrl('setup'), '_blank', 'noopener') }); return; }
+  m.showBar({ text: BAR[why] || BAR[''], button: 'Sign in', go: async () => { const now = await askOnce(why); if (now) await adopt(now); } });
+}
+/* THE MOMENT SIGNING IN BECOMES REQUIRED, and the end of a session, on a page
+   that asks for nothing by itself. A list somebody opened before the switch
+   stayed on the screen, readable to anybody, until it was pressed. So a visible
+   page asks once a minute, and when it is looked at again: only while it was
+   drawn for a visitor, or when its person's session can have ended. */
+function watchDoor() {
+  let at = Date.now();
+  const look = async () => {
+    if (document.visibilityState === 'hidden' || !who.answered || location.pathname === '/signin' || Date.now() - at < 55_000) return;
+    if (drawnFor && Date.now() < until) return;
+    at = Date.now();
+    const now = await whoNow();
+    if (!now) return;
+    if (now.signedIn) { if (drawnFor && keyOf(now) !== drawnFor.key) await adopt(now); return; }
+    if (now.mode === 'enforced' || drawnFor) await signedOut(null, false);
+  };
+  setInterval(look, 60_000);
+  document.addEventListener('visibilitychange', look);
+}
+
+/* ── a link to a file ─────────────────────────────────────────────────────
+   A receipt, a workbook, the bank's file: plain links, followed by the browser
+   and not by this code. One that opens in a new tab goes: the server takes a
+   signed-out reader to the sign-in page and back (api/access/middleware.js). One
+   that saves a file or replaces this page is asked about first: a browser would
+   save the sign-in page under the file's name, or leave a half-typed form. */
+const FILE = /^\/api\/(export\/[\w.-]+|ledger\/receipt\/[0-9a-f]+|picture\/(car|person)\/[0-9a-f]+|(garage|accidents)\/attachment|agent\/file\/[^/]+\/[^/]+|pay\/bank-file\/text|access\/report\/preview)$/;
+/* Files the server may ask a confirmation for: fetched, so that it can. */
+const ASKED = /^\/api\/pay\/bank-file\/text$/;
+function fileLinks() {
+  document.addEventListener('click', async (e) => {
+    const a = e.target.closest?.('a[href^="/api/"]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.dataset.go) { delete a.dataset.go; return; }
+    const path = new URL(a.href).pathname;
+    const fetched = ASKED.test(path);
+    if (!fetched && (a.target === '_blank' || (!drawnFor && who.mode !== 'enforced'))) return;
+    e.preventDefault();
+    if (fetched) { try { await saveFile(a.href, a.getAttribute('download')); } catch (err) { say(err.message); } return; }
+    const now = await whoNow();
+    if (now && (!now.signedIn || (drawnFor && keyOf(now) !== drawnFor.key)) && (now.mode === 'enforced' || drawnFor)) {
+      const o = await signedOut(null, true);
+      if (o.answer) { say(now.signedIn ? otherPerson(now) : 'The file was not opened: you are not signed in.'); return; }
+    }
+    a.dataset.go = '1'; a.click();
+  });
+}
+async function saveFile(url, name) {
+  const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  if (!r.ok) { let j = null; try { j = await r.json(); } catch { /* not json */ } throw new Error(saidBy(j, r.status)); }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(await r.blob());
+  a.download = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || name || 'file';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+/* One sentence in a box, for a press that has no place of its own to answer in. */
+function say(text) {
+  const d = document.createElement('dialog');
+  d.className = 'access-dialog';
+  d.innerHTML = '<form method="dialog"><p role="alert"></p><div class="ac-row"><button type="submit">Close</button></div></form>';
+  d.querySelector('p').textContent = text;
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d); d.showModal?.() ?? d.setAttribute('open', '');
+}
+/* Back from the sign-in page to the file whose link had brought the reader there. */
+function openAskedFile() {
+  const file = new URLSearchParams(location.search).get('file');
+  if (!file) return;
+  history.replaceState(null, '', `${location.pathname}${location.hash}`);
+  try {
+    const u = new URL(file, location.origin);
+    if (u.origin === location.origin && FILE.test(u.pathname)) setTimeout(() => location.assign(`${u.pathname}${u.search}`), 0);
+  } catch { /* not an address */ }
 }
 
 /* Is the page following a role right now? Not for an anonymous visitor while
@@ -114,15 +422,20 @@ export const csrf = () => {
 export const csrfHeaders = () => (csrf() ? { 'x-fm-csrf': csrf() } : {});
 
 /* ── where a signed-out reader goes ───────────────────────────────────── */
-export function toSignIn(reason = '') {
+/* The reason is the true one. "Your session ended" was said to every visitor who
+   met a page that needs a name, and to the whole office on the day signing in
+   became required: people who never had an account (ULM audit, 2026-12-28). */
+export const whyOut = (mode = who.mode) => (drawnFor || kept(HAD) ? 'expired' : mode === 'enforced' ? 'required' : '');
+const signInUrl = (reason) => {
   /* From the sign-in page itself, keep where the reader was going. */
   const back = location.pathname === '/signin'
     ? (new URLSearchParams(location.search).get('back') || '/')
-    : `${location.pathname}${location.hash}`;
+    : `${location.pathname}${location.search}${location.hash}`;
   const q = new URLSearchParams({ back });
   if (reason) q.set('why', reason);
-  location.assign(`/signin?${q}`);
-}
+  return `/signin?${q}`;
+};
+export function toSignIn(reason = '') { location.assign(signInUrl(reason)); }
 
 /* ── withheld answers ─────────────────────────────────────────────────── */
 /* A panel whose answer is not shown to this role, on a page that is: the
@@ -548,9 +861,9 @@ export async function getJson(path) {
   const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
   let j = null;
   try { j = await r.json(); } catch { /* not json */ }
-  if (r.status === 401 && j?.error === 'signin') { toSignIn('expired'); throw new Error('Signed out.'); }
+  if (r.status === 401 && j?.error === 'signin') { toSignIn(whyOut()); throw new Error('You are signed out.'); }
   if (!r.ok) {
-    const e = r.status === 403 && j?.error === 'withheld' ? new WithheldError(j, r.status) : new Error(j?.detail || `${r.status}`);
+    const e = r.status === 403 && j?.error === 'withheld' ? new WithheldError(j, r.status) : new Error(saidBy(j, r.status));
     e.status = r.status; e.body = j;
     throw e;
   }
@@ -570,13 +883,19 @@ export async function post(path, body = {}, { method = 'POST', retry = true } = 
   });
   let j = null;
   try { j = await r.json(); } catch { /* not json */ }
-  if (r.status === 403 && j?.error === 'stepup' && retry) {
-    await confirmIdentity();
+  /* On a page without the guard (the sign-in page), the question is answered here. */
+  if (!raw && r.status === 403 && j?.error === 'stepup' && retry) {
+    await confirmIdentity(j.detail);
     return post(path, body, { method, retry: false });
   }
-  if (r.status === 401 && j?.error === 'signin') { toSignIn('expired'); throw new Error('Signed out.'); }
+  if (r.status === 401 && j?.error === 'signin') {
+    /* …not from inside the confirming box: what it interrupted is still typed on the
+       page, and the guard asks for the sign-in there. */
+    if (!/\/stepup(\/|$)/.test(path)) toSignIn(whyOut());
+    const e = new Error('You are signed out.'); e.status = 401; e.body = j; e.signedOut = true; throw e;
+  }
   if (!r.ok) {
-    const e = new Error(j?.detail || j?.error || `${r.status}`);
+    const e = new Error(saidBy(j, r.status));
     e.status = r.status; e.body = j;
     throw e;
   }
@@ -594,7 +913,7 @@ export async function post(path, body = {}, { method = 'POST', retry = true } = 
    The passkey helper is IMPORTED WHEN PRESSED, not with this file: every
    page and the phone's offline shell load access.js, and sw.js precaches
    every module the phone reaches statically (test/tokens.test.mjs). */
-export function confirmIdentity() {
+export function confirmIdentity(asked = '') {
   return new Promise((resolve, reject) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'access-dialog';
@@ -602,7 +921,7 @@ export function confirmIdentity() {
     dlg.innerHTML = `
       <form method="dialog">
         <h3>Confirm it is you</h3>
-        <p>This change needs you to re-confirm${code ? ' with the code from your authenticator app' : ' your password'}.</p>
+        <p>${/AED/.test(asked) ? `${asked.replace(/[<>&"]/g, '')} ` : ''}Type ${code ? 'the code from your authenticator app' : 'your password again'}. This is asked again after ten minutes.</p>
         <label for="ac-stepup">${code ? 'Six-digit code' : 'Password'}</label>
         <input id="ac-stepup" ${code ? 'inputmode="numeric" autocomplete="one-time-code" maxlength="11"' : 'type="password" autocomplete="current-password"'} required>
         <p class="ac-msg" role="status"></p>
@@ -611,7 +930,11 @@ export function confirmIdentity() {
     document.body.append(dlg);
     const input = dlg.querySelector('input');
     const msg = dlg.querySelector('.ac-msg');
-    dlg.querySelector('button[value="cancel"]').addEventListener('click', () => { dlg.close(); dlg.remove(); reject(new Error('Not confirmed.')); });
+    /* The Esc key too: closed that way, the promise never settled and the button
+       that had asked stayed on "Saving…" for good. */
+    const cancel = () => { dlg.close(); dlg.remove(); reject(new Error('You did not confirm it is you, so nothing was changed.')); };
+    dlg.querySelector('button[value="cancel"]').addEventListener('click', cancel);
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); cancel(); });
     const pk = dlg.querySelector('.ac-passkey');
     pk.addEventListener('click', async () => {
       pk.disabled = true;
@@ -619,7 +942,7 @@ export function confirmIdentity() {
         const { stepUpWithPasskey } = await import('./signin_methods.js');
         await stepUpWithPasskey(post);
         dlg.close(); dlg.remove(); resolve();
-      } catch (err) { msg.textContent = err.message; } finally { pk.disabled = false; }
+      } catch (err) { if (err.signedOut) { dlg.close(); dlg.remove(); reject(err); return; } msg.textContent = err.message; } finally { pk.disabled = false; }
     });
     getJson('/api/auth/methods').then((m) => {
       const mine = m?.mine;
@@ -631,14 +954,14 @@ export function confirmIdentity() {
         /* Not "add a passkey": adding one needs this very confirmation
            (review, 2026-11-12). Two-step is the way in for such an account. */
         ? 'Your account has no password or two-step code to confirm with, and no passkey that can be used. Turn on two-step sign-in on your account page first.'
-        : 'This change needs you to re-confirm with your passkey.';
+        : 'Use your passkey to go on.';
     }).catch(() => { /* the box still works for a password or a code */ });
     dlg.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
         await post('/api/auth/stepup', code ? { code: input.value } : { password: input.value }, { retry: false });
         dlg.close(); dlg.remove(); resolve();
-      } catch (err) { msg.textContent = err.message; input.select(); }
+      } catch (err) { if (err.signedOut) { dlg.close(); dlg.remove(); reject(err); return; } msg.textContent = err.message; input.select(); }
     });
     dlg.showModal?.() ?? dlg.setAttribute('open', '');
     input.focus();
@@ -647,7 +970,8 @@ export function confirmIdentity() {
 
 export async function signOut() {
   try { await post('/api/auth/logout', {}, { retry: false }); } catch { /* signed out either way */ }
-  forgetKept();
+  keep(HAD, null);
+  await forgetKept();
   location.assign('/signin?why=signedout');
 }
 

@@ -67,6 +67,7 @@
    Nothing here runs where there is no service worker (http, a private window
    that refuses one, the test harnesses that block them). */
 import { el, esc, dtStr } from './ui.js';
+import { typedHere } from './access.js';
 
 const NOTICE_ID = 'swStale';
 
@@ -163,7 +164,10 @@ export function registerWorker({ nav = typeof navigator !== 'undefined' ? naviga
     if (!controlled) { controlled = true; warmShell(win); return; }
     if (reloading) return;
     reloading = true;
-    win.location.reload();
+    /* Not over a half-typed form: the phone waited for it, this one did not
+       (m/app.js; 2026-12-28). */
+    const go = () => { if (typedHere()) setTimeout(go, 5000); else win.location.reload(); };
+    go();
   });
   sw.addEventListener('message', onWorkerMessage);
   /* …and what the worker said before this module was here (app.js swHeld):

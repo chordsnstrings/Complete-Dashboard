@@ -72,6 +72,32 @@ export const STEPUP_CAPS = new Set(['credentials.write', 'hr.import', 'access.ma
 export const STEPUP_MINUTES = 10;
 /* Actions that only read (a CSV download is a plain link, and changes nothing). */
 export const READ_CAPS = new Set(['export']);
+/* …and one address at a time, `"download": true` in the manifest: a file whose
+   action is not a reading one (the bank's salary file belongs to cost.record)
+   but whose handler only reads. A plain link cannot carry the anti-forgery
+   header, so the gate asked the accountant's own click for one and refused it:
+   "Reload the page and try again" on every press (ULM audit, 2026-12-28). GET
+   only, and only the header is dropped: the role, the fleets, the re-confirming
+   and the record of who read it stay as they are. */
+export const isDownload = (entry, method) => entry?.download === true && method === 'GET';
+
+/* A PERSON OPENED THE ADDRESS ITSELF: a file's link, a picture in a new tab, a
+   typed address. Not a request of the page's own code. Chromium, Firefox and
+   Safari say it in sec-fetch-mode; a browser that does not is known by asking
+   for text/html, which fetch() never does here. */
+export const isNavigation = (req) => {
+  if (req.method !== 'GET') return false;
+  const m = req.get('sec-fetch-mode');
+  return m ? m === 'navigate' : /\btext\/html\b/.test(req.get('accept') || '');
+};
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* What such a person is shown instead of the answer the page's code reads: the
+   same sentence, as a page. */
+const saidPage = (said) => `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>FleetMirror</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.25rem}
+h1{font-size:1.3rem;margin:0 0 .5rem}a{color:inherit;display:inline-block;padding:.7rem 0}</style>
+<h1>This could not be opened</h1><p>${escHtml(said)}</p><p><a href="/">Go to FleetMirror</a></p></html>`;
 /* Classes whose answers must never be stored by a browser or a proxy (§9.2). */
 export const NO_STORE = new Set(['CT', 'DOC', 'CASH', 'HR', 'MRG', 'PAX', 'AUDIT', 'RAW', 'CRED']);
 
@@ -98,6 +124,23 @@ export function rlsScope(req, res, next) {
   return enterFleetScope(req.fmRls, res, next);
 }
 
+
+/* Whose answer this is, for the two copies a browser keeps (see gate()). */
+const scopeOf = (fm) => `${fm.kind === 'user' ? `u${fm.user.id}` : `d${fm.device?.id}`}.${fingerprintOf(fm.access)}`;
+const liveUntil = (s) => {
+  if (!s) return null;
+  const idle = Date.now() + (Number(s.idle_minutes) || svc.DEFAULTS.idle_minutes) * 60_000;
+  const end = s.expires_at ? new Date(s.expires_at).getTime() : NaN;
+  return Math.round(Number.isFinite(end) ? Math.min(idle, end) : idle);
+};
+/* Back to the file after signing in. The sign-in page rightly refuses to send
+   anybody to an /api/ address, so the app is opened and it opens the file
+   (api/public/access.js askedFile, which has its own short list of them). */
+const signInAddress = (req, why) => {
+  const q = new URLSearchParams({ back: `/?${new URLSearchParams({ file: req.originalUrl })}` });
+  if (why) q.set('why', why);
+  return `/signin?${q}`;
+};
 
 export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lookup = lookupEntry }) {
   /* Resolved callers, per session, for a short while — recomputed at once
@@ -352,12 +395,40 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     if (!path.startsWith('/api/')) return next();
     if (path === '/api/health') return next();
     const entry = lookup(req.method, path);
+    /* NEVER A PAGE OF COMPUTER TEXT. A receipt's link opened in the morning,
+       after the night ended the session, showed {"error":"signin",…} on a white
+       page, with no way on. Somebody who opened an address with the browser is
+       now told in a sentence, and a signed-out one is taken to the sign-in page
+       and back (below). Not for a visitor while sign-in is optional: for them
+       nothing here changed. The shaper wraps res.json later and calls this one
+       last, so the sentence is the one it would have sent. */
+    const opened = isNavigation(req) && (fm.kind !== 'anonymous' || fm.mode === 'enforced');
+    if (opened) {
+      const asJson = res.json.bind(res);
+      res.json = (body) => (res.statusCode >= 400 && body && typeof body === 'object'
+        ? res.type('html').send(saidPage(typeof body.detail === 'string' && body.detail ? body.detail
+          : / /.test(body.error || '') ? body.error : 'It is not available right now. Go back and try again.'))
+        : asJson(body));
+    }
     /* Every answer to a signed-in reader says whose it is — the sign-in and
        Access routes and the health checks too, not only the data routes. The
        phone's worker empties its offline copy whenever the scope changes, and
        an /api/auth/me with no scope read as "anonymous": every page load
        emptied a signed-in person's offline figures and started again. */
-    if ((fm.kind === 'user' || fm.kind === 'device') && fm.access) res.set('x-fm-scope', fingerprintOf(fm.access));
+    /* THE PERSON, not only what they may see. The mark was the fingerprint of the
+       levels alone, so two people with the same role shared one offline copy: the
+       second accountant at a computer was shown what the first had read (ULM
+       audit, 2026-12-28). And UNTIL WHEN: how long this session can still live
+       without another request, so that the browser can keep this person's
+       figures for exactly that long with no signal, whatever length the session
+       was given (page: access.js, worker: sw.js). A signed-out reader where
+       signing in is required is marked too: what was kept while the app was open
+       to everybody is dropped on the first answer. */
+    if ((fm.kind === 'user' || fm.kind === 'device') && fm.access) {
+      res.set('x-fm-scope', scopeOf(fm));
+      const until = liveUntil(fm.session);
+      if (until) res.set('x-fm-until', String(until));
+    } else if (fm.kind === 'anonymous' && fm.mode === 'enforced' && !fm.broken) res.set('x-fm-scope', 'signed-out');
     if (entry?.public && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) publicNote(req, res, entry);
     if (entry?.self) return next();                 // /api/auth/*, /api/access/*: the handler decides
     if (fm.kind === 'system') {
@@ -388,9 +459,11 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         return next();                              // exactly what anonymous visitors always saw
       }
       if (entry?.public) return next();
+      if (opened) return res.redirect(302, signInAddress(req, req.fmCookies?.[SID] ? 'expired' : 'required'));
       return refuse(res, 401, { error: 'signin', detail: 'Sign in to see this.' });
     }
     if (fm.restricted) {
+      if (opened) return res.redirect(302, signInAddress(req, 'setup'));
       return refuse(res, 403, { error: 'restricted', need: fm.restricted,
         detail: fm.restricted === 'password' ? 'Choose a new password before continuing.'
           : 'Set up two-step sign-in before continuing.' });
@@ -489,7 +562,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
            cannot read it to copy it into the header. A download (READ_CAPS) is
            a plain link and changes nothing, so it is exempt. */
         const want = req.fmCookies?.[CSRF];
-        if (!want || !safeEqual(req.get('x-fm-csrf') || '', want)) {
+        if (!isDownload(entry, req.method) && (!want || !safeEqual(req.get('x-fm-csrf') || '', want))) {
           return refuse(res, 403, { error: 'csrf', detail: 'Reload the page and try again.' });
         }
         const stale = () => Date.now() - (fm.session?.stepup_at ? new Date(fm.session.stepup_at).getTime() : 0)
@@ -605,7 +678,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        the scoped key is not one (rlsCacheKey). */
     if (fleetScopeReady() && !access.allScope && entry.fleet === 'param'
         && (req.method === 'GET' || req.method === 'HEAD')
-        && (!entry.cap || READ_CAPS.has(entry.cap))) {
+        && (!entry.cap || READ_CAPS.has(entry.cap) || isDownload(entry, req.method))) {
       /* A fleet id SET LOCAL cannot carry (src/fleet_scope.js validFleets)
          is refused there, never escaped. This gate is an async Express 4
          middleware, where a throw is a request that hangs; so such a reader
@@ -620,8 +693,6 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     req.fm.entry = entry;
     req.fm.targets = j.targets;
 
-    const fp = fingerprintOf(access);
-    res.set('x-fm-scope', fp);
     if (usedReveal || (entry.carries || []).some((c) => NO_STORE.has(c))) {
       res.set('Cache-Control', 'no-store, private');
       /* …and a handler cannot loosen it afterwards: a route that sets its own

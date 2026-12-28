@@ -10,7 +10,7 @@
    connection a reader taps twice, and the second screen must not be painted
    over by the first one's response arriving late.
 */
-import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, oneRecord, personIdOf, personAddr } from '../data.js';
+import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, oneRecord, personIdOf, personAddr, adminHeader } from '../data.js';
 import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf, jobs } from '../menu.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
   skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField } from './ui.js';
@@ -1617,7 +1617,7 @@ async function driver(deck, ctx) {
   if (!ctx.alive()) return;
   if (profile._err) {
     deck.innerHTML = '';
-    if (profile._err.name === 'WithheldError' || !/\b404\b|no such|not found|unknown/i.test(String(profile._err.message))) failed(deck, profile._err);
+    if (profile._err.name === 'WithheldError' || profile._err.status !== 404) failed(deck, profile._err);
     else empty(deck, asked != null ? 'No such person' : 'No such driver', 'Nothing on record carries this address. Search the Drivers list.');
     return;
   }
@@ -2259,12 +2259,8 @@ async function credentials(deck, ctx) {
     try {
       d = await api('/api/settings/paste', {
         method: 'POST',
-        /* The token the desktop sends. The write gate is held open while
-           ADMIN_TOKEN is unset, so this changed nothing today — and the day it
-           is set, the phone was the one surface that would start refusing
-           every paste, with no manual credential grid to fall back to. */
-        headers: { 'content-type': 'application/json',
-          ...(state.admin ? { 'x-admin-token': state.admin } : {}) },
+        /* The token the desktop sends, for a visitor only (data.js adminHeader). */
+        headers: { 'content-type': 'application/json', ...adminHeader() },
         body: JSON.stringify({ text, apply }),
       });
     } catch (e) {

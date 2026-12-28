@@ -22,7 +22,7 @@
      again whatever this page shows. */
 import { el, esc, panel, note, loading, tableFrom, entity, money, countOf, dayStr, dtStr, plural,
   verdict, glance, glanceBand, statement, pageFoot, foldRows } from './ui.js';
-import { href, personAddr, sendOnce } from './data.js';
+import { href, personAddr, sendOnce, saidBy } from './data.js';
 import { fleetLabel, unlessWithheld, canOpenView } from './access.js';
 import { compress, cameraButton } from './deposit_core.js';
 import { WORK_TYPES, WORK_TYPE, VISIT_KINDS, VISIT_STATES, VISIT_STATE, FAULTS, PAYERS, ATTACHMENT_KINDS, REPEAT_DAYS, labelOf } from './garage_model.js';
@@ -453,7 +453,7 @@ export function fileForm(f, shut, { kinds, address, done }) {
     let lost = null;
     const r = await sendOnce(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': ready.blob.type }, body: ready.blob }).catch((e) => { lost = e.message; return null; }); const j = r ? await r.json().catch(() => ({})) : {};
     if (!f.isConnected) return; go.disabled = false;
-    if (!r?.ok) { err.append(note(lost || j.detail || j.error || 'The file was not sent. Try again.', 'err')); return; } done();
+    if (!r?.ok) { err.append(note(lost || saidBy(j, r?.status), 'err')); return; } done();
   };
 }
 function filesPanel(root, d, redraw) {
@@ -587,7 +587,7 @@ export async function renderGarageVisit(root, id, sub) {
     [d, garages] = await Promise.all([read(`/api/garage/visit?id=${encodeURIComponent(id)}`), mayRecord() ? read('/api/garage/garages').then((g) => g.rows || []).catch(() => []) : []]);
   } catch (e) {
     if (e?.name === 'WithheldError') throw e;
-    tilesHost.innerHTML = ''; band.append(note(/^404/.test(e.message) ? 'There is no garage visit with this number.' : `The visit could not be read: ${e.message}`, 'err')); return { title: 'Garage visit' };
+    tilesHost.innerHTML = ''; band.append(note(e.status === 404 ? 'There is no garage visit with this number.' : `The visit could not be read: ${e.message}`, 'err')); return { title: 'Garage visit' };
   }
   if (!root.isConnected) return undefined;
   const v = d.visit; d.costs = seesCosts();

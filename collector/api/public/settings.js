@@ -17,11 +17,22 @@
 
      THE GATE WAS A GREY LINE. With no admin token set, anybody who opens this
      page can replace a credential. That was a caption in the fourth panel.
-     This page does not change who may write; it says it where it is read. */
+     This page does not change who may write; it says it where it is read.
+
+     A SIGNED-IN PERSON WAS ASKED FOR A TOKEN NOBODY GAVE THEM (ULM audit,
+     2026-12-28). The token is the rule for a visitor while signing in is
+     optional; the server judges a signed-in person by their role and never reads
+     it. The page went on stopping every save and every run with "enter the
+     admin token first" for the Connections admin and the Owner. Signed in, or
+     once signing in is required, the token's panel is not drawn and nothing here
+     names it; a button is drawn for whoever may press it (canDo), and the
+     server's question "confirm it is you" is answered under the request
+     (access.js installFetchGuard). */
 import { hbars, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, note, pill, dateStr, dtStr, sourceLabel, countOf, plural,
   glance, glanceBand, bandTiles, absenceBand, pageFoot, andList } from './ui.js';
-import { state, api, href, store, currentGen, alive } from './data.js';
+import { state, api, href, store, currentGen, alive, adminHeader, sendOnce, saidBy } from './data.js';
+import { who, gated, canDo } from './access.js';
 import { answer } from './answers.js';
 import { collectionDebt, feedLabel, missingTrips, runName, plainError } from './source_health.js';
 import { dubaiDay } from './tz.js';
@@ -239,7 +250,7 @@ function pastePanel(root, authBanner) {
     try {
       d = await api('/api/settings/paste', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', ...(state.admin ? { 'x-admin-token': state.admin } : {}) },
+        headers: { 'content-type': 'application/json', ...adminHeader() },
         body: JSON.stringify(sending),
       });
     } catch (e) {
@@ -435,9 +446,9 @@ export async function renderSettings(root, { render, authBanner }) {
   const leftP = panel('Days left on each credential that expires', 'No bar: already expired, or under a day left', 'set-left');
   root.append(act.panel, leftP.panel);
   loading(AKB.tilesHost); loading(act.body); loading(leftP.body);
-  pastePanel(root, authBanner);
+  if (canDo('credentials.write')) pastePanel(root, authBanner);
   adminPanel(root, AKB, gen);
-  const credP = panel('Credentials', 'Stored encrypted. Leave a box blank to keep its current value.', 'credentials');
+  const credP = panel('Credentials', canDo('credentials.write') ? 'Stored encrypted. Leave a box blank to keep its current value.' : 'Stored encrypted. Your role can see which are set, and cannot change them.', 'credentials');
   root.append(credP.panel); loading(credP.body);
   const defs = await api('/api/settings');
   if (!alive(gen)) return;
@@ -449,6 +460,7 @@ export async function renderSettings(root, { render, authBanner }) {
   const jp = panel('Run history', 'Runs started by hand, and what became of each.', 'set-runs');
   const jobs = () => jobsTable(jp.body, gen);
   collect(credP.body, { defs, wrap, jobs, render, gen });
+  if (gated() && canDo('credentials.write')) teslaLink(root);
   root.append(jp.panel);
   /* Data clean-up, from retention_note.js. Its place is held so the panels
      keep their order; a failed load says so there rather than leaving a gap. */
@@ -475,6 +487,18 @@ export async function renderSettings(root, { render, authBanner }) {
    /api/admin-mode is the server saying which state it is in. The warning is the
    server's own answer; nothing here opens or closes anything. */
 function adminPanel(root, AKB, gen) {
+  if (gated() || who.mode === 'enforced') {
+    /* What is still true for a signed-in reader while signing in is optional: the
+       server says whether a visitor can write here, and it is said. */
+    if (who.mode === 'enforced') return;
+    api('/api/admin-mode').then((m) => {
+      if (!alive(gen) || !m?.open) return;
+      const w = el('p', 'note err'); w.id = 'gateOpen'; w.setAttribute('role', 'alert');
+      w.innerHTML = '<b>Anyone can change these logins:</b> signing in is still optional. This ends when signing in is required.';
+      AKB.vHost.append(w);
+    }).catch(() => { /* the page says nothing it was not told */ });
+    return;
+  }
   const auth = panel('Admin access', null, 'adminmode'); root.append(auth.panel);
   api('/api/admin-mode').then((m) => {
     if (!alive(gen)) return;
@@ -633,17 +657,21 @@ function collect(host, { defs, wrap, jobs, render, gen }) {
     <button class="btn sec" id="runCharging">Read PowerDrive charging now</button>
     <button class="btn sec" id="runTesla">Read Tesla now</button>
     <span class="note" id="setNote"></span>`;
+  /* Each button for whoever may press it (api/access/manifest.json `capBy`). */
+  const NEEDS = { saveAll: 'credentials.write', runBack: 'collector.backfill', runProbe: 'collector.probe', runAnalyst: 'analyst.run' };
+  for (const b of [...actions.querySelectorAll('button')]) if (!canDo(NEEDS[b.id] || 'collector.run')) b.hidden = true;
   host.append(actions);
   const says = actions.querySelector('#setNote');
-  const post = async (path, body) => {
-    if (!state.admin) { says.className = 'note err'; says.textContent = 'enter the admin token first'; return null; }
+  const post = async (path, body, method = 'POST') => {
+    if (!gated() && !state.admin) { says.className = 'note err'; says.textContent = 'enter the admin token first'; return null; }
+    says.className = 'note'; says.textContent = 'Sending…';
     try {
-      const r = await fetch(path, { method: path.endsWith('trigger') ? 'POST' : 'PUT',
-        headers: { 'content-type': 'application/json', 'x-admin-token': state.admin }, body: JSON.stringify(body) });
-      const j = await r.json();
+      const r = await sendOnce(path, { method,
+        headers: { 'content-type': 'application/json', ...adminHeader() }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
       // A refused duplicate is not an error to hide — it is the answer.
-      if (r.status === 409) { says.className = 'note warn'; says.textContent = j.detail || 'already queued'; return null; }
-      if (!r.ok) throw new Error(j.error || j.detail || r.status);
+      if (r.status === 409) { says.className = 'note warn'; says.textContent = saidBy(j, r.status, 'already queued'); return null; }
+      if (!r.ok) throw new Error(saidBy(j, r.status));
       says.className = 'note ok'; return j;
     } catch (e) { says.className = 'note err'; says.textContent = String(e.message); return null; }
   };
@@ -655,7 +683,7 @@ function collect(host, { defs, wrap, jobs, render, gen }) {
       if (v && v !== (i.dataset.orig || '')) payload[i.dataset.k] = v;
     });
     if (!Object.keys(payload).length) { says.className = 'note'; says.textContent = 'nothing changed'; return; }
-    const j = await post('/api/settings', payload);
+    const j = await post('/api/settings', payload, 'PUT');
     if (j) { says.textContent = `saved ${countOf(j.updated.length, 'setting')}`; render(); }
   };
   const RUN = {
@@ -684,6 +712,35 @@ function collect(host, { defs, wrap, jobs, render, gen }) {
     };
   });
 }
+/* THE LINK A TESLA ACCOUNT HOLDER OPENS. It was an address nobody could reach: no
+   page made it, and typed into the browser it was refused (it changes something,
+   and an address bar sends no anti-forgery header). Made here, copied, and sent to
+   whoever holds the account, who is often not the person at this screen. */
+function teslaLink(root) {
+  const p = panel('Tesla sign-in', 'For the person whose Tesla account owns the cars. It asks for reading only: no command can be sent to a car.', 'tesla-link');
+  const go = el('button', 'btn sec', 'Make a Tesla sign-in link'); go.type = 'button';
+  const row = el('div', 'btnrow'); row.append(go);
+  const out = el('div', 'stack'); out.setAttribute('role', 'status');
+  p.body.append(row, out); root.append(p.panel);
+  go.onclick = async () => {
+    go.disabled = true; out.innerHTML = '';
+    try {
+      const r = await sendOnce('/api/tesla/connect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(saidBy(j, r.status));
+      const box = el('input', 'depinput'); box.readOnly = true; box.value = j.url; box.setAttribute('aria-label', 'Tesla sign-in link'); box.onfocus = () => box.select();
+      const copy = el('button', 'btn', 'Copy the link'); copy.type = 'button';
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(j.url); copy.textContent = 'Copied'; } catch { box.focus(); copy.textContent = 'Press copy on your keyboard'; } };
+      const b = el('div', 'btnrow'); b.append(copy);
+      const n = note(`It works once, for ${countOf(j.expires_in_min, 'minute')}. A new link ends this one. Send it only to the person who holds the Tesla account.`);
+      n.dataset.fx = 'keep';                         // read before the link is sent, so never folded behind "1 note"
+      out.append(box, b, n);
+      go.textContent = 'Make a new link';
+    } catch (e) { out.append(note(e.message, 'err')); }
+    go.disabled = false;
+  };
+}
+
 /* What a full re-collection would bring back, in one line each. This was a
    paragraph that opened "2,774 days of collection are outstanding", a figure
    that was mostly Uber's recommendations (source_health.js collectionDebt);

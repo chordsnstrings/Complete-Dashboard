@@ -92,7 +92,7 @@ export function catBadge(r, { next = null } = {}) {
 }
 
 /** Is this failed read a server with no categories (404)? Then draw nothing. */
-export const noCategories = (e) => /^404\b/.test(String(e?.message || ''));
+export const noCategories = (e) => e?.status === 404;
 /** A failed read in words, for where the badge would have been. */
 export const catFailure = (e) => `<span class="ent-off" title="${esc(String(e?.message || e || ''))}">category could not be read</span>`;
 

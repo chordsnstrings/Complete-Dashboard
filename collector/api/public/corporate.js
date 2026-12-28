@@ -516,7 +516,7 @@ export async function renderProperty(root, id, tab = 'overview', onDetail) {
        different sentences. A 404 on an id means nothing in the record matches
        it at all — a merged partner, or a stale link — and telling the reader
        to widen the range sends them looking for something that is not there. */
-    if (/404|not found/i.test(e.message)) {
+    if (e.status === 404) {
       const box = el('div', 'empty');
       box.innerHTML = '<b>No property with that id</b>Nothing in the record matches it — it may have '
         + 'been merged into another partner, or the link may be stale. This is not a quiet window.';

@@ -145,14 +145,12 @@ const EXEMPT = {
      by which a token is renewed, and deleting them would remove the only
      browser route back to a working integration. So this is an exemption with
      a true reason rather than a page that is coming back next week — restore
-     it by rebuilding a view that calls them, not by editing this list. */
+     it by rebuilding a view that calls them, not by editing this list.
+     (2026-12-28: /api/tesla/connect is made on Settings now, and left this list.) */
   '/api/tesla/status': 'was #tesla, removed. Reports whether the Tesla Fleet API client is '
     + 'configured, whether the fleet grant is in place, and why the live call is failing. Kept '
     + 'because it is how an operator checks whether a renewed token took, and it is the one '
     + 'endpoint that distinguishes a blocked integration from a broken one',
-  '/api/tesla/connect': 'was #tesla, removed. Mints the Tesla sign-in URL that begins the OAuth '
-    + 'handshake. Kept deliberately: with /teslaredirect it is the only browser route by which the '
-    + 'expired access token can be renewed, and bin/tesla-token.mjs needs a machine Tesla answers',
   '/api/tesla/vehicles': 'was #tesla, removed. Asks Tesla itself what it will say about the 82 '
     + 'Teslas on the register. Kept so the integration can be proven working again the moment a '
     + 'token is renewed, without first rebuilding a page to call it from',

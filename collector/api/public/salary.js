@@ -20,7 +20,7 @@
    each filled row and rolls it back; only then does Save turn on. */
 import { el, esc, panel, note, loading, tableFrom, absenceBand, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
-import { api, currentGen, alive } from './data.js';
+import { api, currentGen, alive, sendOnce, saidBy } from './data.js';
 import { submitEntry, parseAmount, pooled, loadPeople, personRef } from './deposit_core.js';
 import { catText, catWhyNot, catKey, CAT_KEY_LABEL } from './category.js';
 import { driverLink, formLine, formLink, whyNot } from './money_parts.js';
@@ -281,12 +281,12 @@ function sheetPreviewPanel() {
     loading(out);
     let body = null, status = 0;
     try {
-      const r = await fetch(`/api/wage-sheet/preview?filename=${encodeURIComponent(f.name)}`,
+      const r = await sendOnce(`/api/wage-sheet/preview?filename=${encodeURIComponent(f.name)}`,
         { method: 'POST', headers: { 'content-type': XLSX_TYPE }, body: await f.arrayBuffer() });
       status = r.status;
       try { body = await r.json(); } catch { body = null; }
     } catch (e) {
-      body = { refusals: [`the workbook could not be sent: ${e.message}`] };
+      body = { refusals: [e.message] };
     }
     go.disabled = false;
     drawSheetPreview(out, body, status);
@@ -299,7 +299,7 @@ function drawSheetPreview(out, b, status) {
   if (!b) { out.append(note(`The server answered ${status} with no reason.`, 'bad')); return; }
   /* A refusal of the request itself: not signed in, not this role, too large. */
   const top = [...(b.refusals || [])];
-  if (!top.length && !b.sheets && (b.detail || b.error)) top.push(b.detail || b.error);
+  if (!top.length && !b.sheets && (b.detail || b.error)) top.push(saidBy(b, status));
   if (b.note) out.append(note(b.note));
   if (!b.sheets || !b.sheets.length) {
     (top.length ? top : ['nothing in this workbook could be read']).forEach((t) => out.append(note(t, 'bad')));

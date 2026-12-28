@@ -8346,7 +8346,7 @@
   "notes": "api/supply_routes.js:80-521. Body {cells[{dow,h,occurrences,online_h,on_job_h,idle_h,jobs,accounts,drivers,total_online_h,total_jobs,jobs_per_online_h}], totals{online_h,on_job_h,idle_h,jobs,idle_pct,jobs_per_online_h}, covered, uncovered{reason,platforms,feed_empty}|null, measured{from,to,days,narrower_than_window}|null, basis} (:440-520). All weekday x hour aggregates; `accounts`/`drivers` are c"
  },
  {
-  "method": "GET",
+  "method": "POST",
   "path": "/api/tesla/connect",
   "subject": "CRED",
   "carries": [
@@ -8359,7 +8359,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "credentials.write",
-  "notes": "api/tesla_routes.js:179 handler. This is a GET that WRITES: putState() stores app_setting TESLA_OAUTH_STATE (1h, single use; :88, :189). The body at :190 is {url, redirect_uri, expires_in_min, note}. `url` is Tesla's authorize URL, carrying client_id and the fresh 192-bit state. That state is the bearer authority that lets /teslaredirect store a refresh token, so the response is effectively a secr"
+  "notes": "api/tesla_routes.js. It WRITES: putState() stores app_setting TESLA_OAUTH_STATE (1h, single use), so it is a POST since 2026-12-28 (it was a GET, which a plain link could never send: no anti-forgery header, no way to ask who it is). Reached from Settings, 'Make a Tesla sign-in link'. The body is {url, redirect_uri, expires_in_min, note}. `url` is Tesla's authorize URL, carrying client_id and the fresh 192-bit state. That state is the bearer authority that lets /teslaredirect store a refresh token, so the response is effectively a secret."
  },
  {
   "method": "GET",
@@ -14599,7 +14599,8 @@
   "fleetKey": "",
   "cap": "cost.record",
   "auditRead": true,
-  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says."
+  "download": true,
+  "notes": "api/bank_file_routes.js. ?id=. The file itself, to give the bank. It is CSV, not JSON, and holds whole accounts and worker numbers: it is the one address that does. Behind bankGate (api/pay_gate.js): open only once signing in is required for everybody, whatever the Owner's switch says. `download`: the handler only reads, so a plain link may open it (api/access/middleware.js isDownload)."
  },
  {
   "method": "POST",

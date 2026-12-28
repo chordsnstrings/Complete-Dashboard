@@ -1496,7 +1496,7 @@ async function tabEarnings(root, id, prof) {
 
   /* The platforms' own statements: drawn where there is one. */
   if (bw?._err) {
-    if (/^404\b/.test(String(bw._err.message || ''))) where.panel.remove();
+    if (bw._err.status === 404) where.panel.remove();
     else { where.body.innerHTML = ''; where.body.append(say(`The platforms\u2019 statements could not be read: ${bw._err.message || 'no answer'}`, 'bad')); }
   } else if (!hasPlatformStatements(bw)) where.panel.remove();
   else drawPlatformStatements(where.body, bw);

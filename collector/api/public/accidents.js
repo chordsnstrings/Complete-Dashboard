@@ -212,7 +212,7 @@ export async function renderAccident(root, id, sub) {
   let d;
   try { d = await read(`/api/accidents/one?id=${encodeURIComponent(id)}`); } catch (e) {
     if (e?.name === 'WithheldError') throw e;
-    tilesHost.innerHTML = ''; band.append(note(/^404/.test(e.message) ? 'There is no accident with this number.' : `The accident could not be read: ${e.message}`, 'err')); return { title: 'Accident' };
+    tilesHost.innerHTML = ''; band.append(note(e.status === 404 ? 'There is no accident with this number.' : `The accident could not be read: ${e.message}`, 'err')); return { title: 'Accident' };
   }
   if (!root.isConnected) return undefined;
   const a = d.accident; const costs = seesCosts(); const c = a.claim; const title = `${a.plate}, ${dayStr(a.on_day)}`;

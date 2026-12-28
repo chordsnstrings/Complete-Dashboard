@@ -14,7 +14,7 @@
    this page may not lose: "nobody asked" and "Uber was asked and refused" both
    leave a day with no measurement, and neither is a nought. */
 import { el, esc, panel, loading, tableFrom, note, sourceLabel, money, countOf, dateStr, pill, foldChildren, absenceBand, pageFoot } from './ui.js';
-import { qChan, currentGen, alive, href } from './data.js';
+import { qChan, currentGen, alive, href, saidBy } from './data.js';
 import { T, NO_BANK_FEED } from './terms.js';
 import { weekdayOf, absent, signedMoney, signedPct, periodRange, REPORT_COL } from './payouts.js';
 
@@ -146,7 +146,7 @@ function askSection(host, rec, gen) {
     status.remove();
 
     if (netErr) {
-      p.body.append(note(`The request did not reach the server: ${netErr}. Uber was not asked, so these days still have no statement.`, 'err'));
+      p.body.append(note('The connection dropped before an answer came, so it is not known whether Uber was asked. Load this page again to see which days still have no statement.', 'err'));
       return;
     }
     if (!body || typeof body !== 'object') {
@@ -159,10 +159,10 @@ function askSection(host, rec, gen) {
        red beside "the ask never reached the API" would tell an operator
        something is broken when the correct move is to wait a minute. */
     if (res && res.status === 409) {
-      p.body.append(note(body.error || 'A live ask is already running, so nothing was asked '
-        + 'of Uber. Try again when it finishes.', 'warn'));
+      p.body.append(note(saidBy(body, 409, 'A live ask is already running, so nothing was asked '
+        + 'of Uber. Try again when it finishes.'), 'warn'));
     } else if (res && !res.ok) {
-      p.body.append(note(body.error || `The server refused this request (${res.status}) and gave no reason.`, 'err'));
+      p.body.append(note(saidBy(body, res.status), 'err'));
     }
 
     const rows = Array.isArray(body.days) ? body.days : [];

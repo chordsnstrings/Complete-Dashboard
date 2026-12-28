@@ -15,7 +15,7 @@
    and not saved: the page does not fill it in. */
 import { el, esc, panel, note, loading, tableFrom, pageFoot, verdict as headline, money, countOf, plural, dateStr } from './ui.js';
 import { fmt } from './charts.js';
-import { api, currentGen, alive } from './data.js';
+import { api, currentGen, alive, sendOnce, saidBy } from './data.js';
 import { driverLink, formLine, formLink, whyNot } from './money_parts.js';
 import { pageBand, pageTiles, field, inputOf, recorderField, twoButtons } from './record_parts.js';
 import { PROPOSED } from './advances.js';
@@ -108,9 +108,10 @@ export async function renderPolicy(root) {
     const ui = twoButtons(f, { preview: 'Preview affected drivers', save: 'Save new limit' });
     [pct, from, ok, why].forEach((i) => i.addEventListener('input', () => { last = null; ui.clear(); example(); }));
     const send = async (body, commit) => {
-      const r = await fetch('/api/ledger/policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, dry_run: !commit }) });
+      let r;
+      try { r = await sendOnce('/api/ledger/policy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, dry_run: !commit }) }); } catch (e) { return { error: e.message }; }
       const j = await r.json().catch(() => ({}));
-      return r.ok && j.ok !== false ? j : { error: (j.refused || [j.error || `Refused (${r.status}).`]).join(' ') };
+      return r.ok && j.ok !== false ? j : { error: (j.refused || [saidBy(j, r.status)]).join(' ') };
     };
     ui.check.onclick = async () => {
       ui.clear();

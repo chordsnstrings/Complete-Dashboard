@@ -209,7 +209,7 @@ export async function renderDriverRecord(root, id, prof) {
     if (!alive(gen)) return;
     const why = String(e && e.message ? e.message : e);
     wait.innerHTML = '';
-    wait.append(say(/\b404\b/.test(why)
+    wait.append(say(e?.status === 404
       ? 'No weekly record is kept for this account yet. That says nothing about what this driver did: the other tabs read other records and are not affected.'
       : `The weekly record could not be read: ${why}. That says nothing about what this driver did. Load the page again.`, 'warn'));
     return;

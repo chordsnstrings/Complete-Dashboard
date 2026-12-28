@@ -50,7 +50,7 @@ export async function renderReceipts(root, { day = null, entry = null }) {
   loading(root); let d;
   try { d = await read(`/api/cash/receipts?${new URLSearchParams(entry ? { entry } : { day })}`); } catch (e) {
     if (e?.name === 'WithheldError') throw e; root.innerHTML = '';
-    root.append(note(/^404/.test(e.message) ? 'That entry has no receipt. Only cash that a driver handed in has one.' : `The receipts could not be read: ${e.message}`, 'err'));
+    root.append(note(e.status === 404 ? 'That entry has no receipt. Only cash that a driver handed in has one.' : `The receipts could not be read: ${e.message}`, 'err'));
     const s = el('p'); s.innerHTML = `<a class="lnk" href="${esc(href('cash-day', day))}">Open the cash of one day</a>`; root.append(s); return { title: 'Receipts' };
   }
   if (!root.isConnected) return null; root.innerHTML = ''; paper(root, '105mm 148mm'); const list = d.receipts; const n = list.length;

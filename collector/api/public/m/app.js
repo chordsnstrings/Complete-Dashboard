@@ -31,7 +31,7 @@ import { framed } from './frame.js';
 import { mountAssistant } from '../agentchat.js';
 import { resetRetention, retentionBanner } from '../retention_note.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, installFetchGuard, previewBand, opensForRole, firstPage, fleetList, fleetNames, allFleetsLabel, roleHome, VIEW_CAP_WHY } from '../access.js';
+  WithheldError, mayDraw, typedHere, installFetchGuard, previewBand, opensForRole, firstPage, fleetList, fleetNames, allFleetsLabel, roleHome, VIEW_CAP_WHY } from '../access.js';
 /* The desktop shell's two sentences about the window, imported rather than
    re-worded: what the masthead calls the window and why a control does not
    apply on a page. A phone that described either differently from the
@@ -500,15 +500,10 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', akChrome
    is pulled down. Both emptied a hand-in that was typed and photographed at the
    car, the first one at the very moment the signal returned and he could have
    sent it. While something typed in a form is still there, neither happens; the
-   refresh button asks first. A list's search box is not a form. */
-const touched = new Set();
-for (const ev of ['input', 'change']) {
-  deck.addEventListener(ev, (e) => { if (e.target.closest?.('.depform, .m-form')) touched.add(e.target); });
-}
-const typed = () => {
-  for (const i of touched) if (!i.isConnected) touched.delete(i);
-  return [...touched].some((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked : i.type === 'file' ? i.files.length > 0 : i.value !== ''));
-};
+   refresh button asks first. A list's search box is not a form. What counts as
+   typed is one rule for both builds (access.js typedHere), which the signed-out
+   bar asks too. */
+const typed = typedHere;
 function refresh() {
   navigator.serviceWorker?.controller?.postMessage('skip-waiting');
   /* And ASK whether there is a new one, rather than only telling the current
@@ -527,8 +522,7 @@ addEventListener('online', () => { if (!typed()) render(); });
    home, and whether sign-in is required at all depend on it. */
 installFetchGuard();
 loadWho().then(() => {
-  if (who.mode === 'enforced' && !who.signedIn) { toSignIn('required'); return; }
-  if (who.restricted) { toSignIn('setup'); return; }
+  if (!mayDraw()) return;                       // the sign-in page, or nothing at all (access.js)
   /* The day everybody must sign in, while one is set (golive_notice.js). */
   if (who.notice) import('../golive_notice.js').then((m) => m.noticeBand(who.notice, { host: root })).catch(() => {});
   /* Tabs whose screen this role does not open are not offered. */
