@@ -131,7 +131,7 @@ export async function advanceBook(q, netSplit, { today = dubaiToday(), person = 
       cash_held: c ? c.with_driver : 0, fares_held: fares, holding_since: c?.oldest_open_day || null, days_held: c?.days_held ?? null,
       cash_start: c ? { on: c.start_on, basis: c.start_basis } : null, last_hand_in: c?.last_hand_in || null,
       net_revenue: n ? n.net : null, net_revenue_absent_reason: n ? n.absent_reason : 'no completed trip in these dates', earning_days: n?.days || 0 };
-    if (person) row.cash_build = c ? { opening: c.opening, collected: c.collected, advanced: c.advanced, paid_by_card: c.paid_by_card, handed_in: c.handed_in, from_before: r2(c.before_window + c.over_handed) } : null;
+    if (person) row.cash_build = c ? { opening: c.opening, collected: c.collected, advanced: c.advanced, kept: c.kept, paid_by_card: c.paid_by_card, handed_in: c.handed_in, from_before: r2(c.before_window + c.over_handed) } : null;
     const x = exposureOf(row);
     return { ...row, exposure_pct: x.pct, exposure_absent_reason: x.absent_reason,
       status: !limit ? 'no_limit' : x.pct == null ? 'not_measured' : x.pct > limit.pct ? 'over' : 'within' };

@@ -89,6 +89,7 @@ export function cashLines(w, { causes = 'each cause is on Where the money is' } 
   }
   const c = w.check || {};
   if (c.cash_advanced) out.push(line('Less cash advanced to drivers', -c.cash_advanced, 'it is with the drivers, and it was never revenue'));
+  if (c.kept_as_advance) out.push(line('Plus cash fares kept as an advance', c.kept_as_advance, 'earned, and owed on the drivers\u2019 advances now'));
   if (c.carried_in) out.push(line('Less cash from before these dates', -c.carried_in, 'opening counts and hand-ins for earlier cash'));
   out.push(line(w.top?.investors ? (T.NET_REVENUE_ALL || 'Net Revenue, every driver') : T.NET_REVENUE, w.top?.earned,
     w.top?.earned == null ? w.top?.earned_absent_reason : 'the lines above, added up', { kind: 'total' }));

@@ -540,6 +540,16 @@ console.log('\n5. the routes, on the real tables');
     close(rp.places?.driver?.value, 50 + 500 - 150 - 200) && close(rpW.places.find((x) => x.key === 'drivers').value, 50 + 500 - 150 - 200)
     && close(rpC?.with_driver, 200), JSON.stringify([rp.places?.driver?.value, rpC]));
   check('…and both still balance', close(rp.check?.unexplained, -VAT) && close(rpW.check?.unexplained, wl0.check?.unexplained));
+  /* CASH HE KEPT AS AN ADVANCE was earned and is on his advance now: it leaves
+     Cash held and the check line says so (review of 2026-12-28).
+     REVERSION: drop `- kept` from either unexplained and this fails. */
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, settles_via, effective_on, entered_by, note, receipt_sha)
+           VALUES (1, 'Sample Driver', 'human:ahsan', 'cash_advance', 1, 'advance', 40, 'cash_in_hand', '2026-12-08', 'ahsan', 'n', NULL)`);
+  const kp = (await get('/api/driver/money-statement?person=1&from=2026-12-08&to=2026-12-08')).body;
+  const kpW = (await get('/api/money/where?from=2026-12-08&to=2026-12-08')).body;
+  check('cash kept as an advance leaves Cash held, and both statements still balance',
+    close(kp.places?.driver?.value, 50 + 500 - 150 - 200 - 40) && close(kpW.places.find((x) => x.key === 'drivers').value, 50 + 500 - 150 - 200 - 40)
+    && close(kp.check?.unexplained, -VAT) && close(kpW.check?.unexplained, wl0.check?.unexplained) && kpW.check.kept_as_advance === 40, JSON.stringify([kp.places?.driver, kp.check, kpW.check]));
   /* A person holding ONLY an advance is on the cash list, from its day. */
   await q(`INSERT INTO driver (id, full_name) VALUES (77, 'Advance Only')`);
   await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, type_code, direction, book, amount, effective_on, entered_by, note, receipt_sha)

@@ -76,16 +76,17 @@ function cashDays(host, S) {
   if (!days.length) { host.append(say('No cash trip, advance or hand-in in these dates.')); return; }
   const pl = S.places || {};
   const sum = (k) => { const v = days.filter((d) => d[k] != null); return v.length ? v.reduce((a, d) => a + Number(d[k]), 0) : null; };
-  const adv = days.some((r) => Number(r.advanced));
+  const adv = days.some((r) => Number(r.advanced)); const kept = days.some((r) => Number(r.kept));
   host.append(tableFrom(days, [
     { label: 'Day', key: 'day', render: (r) => esc(dayStr(r.day)) },
     { label: 'Cash trips', key: 'cash_trips', num: true },
     { label: T.CASH_FARES, key: 'collected', num: true, render: (r) => n(r.collected || 0) },
     ...(adv ? [{ label: 'Cash advanced', key: 'advanced', num: true, render: (r) => n(r.advanced || 0) }] : []),
+    ...(kept ? [{ label: 'Kept as an advance', key: 'kept', num: true, render: (r) => n(r.kept || 0) }] : []),
     { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => n(r.paid_by_card, 'the card payments of this day are not split yet') },
     { label: 'Handed in', key: 'handed_in', num: true, render: (r) => n(r.handed_in, 'no hand-in recorded this day') },
     { label: `${T.CASH_DRIVER}, end of day`, key: 'with_driver', num: true, render: (r) => (r.with_driver == null ? dash('before the day this driver was counted') : `<b>${n(r.with_driver)}</b>`) },
-  ], { compact: true, foot: { day: `Total, all ${countOf(days.length, 'day')}`, cash_trips: fmt(sum('cash_trips')), collected: n(sum('collected')), advanced: n(sum('advanced')), paid_by_card: n(sum('paid_by_card'), 'not split yet'),
+  ], { compact: true, foot: { day: `Total, all ${countOf(days.length, 'day')}`, cash_trips: fmt(sum('cash_trips')), collected: n(sum('collected')), advanced: n(sum('advanced')), kept: n(sum('kept')), paid_by_card: n(sum('paid_by_card'), 'not split yet'),
     handed_in: n(sum('handed_in'), 'no hand-in recorded'), with_driver: '' } }));
   host.append(el('p', 'cap', pl.driver?.start_basis === 'count'
     ? `Counted from ${esc(money(pl.driver.opening))} on ${esc(dateStr(pl.driver.start_on))}.`

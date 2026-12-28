@@ -1761,7 +1761,8 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
          he holds 100 (api/cash_held.js walks the days and says by how much a
          hand-in was more than he held). */
       const overHanded = cashKnown ? (his?.over_handed || 0) : 0;
-      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard + overHanded)) : null;
+      const kept = cashKnown ? (his?.kept || 0) : 0; // cash he kept as an advance is in `advance` now
+      const cash = cashKnown ? Math.max(0, round2(opening + collected + handed - byCard - kept + overHanded)) : null;
       const cashReason = cashKnown ? null
         : 'no opening cash count has been entered for this driver, so what he held before the '
           + 'fares on record began is not known. It is not zero. Once a count and its date are '
@@ -1848,6 +1849,7 @@ export function ledgerExposureRoutes(app, { q, wrap }) {
             collected_fare_only_trips: fareOnly,
             handed_in_since: round2(handed),
             paid_by_card_since: round2(byCard),
+            kept_as_advance_since: round2(kept),
             handed_in_entries: r.handed_n || 0,
             collected_at_most_trips: atMostN,
             is_at_most: atMostN > 0,

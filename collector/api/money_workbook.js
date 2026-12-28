@@ -38,6 +38,7 @@ import { uaeMobile } from '../src/smsala.js';
 import { TRIP_RUN_SQL } from './run_kinds.js';
 import { ALL_PAYOUTS, PAYOUT_PROVIDERS } from './payout_routes.js';
 import { cardNet, cardPartFor, dubaiToday } from '../src/card_notes.js';
+import { ADVANCE_AS } from './cash_held.js';
 
 /* Every trip is one row each on the Trips sheet up to this many days. A
    month of bookings is about 25,000 rows; a year would be 290,000 on the
@@ -162,13 +163,15 @@ export function assembleCash({ cashRows, ledgerRows, personOf, driverRow }) {
     const pd = `${e.key}|${l.day}`;
     if (!byPersonDay.has(pd)) byPersonDay.set(pd, { e, day: l.day, trips: 0, cash: 0, unpriced: 0, advanced: 0, handedIn: 0 });
     const d = byPersonDay.get(pd);
-    if (l.type_code === 'cash_advance') { e.advanced += amt; d.advanced += amt; } else {
+    /* api/cash_held.js ADVANCE_AS: cash he kept as an advance is not to hand in
+       any more, and an advance by bank moved no cash. */
+    if (l.type_code === 'advance_kept') { e.kept = (e.kept || 0) + amt; d.kept = (d.kept || 0) + amt; } else if (l.type_code === 'advance_elsewhere') { /* listed, and in no sum here */ } else if (l.type_code === 'cash_advance') { e.advanced += amt; d.advanced += amt; } else {
       e.handedIn += -amt; d.handedIn += -amt;
       if (!e.lastHandIn || l.day > e.lastHandIn) e.lastHandIn = l.day;
     }
     l.who = e;
   }
-  for (const e of who.values()) e.toHandIn = r2(e.cashTaken + e.advanced - e.handedIn);
+  for (const e of who.values()) e.toHandIn = r2(e.cashTaken + e.advanced - e.handedIn - (e.kept || 0));
   return { who, keyOf, entry, byPersonDay, unpricedBy, basisBy };
 }
 
@@ -226,7 +229,7 @@ export async function takeCardOff(q, who, byPersonDay, { from, to, fleet = null,
       }
     }
     e.atMost = e.cashTaken > 0 && e.cardAbsent != null;
-    e.toHandIn = r2(e.cashTaken - (e.card || 0) + e.advanced - e.handedIn);
+    e.toHandIn = r2(e.cashTaken - (e.card || 0) + e.advanced - e.handedIn - (e.kept || 0));
   }
   for (const d of byPersonDay.values()) {
     const days = d.e.person ? net?.by?.get(String(d.e.person))?.days : null;
@@ -247,11 +250,11 @@ export async function cashToCollect({ q, from, to }) {
          FROM trip_cash tc
         WHERE ${IN_DAYS('tc')} AND ${FILTERS('tc')}
         ORDER BY tc.requested_at, tc.external_id`, P),
-    q(`SELECT e.id::text AS id, e.person_id::text AS person, e.person_name, e.type_code, e.book,
+    q(`SELECT e.id::text AS id, e.person_id::text AS person, e.person_name, ${ADVANCE_AS('e')} AS type_code, e.book,
               e.amount, to_char(e.effective_on, 'YYYY-MM-DD') AS day
          FROM driver_ledger_standing e
         WHERE e.effective_on BETWEEN $1::date AND $2::date
-          AND ((e.book = 'cash' AND e.type_code <> 'cash_opening') OR e.type_code = 'cash_advance')
+          AND ((e.book = 'cash' AND e.type_code <> 'cash_opening') OR ${ADVANCE_AS('e')} IN ('cash_advance', 'advance_kept'))
         ORDER BY e.effective_on, e.id`, [from, to]),
     q(`SELECT platform, external_id, driver_id::text AS person FROM driver_platform_id
         WHERE detached_at IS NULL AND driver_id IS NOT NULL`),
@@ -261,8 +264,8 @@ export async function cashToCollect({ q, from, to }) {
   const driverRow = new Map(drivers.map((d) => [d.id, d]));
   const { who, byPersonDay } = assembleCash({ cashRows, ledgerRows, personOf, driverRow });
   await takeCardOff(q, who, byPersonDay, { from, to });
-  return { byPersonDay, people: [...who.values()].filter((e) => e.cashTrips || e.advanced || e.handedIn),
-    handIns: ledgerRows.filter((l) => l.type_code !== 'cash_advance').length };
+  return { byPersonDay, people: [...who.values()].filter((e) => e.cashTrips || e.advanced || e.handedIn || e.kept),
+    handIns: ledgerRows.filter((l) => !/advance/.test(l.type_code)).length };
 }
 
 /**
@@ -327,7 +330,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
         ORDER BY tc.requested_at, tc.external_id`, P),
     /* Hand-ins and advances. A hand-in is not per platform, so the platform
        chip does not narrow it; the notes sheet says so when one is set. */
-    person?.account ? [] : q(`SELECT e.id::text AS id, e.person_id::text AS person, e.person_name, e.type_code, e.book,
+    person?.account ? [] : q(`SELECT e.id::text AS id, e.person_id::text AS person, e.person_name, ${ADVANCE_AS('e')} AS type_code, e.book,
               e.amount, to_char(e.effective_on, 'YYYY-MM-DD') AS day, e.entered_by, e.note,
               (e.receipt_sha IS NOT NULL) AS has_receipt, coalesce(ty.label, e.type_code) AS label
          FROM driver_ledger_standing e
@@ -448,7 +451,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   const wb = new Workbook({ created: now });
   const nowDubai = new Date(now.getTime() + 4 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
   const scopeWords = fleet ? fleetName(fleet) : 'Ecosine & Egari';
-  const cashPeople = everyone.filter((e) => e.cashTrips || e.advanced || e.handedIn)
+  const cashPeople = everyone.filter((e) => e.cashTrips || e.advanced || e.handedIn || e.kept)
     .sort((a, b) => (b.toHandIn - a.toHandIn) || a.name.localeCompare(b.name));
   const sum = (arr, f) => r2(arr.reduce((acc, x) => acc + (Number(f(x)) || 0), 0));
   const tot = {
@@ -457,7 +460,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     handedIn: sum(cashPeople, (e) => e.handedIn), toHandIn: sum(cashPeople, (e) => e.toHandIn),
     card: sum(cashPeople, (e) => e.card), atMost: cashPeople.filter((e) => e.atMost).length,
     trips: cashRows.length, unpriced: cashRows.filter((t) => t.cash_amount == null).length,
-    handIns: ledgerRows.filter((l) => l.type_code !== 'cash_advance').length,
+    handIns: ledgerRows.filter((l) => !/advance/.test(l.type_code)).length, kept: sum(cashPeople, (e) => e.kept),
   };
   const everyTrip = !hide.has('BK') && (!!person || days <= EVERY_TRIP_MAX_DAYS);
 
@@ -480,6 +483,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
   rm.pair('…of which card paid, to the bank (AED)', h('CASH', tot.card), 'money');
   rm.pair('Advances recorded (AED)', h('CASH', tot.advanced), 'money');
   rm.pair('Hand-ins recorded (AED)', h('CASH', tot.handedIn), 'money');
+  if (tot.kept) rm.pair('Kept by drivers as an advance (AED)', h('CASH', tot.kept), 'money');
   rm.push([['To hand in (AED)', 'bold'], [h('CASH', tot.toHandIn), 'moneyBold']]);
   rm.pair('Cash trips', tot.trips, 'int');
   rm.pair('…of which not priced yet', tot.unpriced, 'int');
@@ -629,7 +633,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     const c = contact(e);
     cc.row([h('ID', nameOf(e)), fleetsOf(e), h('CT', c.mobile), h('CT', c.note), platsOf(e), e.cashTrips,
       h('CASH', r2(e.cashTaken)), h('CASH', e.card == null ? null : r2(e.card)), h('CASH', r2(e.advanced)), h('CASH', r2(e.handedIn)),
-      h('CASH', e.toHandIn), e.atMost ? `At most: card payments are not taken off in full — ${e.cardAbsent}.` : '',
+      h('CASH', e.toHandIn), [e.kept ? `Less AED ${r2(e.kept).toFixed(2)} kept as an advance.` : '', e.atMost ? `At most: card payments are not taken off in full — ${e.cardAbsent}.` : ''].filter(Boolean).join(' '),
       e.unpriced, e.lastCash, e.lastHandIn]);
   }
   if (!cashPeople.length) cc.text('No driver took cash, was advanced cash or handed any in during these dates.', 'dim');
@@ -646,7 +650,7 @@ export async function buildMoneyWorkbook({ q, from, to, fleet = null, platform =
     if (++n % BREATHE_EVERY === 0) await breathe();
     /* The card part of THIS day's cash fares (null where it cannot be
        known: the day is then at most, as the person's row says). */
-    const net = d.cash - (d.card || 0) + d.advanced - d.handedIn;
+    const net = d.cash - (d.card || 0) + d.advanced - d.handedIn - (d.kept || 0);
     running.set(d.e.key, (running.get(d.e.key) || 0) + net);
     cd.row([d.day, h('ID', nameOf(d.e)), fleetsOf(d.e), d.trips, h('CASH', r2(d.cash)), h('CASH', d.card == null ? null : r2(d.card)),
       h('CASH', r2(d.advanced)), h('CASH', r2(d.handedIn)), h('CASH', r2(net)), h('CASH', r2(running.get(d.e.key))), d.unpriced]);

@@ -472,6 +472,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
         outcome: r.outcome,
         amount: round2(r.amount),
         type_code: r.type_code,
+        settles_via: isLedger ? r.payment_type : null,
         book: r.kind === 'trip' ? 'earning' : (r.book || null),
         ledger: isLedger,
         note: r.note,
@@ -568,11 +569,16 @@ export function registerRoutes(app, { q, wrap, winDays }) {
        cash taken, and a corrected opening count was taken off the deposits.
        Same rule as the driver_ledger_standing view (sql/schema_v151.sql). */
     const stands = (l) => l.corrected_by == null && l.reverses_id == null;
-    const isAdvance = (l) => l.type_code === 'cash_advance' && stands(l);
+    /* How it was paid decides what it did to the cash (api/cash_held.js
+       ADVANCE_AS): by bank no cash moved, and one kept from the cash he holds
+       is cash that became his advance, so it comes off. */
+    const isAdvance = (l) => l.type_code === 'cash_advance' && stands(l) && (l.settles_via || 'cash') === 'cash';
+    const isKept = (l) => l.type_code === 'cash_advance' && stands(l) && l.settles_via === 'cash_in_hand';
     const isDeposit = (l) => l.book === 'cash' && l.type_code !== 'cash_opening' && stands(l);
     const cashFares = sum((l) => l.cash_in);
     const cashAdvance = sum((l) => (isAdvance(l) ? l.amount : 0));
     const cashDeposit = sum((l) => (isDeposit(l) ? l.amount : 0));
+    const cashKept = sum((l) => (isKept(l) ? l.amount : 0));
     const cashAdvanceRows = count(isAdvance);
     const cashDepositRows = count(isDeposit);
     const cashTripRows = count((l) => l.kind === 'trip' && l.cash_in != null);
@@ -584,7 +590,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
       : { from: NET_FROM, by: new Map(), absent: 'this account is on no person, so no card payment can be placed on it' };
     const part = cardPartFor(net, pid);
     const cardPaid = part.card;
-    const takenWindow = round2(cashFares + cashAdvance + cashDeposit - (cardPaid || 0));
+    const takenWindow = round2(cashFares + cashAdvance + cashDeposit - cashKept - (cardPaid || 0));
 
     return res.json({
       from, to,
@@ -689,6 +695,7 @@ export function registerRoutes(app, { q, wrap, winDays }) {
           cash_fare_trips: cashTripRows,
           cash_advance: cashAdvance,
           cash_advance_rows: cashAdvanceRows,
+          cash_kept_as_advance: cashKept,
           cash_deposit: cashDeposit,
           cash_deposit_rows: cashDepositRows,
           /* The sign, said out loud, because the one way to get this
@@ -701,12 +708,12 @@ export function registerRoutes(app, { q, wrap, winDays }) {
           card_paid_to: cardPaid == null ? null : net.card_to,
           card_absent_reason: part.absent,
         },
-        cash_taken_means: (cashAdvanceRows === 0 && cashDepositRows === 0
+        cash_taken_means: (cashAdvanceRows === 0 && cashDepositRows === 0 && !cashKept
           ? 'cash fares over this window. No cash advance and no deposit is recorded between '
             + 'these dates, so there is nothing to add or take off for those — this is what the trips '
             + `put in their hand${+cardPaid > 0 ? ' less what card paid of it' : ''}, not a balance net of hand-ins nobody has entered.`
           : 'cash fares over this window, plus cash advanced to them, less what they handed '
-            + 'back. A flow over these dates — not what they are holding today.')
+            + `back${cashKept ? ' and less what they kept of it as an advance' : ''}. A flow over these dates — not what they are holding today.`)
           + (cardPaid != null ? ` Less what card payments settled of the cash fares from ${net.from}`
             + `${net.card_to && net.card_to < to ? ` to ${net.card_to}, the card sheet's last day (a fare after it has no card figure yet)` : ' on'}.`
             : ` Card payments are not taken off: ${part.absent}.`),
