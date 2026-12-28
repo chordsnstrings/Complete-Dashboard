@@ -25,7 +25,7 @@
        person for no token";
      · data.js api() without `status` on its error: "there is no such thing". */
 import { launchChromium } from './browser.mjs';
-import { bootCompany, signedInAs, PW } from './signin_company.mjs';
+import { bootCompany, signedInAs, PW, svc } from './signin_company.mjs';
 
 let pass = 0, fail = 0;
 const check = (name, ok, extra = '') => { if (ok) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name} ${extra}`); } };
@@ -211,6 +211,45 @@ console.log('\n5 · "Confirm it is you" for the people whose job it is');
   await s.waitForFunction(() => /client ID is not saved/.test(document.body.textContent));
   check('…and the Tesla link says what is missing', true);
   await s.context().close();
+}
+
+console.log('\n5b · the box for an Owner with a second step, and for a passkey');
+{
+  const send = (p) => p.evaluate(() => { window.st = null; fetch('/api/ledger/entry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"dry_run":true}' }).then((r) => { window.st = r.status; }); });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.addCookies(Object.entries(C.owner.jar).map(([name, value]) => ({ name, value, url: base })));
+  const o = await ctx.newPage(); o.setDefaultTimeout(12000); o.on('pageerror', (e) => thrown.push(`OWN ${String(e).slice(0, 200)}`));
+  await o.goto(`${base}/#deposits`); await o.waitForSelector('.depform');
+  await C.endSession('OWN'); await send(o); await signInThere(o);
+  await o.waitForSelector('#ac-code');
+  check('after the password the box asks for the code', /six digits from your authenticator app/.test(await o.textContent(signInBox)));
+  await o.fill('#ac-code', '000000'); await o.click(`${signInBox} .ac-go`);
+  await o.waitForFunction(() => document.querySelector('.ac-msg')?.textContent.length > 5);
+  check('…a wrong code is said, and the box stays', /code/i.test(await o.textContent(`${signInBox} .ac-msg`)) && await o.locator('#ac-code').count() === 1, await o.textContent(`${signInBox} .ac-msg`));
+  await o.fill('#ac-code', C.ownerCode()); await o.click(`${signInBox} .ac-go`);
+  await o.waitForFunction(() => window.st);
+  check('…and with the right one the change goes again', ![401, 403].includes(await o.evaluate(() => window.st)) && !await o.locator('dialog').count(), String(await o.evaluate(() => window.st)));
+  await ctx.close();
+
+  /* A passkey needs a name for its site, not a number: the same server as localhost. */
+  const at = base.replace('127.0.0.1', 'localhost'); process.env.PUBLIC_URL = at; await svc.setConfig(db, 'passkeys', 'on'); svc.bumpAccess();
+  const A = await signedInAs(base, people.CLK.email, '10.0.2.90');
+  const c2 = await browser.newContext({ viewport: { width: 1500, height: 950 } });
+  await c2.addCookies(Object.entries(A.jar).map(([name, value]) => ({ name, value, url: at })));
+  const k = await c2.newPage(); k.setDefaultTimeout(12000);
+  const cdp = await c2.newCDPSession(k); await cdp.send('WebAuthn.enable', { enableUI: false });
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await k.goto(`${at}/#deposits`); await k.waitForSelector('.depform');
+  await k.evaluate(() => { Promise.all([import('/signin_methods.js'), import('/access.js')]).then(([m, a]) => m.registerPasskey(a.post, { name: 'made-up' })).then(() => { window.kept = 'yes'; }, (e) => { window.kept = e.message; }); });
+  await k.waitForSelector(confirmBox); await k.fill('#ac-stepup', PW); await k.keyboard.press('Enter');
+  await k.waitForFunction(() => window.kept);
+  check('adding a passkey asks to confirm, and goes on after it', await k.evaluate(() => window.kept) === 'yes', await k.evaluate(() => window.kept));
+  await C.endSession('CLK'); await send(k); await k.waitForSelector(signInBox);
+  await k.getByRole('button', { name: 'Use a passkey' }).click();
+  await k.waitForFunction(() => window.st);
+  check('a passkey signs in from the box, and the change goes again', ![401, 403].includes(await k.evaluate(() => window.st)) && !await k.locator('dialog').count(), String(await k.evaluate(() => window.st)));
+  delete process.env.PUBLIC_URL;
+  await c2.close();
 }
 
 console.log('\n6 · THE WALK: the page can ask, for every address the server may ask on');

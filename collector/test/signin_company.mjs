@@ -52,6 +52,8 @@ export async function bootCompany() {
   await owner.post('/api/auth/password', { current: first, next: PW });
   const { j: su } = await owner.post('/api/auth/totp/setup');
   await owner.post('/api/auth/totp/enable', { code: hotp(su.secret, totpStep()) });
+  /* A code of the Owner's app, a step on: the server takes no code twice. */
+  const ownerCode = () => hotp(su.secret, totpStep() + 1);
   const people = { OWN: { email: 'owner@example.test', name: 'Owner' } };
   const hash = hashPassword(PW);
   for (const [role, name] of [['CLK', 'Made-up Cashier'], ['FIN', 'Made-up Accountant'], ['HRO', 'Made-up HR officer'], ['CON', 'Made-up Connections'], ['OPS', 'Made-up Operations']]) {
@@ -65,7 +67,7 @@ export async function bootCompany() {
   const longAgo = async () => { await db.query("UPDATE access_session SET stepup_at = now() - interval '1 hour'"); svc.bumpAccess(); };
   const endSession = async (role) => { await db.query('DELETE FROM access_session WHERE user_id = (SELECT id FROM access_user WHERE email=$1)', [people[role].email]); svc.bumpAccess(); };
   const mode = async (m) => { await svc.setConfig(db, 'mode', m); svc.bumpAccess(); };
-  return { wire, db, app, server, port, base, layer, owner, people, longAgo, endSession, mode,
+  return { wire, db, app, server, port, base, layer, owner, ownerCode, people, longAgo, endSession, mode,
     close: async () => { server.closeAllConnections?.(); server.close(); await db.close(); } };
 }
 
