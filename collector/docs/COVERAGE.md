@@ -13703,3 +13703,7 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   difference as "could not be read" on every day: a `catch(() => null)` beside a reason is a reason nobody checked. Log it.
 - **A label can be built from two parts**, `${T.NET_REVENUE} per trip`, and a test that reads whole strings does not see it.
   `test/terms.test.mjs` puts the names in before it reads.
+- **Two answers asked one after the other are not from the same minute.** Six answers hold the time to the minute (Airport's
+  "now", "as of" on two pages, the stamp on three workbooks). `rls_routes` compared a pair of them across a turning minute
+  and called row-level security at fault, on a commit of notes only. A test that compares two answers asks the first again
+  before it judges.

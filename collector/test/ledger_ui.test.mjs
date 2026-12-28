@@ -70,7 +70,7 @@ console.log('\nthe advances report');
       foot: at(p.querySelectorAll('tfoot tr > *')), forms: document.querySelectorAll('#view .depform').length,
       to: [...p.querySelectorAll('a')].map((x) => x.getAttribute('href')).filter((h) => /#advance\b/.test(h)) };
   });
-  check('repayments and net owed have columns of their own', ['Advances', 'Deductions', 'Repayments', 'Net owed', 'Cash held', 'Exposure', 'Status'].every((h) => t.heads.includes(h)), t.heads.join('|'));
+  check('repayments and net owed have columns of their own', ['Advances', 'Deductions', 'Repayments', 'Net owed', 'Cash held by driver', 'Exposure', 'Status'].every((h) => t.heads.includes(h)), t.heads.join('|'));
   check('every driver on the book is a row', t.rows.length === book.rows.length, `${t.rows.length} of ${book.rows.length}`);
   const net = t.heads.indexOf('Net owed');
   check('the total row is there and is the server’s net owed', t.foot[net] === aed(book.summary.net_owed), JSON.stringify(t.foot));

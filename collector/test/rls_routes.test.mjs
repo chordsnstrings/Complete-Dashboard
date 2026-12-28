@@ -149,8 +149,19 @@ const changed = new Map();
 for (const path of routes) {
   for (const fleet of ['egari', 'ecosine']) {
     const p = `${path}?fleet=${fleet}&from=2026-08-01&to=2026-08-31`;
-    const before = await call(p, null);
-    const scoped = await call(p, fleet);
+    /* SIX ANSWERS HOLD THE TIME, to the minute (three workbooks' stamp, "now"
+       on Airport, "as of" on two more: asked twice a minute apart, 2026-12-28).
+       When the minute turned between the two questions this test called the
+       fleet scope at fault (CI, 2026-12-28, on a commit of notes only). So a
+       difference is judged only when the first answer, asked again, is still
+       the same; otherwise the pair is asked anew. */
+    let before = await call(p, null);
+    let scoped = await call(p, fleet);
+    for (let i = 0; i < 3 && !same(before, scoped); i += 1) {
+      const again = await call(p, null);
+      if (same(before, again)) break;
+      before = again; scoped = await call(p, fleet);
+    }
     if (before.status !== scoped.status || scoped.status >= 500) {
       statusBroken.push(`${path} (${fleet}): ${before.status} before, ${scoped.status} scoped — ${scoped.text.slice(0, 160)}`);
     } else if (!SKIP[path] && !same(before, scoped)) {
@@ -162,7 +173,7 @@ check('no route breaks inside the scope: the same status for every route and bot
   statusBroken.length === 0, `\n      ${statusBroken.join('\n      ')}`);
 const unexplained = [...changed.keys()].filter((p) => !KNOWN[p]);
 check('every answer that changes is one we can explain (it mixed another fleet in)',
-  unexplained.length === 0, `\n      not on the list: ${unexplained.join(', ')} — see this file's header`);
+  unexplained.length === 0, `not on the list: ${unexplained.join(', ')} — see this file's header`);
 const narrowed = Object.keys(KNOWN).filter((p) => changed.has(p));
 check(`the scope does narrow: ${narrowed.length} of the ${Object.keys(KNOWN).length} routes known to mix fleets change here`,
   narrowed.length >= 6, `changed: ${[...changed.keys()].join(', ')}`);
