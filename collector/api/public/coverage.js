@@ -197,7 +197,7 @@ function windowBySource(root, win, c) {
     if (!series.length) { b.append(note(`${sourceLabel(s.source)} starts after these dates.`)); return; }
     gapBars(b, series, { x: 'd', y: 'rows', label: `${unit(s.source)}s`, gapKey: 'none', gapLabel: 'nothing was collected',
       color: sourceToken(s.source) || '--mk-fill', onClick: (r) => { location.hash = href('day', r.d); } });
-    box.append(el('p', 'cap', `${countOf(series.reduce((a, r) => a + r.rows, 0), unit(s.source))}${dark ? '' : '; no day with none'}.`));
+    if (!hides('BK') || series.some((r) => r.rows)) box.append(el('p', 'cap', `${countOf(series.reduce((a, r) => a + r.rows, 0), unit(s.source))}${dark ? '' : '; no day with none'}.`));
   });
   p.body.append(el('p', 'cap', 'A day with bookings is not proof that all of them came.'));
 }

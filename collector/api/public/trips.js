@@ -72,6 +72,8 @@ export async function renderTrips(root) {
   loading(root);
 
   let offset = 0, term = '', kind = 'bookings', outcome = '';
+  /* #trips?named=none opens on the bookings that name no driver. */
+  let named = new URLSearchParams(location.hash.split('?')[1] || '').get('named') === 'none' ? 'none' : '';
   const bar = el('div', 'toolbar');
   const host = el('div');
   const foot = el('div');
@@ -82,7 +84,7 @@ export async function renderTrips(root) {
   const fetchPage = () => q('/api/trips/list', {
     limit: PAGE, offset, q: term,
     kind: kind === 'bookings' ? '' : kind,
-    outcome,
+    outcome, named,
   });
 
   /* The window's own figures, from the answers the other pages read, so this
@@ -94,7 +96,8 @@ export async function renderTrips(root) {
   ]);
   let d = await fetchPage();
   const [K, daily, pay] = await extra;
-  const first = d;
+  /* The page is about these dates, not about the filter an address opens on. */
+  const first = named ? await q('/api/trips/list', { limit: PAGE }) : d;
   root.innerHTML = '';
   tripsGlance(root, K, first);
 
@@ -138,12 +141,14 @@ export async function renderTrips(root) {
   bar.append(box,
     sel('What to list', KINDS, kind, (v) => { kind = v; }),
     sel('How it ended', [['', 'Any outcome'], ['completed', 'Completed'], ['not_completed', 'Cancelled or not taken']],
-      outcome, (v) => { outcome = v; }));
+      outcome, (v) => { outcome = v; }),
+    sel('Who drove', [['', 'Any driver'], ['none', 'No driver named']], named, (v) => { named = v; }));
+  if (first.no_driver) head.body.insertBefore(noDriverLine(first.no_driver, () => { named = 'none'; kind = 'bookings'; outcome = 'completed'; bar.querySelectorAll('select').forEach((s, i) => { s.value = [kind, outcome, named][i]; }); offset = 0; return fetchPage().then((x) => { d = x; draw(); }); }), bar);
 
   function draw() {
     host.innerHTML = ''; foot.innerHTML = '';
     head.panel.querySelector('h3').textContent = KIND_TITLE[kind];
-    const narrowed = !!(term || outcome);
+    const narrowed = !!(term || outcome || named);
     /* What the search holds and what this page of it holds: two different
        numbers, in one line, before a hundred rows of scroll. */
     said.textContent = `${narrowed ? 'Matching this search' : 'In these dates'}: ${nounOf(kind, d.total)}`
@@ -280,6 +285,17 @@ function bookingTable(d, kind, narrowed) {
     foot: { requested_at: narrowed ? 'This search' : 'These dates', platform: esc(nounOf(kind, d.total)),
       distance_km: d.km == null ? DASH : `${fmt(Math.round(d.km))}`,
       outcome: kind === 'telematics' ? '' : `${fmt(d.completed)} completed`, price: money$ } });
+}
+
+/* How many finished bookings of these dates name no driver, by channel: their
+   fare is in Gross Revenue and in nobody's pay until somebody finds out who
+   drove. Said beside the list, because the way to them is the list's filter. */
+export const noDriverWords = (x) => (x.n ? `${countOf(x.n, 'finished booking')} in these dates ${x.n === 1 ? 'names' : 'name'} no driver, so ${x.n === 1 ? 'its' : 'their'} money is in nobody\u2019s pay: ${x.by_channel.map((c) => `${sourceLabel(c.platform)} ${fmt(c.n)}`).join(', ')}.`
+  : 'Every finished booking in these dates names its driver.');
+function noDriverLine(x, show) {
+  const p = keep(el('p', 'cap trips-nobody', esc(noDriverWords(x))));
+  if (x.n) { const b = el('button', 'btn', 'Show them'); b.type = 'button'; b.onclick = show; p.append(' ', b); }
+  return p;
 }
 
 /* ── the first line and the figures ────────────────────────────────────── */

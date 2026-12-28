@@ -1313,7 +1313,7 @@ function dayTable(host, daily, worked) {
     ...(has((r) => r.temp_max != null || r.precipitation > 0 || r.is_ramadan) ? [{ label: 'Weather and calendar', key: 'temp_max', render: (r) => [r.temp_max != null ? `${Math.round(r.temp_max)}\u00b0C` : null,
       r.precipitation > 0 ? 'rain' : null, r.is_ramadan ? 'Ramadan' : null].filter(Boolean).join(' \u00b7 ') || '' }] : []),
   ], { sortable: true, sortId: 'drvdays', defaultSort: { key: 'day', dir: 'desc' }, foot: {
-    day: `Total, ${countOf(rows.filter((r) => !idle(r)).length, 'day')} worked`, completed: t.done == null ? '\u2014' : fmt(t.done), cancelled: fmt(t.off),
+    day: hides('BK') ? 'Total' : `Total, ${countOf(rows.filter((r) => !idle(r)).length, 'day')} worked`, completed: t.done == null ? '\u2014' : fmt(t.done), cancelled: fmt(t.off),
     km: t.km == null ? '\u2014' : fmt(t.km), revenue: t.rev == null ? '\u2014' : esc(money(t.rev)), hours_online: t.on == null ? '' : `${fmt(t.on, 1)} h`,
     hours_on_job: t.job == null ? '\u2014' : `${fmt(t.job, 1)} h`, first_hour: '', plates: '', temp_max: '' } }));
   /* A date with no row is a date no feed reached: not a day off. */
@@ -1868,7 +1868,8 @@ export async function renderDriver(root, addr, tab = 'overview') {
      changes how everything below is read. */
   const accs = (prof.accounts || []).filter((a) => a.platform);
   if (accs.length > 1) {
-    const each = accs.map((a) => `${sourceLabel(a.platform)} ${countOf(+a.trips || 0, 'booking')}`
+    /* "Uber 0 bookings" was printed over the null a role without bookings gets. */
+    const each = accs.map((a) => `${sourceLabel(a.platform)}${a.trips == null && hides('BK') ? '' : ` ${countOf(+a.trips || 0, 'booking')}`}`
       + (a.first_trip ? ` since ${dateStr(a.first_trip)}` : '')).join(' · ');
     head.append(el('p', 'cap', `${fmt(accs.length)} platform accounts: ${each}. Every figure below is all of them together.`));
   }

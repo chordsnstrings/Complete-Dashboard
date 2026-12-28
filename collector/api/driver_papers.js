@@ -21,7 +21,10 @@
    disagree with the page HR sees. The other four come from HR's list alone.
    Called on the finished rows, just before the answer is sent: whatever a
    renewal changes in them is already in them. */
-export const DRIVER_PAPERS = Object.freeze({ licence: 'Driving licence', emirates_id: 'Emirates ID', visa: 'Visa', passport: 'Passport', rta_permit: 'RTA driver permit' });
+/* `id_card` and not `emirates_id`: the gate blanks any field of that name for
+   whoever is not shown documents, wherever it stands (shape.js NAME_CLASS). */
+const HR_KEY = { id_card: 'emirates_id' };
+export const DRIVER_PAPERS = Object.freeze({ licence: 'Driving licence', id_card: 'Emirates ID', visa: 'Visa', passport: 'Passport', rta_permit: 'RTA driver permit' });
 /** The warning for a driver's paper, in days: the same 45 the page always used. */
 export const DRIVER_WARN_DAYS = 45;
 
@@ -37,7 +40,7 @@ export function driverPapers(p) {
   for (const k of Object.keys(DRIVER_PAPERS)) {
     out[k] = k === 'licence'
       ? paperState(p.licence_status === 'unknown' ? null : p.days_left)
-      : paperState(p.hr?.documents?.[k]?.days_left);
+      : paperState(p.hr?.documents?.[HR_KEY[k] || k]?.days_left);
   }
   return out;
 }

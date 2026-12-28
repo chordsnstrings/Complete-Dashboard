@@ -413,6 +413,8 @@ export async function renderDriverDirectory(root) {
 /* ── people who work more than one platform ─────────────────────────────── */
 function crossPanel(host, cross, nameOf) {
   if (cross._err) { host.append(note(`Trips per platform did not load: ${cross._err.message}`, 'warn')); return; }
+  /* Trips hidden: a table of dashes over 171 people is no answer. */
+  if (hides('BK')) { host.append(note(`Trips per platform are ${NOT_SHOWN}.`)); return; }
   const people = (cross.drivers || []).map((r) => ({ ...r, driver_name: nameOf.get(r.driver_ext_id) || r.driver_name }));
   const plats = [...(cross.platforms || [])].sort((a, b) => order(a) - order(b));
   const col = (p) => `${p}_trips`;

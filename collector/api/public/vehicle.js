@@ -1406,7 +1406,10 @@ export async function renderVehicle(root, plate, tab = 'overview') {
 
   let prof;
   try { prof = await qAll('/api/vehicle/profile', { plate }); }
-  catch {
+  catch (e) {
+    /* Refused is not "no such vehicle": the Cash desk was told a car it had
+       just clicked does not exist (2026-12-28). The shell says who can open it. */
+    if (e?.name === 'WithheldError') throw e;
     head.innerHTML = `<div class="empty"><b>No such vehicle</b>Nothing in the record matches this plate.
       <a class="lnk" href="${href('vehicles')}">Back to all vehicles</a></div>`;
     return;

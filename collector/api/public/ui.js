@@ -739,7 +739,7 @@ export function kpiTile(k) {
     <${tag} class="kpi${tile}${tone}${to ? ' clickable kpi-open' : ''}"${attr}${kk}>
       <div class="l${g ? ' t-l' : ''}">${sw}${esc(k.label)}</div>
       <div class="n${na ? '' : ' num'}${g ? ' t-v' : ''}${na ? ' t-na' : ''}${long}">${value}</div>${g ? glanceExtras(k) : ''}
-      ${k.sub ? `<div class="s${g ? ' t-sub' : ''}">${esc(trueLine(k.sub))}</div>` : ''}
+      ${k.sub ? `<div class="s${g ? ' t-sub' : ''}">${esc(isNought(k.html || k.value) ? k.sub : trueLine(k.sub))}</div>` : ''}
       ${to && k.who !== false ? '<div class="kpi-who">Who exactly? →</div>' : ''}
     </${tag}>`;
 }

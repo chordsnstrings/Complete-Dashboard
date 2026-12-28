@@ -16,6 +16,7 @@ import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, g
 import { href, q, windowLabel } from './data.js';
 import { compress, putReceipt, pictureHref } from './deposit_core.js';
 import { read, recorder, localBox } from './garage_ui.js';
+import { excelButton } from './listexcel.js';
 import { asked } from './cost_ui.js';
 import { field, input, select, choice, area, digits, whoField, personField, sendCost, checkLine, checksList, mustRead, cap1, plainDays, whoName, heading, undoForm, dayY, mayPaper } from './car_ui.js';
 
@@ -45,6 +46,7 @@ async function list(root) {
   if (mayPaper()) { const r = el('div', 'depactions'); r.innerHTML = `<a class="btn primary" href="${href('handover', 'new')}">Record a handover</a>`; root.append(r); }
   if (!rows.length) return null;
   const P = panel('Handovers', 'The newest first', 'handover-list'); root.append(P.panel);
+  excelButton(root, { list: 'handovers', root, panels: ['handover-list'], said: windowLabel(), before: P.panel });
   foldRows(P.body, tableFrom(rows, [
     { label: 'When', key: 'at', render: (h) => `<a class="lnk" href="${href('handover', h.id)}">${esc(dayY(h.day))} at ${esc(h.time)}</a>` }, { label: 'Car', key: 'plate', render: (h) => entity('vehicle', h.plate, h.plate) },
     { label: 'From', key: 'from_name', render: (h) => person(h.from_person, h.from_name) }, { label: 'To', key: 'to_name', render: (h) => person(h.to_person, h.to_name) },

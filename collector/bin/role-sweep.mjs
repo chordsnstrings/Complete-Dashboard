@@ -87,7 +87,7 @@ async function readPage(tab, addr, ui) {
 const browser = await launchChromium();
 async function readRole(role, ui) {
   const phone = ui === 'phone';
-  const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1500, height: 1000 }, serviceWorkers: 'block', isMobile: phone, hasTouch: phone });
+  const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1500, height: 1000 }, serviceWorkers: 'block', reducedMotion: 'reduce', isMobile: phone, hasTouch: phone });
   if (role !== 'ALL') await ctx.addCookies(cookies(role));
   const BASE = role === 'ALL' ? FULL : SIGNED;
   const todo = list(ui).slice(); const got = {}; let home = null, menu = [];

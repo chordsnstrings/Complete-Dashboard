@@ -421,7 +421,7 @@ async function carTypesTab(root) {
     { label: 'Widest spread in one model', value: wide ? `${fmt(wide.spread, 1)} points` : null, sub: wide ? wide.model : null },
     { label: 'Bookings with a car type', value: kinds.length ? fmt(named) : null, sub: Array.isArray(chans) ? `of ${countOf(chans.reduce((a, r) => a + shareOf(r), 0), 'booking')}` : null },
   ], { reasons: { [`More than ${GAP_POINTS} points below their model\u2019s highest`]: `no car has ${fmt(min)} Uber trips in these dates`,
-    'Widest spread in one model': `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
+    'Widest spread in one model': !wide && hides('BK') ? 'not shown to your role' : `no model has two cars with ${fmt(min)} Uber trips each`, 'Bookings with a car type': types ? 'no booking names one' : NO_LOAD } }).tiles);
 
   const typeP = panel('Car types the riders asked for', 'The class of car; for the hotel, how the car was booked', 'tiers-asked');
   root.append(typeP.panel);

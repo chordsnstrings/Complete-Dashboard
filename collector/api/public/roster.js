@@ -30,6 +30,7 @@ import { T, DEF } from './terms.js';
 import { maybeSamePerson } from './name_twin.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
+import { excelButton } from './listexcel.js';
 import { hides } from './access.js';
 
 export const ROSTER_TABS = [
@@ -200,6 +201,7 @@ export async function renderRoster(root) {
   };
   const [rTitle, rSub] = TITLE[tab] || TITLE.all;
   const rp = panel(`${rTitle}: ${countOf(shown.length, 'driver')}`, `${rSub} Bookings and money: ${windowLabel()}.`, 'roster-table');
+  excelButton(host, { list: 'headcount', root: host, panels: ['roster-table'], said: windowLabel() });
   host.append(rp.panel);
   const rosterTable = tableFrom(shown, columns(shown), { sortable: true, sortId: 'roster', defaultSort: { key: 'trips', dir: 'desc' },
     foot: totalRow(shown) });

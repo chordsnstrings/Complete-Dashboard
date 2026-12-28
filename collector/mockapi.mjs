@@ -3,6 +3,8 @@
 import { custodyWindows, carRuns, movementSegments, movementTotals } from './api/day_movement.js';
 import { whereaboutsBody } from './api/whereabouts.js';
 import { parseOvernightQuery, sliceNight, carNight, overnightNight, overnightBody, addDays as ovnAdd, POPULATION_DAYS as OVN_DAYS } from './api/overnight.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from './api/driver_papers.js';
+import { listExportRoutes, listBody } from './api/list_export_routes.js';
 import express from 'express';
 import { onceOnly } from './api/once_only.js';
 import { mountTeslaMocks } from './mock_tesla.mjs';
@@ -88,7 +90,10 @@ const app = express();
    req.body.verdict, and without a body parser that is undefined on every
    request — the fixture would answer 404 "no such proposal" to a verdict the
    operator could see themselves click. */
+app.use('/api/export/list.xlsx', listBody());
 app.use(express.json({ limit: '256kb' }));
+/* The rows of a list as a workbook: the real address, which reads no database. */
+listExportRoutes(app, { wrap: (f) => f });
 /* The real one, so a browser test of a dropped connection tests it. */
 app.use(onceOnly());
 const plates = ['L45235', 'L12615', 'L46174', 'L40971', 'L94178', 'L36397', 'L76098', 'L82923'];
@@ -980,7 +985,9 @@ app.get('/api/compliance/drivers', (_, r) => r.json({
   shown: 8, truncated: false,
   drivers: COMPLIANCE_ACCOUNTS,
   /* ONE ROW PER HUMAN, each carrying its records’ documents within it. */
-  people: COMPLIANCE_PEOPLE,
+  people: COMPLIANCE_PEOPLE.map((p) => ({ ...p, papers: driverPapers(p) })),
+  /* Where the drivers' papers stand, by the server's own counting. */
+  papers_by_kind: countPapers(COMPLIANCE_PEOPLE.map((p) => ({ papers: driverPapers(p) }))), papers_warn_days: DRIVER_WARN_DAYS,
   /* Counted over the whole roster, not over the seven rows above — the same
      relationship `totals` has to `drivers`, and the page says so under the table. */
   people_totals: { total: 129, placed: 129, unplaced_accounts: 0,
@@ -7013,8 +7020,9 @@ app.get('/api/trips/list', (req, r) => {
       requested_at: new Date(Date.now() - i * 37 * 60000).toISOString(),
       ended_at: new Date(Date.now() - i * 37 * 60000 + 19 * 60000).toISOString(),
       local_day: dayISO(Math.floor(i / 30)).slice(0, 10),
-      driver_name: ['Ahmed Tariq', 'Nora Said', 'Roy Ocdol', 'Khalid Gul'][i % 4],
-      driver_ext_id: `drv-${i % 4}`,
+      /* Three finished bookings name nobody: one hotel ride, two on Uber. */
+      driver_name: [22, 40, 80].includes(i) ? null : ['Ahmed Tariq', 'Nora Said', 'Roy Ocdol', 'Khalid Gul'][i % 4],
+      driver_ext_id: [22, 40, 80].includes(i) ? null : `drv-${i % 4}`,
       plate: `L${36000 + (i % 9)}`,
       pickup_addr: `Shop ${i} - ${AREAS[i % 5]} - Dubai - UAE`,
       dropoff_addr: `Villa ${i} - ${AREAS[(i + 2) % 5]} - Dubai - UAE`,
@@ -7048,6 +7056,8 @@ app.get('/api/trips/list', (req, r) => {
   let rows = all.filter((x) => (kind === 'telematics' ? !x.is_booking
     : kind === 'all' ? true : x.is_booking));
   if (req.query.outcome) rows = rows.filter((x) => x.outcome === req.query.outcome);
+  const unnamed = all.filter((x) => x.is_booking && x.outcome === 'completed' && !x.driver_ext_id && !x.driver_name);
+  if (req.query.named === 'none') rows = rows.filter((x) => !x.driver_ext_id && !x.driver_name);
   if (term) {
     rows = rows.filter((x) => [x.plate, x.driver_name, x.pickup_addr, x.dropoff_addr, x.external_id]
       .some((v) => String(v).toLowerCase().includes(term)));
@@ -7057,6 +7067,8 @@ app.get('/api/trips/list', (req, r) => {
     rows: page, total: rows.length, shown: page.length, offset, limit,
     truncated: offset + page.length < rows.length,
     window: { from: dayISO(30).slice(0, 10), to: dayISO(0).slice(0, 10) },
+    /* Finished bookings nobody is named on, by channel, with the first page. */
+    no_driver: offset ? null : { n: unnamed.length, by_channel: Object.entries(unnamed.reduce((a, x) => ({ ...a, [x.platform]: (a[x.platform] || 0) + 1 }), {})).map(([platform, n]) => ({ platform, n })).sort((a, b) => b.n - a.n) },
     /* The reasons a fare cell is empty, and they are not the same fact: a
        cancellation with no payments record charged nothing; a
        cancellation the provider DID bill for is money we have not recovered

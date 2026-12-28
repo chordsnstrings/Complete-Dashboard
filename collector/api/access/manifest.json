@@ -8839,7 +8839,7 @@
     "VEH"
    ]
   },
-  "notes": "revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
+  "notes": "named=none (2026-12-28) lists the bookings that name no driver; no_driver {n, by_channel[]} counts the finished ones, BK, no name in it. revenue (2026-12-25): sum of the priced bookings the search matches, listed under REV and EARN like rows[].price, because a search for one driver makes it that driver's total; km and the counts are BK. api/server.js:1005-1022 selects per trip: platform, fleet_id, external_id, requested_at, ended_at, local_day, driver_name, driver_ext_id, plate, pickup_addr, dropoff_addr, distance_km, duration_s, status, outcome, product, payment_type, price, currency, has_fare, is_booking, charged_off_trip, fare_derived (the last two are booleans derived from raw->'uber_payments'; raw itself is not returned). Re"
  },
  {
   "method": "GET",
@@ -15357,5 +15357,22 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "POST",
+  "path": "/api/export/list.xlsx",
+  "subject": "SYS",
+  "carries": [
+   "SYS"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "export",
+  "auditRead": true,
+  "notes": "api/list_export_routes.js + api/list_workbook.js (2026-12-28). The rows a person has on the screen, sent back by the page and written into an .xlsx: papers due, off the road, late starts, joiners and leavers, handovers, accidents, headcount. Body {list, sheets: [{name, said, cols: [{label, kind}], rows}]}, at most 8 sheets of 5,000 rows. Reads nothing from the database, so it can hold nothing the page was not sent; it asks for the right to download and is stamped and audited like every other file."
  }
 ]

@@ -35,6 +35,7 @@ import { dubaiDay } from './tz.js';
 import { empty, fmt, hbars } from './charts.js';
 import { CHANNEL_ORDER } from './tokens.js';
 import { api, qAll } from './data.js';
+import { excelButton } from './listexcel.js';
 import { hides } from './access.js';
 /* ./history.js is NOT imported here statically, on purpose. m/screens.js
    imports this module (for GREY), so everything it imports statically is on
@@ -225,6 +226,7 @@ export async function renderOnlineTime(root) {
      caption that contradicts the sort teaches the reader to distrust the sort. */
   const list = panel('Every driver on this day',
     'Whoever came online after the start time is first: call from the top', 'ot-list');
+  excelButton(root, { list: 'late-starts', root, panels: ['ot-list'], said: () => `${dayStr(`${day}T12:00:00`)}, expected start ${start || 'not set'}` });
   root.append(list.panel);
   const div = panel('Every driver, counted once', 'How the drivers with an Uber account divide on this day.', 'ot-groups');
   const wait = panel('Wait from coming online to a first booking', 'Drivers, by how long the first booking took to come.', 'ot-wait');

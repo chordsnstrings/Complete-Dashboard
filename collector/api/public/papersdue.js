@@ -33,6 +33,7 @@ import { el, esc, fmt, countOf, panel, note, tableFrom, foldRows, entity, custod
 import { api, href } from './data.js';
 import { monthYear, dubaiDay } from './tz.js';
 import { answer } from './answers.js';
+import { excelButton } from './listexcel.js';
 import { hbars, gapBars } from './charts.js';
 import { gated, levelOf, hides, NOT_SHOWN } from './access.js';
 import { withheldSentence } from './access_model.js';
@@ -133,6 +134,7 @@ export async function renderPapersDue(root) {
   const row = el('div', 'btnrow'); const copy = el('button', 'btn', 'Copy the list'); copy.type = 'button'; const says = el('span', 'dim'); says.setAttribute('role', 'status'); says.dataset.fx = 'keep';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(listText({ stopped, drove: hid || driveHid ? null : drove, soonC, soonD, warn })); says.textContent = 'Copied. Nothing was sent to anybody.'; } catch { says.textContent = 'This browser did not allow copying.'; } };
   row.append(copy, says); band.append(row);
+  excelButton(band, { list: 'papers-due', root, panels: ['papers-past', 'papers-drivers', 'papers-next', 'papers-aside'], said: `Warned ${countOf(warn, 'day')} before a car\u2019s paper runs out` });
   if (!due._err) band.append(mustRead(`The warning starts ${countOf(warn, 'day')} before a car\u2019s paper runs out${due.warn_by === 'starting value' ? ', a starting value nobody has confirmed yet' : due.warn_by ? `, set by ${esc(whoName(due.warn_by))} on ${esc(dayY(due.warn_since))}` : ''}. <a class="lnk" href="${href('record-car', 'settings')}">Change it</a>. We hold the registration from Uber; insurance and the RTA permit are known only once somebody records them.`, 'cap'));
 
   /* ── what to stop today ─────────────────────────────────────────────── */
@@ -185,7 +187,7 @@ export async function renderPapersDue(root) {
   {
     const C = panel(`Runs out in the next ${warn} days`, 'The nearest day first. Drivers are always warned 45 days before', 'papers-next'); root.append(C.panel);
     const list = [...soonC.flatMap((c) => Object.values(c.papers).filter((p) => p.state === 'soon' && !p.exception).map((p) => ({ who: carName(c), name: c.plate, paper: p.label, p, left: p.days_left, act: carActs(c, p) }))),
-      ...driverSoon(people).map(({ p, k, days }) => ({ who: entity('driver', p.driver_ext_id, p.name), name: p.name, paper: DPAPER[k], p: k === 'licence' && datesShown() ? lic(p) : { state: 'soon', to: datesShown() ? p.hr?.documents?.[k]?.expires || null : null, by: datesShown() ? 'HR' : null }, left: days, act: '' }))].sort((a, b) => a.left - b.left);
+      ...driverSoon(people).map(({ p, k, days }) => ({ who: entity('driver', p.driver_ext_id, p.name), name: p.name, paper: DPAPER[k], p: k === 'licence' && datesShown() ? lic(p) : { state: 'soon', to: datesShown() ? p.hr?.documents?.[k === 'id_card' ? 'emirates_id' : k]?.expires || null : null, by: datesShown() ? 'HR' : null }, left: days, act: '' }))].sort((a, b) => a.left - b.left);
     if (hid) C.body.append(note(`The cars only. ${withheldSentence('DOC')}`));
     if (!list.length) C.body.append(note(hid ? 'No car paper we hold a date for runs out in that time.' : 'Nothing we hold a date for runs out in that time.', 'ok'));
     else {
@@ -243,7 +245,7 @@ function listText({ stopped, drove, soonC, soonD, warn }) {
 
 /* Every paper of a driver, by where it stands: the cars' own table, for people.
    One count, the server's, whoever reads it (2026-12-28). */
-const DPAPER = { licence: 'Driving licence', emirates_id: 'Emirates ID', visa: 'Visa', passport: 'Passport', rta_permit: 'RTA driver permit' };
+const DPAPER = { licence: 'Driving licence', id_card: 'Emirates ID', visa: 'Visa', passport: 'Passport', rta_permit: 'RTA driver permit' };
 const driverSoon = (people) => people.filter((p) => !p.excused).flatMap((p) => Object.keys(DPAPER).filter((k) => stand(p, k) === 'soon')
   .map((k) => ({ p, k, days: k === 'licence' && datesShown() ? Number(p.days_left) : p.papers[k].days })));
 function paperCounts(root, drv, byPerson) {

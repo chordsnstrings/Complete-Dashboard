@@ -37,12 +37,13 @@ import { sourceLabel, timeStr, dtStr, dateStr, plural, custodyText, standingNote
   countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth, monthYear } from '../tz.js';
-import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView } from '../access.js';
+import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, mayJob, hides } from '../access.js';
 import { todayLive, tripValue, keptShare, netEstimate } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
 /* The three words the desktop page uses for the three states it refuses to
    colour. Imported rather than retyped — see the comment on GREY there. */
+import { excelButton } from '../listexcel.js';
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups, beforeStart } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { focusSwitch } from './focus-m.js';
@@ -196,8 +197,8 @@ function tripsCard(b) {
    when its page is on the menu and this reader may open it: a job whose page
    is not built yet is not here, and one whose page arrives appears without a
    line in this file. */
-function jobList(host) {
-  const list = jobs().filter((j) => canOpenView(j.view, undefined, undefined, { phone: Boolean(SCREENS[j.view]) }));
+export function jobList(host, { but = null } = {}) {
+  const list = jobs().filter((j) => j.view !== but && mayJob(j) && canOpenView(j.view, undefined, undefined, { phone: Boolean(SCREENS[j.view]) }));
   if (!list.length) return null;
   const nav = el('nav', 'm-jobs');
   nav.setAttribute('aria-label', 'Do a job');
@@ -827,20 +828,25 @@ async function people(deck, ctx) {
   if (dir._err) { list.innerHTML = ''; failed(list, dir._err); return; }
   const book = unwrap(dir);
   const all = mod.joinSplit(book.rows.map((r) => ({ ...r })), S);
-  const active = all.filter((r) => r.active_in_window);
-  const idle = all.filter((r) => !r.active_in_window);
+  /* Who took a booking is hidden from a role without bookings: nobody then has
+     the mark, and the screen opened on "Active Drivers: 0" over "No driver took
+     a booking". Everybody is listed, and the reason is said. */
+  const blind = !!hides('BK');
+  const active = blind ? all : all.filter((r) => r.active_in_window);
+  const idle = blind ? [] : all.filter((r) => !r.active_in_window);
   /* The claim is the count and what it counts; "People who drove · 120 people"
      was a second name for the desktop's Drivers. */
-  deck.insertBefore(secHead(null, `Active Drivers: ${fmt(active.length)}`, `with a booking, ${span(S)}`), list);
+  deck.insertBefore(blind ? secHead(null, `Drivers: ${fmt(all.length)}`, 'on the books. Who drove in these dates is not shown to your role')
+    : secHead(null, `Active Drivers: ${fmt(active.length)}`, `with a booking, ${span(S)}`), list);
   const KEY = { gross: (r) => n(r.gross), trips: (r) => n(r.completed), km: (r) => n(r.km), net: (r) => n(r.net) };
   let sort = 'trips', term = '';
   const rowFor = (r) => row({
     title: r.driver_name || r.driver_ext_id, name: r.driver_name || '?', photo: r.picture_url || null,
     sub: [(r.platforms || []).map(sourceLabel).join(', ') || null, n(r.km) == null ? null : `${fmt(r.km)} km`,
-      (sort === 'net' ? r.net : r.gross) == null ? r.net_why : null].filter(Boolean).join(' \u00b7 ') || 'no booking in these dates',
+      blind ? r.plate || null : (sort === 'net' ? r.net : r.gross) == null ? r.net_why : null].filter(Boolean).join(' \u00b7 ') || (blind ? 'no platform on record' : 'no booking in these dates'),
     wrap: (sort === 'net' ? r.net : r.gross) == null,
-    value: sort === 'net' ? (r.net == null ? '\u2014' : money(r.net)) : (r.gross == null ? '\u2014' : money(r.gross)),
-    note: tripsNote(r.completed),
+    value: blind ? '' : sort === 'net' ? (r.net == null ? '\u2014' : money(r.net)) : (r.gross == null ? '\u2014' : money(r.gross)),
+    note: blind ? '' : tripsNote(r.completed),
     to: href('driver', r.driver_ext_id || (r.person_id != null ? `p${r.person_id}` : '')),
   });
   const draw = () => {
@@ -850,7 +856,7 @@ async function people(deck, ctx) {
     const shown = active.filter(hit).sort((a, b) => (KEY[sort](b) ?? -1) - (KEY[sort](a) ?? -1)
       || String(a.driver_name).localeCompare(String(b.driver_name)));
     if (shown.length) {
-      list.append(el('p', 'm-cap', esc(sort === 'net' ? `${T.NET_REVENUE} on the right: after commission, with tips.` : `${T.GROSS_REVENUE} on the right: what riders were charged.`)));
+      if (!blind) list.append(el('p', 'm-cap', esc(sort === 'net' ? `${T.NET_REVENUE} on the right: after commission, with tips.` : `${T.GROSS_REVENUE} on the right: what riders were charged.`)));
       rows(list, shown.map(rowFor));
     }
     /* A name typed is a person looked for, whether or not they drove. */
@@ -867,7 +873,7 @@ async function people(deck, ctx) {
     cut(list, book, 'drivers on the books', 'shown');
   };
   search(bar, 'Search drivers', (v) => { term = v; draw(); });
-  seg(bar, [{ id: 'trips', label: 'Trips' }, { id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }, { id: 'km', label: 'Distance' }],
+  if (!blind) seg(bar, [{ id: 'trips', label: 'Trips' }, { id: 'gross', label: 'Gross' }, { id: 'net', label: 'Net' }, { id: 'km', label: 'Distance' }],
     sort, (id) => { sort = id; draw(); });
   draw();
 }
@@ -1038,7 +1044,7 @@ async function safety(deck, ctx) {
   if (!ctx.alive()) return;
   deck.innerHTML = '';
   /* A SUMMARY THAT DID NOT LOAD IS NOT A WINDOW WITH NO EVENTS. */
-  if (lost.sum) { failed(deck, new Error('The driving alerts could not be fetched.')); return; }
+  if (lost.sum) { failed(deck, chWithheld(lost.sum) ? lost.sum : new Error('The driving alerts could not be fetched.')); return; }
   const S = safetyOf({ byType: sum || [], byVeh, byDrv, fleet, limits: weekly.limits });
   if (!S.drivingN && !S.faultN) { empty(deck, 'No driving alert in this window', 'Nothing to review.'); return; }
   const w = S.worst;
@@ -1232,17 +1238,19 @@ async function tripsScreen(deck, ctx) {
      does), so "Older ›" left the reader at the foot of forty new rows. */
   const host = el('div');
   let term = '', kind = 'bookings', offset = 0;
+  let named = new URLSearchParams(location.hash.split('?')[1] || '').get('named') === 'none' ? 'none' : '';
 
   search(deck, 'Plate, driver or place', (v) => { term = v; offset = 0; draw(); });
   seg(deck, [{ id: 'bookings', label: 'Bookings' }, { id: 'telematics', label: 'Tracker journeys' },
     { id: 'all', label: 'Both' }], kind, (v) => { kind = v; offset = 0; draw(); });
+  seg(deck, [{ id: 'any', label: 'Any driver' }, { id: 'none', label: 'No driver named' }], named || 'any', (v) => { named = v === 'none' ? v : ''; offset = 0; draw(); });
   deck.append(host);
 
   async function draw() {
     skeleton(host, 4);
     let d;
     try {
-      d = await q('/api/trips/list', { limit: 40, offset, q: term, kind: kind === 'bookings' ? '' : kind });
+      d = await q('/api/trips/list', { limit: 40, offset, q: term, named, kind: kind === 'bookings' ? '' : kind });
     } catch (e) { if (ctx.alive()) { host.innerHTML = ''; failed(host, e); } return; }
     if (!ctx.alive()) return;
     host.innerHTML = '';
@@ -1250,15 +1258,16 @@ async function tripsScreen(deck, ctx) {
 
     lede(host, {
       claim: `${fmt(d.total)} ${kind === 'telematics' ? 'tracker journeys' : kind === 'all' ? 'bookings and tracker journeys' : 'bookings'}`
-        + (term ? ` matching “${term}”` : ''),
+        + (named ? ' with no driver named' : '') + (term ? ` matching “${term}”` : ''),
       /* The total of the search, as on the desktop's last row: "how much did
          this car take" is asked standing next to the car. */
       sub: kind === 'telematics' ? 'What the trackers saw: cars moving, not bookings.'
         : d.total && d.completed != null ? `${fmt(d.completed)} became trips${d.revenue != null ? `; ${T.GROSS_REVENUE} ${money(d.revenue)}` : ''}. Newest first.`
           : 'Newest first.',
     });
+    if (d.no_driver?.n && kind !== 'telematics') host.append(el('p', 'm-cap', esc(noDriverWords(d.no_driver))));
     if (!d.rows.length) {
-      empty(host, term ? 'Nothing matches that' : 'No booking in these dates',
+      empty(host, term ? 'Nothing matches that' : named ? 'Every booking in these dates names its driver' : 'No booking in these dates',
         term ? 'Try a plate, part of a name, or a community.' : '');
       return;
     }
@@ -1614,8 +1623,8 @@ async function driver(deck, ctx) {
      by: the person, where the account is on one. The desktop's two. */
   const id = profile.id || null;
   const addr = profile.person_id != null ? personAddr(profile.person_id) : (id || ctx.param);
-  const lost = new Set();
-  const read = (what, p) => p.catch((e) => { lost.add(what); return { _err: e }; });
+  const lost = new Map();
+  const read = (what, p) => p.catch((e) => { lost.set(what, e); return { _err: e }; });
   const none = Promise.resolve(null);
   const [kpis, daily, standing, quality, D, page] = await Promise.all([
     id ? read('kpis', qAll('/api/driver/kpis', { id })) : none,
@@ -1709,7 +1718,7 @@ async function driver(deck, ctx) {
      hours into a shift showed a collapse at the right-hand edge. */
   const { complete: fullTripDays, today: partialTripDay } = splitToday(daily || []);
   const series = (fullTripDays || []).map((d) => n(d.trips) || 0);
-  if (series.length > 1) {
+  if (series.length > 1 && (!hides('BK') || series.some(Boolean))) {
     const c2 = card('Bookings a day', perDayWords(fullTripDays)
       + (partialTripDay
         ? ` \u00b7 today excluded, it is still filling: ${countOf(n(partialTripDay.trips) || 0, 'booking')} so far`
@@ -1752,7 +1761,7 @@ async function driver(deck, ctx) {
   const rate = alertRateFigure(qy);
   if (lost.has('quality')) {
     deck.append(el('p', 'm-sec', 'Driving alerts'));
-    failed(deck, new Error('This driver’s driving alerts could not be fetched.'));
+    failed(deck, chWithheld(lost.get('quality')) ? lost.get('quality') : new Error('This driver’s driving alerts could not be fetched.'));
   }
   if (ev.total || rate.measured) {
     deck.append(el('p', 'm-sec', 'Driving alerts'));
@@ -1820,8 +1829,8 @@ async function vehicle(deck, ctx) {
   const plate = ctx.param;
   skeleton(deck, 4);
   /* This car's charging, day by day (CCD): drawn after "Who drove it". */
-  const lost = new Set();
-  const read = (what, p) => p.catch((e) => { lost.add(what); return { _err: e }; });
+  const lost = new Map();
+  const read = (what, p) => p.catch((e) => { lost.set(what, e); return { _err: e }; });
   const [profile, kpis, daily, dd, safe, cd, S, page] = await Promise.all([
     qAll('/api/vehicle/profile', { plate }).catch(() => null),
     read('kpis', qAll('/api/vehicle/kpis', { plate })),
@@ -1886,7 +1895,7 @@ async function vehicle(deck, ctx) {
       ? { label: 'Distance', key: 'v-km', value: '\u2014', na: avgKmSub(k), long: true }
       : { label: 'Distance', key: 'v-km', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
   ], false, { hero: true });
-  actionGrid(deck, jobs().filter((j) => j.view === 'garage' || j.view === 'garage-visit' || j.view === 'handover').map((j) => ({ ic: j.ic, act: j.view, label: j.label, view: [j.view], to: href(...j.to) })), 'For this car');
+  actionGrid(deck, jobs().filter((j) => (j.view === 'garage' || j.view === 'handover') && mayJob(j)).map((j) => ({ ic: j.ic, act: j.view, label: j.label, view: [j.view], to: href(...j.to) })), 'For this car');
 
   /* WHERE THE CAR IS AND HOW LONG SINCE IT EARNED (FIXLIST V9, V10): the
      newest fix that carried a real position, and the last booking on any
@@ -1920,7 +1929,7 @@ async function vehicle(deck, ctx) {
   /* TODAY IS NOT A DAY YET (see driver()). */
   const { complete: fullTripDays, today: partialTripDay } = splitToday(daily);
   const series = (fullTripDays || []).map((d) => n(d.trips) || 0);
-  if (series.length > 1) {
+  if (series.length > 1 && (!hides('BK') || series.some(Boolean))) {
     const c = card('Bookings a day', perDayWords(fullTripDays)
       + (partialTripDay
         ? ` \u00b7 today excluded, it is still filling: ${countOf(n(partialTripDay.trips) || 0, 'booking')} so far`
@@ -1931,7 +1940,7 @@ async function vehicle(deck, ctx) {
 
   if (lost.has('safety')) {
     const c = card('Driving alerts', null);
-    failed(c.body, new Error('This car\u2019s driving alerts could not be fetched.'));
+    failed(c.body, chWithheld(lost.get('safety')) ? lost.get('safety') : new Error('This car\u2019s driving alerts could not be fetched.'));
     deck.append(c.card);
   }
   if (safe?.by_type?.length) {
@@ -2517,6 +2526,10 @@ async function onlineTime(deck, ctx) {
     const { card: c, body: cb } = card(
       only === 'late' ? 'Call list' : (only === 'grey' ? 'Not judged' : 'Everyone'),
       'Tap a row to call. Where there is no time, the reason is shown.');
+    excelButton(body, { list: 'late-starts', said: `${dayStr(`${d.day}T12:00:00`)}, expected start ${d.expected_start || 'not set'}`,
+      sheets: () => [{ name: only === 'late' ? 'Call list' : only === 'grey' ? 'Not judged' : 'Everyone',
+        cols: ['Driver', 'Phone', 'Came online', judged ? `After ${d.expected_start}` : 'After the start', 'First booking', 'Car'].map((label) => ({ label, kind: 'text' })),
+        rows: shown.map((r) => [r.name || r.driver_ext_id || '', r.phone || '', onlineWords(r), r.late ? startWords(r) : '', r.worked_first_local || r.first_trip_local || '', r.plate || '']) }] });
     body.append(c);
     rows(cb, shown.map((r) => {
       const grey = r.late == null;

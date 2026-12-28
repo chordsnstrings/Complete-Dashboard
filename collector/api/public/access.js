@@ -219,6 +219,9 @@ export function levelOf(cls, { any = true } = {}) {
 }
 export const canDo = (cap) => !gated() || (who.access?.capsAny || []).includes(cap);
 
+/** Is a file about this class theirs to take? Asked before its button is drawn. */
+export const mayExport = (cls) => !gated() || rank(levelOf(cls)) >= rank('M');
+
 /* The class each page is ABOUT (collector/docs/ULM-DESIGN.md §7.1, Appendix
    B). A page opens when the reader holds its subject at any level on at least
    one of their fleets; everything else on it follows their levels. */
@@ -344,7 +347,7 @@ function viewKey(view, sub, param, phone) {
    page may need two classes. */
 export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: ['VEH', 'REV'], 'unit/assets': ['VEH', 'REV'], 'unit/drivers': ['EARN', 'REV', 'BK'],
   'corporate/leakage': 'BK', 'platforms/tiers': 'VEH', 'profit-car': 'COST', 'cars-sold': 'COST', cancellations: 'COND',
-  performance: ['COND', 'BK'], 'top-performers': 'BK' });
+  performance: ['COND', 'BK'], 'top-performers': 'BK', corridors: 'BK' });
 /* The tab comes as `param` from the address (parseHash: view/param/sub —
    `#platforms/tiers` is view platforms, param tiers), or as `sub` from a
    caller naming it; with neither, the page's own default tab. */
@@ -374,6 +377,23 @@ export function canOpenView(view, sub = '', param = '', opts = {}) {
   const totals = (opts.phone ? PHONE_AGGREGATE : VIEW_AGGREGATE).has(key);
   return rank(levelOf(s)) >= (totals ? rank('A') : rank('M'));
 }
+
+/* THE FIRST PAGE AFTER SIGN-IN, for the roles whose work is one list.
+   ─────────────────────────────────────────────────────────────────────────
+   2026-12-28, tried as each role: Today is about revenue, which these four are
+   not shown, so each of them landed on To do, or on the phone on whatever tab
+   came next, and had to find the page the day is worked from. A technician opens
+   the cars that are off the road, a dispatcher who has not started, Safety the
+   trips waiting for an answer, HR what runs out. Somebody who also holds another
+   role opens where that role does, as before. Null: as before. */
+export const FIRST_PAGE = Object.freeze({ TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' });
+export function roleHome() {
+  const mine = (who.preview ? [who.preview] : who.roles) || [];
+  if (!gated() || !mine.length || !mine.every((r) => FIRST_PAGE[r])) return null;
+  return mine.map((r) => FIRST_PAGE[r]).find((v) => canOpenView(v)) || null;
+}
+/** May this reader finish the job a button starts (menu.js JOBS)? */
+export const mayJob = (j) => (!j.cap || canDo(j.cap)) && (!j.cls || !gated() || rank(levelOf(j.cls)) >= rank('M'));
 
 /* ── the closed page, and asking for access ───────────────────────────── */
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -604,6 +624,7 @@ const NOUGHT_FACT = /^(no|none|nobody|never|0|AED 0(\.0+)?|0 of [\d,]+)\b[^.]{0,
 export function trueTile(k) {
   if (!k || !gated() || !seen.size) return k;
   const c = k.needs ? (seen.has(k.needs) && rank(seen.get(k.needs)) < rank('M') ? k.needs : null) : hiddenIn(k.label);
+  if (!c && typeof k.na === 'string') return { ...k, na: trueWhy(k.na) };
   if (!c || !(k.na || isNought(k.html || k.value))) return k;
   return { ...k, value: null, html: null, na: NOT_SHOWN, notShown: true, sub: null, delta: null, spark: null, tone: null, unit: null, cohort: null };
 }

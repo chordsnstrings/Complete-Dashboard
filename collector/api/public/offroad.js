@@ -27,6 +27,7 @@
 import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, foldChildren, foldRows,
   verdict, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { href } from './data.js';
+import { excelButton } from './listexcel.js';
 import { fleetLabel } from './access.js';
 import { OUT_REASONS, WORK_TYPE, VISIT_STATE, labelOf } from './garage_model.js';
 import { read, mayRecord, whoField, saveLine, input, area, choice, dueHtml, batteryHtml, isOld, today, addDays, seesNames, noName } from './garage_ui.js';
@@ -213,6 +214,7 @@ export async function renderOffRoad(root) {
     });
     return node;
   };
+  if (rows.length) excelButton(root, { list: 'off-road', root, panels: ['off-road-cars', 'off-road-long'] });
   const list = panel(long.length ? `Stopped in the last ${LONG_DAYS} days, or explained` : 'Every car that is not working', null, 'off-road-cars'); root.append(list.panel);
   if (!now.length) list.body.append(note(long.length ? `No car has stopped in the last ${LONG_DAYS} days.` : 'Every car is working.', 'ok'));
   else foldRows(list.body, table(now, 'offroad'), { shown: 10, noun: 'car', key: 'off-road-cars' });

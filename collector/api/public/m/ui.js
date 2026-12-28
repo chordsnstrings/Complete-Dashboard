@@ -171,7 +171,7 @@ export const lede = (host, { claim, sub, tone, name, photo }) => {
 
 export const stat = (given) => {
   const { label, value, tone, href, long, na, key, ...rest } = trueTile(given);
-  const sub = trueLine(rest.sub);
+  const sub = isNought(value) ? rest.sub : trueLine(rest.sub);
   const s = el(href ? 'a' : 'div', `m-stat${tone ? ` ${tone}` : ''}`);
   /* Which figure this is, where two tiles of one screen carry one name
      (today's Bookings and the month's): the tests read it. */
@@ -363,6 +363,9 @@ export const empty = (host, title, why) => {
 };
 
 export const failed = (host, e) => {
+  /* A refusal is an answer, not a fault: "Could not load this" stood over
+     figures the server keeps from this role on purpose. */
+  if (e?.name === 'WithheldError') { const c = el('p', 'm-cap', esc(NOT_SHOWN.charAt(0).toUpperCase() + NOT_SHOWN.slice(1) + '.')); host.append(c); return c; }
   const d = el('div', 'm-card m-err');
   d.innerHTML = `<div class="m-empty"><b>Could not load this</b>${esc(
     /offline/i.test(String(e && e.message)) ? 'No network, and nothing cached for it yet.'
