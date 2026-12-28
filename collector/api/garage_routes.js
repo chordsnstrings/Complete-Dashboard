@@ -48,6 +48,7 @@ import {
 } from './garage_sql.js';
 import { teslaCar } from './tesla_fleet_routes.js';
 import { closedMonthRefusal } from './period_lock.js';
+import { putBack } from './upkeep_parts.js';
 import { leftBy } from '../src/car_left.js';
 import { UNDONE } from './cost_statement.js';
 import { countedTwice } from './accident_money.js';
@@ -599,6 +600,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
     for (const l of await tq(`SELECT DISTINCT invoice_id FROM garage_line WHERE visit_id = $1 AND voided_at IS NULL`, [v.id])) await monthOpen(tq, v, l.invoice_id);
     await tq(`UPDATE garage_visit SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1`, [v.id, by, reason]);
     await tq(`UPDATE garage_second SET dropped_at = now() WHERE visit_id = $1 AND approved_at IS NULL AND refused_at IS NULL AND dropped_at IS NULL`, [v.id]);
+    await putBack(tq, (await tq(`SELECT id FROM garage_line WHERE visit_id = $1 AND from_shelf AND voided_at IS NULL`, [v.id])).map((l) => l.id), by, reason);
     await note(tq, v.id, by, 'voided', { say: reason });
     if (v.state === 'written_off') await notWrittenOff(tq, v, by);
     /* ITS INVOICES GO WITH IT. A garage's invoice number is taken once, and a
@@ -646,7 +648,7 @@ export function garageRoutes(app, { q, wrap, tx }) {
   }));
   /* A line or an invoice, voided. */
   const voided = (table, what, gone) => async (tq, b, by, fleet) => {
-    const [r] = await tq(`SELECT id, visit_id, voided_at${table === 'garage_line' ? ', work_type, invoice_id' : ''} FROM ${table} WHERE id = $1::bigint FOR UPDATE`, [rowId(b.id, `That ${what}`)]);
+    const [r] = await tq(`SELECT id, visit_id, voided_at${table === 'garage_line' ? ', work_type, invoice_id, from_shelf' : ''} FROM ${table} WHERE id = $1::bigint FOR UPDATE`, [rowId(b.id, `That ${what}`)]);
     if (!r) missing(`There is no such ${what}.`);
     const v = await visitRow(tq, r.visit_id, fleet);
     if (r.voided_at) clash(`That ${what} was already voided.`);
@@ -657,6 +659,8 @@ export function garageRoutes(app, { q, wrap, tx }) {
        was closed (the review of 2026-12-25). Both months must be open. */
     if (table === 'garage_invoice' && (await tq(`SELECT 1 AS x FROM garage_line WHERE invoice_id = $1 AND voided_at IS NULL LIMIT 1`, [r.id])).length) await monthOpen(tq, v, null);
     await tq(`UPDATE ${table} SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1`, [r.id, by, reason]);
+    /* A part from our own shelf goes back on it (api/upkeep_parts.js). */
+    if (r.from_shelf) await putBack(tq, [r.id], by, reason);
     const more = gone ? await gone(tq, r) : null;
     await settle(tq, v.id, by, dubaiIso());
     await note(tq, v.id, by, 'voided', { field: what, was: r.work_type ? WORK_TYPE[r.work_type]?.label || r.work_type : null, say: [reason, more].filter(Boolean).join('. ') });

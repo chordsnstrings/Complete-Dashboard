@@ -29,7 +29,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS car_km_day_uq ON car_km (plate, on_day, km) WH
 -- ── the rules: every so many kilometers, or months ────────────────────────
 -- One kind of work (a work type of the garage) for one model, or for all cars.
 -- The newest live row of the same kind and model stands; a model's own rule
--- goes before the one for all. `retired`: from that row on there is no rule.
+-- goes before the one for all. `retired`: that rule is gone, so a model falls
+-- back to the one for all. `not_needed`: this model never needs this work (an
+-- electric car has no oil to change), whatever the rule for all says.
 CREATE TABLE IF NOT EXISTS service_rule (
   id         bigserial PRIMARY KEY,
   work_type  text NOT NULL,
@@ -38,11 +40,13 @@ CREATE TABLE IF NOT EXISTS service_rule (
   every_km   int CHECK (every_km BETWEEN 500 AND 200000),
   every_months int CHECK (every_months BETWEEN 1 AND 120),
   retired    boolean NOT NULL DEFAULT false,
+  not_needed boolean NOT NULL DEFAULT false,
   why        text NOT NULL,
   set_by     text NOT NULL,
   set_at     timestamptz NOT NULL DEFAULT clock_timestamp(),
   CHECK ((make IS NULL) = (model IS NULL)),
-  CHECK (retired OR num_nonnulls(every_km, every_months) >= 1)
+  CHECK (retired OR not_needed OR num_nonnulls(every_km, every_months) >= 1),
+  CHECK (NOT not_needed OR model IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS service_rule_idx ON service_rule (work_type, lower(make), lower(model), id DESC);
 

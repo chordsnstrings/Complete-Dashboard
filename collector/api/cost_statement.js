@@ -63,6 +63,7 @@
    Costs are below zero in `value`, as the statement prints them. */
 import { dubaiToday } from '../src/card_notes.js';
 import { garageCarsSql, garageDay, garageWaiting, LINE_COUNTS } from './garage_sql.js';
+import { partsLost, LOST } from './upkeep_parts.js';
 import { closedMonths, monthOf, monthEnd, monthName, nextMonth } from './period_lock.js';
 import { INVESTOR_CHANGES, investorDays } from './investor.js';
 import { outsideFleetScope } from '../src/fleet_scope.js';
@@ -635,8 +636,10 @@ async function operatingLines(ctx, only = OPERATING) {
     for (const t of types) {
       const b = bookOf.get(t.code); const g = garageOf.get(t.code);
       const lost = t.code === 'car_depreciation';
-      const v = (Number(b?.value) || 0) + (Number(g?.value) || 0) + (t.code === 'card_fees' ? Number(fees.value) || 0 : 0) + (lost ? own.value / 100 : 0);
-      const n = (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0) + (lost ? own.byPlate.size : 0);
+      /* What a count of the spare parts found missing (api/upkeep_parts.js). */
+      const shelf = t.code === LOST ? await partsLost(q, { from, to, fleet }) : null;
+      const v = (shelf?.value || 0) + (Number(b?.value) || 0) + (Number(g?.value) || 0) + (t.code === 'card_fees' ? Number(fees.value) || 0 : 0) + (lost ? own.value / 100 : 0);
+      const n = (shelf?.entries || 0) + (Number(b?.entries) || 0) + (Number(g?.entries) || 0) + (t.code === 'card_fees' && fees.value != null ? fees.payments : 0) + (lost ? own.byPlate.size : 0);
       others += (Number(b?.others) || 0) + (Number(g?.others) || 0); undecided += Number(b?.undecided) || 0;
       if (n || r2(v)) { parts.push({ category: t.code, label: t.label, value: r2(-v), entries: n, source: t.source }); value += v; rows += 1; }
       /* A TYPE OUT OF USE STILL COUNTS WHAT IS RECORDED UNDER IT, and is asked

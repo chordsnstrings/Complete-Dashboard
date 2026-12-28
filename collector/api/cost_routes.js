@@ -472,7 +472,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         + (driver ? ` ${driver.person.name}\u2019s part of ${aed(driver.amount)} stays with the company until a named person decides he pays it.` : ''),
     };
   };
-  app.post('/api/costs/entry', write(recordCost));
+  app.post('/api/costs/entry', write(recordCost)); costTools.record = recordCost; // a bill for spare parts (api/upkeep_parts.js)
 
   /* ── the two monthly totals ────────────────────────────────────────── */
   app.post('/api/costs/monthly', write(async (tq, b, by, { dry, fleet, ip }) => {
@@ -645,6 +645,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (paid) clash(`${aed(paid.amount)} was paid against it on ${paid.paid_on} (payment ${paid.id}). Undo that payment first, on Suppliers.`);
     const seen = await costAtBank(tq, e.id);
     if (seen) clash(`The bank line of ${seen.booked_on} is matched to it. Undo that match first, on Bank match.`);
+    /* Nor from under the parts it put on the shelf (api/upkeep_parts.js). */
+    const [shelf] = await tq(`SELECT count(*)::int AS n FROM part_move WHERE cost_entry_id = $1 AND undone_at IS NULL`, [e.id]);
+    if (shelf.n) clash(`${shelf.n} ${shelf.n === 1 ? 'part' : 'parts'} on the shelf came with this bill. Take ${shelf.n === 1 ? 'it' : 'them'} back first, on Spare parts.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
       sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };

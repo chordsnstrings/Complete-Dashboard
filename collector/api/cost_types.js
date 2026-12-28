@@ -22,6 +22,7 @@ import { bookByPlateSql, garageByPlateSql, operatingLine, WAITING } from './cost
 import { carOwnCosts } from './car_cost.js';
 import { readCars } from '../src/car_file.js';
 import { monthEnd, monthName } from './period_lock.js';
+import { partsLost, LOST } from './upkeep_parts.js';
 import { T } from './public/terms.js';
 
 export const TYPE_LINES = Object.freeze({ charging: T.CHARGING_COST, driver_pay: T.DRIVER_PAY, salik_paid: T.SALIK_PAID, vehicle: T.CAR_COSTS, employment: T.EMPLOYMENT_COSTS, fees: T.FEE_COSTS, office: T.OFFICE_COSTS, car_sales: T.CAR_SALES,
@@ -127,6 +128,7 @@ export function costTypes(app, kit) {
     };
     for (const b of book) if (kinds.has(b.category)) place(b.plate, b.day, b.category, fils(b.value), b.entries);
     for (const g of garage) place(g.plate, g.day, g.category, fils(g.value), g.entries);
+    const shelf = await partsLost(q, { from: a, to: z, fleet }); if (shelf.entries) put('none', { plate: null, ours: false }, LOST, fils(shelf.value), shelf.entries);
     for (const [id, v] of own.byCar) { const c = cars.find((x) => x.id === id); if (c && v) put(`c${id}`, { plate: c.plate, ours: true, name: c.name || null }, 'car_depreciation', v, 1); }
     const list = [...rows.values()].map(({ fils: f, kinds: k, ...r }) => ({ ...r, value: f / 100, parts: [...k].map(([code, x]) => ({ code, label: kinds.get(code)?.label || code, value: x / 100 })).sort((x, y) => y.value - x.value) })).sort((x, y) => y.value - x.value);
     const months = [];

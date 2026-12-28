@@ -15531,5 +15531,278 @@
   "fleetKey": "",
   "cap": null,
   "notes": "api/garage_routes.js (docs/RUN-PLAN.md, cars). The list of cars off the road as a file, with the last driver and who is responsible."
+ },
+ {
+  "method": "GET",
+  "path": "/api/upkeep/service",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The kilometers of every car and where they come from, the rules, and what is due by how late it is (api/upkeep_service.js). Cars and days, no driver and no money."
+ },
+ {
+  "method": "GET",
+  "path": "/api/export/car-km.xlsx",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). Our plates with their last kilometers and an empty column to fill in: the same file is loaded back on Service due."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The kilometers of one or many cars as somebody read them. An odd number is asked about, not refused."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km/sheet",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The same from one spreadsheet: read, map, check, save. Raw body up to 4 MB."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). Takes a reading back with a reason. The row stays, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/done",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). When a kind of work was last done on a car, where no garage visit here says it."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/done/undo",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). Takes that back with a reason."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/rule",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.assign",
+  "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). How often a kind of work is due, for all cars or one model. A new rule replaces the one before it, which stays in the history."
+ },
+ {
+  "method": "GET",
+  "path": "/api/upkeep/parts",
+  "subject": "VEH",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "GAR",
+    "paths": [
+     "parts[].worth",
+     "parts[].each",
+     "moves[].worth",
+     "bills",
+     "suppliers",
+     "totals.worth",
+     "totals.no_price"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). The spare parts, what lies on the shelf, what to buy, what was done with them, and the visits and bills a form chooses from. Prices are the garage’s money."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/part",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Adds a part to the list, changes it or takes it off."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/bought",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Parts that came in, on a supplier’s bill: the bill goes into the cost book as parts for the shelf, on no line of the Income Statement."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/used",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Parts that went into a car: a work line on its garage visit at the average price, which is the car’s cost."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/count",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). What was found on the shelf. A difference needs a reason and is written off as a vehicle cost."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/parts/undo",
+  "subject": "GAR",
+  "carries": [
+   "GAR",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.cost",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_parts.js (docs/RUN-PLAN.md, cars). Takes one of these back with a reason."
  }
 ]
