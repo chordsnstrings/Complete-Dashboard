@@ -3768,3 +3768,20 @@ each tried as the role whose job it is, on a practice database with sign-in requ
 | Every browser test file, on the joined code (160 files, 7,671 checks) | 158 files green. Two looked too soon on a busy machine and now wait for what they look at: `arkiv_motion` (the busy line, before the page had asked its first question) and `phone_menu` (a chart one frame before it is redrawn at its real width) |
 | After the last join: the 164 steps again, and 78 openings of the pages the readings changed | the same eight refused on purpose; no page with a fault. "Ready for sign-in" said "Open missing" on a button and ran two Owners together in one sentence: fixed (`test/golive.test.mjs`) |
 
+## Every linked page, as each role – 2026-12-28 (branch, practice copy, sign-in required)
+
+The walk above opened menus. This one collected every link the app draws (121 views, 304 kinds of link), kept one of each
+kind that opens a page or a tab with an address of its own (187), and opened all of them as each of the twelve roles, on
+the computer at 1500 px and in the phone build: 4,488 openings. It looks for a page that breaks, an error on the page, a
+question the role is refused, and "null", "undefined" or "NaN" where a person reads.
+
+| Found | Done |
+|---|---|
+| One day's page broke for the Dispatcher: it counted driving alerts it had not been sent, and asked for Net Revenue as every role | lists that did not come are empty, money is asked only by a role that may see it. `roles_page`, by revert |
+| One journey's page broke for HR: a list a role may not read arrives as `null`, and the page counted it | the bookings near the journey read "not shown to your role", never "no booking". `roles_page`, by revert |
+| Nothing else, on either build | – |
+
+The whole suite, browser included, once on the same day: 636 files, 26,559 checks. Thirteen files failed, twelve on a name
+that had changed that day and one (`driver_day_page`) only while another walk was loading the machine; all thirteen pass.
+Two faults were in the tests and not in the app (COVERAGE, traps): a comparison across a turning minute, and a runner that
+lost the last lines of a test.

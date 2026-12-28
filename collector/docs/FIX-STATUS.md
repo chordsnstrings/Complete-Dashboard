@@ -9727,7 +9727,8 @@ capitals; a heading that begins with an old name; a name built from two parts; "
 **Found on the way: a page the walk by role had not opened.** The day page (`#day/…`, opened by a link and in no menu) fell
 for the Dispatcher: "Cannot read properties of null". It counted the driving alerts, a list that role is not sent. Such a
 list is empty now, and the page no longer asks a role for the money it may not see. Test: `roles_page` ("the pages opened by
-a link"). The walk of 2026-12-28 opened menus only; the pages behind links are walked as each role since (docs/AUDIT.md).
+a link"). The walk of 2026-12-28 opened menus only; the pages behind links are walked as each role since (docs/AUDIT.md, "Every linked page, as each role"). That walk found
+one more of the kind: one journey's page broke for HR (`segments.js`; `roles_page`, by revert).
 
 **Left as it is.** A platform's own statement keeps that platform's words ("Trips" on a statement, the columns of Uber's
 CSV). "Vehicle costs" stays, the accounting line.
