@@ -200,7 +200,7 @@ check('a summary using only given numbers is kept', note.outcome === 'ok' && not
 note = await analyseMonth(f, { http: modelSays(j({ summary: 'Fares rose 41% on July.', points: [] })) });
 check('a summary with a number it was not given, twice, is dropped; the figures’ own stands in, and the email says why',
   note.outcome === 'dropped' && note.by === 'rule' && /41/.test(note.why) && /twice/.test(note.why)
-  && /Riders paid AED 740.00 in fares in August 2026/.test(note.summary), j(note));
+  && /Gross Revenue was AED 740.00 in August 2026/.test(note.summary), j(note));
 /* The second chance: told which numbers were not in the data, the model
    rewrites; a clean rewrite is kept, a second stray is not.
    REVERSION (run 2026-10-01): return on the first stray (no second ask) ->
@@ -227,11 +227,11 @@ note = await analyseMonth(f, { http: modelSays(good) });
 const { html, text, subject } = renderMonthlyEmail(f, note, { dashboard: 'https://fleet.example.test' });
 check('the subject: month, fares, both changes', subject === 'August 2026 — fares AED 740.00 · +32.1% on Jul 26 · +12.1% on Aug 25', subject);
 check('both companies, each company, vehicles and drivers are in it',
-  ['Both companies', 'By company', 'Ecosine', 'Egari', 'Vehicles', 'Drivers', 'Test Driver A', 'E1'].every((s) => html.includes(s)));
+  ['Both companies', 'By company', 'Ecosine', 'Egari', 'Cars', 'Drivers', 'Test Driver A', 'E1'].every((s) => html.includes(s)));
 check('a refused comparison reads n/c with its reason under the tables',
-  html.includes('n/c') && html.includes('Earned after platform commission, against August 2025: August 2025 counts Uber on fares'));
+  html.includes('n/c') && html.includes('After platform commission, against August 2025: August 2025 counts Uber on fares'));
 check('the model’s summary is in it, and says it was checked', html.includes('Fares rose 32.1% on July') && html.includes('every number in it was checked'));
-check('…and in the plain text', text.includes('Fares — what riders paid: 740.00') && text.includes('Test Driver C (Egari) — 3 trips, AED 240.00'));
+check('…and in the plain text', text.includes('Gross Revenue, what riders paid: 740.00') && text.includes('Test Driver C (Egari) — 3 trips, AED 240.00'));
 const big = { ...f,
   vehicles: Array.from({ length: 150 }, (_, i) => ({ ...e1, label: `E${i}` })),
   drivers: Array.from({ length: 250 }, (_, i) => ({ ...f.drivers[0], label: `Test Driver ${i}` })) };

@@ -16,6 +16,7 @@
    The first is closed with pay (api/pay_gate.js). The other two hold no wage. */
 import { el, esc, panel, note, tableFrom, foldRows, countOf, glance, pageFoot, entity, tabBar, fmt, dayStr, chanChip } from './ui.js';
 import { href } from './data.js';
+import { OPS } from './terms.js';
 import { canDo } from './access.js';
 import { read, select, whoField, input, recorder, today } from './garage_ui.js';
 import { sendFile, sendCost, checkLine, checksList, mustRead, plainDays, whoName, asked, heading, reasonForm, personField, mayApprove } from './cost_ui.js';
@@ -210,7 +211,7 @@ async function onePage(root, id) {
   const A = panel('Platform accounts', 'The trips and the money of these accounts are counted as this driver\u2019s', 'do-accounts'); root.append(A.panel);
   if (!d.accounts.length) A.body.append(mustRead('No account yet. The first one that comes with this mobile, or with a platform id typed for this driver, is joined to this record.', 'c-says'));
   else {
-    const t = tableFrom(d.accounts, [{ label: 'Platform', key: 'platform_name', render: (a) => chanChip(a.platform) }, { label: 'Name there', key: 'name', render: (a) => `${a.name ? esc(a.name) : none('no name')}${small(`<span class="mono">${esc(a.external_id)}</span>`)}` }, { label: 'Trips', key: 'trips', num: true, render: (a) => (a.trips == null ? none('not shown to your role') : fmt(a.trips)) }, { label: 'Last trip', key: 'last_trip', render: (a) => (a.last_trip ? esc(dayStr(a.last_trip)) : none(a.trips == null ? 'not shown to your role' : 'none')) },
+    const t = tableFrom(d.accounts, [{ label: 'Platform', key: 'platform_name', render: (a) => chanChip(a.platform) }, { label: 'Name there', key: 'name', render: (a) => `${a.name ? esc(a.name) : none('no name')}${small(`<span class="mono">${esc(a.external_id)}</span>`)}` }, { label: OPS.BOOKINGS, key: 'trips', num: true, render: (a) => (a.trips == null ? none('not shown to your role') : fmt(a.trips)) }, { label: OPS.LAST_BOOKING, key: 'last_trip', render: (a) => (a.last_trip ? esc(dayStr(a.last_trip)) : none(a.trips == null ? 'not shown to your role' : 'none')) },
       { label: 'Action', render: (a) => (a.waiting ? none('waits for a second person') : mayDecide() ? `<div class="g-acts">${act('split', `${a.platform}:${a.external_id}`, 'This account is not theirs')}</div>` : none('needs another permission')) }], { cards: true, cardLead: 'platform_name' });
     t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const a = d.accounts.find((x) => `${x.platform}:${x.external_id}` === b.dataset.id); openUnder(t, b, (host, cancel) => splitForm(host, { person: me, account: a, done: redraw, cancel })); });
     A.body.append(t);

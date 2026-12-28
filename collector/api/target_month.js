@@ -398,8 +398,8 @@ export function monthWorkbookOf(v, { now = new Date(), hide = new Set() } = {}) 
 
   /* ── Days ── */
   const s2 = wb.sheet('Days', { widths: [11, 9, 9, 13, 13, 13, 14, 10, 12, 10, 46, 9, 12, 13, 12, 10, 10] });
-  s2.header(['Day', 'Weekday', 'State', 'Plan (AED)', 'Target (AED)', 'Gross (AED)', 'Over (+) / missed (−)',
-    '% of target', 'Verdict', 'Settled', 'Why not settled', 'Trips', 'Trips target', 'Trips over (+) / under (−)', 'Trips verdict',
+  s2.header(['Day', 'Weekday', 'State', 'Plan (AED)', 'Target (AED)', 'Gross Revenue (AED)', 'Over (+) / missed (−)',
+    '% of target', 'Verdict', 'Settled', 'Why not settled', 'Trips Completed', 'Trips target', 'Trips over (+) / under (−)', 'Trips verdict',
     'Weekday weight', 'Minimum a driver'],
   ['date', 'text', 'text', 'money', 'money', 'money', 'money', 'num1', 'text', 'text', 'wrap', 'int', 'int', 'int', 'text', 'text', 'int']);
   for (const d of v.days) {

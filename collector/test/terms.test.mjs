@@ -133,6 +133,14 @@ console.log('\none name for each figure, in every page, file and e-mail');
   const odd = names.filter((n) => ours.has(n.l.toLowerCase()) && ours.get(n.l.toLowerCase()) !== n.l);
   check('…and none of our names is written in other capitals', odd.length === 0,
     JSON.stringify(odd.slice(0, 12).map((n) => `${n.f}: ${n.l} → ${ours.get(n.l.toLowerCase())}`)));
+  /* "Trips" alone does not say which count it is: every booking, or the ones
+     driven to the end. It stood over all three kinds of number until
+     2026-12-28 (a driver's bookings by distance, his pay's completed trips).
+     It may stand where another party's own count is quoted, or a menu word. */
+  const TRIPS_OK = new Set(['api/public/drivers.js', 'api/public/driver.js', 'api/public/pagemeta.js', 'api/public/coverage.js',
+    'api/public/unauthorized.js', 'api/public/recovered.js', 'api/agent_tools.js']);
+  const bare = names.filter((n) => n.l === 'Trips' && !TRIPS_OK.has(n.f));
+  check('"Trips" alone heads no count of ours', bare.length === 0, JSON.stringify(bare.map((n) => `${n.f}:${n.at}`)));
   /* 3. a heading or a line that BEGINS with a name ("Booked km against
      revenue") says it as ours too. Names of two words and more; "Completed
      trips with no fare" and "Idle time between drivers" are English. */

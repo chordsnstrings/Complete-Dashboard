@@ -246,11 +246,11 @@ export const METRICS = [
   ['bank', 'Paid into the bank', 'aed'],
   ['cash', 'Cash taken by drivers', 'aed'],
   ['completed', 'Trips Completed', 'int'],
-  ['vehicles', 'Active Cars', 'int'],
-  ['drivers', 'Active Drivers', 'int'],
-  ['per_vehicle', 'Gross Revenue per Active Car', 'aed'],
-  ['per_driver', 'Gross Revenue per Active Driver', 'aed'],
-  ['trips_per_driver', 'Trips per Active Driver', 'dec'],
+  ['vehicles', 'Cars with a completed trip', 'int'],
+  ['drivers', 'Drivers with a completed trip', 'int'],
+  ['per_vehicle', 'Gross Revenue per car', 'aed'],
+  ['per_driver', 'Gross Revenue per driver', 'aed'],
+  ['trips_per_driver', 'Trips Completed per driver', 'dec'],
 ];
 
 /* ── vehicle by vehicle, driver by driver ─────────────────────────────────── */
@@ -498,7 +498,7 @@ export function renderMonthlyEmail(f, note, { dashboard = null } = {}) {
         : !baseTrips ? '<span class="n">new</span>'
           : `<span class="n">${int(baseTrips)} trip${baseTrips === 1 ? '' : 's'}</span>`);
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      <tr><th align="left" class="th">${first}</th><th align="right" class="th r">Trips</th><th align="right" class="th r">Gross Revenue AED</th>
+      <tr><th align="left" class="th">${first}</th><th align="right" class="th r">Trips Completed</th><th align="right" class="th r">Gross Revenue AED</th>
       <th align="right" class="th r">vs ${esc(shortName(f.prev))}</th><th align="right" class="th r">vs ${esc(shortName(f.ly))}</th></tr>
       ${shown.map((r) => `<tr><td class="td">${esc(r.label)}<span class="n"> · ${esc(FLEET[r.fleet] || r.fleet || '')}</span></td>`
         + `<td class="td r">${int(r.trips)}</td><td class="td r b">${fmt(r.fares, 'aed')}</td>`
@@ -553,7 +553,7 @@ ${section('Drivers', `Every driver with a completed trip in ${esc(monthName(f.mo
   After platform commission counts each platform once, on its statement where one is filed, its payout or its fares otherwise. The company’s own result is Net Revenue on the Income Statement.
   Paid into the bank is what Uber and Yango say they paid; Bolt and the hotel channel file no payout there.
   Cash taken by drivers is the cash riders handed over — Uber’s own figure, the fare elsewhere.
-  Active cars and drivers had at least one completed trip in the month. Months are Dubai calendar months.
+  Cars and drivers are those with at least one completed trip in the month. Months are Dubai calendar months.
   ${dashboard ? `<br><a href="${esc(dashboard)}/#revenue" style="color:${T.ink}">Open the dashboard</a>` : ''}
 </td></tr>
 </table></td></tr></table></body></html>`;

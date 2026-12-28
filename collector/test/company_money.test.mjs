@@ -164,7 +164,7 @@ console.log('\n5. the accountant\u2019s file');
   const again = await closeMonth(post, get, M); f = await read(); const sheet = (n) => f.wb.sheets.find((x) => x.name === n).rows; const cell = (n, a, i = 1) => sheet(n).find((r) => r[0] === a)?.[i];
   const s = await statement(); check('the statement in it is the closed one, to the fils', again.status === 200 && close(cell('Income Statement', 'Operating Profit'), s.operating_profit.value) && close(cell('Income Statement', 'Net Revenue'), s.net_revenue), [again, sheet('Income Statement')]);
   const costs = sheet('Costs'); const h = costs[0]; const col = (n) => h.indexOf(n); const shut_name = s.closed_month.name; const L = costs.slice(1, -1);
-  check('every cost has its VAT, and before VAT and VAT make the total', L.length > 5 && L.some((r) => r[col('VAT')] > 0) && L.filter((r) => r[col('VAT')] == null).every((r) => ['Salik, one total', 'Charging'].includes(r[1])) && L.every((r) => r[col('VAT')] == null || close(r[col('Before VAT')] + r[col('VAT')], r[col('With VAT')])), [L.length, L]);
+  check('every cost has its VAT, and before VAT and VAT make the total', L.length > 5 && L.some((r) => r[col('VAT')] > 0) && L.filter((r) => r[col('VAT')] == null).every((r) => ['Salik, one total', 'Charging cost'].includes(r[1])) && L.every((r) => r[col('VAT')] == null || close(r[col('Before VAT')] + r[col('VAT')], r[col('With VAT')])), [L.length, L]);
   /* The garage's work has its own sheet. Every other cost on the statement is on
      this one, those the app reads itself too (api/monthly_pack.js). */
   const garage = s.operating_costs.lines.flatMap((l) => (l.parts || []).filter((p) => p.source === 'garage').map((p) => p.value)).reduce((a, v) => a + v, 0);

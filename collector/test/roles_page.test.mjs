@@ -111,6 +111,16 @@ console.log('\n4. bookings with no driver named');
   const names = await u.page.locator('table').first().evaluate((x) => { const i = [...x.tHead.rows[0].cells].findIndex((c) => /^Driver/.test(c.innerText)); return [...x.tBodies[0].rows].map((r) => r.cells[i]?.innerText.trim()); });
   check('…each with nobody on it', names.length > 0 && names.every((n) => n === '—'), names.slice(0, 5)); await u.close(); }
 
+console.log('\nthe pages opened by a link, not from the menu');
+/* One day. A list the role may not see arrives as nothing: the Dispatcher's
+   page counted the driving alerts it had not been sent, and all of it fell
+   (2026-12-28). REVERSION: take the `||= []` out of day.js -> "Cannot read
+   properties of null"; ask for Net Revenue as every role -> the refused question. */
+{ const day = new Date(Date.now() + 4 * 3600e3 - 3 * 864e5).toISOString().slice(0, 10);
+  const u = await as('DSP'); await u.go(`day/${day}`); const t = await u.words(main);
+  check('the Dispatcher opens one day', !u.errs.length && !/could not load|cannot read/i.test(t) && /Trips Completed/.test(t) && !/Net Revenue AED/.test(t), u.errs[0] || t.slice(0, 200));
+  check('…and it asks for no money it may not see', !u.refused.some((x) => /income-statement/.test(x)), u.refused); await u.close(); }
+
 console.log('\n5. Download (Excel)');
 { const u = await as('TEC'); await u.go('off-road'); const b = u.page.getByRole('button', { name: 'Download (Excel)' }).first(); await b.waitFor({ timeout: 8000 });
   const onPage = await u.page.locator('[data-panel="off-road-cars"] tbody tr, [data-panel="off-road-long"] tbody tr').count();

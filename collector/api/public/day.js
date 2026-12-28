@@ -15,7 +15,7 @@ import { el, esc, panel, loading, tableFrom, note, pill, entity,
   dayStr, timeStr, money, pct, custody, sourceLabel, tierLabel, payRoute, signed,
   UBER_FARE, segSourceLabel, sourceToken, glance, glanceBand, bandTiles, absenceBand, pageFoot } from './ui.js';
 import { api, href } from './data.js';
-import { unlessWithheld } from './access.js';
+import { unlessWithheld, levelOf } from './access.js';
 import { T } from './terms.js';
 
 /* Why a fare column on this page can be almost entirely empty. Shared between
@@ -39,10 +39,15 @@ export async function renderDay(root, day, onDetail) {
   }
   loading(root);
   let d;
-  const income = unlessWithheld(api(`/api/finance/income-statement?from=${encodeURIComponent(day)}&to=${encodeURIComponent(day)}`), false).catch((e) => ({ _err: e }));
+  /* Asked only by a role that sees money: a refused question is still a question. */
+  const income = !levelOf('REV') ? Promise.resolve(false) : unlessWithheld(api(`/api/finance/income-statement?from=${encodeURIComponent(day)}&to=${encodeURIComponent(day)}`), false).catch((e) => ({ _err: e }));
   try { d = await api(`/api/day?day=${encodeURIComponent(day)}`); }
   catch (e) { root.innerHTML = ''; root.append(note(`Could not load: ${e.message}`)); return null; }
   const inc = await income;
+  /* A list this role may not see arrives as nothing. The Dispatcher's day
+     counted the driving alerts it had not been sent and the whole page fell
+     (2026-12-28). Such a list is empty here, and its panel is not drawn. */
+  for (const k of ['hours', 'platforms', 'drivers', 'vehicles', 'tiers', 'settlement', 'alerts', 'alertsByVehicle', 'segments', 'corridors', 'coverage']) d[k] ||= [];
   root.innerHTML = '';
   onDetail?.(d);
 
@@ -220,7 +225,7 @@ export async function renderDay(root, day, onDetail) {
       hbars(b, d.alerts.map((r) => ({ label: r.alert_type, n: r.n })), {
         onClick: () => { location.hash = href('safety'); } });
       b.append(el('p', 'cap', `${fmt(d.alerts.reduce((a, r) => a + r.n, 0))} events across `
-        + `${fmt(new Set(d.alerts.flatMap((r) => r.on_plates || [])).size)} vehicles.`));
+        + `${fmt(new Set(d.alerts.flatMap((r) => r.on_plates || [])).size)} cars.`));
     });
   }
   if (d.corridors.length) {

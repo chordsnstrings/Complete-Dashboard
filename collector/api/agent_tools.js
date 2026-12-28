@@ -437,7 +437,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       const rows = (b.bands || []).map((x) => ({ band: x.label, trips: num(x.trips), share_pct: num(x.pct), km: num(x.km),
         gross_fares_aed: num(x.fares), avg_fare_aed: num(x.avg_fare) }));
       return { kind: 'table', definition, period: p, filters: { platform, fleet }, source: '/api/trips/distance-bands',
-        columns: [col('band', 'Distance', 'text'), col('trips', 'Trips', 'int'), col('share_pct', 'Share', 'pct'), col('km', 'Distance (km)', 'km'),
+        columns: [col('band', 'Distance', 'text'), col('trips', outcome === 'all' ? 'Bookings' : 'Trips Completed', 'int'), col('share_pct', 'Share', 'pct'), col('km', 'Distance (km)', 'km'),
           col('gross_fares_aed', 'Gross Revenue', 'aed'), col('avg_fare_aed', 'Revenue per Trip', 'aed')],
         rows,
         values: { trips_with_distance: num(t.with_distance), trips_no_distance: num(t.no_distance),
@@ -490,7 +490,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       const one = ctx.drivers.get(String(a.driver_id || ''));
       if (!one) return { error: `driver_id ${a.driver_id} did not come from find_driver in this chat — call find_driver first` };
       const platform = platOf(a);
-      const definition = defn('Trips', { period: p, driver: one.name, platform });
+      const definition = defn('Bookings', { period: p, driver: one.name, platform });
       const rows = [];
       for (let offset = 0; offset < 20000; offset += 1000) {
         const g = await get(`/api/driver/trips?${qs({ id: a.driver_id, from: p.from, to: p.to, limit: 1000, offset })}`);

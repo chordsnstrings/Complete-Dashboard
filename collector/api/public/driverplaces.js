@@ -476,11 +476,11 @@ export async function renderDriverPlaces(root, id, prof) {
   const dist = (mix.distance || []).map((d) => ({ ...d }));
   if (!dist.length) dmix.body.append(say('No trip in these dates reports a distance, so there is no length to sort them by.'));
   else {
-    hbars(dmix.body, dist, { label: 'label', value: 'n', seq: true, signed: false, valueFmt: (v) => `${fmt(v)} trips` });
+    hbars(dmix.body, dist, { label: 'label', value: 'n', seq: true, signed: false, valueFmt: (v) => countOf(v, 'booking') });
     if (dist.some((d) => d.avg_fare != null)) {
       dmix.body.append(tableFrom(dist, [
         { label: 'Trip length', key: 'label' },
-        { label: 'Trips', key: 'n', num: true },
+        { label: OPS.BOOKINGS, key: 'n', num: true },
         { label: T.REVENUE_PER_TRIP, key: 'avg_fare', num: true, absent: UBER_FARE,
           render: (r) => (r.avg_fare != null ? money(r.avg_fare, 'AED', 2) : dash('no trip of this length reports a fare')) },
       ], { compact: true, foot: { label: 'Total', n: fmt(dist.reduce((a, r) => a + (+r.n || 0), 0)), avg_fare: '' } }));

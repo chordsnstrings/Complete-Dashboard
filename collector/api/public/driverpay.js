@@ -15,7 +15,7 @@
    in, so the two cannot name two sums. */
 import { el, esc, panel, note, tableFrom, statement, glance, pageFoot, countOf, dayStr, fmt } from './ui.js';
 import { href } from './data.js';
-import { T } from './terms.js';
+import { T, OPS } from './terms.js';
 import { aed, whoName, cap1, mustRead, spanWords } from './cost_ui.js';
 import { askedMonth, begin, byHow, closedPage, dayOf, hisPage, lead, linesOf, monthPick, near, none, payLink, pct, rangeBar, span, stepsTable } from './pay_ui.js';
 
@@ -60,7 +60,7 @@ export async function renderDriverPay(root, param = null) {
   else q.body.append(mustRead('Base: Net Revenue of his trips, less tips, toll refunds and charging. Share: the part of the whole base he is paid.'), tableFrom(co, [
     /* What to look at stands under his name: as a column it was a dash in 18 rows of 20. */
     { label: 'Driver', key: 'name', render: (x) => `${payLink(x, d.month)}${lookWords(x)}` },
-    { label: 'Trips', key: 'trips', num: true, render: (x) => fmt(x.trips) },
+    { label: OPS.TRIPS_COMPLETED, key: 'trips', num: true, render: (x) => fmt(x.trips) },
     { label: d.over ? 'Base' : 'Base so far', key: 'base', num: true, render: (x) => (x.base == null ? none('missing') : near(x.base)) },
     { label: 'Share', key: 'pct', num: true, render: (x) => pct(x.pct) },
     { label: d.over ? 'Pay' : 'Pay so far, est.', key: 'pay', num: true, render: (x) => (x.pay == null ? none(x.waits[0] ? 'missing' : '\u2014') : near(x.pay)) },
@@ -70,11 +70,11 @@ export async function renderDriverPay(root, param = null) {
 
   const ho = d.people.filter((x) => x.plan === 'hotel'); const inv = d.people.filter((x) => x.plan === 'investor');
   if (ho.length) { const h = panel('Drivers on the hotel plan', 'A basic salary, whatever he earned.', 'pay-hotel'); root.append(h.panel);
-    h.body.append(tableFrom(ho, [{ label: 'Driver', key: 'name', render: (x) => payLink(x, d.month) }, { label: 'Trips', key: 'trips', num: true, render: (x) => fmt(x.trips) }, { label: 'Net Revenue he brought in', key: 'net_revenue', num: true, render: (x) => near(x.net_revenue) },
+    h.body.append(tableFrom(ho, [{ label: 'Driver', key: 'name', render: (x) => payLink(x, d.month) }, { label: OPS.TRIPS_COMPLETED, key: 'trips', num: true, render: (x) => fmt(x.trips) }, { label: 'Net Revenue he brought in', key: 'net_revenue', num: true, render: (x) => near(x.net_revenue) },
       { label: 'Basic salary', key: 'salary', num: true, render: (x) => (x.salary == null ? none('not typed yet') : near(x.salary)) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'pay-hotel' }));
     h.body.append(mustRead(`A salary is typed on <a class="lnk" href="${href('pay-rules', 'people')}">Pay rules, Hotel salaries and advances</a>. Until then his pay is missing, never a guess.`, 'depnote')); }
   if (inv.length) { const i = panel('Investors', 'Not paid by the company. He keeps his fares and owes a fixed amount a month.', 'pay-investors'); root.append(i.panel);
-    i.body.append(tableFrom(inv, [{ label: 'Driver', key: 'name', render: (x) => hisPage(x.ext_id, x.name) || esc(x.name) }, { label: 'Trips', key: 'trips', num: true, render: (x) => fmt(x.trips) }, { label: 'What he owes a month', key: 'fee', num: true, render: (x) => (x.fee == null ? none('not typed yet') : near(x.fee)) }], { cards: true, cardLead: 'name' })); }
+    i.body.append(tableFrom(inv, [{ label: 'Driver', key: 'name', render: (x) => hisPage(x.ext_id, x.name) || esc(x.name) }, { label: OPS.TRIPS_COMPLETED, key: 'trips', num: true, render: (x) => fmt(x.trips) }, { label: 'What he owes a month', key: 'fee', num: true, render: (x) => (x.fee == null ? none('not typed yet') : near(x.fee)) }], { cards: true, cardLead: 'name' })); }
 
   const w = panel('What is missing', gap ? `${countOf(gap, 'driver')} ${gap === 1 ? 'has' : 'have'} no figure because of it. The others are in, with what is known.` : null, 'pay-waits'); root.append(w.panel);
   const cu = c.charging_unmatched; const rows = [...d.waits.map((x) => ({ what: x.text, n: countOf(x.people, 'driver'), whose: x.whose })),

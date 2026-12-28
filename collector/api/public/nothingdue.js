@@ -33,7 +33,7 @@ export async function nothingDue(host, month, redraw) {
       box.innerHTML = ''; const t = tableFrom(P, [
         { label: 'Driver', key: 'name', render: (x) => `${may ? `<label class="gr-tick"><input type="checkbox" data-pick="${x.person_id}"${picked.has(x.person_id) ? ' checked' : ''}><span class="sr">Choose ${esc(x.name)}</span></label> ` : ''}${nameOf(x)}` },
         { label: 'Category', key: 'category_label', render: (x) => esc(x.category_label || 'not set') },
-        { label: 'Trips in the month', key: 'trips', num: true, render: (x) => fmt(x.trips) }, { label: 'Last trip', key: 'last_trip', render: (x) => esc(dayStr(x.last_trip)) }], { cards: true, cardLead: 'name' });
+        { label: 'Trips Completed in the month', key: 'trips', num: true, render: (x) => fmt(x.trips) }, { label: 'Last trip', key: 'last_trip', render: (x) => esc(dayStr(x.last_trip)) }], { cards: true, cardLead: 'name' });
       foldRows(box, t, { shown: matchMedia('(max-width:560px)').matches ? 8 : 15, total: P.length, noun: 'driver', key: 'close-unpaid' });
       form.hidden = !picked.size; head.textContent = picked.size ? `Nothing is due to ${countOf(picked.size, 'driver')} for ${d.month_name}` : '';
     };

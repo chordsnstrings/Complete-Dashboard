@@ -9700,3 +9700,34 @@ A reader who had not written it found twelve points; all twelve are fixed. Each 
 **One copy only.** The queue for Owners, the limits on sign-in and the open tickets live in the memory of one running
 copy of the API. A second copy needs them in the database first.
 
+## GLANCE and TERMS – every team's figures at the top of a driver, and one name for each figure (2026-12-28)
+
+**On the branch (PR 107), NOT deployed.** The operator, looking at a driver's Earnings tab: "this should have more modals
+that will give required data to everyone at one glance", and then: "remember terminology should be all consistent
+everywhere".
+
+**GLANCE.** At a glance on a driver's Overview and Earnings (and the phone's driver page) is grouped by who reads it: the
+work, the money, the car and the driving, whether the driver can work, and the papers and pay (`api/public/driver_glance.js`,
+one file for both builds). The first group comes with the page, the rest when its own reads answer. A figure a role may not
+see is not drawn, and one that is not measured says why. Test: `driver_glance` (four reverts), `driver_tabs_agree` 6.
+
+**TERMS.** One name per figure, on every page, on the phone, in every Excel file, in the e-mails and in the assistant's
+answers. The names are in `api/public/terms.js`: T (money), OPS (work), each with what it counts, and JOINED (the old
+names and the one that stands for each). `test/terms.test.mjs` reads the whole app for: an old name; a name in other
+capitals; a heading that begins with an old name; a name built from two parts; "Trips" alone over a count of ours.
+
+| What was wrong, not only misnamed | Now | Proof |
+|---|---|---|
+| The day page had a "Net earnings" of its own sum, beside the Income Statement's Net Revenue for the same day | the Income Statement's | `cal_open_week`, `uber_nostatement_net` |
+| The Today workbook had the same sum on "Today so far" | the Income Statement's, from the same function | `revenue_target` 8 |
+| "Active cars" was three figures: with a booking, that earned, used at all | Active Cars · Cars that earned · Cars used | `terms`, `arkiv_money` |
+| "Active drivers" on the target is a completed trip in 8 days, elsewhere a booking in these dates | Active Drivers (8-day) | `target_month` |
+| "Trips" stood over every booking on two tables of the driver (by distance, by account) and over completed trips on three | Bookings, or Trips Completed | `terms` |
+
+**Found on the way: a page the walk by role had not opened.** The day page (`#day/…`, opened by a link and in no menu) fell
+for the Dispatcher: "Cannot read properties of null". It counted the driving alerts, a list that role is not sent. Such a
+list is empty now, and the page no longer asks a role for the money it may not see. Test: `roles_page` ("the pages opened by
+a link"). The walk of 2026-12-28 opened menus only; the pages behind links are walked as each role since (docs/AUDIT.md).
+
+**Left as it is.** A platform's own statement keeps that platform's words ("Trips" on a statement, the columns of Uber's
+CSV). "Vehicle costs" stays, the accounting line.

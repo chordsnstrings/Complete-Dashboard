@@ -13693,3 +13693,13 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   (`LOOKS`) and puts them back; nothing that was read is among them.
 - **`test/run-all.mjs` uses whatever answers on port 8099.** A practice server of another copy left there makes a hundred
   browser suites test the wrong code. Look at the port first.
+
+### What renaming every figure taught — 2026-12-28
+
+- **A word changed by a script is also a link code and a lookup key.** "vehicle" to "car" broke `entity('vehicle', …)` on one
+  page and a table looked up by its own heading on another. Count the code tokens per file before and after, not only the words.
+- **`makeWhereStatement(...).top` is not the Income Statement.** It calls the figure `earned` and still holds the investor
+  drivers' part. Who wants Net Revenue asks `makeIncomeStatement`. The Today workbook asked the first and caught the
+  difference as "could not be read" on every day: a `catch(() => null)` beside a reason is a reason nobody checked. Log it.
+- **A label can be built from two parts**, `${T.NET_REVENUE} per trip`, and a test that reads whole strings does not see it.
+  `test/terms.test.mjs` puts the names in before it reads.

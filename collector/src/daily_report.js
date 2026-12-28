@@ -535,8 +535,8 @@ ${changed}
   </table>
 </td></tr>
 <tr><td class="pad" style="padding:28px 36px 36px 36px;font:400 12px/1.6 ${SANS};color:${T.grey}">
-  Fares are what riders paid on priced bookings, before the platforms’ commission, in the Dubai day ${esc(f.day)}.
-  Active cars recorded a booking or a tracker journey; cars and drivers that earned had at least one priced booking.
+  Gross Revenue is what riders paid on priced bookings, before the platforms’ commission, in the Dubai day ${esc(f.day)}.
+  Cars used recorded a booking or a tracker journey; cars and drivers that earned had at least one priced booking.
   ${opening ? `The summary and actions were written by ${esc(note.model)} from the measured findings alone; every number and name in them was checked against those findings.` : ''}
   ${dashboard ? `<br><a href="${esc(dashboard)}/#day/${esc(f.day)}" style="color:${T.ink}">Open this day on the dashboard</a>` : ''}
 </td></tr>

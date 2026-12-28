@@ -59,6 +59,12 @@ Employee Advances · Unreconciled Difference.
 Cancellation Rate % · Active Drivers (always with its window) · Drivers on the books · Active Cars · Revenue per
 Trip / per km / per Online Hour (each says Gross or Net).
 
+**Settled 2026-12-28 (TERMS), for the whole app and not only its pages:** Trips Completed is never "Trips" alone · Active
+Cars and Active Drivers are those with a booking in the dates; the target's own rule is Active Drivers (8-day) · Cars that
+earned and Drivers who earned are those with a paid trip · Cars used is a booking or a tracker journey · Distance (km) is
+booked, Tracked km the trackers', Kilometers the odometer's · Net Revenue per Trip, per km, per Online Hour, per Car-Day,
+per day worked. The list in force is `api/public/terms.js`; this section explains it.
+
 Retired from every page: Earned, Net earnings, Accounted for, Generated, Money placed on cars, Money the cars brought
 in, Riders paid, Platform fees, In fares, Bank collection, Cash in hand (as a balance), "the usual day".
 

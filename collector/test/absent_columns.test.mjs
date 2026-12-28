@@ -188,7 +188,7 @@ console.log('\nabsent columns: the live directory declares one');
 const { readFileSync } = await import('node:fs');
 const drv = readFileSync('api/public/drivers.js', 'utf8');
 check('the drivers directory says why a rating is missing rather than showing '
-  + '360 dashes', /label: 'Rating'[\s\S]{0,300}absent:/.test(drv));
+  + '360 dashes', /label: 'Rider rating'[\s\S]{0,300}absent:/.test(drv));
 /* The property, not one wording of it. This pinned the phrase "roster returns
    onboarding status", which was the true explanation while the column read
    driver_compliance.rating and nothing had asked Uber for a rating. Uber does
@@ -198,8 +198,8 @@ check('the drivers directory says why a rating is missing rather than showing '
    bug. What must hold is that the reason names a CHANNEL and what that channel
    does, rather than saying no data. */
 check('and the reason names what was actually checked, not just "no data"',
-  /label: 'Rating'[\s\S]{0,700}absent:[\s\S]{0,600}Uber publishes a rating/.test(drv)
-  && /label: 'Rating'[\s\S]{0,700}absent:[\s\S]{0,900}Bolt, Yango and the hotel channel have sent none/.test(drv),
+  /label: 'Rider rating'[\s\S]{0,700}absent:[\s\S]{0,600}Uber publishes a rating/.test(drv)
+  && /label: 'Rider rating'[\s\S]{0,700}absent:[\s\S]{0,900}Bolt, Yango and the hotel channel have sent none/.test(drv),
   'the sentence has to name the channels and what each of them does');
 
 await browser.close();
