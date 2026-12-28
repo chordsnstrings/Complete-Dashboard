@@ -57,6 +57,11 @@ as('CLK');
 check('a tab is not held to its page\'s list (#unit/drivers for the cash desk)', open('unit', 'drivers') === false && access.closingClass('unit', '', 'drivers') === 'EARN', access.closingClass('unit', '', 'drivers'));
 as('ANL'); check('…and who holds what the tab shows opens it', open('unit', 'drivers') === true);
 
+/* Papers due has two halves, the drivers' papers and the cars' (role walk, 2026-12-28). */
+as('CLK'); check('a page with neither of its halves is not offered (Papers due for the cash desk)', open('compliance', '') === false && access.closingClass('compliance') === 'DOC');
+check('…and one half is enough to open it', ['HRO', 'TEC', 'OPS', 'FIN'].every((r) => { as(r); return open('compliance', '') === true; }));
+as('FIN'); check('Where cars wait is about places, on both screens', open('optimise', '') === false && access.closingClass('optimise') === 'LOC');
+
 console.log('\n3. the closed page names the class that closes it');
 as('WALL');
 check('the wall screen is told #playbook is closed over bookings, not revenue (which it holds in full)',

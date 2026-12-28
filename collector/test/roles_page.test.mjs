@@ -17,7 +17,8 @@
    the phone's Drivers; the "Who drove" filter left out of the question;
    mayPaper asking for garage.record alone; the crossings page on LOC again;
    Joiners and leavers judged without HR's own class; the Excel button drawn
-   without the right to download. */
+   without the right to download; REFUSED_READ in trueWhy; the "same figure for another
+   day" rule of hiddenColumns; the BK question before the header strip. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { shapeBody, liftForRoles, liftLevels, subjectsFor } from '../api/access/shape.js';
@@ -77,6 +78,15 @@ console.log('\n2. a figure that is not shown is not nought');
   const line = await u.page.evaluate(async () => { const x = await import('/ui.js'); const r = (n) => [{ platform: 'uber', bookings: n, window_bookings: n, rows_seen: n }]; return [x.sourceLine(r(null)).textContent, x.sourceLine(r(0)).textContent]; });
   check('counts not shown are not platforms that brought nothing', /not shown to your role/.test(line[0]) && !/nothing/.test(line[0]) && /contributed nothing/.test(line[1]), line);
   check('a tile about bookings says so in place of 0, and no other tile changes', tile[0].value === null && /not shown to your role/i.test(tile[0].na) && tile[1].value === '12' && tile[2].value === '0', tile); await u.close(); }
+/* The second walk, 2026-12-28 evening: a refusal called a failed read, a true nought taken away, a strip that asked for what it is never told. */
+{ const u = await as('FIN'); await u.go('low-performers'); const t = await u.words(main); check('Low performers opens for Finance, who reads no conduct', !/could not load/i.test(t) && !u.errs.length, [t.slice(0, 200), u.errs]);
+  const w = await u.page.evaluate(async () => { const x = await import('/access.js'); const ui = await import('/ui.js'); const say = 'These could not be read: Not shown to your role: vehicles.. Nothing is counted for them.';
+    const n = ui.note(say, 'bad'); const f = ui.note('These could not be read: no answer.', 'bad'); x.noteWithheld('COND'); const cols = [{ label: 'Platform', key: 'p' }, { label: 'Cancelled, today', key: 'a' }, { label: 'Cancelled, yesterday', key: 'b' }, { label: 'Cancelled', key: 'c' }];
+    return { n: n.textContent, bad: n.classList.contains('bad'), f: f.textContent, fbad: f.classList.contains('bad'), tile: x.trueWhy(say), hid: x.hiddenColumns(cols, [{ p: 'Uber', a: 0, b: 10, c: 0 }], (c, r) => String(r[c.key])).map((c) => c.label) }; });
+  check('a refused read is worded as one, in no alarm colour, and a failed one stays failed', w.n === 'Not shown to your role: vehicles.' && !w.bad && /could not be read/.test(w.f) && w.fbad && /not shown to your role/i.test(w.tile), w);
+  check('a nought beside the same figure for another day is true, and stays', w.hid.join() === 'Cancelled', w.hid); await u.close(); }
+{ const u = await as('HRO'); const asked = []; u.page.on('request', (r) => { if (/\/api\/(day|kpis)\?/.test(r.url())) asked.push(r.url()); }); await u.go('to-do'); await u.go('hr-roster');
+  check('the line at the top of every page asks nothing HR is never told', !asked.length, asked); await u.close(); }
 { const u = await as('SAF'); await u.go('compliance'); const t = await u.words(main); const body = await (await fetch(`${base}/api/compliance/drivers`)).json(); const n = body.papers_by_kind.find((k) => k.kind === 'licence').expired;
   check('Safety reads how many licences have run out', n > 0 && new RegExp(`\\b${n}\\b`).test(t) && !/Nobody on this list holds an expired licence/.test(t), t.slice(0, 500)); check('…and no code word or bullets', !/•••|_/.test(t.replace(/\S+@\S+/g, '')), t.match(/.{20}(•••|_).{20}/)?.[0]); await u.close(); }
 { const u = await as('TEC'); await u.go('compliance'); const t = await u.words(main); check('the Technician is told the drivers’ papers are not shown, not that all are in order', /not shown to your role/i.test(t) && !/Nobody on this list holds|0 drivers? with an expired/i.test(t), t.slice(0, 400)); check('and nothing broke', !u.errs.length, u.errs); await u.close(); }

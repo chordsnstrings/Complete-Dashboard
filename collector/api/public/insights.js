@@ -339,7 +339,7 @@ export async function renderInsights(root) {
   docs.body.innerHTML = '';
   const undated = Number(cv?.totals?.expired_undated || 0), dated = Number(cv?.totals?.expired || 0) - undated;
   const ahead = (cv?.rows || []).map((r) => (hasFig(r.days_left) ? Number(r.days_left) : null)).filter((d) => d != null && d >= 0 && d <= 45);
-  if (!cv) empty(docs.body, 'The vehicle documents did not load.');
+  if (!cv) empty(docs.body, unread('/api/compliance/vehicles', 'The vehicle documents did not load.', 'The dates of car papers are not shown to your role.'));
   else if (!ahead.length) empty(docs.body, 'No vehicle document expires in the next 45 days.');
   else {
     areaChart(docs.body, Array.from({ length: 46 }, (_, i) => ({ d: i ? `${i}` : 'today', n: ahead.filter((x) => x <= i).length })),

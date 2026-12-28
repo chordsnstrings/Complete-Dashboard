@@ -1638,7 +1638,8 @@ export const signedPct = (v, d = 1) => (v == null || v === '' || !Number.isFinit
 /* An optional tone. Callers were already passing one — a rollup that failed
    and a rollup that is merely stale are different messages and were rendering
    identically, because the second argument was silently dropped. */
-export const note = (text, tone) => el('div', `note${tone ? ' ' + tone : ''}`, esc(trueWhy(text, { full: true })));
+/* A refusal is not a fault, so it is not drawn as one. */
+export const note = (text, tone) => { const w = trueWhy(text, { full: true }); return el('div', `note${tone && w === text ? ' ' + tone : ''}`, esc(w)); };
 /* ── taking the figures away ───────────────────────────────────────────────
    Everything in this product could be read and none of it could be TAKEN. No
    CSV, no download, no Content-Disposition anywhere in the API or the pages —

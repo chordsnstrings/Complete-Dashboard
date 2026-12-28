@@ -37,7 +37,7 @@ import { sourceLabel, timeStr, dtStr, dateStr, plural, custodyText, standingNote
   countOf, TIER_SHORT,
   alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth, monthYear } from '../tz.js';
-import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, mayJob, hides, NOT_SHOWN } from '../access.js';
+import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, mayJob, hides, NOT_SHOWN, trueWhy } from '../access.js';
 import { todayLive, tripValue, keptShare, netEstimate } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
@@ -347,7 +347,7 @@ function unauthWhoCard(u, why) {
   const c = card('Unauthorized trips and the likely driver', 'yesterday and today · both fleets · seat occupied, car moved, no booking on any platform');
   c.card.classList.add('m-who');
   if (!u) {
-    c.body.append(el('p', 'tg-absent', esc(`Could not be read${why ? `: ${why}` : '.'}`)));
+    c.body.append(el('p', 'tg-absent', esc(trueWhy(`Could not be read${why ? `: ${why}` : '.'}`, { full: true }))));
     return c.card;
   }
   const once = (u.rows || []).filter((r) => r.counts_once !== false);

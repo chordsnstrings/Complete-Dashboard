@@ -29,7 +29,7 @@
    Money owed, money at stake and an estimated gain are three different things
    and are never added together. */
 
-import { hides, NOT_SHOWN } from './access.js';
+import { hides, NOT_SHOWN, trueWhy, unread } from './access.js';
 import { dec, empty, fmt } from './charts.js';
 import { el, esc, panel, loading, tableFrom, pill, money,
          entity, custody, custodyAsOf, foldRows, dateStr, countOf, verdict, glance, secHead, absenceBand, pageFoot, statement } from './ui.js';
@@ -135,7 +135,7 @@ function draw(root, d, where) {
     ]));
     sHost.append(el('p', 'cap', `The same figures as <a class="lnk" href="${href('where')}">Where the money is</a>, over the same dates.`));
   } else {
-    sHost.append(el('p', 'cap', esc(`Where the money is did not answer, so the amounts are not shown: ${where.why}`)));
+    sHost.append(el('p', 'cap', esc(trueWhy(`Where the money is did not answer, so the amounts are not shown: ${where.why}`, { full: true }))));
   }
   const first = d.actions[0];
   const owedLine = [recv && places.owed_hotels?.value ? `${money(places.owed_hotels.value)} owed by ${countOf(recv.size, 'account')}` : null,
@@ -173,7 +173,7 @@ function draw(root, d, where) {
   };
   const worthCell = (r) => {
     if (r.w.aed == null) {
-      return `<span class="dim">\u2014</span><small class="dim pb-u">${esc(r.id in OWED ? 'Where the money is did not answer'
+      return `<span class="dim">\u2014</span><small class="dim pb-u">${esc(r.id in OWED ? unread('/api/money/where', 'Where the money is did not answer')
         : r.w.bookings != null ? 'no Revenue per Trip' : NO_AMOUNT[r.id] || 'no amount recorded')}</small>`;
     }
     const under = r.id === 'reconcile_cash' ? `${places.drivers.at_most ? 'at most, ' : ''}still with drivers`

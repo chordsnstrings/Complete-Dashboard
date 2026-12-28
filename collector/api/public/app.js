@@ -50,7 +50,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport } from './access.js';
+  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport, levelOf } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -1839,13 +1839,16 @@ async function todayNow() {
   const host = $('#todayNow');
   if (!host) return;
   if (NO_STRIP.has(state.view) || NO_STRIP_SECTIONS.has(sectionOf(state.view, state.param))) { host.hidden = true; host.innerHTML = ''; return; }
+  /* Not asked for what this role is never answered: HR, the Technician and the Cash desk asked for the day's bookings
+     on every page and were refused each time (84 refusals in one walk through the menus, 2026-12-28). */
+  if (!['M', 'F'].includes(levelOf('BK'))) { host.hidden = true; host.innerHTML = ''; return; }
   try {
     /* quiet: the strip is the shell's, not the page's. A role not shown
        today's bookings gets no strip (it hides below), and that refusal is not
        written into the page's own "not shown to your role" line. */
     const t = await todayLive({ quiet: true });
     if (t.unread) { host.hidden = true; host.innerHTML = ''; return; }
-    const kept = t.started ? await keptShare(t.day, { quiet: true }) : null;
+    const kept = t.started && levelOf('REV') ? await keptShare(t.day, { quiet: true }) : null;
     const f = [];
     const fact = (label, value, why, cls = '') => { if (value != null) f.push(`<span class="tn-f${cls}"${why ? ` title="${esc(why)}"` : ''}><b>${esc(String(value))}</b> <span class="lb-l">${esc(label)}</span></span>`); };
     if (t.started) {

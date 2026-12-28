@@ -529,9 +529,13 @@ export const isNought = (v) => v == null || NONE.test(String(v).replace(/<[^>]*>
 /* A sentence that opens by saying there is none. A longer one is an
    explanation, and is the page's own to get right. */
 const SAYS_NONE = /^\W*(no|none|nobody|not one|not a single|nothing|never|0|AED 0(\.0+)?|of 0)\b|\b(no fare (reported|is on record)|reports? (a|no) fare|carries (a|no) fare)\b/i;
+const REFUSED_READ = /(?:not be (?:read|drawn|loaded)|not (?:load|answer))\b[^:]*: (Not shown to your role\b[^]*?)(?: Nothing is counted for them\.)?$/i;
 /** The same words, or the true ones where the reader's role hides what they are about. */
 export function trueWhy(text, { full = false } = {}) {
   const t = String(text ?? '');
+  /* "These could not be read: Not shown to your role: vehicles." A refusal is not a failed read, and only its own words are true. */
+  const no = REFUSED_READ.exec(t);
+  if (no) return full ? no[1].replace(/\.+$/, '.') : NOT_SHOWN;
   if (!t || t.length > 220 || !SAYS_NONE.test(t)) return text;
   const c = hiddenIn(t);
   return !c ? text : full ? withheldSentence(c, { level: seen.get(c) }) : NOT_SHOWN;
@@ -566,7 +570,7 @@ export const VIEW_SUBJECT = Object.freeze({
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR',
   /* One driver's record, without a wage on it: whoever may set a category. */
   'driver-sheet/add': 'ID', 'driver-sheet/one': 'ID', 'add-car': 'VEH', leavers: 'ID', 'driver-notes': 'HR', 'send-text': 'CT', 'service-due': 'VEH', parts: 'VEH', complaints: 'ID', 'office-staff': 'HR',
-  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'SAL', 'pay-run': 'SAL', 'pay-rules': 'SAL', leave: 'HR', salik: 'COST', 'salik/doubtful': 'COST', fine: 'COST', 'profit-driver': 'COST', optimise: 'BK', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'SAL', contracts: 'HR', 'end-of-service': 'SAL',
+  'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'SAL', 'pay-run': 'SAL', 'pay-rules': 'SAL', leave: 'HR', salik: 'COST', 'salik/doubtful': 'COST', fine: 'COST', 'profit-driver': 'COST', optimise: 'LOC', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'SAL', contracts: 'HR', 'end-of-service': 'SAL',
   performer: 'ID', platforms: 'BK', 'platforms/funnel': 'COND', 'platforms/tiers': 'BK', playbook: 'REV',
   policy: 'CASH', property: 'REV', 'property/drivers': 'ID', 'property/guests': 'PAX', provenance: 'REV',
   providers: 'SYS', receipts: 'PAY', reconcile: 'PAY', retention: 'BK', revenue: 'REV', roster: 'ID',
@@ -680,6 +684,10 @@ export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: ['VEH', 'RE
   performance: ['COND', 'BK'], 'top-performers': 'BK', corridors: 'BK',
   /* Where the money is opens on the company's Net Revenue: the Cash desk counts drivers' cash, on its own pages. */
   where: 'PAY' });
+/* A page of two halves, worth opening for either: with neither there is nothing on it
+   (the Cash desk had Papers due in its menu and read "not shown" all the way down). */
+export const VIEW_EITHER = Object.freeze({ compliance: ['DOC', 'VEH'] });
+const neither = (view) => (VIEW_EITHER[view] || []).length > 0 && VIEW_EITHER[view].every((c) => rank(levelOf(c)) < rank('M'));
 /* The tab comes as `param` from the address (parseHash: view/param/sub —
    `#platforms/tiers` is view platforms, param tiers), or as `sub` from a
    caller naming it; with neither, the page's own default tab. */
@@ -695,6 +703,7 @@ const listNeed = (view, sub, param, phone) => {
 export function closingClass(view, sub = '', param = '', opts = {}) {
   const need = listNeed(view, sub, param, opts.phone);
   if (need && rank(levelOf(need)) < rank('M')) return need;
+  if (neither(view)) return VIEW_EITHER[view][0];
   return subjectOf(view, sub, param, opts);
 }
 /* What a wall screen shows (api/access/middleware.js, SCREEN_LISTS). */
@@ -708,6 +717,7 @@ export function canOpenView(view, sub = '', param = '', opts = {}) {
   if ((who.preview ? [who.preview] : who.roles || []).flatMap((r) => [r, who.bases?.[r]]).some((r) => VIEW_FOR[view]?.[r] && rank(levelOf(VIEW_FOR[view][r])) >= rank('M'))) return true;
   const need = listNeed(view, sub, param, opts.phone);
   if (need && rank(levelOf(need)) < rank('M')) return false;
+  if (neither(view)) return false;
   const key = viewKey(view, sub, param, opts.phone);
   const totals = (opts.phone ? PHONE_AGGREGATE : VIEW_AGGREGATE).has(key);
   return rank(levelOf(s)) >= (totals ? rank('A') : rank('M'));
@@ -1044,7 +1054,10 @@ export function trueTile(k) {
     and with nothing but dashes and noughts in every row. */
 export function hiddenColumns(cols, rows, textOf) {
   if (!gated() || !seen.size) return [];
-  return cols.slice(1).filter((c) => c.label && hiddenIn(c.label) && rows.every((r) => isNought(textOf(c, r)) || (c.key in r && r[c.key] == null)));
+  /* "Cancelled, today" is a true nought where "Cancelled, yesterday" beside it has figures (Two days compared, the Dispatcher). */
+  const stem = (c) => String(c.label || '').split(',')[0]; const empty = (c) => rows.every((r) => isNought(textOf(c, r)) || (c.key in r && r[c.key] == null));
+  const read = new Set(cols.slice(1).filter((c) => /,/.test(c.label || '') && !empty(c)).map(stem));
+  return cols.slice(1).filter((c) => !(/,/.test(c.label || '') && read.has(stem(c)))).filter((c) => c.label && hiddenIn(c.label) && rows.every((r) => isNought(textOf(c, r)) || (c.key in r && r[c.key] == null)));
 }
 
 export { CLASS, ROLE, ROLES, LEVEL_NAME, rank };
