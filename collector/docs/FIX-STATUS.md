@@ -9596,3 +9596,42 @@ fail; the tracker-fault rule in `insight_dates`, `report_findings`, `day_routes`
 | Two Net Revenues on Where the money is | with today in the dates its two answers are minutes apart; the page says so, with the difference | `second_reading` |
 | Unauthorized trips | the last column was one word a line and every row 150 px tall; on a phone the list was 33 px too wide | `segments`; seen at 1500 and 390 px |
 | Words | dates as 25 Nov 2026 in the bank report's notes; "Tesla is servicing this car", because "in service" means a working car elsewhere; "at least" on the total of Tips and Tolls where a part is a floor; a watch list that does not exist leaves no empty headings | read |
+
+## RUN – the company runs through this app alone (2026-12-28)
+
+**On the branch, NOT deployed** (PR 107). The operator: "audit all changes required then build it". What was tried, the
+shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 to v193, nothing released was changed.
+
+| Fault met while joining and walking it | What it was | Proof (each fix taken out, its test fails) |
+|---|---|---|
+| Papers due broke on every phone | the phone calls a page with `null` where the computer passes nothing | `people_pages` |
+| Two parts wrote the same case on a car's page | the earlier return hid the later, better answer | `roles_page` |
+| Date chips on seven pages that do not read them | a chip that changes nothing says the figures are of those days | `window_honesty` |
+| Four tabs squeezed to the left on a narrow phone | the tab bar had a fixed number of columns | seen at 390 px |
+| The app without a network missed two modules | `cost_ui.js` and `garage_ui.js` were not in the shell the phone keeps | the service worker suite |
+
+## ULM – ready for sign-in (2026-12-28)
+
+**On the branch, NOT deployed. Sign-in is still optional on production, and nothing in this work makes it required.** The
+operator: "Audit the ULM design and make the app ready for sign in." The 75 findings, what is decided and the day it
+starts: docs/ULM-DESIGN.md section 17.
+
+Every menu page was opened as each of eleven roles, on a computer and on a phone, with sign-in required, on a practice
+copy; 164 steps of work were then tried as the role whose job it is. Eight did not go through, all of them on purpose:
+Operations deciding whose charging wallet it is, Safety filing an HR paper, Management answering the pay rules and the
+kinds of cost (the Owner's), the Dispatcher recording a handover or changing the shift plan (a question to the operator).
+
+| Fault the walk showed | What it was | Proof |
+|---|---|---|
+| Low performers broke for Finance, and named conduct | a cause without a figure was still drawn; the Excel named it too | `lowperf`, `roles_page` |
+| An Analyst could work out a driver's cash | "platform payouts" is cash collected plus bank transfer, and both were answered | `agent_reach` |
+| 84 refused questions, one or two on every page | the strip on top asked for bookings and Net Revenue as every role | `roles_page` |
+| "could not be read: Not shown to your role" | a refusal worded and colored as a failure, on five pages | `roles_page` |
+| A true nought hidden on Two days compared | the page took a column of noughts for a withheld one | `roles_page` |
+| Papers due offered to the Cash desk, Where cars wait to Finance | pages with nothing on them for that role | `view_list_needs` |
+| Finance could not read the pick-up on the invoice it sends | the Excel of the same invoice showed it | `names_and_pictures` |
+| Signing out forgot phone or computer, light or dark | the server empties the browser, these choices too | `signin_page` |
+
+**Left as it is.** Some panels of a driver's and a car's page ask a question the role may not read and then say "not shown
+to your role". The words "he" and "his" stand in about 300 older lines.
+
