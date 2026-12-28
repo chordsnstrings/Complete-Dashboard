@@ -1741,7 +1741,10 @@ export function emptyWindowNote(prof, tab) {
 }
 
 const TABS = { overview: tabOverview, activity: tabActivity, territory: renderDriverPlaces,
-  earnings: tabEarnings, quality: tabQuality, record: renderDriverRecord,
+  earnings: tabEarnings,
+  /* Complaints about this driver, last on Quality (RUN, 2026-12-28): their own
+     module, read when the tab is opened. */
+  quality: async (root, id, prof) => { const out = await tabQuality(root, id, prof); if (prof?.person_id != null && root.isConnected) await (await import('./complaints.js')).complaintsPanel(root, { person: prof.person_id }); return out; }, record: renderDriverRecord,
   money: renderDriverLedger, trips: renderDriverTrips,
   /* Read when it is opened: the pay page brings its own parts, and nine tabs
      of ten do not need them. */

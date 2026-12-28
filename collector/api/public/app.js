@@ -408,6 +408,13 @@ function setHeader(detail) {
     $('#viewSub').textContent = state.param === 'new' ? 'Filled in beside the car, with both drivers there' : 'Who gave the car to whom, in what state, and what it changes';
     crumb.innerHTML = `<a href="${href('handover')}">${esc(viewLabel('handover'))}</a><span>/</span><b>${esc(name)}</b>`;
     crumb.style.display = 'flex';
+  } else if ((state.view === 'complaints' && /^(new|\d+)$/.test(state.param || '')) || (state.view === 'send-text' && /^\d+$/.test(state.param || ''))) {
+    /* One case or one written text, under its list (RUN, 2026-12-28). */
+    const name = detail?.title || (state.view === 'send-text' ? 'One text' : state.param === 'new' ? 'Record a complaint' : 'One case');
+    $('#viewTitle').textContent = name;
+    $('#viewSub').textContent = state.view === 'send-text' ? 'What was written, who it was for and what became of it' : state.param === 'new' ? 'What was said, about which trip, and who follows it up' : 'What was reported, who follows it up, and every step';
+    crumb.innerHTML = `<a href="${href(state.view)}">${esc(viewLabel(state.view))}</a><span>/</span><b>${esc(name)}</b>`;
+    crumb.style.display = 'flex';
   } else if (state.view === 'notfound') {
     /* Named here for the same reason #performer and #trip are, and for a
        sharper one: the fall-through below takes VIEWS[0], so an address that
@@ -1999,6 +2006,7 @@ function xlsxTarget() {
      every driver against their target — asked before the Today branch it
      would otherwise fall into. */
   if (v === 'month-target') return { url: monthWorkbookUrl(state.param), label: 'Excel ⤓ month', name: 'month-target.xlsx' };
+  if (v === 'shift-plan') return null; // its own file is on the page, for the day shown
   if (sectionOf(v, state.param) === 'Today') return { url: '/api/export/today.xlsx', label: 'Excel ⤓ today' };
   if (hidesRange(v)) return null;
   if (v === 'drivers' || XLSX_SECTIONS.has(sectionOf(v, state.param))) return { extra: {}, label: 'Excel ⤓' };
