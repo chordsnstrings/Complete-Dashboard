@@ -16,7 +16,8 @@
      a guess. The code itself is always on the cell's hover text.
 
    Codes read off production on 2026-12-25, April 2025 to December 2026. */
-import { sentence, sourceLabel } from './ui.js';
+import { sentence, sourceLabel, countOf } from './ui.js';
+import { fmt } from './charts.js';
 import { T } from './terms.js';
 
 const plain = (raw) => sentence(String(raw || '').replace(/[_-]+/g, ' ').trim());
@@ -105,3 +106,9 @@ export function payLines(detail) {
   const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
   return { rows, total: { n: sum('n'), priced: sum('priced'), revenue: rows.some((r) => r.revenue != null) ? sum('revenue') : null } };
 }
+
+/* How many finished bookings of these dates name no driver, by channel: their
+   fare is in Gross Revenue and in nobody's pay until somebody finds out who
+   drove. Said beside the list, because the way to them is the list's filter. */
+export const noDriverWords = (x) => (x.n ? `${countOf(x.n, 'finished booking')} in these dates ${x.n === 1 ? 'names' : 'name'} no driver, so ${x.n === 1 ? 'its' : 'their'} money is in nobody\u2019s pay: ${x.by_channel.map((c) => `${sourceLabel(c.platform)} ${fmt(c.n)}`).join(', ')}.`
+  : 'Every finished booking in these dates names its driver.');

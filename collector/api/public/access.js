@@ -409,12 +409,17 @@ export function closedBlock({ cls, view = '', title = 'This page is not open to 
   const box = document.createElement('section');
   box.className = 'access-closed';
   const c = CLASS[cls];
-  const holders = cls ? holdersOf(cls).filter((n) => n !== 'Owner') : [];
+  /* Never the reader's own role: a list needs more than totals, so a technician
+     read that the technician can open the page in front of them, closed. And a
+     page closed because the role may not DO the thing names who may do it, and
+     not who reads the class it is about (2026-12-28). */
+  const mine = who.preview ? [ROLE[who.preview]?.name] : roleNames();
+  const holders = cls ? holdersOf(cls, levelOf(cls) === 'A' ? 'M' : 'A').filter((n) => n !== 'Owner' && !mine.includes(n)) : [];
   box.innerHTML = `
     <p class="ac-eyebrow">Not shown to your role</p>
     <h2>${esc(title)}</h2>
     <p class="ac-why">${esc(detail || (cls ? withheldSentence(cls, { level: levelOf(cls) === 'A' ? 'A' : '' }) : 'Your role does not include this.'))}</p>
-    ${c ? `<p class="ac-who">This page is about <b>${esc(c.plain)}</b>. ${holders.length ? `${esc(holders.join(', '))} and the Owner` : 'The Owner'} can open it.</p>` : ''}
+    ${c && !detail ? `<p class="ac-who">This page is about <b>${esc(c.plain)}</b>. ${holders.length ? `${esc(holders.join(', '))} and the Owner` : 'The Owner'} can open it.</p>` : ''}
     ${who.preview ? `<p class="ac-who">You are previewing the <b>${esc(ROLE[who.preview]?.name || who.preview)}</b> role.</p>` : ''}
     ${who.signedIn && who.kind === 'user' && !who.preview ? `
     <form class="ac-ask">

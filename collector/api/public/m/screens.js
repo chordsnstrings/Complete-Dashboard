@@ -51,8 +51,7 @@ import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, unt
 import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
 import { unitFor } from '../metric_unit.js';
 import { T, OPS, NO_BANK_FEED, areaName } from '../terms.js';
-import { outcomeWord } from '../bookingwords.js';
-import { noDriverWords } from '../trips.js';
+import { outcomeWord, noDriverWords } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { verdictLabel, seenBy } from '../unauthorized_words.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';

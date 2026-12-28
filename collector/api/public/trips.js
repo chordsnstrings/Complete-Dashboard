@@ -35,7 +35,7 @@ import { fleetLabel } from './access.js';
 import { dubaiDay } from './tz.js';
 import { carType } from './cartypes.js';
 import { T } from './terms.js';
-import { outcomeWord, underWay, paidBy, isFree, payLines } from './bookingwords.js';
+import { outcomeWord, underWay, paidBy, isFree, payLines, noDriverWords } from './bookingwords.js';
 
 const PAGE = 100;
 const DASH = '\u2014';
@@ -287,11 +287,6 @@ function bookingTable(d, kind, narrowed) {
       outcome: kind === 'telematics' ? '' : `${fmt(d.completed)} completed`, price: money$ } });
 }
 
-/* How many finished bookings of these dates name no driver, by channel: their
-   fare is in Gross Revenue and in nobody's pay until somebody finds out who
-   drove. Said beside the list, because the way to them is the list's filter. */
-export const noDriverWords = (x) => (x.n ? `${countOf(x.n, 'finished booking')} in these dates ${x.n === 1 ? 'names' : 'name'} no driver, so ${x.n === 1 ? 'its' : 'their'} money is in nobody\u2019s pay: ${x.by_channel.map((c) => `${sourceLabel(c.platform)} ${fmt(c.n)}`).join(', ')}.`
-  : 'Every finished booking in these dates names its driver.');
 function noDriverLine(x, show) {
   const p = keep(el('p', 'cap trips-nobody', esc(noDriverWords(x))));
   if (x.n) { const b = el('button', 'btn', 'Show them'); b.type = 'button'; b.onclick = show; p.append(' ', b); }

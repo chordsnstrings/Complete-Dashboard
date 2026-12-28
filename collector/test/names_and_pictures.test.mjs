@@ -79,7 +79,7 @@ check('the Analyst, who also sees payouts, does not get in by Finance’s door',
 check('the Cash desk does not get a car’s pictures', !opens('CLK', 'GET', '/api/picture/car/x'));
 const said = cannotSentence(['garage.record']);
 check('a refusal says what in words and who can', said === 'Your role cannot do this: open and update garage visits. Operations manager, Fleet technician and the Owner can.', said);
-check('no action is left without a name to print', ROLES.every((r) => r.caps.every((c) => CAP[c]?.name && cannotSentence([c]).startsWith(`Your role cannot do this: ${CAP[c].name.toLowerCase()}.`))));
+check('no action is left without a name to print', ROLES.every((r) => r.caps.every((c) => CAP[c]?.name && cannotSentence([c]).startsWith(`Your role cannot do this: ${CAP[c].name.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}.`))));
 
 server?.close?.(); await db.close();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

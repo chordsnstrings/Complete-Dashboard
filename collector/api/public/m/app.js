@@ -30,7 +30,7 @@ import { framed } from './frame.js';
 import { mountAssistant } from '../agentchat.js';
 import { resetRetention, retentionBanner } from '../retention_note.js';
 import { who, loadWho, gated, canOpenView, subjectOf, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, toSignIn, installFetchGuard, fleetList, fleetNames, allFleetsLabel, roleHome } from '../access.js';
+  WithheldError, toSignIn, installFetchGuard, fleetList, fleetNames, allFleetsLabel, roleHome, VIEW_CAP_WHY } from '../access.js';
 /* The desktop shell's two sentences about the window, imported rather than
    re-worded: what the masthead calls the window and why a control does not
    apply on a page. A phone that described either differently from the
@@ -336,7 +336,7 @@ async function render() {
   const how = { phone: Boolean(screen) };
   if (gated() && !['account', 'access', 'fleet-names', 'more'].includes(id)
     && !canOpenView(id, sub || '', param || '', how)) {
-    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', how), view: location.hash.slice(1),
+    deck.append(closedBlock({ cls: subjectOf(id, sub || '', param || '', how), view: location.hash.slice(1), detail: VIEW_CAP_WHY[id] || null,
       title: `${t.title} is not open to your role` }));
     if (g === gen) freshness();
     return;

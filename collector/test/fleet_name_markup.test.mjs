@@ -50,7 +50,7 @@ const bare = uses.filter((l) => (l.match(/fleetLabel\(/g) || []).length !== (l.m
 check('the HR roster escapes the fleet names it writes into HTML', uses.length >= 6 && bare.length === 2
   && /^\s*sub: Object\.entries\(p\.fleet_split/.test(bare[0]) && /const fleets = /.test(bare[1]), bare.join(' | '));
 check('…and the two it does not are tiles\' sub-lines, which the tile escapes',
-  /sub: fleets \}/.test(hr) && /t-sub' : ''\}">\$\{esc\(k\.sub\)\}/.test(src('ui.js')));
+  /sub: fleets \}/.test(hr) && /t-sub' : ''\}">\$\{esc\(isNought\(k\.html \|\| k\.value\) \? k\.sub : trueLine\(k\.sub\)\)\}/.test(src('ui.js')));
 check('…and the employee id beside it', /esc\(d\.employee_id\)/.test(hr));
 /* The caption moved to the masthead with the page header (2026-12-25). */
 check('the masthead\'s fleet caption escapes the names', /esc\(fleetNames\(\)\)/.test(src('shell.js')) && !/[^(]fleetNames\(/.test(src('app.js').replace(/^import.*$/gm, '')));
