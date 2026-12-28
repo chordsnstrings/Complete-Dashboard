@@ -33,6 +33,8 @@ export const START_LIMIT = 5;
 
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+/* needWords was written for a page that says "he". */
+const they = (s) => s.replace(/\bhis\b/g, 'their').replace(/\bhe\b/g, 'they');
 const r1 = (n) => Math.round(n * 10) / 10;
 
 /** How many drivers may be away on one day before the page says so. */
@@ -42,7 +44,7 @@ export async function awayLimit(q) {
 }
 
 /** Annual leave as it stands on a day, for a driver or for an office person:
-    { left, booked, on } or { missing: 'the day he joined' }. The sum is
+    { left, booked, on } or { missing: 'the day they joined' }. The sum is
     src/pay/service.js leaveOn, the one the Leave page prints. */
 export async function leaveLeft(q, { person = null, staff = null, on }) {
   const { rules, one } = staff == null
@@ -50,7 +52,7 @@ export async function leaveLeft(q, { person = null, staff = null, on }) {
     : { rules: (await workRules(q, on)).rules, one: await staffWork(q, staff) };
   if (!one) return { missing: 'their contract' };
   const l = leaveOn({ joined: one.joined, absences: one.absences, on, opening: one.opening, before: one.before || null, rules });
-  return l.missing.length ? { missing: needWords(l.missing, one) } : { left: r1(l.exact_left ?? l.left), booked: l.booked, on };
+  return l.missing.length ? { missing: they(needWords(l.missing, one)) } : { left: r1(l.exact_left ?? l.left), booked: l.booked, on };
 }
 export async function staffWork(q, staff) {
   const [s] = await q(`SELECT ${D('joined_on')} AS joined, leave_left::float AS days, ${D('leave_left_on')} AS day FROM office_staff_line WHERE staff_id = $1 ORDER BY id DESC LIMIT 1`, [staff]);

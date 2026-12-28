@@ -35,7 +35,7 @@ import { dubaiIso } from '../src/util.js';
 
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const ON = (c) => `to_char(${c} AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')`;
-const EXT = (c) => `(SELECT min(p.external_id) FROM driver_platform_id p WHERE p.driver_id = ${c} AND p.detached_at IS NULL)`;
+const EXT = (c) => `(SELECT min(pid.external_id) FROM driver_platform_id pid WHERE pid.driver_id = ${c} AND pid.detached_at IS NULL)`;
 const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const low = (s) => (/^(Emirates|RTA)/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -267,8 +267,9 @@ export function hrRoutes(app, { q, wrap, tx }) {
     if (!old && b.allow_same !== true) { const [t] = await tq(`SELECT name FROM (${STAFF_NOW}) n WHERE lower(btrim(name)) = lower($1) LIMIT 1`, [name]); if (t) clash(`${t.name} is on the list already. Is this another person with the same name?`, { allow_same: true }); }
     const [s] = old ? [{ id: old.id }] : await tq(`INSERT INTO office_staff (entered_by) VALUES ($1) RETURNING id`, [by]);
     await tq(`INSERT INTO office_staff_line (staff_id, name, job, joined_on, last_day, phone, leave_left, leave_left_on, why, entered_by) VALUES ($1, $2, $3, $4::date, $5::date, $6, $7::numeric, $8::date, $9, $10)`, [s.id, name, job, joined, last, phone, left, leftOn, why, by]);
+    const count = await leaveLeft(tq, { staff: Number(s.id), on: today() });
     await audit(tq, { by, ip, action: 'office_staff', why: why || 'added', payload: { staff: Number(s.id) } });
-    return { id: dry ? null : Number(s.id), checks: [{ ok: true, text: 'No wage is asked for, and this person is in no count of drivers.' }, ...(left == null && joined < today() ? [{ ok: true, text: 'With no days of leave left typed, leave is counted from the day they joined.' }] : [])],
+    return { id: dry ? null : Number(s.id), checks: [{ ok: true, text: 'No wage is asked for, and this person is in no count of drivers.' }, ...(count.missing && !last ? [{ ok: false, text: `Their days of leave left cannot be counted: ${count.missing} is not on file. Type the days they have left and the day they were counted.` }] : [])],
       sentence: old ? `${name}: changed. The line before stays on record.${last ? ` Their last day is ${last}.` : ''}` : `${name}, ${job}, joined on ${joined}. They are added to the office staff.` };
   }));
   app.post('/api/hr/staff/leave', write(async (tq, b, by, { dry, ip }) => {

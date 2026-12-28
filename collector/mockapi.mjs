@@ -9844,7 +9844,7 @@ mountShiftMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashboxMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountFleetAddMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountLeaverMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, hr: HR_PEOPLE, compliance: COMPLIANCE_PEOPLE });
 mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountUpkeepMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
@@ -9852,7 +9852,9 @@ mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one
    investor, the rest on the company plan. */
-mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))] });
+mountPayMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, ext_id: driverIds[i], name }))],
+  /* Papers due and HR documents name these; api/hr_routes.js must know them to take a renewed paper. */
+  also: [...COMPLIANCE_PEOPLE.filter((p) => p.person_id != null).map((p) => ({ person_id: p.person_id, name: p.name })), ...HR_PEOPLE.filter((p) => p.person_id == null).map((p) => ({ fleet_id: p.fleet_id, employee_id: p.employee_id, name: p.name, licence: p.documents.licence.expires }))] });
 mountCashBookMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, limit: { pct: 30, effective_from: '2026-06-01', set_by: 'Management' } });
 
 

@@ -15,13 +15,14 @@
    before signing in is required. */
 import { dubaiDay } from './api/public/tz.js';
 import { seedDriverPage, mountDriverPage } from './mock_me.mjs';
+import { seedHr } from './mock_hr.mjs';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const first = (d) => `${d.slice(0, 7)}-01`;
 
 /* `access`: a real access layer in front, for the suites that need one
    (test/driver_page.test.mjs). */
-export async function buildPractice(people, { access = null } = {}) {
+export async function buildPractice(people, { access = null, also = [] } = {}) {
   const [{ PGlite }, { applySchema }, { makeNetSplit }, facts, est, { matchTolls }, { pgliteTx }, { default: express }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/net_split.js'), import('./src/pay/facts.js'), import('./src/pay/estimate.js'), import('./src/toll_match.js'), import('./api/tx.js'), import('express')]);
   const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows);
   const today = dubaiDay(); const THIS = first(today); const M = first(plus(THIS, -1)); const E = plus(THIS, -1); const from = plus(M, -62);
@@ -96,18 +97,24 @@ export async function buildPractice(people, { access = null } = {}) {
   const deps = { q, wrap, tx: pgliteTx(pg), F: facts.F, W: facts.W };
   /* The drivers' own page, before the staff's routes: its door stands in front. */
   await seedDriverPage(q, P, { today });
+  await seedHr(q, P, { today, also });
   const me = mountDriverPage(app, { pg, q, tx: deps.tx, wrap, access: access ? access(pg) : null });
-  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
+  for (const [f, name] of [['pay_routes', 'payRoutes'], ['pay_run_routes', 'payRunRoutes'], ['salik_routes', 'salikRoutes'], ['fine_routes', 'fineRoutes'], /* its functions write the month of end of service */ ['cost_routes', 'costRoutes'], ['work_routes', 'workRoutes'], ['service_routes', 'serviceRoutes'], ['bank_file_routes', 'bankFileRoutes'], ['hr_routes', 'hrRoutes']]) (await import(`./api/${f}.js`))[name](app, deps);
   return { app, pg, q, P, today, THIS, M, ...me };
 }
 
-export function mountPayMocks(app, { people = [] } = {}) {
+/* The made-up fleet, for the other parts whose real routes read it (mock_hr.mjs). */
+let practice = null;
+export const practiceReal = (req, res, next) => (practice ? practice(req, res, next) : res.status(503).json({ error: 'not_ready', detail: 'The practice fleet is not mounted.' }));
+
+export function mountPayMocks(app, { people = [], also = [] } = {}) {
   if (process.env.PAY_BY_DRIVER == null) process.env.PAY_BY_DRIVER = 'practice';
   let made = null;
   const real = (req, res, next) => {
-    made = made || buildPractice(people);
+    made = made || buildPractice(people, { also });
     made.then((a) => a.app(req, res, next), (e) => { made = null; console.error('[mock_pay]', e.message.slice(0, 400)); res.status(500).json({ error: 'mock', detail: String(e.message).slice(0, 300) }); });
   };
+  practice = real;
   /* Named one by one: test/mockapi.test.mjs reads these lines to see that every
      address a page calls is answered here. */
   app.get('/api/pay/rules', real); app.get('/api/pay/drivers', real); app.get('/api/pay/driver', real); app.get('/api/pay/terms', real); app.get('/api/pay/leave', real); app.get('/api/pay/profit', real); app.get('/api/pay/run', real);
