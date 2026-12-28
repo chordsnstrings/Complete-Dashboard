@@ -42,8 +42,10 @@ export async function renderPayRun(root, param = null) {
   const { vHost, tilesHost, d } = at;
   if (d.shown === false) { await closedPage(root, at, d, { title: 'The pay run', shows: ['Every driver\u2019s pay for a finished month, what comes off it, and what to transfer', 'Who waits for something and who is stopped by a limit, with the reason', 'The approval by a second person, and what was paid'], still: `Until then, record what the drivers were paid on <a class="lnk" href="${href('monthly-totals')}">Payroll and Salik totals</a>.` }); return; }
   const redraw = again(() => renderPayRun(root, param), root);
+  /* The run with something left to do: a second run of a month, approved and not
+     paid, stood behind the first one, which was paid long ago. */
   const live = d.runs.filter((r) => r.state !== 'put aside'); const want = asked().get('run');
-  const run = d.runs.find((r) => String(r.id) === want) || live.find((r) => r.state === 'waiting') || live[0] || null;
+  const run = d.runs.find((r) => String(r.id) === want) || live.find((r) => r.state === 'waiting') || live.find((r) => r.state === 'approved') || live[0] || null;
   if (!run) {
     lead(vHost, { claim: d.over && d.trial ? `${d.month_name} is a trial month, and its pay has not been worked out.` : d.over ? `The pay run for ${d.month_name} has not been worked out.` : `${d.month_name} is not over, so there is no pay run yet.`, sub: `A pay run is the list of what each driver is paid for one month. ${d.trial && d.over ? `In a trial month it is worked out and checked, and nothing is paid from it. ${d.trial.split('. ').pop()}` : 'One person works it out and a second approves it.'}${d.typed.drivers ? ` ${countOf(d.typed.drivers, 'driver')} already ${d.typed.drivers === 1 ? 'has' : 'have'} a salary typed on Monthly payroll: ${aed(d.typed.amount)}. The run leaves them out.` : ''}` });
     tilesHost.remove(); monthPick(root, d, 'pay-run'); prepare(root, d, redraw); runs(root, d, null); foot(root, d); return;

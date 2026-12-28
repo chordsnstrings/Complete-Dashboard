@@ -119,6 +119,23 @@ console.log('\nthe classic skin, and a phone');
   await ctx.close();
 }
 
+/* A MONTH THAT IS CLOSED ON AN ESTIMATE (RUN: a day Uber
+   has not filed). Every Gross Profit and Operating Profit on the page says so:
+   on the practice copy the tile and the lower table did, and the panel between
+   them printed the figure as if it were final.
+   PROVED BY REVERTING, 2026-12-28: with the panel's own `at least` put back in
+   place of `sure`, this check fails. */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }); const page = await ctx.newPage(); const WHY = 'an estimate: 1 day is not on Uber\u2019s statement';
+  await page.route('**/api/finance/income-statement*', async (r) => { const res = await r.fetch(); const d = await res.json(); const e = { value: 100000, estimate: true, estimate_reason: WHY, at_least: false };
+    return r.fulfill({ response: res, json: { ...d, gross_profit: e, operating_profit: { ...e, value: 50000 } } }); });
+  await page.goto(`${base}/?ui=desktop#income?${W}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel="income-cost"] table', { timeout: 20000 });
+  const said = await page.$$eval('#view *', (l) => l.filter((x) => !x.children.length || x.tagName === 'TD').map((x) => x.innerText?.trim()).filter((t) => /AED (100,000|50,000)\.00/.test(t || '')));
+  check('a profit on an estimate is marked in every place it stands', said.length >= 3 && said.every((t) => /^estimate /.test(t)), JSON.stringify(said));
+  check('\u2026and the panel of the costs gives the reason', (await page.$eval('[data-panel="income-cost"]', (e) => e.innerText)).includes('It is an estimate: 1 day'));
+  await ctx.close();
+}
+
 await browser.close();
 srv.close();
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -151,8 +151,8 @@ export async function renderIncome(root) {
        always were. */
     ...(d.after_charging ? [{ line: afterCharging(d), value: `${d.after_charging.at_least ? 'at least ' : ''}${aed(d.after_charging.value)}`,
       why: line('charging').incomplete ? 'The charging cost above is not all in yet, so this is not final.' : afterCharging(d) !== T.AFTER_CHARGING ? 'The lines above, less the charging cost: the part that can be measured today.' : DEF[T.AFTER_CHARGING], kind: 'subtotal' }] : []),
-    { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${gp.at_least ? 'at least ' : ''}${aed(gp.value)}`,
-      why: gp.value == null ? gp.absent_reason : (d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : ''), kind: 'total' },
+    { line: T.GROSS_PROFIT, value: gp.value == null ? '—' : `${sure(gp)}${aed(gp.value)}`,
+      why: gp.value == null ? gp.absent_reason : [d.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${d.gross_margin_pct}%` : '', gp.estimate ? `It is ${gp.estimate_reason}` : ''].filter(Boolean).join('. '), kind: 'total' },
   ];
   /* As a statement and not a table of three columns: at 390 px the reason had a
      column 60 px wide and one line of it ran to a screen's height (the review

@@ -37,7 +37,9 @@ export async function renderProfitCar(root) {
   const col = (k) => d.columns.find((x) => x.key === k) || null; const profit = (c) => lineOf(c, 'profit');
   const cars = d.cars; const whole = cars.filter((c) => profit(c)?.value != null); const lost = whole.filter((c) => profit(c).value < 0); const P = col('profit'); const N = col('net');
   const made = Math.round(whole.reduce((a, c) => a + Math.round(profit(c).value * 100), 0)) / 100;
-  verdict(vHost, { claim: !cars.length ? `${when}: no car of ours worked or cost anything.` : whole.length === cars.length ? `${when}: the cars made ${aed(made)} before office costs. ${lost.length ? `${countOf(lost.length, 'car')} of ${fmt(cars.length)} cost more than ${lost.length === 1 ? 'it' : 'they'} brought in.` : 'Every car brought in more than it cost.'}`
+  /* The day Uber has not filed is in the cars' Net Revenue too. */
+  const guess = d.income?.gross_profit?.estimate_reason;
+  verdict(vHost, { sub: cars.length && guess ? `It is ${guess}.` : null, claim: !cars.length ? `${when}: no car of ours worked or cost anything.` : whole.length === cars.length ? `${when}: the cars made ${aed(made)} before office costs. ${lost.length ? `${countOf(lost.length, 'car')} of ${fmt(cars.length)} cost more than ${lost.length === 1 ? 'it' : 'they'} brought in.` : 'Every car brought in more than it cost.'}`
     : whole.length ? `${when}: ${countOf(whole.length, 'car')} of ${fmt(cars.length)} ${whole.length === 1 ? 'has' : 'have'} every cost recorded, and together they made ${aed(made)}. The others have a cost missing, so they show no profit.` : `${when}: no car shows a profit yet, because each one still has a cost missing.` });
   tilesHost.innerHTML = '';
   const G = cars.map((c) => lineOf(c, 'gross_profit')).filter((l) => l?.value != null);

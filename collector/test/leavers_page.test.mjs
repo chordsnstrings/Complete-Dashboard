@@ -9,6 +9,7 @@
    PROVED BY TAKING THE CHANGE OUT (2026-12-28), each seen failing here:
      leavers.js, `sees` without what the app sees → sections 2 and 4, 2 failed
      leavers.js, `lines()` showing x.owed for x.net → "the figure on the page"
+     leavers.js, `=== undefined` for `== null`      → section 4b
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
@@ -81,7 +82,18 @@ console.log('4. approved, paid, taken back');
   await press(page, M, 'Record the payment'); await page.fill(`${M} ${box('ref')}`, 'MADE-UP-7'); await by(page, M, 'ahsan'); await press(page, M, 'Check it'); await page.locator(`${M} .g-form`).getByRole('button', { name: 'Record the payment', exact: true }).click(); await settle(page);
   check('paid, with the reference, and both money steps closed', /reference MADE-UP-7/.test(await words(page, M)) && /In the last money/.test(await words(page, P('leaver-steps'))), await words(page, P('leaver-steps'))); await shot(page, 'leavers-paid');
   await press(page, M, 'Take it back'); await page.fill(`${M} ${box('why')}`, 'The wrong amount'); await by(page, M, 'haseeb'); await page.locator(`${M} .g-form`).getByRole('button', { name: 'Take it back', exact: true }).click(); await settle(page);
+  await page.locator(M).getByRole('button', { name: 'See the last money' }).waitFor({ timeout: 8000 }).catch(() => {});
   check('taken back: it can be prepared again, and the old one stays readable', /Before/.test(await words(page, M)) && /Taken back by Haseeb/.test(await words(page, M)) && await page.locator(M).getByRole('button', { name: 'See the last money' }).isVisible(), await words(page, M)); await close();
+}
+console.log('4b. a role that does not see driver cash');
+{
+  /* The server empties the two figures for HR (api/access/manifest.json), and the
+     page read empty as nothing: "No cash of rides is held" over AED 300.00 that
+     was (walked as HR on the practice server, 2026-12-28). */
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' }); const p = await ctx.newPage();
+  await p.route('**/api/leavers/one*', async (r) => { const res = await r.fetch(); return r.fulfill({ response: res, json: { ...(await res.json()), cash_held: null, cash_since: null } }); });
+  await p.goto(`${base}/?ui=desktop#leavers/190`, { waitUntil: 'networkidle' }); await p.waitForSelector(P('leaver-steps')); const t = await words(p, P('leaver-steps'));
+  check('hidden cash is said to be hidden, never that there is none', /cash held is not shown to your role/.test(t) && !/No cash of rides is held/.test(t), t); await ctx.close();
 }
 /* Labels, column heads and row buttons are the whole app's own style, a little
    under 12 px on a desktop and never on a phone; text is measured there. */
