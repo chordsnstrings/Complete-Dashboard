@@ -72,18 +72,30 @@ export async function sheetGround(q, { today }) {
 const holders = (g, phone) => [...(g.book.owners.get(phone) || [])].filter((o) => o.startsWith('p:')).map((o) => Number(o.slice(2)));
 const nameOf = (g, id) => g.person.get(id)?.name || `driver ${id}`;
 
-/** Which of our drivers a row is: { id }, { fresh: true } or { bad }. */
+/* Is the name of the row this driver's? 'yes', 'other' when it is exactly the
+   name of somebody else here, 'near' when it shares a word, 'no'. A shared word
+   alone proves nothing: half of the drivers share Muhammad or Khan. One column
+   sorted without the others puts OUR names on other numbers, and that is what
+   'other' sees. */
+function nameFits(g, me, name) {
+  if (!name || me.names.some((n) => nameKey(n) === nameKey(name))) return 'yes';
+  if ((g.byName.get(nameKey(name)) || []).some((x) => x !== me.id)) return 'other';
+  return me.names.some((n) => shareWord(n, name)) ? 'near' : 'no';
+}
+/** Which of our drivers a row is: { id, by, near } , { fresh: true } or { bad }. */
 function whoIs(g, r) {
   if (r.person_id) {
     const p = g.person.get(r.person_id); if (!p) return { bad: `driver number ${r.person_id} is not on our records` };
-    /* One column sorted without the others puts every wage on the wrong driver,
-       and nothing else in the file would show it. */
-    if (r.name && !p.names.some((n) => shareWord(n, r.name) || nameKey(n) === nameKey(r.name))) return { bad: `driver number ${p.id} is ${p.name} here. One column was sorted without the others, or the number is wrong` };
-    return { id: p.id, by: 'number' };
+    const fit = nameFits(g, p, r.name);
+    if (fit === 'other' || fit === 'no') return { bad: `driver number ${p.id} is ${p.name} here. One column was sorted without the others, or the number is wrong` };
+    return { id: p.id, by: 'number', near: fit === 'near' };
   }
   const on = r.phone ? holders(g, r.phone) : [];
   if (on.length > 1) return { bad: 'the mobile is on two drivers\u2019 records. Type the driver number' };
-  if (on.length === 1) return g.person.get(on[0])?.names.some((n) => shareWord(n, r.name) || nameKey(n) === nameKey(r.name)) ? { id: on[0], by: 'mobile' } : { bad: `the mobile is ${nameOf(g, on[0])}\u2019s here, and the row has another name. If they are one driver, type the driver number` };
+  if (on.length === 1) {
+    const fit = nameFits(g, g.person.get(on[0]), r.name);
+    return fit === 'yes' || fit === 'near' ? { id: on[0], by: 'mobile', near: fit === 'near' } : { bad: `the mobile is ${nameOf(g, on[0])}\u2019s here, and the row has another name. If they are one driver, type the driver number` };
+  }
   const same = g.byName.get(nameKey(r.name)) || [];
   if (same.length > 1) return { bad: `${same.length} drivers here have that name (${same.map((x) => `number ${x}`).join(', ')}). Type the driver number` };
   return same.length ? { id: same[0], by: 'name' } : { fresh: true };
@@ -104,7 +116,7 @@ export function planRows(rows, g, { leaveDay }) {
       if (used.has(me.id)) { bad(`${me.name} is also on row ${used.get(me.id)}`); continue; } used.set(me.id, r.row);
       if (me.company) { bad('that is the company\u2019s own account on a platform, not a driver'); continue; }
       if (me.cat?.category === 'cancelled') { bad(`${me.name} is marked as left, with ${me.cat.last_day} as the last working day. Set the category on Driver category first`); continue; }
-      if (who.by === 'name') o.notes.push('Found by name: the row has no driver number.');
+      if (who.by === 'name') o.notes.push('Found by name: the row has no driver number.'); if (who.near) o.notes.push(`The sheet says "${r.name}". The name here stays as it is.`);
     } else {
       const k = nameKey(r.name); if (used.has(k)) { bad(`${r.name} is also on row ${used.get(k)}`); continue; } used.set(k, r.row);
       o.is_new = true; const need = [['phone', 'a mobile'], ['fleet', 'a fleet'], ['category', 'a category'], ['joined', 'a joining date']].filter(([f]) => !r[f]).map(([, t]) => t);
@@ -112,7 +124,13 @@ export function planRows(rows, g, { leaveDay }) {
       put('name', null, r.name);
     }
     const joined = r.joined || w?.joined || null;
-    const waiting = (kind) => { if (w?.waiting.some((f) => f.kind === kind)) { bad(`a ${LABEL[kind].toLowerCase()} typed on Contracts still waits for a second person. Answer that one first`); return true; } return false; };
+    /* One of the same kind already waits on Contracts: the very same value is
+       left to be answered there, another one stops the row. */
+    const waiting = (kind, equal) => {
+      const f = w?.waiting.find((x) => x.kind === kind); if (!f) return false;
+      if (equal(f)) o.notes.push(`The same ${LABEL[kind].toLowerCase()} already waits on Contracts for a second person.`); else bad(`a ${LABEL[kind].toLowerCase()} typed on Contracts still waits for a second person. Answer that one first`);
+      return true;
+    };
 
     /* mobile */
     if (r.phone) {
@@ -149,7 +167,7 @@ export function planRows(rows, g, { leaveDay }) {
       if (r.joined > addDays(today, o.is_new ? AHEAD_DAYS : 0)) bad(o.is_new ? `the joining date is more than ${AHEAD_DAYS} days ahead` : 'the joining date has not come yet');
       else if (r.joined < '1990-01-01') bad('the joining date is too long ago');
       else if (w?.paid_to && r.joined <= w.paid_to) bad(`end of service was paid up to ${w.paid_to}. The joining date is the day the driver came back, after it`);
-      else if (!waiting('joined')) {
+      else if (!waiting('joined', (f) => f.day === r.joined)) {
         if (w?.joined && r.joined > w.joined) o.notes.push(`Leave and end of service earned from ${w.joined} to ${r.joined} stop counting.`);
         const f = me ? g.first.get(me.id)?.first : null; if (f && f < r.joined) o.notes.push(`There is a trip on ${f}, before that day.`);
         put('joined', w?.joined || null, r.joined); fact('joined', { from_day: r.joined });
@@ -170,7 +188,7 @@ export function planRows(rows, g, { leaveDay }) {
         }
       } else {
         const now = w && !w.hotel && w.basic ? toAed(w.basic.fils) : null;
-        if (now !== r.basic_wage && !waiting('basic_wage')) { const from = r.starts_on || (now == null ? joined || today : today); put('basic_wage', now == null ? null : aed(now), `${aed(r.basic_wage)}, from ${from}`); fact('basic_wage', { from_day: from, amount: r.basic_wage }); }
+        if (now !== r.basic_wage && !waiting('basic_wage', (f) => Number(f.amount) === r.basic_wage)) { const from = r.starts_on || (now == null ? joined || today : today); put('basic_wage', now == null ? null : aed(now), `${aed(r.basic_wage)}, from ${from}`); fact('basic_wage', { from_day: from, amount: r.basic_wage }); }
       }
     }
     /* worker number and account: compared by their prints, shown by their ends */
@@ -180,7 +198,7 @@ export function planRows(rows, g, { leaveDay }) {
       const other = (g.whose.get(`${kind}:${n.print}`) || []).filter((x) => x !== me?.id); const what = kind === 'worker_no' ? 'worker number' : 'account';
       if (other.length) { bad(`the ${what} is ${nameOf(g, other[0])}\u2019s here${kind === 'bank_account' ? '. If two drivers do share one, record it on Contracts, where it is confirmed' : ''}`); return; }
       if (numbers.has(n.print)) { bad(`the ${what} is also on row ${numbers.get(n.print)}`); return; } numbers.set(n.print, r.row);
-      if (waiting(kind)) return;
+      if (waiting(kind, (f) => { const x = g.printById.get(f.id); return x?.print === n.print && (x.route_code || null) === (extra.route_code || null); })) return;
       put(kind, have ? `ends in ${have.last4}` : null, `ends in ${n.last4}${extra.route_code ? `, bank code ${extra.route_code}` : ''}`); fact(kind, { from_day: today, ...n, ...extra });
     };
     if (r.worker_no) { if (!ours) bad('an investor has no worker number here'); else numberOf('worker_no', r.worker_no); }
@@ -197,7 +215,7 @@ export function planRows(rows, g, { leaveDay }) {
       if (joined >= rules.record_from) { if (Number(r[kind])) bad(`the driver joined after leave was first recorded here (${rules.record_from}), so the app counts it by itself. Leave ${LABEL[kind].toLowerCase()} empty`); continue; }
       if (joined > leaveDay) { bad(`the driver joined after ${leaveDay}, the day the leave is counted to`); continue; }
       if (kind === 'unpaid_before' && r[kind] > (Date.parse(leaveDay) - Date.parse(joined)) / 864e5 + 1) { bad('that is more unpaid days than the driver had been with us'); continue; }
-      if (waiting(kind)) continue;
+      if (waiting(kind, (f) => Number(f.amount) === Number(r[kind]))) continue;
       const here = (w?.absences || []).filter((a) => a.a <= leaveDay).length; if (here && kind === 'leave_left') o.notes.push(`${here} ${here === 1 ? 'line' : 'lines'} of leave recorded here ${here === 1 ? 'starts' : 'start'} on or before ${leaveDay}, taken as already in the number.`);
       put(kind, have ? `${days(have.days)}, at the end of ${have.day}` : null, `${days(r[kind])}, at the end of ${leaveDay}`); fact(kind, { from_day: leaveDay, amount: Number(r[kind]) });
     }

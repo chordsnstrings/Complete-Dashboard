@@ -290,8 +290,12 @@ export function peopleRoutes(app, { q, wrap, tx }) {
   }, write(async (tq, b, by, { dry, ip, req }) => {
     signed(req, 'load the driver sheet'); const bytes = req.fmFile; if (!bytes?.length) no('The file arrived empty. Choose a CSV or an Excel file.');
     let name = text(String(b.name || '').split(/[\\/]/).pop(), 'The file name', 200) || 'drivers'; if (LONG_NUMBER.test(name)) name = 'drivers';
-    const table = readTable(bytes, { sheet: b.sheet || null }); if (table.refused) no(table.refused.replace('Download the statement as', 'Save the list as'));
-    const guess = proposeColumns(table.rows); const file = { name, sheet: table.sheet, sheets: table.sheets, rows: table.rows.slice(guess.header + 1).filter((r) => r.some((c) => c != null && String(c).trim() !== '')).length, guess };
+    let table = readTable(bytes, { sheet: b.sheet || null }); if (table.refused) no(table.refused.replace('Download the statement as', 'Save the list as'));
+    /* readTable takes the longest tab. Ours has a second one that explains the
+       columns, longer than a list of a few drivers: the tab whose headings are
+       ours is the list. */
+    let guess = proposeColumns(table.rows); const found = (g) => Object.values(g.columns).filter((c) => c != null).length;
+    if (!b.sheet) for (const other of table.sheets.filter((x) => x !== table.sheet)) { const t = readTable(bytes, { sheet: other }); const g = t.refused ? null : proposeColumns(t.rows); if (g && found(g) > found(guess)) { table = t; guess = g; } } const file = { name, sheet: table.sheet, sheets: table.sheets, rows: table.rows.slice(guess.header + 1).filter((r) => r.some((c) => c != null && String(c).trim() !== '')).length, guess };
     const bank = await bankGate(tq, req); if (!b.map) return { step: 'columns', file, leave_day: await leaveStart(tq), bank_shown: bank.shown };
     const map = { ...guess, ...b.map, columns: { ...guess.columns, ...(b.map.columns || {}) } }; const now = today();
     const got = readDriverRows(table.rows, map, { fleets: await fleetsOf(tq), leave: bank.shown ? [] : ['worker_no', 'iban', 'route_code'] }); if (got.refused) no(got.refused, { file, step: 'columns' });
