@@ -1258,7 +1258,7 @@ async function render() {
   /* An action page (#access) says why it is closed itself — signed out,
      previewing a role, or not an admin are three different reasons — so the
      router leaves it to the page; the menu still hides it (canOpenView). */
-  if (gated() && !VIEW_CAP[state.view] && !canOpenView(state.view, state.sub || '', state.param || '')) {
+  if (gated() && state.view !== 'access' && !canOpenView(state.view, state.sub || '', state.param || '')) {
     const cls = closingClass(state.view, state.sub || '', state.param || '');
     const label = (VIEWS.find((v) => v.id === state.view) || {}).label;
     root.append(closedBlock({ cls, view: location.hash.replace(/^#/, ''), detail: VIEW_CAP_WHY[state.view] || null,
@@ -1838,6 +1838,7 @@ async function todayNow() {
        today's bookings gets no strip (it hides below), and that refusal is not
        written into the page's own "not shown to your role" line. */
     const t = await todayLive({ quiet: true });
+    if (t.unread) { host.hidden = true; host.innerHTML = ''; return; }
     const kept = t.started ? await keptShare(t.day, { quiet: true }) : null;
     const f = [];
     const fact = (label, value, why, cls = '') => { if (value != null) f.push(`<span class="tn-f${cls}"${why ? ` title="${esc(why)}"` : ''}><b>${esc(String(value))}</b> <span class="lb-l">${esc(label)}</span></span>`); };

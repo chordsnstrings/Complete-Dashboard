@@ -52,7 +52,7 @@ import { renderDriverLedger } from './driverledger.js';
    explained none of them; a sentence that lives in one view is a sentence the
    other views do not say. */
 import { dubaiDay } from './tz.js';
-import { unlessWithheld } from './access.js';
+import { unlessWithheld, hides } from './access.js';
 import { catBadge, noCategories, catFailure, tierBadge } from './category.js';
 import { drawPlatformStatements, hasPlatformStatements } from './earnwhere.js';
 import { payLines, outcomeWord } from './bookingwords.js';
@@ -400,6 +400,8 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
      line saying 31 days are held as a stored record. Three numbers for one
      driver's August, none of them wrong, and nothing on the page explaining
      why they differ. `dropped` says so now. */
+  /* A day whose trips are not shown to this role has no line to draw. */
+  if (hides('BK')) return empty(host, 'No trips to draw.');
   const rows = all.slice(-28);
   const dropped = all.length - rows.length;
   if (!rows.length) return empty(host);
@@ -419,7 +421,7 @@ function shiftBars(host, days, meta = {}, shiftId = null) {
        overlapping one rather than under it. An overlap is real on this fleet —
        the next rider assigned before the current is dropped — and the count is
        shown rather than the geometry being fudged. */
-    const segs = [...d.jobs].sort((a, b) => a.s - b.s).map((j) => {
+    const segs = [...(d.jobs || [])].sort((a, b) => a.s - b.s).map((j) => {
       /* A cancellation is drawn as what it was — a booking that did not run,
          marked at its request by who ended it — and never as the hatched
          "no dropoff reported", which is a claim about the channel's record
@@ -1073,7 +1075,7 @@ async function tabOverview(root, id, prof) {
     ...standingLines(prof),
     rt ? { label: rt.label, html: rt.html, note: rt.sub } : { label: 'Rider rating', na: 'no platform has sent a rating for this driver' },
     chargingLine(pd, prof, href('driver', addressOf(prof, id), 'money')),
-    { label: 'Bookings on record, all dates', value: evTrips ? fmt(evTrips) : '0', note: k.platform_lifetime_trips
+    { label: 'Bookings on record, all dates', value: evTrips ? fmt(evTrips) : hides('BK') ? null : '0', note: k.platform_lifetime_trips
       ? `${sourceLabel(k.rating_platform || 'uber')}\u2019s own count is ${fmt(k.platform_lifetime_trips)}, from before FleetMirror too` : 'cancelled bookings included' },
   ]));
 
@@ -1609,7 +1611,7 @@ async function tabQuality(root, id, prof) {
   verdict(AKB.vHost, k.completion_pct == null
     ? { claim: worked ? `How the ${countOf(+(k.bookings ?? k.trips), 'booking')} ended is not known` : `No booking ${inDates()}`,
       sub: worked ? 'No platform here says whether a booking was completed or cancelled.' : 'Nothing here can be measured. That is not a clean record.' }
-    : { claim: `${+k.not_completed ? `${pct(k.completion_pct, 1)} of bookings completed` : `Every one of ${countOf(known, 'booking')} completed`}, ${vsTarget(k.completion_pct)}` });
+    : { claim: `${+k.not_completed || !known ? `${pct(k.completion_pct, 1)} of bookings completed` : `Every one of ${countOf(known, 'booking')} completed`}, ${vsTarget(k.completion_pct)}` });
   if (shown.length) glance(AKB.tilesHost, shown);
 
   /* WHY THEY DID NOT COMPLETE. One line an ending, in the words the register

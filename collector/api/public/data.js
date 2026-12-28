@@ -305,7 +305,7 @@ export const api = async (path, opts) => {
     if (method === 'GET' && !opts && storable) {
       /* The retention note is kept WITH the answer it came on: a page
          painted from this copy must say what this copy's answer said. */
-      const { changed } = swr.put(path, body, retention);
+      const { changed } = swr.put(path, body, retention, r.headers.get('x-fm-withheld'));
       /* Only when it moved. Redrawing a page that is already correct costs the
          reader their scroll position and their place in a table, which is
          worse than the wait being saved. */
@@ -330,7 +330,7 @@ export const api = async (path, opts) => {
        range rendered without its note and never redrew (the body had not
        changed) — a smaller number shown as complete. The copy carries the
        note its answer had. */
-    if (!opts?.quiet) noteRetention(held.ret, rgen);
+    if (!opts?.quiet) { noteRetention(held.ret, rgen); noteWithheld(held.wh); }
     return held.body;
   }
   return live;

@@ -28,6 +28,7 @@ import { q, qAll, href, currentGen, alive, windowLabel } from './data.js';
 import { membersOf } from './cohorts.js';
 import { answer } from './answers.js';
 import { chargingOn, otherCostLines, chargingNote } from './carcosts.js';
+import { hides } from './access.js';
 
 const absent = (why) => `<span class="ent-off" title="${esc(why)}">—</span>`;
 const amt = (v) => money(v).replace('AED ', '');
@@ -121,7 +122,7 @@ export async function renderVehicles(root) {
   glance(B.tilesHost, bandTiles([
     { label: 'Cars that took a booking', value: `${cars.length ? fmt(took / cars.length * 100, 1) : 0}%`, sub: `${fmt(took)} of ${countOf(cars.length, 'car')}`, hero: true },
     { label: 'Cars in service', value: fmt(cars.length), sub: `with a VIN${others.length ? ` · ${countOf(others.length, 'more plate')} not counted` : ''}` },
-    { label: 'Never moved', value: fmt(still), sub: 'no booking and no journey', cohort: still ? 'vehicles-still' : null },
+    { label: 'Never moved', needs: 'BK', value: fmt(still), sub: 'no booking and no journey', cohort: still ? 'vehicles-still' : null },
     { label: 'Moved with no booking', value: fmt(moved), sub: 'the tracker saw it drive', cohort: moved ? 'vehicles-moved-no-booking' : null },
     { label: T.NET_REVENUE, ...(total == null ? { na: netWhy, sub: 'after commission' } : { value: money(total), sub: `of ${countOf(paid.length, 'car')}, after commission` }) },
     { label: `${T.NET_REVENUE} per booked km`, ...(perKmFleet == null ? { na: netWhy || 'no car has both revenue and a booked distance' } : { value: money(perKmFleet), sub: `${fmt(km)} booked km of ${countOf(paid.length, 'car')}` }) },
@@ -366,6 +367,7 @@ function handover(host, h) {
 /* ── which cars take which Uber product ─────────────────────────────────── */
 function products(host, byTier) {
   host.innerHTML = '';
+  if (hides('BK')) { empty(host, 'No trips to show.'); return; }
   if (!byTier.length) { host.append(note('No trip in these dates names a product. Uber names one on each trip.')); return; }
   const count = (p) => sum(byTier.filter((x) => x.product === p), (x) => x.trips);
   const tiers = [...new Set(byTier.map((r) => r.product))].sort((a, b) => count(b) - count(a)).slice(0, 6);

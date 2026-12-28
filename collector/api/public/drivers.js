@@ -33,6 +33,7 @@ import { CHANNEL_ORDER } from './tokens.js';
 import { q, qAll, href, currentGen, alive, windowLabel } from './data.js';
 import { answer } from './answers.js';
 import { CAT_KEYS, CAT_KEY_LABEL, catKey, catMatches, catBadge, noCategories, catFailure, TIER_KEYS, TIER_KEY_LABEL, tierKey, tierBadge, monthLong } from './category.js';
+import { hides, gated, levelOf, NOT_SHOWN } from './access.js';
 
 const absent = (why) => `<span class="ent-off" title="${esc(why)}">—</span>`;
 const amt = (v) => money(v).replace('AED ', '');
@@ -47,8 +48,8 @@ const platChips = (platforms) => [...(platforms || [])].sort((a, b) => order(a) 
 const COMPLETION_TARGET = 95;
 const BLOCKED = /suspend|deact|block|reject/i;
 /** Drove, Idle or Never driven: the page's one status. */
-const statusOf = (r) => (r.active_in_window ? 'drove' : r.ever_driven ? 'idle' : 'never');
-const STATUS = { drove: ['Drove', 'ok'], idle: ['Idle', 'warn'], never: ['Never driven', 'dim'] };
+const statusOf = (r) => (hides('BK') ? 'hidden' : r.active_in_window ? 'drove' : r.ever_driven ? 'idle' : 'never');
+const STATUS = { hidden: ['Not shown', 'dim'], drove: ['Drove', 'ok'], idle: ['Idle', 'warn'], never: ['Never driven', 'dim'] };
 
 /** The licence date that many people share, or null. Real dates are spread over
     the calendar: on 20 Dec 2026, 180 people had a date, on 113 different days;
@@ -116,7 +117,7 @@ function howItAddsUp(host, S, rows) {
     { label: `Plus ${T.TIPS}`, value: add('tips') },
     { label: `Plus ${T.TOLLS}`, value: add('tolls'), note: 'paid back by the riders' },
     { kind: 'sub', label: `${T.NET_REVENUE} of the drivers`, ...(S.placed == null ? { na: f.absent_reason || 'not measured in these dates' } : { value: money(S.placed) }), note: 'the total of the table below' },
-    { label: 'Not placed on any driver', ...(np.net_revenue == null ? { na: np.net_revenue_absent_reason || 'not measured in these dates' } : { value: money(np.net_revenue) }), note: np.parts.length ? 'made of the lines below' : 'nothing in these dates' },
+    { label: 'Not placed on any driver', needs: 'REV', ...(np.net_revenue == null ? { na: np.net_revenue_absent_reason || 'not measured in these dates' } : { value: money(np.net_revenue) }), note: np.parts.length ? 'made of the lines below' : 'nothing in these dates' },
     ...np.parts.map((x) => ({ kind: 'of', label: `${x.platform ? `${sourceLabel(x.platform)}: ` : ''}${PART[x.line] || x.line}`, value: money(x.amount), note: x.why })),
     { kind: 'total', label: S.investors ? T.NET_REVENUE_ALL : T.NET_REVENUE, ...(f.net_revenue == null ? { na: f.absent_reason || 'not measured in these dates' } : { value: money(f.net_revenue) }), note: 'the same figure as the Income Statement' },
     ...(S.investors ? [
@@ -331,9 +332,9 @@ export async function renderDriverDirectory(root) {
     { label: `${T.NET_REVENUE} of the drivers`, ...(net == null ? { na: why } : { value: money(net), sub: `after commission, on ${money(r2(sum(rows, (r) => r.gross)))} gross` }) },
     { label: `${T.NET_REVENUE} per trip`, ...(net == null || !paidTrips ? { na: net == null ? why : 'no completed trip in these dates' } : { value: money(net / paidTrips), sub: `over ${countOf(paidTrips, 'completed trip')} of drivers with revenue` }) },
     { label: 'On the books', value: fmt(rows.length), sub: [...fleets.entries()].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${fmt(n)} ${sourceLabel(f)}`).join(' · ') || 'no row names a fleet' },
-    { label: 'Idle', value: fmt(idle.length), sub: 'drove before, not in these dates' },
+    { label: 'Idle', needs: 'BK', value: fmt(idle.length), sub: 'drove before, not in these dates' },
     { label: 'Never driven', value: fmt(never.length), sub: 'no booking on any platform' },
-    { label: 'Licence on file expired', value: fmt(expired.length), sub: onShared ? `${fmt(onShared)} of them on ${day(shared.date)}` : 'the date on file has passed' },
+    { label: 'Licence on file expired', ...(gated() && levelOf('DOC') !== 'F' ? { na: NOT_SHOWN } : { value: fmt(expired.length) }), sub: gated() && levelOf('DOC') !== 'F' ? 'Papers due says whose licence has run out' : onShared ? `${fmt(onShared)} of them on ${day(shared.date)}` : 'the date on file has passed' },
   ]).tiles);
   [st, km, tbl, xp, pay].forEach((p) => { p.body.innerHTML = ''; });
   howItAddsUp(st.body, S, rows);

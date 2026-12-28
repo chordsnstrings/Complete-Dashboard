@@ -130,7 +130,10 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
    see, the people they manage). Cached by URL they would be served to the next
    person to ask — measured in development on 2026-09-28: a cash-desk session
    was handed the Owner's whole Access overview as an x-cache: hit. */
-export const NEVER = ['/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+/* …the questions drivers send about their pay and the switch of their own page
+   (2026-12-28): each is read again straight after an answer or a switch, and
+   both carry `may_switch`, which is about the person asking. */
+export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/pay/', '/api/salik', '/api/fines', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).

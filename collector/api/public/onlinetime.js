@@ -35,6 +35,7 @@ import { dubaiDay } from './tz.js';
 import { empty, fmt, hbars } from './charts.js';
 import { CHANNEL_ORDER } from './tokens.js';
 import { api, qAll } from './data.js';
+import { hides } from './access.js';
 /* ./history.js is NOT imported here statically, on purpose. m/screens.js
    imports this module (for GREY), so everything it imports statically is on
    the phone's offline path and must be in sw.js's SHELL_FILES
@@ -392,7 +393,7 @@ export async function renderOnlineTime(root) {
       { label: 'Phone', key: 'phone',
         render: (r) => (r.phone
           ? `<a href="tel:${esc(dialable(r.phone))}">${esc(dialable(r.phone))}</a>`
-          : '<span class="ent-off" title="no phone on this driver’s compliance record">no number</span>') },
+          : hides('CT') ? '<span class="ent-off">not shown to your role</span>' : '<span class="ent-off" title="no phone on this driver’s compliance record">no number</span>') },
       { label: 'Car', key: 'plate',
         render: (r) => (r.plate
           ? `${entity('vehicle', r.plate, r.plate)}${probableCar(r) ? ` <span class="dim" title="${esc(r.plate_basis)}">(probable)</span>` : ''}`

@@ -30,6 +30,7 @@ import { T, DEF } from './terms.js';
 import { maybeSamePerson } from './name_twin.js';
 /* ANS: the page's answer line and Act-on strip (answers.js). */
 import { answer } from './answers.js';
+import { hides } from './access.js';
 
 export const ROSTER_TABS = [
   { id: 'all', label: 'Everyone', ic: '◧' },
@@ -356,6 +357,7 @@ export function lastBookingRows(people) {
 function lastBooking(host, people) {
   const p = panel('Days since last booking', 'On any platform, counted from today.', 'roster-recency');
   host.append(p.panel);
+  if (hides('BK')) { empty(p.body, ''); return; }
   const rows = lastBookingRows(people);
   p.body.append(tableFrom(rows, [
     { label: 'Last booking', key: 'when', render: (r) => `${esc(r.when)}${r.note ? ` <small class="dim">${esc(r.note)}</small>` : ''}` },

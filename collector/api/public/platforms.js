@@ -35,7 +35,7 @@ import { el, esc, panel, loading, tableFrom, tabBar, entity, dayStr, dateStr, dt
   foldRows } from './ui.js';
 import { hbars, donut, fmt, empty } from './charts.js';
 import { state, q, qAll, href, hrefFilter, setFilter, windowLabel, windowNote, currentGen, alive } from './data.js';
-import { fleetLabel } from './access.js';
+import { fleetLabel, hides } from './access.js';
 import { shareOf } from './verdicts.js';
 import { membersOf } from './cohorts.js';
 import { carType, carTypeOf } from './cartypes.js';
@@ -373,7 +373,7 @@ function held(host, plats) {
    by its own rule, and a second number beside it would disagree. */
 function shareAbsent(host, { plats, K }) {
   const seen = new Set(plats.filter((r) => num(r.bookings ?? r.trips) > 0).map((r) => r.platform));
-  const dark = CHANNELS.filter((p) => !seen.has(p));
+  const dark = hides('BK') ? [] : CHANNELS.filter((p) => !seen.has(p));
   const state$ = (p) => { const rs = plats.filter((r) => r.platform === p && r.collection_at); return rs.some((r) => r.collection_status === 'error') ? 'failed' : rs.some((r) => r.collection_status === 'partial') ? 'part' : 'ok'; };
   const failed = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'failed'), part = CHANNELS.filter((p) => !dark.includes(p) && state$(p) === 'part');
   /* "Not collecting" is what a failed run proves. A channel we hold nothing

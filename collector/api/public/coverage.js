@@ -29,6 +29,7 @@ import { dubaiDay } from './tz.js';
 import { q, api, href, currentGen, alive, qChan, MONTH_SHORT, windowLabel } from './data.js';
 import { answer } from './answers.js';
 import { missingTrips, missingDays, heldRows, biggestGap } from './source_health.js';
+import { hides } from './access.js';
 
 /* What one row of a trip source is: a booking on a ride channel, finished or
    not; a journey the tracker saw on FMS. Never "trip" for both. */
@@ -449,8 +450,8 @@ function absence(root, c, cov, ver) {
   const rating = ver?.horizons?.rating?.from_day;
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
-    { label: 'Bookings with no money', hl: noMoney > 0, fig: noMoney ? fmt(noMoney) : null, none: cov ? 'None' : 'Not read',
-      why: !cov ? 'The count of each data set could not be read just now.' : noMoney ? `${andList(gaps.map((g) => sourceLabel(g.platform)))} no longer ${gaps.length === 1 ? 'serves' : 'serve'} those statements: that money can never be fetched.`
+    { label: 'Bookings with no money', hl: noMoney > 0, fig: noMoney ? fmt(noMoney) : null, none: cov && hides('BK') ? 'Not shown to your role' : cov ? 'None' : 'Not read',
+      why: cov && hides('BK') ? null : !cov ? 'The count of each data set could not be read just now.' : noMoney ? `${andList(gaps.map((g) => sourceLabel(g.platform)))} no longer ${gaps.length === 1 ? 'serves' : 'serve'} those statements: that money can never be fetched.`
         : 'Every booking on record falls inside the dates its provider still serves money for.' },
     { label: 'Ratings before we first asked', fig: null, none: 'Never held',
       why: rating ? `Uber keeps no history of a rating. Ours starts on ${dateStr(rating)}.`

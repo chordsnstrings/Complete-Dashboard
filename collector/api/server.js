@@ -28,6 +28,7 @@ import { importRoutes } from './import_routes.js';
    which slices the same route with its own injection set. */
 import { hrRosterRoutes } from './hr_roster_routes.js';
 import { hrForCompliance } from './hr_roster.js';
+import { driverPapers, countPapers, DRIVER_WARN_DAYS } from './driver_papers.js';
 import { describeSettings, setSetting, deleteSetting, loadSettings, recordCredentialVisibility } from '../src/settings.js';
 import { recognise, unrecognised } from '../src/credkit.js';
 import { checkAll } from '../src/credcheck.js';
@@ -6946,8 +6947,12 @@ app.get('/api/compliance/drivers', wrap(async (req, res) => {
     /* ACCOUNTS. One row per driver_compliance record, which is what this key
        has always held — see the grouping block above for why it stays. */
     drivers,
-    /* PEOPLE. One row per human, each carrying its accounts' documents. */
-    people,
+    /* PEOPLE. One row per human, each carrying its accounts' documents, and
+       where each of their papers stands, decided here (api/driver_papers.js):
+       the page of a role that is not shown the date counted no date as fine. */
+    people: people.map((p) => ({ ...p, papers: driverPapers(p) })),
+    papers_by_kind: countPapers(people.map((p) => ({ papers: driverPapers(p) }))),
+    papers_warn_days: DRIVER_WARN_DAYS,
     people_totals: pt,
     person_basis: personBasis,
     person_basis_note: personBasisNote,

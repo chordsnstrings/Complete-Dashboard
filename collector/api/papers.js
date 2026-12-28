@@ -103,7 +103,10 @@ export async function papersDue(q, { fleet = null, today = dubaiIso(), plate = n
 /** The licences a named person has set aside, with the reason (POST
     /api/cars/exception with a driver). The licences themselves are
     /api/compliance/drivers, which stays the one reading of them. */
-export const licenceExceptions = (q, { today = dubaiIso() } = {}) => q(`SELECT DISTINCT ON (person_id) id::int AS id, person_id::text AS person_id, ${ymd('until_day')} AS until, why, set_by AS by, ${ymd(`(set_at AT TIME ZONE 'Asia/Dubai')`)} AS on
+export const licenceExceptions = (q, { today = dubaiIso() } = {}) => q(`SELECT DISTINCT ON (person_id) id::int AS id, person_id::text AS person_id,
+    /* the platform ids of that driver: a reader who is not shown who is the same
+       person as whom still has to see that this licence was set aside */
+    ARRAY(SELECT a.external_id FROM driver_platform_id a WHERE a.driver_id = paper_exception.person_id ORDER BY 1) AS accounts, ${ymd('until_day')} AS until, why, set_by AS by, ${ymd(`(set_at AT TIME ZONE 'Asia/Dubai')`)} AS on
     FROM paper_exception WHERE subject = 'driver' AND kind = 'licence' AND undone_at IS NULL AND until_day >= $1::date ORDER BY person_id, id DESC`, [today]);
 
 /** What the Action list prints: one row for each paper that is past its date

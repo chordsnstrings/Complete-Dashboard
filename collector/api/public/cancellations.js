@@ -43,6 +43,7 @@ import { answer } from './answers.js';
    not. */
 import { q, href, windowLabel } from './data.js';
 import { lineFor, historyFailed } from './history.js';
+import { hides, NOT_SHOWN } from './access.js';
 
 /* The names of the five figures, once (terms.js "Bookings and trips", audit
    2026-12-25): the tile, the table and the chart must say the same words. */
@@ -249,7 +250,7 @@ function cancTable(root, d, t, rows, up) {
       ? `<span title="${esc(droppedDetail(r) || '')}"${r.dropped >= 5 ? ' style="font-weight:600"' : ''}>${fmt(r.dropped)}</span>`
       : '0') };
   const rate = { label: NAME.rate, key: 'rate', num: true,
-    render: (r) => (r.rate == null ? (unsaid(r) ? NOT_SAID : '<span class="dim">no accepted booking</span>') : pct(r.rate, 1)) };
+    render: (r) => (r.rate == null ? (unsaid(r) ? NOT_SAID : `<span class="dim">${hides('BK') ? NOT_SHOWN : 'no accepted booking'}</span>`) : pct(r.rate, 1)) };
   const own_ = (n) => (unsaid(t) ? '' : fmt(n)), offers = noBolt(d) ? '' : fmt(t.declined);
   const drawList = () => tableFrom(view, [
     driver,

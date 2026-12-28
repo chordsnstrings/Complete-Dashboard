@@ -8,7 +8,7 @@
    While sign-in is not yet required ('open' mode) and nobody is signed in, the
    product behaves exactly as it always has: every page opens, nothing is
    withheld. Signed in, the page follows the person's role. */
-import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, holdersOf } from './access_model.js';
+import { CLASS, ROLE, ROLES, LEVEL_NAME, rank, withheldSentence, cannotSentence, holdersOf } from './access_model.js';
 import { sendOnce } from './data.js';
 
 export const who = {
@@ -152,6 +152,65 @@ export function noteWithheld(header) {
 export const resetWithheld = () => seen.clear();
 export const withheldNow = () => [...seen.entries()];
 
+/* A HIDDEN FIGURE IS NEVER A NOUGHT (docs/RUN-PLAN.md, ROLES, 2026-12-28).
+   ─────────────────────────────────────────────────────────────────────────
+   WHAT WAS WRONG. A withheld value reaches the page as null (api/access/
+   shape.js), and null added up is 0. On the practice copy the Dispatcher read
+   "Trips completed 0" in a month of 14,730, HR read "No driver took a booking"
+   and the Technician "No car has both revenue and a booked distance": about 40
+   pages, each with the reason that is right for the Owner and false for them.
+
+   WHY IT IS DECIDED BY THE NAME. One idea has one name on every page (./terms.js),
+   so the name of a figure says which class of data it is: Gross Revenue is
+   revenue wherever it stands. So the tile, the table, the note, the empty chart
+   (./ui.js, ./charts.js, m/ui.js) ask here before they print a nought or a
+   reason, and the pages themselves need not.
+
+   TWO THINGS KEEP IT TRUE. It speaks only where an answer of THIS page said it
+   left that class out (`seen`, from the server's own header), so a role that is
+   given the class on one page by a rule of its own keeps its real noughts there.
+   And it replaces a nought or a missing value only: a figure the server did send
+   is always printed. */
+const FIGURE = [
+  [['CASH', 'COST'], /\bcash (held|in hand|handed|on hand|balance|hand-in)|\badvances?\b|\bwallets?\b|\bcharging cost|powerdrive charge/i],
+  [['REV', 'EARN'], /\brevenue\b|\bfares?\b|\bpriced\b|\ba price\b|\bcommission\b|\btips?\b|\btolls?\b|\bearn(ed|s|ings?|er|ers)?\b|\bmoney\b|\bpaid trip|\bAED\b/i],
+  [['PAY'], /\bpayouts?\b|\bsettlements?\b|\bpaid out\b/i],
+  [['COST', 'GAR'], /\bcosts?\b|\bcar profit\b|\bgross profit\b/i],
+  [['BK', 'COND'], /\bcomplet(ed|ion)\b/i],
+  [['COND'], /\bcancel|\bratings?\b|\baccept|\bdeclin|\balerts?\b|\bharsh\b/i],
+  [['BK'], /\bbookings?\b|\bbooked\b|\bpeople who worked\b|\btrips?\b|\bjobs?\b|\bdrove\b|\bdriven\b|\bactive drivers?\b|\btook a booking\b|\bworked\b/i],
+  [['LOC'], /\bpick-?ups?\b|\bdrop-?offs?\b|\bareas?\b|\broutes?\b/i],
+];
+export const NOT_SHOWN = 'not shown to your role';
+/** The class that keeps the figure named here from this reader on this page, or null. */
+export function hiddenIn(name) {
+  if (!gated() || !seen.size) return null;
+  const t = String(name ?? '');
+  for (const [classes, words] of FIGURE) {
+    if (!words.test(t)) continue;
+    const c = classes.find((k) => seen.has(k) && rank(seen.get(k)) < rank('M'));
+    if (c) return c;
+  }
+  return null;
+}
+/** Is this class kept from the reader on this page? The first of them that is, or
+    null: for a page whose own arithmetic would count hidden values as none. */
+export const hides = (...classes) => (gated()
+  ? classes.find((k) => seen.has(k) && rank(seen.get(k)) < rank('M')) || null : null);
+/* A value that says "none": a dash, a word, or a nought with its unit. */
+const NONE = /^(|[\u2014\u2013-]|n\/a|none|nobody|null|(no|not) [a-z]+( [a-z]+)?( yet)?|(AED\s*)?[+\u2212-]?0([.,]0+)?\s*(%|h|km|min|trips?|bookings?|drivers?|cars?|days?)?|(0|\u2014) of [\d,.]+.*|.* of 0)$/i;
+export const isNought = (v) => v == null || NONE.test(String(v).replace(/<[^>]*>/g, '').trim());
+/* A sentence that opens by saying there is none. A longer one is an
+   explanation, and is the page's own to get right. */
+const SAYS_NONE = /^\W*(no|none|nobody|not one|not a single|nothing|never|0|AED 0(\.0+)?|of 0)\b|\b(no fare (reported|is on record)|reports? (a|no) fare|carries (a|no) fare)\b/i;
+/** The same words, or the true ones where the reader's role hides what they are about. */
+export function trueWhy(text, { full = false } = {}) {
+  const t = String(text ?? '');
+  if (!t || t.length > 220 || !SAYS_NONE.test(t)) return text;
+  const c = hiddenIn(t);
+  return !c ? text : full ? withheldSentence(c, { level: seen.get(c) }) : NOT_SHOWN;
+}
+
 /* ── levels and pages ─────────────────────────────────────────────────── */
 export function levelOf(cls, { any = true } = {}) {
   if (!gated()) return 'F';
@@ -239,8 +298,9 @@ export function subjectOf(view, sub = '', param = '', { phone = false } = {}) {
 /* Pages that are an ACTION rather than a class of data: open to whoever
    holds the action. #access manages people, so it opens for the Owner and an
    Access admin; everyone else is told so, and it is not in their menu. */
-export const VIEW_CAP = Object.freeze({ access: 'access.manage' });
+export const VIEW_CAP = Object.freeze({ access: 'access.manage', 'make-invoice': 'cost.record' });
 export const VIEW_CAP_WHY = Object.freeze({
+  'make-invoice': cannotSentence(['cost.record']),
   access: 'Deciding who can see what is for the Owner and Access admins. Ask one of them if you need a change.',
 });
 /* ANOTHER DOOR FOR ONE ROLE (RUN, 2026-12-28), as `subjectFor` is for the
@@ -276,14 +336,24 @@ function viewKey(view, sub, param, phone) {
    the menu and then refused it by the server, whole (sweep, 2026-09-28). The
    menu now asks what the server will ask. Measured against the manifest's
    subject and grain for the route each page loads first. */
-export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: 'VEH', 'corporate/leakage': 'BK', 'platforms/tiers': 'VEH' });
+/* More of them, each measured as an empty or an all-nought page (2026-12-28):
+   Profit per car crashed on its cost columns for Operations and the Analyst;
+   Revenue per car and per driver called every car "Moved, no revenue" to four
+   roles that are not shown revenue; Week on week and Top earners were a list of
+   blanks for whoever sees bookings only as totals; Cancellations was refused. A
+   page may need two classes. */
+export const VIEW_LIST_NEEDS = Object.freeze({ playbook: 'BK', unit: ['VEH', 'REV'], 'unit/assets': ['VEH', 'REV'], 'unit/drivers': ['EARN', 'REV', 'BK'],
+  'corporate/leakage': 'BK', 'platforms/tiers': 'VEH', 'profit-car': 'COST', 'cars-sold': 'COST', cancellations: 'COND',
+  performance: ['COND', 'BK'], 'top-performers': 'BK' });
 /* The tab comes as `param` from the address (parseHash: view/param/sub —
    `#platforms/tiers` is view platforms, param tiers), or as `sub` from a
    caller naming it; with neither, the page's own default tab. */
 const listNeed = (view, sub, param, phone) => {
   if (phone) return null;
   const tab = sub || param;
-  return VIEW_LIST_NEEDS[tab ? `${view}/${tab}` : view] || null;
+  /* The first of them this reader does not hold, else the first. */
+  const need = [].concat(VIEW_LIST_NEEDS[tab ? `${view}/${tab}` : view] || []);
+  return need.find((c) => rank(levelOf(c)) < rank('M')) || need[0] || null;
 };
 /* The class that keeps a page closed to this reader: its subject, or the list
    it is built on — so the closed page names the true one. */
@@ -519,4 +589,29 @@ export const fleetLabel = (id) => fleetList().find((f) => f.id === String(id || 
 /* "Ecosine & Egari"; "Both fleets" while there are two, "Every fleet" after. */
 export const fleetNames = (sep = ' & ') => fleetList().map((f) => f.name).join(sep);
 export const allFleetsLabel = () => (fleetList().length === 2 ? 'Both fleets' : 'Every fleet');
+/** A line of small facts, "0 trips · AED 0.00 · last seen today", without the
+    ones that are noughts only because the role is not shown them. */
+export function trueLine(text) {
+  if (typeof text !== 'string' || !gated() || !seen.size) return text;
+  const kept = text.split(' \u00b7 ').filter((t) => !(NOUGHT_FACT.test(t.trim()) && hiddenIn(t)));
+  return kept.length ? trueWhy(kept.join(' \u00b7 ')) : NOT_SHOWN;
+}
+const NOUGHT_FACT = /^(no|none|nobody|never|0|AED 0(\.0+)?|0 of [\d,]+)\b[^.]{0,40}$/i;
+/** A tile as this reader may read it: a nought, a dash or a reason that stands
+    where the server hid the figure becomes the true reason, and the line under
+    it (written about a figure that is not there) goes with it. `needs` names the
+    class where the label does not. */
+export function trueTile(k) {
+  if (!k || !gated() || !seen.size) return k;
+  const c = k.needs ? (seen.has(k.needs) && rank(seen.get(k.needs)) < rank('M') ? k.needs : null) : hiddenIn(k.label);
+  if (!c || !(k.na || isNought(k.html || k.value))) return k;
+  return { ...k, value: null, html: null, na: NOT_SHOWN, notShown: true, sub: null, delta: null, spark: null, tone: null, unit: null, cohort: null };
+}
+/** The columns of a table this reader is not shown: named as something hidden,
+    and with nothing but dashes and noughts in every row. */
+export function hiddenColumns(cols, rows, textOf) {
+  if (!gated() || !seen.size) return [];
+  return cols.slice(1).filter((c) => c.label && hiddenIn(c.label) && rows.every((r) => isNought(textOf(c, r))));
+}
+
 export { CLASS, ROLE, ROLES, LEVEL_NAME, rank };

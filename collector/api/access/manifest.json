@@ -2066,6 +2066,19 @@
      "people[].last_ever",
      "people[].days_since_last_trip"
     ]
+   },
+   {
+    "class": "DOC",
+    "shownTo": [
+     "SAF",
+     "OPS",
+     "DSP",
+     "MGT"
+    ],
+    "paths": [
+     "people[].papers",
+     "papers_by_kind"
+    ]
    }
   ],
   "whole": [],
@@ -13909,6 +13922,12 @@
   "cap": null,
   "liftForRoles": {
    "FIN": {
+    "HR": "PAY"
+   },
+   "MGT": {
+    "HR": "PAY"
+   },
+   "ANL": {
     "HR": "PAY"
    }
   },

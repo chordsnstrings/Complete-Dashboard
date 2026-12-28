@@ -21,11 +21,12 @@ import { el, esc, panel, note, loading, tableFrom, entity, countOf, plural, pct,
   absenceBand, pageFoot, foldRows, bandTiles } from './ui.js';
 import { fmt, hbars, gapBars } from './charts.js';
 import { api, state, href, qAll, currentGen, alive, windowLabel } from './data.js';
-import { unlessWithheld } from './access.js';
+import { unlessWithheld, hides } from './access.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
 import { asideSay } from './live_model.js';
 import { safetyOf, timesFleet, typeMakes } from './safety_model.js';
+import { withheldSentence } from './access_model.js';
 
 const TABS = [{ id: 'people', label: 'By driver', ic: '◧' }, { id: 'vehicles', label: 'By car', ic: '▤' }, { id: 'events', label: 'By type of alert', ic: '△' }];
 const FMS = () => sourceToken('fms') || '--mk-fill';
@@ -64,10 +65,10 @@ function glanceOf(host, S, weekly) {
   const B = glanceBand(host, windowLabel()); const w = S.worst;
   glance(B.tilesHost, bandTiles([
     S.rate != null ? { key: 'fleet', label: 'Fleet alerts per 100 km', value: fmt(S.rate, 1), hero: true, sub: S.median != null ? `the median rated driver is at ${fmt(S.median, 1)}` : 'no driver has enough km to rate' }
-      : { key: 'fleet', label: 'Fleet alerts per 100 km', hero: true, na: S.rateWhy || 'the alert feed covered no day in these dates' },
+      : { key: 'fleet', label: 'Fleet alerts per 100 km', needs: 'BK', hero: true, na: S.rateWhy || 'the alert feed covered no day in these dates' },
     w ? { key: 'worst', label: 'Highest alert rate', value: `${fmt(w.rate, 1)} per 100 km`, sub: `${w.driver_name}${S.rate ? `, ${timesFleet(w.rate, S.rate)}` : ''}, over ${fmt(w.km)} km` }
-      : { key: 'worst', label: 'Highest alert rate', na: `no driver has alerts and at least ${fmt(S.floor)} booked km` },
-    { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more cannot be rated` : ''}` },
+      : { key: 'worst', label: 'Highest alert rate', needs: 'BK', na: `no driver has alerts and at least ${fmt(S.floor)} booked km` },
+    { key: 'coach', label: `Drivers above ${fmt(S.coachAt)} per 100 km`, needs: 'BK', value: fmt(S.coach.length), sub: `of ${fmt(S.rated.length)} rated${S.unrated ? `; ${fmt(S.unrated)} more cannot be rated` : ''}` },
     { key: 'alerts', label: 'Driving alerts', value: fmt(S.drivingN), sub: 'braking, acceleration, turns, speeding' },
     { key: 'cars', label: 'Cars with an alert', value: S.tracked ? `${fmt(S.cars)} of ${fmt(S.tracked)}` : fmt(S.cars), sub: S.tracked ? 'tracked cars' : null, cohort: S.vRows.length ? 'safety-vehicles' : null },
     { key: 'drivers', label: 'Drivers with an alert', value: fmt(S.drivers), sub: 'who held the car that day', cohort: S.people.length ? 'safety-drivers' : null },
@@ -205,7 +206,7 @@ function weeks(host, W) {
   const p = panel('The fleet\u2019s rate, week by week', 'Driving alerts per 100 booked km, the last 12 weeks whatever dates are chosen above.', 'saf-weeks'); host.append(p.panel);
   if (W.failed) { p.body.append(note(`The weeks could not be read: ${W.failed}`, 'warn')); return; }
   const ws = W.weeks || []; const got = ws.filter((w) => w.per_100km != null);
-  if (!got.length) { p.body.append(note('The alert feed covered no day of the last 12 weeks.')); return; }
+  if (!got.length) { p.body.append(note(hides('BK') ? withheldSentence('BK') : 'The alert feed covered no day of the last 12 weeks.')); return; }
   gapBars(p.body, ws.map((w) => ({ from: w.from, rate: w.per_100km ?? 0, none: w.per_100km == null, w })), { x: 'from', y: 'rate', label: 'alerts per 100 km', gapKey: 'none', gapLabel: 'the alert feed covered no day of it', bucketNoun: 'weeks', color: FMS(), valueFmt: (v) => fmt(v, 1), inProgress: false });
   /* Two whole weeks against each other, never one that is still running. */
   const whole = got.filter((w) => !w.partial && w.covered_days === w.days); const now = ws[ws.length - 1]; const last = whole[whole.length - 1], before = whole[whole.length - 2];
