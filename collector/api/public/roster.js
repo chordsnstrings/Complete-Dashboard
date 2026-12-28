@@ -420,7 +420,7 @@ function rosterAbsence(host, d, shown, tab, held = null) {
       why: noReason ? `${countOf(noReason, 'driver')} ${plural(noReason, 'carries', 'carry')} no reason. A platform gives one only when it blocks somebody.` : 'Every driver here carries a reason.' },
     { label: `${T.NET_REVENUE} per driver`, fig: null, none: 'Not on this page',
       why: `${T.GROSS_REVENUE} here is before commission. The driver’s page has ${T.NET_REVENUE}, under Money.` },
-    shown.length && 'away' in shown[0] && !shown.some((r) => r.away) ? { label: 'Away', fig: null, none: 'Nobody on record', why: 'No leave or absence is recorded for these drivers, today or in the next fourteen days. A missed day nobody typed is not in it.' } : null,
+    shown.length && 'away' in shown[0] && !shown.some((r) => r.away) ? { label: 'Away', fig: null, none: 'Nobody on record', why: 'No leave or absence is recorded for these drivers from today to two weeks ahead.' } : null,
     { label: 'Company accounts', fig: d.totals?.company_accounts ? `${fmt(d.totals.company_accounts)} left out` : null, none: d.totals?.company_accounts === 0 ? 'None found' : 'Not read',
       why: d.totals?.company_accounts == null ? 'The company\u2019s own accounts could not be read. One may be counted as a driver.' : 'Listed under the company\u2019s own name. One under a person\u2019s name cannot be told apart.' },
     { label: 'Who is one person', fig: null, none: 'By name, then by review', why: 'Records with the same name, or confirmed on Possible duplicates, count as one person.' },
@@ -428,7 +428,7 @@ function rosterAbsence(host, d, shown, tab, held = null) {
   if (held) cells.unshift({ label: 'Blocked but holding a car', hl: true, fig: `${fmt(held.n)} of ${fmt(shown.length)}`, html: true, why: held.html });
   if (tab === 'idle') {
     cells.unshift({ label: 'Why they took no booking', fig: null, none: 'Not recorded',
-      why: 'Leave and absence somebody recorded stand under Away. The others may be sick or may have stopped. Widen the dates first.' });
+      why: 'Recorded leave stands under Away. The others may be sick. Widen the dates first.' });
   }
   const absHost = el('div'); host.append(absHost);
   absenceBand(absHost, cells);

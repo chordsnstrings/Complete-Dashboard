@@ -955,7 +955,9 @@ export async function hrForProfile(q, ids, { today = null } = {}) {
   /* What somebody typed from a renewed paper, by the person these accounts are
      or by HR's own number of him. The number on it is read here and nowhere
      else, for the two papers whose number this page shows. */
-  const persons = (await q(`SELECT DISTINCT driver_id::int AS id FROM driver_platform_id WHERE external_id = ANY($1::text[]) AND detached_at IS NULL`, [want])).map((r) => r.id);
+  /* A register that cannot be read hides a typed date, never the whole page:
+     the profile itself says the register could not be read. */
+  const persons = (await q(`SELECT DISTINCT driver_id::int AS id FROM driver_platform_id WHERE external_id = ANY($1::text[]) AND detached_at IS NULL`, [want]).catch(() => [])).map((r) => r.id);
   const typed = (await typedPapers(q)).of({ persons, employees: rows.map((r) => ({ fleet_id: r.fleet_id, employee_id: r.employee_id })) });
   const numbers = Object.fromEntries((await q(`SELECT kind, number FROM person_paper WHERE id = ANY($1::bigint[]) AND number IS NOT NULL`,
     [['licence', 'emirates_id'].map((k) => typed[k]?.id).filter(Boolean)])).map((r) => [r.kind, r.number]));

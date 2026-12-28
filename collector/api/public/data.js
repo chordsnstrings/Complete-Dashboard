@@ -591,6 +591,9 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'record-car',
   /* The pay pages, Salik, fines and leave: a month, chosen on the page. */
   'driver-pay', 'pay-run', 'pay-rules', 'leave', 'contracts', 'end-of-service', 'salik', 'fine', 'profit-driver', 'driver-questions',
+  /* Every note about a driver, and the people of the office as they are today:
+     neither address reads a date, a platform or a fleet. */
+  'driver-notes', 'office-staff',
   /* #import-sheet is a file and a review queue; no window governs either. */
   'import-sheet',
   /* #policy is a stored, effective-dated figure and the history of it. A

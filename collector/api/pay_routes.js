@@ -287,7 +287,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
        form and for a request somebody approved (api/leave_book.js). */
     const said = await leaveChecks(tq, { person: p.id, kind: b.kind, from, to });
     const { id: row, days: n, checks } = await recordAbsence(tq, { person: p.id, name: p.name, kind: b.kind, from, to, note, by, ip });
-    return { id: dry ? null : row, days: n, checks: [...said, ...checks],
+    return { id: dry ? null : row, days: n, checks: [...checks, ...said],
       sentence: `${p.name}: ${LEAVE[b.kind].toLowerCase()}, ${from} to ${to}, ${n} ${n === 1 ? 'day' : 'days'}. The estimate of his month counts no work on them. ${b.kind === 'other' ? 'It changes nothing else in his pay by itself.' : 'What a day of it adds to his pay, or takes off it, is a rule on Pay rules.'}` };
   }, { gate: true }));
 

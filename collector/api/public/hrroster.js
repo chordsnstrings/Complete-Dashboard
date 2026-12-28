@@ -597,7 +597,7 @@ function hrAbsence(root, v) {
   const absHost = el('div'); root.append(absHost);
   absenceBand(absHost, [
     { label: 'Renewals since the export', fig: null, none: 'Only those typed here',
-      why: `HR\u2019s dates are of ${dateStr(v.latest.export_date)}. A paper renewed since then counts once somebody presses Renewed and types its new last day, or once the next export is loaded.` },
+      why: `Other dates are HR\u2019s of ${dateStr(v.latest.export_date)}. Press Renewed for a new paper.` },
     { label: 'Document numbers', fig: null, none: 'Held, not shown',
       why: 'This page counts them and never shows one. Visa numbers are not kept.' },
     { label: 'A date HR did not file', hl: missing > 0, fig: missing ? `${fmt(missing)} documents` : null, none: 'None',

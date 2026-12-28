@@ -1147,7 +1147,9 @@ function unitTiles(k, worked) {
    and the reader had to work out which one stopped him. One line a platform
    account now, with the reason and the day it was read. */
 function standingLines(prof) {
-  const papers = new Map((prof.platform_compliance || []).map((c) => [c.platform, c.status]));
+  /* A role that may not read documents is sent an empty line for each: the whole
+     Overview stopped on the first one, for Management (RUN, 2026-12-28). */
+  const papers = new Map((prof.platform_compliance || []).filter(Boolean).map((c) => [c.platform, c.status]));
   const barred = new Set(prof.banned_on || []);
   const several = (p) => (prof.standing || []).filter((x) => x.platform === p).length > 1;
   const lines = (prof.standing || []).map((s) => {
