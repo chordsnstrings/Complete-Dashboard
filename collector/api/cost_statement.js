@@ -156,7 +156,7 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
   const slices = b >= a ? monthSlices(a, b) : [];
   const months = slices.map((s) => s.month);
   const [types, worked, aside, closed, waiting, nameOf, categories] = await Promise.all([
-    q(`SELECT code, label, line, source, cadence, expected_for, owner, due_day, active FROM cost_category ORDER BY sort`),
+    q(`SELECT code, label, coalesce(line, 'stock') AS line, source, cadence, expected_for, owner, due_day, active FROM cost_category ORDER BY sort`),
     slices.length && known.length ? q(`SELECT to_char(m.month, 'YYYY-MM-DD') AS month, f.fleet FROM unnest($1::date[], $2::date[], $3::date[]) AS m(month, a, b)
         CROSS JOIN unnest($4::text[]) AS f(fleet)
        WHERE EXISTS (SELECT 1 FROM trip t WHERE t.fleet_id = f.fleet AND t.status = 'completed'
@@ -168,7 +168,7 @@ async function contextOf(q, { from, to, platform, fleet, today }) {
     outsideFleetScope(() => q(`SELECT id, category, to_char(month, 'YYYY-MM-DD') AS month, fleet_id, plate, why, set_by, to_char(set_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS set_on
          FROM expected_exception WHERE undone_at IS NULL AND month = ANY($1::date[]) AND ($2::text IS NULL OR fleet_id = $2 OR (fleet_id IS NULL AND plate IS NULL)) ORDER BY month, id`, [months, fleet])),
     closedMonths(q),
-    q(`SELECT e.id, e.category, c.line, c.label, e.fleet_id, e.plate, e.gross::float AS gross, e.entered_by, to_char(e.book_from, 'YYYY-MM-DD') AS a, to_char(e.book_to, 'YYYY-MM-DD') AS b
+    q(`SELECT e.id, e.category, coalesce(c.line, 'stock') AS line, c.label, e.fleet_id, e.plate, e.gross::float AS gross, e.entered_by, to_char(e.book_from, 'YYYY-MM-DD') AS a, to_char(e.book_to, 'YYYY-MM-DD') AS b
          FROM cost_entry e JOIN cost_category c ON c.code = e.category
         WHERE ${WAITING('e')} AND e.book_from <= $2::date AND e.book_to >= $1::date AND ($3::text IS NULL OR e.fleet_id = $3) ORDER BY e.id`, [a, b, fleet]),
     fleetNames(q),

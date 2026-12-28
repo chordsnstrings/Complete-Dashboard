@@ -310,7 +310,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   app.get('/api/costs/form', read(async (req) => {
     const fleet = fleetOf(req); const today = dubaiIso();
     const [types, suppliers, cars, closed, fleets] = await Promise.all([
-      q(`SELECT code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
+      q(`SELECT code, label, coalesce(line, 'stock') AS line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, note FROM cost_category WHERE active ORDER BY sort`),
       q(`SELECT id, name, kind, trn FROM supplier WHERE retired_at IS NULL ORDER BY lower(name)`),
       q(`SELECT plate, fleet_id, make, model FROM (${carListSql}) c WHERE ($1::text IS NULL OR fleet_id = $1) ORDER BY plate`, [fleet]),
       closedMonths(q),
@@ -541,7 +541,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   /* ── the second person ─────────────────────────────────────────────── */
   const rowFor = async (tq, v, fleet) => {
     const [e] = await tq(`SELECT e.*, e.gross::float AS g, to_char(e.book_from, 'YYYY-MM-DD') AS bf, to_char(e.book_to, 'YYYY-MM-DD') AS bt, to_char(e.service_from, 'YYYY-MM-DD') AS sf, to_char(e.service_to, 'YYYY-MM-DD') AS st,
-          to_char(e.bill_date, 'YYYY-MM-DD') AS bd, c.label, c.line, c.ledger_type, c.source FROM cost_entry e JOIN cost_category c ON c.code = e.category
+          to_char(e.bill_date, 'YYYY-MM-DD') AS bd, c.label, coalesce(c.line, 'stock') AS line, c.ledger_type, c.source FROM cost_entry e JOIN cost_category c ON c.code = e.category
         WHERE e.id = $1::bigint AND ($2::text IS NULL OR e.fleet_id = $2) FOR UPDATE OF e`, [id(v, 'That cost'), fleet]);
     if (!e) missing('There is no such cost.');
     return e;
@@ -691,7 +691,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const month = blank(req.query.month) ? null : aMonth(req.query.month);
     const from = month || (isDay(String(req.query.from || '')) ? String(req.query.from) : monthOf(today));
     const to = month ? monthEnd(month) : isDay(String(req.query.to || '')) ? String(req.query.to) : today;
-    const rows = await q(`SELECT e.id, e.category, c.label, c.line, e.belongs_to, e.fleet_id, e.plate, e.person_id::text AS person_id, d.full_name AS person_name, to_char(e.bill_date, 'YYYY-MM-DD') AS bill_date,
+    const rows = await q(`SELECT e.id, e.category, c.label, coalesce(c.line, 'stock') AS line, e.belongs_to, e.fleet_id, e.plate, e.person_id::text AS person_id, d.full_name AS person_name, to_char(e.bill_date, 'YYYY-MM-DD') AS bill_date,
           to_char(e.service_from, 'YYYY-MM-DD') AS service_from, to_char(e.service_to, 'YYYY-MM-DD') AS service_to, to_char(e.late_for, 'YYYY-MM-DD') AS late_for,
           e.net::float AS net, e.vat::float AS vat, e.gross::float AS gross, e.people, sp.name AS supplier, e.invoice_number, e.description, e.receipt_sha, e.no_proof_why, e.reverses_id, e.reversal_why,
           (SELECT r.id FROM cost_entry r WHERE r.reverses_id = e.id AND r.refused_by IS NULL) AS undone_by_id,

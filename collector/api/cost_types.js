@@ -41,7 +41,7 @@ export function costTypes(app, kit) {
 
   app.get('/api/costs/types', read(async () => {
     const [types, used, changes, limit] = await Promise.all([
-      q(`SELECT code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, due_day, active, note, added_by,
+      q(`SELECT code, label, coalesce(line, 'stock') AS line, source, source_note, belongs_to, cadence, expected_for, driver_share, second_person, needs_proof, has_vat, owner, due_day, active, note, added_by,
              to_char(added_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS added_on FROM cost_category ORDER BY sort, code`),
       q(`SELECT category, count(*) FILTER (WHERE reverses_id IS NULL)::int AS entries, to_char(max(bill_date), 'YYYY-MM-DD') AS last_on FROM cost_entry GROUP BY 1`),
       q(`SELECT id, category, what, was, now_is, why, by_whom, to_char(at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on_day FROM cost_type_change ORDER BY id DESC LIMIT 200`),
@@ -83,7 +83,7 @@ export function costTypes(app, kit) {
       return { code, sentence: `${label} is a cost type now, on the ${TYPE_LINES[b.line]} line. It is offered on Cost or supplier bill.` };
     }
 
-    const [t] = await tq(`SELECT * FROM cost_category WHERE code = $1 FOR UPDATE`, [String(b.code)]);
+    const [t] = await tq(`SELECT *, coalesce(line, 'stock') AS line FROM cost_category WHERE code = $1 FOR UPDATE`, [String(b.code)]);
     if (!t) missing('There is no such cost type.');
     if (!blank(b.line) && b.line !== t.line) no(`${t.label} stays on the ${TYPE_LINES[t.line]} line. Moving it would change every month it was ever used in, the closed ones too. Add a new type on the other line instead.`);
     const want = { ...(label ? { label } : {}), ...(b.note === undefined ? {} : { note: text(b.note, 'The note', 200) }), ...(blank(b.owner) ? {} : { owner: text(b.owner, 'Who looks after it', 60) }), ...(due == null ? {} : { due_day: Number(due) }),

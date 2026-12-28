@@ -126,13 +126,16 @@ DO $t$ DECLARE x text; BEGIN
 END $t$;
 
 -- ── the cost book learns two words ────────────────────────────────────────
--- `stock` is no line of the Income Statement: what is bought for the shelf is
+-- A bill for the shelf is on NO line of the Income Statement: what is bought is
 -- owned until it is used. The bill itself is in the cost book, waits for a
 -- second person above the limit and is owed to its supplier like any other.
-ALTER TABLE cost_category DROP CONSTRAINT IF EXISTS cost_category_line_check;
-ALTER TABLE cost_category ADD CONSTRAINT cost_category_line_check
-  CHECK (line IN ('charging', 'driver_pay', 'salik_paid', 'vehicle', 'employment', 'fees', 'office', 'car_sales', 'stock'));
+-- No line is an empty `line`, and not a ninth word in it: sql/schema_v177.sql
+-- sets the words again each time the files are replayed, and refused the row
+-- (test/route_smoke.test.mjs, three boots, 2026-12-28). The readers say
+-- coalesce(line, 'stock').
+ALTER TABLE cost_category ALTER COLUMN line DROP NOT NULL;
+UPDATE cost_category SET line = NULL WHERE code = 'parts_stock' AND line IS NOT NULL;
 INSERT INTO cost_category (code, label, line, source, source_note, belongs_to, cadence, expected_for, driver_share, ledger_type, second_person, needs_proof, has_vat, owner, sort, note) VALUES
-  ('parts_stock', 'Spare parts for the shelf', 'stock', 'manual', NULL, '{office,fleet}', 'as_it_happens', 'none', 'never', NULL, 'above_limit', true, true, 'Garage', 135, 'Parts bought before a car needs them. They are a cost of a car on the day they are used, on Spare parts, so this bill is no cost by itself.'),
+  ('parts_stock', 'Spare parts for the shelf', NULL, 'manual', NULL, '{office,fleet}', 'as_it_happens', 'none', 'never', NULL, 'above_limit', true, true, 'Garage', 135, 'Parts bought before a car needs them. They are a cost of a car on the day they are used, on Spare parts, so this bill is no cost by itself.'),
   ('parts_lost', 'Spare parts missing or broken', 'vehicle', 'feed', 'worked out from the counts on Spare parts', '{office}', 'as_it_happens', 'none', 'never', NULL, 'above_limit', false, false, 'Garage', 136, 'The difference between a count and what should be on the shelf, at the average price.')
 ON CONFLICT (code) DO NOTHING;

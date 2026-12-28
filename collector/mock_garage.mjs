@@ -247,6 +247,7 @@ export function mountGarageMocks(app) {
 
   /* ── reading ──────────────────────────────────────────────────────────── */
   app.get('/api/garage/off-road', (_, r) => r.json(offRoad()));
+  app.get('/api/export/off-road.xlsx', (_, r) => r.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="off-the-road.xlsx"' }).send(Buffer.from('mock')));
   app.get('/api/garage/visits', (req, r) => {
     const { state = 'all', plate: p, from, to } = req.query;
     const rows = visits.filter((v) => (state === 'open' ? isOpen(v) : state === 'closed' ? !v.voided && !v.history && !isOpen(v) : state === 'history' ? !v.voided && v.history : true) /* a cancelled one is under all only */ && (!p || v.plate === p)

@@ -56,11 +56,11 @@ export async function costRows(q, { month, last, statement }) {
      (totalsLine in api/cost_statement.js); one that is not used is not in the
      statement, and calling it "Counted" here would say that it is. */
   const used = new Set(lines.flatMap((l) => (l.parts || []).map((p) => p.entry_id)).filter((x) => x != null).map(Number));
-  const rows = (await q(`SELECT e.id::int AS id, e.category, c.label AS type, c.line, e.belongs_to, e.fleet_id, e.plate, s.name AS supplier, s.trn, e.invoice_number, ${ymd('e.bill_date')} AS bill_date, ${ymd('e.service_from')} AS a, ${ymd('e.service_to')} AS b,
+  const rows = (await q(`SELECT e.id::int AS id, e.category, c.label AS type, coalesce(c.line, 'stock') AS line, e.belongs_to, e.fleet_id, e.plate, s.name AS supplier, s.trn, e.invoice_number, ${ymd('e.bill_date')} AS bill_date, ${ymd('e.service_from')} AS a, ${ymd('e.service_to')} AS b,
         to_char(e.late_for, 'YYYY-MM') AS late_for, e.net::float AS net, e.vat::float AS vat, e.gross::float AS gross, e.reverses_id::int AS reverses_id, (e.receipt_sha IS NOT NULL) AS proof, e.entered_by, e.approved_by, ${WAITING('e')} AS waiting, (e.refused_by IS NOT NULL) AS refused, ${UNDONE('e')} AS undone,
         CASE WHEN ${COUNTED('e')} THEN (round(o.own * (least(e.book_to, $2::date) - e.book_from + 1) / (e.book_to - e.book_from + 1), 2) - round(o.own * greatest(0, $1::date - e.book_from) / (e.book_to - e.book_from + 1), 2))::float END AS here
       FROM cost_entry e JOIN cost_category c ON c.code = e.category LEFT JOIN supplier s ON s.id = e.supplier_id CROSS JOIN LATERAL (SELECT ${OWN_PART('e')} AS own) o
-     WHERE e.book_from <= $2::date AND e.book_to >= $1::date AND c.line <> 'driver_pay' ORDER BY c.sort, e.bill_date, e.id`, [month, last]))
+     WHERE e.book_from <= $2::date AND e.book_to >= $1::date AND c.line IS DISTINCT FROM 'driver_pay' ORDER BY c.sort, e.bill_date, e.id`, [month, last]))
     .map((r) => (r.here != null && !r.reverses_id && !r.undone && r.category === 'salik_total' && !used.has(r.id) ? { ...r, here: null, not_used: true } : r))
     /* On no line of the statement: a part is a cost on the day it is used
        (api/upkeep_parts.js), and then it is on the garage visit. */
@@ -154,7 +154,7 @@ export async function vatRows(q, { month, last, hotels, garage }) {
   const bills = await q(`SELECT c.label AS name, count(*) FILTER (WHERE e.reverses_id IS NULL)::int AS bills, sum(e.net) FILTER (WHERE e.vat IS NOT NULL)::float AS net, sum(e.vat)::float AS vat, sum(e.gross)::float AS gross,
         coalesce(sum(e.gross) FILTER (WHERE e.vat IS NULL), 0)::float AS not_said, coalesce(sum(e.vat) FILTER (WHERE nullif(btrim(s.trn), '') IS NULL), 0)::float AS no_trn
       FROM cost_entry e JOIN cost_category c ON c.code = e.category LEFT JOIN supplier s ON s.id = e.supplier_id
-     WHERE CASE WHEN e.late_for IS NULL THEN e.bill_date ELSE e.book_from END BETWEEN $1::date AND $2::date AND ${COUNTED('e')} AND c.line <> 'driver_pay' GROUP BY c.label, c.sort ORDER BY c.sort`, [month, last]);
+     WHERE CASE WHEN e.late_for IS NULL THEN e.bill_date ELSE e.book_from END BETWEEN $1::date AND $2::date AND ${COUNTED('e')} AND c.line IS DISTINCT FROM 'driver_pay' GROUP BY c.label, c.sort ORDER BY c.sort`, [month, last]);
   return vatFrom(bills, { hotels, garage });
 }
 export function vatFrom(bills, { hotels, garage }) {
