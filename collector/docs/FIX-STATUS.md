@@ -9617,6 +9617,12 @@ shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 
 | The VIN of a typed car was written over when its old plate came back on another car | a car and a platform are joined on the same VIN only; another VIN is a question, and a person answers it from the card (`POST /api/fleet/cars/vin`) | `add_car` 4 and 8 |
 | Questions about a plate or a VIN reached nobody | they stand on Add a car and as one line on To do (`src/car_questions.js`) | `add_car`, `add_car_page`, `cars_todo` |
 | "No registration recorded" while Uber had filed one | To do and Add a car read the papers as Papers due does | `cars_todo` |
+| The driver sheet joined a new driver to a working one of the same name | a name alone is refused; with his mobile, Emirates ID or platform account it joins | `driver_sheet_records` 10 |
+| A mobile set for a driver who left was a claim for ever | after the last working day the number joins nobody (`src/people_join.js`) | `driver_sheet_records` 10 |
+| HR's own list was not asked who has a mobile | the form and the mobile form ask and take a yes; the sheet refuses the row | `driver_sheet_records` 10 |
+| A driver's fleet was read from the accounts, whatever was set by hand | the newest `driver_fleet` row in force, else the accounts, else the fleet he starts in (`src/person_fleet.js`) | `driver_sheet_records` 10 |
+| Paying a new driver before the night's join made a second record | `resolvePerson` asks the typed claims before it makes a record | `ledger_resolve_person` |
+| "Added, no account yet" went on after the driver left | a driver who left is passed over | `driver_sheet_records` 10 |
 
 ## ULM – ready for sign-in (2026-12-28)
 

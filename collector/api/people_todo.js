@@ -16,7 +16,10 @@ export async function todoItems(q, { today }) {
     q(`SELECT count(*)::int AS n, ${ON('min(entered_at)')} AS oldest, min(from_person)::int AS person FROM driver_account_split WHERE approved_by IS NULL AND refused_by IS NULL`),
     addedDrivers(q), withoutMobile(q, { today }), readWork(q, { on: today })]);
   const old = new Date(Date.parse(`${today}T12:00:00Z`) - SOON_DAYS * 864e5).toISOString().slice(0, 10);
-  const none = added.filter((p) => !p.accounts && p.entered_on <= old);
+  /* A driver who left is asked about no more: no account is coming for him, and
+     the line stood as late for ever (review, 2026-12-28). */
+  const gone = (p) => p.cat?.category === 'cancelled' && p.cat.since <= today;
+  const none = added.filter((p) => !p.accounts && p.entered_on <= old && !gone(p));
   const bare = work.people.filter((p) => !p.left && (p.missing.includes('joined') || p.missing.includes('basic_wage')));
   const item = (key, kind, count, text, owners, href, oldest = null) => ({ key, kind, text, count, owners, href, due: null, oldest });
   return [

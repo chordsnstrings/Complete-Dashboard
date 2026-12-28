@@ -30,7 +30,7 @@ import { tidyNumber, ibanProblem, routeProblem, workerProblem } from './pay/iban
 const F = (key, label, kind, like, eg, note = '') => ({ key, label, kind, like, eg, note });
 /** The columns, in the order of the download. `kind` is how a cell is read. */
 export const SHEET_FIELDS = Object.freeze([
-  F('person_id', 'Driver number', 'person', /^(driver|person) ?(no\.?|number|id)$/i, 512, 'Leave it as it is. A row without one is looked for by mobile, then by name. If neither is here, the row makes a new driver.'),
+  F('person_id', 'Driver number', 'person', /^(driver|person) ?(no\.?|number|id)$/i, 512, 'Leave it as it is. A row without one is looked for by its mobile, never by name alone. If neither the mobile nor the name is here, the row makes a new driver.'),
   F('name', 'Name', 'text', /name/i, 'Test Driver One', 'Needed on every row.'),
   F('phone', 'Mobile', 'phone', /mobile|phone/i, '0500000000', 'A UAE mobile. Texts and the driver\u2019s sign-in code go to this one first.'),
   F('fleet', 'Fleet', 'fleet', /fleet|company/i, 'Ecosine', 'Ecosine or Egari.'),

@@ -148,7 +148,7 @@ async function addPage(root) {
     const cat = d.may_categorise ? select(g, 'Category', [{ code: '', label: 'Not decided yet' }, ...d.categories], { key: 'category', hint: 'It decides how the driver is paid.' }) : null;
     if (!cat) f.append(note('Sign in to set the category here: each category is kept under the name of the person who set it. The rest can be saved now.'));
     f.append(heading('Platform ids, if you have them')); const g2 = el('div', 'g-grid'); f.append(g2); const ids = ['uber', 'bolt', 'yango'].map((p) => [p, input(g2, `${chanWord(p)} driver id`, { key: `${p}-id` })]); whoField(f);
-    checkLine(f, { check: 'Check it', save: 'Add the driver', asks: { same_name: ['It is another person with the same name', { same_name: true }] },
+    checkLine(f, { check: 'Check it', save: 'Add the driver', asks: { same_name: ['It is another person with the same name', { same_name: true }], hr_name: ['Yes, it is this driver\u2019s number', { hr_ok: true }] },
       missing: () => [name.value.trim() ? null : 'Type the name.', phone.value.trim() || ids.some(([, i]) => i.value.trim()) ? null : 'Type the mobile.', fleet.value ? null : 'Choose the fleet.', joined.value ? null : 'Choose the joining date.'].filter(Boolean),
       ask: (m) => withRecord(sendCost('/api/people/driver', { ...m, name: name.value.trim(), phone: phone.value.trim(), fleet_id: fleet.value, joined: joined.value, category: cat?.value || null, ...Object.fromEntries(ids.map(([p, i]) => [`${p}_id`, i.value.trim() || null])) })),
       show: (box, o) => box.append(mustRead(esc(plainDays(o.sentence)), 'c-says'), checksList(o.checks || [])), done: redraw });

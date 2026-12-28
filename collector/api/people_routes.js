@@ -55,24 +55,19 @@ import { maskValue } from './public/access_model.js';
 import { clearIdentityLinkCache } from './identity_links.js';
 import { personNames } from './person_names.js';
 import { personMap, clearPersonMapCache } from './person_map.js';
-import { sheetGround, planRows, sheetRows, sealRows, holdSheet, applySheet, currentDrivers, makeDrivers, setPhones, setFleets, setCategories, lockPeople, nameKey, saysCategory, catKey, AHEAD_DAYS } from './people_sheet.js';
+import { sheetGround, planRows, sheetRows, sealRows, holdSheet, applySheet, currentDrivers, hrNumbers, makeDrivers, setPhones, setFleets, setCategories, lockPeople, nameKey, saysCategory, catKey, AHEAD_DAYS } from './people_sheet.js';
 import { refuseOwn } from './access/actor.js';
+import { inFleetSql } from '../src/person_fleet.js';
 
 const one = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 /** Everybody with a name, for choosing one: { person_id, name }. With a fleet,
-    those who have an account collected from it or drove for it this year. */
-export async function peopleNames(q, { fleet = null } = {}) {
+    the drivers of that fleet: the one HR set for them, else their accounts
+    (src/person_fleet.js). */
+export async function peopleNames(q, { fleet = null, today = dubaiIso() } = {}) {
   const map = await personMap(q);
   if (!map.ok) return null;
-  let keep = null;
-  if (fleet) {
-    keep = new Set((await q(
-      `SELECT DISTINCT m.driver_id::int AS id FROM driver_platform_id m
-        WHERE m.detached_at IS NULL AND (
-          EXISTS (SELECT 1 FROM driver_platform_state s WHERE s.platform = m.platform AND s.driver_ext_id = m.external_id AND s.fleet_id = $1)
-          OR EXISTS (SELECT 1 FROM driver_compliance c WHERE c.platform = m.platform AND c.driver_ext_id = m.external_id AND c.fleet_id = $1))`, [fleet])).map((r) => r.id));
-  }
+  const keep = fleet ? new Set((await q(`SELECT d.id::int AS id FROM driver d WHERE ${inFleetSql('d.id', '$2', '$1')}`, [fleet, today])).map((r) => r.id)) : null;
   return [...map.person.values()].filter((p) => p.name && (!keep || keep.has(p.person_id)))
     .sort((a, b) => String(a.name).localeCompare(String(b.name)))
     .map((p) => ({ person_id: p.person_id, name: p.name }));
@@ -152,7 +147,9 @@ export function peopleRoutes(app, { q, wrap, tx }) {
     await alone(tq); const book = await loadPhoneBook(tq); const checks = [];
     if (phone) {
       const has = holdersOf(book, phone); if (has.length) { const n = await calledOf(tq, has[0]); clash(`That mobile is on ${n}\u2019s record already. If this is the same driver, open that record. A second one would split the trips and the money.`, { person_id: has[0], name: n }); }
-      checks.push({ ok: true, text: 'No other driver has this mobile.' });
+      const hrs = (await hrNumbers(tq)).other(phone, [name]);
+      if (hrs && b.hr_ok !== true) clash(`HR\u2019s list has that mobile for ${hrs}. If that is the same person, or the number is ${name}\u2019s now, say so. The first account that comes with this mobile goes to this record.`, { hr_name: true, name: hrs });
+      checks.push(hrs ? { ok: false, text: `HR\u2019s list has this mobile for ${hrs}.` } : { ok: true, text: 'No other driver has this mobile, here or on HR\u2019s list.' });
     }
     for (const [p, v] of ids) {
       const [m] = await tq(`SELECT driver_id::int AS id FROM driver_platform_id WHERE platform = $1 AND lower(external_id) = lower($2) AND detached_at IS NULL`, [p, v]);
@@ -209,6 +206,9 @@ export function peopleRoutes(app, { q, wrap, tx }) {
     if (taken) { const n = await calledOf(tq, taken.id); clash(`That mobile was set here for ${n}. Take it back there first, or join the two records if they are one driver.`, { person_id: taken.id, name: n }); }
     const other = holdersOf(book, phone, p.id); const checks = []; const was = phoneFor(book, p.id);
     if (other.length && b.shared_ok !== true) { const n = await calledOf(tq, other[0]); clash(`A platform has that mobile for ${n}. If they are one driver, join the records. If the number is ${name}\u2019s now, say so: texts for ${n} then stop until another number is set there.`, { same_number: true, person_id: other[0], name: n }); }
+    const [d] = await tq(`SELECT full_name FROM driver WHERE id = $1`, [p.id]); const hrs = other.length ? null : (await hrNumbers(tq)).other(phone, [name, d?.full_name].filter(Boolean));
+    if (hrs && b.hr_ok !== true) clash(`HR\u2019s list has that mobile for ${hrs}. If that is the same person, or the number is ${name}\u2019s now, say so.`, { hr_name: true, name: hrs });
+    if (hrs) checks.push({ ok: false, text: `HR\u2019s list has this mobile for ${hrs}.` });
     if (other.length) checks.push({ ok: false, text: `${await calledOf(tq, other[0])} gets no text until another number is set for them.` });
     checks.push({ ok: true, text: was.phone && was.phone !== phone ? 'A driver signed in on the old number is signed out and asks for a new code.' : 'It is used before the numbers of Uber and the HR export.' });
     await setPhones(tq, [{ person_id: p.id, phone, note, shared_ok: other.length > 0 }], { by }); await audit(tq, { by, ip, action: 'driver_phone', person: p.id, why: note, payload: { ends: phone.slice(-2), shared: other.length > 0 } });

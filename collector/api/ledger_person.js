@@ -17,7 +17,11 @@
       to the same human as an account that IS mapped. Attach it to that person
       and record which of the two said so.
 
-   3. NOBODY KNOWS THEM. Mint a person. A new hire, or somebody paid only a
+   3. HR WROTE THEM DOWN FIRST. A driver typed before his first trip, known by
+      the mobile HR set or the account id HR was told to expect
+      (src/people_join.js). The account goes on that record.
+
+   4. NOBODY KNOWS THEM. Mint a person. A new hire, or somebody paid only a
       salary, exists in no provider's records at all — api/driver_routes.js:176
       answers null for them — and sql/schema_v77.sql made driver.id a BIGSERIAL
       owing nothing to a provider precisely so that a salary advance in their
@@ -35,11 +39,12 @@
    api/identity_links.js:74-83 catches its own query failure and returns an
    EMPTY map — honest for a directory, a silent un-merge for money, and cached
    for thirty seconds. If the links cannot be read, this file does not quietly
-   fall through to step 3 and mint a second person for somebody who already has
+   fall through to step 4 and mint a second person for somebody who already has
    one: it says so, and the caller refuses the write. A duplicate person is not
    a cosmetic problem — it splits a balance in two and neither half is right. */
 import { mergedIds, canonicalName } from './identity_map.js';
 import { identityLinks, linkedIds, linkedKey } from './identity_links.js';
+import { handClaims } from '../src/people_join.js';
 
 /* The account ids that some human-reviewed decision says are the same person
    as this one, the id itself excluded. Both sources are unioned because they
@@ -152,12 +157,21 @@ export async function resolvePerson(q, { platform, extId, name, by = null, links
     }
   }
 
-  /* 3. Nobody knows them. Mint one.
+  /* 3. HR WROTE HIM DOWN BEFORE HIS FIRST ACCOUNT. The hourly sweep
+     (src/persons.js) asks HR's records before it mints anybody; this did not,
+     so money recorded in the hour between the first trip and the sweep made a
+     second person for a driver HR had typed, with the balance on one and the
+     contract on the other (review, 2026-12-28). The same reading, the same
+     rule: the mobile HR set or the account id HR was told to expect, never a
+     name. */
+  const claimed = (await handClaims(q)).personFor([{ platform: plat, ext_id: id }, ...sibs.map((s) => ({ platform: null, ext_id: s }))]);
+
+  /* 4. Nobody knows them. Mint one.
      canonicalName first: where the register names this person, the person row
      should carry the name a human chose, not whichever spelling the provider
      happened to file on the account being recorded against. */
   const personName = canonicalName(id) || name || null;
-  const [made] = await q(
+  const [made] = claimed ? [{ id: claimed }] : await q(
     `INSERT INTO driver (full_name, created_by, created_note)
      VALUES ($1, $2, $3) RETURNING id`,
     [personName, by,
@@ -168,9 +182,9 @@ export async function resolvePerson(q, { platform, extId, name, by = null, links
   await q(
     `INSERT INTO driver_platform_id
        (platform, external_id, driver_id, display_name, basis, linked_by)
-     VALUES ($1,$2,$3,$4,'account',$5)
+     VALUES ($1,$2,$3,$4,$6,$5)
      ON CONFLICT (platform, external_id) DO NOTHING`,
-    [plat, id, personId, name || null, by]);
+    [plat, id, personId, name || null, by, claimed ? 'office' : 'account']);
   /* The siblings the identity layer already names are attached in the same
      breath. Doing it later would leave a window in which a second entry against
      the sibling mints a SECOND person for the same human. */
@@ -193,6 +207,6 @@ export async function resolvePerson(q, { platform, extId, name, by = null, links
        ON CONFLICT (platform, external_id) DO NOTHING`,
       [s, personId, `sibling-of:${id}`, by]);
   }
-  return { person_id: personId, resolved_from: 'account', created: true,
-    attached: sibs.length > 0 };
+  return { person_id: personId, resolved_from: claimed ? 'office' : 'account', created: !claimed,
+    attached: Boolean(claimed) || sibs.length > 0 };
 }
