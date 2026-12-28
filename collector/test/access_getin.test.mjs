@@ -21,7 +21,11 @@
     10. the database not answering is 503 and never "you are signed out"
     11. a changed key is said as that
     12. an Access admin's reset goes to the person
-    13. the emergency code; 14. OWNER_RESCUE; 15. the console tool */
+    13. the emergency code works once: both `used_at` conditions in rescue.js (each
+        holds alone); every Owner is told: `tellOwners`; five tries an hour: /rescue
+    14. OWNER_RESCUE once per value: the `rowCount` line of `bootRescue`
+    15. the console tool
+   Each was taken out, run and seen to fail on 2026-12-28. */
 import { PGlite } from '@electric-sql/pglite';
 import express from 'express';
 import { readFileSync } from 'node:fs';

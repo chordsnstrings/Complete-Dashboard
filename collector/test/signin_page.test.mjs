@@ -42,13 +42,13 @@
        action — "…without a 'leave this page?' on the way" fails.
      · signin.js stepLogin: drop `Boolean(who.now) &&` from `open` — "…and
        does not claim sign-in is optional" fails when /api/auth/me is 503.
-     · 2026-12-28, the ways in and back (docs/ULM-DESIGN.md section 17). Each
-       was taken out and the named check seen to fail:
-       signin.js stepLink signing out after the link is accepted, as it did —
-       "accepting signs them in"; route() without stepFirst — "the first steps
-       are shown once"; linkProblem's `used` branch — "a used invite leads to
-       sign-in"; totp/setup without the kept key (routes.js `same`) — "the key
-       is the same after a reload".
+     · 2026-12-28, the ways in and back (docs/ULM-DESIGN.md section 17). With
+       each of the first three out, the screen that should follow never comes and
+       the run stops there: signin.js route() without stepFirst (after the
+       recovery codes); letIn() signing out first, as the page used to do after a
+       link; linkProblem() without its `used` branch (a used invitation). With
+       stepFirst() asking every Owner for an emergency code, "an Owner whose
+       emergency code is kept is not asked to make one" fails.
      · signin.js forgetPreviousReader: make it delete nothing — "…and the
        service worker's copies of them too" fails. (The localStorage half is
        access.js partitionStorage's, and is checked, not owned, here.) */

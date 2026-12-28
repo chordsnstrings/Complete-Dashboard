@@ -48,7 +48,12 @@
        "Dispatcher is given".
      accessadmin.js settingsTab: send `mode: 'open'` from the Yes button
        whatever was chosen → "sign-in is now required".
-   Each was reverted and run on 2026-09-28; each failed as named. */
+   Each was reverted and run on 2026-09-28; each failed as named. And on
+   2026-12-28:
+     account.js twoStepPanel: a sentence of more than fifteen words →
+       "nothing a person must know is folded away".
+     sources.js renderSources: drop the line that reads who.problems →
+       "Collection health says it whole, with what to do". */
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -618,6 +623,32 @@ await section('13', async () => {
      more than fifteen words, and the state of two-step was one of them. */
   check('nothing a person must know is folded away', await page.evaluate(() => ['acct-emergency', 'acct-twostep', 'acct-mobile', 'acct-sessions']
     .every((n) => [...document.querySelectorAll(`[data-panel="${n}"] .acx-p, [data-panel="${n}"] .note`)].every((e) => e.offsetParent !== null && e.scrollWidth <= e.clientWidth + 1))));
+
+  /* The same four panels in the phone build: big enough to press and to read,
+     with the longest things open (the setup steps, a new emergency code). */
+  const phone = await ctx.newPage();
+  watch(phone);
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await go('account', { ui: 'phone', p: phone });
+  await phone.locator('[data-panel="acct-emergency"] [data-acx="emergency-make"]').click();
+  await phone.waitForSelector('[data-acx="emergency-code"]');
+  await phone.locator('[data-acx="totp-move"]').click();
+  await phone.waitForSelector('[data-acx="secret"]');
+  const small = await phone.evaluate(() => {
+    const bad = [];
+    for (const n of ['acct-you', 'acct-emergency', 'acct-twostep', 'acct-mobile', 'acct-sessions']) {
+      const p = document.querySelector(`[data-panel="${n}"]`);
+      for (const e of p.querySelectorAll('button, a.btn, input')) if (e.offsetParent && e.getBoundingClientRect().height < 43.5) bad.push(`${n}: ${e.innerText || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px high`);
+      for (const e of p.querySelectorAll('*')) {
+        if (e.offsetParent && [...e.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 11.99) bad.push(`${n}: "${e.innerText.slice(0, 20)}" ${getComputedStyle(e).fontSize}`);
+        if (e.offsetParent && !e.closest('thead') && e.getBoundingClientRect().right > 390.5) bad.push(`${n}: ${e.className || e.tagName} is wider than the screen`);
+      }
+    }
+    return bad;
+  });
+  check('in the phone build every control is 44px, every text 12px, nothing wider than the screen', !small.length, small.slice(0, 8).join(' | '));
+  if (SHOTS) for (const n of ['acct-emergency', 'acct-twostep', 'acct-sessions']) await phone.locator(`[data-panel="${n}"]`).screenshot({ path: `${SHOTS}/phone-${n}.png` });
+  await phone.close();
 
   /* ── the recovery codes ──────────────────────────────────────────────── */
   const two = page.locator('[data-panel="acct-twostep"]');
