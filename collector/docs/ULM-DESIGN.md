@@ -359,10 +359,12 @@ it carries. The inventory found fifteen classes. The design adds four.
 | CASH | driver cash | deposits, advances, salary, ledger balances, the lending line, receipt photos |
 | COND | driver conduct | safety events, ratings, quality, cancellations by driver |
 | **ACCUSE** (new) | attribution of wrongdoing to a named person | unauthorized-trip attribution by name, "who drives hardest", low-performer lists |
+| **SAL** (new, 2026-12-28) | driver pay | what a named driver is paid: basic wage, share, pay lines, contracts, the bank's salary file |
 | REV | company revenue | fleet-level trip value, money in |
 | PAY | company payouts | platform-to-company payouts, bank transfers, reconciliation |
 | BK | bookings | trip rows |
 | LOC | location | live positions, traces, pickup and drop-off places, territory |
+| **GAR**, **COST** (new, 2026-12-25) | the garage's bills; the company's cost book | visits, parts, suppliers; rent, fines, car prices |
 | VEH | vehicle operations | vehicles, utilisation, vehicle compliance |
 | HR | HR roster | the HR export's rows |
 | MRG | identity decisions | same-person, merges |
@@ -397,24 +399,25 @@ There is no pseudonymised level (§2.2).
 ### 6.3 Roles
 
 These are the defaults. The company can copy one to make its own role, but only
-up to the ceiling of the person copying it (§6.4).
+up to the ceiling of the person copying it (§6.4). F is in full, M masked, A as totals only. The table is the
+model's own (`api/public/access_model.js`); `test/access_rules.test.mjs` fails when the two differ.
 
-| role | ID | CT | DOC | EARN | CASH | COND | ACCUSE | REV | PAY | BK | LOC | VEH | HR | MRG | CRED | SYS | PAX | AUDIT | RAW |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Owner | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F |
-| Management | F | F | M | F | F | F | F | F | F | F | F | F | M | F | — | F | F | — | — |
-| Finance manager | F | F | — | F | F | — | — | F | F | F | — | F | — | — | — | F | F | — | — |
-| Cash desk | F | — | — | — | F | — | — | — | — | — | — | — | — | — | — | F | — | — | — |
-| Operations manager | F | F | — | F | — | F | F | F | — | F | F | F | — | — | — | F | A | — | — |
-| Dispatcher | F | F | — | — | — | A | — | — | — | F | F | F | — | — | — | F | A | — | — |
-| HR officer | F | F | F | — | — | F | F | — | — | — | — | F | F | F | — | F | — | — | — |
-| Safety & compliance | F | F | M | — | — | F | F | — | — | F | F | F | — | — | — | F | — | — | — |
-| Fleet technician | F | — | — | — | — | — | — | — | — | A | F | F | — | — | — | F | — | — | — |
-| Analyst | F | — | — | F | — | F | — | F | F | F | F | F | — | — | — | F | A | — | — |
-| Auditor (time-boxed) | F | M | M | F | F | F | F | F | F | F | F | F | M | F | — | F | M | F | — |
-| Access admin | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | F | — | F | — |
-| Connections admin | — | — | — | — | — | — | — | — | — | — | — | — | — | — | F | F | — | — | — |
-| Wall display (service) | — | — | — | — | — | — | — | F | — | A | A | A | — | — | — | F | — | — | — |
+| role | ID | CT | DOC | EARN | CASH | COND | ACCUSE | SAL | REV | PAY | BK | LOC | VEH | GAR | COST | PAX | HR | MRG | AUDIT | CRED | SYS | RAW |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Owner | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F | F |
+| Management | F | F | M | F | F | F | F | F | F | F | F | F | F | F | F | F | M | F | — | — | F | — |
+| Finance manager | F | F | — | F | F | — | — | F | F | F | F | — | F | F | F | F | — | — | — | — | F | — |
+| Cash desk | F | — | — | — | F | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | F | — |
+| Operations manager | F | F | — | F | — | F | F | — | F | — | F | F | F | F | — | A | — | — | — | — | F | — |
+| Dispatcher | F | F | — | — | — | A | — | — | — | — | F | F | F | — | — | A | — | — | — | — | F | — |
+| HR officer | F | F | F | — | — | F | F | — | — | — | — | — | F | — | — | — | F | F | — | — | F | — |
+| Safety & compliance | F | F | M | — | — | F | F | — | — | — | F | F | F | — | — | — | — | — | — | — | F | — |
+| Fleet technician | F | — | — | — | — | — | — | — | — | — | A | F | F | F | — | — | — | — | — | — | F | — |
+| Analyst | F | — | — | F | — | F | — | — | F | F | F | F | F | — | — | A | — | — | — | — | F | — |
+| Auditor | F | M | M | F | F | F | F | F | F | F | F | F | F | F | F | M | M | F | F | — | F | — |
+| Access admin | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | F | — | F | — |
+| Connections admin | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | F | F | — |
+| Wall display | — | — | — | — | — | — | — | — | F | — | A | A | A | — | — | — | — | — | — | — | F | — |
 
 Actions are separate capabilities, not implied by read access (§8).
 
@@ -544,6 +547,47 @@ Appendix B applies these rules to all 143 views and shows the result per role.
 Every write is a named capability, held only through a role. The actor is
 always the signed-in user.
 
+**As it stands (2026-12-28), from `api/public/access_model.js`:**
+
+| action | what | held by |
+|---|---|---|
+| cash.record | Record cash, advances and receipts | Owner, Finance manager, Cash desk |
+| cash.import | Preview an imported cash sheet | Owner, Finance manager, Cash desk |
+| cash.import.commit | Record an imported cash sheet | Owner, Finance manager |
+| cash.policy | Move the advance limit | Owner, Finance manager |
+| finance.import | Import statement days | Owner, Finance manager |
+| finance.verify | Ask Uber to confirm payouts | Owner, Finance manager |
+| hr.import | Import the HR export | Owner, HR officer |
+| identity.decide | Decide same-person pairs | Owner, Management, HR officer |
+| identity.merge | Merge two people | Owner, Management, HR officer |
+| credentials.test | Test platform logins | Owner, Connections admin |
+| credentials.write | Apply platform logins | Owner, Connections admin |
+| fleets.link | Link platform accounts to fleets and choose fleet names | Owner, Connections admin |
+| collector.run | Run collection now | Owner, Operations manager, Connections admin |
+| collector.backfill | Collect the last 12 months again | Owner, Connections admin |
+| collector.probe | Try a platform connection | Owner, Connections admin |
+| analyst.run | Run the analyst | Owner, Management, Analyst |
+| calendar.edit | Add a calendar event | Owner, Management, Operations manager |
+| finding.own | Take and close a finding | Owner, Management, Operations manager, Safety & compliance |
+| access.manage | Invite people, give and take back access | Owner, Access admin |
+| export | Download CSV exports | Owner, Management, Finance manager, Operations manager, Dispatcher, HR officer, Safety & compliance, Fleet technician, Analyst |
+| agent.ask | Ask the assistant | Owner, Management, Finance manager, Cash desk, Operations manager, Dispatcher, HR officer, Safety & compliance, Fleet technician, Analyst, Auditor, Access admin, Connections admin |
+| watchlist.edit | Keep low-performer watch lists | Owner, Operations manager |
+| drivers.categorise | Set a driver's category | Owner, Operations manager, HR officer |
+| tiers.configure | Set tier thresholds and override a tier | Owner, Management, Operations manager |
+| garage.record | Open and update garage visits | Owner, Operations manager, Fleet technician |
+| garage.cost | Enter garage work lines and invoices | Owner, Operations manager, Fleet technician |
+| garage.assign | Set who is responsible for a car | Owner, Management, Operations manager |
+| garage.list | Keep the list of garages | Owner, Operations manager |
+| cost.record | Record costs, monthly totals and Salik statements | Owner, Finance manager |
+| cost.approve | Approve a cost as the second person | Owner, Management, Finance manager |
+| driver.charge | Decide that a driver pays part of a cost | Owner, Management, Finance manager |
+| period.close | Close a month | Owner, Management, Finance manager |
+| period.reopen | Reopen a closed month | Owner |
+| cost.policy | Set the approval limit and the other figures the cost book works by | Owner |
+
+The table below is the design's, from before it was built: why each action exists and what else guards it.
+
 | capability | what | routes today (gate) | held by | extra control |
 |---|---|---|---|---|
 | act:cash.record | record cash handed in, an advance, a charge, a salary line, an opening balance; attach a receipt | POST /api/ledger/entry, /api/ledger/receipt (**none**) | Cash desk, Finance manager, Owner | step-up above the company's threshold |
@@ -555,7 +599,7 @@ always the signed-in user.
 | act:hr.import | preview and commit the HR export | POST /api/hr-roster/preview, /commit (admin) | HR officer, Owner | step-up on commit |
 | act:identity.decide | same-person verdicts | POST /api/same-person/decide (**none**) | HR officer, Management, Owner | — |
 | act:identity.merge | merge two people's records | POST /api/person/merge (**none**) | HR officer, Owner | **four-eyes**. If the merge moves a cash balance, the approver must hold CASH, so someone who can see the money approves it. |
-| act:credentials.test / .write | test and apply provider credentials; start the Tesla connection | PUT /api/settings, POST /api/settings/paste (admin); GET /api/tesla/connect (**none**, becomes POST) | Connections admin, Owner | step-up on apply; values are never shown back |
+| act:credentials.test / .write | test and apply provider credentials; start the Tesla connection | PUT /api/settings, POST /api/settings/paste (admin); POST /api/tesla/connect (was a GET) | Connections admin, Owner | step-up on apply; values are never shown back |
 | act:fleets.link | link, unlink or move a platform account; choose among the derived names; mark an account ignored | new | Connections admin proposes, Owner confirms | a visibility change; shows who gains or loses rows (§3.3) |
 | act:collector.run | run the incremental collection now | POST /api/settings/trigger (admin) | Connections admin, Operations manager | — |
 | act:collector.backfill | run the 12-month backfill (spends provider quota) | POST /api/settings/trigger (admin) | Connections admin, Owner | one at a time |
@@ -1386,7 +1430,7 @@ Generated from the 2026-09-26 inventory of 189 routes. "gate today" is what guar
 | GET | /api/optimise | none | yes | view:LOC | VEH,REV |
 | GET | /api/supply/areas | none | yes | view:LOC | — |
 | GET | /api/tesla/status | none | no | act:collector.probe (calls Tesla, may rotate its token) | VEH,CRED |
-| GET | /api/tesla/connect | none | no | act:credentials.write (becomes POST) | CRED |
+| POST | /api/tesla/connect | none | no | act:credentials.write (was a GET) | CRED |
 | GET | /teslaredirect | other | no | public (OAuth return; single-use state checked, then act:credentials.write of the signed-in user who started it) | CRED |
 | GET | /api/tesla/vehicles | none | no | act:collector.probe (calls Tesla, may rotate its token) | VEH |
 | GET | /api/trip | none | no | view:BK | ID,VEH,LOC,REV,PAX,RAW |
@@ -1784,6 +1828,20 @@ ceiling, two different people for a stored proposal, one-fleet narrowing, no-sto
 13. **Leaving the company** also takes the address off every e-mail list.
 14. The driver list for the other website stays public (the ruling of 2026-12-16); the switch page says so.
 15. Passkeys stay off until everybody has signed in once. Single sign-on and UAE PASS stay off.
+16. **What was typed under a first name before sign-in is approved by an Owner.** The app cannot tell whether
+    that name was the person now signed in, so nobody else approves it; anybody who may answer can turn it down.
+    One check for every approval (`api/access/actor.js` `notSecond`). "Ready for sign-in" lists what waits.
+17. **A role the company makes from one of ours keeps that one's doors** (`shape.js` `withBases`), as long as it
+    still holds the class the door is about. A role made from nothing gets none.
+18. **"Is it you" before money leaves**: approving a pay run, a changed bank account or a supplier payment, the
+    bank's salary file, and any cash entry above the limit in Access → Settings.
+19. **Tier thresholds and overrides** belong to Management and Operations beside the Owner, not to the Access
+    admin, who sees no driver. **Safety** records and corrects an accident. **Operations** may start a collection.
+20. **Every answer is searched for a figure no rule covers** (`test/access_leaks.test.mjs`): 21 addresses had one.
+
+Left as it is, on purpose: the Cash desk may not record a hotel's payment (a question for the operator); an
+Operations manager reads a fine's amount, which they typed; the `export` action guards the trips file and the
+list files only, because three complaint forms accept it as the Dispatcher's sign that they may write.
 
 ### 17.3 The day it starts
 

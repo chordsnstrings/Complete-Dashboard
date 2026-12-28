@@ -14,7 +14,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { harness } from './access_harness.mjs';
 import { notSecond, noteOwner } from '../api/access/actor.js';
 import { NEVER } from '../api/cache.js';
-import { ROLE } from '../api/public/access_model.js';
+import { ROLE, ROLES, CLASS_CODES, CAPS } from '../api/public/access_model.js';
 
 let pass = 0; let fail = 0;
 const check = (n, ok, x = '') => { if (ok) { pass += 1; console.log(`  \u2713 ${n}`); } else { fail += 1; console.log(`  \u2717 ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`.slice(0, 500)); } };
@@ -116,6 +116,15 @@ console.log('\n6 \u00b7 pay is never answered from a kept copy');
     for (const [, p] of s.matchAll(/app\.get\('(\/api\/[^']+)'/g)) if (!p.startsWith('/api/export/') && !NEVER.some((n) => p === n || p.startsWith(n))) kept.push(`${f} ${p}`);
   }
   check('every address of a file that asks a pay gate is on that list', !kept.length, kept.join(' | '));
+}
+
+console.log('\n7 \u00b7 the design says what the model says');
+{
+  const doc = readFileSync(new URL('../docs/ULM-DESIGN.md', import.meta.url), 'utf8');
+  const off = ROLES.filter((r) => !doc.includes(`| ${r.name} | ${CLASS_CODES.map((c) => r.levels[c] || '\u2014').join(' | ')} |`)).map((r) => r.name);
+  check('the table of roles', doc.includes(`| role | ${CLASS_CODES.join(' | ')} |`) && !off.length, off.join(', '));
+  const no = CAPS.filter((c) => !doc.includes(`| ${c.code} | ${c.name} | ${ROLES.filter((r) => (r.caps || []).includes(c.code)).map((r) => r.name).join(', ')} |`)).map((c) => c.code);
+  check('and who may do what', !no.length, no.join(', '));
 }
 
 H.server.close(); console.log(`\n${pass} passed, ${fail} failed`);
