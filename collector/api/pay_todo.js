@@ -68,7 +68,7 @@ export async function todoItems(q, { today, fleet = null }) {
 
   /* The month. Before the first close ever, only the month that just ended. */
   const [ask] = await q(`SELECT to_char(month, 'YYYY-MM-DD') AS month, to_char(asked_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on_day FROM period_close_ask WHERE ended_at IS NULL ORDER BY month LIMIT 1`);
-  if (ask) put('month_approve', 'waiting', `${monthName(ask.month)} waits for a second person to close it.`, 1, ['MGT'], ['month-close', ask.month], { oldest: ask.on_day });
+  if (ask) put('month_approve', 'waiting', `${monthName(ask.month)} waits for a second person to close it.`, 1, ['FIN', 'OWN'], ['month-close', ask.month], { oldest: ask.on_day });
   const shut = (await closedMonths(q)).map((c) => c.month).sort(); const open = []; for (let m = shut.length ? next(shut.at(-1)) : last; m <= last; m = next(m)) if (!shut.includes(m) && m !== ask?.month) open.push(m);
   put('month_open', 'waiting', open.length === 1 ? `${monthName(open[0])} is over and not closed yet.` : `${open.length} months are over and not closed yet, the first is ${monthName(open[0] || last)}.`, open.length, ['FIN'], ['month-close', open[0] || null], { oldest: open[0] ? next(open[0]) : null });
   return out;

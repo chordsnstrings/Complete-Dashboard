@@ -10,7 +10,8 @@
      settle.js, `closed` made false                 → "settled once"
      engine.js, `from_before` allowed below nothing → section 3
      pay_run_routes.js, the check of who said it    → "the same person"
-     pay_run_routes.js, `nil` out of prepare        → section 4 */
+     pay_run_routes.js, `nil` out of prepare        → section 4
+     car_statement.js and pay_routes.js, `nil` out  → one each in section 4 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -94,6 +95,11 @@ console.log('\n4. nothing is due this month, for many at once');
   const s = await save('/api/pay/nothing-due', { month: M2, people: [4], why: 'Paid by the other company' }); check('said for the month, by name', s.status === 200 && /nothing is due/i.test(s.body.sentence), s.body);
   const again = await get(`/api/pay/nothing-due?month=${M2}`); check('…the list shows it with who and why', !again.people.length && again.said[0].person_id === 4 && again.said[0].why === 'Paid by the other company' && again.said[0].by === 'ahsan', again);
   check('…and the pay run leaves that driver out', (await post('/api/pay/run/prepare', { month: M2 })).status === 400);
+  const row = (await get(`/api/pay/profit?month=${M2}&_=${Math.random()}`)).rows.find((r) => r.person_id === 4); check('profit by driver reads it as pay that is in, and is nothing', row.driver_pay === 0 && row.nothing_due.why === 'Paid by the other company' && !row.missing.some((x) => /pay is not recorded/.test(x)), row);
+  /* A car's share of driver pay waited for it, in a month that was closed. */
+  const { payOnCars } = await import('../api/car_statement.js'); const last = new Date(Date.UTC(+M2.slice(0, 4), +M2.slice(5, 7), 0)).toISOString().slice(0, 10);
+  const share = await payOnCars(q, { slices: [{ month: M2, from: M2, to: last }], company: { value: 1, basis: 'one entry a driver' }, days: async () => ({ had: new Map(), drove: new Map([[M2, new Map([['p:4', new Set(['c1'])], ['p:999', new Set(['c2'])]])]]) }) });
+  check('and the car that driver drove does not wait for it, another one does', share.missing.length === 1 && share.missing[0].car === 'c2', share.missing);
   check('twice is refused', (await post('/api/pay/nothing-due', { month: M2, people: [4], why: 'again' })).status === 409);
   check('somebody who has pay recorded is refused', (await post('/api/pay/nothing-due', { month: M2, people: [3], why: 'made up' })).status === 409);
   const u = await save('/api/pay/nothing-due/undo', { ids: [again.said[0].id], why: 'It was not so' }); check('taken back with a reason, the driver is asked for again', u.status === 200 && (await get(`/api/pay/nothing-due?month=${M2}`)).people.length === 1, u.body); void before;

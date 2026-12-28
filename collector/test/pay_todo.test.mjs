@@ -32,7 +32,7 @@ console.log('1. nothing recorded');
   await q(`INSERT INTO period_lock_event (month, action, by_whom) VALUES ('2026-08-01', 'closed', 'ahsan')`);
   const j = (await all()).get('month_open'); check('after a first close, every month since then', j.count === 3 && /the first is September 2026/.test(j.text) && j.href[1] === '2026-09-01', j);
   await q(`INSERT INTO period_close_ask (month, asked_by) VALUES ('2026-09-01', 'ahsan')`); const k = await all();
-  check('asked for, it is the second person\u2019s', k.get('month_approve').owners[0] === 'MGT' && k.get('month_approve').href[1] === '2026-09-01' && k.get('month_open').count === 2, [...k.values()]);
+  check('asked for, a second person who may close a month', k.get('month_approve').owners.every((o) => ROLES.find((r) => r.code === o).caps.includes('period.close')) && k.get('month_approve').href[1] === '2026-09-01' && k.get('month_open').count === 2, [...k.values()]);
 }
 
 console.log('\n2. the pay run');

@@ -109,7 +109,10 @@ export async function payOnCars(q, { slices, company, days, gate = null }) {
     });
   }
   for (const s of byEntry) {
-    const has = new Set(paid.filter((x) => x.month === s.month).map((x) => `p:${x.person_id}`)); const cars = new Map();
+    /* A driver somebody said nothing is due to is in, as on the company's line
+       (api/cost_statement.js): his cars waited for a pay that does not exist. */
+    const nil = (await q(`SELECT person_id::text AS p FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [s.month])).map((x) => ({ person_id: x.p }));
+    const has = new Set([...paid.filter((x) => x.month === s.month), ...nil].map((x) => `p:${x.person_id}`)); const cars = new Map();
     for (const [who, on] of drove.get(s.month) || []) for (const k of on) { const c = cars.get(k) || { all: 0, short: 0 }; c.all += 1; if (!has.has(who)) c.short += 1; cars.set(k, c); }
     for (const [car, c] of cars) if (c.short) out.missing.push({ kind: 'drivers', category: 'payroll_total', month: s.month, car, text: c.all === 1 ? `pay for ${monthName(s.month)} is not in for the driver who drove it` : `pay for ${monthName(s.month)} is in for ${c.all - c.short} of the ${c.all} drivers who drove it` });
   }

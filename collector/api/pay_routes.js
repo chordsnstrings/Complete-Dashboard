@@ -318,6 +318,10 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     /* `noRefund: 'driver'` above: a crossing during his hotel job is never his to
        pay, and it is still a cost of his trips. Left out, AED 2,568 of a made-up
        November stood on "nobody" though the app knew who had the car. */
+    /* Somebody said that nothing is due to him for the month: his pay is in, and
+       it is nothing (sql/schema_v190.sql). Read as "not recorded", his profit
+       stayed empty in a month that was closed. */
+    const nil = new Map((await q(`SELECT person_id::text AS p, why, said_by FROM pay_nothing_due WHERE month = $1::date AND undone_at IS NULL`, [month])).map((r) => [Number(r.p), { why: r.why, by: r.said_by }]));
     const rows = facts.people.filter((x) => x.trips || x.net.net || pay.has(x.person_id) || his.has(x.person_id) || charges.has(x.person_id)).map((x) => {
       const investor = x.plan === 'investor'; const why = [];
       const net = investor ? x.investor_fee_so_far : x.unmeasured.length ? null : x.net.net;
@@ -328,12 +332,12 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
          the row of what is placed on nobody. */
       const c = charges.get(x.person_id); const charging = investor ? 0 : c && !c.no_cost ? toFils(c.cost) : c ? null : x.charging_known || !x.should_charge ? 0 : null;
       if (charging == null) why.push(c ? `${c.no_cost} of their charging sessions have no cost from PowerDrive` : 'no PowerDrive wallet is matched to them');
-      const paid = pay.get(x.person_id); const driverPay = investor ? 0 : paid ? toFils(paid.amount) : null;
+      const paid = pay.get(x.person_id); const driverPay = investor ? 0 : paid ? toFils(paid.amount) : nil.has(x.person_id) ? 0 : null;
       if (driverPay == null) why.push(over ? 'their pay is not recorded yet' : 'the month is not over, so their pay is not recorded');
       const t = his.get(x.person_id); const salik = x.tolls.known ? (t?.cost || 0) - (charged.get(x.person_id) || 0) : null;
       if (salik == null) why.push(x.tolls.why);
       const all = [net, charging, driverPay, salik]; const profit = all.some((v) => v == null) ? null : net + rec - charging - driverPay - salik;
-      return { person_id: x.person_id, name: x.name, ext_id: x.ext_id, fleet_id: x.fleet_id, fleet_name: x.fleet_id ? nameOf(x.fleet_id) : null, investor, trips: x.trips, net_revenue: A(net), recovered: A(rec), charging: A(charging), driver_pay: A(driverPay), salik_borne: A(salik), profit: A(profit), missing: why, employment: A(people.get(x.person_id) || 0) };
+      return { person_id: x.person_id, name: x.name, ext_id: x.ext_id, fleet_id: x.fleet_id, fleet_name: x.fleet_id ? nameOf(x.fleet_id) : null, investor, trips: x.trips, net_revenue: A(net), recovered: A(rec), charging: A(charging), driver_pay: A(driverPay), salik_borne: A(salik), profit: A(profit), nothing_due: !paid && !investor ? nil.get(x.person_id) || null : null, missing: why, employment: A(people.get(x.person_id) || 0) };
     });
     /* THE TOTAL IS THE INCOME STATEMENT'S, line for line, and what no driver's
        row holds is a row of its own: the difference, never hidden in a rounding. */
