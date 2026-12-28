@@ -122,10 +122,13 @@ console.log('\n7. more is owed than is due');
 await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT 191, 'Driver 41', 'made up', $1::date, code, direction, book, 5000, 'Made up', 'none', 'ahsan' FROM ledger_type WHERE code = 'damage'`, [plus(today, -40)]);
 check('with papers missing, end of service has to be left for later with a reason', (await send('/api/leavers/money/prepare', { person_id: 191 })).status === 400);
 const gone = { person_id: 191, service_later: 'HR waits for the contract', pay: [{ month: `${plus(today, -25).slice(0, 7)}-01`, amount: '1200', why: 'Agreed' }] };
-r = await save('/api/leavers/money/prepare', gone);
-check('nothing is paid out and the rest is said', r.status === 200 && r.body.transfer === 0 && r.body.still_owed === 3800 && r.body.net === -3800 && /still owes AED 3,800\.00/.test(r.body.sentence), r.body);
+await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT 191, 'Driver 41', 'made up', $1::date, code, direction, book, -500, 'typed by hand', 'none', 'ahsan' FROM ledger_type WHERE code = 'salary'`, [plus(today, -120)]);
+r = await send('/api/leavers/money/prepare', gone);
+check('pay recorded before and never recorded as paid is said, and is not in the figure', r.body.still_owed === 3800 && r.body.lines.some((x) => x.key === 'unpaid' && x.amount === null && /AED 500\.00/.test(x.note)), r.body.lines);
+r = await save('/api/leavers/money/prepare', { ...gone, unpaid_why: 'Never collected, says the bank' });
+check('nothing is paid out and the rest is said, with that pay in it', r.status === 200 && r.body.transfer === 0 && r.body.still_owed === 3300 && r.body.net === -3300 && /still owes AED 3,300\.00/.test(r.body.sentence), r.body);
 r = await save('/api/leavers/money/answer', { id: r.body.id, answer: 'approve', by: 'haseeb' }); now = await book(191);
-check('the account keeps the rest as owed, and the pay book is even', r.status === 200 && now.deduction === 3800 && now.pay === 0, [r.body, now]);
+check('the account keeps the rest as owed, and the pay book is even', r.status === 200 && now.deduction === 3300 && now.pay === 0, [r.body, now]);
 check('the step says end of service is left for later', /Left for later/.test(step(await get('/api/leavers/one?person=191'), 'service').sees || ''));
 
 console.log('\n8. who may, and the To do list');

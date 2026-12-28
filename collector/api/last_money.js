@@ -114,7 +114,7 @@ async function payOf(q, { person, month, last_day, today, netSplit, typed }) {
 export async function lastMoney(q, { person, name, last_day, today, netSplit, service, service_paid = null, said = {} }) {
   const typed = new Map((said.pay || []).map((p) => [p.month, { fils: toFils(p.amount), why: p.why }]));
   const months = []; const m1 = monthOf(last_day);
-  for (const m of [prevMonth(m1), m1]) months.push(await payOf(q, { person, month: m, last_day, today, netSplit, typed: typed.get(m) }));
+  months.push(...await Promise.all([prevMonth(m1), m1].map((m) => payOf(q, { person, month: m, last_day, today, netSplit, typed: typed.get(m) }))));
   const lines = []; const blocks = []; const known = [];
   const line = (key, label, fils, note, extra = {}) => lines.push({ key, label, fils, note, ...extra });
   let pay = months.reduce((a, m) => a + (m.state === 'recorded' ? 0 : m.amount || 0), 0); let tolls = 0; const settle = [];
@@ -153,30 +153,44 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
   /* ── what comes off ── */
   const owes = await accountOwed(q, person); const deductions = [...owes.deductions, ...(pay > 0 ? owes.fromPay : [])];
   if (!(pay > 0) && owes.fromPay.length) line('from_pay', 'Unauthorized trips, to come from pay', null, `${aed(A(owes.fromPay.reduce((a, d) => a + d.left, 0)))} was to come from pay, and no pay is left to take it from`, { state: 'said', to: ['money-recovered'] });
+  /* PAY THAT WAS RECORDED BEFORE AND NEVER MARKED AS PAID. The account cannot say
+     whether the bank paid it and nobody wrote it down, so it is said, and it is
+     in the figure once a person says that it never reached the driver. What a run
+     still has to pay is paid there, on Pay run, and not a second time here. */
+  const [stands] = await q(`SELECT (SELECT coalesce(-sum(amount), 0)::float FROM driver_ledger_standing WHERE person_id = $1 AND book = 'pay') AS all_pay,
+      (SELECT coalesce(sum(p.transfer), 0)::float FROM pay_run_person p JOIN driver_ledger_standing s ON s.id = p.salary_entry_id WHERE p.person_id = $1 AND p.paid_on IS NULL) AS on_run`, [person]);
+  const onRun = toFils(stands.on_run); const rest0 = toFils(stands.all_pay) - onRun; const unpaid = rest0 > 0 && said.unpaid_why ? rest0 : 0;
+  if (onRun > 0) line('on_run', 'Pay a run approved and nobody recorded as paid', null, `${aed(A(onRun))}. Record that payment on Pay run`, { state: 'said', to: ['pay-run'] });
+  if (unpaid) line('unpaid', 'Pay recorded before that never reached the driver', unpaid, said.unpaid_why, { state: 'typed', to: ['driver-pay', person] });
+  else if (rest0 > 0) line('unpaid', 'Pay recorded before, and never recorded as paid', null, `${aed(A(rest0))}. If it never reached the driver, say so and it goes into this figure`, { state: 'said', to: ['driver-pay', person] });
+  else if (rest0 < 0) line('unpaid', 'More was paid out than pay was recorded', null, `${aed(A(-rest0))}. Look at the account before this is approved`, { state: 'said', to: ['driver-pay', person] });
   if (owes.back) line('given_back', 'Taken before and corrected since', owes.back, 'An earlier pay run took it for a deduction that was undone after', { state: 'known', to: ['advances'] });
-  for (const d of deductions) line('deduction', d.label, -d.left, d.note, { state: 'known', entry: d.id, on: d.on, to: ['advances'] });
+  for (const d of deductions) line('deduction', d.label, -d.left, d.note && d.note !== d.type ? d.note : `Written on the account for ${d.on}`, { state: 'known', entry: d.id, on: d.on, to: ['advances'] });
   if (owes.advance) line('advance', 'Advance not paid back', -owes.advance, 'What stands on the driver\u2019s account', { state: 'known', to: ['advances'] });
   const held = await cashHeld(q, { from: addDays(today, -29), to: today, today, person }); const c = held.held.people.find((x) => Number(x.person_id) === person) || null; const app = c ? toFils(c.fares_held) : 0;
   const cash = said.cash == null ? app : toFils(said.cash);
   if (said.cash != null) line('cash', 'Cash of rides still held', -cash, `Counted, ${said.cash_why}. The app says ${aed(A(app))}`, { state: 'typed', to: ['deposits', person] });
-  else if (cash) line('cash', 'Cash of rides still held', -cash, c.start_on ? `Collected since ${c.start_on}, less what was handed in` : 'Collected, less what was handed in', { state: 'known', to: ['deposits', person] });
+  else if (cash) line('cash', 'Cash of rides still held', -cash, c.start_basis === 'count' ? `Counted on ${c.start_on}, and what was collected and handed in since` : 'Collected in the last 30 days, less what was handed in', { state: 'known', to: ['deposits', person] });
   /* ── said, not guessed ── */
   const fines = await q(`SELECT count(*)::int AS n, sum(amount)::float AS a FROM fine_notice WHERE person_id = $1 AND decision IS NULL AND withdrawn_by IS NULL`, [person]);
   if (fines[0].n) line('fines', `${fines[0].n === 1 ? '1 fine' : `${fines[0].n} fines`} nobody has decided`, null, `${aed(fines[0].a)}. It is not taken off until somebody says who pays`, { state: 'said', to: ['fine'] });
   const cross = months.reduce((a, m) => a + (m.crossings || 0), 0);
   if (cross) line('crossings', `${cross} toll ${cross === 1 ? 'crossing' : 'crossings'} that may be this driver\u2019s`, null, 'Nobody has said yet, so nothing is taken off for them', { state: 'said', to: ['salik', 'doubtful'] });
 
-  const owed = pay + svc + leave + owes.back; const offTotal = cash + tolls + deductions.reduce((a, d) => a + d.left, 0) + owes.advance;
+  const owed = pay + svc + leave + owes.back + unpaid; const offTotal = cash + tolls + deductions.reduce((a, d) => a + d.left, 0) + owes.advance;
   const kept = Math.min(owed, offTotal); const complete = !blocks.length;
   let left = kept; const part = (x) => { const y = Math.min(x, left); left -= y; return y; };
   const cashOff = part(cash); const tollsOff = part(tolls); const rest = share(left, { deductions, advance: owes.advance });
   return { person, name, last_day, months: months.map(({ month, state, amount, tolls: t }) => ({ month, state, amount: amount ?? null, tolls: t })), lines, blocks, known, said,
-    pay, service: svc, leave_days: service.missing?.length || later || service_paid ? 0 : service.leave_days, leave, given_back: owes.back, back_trips: owes.back_trips, tolls, owed, off_total: offTotal, kept, transfer: owed - kept, still_owed: offTotal - kept, cash_app: app,
+    pay, service: svc, leave_days: service.missing?.length || later || service_paid ? 0 : service.leave_days, leave, given_back: owes.back, unpaid, back_trips: owes.back_trips, tolls, owed, off_total: offTotal, kept, transfer: owed - kept, still_owed: offTotal - kept, cash_app: app,
     off: { cash: cashOff, tolls: tollsOff, deductions: rest.deductions, advance: rest.advance }, settle,
     net: complete ? owed - offTotal : null, why_not: complete ? null : blocks[0].text };
 }
+/** The part of it that is pay, on the account's pay book. The rest is end of
+    service. What is kept back comes out of the pay first. */
+export const payPart = (x) => x.pay + x.given_back + (x.unpaid || 0);
 /** What must still be so when the second person approves. */
-export const sealOf = (x) => JSON.stringify([x.pay, x.service, x.leave, x.given_back, x.tolls, x.kept, x.transfer, x.off_total, x.off.cash, x.off.tolls, x.off.advance, x.off.deductions.map((d) => [d.id, d.take]), x.blocks.length, x.known.map((k) => k.code)]);
+export const sealOf = (x) => JSON.stringify([x.pay, x.service, x.leave, x.given_back, x.unpaid || 0, x.tolls, x.kept, x.transfer, x.off_total, x.off.cash, x.off.tolls, x.off.advance, x.off.deductions.map((d) => [d.id, d.take]), x.blocks.length, x.known.map((k) => k.code)]);
 
 /** The lines a second person's approval writes on the account, all with one
     source_ref, so taking it back takes all of them back. */
@@ -194,7 +208,7 @@ export async function writeLastMoney(tq, { id, x, person, today, by, ip }) {
     const take = Math.min(tollsLeft, m.tolls); tollsLeft -= take; if (t && take) tollTakes.push({ id: t, type: 'salik', take });
   }
   if (settle > 0) await put('salary', settle, `Settled from ${x.settle.map((s) => monthName(s.month)).join(' and ')}: paid then on what was known`);
-  const fromPay = Math.min(x.kept, x.pay + x.given_back);
+  const fromPay = Math.min(x.kept, payPart(x));
   const anchor = await put('kept_from_pay', fromPay, 'Last money: kept from the last pay');
   await put('deduction_given_back', x.given_back - x.back_trips, 'Last money: taken by an earlier run for a deduction that was undone since');
   await put('given_back_in_pay', x.given_back, 'Last money: given back');
@@ -218,6 +232,7 @@ export function readSaid(b, { last_day, today }) {
   });
   const out = { pay };
   if (b.cash != null && String(b.cash).trim() !== '') { out.cash = money(b.cash, 'The cash still held', { zero: true }); out.cash_why = reason(b.cash_why, 'Say who counted the cash, and when.'); }
+  if (b.unpaid_why) out.unpaid_why = reason(b.unpaid_why, 'Say how you know that the pay recorded before never reached the driver.');
   if (b.service_later) out.service_later = reason(b.service_later, 'Say why end of service is left for later.');
   if (last_day > today) clash(`The last day is ${last_day}. The last money can be worked out for approval from that day.`);
   return out;

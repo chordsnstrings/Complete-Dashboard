@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS last_money (
   undone_by      text,
   undone_at      timestamptz,
   undone_why     text,
-  CHECK (transfer + kept = pay + service_amount + leave_amount + coalesce((worked_out->>'given_back')::numeric, 0) / 100),
+  CHECK (transfer + kept = pay + service_amount + leave_amount + (coalesce((worked_out->>'given_back')::numeric, 0) + coalesce((worked_out->>'unpaid')::numeric, 0)) / 100),
   CHECK (approved_by IS NULL OR refused_by IS NULL),
   CHECK (approved_by IS NULL OR lower(approved_by) <> lower(prepared_by)),
   CHECK ((refused_by IS NULL) = (refused_why IS NULL)),

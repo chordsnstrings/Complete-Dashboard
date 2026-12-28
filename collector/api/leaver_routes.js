@@ -43,7 +43,7 @@ import { readWork } from '../src/pay/work.js';
 import { toAed as A } from '../src/pay/engine.js';
 import { addDays } from '../src/pay/facts.js';
 import { lastPay } from './service_routes.js';
-import { lastMoney, readSaid, sealOf, writeLastMoney, undoLastMoney, refOf } from './last_money.js';
+import { lastMoney, readSaid, sealOf, writeLastMoney, undoLastMoney, refOf, payPart } from './last_money.js';
 import { cashHeld } from './cash_held.js';
 
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
@@ -54,6 +54,7 @@ export const LOOK_BACK_DAYS = 60;
     (the rule of src/pay/work.js says it; this is what the steps show before
     the money is asked for). */
 const PAY_WITHIN = 14;
+const low = (t) => `${t[0].toLowerCase()}${t.slice(1)}`;
 export const PLATFORM = Object.freeze({ uber: 'Uber', bolt: 'Bolt', yango: 'Yango' });
 /** Whose step it is, and who may say it is done. */
 export const STEPS = Object.freeze({
@@ -142,7 +143,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     const now = today(); const r = await one(q, req.query.person, now);
     const c = (await cashHeld(q, { from: addDays(now, -29), to: now, today: now, person: r.person_id })).held.people.find((x) => Number(x.person_id) === r.person_id) || null;
     const said = r.leaver_id ? await q(`SELECT step, ref, state, ${D('on_day')} AS on_day, why, said_by, ${DXB('said_at')} AS said_on FROM leaver_step WHERE leaver_id = $1 ORDER BY id DESC LIMIT 100`, [r.leaver_id]) : [];
-    return { today: now, ...r, cash_held: c ? c.fares_held : 0, cash_since: c?.start_on || null, may: Object.fromEntries(Object.keys(STEPS).map((k) => [k, mayStep(req, k)])), history: said, gate: (await payGate(q, req)).shown };
+    return { today: now, ...r, cash_held: c ? c.fares_held : 0, cash_since: c?.start_basis === 'count' ? c.start_on : null, may: Object.fromEntries(Object.keys(STEPS).map((k) => [k, mayStep(req, k)])), history: said, gate: (await payGate(q, req)).shown };
   }));
 
   /* ── the list ──────────────────────────────────────────────────────── */
@@ -186,7 +187,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     await audit(tq, { by, ip, action: 'leaver', person: r.person_id, why: why || s.label, payload: { step: key, ref, state: b.state, on } });
     const [after] = await readLeavers(tq, { today: now, person: r.person_id });
     const warn = b.state === 'done' && ((key === 'car' && s.still) || (key === 'account' && s.live)) ? ` The app still sees something: ${s.sees}.` : '';
-    return { person_id: r.person_id, open: after.open, sentence: `${r.name}: ${s.label.toLowerCase()}, ${b.state === 'done' ? `done on ${on}` : b.state === 'open' ? 'open again' : 'not needed'}.${warn} ${after.open ? `${after.open} of ${after.of} steps are still open.` : 'Every step is closed.'}` };
+    return { person_id: r.person_id, open: after.open, sentence: `${r.name}: ${low(s.label)}, ${b.state === 'done' ? `done on ${on}` : b.state === 'open' ? 'open again' : 'not needed'}.${warn} ${after.open ? `${after.open} of ${after.of} steps are still open.` : 'Every step is closed.'}` };
   }));
 
   app.post('/api/leavers/undo', write(async (tq, b, by, { ip }) => {
@@ -242,7 +243,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
      list, approved by the same second person: one record of what was paid. */
   const payService = async (tq, m, x, on, ref) => {
     if (!x.lines.some((l) => l.key === 'service' && l.state === 'known')) return;
-    await serviceOpen(tq, on); const off = x.kept - Math.min(x.kept, x.pay + x.given_back);
+    await serviceOpen(tq, on); const off = x.kept - Math.min(x.kept, payPart(x));
     await tq(`INSERT INTO service_payment (person_id, last_day, service_amount, leave_days, leave_amount, taken_off, taken_off_why, paid, paid_on, bank_ref, worked_out, entered_by, approved_by, approved_at, last_money_id) VALUES ($1, $2::date, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::numeric, $9::date, $10, $11::jsonb, $12, $13, now(), $14)`,
       [m.person_id, x.last_day, A(x.service), x.leave_days, A(x.leave), A(off), off ? 'What the driver owed, line by line in the last money' : null, A(x.service + x.leave - off), on, ref, JSON.stringify({ joined: x.joined, basic: A(x.basic) }), m.prepared_by, m.approved_by, m.id]);
   };
@@ -265,7 +266,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     const on = day(b.paid_on, 'The day it was paid'); const now = today(); if (on > now) no('That day is in the future. Record the payment on the day it is made.'); if (on < x.last_day) no(`The driver left on ${x.last_day}. This is paid on that day or after it.`);
     const ref = text(b.ref, 'The bank reference', 120); if (!ref) no('Type the bank\u2019s reference, or how it was paid, so it can be found again.');
     await holdOpen(tq); const closed = await closedMonthRefusal(tq, [on]); if (closed) clash(closed);
-    const fromPay = x.pay + x.given_back - Math.min(x.kept, x.pay + x.given_back);
+    const fromPay = payPart(x) - Math.min(x.kept, payPart(x));
     if (fromPay > 0) await accountLine(tq, { person: { id: Number(m.person_id), name: m.name }, type: 'pay_out', amount: A(fromPay), on, by, ip, note: `Last money, bank reference ${ref}`, ref: refOf(m.id), settles: 'bank' });
     await payService(tq, m, x, on, ref);
     await tq(`UPDATE last_money SET paid_on = $2::date, paid_ref = $3, paid_by = $4 WHERE id = $1`, [m.id, on, ref, by]);
