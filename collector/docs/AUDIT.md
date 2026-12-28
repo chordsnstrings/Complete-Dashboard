@@ -3752,3 +3752,17 @@ Read-only, no restart, the API at 32–49% of its memory.
 **Slow, not stuck.** A driver's page (820 px) and Live day (phone) were still loading when their turn came, during the
 collector's roll-up of 04:07 to 04:17. Alone they fill in 4 to 6 s. In the same minutes four reads over the tracker's
 positions took 11 to 17 s; no query changed in PR 106. If a reader meets it, start there: `/api/live` and the coverage reads.
+
+## The app walked as each role – 2026-12-28 (branch, practice copy, sign-in required)
+
+Eleven roles, every page of each one's menu, at 1500 px and in the phone build at 390 px; then 164 steps of daily work,
+each tried as the role whose job it is, on a practice database with sign-in required.
+
+| Pass | Result |
+|---|---|
+| Pages of each menu, computer and phone | eight kinds of fault, all fixed: FIX-STATUS ULM |
+| 164 steps of work | 156 go through; eight are refused on purpose (three of them a question to the operator) |
+| Every answer searched for a figure no rule covers | 21 addresses had one; closed (`test/access_leaks.test.mjs`) |
+| Signing in, signing out, a forgotten password, a new phone, a lost phone, the emergency code | each works to the end, on both builds |
+| An independent reading of the sign-in code | twelve points, fixed |
+

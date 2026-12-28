@@ -1831,6 +1831,7 @@ ceiling, two different people for a stored proposal, one-fleet narrowing, no-sto
 16. **What was typed under a first name before sign-in is approved by an Owner.** The app cannot tell whether
     that name was the person now signed in, so nobody else approves it; anybody who may answer can turn it down.
     One check for every approval (`api/access/actor.js` `notSecond`). "Ready for sign-in" lists what waits.
+    The other way round, entered under an account, it is not approved under a typed name: sign in first.
 17. **A role the company makes from one of ours keeps that one's doors** (`shape.js` `withBases`), as long as it
     still holds the class the door is about. A role made from nothing gets none.
 18. **"Is it you" before money leaves**: approving a pay run, a changed bank account or a supplier payment, the

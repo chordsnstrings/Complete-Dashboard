@@ -403,6 +403,12 @@ async function cookieFor(email, role) {
   JSON.stringify([clash.status, clash.body]));
   const over = await HRO('/api/card/link', { method: 'POST', body: JSON.stringify({ ref: refOf(E3), decision: 'link', person_id: PA, replace: true }) });
   check('…and goes through when it says replace', over.status === 200 && (await q(`SELECT person_id FROM card_id_link WHERE emirates_id = $1`, [E3]))[0].person_id == PA);
+  /* The cash desk signs in with a mobile: the record keeps the name, not the number.
+     REVERSION: cardDecider reading req.fm.user.email. */
+  const CLK = fetchVia(gated.port, await cookieFor('+971500000091', 'CLK'));
+  const desk = await CLK('/api/card/link', { method: 'POST', body: JSON.stringify({ ref: refOf(E3), decision: 'link', person_id: PA, replace: true }) });
+  const by = (await q(`SELECT decided_by FROM card_id_link WHERE emirates_id = $1`, [E3]))[0].decided_by;
+  check('the cash desk may say whose it is, and the record has a name, never a mobile', desk.status === 200 && by && !/\d{6}/.test(by), by);
   const un = await HRO('/api/card/link', { method: 'POST', body: JSON.stringify({ ref: refOf(E3), decision: 'unlink' }) });
   check('unlink takes it off again', un.status === 200 && (await q(`SELECT 1 FROM card_id_link WHERE emirates_id = $1`, [E3])).length === 0);
   check('an unknown ref is a 404, a malformed one a 400',

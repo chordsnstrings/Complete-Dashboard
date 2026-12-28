@@ -9635,3 +9635,25 @@ kinds of cost (the Owner's), the Dispatcher recording a handover or changing the
 **Left as it is.** Some panels of a driver's and a car's page ask a question the role may not read and then say "not shown
 to your role". The words "he" and "his" stand in about 300 older lines.
 
+### The independent review of sign-in, 2026-12-28
+
+A reader who had not written it found twelve points; all twelve are fixed. Each test below fails when its fix is taken out.
+
+| Fault | What happens now | Proof |
+|---|---|---|
+| A person who opens the app every day on a phone was closed as "unused" after 60 days: the clock read sign-ins, and a phone stays signed in | the last page they opened counts as use | `access_reviews` 6 |
+| Two-step could be turned on from an open session, so somebody at an unlocked computer could add their own phone | the password (or a sign-in under ten minutes old) is asked first; not asked twice in the forced set-up | `access_getin` 7 |
+| A whole office asking for an account from one address was cut off after five | five for one name and address, sixty for one office, and nobody is told "kept" when it was not | `golive` 12 |
+| "Ready for sign-in" did not know every table with a waiting approval | twelve added; a test reads every file that asks for a second person | `golive` 9 |
+| Two Owners who suspended each other in the same second left none | such changes wait their turn | `access_getin` 2 |
+| The Owner role could be given until a date, or to a team that empties | refused in words, and the form has no date for it | `access_getin` 2 |
+| When a lock ran out, one more wrong password closed the account again | the count starts again | `access_getin` 2 |
+| A texted code was compared before the try was counted: many guesses at once were all compared | counted first | `access_getin` 2 |
+| The current password could be guessed for ever from an open session | ten tries | `access_getin` 2 |
+| Entered under an account, approved under a typed first name | sign in to approve it | `access_rules` |
+| A card payment's approver was kept as a mobile number | the name is kept | `network_cards` |
+| The driver's pay sheet had no words for "what was left from a month before" in Arabic or Urdu | written; to be read by somebody who speaks them | `driver_words` |
+
+**One copy only.** The queue for Owners, the limits on sign-in and the open tickets live in the memory of one running
+copy of the API. A second copy needs them in the database first.
+
