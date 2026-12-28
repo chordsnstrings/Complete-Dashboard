@@ -85,11 +85,11 @@ console.log('\n4. the flush re-checks the switch');
 {
   const sent = [];
   const send = async (x) => { sent.push(x); return { ok: true, messageId: 'm1' }; };
-  const off = await flushQueued({ q, send, cfg: { sms_receipt: 'off' } });
+  const off = await flushQueued({ q, now: NOON, send, cfg: { sms_receipt: 'off' } });
   const m = (await rows()).find((x) => x.dedupe_key === 'cash_receipt:12');
   check('switched off since it was queued: held, nothing sent', sent.length === 0 && m.status === 'held' && m.hold_reason === 'switched_off', JSON.stringify([off, m]));
   await q(`INSERT INTO sms_outbox (kind, dedupe_key, person_id, destination, message_text, status) VALUES ('cash_receipt', 'cash_receipt:15', 1, '+971501234567', 'x', 'queued')`);
-  await flushQueued({ q, send, cfg: { sms_receipt: 'on' } });
+  await flushQueued({ q, now: NOON, send, cfg: { sms_receipt: 'on' } });
   check('switched on: sent', sent.length === 1 && sent[0].to === '+971501234567');
 }
 

@@ -24,6 +24,14 @@
    is, and once more when the app is back: "it was down from … to …" is worth
    sending even if the first message never went.
 
+   UP AND DOWN ALL MORNING IS ONE PIECE OF NEWS, NOT TWENTY. Every stop sent two
+   messages, so an app that fell over every twenty minutes rang the phone six
+   times an hour, and an alarm that rings all day is switched off (review,
+   2026-12-28). So after "it answers again" went out, nothing is sent for one
+   hour. Is it down when that hour is over, or later, the message goes then and
+   says how often it stopped in between. A stop that came and went inside the
+   hour is written down on Collection health with the reason nobody was told.
+
    THE DATABASE MAY BE WHAT IS DOWN. So the count is kept here, in memory, and
    written down when it can be: with the database gone the push still goes.
 
@@ -37,6 +45,8 @@ import { log as defaultLog } from './log.js';
 import { resendSend, esc } from './daily_report.js';
 
 export const FAILS_TO_TELL = 3;
+export const QUIET_MS = 60 * 60e3;
+export const QUIET_WHY = 'it was within one hour of the message that it was back';
 export const NO_ADDRESS = 'the app’s own address (PUBLIC_URL) is not set for the collector, so it cannot ask';
 const WAIT_MS = 10_000;
 
@@ -58,8 +68,8 @@ export async function askApp(url, { fetchImpl = fetch, waitMs = WAIT_MS } = {}) 
 const clock = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(t)).replace(',', '');
 const lasted = (ms) => { const m = Math.max(1, Math.round(ms / 60e3)); return m < 90 ? `${m} ${m === 1 ? 'minute' : 'minutes'}` : `${Math.round(m / 6) / 10} hours`; };
 
-export const downMessage = ({ began, said, fails, url }) => ({ title: 'The dashboard does not answer', priority: 5, tags: ['rotating_light'], click: url || null,
-  message: `It was asked ${fails} times since ${clock(began)} (Dubai) and ${said}.\nNobody can open a page or record anything. The collector still runs and data still comes in.\nLook at the last deployment on DigitalOcean first.` });
+export const downMessage = ({ began, said, fails, url, between = 0, backAt = null }) => ({ title: 'The dashboard does not answer', priority: 5, tags: ['rotating_light'], click: url || null,
+  message: `It was asked ${fails} times since ${clock(began)} (Dubai) and ${said}.${between && backAt ? `\nIt also stopped ${between === 1 ? 'once' : `${between} times`} between ${clock(backAt)}, when we said it was back, and now.` : ''}\nNobody can open a page or record anything. The collector still runs and data still comes in.\nLook at the last deployment on DigitalOcean first.` });
 export const backMessage = ({ began, ended, url, told }) => ({ title: 'The dashboard answers again', priority: 3, tags: ['white_check_mark'], click: url || null,
   message: `It was down from ${clock(began)} to ${clock(ended)} (Dubai), ${lasted(ended - began)}.${told ? '' : ' The message that it was down could not be sent at the time.'}` });
 
@@ -87,7 +97,9 @@ async function couldTell(q) {
   return (await keepers(q)).length ? { how: 'e-mail', why: null } : { how: null, why: 'no push topic is set for the collector (Settings), and nobody who gets the to-do e-mails is an Owner or looks after the logins' };
 }
 
-export const newState = () => ({ loaded: false, fails: 0, began: null, told: false, outage: null, tries: 0 });
+/* backAt: when "it answers again" last went out. between: the stops since then
+   that nobody was told of. */
+export const newState = () => ({ loaded: false, fails: 0, began: null, told: false, outage: null, tries: 0, backAt: null, between: 0 });
 const mine = newState();
 
 /** One round. Everything that reaches outside is handed in, so no test can. */
@@ -100,6 +112,8 @@ export async function appWatchTick({ q, now = Date.now(), url = get('PUBLIC_URL'
       /* Two failures of last week are not the first two of today. */
       if (w && !state.fails && now - +new Date(w.asked_at) < 20 * 60e3) { state.fails = w.fails; state.began = w.failing_since ? +new Date(w.failing_since) : null; }
       if (o) { state.outage = o.id; state.told = Boolean(o.told_at); state.began = +new Date(o.began_at); state.fails = Math.max(state.fails, FAILS_TO_TELL); }
+      const [b] = await q(`SELECT max(back_told_at) AS at, (SELECT count(*)::int FROM app_outage o WHERE o.ended_at IS NOT NULL AND o.told_at IS NULL AND o.began_at >= (SELECT max(back_told_at) FROM app_outage)) AS n FROM app_outage`);
+      if (b?.at && !(state.backAt > +new Date(b.at))) { state.backAt = +new Date(b.at); state.between = Math.max(state.between, b.n); }
       state.loaded = true;
     } catch { /* asked again next time; the count goes on in memory */ }
   }
@@ -112,10 +126,14 @@ export async function appWatchTick({ q, now = Date.now(), url = get('PUBLIC_URL'
   if (!String(url || '').trim()) { await save({ ok: null, said: NO_ADDRESS, http_status: null, ms: null }); return { asked: false, why: NO_ADDRESS }; }
 
   const r = await askApp(url, { fetchImpl }); const out = { asked: true, ok: r.ok, said: r.said, told: null };
+  const quiet = state.backAt != null && now - state.backAt < QUIET_MS;
   if (r.ok) {
     const { began, told, outage, fails } = state; const wasDown = fails >= FAILS_TO_TELL;
     if (wasDown) {
-      const s = await tell(backMessage({ began, ended: now, url, told }), { q, publish, http, idem: `app-back/${began}` });
+      /* Nobody was told that it stopped, because of the hour: nobody is told
+         that it is back either. It is counted, and said with the next one. */
+      const s = quiet && !told ? { how: null, error: null } : await tell(backMessage({ began, ended: now, url, told }), { q, publish, http, idem: `app-back/${began}` });
+      if (s.how) { state.backAt = now; state.between = 0; } else if (!told) state.between += 1;
       out.told = s.how ? 'back' : null; out.error = s.error;
       if (outage) await keep('UPDATE app_outage SET ended_at = $2, back_told_at = $3, back_told_how = $4 WHERE id = $1', [outage, at, s.how ? at : null, s.how]);
       else await keep('INSERT INTO app_outage (began_at, found_at, ended_at, said, told_at, told_how, back_told_at, back_told_how) VALUES ($1, $1, $2, $3, $4, $5, $6, $7)', [new Date(began).toISOString(), at, 'the database did not answer either while it was down', told ? at : null, told ? 'push' : null, s.how ? at : null, s.how]);
@@ -127,8 +145,10 @@ export async function appWatchTick({ q, now = Date.now(), url = get('PUBLIC_URL'
   state.fails += 1; state.began ??= now;
   if (state.fails >= FAILS_TO_TELL) {
     if (!state.outage) { const [o] = await keep('INSERT INTO app_outage (began_at, said) VALUES ($1, $2) RETURNING id::int AS id', [new Date(state.began).toISOString(), r.said]); state.outage = o?.id ?? null; }
-    if (!state.told) {
-      const s = await tell(downMessage({ began: state.began, said: r.said, fails: state.fails, url }), { q, publish, http, idem: `app-down/${state.began}` });
+    if (!state.told && quiet) {
+      out.quiet = true; if (state.outage) await keep('UPDATE app_outage SET told_error = $2 WHERE id = $1 AND told_error IS NULL', [state.outage, QUIET_WHY]);
+    } else if (!state.told) {
+      const s = await tell(downMessage({ began: state.began, said: r.said, fails: state.fails, url, between: state.between, backAt: state.backAt }), { q, publish, http, idem: `app-down/${state.began}` });
       state.told = Boolean(s.how); out.told = s.how ? 'down' : null; out.error = s.error;
       if (state.outage) await keep('UPDATE app_outage SET told_at = $2, told_how = $3, told_error = $4 WHERE id = $1', [state.outage, s.how ? at : null, s.how, s.error ? String(s.error).slice(0, 300) : null]);
       log.error('app-watch', 'the app does not answer', { said: r.said, fails: state.fails, told: s.how, error: s.error });

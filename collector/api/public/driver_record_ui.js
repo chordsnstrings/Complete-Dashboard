@@ -28,7 +28,7 @@ export const withRecord = async (p) => { const o = await p; return !o.ok && o.pe
 export function phoneForm(host, { person, done, cancel }) {
   const f = el('div', 'depform g-form'); host.append(f); const g = el('div', 'g-grid'); f.append(g);
   const v = input(g, 'Mobile', { type: 'tel', mode: 'tel', key: 'phone', placeholder: '050 000 0000', hint: 'A UAE mobile.' }); const n = input(g, 'Where it comes from', { key: 'note', hint: 'Such as a call, or the driver\u2019s own message.' }); whoField(f);
-  checkLine(f, { check: 'Check it', save: 'Use this mobile', cancel, asks: { same_number: ['Yes, it is this driver\u2019s number now', { shared_ok: true }] },
+  checkLine(f, { check: 'Check it', save: 'Use this mobile', cancel, asks: { same_number: ['Yes, it is this driver\u2019s number now', { shared_ok: true }], hr_name: ['Yes, it is this driver\u2019s number', { hr_ok: true }] },
     missing: () => [v.value.trim() ? null : 'Type the mobile.', n.value.trim().length < 3 ? 'Say where it comes from.' : null].filter(Boolean),
     ask: (m) => withRecord(sendCost('/api/people/phone', { ...m, person_id: person.person_id, phone: v.value.trim(), note: n.value.trim() })), show: drawn, done });
 }

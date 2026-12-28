@@ -13,19 +13,28 @@
      · the mobile. A number held by three or more accounts names an office or a
        shared handset, not a person, and is refused at the same place the rule
        for two accounts refuses it (src/identity_link.js, src/persons.js).
+   A DRIVER WHO LEFT CLAIMS NO NUMBER. HR keeps his mobile, because the last pay
+   still has to be talked about, but a number is given to somebody else: from
+   the day after his last working day an account that comes with it is not his
+   (review, 2026-12-28: it was joined to his record, with its trips and its cash).
+
    A name joins nobody. Two records that both claim one account are left alone:
    the spine makes a third and Same person asks.
 
    Only an account NOBODY has placed yet is joined this way. One that is already
    on a person's record is never moved by a sweep: that is "Join these records",
    which says what money moves. */
+import { dubaiIso } from './util.js';
+
 const tailOf = (c) => `right(regexp_replace(${c}, '[^0-9]', '', 'g'), 9)`;
 
 /** { personFor(accounts) } over [{ platform, ext_id }]: the one person HR's
     records claim these accounts for, or null. */
-export async function handClaims(q) {
+export async function handClaims(q, { today = dubaiIso() } = {}) {
   const none = { personFor: () => null, size: 0 };
-  const phones = await q(`SELECT person_id::text AS p, right(phone, 9) AS tail FROM driver_phone WHERE ended_at IS NULL`);
+  const phones = await q(`SELECT f.person_id::text AS p, right(f.phone, 9) AS tail FROM driver_phone f
+      LEFT JOIN LATERAL (SELECT c.category, c.last_working_day FROM driver_category_change c WHERE c.person_id = f.person_id AND c.effective_from <= $1::date ORDER BY c.effective_from DESC, c.set_at DESC, c.id DESC LIMIT 1) n ON true
+     WHERE f.ended_at IS NULL AND NOT coalesce(n.category = 'cancelled' AND coalesce(n.last_working_day, '-infinity'::date) < $1::date, false)`, [today]);
   const expected = await q(`SELECT person_id::text AS p, platform, lower(external_id) AS ext FROM driver_expected_account`);
   if (!phones.length && !expected.length) return none;
   const byTail = new Map(phones.map((r) => [r.tail, r.p]));

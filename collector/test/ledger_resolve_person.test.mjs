@@ -209,5 +209,17 @@ const later = await resolvePerson(q, { platform: 'bolt', extId: 'B-77', name: 'K
 check('an entry against the sibling an hour later finds the same person',
   later.person_id === twoSibs.person_id && later.created === false, JSON.stringify(later));
 
+/* ── a driver HR typed before his first account (review, 2026-12-28) ──────
+   Money recorded before the hourly sweep had joined the account made a second
+   person: the balance on one, the contract on the other. Taken out, both fail. */
+const [typed] = await q(`INSERT INTO driver (full_name, created_by) VALUES ('Test Driver Typed', 'test') RETURNING id::int AS id`);
+await q(`INSERT INTO driver_phone (person_id, phone, note, entered_by) VALUES ($1, '971500000123', 'a test', 'test')`, [typed.id]);
+await q(`INSERT INTO driver_expected_account (person_id, platform, external_id, entered_by) VALUES ($1, 'bolt', 'B-EXPECTED', 'test')`, [typed.id]);
+await q(`INSERT INTO driver_compliance (platform, driver_ext_id, full_name, phone) VALUES ('uber', 'U-FIRST', 'T. Typed', '+971 50 000 0123')`);
+const people0 = (await q(`SELECT count(*)::int AS n FROM driver`))[0].n;
+const byPhone = await resolvePerson(q, { platform: 'uber', extId: 'U-FIRST', name: 'T. Typed', by: 'ahsan' }); const byExpected = await resolvePerson(q, { platform: 'bolt', extId: 'b-expected', name: 'Somebody', by: 'ahsan' });
+check('an account with the mobile HR set goes on the record HR made', byPhone.person_id === typed.id && byPhone.created === false && byPhone.resolved_from === 'office', JSON.stringify(byPhone));
+check('and one with the id HR was told to expect; nobody new was made', byExpected.person_id === typed.id && (await q(`SELECT count(*)::int AS n FROM driver`))[0].n === people0 && (await q(`SELECT count(*)::int AS n FROM driver_platform_id WHERE driver_id = $1 AND basis = 'office'`, [typed.id]))[0].n === 2, JSON.stringify(byExpected));
+
 console.log(`\n${fail ? '✗' : '✓'} ledger_resolve_person: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

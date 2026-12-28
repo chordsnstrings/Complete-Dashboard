@@ -9,6 +9,12 @@
      · addedPlatesSql in withVehicle          the car's own page says there is no such car
      · addedPlatesSql in the directory        the reported plate waits for a booking
      · joinTyped() in syncCars            section 4: two cars, and a plate too many
+     · 'ask' in lookAt() made to write    section 4: the platform's VIN stands on the typed car
+       the platform's VIN over ours
+     · left_us and on_plate in lookAt()   section 8: a question about a car that moved or left
+     · 'release' in lookAt()              section 8: the other car is on no list
+     · giveUpPlate() in syncCars          section 8: a car that left holds its plate for ever
+     · carQuestions() in the GET          section 4: nobody is asked
      · the vehicle_profile row            section 2: not on the Cars page
      · leaveRecords() in takeBackCar      section 5: still on every list
      · the first day in carsInMonthsSql   section 3: asked for October's insurance
@@ -82,8 +88,17 @@ console.log('\n4. a platform reports it, and it is still one car');
 await feed('uber', 'u77', 'T00077', 'MADEUPVN000000077', { make: 'BYD', model: 'Seal', year: 2026 }); await tx((t) => syncCars(t));
 check('the same plate and VIN: three cars, and it says who reported it', (await count()).cars === 3 && (await count()).file === 3 && /Uber reports the same plate and VIN/.test((await q(`SELECT joined_how FROM car_added`))[0].joined_how));
 await post('/api/fleet/cars', { ...NEW, plate: 'T00080', vin: 'MADEUPVN000000080' });
-await feed('yango', 'y80', 'T00080', 'MADEUPVN000000088'); await tx((t) => syncCars(t));
-check('one letter of the VIN was typed wrong: the platform’s VIN is the car’s, and no second car', (await count()).vins === 4 && (await count()).file === 4 && (await q(`SELECT vin FROM car WHERE vin LIKE '%0088'`)).length === 1 && !(await q(`SELECT 1 FROM car WHERE vin LIKE '%0080'`)).length, await count());
+await feed('yango', 'y80', 'T00080', 'MADEUPVN000000088'); const s80 = await tx((t) => syncCars(t));
+const vins = async (like) => (await q(`SELECT vin FROM car WHERE vin LIKE $1`, [like])).length; const asks = async (fleet = '') => (await get(`/api/fleet/cars${fleet}`)).body.questions; const id80 = (await q(`SELECT id::int AS id FROM car_added WHERE plate = 'T00080'`))[0].id;
+check('another VIN on its plate writes over nothing: the typed one stays, no second car, and it is asked', (await count()).vins === 4 && (await count()).file === 4 && (await vins('%0080')) === 1 && (await vins('%0088')) === 0 && s80.joined === 0 && s80.questions.map((x) => x.kind).join() === 'typed_vin_differs', [await count(), s80]);
+check('the question is on the page in words, with both VINs and the form that settles it', (await asks()).length === 1 && (await asks())[0].settle === 'vin' && /^T00080 was added with VIN MADEUPVN000000080, and Yango reports VIN MADEUPVN000000088 on it\./.test((await asks())[0].text) && (await asks('?fleet=egari')).length === 0, await asks());
+const vin80 = (b) => post('/api/fleet/cars/vin', { id: id80, vin: 'MADEUPVN000000088', why: 'read on the registration card', ...b });
+check('a third VIN answers nothing, and a reason is asked for', /^That is not the VIN we hold/.test((await vin80({ vin: 'MADEUPVN000000089' })).body.detail) && (await vin80({ why: '' })).status === 400);
+check('the VIN of another car of ours is refused', (await feed('bolt', 'b80', 'T00080', 'MADEUPVN000000001'), /already on our car list, as T00001/.test((await vin80({ vin: 'MADEUPVN000000001' })).body.detail))); await q(`DELETE FROM vehicle_profile WHERE platform = 'bolt'`);
+const a80 = await vin80({}); check('a person who read the card settles it: the VIN is put right, with the name and the reason', a80.status === 200 && (await vins('%0088')) === 1 && (await vins('%0080')) === 0 && (await asks()).length === 0 && /ahsan read the same on the card: read on the registration card/.test((await q(`SELECT joined_how FROM car_added WHERE id = $1`, [id80]))[0].joined_how) && (await count()).file === 4, a80.body);
+await feed('yango', 'y80', 'T00080', 'MADEUPVN000000085'); check('reported with a third VIN later, it is asked again, and the car keeps its own', (await asks())[0]?.kind === 'typed_vin_differs' && (await vin80({ vin: 'MADEUPVN000000085' })).status === 409 && (await vins('%0088')) === 1, await asks());
+const keep = await vin80({ vin: 'MADEUPVN000000088', why: 'the card and the car both say so' }); check('ours is right: theirs is set aside and not asked about again', keep.status === 200 && /keeps VIN MADEUPVN000000088/.test(keep.body.sentence) && (await asks()).length === 0 && (await tx((t) => syncCars(t))).questions.length === 0, keep.body);
+await feed('yango', 'y80', 'T00080', 'MADEUPVN000000088');
 await post('/api/fleet/cars', { ...NEW, plate: 'T00091', vin: 'MADEUPVN000000090' });
 await feed('uber', 'u90', 'T00090', 'MADEUPVN000000090'); await tx((t) => syncCars(t));
 const c90 = (await readCars(q)).cars.filter((c) => c.vin === 'MADEUPVN000000090');
@@ -130,6 +145,20 @@ await post('/api/cars/holding', { plate: 'T00001', held_as: 'owned', price: 900,
 const sale = await post('/api/cars/end', { plate: 'T00001', kind: 'sold', on_day: today, price: 50000, to_whom: 'A buyer', no_proof_why: 'typed for a test', dry_run: undefined });
 const said = (sale.body.checks || []).find((c) => /what the sale won or lost is not known/.test(c.text))?.text || '';
 check('it says no rule is set, and not "record what it cost"', sale.body.needs_second === true && /no rule is set/i.test(said) && !/record how it was held/.test(said), said || sale.body);
+
+console.log('\n8. the old plate of a car goes to another car');
+/* The review of 2026-12-28, step by step: a typed car joins, gets a new plate,
+   and its old plate comes back on another car. Its VIN became the other car's. */
+const before = await count(); const vinOfAdded = async (p) => (await q(`SELECT k.vin FROM car_added a JOIN car k ON k.id = a.car_id WHERE a.plate = $1 AND a.undone_at IS NULL`, [p]))[0].vin; const plateNow = async (vin) => (await readCars(q)).cars.find((c) => c.vin === vin)?.plate;
+await post('/api/fleet/cars', { ...NEW, plate: 'T00500', vin: 'MADEUPVN000000500', first_day: plus(today, -20) }); await feed('uber', 'u500', 'T00500', 'MADEUPVN000000500'); await tx((t) => syncCars(t));
+await post('/api/cars/plate', { plate: 'T00500', new_plate: 'T00501', from_day: plus(today, -5), why: 'a new plate' }); await feed('uber', 'u500', 'T00501', 'MADEUPVN000000500');
+await feed('uber', 'u599', 'T00500', 'MADEUPVN000000599'); const s8 = await tx((t) => syncCars(t));
+check('it keeps its own VIN, and its new plate', (await vinOfAdded('T00500')) === 'MADEUPVN000000500' && (await plateNow('MADEUPVN000000500')) === 'T00501', [await vinOfAdded('T00500'), await plateNow('MADEUPVN000000500')]);
+check('the other car is on our list, on the old plate, and nothing is left to ask', (await plateNow('MADEUPVN000000599')) === 'T00500' && (await count()).file === before.file + 2 && s8.questions.length === 0 && (await asks()).length === 0, [await plateNow('MADEUPVN000000599'), await count(), s8, await asks()]);
+await post('/api/fleet/cars', { ...NEW, plate: 'T00510', vin: 'MADEUPVN000000510', first_day: plus(today, -20) }); await post('/api/cars/end', { plate: 'T00510', kind: 'returned', on_day: plus(today, -2), why: 'the lease ended' }); await feed('uber', 'u519', 'T00510', 'MADEUPVN000000519'); await tx((t) => syncCars(t));
+check('a car that left keeps its VIN, and gives its plate up on its last day', (await vinOfAdded('T00510')) === 'MADEUPVN000000510' && (await plateNow('MADEUPVN000000519')) === 'T00510' && (await q(`SELECT to_day::text AS d FROM car_plate WHERE plate = 'T00510' ORDER BY id LIMIT 1`))[0].d === plus(today, -2), [await vinOfAdded('T00510'), await plateNow('MADEUPVN000000519')]);
+await feed('uber', 'u2', 'T00002', 'MADEUPVN000000502'); const s9 = await tx((t) => syncCars(t)); const a9 = await asks();
+check('a plate reported on two cars of ours is asked, and the page and the hourly pass ask the same', s9.questions.map((x) => x.kind).join() === 'plate_on_two' && a9.map((x) => x.kind).join() === 'plate_on_two' && /^T00002 is on our car with VIN MADEUPVN000000002/.test(a9[0].text) && a9[0].settle === 'plate', [s9.questions, a9]);
 
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

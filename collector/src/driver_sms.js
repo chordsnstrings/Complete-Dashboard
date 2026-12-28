@@ -44,6 +44,9 @@ export function next7am(d) {
   return d < today7 ? today7 : new Date(today7.getTime() + 864e5);
 }
 const isNight = (d) => { const h = dubaiHour(d); return h >= 23 || h < 7; };
+/** Nothing that can wait is texted between 22:00 and 07:00 Dubai: null by day,
+    else the next 07:00 as text for `not_before`. */
+export const quietUntil = (now = new Date()) => { const h = dubaiHour(now); return h >= 7 && h < 22 ? null : next7am(now).toISOString(); };
 
 /* ── the words ──────────────────────────────────────────────────────────── */
 const aed = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -111,6 +114,10 @@ export const HOLD_WHY = Object.freeze({
   switched_off: 'Driver messages of this kind were switched off when it was due.',
   /* A text a person wrote (api/text_routes.js), stopped before it went out. */
   stopped_by_person: 'Somebody stopped this text before it was sent.',
+  /* The sender itself, flushQueued. */
+  too_old: 'It could not be sent for more than 24 hours, so it was not sent any more. If it still holds, send it again.',
+  has_left: 'The driver had left us when the text was approved.',
+  day_over: 'It was about one day, and it could not be sent in time on that day.',
   not_complete: 'The day’s cash was not complete by the run’s last try (09:00 Dubai until 24 November 2026, 20:00 since), so no reminder was sent.',
   /* CARD-4: the text waits for the card payments sheet to have the day. */
   waiting_for_card_sheet: 'Waiting for the card payments sheet to include the day, so the part paid by card can be taken off before anyone is asked for it.',
@@ -742,18 +749,42 @@ async function recheckChannelDown({ q, now, send, pb, dual }) {
 }
 
 /* ── 07:00: the trip messages found overnight ─────────────────────────────── */
+/* THE SENDER KEEPS THE HOURS ITSELF (review, 2026-12-28). It took every row
+   whose `not_before` had passed, and the hour was only looked at when the row
+   was written. A text a person wrote at 21:58, met by a collector that came
+   back at 03:00, went out at 03:00; one written on Monday, met by a collector
+   that came back on Thursday, said "the gate is closed today" on Thursday. A
+   cash text left half way through its run by a restart went out the same way.
+   So before anything is sent:
+     a text a person wrote, a receipt   22:00 to 07:00 waits for 07:00
+     the cash text                      its own run starts at 05:00 (the operator),
+                                        so 22:00 to 05:00 waits for 05:00
+     a trip request                     its own night, 23:00 to 07:00
+     the trip goal of a day             never on another day, and never at night
+   and a text of a person or about cash that is over 24 hours old is held with
+   the reason, not sent. A trip request is read again instead, just below. */
+const DAY_OLD = ['person_text', 'cash_deposit'];
+export function whenMayGo(m, now) {
+  if (DAY_OLD.includes(m.kind) && now - new Date(m.created_at) > 864e5) return { hold: 'too_old' };
+  if (m.kind === 'target_nudge') return quietUntil(now) || (m.day && m.day !== dubaiDay(now)) ? { hold: 'day_over' } : {};
+  if (m.kind === 'trip_register') return isNight(now) ? { wait: next7am(now).toISOString() } : {};
+  if (m.kind === 'cash_deposit' && dubaiHour(now) >= 5 && dubaiHour(now) < 7) return {};
+  const wait = quietUntil(now); if (!wait) return {};
+  return { wait: m.kind === 'cash_deposit' ? new Date(Date.parse(wait) - 2 * 3600_000).toISOString() : wait };
+}
 export async function flushQueued({ q, now = new Date(), send = sendSms, cfg = {} }) {
   const due = await q(
-    `SELECT id, kind, destination, message_text, plate, trip_start, trip_end FROM sms_outbox
+    `SELECT id, kind, destination, message_text, plate, trip_start, trip_end, created_at, to_char(business_day, 'YYYY-MM-DD') AS day FROM sms_outbox
       WHERE status = 'queued' AND (not_before IS NULL OR not_before <= $1) ORDER BY id LIMIT 200`, [now.toISOString()]);
-  let sent = 0; let held = 0;
+  let sent = 0; let held = 0; let waits = 0;
   for (const m of due) {
     /* The hand-in receipt is the one kind that is OFF unless switched on
        (D5, src/cash_receipt_sms.js): re-checked here, so a receipt queued
        before the switch went off is held rather than sent. */
     const off = (m.kind === 'trip_register' && cfg.sms_trip === 'off') || (m.kind === 'cash_deposit' && cfg.sms_cash === 'off')
       || (m.kind === 'cash_receipt' && cfg.sms_receipt !== 'on') || (m.kind === 'person_text' && cfg.sms_person === 'off');
-    let reason = off ? 'switched_off' : null;
+    const may = whenMayGo(m, now); let reason = off ? 'switched_off' : may.hold || null;
+    if (!reason && may.wait) { await q(`UPDATE sms_outbox SET not_before = $2 WHERE id = $1 AND status = 'queued'`, [m.id, may.wait]); waits += 1; continue; }
     /* Re-read before sending: a later pass may have found the booking. */
     if (!reason && m.kind === 'trip_register') {
       const [still] = await q(
@@ -770,7 +801,7 @@ export async function flushQueued({ q, now = new Date(), send = sendSms, cfg = {
     if (!claim) continue;
     if (await deliver(q, m.id, { to: m.destination, text: m.message_text, ref: `fm-${m.kind}-${m.id}`, send })) sent += 1;
   }
-  return { due: due.length, sent, held };
+  return { due: due.length, sent, held, waits };
 }
 
 /* ── delivery reports ────────────────────────────────────────────────────── */

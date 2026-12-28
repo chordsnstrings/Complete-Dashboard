@@ -17410,7 +17410,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). The cars added by hand with what each still needs, and what the forms draw themselves with: every plate we have, the fleets, the columns of the list of new cars."
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). The cars added by hand with what each still needs, the questions about a plate or a VIN the app cannot settle, and what the forms draw themselves with: every plate we have, the fleets, the columns of the list of new cars."
  },
  {
   "method": "POST",
@@ -17468,6 +17468,25 @@
    "cost.record"
   ],
   "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). Takes a car added by hand back with a reason, only while nothing hangs on it. The row stays, marked."
+ },
+ {
+  "method": "POST",
+  "path": "/api/fleet/cars/vin",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/fleet_add_routes.js (docs/RUN-PLAN.md, cars). A platform reports another VIN on a car added by hand: a named person says from the card which one is right, with a reason. The app itself never writes a VIN over another."
  },
  {
   "method": "POST",

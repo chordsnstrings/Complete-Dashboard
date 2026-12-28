@@ -16,7 +16,10 @@
      the "done" set of todoEmailRun()               → section 6
      the wait for a list that failed                → section 6
      FAILS_TO_TELL = 1                              → section 7
-     `state.told` never set                         → section 7 */
+     `state.told` never set                         → section 7
+     the hour after "it is back" (QUIET_MS)         → section 7, 5 checks
+     `between` left out of the message              → section 7
+     the hour not read back after a restart         → section 7 */
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
@@ -182,10 +185,21 @@ st = newState(); await tick(down); check('a collector that restarts in the middl
 r = await get('/api/app-watch'); check('the page is told: down, since when, and who was told', r.body.last.ok === false && r.body.outages.length === 1 && r.body.outages[0].ended_at === null && r.body.outages[0].told_how === 'push', r.body);
 await tick(up); check('one message when it is back, with how long', told.length === 2 && /answers again/.test(told[1].title) && /minutes/.test(told[1].message) && (await q('SELECT count(*)::int AS n FROM app_outage WHERE ended_at IS NULL'))[0].n === 0, told[1]);
 await tick(up); check('…and then quiet', told.length === 2);
+/* After "it is back", an hour of silence (review, 2026-12-28). clockAt is the last tick. */
+{
+  const three = async (o) => { for (let i = 0; i < 3; i += 1) await tick(down, o); }; const last = async () => (await q('SELECT told_at, told_error, back_told_at, ended_at FROM app_outage ORDER BY id DESC LIMIT 1'))[0]; const n = told.length;
+  await three(); check('down again within the hour: nobody is told, and the page says why', told.length === n && (await last()).told_at === null && /within one hour/.test((await last()).told_error), await last());
+  await tick(up); check('…nor that it is back', told.length === n && (await last()).ended_at !== null && (await last()).back_told_at === null, told.slice(n));
+  st = newState(); await three(); check('a collector that restarts keeps the hour', told.length === n, told.slice(n));
+  for (let i = 0; i < 6 && told.length === n; i += 1) await tick(down);
+  check('still down when the hour is over, one message goes and says how often it stopped in between', told.length === n + 1 && /does not answer/.test(told[n].title) && /It also stopped once between Mon 1 Mar 10:45/.test(told[n].message), told.slice(n));
+  await tick(up); check('and one when it is back', told.length === n + 2 && /answers again/.test(told[n + 1].title), told.slice(n));
+  clockAt += 60 * 60e3; const m = told.length; await three(); check('more than an hour later it is told at once, with nothing in between to say', told.length === m + 1 && !/also stopped/.test(told[m].message), told.slice(m)); await tick(up); clockAt += 60 * 60e3; await tick(up);
+}
 takes = false; sent.length = 0; await tick(down); await tick(down); await tick(down); check('a push nobody took is written down as told to nobody', (await q('SELECT told_at, told_error FROM app_outage WHERE ended_at IS NULL'))[0].told_at === null && /429/.test((await q('SELECT told_error FROM app_outage WHERE ended_at IS NULL'))[0].told_error));
 process.env.RESEND_API_KEY = 'made-up-for-a-test'; await tick(down); check('…and goes by e-mail, to the Owner’s address on the list and to nobody else', to() === 'owner@example.test' && /does not answer/.test(sent[0].body.subject), to());
 await tick(down); check('…once', sent.length === 1); takes = true; await tick(up); delete process.env.RESEND_API_KEY;
-const gone = () => Promise.reject(new Error('the database is gone')); st = newState(); const n0 = told.length; for (let i = 0; i < 3; i += 1) await tick(down, { q: gone });
+const gone = () => Promise.reject(new Error('the database is gone')); st = newState(); clockAt += 60 * 60e3; const n0 = told.length; for (let i = 0; i < 3; i += 1) await tick(down, { q: gone });
 check('with the database down as well, the message still goes', told.length === n0 + 1);
 await tick(up); check('…and the outage is written down when it is back', told.length === n0 + 2 && (await q(`SELECT said FROM app_outage ORDER BY id DESC LIMIT 1`))[0].said.includes('database'));
 const idx = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');

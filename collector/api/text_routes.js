@@ -27,6 +27,7 @@ import { smsLength, plainLetters, MAX_PARTS } from './public/sms_length.js';
 import { loadPhoneBook, phoneFor, HOLD_WHY } from '../src/driver_sms.js';
 import { quietUntil } from '../src/cash_receipt_sms.js';
 import { dubaiIso } from '../src/util.js';
+import { personFleetSql } from '../src/person_fleet.js';
 
 export const SECOND_ABOVE = 20;
 const n_ = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -60,7 +61,7 @@ export function textRoutes(app, { q, wrap, tx }) {
     else if (kind === 'fleet') { ids = (await working(tq, { day: today, fleet })).map((p) => p.id); if (!ids.length) missing('No working driver is on record there.'); }
     else no('Say who the text is for.');
     const [people, book, fleets] = await Promise.all([driversOf(tq, today), loadPhoneBook(tq),
-      tq(`SELECT DISTINCT ON (m.driver_id) m.driver_id::int AS id, s.fleet_id FROM driver_platform_id m JOIN driver_platform_state s ON s.platform = m.platform AND s.driver_ext_id = m.external_id WHERE m.detached_at IS NULL AND m.driver_id = ANY($1::bigint[]) AND s.fleet_id IS NOT NULL ORDER BY m.driver_id, s.observed_at DESC NULLS LAST`, [ids])]);
+      tq(`SELECT d.id::int AS id, ${personFleetSql('d.id', '$2')} AS fleet_id FROM driver d WHERE d.id = ANY($1::bigint[])`, [ids, today])]);
     const inFleet = new Map(fleets.map((f) => [f.id, f.fleet_id]));
     const all = ids.map((id) => { const p = people.get(id); if (!p) missing('One of the drivers is not on our records any more.'); const f = phoneFor(book, id); return { person_id: id, name: p.name, left_us: p.left_us, fleet_id: inFleet.get(id) || null, phone: f.phone || null, hold: f.phone ? null : f.hold }; }).sort((x, y) => x.name.localeCompare(y.name));
     return { kind, day, all };
@@ -73,7 +74,7 @@ export function textRoutes(app, { q, wrap, tx }) {
     for (const p of all) {
       const [m] = await tq(`INSERT INTO sms_outbox (kind, dedupe_key, person_id, fleet_id, destination, message_text, status, hold_reason, not_before, detail)
           VALUES ('person_text', $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb) RETURNING id`, [`person_text:${t.id}:${p.person_id}`, p.person_id, p.fleet_id, p.phone, t.words, p.phone ? 'queued' : 'held', p.hold, p.phone ? wait : null, JSON.stringify({ text_id: t.id, written_by: t.by })]);
-      const [had] = await tq(`UPDATE person_text_to SET sms_id = $3 WHERE text_id = $1 AND person_id = $2 RETURNING id`, [t.id, p.person_id, m.id]);
+      const [had] = await tq(`UPDATE person_text_to SET sms_id = $3 WHERE id = (SELECT min(id) FROM person_text_to WHERE text_id = $1 AND person_id = $2) RETURNING id`, [t.id, p.person_id, m.id]);
       if (!had) await tq(`INSERT INTO person_text_to (text_id, person_id, sms_id) VALUES ($1, $2, $3)`, [t.id, p.person_id, m.id]);
     }
     return wait;
@@ -95,7 +96,8 @@ export function textRoutes(app, { q, wrap, tx }) {
   app.get('/api/texts/one', read(async (req) => {
     const id = anId(req.query.id, 'That text'); const fleet = fleetOf(req);
     const [t] = await q(`${LIST} WHERE t.id = $1::bigint AND ($2::text IS NULL OR t.fleet_id = $2) GROUP BY t.id`, [id, fleet]); if (!t) missing('There is no such text.');
-    const to = await q(`SELECT r.person_id::int AS person_id, coalesce(d.full_name, 'driver ' || r.person_id) AS name, m.status, m.hold_reason, m.provider_status, ${ymdhm('m.sent_at')} AS sent_at FROM person_text_to r LEFT JOIN driver d ON d.id = r.person_id LEFT JOIN sms_outbox m ON m.id = r.sms_id WHERE r.text_id = $1::bigint ORDER BY 2`, [id]);
+    /* Two records joined since are one driver, on one line. */
+    const to = await q(`SELECT r.person_id::int AS person_id, coalesce(d.full_name, 'driver ' || r.person_id) AS name, m.status, m.hold_reason, m.provider_status, ${ymdhm('m.sent_at')} AS sent_at FROM (SELECT DISTINCT ON (person_id) person_id, sms_id FROM person_text_to WHERE text_id = $1::bigint ORDER BY person_id, sms_id NULLS LAST, id) r LEFT JOIN driver d ON d.id = r.person_id LEFT JOIN sms_outbox m ON m.id = r.sms_id ORDER BY 2`, [id]);
     return { ...t, to: to.map(({ hold_reason: h, ...r }) => ({ ...r, why: h ? HOLD_WHY[h] || h : null })) };
   }));
 
@@ -122,15 +124,23 @@ export function textRoutes(app, { q, wrap, tx }) {
 
   app.post('/api/texts/approve', write(async (tq, b, by0, { dry, req }) => {
     const by = dry ? by0 : signed(req); const id = anId(b.id, 'That text');
-    const [t] = await tq(`SELECT id::int AS id, message_text AS words, written_by AS by, needs_second, approved_at, undone_at FROM person_text WHERE id = $1::bigint FOR UPDATE`, [id]);
+    const [t] = await tq(`SELECT id::int AS id, message_text AS words, written_by AS by, needs_second, approved_at, undone_at, to_kind, to_char(to_day, 'YYYY-MM-DD') AS to_day FROM person_text WHERE id = $1::bigint FOR UPDATE`, [id]);
     if (!t) missing('There is no such text.'); if (t.undone_at) clash('That text was stopped.'); if (t.approved_at || !t.needs_second) clash('That text does not wait for anybody.');
     if (same(t.by, by)) shut('You wrote it, so another person has to say yes.');
-    await tq(`UPDATE person_text SET approved_by = $2, approved_at = now() WHERE id = $1`, [id, by]);
+    /* A TEXT CAN WAIT FOR DAYS, AND WHAT IT WAS FOR MOVES ON (review,
+       2026-12-28). "Be at the gate at 05:00" to everybody planned on Friday was
+       approved on Sunday; a driver who had left in between was texted; and two
+       records joined in between stood on it twice, which broke the whole answer.
+       So: refused once the planned day is over, left out and named who has left,
+       and one text for one person. */
+    const today = dubaiIso(); if (t.to_kind === 'planned' && t.to_day && t.to_day < today) clash(`It is for the drivers planned on ${t.to_day}, and that day is over. Stop it, and write a new one if it still holds.`);
     /* The numbers are read again now: one that changed since is the new one. */
-    const [book, people] = await Promise.all([loadPhoneBook(tq), tq(`SELECT r.person_id::int AS person_id, d.full_name AS name, (SELECT s.fleet_id FROM driver_platform_id m JOIN driver_platform_state s ON s.platform = m.platform AND s.driver_ext_id = m.external_id WHERE m.driver_id = r.person_id AND m.detached_at IS NULL AND s.fleet_id IS NOT NULL ORDER BY s.observed_at DESC NULLS LAST LIMIT 1) AS fleet_id FROM person_text_to r JOIN driver d ON d.id = r.person_id WHERE r.text_id = $1 ORDER BY r.id`, [id])]);
-    const all = people.map((p) => { const f = phoneFor(book, p.person_id); return { ...p, phone: f.phone || null, hold: f.phone ? null : f.hold }; }); const n = all.filter((p) => p.phone).length;
+    const [book, people, who] = await Promise.all([loadPhoneBook(tq), tq(`SELECT r.person_id::int AS person_id, d.full_name AS name, ${personFleetSql('d.id', '$2')} AS fleet_id FROM (SELECT person_id, min(id) AS id FROM person_text_to WHERE text_id = $1 GROUP BY person_id) r JOIN driver d ON d.id = r.person_id ORDER BY r.id`, [id, today]), driversOf(tq, today)]);
+    const all = people.map((p) => { const gone = Boolean(who.get(p.person_id)?.left_us); const f = gone ? { hold: 'has_left' } : phoneFor(book, p.person_id); return { ...p, gone, phone: f.phone || null, hold: f.phone ? null : f.hold }; }); const n = all.filter((p) => p.phone).length;
+    const gone = all.filter((p) => p.gone).map((p) => p.name); if (!n) clash(`Nobody would get it: ${gone.length === all.length ? 'every driver it was for has left us' : 'none of the drivers has a mobile number we can use now'}. Stop it.`);
+    await tq(`UPDATE person_text SET approved_by = $2, approved_at = now() WHERE id = $1`, [id, by]);
     const wait = await queue(tq, { id: t.id, words: t.words, by: t.by }, all);
-    return { id: t.id, gets: n, sentence: `Approved: the text goes to ${n_(n, 'driver')}. ${goes(wait, n)}` };
+    return { id: t.id, gets: n, left_out: gone, sentence: `Approved: the text goes to ${n_(n, 'driver')}. ${goes(wait, n)}${gone.length ? ` Left out, because ${gone.length === 1 ? 'the driver has' : 'they have'} left us: ${gone.slice(0, 10).join(', ')}${gone.length > 10 ? ` and ${gone.length - 10} more` : ''}.` : ''}` };
   }));
 
   /* Stopped while it waits, for a second person or for the morning. What has

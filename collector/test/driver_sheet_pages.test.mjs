@@ -18,6 +18,8 @@
      driver_record_ui.js, the question out → "a mobile another driver uses…";
      driversheet.js, a mobile taken for granted → the Technician's page fails to
        draw; the waiting accounts not listed → "it is listed for the second person";
+     driversheet.js or driver_record_ui.js, the answer to hr_name out → no button
+       answers it and the suite stops there;
      sameperson.js, the two records not named → "each pair says it is two records";
      approvals.js, dry_run not said → "the Owner's Commit this…". */
 import { writeFileSync } from 'node:fs';
@@ -98,14 +100,19 @@ await press(A, 'Check it'); check('an empty form says what is missing', /Type th
 await fill({ name: 'Test Driver Day One', phone: '0509990002', fleet: 'ecosine', joined: T, category: 'new' }); await by(A, 'ahsan'); await press(A, 'Check it'); w = await until(A, /Open the record of/);
 check('a mobile that is another driver\u2019s is refused, with the way to that record', /Open the record of Test Driver New/.test(w), w);
 await fill({ name: 'Test Driver New', phone: '0509990003' }); await press(A, 'Check it'); w = await until(A, /another person with the same name/); check('a name already here is asked about', /It is another person with the same name/.test(w), w);
-await fill({ name: 'Test Driver Day One' }); await press(A, 'Check it'); await page.locator(`${A} button`, { hasText: 'Add the driver' }).waitFor(); w = await words(A); check('the check says what the save makes', /Test Driver Day One/.test(w), w); await shot('add-check');
+/* HR's own list has the mobile for another name (review, 2026-12-28): the question
+   of the server is asked once, and the yes goes back with the next check. */
+const hrAsks = async (path, scope, go2) => { const sent = []; const want = 'That mobile is on HR\u2019s list for Test Driver Listed.'; const hold = (x) => { const b = x.request().postDataJSON(); sent.push(Boolean(b.hr_ok)); return b.hr_ok ? x.continue() : x.fulfill({ status: 409, json: { ok: false, error: 'conflict', detail: want, hr_name: true } }); };
+  await page.route(`**${path}*`, hold); await go2(); const seen = await until(scope, /on HR\u2019s list for/); await press(scope, 'Yes, it is this driver\u2019s number'); await page.waitForTimeout(600); await page.unroute(`**${path}*`, hold); return { seen, sent }; };
+await fill({ name: 'Test Driver Day One' }); let h = await hrAsks('/api/people/driver', A, () => press(A, 'Check it')); check('a mobile HR lists for another name is asked about, and yes goes back with it', /Test Driver Listed/.test(h.seen) && h.sent.join() === 'false,true', h);
+await page.locator(`${A} button`, { hasText: 'Add the driver' }).waitFor(); w = await words(A); check('the check says what the save makes', /Test Driver Day One/.test(w), w); await shot('add-check');
 await press(A, 'Add the driver'); w = await until('#view', /2 drivers added here have no platform account yet/); check('the driver is on the list at once', /Test Driver Day One/.test(await words('[data-panel="da-list"]')), w.slice(0, 500)); await shot('add-list');
 
 console.log('\n3. one driver: the mobile, the fleet, the accounts');
 await go('driver-sheet/one'); w = await words(); check('without a driver chosen, the page names those no text can reach', /\d+ drivers? ha(s|ve) no mobile/.test(w) && await page.locator('[data-panel="do-mute"] a.btn').count() === (await get('/api/people/added')).no_mobile.length, w.slice(0, 500));
 await go('driver-sheet/one/402'); await press('[data-panel="do-phone"]', 'Set the mobile'); const M = '[data-panel="do-phone"] .depform'; await F(M, 'phone').fill('0500000012'); await F(M, 'note').fill('A call with the driver'); await by(M, 'ahsan'); await press(M, 'Check it');
 w = await until(M, /number now/); check('a mobile another driver uses is asked about', /Yes, it is this driver\u2019s number now/.test(w), w);
-await F(M, 'phone').fill('0509990004'); await press(M, 'Check it'); await page.locator(`${M} button`, { hasText: 'Use this mobile' }).waitFor(); await press(M, 'Use this mobile'); w = await until('#view', /mobile set by HR|050 999 0004/);
+await F(M, 'phone').fill('0509990004'); h = await hrAsks('/api/people/phone', M, () => press(M, 'Check it')); check('and so on the mobile form', h.sent.join() === 'false,true', h); await page.locator(`${M} button`, { hasText: 'Use this mobile' }).waitFor(); await press(M, 'Use this mobile'); w = await until('#view', /mobile set by HR|050 999 0004/);
 check('the mobile HR set is the one in use', /050 999 0004/.test(await words('.glance, .strip, #view')) && /In use/.test(await words('[data-panel="do-phone"]')), w.slice(0, 500));
 await press('[data-panel="do-fleet"]', 'Set the fleet'); const G = '[data-panel="do-fleet"] .depform'; await F(G, 'fleet').selectOption('ecosine'); await day(G, 'from_day', T); await F(G, 'note').fill('The contract'); await by(G, 'ahsan'); await press(G, 'Check it'); await page.locator(`${G} button`, { hasText: 'Save the fleet' }).waitFor(); await press(G, 'Save the fleet');
 w = await until('[data-panel="do-fleet"]', /In force/); check('the fleet has its day and stands', /Ecosine/.test(w) && /In force/.test(w), w); await shot('one');

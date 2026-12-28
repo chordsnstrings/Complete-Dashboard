@@ -32,7 +32,7 @@ import express from 'express';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { REFUSED } from '../api/identity_map.js';
-import { loadPhoneBook, phoneFor, cashDepositRun, tripRegisterRun, flushQueued, readablePlace,
+import { loadPhoneBook, phoneFor, cashDepositRun, tripRegisterRun, flushQueued, whenMayGo, readablePlace,
   cashText, tripText, dubaiDay, next7am, HOLD_WHY } from '../src/driver_sms.js';
 import { smsRoutes } from '../api/sms_routes.js';
 
@@ -422,6 +422,22 @@ check('at 07:00 the one still unexplained is sent', f.sent === 1 && sent.length 
 check('…and the one a later pass explained is held, not sent', l10.status === 'held' && l10.hold_reason === 'no_longer_unauthorized');
 f = await flushQueued({ q, now: new Date('2026-09-29T03:05:00Z'), send, cfg: {} });
 check('a flush later sends nothing twice', f.due === 0 && sent.length === n3 + 1);
+/* The sender keeps the hours itself (review, 2026-12-28): a row a restart left
+   behind has no not_before, and met an awake collector at any hour.
+   REVERSION (run 2026-12-28): `may` out of flushQueued → the three flush checks
+   below fail, a cash text goes out at 01:00. */
+{
+  const at = (hm, day = '2026-09-29') => new Date(`${day}T${hm}:00+04:00`); const may = (kind, hm, more = {}) => { const m = whenMayGo({ kind, created_at: at('00:30'), ...more }, at(hm)); return m.hold || (m.wait ? at(hm).getTime() < Date.parse(m.wait) && new Date(Date.parse(m.wait) + 4 * 3600e3).toISOString().slice(5, 16) : 'goes'); };
+  check('a cash text waits for 05:00, when its own run starts', may('cash_deposit', '01:00') === '09-29T05:00' && may('cash_deposit', '05:20') === 'goes' && may('cash_deposit', '21:50') === 'goes' && may('cash_deposit', '22:10') === '09-30T05:00', [may('cash_deposit', '01:00'), may('cash_deposit', '22:10')]);
+  check('a receipt and a text a person wrote wait for 07:00', ['cash_receipt', 'person_text'].every((k) => may(k, '05:20') === '09-29T07:00' && may(k, '22:10') === '09-30T07:00' && may(k, '07:00') === 'goes'));
+  check('a trip request keeps its own night, 23:00 to 07:00', may('trip_register', '22:30') === 'goes' && may('trip_register', '23:10') === '09-30T07:00');
+  check('the goal of a day goes on that day and never at night', may('target_nudge', '18:20', { day: '2026-09-29' }) === 'goes' && may('target_nudge', '23:00', { day: '2026-09-29' }) === 'day_over' && may('target_nudge', '08:00', { day: '2026-09-28' }) === 'day_over');
+  const before = sent.length; await q(`INSERT INTO sms_outbox (kind, dedupe_key, destination, message_text, status, business_day, created_at) VALUES ('cash_deposit', 'cash:left:1', '971500000001', 'left behind', 'queued', '2026-09-28', $1), ('cash_deposit', 'cash:left:2', '971500000002', 'left behind for days', 'queued', '2026-09-25', $2)`, [at('00:50').toISOString(), at('05:15', '2026-09-26').toISOString()]);
+  f = await flushQueued({ q, now: at('01:00'), send, cfg: {} }); const row = async (k) => (await q(`SELECT status, hold_reason, not_before FROM sms_outbox WHERE dedupe_key = $1`, [k]))[0];
+  check('left behind by a restart, it does not go at 01:00: it waits, and says until when', sent.length === before && f.waits === 1 && new Date((await row('cash:left:1')).not_before).toISOString() === at('05:00').toISOString(), JSON.stringify([f, await row('cash:left:1')]));
+  check('one of days ago is held with its reason in words', (await row('cash:left:2')).status === 'held' && (await row('cash:left:2')).hold_reason === 'too_old' && /more than 24 hours/.test(HOLD_WHY.too_old));
+  f = await flushQueued({ q, now: at('05:00'), send, cfg: {} }); check('and at 05:00 it goes, once', f.sent === 1 && sent.length === before + 1);
+}
 r = await tripRegisterRun({ q, now: noon, send, cfg: { sms_trip: 'off' } });
 check('switched off: no trip is looked at', r.off === true);
 check('nothing texted anywhere says "unauthorized"', sent.every((m) => !/unauthori[sz]ed/i.test(m.text)));

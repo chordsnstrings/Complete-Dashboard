@@ -29,7 +29,7 @@
    ever, exactly as every page had it before this file. */
 import { garageCarsSql } from '../api/garage_sql.js';
 import { leftBy } from './car_left.js';
-import { joinTyped } from './car_join.js';
+import { joinTyped, giveUpPlate } from './car_join.js';
 import { dubaiIso } from './util.js';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -123,7 +123,12 @@ export async function syncCars(tq, { today = dubaiIso() } = {}) {
     dated.sort((a, b) => String(a.first || '9999').localeCompare(String(b.first || '9999')) || (a.plate < b.plate ? -1 : 1));
     for (const f of dated) {
       const mine = rows.filter((r) => r.car_id === carId && !r.undone);
-      const elsewhere = rows.find((r) => r.plate === f.plate && r.car_id !== carId && !r.undone && !r.to_day);
+      const on = () => rows.find((r) => r.plate === f.plate && r.car_id !== carId && !r.undone && !r.to_day);
+      /* A car that left us holds no plate: its last day on it is the day it left
+         (review, 2026-12-28). It was asked about for ever, and no form ends the
+         plate of a car that is gone. */
+      if (on()) for (const g of await giveUpPlate(tq, f.plate, carId)) rows.find((r) => r.id === g.id).to_day = g.to_day;
+      const elsewhere = on();
       if (elsewhere) { questions.push({ kind: 'plate_on_two', plate: f.plate, car_id: carId, other_car_id: elsewhere.car_id }); continue; }
       const past = rows.filter((r) => r.plate === f.plate && r.car_id !== carId && !r.undone);
       const open = mine.find((r) => !r.to_day);

@@ -51,14 +51,14 @@ export const AHEAD_DAYS = 60;
 /** Everything the rows are read against, once. */
 export async function sheetGround(q, { today }) {
   const people = await q(`SELECT id::int AS id, full_name AS name FROM driver ORDER BY id`);
-  const [work, names, book, fleetOf, fleets, company, cats, prints, paid, first, waitTerms, added] = await Promise.all([
+  const [work, names, book, fleetOf, fleets, company, cats, prints, paid, first, waitTerms, added, hr] = await Promise.all([
     readWork(q, { on: today, also: people.map((p) => p.id) }), personNames(q), loadPhoneBook(q), fleetNames(q), q(`SELECT id FROM fleet ORDER BY id`), companyRecords(q),
     q(`WITH t AS (SELECT $1::date AS today), ${CURRENT_CTE} SELECT person_id::int AS person_id, category, subcategory, to_char(effective_from, 'YYYY-MM-DD') AS since, to_char(last_working_day, 'YYYY-MM-DD') AS last_day FROM cur`, [today]),
     q(`SELECT id::int AS id, person_id::int AS person_id, kind, print, route_code FROM work_fact WHERE print IS NOT NULL AND refused_by IS NULL ORDER BY id`),
     q(`SELECT p.person_id::int AS person_id, to_char(max(r.month), 'YYYY-MM-DD') AS m FROM pay_run r JOIN pay_run_person p ON p.run_id = r.id JOIN driver_ledger_standing s ON s.id = p.salary_entry_id GROUP BY 1`),
     q(`SELECT a.driver_id::int AS person_id, to_char(min(d.day), 'YYYY-MM-DD') AS first, to_char(max(d.day), 'YYYY-MM-DD') AS last FROM driver_platform_id a JOIN driver_day d ON d.driver_ext_id = a.external_id AND d.completed > 0 WHERE a.detached_at IS NULL GROUP BY 1`),
     q(`SELECT person_id::int AS person_id FROM pay_person_term WHERE kind = 'basic_salary' AND approved_by IS NULL AND refused_by IS NULL`),
-    q(`SELECT DISTINCT person_id::int AS person_id FROM driver_added`)]);
+    q(`SELECT DISTINCT person_id::int AS person_id FROM driver_added`), hrNumbers(q)]);
   const byName = new Map(); const person = new Map();
   const cat = new Map(cats.map((c) => [c.person_id, c])); const contract = new Map(work.people.map((p) => [p.person_id, p]));
   for (const p of people) {
@@ -68,8 +68,24 @@ export async function sheetGround(q, { today }) {
   /* The last number each driver typed for himself that nobody turned down. */
   const last = new Map(); for (const f of prints) last.set(`${f.person_id}:${f.kind}`, f);
   const whose = new Map(); for (const f of last.values()) whose.set(`${f.kind}:${f.print}`, [...(whose.get(`${f.kind}:${f.print}`) || []), f.person_id]);
-  return { today, rules: work.rules, person, byName, book, last, whose, printById: new Map(prints.map((f) => [f.id, f])), fleets: fleets.map((f) => ({ id: f.id, name: fleetOf(f.id) })), fleetOf,
+  return { today, rules: work.rules, person, byName, book, hr, last, whose, printById: new Map(prints.map((f) => [f.id, f])), fleets: fleets.map((f) => ({ id: f.id, name: fleetOf(f.id) })), fleetOf,
     paid: new Map(paid.map((r) => [r.person_id, r.m])), first: new Map(first.map((r) => [r.person_id, r])), waitTerm: new Set(waitTerms.map((r) => r.person_id)), added: new Set(added.map((r) => r.person_id)) };
+}
+/** HR'S OWN LIST ALSO SAYS WHOSE A NUMBER IS. A row of the export that no account
+    is matched to yet stands in the phone book under its employee number and not
+    under a person, so the three places that ask "is this number somebody
+    else's?" looked past it: "No other driver has this mobile" was printed while
+    HR's list had it for another name, and the first account that came with that
+    mobile was joined to the wrong driver (review, 2026-12-28). It is a question
+    and not a refusal: a name can be spelled two ways and a number can move.
+    { other(phone, names, person) } gives that other name, or null. */
+export async function hrNumbers(q) {
+  const rows = await q(`SELECT r.full_name AS name, r.phone, ARRAY(SELECT DISTINCT p.driver_id::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.matched_accounts) = 'array' THEN r.matched_accounts ELSE '[]'::jsonb END) m
+        JOIN driver_platform_id p ON p.platform = m->>'platform' AND p.external_id = m->>'ext_id' AND p.detached_at IS NULL WHERE p.driver_id IS NOT NULL) AS persons
+      FROM hr_roster_row r WHERE coalesce(btrim(r.full_name), '') <> '' AND r.upload_id = (SELECT id FROM hr_roster_upload ORDER BY export_date DESC, id DESC LIMIT 1)`);
+  const on = new Map(); for (const r of rows) { const n = uaeMobile(r.phone); if (n) on.set(n, [...(on.get(n) || []), r]); }
+  /* A row matched to an account is that person's, and the phone book says so. */
+  return { other: (phone, names) => (on.get(phone) || []).find((r) => !r.persons.length && !names.some((n) => nameKey(n) === nameKey(r.name)))?.name || null };
 }
 const holders = (g, phone) => [...(g.book.owners.get(phone) || [])].filter((o) => o.startsWith('p:')).map((o) => Number(o.slice(2)));
 const nameOf = (g, id) => g.person.get(id)?.name || `driver ${id}`;
@@ -98,9 +114,13 @@ function whoIs(g, r) {
     const fit = nameFits(g, g.person.get(on[0]), r.name);
     return fit === 'yes' || fit === 'near' ? { id: on[0], by: 'mobile', near: fit === 'near' } : { bad: `the mobile is ${nameOf(g, on[0])}\u2019s here, and the row has another name. If they are one driver, type the driver number` };
   }
+  /* A NAME JOINS NOBODY, here as everywhere. A row with a name and no number was
+     taken for the one driver who has that name, so the wage and the account of
+     a new man with the name of an old one were put on the old one's record
+     (review, 2026-12-28). The mobile above is what joins. */
   const same = g.byName.get(nameKey(r.name)) || [];
-  if (same.length > 1) return { bad: `${same.length} drivers here have that name (${same.map((x) => `number ${x}`).join(', ')}). Type the driver number` };
-  return same.length ? { id: same[0], by: 'name' } : { fresh: true };
+  if (same.length) return { bad: `${same.length > 1 ? `${same.length} drivers here have that name, numbers ${same.join(', ')}` : `a driver here has that name, number ${same[0]}`}. Type the driver number, or add the new one with the form` };
+  return { fresh: true };
 }
 
 /** Each row: what it changes on what is on record, and what is wrong with it.
@@ -118,7 +138,7 @@ export function planRows(rows, g, { leaveDay }) {
       if (used.has(me.id)) { bad(`${me.name} is also on row ${used.get(me.id)}`); continue; } used.set(me.id, r.row);
       if (me.company) { bad('that is the company\u2019s own account on a platform, not a driver'); continue; }
       if (me.cat?.category === 'cancelled') { bad(`${me.name} is marked as left, with ${me.cat.last_day} as the last working day. Set the category on Driver category first`); continue; }
-      if (who.by === 'name') o.notes.push('Found by name: the row has no driver number.'); if (who.near) o.notes.push(`The sheet says "${r.name}". The name here stays as it is.`);
+      if (who.near) o.notes.push(`The sheet says "${r.name}". The name here stays as it is.`);
     } else {
       const k = nameKey(r.name); if (used.has(k)) { bad(`${r.name} is also on row ${used.get(k)}`); continue; } used.set(k, r.row);
       o.is_new = true; const need = [['phone', 'a mobile'], ['fleet', 'a fleet'], ['category', 'a category'], ['joined', 'a joining date']].filter(([f]) => !r[f]).map(([, t]) => t);
@@ -140,7 +160,8 @@ export function planRows(rows, g, { leaveDay }) {
       const now = me ? g.book.setNums.get(String(me.id)) || phoneFor(g.book, me.id).phone || null : null;
       if (now !== r.phone) {
         const other = holders(g, r.phone).filter((x) => x !== me?.id);
-        if (other.length) bad(`the mobile is also on ${nameOf(g, other[0])}\u2019s record`); else { put('phone', asMobile(now), asMobile(r.phone)); o.write.phone = r.phone; }
+        const hrs = other.length ? null : g.hr.other(r.phone, [r.name, ...(me?.names || [])]);
+        if (other.length) bad(`the mobile is also on ${nameOf(g, other[0])}\u2019s record`); else if (hrs) bad(`HR\u2019s list has this mobile for ${hrs}. If it is this driver\u2019s now, set it on the form for one driver, which asks`); else { put('phone', asMobile(now), asMobile(r.phone)); o.write.phone = r.phone; }
       }
     }
     /* fleet */

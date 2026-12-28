@@ -16,7 +16,14 @@
      driver_sms.js, the switch in Access not read → 5 failed, two texts sent;
      sms_routes.js, counted among the automatic texts → 1 failed;
      desk_routes.js, told twice not asked about → 3 failed;
-     manifest.json, the passenger's name and phone not under PAX → 1 failed. */
+     manifest.json, the passenger's name and phone not under PAX → 1 failed.
+   The review of 2026-12-28, end of section 6 and section 8b:
+     driver_sms.js, whenMayGo not asked → a text goes out at 02:00, and one of
+       yesterday goes out today, 2 failed;
+     text_routes.js, the planned day not looked at → 1 failed; who left not
+       looked at → 2 failed; the people not made one each → 2 failed;
+     shift_todo.js, a driver who left, a car that left or a paper that ran out
+       not looked at → 1 failed each. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -154,7 +161,8 @@ r = await save('/api/texts/send', send(), 'writer@example.test'); const t1 = r.b
 const box = await q(`SELECT kind, status, hold_reason, person_id::int AS p, detail FROM sms_outbox ORDER BY person_id`);
 check('saved, it is rows in the one outbox: two to send, two held with the reason', r.status === 200 && box.map((b) => `${b.p} ${b.status} ${b.hold_reason || ''}`.trim()).join() === '1 queued,4 held no_number,5 held number_shared,8 queued' && box.every((b) => b.kind === 'person_text' && b.detail.written_by === 'writer@example.test'), box);
 check('the same words to the same drivers are asked about', (r = await save('/api/texts/send', send(), 'writer@example.test')).status === 409 && r.body.same_text === true, r.body);
-const sent = []; const noon = new Date(`${tomorrow}T12:00:00+04:00`); const fake = async (m) => { sent.push(m.to); return { ok: true, messageId: String(sent.length), sender: 'x' }; };
+const sent = []; /* The next noon: by day, and never a day away, whatever the hour this runs at. */
+let noon = new Date(`${today}T12:00:00+04:00`); if (noon < new Date()) noon = new Date(noon.getTime() + 864e5); const fake = async (m) => { sent.push(m.to); return { ok: true, messageId: String(sent.length), sender: 'x' }; };
 let f = await flushQueued({ q, now: noon, send: fake, cfg: { sms_person: 'off' } }); check('switched off in Access, the worker holds them and sends none', f.sent === 0 && f.held === 2 && sent.length === 0, f);
 r = await save('/api/texts/send', send({ words: 'Another made up text.' }), 'writer@example.test'); f = await flushQueued({ q, now: noon, send: fake, cfg: {} }); check('the worker sends them, once each', f.sent === 2 && sent.length === 2, f);
 check('one that went out cannot be stopped', /gone out already/.test((await save('/api/texts/stop', { id: r.body.id, why: 'Made up' }, 'writer@example.test')).body.detail || ''));
@@ -167,6 +175,25 @@ check('to more than 20 drivers it waits, and nothing is in the outbox for it', r
 check('it is on the To do page', (await shiftTodo(q, { today })).some((i) => i.key === 'text-second' && i.count === 1));
 check('the writer cannot say yes', (await save('/api/texts/approve', { id: big }, 'writer@example.test')).status === 403);
 r = await save('/api/texts/approve', { id: big }, 'second@example.test'); check('a second person can, and then it goes', r.status === 200 && r.body.gets === 25 && (await q(`SELECT count(*)::int AS n FROM sms_outbox WHERE status = 'queued'`))[0].n === 25, r.body);
+/* The review of 2026-12-28: what the sender and the second person look at once more. */
+{
+  const night = new Date(`${tomorrow}T02:00:00+04:00`); const seven = `${tomorrow}T03:00:00.000Z`; const n0 = sent.length;
+  await q(`UPDATE sms_outbox SET status = 'held', hold_reason = 'stopped_by_person' WHERE status = 'queued'`);
+  r = await save('/api/texts/send', send({ words: 'A made up text at night.' }), 'writer@example.test'); const tn = r.body.id; const mine = (more) => q(`UPDATE sms_outbox SET not_before = NULL, created_at = $2 WHERE dedupe_key LIKE $1 AND status = 'queued'`, [`person_text:${tn}:%`, more]);
+  await mine(new Date(night - 4 * 36e5).toISOString()); f = await flushQueued({ q, now: night, send: fake, cfg: {} });
+  check('a collector that comes back at 02:00 sends no text a person wrote: it waits for 07:00', f.sent === 0 && f.waits === 2 && sent.length === n0 && (await q(`SELECT DISTINCT not_before FROM sms_outbox WHERE dedupe_key LIKE $1 AND status = 'queued'`, [`person_text:${tn}:%`])).map((x2) => new Date(x2.not_before).toISOString()).join() === seven, f);
+  await mine(new Date(Date.parse(seven) - 25 * 36e5).toISOString()); f = await flushQueued({ q, now: new Date(Date.parse(seven) + 5 * 6e4), send: fake, cfg: {} });
+  check('one older than 24 hours is not sent, and the page says why', f.sent === 0 && f.held === 2 && sent.length === n0 && (await get(`/api/texts/one?id=${tn}`)).body.to.filter((x2) => /more than 24 hours/.test(x2.why || '')).length === 2, f);
+
+  const wide = (o = {}) => save('/api/texts/send', { words: 'A made up text to many, again.', to: 'list', people: many, again: true, ...o }, 'writer@example.test'); const yes = (id) => save('/api/texts/approve', { id }, 'second@example.test');
+  r = await wide(); const t2 = r.body.id; await q(`INSERT INTO driver_category_change (person_id, category, effective_from, last_working_day, cancelled_on, cancel_reason, set_by) VALUES (21, 'cancelled', $1, $1, $1, 'resigned', 'test')`, [plus(today, -1)]);
+  await q(`UPDATE driver_platform_id SET driver_id = 22 WHERE driver_id = 23`); await q(`DELETE FROM driver_compliance WHERE driver_ext_id = 'U-23'`); await followPayFold(q, 22, [23]);
+  r = await yes(t2); const got = await q(`SELECT person_id::int AS p, status, hold_reason FROM sms_outbox WHERE dedupe_key LIKE $1 ORDER BY 1`, [`person_text:${t2}:%`]);
+  check('who left since is left out and named, and two records joined since are one text', r.status === 200 && r.body.gets === 23 && r.body.left_out.join() === 'Test Person 21' && /Left out, because the driver has left us: Test Person 21\./.test(r.body.sentence) && got.length === 24 && got.find((g) => g.p === 21).hold_reason === 'has_left' && got.filter((g) => g.p === 22).length === 1, [r.body, got.length]);
+  const one2 = (await get(`/api/texts/one?id=${t2}`)).body; check('and the page counts each driver once', one2.queued === 23 && one2.held === 1 && one2.to.length === 24 && new Set(one2.to.map((x2) => x2.person_id)).size === 24, [one2.queued, one2.held, one2.to.length]);
+  r = await wide({ words: 'A made up text for one day.' }); await q('ALTER TABLE person_text DISABLE TRIGGER person_text_keep'); await q(`UPDATE person_text SET to_kind = 'planned', to_day = $2 WHERE id = $1`, [r.body.id, plus(today, -1)]);
+  const old3 = await yes(r.body.id); check('a text for a planned day that is over is refused', old3.status === 409 && /that day is over/.test(old3.body.detail), old3.body); await q(`UPDATE person_text SET to_day = $2 WHERE id = $1`, [r.body.id, today]); await q('ALTER TABLE person_text ENABLE TRIGGER person_text_keep'); check('on the day itself it still goes', (await yes(r.body.id)).status === 200);
+}
 r = await post('/api/texts/send', { words: 'Made up.', to: 'planned', day: next }); check('everybody planned on a day', r.body.people === 4, r.body);
 /* The SMS log's own route, called with a request and an answer made here. */
 const smsLog = async (group) => { let h; smsRoutes({ get: (p, fn) => { if (p === '/api/sms/log') h = fn; }, post: () => {} }, { q, wrap: (fn) => fn, access: { getConfig: async () => ({}) } }); let out; await h({ query: group ? { group } : {}, fm: { kind: 'user', user: { id: 1 } } }, { set: () => {}, json: (j) => { out = j; } }); return out.counts.sent; };
@@ -206,6 +233,20 @@ console.log('\n8. two records of one driver become one');
 await q(`INSERT INTO driver (id, full_name) VALUES (50, 'Test Driver One')`); await q(`INSERT INTO usual_car (person_id, plate, shift, entered_by) VALUES (50, 'T00003', 'day', 'ahsan')`); await q(`INSERT INTO shift_plan (day, shift, plate, person_id, how, entered_by) VALUES ($1, 'day', 'T00006', 50, 'typed', 'ahsan')`, [tomorrow]);
 await followPayFold(q, 1, [50]); check('the plan and the usual car follow, and the doubled ones are taken back', (await q(`SELECT count(*)::int AS n FROM shift_plan WHERE person_id = 50`))[0].n === 0 && (await q(`SELECT count(*)::int AS n FROM usual_car WHERE person_id = 1 AND undone_at IS NULL`))[0].n === 1 && (await q(`SELECT undone_why FROM shift_plan WHERE plate = 'T00006'`))[0].undone_why === 'Two records of one driver became one');
 await q(`DELETE FROM driver WHERE id = 50`);
+
+console.log('\n8b. To do counts what the plan itself refuses');
+{
+  const line = async (o = {}) => (await shiftTodo(q, { today, ...o })).find((i) => i.key === 'shift-broken')?.count || 0; const plan = (d, plate, person) => q(`INSERT INTO shift_plan (day, shift, plate, fleet_id, person_id, how, entered_by) VALUES ($1, 'night', $2, 'ecosine', $3, 'typed', 'ahsan')`, [plus(today, d), plate, person]);
+  /* What the page says of each day, less the licence, which is asked and not refused. */
+  const page = async () => { let k = 0; for (let i = 0; i <= 7; i += 1) k += (await get(`/api/shift/day?day=${plus(today, i)}`)).body.cars.flatMap((c) => c.planned).filter((x) => x.problems.some((w) => !/licence that ran out/.test(w))).length; return k; };
+  const n0 = await line(); check('they start alike', n0 === await page(), [n0, await page()]);
+  await plan(6, 'T00001', 7); check('a driver who left us before that day', await line() === n0 + 1 && await page() === n0 + 1, [await line(), await page()]);
+  await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, plate, fleet_id, doc_type, status, expires_at) VALUES ('uber', 'V3', 'T00003', 'ecosine', 'Vehicle Insurance', 'ACTIVE', $1)`, [at(plus(today, 5), '00:00')]);
+  await plan(4, 'T00003', 4); check('a paper still good on that day is no problem', await line() === n0 + 1 && await page() === n0 + 1, [await line(), await page()]);
+  await plan(6, 'T00003', 4); check('one that is over by that day is', await line() === n0 + 2 && await page() === n0 + 2, [await line(), await page()]);
+  await q(`INSERT INTO car (id, vin, fleet_id) VALUES (72, 'MADEUPVIN9', 'ecosine')`); await q(`INSERT INTO car_plate (car_id, plate, from_day, source) VALUES (72, 'T00009', $1, 'typed')`, [plus(today, -50)]); await q(`INSERT INTO car_end (car_id, kind, on_day, entered_by) VALUES (72, 'returned', $1, 'ahsan')`, [plus(today, -1)]);
+  await plan(1, 'T00009', 4); check('a car that left us', await line() === n0 + 3 && await page() === n0 + 3, [await line(), await page()]);
+}
 
 console.log('\n9. who may, by the access list');
 const may = (code, p) => { const e = lookupEntry('POST', p); return ['M', 'F'].includes(ROLE[code].levels[e.subject]) && [e.cap, ...(e.capAny || [])].some((k) => ROLE[code].caps.includes(k)); }; const who = (p) => ['MGT', 'FIN', 'CLK', 'OPS', 'DSP', 'HRO', 'SAF', 'TEC', 'ANL', 'AUD', 'ACC'].filter((k) => may(k, p)).join();

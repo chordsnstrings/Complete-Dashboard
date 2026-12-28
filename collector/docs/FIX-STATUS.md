@@ -9610,6 +9610,25 @@ shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 
 | Four tabs squeezed to the left on a narrow phone | the tab bar had a fixed number of columns | seen at 390 px |
 | The app without a network missed two modules | `cost_ui.js` and `garage_ui.js` were not in the shell the phone keeps | the service worker suite |
 
+**The review of people, cars, plans and messages (2026-12-28).** Fourteen findings, each shown on a practice copy first.
+
+| Finding | What stands now | Proof (the fix taken out, its test fails) |
+|---|---|---|
+| The VIN of a typed car was written over when its old plate came back on another car | a car and a platform are joined on the same VIN only; another VIN is a question, and a person answers it from the card (`POST /api/fleet/cars/vin`) | `add_car` 4 and 8 |
+| Questions about a plate or a VIN reached nobody | they stand on Add a car and as one line on To do (`src/car_questions.js`) | `add_car`, `add_car_page`, `cars_todo` |
+| "No registration recorded" while Uber had filed one | To do and Add a car read the papers as Papers due does | `cars_todo` |
+| The driver sheet joined a new driver to a working one of the same name | a name alone is refused; with his mobile, Emirates ID or platform account it joins | `driver_sheet_records` 10 |
+| A mobile set for a driver who left was a claim for ever | after the last working day the number joins nobody (`src/people_join.js`) | `driver_sheet_records` 10 |
+| HR's own list was not asked who has a mobile | the form and the mobile form ask and take a yes; the sheet refuses the row | `driver_sheet_records` 10 |
+| A driver's fleet was read from the accounts, whatever was set by hand | the newest `driver_fleet` row in force, else the accounts, else the fleet he starts in (`src/person_fleet.js`) | `driver_sheet_records` 10 |
+| Paying a new driver before the night's join made a second record | `resolvePerson` asks the typed claims before it makes a record | `ledger_resolve_person` |
+| "Added, no account yet" went on after the driver left | a driver who left is passed over | `driver_sheet_records` 10 |
+| A text left by a restart went out at any hour, and a text of days ago went out today | the sender keeps the hours itself (`src/driver_sms.js` `whenMayGo`): a text a person wrote and a receipt 22:00 to 07:00, a cash text 22:00 to 05:00, a trip request its own night, the goal of a day on that day only; a text a person wrote or a cash text over 24 hours old is held with the reason | `driver_sms`, `shift_texts_desk` 6 |
+| A text approved late went to people who had left, twice to one person, or about a day that was over | refused once the planned day is over; who left is left out and named; one text for one person | `shift_texts_desk` 6 |
+| An app that went up and down sent two messages each time | after "it answers again" one hour of silence, then the next message says how often it stopped in between | `todo_routes` 7 |
+| To do did not count a planned driver who had left, a car that had left, or a paper that is over by that day | it counts what the plan's own page refuses, held equal to the page | `shift_texts_desk` 8b |
+| "1,450 km late" where the car drove at least so much | "at least 1,450 km late", "at most 350 km left" | `service_due` 4, `service_page` 3 |
+
 ## RUN-M – the money review of the same day (2026-12-28)
 
 **On the branch, NOT deployed.** One reader who had built none of it read the money code of RUN. Thirteen faults, each

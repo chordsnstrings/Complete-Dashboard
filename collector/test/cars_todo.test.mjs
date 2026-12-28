@@ -5,12 +5,15 @@
    Taken out one at a time and watched to fail:
      · person_id IS NULL of the first fine line     section 2: a named fine is asked for a driver
      · the car_end check of a new car               section 1: a sold car still wants its papers
+     · papersDue() read as car_paper only           section 1: a registration Uber filed is asked for
+     · carQuestions() in the list                   section 1: nobody is asked about a VIN
      · the fleet filter of the fines                section 3 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { todoItems as cars } from '../api/cars_todo.js';
 import { todoItems as upkeep } from '../api/upkeep_todo.js';
+import { papersDue } from '../api/papers.js';
 import { dubaiIso } from '../src/util.js';
 import { ROLES } from '../api/public/access_model.js';
 import { VIEWS } from '../api/public/menu.js';
@@ -33,6 +36,17 @@ const cols = await q(`SELECT column_name FROM information_schema.columns WHERE t
 const base = { car_id: c2.car_id, plate: 'T00102', kind: 'sold', reason: 'sold', why: 'sold', on_day: today, ended_on: today, last_day: today, day: today, entered_by: 'ahsan', by_whom: 'ahsan', fleet_id: 'egari' };
 await q(`INSERT INTO car_end (${cols.map((x) => x.column_name).join()}) VALUES (${cols.map((_, i) => `$${i + 1}`).join()})`, cols.map((x) => base[x.column_name]));
 check('a car that left wants nothing', of(await run(), 'cars-new-papers').count === 1, await run());
+
+/* A paper a platform filed is a paper held: the same reading as Papers due. */
+const [c1] = await q(`SELECT car_id FROM car_added WHERE plate = 'T00101'`); await post('/api/cars/paper', { plate: 'T00101', kind: 'insurance', valid_to: plus(today, 200), no_proof_why: 'typed for a test' });
+check('with its insurance only, it still lacks a paper', of(await run(), 'cars-new-papers')?.count === 1);
+await q(`INSERT INTO vehicle_document (platform, vehicle_ext_id, plate, fleet_id, doc_type, status, expires_at, updated_at) VALUES ('uber', 'v8', 'T00101', 'ecosine', 'Vehicle Registration', 'ACTIVE', now() + interval '200 days', now())`);
+const due = await papersDue(q, { today }); const page = (await (await fetch(`http://127.0.0.1:${port}/api/fleet/cars`)).json()).added.find((r) => r.plate === 'T00101');
+check('Uber filed the registration: neither this list nor Add a car asks for it, as Papers due does not', due.cars.find((c) => c.id === c1.car_id).papers.registration.state === 'ok' && !of(await run(), 'cars-new-papers') && page.registration === true && page.insurance === true, [await run(), page]);
+await q(`DELETE FROM vehicle_document`);
+await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', 'v9', 'T00101', 'ecosine', 'Make', 'Model', 2026, 'MADEUPVN000000109')`);
+const ask = of(await run(), 'cars-questions'); check('a car the platforms and our list do not agree on is one line, for Operations, on the page that settles it', ask?.count === 1 && ask.owners.join() === 'OPS' && ask.href.join() === 'add-car' && /^1 question about a car/.test(ask.text) && !of(await run({ fleet: 'egari' }), 'cars-questions'), ask);
+await q(`DELETE FROM vehicle_profile WHERE vehicle_ext_id = 'v9'`); check('settled, the line is gone', !of(await run(), 'cars-questions'));
 
 console.log('\n2. fines, bills, service, kilometers, parts');
 await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', 'v1', 'T00001', 'ecosine', 'Make', 'Model', 2024, 'MADEUPVN1'), ('uber', 'v2', 'T00002', 'egari', 'Make', 'Model', 2024, 'MADEUPVN2')`);

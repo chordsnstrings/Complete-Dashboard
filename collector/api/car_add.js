@@ -24,7 +24,7 @@
 import { normPlate } from '../src/config.js';
 import { dubaiIso } from '../src/util.js';
 import { readCars } from '../src/car_file.js';
-import { TYPED, hangsOn, leaveRecords } from '../src/car_join.js';
+import { TYPED, hangsOn, leaveRecords, typedRows, lookAt, word as platform } from '../src/car_join.js';
 import { no, missing, clash, text, reason, day, id, blank, addDays } from './cost_routes.js';
 
 export const FIRST_YEAR = 1990;
@@ -107,4 +107,29 @@ export async function takeBackCar(tq, b, by, { fleet = null } = {}) {
   await tq(`UPDATE car_plate SET undone_by = $2, undone_at = clock_timestamp(), undone_why = $3 WHERE id = $1 AND undone_at IS NULL`, [a.car_plate_id, by, why]);
   await leaveRecords(tq, a);
   return { id: a.id, plate: a.plate, sentence: `${a.plate} is taken off our car list: ${why}. What was typed is kept with your name, and the plate and VIN can be used again.` };
+}
+
+/** A platform reports another VIN on the plate of a car added by hand. Only a
+    person can say which one is right, from the card, and why. Their VIN: the
+    car's is put right. Ours: theirs is set aside and not asked about again. */
+export async function settleVin(tq, b, by, { fleet = null } = {}) {
+  const [a] = await tq(`SELECT id::int AS id, plate, undone_at, undone_by FROM car_added WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2) FOR UPDATE`, [id(b.id, 'That car'), fleet]);
+  if (!a) missing('There is no such car.'); if (a.undone_at) clash(`It was already taken back by ${a.undone_by}.`);
+  const r = (await typedRows(tq)).find((x) => x.id === a.id); const l = lookAt(r);
+  if (l?.kind !== 'typed_vin_differs') clash(`Nobody reports another VIN on ${a.plate} any more. Open the page again.`);
+  const theirs = [...new Set(l.reported.map((x) => x.vin))]; const who = platform(l.reported[0].by); const vin = vinCheck(b.vin);
+  const why = reason(b.why, 'Say how you know, in a few words. It is kept with your name.');
+  if (vin === r.vin) {
+    await tq(`UPDATE car_added SET vin_not = vin_not || $2::text[], vin_not_by = $3, vin_not_at = clock_timestamp(), vin_not_why = $4 WHERE id = $1`, [a.id, theirs, by, why]);
+    return { id: a.id, plate: a.plate, vin, sentence: `${a.plate} keeps VIN ${vin}. ${theirs.join(' and ')} is set aside with your name. Ask ${who} to correct its record.` };
+  }
+  if (!theirs.includes(vin)) no(`That is not the VIN we hold (${r.vin}) and not the one reported (${theirs.join(', ')}). Look at the card again.`);
+  if (r.joined) clash(`A platform reported ${a.plate} with VIN ${r.vin} before, so that VIN is this car\u2019s. If the car has a new plate, record the new plate.`);
+  const twin = (await readCars(tq)).cars.find((c) => c.vin === vin);
+  if (twin) clash(`That VIN is already on our car list, as ${twin.plate || 'a car without a plate'}. So ${a.plate} is that car: record its new plate there and take this one back.`);
+  await tq(`UPDATE car SET vin = $2 WHERE id = $1`, [r.car_id, vin]);
+  await tq(`UPDATE vehicle SET vin = $2 WHERE plate = $1`, [a.plate, vin]);
+  await tq(`UPDATE vehicle_profile SET vin = $2 WHERE platform = '${TYPED}' AND vehicle_ext_id = $1`, [`car:${a.id}`, vin]);
+  await tq(`UPDATE car_added SET joined_at = clock_timestamp(), joined_how = $2 WHERE id = $1`, [a.id, `${who} reports this plate with VIN ${vin}, and ${by} read the same on the card: ${why}. ${r.vin} was typed.`]);
+  return { id: a.id, plate: a.plate, vin, sentence: `The VIN of ${a.plate} is ${vin}. ${r.vin} was typed by mistake, and is kept with what was typed.` };
 }

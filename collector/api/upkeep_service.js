@@ -67,15 +67,19 @@ export function ruleFor(rules, work, car) {
   return live(mine) || live(all);
 }
 
-/** One car and one work. Pure, so a test can hold it to a calendar. */
-export function dueOf({ rule, last, now, since, rate, today }) {
-  const out = { due_km: null, left_km: null, due_on: null, left_days: null, share: null, state: 'unknown', driven: null, why: null };
+/** One car and one work. Pure, so a test can hold it to a calendar.
+    `least`: on some day since then the tracker gave nothing, or less than the
+    bookings, and what a booking drives is not all a car drives. The figure of
+    the car said "at least" for that and the line it decides did not: "1,450 km
+    late" of a car that is later than that (review, 2026-12-28). */
+export function dueOf({ rule, last, now, since, rate, today, least = false }) {
+  const out = { due_km: null, left_km: null, due_on: null, left_days: null, share: null, state: 'unknown', driven: null, at_least: false, why: null };
   if (rule.not_needed) return { ...out, state: 'not_needed' };
   const parts = []; let asked = null;
   if (rule.every_km) {
     const driven = last?.km != null && now != null ? now - last.km : last && since != null ? since : !last && now != null && now < rule.every_km ? now : null;
     if (driven != null) {
-      const d = Math.max(0, driven); out.driven = Math.round(d); out.left_km = Math.round(rule.every_km - d); if (last?.km != null) out.due_km = last.km + rule.every_km; else if (!last) out.due_km = rule.every_km;
+      const d = Math.max(0, driven); out.driven = Math.round(d); out.at_least = Boolean(least); out.left_km = Math.round(rule.every_km - d); if (last?.km != null) out.due_km = last.km + rule.every_km; else if (!last) out.due_km = rule.every_km;
       parts.push({ share: d / rule.every_km, days: rate > 0 ? Math.round((rule.every_km - d) / rate) : null });
     } else asked = last || now != null ? 'last' : 'km';
   }
@@ -120,7 +124,7 @@ export async function serviceState(q, { today, fleet = null }) {
       read_this_month: Boolean(b.at && b.at.how !== 'tracker' && b.at.day.slice(0, 7) === month), typed_id: b.at?.how === 'typed' ? b.at.id : null, a_day: Math.round(rate), visit_id: b.open?.id ?? null, has_rule: work.some((w) => ruleFor(live, w, c)) };
     for (const w of work) {
       const rule = ruleFor(live, w, c); if (!rule || rule.not_needed) continue; const l = b.done.get(w) || null; const s = drove.get(`${c.plate}|${w}`);
-      const x = dueOf({ rule, last: l, now, since: l && l.km == null ? s?.km ?? (l.day === today ? 0 : null) : l && !b.at ? s?.km ?? null : null, rate, today });
+      const x = dueOf({ rule, last: l, now, since: l && l.km == null ? s?.km ?? (l.day === today ? 0 : null) : l && !b.at ? s?.km ?? null : null, rate, today, least: Boolean((l && (l.km == null || !b.at) ? s : d)?.booked) });
       const there = b.open?.works.includes(w) ? b.open.id : null;
       due.push({ plate: c.plate, name: c.name, fleet_id: c.fleet_id, work_type: w, work: WORK_TYPE[w]?.label || w, rule_id: rule.id, every_km: rule.every_km, every_months: rule.every_months, last: l ? { day: l.day, km: l.km ?? null, visit_id: l.visit_id ?? null, garage: l.garage ?? null, said_id: l.said_id ?? null } : null,
         ...x, due_by_months: x.due_by_months ?? null, about: x.about ?? null, ask: x.ask ?? null, visit_id: there, state: there && x.state !== 'ok' ? 'in_garage' : x.state });

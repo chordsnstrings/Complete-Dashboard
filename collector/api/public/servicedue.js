@@ -27,10 +27,11 @@ const km = (n) => `${fmt(Math.round(n))} km`;
 /* The server gives "about" when the kilometers decide, and a fixed day when the
    months do. */
 const byMonths = (x) => x.about === false;
-/** "1,450 km late", "12 days late", "2,300 km left", "due in 40 days". */
+/** "1,450 km late", "12 days late", "2,300 km left", "due in 40 days". Where the
+    car drove at least so much, it is at least so late, and at most so much is left. */
 export function dueText(x) {
   if (byMonths(x)) { const n = Math.abs(x.left_days); return x.left_days < 0 ? `${countOf(n, 'day')} late` : x.left_days === 0 ? 'due today' : `due in ${countOf(n, 'day')}`; }
-  return x.left_km < 0 ? `${km(-x.left_km)} late` : x.left_km === 0 ? 'due now' : `${km(x.left_km)} left`;
+  return x.left_km < 0 ? `${x.at_least ? 'at least ' : ''}${km(-x.left_km)} late` : x.left_km === 0 ? 'due now' : `${x.at_least ? 'at most ' : ''}${km(x.left_km)} left`;
 }
 const dueSub = (x) => (byMonths(x) ? `due on ${dayY(x.due_on)}` : `due at ${x.due_km != null ? km(x.due_km) : `${km(x.every_km)} after the last one`}${x.left_km > 0 && x.due_on ? `, about ${dayY(x.due_on)}` : ''}`);
 export const everyText = (r) => (r.not_needed ? 'not needed' : [r.every_km ? `every ${km(r.every_km)}` : null, r.every_months ? `every ${r.every_months === 1 ? 'month' : `${r.every_months} months`}` : null].filter(Boolean).join(' or '));

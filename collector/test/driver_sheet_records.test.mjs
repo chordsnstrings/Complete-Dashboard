@@ -15,7 +15,14 @@
      people_sheet.js, `|| w?.joined` as the only day  → leave left refused beside its joining date
      people_sheet.js, the name check of a number out  → a wage lands on another driver
      people_routes.js, the second-person test out     → one person fills and approves
-     work_routes.js, `own` out of answerMany          → an approver approves what they typed */
+     work_routes.js, `own` out of answerMany          → an approver approves what they typed
+   The review of 2026-12-28, section 10:
+     people_sheet.js, a name taken for the driver     → a wage on the man with the same name
+     people_routes.js, hrNumbers out of either form   → "no other driver has this mobile"
+     people_sheet.js, hrNumbers out of the row        → the sheet sets another man's number
+     people_join.js, the leaver left in               → his old number takes a new man's account
+     person_fleet.js, driver_fleet not read           → a moved driver on the old fleet's list
+     people_todo.js, `gone` out                       → a driver who left is late for ever */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -24,6 +31,9 @@ import { followPayFold } from '../src/pay/fold.js';
 import { loadPhoneBook, phoneFor } from '../src/driver_sms.js';
 import { holderOf, whoBook } from '../api/driver_page.js';
 import { todoItems } from '../api/people_todo.js';
+import { handClaims } from '../src/people_join.js';
+import { peopleNames } from '../api/people_routes.js';
+import { working } from '../api/text_routes.js';
 import { clearIdentityLinkCache } from '../api/identity_links.js';
 import { ibanProblem } from '../src/pay/iban.js';
 import { dubaiIso } from '../src/util.js';
@@ -217,6 +227,39 @@ check('each item is one sentence with a count, whose job it is and where to go, 
 
 const mute = (await get('/api/people/added')).body.no_mobile; const said = todo.find((t) => t.key === 'driver-no-mobile');
 check('the drivers without a mobile are named where the to-do list sends HR', said && mute.length === said.count && mute.every((r) => r.name && /mobile|account/i.test(r.why)) && said.href[1] === 'one' && (mute.length === 1) === (said.href.length === 3), [mute, said]);
+
+console.log('\n10. whose number, whose name, whose fleet');
+const leave = (pid, last) => q(`INSERT INTO driver_category_change (person_id, category, effective_from, last_working_day, cancelled_on, cancel_reason, set_by) VALUES ($1, 'cancelled', $2, $2, $2, 'resigned', 'test')`, [pid, last]);
+const bare = (r) => ['', r.name, r.phone || '', r.fleet || '', r.category || '', r.joined || '', r.wage || '', '', '', '', '', '', ''];
+const namesake = (await sheet([bare({ name: 'Test Driver Six', phone: typed(660), fleet: 'Ecosine', category: 'Commissioned Driver', joined: ago(3), wage: '1700' })])).body.rows[0];
+check('a row with the name of a driver and no number is refused, with his number and the two ways on', namesake.bad.join() === `a driver here has that name, number ${six}. Type the driver number, or add the new one with the form` && namesake.person_id === null && !namesake.changes.length, namesake);
+const byMobile = (await sheet([bare({ name: 'Test Driver Newcomer', phone: typed(77), wage: '1500' })])).body.rows[0];
+check('the name with the mobile of that driver still finds him', !byMobile.bad.length && byMobile.person_id === cn.person_id && byMobile.found_by === 'mobile', byMobile);
+
+await q(`INSERT INTO hr_roster_row (upload_id, fleet_id, employee_id, full_name, phone, match_basis, matched_accounts) VALUES (1, 'ecosine', 'E71', 'Test Driver Listed', $1, 'none', '[]')`, [mob(71)]);
+const newOne = { name: 'Test Driver Unlisted', phone: typed(71), fleet_id: 'ecosine', joined: ago(1) }; const q71 = await post('/api/people/driver', newOne);
+check('a mobile HR’s list has for another name is asked about before a driver is added', q71.status === 409 && q71.body.hr_name === true && /HR.s list has that mobile for Test Driver Listed/.test(q71.body.detail), q71);
+const y71 = await post('/api/people/driver', { ...newOne, hr_ok: true, dry_run: true }); check('…answered yes, it can be added, and the check says whose it is on HR’s list', y71.status === 200 && y71.body.checks.some((c) => !c.ok && /for Test Driver Listed/.test(c.text)) && !y71.body.checks.some((c) => /No other driver has this mobile/.test(c.text)), y71);
+check('…the driver HR lists under that name is not asked', (await post('/api/people/driver', { ...newOne, name: 'Listed, Test Driver', dry_run: true })).status === 200);
+const p71 = await post('/api/people/phone', { person_id: five, phone: typed(71), note: 'He called from it', dry_run: true }); check('the same on the mobile form', p71.status === 409 && p71.body.hr_name === true && (await post('/api/people/phone', { person_id: five, phone: typed(71), note: 'He called from it', dry_run: true, hr_ok: true })).status === 200, p71);
+const s71 = (await sheet([bare({ ...newOne, fleet: 'Ecosine', category: 'Commissioned Driver', phone: typed(71) }), [five, 'Test Driver Five', typed(71), '', '', '', '', '', '', '', '', '', '']])).body.rows;
+check('in the sheet the row is refused with the same sentence, for a new driver and for one we have', /HR.s list has this mobile for Test Driver Listed/.test(s71[0].bad.join()) && /HR.s list has this mobile for Test Driver Listed/.test(s71[1].bad.join()), s71);
+
+const quitter = (await post('/api/people/driver', { name: 'Test Driver Leaver', phone: typed(72), fleet_id: 'ecosine', joined: ago(60) })).body.person_id; const claims = async () => (await handClaims(q)).personFor([{ platform: 'uber', ext_id: 'u-recycled' }]);
+await q(`INSERT INTO driver_platform_state (platform, driver_ext_id, full_name, state, fleet_id) VALUES ('uber', 'u-recycled', 'Test Driver Fresh', 'active', 'ecosine')`); await q(`INSERT INTO driver_compliance (platform, driver_ext_id, full_name, phone) VALUES ('uber', 'u-recycled', 'Test Driver Fresh', $1)`, [`+${mob(72)}`]);
+check('while he works, an account with his mobile is his', (await claims()) === quitter, await claims());
+await leave(quitter, today); check('and on his last working day', (await claims()) === quitter); await q(`DELETE FROM driver_category_change WHERE person_id = $1`, [quitter]);
+await leave(quitter, ago(1)); await refreshPersons(pg); check('from the day after it, an account that comes with the number is not his, and HR still has the number', (await recordOf('u-recycled'))?.id !== quitter && (await recordOf('u-recycled')) !== null && (await q(`SELECT 1 FROM driver_phone WHERE person_id = $1 AND phone = $2 AND ended_at IS NULL`, [quitter, mob(72)])).length === 1, await recordOf('u-recycled'));
+
+const on = async (fleet) => (await peopleNames(q, { fleet })).map((p) => p.person_id); const textsTo = async (fleet) => (await working(q, { day: today, fleet })).map((p) => p.id);
+await q(`UPDATE driver_fleet SET undone_by = 'test', undone_at = now(), undone_why = 'a test' WHERE person_id = $1`, [six]); check('no fleet set: the fleet of his accounts', (await on('ecosine')).includes(six) && !(await on('egari')).includes(six));
+await q(`INSERT INTO driver_fleet (person_id, fleet_id, from_day, note, entered_by) VALUES ($1, 'egari', $2, 'moves', 'test')`, [six, ago(-5)]); check('a move that is still to come changes nothing today', (await on('ecosine')).includes(six) && !(await on('egari')).includes(six));
+await q(`INSERT INTO driver_fleet (person_id, fleet_id, from_day, note, entered_by) VALUES ($1, 'egari', $2, 'moved', 'test')`, [six, ago(2)]);
+check('moved by HR: on the new fleet’s lists and its texts, on none of the old one’s', (await on('egari')).includes(six) && !(await on('ecosine')).includes(six) && (await textsTo('egari')).includes(six) && !(await textsTo('ecosine')).includes(six), [await on('egari'), six]);
+const soonHere = (await post('/api/people/driver', { name: 'Test Driver Soon', phone: typed(73), fleet_id: 'egari', joined: ago(-7) })).body.person_id; check('a driver with no account who starts next week is on the list of that fleet', (await on('egari')).includes(soonHere) && !(await on('ecosine')).includes(soonHere));
+
+const stuck = async () => (await todoItems(q, { today: ago(-20) })).find((t) => t.key === 'added-no-account')?.count || 0;
+const without = await stuck(); await q(`DELETE FROM driver_category_change WHERE person_id = $1`, [quitter]); check('a driver who left is not asked for an account any more', (await stuck()) === without + 1, [without, await stuck()]);
 
 server.close(); await pg.close?.();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
