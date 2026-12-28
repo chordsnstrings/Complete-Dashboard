@@ -126,15 +126,21 @@ check('a NULL poll time wins an exact tie, as it did under DESC before',
 check('a plate whose only fixes are in the future still appears, with its latest-dated fix',
   live2.some((r) => r.plate === 'L300' && Number(r.lng) === 55.52), pick(live2));
 
+/* Uber's own row for a car (a status, no place) is not its tracker reporting.
+   REVERSION: `t.source <> 'uber'` out of the /api/kpis statement -> L500 is
+   counted as live by Uber's row, and L600, which has no tracker at all, joins. */
+await q(`INSERT INTO telemetry_snapshot (source, plate, fleet_id, captured_at, polled_at, status)
+         VALUES ('uber','L500','ecosine',now(),now(),'ONLINE'), ('uber','L600','ecosine',now(),now(),'ONTRIP')`);
+await q(`UPDATE telemetry_snapshot SET captured_at = captured_at - interval '2 days' WHERE plate = 'L500' AND source <> 'uber'`);
 const kref = (await q(`SELECT
     count(*) FILTER (WHERE now() - captured_at < interval '30 minutes')::int live,
     count(*) FILTER (WHERE now() - captured_at >= interval '1 day')::int silent,
     count(*)::int tracked
-  FROM (SELECT DISTINCT ON (plate) plate, captured_at FROM telemetry_snapshot
+  FROM (SELECT DISTINCT ON (plate) plate, captured_at FROM telemetry_snapshot WHERE source <> 'uber'
          ORDER BY plate, captured_at DESC) s`))[0];
 const k = (await get('/api/kpis?from=2000-01-01&to=2100-01-01')).body;
 const kk = k.vehicles_reporting || k;
-check('the KPI counts match the DISTINCT ON they replaced',
+check('the KPI counts match the DISTINCT ON they replaced, over the trackers’ own fixes',
   kk.tracked_vehicles === kref.tracked && kk.live_vehicles === kref.live && kk.silent_vehicles === kref.silent,
   `${JSON.stringify({ tracked: kk.tracked_vehicles, live: kk.live_vehicles, silent: kk.silent_vehicles })} vs ${JSON.stringify(kref)}`);
 
