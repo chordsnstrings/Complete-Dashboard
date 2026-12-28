@@ -6,7 +6,12 @@
    (me/me.js), in a browser over the practice server: its fixed answers and, for
    what is saved here, the real routes of api/hr_routes.js. Made-up people only.
 
-   REVERSIONS: see the end of this comment (filled in once run). */
+   Taken out 2026-12-28, each watched to fail: Papers due drawn again from this
+   browser's own copy after a save (the sentence that says what was saved is
+   wiped, section 1); "not shown to your role" on the dates of papers (Management
+   was told "none recorded", section 4); the Away column of the Drivers page
+   (Operations and the Dispatcher, section 4, two checks); the rule that only
+   Management and the Owner answer a request (section 4). */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
 import { shapeBody } from '../api/access/shape.js';

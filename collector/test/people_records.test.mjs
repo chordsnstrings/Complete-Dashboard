@@ -9,10 +9,10 @@
    driver is away who may not read it; nothing is deleted.
 
    Taken out 2026-12-28, each watched to fail: paperThatCounts() answering HR's
-   date always (sections 1 and 2, nine checks); the insert of an absence at the
-   moment of asking (section 4, three); the rule that the one who asks may not
-   approve (section 4); the table of papers left out of src/pay/fold.js
-   (section 3). */
+   date always (eleven checks of sections 1 and 2, then the suite stops); the
+   days away written at the moment of asking (six checks of section 4, then it
+   stops); the rule that whoever asked may not approve (one); the table of papers
+   left out of src/pay/fold.js (one). */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
