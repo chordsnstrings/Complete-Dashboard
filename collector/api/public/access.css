@@ -181,6 +181,11 @@ a.m-btn{display:flex;align-items:center;justify-content:center;text-decoration:n
 .acx-split { display: grid; gap: 18px 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 .acx-rv { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--rule); }
 .acx-rv-who { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+/* Keep and End stay side by side at every width: on a phone "End" used to drop under the name of the next person. */
+.acx-rv-pick { display: flex; gap: 6px 18px; flex: none; }
+.acx-rv-pick .acx-check { min-height: 44px; }
+.acx-block { display: block; }
+.acx-page .panel > .acx-actions:last-child, .acx-page .panel-body > .acx-actions:last-child { margin-bottom: 18px; }
 .acx-tagged { margin-left: 8px; }
 .acx-preview-note { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
 .acx-signout { margin-top: 16px; }

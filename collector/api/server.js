@@ -8350,7 +8350,7 @@ migrate()
          2026-10-11). A no-op once a month's latest save carries weights. */
       .then(() => applyWeightCutover(pool, { log: (m) => log.info('target', m) }))
       .catch((e) => log.error('target', 'weekday re-shape failed', { err: String(e).slice(0, 200) }));
-    const tidy = () => accessHousekeeping(pool, { log })
+    const tidy = () => accessHousekeeping(pool, { log, mail: true })
       .catch((e) => log.warn('access', 'housekeeping failed', { err: String(e).slice(0, 160) }));
     setTimeout(tidy, 60_000);
     setInterval(tidy, 3600_000).unref?.();

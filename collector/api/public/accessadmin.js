@@ -52,7 +52,7 @@ const TABS = [
   { id: 'roles', label: 'Roles', sub: 'What each role sees, class by class, and what it can do' },
   { id: 'requests', label: 'Requests', sub: 'Access people asked for from a page that was not open to them' },
   { id: 'approvals', label: 'Approvals', sub: 'Sensitive grants waiting for an Owner' },
-  { id: 'reviews', label: 'Reviews', sub: 'Every quarter, and monthly for sensitive access: each role and team place kept or taken out, line by line' },
+  { id: 'reviews', label: 'Reviews', sub: 'Who still needs the role they have? Keep it or end it' },
   { id: 'screens', label: 'Screens', sub: 'Wall displays: signed in with a screen link, no person behind them' },
   { id: 'audit', label: 'Audit', sub: 'Who did what, when — append-only, each entry chained to the one before' },
   { id: 'settings', label: 'Settings', sub: 'Whether sign-in is required, and the company-wide sign-in rules' },
@@ -164,6 +164,9 @@ function accessContract(band, tail, root, ctx) {
     { label: 'Two-step on', value: `${active.filter((u) => u.totp_enabled).length} of ${active.length}`, sub: 'of the active accounts' },
     { label: 'Waiting for an Owner', value: String(pending), sub: 'sensitive grants, which an Owner approves' },
     { label: 'Requests', value: String((ctx.requests || []).length), sub: 'asked for from a page that was not open to them' },
+    { label: 'Roles to confirm', value: String(ctx.reviews.open + ctx.reviews.late), href: '#access/reviews',
+      sub: ctx.reviews.open + ctx.reviews.late === 0 ? 'no review waits for an answer'
+        : [ctx.reviews.open ? `${ctx.reviews.open} by ${dateStr(ctx.reviews.due)}` : null, ctx.reviews.late ? `${ctx.reviews.late} not confirmed in time` : null].filter(Boolean).join(', ') },
     { label: 'Wall screens', value: String(screens), sub: 'signed in with a screen link, no person behind them' },
     { label: 'Sign-in', value: required ? 'Required' : 'Optional',
       sub: required ? 'every page needs an account' : 'pages open without an account; managing access does not' },
@@ -184,6 +187,7 @@ function accessContract(band, tail, root, ctx) {
 
 function tabLabel(t, ctx) {
   const n = t.id === 'requests' ? ctx.requests.length
+    : t.id === 'reviews' ? (ctx.reviews.mine ?? ctx.reviews.open + ctx.reviews.late)
     : t.id === 'approvals' ? ctx.grants.filter((g) => g.status === 'pending').length : 0;
   return n ? `${t.label} · ${n}` : t.label;
 }
@@ -194,7 +198,7 @@ function build(ctx, ov) {
   Object.assign(ctx, {
     ov, me: ov.me || {}, owner: Boolean(ov.me?.owner), users: ov.users || [], teams: ov.teams || [],
     grants: ov.grants || [], requests: ov.requests || [], devices: ov.devices || [], fleets: ov.fleets || [],
-    roles: ov.roles || [], config: ov.config || {}, owners: ov.owners || [],
+    roles: ov.roles || [], config: ov.config || {}, owners: ov.owners || [], reviews: ov.reviews || { open: 0, late: 0, due: null },
   });
   ctx.byId = new Map(ctx.users.map((u) => [u.id, u]));
   ctx.teamById = new Map(ctx.teams.map((t) => [t.id, t]));
@@ -988,85 +992,82 @@ function approvalsTab(host, ctx) {
 }
 
 /* ═════════════════════════ Reviews ═════════════════════════ */
-/* A review is a CYCLE since 2026-11-12 (ULM-DESIGN §11.3; the server is
-   api/access/reviews.js, the cards api/public/reviews_ui.js): every role
-   given directly and every place in a team that holds a role, each line
-   with whoever decides it — the team's lead, or an Access admin or the
-   Owner — and what became of it. It closes 14 days after it opens; a line
-   nobody decided ends 14 days after that unless someone attests it first. */
+/* A review lists every role given to a person and every place in a team that
+   gives one, and asks "keep or end?" (the server is api/access/reviews.js,
+   the cards api/public/reviews_ui.js). Nothing ends by itself: a line nobody
+   answered in time is listed under its own heading until somebody keeps it
+   or an Owner presses "End these" (docs/ULM-DESIGN.md §17, decision 8). */
 async function reviewsTab(host, ctx) {
   let d;
   try { d = await getJson('/api/access/reviews'); } catch (e) { host.append(note(`The reviews could not be read: ${e.message}`, 'err')); return; }
-  const { reviewCards, KIND_WORD } = await import('./reviews_ui.js');
+  const { reviewCards, endThese, twoPress, cycleTitle, periodText, KIND_WORD } = await import('./reviews_ui.js');
   const cycles = d.cycles || [];
   const items = d.items || [];
   const open = cycles.filter((c) => !c.closed_at);
   const closed = cycles.filter((c) => c.closed_at);
-  const sched = d.schedule || {};
+  const cards = (list, c) => reviewCards(list, { cycle: c, fleets: ctx.fleets, say: ctx.say, reload: ctx.reload });
 
-  const top = panel(`This month: the ${sched.thisMonth?.period || ''} ${KIND_WORD[sched.thisMonth?.kind] || 'review'}`, sched.why || null, 'acx-review-open');
+  const op = panel(open.length ? 'Open now: keep or end?' : 'No review is open', d.schedule?.why || null, 'acx-reviews');
+  for (const c of open) {
+    const n = c.counts || {};
+    const mine = items.filter((i) => i.cycle_id === c.id && i.state === 'pending');
+    const cmsg = msgLine();
+    const twice = h('div', { class: 'acx-inline' });
+    const close = h('button', { type: 'button', class: 'btn', 'data-acx': 'review-close' }, 'Close this review now');
+    close.addEventListener('click', () => twoPress(twice, { key: 'review-close-yes', yes: 'Yes, close it',
+      ask: mine.length ? `${plural(mine.length, 'line has', 'lines have')} no answer yet. ${mine.length === 1 ? 'It goes' : 'They go'} on working, and ${mine.length === 1 ? 'is' : 'are'} listed as not confirmed in time.` : 'Every line has an answer.',
+      onYes: async () => {
+        const r = await post(`/api/access/reviews/${c.id}/close`, {});
+        ctx.say(`Closed. ${r.unattested ? `${plural(r.unattested, 'line was', 'lines were')} not confirmed in time and ${r.unattested === 1 ? 'goes' : 'go'} on working.` : 'Every line had an answer.'}`
+          + `${r.keptOwner ? ' The only Owner keeps the role.' : ''}`, r.unattested ? 'warn' : 'ok');
+        await ctx.reload();
+        return r;
+      } }));
+    op.body.append(h('h3', { class: 'acx-h4' }, cycleTitle(c)),
+      h('p', { class: 'acx-p' }, `${plural(mine.length, 'line waits', 'lines wait')} for an answer${n.kept || n.revoked ? `; ${n.kept || 0} kept and ${n.revoked || 0} ended so far` : ''}. `
+        + `Opened on ${dateStr(c.opened_at)} by ${c.opened_by ? ctx.nameOf(c.opened_by) : 'the calendar'}, closes on ${dateStr(c.due_at)}.`));
+    for (const el2 of cards(mine, c)) op.body.append(el2);
+    op.body.append(h('div', { class: 'acx-actions' }, close, cmsg), twice);
+  }
+  host.append(op.panel);
+
+  const late = items.filter((i) => i.state === 'unattested');
+  if (late.length) {
+    const ep = panel(`Not confirmed in time: ${late.length}`, 'Nobody answered for these before their review closed. They still work.', 'acx-reviews-late');
+    ep.body.append(endThese(late, ctx));
+    for (const c of closed) for (const el2 of cards(late.filter((i) => i.cycle_id === c.id), c)) ep.body.append(el2);
+    host.append(ep.panel);
+  }
+
+  const top = panel('Start a review yourself', `It lists who has which role, and closes ${d.rules?.openDays ?? 14} days later. Every Owner gets an e-mail when it opens and ${d.rules?.noticeDays ?? 3} days before it closes.`, 'acx-review-open');
   const msg = msgLine();
   const opener = (kind, label) => {
-    const b = h('button', { type: 'button', class: kind === 'quarterly' ? 'btn primary' : 'btn', 'data-acx': kind === 'quarterly' ? 'review-open' : `review-open-${kind}` }, label);
+    const b = h('button', { type: 'button', class: 'btn', 'data-acx': kind === 'monthly' ? 'review-open-monthly' : 'review-open' }, label);
     b.addEventListener('click', async () => {
       const r = await act(b, msg, () => post('/api/access/reviews/open', { kind }));
       if (!r) return;
-      ctx.say(`Opened the ${r.period} ${KIND_WORD[kind]}: ${plural(r.items, 'line', 'lines')} to attest `
-        + `(${plural(r.grants, 'role given directly', 'roles given directly')}, ${plural(r.memberships, 'team place', 'team places')}), due ${dateStr(r.due_at)}.`);
+      ctx.say(`Opened: ${plural(r.items, 'line', 'lines')} to answer by ${dateStr(r.due_at)}.`);
       await ctx.reload();
     });
     return b;
   };
-  top.body.append(h('div', { class: 'acx-actions' },
-    opener('quarterly', 'Open this quarter’s review'), opener('monthly', 'Open this month’s sensitive-access review'),
-    opener('adhoc', 'Open an extra review now'), msg));
-  top.body.append(h('p', { class: 'acx-p acx-dim' }, `A review is due ${d.rules?.openDays ?? 14} days after it opens. A line nobody decided by then `
-    + `ends ${d.rules?.unattestedDays ?? 14} days later unless someone attests it first. Nobody attests their own access; an Owner’s is attested by another Owner, `
-    + 'and the only Owner is never ended by a review.'));
+  /* This quarter's review takes the calendar's place; once it exists, the
+     same button opens an extra one. */
+  top.body.append(h('div', { class: 'acx-actions' }, opener(d.schedule?.quarterDone ? 'adhoc' : 'quarterly', 'Review everybody'),
+    d.schedule?.monthDone ? null : opener('monthly', 'Review only roles that see sensitive things'), msg));
   host.append(top.panel);
-
-  const op = panel('Open reviews', null, 'acx-reviews');
-  if (!open.length) op.body.append(empty('No review is open. Open one above; each line then appears here with whoever decides it.'));
-  for (const c of open) {
-    const n = c.counts || {};
-    const head = h('p', { class: 'acx-p', html: `<b>${esc(c.period)} ${esc(KIND_WORD[c.kind] || '')}</b> · opened ${esc(dtStr(c.opened_at))} by ${esc(c.opened_by ? ctx.nameOf(c.opened_by) : 'the schedule')}`
-      + ` · ${esc(plural(n.pending || 0, 'line waits', 'lines wait'))}, ${esc(String(n.kept || 0))} kept, ${esc(String(n.revoked || 0))} taken out` });
-    const cmsg = msgLine();
-    const close = h('button', { type: 'button', class: 'btn', 'data-acx': 'review-close' }, 'Close it now');
-    close.addEventListener('click', async () => {
-      const r = await act(close, cmsg, () => post(`/api/access/reviews/${c.id}/close`, {}));
-      if (!r) return;
-      ctx.say(`Closed ${c.period}: ${plural(r.unattested, 'line was', 'lines were')} not attested and end ${dateStr(r.expires_at)} unless attested first`
-        + `${r.keptOwner ? `; the only Owner’s access was kept` : ''}.`, r.unattested ? 'warn' : 'ok');
-      await ctx.reload();
-    });
-    op.body.append(head, h('div', { class: 'acx-actions' }, close, cmsg));
-    const mine = items.filter((i) => i.cycle_id === c.id && i.state === 'pending');
-    for (const el2 of reviewCards(mine, { cycle: c, fleets: ctx.fleets, say: ctx.say, reload: ctx.reload })) op.body.append(el2);
-  }
-  host.append(op.panel);
-
-  const ending = items.filter((i) => i.state === 'unattested');
-  if (ending.length) {
-    const ep = panel('Not attested — ending', 'These were in a review that closed with nobody deciding them. Each ends on the date shown unless someone attests it first.', 'acx-reviews-ending');
-    for (const c of closed) {
-      const mine = ending.filter((i) => i.cycle_id === c.id);
-      if (mine.length) for (const el2 of reviewCards(mine, { cycle: c, fleets: ctx.fleets, say: ctx.say, reload: ctx.reload })) ep.body.append(el2);
-    }
-    host.append(ep.panel);
-  }
 
   const cp = panel('Finished reviews', null, 'acx-reviews-done');
   if (!closed.length) cp.body.append(empty('No review has been finished yet.'));
   else {
     cp.body.append(tableFrom(closed, [
-      { label: 'Review', key: 'period', render: (c) => `<b>${esc(c.period)}</b><div class="acx-sub">${esc(KIND_WORD[c.kind] || '')}</div>` },
-      { label: 'Opened', key: 'opened_at', render: (c) => `${esc(dtStr(c.opened_at))}<div class="acx-sub">by ${esc(c.opened_by ? ctx.nameOf(c.opened_by) : 'the schedule')}</div>` },
-      { label: 'Closed', key: 'closed_at', render: (c) => `${esc(dtStr(c.closed_at))}<div class="acx-sub">by ${esc(c.closed_by ? ctx.nameOf(c.closed_by) : 'the schedule, on its due date')}</div>` },
-      { label: 'What became of each line', key: 'counts', render: (c) => {
+      { label: 'Review', key: 'period', render: (c) => `<b>${esc(periodText(c))}</b><div class="acx-sub">${esc(KIND_WORD[c.kind] || '')}</div>` },
+      { label: 'Opened', key: 'opened_at', render: (c) => `${esc(dateStr(c.opened_at))}<div class="acx-sub">by ${esc(c.opened_by ? ctx.nameOf(c.opened_by) : 'the calendar')}</div>` },
+      { label: 'Closed', key: 'closed_at', render: (c) => `${esc(dateStr(c.closed_at))}<div class="acx-sub">${esc(c.closed_by ? `by ${ctx.nameOf(c.closed_by)}` : 'on its last day')}</div>` },
+      { label: 'What became of the lines', key: 'counts', render: (c) => {
         const n = c.counts || {};
-        return esc([`${n.kept || 0} kept`, `${n.revoked || 0} taken out`, n.unattested ? `${n.unattested} ending` : null,
-          n.expired ? `${n.expired} ended unattested` : null, n.gone ? `${n.gone} already gone` : null].filter(Boolean).join(' · '));
+        return esc([`${n.kept || 0} kept`, `${(n.revoked || 0) + (n.expired || 0)} ended`, n.unattested ? `${n.unattested} not confirmed in time` : null,
+          n.gone ? `${n.gone} had already ended` : null].filter(Boolean).join(', '));
       } },
     ], { compact: true, cards: true, cardLead: 'period' }));
   }

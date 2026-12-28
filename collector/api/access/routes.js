@@ -30,7 +30,8 @@ import { sendSms, uaeMobile, maskPhone } from '../../src/smsala.js';
 import { signinMethodChanges, removePasskeys, unlinkSso, otherWayIn, usablePasskeys } from './signin_methods.js';
 /* ULM Phase 4 (2026-11-12): reviews as a cycle, dormant suspension, finding
    ownership — each its own module, mounted below. */
-import { reviewRoutes, reviewSweep, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
+import { reviewRoutes, reviewSweep, reviewsWaiting, dormantSweep, markReinstated, inactiveDetail } from './reviews.js';
+import { http as realHttp } from '../../src/http.js';
 import { findingRoutes } from './findings.js';
 import { goliveRoutes } from './golive_routes.js';
 
@@ -647,8 +648,10 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
       svc.listUsers(db), svc.listTeams(db), svc.listGrants(db, {}), svc.customRoles(db),
       svc.listRequests(db, { status: 'open' }), svc.listDevices(db), svc.getConfig(db, { fresh: true }),
       svc.activeOwners(db), svc.allFleets(db)]);
+    /* What waits in the reviews, for the count on the first page and the tab. */
+    const reviews = await reviewsWaiting(db, { actor: { id: fm.user.id, owner: isOwner(fm), manager: true } });
     return res.json({
-      users, teams, grants, requests, devices, owners: owners.map((o) => o.id), fleets,
+      users, teams, grants, requests, devices, reviews, owners: owners.map((o) => o.id), fleets,
       roles: [...ROLES.map((r) => ({ ...r, builtin: true })), ...Object.values(custom)],
       classes: CLASSES, caps: CAPS,
       config: { mode: cfg.mode, mfa: cfg.mfa, cash_stepup_aed: cfg.cash_stepup_aed, sms_cash: cfg.sms_cash, sms_trip: cfg.sms_trip, sms_target: cfg.sms_target, sms_receipt: cfg.sms_receipt || 'off',
@@ -1406,7 +1409,7 @@ export function accessRoutes(app, { db, layer, wrap, log = { info() {}, warn() {
      · the review cycle: the schedule's review opened once sign-in is
        required, reviews past their due date closed, and access nobody
        attested ended 14 days after the close (reviewSweep). */
-export async function housekeeping(db, { log = { info() {} }, now = new Date() } = {}) {
+export async function housekeeping(db, { log = { info() {} }, now = new Date(), mail = false } = {}) {
   /* A failed dormancy pass is logged and does not stop the other two. */
   const dormant = await dormantSweep(db, { now }).catch((e) => {
     log.warn?.('access', 'dormancy sweep failed', { err: String(e).slice(0, 160) });
@@ -1421,5 +1424,5 @@ export async function housekeeping(db, { log = { info() {} }, now = new Date() }
       detail: { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)) } });
     log.info('access', 'housekeeping', { suspended: dormant.length, grants_ended: ended.rowCount });
   }
-  return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log }) };
+  return { suspended: dormant, grants_ended: ended.rows.map((r) => Number(r.id)), reviews: await reviewSweep(db, { now, log, mailHttp: mail === true ? realHttp : mail || null }) };
 }
