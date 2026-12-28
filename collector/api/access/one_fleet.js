@@ -118,6 +118,9 @@ const WHY = {
      answer for every fleet at once; a one-fleet reading is not built yet. */
   cards: 'Card-machine payments come from one Network International sheet for both fleets, placed on '
     + 'people by Emirates ID rather than by fleet account; a reading for one fleet alone is not built yet.' + ASK,
+  /* RUN: drivers typed by hand and the driver sheet (api/people_routes.js). */
+  people: 'Drivers written down here can drive for either fleet, and a name or a mobile must be new to both '
+    + 'before a second record is refused. It is not split by fleet.' + ASK,
   /* Driver category (api/driver_category_routes.js, FIX-STATUS DCT). */
   category: 'A driver\'s category belongs to the person, and one person\'s accounts can sit in both fleets; '
     + 'a change is set on people whichever fleet they drive in. Setting or reading it for one fleet\'s '
@@ -188,7 +191,12 @@ const BY_ROUTE = {
     'GET /api/ledger/exposure', 'GET /api/ledger/people', 'GET /api/ledger/advance-book', 'GET /api/ledger/payroll', 'GET /api/ledger/import/history', 'GET /api/ledger/receipt/:sha',
     'POST /api/ledger/entry', 'POST /api/ledger/import/commit', 'POST /api/ledger/import/preview'],
   identity: ['GET /api/drivers/identity-links', 'GET /api/person/merge', 'GET /api/same-person',
-    'POST /api/person/merge', 'POST /api/same-person/decide'],
+    'POST /api/person/merge', 'POST /api/same-person/decide',
+    /* RUN: one driver's mobile, fleet and accounts, and an account taken off a record. */
+    'GET /api/people/one', 'POST /api/people/account', 'POST /api/people/account/answer'],
+  /* RUN: drivers typed by hand and the driver sheet (api/people_routes.js). */
+  people: ['GET /api/people/added', 'POST /api/people/driver', 'POST /api/people/phone', 'POST /api/people/fleet', 'POST /api/people/fleet/undo',
+    'POST /api/people/sheet', 'GET /api/people/sheet', 'POST /api/people/sheet/answer', 'GET /api/export/driver-sheet.xlsx'],
   vehicle: ['GET /api/map/journey', 'GET /api/track', 'GET /api/where', 'GET /api/vehicle/daily',
     'GET /api/vehicle/drivers', 'GET /api/vehicle/drivers-detail', 'GET /api/vehicle/earnings',
     'GET /api/vehicle/kpis', 'GET /api/vehicle/mix', 'GET /api/vehicle/movement', 'GET /api/vehicle/profile',

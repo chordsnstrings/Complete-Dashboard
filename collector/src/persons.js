@@ -58,6 +58,8 @@ import { followCaseFold } from './unbooked_cases.js';
 import { followAccidentFold } from './accident_links.js';
 import { followCarFold } from './car_file.js';
 import { followPayFold } from './pay/fold.js';
+import { handClaims, splitsMade, keptApart } from './people_join.js';
+import { rematchLatest } from '../api/hr_roster.js';
 
 /* Every account this fleet knows of, from the three tables that file one.
    trip is included because 302 accounts appear ONLY there — a driver who took
@@ -143,6 +145,14 @@ export async function foldComponent(db, extId, { dryRun = false } = {}) {
       WHERE external_id = ANY($1::text[]) AND detached_at IS NULL
       ORDER BY driver_id`, [[...comp]]);
   const persons = [...new Set(mapped.map((m) => Number(m.driver_id)))].sort((a, b) => a - b);
+  /* A PERSON TOOK ONE OF THESE ACCOUNTS OFF THE OTHER (driver_account_split),
+     with a second person agreeing. That answer is about these very records, and
+     a link confirmed afterwards does not undo it by itself. */
+  if (persons.length > 1 && keptApart(await splitsMade(q), [...comp], persons)) {
+    return { folded: 0, persons: persons.length, kept_apart: true,
+      why: 'one of these accounts was taken off the other record as not theirs, and a second person agreed. '
+        + 'Join the two records on purpose if that was wrong. Nothing was changed here.' };
+  }
   if (persons.length < 2) {
     return { folded: 0, persons: persons.length,
       why: persons.length === 1
@@ -219,8 +229,14 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
 
   /* ── components, over reviewed decisions only ─────────────────────────── */
   const adj = new Map();
+  /* An account two people agreed is not theirs is not joined to those accounts
+     again by a phone number or a link (sql/schema_v181.sql). The register is
+     never answered this way: api/people_routes.js refuses to take apart what the
+     reviewed list joins. */
+  const splits = await splitsMade(q);
+  const cut = new Set(splits.flatMap((s) => s.stayed.flatMap((o) => [`${s.external_id}|${o}`, `${o}|${s.external_id}`])));
   const edge = (a, b) => {
-    if (!a || !b || a === b || !byId.has(a) || !byId.has(b)) return;
+    if (!a || !b || a === b || !byId.has(a) || !byId.has(b) || cut.has(`${a}|${b}`)) return;
     if (!adj.has(a)) adj.set(a, new Set());
     if (!adj.has(b)) adj.set(b, new Set());
     adj.get(a).add(b); adj.get(b).add(a);
@@ -250,8 +266,15 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
   const tally = { accounts: accounts.length, components: components.length,
     phone_pairs_seen: phonePairs.length,
     minted: 0, attached: 0, already: 0, folded: 0, needs_merge: 0,
-    phone_pairs: 0, failed: 0, dry_run: dryRun };
+    phone_pairs: 0, failed: 0, joined_to_added: 0, hr_rematched: 0, dry_run: dryRun };
   if (dryRun) return tally;
+
+  /* THE DRIVERS HR WROTE DOWN BEFORE ANY PLATFORM KNEW THEM (src/people_join.js).
+     An account nobody has placed yet, filed with the mobile HR set for a driver
+     or under the id a person told us to expect, is that driver's: it is joined
+     to the record HR made, not to a second one minted beside it. */
+  const claims = await handClaims(q);
+  const placed = [];
 
   /* ── apply, one component at a time ─────────────────────────────────────
      EACH ONE IN ITS OWN TRY. A component that cannot be applied — a person
@@ -289,7 +312,15 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
        authorises and records, which is api/person_merge_routes.js, not a side
        effect of a sweep that runs every half hour. */
     let personId = persons[0] || null;
-    if (persons.length > 1) {
+    let claimed = false;
+    if (!personId) {
+      personId = claims.personFor(comp.map((id) => byId.get(id)));
+      claimed = personId != null;
+      if (claimed) tally.joined_to_added += 1;
+    }
+    if (persons.length > 1 && keptApart(splits, comp, persons)) {
+      tally.kept_apart = (tally.kept_apart || 0) + 1;
+    } else if (persons.length > 1) {
       /* EVERY TABLE THAT POINTS AT A PERSON, not only the ledger.
          driver_ledger_audit.person_id is a foreign key too, and a person
          referenced by one cannot be deleted — the DELETE raises and, before
@@ -375,8 +406,9 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
          VALUES ($1,$2,$3,$4,$5,'spine')
          ON CONFLICT (platform, external_id) DO NOTHING`,
         [acct.platform, id, personId, acct.name || null,
-          comp.length === 1 ? 'account' : (inRegister ? 'register' : 'link')]);
+          claimed ? 'office' : comp.length === 1 ? 'account' : (inRegister ? 'register' : 'link')]);
       tally.attached += 1;
+      placed.push(id);
     }
     } catch (e) {
       tally.failed += 1;
@@ -384,6 +416,14 @@ export async function refreshPersons(db = pool, { dryRun = false } = {}) {
         accounts: comp.length, err: String(e).slice(0, 160),
         note: 'the rest of the rebuild continued' });
     }
+  }
+
+  /* AND THE HR LIST IS READ AGAINST THEM AGAIN. A row of the HR export is matched
+     to accounts once, when the file is loaded. A driver HR lists before his
+     first trip had no account then, so he stayed "not matched" and, once an
+     account of his came in, stood twice on Papers due until the next upload. */
+  try { tally.hr_rematched = await rematchLatest(q, placed); } catch (e) {
+    log.warn('persons', 'the HR list could not be matched again', { err: String(e).slice(0, 160) });
   }
 
   log.info('persons', 'spine rebuilt', tally);

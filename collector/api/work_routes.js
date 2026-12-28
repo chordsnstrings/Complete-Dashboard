@@ -10,7 +10,8 @@
                                         wage, leave he had left, worker number,
                                         bank account
      POST /api/pay/contract/company     the company's own line in the bank file
-     POST /api/pay/contract/answer      a second person approves it or not
+     POST /api/pay/contract/answer      a second person approves it or not, one
+                                        line or all the ticked ones at once
      GET  /api/pay/work-rules           the law's numbers, dated, with where each
                                         was read. Names nobody
      POST /api/pay/work-rules/propose   another number from a day
@@ -39,7 +40,7 @@ export const FACTS = Object.freeze({
 });
 const NUMBERS = ['worker_no', 'bank_account'];
 /* The same number typed for two people is seen by this and by nothing else. */
-const printOf = (kind, v) => codeHmac(tidyNumber(v), { userId: 0, purpose: `work:${kind}` });
+export const printOf = (kind, v) => codeHmac(tidyNumber(v), { userId: 0, purpose: `work:${kind}` });
 const noNumbers = (note) => { if (note && LONG_NUMBER.test(note)) no('The note holds a long number. Type a number in its own box only: a note is shown whole to everybody who can open the page.'); return note; };
 const lower1 = (s) => s[0].toLowerCase() + s.slice(1);
 const plain = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -62,7 +63,8 @@ export function workRoutes(app, { q, wrap, tx }) {
     const waiting = w.people.flatMap((p) => p.waiting.filter((f) => bank.shown || !NUMBERS.includes(f.kind)).map((f) => ({ ...shown(f, p.name), ext_id: p.ext_id })));
     const one = blank(req.query.person) ? null : w.people.find((p) => String(p.person_id) === String(req.query.person));
     const company = bank.shown ? await companyRows(q) : [];
-    return { today: now, record_from: w.rules.record_from, people, waiting, kinds: Object.entries(FACTS).map(([code, label]) => ({ code, label, number: NUMBERS.includes(code) })), bank_shown: bank.shown, bank_why: bank.shown ? null : BANK_WHY, bank_when: bank.shown ? null : BANK_WHEN,
+    const [sheet] = await q(`SELECT id::int AS id, rows_held AS drivers, entered_by, to_char(entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on FROM driver_sheet WHERE approved_by IS NULL AND refused_by IS NULL`);
+    return { today: now, sheet_waiting: sheet || null, record_from: w.rules.record_from, people, waiting, kinds: Object.entries(FACTS).map(([code, label]) => ({ code, label, number: NUMBERS.includes(code) })), bank_shown: bank.shown, bank_why: bank.shown ? null : BANK_WHY, bank_when: bank.shown ? null : BANK_WHEN,
       history: one ? one.history.filter((f) => bank.shown || !NUMBERS.includes(f.kind)).map((f) => shown(f, one.name)) : null,
       company: company.find((c) => c.state === 'agreed') || null, company_waiting: company.filter((c) => c.state === 'waiting') };
   }));
@@ -135,7 +137,28 @@ export function workRoutes(app, { q, wrap, tx }) {
     return { id: dry ? null : Number(r.id), sentence: `The company\u2019s line: employer number ${employer}, bank code ${tidyNumber(b.route_code)}${reference ? `, reference "${reference}"` : ', no reference'}. It counts once a second person approves it.` };
   }, { gate: bankGate }));
 
+  /* MANY AT ONCE (2026-12-28). 315 contracts of nine facts were 2,800 answers,
+     one at a time. `ids` is the lines an approver ticked: one transaction, every
+     line under the approver's name, and all of it or none. A line entered by the
+     approver, or answered meanwhile by somebody else, stops the whole and is
+     named, because an approval that quietly skips one is believed to be whole. */
+  const MANY = 500;
+  const answerMany = async (tq, b, by, { ip, req }) => {
+    const ids = [...new Set(b.ids.map((x) => id(x, 'One of the lines')))]; if (!ids.length) no('Tick the lines first.'); if (ids.length > MANY) no(`That is more than ${MANY} lines. Do them in two goes.`);
+    const rows = await tq(`SELECT f.id::text AS id, f.entered_by, f.approved_by, f.refused_by, d.full_name AS name, f.kind, f.person_id::int AS person_id, f.note FROM work_fact f JOIN driver d ON d.id = f.person_id WHERE f.id = ANY($1::bigint[]) ORDER BY f.id FOR UPDATE OF f`, [ids]);
+    if (rows.length !== ids.length) missing('One of those lines is not here any more. Load the page again.');
+    const done = rows.filter((r) => r.approved_by || r.refused_by); if (done.length) clash(`${done.length === 1 ? 'One was' : `${done.length} were`} already answered: ${done[0].name}, ${lower1(FACTS[done[0].kind])}. Load the page again.`);
+    if (rows.some((r) => NUMBERS.includes(r.kind))) { const g = await bankGate(tq, req); if (!g.shown) no(`${g.why} ${g.opens_when}`); }
+    const people = new Set(rows.map((r) => r.person_id)).size; const many = `${rows.length} ${rows.length === 1 ? 'line' : 'lines'} of ${people} ${people === 1 ? 'driver' : 'drivers'}`;
+    if (b.answer === 'refuse') { await tq(`UPDATE work_fact SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = ANY($1::bigint[])`, [ids, by, noNumbers(reason(b.why, 'Say why they are turned down.'))]); return { ids: ids.map(Number), sentence: `Turned down: ${many}. Nothing changes for them.` }; }
+    if (b.answer !== 'approve') no('Say whether you approve them or not.');
+    const own = rows.filter((r) => same(by, r.entered_by)); if (own.length) no(`A second person must approve what you entered yourself. ${own.length === 1 ? 'One of these is yours' : `${own.length} of these are yours`}: ${own[0].name}, ${lower1(FACTS[own[0].kind])}. Take ${own.length === 1 ? 'it' : 'them'} out and send the rest.`);
+    await tq(`UPDATE work_fact SET approved_by = $2, approved_at = now() WHERE id = ANY($1::bigint[])`, [ids, by]);
+    for (const r of rows) await audit(tq, { by, ip, action: 'contract', person: r.person_id, why: r.note, payload: { kind: r.kind, answer: 'approved', with: rows.length } });
+    return { ids: ids.map(Number), sentence: `Approved: ${many}. They count from now on.` };
+  };
   app.post('/api/pay/contract/answer', write(async (tq, b, by, { ip, req }) => {
+    if (Array.isArray(b.ids)) return answerMany(tq, b, by, { ip, req });
     const company = !blank(b.company_id); const table = company ? 'bank_file_company' : 'work_fact';
     const [t] = company ? await tq(`SELECT id, entered_by, approved_by, refused_by, 'the company' AS name, 'company' AS kind, note FROM bank_file_company WHERE id = $1::bigint FOR UPDATE`, [id(b.company_id, 'That line')])
       : await tq(`SELECT f.id, f.entered_by, f.approved_by, f.refused_by, d.full_name AS name, f.kind, f.person_id, f.note FROM work_fact f JOIN driver d ON d.id = f.person_id WHERE f.id = $1::bigint FOR UPDATE OF f`, [id(b.id, 'That line')]);
