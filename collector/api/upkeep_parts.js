@@ -117,7 +117,7 @@ export function partRoutes(app, { q, read, write, oneAtATime, fleetOf }) {
       bill = await costTools.record(tq, { category: STOCK, belongs_to: ctx.fleet ? 'fleet' : 'office', fleet_id: ctx.fleet, bill_date: blank(x.bill_date) ? on : x.bill_date, net: net.toFixed(2), vat: vat.toFixed(2), supplier_id: x.supplier_id, supplier: x.supplier ? { ...x.supplier, kind: x.supplier.kind || 'other' } : null, invoice_number: x.invoice_number, description: `Spare parts: ${words}`, receipt_sha: x.receipt_sha, no_proof_why: x.no_proof_why, late: b.late === true, allow_duplicate: b.allow_duplicate === true }, by, ctx); entry = bill.id;
     }
     for (const l of list) await tq(`INSERT INTO part_move (part_id, kind, on_day, qty, net, vat, cost_entry_id, entered_by) VALUES ($1,'bought',$2::date,$3::numeric,$4::numeric,$5::numeric,$6::bigint,$7)`, [l.p.id, on, String(l.qty), String(l.net), String(l.vat), entry, by]);
-    return { entry_id: entry, needs_second: bill?.needs_second ?? false, checks: bill?.checks || [], lines: list.map((l) => ({ name: l.p.name, qty: l.qty, was: l.p.on_shelf, now: r2(l.p.on_shelf + l.qty) })),
+    return { entry_id: entry, needs_second: bill?.needs_second ?? false, checks: bill?.checks || [], lines: list.map((l) => ({ name: l.p.name, qty: l.qty, was: l.p.on_shelf, now: r2(l.p.on_shelf + l.qty), worth: r2(l.net + l.vat) })),
       sentence: `${words} ${list.length === 1 && list[0].qty === 1 ? 'is' : 'are'} on the shelf, ${aed(r2(net + vat))} with VAT. It is a cost of a car on the day it is used.${bill?.needs_second ? ' The bill waits for a second person.' : ''}` };
   }));
 
