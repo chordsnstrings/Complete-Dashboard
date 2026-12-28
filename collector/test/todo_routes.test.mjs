@@ -11,7 +11,7 @@
      collectTodo() without limited()                → section 2
      "driver=none" out of api/server.js             → section 3
      forRoles() left out of GET /api/to-do          → section 4
-     sourceStates() left out of 'stopped'           → section 4, silent trackers
+     sourceStates() left out of 'stopped'           → section 3, silent trackers
      maskAddress() left out                         → section 5
      the "done" set of todoEmailRun()               → section 6
      the wait for a list that failed                → section 6
