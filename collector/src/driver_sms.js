@@ -117,7 +117,7 @@ export const HOLD_WHY = Object.freeze({
   /* The sender itself, flushQueued. */
   too_old: 'It could not be sent for more than 24 hours, so it was not sent any more. If it still holds, send it again.',
   has_left: 'The driver had left us when the text was approved.',
-  day_over: 'The day it is about was over before it could be sent.',
+  day_over: 'It was about one day, and it could not be sent in time on that day.',
   not_complete: 'The day’s cash was not complete by the run’s last try (09:00 Dubai until 24 November 2026, 20:00 since), so no reminder was sent.',
   /* CARD-4: the text waits for the card payments sheet to have the day. */
   waiting_for_card_sheet: 'Waiting for the card payments sheet to include the day, so the part paid by card can be taken off before anyone is asked for it.',
