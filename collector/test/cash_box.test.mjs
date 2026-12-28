@@ -19,6 +19,8 @@
        for it is refused, and the bill is named";
      · the lines a count has seen forgotten (`recent`, api/cash_box.js): sixteen
        checks of sections 4 and 5;
+     · dropWithIt (api/cost_routes.js) not undoing the payment: "its cost turned
+       down" and "the supplier is paid once";
      · one row of the two undone at the bank (api/bank_book.js): "undoing puts
        all of them back";
      · the machine's holder left out of the matching (src/card_holder.js): three
@@ -149,6 +151,13 @@ console.log('\n5. cash paid out becomes a cost once');
   const line = await save('/api/cash/box/undo', { what: 'move', id: chairs.id, why: 'made up' }); check('nor is the line taken back from under the cost', line.status === 409, line);
   const sup = (await get('/api/costs/suppliers')).payees?.find((x) => x.name === 'Test Furniture'); check('nothing is owed for it', !sup || close(sup.left, 0), sup);
   const undo = await save('/api/cash/box/cost/undo', { id: chairs.id, why: 'wrong type' }); d = await get('/api/cash/box'); check('undone in one step, it waits for Finance again', undo.status === 200 && d.wants_cost === 1, [said(undo), d.wants_cost]);
+  /* TURNED DOWN IN THE COST BOOK, not undone here (review of 2026-12-28): the
+     payment stood on, so the next cost of the same cash paid the supplier twice. */
+  const paidTo = async () => (await q(`SELECT count(*)::int AS n, coalesce(sum(p.amount), 0)::float AS a FROM supplier_payment p JOIN supplier s ON s.id = p.supplier_id WHERE s.name = 'Test Furniture' AND p.undone_by IS NULL AND p.refused_by IS NULL`))[0];
+  const again1 = await save('/api/cash/box/cost', cost); const down = await save('/api/costs/approve', { id: again1.body.entry_id, answer: 'refuse', why: 'wrong type' }, 'haseeb'); d = await get('/api/cash/box');
+  check('its cost turned down, the payment from the box is undone with it and the cash waits for Finance again', down.status === 200 && /payment from the cash box is undone too/.test(said(down)) && (await paidTo()).n === 0 && d.wants_cost === 1, [said(down), await paidTo(), d.wants_cost]);
+  const again2 = await save('/api/cash/box/cost', cost); check('…and recorded again, the supplier is paid once', again2.status === 200 && (await paidTo()).a === 1200, [said(again2), await paidTo()]);
+  await save('/api/cash/box/cost/undo', { id: chairs.id, why: 'wrong type' });
   /* A small one: a cost at once, undone by the cost book’s own second line. */
   const tea = await save('/api/cash/box/move', { kind: 'paid', amount: '21', on_day: today, what: 'Tea and sugar', receipt_sha: B }); const t1 = await save('/api/cash/box/cost', { id: tea.body.id, category: cost.category, belongs_to: 'office', vat: '1' });
   check('a cost with no supplier makes no payment', t1.body.entry_id > 0 && t1.body.payment_id === null, t1.body);

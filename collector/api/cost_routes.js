@@ -583,6 +583,31 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   };
   Object.assign(costTools, { typeOf, oneAtATime, second, proof, bookDays, insert, chargeDriver });
 
+  /* WHAT CAME WITH A BILL GOES WITH IT when it is turned down (review of
+     2026-12-28). Only the cost was marked, and two things it had made stood on:
+       · the payment of a purchase from the cash box. The purchase asked for its
+         cost again, a second payment was written, and a supplier billed 1,500
+         read as paid 3,000;
+       · its parts on the shelf, usable, at the price of a bill in no total: one
+         of 5,250 turned down after its parts were used left 5,250 on a car.
+     So the payment is undone here, the parts leave the shelf, and where some of
+     them are gone already the bill is not turned down before they come back. */
+  const dropWithIt = async (tq, e, by, why) => {
+    const said = [];
+    const parts = await tq(`SELECT p.name, sum(m.qty)::float AS qty, ((SELECT sum(y.qty) FROM part_move y WHERE y.part_id = m.part_id AND y.undone_at IS NULL) - sum(m.qty))::float AS rest
+        FROM part_move m JOIN part p ON p.id = m.part_id WHERE m.cost_entry_id = $1 AND m.undone_at IS NULL GROUP BY m.part_id, p.name ORDER BY p.name`, [e.id]);
+    const gone = parts.filter((p) => p.rest < -0.005);
+    if (gone.length) clash(`${gone.map((p) => p.name).join(', ')} of this bill ${gone.length === 1 ? 'was' : 'were'} used on a car or counted off the shelf already. Take that back first, on Spare parts, then turn the bill down.`);
+    if (parts.length) { await tq(`UPDATE part_move SET undone_by = $2, undone_at = clock_timestamp(), undone_why = $3 WHERE cost_entry_id = $1 AND undone_at IS NULL`, [e.id, by, `The bill was turned down: ${why}`]); said.push(`${parts.map((p) => p.name).join(', ')} ${parts.length === 1 ? 'is' : 'are'} off the shelf again.`); }
+    const paid = await tq(`SELECT DISTINCT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS on FROM supplier_payment_part x JOIN supplier_payment p ON p.id = x.payment_id WHERE x.entry_id = $1 AND p.reference = 'office cash box' AND p.undone_by IS NULL AND p.refused_by IS NULL`, [e.id]);
+    if (paid.length) {
+      const shut = await closedMonthRefusal(tq, paid.map((p) => p.on)); if (shut) clash(shut);
+      await tq(`UPDATE supplier_payment SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = ANY($1::bigint[])`, [paid.map((p) => p.id), by, `The bill was turned down: ${why}`]);
+      said.push('Its payment from the cash box is undone too, so that purchase waits for Finance again.');
+    }
+    return said.length ? ` ${said.join(' ')}` : '';
+  };
+
   const aboutCost = (e) => ({ type: 'cost', id: Number(e.id), name: e.label });
   const answerCost = async (tq, b, by, { fleet, ip }) => {
     await oneAtATime(tq);
@@ -607,8 +632,10 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (!e.needs_second) clash('That cost needs no second person. Undo it if it is wrong.');
     await openFor(tq, e);
     if (!yes) {
-      await tq(`UPDATE cost_entry SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [e.id, by, reason(b.why, 'Say why it is turned down.')]);
-      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.`,
+      const why = reason(b.why, 'Say why it is turned down.');
+      const with_it = await dropWithIt(tq, e, by, why);
+      await tq(`UPDATE cost_entry SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [e.id, by, why]);
+      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.${with_it}`,
         log: { about: aboutCost(e), before: { state: 'waiting' }, after: { state: 'turned down', amount: e.g, why: String(b.why || '').slice(0, 200) } } };
     }
     refuseOwn(no, by, e.entered_by, 'A second person must approve it: you entered it yourself.');

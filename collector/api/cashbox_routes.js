@@ -255,7 +255,7 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
      payment in cash typed on Suppliers, a cost of the same amount. */
   const mayBe = async (rq, m) => {
     const { bills } = await payeesOf(rq, dubaiToday());
-    return { bills: bills.filter((x) => x.left > 0 && r2(x.left - (x.paying || 0)) >= m.amount).map((x) => ({ key: x.key, payee: x.payee, supplier: x.supplier, number: x.number, day: x.bill_date, left: x.left })).sort((a, b) => Math.abs(a.left - m.amount) - Math.abs(b.left - m.amount)).slice(0, 60),
+    return { bills: bills.filter((x) => x.left > 0 && r2(x.left - (x.paying || 0)) >= m.amount).map((x) => ({ key: x.key, payee: x.payee, supplier: x.supplier, number: x.number, day: x.bill_date, left: x.left, waits: x.state === 'waiting' })).sort((a, b) => Math.abs(a.left - m.amount) - Math.abs(b.left - m.amount)).slice(0, 60),
       payments: (await rq(`SELECT p.id, to_char(p.paid_on, 'YYYY-MM-DD') AS on, coalesce(s.name, g.name) AS supplier, p.amount::float AS amount FROM supplier_payment p LEFT JOIN supplier s ON s.id = p.supplier_id LEFT JOIN garage g ON g.id = p.garage_id
           WHERE p.way = 'cash' AND p.amount = $1::numeric AND ${PAID('p')} AND NOT EXISTS (SELECT 1 FROM cash_box_cost k WHERE k.payment_id = p.id) AND abs(p.paid_on - $2::date) <= 31 ORDER BY abs(p.paid_on - $2::date), p.id LIMIT 10`, [m.amount, m.on])).map((p) => ({ ...p, id: Number(p.id) })),
       costs: (await rq(`SELECT e.id, to_char(e.bill_date, 'YYYY-MM-DD') AS on, c.label, e.description, e.gross::float AS amount FROM cost_entry e JOIN cost_category c ON c.code = e.category
@@ -288,6 +288,7 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
     const can = await mayBe(tq, m);
     if (how === 'bill') {
       const x = can.bills.find((y) => y.key === String(b.bill || '')); if (!x) clash('That bill is not open any more, or has less left than was paid. Load the page again.');
+      if (x.waits) clash(`Bill ${x.number || x.key} still waits for a second person. It is approved first, then this cash pays it.`);
       const pay = await payFromBox(tq, { payee: x.payee, amount: m.amount, on: m.on, note: m.what, sha: m.receipt_sha, by, ip, part: x.key }); await link(m.cost ? m.cost.entry_id : null, pay);
       return { id: dry ? null : pay, payment_id: dry ? null : pay, checks: [{ ok: true, text: `The bill is a cost already, so ${aed(m.amount)} adds no cost.` }], sentence: `The cash paid bill ${x.number || x.key} of ${x.supplier}. ${aed(r2(x.left - m.amount))} of it is left to pay.` };
     }
