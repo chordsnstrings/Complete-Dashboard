@@ -53,7 +53,7 @@ export async function nothingDue(host, month, redraw) {
   if (loose.length) p.body.append(mustRead(esc(`${countOf(loose.length, 'account')} with trips ${loose.length === 1 ? 'is' : 'are'} matched to no driver. HR matches ${loose.length === 1 ? 'it' : 'them'} on Same person, and then the pay can be recorded.`)));
   if (d.said.length) {
     p.body.append(el('h4', 'c-h', 'Nothing is due to'));
-    const t = tableFrom(d.said, [{ label: 'Driver', key: 'name', render: (x) => esc(x.name) }, { label: 'Why', key: 'why', render: (x) => esc(x.why) }, { label: 'Said by', key: 'by', render: (x) => `${esc(whoName(x.by))}, ${esc(dayStr(x.on))}` },
+    const t = tableFrom(d.said, [{ label: 'Driver', key: 'name', render: (x) => nameOf(x) }, { label: 'Why', key: 'why', render: (x) => esc(x.why) }, { label: 'Said by', key: 'by', render: (x) => `${esc(whoName(x.by))}, ${esc(dayStr(x.on))}` },
       { label: 'Action', render: (x) => acts(x.id, [mayRecordCost() && !d.closed ? ['back', 'Take it back'] : null], d.closed ? 'the month is closed' : 'needs another permission') }], { cards: true, cardLead: 'name' });
     p.body.append(onAct(t, d.said, (x) => x.id, (what, x, h, cancel) => { whoField(reasonForm(h, { title: `Something is due to ${x.name} for ${d.month_name}`, hint: 'Their pay is asked for again.', save: 'Take it back', done: redraw, cancel, send: (y) => sendCost('/api/pay/nothing-due/undo', { ...y, ids: [x.id] }) }).who); }));
   }

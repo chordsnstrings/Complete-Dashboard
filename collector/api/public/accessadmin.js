@@ -275,13 +275,15 @@ function grantFields(ctx, { selected = '', mark = null, onRole = null } = {}) {
     starts.textContent = !w ? '' : s.refuse ? w : `This role ${w}.${s.status === 'pending' || s.hours ? ` ${s.why || ''}` : ''}`.trim();
     starts.classList.toggle('bad', Boolean(s?.refuse));
     whole.hidden = !wholeCompany(r); fleets.node.hidden = !whole.hidden;
+    endsField.hidden = r?.code === 'OWN'; // never until a date (service.js ownerRule)
     onRole?.(r);
   };
+  const endsField = field('Ends (optional)', dayField(ends), 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.');
   role.addEventListener('change', explainRole);
   explainRole();
   const node = h('div', { class: 'acx-grant' },
     field('Role', role, h('div', null, about, starts)), h('div', null, fleets.node, whole),
-    field('Ends (optional)', dayField(ends), 'Access stops at the end of this day, Dubai time. Leave it empty for no end date.'));
+    endsField);
   return {
     node, role,
     value() {
@@ -290,7 +292,7 @@ function grantFields(ctx, { selected = '', mark = null, onRole = null } = {}) {
       const f = wholeCompany(r) ? null : fleets.value();
       if (f && !f.length) return { error: `Tick at least one fleet for ${r.name}, or choose every fleet.` };
       if (r.timeboxed && !ends.value) return { error: `${r.name} must have an end date.` };
-      return { role: r.code, fleets: f, expires_at: endOfDay(ends.value) };
+      return { role: r.code, fleets: f, expires_at: r.code === 'OWN' ? null : endOfDay(ends.value) };
     },
   };
 }

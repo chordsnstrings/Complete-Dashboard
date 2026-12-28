@@ -527,7 +527,9 @@ console.log('\n6. dormant accounts: suspended, told why, reinstated, and left al
   await back('owner2', DORMANT_DAYS + 5);
   await db.query(`UPDATE access_user SET created_at = now() - interval '90 days', last_login_at = now() - interval '70 days',
                          password_changed_at = now() - interval '90 days' WHERE id = $1`, [ownerId]);
+  await db.query(`UPDATE access_session SET last_seen_at = now() - interval '70 days' WHERE user_id = $1`, [ownerId]);
   const s4 = await sweepRequired();
+  await db.query('UPDATE access_session SET last_seen_at = now() WHERE user_id = $1', [ownerId]);
   check('when every active Owner is dormant, none is suspended — the company keeps its access controls',
     !s4.includes(o2) && !s4.includes(ownerId), JSON.stringify(s4));
 }

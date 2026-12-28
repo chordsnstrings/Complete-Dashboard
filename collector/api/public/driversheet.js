@@ -63,7 +63,7 @@ const tabsAfter = (root) => { const bar = tabBar(TABS, 'sheet', (id) => href('dr
 const changeHtml = (c) => `<div data-fx="keep"><b>${esc(c.label)}</b>: ${esc(plainDays(c.to))}${c.from ? ` <span class="dim">was ${esc(plainDays(c.from))}</span>` : ''}</div>`;
 /* The row is the number a person needs to find the line in their own file. */
 const rowsTable = (rows) => { const t = tableFrom(rows, [
-  { label: 'Driver', key: 'name', render: (r) => `${esc(r.name || 'no name')}${small(`row ${esc(r.row)}${r.is_new ? ', <b>new here</b>' : r.person_id ? `, driver number ${esc(r.person_id)}` : ''}`)}` },
+  { label: 'Driver', key: 'name', render: (r) => `${r.person_id && !r.is_new ? `<a class="lnk" href="${esc(recordHref(r.person_id))}">${esc(r.name || 'no name')}</a>` : esc(r.name || 'no name')}${small(`row ${esc(r.row)}${r.is_new ? ', <b>new here</b>' : r.person_id ? `, driver number ${esc(r.person_id)}` : ''}`)}` },
   { label: 'What changes', key: 'changes', sortValue: (r) => r.changes.length, render: (r) => (r.bad.length ? r.bad.map((b) => `<div class="ds-bad" data-fx="keep"><b>Refused:</b> ${esc(plainDays(b))}.</div>`).join('') : r.changes.map(changeHtml).join('') || none('nothing')) },
   { label: 'To look at', key: 'notes', sortValue: (r) => r.notes.length, render: (r) => (r.notes.length ? r.notes.map((n) => `<div data-fx="keep">${esc(plainDays(n))}</div>`).join('') : none('nothing')) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'driver-sheet' }); t.classList.add('ds-rows'); return t; };
 

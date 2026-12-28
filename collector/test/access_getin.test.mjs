@@ -197,7 +197,10 @@ console.log('\n2. a new password forgets the wrong tries before it');
   const [x, y] = [await person('OWN'), await person('OWN')]; await db.query(`UPDATE access_user SET status = 'suspended' WHERE id = $1`, [OWNER.id]);
   const [bx, by] = [browser(), browser()];
   for (const [b, u] of [[bx, x], [by, y]]) { await signIn(b, u.email); await twoStep(b); }
+  /* The answer to "who are the Owners" takes 60 ms to arrive here, so both have asked before either is gone. */
+  const real = db.query; db.query = async function slow(...a) { const out = await real.apply(db, a); if (/g\.role_code = 'OWN'/.test(a[0])) await new Promise((z) => { setTimeout(z, 60); }); return out; };
   const r = await Promise.all([bx.post(`/api/access/users/${y.id}`, { action: 'suspend', reason: 'test' }), by.post(`/api/access/users/${x.id}`, { action: 'suspend', reason: 'test' })]);
+  db.query = real;
   check('two Owners who suspend each other at once: one stays', (await svc.activeOwners(db)).length === 1 && r.filter((z) => z.status === 200).length === 1, r.map((z) => [z.status, z.json.error]));
   const [left, bl] = (await svc.activeOwners(db))[0].id === x.id ? [x, bx] : [y, by];
   await db.query(`UPDATE access_user SET status = 'active' WHERE id = ANY($1::bigint[])`, [[OWNER.id, x.id, y.id]]);
@@ -359,7 +362,8 @@ console.log('\n7. two-step on one phone');
   check('a phone four minutes behind is told it is the clock', late.status === 400 && /clock of your phone is about 4 minutes behind/.test(late.json.detail), late.json);
   const wrong = await b.post('/api/auth/totp/enable', { code: hotp(k1.secret, totpStep()) });
   check('the code of another key is told to use the newest entry', /not right/.test(wrong.json.detail) && /newest/.test(wrong.json.detail), wrong.json);
-  const on = await b.post('/api/auth/totp/enable', { code: hotp(k4.secret, totpStep()) });
+  const used = hotp(k4.secret, totpStep()); // once: the half minute may turn over between the two
+  const on = await b.post('/api/auth/totp/enable', { code: used });
   check('the right one turns it on with ten recovery codes', on.status === 200 && on.json.recoveryCodes.length === 10);
   let me = (await b.get('/api/auth/me')).json.user;
   check('the page knows the codes were not confirmed as kept', me.recovery.left === 10 && me.recovery.kept === false, me.recovery);
@@ -367,10 +371,10 @@ console.log('\n7. two-step on one phone');
   me = (await b.get('/api/auth/me')).json.user;
   check('…and that they were', me.recovery.kept === true);
 
-  const again = await b.post('/api/auth/stepup', { code: hotp(k4.secret, totpStep()) });
+  const again = await b.post('/api/auth/stepup', { code: used });
   check('the code just used is called used, not wrong', again.status === 401 && again.json.error === 'used_code' && /used that code already/.test(again.json.detail), again.json);
   let last;
-  for (let i = 0; i < 12; i += 1) last = await b.post('/api/auth/stepup', { code: hotp(k4.secret, totpStep()) });
+  for (let i = 0; i < 12; i += 1) last = await b.post('/api/auth/stepup', { code: used });
   check('…and trying it again and again locks nobody out', last.json.error === 'used_code');
 
   /* A new phone, with a recovery code. */
