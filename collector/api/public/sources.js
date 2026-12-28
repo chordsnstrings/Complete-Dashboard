@@ -37,7 +37,9 @@ export async function renderSources(root) {
   const mo = panel('How far the money reaches, by channel', 'What a gap here means for the accounts', 'src-money');
   const st = panel('Last run of each source', 'One row per source. Open a row to see its runs.', 'src-runs');
   const cv = panel('What we hold of each data set', 'From its first day up to yesterday', 'src-held');
-  root.append(mo.panel, st.panel, cv.panel);
+  const ap = panel('Does the app itself answer?', 'The collector asks it every five minutes, as a person would', 'src-app');
+  root.append(ap.panel, mo.panel, st.panel, cv.panel);
+  appWatch(ap.body);
   [mo.body, st.body].forEach((h) => loading(h));
   loading(AKB.tilesHost);
   /* /api/coverage counts the whole record with no date window and can take
@@ -84,6 +86,34 @@ function head(AKB, { states, miss, oldest }) {
     oldest ? { label: 'Oldest data', value: agoWords(oldest.ageH), sub: `${oldest.label}, ${dtStr(oldest.lastData)}` }
       : { label: 'Oldest data', na: 'no source has stored anything yet' },
   ]).tiles);
+}
+
+/* ── whether the app answers (src/app_watch.js) ────────────────────────────
+   The rest of this page is what the app knows of the collector. This is what
+   the collector knows of the app, and the line under it says whether anybody
+   would hear of it: a watch that can tell nobody is not a watch. */
+export const appWords = (d) => {
+  const w = d?.last;
+  if (!w) return { text: d?.absent_reason || 'Nobody has asked it yet.', tone: 'warn' };
+  if (d.collector_quiet) return { text: `Not known: the collector last asked ${dtStr(w.asked_at)}, and it should ask every ${d.every_minutes} minutes. Look at the collector first.`, tone: 'warn' };
+  if (w.ok == null) return { text: `Nobody watches it: ${w.said}.`, tone: 'warn' };
+  if (w.ok) return { text: `Yes. It answered ${w.minutes < 1 ? 'less than a minute' : countOf(w.minutes, 'minute')} ago.`, tone: 'ok' };
+  return { text: `No: ${w.said}. Asked ${countOf(w.fails, 'time')} since ${dtStr(w.failing_since)}.${w.fails < d.tells_after ? ` After ${d.tells_after} a warning is sent.` : ''}`, tone: 'err' };
+};
+async function appWatch(host) {
+  loading(host); let d;
+  try { d = await api('/api/app-watch', { cache: 'no-store' }); } catch (e) { host.innerHTML = ''; host.append(note(`Whether it answers could not be read: ${e.message}`, 'err')); return; }
+  if (!host.isConnected) return; host.innerHTML = '';
+  const t = appWords(d); const first = note(t.text, t.tone); first.dataset.fx = 'keep'; host.append(first);
+  if (d.last) { const p = d.last.tell_how ? el('p', 'cap', `If it stops, a warning goes out by ${esc(d.last.tell_how)} after ${d.tells_after} questions with no answer, and one more when it is back.`) : note(`If it stops, nobody is told: ${d.last.tell_why || 'no way to tell anybody is set'}.`, 'warn'); p.dataset.fx = 'keep'; host.append(p); }
+  if (d.outages.length) host.append(tableFrom(d.outages, [
+    { label: 'Stopped', key: 'began_at', render: (r) => dtStr(r.began_at) },
+    { label: 'Back', key: 'ended_at', render: (r) => (r.ended_at ? dtStr(r.ended_at) : 'not yet') },
+    { label: 'For', key: 'minutes', render: (r) => (r.minutes < 90 ? countOf(r.minutes, 'minute') : `${fmt(Math.round(r.minutes / 6) / 10)} hours`) },
+    { label: 'What was seen', key: 'said', render: (r) => `<span class="wrap">${esc(r.said || 'not written down')}</span>` },
+    { label: 'Who was told', key: 'told_how', render: (r) => `<span class="wrap">${r.told_at ? `by ${esc(r.told_how)}, ${dtStr(r.told_at)}` : `nobody${r.told_error ? `: ${esc(r.told_error)}` : ''}`}</span>` },
+  ], { cards: true }));
+  else if (d.watched) host.append(el('p', 'cap', 'It has not stopped in the last 90 days, or since it is watched.'));
 }
 
 /* ── what each channel's record is worth to the accounts ──────────────────

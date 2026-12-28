@@ -558,7 +558,7 @@ export const SETTING_DEFS = [
      Owner and Access admins; REPORT_RECIPIENTS only seeds that list the first
      time it is found empty. */
   { key: 'RESEND_API_KEY', group: 'Daily report', label: 'Resend API key', secret: true,
-    hint: 'Sends the 07:00 report. The sending domain (REPORT_FROM) must be verified on Resend' },
+    hint: 'Sends every e-mail of the app: the 07:00 report, the cash list, the to-do list. The sending domain (REPORT_FROM) must be verified on Resend' },
   { key: 'REPORT_FROM', group: 'Daily report', label: 'Sender', secret: false,
     hint: 'Name and address on a domain verified on Resend, e.g. Ecosine Fleet <reports@ecosine.ae>' },
   { key: 'REPORT_RECIPIENTS', group: 'Daily report', label: 'First recipients', secret: false,
@@ -574,6 +574,8 @@ export const SETTING_DEFS = [
   /* The monthly report email (src/monthly_report.js). */
   { key: 'MONTHLY_REPORT_RECIPIENTS', group: 'Daily report', label: 'Monthly report recipients', secret: false,
     hint: 'Comma-separated. On the 1st of each month (by the 3rd at the latest) they get last month against the month before and the same month last year' },
+  /* The 07:30 to-do e-mail (src/todo_email.js) has no key here: who gets it, and
+     which jobs, is a list on the To do page, and an empty list sends nothing. */
   { key: 'REPORT_MODEL_API_KEY', group: 'Daily report', label: 'Commentary model key (ModelArk)', secret: true,
     hint: 'GLM 5.2 writes two or three sentences from the figures; without a key the email is sent without them' },
   { key: 'REPORT_MODEL', group: 'Daily report', label: 'Commentary model', secret: false },

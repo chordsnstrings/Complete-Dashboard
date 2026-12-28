@@ -110,7 +110,7 @@ const WHY = {
     + 'its counts are not split by fleet yet.' + ASK,
   hr: 'An HR export is one workbook holding both fleets\' employees: reading or importing it acts on '
     + 'every fleet at once.' + ASK,
-  people: 'A renewed paper, a request for leave, a note and the office staff belong to a person, and one driver can work for '
+  papers: 'A renewed paper, a request for leave, a note and the office staff belong to a person, and one driver can work for '
     + 'both fleets while the office belongs to neither. So these are not split by fleet.' + ASK,
   messages: 'This previews the next run of driver messages, and a run is worked out over both fleets\' '
     + 'drivers at once; a one-fleet preview is not offered.' + ASK,
@@ -221,7 +221,7 @@ const BY_ROUTE = {
   raw: ['GET /api/probe/uber/timeline', 'GET /api/probe/zero-distance', 'GET /api/schema/raw-fields',
     'GET /api/schema/raw-values'],
   system: ['GET /api/coverage', 'GET /api/coverage/calendar'],
-  people: ['GET /api/hr/papers', 'POST /api/hr/paper', 'GET /api/driver-notes', 'POST /api/driver-notes', 'GET /api/hr/staff', 'POST /api/hr/staff', 'POST /api/hr/staff/leave'],
+  papers: ['GET /api/hr/papers', 'POST /api/hr/paper', 'GET /api/driver-notes', 'POST /api/driver-notes', 'GET /api/hr/staff', 'POST /api/hr/staff', 'POST /api/hr/staff/leave'],
   hr: ['POST /api/hr-roster/commit', 'POST /api/hr-roster/preview'],
   messages: ['GET /api/sms/preview'],
   cards: ['GET /api/card/driver', 'GET /api/card/summary', 'GET /api/card/review', 'GET /api/card/crosscheck', 'GET /api/card/notes', 'POST /api/card/link', 'GET /api/card/machines', 'POST /api/card/machine'],

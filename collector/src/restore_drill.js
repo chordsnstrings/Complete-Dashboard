@@ -96,6 +96,22 @@ export function parseExpect(spec) {
 }
 
 /* ── the checks ──────────────────────────────────────────────────────── */
+/* TWO COUNTS THAT STAND AROUND THE BACKUP. The first run on a whole copy
+   (2026-12-28) showed what the procedure had asked for: a file from --counts
+   holds exact numbers, and handed back with --expect-file every table must
+   match to the row. A fleet writes every minute, so the counts of any other
+   moment than the backup's own fail a good restore: trip, alert and
+   telemetry_snapshot all "short" or "over". Counts recorded BEFORE the backup
+   and counts recorded AFTER it do hold one between them, and the weekly files
+   of section 2 are such a pair for every daily backup of that week. A table
+   that shrank between the two is read the other way round. */
+export function between(before, after) {
+  const a = parseExpect(before); const b = parseExpect(after); const of = new Map(b.expects.map((e) => [e.table, e.n]));
+  const only = (l, m) => l.filter((e) => !m.has(e.table)).map((e) => e.table); const had = new Map(a.expects.map((e) => [e.table, e.n]));
+  return { expects: a.expects.filter((e) => of.has(e.table)).map((e) => ({ table: e.table, op: 'between', n: Math.min(e.n, of.get(e.table)), most: Math.max(e.n, of.get(e.table)) })),
+    bad: [...a.bad, ...b.bad, ...only(a.expects, of).map((t) => `${t} is only in the first file`), ...only(b.expects, had).map((t) => `${t} is only in the second file`)] };
+}
+
 export async function ledgerCheck(db, { files = SCHEMA_FILES, sqlDir = SQL_DIR, allowPending = false } = {}) {
   let applied;
   try {
@@ -143,13 +159,13 @@ export async function countsCheck(db, expects = []) {
     const exists = rowsOf(await db.query('SELECT to_regclass($1) IS NOT NULL AS ok', [`public.${e.table}`]))[0]?.ok;
     if (!exists) { rows.push({ ...e, actual: null, ok: false, why: 'no such table' }); continue; }
     const actual = Number(rowsOf(await db.query(`SELECT count(*)::bigint AS n FROM public.${e.table}`))[0]?.n);
-    rows.push({ ...e, actual, ok: e.op === '>=' ? actual >= e.n : actual === e.n });
+    rows.push({ ...e, actual, ok: e.op === 'between' ? actual >= e.n && actual <= e.most : e.op === '>=' ? actual >= e.n : actual === e.n });
   }
   const bad = rows.filter((r) => !r.ok);
   return { name: 'counts', status: bad.length ? 'fail' : 'pass', rows,
     detail: bad.length
-      ? bad.map((r) => `${r.table}: expected ${r.op === '>=' ? 'at least ' : ''}${r.n}, found ${r.actual ?? r.why}`).join('; ')
-      : `${rows.length} table count(s) as expected` };
+      ? bad.map((r) => `${r.table}: expected ${r.op === '>=' ? 'at least ' : ''}${r.n}${r.op === 'between' ? ` to ${r.most}` : ''}, found ${r.actual ?? r.why}`).join('; ')
+      : `${rows.length} table count(s) ${rows.some((r) => r.op === 'between') ? 'between the two that were recorded' : 'as expected'}` };
 }
 
 export async function secretCheck(db, env = process.env) {

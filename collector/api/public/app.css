@@ -4102,3 +4102,21 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .dk-hit{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--rule);font-size:var(--t6);line-height:1.5}
 .dk-hit>span{min-width:0;overflow-wrap:anywhere}
 .dk-hit .btn{flex:none}
+/* ── to do (todo.js): what waits, a sentence and a way to it ────────────── */
+.td-list{list-style:none;margin:0;padding:0}
+.td-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center;padding:14px 0;border-bottom:1px solid var(--rule)}
+.td-row:last-child{border-bottom:0}
+.td-what{display:flex;flex-direction:column;gap:4px;min-width:0}
+.td-what b{font-size:var(--t7);font-weight:500;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
+.td-row.late .td-what b{font-weight:650}
+.td-what span,.td-no{font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.td-split{display:flex;flex-wrap:wrap;gap:6px 18px}
+:root[data-skin] :is(.btn.td-go,.td-spot .btn),.td-gone{font-size:var(--t5)}
+.td-go{display:inline-flex;align-items:center;min-height:40px;text-decoration:none;white-space:nowrap}
+.td-look{margin-top:14px;max-width:340px}
+.td-job{border-bottom:1px solid var(--rule)}
+.td-addr{overflow-wrap:anywhere;white-space:normal}
+.td-spot:not(:empty){margin-top:16px}
+.td-gone{margin:0 0 10px;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
+/* On a phone the list comes first: each heading below carries its count. */
+@media (max-width:760px){.td-band .kpis{display:none}.td-row{grid-template-columns:minmax(0,1fr)}.td-go{justify-content:center;min-height:44px}.td-split{gap:2px 18px}.td-split .lnk{display:inline-flex;align-items:center;min-height:44px}.td-look{max-width:none}}

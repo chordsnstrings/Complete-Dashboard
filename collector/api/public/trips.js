@@ -71,9 +71,11 @@ export async function renderTrips(root) {
   root.innerHTML = '';
   loading(root);
 
-  let offset = 0, term = '', kind = 'bookings', outcome = '';
-  /* #trips?named=none opens on the bookings that name no driver. */
-  let named = new URLSearchParams(location.hash.split('?')[1] || '').get('named') === 'none' ? 'none' : '';
+  /* The To do list opens this page on the finished bookings that name no driver:
+     #trips?named=none&outcome=completed. Both choices are read from the address. */
+  const asked = new URLSearchParams(location.hash.split('?')[1] || '');
+  let offset = 0, term = '', kind = 'bookings', outcome = ['completed', 'not_completed'].includes(asked.get('outcome')) ? asked.get('outcome') : '';
+  let named = asked.get('named') === 'none' ? 'none' : '';
   const bar = el('div', 'toolbar');
   const host = el('div');
   const foot = el('div');

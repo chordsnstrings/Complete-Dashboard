@@ -129,7 +129,7 @@ await q(`DELETE FROM car_setting WHERE key LIKE 'depreciation%'`);
 await post('/api/cars/holding', { plate: 'T00001', held_as: 'owned', price: 900, from_day: plus(today, -400), no_proof_why: 'typed for a test' });
 const sale = await post('/api/cars/end', { plate: 'T00001', kind: 'sold', on_day: today, price: 50000, to_whom: 'A buyer', no_proof_why: 'typed for a test', dry_run: undefined });
 const said = (sale.body.checks || []).find((c) => /what the sale won or lost is not known/.test(c.text))?.text || '';
-check('it says no rule is set, and not "record what it cost"', sale.body.needs_second === true && /no rule is set/.test(said) && !/record how it was held/.test(said), said || sale.body);
+check('it says no rule is set, and not "record what it cost"', sale.body.needs_second === true && /no rule is set/i.test(said) && !/record how it was held/.test(said), said || sale.body);
 
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

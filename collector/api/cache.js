@@ -136,6 +136,9 @@ const MAX_BYTES = Number(process.env.CACHE_MAX_BYTES || 48 * 1024 * 1024);
    (2026-12-28): each is read again straight after an answer or a switch, and
    both carry `may_switch`, which is about the person asking. */
 export const NEVER = ['/api/driver-questions', '/api/driver-page', '/api/costs/', '/api/cash/', '/api/card/machine', '/api/pay/', '/api/leavers', '/api/salik', '/api/fines', '/api/fleet/cars', '/api/upkeep/', '/api/auth/', '/api/access/', '/api/fleets', '/api/live', '/api/track', '/api/settings', '/api/rollups',
+  /* To do: a line leaves the list the moment its job is done, and what is on it
+     depends on who asks (RUN, 2026-12-28). */
+  '/api/to-do', '/api/app-watch',
   '/api/status', '/api/health', '/api/ready', '/api/probe', '/api/cache-stats',
   '/api/coverage/verified',
   /* The public driver API keeps its own 60-second memo (api/public_api_routes.js).

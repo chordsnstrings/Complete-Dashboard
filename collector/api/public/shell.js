@@ -218,6 +218,7 @@ export const APPLIES_WHY = {
   approvals: 'each change waiting here is one stored proposal, whatever window it was prepared in',
   'fleet-names': 'it is how the platforms name each fleet, which no window or channel changes',
   live: 'it shows every car where it is now',
+  'to-do': 'it is what waits today, over every fleet and platform',
   sources: 'it is the state of every collector now, whatever window a page is read over',
   day: 'the day it shows is in its address, and every source that saw that day is on it',
   providers: 'it is the inventory of what each provider sends',
