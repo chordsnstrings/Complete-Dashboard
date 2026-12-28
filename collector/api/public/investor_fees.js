@@ -88,10 +88,10 @@ export async function investorFees(anchor, { editable, live, redraw }) {
       const b = e.target.closest?.('button[data-do]'); if (!b) return; const r = rows.find((x) => String(x.id) === b.dataset.id);
       if (b.dataset.do === 'fix') { draw(r); box.scrollIntoView({ block: 'nearest' }); return; }
       openUnder(t, b, (host, cancel) => {
-        if (b.dataset.do === 'approve') { const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(r.monthly_aed == null ? `Entry ${r.replaces_id} of ${r.person.name} stops counting?` : `${r.person.name} pays ${money(r.monthly_aed)} a month from ${day(r.starts_on)}${r.ends_on ? ` to ${day(r.ends_on)}` : ''}?`))); checkLine(f, { check: 'See what it does', save: 'Approve', cancel, ask: (m) => sendCost(`${P0}/answer`, { ...m, id: r.id, answer: 'approve' }), show, done }); return; }
+        if (b.dataset.do === 'approve') { const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', esc(r.monthly_aed == null ? `Entry ${r.replaces_id} of ${r.person.name} stops counting?` : `${r.person.name} pays ${money(r.monthly_aed)} a month from ${day(r.starts_on)}${r.ends_on ? ` to ${day(r.ends_on)}` : ''}?`))); checkLine(f, { check: 'See what it does', save: 'Approve', cancel, ask: (m) => sendCost('/api/driver-category/investor-fees/answer', { ...m, id: r.id, answer: 'approve' }), show, done }); return; }
         const no = b.dataset.do === 'refuse';
         reasonForm(host, { title: no ? `Turn down ${r.monthly_aed == null ? 'taking an entry out' : money(r.monthly_aed)} for ${r.person.name}` : `Entry ${r.id} of ${r.person.name} should not be here at all`, hint: no ? 'Nothing changes. The entry stays on this list.' : 'It stops counting once a second person approves it.', save: no ? 'Turn it down' : 'Mark it as a mistake', cancel, done,
-          send: (x) => (no ? sendCost(`${P0}/answer`, { ...x, id: r.id, answer: 'refuse' }) : sendCost(P0, { by: x.by, dry_run: false, person_id: r.person.person_id, remove: true, replaces_id: r.id, note: x.why })) });
+          send: (x) => (no ? sendCost('/api/driver-category/investor-fees/answer', { ...x, id: r.id, answer: 'refuse' }) : sendCost(P0, { by: x.by, dry_run: false, person_id: r.person.person_id, remove: true, replaces_id: r.id, note: x.why })) });
       });
     });
     p.body.append(t);

@@ -214,7 +214,7 @@ const BY_ROUTE = {
   lowperf: ['GET /api/export/lowperf.xlsx'],
   category: ['GET /api/driver-category/:person/history', 'POST /api/driver-category', 'POST /api/driver-category/tier-override',
     'GET /api/driver-category/investor-fees', 'POST /api/driver-category/investor-fees', 'POST /api/driver-category/investor-fees/answer'],
-  watch: ['POST /api/lowperf/watch',
+  watch: ['GET /api/target/driver', 'POST /api/target/driver', 'POST /api/target/driver/undo', 'POST /api/lowperf/watch',
     'POST /api/lowperf/watch/:id', 'GET /api/export/lowperf-watch.xlsx'],
   month: ['POST /api/costs/month/close', 'POST /api/costs/month/reopen', 'POST /api/costs/setting'],
   company: [

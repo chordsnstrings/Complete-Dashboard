@@ -5889,6 +5889,27 @@ const tgMonth = (month, today) => computeMonth({ month, today, rows: tgRows(mont
    day's fares, so the line for bookings that name no driver is drawn — half
    of them Ecosine's and half Egari's, and the trips a day (8 to 14) put a
    good share under the minimum of 12, so both lists have names on them. */
+/* A TARGET SET FOR ONE DRIVER (api/own_target.js): Driver 05 works part time.
+   The list is kept in memory, so a target set on a driver's page comes back. */
+const OWN_TG = [{ id: 1, person: 'p4', from_month: `${dubaiDay(new Date()).slice(0, 7)}-01`, amount: 6000, why: 'Works part time', by: 'ahsan', on: dubaiDay(new Date()), undone_by: null, undone_why: null }];
+const ownMap = () => { const m = new Map(); for (const x of [...OWN_TG].sort((a, b) => (a.from_month < b.from_month ? -1 : 1))) if (!x.undone_by) m.set(x.person, [...(m.get(x.person) || []), { from: x.from_month.slice(0, 7), amount: x.amount, why: x.why, by: x.by }]); return m; };
+app.get('/api/target/driver', (req, r) => {
+  const today = dubaiDay(new Date()); const m = today.slice(0, 7); const pk = `p${(Number(req.query.person) || 0) % 46}`; const v = tgMonthView(m, today); const w = v.drivers.rows.find((x) => x.pk === pk);
+  const list = OWN_TG.filter((x) => x.person === pk).sort((a, b) => (a.from_month < b.from_month ? 1 : -1)); const std = list.find((x) => !x.undone_by && x.from_month <= `${m}-01`); const L = list.map((x) => ({ ...x, now: x === std }));
+  r.set('cache-control', 'private, no-store').json({ person_id: Number(req.query.person), name: w?.name || 'Driver', today, month: `${m}-01`, month_name: v.month_name, now: std?.amount != null ? L.find((x) => x.now) : null, list: L,
+    so_far: w ? { target: w.gross_target, gross: w.gross, pct: w.gross_pct, days: w.days_active, through: v.drivers.through, own: !!w.own_target } : null, why_not: w ? null : v.drivers.why || 'No day of the month counts for this driver yet.' });
+});
+app.post('/api/target/driver', express.json(), (req, r) => {
+  const b = req.body || {}; const pk = `p${(Number(b.person_id) || 0) % 46}`; const from = `${String(b.from_month).slice(0, 7)}-01`;
+  if (OWN_TG.some((x) => x.person === pk && x.from_month === from && !x.undone_by)) return r.status(409).json({ error: 'conflict', detail: 'A target from that month is already set for this driver. Take it back first.' });
+  if (b.dry_run === false) OWN_TG.push({ id: OWN_TG.length + 1, person: pk, from_month: from, amount: b.amount, why: b.why, by: b.by || 'ops@example.test', on: dubaiDay(new Date()), undone_by: null, undone_why: null });
+  return r.json({ ok: true, dry_run: b.dry_run !== false, sentence: b.amount == null ? 'This driver is asked what the app works out, like every other driver.' : `This driver is asked AED ${Number(b.amount).toFixed(2)} of Gross Revenue a month, in place of the target the app works out. Nobody else's target changes.` });
+});
+app.post('/api/target/driver/undo', express.json(), (req, r) => {
+  const b = req.body || {}; const x = OWN_TG.find((y) => y.id === Number(b.id) && !y.undone_by); if (!x) return r.status(409).json({ error: 'conflict', detail: 'It was already taken back.' });
+  if (b.dry_run === false) Object.assign(x, { undone_by: b.by || 'ops@example.test', undone_why: b.why });
+  return r.json({ ok: true, dry_run: b.dry_run !== false, sentence: 'The target is taken back. The driver is asked what the app works out.' });
+});
 const tgMonthView = (month, today) => {
   const facts = tgSpan(month, today);
   const byDay = new Map();
@@ -5897,7 +5918,7 @@ const tgMonthView = (month, today) => {
   }
   const who = new Map(Array.from({ length: 46 }, (_, k) => [`p${k}`, { pk: `p${k}`, name: `Driver ${String(k + 1).padStart(2, '0')}`,
     driver_ext_id: `drv-${k + 1}`, fleet: k % 2 ? 'egari' : 'ecosine', platforms: k % 3 ? ['uber'] : ['bolt', 'uber'] }]));
-  return monthViewOf({ month, today, rows: tgRows(month), facts, dd: { byDay, who }, min: 12, classes: tgClassRows(today), classOf: tgClassOf });
+  return monthViewOf({ month, today, rows: tgRows(month), facts, dd: { byDay, who }, min: 12, classes: tgClassRows(today), classOf: tgClassOf, own: ownMap() });
 };
 /* /api/target/car (api/revenue_target.js carTarget): one car's last 7 days
    from tgMonth's own arithmetic, read through carPlanOn. */
@@ -6006,7 +6027,7 @@ const lpBundle = (from, to, today) => {
   }
   const hours = new Map(Array.from({ length: 46 }, (_, k) => [`p${k}`, k % 4 ? { online_min: 2400 + k * 31, online_days: 9,
     byDay: new Map([...byDay].filter(([, ppl]) => ppl.has(`p${k}`)).map(([d, ppl]) => [d, ppl.get(`p${k}`).trips * 40 + 60])) } : null]).filter(([, h]) => h));
-  return { from, to, lo, today, min: 12, months, dd: { byDay, who }, extras, hours, detail: { byDay: det, hours: hrs, fleetHours } };
+  return { from, to, lo, today, min: 12, months, dd: { byDay, who }, extras, hours, detail: { byDay: det, hours: hrs, fleetHours }, own: ownMap() };
 };
 const lpView = (q) => {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(q.asof || '')) ? String(q.asof) : dubaiDay(new Date());

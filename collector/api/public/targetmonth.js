@@ -495,7 +495,7 @@ export function driversHtml(v, by = 'money') {
     cell('money', 'On their Gross Revenue target', moneyKnown ? `${n0(mOn)} of ${n0(N)}` : '—', [
       moneyKnown ? { text: `▼ ${countOf(mOff, 'driver')} behind`, tone: mOff ? 'under' : null }
         : (dr.money_why || (wh.EARN != null ? said('EARN', wh.EARN) : 'Not measured.')),
-      tt.targets != null ? `their targets add up to ${money(tt.targets)} — the plan for the counted days` : null]),
+      tt.targets != null ? `their targets add up to ${money(tt.targets)}${tt.own_targets ? `, ${countOf(tt.own_targets, 'driver')} with a target of their own` : ', the plan for the counted days'}` : null]),
     cell('trips', `At the trip minimum, ${dr.min} ${v.trips_summary?.weighted ? 'on an average day' : 'a day'}`, tKnown ? `${n0(tOn)} of ${n0(N)}` : '—', [
       tKnown ? { text: `▼ ${countOf(tOff, 'driver')} behind`, tone: tOff ? 'under' : null }
         : (wh.BK != null ? said('BK', wh.BK) : 'Not measured.'),
@@ -546,7 +546,7 @@ export function driversHtml(v, by = 'money') {
           + `<td class="l">${esc(r.fleet ? sourceLabel(r.fleet) : '—')}</td>`
           + `<td>${esc(n0(r.days_active))}</td><td>${esc(n0(r.days_driven))}</td>`
           + `<td>${esc(aed(r.gross))}</td>`
-          + (goal ? `<td>${esc(aed(r.gross_target))}</td><td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
+          + (goal ? `<td>${esc(aed(r.gross_target))}${r.own_target ? '<br><span class="mt-dim">set for this driver</span>' : ''}</td><td>${r.gross_short ? `<span class="tg-under">▼ ${esc(money(r.gross_short))} short</span>` : (r.money_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td>`
             + `<td>${esc(pc(r.gross_pct))}</td>` : '')
           + `<td>${esc(n0(r.trips))} <span class="mt-dim">/ ${esc(n0(r.trips_target))}</span></td>`
           + `<td>${r.trips_short ? `<span class="tg-under">▼ ${esc(n0(r.trips_short))} short</span>` : (r.trips_on ? '<span class="tg-over">▲ on target</span>' : '—')}</td></tr>`;

@@ -10569,7 +10569,8 @@
      "drivers.rows[].gross_short",
      "drivers.rows[].gross_pct",
      "drivers.rows[].money_on",
-     "drivers.totals.drivers_gross"
+     "drivers.totals.drivers_gross",
+     "drivers.rows[].own_target"
     ]
    },
    {
@@ -10778,7 +10779,8 @@
      "weekdays.below[].pct",
      "weekdays.rest[].gross",
      "weekdays.rest[].target",
-     "weekdays.rest[].pct"
+     "weekdays.rest[].pct",
+     "rows[].own_target"
     ]
    },
    {
@@ -11005,7 +11007,8 @@
      "rows[].weekdays[].pct",
      "rows[].causes.low_rate",
      "days[].list_avg",
-     "days[].rest_avg"
+     "days[].rest_avg",
+     "rows[].own_target"
     ]
    },
    {
@@ -15646,5 +15649,63 @@
   "fleetKey": "",
   "cap": "cost.approve",
   "notes": "api/investor_routes.js. Body {id, answer: approve | refuse, why}. The second person: never the one who entered it. The rules of the entry are asked again."
+ },
+ {
+  "method": "GET",
+  "path": "/api/target/driver",
+  "subject": "EARN",
+  "carries": [
+   "EARN",
+   "ID",
+   "REV"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "person_id",
+     "name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/own_target_routes.js (docs/RUN-PLAN.md, finding P16). ?person=. One driver's target for the month so far and the Gross Revenue against it (the Month target page's own figures), and every target set for them: amount a month, from which month, why, by whom."
+ },
+ {
+  "method": "POST",
+  "path": "/api/target/driver",
+  "subject": "EARN",
+  "carries": [
+   "EARN"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "watchlist.edit",
+  "notes": "api/own_target_routes.js. Sets a target for one driver from a month, or hands the driver back to the one the app works out (amount empty). It starts last month at the earliest. By the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/target/driver/undo",
+  "subject": "EARN",
+  "carries": [
+   "EARN"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "watchlist.edit",
+  "notes": "api/own_target_routes.js. Takes a target back, with the reason. Nothing is deleted."
  }
 ]

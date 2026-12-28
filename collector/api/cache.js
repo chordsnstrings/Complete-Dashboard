@@ -333,7 +333,9 @@ export const TARGET_SALT_SQL = `SELECT
   /* A car put in a garage, marked back or put out of service leaves or joins
      the day's cars (api/off_road.js), so every share on the page moves. */
   (SELECT count(*)::text || '/' || coalesce(max(id), 0)::text FROM garage_visit_event) AS g,
-  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o`;
+  (SELECT count(*)::text || '/' || count(ended_at)::text FROM car_out_of_service) AS o,
+  /* a target set for one driver, or taken back (api/own_target.js) */
+  (SELECT count(*)::text || '/' || count(undone_at)::text FROM driver_target) AS d`;
 /* THE INCOME STATEMENT AND THE COST BOOK (docs/MASTER-PLAN.md Stage 3). A
    person who saves the month's pay looks at the statement next; an answer kept
    from before the save would still say it is missing. Everything a person can
