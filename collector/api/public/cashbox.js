@@ -21,7 +21,7 @@ import { href } from './data.js';
 import { canDo } from './access.js';
 import { whoField, field, input, select, choice, digits, today } from './garage_ui.js';
 import { read, aed, sendCost, proofField, checkLine, checksList, heading, sums, mustRead, whoName, plainDays, reasonForm, mayRecordCost, peopleList, shortLabel } from './cost_ui.js';
-import { redrawer, onAct, acts, small } from './company_ui.js';
+import { redrawer, onAct, acts, small, nameForm } from './company_ui.js';
 import { mayCash, waitActs, waitForm } from './cashwait.js';
 import { receiptLink } from './cash_receipt.js';
 
@@ -55,7 +55,7 @@ export async function renderCashBox(root, param) {
   const waits = d.moves.filter((m) => m.state === 'waiting'); if (waits.length) waitingBox(root, waits, redraw, d);
   const buys = d.moves.filter((m) => m.wants_cost); if (buys.length) buyPanel(root, buys, redraw);
   if (mayCash()) { countPanel(root, d, b, redraw); movePanel(root, d, b, redraw); } else root.append(note('Your role reads the cash box and does not write in it.'));
-  linesPanel(root, b, d); movesPanel(root, d, many, redraw); countsPanel(root, d, many, redraw); settingPanel(root, d, redraw);
+  linesPanel(root, b, d, redraw); movesPanel(root, d, many, redraw); countsPanel(root, d, many, redraw); settingPanel(root, d, redraw);
   pageFoot({ basis: 'What should be in the box is the last count, plus what came in and less what went out after it.' });
   return null;
 }
@@ -165,16 +165,25 @@ async function costForm(host, m, { cancel, done }) {
 
 /* ── the lists ─────────────────────────────────────────────────────────── */
 const AT = { ledger: (l) => (l.receipt_no != null ? receiptLink({ receipt_no: l.receipt_no, id: l.id }) : '') };
-const lineTable = (rows, foot) => tableFrom(rows, [
+const lineTable = (rows, foot, more = []) => tableFrom(rows, [
   { label: 'What', key: 'what', render: (l) => `<b>${esc(l.what)}</b>${small([l.name ? esc(l.name) : '', AT[l.source]?.(l) || ''].filter(Boolean).join(' \u00b7 '))}` },
   { label: 'In or out', key: 'amount', num: true, render: (l) => `<span class="g-nw">${esc(signed(l.amount))}</span>` },
-  { label: 'Day', key: 'on', render: (l) => `<span class="g-nw">${esc(dayStr(l.on))}</span>` }, { label: 'Recorded by', key: 'entered_by', render: (l) => esc(whoName(l.entered_by)) },
+  { label: 'Day', key: 'on', render: (l) => `<span class="g-nw">${esc(dayStr(l.on))}</span>` }, { label: 'Recorded by', key: 'entered_by', render: (l) => esc(whoName(l.entered_by)) }, ...more,
 ], { cards: true, cardLead: 'what', sortable: true, sortId: 'cash-lines', foot });
-function linesPanel(root, b, d) {
+/* A line of the day of the count: only a person knows if the count saw it. */
+const askSeen = (b, rows, was, foot, redraw) => {
+  const label = was ? 'The count came after it' : 'The count came before it'; const ask = (l) => mayCash() && l.on === b.count.on;
+  return onAct(lineTable(rows, foot, rows.some(ask) ? [{ label: 'Action', render: (l) => acts(l.key, [ask(l) && ['seen', label]]) }] : []), rows, (l) => l.key,
+    (_a, l, h, cancel) => nameForm(h, { title: `${l.what}, ${aed(Math.abs(l.amount))}: the count of ${dayStr(b.count.on)} came ${was ? 'after' : 'before'} it`, save: 'Save it', done: redraw, cancel, send: (m) => sendCost('/api/cash/box/count', { ...m, box: b.box, line: l.key, was_in: was }) }));
+};
+function linesPanel(root, b, d, redraw) {
   if (b.count) {
     const p = panel('In and out since the last count', `Counted on ${dayStr(b.count.on)} at ${aed(b.count.total)}, by ${b.count.by}.`, 'cash-lines'); root.append(p.panel);
-    if (!b.lines.length) p.body.append(note('Nothing went in or out since the last count.')); else p.body.append(lineTable(b.lines, { amount: `<span class="g-nw">${b.came_in === b.went_out ? esc(aed(0)) : esc(signed(b.came_in - b.went_out))}</span>` }));
-    if (b.settled.length) p.body.append(mustRead(`${esc(countOf(b.settled.length, 'line'))} typed after the count ${b.settled.length === 1 ? 'is' : 'are'} for a day before it: ${esc(b.settled.slice(0, 4).map((l) => `${l.what.toLowerCase()}, ${aed(Math.abs(l.amount))}, ${dayStr(l.on)}`).join('; '))}${b.settled.length > 4 ? ' and more' : ''}. The money was there when the box was counted, so what should be in it does not change.`));
+    if (!b.lines.length) p.body.append(note('Nothing went in or out since the last count.')); else p.body.append(askSeen(b, b.lines, true, { amount: `<span class="g-nw">${b.came_in === b.went_out ? esc(aed(0)) : esc(signed(b.came_in - b.went_out))}</span>` }, redraw));
+    const same = b.settled.filter((l) => l.on === b.count.on);
+    if (same.length) p.body.append(heading('Typed after the count, and counted already'), askSeen(b, same, false, null, redraw));
+    const old = b.settled.filter((l) => l.on < b.count.on);
+    if (old.length) p.body.append(mustRead(`${esc(countOf(old.length, 'line'))} typed after the count ${old.length === 1 ? 'is' : 'are'} for a day before it: ${esc(old.slice(0, 4).map((l) => `${l.what.toLowerCase()}, ${aed(Math.abs(l.amount))}, ${dayStr(l.on)}`).join('; '))}${old.length > 4 ? ' and more' : ''}. The money was there when the box was counted, so what should be in it does not change.`));
   }
   if (d.no_box.length) { const p = panel('In no box', 'The driver is in no fleet that we know of, so nobody can say which box this cash went to or came from.', 'cash-no-box'); root.append(p.panel); p.body.append(lineTable(d.no_box, null)); }
 }

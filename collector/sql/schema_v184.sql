@@ -155,6 +155,17 @@ CREATE TABLE IF NOT EXISTS cash_box_count (
   CHECK (difference IS NULL OR difference = 0 OR why IS NOT NULL),
   CHECK ((undone_by IS NULL) = (undone_why IS NULL))
 );
+-- A line typed after a count, for the day of that count: only a person knows if
+-- the money was in the box already. The last answer for a line stands.
+CREATE TABLE IF NOT EXISTS cash_box_seen (
+  id       bigserial PRIMARY KEY,
+  count_id bigint NOT NULL REFERENCES cash_box_count(id),
+  key      text NOT NULL,                           -- the line, as api/cash_box.js names it
+  was_in   boolean NOT NULL,
+  by_whom  text NOT NULL,
+  at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cash_box_seen_idx ON cash_box_seen (count_id, key, id DESC);
 CREATE INDEX IF NOT EXISTS cash_box_count_box_idx ON cash_box_count (box, id DESC) WHERE undone_at IS NULL;
 
 -- 4. Who had a card machine, from day to day, as the office knows it. It is
@@ -218,7 +229,7 @@ BEGIN
   RETURN NEW;
 END $f$;
 DO $t$ DECLARE x text; BEGIN
-  FOREACH x IN ARRAY ARRAY['ledger_ask', 'cash_receipt', 'cash_box_setting', 'cash_box_move', 'cash_box_cost', 'cash_box_count', 'card_machine_hold'] LOOP
+  FOREACH x IN ARRAY ARRAY['ledger_ask', 'cash_receipt', 'cash_box_setting', 'cash_box_move', 'cash_box_cost', 'cash_box_count', 'cash_box_seen', 'card_machine_hold'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I ON %I', x || '_keep', x);
     EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION cash_box_keep()', x || '_keep', x);
   END LOOP;

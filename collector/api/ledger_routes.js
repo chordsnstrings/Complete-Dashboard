@@ -95,7 +95,7 @@ import { makeNetSplit } from './net_split.js';
 import { cashHeld, STANDING } from './cash_held.js';
 import { OPEN_TAKES } from '../src/pay/facts.js';
 import { undoneElsewhere, questionOf } from './question_line.js';
-import { secondFor, askSecond } from './ledger_ask.js';
+import { giveOrAsk } from './ledger_ask.js';
 
 const round2 = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 /* A DATE column arrives as a JS Date at local midnight; its calendar day. */
@@ -1160,11 +1160,9 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
 
     try {
       const out = await tx(async (tq) => {
-        /* Money that leaves the company, above the cost book's limit, waits for
-           a second person (api/ledger_ask.js). */
-        const second = await secondFor(tq, typeCode, amount);
-        return second.needs ? askSecond(tq, b, { by, ip: req.ip || null, dry: dryRun, limit: second.limit, write: writeEntry })
-          : writeEntry(tq, b, { by, ip: req.ip || null, dryRun });
+        /* Money that leaves the company, above the cost book's limit for one
+           driver and one day, waits for a second person (api/ledger_ask.js). */
+        return giveOrAsk(tq, b, { typeCode, amount, by, ip: req.ip || null, dry: dryRun, write: writeEntry });
       }, { rollback: dryRun });
 
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused, ...(out.duplicate ? { duplicate: out.duplicate } : {}) });

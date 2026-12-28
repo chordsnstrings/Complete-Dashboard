@@ -116,6 +116,10 @@ console.log('\n5. an advance above the limit, on its own page');
   await press(F, 'Preview'); await until(F, /second person/); check('the preview says that it waits', /second person/.test(await words(F)), await words(F)); await press(F, 'Save and ask a second person'); await until(P('cash-waiting'), /Test Driver 110/);
   check('it is on the list that waits and on no account', /Test Driver 110.*AED 2,500\.00/.test(await words(P('cash-waiting'))) && await count('driver_ledger') === n, await words(P('cash-waiting'))); await press(P('cash-waiting'), 'Approve'); await page.locator(`${R} [data-by="haseeb"]`).click(); await press(R, 'Approve'); await until(P('cash-waiting'), /approved by Haseeb/);
   check('approved, it is on the account and out of the box', await count('driver_ledger') === n + 1 && await (async () => { await go('cash-box'); return /should hold AED 137\.00/.test(await words()); })(), (await words()).slice(0, 200));
+  /* A line of the day of the count: only a person knows if the count saw it (review of 2026-12-28). */
+  const L = P('cash-lines'); const water = () => page.locator(`${L} tbody tr:not(.g-formrow)`, { hasText: 'AED 63.00' }).first(); await water().getByRole('button', { name: 'The count came after it' }).click(); await page.locator(`${R} [data-by="ahsan"]`).click(); await press(R, 'Save it'); await until('#view', /should hold AED 200\.00/);
+  check('a line of the day of the count is said to be in the count, and the box should hold that much more', /Typed after the count, and counted already.*Water for the office|Typed after the count, and counted already.*AED 63\.00/i.test(await words(L)), (await words(L)).slice(0, 400));
+  await water().getByRole('button', { name: 'The count came before it' }).click(); await page.locator(`${R} [data-by="ahsan"]`).click(); await press(R, 'Save it'); await until('#view', /should hold AED 137\.00/); check('…and back', /should hold AED 137\.00/.test(await words()), (await words()).slice(0, 200));
 }
 
 console.log('\n6. card payments with no driver');

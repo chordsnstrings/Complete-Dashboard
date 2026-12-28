@@ -19,6 +19,16 @@
        for it is refused, and the bill is named";
      · the lines a count has seen forgotten (`recent`, api/cash_box.js): sixteen
        checks of sections 4 and 5;
+     · each entry tested alone again (giveOrAsk, api/ledger_ask.js; `before1` in
+       api/cashbox_routes.js): "is added to the first, and waits" and the two of
+       the box;
+     · the month close not reading them (`held`, api/month_close.js): "a purchase
+       of the month in no cost holds the close" and "so does what waits";
+     · the answers of cash_box_seen not read (api/cash_box.js): "a person says that
+       the count came after it" and one more;
+     · every hand-in in the day's total (`desk`, api/cashbox_routes.js): "a hand-in
+       into the bank";
+     · the closed month not asked about in payFromBox: "writes no payment into it";
      · dropWithIt (api/cost_routes.js) not undoing the payment: "its cost turned
        down" and "the supplier is paid once";
      · one row of the two undone at the bank (api/bank_book.js): "undoing puts
@@ -100,6 +110,15 @@ let askId;
   const second = await save('/api/ledger/entry', { ...big, person_id: 104, amount: 1000.01 }); const off = await save('/api/cash/answer', { what: 'ask', id: second.body.waits.id, answer: 'refuse' }, 'haseeb'); check('turned down needs a reason', off.status === 400 && /Say why/.test(said(off)), off);
   const back = await save('/api/cash/withdraw', { what: 'ask', id: second.body.waits.id, why: 'typed by mistake' }, 'haseeb'); check('only the one who typed it takes it back', back.status === 400, back);
   const mine = await save('/api/cash/withdraw', { what: 'ask', id: second.body.waits.id, why: 'typed by mistake' }); check('…and nothing was written', mine.status === 200 && await entries('person_id = 104 AND type_code = \'cash_advance\'') === 0, mine);
+  /* The limit is of a driver's day (review of 2026-12-28): 1,000 and then 999 went out on one name. */
+  const lot = (amount, more = {}) => ({ ...big, person_id: 130, amount, note: 'made up', ...more }); await save('/api/ledger/entry', lot(1000));
+  const split = await post('/api/ledger/entry', lot(999, { type_code: 'salary_advance' })); check('a second one for the same driver and day is added to the first, and waits', split.body.waits?.limit === 1000 && /With what one person alone already gave this driver for that day, or asked for, it comes to AED 1,999\.00, above AED 1,000\.00/.test(split.body.sentence), split.body);
+  const asked2 = await save('/api/ledger/entry', lot(999, { type_code: 'salary_advance' })); check('…saved, it is on no account', asked2.body.wrote === false && await entries(`person_id = 130 AND type_code = 'salary_advance'`) === 0, asked2.body);
+  const other = await post('/api/ledger/entry', lot(999, { effective_on: plus(today, -1) })); const who2 = await post('/api/ledger/entry', lot(999, { person_id: 131 })); check('another day, or another driver, is a sum of its own', !other.body.waits && other.body.ok && !who2.body.waits && who2.body.ok, [other.body.waits, who2.body.waits]);
+  await save('/api/ledger/entry', lot(400, { person_id: 132 })); const w1 = await save('/api/ledger/entry', lot(5000, { person_id: 132 })); const w2 = await post('/api/ledger/entry', lot(100, { person_id: 132 })); check('what waits is in the sum', /comes to AED 5,500\.00/.test(w2.body.sentence), w2.body.sentence);
+  await save('/api/cash/answer', { what: 'ask', id: w1.body.waits.id, answer: 'approve' }, 'haseeb'); const w3 = await post('/api/ledger/entry', lot(100, { person_id: 132 })); check('…and what a second person approved is not', w3.body.ok && !w3.body.waits, w3.body);
+  const back2 = await post('/api/ledger/entry', lot(5000, { person_id: 133, type_code: 'reimbursement' })); check('money given back to a driver waits like any other', back2.body.waits?.limit === 1000, back2.body);
+  await save('/api/cash/withdraw', { what: 'ask', id: asked2.body.waits.id, why: 'made up' });
   let err = null; try { await q(`UPDATE ledger_ask SET amount = 1`); } catch (x) { err = x.message; } check('the database lets nobody edit a request', /never edited/.test(err || ''), err);
 }
 
@@ -129,6 +148,14 @@ const count = (pieces, more = {}) => save('/api/cash/box/count', { pieces, count
   b = await box(); check('the box starts again from what was counted', b.should_hold === 200.5 && b.lines.length === 0, b);
   await save('/api/ledger/entry', { person_id: 109, type_code: 'cash_deposit', amount: 40, effective_on: plus(today, -1), note: 'made up', settles_via: 'cash', receipt_sha: SHA });
   b = await box(); check('a hand-in typed after the count for the day before was in the box already', b.should_hold === 200.5 && b.settled.length === 1 && b.settled[0].amount === 40, b);
+  /* THE DAY OF THE COUNT ITSELF (review of 2026-12-28): 600 handed in, counted with it inside, typed after. */
+  const four = await save('/api/cash/day', { day: today, receipt_sha: SHA, rows: [{ person_id: 135, amount: '60' }], sure: [135] }); b = await box(); const at = b.lines.find((l) => l.amount === 60);
+  check('typed after the count for the same day, it counts as after, and the list says where to say otherwise', b.should_hold === 260.5 && /counted that day already\. If the count came after this cash, say so on Office cash box/.test(said(four)), [b.should_hold, said(four)]);
+  const seen = await save('/api/cash/box/count', { line: at.key, was_in: true }); b = await box(); check('…a person says that the count came after it, and the box should hold what was counted', seen.status === 200 && /should hold AED 200\.50\. It was AED 260\.50/.test(said(seen)) && b.should_hold === 200.5 && b.lines.length === 0 && b.settled.length === 2, [said(seen), b]);
+  check('…once', (await save('/api/cash/box/count', { line: at.key, was_in: true })).status === 409); await save('/api/cash/box/count', { line: at.key, was_in: false }); check('…and it can be said the other way again', (await box()).should_hold === 260.5); await save('/api/cash/box/count', { line: at.key, was_in: true });
+  /* WHAT NEVER REACHED THE DESK is not in the day's total: into the bank, or kept back in a last money. */
+  const was = await get('/api/cash/day'); await save('/api/ledger/entry', { person_id: 136, type_code: 'cash_deposit', amount: 33, effective_on: today, note: 'made up', settles_via: 'bank', receipt_sha: SHA }); const now = await get('/api/cash/day');
+  check('a hand-in into the bank is on the account and not in what the desk was handed', now.handed_in === was.handed_in && now.done.length === was.done.length && now.elsewhere.count === was.elsewhere.count + 1 && now.elsewhere.amount === was.elsewhere.amount + 33, [was.handed_in, now.handed_in, now.elsewhere]);
   const taken = await save('/api/cash/box/undo', { what: 'move', id: paid.body.id, why: 'never happened' }); check('a line from before the count is taken back and the box does not move', taken.status === 200 && /counted after it/.test(said(taken)) && (await box()).should_hold === 200.5, taken);
   const c = await get('/api/cash/box'); check('the count keeps what came in and what went out', c.counts[0].came_in === 1300 && c.counts[0].went_out === 5550 && c.counts[0].last && !c.counts[1].last, c.counts[0]);
   const old = await save('/api/cash/box/undo', { what: 'count', id: c.counts[1].id, why: 'made up' }); check('only the last count can be taken back', old.status === 409, old);
@@ -176,6 +203,11 @@ console.log('\n5. cash paid out becomes a cost once');
   const un = await save('/api/costs/payment/undo', { id: i1.body.payment_id, why: 'made up' }); d = await get('/api/cash/box'); check('its payment undone on Suppliers, the cash waits for Finance again', un.status === 200 && d.moves.find((m) => m.id === ink.body.id).wants_cost, [said(i1), said(un)]);
   const i2 = await save('/api/cash/box/cost', { id: ink.body.id, category: cost.category, belongs_to: 'office', vat: '4' }); check('…a new cost for it is refused, and the bill is named', i2.status === 409 && /Choose the bill/.test(said(i2)), i2);
   const i3 = await save('/api/cash/box/cost', { id: ink.body.id, how: 'bill', bill: `c${i1.body.entry_id}` }); check('…and it pays that bill again, with one cost in the book', i3.status === 200 && (await q(`SELECT 1 FROM cost_entry WHERE gross = 84 AND reverses_id IS NULL`)).length === 1, i3);
+  /* The limit is of a day in the box too: the same shop, or the same person. */
+  const buy = (amount, paid_to, by) => save('/api/cash/box/move', { kind: 'paid', amount, on_day: today, what: 'Fruit', paid_to, receipt_sha: B, more_ok: true }, by);
+  const f1 = await buy('900', 'Test Fruit', 'hossam'); const f2 = await buy('101', 'test fruit', 'shohaib'); check('two purchases at one shop on one day are added up', f1.body.needs_second === false && f2.body.needs_second === true && JSON.stringify(f2.body.checks).includes('already paid to test fruit for that day it comes to AED 1,001.00'), f2.body);
+  const f3 = await buy('102', 'Another Shop', 'hossam'); const f4 = await buy('103', 'Another Shop', 'haseeb'); check('and two that one person wrote down', f3.body.needs_second === true && /you already wrote down for that day it comes to AED 1,002\.00/.test(JSON.stringify(f3.body.checks)) && f4.body.needs_second === false, [f3.body.checks, f4.body.checks]);
+  await save('/api/cash/withdraw', { what: 'move', id: f2.body.id, why: 'made up' }, 'shohaib'); await save('/api/cash/withdraw', { what: 'move', id: f3.body.id, why: 'made up' }, 'hossam'); for (const f of [f1, f4]) await save('/api/cash/box/undo', { what: 'move', id: f.body.id, why: 'made up' });
   const before = (await box()).should_hold; const direct = await save('/api/costs/payment', { payee: x.payee, paid_on: today, amount: '10', way: 'cash', parts: [{ bill: x.key, amount: '10' }] }); check('a supplier paid in cash on Suppliers comes out of the box by itself', close((await box()).should_hold, before - 10), [said(direct), before, (await box()).should_hold]);
 }
 
@@ -224,6 +256,16 @@ console.log('\n7. who had a card machine');
 
 console.log('\n8. Month close and the to-do list');
 {
+  /* CASH OF THE MONTH IN NO COST, AND WHAT WAITS (review of 2026-12-28): the check looked for a count alone. */
+  const cashCheck = async () => (await get(`/api/costs/month?month=${M}`)).checks.find((x) => x.key === 'cashbox'); const late = { on_day: E, receipt_sha: B, kind: 'paid' };
+  const b1 = await save('/api/cash/box/move', { ...late, amount: '40', what: 'Water in the month' }); let n = await cashCheck();
+  check('a purchase of the month in no cost holds the close, with its amount and its page', n.state === 'open' && n.may_leave === false && n.count === 1 && /^1 purchase from the office cash, AED 40\.00, is in no cost yet, on Office cash box\./.test(n.says) && /After the month closes nobody can/.test(n.must) && n.href === 'cash-box', [said(b1), n]);
+  const b2w = await save('/api/cash/box/move', { ...late, amount: '2000', what: 'A desk of the month', more_ok: true }); const b3w = await save('/api/ledger/entry', { person_id: 134, type_code: 'cash_advance', amount: 3000, effective_on: E, note: 'made up', settles_via: 'cash', receipt_sha: SHA }); n = await cashCheck();
+  check('so does what waits for a second person, each by its own page', n.count === 3 && n.may_leave === false && /1 payment out of the office cash, AED 2,000\.00, waits for a second person, on Office cash box\./.test(n.says) && /1 advance or payment to drivers, AED 3,000\.00, waits for a second person, on Advance or deduction\./.test(n.says), n);
+  /* Closed all the same: the cash may not pay a bill in that month any more. */
+  const [bill9] = (await get(`/api/cash/box/purchase?id=${b1.body.id}`)).bills; await q(`INSERT INTO period_lock_event (month, action, by_whom, why) VALUES ($1::date, 'closed', 'test', 'made up')`, [M]);
+  const late9 = await save('/api/cash/box/cost', { id: b1.body.id, how: 'bill', bill: bill9.key }); check('a purchase of a closed month writes no payment into it', late9.status === 409 && /closed/.test(said(late9)), said(late9)); await q(`INSERT INTO period_lock_event (month, action, by_whom, why) VALUES ($1::date, 'reopened', 'test', 'made up')`, [M]);
+  await save('/api/cash/withdraw', { what: 'move', id: b2w.body.id, why: 'made up' }); await save('/api/cash/withdraw', { what: 'ask', id: b3w.body.waits.id, why: 'made up' }); await save('/api/cash/box/undo', { what: 'move', id: b1.body.id, why: 'made up' });
   let c = await get(`/api/costs/month?month=${M}`); let k = c.checks.find((x) => x.key === 'cashbox'); check('the office cash is a check of its own, met by a count after the last day', k?.state === 'done' && /was counted on .* by Test Clerk/.test(k.says) && c.not_checked.length === 0, k);
   check('a difference is in the sentence with its reason', /AED 50\.00 less than it should hold: fifty given as change\./.test(cashWords([{ name: 'Office cash box', count: { counted_on: E, counted_by: 'Test Clerk', total: 10, difference: -50, why: 'fifty given as change.' } }], E)));
   let t = await todoItems(q, { today, month: today.slice(0, 7) }); const keys = () => t.map((x) => x.key).sort().join(); check('nothing about a box that was counted today', !t.some((x) => x.key.startsWith('cash:box-')), t);
