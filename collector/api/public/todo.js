@@ -100,12 +100,13 @@ function jobsField(form, jobs, value) {
 }
 const sentWords = (l) => (!l ? 'nothing yet' : `${l.test ? 'a test' : l.status === 'nothing' ? 'nothing to send' : l.status === 'failed' ? 'could not be sent' : `sent, ${things(l.items ?? 0)}`}, ${dayStr(l.day)}${l.test && l.status === 'failed' ? ', could not be sent' : ''}`);
 
-async function emails(root) {
-  const { panel: p, body } = panel('By e-mail in the morning', null, 'todo-emails'); root.append(p); loading(body); let d;
+async function emails(root) { const { panel: p, body } = panel('By e-mail in the morning', null, 'todo-emails'); root.append(p); await fillEmails(p, body); }
+async function fillEmails(p, body, after = null) {
+  if (!after) loading(body); let d;
   try { d = await get('/api/to-do/emails'); } catch (e) { body.innerHTML = ''; body.append(note(`Who gets this by e-mail could not be read: ${e.message}`, 'err')); return; }
   if (!p.isConnected) return; body.innerHTML = '';
-  const again = async (out) => { const at = p; const spot = document.createElement('div'); at.replaceWith(spot); const tmp = el('div'); spot.append(tmp); await emails(tmp); spot.replaceWith(...tmp.childNodes);
-    if (out?.sentence) { const n = note(out.sentence, 'ok'); n.dataset.fx = 'keep'; root.querySelector('[data-panel="todo-emails"] .pbody')?.prepend(n); } };
+  if (after) { const n = note(after, 'ok'); n.dataset.fx = 'keep'; body.append(n); }
+  const again = (out) => fillEmails(p, body, out?.sentence || 'Saved.');
   const says = d.count ? `${countOf(d.count, 'person gets', 'people get')} this at about 7:30 on working days: counts, sentences and links, and no names.`
     : 'Nobody gets this by e-mail yet. Nothing is sent until somebody is written down here.';
   body.append(mustRead(esc(says)));
