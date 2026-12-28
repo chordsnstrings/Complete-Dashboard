@@ -1372,6 +1372,7 @@
      "wallets[].hold_amount",
      "wallets[].fleet_limit_available",
      "last_30_days.cost",
+     "in_dates.cost",
      "recent[].cost"
     ]
    },
@@ -14930,7 +14931,7 @@
   "subjectFor": {
    "OPS": "VEH"
   },
-  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= narrows. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
+  "notes": "api/fine_routes.js. Traffic fines: the notice, the driver who had the car and how that is known, who pays, and who decided. ?fleet= and ?person= narrow. The Operations manager is judged on VEH: that role records fines and sees who had the car, and decides no money (RUN audit C12)."
  },
  {
   "method": "GET",

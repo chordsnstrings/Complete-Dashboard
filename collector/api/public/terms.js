@@ -72,6 +72,7 @@ export const T = Object.freeze({
   // ── rates ─────────────────────────────────────────────────────────────
   REVENUE_PER_TRIP: 'Revenue per Trip',
   REVENUE_PER_KM: 'Revenue per km',
+  MONTH_TARGET: 'Month target',
   // ── unauthorized trips ────────────────────────────────────────────────
   LOST_REVENUE: 'Estimated lost revenue',
 });
@@ -127,6 +128,7 @@ export const DEF = Object.freeze({
   [T.PAYOUT_VARIANCE]: 'The payout Uber reports less the payout we expected. A difference either way needs the same check.',
   [T.REVENUE_PER_TRIP]: 'Gross Revenue divided by the bookings that carry a fare.',
   [T.REVENUE_PER_KM]: 'Gross Revenue divided by the kilometers of the trips that report both a fare and a distance.',
+  [T.MONTH_TARGET]: 'The Gross Revenue a driver is asked for in the month: an equal part of each day’s target on the days they were active, or the amount set for that driver.',
   [T.LOST_REVENUE]: 'What the distance would have earned at the fleet’s own fares for each km. An estimate: nobody owes it.',
 });
 
@@ -164,6 +166,16 @@ export const RETIRED = Object.freeze(['Riders paid', 'Platform fees', 'Earned', 
      · hours ON A TRIP, not "with a passenger": the time runs from the request
        to the drop-off, so the drive to the rider is inside it. */
 export const OPS = Object.freeze({
+  TRIPS_COMPLETED: 'Trips Completed',
+  COMPLETION_RATE: 'Completion Rate',
+  CANCELLATION_RATE: 'Cancellation Rate',
+  ACCEPTANCE_RATE: 'Acceptance Rate',
+  DAYS_WORKED: 'Days worked',
+  DISTANCE: 'Distance',
+  RIDER_RATING: 'Rider rating',
+  ALERTS: 'Driving alerts',
+  ALERT_RATE: 'Driving alerts per 100 km',
+  UNAUTHORIZED: 'Unauthorized trips',
   UTILIZATION: 'Utilization',
   IDLE_TIME: 'Idle Time',
   ONLINE_HOURS: 'Online Hours',
@@ -176,8 +188,20 @@ export const OPS = Object.freeze({
   UNNAMED_AREA: 'Unnamed area',
 });
 export const OPS_DEF = Object.freeze({
+  [OPS.TRIPS_COMPLETED]: 'Bookings the platform says were driven to the end. A cancelled booking is a booking, not a trip.',
+  [OPS.COMPLETION_RATE]: 'Trips Completed as a share of the bookings whose ending is known.',
+  [OPS.CANCELLATION_RATE]: 'Bookings that did not complete, as a share of the bookings whose ending is known.',
+  [OPS.ACCEPTANCE_RATE]: 'Offers a driver took as a share of the offers sent, as the platform reports it.',
+  [OPS.DAYS_WORKED]: 'Dubai days with at least one booking.',
+  [OPS.DISTANCE]: 'Kilometers of the trips that report a distance. The drive to the rider is not in it.',
+  [OPS.RIDER_RATING]: 'The platform’s own rating of the driver, out of 5.',
+  [OPS.ALERTS]: 'Hard braking, sharp acceleration, sharp turns and speeding, from the tracker in the car. A tracker fault is not one.',
+  [OPS.ALERT_RATE]: 'Driving alerts for every 100 km driven on the days the tracker was reporting.',
+  [OPS.UNAUTHORIZED]: 'Journeys with a passenger in the car and no booking on any platform.',
   [OPS.UTILIZATION]: 'Hours on a trip as a share of the hours drivers were online on Uber. A trip runs from the request to the drop-off.',
   [OPS.IDLE_TIME]: 'Hours online on Uber with no Uber trip under way.',
+  [OPS.HOURS_ON_TRIP]: 'From the request to the drop-off of each trip, added up.',
+  [OPS.NO_AREA]: 'The trip has no address and no position, so it is in no area.',
   [OPS.ONLINE_HOURS]: 'Hours drivers were online, from Uber\u2019s record of when each driver goes on and off.',
   [OPS.PER_ONLINE_HOUR]: 'Uber bookings, cancelled ones included, divided by the hours drivers were online on Uber.',
   [OPS.DRIVER_WAIT]: 'From a drop-off to the next request on the same driver account, all platforms. Gaps of 6 hours or more are left out: the shift had ended.',
@@ -185,5 +209,10 @@ export const OPS_DEF = Object.freeze({
   [OPS.UNNAMED_AREA]: 'The tracker placed the car, and no trip address has ever named that ground.',
   [OPS.MEDIAN_WAIT]: 'Half of the waits were shorter than this and half were longer.',
 });
+/* THE FIVE PAPERS OF A DRIVER, by the names HR uses, for every page that lists
+   one (people_ui.js kept them, and the driver's tiles needed them too). */
+export const PAPERS = Object.freeze([['licence', 'Driving licence'], ['emirates_id', 'Emirates ID'], ['visa', 'Visa'], ['passport', 'Passport'], ['rta_permit', 'RTA driver permit']]);
+export const PAPER_NAME = Object.freeze(Object.fromEntries(PAPERS));
+
 /* The server marks a drop-off whose address names no area "(unrecorded)". */
 export const areaName = (a) => (a == null || a === '' || /^\(?unrecorded\)?$/i.test(String(a).trim()) ? OPS.NO_AREA : String(a));

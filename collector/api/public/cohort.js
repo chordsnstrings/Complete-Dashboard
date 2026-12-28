@@ -320,7 +320,7 @@ export async function renderCohort(root, key) {
           sub: 'across the whole set' },
     has('idle_days')
       ? { label: 'Idle days', value: fmt(sumOf(rows, (r) => r.idle_days)), tone: 'warn',
-          sub: 'days in this window with nothing at all' }
+          sub: 'days in these dates with nothing at all' }
       : has('days_worked') || has('days')
         /* Named for what the row IS. On a vehicle set these are days a car
            took a booking, and calling them "person-days" describes a different

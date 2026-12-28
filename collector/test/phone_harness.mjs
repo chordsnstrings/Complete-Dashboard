@@ -29,6 +29,7 @@ import { gunzipSync } from 'node:zlib';
 import { launchChromium } from './browser.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const GLANCE_READS = new Set(['/api/charging/driver', '/api/target/driver', '/api/driver/unauthorized', '/api/fines', '/api/accidents', '/api/hr/papers', '/api/driver-notes', '/api/desk/complaints', '/api/pay/driver']);
 export const PUB = join(HERE, '..', 'api', 'public');
 export const ORIGIN = 'http://phone.test';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
@@ -208,7 +209,12 @@ export async function phonePage(browser, {
            for the age of each source's data: unread, the screen judges the
            sources by their runs alone. test/phone_arkiv.test.mjs 4.9 gives it
            one. */
-        if ((path === '/api/coverage' || path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
+        /* …and the driver's page asks for every team's figures since
+           2026-12-28 (driver_glance.js): no server the recording was made on
+           had them, and a tile without its answer is not drawn.
+           test/driver_tabs_agree.test.mjs section 6 draws them over the real
+           routes. */
+        if ((GLANCE_READS.has(path) || path === '/api/coverage' || path.startsWith('/api/driver-category') || path.startsWith('/api/driver/money-breakdown')
           || path.startsWith('/api/driver/money-statement')) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'no such route' }) });
           return;

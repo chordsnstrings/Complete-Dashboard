@@ -20,7 +20,7 @@ import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search,
    the desktop gives for an unpriced booking is the sentence the phone gives. */
 import { secHead, absenceBand, UBER_FARE_WHY, swatch, statement } from '../ui.js';
 /* A driver's money, from the one reader his own page uses. */
-import { readDriverMoney } from '../drivermoney.js';
+import { readDriverMoney, splitAbsent, notMeasured } from '../drivermoney.js';
 import { moneyTile } from '../earnglance.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
@@ -35,9 +35,9 @@ import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorder
    collector-health times equal the ones on the desktop page beside them. */
 import { sourceLabel, timeStr, dtStr, dateStr, plural, custodyText, standingNote, dialable,
   countOf, TIER_SHORT,
-  alertRateFigure, splitAlerts, avgKmSub } from '../ui.js';
+  alertRateFigure, splitAlerts, avgKmSub, pct as pctOf } from '../ui.js';
 import { dubaiClock, dubaiDay, dayMonth, monthYear } from '../tz.js';
-import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, mayJob, hides, NOT_SHOWN, trueWhy } from '../access.js';
+import { who, roleNames, signOut, fleetNames, fleetLabel, canOpenView, levelOf, mayJob, hides, NOT_SHOWN, trueWhy } from '../access.js';
 import { todayLive, tripValue, keptShare, netEstimate } from '../today.js';
 import { targetLive, targetView, downloadToday } from '../target.js';
 import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
@@ -518,7 +518,7 @@ function windowHalf(deck, { k, daily, inc, now }) {
         + (days >= 2 ? ` ${dayStr(complete[days - 1].d)} ran ${drift >= 0 ? '▲ up' : '▼ down'} ${Math.abs(drift)}% on the day before it.` : '')
         /* The SAME number the day's own tile shows: one today per screen. */
         + (partial || now?.started ? ` Today has ${fmt(now?.started ? now.bookings : soFar)} so far.` : '')
-      : `There is no whole day in this window yet, so there is no daily rate: this is today, as of ${dubaiClock().hhmm} Dubai.`,
+      : `There is no whole day in these dates yet, so there is no daily rate: this is today, as of ${dubaiClock().hhmm} Dubai.`,
     tone: perDay != null && drift < -25 ? 'warn' : null,
   });
   /* GROSS AND NET FROM ONE STATEMENT (X1 and X2 of the audit of 2026-12-24).
@@ -540,7 +540,7 @@ function windowHalf(deck, { k, daily, inc, now }) {
       sub: n(inc?.net_revenue) != null ? 'after commission, with tips' : null,
       na: n(inc?.net_revenue) != null ? null : inc ? inc.net_revenue_absent_reason || 'not measured for these dates' : 'the Income Statement did not load' },
     { label: 'Completed', value: fmt(k.completed_trips),
-      sub: n(k.completion_pct) != null ? `${n(k.completion_pct)}% of ${fmt(k.bookable_trips)}`
+      sub: n(k.completion_pct) != null ? `${pctOf(k.completion_pct, 1)} of ${fmt(k.bookable_trips)}`
         : 'no booking in this range carries an outcome',
       tone: n(k.completion_pct) >= 90 ? 'good' : n(k.completion_pct) >= 80 ? null : 'warn' },
     { label: 'Cancelled', value: fmt(k.cancelled_trips),
@@ -555,7 +555,7 @@ function windowHalf(deck, { k, daily, inc, now }) {
   const trend = card('Bookings a day', days
     ? `${days} complete ${days === 1 ? 'day' : 'days'}`
       + (partial ? ', today excluded — it is still filling' : ' in this window')
-    : 'nothing to chart yet — today is the only day in this window, and it is '
+    : 'nothing to chart yet — today is the only day in these dates, and it is '
       + 'still being collected');
   if (days) {
     trend.body.append(spark(series, { h: 46 }));
@@ -1628,7 +1628,7 @@ async function driver(deck, ctx) {
   const lost = new Map();
   const read = (what, p) => p.catch((e) => { lost.set(what, e); return { _err: e }; });
   const none = Promise.resolve(null);
-  const [kpis, daily, standing, quality, D, page] = await Promise.all([
+  const [kpis, daily, standing, quality, D, page, DG, pd, target] = await Promise.all([
     id ? read('kpis', qAll('/api/driver/kpis', { id })) : none,
     id ? qAll('/api/driver/daily', { id }).catch(() => []) : none,
     id ? read('standing', qAll('/api/driver/standing', { id })) : none,
@@ -1641,6 +1641,9 @@ async function driver(deck, ctx) {
        (drivermoney.js). A read that failed says so in each tile. */
     id ? readDriverMoney(id, profile).catch(() => null) : none,
     import('../pagemeta.js'),
+    import('../driver_glance.js'),
+    id && profile.person_id != null ? qAll('/api/charging/driver', { person: profile.person_id }).catch((e) => ({ _err: e })) : none,
+    id && profile.person_id != null && ['M', 'F'].includes(levelOf('EARN')) ? api(`/api/target/driver?person=${encodeURIComponent(profile.person_id)}`).catch((e) => ({ _err: e })) : none,
   ]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
@@ -1703,7 +1706,7 @@ async function driver(deck, ctx) {
     { label: 'Trips Completed', key: 'd-trips', value: k.completed == null ? '\u2014' : fmt(k.completed),
       na: k.completed == null ? 'no booking here records how it ended' : null,
       sub: `of ${countOf(bookings, 'booking')}${days ? `, ${countOfDays(days)} worked` : ''}` },
-    { label: 'Completion Rate', key: 'd-completion', value: k.completion_pct != null ? `${n(k.completion_pct)}%` : '\u2014',
+    { label: 'Completion Rate', key: 'd-completion', value: k.completion_pct != null ? pctOf(k.completion_pct, 1) : '\u2014',
       sub: k.not_completed != null ? `${fmt(k.not_completed)} not completed` : null,
       ...(k.completion_pct == null
         ? { na: 'no booking in this window records whether it was completed', tone: null }
@@ -1715,6 +1718,33 @@ async function driver(deck, ctx) {
       ? { label: 'Distance', key: 'd-km', value: '\u2014', na: avgKmSub(k), long: true }
       : { label: 'Distance', key: 'd-km', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
   ], false, { hero: true });
+
+  /* THE SAME FIGURES AS THE PAGE ON THE COMPUTER, group by group
+     (driver_glance.js; the operator, 2026-12-28: "give required data to
+     everyone at one glance"). The six above are not said twice, and what is not
+     measured is in one list with its reason. The car and the papers wait for
+     slower answers and are filled when they come. */
+  if (id && !lost.has('kpis') && D) {
+    const doors = DG.doorsOf(addr); const absent = []; const said = new Set([gross.key, net.key, cashFig.key, 'trips', 'completion', 'alerts']);
+    const missing = el('div', 'stack');
+    /* The name and its tiles stand in the deck itself: the section head's rule
+       is drawn for a child of the deck. */
+    const block = (name, tiles, after = null) => {
+      const x = splitAbsent(tiles.filter((t) => t && !said.has(t.key))); absent.push(...x.absent);
+      missing.innerHTML = ''; notMeasured(missing, absent);
+      if (!x.shown.length) { after?.previousElementSibling?.remove(); after?.remove(); return; }
+      const g = stats(after ? el('div') : deck, x.shown.map(({ to, hero, who, ...t }) => ({ ...t, href: to })));
+      if (after) after.replaceWith(g); else g.before(el('p', 'm-sec', name));
+    };
+    const waits = (name, answer, make) => { deck.append(el('p', 'm-sec', name)); const wait = el('p', 'm-cap', 'Reading.'); deck.append(wait);
+      answer.then((x) => { if (ctx.alive() && wait.isConnected) block(name, make(x), wait); }); };
+    block(DG.GROUP.money, [...DG.moneyTiles(D, { to: doors.money, pd }), target ? DG.targetTile(target) : null]);
+    block(DG.GROUP.work, DG.workTiles(D, { days: profile.window, to: doors }));
+    const rest = DG.readRest(id, profile, { quality: () => (quality?._err ? Promise.reject(quality._err) : quality) });
+    waits(DG.GROUP.car, rest.car, (x) => DG.carTiles({ ...x, prof: profile, k, to: doors }));
+    waits(DG.GROUP.people, rest.people, (x) => DG.peopleTiles({ ...x, prof: profile, to: doors }));
+    deck.append(missing);
+  }
 
   /* TODAY IS NOT A DAY YET, and this chart once drew it as one: a driver eight
      hours into a shift showed a collapse at the right-hand edge. */

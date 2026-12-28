@@ -418,7 +418,7 @@ check('…and the reason names the WIDER fact, not the narrow one',
    the tab says so for every money figure rather than reading it as nought.
    REVERSION: drop the person_id test in statementState. */
 check('an account not placed on a person: no money line at all, and every figure named with that reason',
-  !quiet.lines.length && /Gross Revenue, Platform Commission, Tips, Tolls \(Salik\), Tips, % of faresNot measuredNo money statement: this account is not placed on a person yet\./.test(quiet.all), quiet.all.slice(-900));
+  !quiet.lines.length && /Gross Revenue, Platform Commission, Tips, Tolls \(Salik\)Not measuredNo money statement: this account is not placed on a person yet\./.test(quiet.all), quiet.all.slice(-900));
 
 /* The whole tab, on the fixture where genuinely nothing was measured. This is
    the assertion the brief asks for in as many words: no money figure anywhere
@@ -693,7 +693,7 @@ console.log('\nno money figure on the Overview of an empty window');
    statement's: with no booking and no statement there is none, and the reason
    is said once. REVERSION: give driverMoney a nought for a missing statement. */
 check('the Overview prints no amount and says why',
-  !ov.tiles.length && !/AED/.test(ov.all.slice(ov.all.indexOf('At a glance'))) && /Gross Revenue, Platform CommissionNot measuredNo money statement: this account is not placed on a person yet/.test(ov.all), ov.all.slice(-1100));
+  !ov.tiles.length && !/AED/.test(ov.all.slice(ov.all.indexOf('At a glance'))) && /Gross Revenue, Platform Commission, Tips, Tolls \(Salik\)Not measuredNo money statement: this account is not placed on a person yet/.test(ov.all), ov.all.slice(-1100));
 
 console.log('\nthe Record tab is not four headings and a blank');
 

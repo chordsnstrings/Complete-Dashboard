@@ -397,6 +397,13 @@ export function chargingRoutes(app, { q, wrap }) {
              count(*)::int AS ever
         FROM charging_session WHERE yc_user_id = ANY($1::text[]) AND kwh > 0`,
     [wallets.map((w) => w.yc_user_id)]) : [null];
+    /* The same charges over the page's own dates (2026-12-28): the driver's
+       page puts them beside the Net Revenue of those dates, and thirty days
+       beside a week is no comparison. */
+    const [from, till] = winDays(req); const now = dubaiDay(new Date()); const to = till > now ? now : till;
+    const [win] = wallets.length ? await q(`SELECT count(*)::int AS charges, coalesce(round(sum(cs.kwh), 1), 0)::float AS kwh,
+             round(sum(cs.cost_incl_vat), 2)::float AS cost, count(*) FILTER (WHERE cs.cost_incl_vat IS NULL)::int AS cost_unknown
+        FROM charging_session cs WHERE ${SPAN} AND cs.kwh > 0 AND cs.yc_user_id = ANY($3::text[])`, [from, to, wallets.map((w) => w.yc_user_id)]) : [null];
     return res.json({ person_id: String(person), ...s, currency: 'AED',
       why: wallets.length ? null : (whyOf(s) || 'No PowerDrive charging wallet is linked to this driver.'),
       wallets: wallets.map((w) => ({ yc_user_id: w.yc_user_id, tier: w.tier, balance: r2(w.balance), hold_amount: r2(w.hold_amount),
@@ -405,6 +412,7 @@ export function chargingRoutes(app, { q, wrap }) {
       /* `recent` is the latest 20: charges_total says how many there are, so
          a cut list is never read as the whole record. */
       last_30_days: c30 ? { charges: c30.charges, kwh: c30.kwh, cost: c30.cost ?? null, cost_unknown: c30.cost_unknown } : null,
+      in_dates: win ? { from, to, charges: win.charges, kwh: win.kwh, cost: win.cost ?? (win.charges ? null : 0), cost_unknown: win.cost_unknown } : null,
       /* Whether each wallet's whole history has been read yet: until it has,
          a count is "so far", not "all" (backfill, 150 customers a run). */
       history_read: wallets.length ? wallets.every((w) => backfilled.has(w.yc_user_id)) : null,

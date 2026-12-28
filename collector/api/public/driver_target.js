@@ -19,11 +19,12 @@ import { read, aed, monthName, checkLine, reasonForm, sendCost, whoName, plainDa
 
 const next = (m) => (m.slice(5, 7) === '12' ? `${Number(m.slice(0, 4)) + 1}-01` : `${m.slice(0, 5)}${String(Number(m.slice(5, 7)) + 1).padStart(2, '0')}`);
 
-export async function driverTarget(root, personId) {
+/** `ask` is how the page reads it, where the page has asked for it already. */
+export async function driverTarget(root, personId, ask = read) {
   const p = panel('Target', `What this driver is asked for in ${T.GROSS_REVENUE} this month`, 'driver-target'); p.panel.id = 'target'; root.append(p.panel);
   let said = null;
   const draw = async () => {
-    let d; try { d = await read(`/api/target/driver?person=${personId}`); } catch (e) {
+    let d; try { d = await ask(`/api/target/driver?person=${personId}`); } catch (e) {
       p.body.innerHTML = ''; p.body.append(e?.name === 'WithheldError' ? el('p', 'cap', 'What a driver earns is not shown to your role, so neither is the target.') : note(`The target could not be read: ${e.message}`, 'err')); return; }
     if (!p.body.isConnected) return; p.body.innerHTML = ''; if (said) { p.body.append(note(plainDays(said), 'ok')); said = null; }
     const s = d.so_far; const own = d.now; const hidden = !s && !d.why_not;

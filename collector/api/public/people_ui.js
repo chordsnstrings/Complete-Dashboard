@@ -17,11 +17,11 @@ import { sendCost, proofField, checkLine, checksList, reasonForm, personField, w
 import { openUnder } from './recordcost.js';
 import { signField } from './handover.js';
 import { dueHtml, dayY } from './car_ui.js';
+import { PAPERS, PAPER_NAME } from './terms.js';
 
 export { openUnder, dayY, whoName, mustRead, plainDays, countOf, checksList, reasonForm, personField, sendCost, checkLine, whoField, input, select, choice, area, today, addDays, recorder };
 
-export const PAPERS = Object.freeze([['licence', 'Driving licence'], ['emirates_id', 'Emirates ID'], ['visa', 'Visa'], ['passport', 'Passport'], ['rta_permit', 'RTA driver permit']]);
-export const PAPER_NAME = Object.freeze(Object.fromEntries(PAPERS));
+export { PAPERS, PAPER_NAME };
 const readsHr = () => ['M', 'F'].includes(levelOf('HR'));
 /* HR and the Owner. Operations holds the same right for categories, and no HR
    record, so a renewed card is not theirs to type. */

@@ -146,8 +146,8 @@ export function alertCoverageOf(days, from, to, { fleet = null, removedBefore = 
         ? `not measured — alerts before ${removed} were removed by retention (RETENTION_ALERT_DAYS)`
         : `not measured — the alert feed produced nothing in these ${windowDays} days${removedNote}`)
       : covered.length === windowDays
-        ? `measured over all ${windowDays} day${windowDays === 1 ? '' : 's'} in this window`
-        : `measured over ${covered.length} of the ${windowDays} days in this window${removedNote}`,
+        ? `measured over all ${windowDays} day${windowDays === 1 ? '' : 's'} in these dates`
+        : `measured over ${covered.length} of the ${windowDays} days in these dates${removedNote}`,
   };
 }
 
@@ -291,7 +291,7 @@ export function alertRate(alerts, km, cov, digits = 1, { device = 0, tracked = n
 /** Why the rate is absent, in the words a page prints beside the em-dash. */
 export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = null } = {}) {
   if (!cov || !cov.measured) {
-    return 'not measured — the alert feed covered none of the days in this window';
+    return 'not measured — the alert feed covered none of the days in these dates';
   }
   /* Said in full, because "no driving events" alone reads as a clean record
      and this is the opposite: the box reported, and everything it reported was
@@ -309,8 +309,8 @@ export function alertRateReason(km, cov, { alerts = null, device = 0, tracked = 
      driving. A reason that names the wrong subject is a reason a reader
      distrusts. */
   if (tracked === 0 && !(Number(alerts) > 0) && !(Number(device) > 0)) {
-    return 'not measured — no telematics journey was recorded on the vehicles here in this '
-      + 'window, so the feed that raises these events never saw them being driven';
+    return 'not measured — no telematics journey was recorded on the vehicles here in these '
+      + 'dates, so the feed that raises these events never saw them being driven';
   }
   /* Last, because the two above say more. The distance is only the watched
      cars' (WATCHED_PLATES_SQL below), so none can mean either thing and the

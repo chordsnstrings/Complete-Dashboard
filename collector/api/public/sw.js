@@ -136,6 +136,8 @@ const SHELL_FILES = [
   /* m/screens.js imports ../category.js for the driver category badge
      (FIX-STATUS DCT, 2026-12-17). */
   '/category.js',
+  /* …and ../driver_glance.js, the driver's figures by group (2026-12-28). */
+  '/driver_glance.js',
   /* …and ../unauthorized_words.js for the words an unauthorized trip is
      described in, shared with the desktop's pages (Stage 4, 2026-12-25). */
   '/unauthorized_words.js',

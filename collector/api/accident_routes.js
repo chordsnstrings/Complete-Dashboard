@@ -310,7 +310,9 @@ export function accidentRoutes(app, { q, wrap, tx }) {
   };
   app.get('/api/accidents', read(async (req) => {
     const fleet = fleetOf(req); const today = dubaiIso();
-    const rows = await gather(`($1::text IS NULL OR a.fleet_id = $1)`, [fleet]);
+    /* ?person= : the accidents of one driver, for the driver's own page. */
+    const one = req.query.person == null || req.query.person === '' ? null : rowId(req.query.person, 'That driver');
+    const rows = await gather(`($1::text IS NULL OR a.fleet_id = $1) AND ($2::bigint IS NULL OR a.person_id = $2)`, [fleet, one]);
     /* Accident visits nobody has recorded the accident of. */
     const loose = await q(`SELECT v.id, v.plate, c.make, c.model, v.in_at, g.name AS garage FROM garage_visit v JOIN (${garageCarsSql}) c ON c.plate = v.plate LEFT JOIN garage g ON g.id = v.garage_id
         WHERE v.kind = 'accident' AND v.voided_at IS NULL AND v.accident_id IS NULL AND ($1::text IS NULL OR c.fleet_id = $1) ORDER BY v.in_at DESC, v.id DESC LIMIT 500`, [fleet]);

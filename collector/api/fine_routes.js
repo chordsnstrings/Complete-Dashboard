@@ -94,13 +94,15 @@ export function fineRoutes(app, { q, wrap, tx }) {
 
   app.get('/api/fines', read(async (req) => {
     const fleet = fleetOf(req); const nameOf = await fleetNames(q); const today = dubaiIso();
+    /* ?person= : the fines of one driver, for the driver's own page. */
+    const one = blank(req.query.person) ? null : String(req.query.person); if (one != null && !/^\d{1,15}$/.test(one)) no('That driver is not one we know.');
     const rows = await q(`SELECT f.id::int AS id, f.authority, f.number, f.fleet_id, f.plate, to_char(f.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI') AS at, f.reason, f.amount::float AS amount, to_char(f.pay_before, 'YYYY-MM-DD') AS pay_before, (${PICTURE} IS NOT NULL) AS has_proof, ${PICTURE} AS picture, f.no_proof_why, f.sheet_id::int AS sheet_id, s.file_name AS sheet_name,
           f.person_id::int AS person_id, d.full_name AS name, (SELECT min(x.external_id) FROM driver_platform_id x WHERE x.driver_id = f.person_id AND x.detached_at IS NULL) AS ext_id, f.step, f.strength, f.how, f.person_why, f.entered_by, to_char(f.entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on,
           f.decision, f.decided_by, to_char(f.decided_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS decided_on, f.decision_why, f.cost_entry_id::int AS cost_entry_id, f.withdrawn_by, f.withdrawn_why,
           (e.id IS NOT NULL AND (e.refused_by IS NOT NULL OR ${UNDONE('e')})) AS cost_undone,
           (SELECT json_build_object('was', o.full_name, 'why', x.why, 'by', x.by_whom, 'on', to_char(x.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')) FROM fine_change x LEFT JOIN driver o ON o.id = x.was_person_id WHERE x.fine_id = f.id AND x.kind = 'driver' ORDER BY x.id DESC LIMIT 1) AS changed
          FROM fine_notice f LEFT JOIN fine_sheet s ON s.id = f.sheet_id LEFT JOIN driver d ON d.id = f.person_id LEFT JOIN cost_entry e ON e.id = f.cost_entry_id
-         WHERE ($1::text IS NULL OR f.fleet_id = $1) ORDER BY f.decision IS NOT NULL OR f.withdrawn_at IS NOT NULL, f.person_id IS NOT NULL, f.pay_before NULLS LAST, f.at DESC LIMIT 1001`, [fleet]);
+         WHERE ($1::text IS NULL OR f.fleet_id = $1) AND ($2::bigint IS NULL OR f.person_id = $2) ORDER BY f.decision IS NOT NULL OR f.withdrawn_at IS NOT NULL, f.person_id IS NOT NULL, f.pay_before NULLS LAST, f.at DESC LIMIT 1001`, [fleet, one]);
     const out = rows.slice(0, 1000).map((r) => ({ ...r, fleet_name: nameOf(r.fleet_id), step_label: TOLL_STEPS[r.step] || null, state: r.withdrawn_by ? 'withdrawn' : r.cost_undone ? 'undone' : r.decision === 'driver' ? 'driver pays' : r.decision === 'company' ? 'company pays' : 'open',
       late: !r.withdrawn_by && !r.decision && r.pay_before && r.pay_before < today }));
     const open = out.filter((r) => r.state === 'open'); const sum = (l) => Math.round(l.reduce((a, r) => a + r.amount, 0) * 100) / 100;

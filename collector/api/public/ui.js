@@ -2370,6 +2370,48 @@ export function glance(host, tiles) {
   return host;
 }
 
+/* A GLANCE IN NAMED GROUPS (the operator, 2026-12-28: "this should have more
+   modals that will give required data to everyone at one glance"). One band,
+   one hero, several short rows with a name over each: a page about one driver
+   answers the office, the garage and HR, and twenty-odd tiles in one grid
+   answer nobody. The columns of a group are the number that leaves the fewest
+   empty cells (kpiCols), the hero counting for two.
+     groups  [{ key, name, tiles }], or { key, name, wait } for one whose
+             answers are still on their way: it holds its place and says so.
+   Returns { fill(key, tiles) }: what a late answer calls. A group left with no
+   tile goes. */
+export function glanceGroups(host, groups) {
+  host.innerHTML = '';
+  host.classList.add('gl-groups');
+  host.dataset.band = 'glance';
+  const boxes = new Map();
+  let hero = null;
+  const fill = (key, tiles) => {
+    const box = boxes.get(key); if (!box) return;
+    const list = (tiles || []).filter(Boolean);
+    if (!list.length) { box.sec.remove(); return; }
+    const at = hero && hero !== key ? -1 : list.findIndex((t) => t.hero && !t.na);
+    if (at >= 0) hero = key;
+    const items = list.map((t, i) => ({ ...t, glance: true, hero: i === at }));
+    box.grid.className = 'kpis glance gl-fit';
+    box.grid.innerHTML = kpiTiles(items);
+    const cells = items.length + (at >= 0 ? 1 : 0);
+    box.grid.style.setProperty('--gl-n', String(kpiCols(cells)));
+    /* A tablet: three columns, or four where three would leave a hole. */
+    box.grid.style.setProperty('--gl-m', String(cells < 3 ? cells : cells % 3 && !(cells % 4) ? 4 : 3));
+    const n = at >= 0 ? box.grid.children[at]?.querySelector('.n') : null;
+    if (n) highlight(n, 'ink');
+  };
+  for (const g of groups.filter(Boolean)) {
+    const sec = el('div', 'gl-group'); sec.dataset.group = g.key;
+    const grid = el('div', 'gl-wait', g.wait ? esc(g.wait) : '');
+    sec.append(el('h4', 'gl-h', esc(g.name)), grid); host.append(sec);
+    boxes.set(g.key, { sec, grid });
+    if (!g.wait) fill(g.key, g.tiles);
+  }
+  return { fill };
+}
+
 /* RULING 7 (plan §1): the verdict is 00's statement, and its figure is not
    repeated as a tile. Two converted pages did repeat it — #playbook's verdict
    and its "Money already earned" hero printed the same AED figure one above

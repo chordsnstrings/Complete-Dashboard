@@ -370,7 +370,7 @@ export async function renderOverview(root) {
         ? [v.uncollected ? `${fmt(v.uncollected)} had nothing collected, drawn ${drawnAs('absent')}.` : '',
           v.partial ? `${fmt(v.partial)} had at least one source silent, so their bars read low.` : '',
           'Missing days names which source and when.'].filter(Boolean).join(' ')
-        : 'Every source filed on every day in this window.' },
+        : 'Every source filed on every day in these dates.' },
     { label: `${T.NET_REVENUE}, day by day`, fig: null, none: 'No series',
       why: 'Most of it comes from weekly payout statements, so a daily line would be a guess. Gross Revenue is the daily money line.' },
   ], { name: 'What is not known, and why', note: null });

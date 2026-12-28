@@ -18,11 +18,12 @@
 import { barChart, stackBars, gapBars, heatmap, empty } from './charts.js';
 import { el, esc, panel, loading, tableFrom, tabBar, pill, note, entity, dayStr, dateStr, dtStr, timeStr,
   hourStr, money, pct, fmt, sourceLabel, plural, countOf, signed, noneChosen, avatar, alertRateFigure,
-  splitAlerts, standingNote, tierLabel, dialable, glance, glanceBand, verdict, statement, legendHtml,
+  splitAlerts, standingNote, tierLabel, dialable, glance, glanceBand, glanceGroups, verdict, statement, legendHtml,
   pageFoot, chanChip } from './ui.js';
 /* The driver money tiles left ui.js for the first screen's sake (FIX-STATUS LAZY10). */
 import { say, inDates, readDriverMoney, personRecord, splitAbsent, notMeasured, drawIncome, drawWhere, noTripsOn } from './drivermoney.js';
 import { T, OPS } from './terms.js';
+import { carTiles, doorsOf, GROUP, moneyTiles, peopleTiles, readRest, seesTarget, targetTile, workTiles } from './driver_glance.js';
 /* personAddr/personIdOf/rewriteParam: the person id as an address, and the
    in-place rewrite that leaves the reader holding the canonical one. See the
    block above rewriteParam in data.js — the rewrite must not be a navigation,
@@ -58,7 +59,7 @@ import { drawPlatformStatements, hasPlatformStatements } from './earnwhere.js';
 import { payLines, outcomeWord } from './bookingwords.js';
 import { uberLines } from './finlines.js';
 /* The Earnings tab's At a glance, from the money statement (FIX-STATUS WTM1b). */
-import { moneyTile, statementCarriesMoney, FARES_LATER } from './earnglance.js';
+import { statementCarriesMoney, FARES_LATER } from './earnglance.js';
 import { renderDriverTrips } from './drivertrips.js';
 import { tabUnauthorized } from './driver_unauthorized.js';
 import { ridesOf, rideWords, coverageWords, readable, truncationWords, clockOf } from './unbooked.js';
@@ -731,6 +732,11 @@ function todayLink(box, id, st) {
 }
 function statusStrip(st, id = null) {
   const box = el('div', 'lstat');
+  /* Whole, always (2026-12-28): Focus took the strip for a paragraph, cut it to
+     a lead, and its words ran together ("Onlinesince 02:55"); worse, it folded
+     the sentence that says the status is out of date. */
+  box.dataset.fx = 'keep';
+  const whole = (n) => { n.dataset.fx = 'keep'; return n; };
   /* `!st.status` as well as `st.absent`, and not only because the endpoint now
      always sets one alongside the other. The last rung of the word ladder
      below is "Offline", so ANY future shape that reaches it without a status
@@ -741,8 +747,8 @@ function statusStrip(st, id = null) {
   if (!st || st.absent || !st.status) {
     box.classList.add('off');
     box.innerHTML = `<span class="lstat-dot"></span><b>No live status</b>`;
-    box.append(el('span', 'lstat-why', st?.absent
-      || 'Uber is the only channel that reports one to this fleet.'));
+    box.append(whole(el('span', 'lstat-why', st?.absent
+      || 'Uber is the only channel that reports one to this fleet.')));
     /* Even with no status of their own, the day may hold events — and if it
        does, saying nothing about them would be its own small lie. */
     if (st?.today?.online_minutes) {
@@ -776,13 +782,13 @@ function statusStrip(st, id = null) {
       `${h}h ${String(m).padStart(2, '0')}m online ${t.partial ? `since ${t.online_since_local || 'the feed began'}` : 'today'}`
       + (t.on_trip_minutes ? ` · ${Math.round(t.on_trip_minutes / 60 * 10) / 10}h on trips` : '')
       + (t.online_since_local && !t.partial ? ` · from ${t.online_since_local}` : '')));
-    if (t.partial_why) box.append(el('span', 'lstat-why', t.partial_why));
+    if (t.partial_why) box.append(whole(el('span', 'lstat-why', t.partial_why)));
   } else if (t.absent) {
-    box.append(el('span', 'lstat-why', t.absent));
+    box.append(whole(el('span', 'lstat-why', t.absent)));
   }
   /* The staleness sentence is never optional when it applies: this is the one
      line that stops a reader acting on a status the feed stopped confirming. */
-  if (st.stale && st.stale_why) box.append(el('span', 'lstat-why', st.stale_why));
+  if (st.stale && st.stale_why) box.append(whole(el('span', 'lstat-why', st.stale_why)));
   todayLink(box, id, st);
   return box;
 }
@@ -1012,7 +1018,10 @@ async function tabOverview(root, id, prof) {
   const g1 = el('div', 'grid g23'); root.append(g1);
   const stand = panel('Compared with the fleet', 'The middle driver of the same dates beside this one', 'driver-compare'); g1.append(stand.panel);
   const now = panel('Status', 'As of the last reading of each', 'driver-status'); g1.append(now.panel);
-  const tgHost = el('div'); root.append(tgHost); if (prof?.person_id != null) driverTarget(tgHost, prof.person_id);
+  /* Asked once, for the tiles at the top and for the panels under them. */
+  const once = firstAnswer(); const person = prof?.person_id ?? null;
+  const target = person == null ? null : once(`/api/target/driver?person=${person}`).catch((e) => ({ _err: e }));
+  const tgHost = el('div'); root.append(tgHost); if (person != null) driverTarget(tgHost, person, once);
   const vol = panel('Trips per day', null, 'driver-trips-day'); root.append(vol.panel);
   const g2 = el('div', 'grid g2'); root.append(g2);
   const start = panel('When the day starts', 'First trip of each working day'); g2.append(start.panel);
@@ -1021,13 +1030,14 @@ async function tabOverview(root, id, prof) {
   /* The driver's papers and what is written about them (people_ui.js), for who
      may read either. Fetched after the page: most readers may read neither. */
   const people = el('div', 'stack'); root.append(people);
-  import('./people_ui.js').then((m) => { if (people.isConnected) m.personPanels(people, { person: prof?.person_id ?? null, name: prof?.person_name || prof?.name || 'this driver', read: (path) => api(path, { method: 'GET' }),
+  import('./people_ui.js').then((m) => { if (people.isConnected) m.personPanels(people, { person: prof?.person_id ?? null, name: prof?.person_name || prof?.name || 'this driver', read: once,
     /* A renewed licence is on the card at the top as well: the card is written
        again, and nothing else of the page is. */
     changed: async () => { const p = await api(`/api/driver/profile?person=${encodeURIComponent(prof.person_id)}`, { method: 'GET' }).catch(() => null); const card = document.querySelector('.idcard'); if (p && card && people.isConnected) card.replaceWith(identityCard({ ...prof, hr: p.hr, licence: p.licence })); } }); });
   const absHost = el('div'); root.append(absHost);
   [stand.body, now.body, veh.body, start.body, hm.body, vol.body].forEach(loading);
 
+  const rest = readRest(id, prof, { ...prof._asked, ...(person == null ? {} : { papers: () => once(`/api/hr/papers?person=${person}`), notes: () => once(`/api/driver-notes?person=${person}`) }) });
   const pdP = prof?.person_id != null
     ? qAll('/api/charging/driver', { person: prof.person_id }).catch((e) => ({ _err: e })) : Promise.resolve(null);
   const [D, st, daily, hmap, pd] = await Promise.all([
@@ -1049,21 +1059,23 @@ async function tabOverview(root, id, prof) {
       : `${T.GROSS_REVENUE} ${F.gross.text}, less ${T.PLATFORM_COMMISSION} ${F.commission.na ? 'not measured' : money(Math.abs(F.commission.v))}`
         + `${F.tips.na && F.tolls.na ? '' : `, plus tips ${F.tips.na ? 'not reported' : F.tips.text} and tolls ${F.tolls.na ? 'not reported' : F.tolls.text}`}.` });
 
-  const none = 'no booking in these dates';
-  const { shown, absent } = splitAbsent([
-    done == null ? { label: 'Trips Completed', na: worked ? 'no platform here says how a booking ended' : none }
-      : { label: 'Trips Completed', hero: true, value: fmt(done), who: false, sub: `of ${countOf(bookingsN, 'booking')} \u00b7 ${fmt(k.trips_per_day, 1)} bookings a day worked` },
-    moneyTile(F.gross), moneyTile(F.commission),
-    moneyTile(F.cash, { to: F.cash.na ? undefined : href('driver', addressOf(prof, id), 'money') }),
-    ...unitTiles(k, worked),
-    k.completion_pct == null ? { label: 'Completion Rate', na: worked ? 'no platform here says how a booking ended' : none }
-      : { label: 'Completion Rate', value: pct(k.completion_pct, 1), sub: `${countOf(+k.not_completed, 'booking')} did not complete \u00b7 target 95%` },
-    k.hours_online == null ? { label: OPS.ONLINE_HOURS, na: k.hours_online_absent || 'no platform this driver works on reports when a driver is online' }
-      : { label: OPS.ONLINE_HOURS, value: `${fmt(k.hours_online, 1)} h`, sub: `Uber, over ${countOf(+k.hours_days, 'day')} \u00b7 ${fmt(k.hours_on_job, 1)} h on a trip on those days` },
-    k.utilisation_pct == null ? { label: OPS.UTILIZATION, na: k.hours_online == null ? (k.hours_online_absent || 'no platform this driver works on reports when a driver is online') : 'it needs both the hours online and the hours on a trip' }
-      : { label: OPS.UTILIZATION, value: pct(k.utilisation_pct), sub: 'hours on a trip, of the hours online' },
-  ]);
-  if (shown.length) glance(AKB.tilesHost, shown);
+  /* Every team's figures, in four groups (driver_glance.js). The work and the
+     money are here; the car and the papers wait for slower answers and are
+     filled when they come. What is not measured goes to the foot of the page. */
+  const doors = doorsOf(addressOf(prof, id)); const absent = [];
+  const split = (tiles) => { const x = splitAbsent(tiles); absent.push(...x.absent); return x.shown; };
+  const money1 = moneyTiles(D, { to: doors.money, pd });
+  const G = glanceGroups(AKB.tilesHost, [
+    { key: 'work', name: GROUP.work, tiles: split(workTiles(D, { days: prof.window, to: doors, completedTo: doors.trips })) },
+    { key: 'money', name: GROUP.money, tiles: split(money1) },
+    { key: 'car', name: GROUP.car, wait: 'Reading the car, the alerts, the fines and the accidents.' },
+    { key: 'people', name: GROUP.people, wait: prof?.person_id == null ? null : 'Reading the papers, the notes and the complaints.' }]);
+  const footNow = () => { if (!absHost.isConnected) return; absHost.innerHTML = ''; notMeasured(absHost, [...absent, ...nothingWithheld(prof),
+    { label: 'When the rider got in', why: 'the platforms send when a trip was requested and when it ended, never the pickup itself' }]); };
+  const late = (key, answer, make) => answer.then((x) => { if (!AKB.band.isConnected) return; G.fill(key, split(make(x))); footNow(); });
+  late('car', rest.car, (x) => carTiles({ ...x, prof, k, to: doors }));
+  late('people', rest.people, (x) => peopleTiles({ ...x, prof, to: { ...doors, status: null, papers: null, notes: null } }));
+  if (target && seesTarget()) target.then((d) => { const t = targetTile(d); if (t && AKB.band.isConnected) { G.fill('money', splitAbsent([...money1, t]).shown); if (t.na) { split([t]); footNow(); } } });
 
   /* Compared with the fleet. */
   stand.body.innerHTML = '';
@@ -1131,23 +1143,23 @@ async function tabOverview(root, id, prof) {
     if (all) veh.body.append(el('p', 'cap', all));
   }
 
-  notMeasured(absHost, [...absent, ...nothingWithheld(prof),
-    { label: 'When the rider got in', why: 'the platforms send when a trip was requested and when it ended, never the pickup itself' }]);
+  footNow();
   pageFoot({ colophon: [windowLabel(), prof.person_id != null ? `p${prof.person_id}` : 'account not placed'] }, root);
 }
 /* The window by name and by its days, from the dates the server answered over
    (driver-overview 10): "This month" alone leaves "Dec to date or 30 days?". */
 const whenOf = (prof) => windowNote(prof.window?.from, prof.window?.to);
-/* Revenue per Trip and per km, the same two tiles on Overview and Earnings. */
-function unitTiles(k, worked) {
-  const why = worked ? `no booking in these dates reports a fare. ${FARES_LATER}` : 'no booking in these dates';
-  return [
-    k.avg_fare == null ? { label: T.REVENUE_PER_TRIP, na: why }
-      : { label: T.REVENUE_PER_TRIP, value: money(k.avg_fare, 'AED', 2), sub: `over the ${countOf(+k.priced_trips || 0, 'booking')} with a fare` },
-    Number(k.priced_km) > 0 && k.priced_measured_revenue != null
-      ? { label: T.REVENUE_PER_KM, value: money(Number(k.priced_measured_revenue) / Number(k.priced_km), 'AED', 2), sub: `${fmt(k.priced_km)} km over the ${countOf(+k.priced_measured_trips || 0, 'trip')} with a fare and a distance` }
-      : { label: T.REVENUE_PER_KM, na: k.avg_fare == null ? why : 'no booking reports both a fare and a distance' },
-  ];
+/* A read two parts of the page need. The second asker of a path gets the answer
+   the first one is waiting for, once; every ask after that, a save's redraw, is
+   read again. */
+function firstAnswer() {
+  const held = new Map(); const asked = new Set();
+  return (path) => {
+    if (held.has(path)) { const p = held.get(path); held.delete(path); return p; }
+    const p = api(path, { method: 'GET' });
+    if (!asked.has(path)) held.set(path, p);
+    asked.add(path); return p;
+  };
 }
 /* CAN THIS DRIVER TAKE WORK, platform by platform (driver-overview 5). Three
    rows of pills answered it: a state, a "papers" pill and a bar, with no date,
@@ -1418,9 +1430,12 @@ async function tabEarnings(root, id, prof) {
   const absHost = el('div'); root.append(absHost);
   [inc.body, now.body, line.body, pay.body, where.body, comp.body, per.body].forEach(loading);
 
-  const [e, daily, D, bw] = await Promise.all([
+  const person = prof?.person_id ?? null;
+  const target = person == null || !seesTarget() ? null : api(`/api/target/driver?person=${person}`).catch((err) => ({ _err: err }));
+  const [e, daily, D, bw, pd] = await Promise.all([
     qAll('/api/driver/earnings', { id }), qAll('/api/driver/daily', { id }), readDriverMoney(id, prof),
-    qAll('/api/driver/money-breakdown', { id }).catch((err) => ({ _err: err }))]);
+    qAll('/api/driver/money-breakdown', { id }).catch((err) => ({ _err: err })),
+    person == null ? null : qAll('/api/charging/driver', { person }).catch((err) => ({ _err: err }))]);
   const { k, mix, S, M, ctx, worked, bookingsN } = D;
   const F = M.figs;
 
@@ -1431,14 +1446,13 @@ async function tabEarnings(root, id, prof) {
     ? { claim: worked ? `${T.NET_REVENUE} is not measured for these dates` : 'No booking in these dates', sub: `${F.net.na.charAt(0).toUpperCase()}${F.net.na.slice(1)}.` }
     : { claim: 'What this driver\u2019s trips brought in, after the platforms\u2019 commission', figure: F.net.text, unit: T.NET_REVENUE,
       sub: `Of ${F.gross.text} ${T.GROSS_REVENUE}${kept != null && kept <= 100 ? `, ${pct(kept, 1)} is the fleet\u2019s` : ''}. ${noTripsOn(M.rows) || ''}`.trim() });
-  const { shown, absent } = splitAbsent([
-    { label: 'Trips Completed', hero: true, who: false, ...(k.outcome_n ? { value: fmt(k.completed), sub: `of ${countOf(bookingsN, 'booking')}${k.days_worked ? ` over ${countOf(+k.days_worked, 'day')}` : ''}` }
-      : { na: worked ? 'no platform here says how a booking ended' : 'no booking in these dates' }) },
-    ...unitTiles(k, worked),
-    e.tip_pct == null || e.tips == null ? { label: 'Tips, % of fares', na: Number(e.statement_days) && e.tips == null ? 'Uber\u2019s statement for these dates carries no line for tips' : F.tips.na || 'Uber has filed no statement for these dates, and the share is worked out from it' }
-      : { label: 'Tips, % of fares', value: pct(e.tip_pct, 1), sub: `${money(e.tips)} on Uber\u2019s statements` },
-  ]);
-  if (shown.length) glance(AKB.tilesHost, shown);
+  const doors = doorsOf(addressOf(prof, id)); const absent = [];
+  const split = (tiles) => { const x = splitAbsent(tiles); absent.push(...x.absent); return x.shown; };
+  const money1 = moneyTiles(D, { to: doors.money, pd, tipPct: e.tip_pct ?? null });
+  const G = glanceGroups(AKB.tilesHost, [
+    { key: 'work', name: GROUP.work, tiles: split(workTiles(D, { days: prof.window, to: doors, completedTo: doors.trips })) },
+    { key: 'money', name: GROUP.money, tiles: split(money1) }]);
+  if (target) target.then((d) => { const t = targetTile(d, `${href('driver', addressOf(prof, id))}`); if (t && !t.na && AKB.band.isConnected) G.fill('money', splitAbsent([...money1, t]).shown); });
   /* Worked, and no figure anywhere: said once, above everything. */
   if (worked && k.day_money == null && k.statement_fares == null && k.revenue == null && !(e.periods || []).length
     && e.fare == null && e.statement_cash == null && !statementCarriesMoney(S, prof, ctx)) {
@@ -1850,8 +1864,8 @@ export async function renderDriver(root, addr, tab = 'overview') {
     /* The mobile HR set, the fleet and which accounts are whose: Add drivers,
        "One driver's record" (RUN, 2026-12-28). It had no way in from here. */
     const record = ` \u00b7 <a class="lnk" href="${href('driver-sheet', 'one', String(prof.person_id))}">mobile, fleet and accounts</a>`;
-    qAll(`/api/driver-category/${encodeURIComponent(prof.person_id)}/history`)
-      .then((h) => put(h.current?.category
+    prof._asked = { category: qAll(`/api/driver-category/${encodeURIComponent(prof.person_id)}/history`) };
+    prof._asked.category.then((h) => put(h.current?.category
         ? `Category ${catBadge(h.current, { next: h.next })} ${h.tier !== undefined ? tierBadge(h.tier) : ''} \u00b7 <a class="lnk" href="${href('driver-category')}">every driver\u2019s category</a>${record}`
         : `Category: not set. <a class="lnk" href="${href('driver-category')}">Set it on Driver category</a>${record}`))
       .catch((e) => { if (!noCategories(e)) put(`Category: ${catFailure(e)}`); });
@@ -1868,7 +1882,8 @@ export async function renderDriver(root, addr, tab = 'overview') {
      is a wrong live status — so it is its own request rather than a field on
      the profile, which IS cached and should stay that way. */
   const live = el('div'); head.append(live);
-  qAll('/api/status/driver', { id })
+  prof._asked = { ...prof._asked, live: qAll('/api/status/driver', { id }) };
+  prof._asked.live
     .then((st) => { if (alive(gen)) { live.innerHTML = ''; live.append(statusStrip(st, id)); } })
     /* ABSENT WITH A REASON, not a blank. A strip that silently fails to load
        is indistinguishable from a driver with no live status, and those are

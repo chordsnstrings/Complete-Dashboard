@@ -142,7 +142,7 @@ console.log('\n3. set on exactly the answers whose window reaches past the bound
 console.log('\n4. alertCoverage gives the true reason for removed days');
 {
   const plain = alertCoverageOf(['2025-06-12'], '2025-06-01', '2025-06-20');
-  check('without a boundary the wording is unchanged', plain.basis === 'measured over 1 of the 20 days in this window'
+  check('without a boundary the wording is unchanged', plain.basis === 'measured over 1 of the 20 days in these dates'
     && plain.removed_before === null && !plain.gaps.some((g) => g.removed), plain.basis);
   const cut = alertCoverageOf(['2025-06-12'], '2025-06-01', '2025-06-20', { removedBefore: '2025-06-11' });
   check('days before the boundary are marked removed, not dark', cut.gaps.some((g) => g.from === '2025-06-01' && g.removed)

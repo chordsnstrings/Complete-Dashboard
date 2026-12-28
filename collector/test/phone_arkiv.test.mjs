@@ -1513,8 +1513,8 @@ console.log('\n4.18 · Driver: 00 over the person, contact first, Bookings the h
   check('…Contact is part of the statement: unnumbered, on a hairline, and still dials and mails',
     m.reach && m.reach.idx === 'none' && m.reach.rule === '1px' && JSON.stringify(m.reach.links) === '["tel","mailto"]',
     JSON.stringify(m.reach));
-  check('…so 01 onwards are the sections that were there, in their order',
-    JSON.stringify(m.numbered) === JSON.stringify(['Bookings a day', 'Compared with the fleet', 'Driving alerts', 'Everything about them']),
+  check('…so 01 onwards are the driver\u2019s figures by group, then the sections that were there, in their order',
+    JSON.stringify(m.numbered) === JSON.stringify(['Money', 'Work', 'Car and safety', 'Papers and people', 'Bookings a day', 'Compared with the fleet', 'Driving alerts', 'Everything about them']),
     JSON.stringify(m.numbered));
   const hero = t.find((x) => /\bhero\b/.test(x.cls));
   /* His money leads since 2026-12-25, from the desktop driver page's own
