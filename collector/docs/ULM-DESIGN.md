@@ -1739,7 +1739,7 @@ list counts as nothing to withhold, the same as `''`.
 
 The operator, 2026-12-28: "Audit the ULM design and make the app ready for sign in." Four checkers ran the
 sign-in and access code on made-up people: getting in, roles and rules, everything that is not a person at a
-page, and the screens. 75 findings, 13 of them reasons not to press Required (several are the same fault seen
+page, and the screens. 75 findings, 12 of them reasons not to press Required (several are the same fault seen
 from two sides). What holds: deny by default on 467 addresses, the session and link tokens, the grantor's
 ceiling, two different people for a stored proposal, one-fleet narrowing, no-store by class, the audit chain.
 
