@@ -9735,7 +9735,7 @@ CSV). "Vehicle costs" stays, the accounting line.
 
 ## SWEEP107 — six faults found while checking the live app after PR 107 (2026-12-28)
 
-**In PR 108, NOT deployed.** No database change. The check itself: docs/AUDIT.md, "Production sweep after PR 107".
+**Live since 2026-12-28, 14:02 UTC** (PR 108, `5420bed`). No database change. The check itself: docs/AUDIT.md, "Production sweep after PR 107".
 
 | What was wrong | Now | Test, and what was seen |
 |---|---|---|
@@ -9747,4 +9747,10 @@ CSV). "Vehicle costs" stays, the accounting line.
 | A car's page counted Uber's driver-status rows as tracker positions: count, age, idle days, daily chart | The trackers' own rows (`TRACKER_SOURCES_SQL`) | `vehicle_routes`: three checks fail without the fix |
 
 The first, third, fourth, fifth and sixth showed because both trackers were silent; the second has nothing to do with that. The
-whole suite was still running on this branch when this was written.
+whole suite, browser included, ran on the branch: 635 of 636 files passed in it, and `access_pages`, which needs the local Postgres that
+was off, passed on its own afterwards (157 checks).
+
+**Seen on production after the deploy.** Income Statement (November, 1–27 December) and Where the money is: not one value
+changed. Cars reporting went from 44 to 0 of 136; the newest tracker position of the car asked, from 0.1 to 47 hours; the
+day page of 27 December warns. Each changed page was opened, desktop and phone, without an error. The rest of the app was
+not swept again: that was done an hour earlier, on `67639d1`.

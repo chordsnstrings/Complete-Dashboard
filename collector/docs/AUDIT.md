@@ -3803,7 +3803,7 @@ request, and the API stood at 38–55% of its memory.
 | Links, 181 routes | none malformed |
 | Cut lists (`slice-audit`) | 15, one named: Where the money is, "Who is holding cash". It says "The 10 who have held cash longest" and links to all |
 
-**Found, fixed in PR 108 (not deployed when this was written):**
+**Found, fixed and live the same afternoon (PR 108, `5420bed`, 14:02 UTC):**
 - the day page did not notice a source that had stopped;
 - "Page not found" linked to the wrong page;
 - "Cars reporting" counted cars that only Uber had placed;
