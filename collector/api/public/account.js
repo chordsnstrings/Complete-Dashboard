@@ -18,9 +18,18 @@
    for everyone.
 
    ── WHAT IS NOT ON THIS PAGE, AND WHY ─────────────────────────────────────
-   There is no "change my name" and no "change my email": no route accepts
-   either from the person themselves (an admin renames on Set up → Access),
-   and a field that the server would ignore is worse than no field.
+   There is no "change what I sign in with": no route accepts it from the
+   person themselves, and a field that the server would ignore is worse than no
+   field. A name can be changed since 2026-12-28 (/api/auth/name): the first
+   Owner had none, and this page told them to ask the Owner for one. What is
+   already written in the records keeps the name it was written with.
+
+   ── AN OWNER'S WAY BACK ──────────────────────────────────────────────────
+   The emergency code (api/access/rescue.js) is made here, by an Owner who has
+   just confirmed who they are, and shown once: printed, put away, and typed at
+   /signin when a phone or a password is lost. The page says when one was made
+   and whether it still works; it can never show it again.
+
    A session is named by the first twelve characters of its token's SHA-256,
    which is what /api/auth/sessions returns: enough to sign one out, nothing a
    thief could use. The token itself never reaches any page.
@@ -33,6 +42,10 @@ import { el, esc, panel, note, tableFrom, dtStr, dateStr } from './ui.js';
 import { who, loadWho, getJson, post, signOut, toSignIn, fleetLabel } from './access.js';
 import { ROLE, ROLES, CLASS, CLASSES, CAP, CAPS, rank } from './access_model.js';
 import { registerPasskey, passkeySupported } from './signin_methods.js';
+
+/* A sign-in name as it is dialled or written: 050 000 0001, name@company.com. */
+export const signInShown = (n) => (/^\+9715\d{8}$/.test(String(n || '')) ? `0${n.slice(4, 6)} ${n.slice(6, 9)} ${n.slice(9)}` : String(n || ''));
+const DAYS = (min) => Math.round(Number(min) / 1440);
 
 /* ═════════════════════════ the page ═════════════════════════ */
 
@@ -69,21 +82,23 @@ export async function accountPage(root, _param, _sub) {
     return { title: 'Your account', sub: 'Finish setting up your account' };
   }
 
-  root.append(youPanel(), seesPanel());
+  root.append(youPanel());
+  if (who.owner && !who.preview) root.append(emergencyPanel());
+  root.append(seesPanel());
   /* Access reviews waiting for this person as a team's lead (ULM §11.3,
      api/public/reviews_ui.js); nothing is drawn when none wait. */
   const reviewsHost = h('div'); root.append(reviewsHost);
   import('./reviews_ui.js').then((m) => m.waitingPanel(reviewsHost)).catch(() => {});
   if (who.owner) root.append(previewPanel());
   root.append(passwordPanel(), twoStepPanel(), passkeysPanel(), mobilePanel(), sessionsPanel(), requestsPanel());
-  return { title: 'Your account', sub: `Signed in as ${who.user?.email || ''}` };
+  return { title: 'Your account', sub: `Signed in as ${signInShown(who.user?.email)}` };
 }
 
 /* ── not signed in ────────────────────────────────────────────────────── */
 function anonymousPanels(root) {
   const p = panel('You are not signed in', null, 'acct-anon');
   p.body.append(el('p', 'acx-p', who.mode === 'enforced'
-    ? 'Sign-in is required on FleetMirror. Sign in with the email and password you were given.'
+    ? 'Sign-in is required on FleetMirror. Sign in with the e-mail or mobile you were invited with.'
     : 'Sign-in is optional for now: without an account you still see every page, as before. '
       + 'Signed in, the pages follow your role, and your own settings follow you to any browser.'));
   p.body.append(h('div', { class: 'acx-actions' },
@@ -123,8 +138,8 @@ function youPanel() {
   const p = panel('You', null, 'acct-you');
   const dl = h('dl', { class: 'acx-dl' });
   const row = (k, v) => dl.append(h('dt', null, k), v instanceof Node ? h('dd', null, v) : h('dd', null, String(v)));
-  row('Name', u.name ? u.name : h('span', { class: 'dim' }, 'No name on your account. The Owner or an Access admin can add one.'));
-  row('Email', u.email || '—');
+  row('Name', nameRow(u));
+  row('You sign in with', signInShown(u.email) || '—');
   row('Last sign-in', u.lastLoginAt ? `${dtStr(u.lastLoginAt)} Dubai` : 'This is the first');
   row('Fleets', fleetScopeText());
   if (who.owner) row('Standing', 'Owner — you can see and do everything, and approve the sensitive grants.');
@@ -155,6 +170,84 @@ function youPanel() {
     : el('p', 'acx-p dim', 'You are in no team. A team gives its members its roles; yours are given to you directly.'));
   p.body.append(signOutRow());
   return p.panel;
+}
+
+/* The name with a way to change it, in place. */
+function nameRow(u) {
+  const box = h('div', { 'data-acx': 'my-name' });
+  const draw = (edit = false) => {
+    if (!edit) {
+      box.replaceChildren(u.name ? h('span', null, u.name) : h('span', { class: 'dim' }, 'No name yet.'), ' ',
+        h('button', { type: 'button', class: 'btn', onclick: () => draw(true) }, u.name ? 'Change' : 'Add my name'));
+      return;
+    }
+    const input = h('input', { class: 'depinput acx-in', maxLength: 120, autocomplete: 'name', value: u.name || '', id: uid() });
+    const msg = msgLine();
+    const btn = h('button', { type: 'submit', class: 'btn primary' }, 'Save');
+    const form = h('form', { class: 'acx-form' }, field('Your name, as people in the company know you', input, 'Records you have already made keep the name they were made with.'),
+      h('div', { class: 'acx-actions' }, btn, h('button', { type: 'button', class: 'btn', onclick: () => draw() }, 'Cancel'), msg));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await act(btn, msg, () => post('/api/auth/name', { name: input.value }));
+      if (!r) return;
+      u.name = r.name;
+      draw();
+    });
+    box.replaceChildren(form);
+    input.focus();
+  };
+  draw();
+  return box;
+}
+
+/* ── the emergency code ───────────────────────────────────────────────── */
+function emergencyPanel() {
+  const p = panel('Emergency code', 'Your way back in when your phone or your password is lost. Without one, an Owner who is locked out '
+    + 'has to be let in from the app’s hosting.', 'acct-emergency');
+  const draw = async () => {
+    let s;
+    try { s = await getJson('/api/auth/emergency-code'); } catch (e) { p.body.replaceChildren(note(`Whether a code is kept could not be read: ${e.message}`, 'err')); return; }
+    const msg = msgLine();
+    const make = h('button', { type: 'button', class: `btn${s.live ? '' : ' primary'}`, 'data-acx': 'emergency-make' }, s.live ? 'Make a new one' : 'Make an emergency code');
+    make.addEventListener('click', async () => {
+      const r = await act(make, msg, () => post('/api/auth/emergency-code', {}));
+      if (r) shown(r);
+    });
+    p.body.replaceChildren(
+      s.live ? h('p', { class: 'acx-p' }, h('span', { class: 'pill ok' }, 'Kept'), ` A code was made on ${dateStr(s.made_at)}. It cannot be shown again. If the paper is lost, make a new one: the old code stops working at once.`)
+        : note('There is no emergency code. Make one now and print it.', 'warn'),
+      h('p', { class: 'acx-p dim' }, 'One code for all Owners. It works once, for the Owner whose name is typed with it, and every Owner gets a message when it is used.'),
+      h('div', { class: 'acx-actions' }, make, msg));
+  };
+  const shown = ({ code, made_at }) => {
+    const lines = ['FleetMirror emergency code', code, `Made on ${dateStr(made_at)}. It works once.`,
+      `When an Owner cannot get in: open ${location.host}/signin and choose “I am an Owner and cannot get in”. Type the Owner’s sign-in name, this code and a new password.`,
+      'Keep this page where you keep contracts and keys. Do not photograph it.'];
+    const done = h('button', { type: 'button', class: 'btn', onclick: () => draw() }, 'I have put it away');
+    p.body.replaceChildren(
+      note('This is the only time the code is shown. Print it or write it down before you leave this page.', 'warn'),
+      h('p', { class: 'acx-secret acx-emergency', 'data-acx': 'emergency-code' }, code),
+      h('p', { class: 'acx-p dim' }, 'Six words and four digits. Capitals, spaces and dashes do not matter when it is typed.'),
+      h('div', { class: 'acx-actions' },
+        h('button', { type: 'button', class: 'btn primary', onclick: () => printSheet(lines) }, 'Print it'), copyButton(code, 'Copy'), done));
+    p.panel.scrollIntoView?.({ block: 'nearest' });
+  };
+  draw();
+  return p.panel;
+}
+
+/* One sheet of paper with these lines and nothing else of the page on it
+   (access.css .acx-sheet). The first line is a heading, the second is what is
+   kept: large, in a type where l and 1 differ. */
+function printSheet([head, main, ...rest]) {
+  document.querySelector('.acx-sheet')?.remove();
+  const sheet = h('div', { class: 'acx-sheet' }, h('h1', null, head),
+    (Array.isArray(main) ? main : [main]).map((m) => h('p', { class: 'acx-sheet-main' }, m)), rest.map((t) => h('p', null, t)));
+  document.body.append(sheet);
+  document.body.classList.add('acx-printing');
+  const over = () => { document.body.classList.remove('acx-printing'); sheet.remove(); window.removeEventListener('afterprint', over); };
+  window.addEventListener('afterprint', over);
+  window.print();
 }
 
 function fleetScopeText() {
@@ -224,15 +317,19 @@ function previewPanel() {
   return p.panel;
 }
 
+/* A phone changes what is typed: the first letter to a capital, a word to
+   another word. Not in a password. */
+const AS_TYPED = Object.freeze({ autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' });
+
 /* ── password ─────────────────────────────────────────────────────────── */
 function passwordPanel({ then = null } = {}) {
-  const p = panel('Password', 'At least 12 characters. A few ordinary words strung together is stronger than a short '
+  const p = panel('Password', 'At least 12 characters. Three or four ordinary words are stronger than a short '
     + 'word with symbols, and easier to type on a phone.', 'acct-password');
   const form = h('form', { class: 'acx-form', autocomplete: 'on' });
-  const user = h('input', { type: 'email', autocomplete: 'username', value: who.user?.email || '', hidden: true, readOnly: true, tabIndex: -1 });
-  const cur = h('input', { type: 'password', class: 'depinput acx-in', autocomplete: 'current-password', required: true, id: uid(), name: 'current' });
-  const nxt = h('input', { type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'next' });
-  const rep = h('input', { type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'repeat' });
+  const user = h('input', { type: 'text', autocomplete: 'username', value: who.user?.email || '', hidden: true, readOnly: true, tabIndex: -1 });
+  const cur = h('input', { ...AS_TYPED, type: 'password', class: 'depinput acx-in', autocomplete: 'current-password', required: true, id: uid(), name: 'current' });
+  const nxt = h('input', { ...AS_TYPED, type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'next' });
+  const rep = h('input', { ...AS_TYPED, type: 'password', class: 'depinput acx-in', autocomplete: 'new-password', required: true, minLength: 12, id: uid(), name: 'repeat' });
   const msg = msgLine();
   const btn = h('button', { type: 'submit', class: 'btn primary' }, 'Change my password');
   form.append(user, field('Current password', cur), field('New password', nxt), field('New password again', rep),
@@ -258,8 +355,8 @@ function passwordPanel({ then = null } = {}) {
    server's "stepup" answer), and it only counts once they have typed back a
    code sent to it. The number is shown masked, even here. */
 function mobilePanel() {
-  const p = panel('Mobile for reset codes', 'If you forget your password, a reset code can be texted here from the '
-    + 'sign-in page. It resets the password only — two-step sign-in still applies.', 'acct-mobile');
+  const p = panel('Mobile for a forgotten password', 'If you forget your password, a code can be texted here from the '
+    + 'sign-in page. It changes the password only: two-step sign-in is still asked.', 'acct-mobile');
   const draw = () => {
     p.body.replaceChildren();
     const ph = who.user?.phone;
@@ -327,9 +424,10 @@ function twoStepPanel({ then = null } = {}) {
       on ? 'Signing in asks for your password and then a six-digit code from the authenticator app on your phone.'
         : 'Signing in asks for your password only. With two-step on, it also asks for a six-digit code from an authenticator app on your phone, so a password alone is not enough to get in.'));
     if (on) {
+      body.append(recoveryLine(body, draw));
       if (required) {
         body.append(el('p', 'acx-p dim', 'Your role requires it, so it stays on. If you lose your phone, sign in with one of '
-          + 'your recovery codes, or ask the Owner or an Access admin to reset it.'));
+          + `your recovery codes${who.owner ? ', or with the emergency code' : ', or ask an Owner to reset it'}.`));
         return;
       }
       const msg = msgLine();
@@ -445,15 +543,22 @@ function passkeysPanel() {
    qrcode.js), black on white whatever the theme, because an inverted code is
    one many phone cameras will not read. If that module cannot load, the key
    and the link still work, and the page says the picture is missing. */
-async function setupSteps(host, { secret, uri }, done) {
+async function setupSteps(host, { secret, uri, same = false }, done, { move = false } = {}) {
   host.innerHTML = '';
   const grouped = String(secret).replace(/(.{4})/g, '$1 ').trim();
   const qrBox = h('div', { class: 'acx-qr', 'data-acx': 'qr' });
+  const msg0 = msgLine();
+  const fresh = h('button', { type: 'button', class: 'btn', 'data-acx': 'totp-fresh' }, 'Start with a new key');
+  fresh.addEventListener('click', async () => {
+    const r = await act(fresh, msg0, () => post('/api/auth/totp/setup', { fresh: true, ...(move ? { move: true } : {}) }));
+    if (r) setupSteps(host, r, done, { move });
+  });
   host.append(h('ol', { class: 'acx-steps' },
-    h('li', null, h('p', { class: 'acx-p' }, 'Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password or similar) and add an account by scanning this code:'), qrBox),
-    h('li', null, h('p', { class: 'acx-p' }, 'Or, if you cannot scan it, type this key into the app (spaces do not matter):'),
+    h('li', null, h('p', { class: 'acx-p' }, 'Reading this on the phone that has your authenticator app? ', h('a', { href: uri, class: 'btn primary', 'data-acx': 'otpauth' }, 'Open my authenticator app')),
+      h('p', { class: 'acx-p' }, 'On a computer: open Google Authenticator, Microsoft Authenticator, Apple Passwords or similar on your phone, and scan this code:'), qrBox),
+    h('li', null, h('p', { class: 'acx-p' }, 'Or type this key into the app (spaces do not matter):'),
       h('div', { class: 'acx-link-row' }, h('code', { class: 'acx-secret', 'data-acx': 'secret' }, grouped), copyButton(secret, 'Copy the key')),
-      h('p', { class: 'depnote' }, 'Reading this on the phone that has the app? ', h('a', { href: uri }, 'Open it in the authenticator app'), '.')),
+      h('p', { class: 'depnote' }, `${same ? 'This is the same key as before. ' : ''}The key stays the same for 30 minutes.`), h('div', { class: 'acx-actions' }, fresh, msg0)),
     h('li', null, h('p', { class: 'acx-p' }, 'Then enter the six-digit code the app now shows for FleetMirror:'))));
   try {
     const { qrcode } = await import('/vendor/qrcode.js');
@@ -480,26 +585,68 @@ async function setupSteps(host, { secret, uri }, done) {
   code.focus?.();
 }
 
-function recoveryCodes(host, codes, done) {
+/* How many recovery codes are left and whether they were kept; new ones, and the
+   move to another phone. Both ask "confirm it is you" first (post() does). */
+function recoveryLine(host, done) {
+  const rc = who.user?.recovery;
+  const box = h('div', { 'data-acx': 'recovery' });
+  if (who.preview || !rc) return box;
+  const msg = msgLine();
+  const fresh = h('button', { type: 'button', class: 'btn', 'data-acx': 'recovery-new' }, 'Make new recovery codes');
+  fresh.addEventListener('click', async () => {
+    const r = await act(fresh, msg, () => post('/api/auth/recovery/new', {}));
+    if (r) recoveryCodes(host, r.recoveryCodes || [], async () => { await loadWho(); done(); }, 'New recovery codes. The older ones do not work any more.');
+  });
+  const move = h('button', { type: 'button', class: 'btn', 'data-acx': 'totp-move' }, 'Move to another phone');
+  move.addEventListener('click', async () => {
+    const r = await act(move, msg, () => post('/api/auth/totp/setup', { move: true }));
+    if (r) setupSteps(host, r, done, { move: true });
+  });
+  box.append(!rc.left ? note('You have no recovery codes left. Make new ones: without one, a lost phone locks you out.', 'warn')
+    : !rc.kept ? note(`You have ${plural(rc.left, 'recovery code', 'recovery codes')}, and nobody has confirmed that they are kept. If you cannot find them, make new ones now.`, 'warn')
+      : h('p', { class: 'acx-p' }, `Recovery codes: ${rc.left} left.`),
+  h('div', { class: 'acx-actions' }, fresh, move, msg));
+  return box;
+}
+
+function recoveryCodes(host, codes, done, first = 'Two-step sign-in is on. Every other browser you were signed in on has been signed out.') {
   host.innerHTML = '';
   const text = codes.join('\n');
+  const name = signInShown(who.user?.email);
+  const msg = msgLine();
+  const kept = h('button', { type: 'button', class: 'btn primary', 'data-acx': 'recovery-kept' }, 'I have kept them');
+  kept.addEventListener('click', async () => {
+    const r = await act(kept, msg, () => post('/api/auth/recovery/kept', {}));
+    if (!r) return;
+    if (who.user?.recovery) who.user.recovery.kept = true;
+    done();
+  });
   host.append(
-    note('Two-step sign-in is on. Every other browser you were signed in on has been signed out.', 'ok'),
-    h('p', { class: 'acx-p' }, h('b', null, 'Your recovery codes. '), 'Each one signs you in once, in place of a code from your phone, '
-      + 'if you lose it. Keep them somewhere safe and away from your phone — a password manager, or printed and filed. '
-      + 'They are shown this once and cannot be shown again.'),
+    note(first, 'ok'),
+    h('p', { class: 'acx-p' }, h('b', null, 'Your recovery codes. '), 'When you lose your phone, each one lets you in once instead of the app’s code. '
+      + 'Print them, or save them in a password manager, not only on the phone that has the app. They are shown this once.'),
     h('ul', { class: 'acx-codes', 'data-acx': 'recovery-codes' }, codes.map((c) => h('li', null, h('code', null, c)))),
     h('div', { class: 'acx-actions' },
-      copyButton(text, 'Copy all ten'),
+      h('button', { type: 'button', class: 'btn', onclick: () => printSheet([`FleetMirror recovery codes for ${name}`, codes, 'Use one instead of the code from your app when you do not have your phone. Each works once.']) }, 'Print'),
       h('button', { type: 'button', class: 'btn', onclick: () => download('fleetmirror-recovery-codes.txt',
-        `FleetMirror recovery codes for ${who.user?.email || ''}\nEach works once.\n\n${text}\n`) }, 'Save as a text file'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => done() }, 'I have kept them')));
+        `FleetMirror recovery codes for ${name}\nEach works once.\n\n${text}\n`) }, 'Save as a file'),
+      copyButton(text, 'Copy'), kept, msg));
+}
+
+/* How long this one lasts, in the server's figures (/api/auth/me `session`), and
+   what the other kind does. */
+function stayText() {
+  const s = who.session || {};
+  const short = who.owner || (who.access?.capsAny || []).some((c) => c === 'access.manage' || c === 'credentials.write');
+  const days = s.phone && s.idle_minutes ? DAYS(s.idle_minutes) : short ? 7 : 30;
+  const phone = `stays signed in for ${days} days after you last used it`;
+  return s.phone ? `This phone ${phone}. An office computer is signed out after 12 hours without use.`
+    : `This computer is signed out after ${s.idle_minutes ? Math.round(s.idle_minutes / 60) : 12} hours without use, and on ${s.ends_at ? dateStr(s.ends_at) : 'the day shown below'} in any case. FleetMirror on your phone ${phone}.`;
 }
 
 /* ── where you are signed in ──────────────────────────────────────────── */
 function sessionsPanel() {
-  const p = panel('Where you are signed in', 'Each browser or phone signed in to your account. A session ends by itself after '
-    + '12 hours without use or 7 days in all, whichever comes first.', 'acct-sessions');
+  const p = panel('Where you are signed in', stayText(), 'acct-sessions');
   const host = h('div');
   const msg = msgLine();
   p.body.append(host, msg);
@@ -511,14 +658,14 @@ function sessionsPanel() {
       return;
     }
     const rows = (d.sessions || []).map((s) => ({ ...s, current: s.id === d.current }));
-    if (!rows.length) { host.append(el('p', 'acx-p dim', 'No session is open — which cannot be true while you read this; reload the page.')); return; }
+    if (!rows.length) { host.append(el('p', 'acx-p dim', 'The list came back empty, which cannot be right while you read this. Reload the page.')); return; }
     host.append(tableFrom(rows, [
-      { label: 'Browser', key: 'ua', render: (s) => `${esc(uaSummary(s.ua))}${s.current ? ' <span class="pill ok">this browser</span>' : ''}`
+      { label: 'Browser', key: 'ua', render: (s) => `${esc(uaSummary(s.ua))}${s.phone ? ' <span class="pill dim">phone</span>' : ''}${s.current ? ' <span class="pill ok">this one</span>' : ''}`
         + (s.view_as ? ` <span class="pill dim">previewing ${esc(roleName(s.view_as))}</span>` : '') },
       { label: 'Address', key: 'ip', render: (s) => `<span class="mono">${esc(s.ip || '—')}</span>` },
       { label: 'Signed in', key: 'created_at', render: (s) => esc(dtStr(s.created_at)) },
       { label: 'Last used', key: 'last_seen_at', render: (s) => esc(dtStr(s.last_seen_at)) },
-      { label: 'Ends at the latest', key: 'expires_at', render: (s) => esc(dtStr(s.expires_at)) },
+      { label: 'Ends, if not used', key: 'ends_at', render: (s) => `${esc(dtStr(s.ends_at))}${s.phone ? '' : `<div class="acx-sub">at the latest ${esc(dtStr(s.expires_at))}</div>`}` },
       { label: '', key: 'id', render: (s) => (s.current
         ? '<button type="button" class="btn" data-out="me">Sign out</button>'
         : `<button type="button" class="btn" data-out="${esc(s.id)}">Sign it out</button>`) },

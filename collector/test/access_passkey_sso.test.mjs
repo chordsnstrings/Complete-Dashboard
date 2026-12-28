@@ -16,8 +16,10 @@
      · THE SAME SESSION — a passkey or single sign-on session has the
        password path's lifetime, cookie and restrictions; it differs only in
        auth_method.
-     · STEP-UP, FOUR-EYES, AUDIT exactly as the password path: a passkey
-       sign-in does not re-confirm anything by itself; a four-eyes commit
+     · STEP-UP, FOUR-EYES, AUDIT exactly as the password path: a passkey or a
+       code at sign-in is itself "confirm it is you" for ten minutes
+       (docs/ULM-DESIGN.md section 17, 2026-12-28; until then it was asked for
+       again at the first button) and for no longer; a four-eyes commit
        by the preparer is refused whichever way each of them signed in; every
        sign-in, refusal and change is in the hash chain.
      · PASSKEYS — registration only signed in and re-confirmed; user
@@ -174,6 +176,11 @@ async function freshStepUp(b, p) {
   if (s?.stepup_at && Date.now() - new Date(s.stepup_at).getTime() < 8 * 60_000) return { status: 200 };
   return stepUp(b, p);
 }
+/* Ten minutes later: what a code or a passkey at sign-in confirmed has run out. */
+async function tenMinutesOn(b) {
+  await db.query('UPDATE access_session SET stepup_at = stepup_at - interval \'11 minutes\' WHERE id = $1', [tokenHash(decodeURIComponent(b.jar.fm_sid))]);
+  svc.bumpAccess();
+}
 const sessionRow = async (b) => (await db.query('SELECT * FROM access_session WHERE id = $1', [tokenHash(decodeURIComponent(b.jar.fm_sid))])).rows[0];
 const auditOf = async (action) => (await db.query('SELECT * FROM access_audit WHERE action = $1 ORDER BY id', [action])).rows;
 
@@ -208,6 +215,8 @@ console.log('\n2. the Owner turns passkeys on');
 {
   const r = await signInPassword(ob, owner);
   check('the Owner signs in with a password and a code', r.status === 200, JSON.stringify(r.json));
+  check('…and the code counts as confirming it is them', Boolean((await sessionRow(ob)).stepup_at));
+  await tenMinutesOn(ob);
   const noStep = await ob.post('/api/access/config', { passkeys: 'on' });
   check('turning them on needs a fresh re-confirmation', noStep.status === 403 && noStep.json.error === 'stepup');
   await stepUp(ob, owner);
@@ -297,7 +306,7 @@ const fp = browser();
   check('…and differs only in how it was opened: passkey, two-step done', ks.auth_method === 'passkey' && ks.mfa_ok === true && ps.auth_method === null);
   check('…with the same HttpOnly, SameSite=Lax session cookie and a fresh CSRF cookie',
     r.setc.some((c) => /^fm_sid=/.test(c) && /HttpOnly/.test(c) && /SameSite=Lax/.test(c)) && r.setc.some((c) => /^fm_csrf=/.test(c)));
-  check('…and no re-confirmation of its own: step-up is still owed', !ks.stepup_at);
+  check('…and it counts as "confirm it is you", from the moment it was used', Date.now() - new Date(ks.stepup_at).getTime() < 60_000);
   const cash = await fp.get('/api/t/cash');
   check('the data answers as the person\'s role', cash.status === 200 && cash.json[0].balance === 10);
   const replay = await fp.post('/api/auth/passkey/login', { credential: r.credential });
@@ -357,8 +366,9 @@ console.log('\n6. step-up and four-eyes, exactly as the password path');
   await signInPassword(cb, clk);
   const prop = await cb.post('/api/ledger/import/commit', { rows: [{ amount: 10 }], batch: 'b-1' });
   check('the cash desk\'s commit is stored as a proposal', prop.status === 202 && prop.json.proposal);
+  await tenMinutesOn(fp);
   const nostep = await fp.post('/api/ledger/import/commit', { proposal: prop.json.proposal });
-  check('Finance, signed in by passkey, is asked to re-confirm before committing', nostep.status === 403 && nostep.json.error === 'stepup');
+  check('Finance, signed in by passkey more than ten minutes ago, is asked to re-confirm before committing', nostep.status === 403 && nostep.json.error === 'stepup');
   const so = await fp.post('/api/auth/passkey/stepup/options', {});
   check('step-up options list only this person\'s passkeys', so.status === 200 && so.json.publicKey.allowCredentials.length === 1
     && so.json.publicKey.allowCredentials[0].id === finKey.credentialId);
@@ -411,6 +421,7 @@ console.log('\n8. removing passkeys');
   const keep = browser();
   await passkeySignIn(keep, finKey);
   const mineNow = (await keep.get('/api/auth/passkeys')).json.passkeys;
+  await tenMinutesOn(keep);
   const nostep = await keep.post('/api/auth/passkeys/remove', { id: mineNow[0].id });
   check('removing one needs a fresh re-confirmation', nostep.status === 403 && nostep.json.error === 'stepup', JSON.stringify(nostep.json));
   const notMine = await fb.post('/api/auth/passkeys/remove', { id: 999999 });

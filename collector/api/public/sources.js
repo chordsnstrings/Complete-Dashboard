@@ -15,6 +15,7 @@ import { el, esc, panel, loading, tableFrom, foldRows, note, money, pct, dateStr
   verdict, pill, glance, glanceBand, bandTiles, absenceBand, pageFoot, sourceToken, andList } from './ui.js';
 import { dubaiDay } from './tz.js';
 import { api, href, currentGen, alive, MONTH_SHORT } from './data.js';
+import { who } from './access.js';
 import { personalField } from './field_words.js';
 import { answer } from './answers.js';
 import { sourceStates, retiredRuns, liveRuns, oldestData, collectionDebt, STATE_WORD, runName, runState, plainError, whyLost, WHY,
@@ -37,6 +38,11 @@ export async function renderSources(root) {
   const mo = panel('How far the money reaches, by channel', 'What a gap here means for the accounts', 'src-money');
   const st = panel('Last run of each source', 'One row per source. Open a row to see its runs.', 'src-runs');
   const cv = panel('What we hold of each data set', 'From its first day up to yesterday', 'src-held');
+  /* The key the stored logins and the two-step secrets are locked with was
+     changed or lost: every source then fails with its own reason, and none of
+     them is the true one. Told by the server only to those who can act on it
+     (/api/auth/me `problems`, api/access/rescue.js keyState). */
+  for (const x of who.problems || []) root.append(note(x.detail, 'err'));
   root.append(mo.panel, st.panel, cv.panel);
   [mo.body, st.body].forEach((h) => loading(h));
   loading(AKB.tilesHost);
