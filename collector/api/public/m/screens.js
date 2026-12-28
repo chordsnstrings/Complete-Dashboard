@@ -53,7 +53,6 @@ import { T, OPS, NO_BANK_FEED, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { verdictLabel, seenBy } from '../unauthorized_words.js';
-import { cardReview } from '../card_review.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
 
@@ -3164,5 +3163,6 @@ async function deposits(deck, ctx) {
   /* The desktop page's own two: every hand-in of the day on one list, and the
      card payments that wait for a name (../card_review.js). */
   if (canOpenView('cash-day')) { const b = el('div', 'm-rows'); b.append(row({ title: 'Cash of one day', sub: 'many drivers at once, with one picture', to: href('cash-day') })); deck.append(b); }
-  const cards = card('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.'); cards.card.dataset.panel = 'cards-no-driver'; deck.append(cards.card); cardReview(cards.body);
+  const cards = card('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.'); cards.card.dataset.panel = 'cards-no-driver'; cards.body.classList.add('m-page'); deck.append(cards.card);
+  try { const { cardReview } = await import('../card_review.js'); if (ctx.alive()) await cardReview(cards.body); } catch (e) { if (ctx.alive()) cards.body.append(el('p', 'm-cap', esc(`The list could not be opened: ${e.message}`))); }
 }
