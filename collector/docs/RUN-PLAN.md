@@ -45,6 +45,10 @@ addresses, so it was empty for the HR officer, Operations, the Technician and Sa
 7. Bank details in the HR export are still not kept. The driver sheet takes them, and a second person approves them.
 8. November 2026 is typed from a sheet; the app works pay out from December.
 9. The reminder e-mails are off until somebody writes down who gets them (Settings).
+10. A toll refund kept over is not paid out when a driver leaves: it is said on the last money.
+11. A last money paid on what is known that day is final; nobody is asked for a difference later.
+12. Between 22:00 and 07:00 no text a person wrote and no receipt goes out; the cash text waits for 05:00.
+13. After the last working day a driver's mobile joins no new account; a platform account still does.
 
 ## 4. Outside, by decision
 
