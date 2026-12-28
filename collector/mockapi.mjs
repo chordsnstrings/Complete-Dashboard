@@ -9842,11 +9842,11 @@ mountPeopleMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountTodoMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountShiftMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashboxMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountFleetAddMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountFleetAddMocks(app, { plates: () => plates });
 mountLeaverMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountUpkeepMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountUpkeepMocks(app, { plates: () => plates });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of

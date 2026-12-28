@@ -34,9 +34,9 @@ await P.go(`garage-visit/${v}`); t = await P.words(); check('the visit has its c
 
 console.log('\n3. many cars, one reason, one day');
 await P.go('garage/off-road'); await P.page.waitForTimeout(200); if (!(await P.page.locator('[data-panel="off-road-many"]').count())) await P.go('off-road');
-await P.page.locator('[data-do="many"]').click(); const boxes = P.page.locator('.g-ticks input'); check('the cars in a garage are not offered', (await P.words('.g-ticks')).includes('T00002') && !(await P.words('.g-ticks')).includes('T00001'), await P.words('.g-ticks'));
+await P.page.locator('[data-do="many"]').click(); const boxes = P.page.locator('.g-carticks input'); check('the cars in a garage are not offered', (await P.words('.g-carticks')).includes('T00002') && !(await P.words('.g-carticks')).includes('T00001'), await P.words('.g-carticks'));
 await P.page.locator('[data-tick]').click(); check('all shown are ticked at once', (await boxes.count()) === 4 && /4 cars ticked/.test(await P.words('[data-panel="off-road-many"]')));
-await P.page.fill('.g-under input[type=search]', 'T00005'); await P.page.locator('.g-ticks input').first().uncheck(); await P.page.fill('.g-under input[type=search]', '');
+await P.page.fill('.g-under input[type=search]', 'T00005'); await P.page.locator('.g-carticks input').first().uncheck(); await P.page.fill('.g-under input[type=search]', '');
 check('a tick is kept while the list is narrowed', /3 cars ticked/.test(await P.words('[data-panel="off-road-many"]')));
 await P.page.click(chip('reason', 'no_driver')); await P.page.evaluate(([s, d]) => { const i = document.querySelector(s); i.value = d; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }, [box('expected_back'), addDays(today(), 6)]);
 await P.by('ahsan'); await P.page.locator('button:has-text("Save for the ticked cars")').click(); await P.page.waitForTimeout(900);

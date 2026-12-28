@@ -105,7 +105,7 @@ function identityCard(p) {
     : null)}</span>
         ${s.colour ? `<span><b>Color</b> ${esc(s.colour)}</span>` : ''}
         ${s.vin ? `<span><b>VIN</b> ${esc(s.vin)}</span>` : ''}
-        ${t?.odometer ? `<span><b>Odometer</b> ${fmt(t.odometer)} km</span>` : ''}
+        ${t?.odometer ? `<span><b title="The tracker counts by itself. It is not the number on the dashboard: that one is on Service due.">Tracker’s counter</b> ${fmt(t.odometer)} km</span>` : ''}
         ${/* 0 is what the FMS feed sends when it has nothing to report, and it
               rendered as "Charge 0%" on cars doing 68 km/h. A flat battery and
               a feed with no battery reading are different facts. */
@@ -350,7 +350,7 @@ function vovTiles(AKB, k, fleet, { daily = null, st = undefined, f = null, tg = 
     st === undefined ? { label: T.NET_REVENUE, hero: true, na: 'being worked out' }
       : profit?.value != null ? { label: T.CAR_PROFIT, hero: true, value: aed(profit.value), sub: `of ${aed(net.value)} ${T.NET_REVENUE}` }
         : net?.value != null ? { label: T.NET_REVENUE, hero: true, value: aed(net.value), sub: waits ? `${T.CAR_PROFIT} waits for ${countOf(waits, 'line')} below` : `${T.CAR_PROFIT} is not known yet` }
-          : { label: T.NET_REVENUE, hero: true, na: st?._err ? 'the statement could not be read' : st?.absent_reason || net?.absent_reason || 'no booking of this car carries money in these dates' },
+          : { label: T.NET_REVENUE, hero: true, na: st?._err ? 'the statement could not be read' : st?.absent_reason || net?.absent_reason || (st?.car && !st.car.lines ? 'not shown to your role' : null) || 'no booking of this car carries money in these dates' },
     { label: 'Bookings', value: fmt(k.trips), sub: `on ${countOf(k.days_earning ?? k.days_worked ?? 0, 'day')} with money`
       + (k.telematics_journeys ? ` \u00b7 ${countOf(k.telematics_journeys, 'journey')} filed by FMS` : '') },
     k.measured_trips

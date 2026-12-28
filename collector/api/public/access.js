@@ -247,7 +247,9 @@ export const VIEW_CAP_WHY = Object.freeze({
    address behind the page (api/access/manifest.json): { page: { role: class } }.
    A driver's joining date and basic wage are HR's to type and Finance's to pay
    by: Finance held the approval and was shown a closed page. */
-export const VIEW_FOR = Object.freeze({ contracts: { FIN: 'PAY' }, 'driver-sheet': { FIN: 'PAY' } });
+export const VIEW_FOR = Object.freeze({ contracts: { FIN: 'PAY' }, 'driver-sheet': { FIN: 'PAY' },
+  /* Operations records a fine and says who had the car; who pays is Finance's. */
+  fine: { OPS: 'VEH' } });
 /* PAGES BUILT FROM TOTALS. A role may hold a class only as totals (level A:
    the Dispatcher's conduct and passengers, the Technician's bookings, a wall
    screen's places and vehicles). A page opens on A only when every route

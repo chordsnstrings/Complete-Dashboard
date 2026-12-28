@@ -895,7 +895,7 @@ V.leave = async (root) => (await page('leave')).renderLeave(root, state.param);
 V.contracts = async (root) => (await page('contracts')).renderContracts(root);
 V['end-of-service'] = async (root) => (await page('end-of-service')).renderEndOfService(root, state.param);
 V.salik = async (root) => (await page('salik')).renderSalik(root, state.param);
-V.fine = async (root) => (await page('fine')).renderFine(root);
+V.fine = async (root) => (await page('fine')).renderFine(root, state.param);
 V['profit-driver'] = async (root) => (await page('profit-driver')).renderProfitDriver(root);
 V['record-cost'] = async (root) => (await page('record-cost')).renderRecordCost(root);
 V.missing = async (root) => (await page('missing')).renderMissing(root);

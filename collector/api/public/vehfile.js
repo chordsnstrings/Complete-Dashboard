@@ -43,6 +43,10 @@ export function statementPanel(host, d) {
   const P = panel('What this car made', 'Its own statement for the dates above. A cost is below zero', 'veh-statement'); host.append(P.panel);
   if (d?._err) { P.body.append(note(`The statement could not be read: ${d._err.message}`, 'warn')); return P; }
   if (!d.car) { P.body.append(note(cap1(plainDays(d.absent_reason || 'there is no statement for these dates')) + '.', 'warn')); return P; }
+  /* ITS LINES ARE COSTS, AND NOT EVERYBODY READS COSTS. They arrive empty for
+     Operations and the Technician, and the whole page of the car failed on them:
+     no garage, no papers, no way to record its new plate (audit C4, 2026-12-28). */
+  if (!d.car.lines) { P.body.append(mustRead('What this car costs is not shown to your role, so what it made after its costs is not shown either.', 'c-says')); return P; }
   const st = d.car; const t = carStatement(st); const top = revenueLines(st);
   if (top.length) { const head = statement(top); t.querySelector('tbody').prepend(...head.querySelectorAll('tr')); }
   P.body.append(t); const profit = lineOf(st, 'profit');

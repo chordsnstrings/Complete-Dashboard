@@ -116,7 +116,7 @@ function manyForm(host, rows, { done, cancel }) {
   const free = rows.filter((r) => r.why !== 'garage'); f.append(el('p', 'g-formhead', 'One reason for many cars'));
   if (rows.length > free.length) f.append(el('p', 'cap', esc(`${countOf(rows.length - free.length, 'car')} in a garage ${plural(rows.length - free.length, 'is', 'are')} not listed: the visit is the reason.`)));
   const bar = el('div', 'gr-bar'); bar.innerHTML = '<input type="search" aria-label="Find a car" placeholder="Find a car"><button type="button" class="btn" data-tick>Tick all shown</button>';
-  const box = el('div', 'g-ticks'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The cars'); const says = el('p', 'cap'); says.setAttribute('role', 'status'); f.append(bar, box, says);
+  const box = el('div', 'g-carticks'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'The cars'); const says = el('p', 'cap'); says.setAttribute('role', 'status'); f.append(bar, box, says);
   const find = bar.querySelector('input'); const shown = () => free.filter((r) => [r.plate, r.make, r.model, r.last_driver].join(' ').toLowerCase().includes(find.value.trim().toLowerCase()));
   const count = () => { says.textContent = picked.size ? `${countOf(picked.size, 'car')} ticked.` : 'Tick the cars.'; };
   const draw = () => { box.innerHTML = ''; const l = shown(); if (!l.length) box.append(el('p', 'cap', 'No car matches that.'));

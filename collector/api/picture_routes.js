@@ -35,6 +35,8 @@ export const POINTS_AT = Object.freeze({
     'SELECT 1 FROM car_paper WHERE receipt_sha = $1',
     'SELECT 1 FROM fine_notice WHERE receipt_sha = $1',
     'SELECT 1 FROM fine_change WHERE receipt_sha = $1',
+    /* A bill for spare parts: Operations and the Technician send it. */
+    `SELECT 1 FROM cost_entry WHERE receipt_sha = $1 AND category = 'parts_stock'`,
   ],
   person: [],
 });

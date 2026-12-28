@@ -123,7 +123,7 @@ async function renderNew(root, plateIn) {
      insurer are written there, so this form shows them and does not ask again.
      Two boxes for one answer is how the two came to differ. */
   const crash = hit_ && !hit_.voided ? hit_ : null;
-  const pre = crash ? { kind: 'accident', plate: crash.plate, reason: crash.what_happened || '' } : sug?.action?.prefill || (theirs && !theirs.garage_visit_id ? teslaPrefill(theirs) : {});
+  const pre = crash ? { kind: 'accident', plate: crash.plate, reason: crash.what_happened || '' } : sug?.action?.prefill || (theirs && !theirs.garage_visit_id ? teslaPrefill(theirs) : WORK_TYPE[asked_.get('w')] ? { work_type: asked_.get('w') } : {}); // `w`: "Book it" on Service due
   /* Kept in sight: the page folds a long line behind an "i", and where the
      first values came from is what a person has to check before saving. */
   const filled = (text) => { const x = note(text); x.dataset.fx = 'keep'; p.body.append(x); };
