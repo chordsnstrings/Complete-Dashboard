@@ -8,8 +8,8 @@
    REVERSIONS (each run 2026-12-28 against this file, failed as named, put back):
      persons.js, claims.personFor out                 → the first trip makes a second record
      persons.js, rematchLatest out                    → still "not matched" on Papers due
-     persons.js, the cut edges out                    → the account comes back by itself
-     persons.js, keptApart out of foldComponent       → a confirmed link joins them again
+     persons.js, the cut edges out                    → a new account goes to the old record
+     persons.js, keptApart out of foldComponent       → a confirmed link is asked to join them
      driver_sms.js, the set number not looked at      → texts go to the old number
      work.js, fleet_set out                           → the fleet is the accounts' guess
      people_sheet.js, `|| w?.joined` as the only day  → leave left refused beside its joining date
@@ -130,6 +130,10 @@ const eight = (await recordOf('b-seven')).id; const n1 = (await q(`SELECT count(
 check('a second person agrees: the account has its own record, and not one line of money moved', yes.status === 200 && eight !== seven && yes.body.person_id === eight && n1.n === n0.n && n1.t === n0.t && n0.n === 2, [yes, n0, n1]);
 await refreshPersons(pg);
 check('the next pass does not join them again by the phone they share', (await recordOf('b-seven')).id === eight && (await recordOf('u-seven')).id === seven, [await recordOf('b-seven'), eight]);
+await account('yango', 'y-eight', 'Test Driver Seventy', { trips: [ago(2)] });
+await q(`INSERT INTO driver_identity_link (alias_ext_id, alias_platform, alias_name, canonical_ext_id, canonical_platform, canonical_name, canonical_key, basis, evidence, confirmed_at, confirmed_by) VALUES ('y-eight', 'yango', 'Test Driver Seventy', 'b-seven', 'bolt', 'Test Driver Seventy', 'k2', 'same_name', '{}', now(), 'test')`);
+clearIdentityLinkCache(); await refreshPersons(pg);
+check('a new account of the one taken off goes to that record, not to the old one', (await recordOf('y-eight')).id === eight, [await recordOf('y-eight'), seven, eight]);
 await q(`INSERT INTO driver_identity_link (alias_ext_id, alias_platform, alias_name, canonical_ext_id, canonical_platform, canonical_name, canonical_key, basis, evidence, confirmed_at, confirmed_by) VALUES ('b-seven', 'bolt', 'Test Driver Seventy', 'u-seven', 'uber', 'Test Driver Seven', 'k', 'same_name', '{}', now(), 'test') ON CONFLICT (alias_ext_id) DO UPDATE SET confirmed_at = now(), rejected = false`).catch((e) => console.log('   link', e.message));
 clearIdentityLinkCache(); const kept = await foldComponent(pg, 'b-seven');
 check('…nor by a link confirmed afterwards', kept.kept_apart === true && (await recordOf('b-seven')).id === eight, kept);
