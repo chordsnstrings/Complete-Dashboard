@@ -2,7 +2,7 @@
 
 Asked for on 2026-12-28: "audit all changes required then build it". Three people's worth of work was tried on a practice
 copy (771,853 made-up trips, 315 drivers, 140 cars, one signed-in made-up person per role): the cash desk and Finance, HR and pay,
-cars, garage and operations. 73 jobs: 20 went through, 35 went through in part, 18 did not.
+cars, garage and operations. 73 jobs: 20 went through, 31 went through in part, 22 did not.
 
 **What stopped most of them was one thing.** Every form that names a driver or adds a picture used the cash desk's
 addresses, so it was empty for the HR officer, Operations, the Technician and Safety, who are the people who fill it in.
