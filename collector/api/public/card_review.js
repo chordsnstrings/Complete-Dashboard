@@ -56,7 +56,7 @@ export async function idList(host) {
 export async function machineList(host) {
   let d; try { d = await api('/api/card/machines', { cache: 'no-store' }); } catch (e) { host.innerHTML = ''; failed(host, e, 'The list of card machines'); return; }
   if (!host.isConnected) return; host.innerHTML = ''; if (!d.machines.length) { host.append(note('Every card payment names its driver in the sheet.', 'ok')); return; }
-  host.append(head(d.open ? `${countOf(d.open, 'card payment')} on ${countOf(d.with_open, 'machine')} name nobody` : 'Every card payment has a driver now'), mustRead('Say who had the machine and on which days. The payments of those days that name nobody go to that driver at once. A name in the sheet always wins.'));
+  host.append(head(d.open ? `${countOf(d.open, 'card payment')} on ${countOf(d.with_open, 'machine')} ${d.open === 1 ? 'names' : 'name'} nobody` : 'Every card payment has a driver now'), mustRead('Say who had the machine and on which days. The payments of those days that name nobody go to that driver at once. A name in the sheet always wins.'));
   const redraw = async (o) => { await machineList(host); said(host, plainDays(o.sentence)); };
   const holdLine = (h) => esc(`${h.name || 'a driver'}, ${h.to_day ? days(h.from_day, h.to_day) : `from ${dayStr(h.from_day)}, and still`}`);
   const draw = (act, m, h, cancel) => {

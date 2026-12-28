@@ -6,7 +6,8 @@
    Until then nothing on the driver's account changes. */
 import { el, esc, panel, note, tableFrom, countOf, dayStr } from './ui.js';
 import { canDo } from './access.js';
-import { whoField, recorder } from './garage_ui.js';
+import { whoField } from './garage_ui.js';
+import { defaultRecorder } from './deposit_core.js';
 import { read, aed, whoName, sendCost, reasonForm, mayApprove, plainDays } from './cost_ui.js';
 import { nameForm, onAct, acts, small } from './company_ui.js';
 import { driverLink } from './money_parts.js';
@@ -15,7 +16,7 @@ export const mayCash = () => canDo('cash.record');
 const WAY = { cash: 'in cash', bank: 'by bank transfer', cash_in_hand: 'kept from the cash held' };
 /** The three buttons of a row that waits, for an advance (`ask`) and for cash
     paid out of the box (`move`) alike. */
-export const waitActs = (id, by) => { const me = recorder(); const mine = me && String(by || '').toLowerCase() === String(me).toLowerCase();
+export const waitActs = (id, by) => { const me = defaultRecorder(); const mine = me && String(by || '').toLowerCase() === String(me).toLowerCase();
   return acts(id, [mayApprove() && !mine && ['approve', 'Approve', true], mayApprove() && !mine && ['refuse', 'Turn down'], mayCash() && (mine || !me) && ['withdraw', 'Take back']], 'waits for a second person'); };
 export function waitForm(what, act, r, host, cancel, done) {
   if (act === 'approve') { nameForm(host, { title: r.approve, save: 'Approve', done, cancel, send: (x) => sendCost('/api/cash/answer', { ...x, what, id: r.id, answer: 'approve' }) }); return; }

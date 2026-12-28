@@ -19,7 +19,8 @@ import { read, aed, whoName, monthName } from './cost_ui.js';
 const STYLE = 'cx-page-size';
 /* A paper is read in another year: its day carries the year. */
 const fullDay = (d) => `${Number(d.slice(8))} ${monthName(d)}`;
-/** The size of the paper, in the document only while this page is on it. */
+/** The size of the paper (in millimetres: A6 is no word that CSS knows, and
+    a browser given it prints a full letter page), in the document only while this page is on it. */
 export function paper(host, size) {
   let st = document.getElementById(STYLE); if (!st) { st = el('style'); st.id = STYLE; document.head.append(st); }
   st.textContent = `@media print{@page{size:${size};margin:6mm}}`;
@@ -52,7 +53,7 @@ export async function renderReceipts(root, { day = null, entry = null }) {
     root.append(note(/^404/.test(e.message) ? 'That entry has no receipt. Only cash that a driver handed in has one.' : `The receipts could not be read: ${e.message}`, 'err'));
     const s = el('p'); s.innerHTML = `<a class="lnk" href="${esc(href('cash-day', day))}">Open the cash of one day</a>`; root.append(s); return { title: 'Receipts' };
   }
-  if (!root.isConnected) return null; root.innerHTML = ''; paper(root, 'A6'); const list = d.receipts; const n = list.length;
+  if (!root.isConnected) return null; root.innerHTML = ''; paper(root, '105mm 148mm'); const list = d.receipts; const n = list.length;
   const title = entry ? `Receipt ${list[0].no}` : `Receipts of ${dayStr(d.day)}`;
   const top = el('p', 'cap cx-noprint', esc(entry ? 'The receipt as it prints. It can be printed again at any time.' : n ? `${countOf(n, 'receipt')}, ${aed(list.reduce((a, r) => a + r.amount, 0))} in all. Each one prints on a paper of its own.` : `No cash was handed in on ${dayStr(d.day)}, so there is no receipt.`)); top.dataset.fx = 'keep';
   const bar = buttons(href('cash-day', d.day), `Cash of ${dayStr(d.day)}`, entry ? `<a class="btn" href="${esc(href('cash-day', d.day, 'receipts'))}">All receipts of that day</a>` : ''); if (!n) bar.firstChild.remove();

@@ -127,7 +127,7 @@ async function costForm(host, m, { cancel, done }) {
   const hows = [reopened ? null : { code: 'new', label: 'A new cost' }, x.bills.length ? { code: 'bill', label: 'It paid a bill we have' } : null, !reopened && x.payments.length + x.costs.length ? { code: 'had', label: 'It is recorded already' } : null].filter(Boolean);
   const draw = (how) => { box.innerHTML = ''; const g = el('div', 'depform g-form g-grid'); box.append(g); (how === 'new' ? newCost : how === 'bill' ? oldBill : already)(g); };
   if (hows.length > 1) { choice(f, 'What was it', hows, { value: null, key: 'how', onPick: draw }); if (x.costs.length + x.payments.length) f.append(note(`${countOf(x.costs.length + x.payments.length, 'record')} of the same amount ${x.costs.length + x.payments.length === 1 ? 'is' : 'are'} there already, from about the same day. Look before you add a new cost.`, 'warn')); }
-  f.append(box); if (hows.length === 1) draw(hows[0].code); if (!hows.length) f.append(note('Its cost is undone and its bill is not open. Record it again in the cost book.', 'warn'));
+  f.append(box); if (!hows.length) f.append(note('Its cost is undone and its bill is not open. Record it again in the cost book.', 'warn'));
 
   const line = (g, o) => checkLine(g, { cancel, done, check: 'See what it will do', ...o });
   function newCost(g) {
@@ -159,6 +159,7 @@ async function costForm(host, m, { cancel, done }) {
     const s = select(g, 'What it is', [{ code: '', label: 'Choose' }, ...x.payments.map((y) => ({ code: `payment:${y.id}`, label: `Payment to ${y.supplier}, ${dayStr(y.on)}, ${aed(y.amount)}` })), ...x.costs.map((y) => ({ code: `cost:${y.id}`, label: `${shortLabel(y.label)}: ${y.description}, ${dayStr(y.on)}, ${aed(y.amount)}` }))], { key: 'had', wide: true }); whoField(g);
     line(g, { save: 'Save it', missing: () => (s.value ? [] : ['Choose what it is.']), ask: (more) => { const [how, id] = s.value.split(':'); return sendCost('/api/cash/box/cost', { ...more, id: m.id, how, [how === 'payment' ? 'payment_id' : 'entry_id']: Number(id) }); }, show: (b, o) => b.append(checksList(o.checks), mustRead(esc(plainDays(o.sentence)))) });
   }
+  if (hows.length === 1) draw(hows[0].code);
   if (!had) f.querySelector('select')?.focus({ preventScroll: true });
 }
 

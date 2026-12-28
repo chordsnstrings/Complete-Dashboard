@@ -53,6 +53,7 @@ import { T, OPS, NO_BANK_FEED, areaName } from '../terms.js';
 import { outcomeWord } from '../bookingwords.js';
 import { findingSentence, findingsWindow, foundLine, gapOf, inUnit, sideOf } from '../findingwords.js';
 import { verdictLabel, seenBy } from '../unauthorized_words.js';
+import { cardReview } from '../card_review.js';
 import { catBadge, noCategories, catFailure, tierBadge } from '../category.js';
 import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
 
@@ -3101,6 +3102,7 @@ async function deposits(deck, ctx) {
     say(`${chosen?.name || 'This driver'} already has this hand-in: ${aed(u.amount)} on ${dayStr(`${u.on}T12:00:00`)}, saved by ${recorderLabel(String(u.entered_by))}.`, true);
     twice.hidden = false;
   };
+  const paper = el('div', 'm-paper'); state1.after(paper);
   let busy = false;
   const alone = (fn) => async () => { if (busy) return; busy = true; try { await fn(); } finally { busy = false; } };
 
@@ -3140,9 +3142,9 @@ async function deposits(deck, ctx) {
     sentence.textContent = out.sentence;
     sentence.style.display = '';
     /* The receipt's own number, and the paper the desk can print of it
-       (receipts.js). */
-    const no = out.entry?.receipt_no; state1.textContent = no == null ? 'Recorded.' : `Recorded. Receipt ${no}. `;
-    if (no != null) { const a = el('a', 'm-link', 'Open the receipt'); a.href = href('cash-day', 'receipt', out.entry.id); state1.append(a); }
+       (../cash_receipt.js). */
+    const no = out.entry?.receipt_no; state1.textContent = no == null ? 'Recorded.' : `Recorded. Receipt ${no}.`; paper.innerHTML = '';
+    if (no != null) { const a = el('a', 'm-btn', `Open receipt ${esc(String(no))}`); a.href = href('cash-day', 'receipt', out.entry.id); paper.append(a); }
     state1.classList.remove('bad');
     tone(state1, 'ok');
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
@@ -3158,4 +3160,9 @@ async function deposits(deck, ctx) {
      amount he holds, as the desktop form opens. */
   const from = personIdOf(ctx.param);
   if (from != null) pick(from, Number(ctx.sub) || null, holds().get(String(from))?.name || null);
+
+  /* The desktop page's own two: every hand-in of the day on one list, and the
+     card payments that wait for a name (../card_review.js). */
+  if (canOpenView('cash-day')) { const b = el('div', 'm-rows'); b.append(row({ title: 'Cash of one day', sub: 'many drivers at once, with one picture', to: href('cash-day') })); deck.append(b); }
+  const cards = card('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.'); cards.card.dataset.panel = 'cards-no-driver'; deck.append(cards.card); cardReview(cards.body);
 }

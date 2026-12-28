@@ -77,8 +77,8 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
   app.get('/api/cash/day', read(async (req) => {
     const today = dubaiToday(); const on = blank(req.query.day) ? today : day(req.query.day, 'The day'); if (on > today) no('That day has not come yet.');
     const { people, answer, done } = await dayOf(q, on); const nameOf = await fleetNames(q); const gave = new Map(); for (const d of done) gave.set(d.person_id, [...(gave.get(d.person_id) || []), d]);
-    const rows = people.filter((p) => p.with_driver > 0 || gave.has(Number(p.person_id))).map((p) => ({ person_id: Number(p.person_id), name: p.name, fleet: p.fleet_id ? nameOf(p.fleet_id) : null, holds: r2(Math.max(p.with_driver, 0)), since: p.oldest_open_day || null, days: p.days_held ?? null, last: p.last_hand_in || null, handed_in: r2((gave.get(Number(p.person_id)) || []).reduce((a, x) => a + x.amount, 0)) }));
-    for (const [pid, list] of gave) if (!rows.some((r) => r.person_id === pid)) rows.push({ person_id: pid, name: list[0].name, fleet: list[0].fleet_name, holds: 0, since: null, days: null, last: null, handed_in: r2(list.reduce((a, x) => a + x.amount, 0)) });
+    const rows = people.filter((p) => p.with_driver > 0 || gave.has(Number(p.person_id))).map((p) => ({ person_id: Number(p.person_id), name: p.name, fleet: p.fleet_id ? nameOf(p.fleet_id) : null, holds: r2(Math.max(p.with_driver, 0)), since: p.oldest_open_day || null, days: p.days_held ?? null, handed_in: r2((gave.get(Number(p.person_id)) || []).reduce((a, x) => a + x.amount, 0)) }));
+    for (const [pid, list] of gave) if (!rows.some((r) => r.person_id === pid)) rows.push({ person_id: pid, name: list[0].name, fleet: list[0].fleet_name, holds: 0, since: null, days: null, handed_in: r2(list.reduce((a, x) => a + x.amount, 0)) });
     rows.sort((a, b) => String(a.name || '\uffff').localeCompare(String(b.name || '\uffff')));
     const shut = await closedMonthRefusal(q, [on]);
     return { day: on, today, holds_day: on, rows, done, holds: r2(rows.reduce((a, r) => a + r.holds, 0)), handed_in: r2(done.reduce((a, d) => a + d.amount, 0)), at_most: Boolean(answer?.at_most), most: MOST_ROWS, closed: shut || null };

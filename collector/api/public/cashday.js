@@ -112,7 +112,7 @@ function drawForm(host, d, redraw) {
         box.append(heading(o.doubts.length === 1 ? 'One row needs a second look' : `${o.doubts.length} rows need a second look`)); const u = el('ul', 'cx-doubts'); u.dataset.fx = 'keep'; box.append(u);
         const open = () => { go.disabled = o.doubts.some((x) => !sure.has(x.person_id)); };
         for (const x of o.doubts) {
-          const li = el('li'); const l = el('label', 'hi-tick'); const c = el('input'); c.type = 'checkbox'; c.checked = sure.has(x.person_id); l.append(c, el('span', null, `${esc(aed(x.amount))} is right`)); li.append(el('p', null, `<b>${esc(x.name)}</b>: ${esc(x.why)}`), l); u.append(li);
+          const li = el('li'); const l = el('label', 'hi-tick'); const c = el('input'); c.type = 'checkbox'; c.checked = sure.has(x.person_id); l.append(c, el('span', null, `${esc(aed(x.amount))} is right`)); li.append(mustRead(`<b>${esc(x.name)}</b>: ${esc(plainDays(x.why))}`, 'cx-why'), l); u.append(li);
           /* A tick answers the question; it does not change what was checked. */
           c.addEventListener('input', (e) => e.stopPropagation()); c.addEventListener('change', (e) => { e.stopPropagation(); if (c.checked) sure.add(x.person_id); else sure.delete(x.person_id); open(); });
         }
