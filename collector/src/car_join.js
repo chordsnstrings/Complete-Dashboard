@@ -8,17 +8,28 @@
 
      the platform reports the same plate and the same VIN   nothing to do: one
                                                             row each, one car
-     the platform reports the plate with another VIN        a letter was typed
-                                                            wrong. The platform
-                                                            read it off the
-                                                            papers, so its VIN is
-                                                            the car's
+     the platform reports the plate with another VIN        a question. A person
+                                                            reads the card and
+                                                            types the VIN once
+                                                            more (api/car_add.js
+                                                            settleVin)
      the platform reports the VIN on another plate          the plate was typed
                                                             wrong, or it changed.
                                                             The typed row leaves
                                                             the vehicle records,
                                                             so no list counts the
                                                             car twice
+
+   A CAR'S VIN IS NEVER WRITTEN OVER HERE. It was, until the review of
+   2026-12-28: "another VIN on the plate" was taken for a letter typed wrong, and
+   every row of car_added was asked, for ever. So a typed car that had moved to a
+   new plate, or been sold, got the VIN of the NEXT car on its old plate: its
+   price, papers and visits then stood under a car we never had them for, and
+   the new car was on no list at all. The two cases look the same from here. A
+   car and the platform are now joined only on the SAME VIN; a row that is joined
+   already, whose plate was ended or taken back, or whose car left us is not
+   joined again. All it can still do is let go of its old plate, so the car that
+   carries it now is seen (`release`).
 
    What a person typed stays on car_added. A plate that carried nothing (no
    booking, no visit, no bill) was a typing mistake, so the car's first plate is
@@ -33,7 +44,7 @@ export const TYPED = 'typed';
 export const addedPlatesSql = ({ live = false } = {}) => `SELECT cp.plate FROM car_added ca JOIN car_plate cp ON cp.car_id = ca.car_id AND cp.undone_at IS NULL WHERE ca.undone_at IS NULL${live ? ' AND cp.to_day IS NULL' : ''}`;
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const WORD = { uber: 'Uber', yango: 'Yango', bolt: 'Bolt' };
-const word = (p) => WORD[p] || p || 'A platform';
+export const word = (p) => WORD[p] || p || 'A platform';
 
 /* What is recorded under a plate from a day on: [the words, one or many, the
    query]. $1 the plate, $2 the day. A thing taken back or voided is not there. */
@@ -75,40 +86,54 @@ export async function leaveRecords(tq, a) {
   await tq(`UPDATE vehicle SET fleet_id = $2, make = $3, model = $4, year = $5::int, color = $6, vin = $7, updated_at = now() WHERE plate = $1`, [a.plate, w.fleet_id ?? null, w.make ?? null, w.model ?? null, w.year ?? null, w.color ?? null, w.vin ?? null]);
 }
 
-export async function joinTyped(tq, { questions = [] } = {}) {
-  const rows = await tq(`SELECT a.id::int AS id, a.car_id::int AS car_id, a.car_plate_id::int AS car_plate_id, a.plate, a.fleet_id, a.was, a.joined_at IS NOT NULL AS joined, ${ymd('a.first_day')} AS first_day, k.vin,
-        (SELECT jsonb_agg(DISTINCT jsonb_build_object('vin', upper(btrim(p.vin)), 'by', p.platform)) FROM vehicle_profile p WHERE p.plate = a.plate AND p.platform <> '${TYPED}' AND coalesce(btrim(p.vin), '') <> '' AND upper(btrim(p.vin)) IS DISTINCT FROM a.vin_before) AS says,
+/* Every car added by hand, with what the platforms say of its plate and of its
+   VIN. `says` leaves out the VIN of the car that had the plate before, and one a
+   person has looked at and set aside. */
+export const typedRows = (q) => q(`SELECT a.id::int AS id, a.car_id::int AS car_id, a.car_plate_id::int AS car_plate_id, a.plate, a.fleet_id, a.was, a.joined_at IS NOT NULL AS joined, ${ymd('a.first_day')} AS first_day, k.vin,
+        EXISTS (SELECT 1 FROM car_plate cp WHERE cp.id = a.car_plate_id AND cp.undone_at IS NULL AND cp.to_day IS NULL) AS on_plate,
+        EXISTS (SELECT 1 FROM car_end e WHERE e.car_id = a.car_id AND e.undone_at IS NULL) AS left_us,
+        EXISTS (SELECT 1 FROM vehicle_profile t WHERE t.platform = '${TYPED}' AND t.vehicle_ext_id = 'car:' || a.id) AS typed_record,
+        (SELECT cp.plate FROM car_plate cp WHERE cp.car_id = a.car_id AND cp.undone_at IS NULL AND cp.to_day IS NULL ORDER BY cp.id DESC LIMIT 1) AS plate_now,
+        (SELECT jsonb_agg(DISTINCT jsonb_build_object('vin', upper(btrim(p.vin)), 'by', p.platform)) FROM vehicle_profile p WHERE p.plate = a.plate AND p.platform <> '${TYPED}' AND coalesce(btrim(p.vin), '') <> ''
+            AND upper(btrim(p.vin)) IS DISTINCT FROM a.vin_before AND NOT (upper(btrim(p.vin)) = ANY (a.vin_not))) AS says,
         (SELECT jsonb_agg(DISTINCT jsonb_build_object('plate', p.plate, 'by', p.platform)) FROM vehicle_profile p WHERE p.platform <> '${TYPED}' AND upper(btrim(p.vin)) = k.vin AND p.plate <> a.plate AND btrim(p.plate) <> '') AS elsewhere
       FROM car_added a JOIN car k ON k.id = a.car_id WHERE a.undone_at IS NULL ORDER BY a.id`);
+
+/** What one row of typedRows asks for: 'same' and 'moved' join it, 'release'
+    gives its old plate up, 'ask' is for a person, null is nothing to do. */
+export function lookAt(r) {
+  const says = r.says || []; const others = says.filter((s) => s.vin !== r.vin);
+  if (r.left_us || !r.on_plate) { if (others.length && r.typed_record) return { do: 'release' }; if (r.left_us) return null; }
+  else if (says.length > others.length) return r.joined ? null : { do: 'same', by: says.find((s) => s.vin === r.vin).by };
+  else if (others.length) return { do: 'ask', kind: 'typed_vin_differs', reported: others };
+  const there = r.elsewhere || []; if (!there.length || r.joined) return null;
+  const plates = [...new Set(there.map((t) => t.plate))]; const now = plates.length === 1 ? plates[0] : plates.find((p) => p === r.plate_now);
+  return now ? { do: 'moved', now, by: there.find((t) => t.plate === now).by } : { do: 'ask', kind: 'typed_plate_differs', reported: there };
+}
+
+/** A car that left us gives its plate up on its last day, when the plate is
+    reported on another car: what addCar does when that car is typed. */
+export const giveUpPlate = (tq, plate, carId) => tq(`UPDATE car_plate p SET to_day = greatest(coalesce(p.from_day, e.on_day), e.on_day) FROM car_end e
+    WHERE e.car_id = p.car_id AND e.undone_at IS NULL AND p.plate = $1 AND p.car_id <> $2 AND p.undone_at IS NULL AND p.to_day IS NULL RETURNING p.id::int AS id, ${ymd('p.to_day')} AS to_day`, [plate, carId]);
+
+export async function joinTyped(tq, { questions = [] } = {}) {
   const mark = (id, how) => tq(`UPDATE car_added SET joined_at = clock_timestamp(), joined_how = $2 WHERE id = $1 AND joined_at IS NULL`, [id, how]);
   let joined = 0;
-  for (const r of rows) {
-    const says = r.says || []; const same = says.find((s) => s.vin === r.vin);
-    if (same) { if (!r.joined) { await mark(r.id, `${word(same.by)} reports the same plate and VIN.`); joined += 1; } continue; }
-    if (says.length) {
-      const vins = [...new Set(says.map((s) => s.vin))];
-      const [other] = vins.length === 1 ? await tq(`SELECT id::int AS id FROM car WHERE vin = $1`, [vins[0]]) : [];
-      if (vins.length > 1 || other) { questions.push({ kind: 'typed_vin_differs', plate: r.plate, car_id: r.car_id, other_car_id: other?.id ?? null }); continue; }
-      await tq(`UPDATE car SET vin = $2 WHERE id = $1`, [r.car_id, vins[0]]);
-      await tq(`UPDATE vehicle SET vin = $2 WHERE plate = $1`, [r.plate, vins[0]]);
-      await tq(`UPDATE vehicle_profile SET vin = $2 WHERE platform = '${TYPED}' AND vehicle_ext_id = $1`, [`car:${r.id}`, vins[0]]);
-      await mark(r.id, `${word(says[0].by)} reports this plate with VIN ${vins[0]}, so that is the car\u2019s VIN now. ${r.vin} was typed.`); joined += 1; continue;
-    }
-    const there = r.elsewhere || []; if (!there.length || r.joined) continue;
-    const plates = [...new Set(there.map((t) => t.plate))];
-    if (plates.length > 1) { questions.push({ kind: 'typed_plate_differs', plate: r.plate, car_id: r.car_id }); continue; }
-    const now = plates[0]; const [taken] = await tq(`SELECT car_id::int AS car_id FROM car_plate WHERE plate = $1 AND undone_at IS NULL AND to_day IS NULL AND car_id <> $2`, [now, r.car_id]);
-    if (taken) { questions.push({ kind: 'plate_on_two', plate: now, car_id: r.car_id, other_car_id: taken.car_id }); continue; }
+  for (const r of await typedRows(tq)) {
+    const l = lookAt(r); if (!l) continue;
+    if (l.do === 'ask') { questions.push({ kind: l.kind, plate: r.plate, car_id: r.car_id }); continue; }
+    if (l.do === 'release') { await leaveRecords(tq, r); continue; }
+    if (l.do === 'same') { await mark(r.id, `${word(l.by)} reports the same plate and VIN.`); joined += 1; continue; }
+    const now = l.now; const free = (await giveUpPlate(tq, now, r.car_id)).map((x) => x.to_day).sort().at(-1) || null;
+    /* On another car of ours: syncCars asks about that, in the same words as for any car. */
+    if ((await tq(`SELECT 1 FROM car_plate WHERE plate = $1 AND undone_at IS NULL AND to_day IS NULL AND car_id <> $2`, [now, r.car_id])).length) continue;
     const held = await hangsOn(tq, { plate: r.plate, since: r.first_day });
-    if (!held.length) {
-      const [p] = await tq(`SELECT id FROM car_plate WHERE id = $1 AND undone_at IS NULL AND to_day IS NULL`, [r.car_plate_id]);
-      if (p) {
-        await tq(`UPDATE car_plate SET undone_by = 'the app', undone_at = clock_timestamp(), undone_why = $2 WHERE id = $1`, [r.car_plate_id, `${word(there[0].by)} reports this car on ${now}, and nothing was ever recorded on ${r.plate}.`]);
-        await tq(`INSERT INTO car_plate (car_id, plate, fleet_id, from_day, why) VALUES ($1, $2, $3, $4::date, $5)`, [r.car_id, now, r.fleet_id, r.first_day, `${r.plate} was typed; ${word(there[0].by)} reports ${now}.`]);
-      }
+    if (!held.length && r.on_plate) {
+      await tq(`UPDATE car_plate SET undone_by = 'the app', undone_at = clock_timestamp(), undone_why = $2 WHERE id = $1`, [r.car_plate_id, `${word(l.by)} reports this car on ${now}, and nothing was ever recorded on ${r.plate}.`]);
+      await tq(`INSERT INTO car_plate (car_id, plate, fleet_id, from_day, why) VALUES ($1, $2, $3, greatest($4::date, $6::date + 1), $5)`, [r.car_id, now, r.fleet_id, r.first_day, `${r.plate} was typed; ${word(l.by)} reports ${now}.`, free]);
     }
     await leaveRecords(tq, r);
-    await mark(r.id, `${word(there[0].by)} reports this car on ${now}. ${held.length ? `${r.plate} stays on its history.` : `${r.plate} was typed.`}`); joined += 1;
+    await mark(r.id, `${word(l.by)} reports this car on ${now}. ${held.length || !r.on_plate ? `${r.plate} stays on its history.` : `${r.plate} was typed.`}`); joined += 1;
   }
   return joined;
 }

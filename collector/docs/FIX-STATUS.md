@@ -9610,6 +9610,14 @@ shared base, the eight parts and what is assumed: docs/RUN-PLAN.md. Schema v180 
 | Four tabs squeezed to the left on a narrow phone | the tab bar had a fixed number of columns | seen at 390 px |
 | The app without a network missed two modules | `cost_ui.js` and `garage_ui.js` were not in the shell the phone keeps | the service worker suite |
 
+**The review of people, cars, plans and messages (2026-12-28).** Fourteen findings, each shown on a practice copy first.
+
+| Finding | What stands now | Proof (the fix taken out, its test fails) |
+|---|---|---|
+| The VIN of a typed car was written over when its old plate came back on another car | a car and a platform are joined on the same VIN only; another VIN is a question, and a person answers it from the card (`POST /api/fleet/cars/vin`) | `add_car` 4 and 8 |
+| Questions about a plate or a VIN reached nobody | they stand on Add a car and as one line on To do (`src/car_questions.js`) | `add_car`, `add_car_page`, `cars_todo` |
+| "No registration recorded" while Uber had filed one | To do and Add a car read the papers as Papers due does | `cars_todo` |
+
 ## ULM – ready for sign-in (2026-12-28)
 
 **On the branch, NOT deployed. Sign-in is still optional on production, and nothing in this work makes it required.** The

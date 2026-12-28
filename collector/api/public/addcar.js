@@ -37,12 +37,30 @@ export function stillNeeds(r) {
   return o;
 }
 
+/* What the app could not settle about a plate or a VIN (src/car_questions.js):
+   each in one sentence, with the form that answers it under it. */
+function questions(root, d, redraw) {
+  if (!d.questions?.length) return;
+  const P = panel(d.questions.length === 1 ? 'One question about a car' : `${d.questions.length} questions about cars`, 'The platforms and our list do not agree, and only a person can say which is right', 'car-questions'); root.append(P.panel);
+  for (const x of d.questions) {
+    const box = el('div'); box.dataset.q = x.kind; box.append(mustRead(esc(plainDays(x.text)), 'c-says')); P.body.append(box); const row = el('div', 'depactions'); box.append(row); const under = el('div');
+    if (x.settle === 'plate' && mayPaper()) { const a = el('a', 'btn', 'Record a new plate'); a.href = href('add-car', 'plate', null, { plate: x.settle_plate }); row.append(a); }
+    if ((x.settle === 'vin' || x.also === 'vin') && mayAdd()) {
+      const b = el('button', 'btn', x.settle === 'vin' ? 'Type the VIN again' : 'It has no new plate'); b.type = 'button'; row.append(b);
+      b.onclick = () => { if (under.firstChild) { under.innerHTML = ''; return; } let vin; const r = reasonForm(under, { title: `The VIN of ${x.plate}`, label: 'How you know', hint: 'The registration card, or the plate on the car itself.', save: 'Save the VIN', cancel: () => { under.innerHTML = ''; }, done: redraw, send: (y) => sendCost('/api/fleet/cars/vin', { ...y, id: x.added_id, vin: vin.value.trim() }) });
+        const g = el('div', 'g-grid'); r.f.insertBefore(g, r.why.closest('.g-field, label, div')); vin = input(g, 'VIN on the card', { key: 'vin' }); vin.maxLength = 24; vin.autocomplete = 'off'; vin.spellcheck = false; whoField(r.who); vin.focus({ preventScroll: true }); };
+    }
+    box.append(under);
+  }
+}
+
 export async function renderAddCar(root, param) {
   const tab = TABS.some((t) => t.id === param) ? param : 'one'; const g = await begin(root, '/api/fleet/cars', 'The cars'); if (!g) return; const { vHost, tilesHost, d } = g; const redraw = again(() => renderAddCar(root, param), root);
   const live = d.added.filter((r) => r.state !== 'taken back'); const need = live.filter((r) => stillNeeds(r).length); const waits = live.filter((r) => r.state === 'by hand');
   verdict(vHost, { claim: !live.length ? `${countOf(d.ours, 'car')} on the list. None of them was added by hand.` : need.length ? `${countOf(need.length, 'car')} added by hand still ${need.length === 1 ? 'needs' : 'need'} something: a paper, its price or a handover.` : `${countOf(live.length, 'car')} added by hand, and none of them lacks anything.` });
   glance(tilesHost, [{ key: 'a-ours', label: 'Cars on the list', value: d.ours, sub: 'with those added here' }, { key: 'a-hand', label: 'Added by hand', value: live.length, sub: waits.length ? `${waits.length} not on a platform yet` : live.length ? 'every one is on a platform now' : 'none so far' }, { key: 'a-need', label: 'Still need something', value: need.length, sub: need.length ? 'the list below says what' : 'nothing is missing' }]);
   root.append(tabBar(TABS, tab, (id) => href('add-car', id === 'one' ? null : id)));
+  questions(root, d, redraw);
   if (tab === 'plate') return plate(root, d, redraw); if (tab === 'sheet') sheet(root, d, () => renderAddCar(root, param)); else one(root, d, redraw); list(root, d, redraw);
   pageFoot({ basis: 'A car added here is on every list of cars from its first day. When a platform reports the same VIN or plate, the two become one car by themselves.', colophon: [countOf(d.added.length, 'car'), 'Dubai time'] }, root); return undefined;
 }

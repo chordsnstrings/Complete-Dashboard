@@ -6,7 +6,8 @@
    Taken out one at a time and watched to fail:
      · stillNeeds() in addcar.js                    section 1: nothing is asked for
      · mayPaper() before the plate form             section 3: Dispatch is offered it
-     · the null for a price nobody may type there   section 3: a link that refuses */
+     · the null for a price nobody may type there   section 3: a link that refuses
+     · questions() in addcar.js                     section 4: nobody is asked about a VIN */
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,6 +43,14 @@ await O.go('add-car/plate'); check('and records a new plate', (await O.page.loca
 const F2 = await open({ role: 'FIN' }); await F2.go('add-car'); check('Finance gets the link to the price', (await F2.page.locator('[data-panel="added-cars"] a:has-text("Price or lease")').count()) === 2, await F2.words('[data-panel="added-cars"]')); await F2.close();
 const D = await open({ role: 'DSP' }); await D.go('add-car'); t = await D.words(); check('Dispatch reads the list and adds nothing', /T00101/.test(t) && /cannot|not add a car/.test(t) && (await D.page.locator(box('plate')).count()) === 0, t.slice(0, 600)); await D.go('add-car/plate'); check('nor records a plate', /Your role cannot record a new plate/.test(await D.words()), await D.words()); await D.close();
 
-console.log('\n4. on a phone, light and dark');
+console.log('\n4. a question only a person can answer');
+await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', 'v101', 'T00101', 'ecosine', 'Make', 'Model', 2026, 'MADEUPVN000000109')`);
+const Q = '[data-panel="car-questions"]'; const W = await open(); await W.go('add-car'); t = await W.words(Q); check('it stands above the form, with both VINs', /One question about a car/.test(t) && /T00101 was added with VIN MADEUPVN000000101, and Uber reports VIN MADEUPVN000000109 on it/.test(t), t);
+await W.page.locator(`${Q} button:has-text("Type the VIN again")`).click(); await W.page.fill(`${Q} [data-field="vin"] input`, 'MADEUPVN000000109'); await W.page.fill(`${Q} [data-field="why"] input`, 'read on the card'); await W.by('ahsan'); check('the form is not wide or small', (await W.faults()).length === 0, await W.faults());
+await W.page.locator(`${Q} button:has-text("Save the VIN")`).click(); await W.page.waitForTimeout(900); check('answered: the car has the VIN from the card, and the question is gone', (await q(`SELECT k.vin FROM car_added a JOIN car k ON k.id = a.car_id WHERE a.plate = 'T00101'`))[0].vin === 'MADEUPVN000000109' && (await W.page.locator(Q).count()) === 0, await W.words());
+await q(`UPDATE vehicle_profile SET vin = 'MADEUPVN000000108' WHERE vehicle_ext_id = 'v101'`); await W.go('add-car/sheet'); await W.go('add-car'); t = await W.words(Q); check('a plate that comes back on another car asks for the new plate, with that car chosen', /If it has a new plate now, record that/.test(t) && /plate=T00101/.test(await W.page.locator(`${Q} a`).getAttribute('href')), t); check('nothing thrown', W.errs.length === 0, W.errs); await W.close();
+const M4 = await open({ phone: true, width: 390, dark: true }); await M4.go('add-car'); check('the question fits a phone', (await M4.words(Q)).length > 40 && (await M4.faults()).length === 0, await M4.faults()); await M4.close(); await q(`DELETE FROM vehicle_profile WHERE vehicle_ext_id = 'v101'`);
+
+console.log('\n5. on a phone, light and dark');
 for (const dark of [false, true]) for (const tab of ['', '/sheet', '/plate']) { const M = await open({ phone: true, width: 390, dark }); await M.go(`add-car${tab}`); check(`add-car${tab}${dark ? ', dark' : ''} fits`, (await M.faults()).length === 0 && M.errs.length === 0, [await M.faults(), M.errs]); await M.close(); }
 await end();

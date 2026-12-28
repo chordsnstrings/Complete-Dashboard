@@ -39,9 +39,18 @@ CREATE TABLE IF NOT EXISTS car_added (
   -- a platform has reported it since: the two are one car (src/car_add.js)
   joined_at    timestamptz,
   joined_how   text,
+  -- a platform reports another VIN on the plate, and a person who read the card
+  -- said ours is right: that VIN is not asked about again (api/car_add.js settleVin)
+  vin_not      text[] NOT NULL DEFAULT '{}',
+  vin_not_by   text, vin_not_at timestamptz, vin_not_why text,
   undone_by    text, undone_at timestamptz, undone_why text,
   CHECK ((undone_by IS NULL) = (undone_why IS NULL))
 );
+-- For a copy that was made before those four columns.
+ALTER TABLE car_added ADD COLUMN IF NOT EXISTS vin_not text[] NOT NULL DEFAULT '{}';
+ALTER TABLE car_added ADD COLUMN IF NOT EXISTS vin_not_by text;
+ALTER TABLE car_added ADD COLUMN IF NOT EXISTS vin_not_at timestamptz;
+ALTER TABLE car_added ADD COLUMN IF NOT EXISTS vin_not_why text;
 CREATE UNIQUE INDEX IF NOT EXISTS car_added_live_uq ON car_added (car_id) WHERE undone_at IS NULL;
 CREATE INDEX IF NOT EXISTS car_added_plate_idx ON car_added (plate) WHERE undone_at IS NULL;
 
@@ -132,7 +141,7 @@ BEGIN
       WHEN 'fine_change' THEN ARRAY[]::text[] WHEN 'fine_sheet' THEN ARRAY[]::text[]
       WHEN 'part_move' THEN ARRAY['line_id', 'undone_by', 'undone_at', 'undone_why']
       ELSE ARRAY['undone_by', 'undone_at', 'undone_why'] END;
-  may := CASE TG_TABLE_NAME WHEN 'fine_change' THEN ARRAY['person_id', 'was_person_id'] WHEN 'garage_second' THEN ARRAY['asked_by', 'why'] ELSE ARRAY[]::text[] END;
+  may := CASE TG_TABLE_NAME WHEN 'car_added' THEN ARRAY['vin_not', 'vin_not_by', 'vin_not_at', 'vin_not_why'] WHEN 'fine_change' THEN ARRAY['person_id', 'was_person_id'] WHEN 'garage_second' THEN ARRAY['asked_by', 'why'] ELSE ARRAY[]::text[] END;
   a := to_jsonb(OLD) - once - may; b := to_jsonb(NEW) - once - may;
   IF a IS DISTINCT FROM b THEN
     RAISE EXCEPTION 'a % row is never edited: take it back and enter it again', TG_TABLE_NAME USING ERRCODE = 'P0001';
