@@ -246,7 +246,7 @@ export function hrRoutes(app, { q, wrap, tx }) {
   /* ── the people of the office ────────────────────────────────────────── */
   app.get('/api/hr/staff', read(async (req) => {
     const now = today(); const typed = await typedPapers(q); const g = await payGate(q, req);
-    const rows = (await q(`${STAFF_NOW} ORDER BY l.last_day IS NOT NULL AND l.last_day < $1::date, l.name`, [now])).map((s) => ({ ...s, left: Boolean(s.last_day && s.last_day < now), documents: typedOnly(typed.of({ staff: s.id }), now) }));
+    const rows = (await q(`${STAFF_NOW} ORDER BY l.last_day IS NOT NULL AND l.last_day < $1::date, l.name`, [now])).map((s) => ({ ...s, left: Boolean(s.last_day && s.last_day < now), documents: typedOnly(typed.of({ staff: s.id }), now), pictures: Object.fromEntries(Object.entries(typed.of({ staff: s.id })).filter(([, r]) => r.receipt_sha).map(([k, r]) => [k, r.receipt_sha])) }));
     const lines = await q(`SELECT staff_id::int AS staff_id, name, job, ${D('joined_on')} AS joined, ${D('last_day')} AS last_day, why, entered_by, ${ON('entered_at')} AS entered_on FROM office_staff_line ORDER BY id DESC`);
     for (const s of rows) s.changes = lines.filter((l) => l.staff_id === s.id).map(({ staff_id, ...l }) => l);
     /* Leave says why somebody was away, a sick day among it: the same gate as

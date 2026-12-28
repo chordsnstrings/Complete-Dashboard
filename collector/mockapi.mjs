@@ -987,7 +987,7 @@ app.get('/api/compliance/drivers', (_, r) => r.json({
     expired: 2, expiring_45: 5, valid: 70, unknown: 52,
     placeholder_only: 6, no_date_at_all: 46,
     with_conflicts: 3, multi_account: 14, accounts: 148,
-    hr_matched: 3, hr_only: 1, licence_from_hr: 3, licence_disagreements: 1 },
+    hr_matched: 3, hr_only: 1, licence_from_hr: 3, licence_typed: 0, licence_disagreements: 1 },
   person_basis: 'spine',
   person_basis_note: 'One row per person, from the reviewed person spine — the same table the '
     + 'driver directory, the money ledger and every other surface in this product count.',
@@ -5752,6 +5752,8 @@ app.get('/api/roster', (req, r) => {
       first_trip: category === 'never_started' ? null : dayISO(300),
       last_ever: category === 'never_started' ? null : dayISO(category === 'working' ? i % 5 : 40 + i),
       category, holding_vehicle_while_blocked: blocked,
+      /* Leave or absence, today or in the next fourteen days: the days only (api/away.js). */
+      away: i === 1 ? { from: dayISO(1), to: dayISO(-3), now: true } : i === 4 ? { from: dayISO(-6), to: dayISO(-9), now: false } : null,
       days_since_last_trip: category === 'never_started' ? null : (category === 'working' ? i % 5 : 40 + i) };
   });
   const c = (k) => people.filter((x) => x.category === k).length;

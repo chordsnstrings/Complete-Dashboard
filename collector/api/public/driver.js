@@ -28,7 +28,7 @@ import { T, OPS } from './terms.js';
    block above rewriteParam in data.js — the rewrite must not be a navigation,
    and it must not rebuild the query string, because #driver/<id>/day carries
    the replayed day in it. */
-import { qAll, href, currentGen, alive, windowLabel, windowNote,
+import { qAll, api, href, currentGen, alive, windowLabel, windowNote,
   personAddr, personIdOf, rewriteParam } from './data.js';
 import { renderDriverDay } from './driverday.js';
 /* One driver against their own record, week by week and month by month. Its
@@ -838,7 +838,9 @@ function identityCard(p) {
      saying withheld and one showing it, read as a contradiction. */
   const hr = p.hr || null;
   const L = p.licence || null;
-  const hrLeads = L && L.source === 'hr';
+  /* The later of HR's date and one typed here (api/papers_of_people.js): `by`
+     says whose it is, because a renewed licence is on no list yet. */
+  const hrLeads = L && (L.source === 'hr' || L.source === 'typed'); const by = L?.source === 'typed' ? 'typed here' : 'HR';
   const lic = hrLeads ? L.days_left : c.licence_days_left;
   const placeholder = !hrLeads && isPlaceholderLicence(c);
   const licTone = placeholder ? null : lic == null ? null : lic < 0 ? 'bad' : lic < 30 ? 'warn' : 'ok';
@@ -923,17 +925,17 @@ function identityCard(p) {
         ${p.span?.fleet_id ? pill(p.span.fleet_id, 'plat') : ''}
         ${placeholder
     ? '<span class="pill" title="This source writes 2026-01-01 with licence number 123456 when the field was never filled in. It is a gap in the record, not an expiry.">licence date not filled in</span>'
-    : lic != null ? pill(`licence ${lic < 0 ? `expired ${Math.abs(lic)}d ago` : `${lic}d left`}${hrLeads ? ' · HR' : ''}`, licTone,
-      hrLeads ? 'HR’s roster date — it leads wherever HR has one' : null) : ''}
+    : lic != null ? pill(`licence ${lic < 0 ? `expired ${Math.abs(lic)}d ago` : `${lic}d left`}${hrLeads ? ` · ${by}` : ''}`, licTone,
+      L?.source === 'typed' && L.says ? L.says : hrLeads ? 'HR’s roster date — it leads wherever HR has one' : null) : ''}
         ${hrLeads && L.disagree && L.platform ? pill(`${sourceLabel(L.platform.platform)} record: licence ${String(L.platform.expires).slice(0, 10) < dubaiDay() ? 'expired' : 'expires'} ${dateStr(L.platform.expires)}`, 'warn',
-    `HR files ${L.expires}; ${sourceLabel(L.platform.platform)} files ${L.platform.expires}. HR’s date is the one counted — the other is kept here, not dropped.`) : ''}
+    `${by === 'HR' ? 'HR files' : 'Typed here:'} ${L.expires}; ${sourceLabel(L.platform.platform)} files ${L.platform.expires}. ${by === 'HR' ? 'HR’s date' : 'The one typed here'} is the one counted — the other is kept here, not dropped.`) : ''}
       </div>
       <div class="idfacts">
         ${c.phone ? `<span><b>Phone</b> <a class="lnk" href="tel:${esc(dialable(c.phone))}">${esc(dialable(c.phone))}</a></span>` : ''}
         ${c.email ? `<span><b>Email</b> <a class="lnk" href="mailto:${esc(c.email)}">${esc(c.email)}</a></span>` : ''}
         ${hr?.emirates_id ? `<span data-hr="emirates_id"><b>Emirates ID</b> <span class="mono">${esc(hr.emirates_id)}</span><span class="dim" title="${esc(hr.source)}"> HR</span></span>` : idFact('emirates_id', 'Emirates ID')}
         ${hr?.licence_no ? `<span data-hr="licence_no"><b>Licence</b> <span class="mono">${esc(hr.licence_no)}</span><span class="dim" title="${esc(hr.source)}"> HR</span></span>` : idFact('licence_no', 'Licence')}
-        ${hr?.licence_expires ? `<span data-hr="licence_expires"><b>Licence expires</b> ${dateStr(hr.licence_expires)}<span class="dim" title="${esc(hr.source)}"> HR</span></span>` : ''}
+        ${hr?.licence_expires ? `<span data-hr="licence_expires"><b>Licence expires</b> ${dateStr(hr.licence_expires)}<span class="dim" title="${esc(hr.source)}"> ${by}</span>${L?.hr_disagrees ? `<span class="dim"> HR\u2019s list still says ${dateStr(L.hr_expires)}</span>` : ''}</span>` : ''}
         ${c.device_brand ? `<span><b>Device</b> ${esc(c.device_brand)} ${esc(c.device_model || '')}</span>` : ''}
         <span><b>First booking</b> ${dateStr(firstEver)}</span>
         <span><b>Last booking</b> ${lastEver ? `${dateStr(lastEver)} ${timeStr(lastEver)}` : '\u2014'}</span>
@@ -1010,6 +1012,10 @@ async function tabOverview(root, id, prof) {
   const start = panel('When the day starts', 'First trip of each working day'); g2.append(start.panel);
   const hm = panel('Which days and hours they work', 'By the hour each trip was requested'); g2.append(hm.panel);
   const veh = panel('Cars they have held', 'All dates, newest first'); root.append(veh.panel);
+  /* The driver's papers and what is written about them (people_ui.js), for who
+     may read either. Fetched after the page: most readers may read neither. */
+  const people = el('div', 'stack'); root.append(people);
+  import('./people_ui.js').then((m) => { if (people.isConnected) m.personPanels(people, { person: prof?.person_id ?? null, name: prof?.person_name || prof?.name || 'this driver', read: (path) => api(path, { method: 'GET' }), redraw: () => window.dispatchEvent(new HashChangeEvent('hashchange')) }); });
   const absHost = el('div'); root.append(absHost);
   [stand.body, now.body, veh.body, start.body, hm.body, vol.body].forEach(loading);
 

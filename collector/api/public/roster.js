@@ -210,6 +210,9 @@ export async function renderRoster(root) {
 /* Every column of the drivers table, the ones the page is read for first
    (MASTER-PLAN mockup), the rest to the right. A column with nothing in it for this tab
    is left out, and what it would have said is in the "Not measured" band. */
+/* The days somebody is away, today or in the next fourteen. Never why. */
+const awayCell = (r) => (!r.away ? '<span class="ent-off">no</span>' : r.away.now ? `<b>until ${esc(dateStr(r.away.to))}</b>` : esc(r.away.from === r.away.to ? `on ${dateStr(r.away.from)}` : `from ${dateStr(r.away.from)} to ${dateStr(r.away.to)}`));
+
 function columns(shown) {
   const any = (f) => shown.some(f);
   return [
@@ -243,6 +246,9 @@ function columns(shown) {
           ? `<span class="dim" title="days in these dates that a platform statement covers"> · ${countOf(r.payout_days, 'day')}</span>` : ''}`) }] : []),
     { label: 'Last booking', key: 'last_ever', sortValue: (r) => (r.last_ever ? Date.parse(r.last_ever) : null),
       render: (r) => (r.last_ever ? `${dateStr(r.last_ever)} <small class="dim">${ago(r.days_since_last_trip)}</small>` : neverOrUnknown(r)) },
+    /* Who planned the cars could not see that a driver is on leave: the days,
+       never the kind (api/away.js, RUN Pb10). */
+    ...(any((r) => r.away) ? [{ label: 'Away', key: 'away', sortValue: (r) => r.away?.from || null, render: awayCell }] : []),
     { label: 'Platform status', key: 'states', sortValue: (r) => (r.states || []).join(', '),
       render: (r) => ((r.states || []).length ? `<span title="what each platform calls it">${esc(r.states.map(stateWord).join(', '))}</span>`
         : '<span class="ent-off" title="on this page because they drove; no platform lists them now">on no platform’s list</span>') },
@@ -414,6 +420,7 @@ function rosterAbsence(host, d, shown, tab, held = null) {
       why: noReason ? `${countOf(noReason, 'driver')} ${plural(noReason, 'carries', 'carry')} no reason. A platform gives one only when it blocks somebody.` : 'Every driver here carries a reason.' },
     { label: `${T.NET_REVENUE} per driver`, fig: null, none: 'Not on this page',
       why: `${T.GROSS_REVENUE} here is before commission. The driver’s page has ${T.NET_REVENUE}, under Money.` },
+    shown.length && 'away' in shown[0] && !shown.some((r) => r.away) ? { label: 'Away', fig: null, none: 'Nobody on record', why: 'No leave or absence is recorded for these drivers, today or in the next fourteen days. A missed day nobody typed is not in it.' } : null,
     { label: 'Company accounts', fig: d.totals?.company_accounts ? `${fmt(d.totals.company_accounts)} left out` : null, none: d.totals?.company_accounts === 0 ? 'None found' : 'Not read',
       why: d.totals?.company_accounts == null ? 'The company\u2019s own accounts could not be read. One may be counted as a driver.' : 'Listed under the company\u2019s own name. One under a person\u2019s name cannot be told apart.' },
     { label: 'Who is one person', fig: null, none: 'By name, then by review', why: 'Records with the same name, or confirmed on Possible duplicates, count as one person.' },
@@ -421,7 +428,7 @@ function rosterAbsence(host, d, shown, tab, held = null) {
   if (held) cells.unshift({ label: 'Blocked but holding a car', hl: true, fig: `${fmt(held.n)} of ${fmt(shown.length)}`, html: true, why: held.html });
   if (tab === 'idle') {
     cells.unshift({ label: 'Why they took no booking', fig: null, none: 'Not recorded',
-      why: 'A driver on leave looks the same as one who stopped. Widen the dates first.' });
+      why: 'Leave and absence somebody recorded stand under Away. The others may be sick or may have stopped. Widen the dates first.' });
   }
   const absHost = el('div'); host.append(absHost);
   absenceBand(absHost, cells);

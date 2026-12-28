@@ -269,7 +269,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const now = today();
     const standing = rows.filter((r) => !r.undone_by);
     return { month, month_name: monthName(month), from: month, to: end, today: now, kinds: LEAVE_KINDS.map(([code, label]) => ({ code, label })), away_today: new Set(standing.filter((r) => r.from_day <= now && r.to_day >= now).map((r) => r.person_id)).size,
-      people: new Set(standing.map((r) => r.person_id)).size, rows: rows.map((r) => ({ ...r, id: Number(r.id), person_id: Number(r.person_id), days: Number(r.days), label: LEAVE[r.kind] })) };
+      waiting: (await q('SELECT count(*)::int AS n FROM leave_request WHERE answer IS NULL AND taken_at IS NULL'))[0].n, people: new Set(standing.map((r) => r.person_id)).size, rows: rows.map((r) => ({ ...r, id: Number(r.id), person_id: Number(r.person_id), days: Number(r.days), label: LEAVE[r.kind] })) };
   }));
   app.post('/api/pay/leave', write(async (tq, b, by, { dry, ip }) => {
     if (!blank(b.undo)) {

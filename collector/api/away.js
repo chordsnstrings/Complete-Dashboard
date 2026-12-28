@@ -1,9 +1,8 @@
 /* WHO IS AWAY, AND NOTHING ABOUT WHY.
    ─────────────────────────────────────────────────────────────────────────
    RUN (docs/RUN-PLAN.md), 2026-12-28. Leave is an HR record, and a sick day is a
-   medical one, so Operations and the Dispatcher are refused the Leave page. They
-   planned cars for men who were on leave, because nothing they could open said
-   so. This is the one reading for them: a person, from when to when, and whether
+   medical one, so Operations and the Dispatcher are refused the Leave page, and
+   nothing they could open said who is away while they plan the cars. This is the one reading for them: a person, from when to when, and whether
    it is agreed. The kind never leaves this function.
 
    Drivers only. Somebody of the office who is away is on Office staff, and no

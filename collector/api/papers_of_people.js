@@ -38,7 +38,7 @@ const key = (fleet, emp) => `${fleet}\u0000${emp}`;
     can be typed for somebody HR lists and no platform knows. */
 export async function typedPapers(q) {
   const rows = await q(`SELECT id::int AS id, person_id::int AS person_id, fleet_id, employee_id, staff_id::int AS staff_id, kind, ${D('expires')} AS expires,
-        number IS NOT NULL AS number_on_file, entered_by, to_char(entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on
+        number IS NOT NULL AS number_on_file, receipt_sha, entered_by, to_char(entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on
       FROM person_paper WHERE undone_at IS NULL ORDER BY expires DESC, id DESC`);
   const by = { person: new Map(), employee: new Map(), staff: new Map() };
   const put = (m, k, r) => { if (k == null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(r); };

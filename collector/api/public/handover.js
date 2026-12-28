@@ -68,7 +68,8 @@ function photoField(form0, label, key) {
    as every other proof: one store, one retention rule (docs/COVERAGE.md). */
 /* Pixels of the kept picture, not a colour of the page: white in every theme. */
 const SIGN_PAPER = 'rgb(255,255,255)';
-function signField(form0, label, key) {
+/* `door`: whose picture it is. A driver who signs a note signs a paper of a person (people_ui.js). */
+export function signField(form0, label, key, door = null) {
   const w = field(form0, label, { key, hint: 'Sign with a finger or the mouse.' }); const c = el('canvas', 'ho-sign'); c.width = 600; c.height = 180; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${label}: draw here`); w.bind(c);
   const g = c.getContext('2d'); let on = false; let any = false; let sha = null; const wipe = () => { g.fillStyle = SIGN_PAPER; g.fillRect(0, 0, c.width, c.height); any = false; sha = null; }; wipe();
   const at = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) * c.width) / r.width, ((e.clientY - r.top) * c.height) / r.height]; };
@@ -76,7 +77,7 @@ function signField(form0, label, key) {
   c.addEventListener('pointermove', (e) => { if (!on) return; g.lineTo(...at(e)); g.stroke(); any = true; sha = null; });
   for (const ev of ['pointerup', 'pointercancel']) c.addEventListener(ev, () => { if (on && any) form0.dispatchEvent(new Event('input', { bubbles: true })); on = false; });
   const b = el('button', 'btn g-act', 'Clear'); b.type = 'button'; b.onclick = wipe; c.after(b);
-  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder(), 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder(), door || 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
 async function form(root) {
   const { band, vHost, tilesHost } = glanceBand(root); tilesHost.remove(); verdict(vHost, { claim: 'Fill this in beside the car, with both drivers there.' });

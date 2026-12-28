@@ -60,7 +60,7 @@ const PUB = new URL('../api/public/', import.meta.url);
 const uses = readdirSync(PUB).filter((f) => f.endsWith('.js') && /['"`]\/api\/ledger\/people/.test(readFileSync(new URL(f, PUB), 'utf8')));
 check('only pages about cash read the cash list of people', uses.every((f) => ['card_panel.js', 'deposit_core.js', 'importsheet.js'].includes(f)), uses.join(', '));
 const hand = readFileSync(new URL('handover.js', PUB), 'utf8');
-check('a handover sends and shows its pictures through the car’s door', !hand.includes('/api/ledger/receipt') && (hand.match(/recorder\(\), 'car'\)/g) || []).length === 2);
+check('a handover sends and shows its pictures through the car’s door', !hand.includes('/api/ledger/receipt') && (hand.match(/recorder\(\), (?:door \|\| )?'car'\)/g) || []).length === 2);
 
 console.log('\n4. who may, by the access list');
 const levels = (code, e) => { const L = { ...ROLE[code].levels }; return liftForRoles(L, e, [code]); };
