@@ -131,7 +131,8 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const [row] = await tq(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, would_have) VALUES ($1::date, $2::jsonb, $3, $4, $5::jsonb) RETURNING id`, [from, JSON.stringify(got.rules), why, by, JSON.stringify(cost)]);
     await audit(tq, { by, ip, action: 'pay_rules', why, payload: { from, changes: diff } });
     const more = cost.now == null ? null : r2(cost.then - cost.now);
-    return { id: dry ? null : Number(row.id), effective_month: from, changes: diff, would_have: cost, rules: got.rules,
+    const side = (k) => Object.fromEntries(diff.map((d) => [d.label, d[k]]));
+    return { log: { about: { type: 'pay rules', name: `from ${monthName(from)}` }, before: side('was'), after: { ...side('now'), state: 'waiting for a second person' } }, id: dry ? null : Number(row.id), effective_month: from, changes: diff, would_have: cost, rules: got.rules,
       sentence: `From ${monthName(from)}: ${diff.map((d) => `${d.label.toLowerCase()} goes from "${d.was}" to "${d.now}"`).join('; ')}. `
         + (more == null ? '' : `If every driver of ${monthName(last)} had been on the company plan, pay would have been ${aed(cost.then)} instead of ${aed(cost.now)}, ${more === 0 ? 'the same' : `${aed(Math.abs(more))} ${more > 0 ? 'more' : 'less'}`}. `)
         + 'It counts once a second person approves it.' };
@@ -145,7 +146,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
       const why = reason(b.why, 'Say why it is turned down.');
       await tq(`UPDATE pay_rule_version SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [v.id, by, why]);
       await audit(tq, { by, ip, action: 'pay_rules', why, payload: { id: Number(v.id), answer: 'refused' } });
-      return { id: Number(v.id), sentence: `The change from ${monthName(v.month)} is turned down. The rules in force stay as they are.` };
+      return { log: { about: { type: 'pay rules', name: `from ${monthName(v.month)}` }, before: { state: 'waiting for a second person' }, after: { state: 'turned down', why } }, id: Number(v.id), sentence: `The change from ${monthName(v.month)} is turned down. The rules in force stay as they are.` };
     }
     if (b.answer !== 'approve') no('Say whether you approve it or not.');
     if (same(by, v.prepared_by)) no('A second person must approve it: you prepared it yourself.');
@@ -153,7 +154,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     if (v.month < free) clash(`It was to start in ${monthName(v.month)}, and the first month it can start is now ${monthName(free)}. Turn it down and propose it again.`);
     await tq(`UPDATE pay_rule_version SET approved_by = $2, approved_at = now() WHERE id = $1`, [v.id, by]);
     await audit(tq, { by, ip, action: 'pay_rules', why: v.what_changed, payload: { id: Number(v.id), answer: 'approved' } });
-    return { id: Number(v.id), sentence: `Approved. From ${monthName(v.month)} pay is worked out by these rules. Months before it keep the rules they had.` };
+    return { log: { about: { type: 'pay rules', name: `from ${monthName(v.month)}` }, before: { state: 'waiting for a second person' }, after: { state: 'approved' } }, id: Number(v.id), sentence: `Approved. From ${monthName(v.month)} pay is worked out by these rules. Months before it keep the rules they had.` };
   }));
 
   /* ── the switch ────────────────────────────────────────────────────── */
@@ -245,7 +246,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     if (w) clash('One of these already waits for a second person. Answer that one first.');
     const [row] = await tq(`INSERT INTO pay_person_term (person_id, kind, amount, from_month, note, entered_by) VALUES ($1, $2, $3::numeric, $4::date, $5, $6) RETURNING id`, [p.id, b.kind, amount, from, note, by]);
     await audit(tq, { by, ip, action: 'pay_term', person: p.id, why: note, payload: { kind: b.kind, amount, from } });
-    return { id: dry ? null : Number(row.id), sentence: `${p.name}, from ${monthName(from)}: ${b.kind === 'basic_salary' ? `a basic salary of ${aed(amount)} a month` : amount ? `${aed(amount)} comes off each month until his advance is paid back` : 'nothing comes off for his advance'}. It counts once a second person approves it.` };
+    return { log: { about: { type: 'driver', id: p.id, name: p.name }, after: { [TERM_KINDS[b.kind]]: amount, from, state: 'waiting for a second person' } }, id: dry ? null : Number(row.id), sentence: `${p.name}, from ${monthName(from)}: ${b.kind === 'basic_salary' ? `a basic salary of ${aed(amount)} a month` : amount ? `${aed(amount)} comes off each month until his advance is paid back` : 'nothing comes off for his advance'}. It counts once a second person approves it.` };
   }, { gate: true }));
   app.post('/api/pay/term/answer', write(async (tq, b, by, { ip }) => {
     const [t] = await tq(`SELECT t.*, to_char(t.from_month, 'YYYY-MM-DD') AS m, d.full_name AS name FROM pay_person_term t JOIN driver d ON d.id = t.person_id WHERE t.id = $1::bigint FOR UPDATE OF t`, [id(b.id, 'That line')]);
@@ -257,7 +258,7 @@ export function payRoutes(app, { q, wrap, tx, F, W }) {
     const upTo = await paidUpTo(tq, t.person_id); if (upTo && t.m <= upTo) clash(`${t.name} was paid for ${monthName(upTo)} in the meantime. Turn this down and enter it again from a later month.`);
     await tq(`UPDATE pay_person_term SET approved_by = $2, approved_at = now() WHERE id = $1`, [t.id, by]);
     await audit(tq, { by, ip, action: 'pay_term', person: Number(t.person_id), why: t.note, payload: { id: Number(t.id), answer: 'approved' } });
-    return { id: Number(t.id), sentence: `Approved. It counts for ${t.name} from ${monthName(t.m)}.` };
+    return { log: { about: { type: 'driver', id: Number(t.person_id), name: t.name }, before: { state: 'waiting for a second person' }, after: { [TERM_KINDS[t.kind]]: Number(t.amount), from: t.m, state: 'approved' } }, id: Number(t.id), sentence: `Approved. It counts for ${t.name} from ${monthName(t.m)}.` };
   }, { gate: true }));
 
   /* ── leave and absence ─────────────────────────────────────────────── */

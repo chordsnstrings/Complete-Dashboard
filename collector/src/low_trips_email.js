@@ -32,7 +32,8 @@ import { http as realHttp } from './http.js';
 import { get } from './settings.js';
 import { log } from './log.js';
 import { personKey } from '../api/custody_sql.js';
-import { yesterdayDubai, resendSend, channelsCollected, EMAIL, T, SERIF, SANS, esc, int, longDay } from './daily_report.js';
+import { yesterdayDubai, resendSend, channelsCollected, T, SERIF, SANS, esc, int, longDay } from './daily_report.js';
+import { listAddresses, NOBODY } from './email_lists.js';
 import { monthWeights, minimumOn, WEEKDAY } from '../api/target_weights.js';
 
 const SRC = 'low-trips';
@@ -52,10 +53,9 @@ export const minTrips = (cfg) => {
   return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MIN;
 };
 
-/** The addresses, from the setting (the Settings page, else the
-    environment — never the repository). */
-export const lowTripsRecipients = (raw = get('LOW_TRIPS_RECIPIENTS', '')) =>
-  [...new Set(String(raw || '').split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => EMAIL.test(s)))];
+/** The addresses, from the list an Owner keeps on Access, Settings
+    (src/email_lists.js — never the repository). */
+export const lowTripsRecipients = (q, only = null) => listAddresses(q, 'low_trips', only);
 
 /** Every active driver's completed trips yesterday and over the seven days
     before, and which of them fell short of `min`. */
@@ -206,8 +206,8 @@ ${f.below.length ? `<tr><td class="pad" style="padding:0 36px 8px 36px">
     `only` (by hand) sends to one address now; `force` sends it again. */
 export async function lowTripsRun({ q, now = new Date(), http = realHttp, day = yesterdayDubai(now), cfg = {},
   only = null, force = false, dashboard = get('PUBLIC_URL', '') || null } = {}) {
-  const list = only ? lowTripsRecipients(only) : lowTripsRecipients();
-  if (!list.length) return { day, due: 0, why: only ? 'not an email address' : 'LOW_TRIPS_RECIPIENTS is empty' };
+  const list = await lowTripsRecipients(q, only);
+  if (!list.length) return { day, due: 0, why: only ? 'not an email address' : NOBODY };
   const sent = new Set((await q(
     `SELECT recipient FROM low_trips_email_send WHERE business_day = $1::date AND status = 'sent'`, [day])).map((r) => r.recipient));
   const due = only && force ? list : list.filter((e) => !sent.has(e));

@@ -110,6 +110,7 @@ export function teslaKeeperRoutes(app, { q, wrap, http, now = () => Date.now(),
     /* Before the answer: a secret is not given out unrecorded. */
     await note('key', c);
     log.info('api', 'tesla key collected by the token job', { run: String(c.run_id || '').slice(0, 30) });
+    res.locals.audit = { by: 'Tesla token job', action: 'keeper.key', about: { type: 'credentials', name: 'the Tesla client id and secret' } };
     res.json({ client_id: id, client_secret: secret, region: teslaRegion() });
   }));
 
@@ -126,6 +127,7 @@ export function teslaKeeperRoutes(app, { q, wrap, http, now = () => Date.now(),
        tell the job it was not. */
     try { await note('token', c); } catch (e) { log.warn('api', 'tesla keeper note not written', { err: String(e?.message || e).slice(0, 120) }); }
     log.info('api', 'tesla token stored by the token job', { until: new Date(until).toISOString() });
+    res.locals.audit = { by: 'Tesla token job', action: 'keeper.token', about: { type: 'credentials', name: 'the Tesla access token' } };
     res.json({ ok: true, until });
   }));
 }

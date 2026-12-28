@@ -21,7 +21,7 @@
 import { fullAccess, fingerprintOf, computeAccess } from './principal.js';
 import { shapeBody, needsShaping, liftLevels, liftForRoles, subjectsFor } from './shape.js';
 import { lookupEntry } from './manifest.js';
-import { appendAudit } from './audit.js';
+import { appendAudit, changeNote } from './audit.js';
 import * as svc from './service.js';
 import { isInternal } from './internal.js';
 import { NARROW_PARAM, mixedReason, onlyFleet } from './one_fleet.js';
@@ -138,10 +138,10 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
   async function resolveDeviceById(id, session = null) {
     const { rows } = await db.query('SELECT * FROM access_device WHERE id = $1 AND revoked_at IS NULL', [id]);
     const d = rows[0];
-    if (!d) return null;
+    if (!d || !svc.deviceLives(d)) return null;
     const fleets = (await svc.allFleets(db)).map((f) => f.id);
     const access = computeAccess({ grants: [{ role_code: d.role_code, fleets: d.fleets }], allFleets: fleets });
-    return { kind: 'device', session, device: { id: Number(d.id), name: d.name, role: d.role_code }, access };
+    return { kind: 'device', session, device: { id: Number(d.id), name: d.name, role: d.role_code, ...(d.kind === 'tool' ? { tool: true, expires_at: d.expires_at } : {}) }, access };
   }
 
   async function identify(req, res, next) {
@@ -188,6 +188,12 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         ? String(req.get('authorization')).slice('Bearer fmd_'.length) : null);
       if (devTok) {
         const d = await svc.deviceForToken(db, devTok);
+        /* A checking tool shows itself in the header only: put in a cookie it
+           would be a browser signed in as an Auditor. And it only reads. */
+        if (d?.kind === 'tool' && cookies[DEV]) { req.fm = { ...base, kind: 'anonymous' }; return next(); }
+        if (d?.kind === 'tool' && !['GET', 'HEAD'].includes(req.method)) {
+          return refuse(res, 403, { error: 'read_only', detail: 'A checking tool only reads. It cannot change anything.' });
+        }
         if (d) {
           const who = await resolveDeviceById(d.id);
           if (who) {
@@ -340,6 +346,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
        an /api/auth/me with no scope read as "anonymous": every page load
        emptied a signed-in person's offline figures and started again. */
     if ((fm.kind === 'user' || fm.kind === 'device') && fm.access) res.set('x-fm-scope', fingerprintOf(fm.access));
+    if (entry?.public && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) publicNote(req, res, entry);
     if (entry?.self) return next();                 // /api/auth/*, /api/access/*: the handler decides
     if (fm.kind === 'system') {
       /* The response cache refreshing a narrowed reader's stale answer
@@ -706,6 +713,21 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     };
   }
 
+  /* A change made through an address whose caller has no account here (the
+     driver's own question, Tesla's token job) leaves a row too, when its
+     handler says what it did: `by` names who. Everything else those addresses
+     answer (a wrong code, a list) leaves none, as before. */
+  function publicNote(req, res, entry) {
+    res.on('finish', () => {
+      const n = res.locals?.audit;
+      if (!n?.action || res.statusCode >= 400) return;
+      appendAudit(db, { actorLabel: n.by || 'public', action: n.action || `act:${req.method}`, subjectType: 'route',
+        subjectId: `${req.method} ${req.path}`, detail: { status: res.statusCode, ...changeNote(n, entry) },
+        ip: ip(req), ua: req.get('user-agent'),
+      }).catch((e) => log.error('access', 'audit append failed', { err: String(e).slice(0, 200) }));
+    });
+  }
+
   function auditOnFinish(req, res, entry, fm, isWrite) {
     const started = Date.now();
     res.on('finish', () => {
@@ -719,7 +741,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
         subjectId: `${req.method} ${req.path}`,
         detail: { status: res.statusCode, ms: Date.now() - started,
           query: Object.keys(req.query || {}), preview: fm.access?.preview || null,
-          fleets: fm.targets || null },
+          fleets: fm.targets || null, ...(res.statusCode < 400 ? changeNote(res.locals?.audit, entry) : {}) },
         ip: ip(req), ua: req.get('user-agent'),
       }).catch((e) => log.error('access', 'audit append failed', { err: String(e).slice(0, 200) }));
     });

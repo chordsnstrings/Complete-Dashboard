@@ -141,6 +141,8 @@ export function personMergeRoutes(app, { q, wrap, tx }) {
         amount: moving.reduce((a, m) => a + Number(m.amount), 0) };
     }, { rollback: dryRun });
 
+    res.locals.audit = { dry: dryRun, about: { type: 'driver', id: keep, name: pre.keep.name },
+      before: { 'separate record': pre.drop.name || `person ${drop}` }, after: { 'joined into': pre.keep.name || `person ${keep}`, entries_moved: out.moved } };
     return res.json({
       ok: true,
       dry_run: dryRun,

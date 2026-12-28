@@ -21,8 +21,12 @@
        BASE=http://localhost:8099 node bin/page-audit.mjs
 */
 import { readFileSync, readdirSync } from 'node:fs';
+import { keyedFetch } from './audit_token.mjs';
 
 const B = process.env.BASE || 'https://fleet-dashboard-wpeqb.ondigitalocean.app';
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(B);
 const dubai = (d) => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const TO = dubai(new Date());

@@ -62,8 +62,8 @@ END $$;
 --    effective_at), done, declined.
 CREATE TABLE IF NOT EXISTS access_team_join (
   id            bigserial PRIMARY KEY,
-  team_id       bigint NOT NULL REFERENCES access_team(id) ON DELETE CASCADE,
-  user_id       bigint NOT NULL REFERENCES access_user(id) ON DELETE CASCADE,
+  team_id       bigint NOT NULL,
+  user_id       bigint NOT NULL,
   asked_by      bigint,
   asked_at      timestamptz NOT NULL DEFAULT now(),
   effective_at  timestamptz,

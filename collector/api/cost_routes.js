@@ -154,7 +154,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         await tq('SET CONSTRAINTS ALL IMMEDIATE');
         return r;
       }, { rollback: dry });
-      return res.json({ ok: true, dry_run: dry, ...out });
+      const { log, ...rest } = out || {}; // what changed, for the audit log (api/access/audit.js changeNote)
+      res.locals.audit = { ...log, dry };
+      return res.json({ ok: true, dry_run: dry, ...rest });
     } catch (e) { return answer(res, e); }
   };
   const write = (fn) => wrap((req, res) => run(req, res, req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}, fn));
@@ -577,6 +579,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
   };
   Object.assign(costTools, { typeOf, oneAtATime, second, proof, bookDays, insert, chargeDriver });
 
+  const aboutCost = (e) => ({ type: 'cost', id: Number(e.id), name: e.label });
   const answerCost = async (tq, b, by, { fleet, ip }) => {
     await oneAtATime(tq);
     const yes = b.answer === 'approve';
@@ -600,12 +603,14 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     await openFor(tq, e);
     if (!yes) {
       await tq(`UPDATE cost_entry SET refused_by = $2, refused_at = now(), refused_why = $3 WHERE id = $1`, [e.id, by, reason(b.why, 'Say why it is turned down.')]);
-      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.` };
+      return { id: Number(e.id), sentence: `${e.label} of ${aed(Math.abs(e.g))} is turned down and is in no total.`,
+        log: { about: aboutCost(e), before: { state: 'waiting' }, after: { state: 'turned down', amount: e.g, why: String(b.why || '').slice(0, 200) } } };
     }
     if (by.toLowerCase() === String(e.entered_by).toLowerCase()) no('A second person must approve it: you entered it yourself.');
     await tq(`UPDATE cost_entry SET approved_by = $2, approved_at = now() WHERE id = $1`, [e.id, by]);
     if (e.reverses_id) await giveBack(tq, e, by, ip);
-    return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}` };
+    return { id: Number(e.id), sentence: `Approved: ${e.label.toLowerCase()} of ${aed(Math.abs(e.g))}, entered by ${sayWho(e.entered_by)}.${e.reverses_id ? ' The cost it undoes no longer counts.' : ''}`,
+      log: { about: aboutCost(e), before: { state: 'waiting' }, after: { state: 'approved', amount: e.g } } };
   };
   app.post('/api/costs/approve', write(answerCost));
   costTools.answer = answerCost; // End of service answers its own month's line (api/service_routes.js)
@@ -644,7 +649,8 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     if (seen) clash(`The bank line of ${seen.booked_on} is matched to it. Undo that match first, on Bank match.`);
     const u = await undo(tq, e, why, by, ip);
     return { id: dry ? null : u.id, needs_second: u.need.needs,
-      sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}` };
+      sentence: `${e.label} of ${aed(e.g)} is undone by a second line of ${e.g < 0 ? aed(-e.g) : `minus ${aed(e.g)}`}. Both stay on the list.${u.need.needs ? ' It counts once a second person approves it.' : ''}${u.book.late ? ` ${monthName(monthOf(e.bf))} is closed, so the line goes into ${monthName(monthOf(u.book.from))}.` : ''}`,
+      log: { about: aboutCost(e), before: { state: 'counts', amount: e.g }, after: { state: u.need.needs ? 'undone, once a second person approves' : 'undone', why } } };
   };
   app.post('/api/costs/reverse', write(reverse));
   costTools.reverse = reverse;

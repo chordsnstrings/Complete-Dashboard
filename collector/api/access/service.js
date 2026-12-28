@@ -37,6 +37,9 @@ export const DEFAULTS = Object.freeze({
      2026-09-30: "This number of trips will change so we should be able to set
      it up in admin panel". */
   low_trips_min: 10,
+  /* The public list of drivers another site reads (api/public_api_routes.js):
+     on by the operator's ruling of 2026-12-16. Off answers 404 with a reason. */
+  public_drivers: 'on',    // 'on' | 'off'
   /* Passkeys and single sign-on (api/access/signin_methods.js): OFF until
      the Owner turns them on — ULM-DESIGN §14 decision 3 is the Owner's. The
      provider's address and secret are never here: they are environment
@@ -424,9 +427,11 @@ export async function useLink(db, tokenHashValue) {
 
 /* ── access requests ────────────────────────────────────────────────── */
 export async function createRequest(db, { userId, view = '', classCode = null, classes = null, roleCode = null, reason = '' }) {
+  const base = [userId, String(view).slice(0, 120), classCode, roleCode, String(reason).slice(0, 600)];
   const { rows } = await db.query(
     `INSERT INTO access_request (user_id, view, class_code, role_code, reason, classes) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-    [userId, String(view).slice(0, 120), classCode, roleCode, String(reason).slice(0, 600), classes]);
+    [...base, classes]).catch((e) => { if (e?.code !== '42703') throw e;   // a database that refused v193's column: the first class still goes
+    return db.query(`INSERT INTO access_request (user_id, view, class_code, role_code, reason) VALUES ($1, $2, $3, $4, $5) RETURNING *`, base); });
   return { ...rows[0], id: num(rows[0].id), user_id: num(rows[0].user_id) };
 }
 export async function listRequests(db, { status = null, userId = null } = {}) {
@@ -443,9 +448,21 @@ export async function decideRequest(db, id, { status, by, reason = '', grantId =
   return rows[0] ? { ...rows[0], id: num(rows[0].id), user_id: num(rows[0].user_id) } : null;
 }
 
-/* ── devices (wall display) ─────────────────────────────────────────── */
-export async function createDevice(db, { name, roleCode = 'WALL', fleets = null, by }) {
+/* ── devices: wall screens, and checking tools ────────────────────────
+   A CHECKING TOOL (v193) reads the pages for the checking programs once
+   sign-in is required (docs/ULM-DESIGN.md §17, decision 11): the Auditor
+   role, reading only, an end date of at most TOOL_DAYS. It shows itself in a
+   header and never by a cookie, so it cannot become a browser's sign-in. */
+export const TOOL_DAYS = 90;
+export async function createDevice(db, { name, roleCode = 'WALL', fleets = null, by, kind = 'screen', expiresAt = null }) {
   const token = newToken();
+  if (kind === 'tool') {
+    const { rows } = await db.query(
+      `INSERT INTO access_device (name, role_code, fleets, token_hash, created_by, kind, expires_at) VALUES ($1, 'AUD', $2, $3, $4, 'tool', $5) RETURNING id`,
+      [name, fleets && fleets.length ? fleets : null, tokenHash(token), by, expiresAt]);
+    bumpAccess();
+    return { id: num(rows[0].id), token };
+  }
   const { rows } = await db.query(
     `INSERT INTO access_device (name, role_code, fleets, token_hash, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
     [name, roleCode, fleets && fleets.length ? fleets : null, tokenHash(token), by]);
@@ -455,12 +472,14 @@ export async function createDevice(db, { name, roleCode = 'WALL', fleets = null,
 export async function deviceForToken(db, token) {
   const { rows } = await db.query(
     'SELECT * FROM access_device WHERE token_hash = $1 AND revoked_at IS NULL', [tokenHash(token)]);
-  return rows[0] ? { ...rows[0], id: num(rows[0].id) } : null;
+  return rows[0] && deviceLives(rows[0]) ? { ...rows[0], id: num(rows[0].id) } : null;
 }
+export const deviceLives = (d, now = Date.now()) => !d.revoked_at && (d.expires_at == null ? d.kind !== 'tool' : new Date(d.expires_at).getTime() > now);
 export async function listDevices(db) {
   const { rows } = await db.query(
-    'SELECT id, name, role_code, fleets, created_at, created_by, last_seen_at, revoked_at FROM access_device ORDER BY created_at DESC');
-  return rows.map((r) => ({ ...r, id: num(r.id), created_by: num(r.created_by) }));
+    'SELECT * FROM access_device ORDER BY created_at DESC');
+  return rows.map(({ token_hash: _never, ...r }) => ({ ...r, id: num(r.id), created_by: num(r.created_by), kind: r.kind || 'screen',
+    ended: !r.revoked_at && !deviceLives(r) }));
 }
 export async function revokeDevice(db, id) {
   await db.query('UPDATE access_device SET revoked_at = now() WHERE id = $1', [id]);

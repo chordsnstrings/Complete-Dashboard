@@ -20,6 +20,7 @@
 import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { keyedFetch, listenHost, localOnly } from './audit_token.mjs';
 const UP = process.env.UPSTREAM || 'https://fleet-dashboard-wpeqb.ondigitalocean.app';
 /* `..`, because this file lives in bin/ and the dashboard lives in api/public.
    Without it every asset resolved to collector/bin/api/public, which does not
@@ -30,6 +31,10 @@ const UP = process.env.UPSTREAM || 'https://fleet-dashboard-wpeqb.ondigitalocean
    reads as a broken build rather than a broken path. */
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'api', 'public');
 const app = express();
+/* With AUDIT_TOKEN_FILE set, the checking tool's key goes with each read, never with a write
+   (bin/audit_token.mjs); without it the program asks as a visitor does. */
+const fetch = keyedFetch(UP);
+app.use(localOnly());
 
 /* Upstream fetches retry; a browser page load does not.
    ─────────────────────────────────────────────────────────────────────────
@@ -128,4 +133,4 @@ app.get('*', (_, r) => r.sendFile(join(pub, 'index.html')));
    hardcoded port makes the second one die on EADDRINUSE — or worse, silently
    read the first one's upstream. */
 const PORT = Number(process.env.PORT || 8100);
-app.listen(PORT, () => console.log(`live proxy on http://localhost:${PORT} → ${UP}`));
+app.listen(PORT, ...listenHost(), () => console.log(`live proxy on http://localhost:${PORT} → ${UP}`));

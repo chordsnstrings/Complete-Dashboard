@@ -80,7 +80,9 @@ export function payForms({ q, wrap, tx, unique = {} }) {
         await tq('SET CONSTRAINTS ALL IMMEDIATE'); // a check that passes is a save that passes
         return r;
       }, { rollback: dry });
-      return res.json({ ok: true, dry_run: dry, ...out });
+      const { log, ...rest } = out || {}; // what changed, for the audit log (api/access/audit.js changeNote)
+      res.locals.audit = { ...log, dry };
+      return res.json({ ok: true, dry_run: dry, ...rest });
     } catch (e) { return answer(res, e); }
   });
   return { fleetOf, read, gated, write };

@@ -394,6 +394,8 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const missing = personIds.filter((id) => !knownSet.has(id));
     if (missing.length) return res.status(404).json({ error: 'no such person', detail: `No person record ${missing.slice(0, 5).map((m) => `p${m}`).join(', ')}.`, missing });
     const today = dubaiToday();
+    const was = await q(`WITH t AS (SELECT $2::date AS today), ${CURRENT_CTE}
+      SELECT d.id, d.full_name AS name, cur.category, cur.subcategory FROM driver d LEFT JOIN cur ON cur.person_id = d.id WHERE d.id = ANY($1::bigint[]) ORDER BY d.id`, [personIds, today]);
     /* A double click, or the same bulk sent twice, writes nothing the second
        time: a person whose LATEST row already says exactly this is left.
        NEW SINCE, when the form gives none, is each person's own: his current
@@ -444,6 +446,10 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     const addDay = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
     const willMove = written.filter((r) => r.new_since && addDay(r.new_since, NEW_DAYS) <= today)
       .map((r) => ({ person_id: Number(r.person_id), new_since: r.new_since, day91: addDay(r.new_since, NEW_DAYS) }));
+    /* One driver by name; of a list, how many and which (audit.js changeNote). */
+    const state = (c, s) => [c, s].filter(Boolean).join(', ') || 'no category';
+    res.locals.audit = { about: was.length === 1 ? { type: 'driver', id: Number(was[0].id), name: was[0].name } : { type: 'drivers', name: `${was.length} drivers`, ids: was.map((r) => Number(r.id)).slice(0, 50) },
+      before: { category: [...new Set(was.map((r) => state(r.category, r.subcategory)))].join('; ') }, after: { category: state(row.category, row.subcategory), from: row.effective_from, ...(row.note ? { note: row.note } : {}) } };
     res.json({ ok: true, written: written.length, unchanged: personIds.filter((id) => !wrote.has(id)),
       shadowed, will_move: willMove, change: { ...row, set_by: who.by } });
   }));
@@ -518,7 +524,10 @@ export function driverCategoryRoutes(app, { q, wrap }) {
       const r = await computeTiers(q, { today, month: m });
       recomputed.push({ month: m.slice(0, 7), rows: r.rows.length, status: r.status });
     }
-    res.json({ ok: true, set: setRow(row), recomputed });
+    const said = setRow(row);
+    res.locals.audit = { about: { type: 'tier limits', name: [said.fleet_id || 'every fleet', said.category, said.subcategory].filter(Boolean).join(', ') },
+      after: said.retired ? { state: 'stopped', from: said.effective_month } : { 'A from': said.a_from, 'B from': said.b_from, from: said.effective_month } };
+    res.json({ ok: true, set: said, recomputed });
   }));
 
   app.get('/api/driver-category/tiers', wrap(async (req, res) => {
@@ -582,17 +591,21 @@ export function driverCategoryRoutes(app, { q, wrap }) {
     if (tier != null && !TIERS.includes(tier)) return res.status(400).json({ error: 'invalid', detail: 'tier must be A, B or C, or empty to clear an override.' });
     if (!reason) return res.status(400).json({ error: 'invalid', detail: 'An override needs a reason.' });
     if (reason.length > 500) return res.status(400).json({ error: 'invalid', detail: 'The reason is longer than 500 characters.' });
-    const [p] = await q(`SELECT id FROM driver WHERE id = $1`, [id]);
+    const [p] = await q(`SELECT id, full_name AS name FROM driver WHERE id = $1`, [id]);
     if (!p) return res.status(404).json({ error: 'no such person', detail: `No person record p${id}.` });
     /* An override is of a month that was worked out: one for a month with no
        row would be shown nowhere (the review of 2026-12-17). */
     const [judged] = await q(`SELECT 1 FROM driver_tier_month WHERE person_id = $1 AND month = $2::date`, [id, m]);
     if (!judged) return res.status(400).json({ error: 'invalid', detail: 'That month has not been worked out for this person, so there is no tier to override.' });
+    const TIER_SQL = `WITH ${TIER_CTE}
+      SELECT ${TIER_COLS} FROM (SELECT $1::bigint AS person_id) me
+        LEFT JOIN tm ON tm.person_id = me.person_id LEFT JOIN ov ON ov.person_id = me.person_id`;
+    const [wasTier] = await q(TIER_SQL, [id, m]);
     const [row] = await q(`INSERT INTO driver_tier_override (person_id, month, tier, reason, set_by)
       VALUES ($1, $2::date, $3, $4, $5) RETURNING id`, [id, m, tier, reason, who.by]);
-    const [tr] = await q(`WITH ${TIER_CTE}
-      SELECT ${TIER_COLS} FROM (SELECT $1::bigint AS person_id) me
-        LEFT JOIN tm ON tm.person_id = me.person_id LEFT JOIN ov ON ov.person_id = me.person_id`, [id, m]);
+    const [tr] = await q(TIER_SQL, [id, m]);
+    const letter = (r) => (r ? tierOf(r, m)?.tier : null) ?? 'none';
+    res.locals.audit = { about: { type: 'driver', id, name: p.name }, before: { tier: letter(wasTier), month: m.slice(0, 7) }, after: { tier: letter(tr), month: m.slice(0, 7), why: reason.slice(0, 200) } };
     res.json({ ok: true, id: Number(row.id), person_id: id, month: m.slice(0, 7), tier: tr ? tierOf(tr, m) : null });
   }));
 }

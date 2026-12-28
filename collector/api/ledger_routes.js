@@ -815,6 +815,11 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
      person confirm it is them (api/access/middleware.js, cash_stepup_aed), and
      that check reads the amount in the request. A correction of 50,000 sent
      without one would have walked past it. */
+  /* What the audit log keeps of an entry (api/access/audit.js changeNote):
+     whose account and which kind of line. The amount is cash, so it is hashed. */
+  const noteEntry = (res, e, dry) => { res.locals.audit = { dry, about: { type: 'driver', id: Number(e.person_id), name: e.person_name },
+    after: { kind: e.label, day: e.effective_on, amount: e.magnitude ?? Math.abs(Number(e.amount)), ...(e.reverses_id ? { undoes: Number(e.reverses_id) } : {}) } }; };
+
   async function correctEntry(req, res, b) {
     const dryRun = b.dry_run !== false;
     const refused = [];
@@ -896,6 +901,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
         };
       }, { rollback: dryRun });
       if (out?.refused) return res.status(400).json({ ok: false, dry_run: dryRun, refused: out.refused });
+      noteEntry(res, out.entry, dryRun);
       return res.json({ ok: true, dry_run: dryRun, wrote: !dryRun,
         note: dryRun ? 'Nothing was written: this is what saving would do.' : null, ...out });
     } catch (e) {
@@ -1121,6 +1127,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
          server wires here (the hand-in SMS receipt, src/cash_receipt_sms.js)
          must not make a recorded entry look refused. */
       if (!dryRun && onCommitted && out?.entry?.id) Promise.resolve().then(() => onCommitted(out.entry)).catch(() => {});
+      noteEntry(res, out.entry, dryRun);
       return res.json({
         ok: true,
         dry_run: dryRun,
@@ -2110,6 +2117,9 @@ export function ledgerPolicyRoutes(app, { q, wrap, tx, F, W }) {
         + (prior ? `; ${moved.over_old} are over the one it replaces.` : '.')
         + ' Nothing is blocked: an advance to a driver over the limit is still a decision a person makes.';
 
+    /* The limit is a percentage of Net Revenue and no driver's cash: kept in full. */
+    res.locals.audit = { dry: dryRun, cls: 'REV', about: { type: 'advance limit', name: 'the advance limit' },
+      before: prior ? { 'percent of Net Revenue': Number(prior.pct), from: prior.effective_from } : null, after: { 'percent of Net Revenue': pct, from } };
     res.json({
       ok: true,
       dry_run: dryRun,

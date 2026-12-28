@@ -150,7 +150,7 @@ const http = async (url, opt) => {
    last call is 20:15 the day after (it was 09:15). */
 check('20:15 Dubai the day after is the last call', lastCall(D).toISOString() === '2026-09-30T16:15:00.000Z', lastCall(D).toISOString());
 check('the address from the setting, lower-cased, and a non-address ignored',
-  j(cashRecipients('Desk@Example.test, nope, desk@example.test;x@y.ae')) === '["desk@example.test","x@y.ae"]');
+  j(await cashRecipients(q, 'Desk@Example.test, nope, desk@example.test;x@y.ae')) === '["desk@example.test","x@y.ae"]');
 
 /* A run still waiting for Uber at 08:00: nothing yet. */
 await runRow('held', 'waiting', { finished: false, missing_catchup: ['egari'], uber_cash_trips_without_figure: 0 });
@@ -210,9 +210,10 @@ const empty = renderCashEmail({ day: '2026-09-27', run: null, drivers: [], total
 check('…and an empty day’s email says nobody was texted, with no table', empty.subject.endsWith('nobody texted')
   && empty.html.includes('Nobody was texted') && !empty.html.includes('To deposit AED'), empty.subject);
 process.env.CASH_REPORT_RECIPIENTS = '';
+await q(`UPDATE email_list_member SET removed_at = now(), removed_by = 'test' WHERE list = 'cash'`);
 const before = posts.length;
 r = await cashEmailRun({ q, http, day: '2026-09-27', now: new Date('2026-09-28T06:00:00Z') });
-check('no address set: nothing is sent, and the reason is returned', posts.length === before && /CASH_REPORT_RECIPIENTS is empty/.test(r.why || ''), j(r));
+check('nobody on the list: nothing is sent, and the reason is returned', posts.length === before && /nobody is on this list/.test(r.why || ''), j(r));
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);
