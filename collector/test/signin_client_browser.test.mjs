@@ -98,7 +98,8 @@ for (const phone of [false, true]) {
   p.sent.length = 0;
   await f.getByRole('button', { name: 'Preview' }).click();
   await signInThere(p);
-  await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^(Save|Yes, save|Save hand-in|Record)/.test(x.textContent.trim()) && x.offsetParent && !x.disabled); return Boolean(b); });
+  /* Not the menu's: its section "Record" is on every page. */
+  await p.waitForFunction(() => { const b = [...document.querySelectorAll('button')].find((x) => /^(Save|Yes, save|Save hand-in|Record)/.test(x.textContent.trim()) && !x.closest('#rail') && x.offsetParent && !x.disabled); return Boolean(b); });
   const pics = to(p, '/api/ledger/receipt');
   check('the picture goes again by itself, once, under the same key, and the page goes on', pics.length === 2 && pics[0].key && pics[0].key === pics[1].key && to(p, '/api/ledger/entry').length === 1, JSON.stringify(p.sent));
   await C.endSession('CLK'); p.sent.length = 0;
