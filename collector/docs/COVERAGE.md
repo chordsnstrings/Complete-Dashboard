@@ -13793,8 +13793,9 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   it gives up at 115 s, five seconds before the collector does.
 - **CABMAN's server answers India, and nobody else we could ask.** 2026-12-29: `app.cabman.ae:443` refused or timed out for all 60 places
   asked in 33 countries (none in the Emirates), for the sandbox and for production. From the relay in Bangalore it connects in about
-  100 ms, and **both logins are good**: 46 and 6 cars, the newest record under two minutes old. So the silence since 11 December is the
-  road here too, not the login, and `CABMAN_URL` pointed at the relay would end it.
+  100 ms, and **both logins are good**: 46 and 6 cars, the newest record under two minutes old. So the silence since 11 December was the
+  road here too, not the login. `CABMAN_URL` names the relay since 07:40Z that day, and the first run wrote all 52 cars. CABMAN gives only
+  each car's present record, so nothing from 11 to 29 December can be fetched.
 - **A ready-made image on App Platform gets its run command as plain words, no shell.** `echo … | base64 -d > file && exec node file`
   printed itself, ended with 0, and the deployment failed with "container exited early with a zero exit code". Write `sh -c '…'`.
 - **`telemetry_snapshot` is not a table of tracker positions.** Uber files a driver's status in it every few minutes, under the

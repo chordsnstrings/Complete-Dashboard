@@ -85,8 +85,8 @@ services:
         value: "<set in DigitalOcean>"
       - key: PORT
         value: "<set in DigitalOcean>"
-      # The relay in Bangalore (deploy/fms-relay.mjs): FMS cannot be reached from
-      # Frankfurt since 2026-12-26.
+      # FMS_BASE and CABMAN_URL name the relay in Bangalore (deploy/fms-relay.mjs):
+      # neither server can be reached from Frankfurt, since 2026-12-26 and 12-11.
       - key: FMS_BASE
         scope: RUN_TIME
         value: "<set in DigitalOcean>"
@@ -95,6 +95,9 @@ services:
         value: "<set in DigitalOcean>"
       - key: FMS_EGARI_PASS
         type: SECRET
+        value: "<set in DigitalOcean>"
+      - key: CABMAN_URL
+        scope: RUN_TIME
         value: "<set in DigitalOcean>"
       - key: CABMAN_ECOSINE_ID
         value: "<set in DigitalOcean>"
@@ -222,6 +225,9 @@ workers:
         value: "<set in DigitalOcean>"
       - key: FMS_EGARI_PASS
         type: SECRET
+        value: "<set in DigitalOcean>"
+      - key: CABMAN_URL
+        scope: RUN_TIME
         value: "<set in DigitalOcean>"
       - key: CABMAN_ECOSINE_ID
         value: "<set in DigitalOcean>"

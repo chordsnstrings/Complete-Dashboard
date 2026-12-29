@@ -9873,10 +9873,10 @@ have a table wider than 1,088, and it scrolls inside its own frame, the first co
 `low-performers`, `unauthorized`, `segments`, `roster`. Trimming the margins was weighed: 72 px on the right keep the help button off the
 figures (`agentchat.css`), and what is left to trim rescues one or two of the eight. The remedy, if staff ask for it, is fewer columns.
 
-## RELAY — FMS through our own small server in India (2026-12-29)
+## RELAY — FMS and CABMAN through our own small server in India (2026-12-29)
 
-**proven** on production, by the operator's order "Set up FMS relay". The app's code did not change: `FMS_BASE`, an environment variable the
-code has always read, now names the relay on both components; the live commit stayed `c9e57c2`.
+**proven** on production, by the operator's orders "Set up FMS relay" and "Switch CABMAN". The app's code did not change: `FMS_BASE` and
+`CABMAN_URL`, environment variables the code has always read, now name the relay on both components; the live commit stayed `c9e57c2`.
 
 **What it is.** One file, `deploy/fms-relay.mjs`, on the smallest App Platform machine in Bangalore (`fms-relay`, `blr`, USD 5 a month, quoted by
 DigitalOcean before it was made). `bin/fms-relay.mjs` makes it and sends it new code; it does not build from a branch. It passes on GET only,
@@ -9894,4 +9894,5 @@ the same bytes for both fleets. Lost for good: the live positions between 26 Dec
 finished directly after 50 s and was not tried through it. If the relay is down, FMS is down: the run then says `relay: could not read FMS`
 or the platform's own 5xx, and `/reach` on it tells which.
 
-**CABMAN** passes through it as well and answered both logins (46 and 6 cars), but the app is not switched to it: HANDOFF 0.58.
+**CABMAN**, switched at 07:40Z: the first run wrote 52 cars (46 and 6) without an error, the first since 11 December 05:55Z; the live map has 46
+cars from it. Lost for good: everything between, because CABMAN gives only each car's present record.
