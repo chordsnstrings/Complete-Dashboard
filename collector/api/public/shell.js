@@ -1,31 +1,30 @@
-/* ══ THE ARKIV SHELL ═════════════════════════════════════════════════════════
-   Reskin STEP 4 (docs/UI-REDESIGN-PLAN.md §3 "Shell: rail, header, control
-   bar, credential banner, freshness"). The desktop shell in index.html is the
-   old one: a 236px rail (sections, theme, settings, freshness), then the
-   credential banner, a sticky topbar holding the title AND the six controls,
-   the view row, the today strip and #view. The new one is a sheet, top to
-   bottom:
+/* ══ THE ARKIV SHELL ════════════════════════════════════════════════
+   Reskin STEP 4 (docs/UI-REDESIGN-PLAN.md §3), and the menu of 2026-12-29
+   (docs/AUDIT.md "finding your way on the desktop"). index.html holds the parts;
+   this puts them in place once. Two columns:
 
-       masthead       the wordmark, and the WINDOW the page is read over
-       section row    the seven sections, Set up, and freshness on the right
-       view row       the pages inside the section (#sectabs)
-       #authBanner    the credential banner
-       control bar    the six controls, sticky, and a sentence naming the
-                      controls that do not apply here and why
-       today strip    #todayNow, laid out as the livebar
-       title block    #crumb, #viewTitle, #viewSub
-       #view          the page
-       #pageFoot      the principle line (STEP 3)
+       the menu (sidemenu.js)   the wordmark, the search box, My pages, the eight
+                                sections and their lines, who is signed in. Folds
+                                to its icons; a drawer in a narrow window
+       the page, top to bottom:
+         #authBanner    the credential banner
+         title block    #crumb ("Back to ..."), the page's mark, #viewTitle, its
+                        pin, its Show list, #viewSub
+         #sectabs       the one row of tabs: the pages of this line of the menu
+         control bar    the six controls, sticky, and a sentence naming the
+                        controls that do not apply here and why
+         today strip    #todayNow, laid out as the livebar
+         #view          the page
+         #pageFoot      the principle line (STEP 3)
 
    NOTHING IS REBUILT: every node with an id is MOVED, never re-created, so
    the listeners app.js bound to #fRange, #fGrain, #fPlatform, #fFleet,
-   #refreshBtn, #zenBtn and #themeBtn at boot, renderNav()'s #nav,
-   renderSectionTabs()'s #sectabs, setHeader()'s title block and the three
+   #refreshBtn, #zenBtn and #themeBtn at boot, the menu's #nav, the tabs'
+   #sectabs, setHeader()'s title block and the three
    hosts filled on every render (#authBanner, #todayNow, #freshness) all keep
    working, and every id a test or the phone relies on is still in the
-   document exactly once. Only three things are new: the masthead, the section
-   row that holds #nav, #settingsLink and #freshness, and the .applies
-   sentence inside the control bar.
+   document exactly once. New are the menu's own frame, the masthead of a narrow
+   window, the title's line and the .applies sentence inside the control bar.
 
    WHICH SHELL IS A TOKEN, NEVER THE ATTRIBUTE. The charts ask --mk-* for
    their form (STEP 2) and the pages ask --pg-contract for their order
@@ -46,6 +45,7 @@
    is the common case, it costs a microtask. */
 import { $, el, esc } from './ui.js';
 import { fleetNames } from './access.js';
+import { icon } from './icons.js';
 import { state, windowLabel, windowDates, hidesRange, hidesChannel, oneRecord, MONTH_SHORT } from './data.js';
 
 export function shellContract() {
@@ -93,7 +93,7 @@ export function whenStyled(cap = 4000, late = null) {
 /* ── the moves ───────────────────────────────────────────────────────────── */
 let built = false;
 
-export function buildShell() {
+export function buildShell(menu) {
   if (built) return true;
   if (!shellContract()) return false;
   const app = $('#app');
@@ -102,31 +102,28 @@ export function buildShell() {
   const topbar = main?.querySelector('.topbar');
   if (!main || !filters || !topbar) return false;
 
-  /* The masthead. "Fleet" is the wordmark — the only serif left on the page
-     (plan §3 Typography) — and the right-hand side names the window, which
-     until now lived only in #tzNote's title, where a reader has to hover to
-     find it and a screenshot never shows it. */
+  /* THE MENU ON THE LEFT (sidemenu.js): the wordmark, the search box, #nav and
+     whoever is signed in. It took the place of the eight sections beside the
+     wordmark and the rows of pages under them (2026-12-29). Handed in by app.js
+     rather than imported: the phone reads this file for its sentences, and would
+     have carried the desktop's whole menu with them. */
+  menu.buildMenu(app, main);
+  $('#settingsLink')?.remove();
+
+  /* The masthead is the top line of a NARROW window, where the menu is a drawer
+     behind its button, and of a printed page, where it is the only place the
+     window is named (#mastWin). On a wide window the menu carries the wordmark
+     and this is not shown. */
   const mast = el('header', 'mast');
   mast.id = 'mast';
-  mast.innerHTML = '<div class="mast-l"><span class="mast-word"><span class="logo" aria-hidden="true"></span>FleetMirror</span>'
+  mast.innerHTML = `<button type="button" id="navOpen" class="mast-menu" aria-label="Open the menu" aria-expanded="false" aria-controls="rail">${icon('menu')}</button>`
+    + '<div class="mast-l"><span class="mast-word"><span class="logo" aria-hidden="true"></span>FleetMirror</span>'
     + `<span class="mast-org">${esc(fleetNames())} · Dubai</span></div>`
     + '<div class="mast-r"><div id="mastWin" class="mast-win"></div>'
-    + '<div id="mastWinSub" class="mast-win-sub"></div></div>';
-
-  /* ONE LINE: the wordmark, the eight sections, the account (docs/MASTER-PLAN.md
-     stage 1). The masthead, the section row and the freshness line were three
-     rows, and with the page strip, the banner, the controls and the today strip
-     the chrome stood 323px tall at 1440 before a page began — the audit's
-     first complaint about every page. #nav is the same element renderNav()
-     fills, moved; Set up is a page of Records and set-up now, so its own link
-     goes; freshness stands at the end of the control bar, beside the clock. */
-  const sec = el('div', 'secrow');
-  sec.id = 'secRow';
-  const links = el('div', 'secrow-links');
-  $('#settingsLink')?.remove();
-  links.append($('#nav'));
-  sec.append(links);
-  mast.insertBefore(sec, mast.querySelector('.mast-r'));
+    + '<div id="mastWinSub" class="mast-win-sub"></div></div>'
+    + `<button type="button" id="mastFind" class="mast-menu" aria-label="Find a page, a driver or a car">${icon('search')}</button>`;
+  mast.querySelector('#navOpen').onclick = () => menu.drawer(true);
+  mast.querySelector('#mastFind').onclick = () => menu.find();
 
   /* The six controls leave the topbar and become the sticky control bar,
      with the theme cycle joining them (plan §3 CONTROL BAR). #filters keeps
@@ -142,10 +139,12 @@ export function buildShell() {
   const fresh = $('#freshness');
   if (fresh) filters.append(fresh);
 
-  /* The order, top to bottom. prepend() MOVES nodes that are already in the
-     document, so #view and #pageFoot, which are not named here, stay where
-     they are: after all of these. */
-  main.prepend(mast, $('#sectabs'), $('#authBanner'), filters, $('#todayNow'), topbar);
+  /* The order, top to bottom: what is wrong, where you are, the pages beside it,
+     then the controls and the page. The title stood UNDER the rows, the controls
+     and the strip, so the page's own name came fifth. prepend() MOVES nodes that
+     are already in the document, so #view and #pageFoot, which are not named
+     here, stay where they are: after all of these. */
+  main.prepend(mast, $('#authBanner'), topbar, $('#sectabs'), filters, $('#todayNow'));
 
   /* Last, because arkiv.css keeps #app invisible until this class is on it:
      the stylesheet can arrive a frame before this module does, and the old
@@ -250,6 +249,7 @@ export const APPLIES_WHY = {
   'money-recovered': 'it chooses its own month, and a trip with no booking has no platform',
   'recovered-trip': 'it is what is still to be received now',
   'car-health': 'it is what each Tesla last reported of itself',
+  'tesla-control': 'it is each Tesla as it is now',
   deposits: 'a cash position is a position against a person, not a window or a channel',
   advances: 'what a driver owes is as of today, not over a window',
   advance: 'it records one entry for one driver',
@@ -325,8 +325,8 @@ export function appliesSentence(view = state.view) {
 }
 
 /* ── on every render ─────────────────────────────────────────────────────────
-   Called from render() beside renderNav() and setHeader(). A no-op until the
-   shell has been built, so the old skin pays one boolean. */
+   Called from render() beside drawMenu() and setHeader(). A no-op until the
+   shell has been built. */
 export function shellFrame() {
   if (!built) return;
   const w = windowWords();
@@ -335,11 +335,9 @@ export function shellFrame() {
   if (sub) { sub.textContent = w.sub; sub.hidden = !w.sub; }
   const a = $('#fApplies');
   if (a) { a.textContent = appliesSentence(); a.hidden = !a.textContent; }
-  /* In a window too narrow for either row, the lit item can sit past the
-     edge of its scroller, so the row would name no place at all.
-     Each row is scrolled (sideways only; the page does not move) so its lit
-     item is in view. */
-  reveal($('#secRow .secrow-links'), $('#secRow .on'));
+  /* In a window too narrow for the row, the lit tab can sit past the edge of
+     its scroller, so the row would name no place at all. It is scrolled
+     (sideways only; the page does not move) so the lit tab is in view. */
   reveal($('#sectabs .tabs'), $('#sectabs .tabs a.on'));
 }
 

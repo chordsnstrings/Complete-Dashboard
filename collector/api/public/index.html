@@ -107,6 +107,26 @@
     try { r.dataset.focus = localStorage.getItem('fleet.focus') === 'off' ? 'off' : 'on'; }
     catch (e) { r.dataset.focus = 'on'; }
   }
+  /* THE MENU (sidemenu.js): open, or folded to its icons, before the first paint,
+     so it never stands one way and then the other. What the reader chose; else
+     open where the window is wide enough for it and the page both (sidemenu.js
+     WIDE). Desktop only. */
+  if (!phone) {
+    var nav = null;
+    try { nav = localStorage.getItem('fleet.nav'); } catch (e) { /* storage refused */ }
+    r.dataset.nav = nav === 'open' || nav === 'mini' ? nav : (innerWidth >= 1200 ? 'open' : 'mini');
+    /* THE ROOM THE PAGE HAS. The stylesheets fold their columns at a window's
+       width, and beside an open menu (244px; 60 folded: arkiv.css --rail-open,
+       --rail-mini) the page has less than the window. So the widths it is under
+       are named here, and each of those rules says it for them too
+       ([data-room~="1080"]). Asked again on a resize, a fold (sidemenu.js) and
+       the full page (app.js applyZen). */
+    window.roomNow = function () {
+      var w = innerWidth - (innerWidth <= 820 || r.dataset.zen === '1' ? 0 : r.dataset.nav === 'mini' ? 60 : 244);
+      r.dataset.room = [1180, 1100, 1080, 1000, 980, 900, 860, 820].filter(function (x) { return w <= x; }).join(' ');
+    };
+    roomNow(); addEventListener('resize', roomNow);
+  }
   /* MOTION (motion.css, motion.js): the Arkiv skin's movement, on the desktop
      build — the operator's ruling of 2026-10-27. ON for every reader, OFF under
      automation (navigator.webdriver): a screenshot, the render audit and every

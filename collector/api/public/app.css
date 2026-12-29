@@ -656,7 +656,7 @@ a{color:var(--accent-ink)}
   background:var(--logo) center/contain no-repeat;
 }
 .brand .logo{width:1.27em;height:1.2em}
-.mast-word .logo,.ak-word .logo,.ak-mast-word .logo{margin-right:.26em}
+.mast-word .logo,.rail-word .logo,.ak-word .logo,.ak-mast-word .logo{margin-right:.26em}
 
 #nav{display:flex;flex-direction:column;gap:2px;flex:1;overflow-y:auto;margin:0 -4px}
 
@@ -886,6 +886,10 @@ a.fresh:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .g3{grid-template-columns:1fr 1fr 1fr}
 .g23{grid-template-columns:2fr 1fr}
 @media(max-width:1080px){.g2,.g3,.g23{grid-template-columns:1fr}}
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="1080"]) .g2,
+:where(:root[data-room~="1080"]) .g3,
+:where(:root[data-room~="1080"]) .g23{grid-template-columns:1fr}
 @media(max-width:820px){
   #app{grid-template-columns:1fr}
   /* min-width:0 on BOTH, or neither shrinks.
@@ -1400,6 +1404,8 @@ thead th .sarr{font-style:normal;margin-left:.4em;opacity:.85}
 /* A tile is small; the sparkline goes when there is no room for it rather than
    squeezing the number it exists to annotate. */
 @media (max-width:860px){ .rt-spark{display:none} }
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="860"]) .rt-spark{display:none}
 /* The chip must never be the thing that gets cut: it is the half of this tile
    an operator acts on. */
 .rt-chip{flex:0 0 auto}
@@ -2661,6 +2667,10 @@ button.domb-key:focus-visible{outline:2px solid var(--accent);outline-offset:1px
   font-size:var(--t3);line-height:1.35;color:var(--grey-strong)}
 @media(max-width:1000px){.shift>.sh-n{grid-column:2 / -1;margin-top:-6px}.sh-head>.sh-n{display:none}
   .shift{grid-template-columns:62px 1fr 96px 62px 56px 56px 60px}}
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="1000"]) .shift>.sh-n{grid-column:2 / -1;margin-top:-6px}
+:where(:root[data-room~="1000"]) .sh-head>.sh-n{display:none}
+:where(:root[data-room~="1000"]) .shift{grid-template-columns:62px 1fr 96px 62px 56px 56px 60px}
 @media(max-width:760px){.shift{grid-template-columns:54px 1fr 42px 56px 52px}}
 .sh-n.ent-off{color:var(--grey)}
 .ovn-nav{flex-wrap:wrap;gap:8px;align-items:center}
@@ -2955,6 +2965,9 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
 .targetnow .tg-cells5{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media (max-width:1180px){.targetnow .tg-cells5{grid-template-columns:repeat(3,minmax(0,1fr))}
   .targetnow .tg-cells5 .tg-cell:nth-child(3n+1){padding-left:0;border-left:0}}
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="1180"]) .targetnow .tg-cells5{grid-template-columns:repeat(3,minmax(0,1fr))}
+:where(:root[data-room~="1180"]) .targetnow .tg-cells5 .tg-cell:nth-child(3n+1){padding-left:0;border-left:0}
 /* the month in figures: label, revenue, trips */
 .mf{width:100%;margin:16px 0 0;border-collapse:collapse;font-size:var(--t5);font-variant-numeric:tabular-nums}
 .mf th,.mf td{padding:6px 12px 6px 0;text-align:left;vertical-align:baseline;border-top:1px solid var(--rule)}
@@ -3220,6 +3233,9 @@ a.shift.clickable:focus-visible{outline:2px solid var(--accent);outline-offset:2
   .targetnow .tg-cells{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0}
   .targetnow .tg-cell:nth-child(odd){padding-left:0;border-left:0}
 }
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="980"]) .targetnow .tg-cells{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0}
+:where(:root[data-room~="980"]) .targetnow .tg-cell:nth-child(odd){padding-left:0;border-left:0}
 @media (max-width:620px){
   .targetnow .tg-meta{margin-left:0;width:100%}
   .targetnow .tg-cells{grid-template-columns:minmax(0,1fr)}
@@ -3703,6 +3719,38 @@ summary.th-group-h{cursor:pointer;padding:10px 0;margin:0}
 .th-need{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2.4fr) minmax(0,1.2fr) 160px;
   gap:4px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--hair,var(--rule))}
 .th-n-act{text-align:right}
+/* TESLA CONTROL (teslacontrol.js): the filter chips over the list, one car's
+   facts in a row, and its buttons in named groups. */
+.tc-rest{display:flex;flex-direction:column;gap:18px}
+.tc-line{margin:0}
+.tc-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.tc-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tc-many{padding:14px;border:1px solid var(--rule-strong)}
+.tc-many[hidden],.tc-many:empty{display:none}
+.tc-args{display:flex;flex-direction:column;gap:10px;max-width:420px}
+.tc-args:empty{display:none}
+.tc-out{display:flex;flex-direction:column;gap:8px}
+.tc-going{color:var(--grey-strong)}
+.tc-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:14px 18px;margin-top:12px}
+.tc-fact{border-top:1px solid var(--rule);padding-top:8px;min-width:0}
+.tc-l{font-size:var(--t4);color:var(--grey-strong)}
+.tc-v{font-size:var(--t6);margin-top:3px;overflow-wrap:anywhere}
+.tc-group{border-top:1px solid var(--rule);padding:12px 0}
+.tc-h{margin:0 0 8px;font-size:var(--t5);font-weight:600;color:var(--ink)}
+.tc-btns{display:flex;flex-wrap:wrap;gap:10px}
+.tc-btns .btn,.tc-row .btn{min-height:40px;padding:0 16px}
+.tc-btns .btn:disabled{opacity:.45;cursor:not-allowed}
+.tc-ask{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.tc-ask p{margin:0}
+.tc-says:empty{display:none}
+.tc-says{padding:10px 0;font-size:var(--t7)}
+.tc-why+.tc-why{margin-top:12px}
+@media(max-width:560px){
+  .tc-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tc-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tc-btns .btn,.tc-row .btn{min-height:46px;padding:8px 10px;white-space:normal}
+  .tc-row .btn{flex:1 1 40%}
+}
 /* The Garage page: one bar over a tab (its filter, its one action), the months
    of Costs, the four small tables side by side, and the garage form. */
 .gr-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
@@ -3744,6 +3792,8 @@ summary.th-group-h{cursor:pointer;padding:10px 0;margin:0}
 }
 a.btn{text-decoration:none;display:inline-block}
 @media(max-width:900px){.gr-pair{grid-template-columns:minmax(0,1fr)}}
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="900"]) .gr-pair{grid-template-columns:minmax(0,1fr)}
 @media(max-width:760px){
   .gr-form{grid-template-columns:minmax(0,1fr)}
   .gr-place{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -4090,6 +4140,8 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .sp-only{display:none}
 .sp-three{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:900px){.sp-two{grid-template-columns:minmax(0,1fr)}}
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:where(:root[data-room~="900"]) .sp-two{grid-template-columns:minmax(0,1fr)}
 @media (max-width:640px){.sp-three{grid-template-columns:repeat(2,minmax(0,1fr))}.sp-three>:first-child{grid-column:1/-1}}
 @media print{
   .sp-noprint,.sp-says,body:has(.sp-cars) :is(.tabs,.topbar,.pagefoot,.authbanner,.m-head,.m-tabs,.foldbtn,#tt){display:none !important}

@@ -117,8 +117,8 @@ check('the redraw is debounced, so fifteen changed answers redraw once',
   /clearTimeout\(refreshTimer\)/.test(app));
 check('it is dropped if the reader has navigated since',
   /if \(now !== at\) return;/.test(app));
-check('and the scroll position is restored',
-  /window\.scrollTo\(\{ top: y \}\)/.test(app));
+check('and the reader is held where they are (test/way_back.test.mjs draws it twice)',
+  /wayKeep\(\); render\(\);/.test(app));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -18,7 +18,7 @@
        the skin must stay the last stylesheet — and never on the phone build,
        which since 2026-11-12 takes the same switch for its own layer
        (m/motion-m.css; test/phone_focus_motion.test.mjs).
-   3 · THE BOOT SHEET stands where the masthead will: same top and gutter as
+   3 · THE BOOT SHEET stands where the menu will: same top and left as
        the real wordmark, the label under it after a beat, the sentence after
        four seconds, "stopped" when a module fails — and gone on the frame
        the shell lands.
@@ -186,8 +186,8 @@ for (const focus of ['on', 'off']) {
   const word = await pseudo('body', '::before');
   const label = await pseudo('#app', '::before');
   const shellX = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--shell-x').trim());
-  check(`focus ${focus}: the wordmark stands where the masthead's will`, word.content === '"FleetMirror"'
-    && word.top === (focus === 'on' ? '16.5px' : '37px') && /Fraunces/.test(word.font), JSON.stringify(word) + shellX);
+  check(`focus ${focus}: the wordmark stands where the menu's will`, word.content === '"FleetMirror"'
+    && word.top === '16px' && word.left === '18px' && /Fraunces/.test(word.font), JSON.stringify(word) + shellX);
   check(`focus ${focus}: the label is up after its beat`, /Opening the dashboard/.test(label.content) && +label.opacity === 1,
     JSON.stringify(label));
   const early = await pseudo('#app', '::after');
@@ -212,19 +212,17 @@ for (const focus of ['on', 'off']) {
   await ctx.close();
 }
 {
-  /* The real masthead, for the numbers the sheet copies. */
+  /* The menu's own wordmark, for the numbers the sheet copies. */
   const ctx = await fresh();
   const page = await ctx.newPage();
   await page.goto(`${base}/?ui=desktop&motion=on#overview`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app.ak-shell');
   const real = await page.evaluate(() => {
-    const r = document.querySelector('.mast-word').getBoundingClientRect();
-    const sx = parseFloat(getComputedStyle(document.querySelector('#mast')).paddingLeft);
-    const after = getComputedStyle(document.body, '::before').content;
-    return { x: r.x, y: r.y, sx, after, rule: document.querySelector('#mast').getBoundingClientRect().bottom - 1 };
+    const e = document.querySelector('.rail-word'); const r = e.getBoundingClientRect(); const after = getComputedStyle(document.body, '::before').content;
+    return { x: r.x, y: r.y, size: getComputedStyle(e).fontSize, d3: getComputedStyle(document.documentElement).getPropertyValue('--d3').trim(), after };
   });
-  check('the real wordmark is at the gutter and 16.5px down, the masthead’s rule at 48.2px — the sheet’s numbers over 1180px',
-    Math.abs(real.x - real.sx) < 0.5 && Math.abs(real.y - 16.5) < 0.5 && Math.abs(real.rule - 48.2) < 0.5, JSON.stringify(real));
+  check('the menu’s wordmark is 18px in and 16px down, in the sheet’s size', Math.abs(real.x - 18) < 0.5 && Math.abs(real.y - 16) < 1
+    && Math.abs(parseFloat(real.size) - parseFloat(real.d3) * 16) < 0.6, JSON.stringify(real));
   check('…and the sheet is gone on the frame the shell lands', real.after === 'none', real.after);
   await ctx.close();
 }

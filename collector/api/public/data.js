@@ -583,7 +583,7 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   'driver-category',
   /* The garage pages and Tesla health are about cars as they stand now, and
      Garage › Costs chooses its own months on the page. */
-  'off-road', 'garage', 'garage-visit', 'accidents', 'accident', 'car-health',
+  'off-road', 'garage', 'garage-visit', 'accidents', 'accident', 'car-health', 'tesla-control',
   /* The cases of unauthorized trips are a list of what waits now; the money
      page chooses its month, and both choose their fleet, on the page. */
   'to-review', 'money-recovered', 'recovered-trip',
@@ -866,7 +866,7 @@ export function rewriteParam(param) {
   parts[1] = encodeURIComponent(param);
   const next = `#${parts.join('/')}${search}`;
   state.param = param;
-  try { history.replaceState(null, '', next); }
+  try { history.replaceState(history.state, '', next); }
   catch { location.hash = next; }
   return true;
 }

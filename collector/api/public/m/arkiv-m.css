@@ -121,6 +121,16 @@
 :root[data-skin="arkiv"][data-ui="phone"] .m-tab.on,
 :root[data-skin="arkiv"][data-ui="phone"] .m-tab.on i{color:var(--ink)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-tab.on i{transform:none}
+/* The marks: the desktop menu's own drawings (../icons.js), so one mark means one
+   thing on both. */
+:root[data-skin="arkiv"][data-ui="phone"] .ico{display:block;width:18px;height:18px;flex:none;fill:none;stroke:currentColor;
+  stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+:root[data-skin="arkiv"][data-ui="phone"] .m-tab i .ico{width:20px;height:20px}
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked{grid-template-columns:20px 1fr auto}
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .m-mark{grid-column:1;grid-row:1}
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .k{grid-column:2;grid-row:1}
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .v{grid-column:3;grid-row:1}
+:root[data-skin="arkiv"][data-ui="phone"] .m-row .m-mark{align-self:start;margin-top:1px;color:var(--grey)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-tab.on::before{content:"";position:absolute;left:20%;right:20%;top:-1px;
   height:2px;background:var(--ink)}
 
@@ -688,7 +698,7 @@
 :root[data-skin="arkiv"][data-ui="phone"] .m-jobs{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--ink);border-left:1px solid var(--hair)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-job{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 12px;color:var(--ink);
   text-decoration:none;border-right:1px solid var(--hair);border-bottom:1px solid var(--hair)}
-:root[data-skin="arkiv"][data-ui="phone"] .m-job>span{flex:none;width:22px;text-align:center;font-size:var(--t8);color:var(--grey)}
+:root[data-skin="arkiv"][data-ui="phone"] .m-job>span{flex:none;display:grid;place-items:center;width:22px;text-align:center;font-size:var(--t8);color:var(--grey)}
 :root[data-skin="arkiv"][data-ui="phone"] .m-job>b{font-size:var(--t6);font-weight:600;line-height:1.3}
 :root[data-skin="arkiv"][data-ui="phone"] .m-job:active{background:var(--paper-2)}
 

@@ -25,6 +25,7 @@ import { rangePanel } from '../daterange.js';
 import { el, esc, sourceLine, timeStr, pageFoot } from '../ui.js';
 import { TABS, tabOf, titleFor, screenFor, jobList } from './screens.js';
 import { VIEWS } from '../menu.js';
+import { icon } from '../icons.js';
 import { framed } from './frame.js';
 /* Sign-in and access, the same library the desktop uses (../access.js): the
    server decides, the phone draws what it decided. */
@@ -135,7 +136,7 @@ if (document.documentElement.dataset.boot === 'code') document.documentElement.d
 TABS.forEach((t) => {
   const b = el('button', 'm-tab');
   b.type = 'button';
-  b.append(el('i', null, t.ic), el('span', null, t.label));
+  b.append(el('i', null, icon(t.ic)), el('span', null, t.label));
   b.onclick = () => {
     /* Tapping the tab you are already on returns to its root and scrolls up —
        the behaviour every phone app has, and the only way back out of a

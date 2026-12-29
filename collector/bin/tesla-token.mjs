@@ -132,11 +132,18 @@ const storeAccess = async (data) => {
    log. Everything said here is a status, a short error CODE that has been
    checked to look like one, and an instruction.
 
-   The scopes are exactly the ones this key was given. Tesla refuses the whole
-   request for one it was not (`invalid_scope`), so this is a constant and not
-   the list the personal sign-in asks for. `vehicle_cmds` is not here: nothing
-   this product does may touch a car. */
+   The scopes are a constant and not the list the personal sign-in asks for.
+   `vehicle_cmds` is not here: the collector that uses this token may not touch
+   a car. (Until 2026-12-29 this said that Tesla refuses the whole request for
+   a scope the key was not given. It does not, see below.)
+
+   THE SECOND TOKEN (Tesla control, 2026-12-29) can send a command. It is asked
+   for on its own, stored on its own and read by one module
+   (src/tesla_control.js). Measured the same day: this key IS given both rights,
+   and a right it does not have is left out of the token without an error, so
+   FleetMirror reads the token's own list before it stores it. */
 export const MINT_SCOPE = 'openid vehicle_device_data vehicle_location';
+export const COMMAND_SCOPE = 'openid vehicle_device_data vehicle_location vehicle_cmds vehicle_charging_cmds';
 /* A code such as `invalid_client`, or nothing. Anything longer or stranger is
    not quoted: it could hold a piece of what was sent. */
 const code = (v) => (typeof v === 'string' && /^[a-z][a-z_]{2,40}$/.test(v) ? v : null);
@@ -170,12 +177,12 @@ const masker = (env, say) => (v) => { if (env.GITHUB_ACTIONS === 'true' && v) sa
 
 /** Ask Tesla for a token with the business key. Stores nothing. */
 const REGIONS = ['eu', 'na', 'cn'];
-async function askTesla({ id, secret, region: asked, host, call, mask }) {
+async function askTesla({ id, secret, region: asked, host, call, mask, scope = MINT_SCOPE }) {
   const region = REGIONS.includes(asked) ? asked : 'eu';
   const audience = `https://fleet-api.prd.${region}.vn.cloud.tesla.com`;
   const t = await call(`${String(host).replace(/\/+$/, '')}/token`, { method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'fleet-dashboard/1.0' },
-    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret, scope: MINT_SCOPE, audience }).toString() },
+    body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret, scope, audience }).toString() },
   'Tesla\'s sign-in');
   if (t.html) throw new Error(`Tesla's edge refused this machine's network (HTTP ${t.status}) before the sign-in saw it. The key is not the problem. Run it from another network.`);
   const token = t.body?.access_token;
@@ -263,11 +270,15 @@ export async function keep({ env = process.env, fetchImpl = fetch, sleep = wait,
   if (typeof id !== 'string' || typeof secret !== 'string' || !id || !secret) throw new Error('FleetMirror answered without the key.');
   mask(secret); mask(id);
   const { token, life } = await askTesla({ id, secret, region: k.body.region, host, call, mask });
-  const p = await mirror('token', { access_token: token, expires_in: life });
+  /* Without it Tesla control waits; the readings must not. */
+  let cmd = null;
+  try { cmd = await askTesla({ id, secret, region: k.body.region, host, call, mask, scope: COMMAND_SCOPE }); } catch (e) { say(`No key for commands this time: ${e.message}`); }
+  const p = await mirror('token', { access_token: token, expires_in: life, ...(cmd ? { command_token: cmd.token, command_expires_in: cmd.life } : {}) });
   if (p.status !== 200 || p.body?.ok !== true || !(Number(p.body.until) > 0)) {
     throw new Error(`Tesla gave a token, but FleetMirror did not store it (HTTP ${p.status}).${sentence(p.body?.detail)}`);
   }
   stored(say, life, Number(p.body.until));
+  if (cmd) say(p.body.commands === true ? 'Stored a key for commands beside it.' : 'The key for commands was not stored: Tesla did not give it the right, or this FleetMirror is older than this job.');
   return { until: Number(p.body.until), life };
 }
 

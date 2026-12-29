@@ -36,7 +36,11 @@ const answer = (view, page, data) => {
 const clearAnswer = () => document.getElementById(ANSWER_HOST)?.remove();
 import { volatilePath } from './swr.js';
 import { rangePanel } from './daterange.js';
-import { VIEWS, SECTIONS, SUB_PAGES, DRILL_PAGE, sectionOf, viewLabel } from './menu.js';
+import { VIEWS, SUB_PAGES, sectionOf, viewLabel } from './menu.js';
+import { icon } from './icons.js';
+import * as menu from './sidemenu.js';
+import { drawMenu, drawTabs, drawTitle, clearShow, litPage } from './sidemenu.js';
+import { startWay, wayMoved, wayKeep, wayHold, waySettled, wayCrumb } from './wayback.js';
 import { buildShell, shellFrame, whenStyled } from './shell.js';
 import { startFocus } from './focus.js';
 /* MOTION (motion.js): the Arkiv skin's movement — inert unless index.html
@@ -104,107 +108,14 @@ export const LANDING = 'target';
 /* The menu: every page, its place and its name (./menu.js, shared with the phone). */
 
 /* ─────────── shell ─────────── */
-/* Six rows in the rail, not thirty-six.
-   ─────────────────────────────────────────────────────────────────────────
-   Thirty-six destinations do not fit any laptop's sidebar, and the answer to
-   that was seven collapsible groups — which is a way of hiding the problem
-   from whoever is not currently looking at it. On a 13-inch browser with a
-   toolbar #nav gets 522px, so a third of the product sat below a fold that
-   landed in the middle of a group, and the reader's only cure was to shut the
-   parts of the product they were not using.
-
-   Six sections fit. Each one is a destination that lands on its first page,
-   and the pages inside it become a tab bar under the title — so a reader sees
-   the whole product in the rail and the whole SECTION in one strip, instead of
-   thirty-six rows of which they can hold about six.
-
-   The group names went with the mechanism. "Assets" is an accountant's word
-   for the things every other page calls cars, and the phone build has shipped
-   the same tab as Fleet since it was written — two shells naming one thing two
-   ways is the disagreement this product spends its time removing. "Decide"
-   named the reader's INTENT rather than the page's subject, which is why it
-   could absorb seven unlike pages and did. "Trust" is an abstraction over
-   three pages that answer one literal question: which collector ran, what it
-   got, and what it sends. Nobody says "let me check trust"; they say "is the
-   Uber feed up". And "Set up" was a group of one, which is a naming failure
-   rather than a category — Settings moves to the footer beside the theme
-   button. */
 const DOW_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-/* `fleet.nav.open` is not read any more. Six rows need no collapsing, so the
-   stored set of open groups, the toggle that wrote it, and the group headings
-   it controlled are all gone. The key is deliberately not cleaned out of
-   anybody's localStorage: it costs nothing to leave, and a reader who goes
-   back to an older build of this page still finds their groups as they left
-   them. */
-/* The first page of a section this reader may open, or null when none —
-   a section with nothing open to the role is left out of the rail entirely,
-   rather than leading to a door that says "not shown to your role". */
-const openIn = (secId) => VIEWS.find((v) => v.sec === secId && canOpenView(v.id)) || null;
+/* The menu, the row of tabs and the title's own line are sidemenu.js's. */
 export const firstOpenView = () => firstPage(VIEWS);
-function renderNav() {
-  const nav = $('#nav'); nav.innerHTML = '';
-  const here = sectionOf(state.view, state.param);
-  SECTIONS.forEach((sec) => {
-    const first = openIn(sec.id);
-    if (!first) return;
-    const a = el('a', sec.id === here ? 'on' : '',
-      /* The label in its own element rather than as a bare text node: a text
-         node cannot be selected, and the icons-only rail below needs to hide
-         the words without hiding the mark. */
-      `<span class="ic">${sec.ic}</span><span class="lb">${esc(sec.id)}</span>`);
-    a.href = href(canOpenView(sec.to) ? sec.to : first.id);
-    /* Every page in the section, named. This was the one place the 36 subtitle
-       sentences were reachable, one at a time, by hovering — they are the best
-       one-line descriptions in the product and they now also appear under the
-       title of the page they describe. */
-    a.title = `${sec.id}: ${VIEWS.filter((v) => v.sec === sec.id && canOpenView(v.id)).map((v) => v.label).join(' · ')}`;
-    a.setAttribute('aria-label', sec.id);
-    nav.append(a);
-  });
-}
-
-/* The pages inside the section you are in, as a strip under the title.
-   ─────────────────────────────────────────────────────────────────────────
-   The rail says which of six parts of the product you are in; this says which
-   page of that part, and shows the others without making the reader open a
-   drawer to find them. Rendered into its own element outside #view, because
-   every view replaces #view wholesale and the strip must not blink on each
-   navigation.
-
-   Settings has no section and no strip: it is reached from the footer. */
-function renderSectionTabs() {
-  const host = $('#sectabs');
-  if (!host) return;
-  const here = sectionOf(state.view, state.param);
-  const open = VIEWS.filter((v) => v.sec === here && canOpenView(v.id));
-  if (!here || open.length < 2) { host.innerHTML = ''; host.hidden = true; return; }
-  host.hidden = false;
-  /* TWO PAGES THAT ANSWER ONE QUESTION are one entry here, with a switch
-     between them under it (`twin`): the audit found each pair filed as two
-     neighbours with two sets of counts. A twin whose partner the role may not
-     open stands on its own. */
-  const twinOf = (v) => (v?.twin && open.some((x) => x.id === v.twin) ? v.twin : null);
-  const cur = open.find((v) => v.id === state.view);
-  /* A detail page keeps its own page lit: #driver/<id> is a page WITHIN
-     Drivers, and the strip should say so rather than lighting nothing. */
-  const lit = cur ? (twinOf(cur) || cur.id) : (DRILL_PAGE[state.view] || null);
-  const link = (v, on, to) => `<a class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''} href="${to}" title="${esc(v.sub || v.label)}">${esc(v.label)}</a>`;
-  const draw = (v) => {
-    const subs = SUB_PAGES[v.id] || [];
-    const onSub = subs.find((x) => state.view === v.id && state.param === x.param);
-    return link(v, v.id === lit && !onSub, href(v.id)) + subs.map((x) => link({ ...v, label: x.label, sub: x.sub || v.sub }, x === onSub, href(v.id, x.param))).join('');
-  };
-  const shown = open.filter((v) => !twinOf(v));
-  const groups = [...new Set(shown.map((v) => v.grp).filter(Boolean))];
-  const row = groups.length > 1
-    ? groups.map((g) => `<div class="tabs-grp"><span class="tabs-g">${esc(g)}</span>${shown.filter((v) => v.grp === g).map(draw).join('')}</div>`).join('')
-    : shown.map(draw).join('');
-  const pair = open.filter((v) => v.id === lit || twinOf(v) === lit);
-  host.innerHTML = `<nav class="tabs${groups.length > 1 ? ' tabs-grouped' : ''}" aria-label="${esc(here)}">${row}</nav>`
-    + (pair.length > 1 && cur ? `<nav class="tabs tabs-twin" aria-label="${esc(pair[0].label)}">${pair.map((v) => link(v, v.id === state.view, href(v.id))).join('')}</nav>` : '');
-}
-function setHeader(detail) {
+/* The title, then what stands beside it: the page's mark, its pin, and "Back to
+   ..." on a page reached from a link (wayback.js). */
+function setHeader(detail) { nameThePage(detail); wayCrumb($('#crumb')); drawTitle(); }
+function nameThePage(detail) {
   const crumb = $('#crumb');
   if (state.view === 'driver') {
     /* `day` is a destination, not a tab, so it is not in DRIVER_TABS and the
@@ -537,6 +448,7 @@ const PAGE_OF = {
   'record-car': './recordcar.js',
   'driver-category': './drivercategory.js',
   'car-health': './carhealth.js',
+  'tesla-control': './teslacontrol.js',
   'garage-visit': './garagevisit.js',
   accidents: './accidents.js',
   live: './rightnow.js',
@@ -866,6 +778,7 @@ V['to-review'] = async (root) => (await page('to-review')).renderToReview(root, 
 V['money-recovered'] = async (root) => (await page('money-recovered')).renderMoneyRecovered(root, state.param);
 V['recovered-trip'] = async (root) => (await page('recovered-trip')).renderRecoveredTrip(root, state.param);
 V['car-health'] = async (root) => (await page('car-health')).renderCarHealth(root);
+V['tesla-control'] = async (root) => (await page('tesla-control')).renderTeslaControl(root, state.param);
 V.messages = async (root) => (await page('messages')).renderMessages(root, state.param, state.sub);
 V.payouts = async (root) => (await page('payouts')).renderPayouts(root, state.param);
 V.identity = async (root) => (await page('identity')).renderIdentity(root);
@@ -1191,15 +1104,15 @@ document.addEventListener('click', (e) => {
 }, true);
 window.addEventListener('data:refreshed', () => markShutLinks($('#view')));
 
-/* Who is signed in, in the corner of every page: the name leading to the
+/* Who is signed in, at the foot of the menu: the name leading to the
    account page and a sign-out — or, while signing in is optional and nobody
    is, a quiet "Sign in". An Owner previewing a role sees a band saying so. */
 function accountBox() {
   let box = $('#acctBox');
-  const host = document.querySelector('.mast-r') || document.querySelector('.side-foot');
+  const host = $('#railFoot') || document.querySelector('.side-foot');
   if (!host) return;
-  if (!box) { box = el('div', 'acct-box'); box.id = 'acctBox'; host.prepend(box); }
-  else if (box.parentElement !== host) host.prepend(box);
+  if (!box) { box = el('div', 'acct-box'); box.id = 'acctBox'; host.append(box); }
+  else if (box.parentElement !== host) host.append(box);
   if (who.signedIn && who.kind === 'user') {
     const name = who.user?.name || who.user?.label || who.user?.email || 'Account';
     const caps = who.access?.caps || [];
@@ -1208,15 +1121,15 @@ function accountBox() {
        sheet, a merge) — a Finance manager who commits is not an Access admin,
        and had no way to reach the page that waits for them. */
     const fourEyes = ['cash.import', 'cash.import.commit', 'identity.merge'].some((c) => caps.includes(c));
-    box.innerHTML = `<a href="#account" class="acct-name" title="${esc(roleNames().join(', '))}">${esc(name)}</a>`
-      + (admin ? '<a href="#access" class="acct-link">Access</a>' : '')
-      + (fourEyes ? '<a href="#approvals" class="acct-link">Approvals</a>' : '')
-      + '<button type="button" class="acct-out">Sign out</button>';
+    box.innerHTML = `<a href="#account" class="acct-name" title="${esc([name, roleNames().join(', ')].filter(Boolean).join(': '))}"><span class="ic">${icon('user-round')}</span><span class="lb">${esc(name)}</span></a>`
+      + (admin ? '<a href="#access" class="acct-link lb">Access</a>' : '')
+      + (fourEyes ? '<a href="#approvals" class="acct-link lb">Approvals</a>' : '')
+      + '<button type="button" class="acct-out lb">Sign out</button>';
     box.querySelector('.acct-out').onclick = () => signOut();
   } else if (who.signedIn && who.kind === 'device') {
-    box.innerHTML = `<span class="acct-name">${esc(who.device?.name || 'Screen')}</span>`;
+    box.innerHTML = `<span class="acct-name"><span class="ic">${icon('user-round')}</span><span class="lb">${esc(who.device?.name || 'Screen')}</span></span>`;
   } else if (who.loaded) {
-    box.innerHTML = '<a href="/signin" class="acct-link">Sign in</a>';
+    box.innerHTML = `<a href="/signin" class="acct-link acct-in" title="Sign in"><span class="ic">${icon('log-in')}</span><span class="lb">Sign in</span></a>`;
   }
   $('#previewBand')?.remove();
   if (who.preview) document.body.prepend(previewBand());
@@ -1230,8 +1143,8 @@ async function render() {
   /* The Arkiv shell (reskin STEP 4, shell.js) is built on the first render
      its token asks for it, and filled on every one; under the old skin both
      calls return at once and the DOM is index.html's. */
-  const ruled = buildShell();
-  renderNav(); renderSectionTabs(); setHeader(); tzNote(); shellFrame(); xlsxButton();
+  const ruled = buildShell(menu);
+  clearShow(); drawMenu(); drawTabs(); setHeader(); tzNote(); shellFrame(); xlsxButton();
   /* FOCUS (focus.js): once, after the first shell build so its button lands
      in the control bar beside the theme; its observer then marks every page. */
   startFocus({ section: () => sectionOf(state.view, state.param) });
@@ -1257,6 +1170,8 @@ async function render() {
      at 390px, where that chrome is taller than the screen, it did. */
   if (ruled) window.scrollTo?.(0, 0);
   else root.scrollIntoView?.({ block: 'start' });
+  /* ...unless the reader came BACK to it: then at the row they left (wayback.js). */
+  wayHold(root);
   /* A page the reader's role does not open: said so, with the reason and a
      way to ask — never a blank page, never someone else's data, never a 404
      (ULM-DESIGN §7 rule 7). The server refuses the data regardless; this is
@@ -1309,7 +1224,7 @@ async function render() {
     root.innerHTML = '';
     root.append(failureBox(e, () => render()));
   }
-  if (alive(gen)) { freshness(); authBanner(); todayNow(); }
+  if (alive(gen)) { freshness(); authBanner(); todayNow(); waySettled(); }
 }
 
 /* ── every page says what it was built from ───────────────────────────────
@@ -1462,7 +1377,7 @@ function fill(body, gen, run) {
        come back changed within the same moment; redrawing once is enough.
      - it is dropped if the reader has navigated since. The event belongs to the
        page that asked, not to whatever is on screen when it arrives.
-     - the scroll position is restored. Redrawing a long table and returning the
+     - the reader stays where they are (wayback.js wayKeep). Redrawing a long table and returning the
        reader to the top would be a worse cost than the wait being saved, which
        is the whole reason nothing redraws when the data has not moved. */
 let refreshTimer = null;
@@ -1481,8 +1396,7 @@ window.addEventListener('data:refreshed', (ev) => {
        including the realtime ones nothing caches. That is why #map fetched
        /api/live, /api/status and /api/map/days three times per visit. */
     if (paths.length && paths.every(volatilePath)) return;
-    const y = window.scrollY;
-    render().then(() => window.scrollTo({ top: y }));
+    wayKeep(); render();
   }, 250);
 });
 
@@ -1578,9 +1492,12 @@ async function authBanner() {
      attention and who has been told — never a row whose names were withheld. */
   if (gated() && who.access?.levelsAny?.CRED !== 'F') {
     const n = stopped.length + risk.length;
-    host.className = n ? 'auth-banner warn' : '';
-    host.innerHTML = n ? `<div class="auth-line">Some data sources need attention — the Connections admin has been told. `
-      + 'Figures that depend on them may be behind.</div>' : '';
+    /* The class was `auth-banner`, which no stylesheet has, so everybody signed in
+       without that right read a bare line against the edge of the window (seen
+       2026-12-29 in the pictures of Tesla control). */
+    host.className = n ? 'authbanner at-risk' : '';
+    host.innerHTML = n ? '<div class="ab-sum" style="cursor:default"><span class="ab-dot" aria-hidden="true"></span><span class="ab-head">Some data sources need attention — the Connections admin has been told. '
+      + 'Figures that depend on them may be behind.</span></div>' : '';
     return;
   }
   /* ONE SURFACE REFUSED, THE CHANNEL STILL DELIVERING — and it is neither an
@@ -2141,11 +2058,12 @@ const ZEN_KEY = 'fleet.zen';
 function applyZen(on) {
   const r = document.documentElement;
   if (on) r.dataset.zen = '1'; else delete r.dataset.zen;
+  window.roomNow?.();   // the menu is hidden, so the page has its room (index.html)
   try { localStorage.setItem(ZEN_KEY, on ? '1' : '0'); } catch { /* private window */ }
   const b = $('#zenBtn');
   if (b) {
     b.setAttribute('aria-pressed', String(on));
-    b.title = on ? 'Show the sidebar and header (Esc)' : 'Hide everything but the page (f)';
+    b.title = on ? 'Show the menu and the header (Esc)' : 'Hide everything but the page (f)';
   }
   /* Leaflet holds its own idea of the container's size and will not reflow on
      its own, so a map inside a grid track whose width just changed stays the
@@ -2213,7 +2131,8 @@ function applyRoute() {
   if (flt) flt.value = state.fleet;
 }
 applyRoute();
-window.addEventListener('hashchange', () => { applyRoute(); render(); });
+startWay({ lit: litPage });
+window.addEventListener('hashchange', (e) => { wayMoved(e.oldURL); applyRoute(); render(); });
 /* The page the address names, fetched now — while loadWho() below asks the
    server who is signed in — rather than after it (PAGE_OF). A failure here is
    its handler's to report. */

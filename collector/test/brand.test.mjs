@@ -34,6 +34,8 @@ check('the installed app is named FleetMirror', manifest.name === 'FleetMirror' 
   `${manifest.name} / ${manifest.short_name}`);
 check('…its splash and theme colour are the artwork’s own dark, so the icon sits on its own ground',
   manifest.background_color === '#151513' && manifest.theme_color === '#151513');
+check('the head of the menu: the mark, then the name',
+  /<a class="rail-word" href="#target"><span class="logo" aria-hidden="true"><\/span><span class="lb">FleetMirror<\/span>/.test(read('sidemenu.js')));
 check('the Arkiv masthead: the mark, then the name',
   /<span class="mast-word"><span class="logo" aria-hidden="true"><\/span>FleetMirror<\/span>/.test(read('shell.js')));
 const mapp = read('m/app.js');
@@ -139,11 +141,12 @@ console.log('\n3 · the artwork, read pixel by pixel');
 
 /* The Classic screen was removed (2026-12-25): this section ran in both
    skins, the old rail's .brand .logo beside the Arkiv masthead's. No browser
-   can reach the old rail any more, so only the masthead is held. */
+   can reach the old rail any more, and the masthead is a narrow window's since
+   2026-12-29, so the menu's own wordmark is held. */
 console.log('\n4 · the mark each theme state paints');
 for (const [label, scheme, theme, want] of [['OS light', 'light', null, 'mark.png'], ['OS dark', 'dark', null, 'mark-dark.png'],
   ['OS light, chose dark', 'light', 'dark', 'mark-dark.png'], ['OS dark, chose light', 'dark', 'light', 'mark.png']]) {
-  for (const [skin, sel] of [['arkiv', '.mast-word .logo']]) {
+  for (const [skin, sel] of [['arkiv', '.rail-word .logo']]) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, serviceWorkers: 'block' });
     if (theme) await ctx.addInitScript((t) => { try { localStorage.setItem('theme', t); } catch (e) {} }, theme);
     const page = await ctx.newPage();

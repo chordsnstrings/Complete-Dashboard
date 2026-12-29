@@ -415,6 +415,13 @@ export const SETTING_DEFS = [
   { key: 'TESLA_ACCESS_EXPIRES', group: 'Tesla', label: 'Access token expiry (epoch ms)',
     secret: false,
     hint: 'Set beside the token, so an expired one is said to be expired and not refused by Tesla.' },
+  { key: 'TESLA_COMMAND_TOKEN', group: 'Tesla', label: 'Key for commands (set by the GitHub job “Tesla token”)',
+    secret: true,
+    hint: 'Set automatically every 4 hours, beside the access token. It is the one key that can send a command to a car; '
+      + 'only Tesla control uses it, and only while an Owner has turned control on there.' },
+  { key: 'TESLA_COMMAND_EXPIRES', group: 'Tesla', label: 'Key for commands expiry (epoch ms)',
+    secret: false,
+    hint: 'Set beside the key for commands, so an expired one is said to be expired.' },
   { key: 'TESLA_TOKEN_HOST', group: 'Tesla', label: 'OAuth token host', secret: false,
     hint: 'Leave blank for the documented default. Set it to '
       + 'https://auth.tesla.com/oauth2/v3 if the default is refused from this server.' },
@@ -651,6 +658,7 @@ export const MAY_BE_EMPTY = {
    means the job has stopped. */
 export const RENEWS_ITSELF = {
   TESLA_ACCESS_TOKEN: 'a GitHub job saves a new one every 4 hours',
+  TESLA_COMMAND_TOKEN: 'a GitHub job saves a new one every 4 hours',
 };
 
 export const ENV_ONLY_KEYS = new Set(SETTING_DEFS

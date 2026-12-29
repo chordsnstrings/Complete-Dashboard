@@ -89,7 +89,7 @@ await state('range', { at: good, cars: { [V(1)]: { samples: 7, used: 210, seen: 
 console.log('\n2. the fleet');
 const { body: d } = await get('/api/tesla/fleet'); const C = Object.fromEntries(d.cars.map((c) => [c.plate || c.vin_end, c]));
 {
-  const KEYS = ['plate', 'vin_end', 'fleet_id', 'make', 'model', 'year', 'driver', 'driver_id', 'state', 'in_service', 'in_service_since', 'read_at', 'age_h', 'fresh', 'battery', 'range', 'tyres', 'open_parts', 'software', 'update', 'alerts_24h', 'last_alert', 'warranty', 'last_service', 'needs', 'visit'];
+  const KEYS = ['plate', 'vin_end', 'fleet_id', 'make', 'model', 'year', 'driver', 'driver_id', 'state', 'in_service', 'in_service_since', 'read_at', 'age_h', 'fresh', 'battery', 'range', 'tyres', 'open_parts', 'locked', 'sentry', 'in_seat', 'inside_c', 'software', 'update', 'alerts_24h', 'last_alert', 'warranty', 'last_service', 'needs', 'visit'];
   check('every car has exactly the agreed keys', d.cars.length === 8 && d.cars.every((c) => j(Object.keys(c).sort()) === j([...KEYS].sort())), j(Object.keys(d.cars[0] || d)));
   check('the plate is our register\'s, found by VIN whatever its case and spaces', C.T1?.vin_end === '0001' && C.T1.model === 'Model Y' && C.T1.year === 2023);
   check('and by the platforms\' profiles where the vehicle table has none', C.T7?.fleet_id === 'egari' && C.T7.model === 'Model 3', j(C.T7));

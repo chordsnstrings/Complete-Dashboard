@@ -313,7 +313,7 @@ async function oneDay(root) {
 
   const showDay = async () => {
     const my = ++turn; const day = daySel.value; stop();
-    const addr = href('live', 'day', plate, day ? { day } : null); try { history.replaceState(null, '', addr); } catch { /* sandboxed frame */ }
+    const addr = href('live', 'day', plate, day ? { day } : null); try { history.replaceState(history.state, '', addr); } catch { /* sandboxed frame */ }
     if (!day) { blank(`${plate} has no position report in the last 90 days, so there is no route to show.`); return; }
     loading(B.tilesHost); let j;
     try { j = await api(`/api/map/journey?plate=${encodeURIComponent(plate)}&day=${day}`); } catch (e) { if (my === turn && alive(gen)) { blank(`That day could not be read: ${e.message}`); } return; }

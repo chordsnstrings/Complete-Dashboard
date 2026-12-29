@@ -84,6 +84,8 @@ const pair = (...panels) => { const g = el('div', 'gr-pair'); g.append(...panels
 function teslaBlock(host, d, plate) {
   const c = d.car;
   const now = panel('What the car says', null, 'car-tesla'); host.append(now.panel);
+  /* What can be done to it from here has its own page (teslacontrol.js). */
+  now.body.append(el('p', 'vg-line', `<a class="lnk" href="${href('tesla-control', plate)}">Control this car</a>`));
   if (!c.read_at) { now.body.append(el('p', 'cap', 'This Tesla has never answered us, so there is no reading of it.')); return; }
   if (isOld(c)) now.body.append(note(`This reading is ${ageWords(c.age_h) || 'over a day'} old. The car may be different now.`, 'warn'));
   const r = c.range || {}; const span = spanWords(r);

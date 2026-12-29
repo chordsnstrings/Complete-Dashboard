@@ -32,6 +32,7 @@
    Every query is one pass over all the cars asked for, never one a car. */
 import { dubaiDay } from './window.js';
 import { PLATE_BY_VIN, predict } from './tesla_range.js';
+import { fleetAsked } from './tesla_control_routes.js';
 
 export const FRESH_H = 24;
 export const SILENT_H = 72;
@@ -201,7 +202,9 @@ export async function teslaCars(q, { fleet = null, plate = null, now = new Date(
       /* The level the car can USE, which Tesla's own range follows: on a cold
          or old battery it is a point or two under the one on the screen. */
       range: level === null ? null : predict({ pct: n(r.usable_battery_level) ?? level, teslaKm: n(r.battery_range_km), model: r.plate ? model?.cars?.[vin] : { no_plate: true } }),
-      tyres: r.read_at ? tyresOf(r) : null, open_parts: r.open_parts || [], software: r.software || null,
+      tyres: r.read_at ? tyresOf(r) : null, open_parts: r.open_parts || [],
+      /* Told apart from "no": null is what the car did not say (Tesla control). */
+      locked: r.locked ?? null, sentry: r.sentry ?? null, in_seat: r.driver_present ?? null, inside_c: n(r.inside_c) === null ? null : Math.round(n(r.inside_c)), software: r.software || null,
       update: r.update_status || r.update_version ? { status: r.update_status || null, version: r.update_version || null } : null,
       alerts_24h: al.filter((a) => new Date(a.at).getTime() > day).length, last_alert: al[0] ? { at: iso(al[0].at), text: alertText(al[0].text, al[0].name) } : null,
       warranty: basic || battery ? { basic, battery } : null, last_service: serviceOf(s), needs: [],
@@ -229,12 +232,11 @@ async function connection(q) {
   return { read_at: s.good_at || null, status: s.status, why: s.why || null };
 }
 
-const FLEET = (req) => { const f = String(req.query.fleet || ''); return /^[a-z0-9_]{1,32}$/i.test(f) && f !== 'all' ? f : null; };
 
 export function teslaFleetRoutes(app, { q, wrap }) {
   app.get('/api/tesla/fleet', wrap(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    const fleet = FLEET(req); const now = new Date();
+    const fleet = fleetAsked(req); const now = new Date();
     const [conn, learned] = await Promise.all([connection(q), rangeState(q)]);
     const list = await teslaCars(q, { fleet, now, learned }); const cars = list.map((x) => x.car);
     const count = (f) => cars.filter(f).length; const need = (c, code) => c.needs.some((x) => x.code === code);
@@ -260,7 +262,7 @@ export function teslaFleetRoutes(app, { q, wrap }) {
     const plate = String(req.query.plate || '').toUpperCase().replace(/[\s-]+/g, '');
     if (!plate) return res.status(400).json({ error: 'plate required' });
     const now = new Date(); const none = { history: [], alerts: [], services: [], warranties: [], supercharges: [], supercharge_total: null };
-    const [mine] = await teslaCars(q, { fleet: FLEET(req), plate, now });
+    const [mine] = await teslaCars(q, { fleet: fleetAsked(req), plate, now });
     if (!mine) {
       const conn = await connection(q);
       const [reg] = await q(`SELECT p.vin, t.vin IS NOT NULL AS was FROM (${PLATE_BY_VIN}) p LEFT JOIN tesla_vehicle t ON t.vin = p.vin WHERE p.plate = $1 ORDER BY was DESC LIMIT 1`, [plate]);

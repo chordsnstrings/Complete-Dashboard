@@ -75,7 +75,10 @@ const selectors = [];
 {
   const body = ark.replace(/@media[^{]*\{/g, '');
   for (const m of body.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
-    for (const s of m[1].split(',').map((x) => x.trim()).filter(Boolean)) selectors.push(s);
+    /* On the commas between selectors, not the ones inside :is(a, b). */
+    let d = 0, cur = ''; const out = [];
+    for (const ch of m[1]) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; }
+    for (const s of [...out, cur].map((x) => x.trim()).filter(Boolean)) selectors.push(s);
   }
 }
 /* :where(:root[…]) is the same scope at no weight, for a rule that may beat

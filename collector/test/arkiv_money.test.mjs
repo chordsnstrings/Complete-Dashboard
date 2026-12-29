@@ -60,8 +60,8 @@ const ledgerCaps = (page) => page.evaluate(() => ['unit-cars-top', 'unit-cars-bo
   check('both ledgers were asked for Net Revenue', A.basis === 'net_revenue' && D.basis === 'net_revenue', `${A.basis} ${D.basis}`);
   check('the sections, in order', JSON.stringify(s.heads) === JSON.stringify(UNIT_HEADS), JSON.stringify(s.heads));
   const order = await page.evaluate(() => { const v = document.querySelector('#view');
-    return [v.firstElementChild.className, v.children[1]?.firstElementChild?.className]; });
-  check('the tab bar is kept, and 00 is the first thing under it', order[0].includes('tabs') && order[1] === 'cband', JSON.stringify(order));
+    return [[...document.querySelectorAll('#viewShow .show-p a')].map((a) => a.textContent).join('|'), v.firstElementChild?.firstElementChild?.className]; });
+  check('its tabs are the Show list beside the title, and 00 is the first thing on the page', order[0].split('|').length >= 2 && order[1] === 'cband', JSON.stringify(order));
   check('the first line answers the page: what a car brings in on a day it earns', (await txtOf(page, '.vdct-claim')) === `A car brings in ${aed(t.aed_per_earning_day)} on a day it earns`, await txtOf(page, '.vdct-claim'));
   check('Net Revenue per Car-Day leads, and every figure has its own tile', s.hero === 'Net Revenue per Car-Day' && s.values['Net Revenue per Car-Day'] === aed(t.aed_per_earning_day)
     && JSON.stringify(Object.keys(s.values)) === JSON.stringify(UNIT_TILES), JSON.stringify(Object.keys(s.values)));
@@ -175,12 +175,12 @@ const footOf = (page) => page.evaluate(() => Object.fromEntries([...document.que
   const A = answer('/api/economics/assets');
   const t = A.totals;
   const r = await page.evaluate(() => ({
-    order: [document.querySelector('#view').firstElementChild.className, document.querySelector('#view').children[1]?.firstElementChild?.className],
+    order: [document.querySelectorAll('#viewShow .show-p a').length, document.querySelector('#view').firstElementChild?.firstElementChild?.className],
     ref: !!document.querySelector('#view svg .sc-ref'),
     search: !!document.querySelector('#view input[type="search"], #view input[type="text"]'),
     rows: document.querySelectorAll('#view table tbody tr').length,
   }));
-  check('the tab bar, then 00', r.order[0].includes('tabs') && r.order[1] === 'cband', JSON.stringify(r.order));
+  check('the Show list beside the title, then 00', r.order[0] >= 2 && r.order[1] === 'cband', JSON.stringify(r.order));
   check('all six tiles, Net Revenue the hero with the answer\'s total, none toned',
     s.glance === 6 && s.hero === 'Net Revenue attributed to cars' && s.values['Net Revenue attributed to cars'] === aed(t.money) && (await toned(page)).length === 0, JSON.stringify(s.values));
   check('Moved, Never moved and Insured cars with no revenue open their lists',

@@ -157,6 +157,15 @@ console.log('\n4. the token comes back');
     const b = await post('token', sign(claims()), body);
     check(`${name}: not stored`, b.status === 400 && store.TESLA_ACCESS_TOKEN === TOKEN, `${b.status} ${b.text}`);
   }
+  /* The key for commands (Tesla control, 2026-12-29): beside the other, never in its place. */
+  const jwt = (scp, x = 'a') => `e30.${Buffer.from(JSON.stringify({ scp, x })).toString('base64url')}.made-up-sign`;
+  const can = jwt(['openid', 'vehicle_cmds']); const cannot = jwt(['openid', 'vehicle_device_data'], 'b');
+  const two = await post('token', sign(claims()), { access_token: TOKEN, expires_in: 28800, command_token: can, command_expires_in: 28800 });
+  check('a key for commands is stored apart, with its own end, and not repeated', two.status === 200 && two.j.commands === true && store.TESLA_COMMAND_TOKEN === can && store.TESLA_ACCESS_TOKEN === TOKEN && Number(store.TESLA_COMMAND_EXPIRES) >= t0 + 28_800_000 && !two.text.includes(can), two.text);
+  const three = await post('token', sign(claims()), { access_token: TOKEN, expires_in: 28800, command_token: cannot, command_expires_in: 28800 });
+  check('one Tesla left the right out of is not stored as if it could send', three.status === 200 && three.j.ok === true && three.j.commands === false && store.TESLA_COMMAND_TOKEN === can, three.text);
+  const four = await post('token', sign(claims()), { access_token: TOKEN, expires_in: 28800 });
+  check('an older job brings none: the readings still get their token', four.status === 200 && four.j.commands === undefined && store.TESLA_COMMAND_TOKEN === can, four.text);
   noteFails = 1; const nn = await post('token', sign(claims()), { access_token: TOKEN, expires_in: 28800 });
   check('stored, and the line about it could not be written: it says stored', nn.status === 200 && nn.j.ok === true, nn.text);
   const kept = store.TESLA_CLIENT_SECRET; delete store.TESLA_CLIENT_SECRET;
@@ -185,6 +194,8 @@ console.log('\n5. the job, as GitHub runs it');
   const ok = await go();
   check('it ends 0 and FleetMirror holds the token', ok.code === 0 && store.TESLA_ACCESS_TOKEN === TOKEN, ok.out.slice(0, 300));
   const f = new URLSearchParams(asked.find((a) => a.path.endsWith('/token')).b);
+  const scopes = asked.filter((a) => a.path.endsWith('/token')).map((a) => new URLSearchParams(a.b).get('scope'));
+  check('and a second time, on its own, for a key that can send commands', scopes.length === 2 && scopes[1] === 'openid vehicle_device_data vehicle_location vehicle_cmds vehicle_charging_cmds' && /key for commands was not stored/.test(ok.out), scopes.join(' | '));
   check('Tesla was asked with the key FleetMirror holds, for the three scopes', f.get('client_id') === ID && f.get('client_secret') === SECRET && f.get('scope') === 'openid vehicle_device_data vehicle_location');
   check('GitHub was asked for a statement made for this and nothing else', asked[0].aud === KEEPER.audience && KEEPER_AUDIENCE === KEEPER.audience && asked[0].auth === 'Bearer made-up-runner-pass');
   check('the secret, the id, the token and both statements are each masked first', [SECRET, ID, TOKEN].every((x) => ok.out.includes(`::add-mask::${x}\n`))

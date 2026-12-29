@@ -68,7 +68,7 @@ export function issueCsrf(res, req, { maxAge = 7 * 86400 } = {}) {
 const ip = addressOf;
 
 /* Actions that must be re-confirmed within ten minutes (§5.1). */
-export const STEPUP_CAPS = new Set(['credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
+export const STEPUP_CAPS = new Set(['tesla.open', 'tesla.switch', 'credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
 export const STEPUP_MINUTES = 10;
 /* The only lists a wall screen may ask for. */
 const SCREEN_LISTS = /^\/api\/target(\/|$)/;
@@ -559,11 +559,17 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
          import the other fleet's statement rows (security review,
          2026-09-28). */
       const capTargets = entry.fleet === 'param' ? j.targets : access.allFleets;
+      /* `anyFleet` (29 December 2026): the bodies that only make things safer, and
+         so need the action on ONE of the reader's fleets. Turning Tesla control
+         off stops every fleet's cars, and the page shows the button to whoever may
+         send a command; a one-fleet Operations manager pressed it and was refused. */
+      const anyFleet = byBody && entry.capBy.anyFleet?.includes(String(req.body?.[entry.capBy.field]));
       /* `capAny` (RUN, 2026-12-28): other actions that open the same change. A
          card payment with no driver may be answered by whoever decides who is
          the same person AND by the cash desk, whose cash it is. */
       const wanted = four || byBody ? [cap] : [cap, ...(entry.capAny || [])];
-      if (!access.capsOver(capTargets).some((c) => wanted.includes(c))) {
+      const holds = (fleets) => access.capsOver(fleets).some((c) => wanted.includes(c));
+      if (anyFleet ? !access.scope.some((f) => holds([f])) : !holds(capTargets)) {
         return refuse(res, 403, { error: 'not_allowed', cap,
           detail: cannotSentence(wanted, { everyFleet: capTargets === access.allFleets && !access.allScope }) });
       }

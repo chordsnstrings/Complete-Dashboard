@@ -9,7 +9,8 @@
    live read, a wake-up or a command reaches the car itself. The same key could
    ask for all three, and going over the allowance suspends the application,
    which the charging company shares. So there is ONE network function here,
-   teslaGet. It sends GET and nothing else, it builds its address from the table
+   teslaGet. It sends GET and one POST that is itself a free read (`access`,
+   which cars take a command from us), it builds its address from the table
    below, and it checks the finished address against that same table before
    anything leaves. `vehicle_data`, `wake_up` and every command are not in the
    table, so they cannot be asked for by mistake
@@ -60,6 +61,10 @@ const VIN = '[A-HJ-NPR-Z0-9]{17}';
 /* Every address this module may ask for. `make` writes it, `ok` is what the
    finished text must match in full. */
 const PATHS = Object.freeze({
+  /* THE ONE POST, AND IT IS A READ: "which of these cars has our key, and does it
+     take only signed commands?" (Tesla control, 2026-12-29). Tesla lists it with
+     no price and it reaches no car. Its body is the VINs and nothing else. */
+  access: { make: () => '/api/1/vehicles/fleet_status', ok: /^\/api\/1\/vehicles\/fleet_status$/, post: ({ vins }) => ({ vins }) },
   list: { make: ({ page }) => `/api/1/vehicles?page=${page}&per_page=100`, ok: /^\/api\/1\/vehicles\?page=\d{1,3}&per_page=100$/ },
   cached: { make: ({ vin }) => `/api/1/vehicles/${vin}/vehicle_data_cached`, ok: new RegExp(`^/api/1/vehicles/${VIN}/vehicle_data_cached$`) },
   alerts: { make: ({ vin }) => `/api/1/vehicles/${vin}/recent_alerts`, ok: new RegExp(`^/api/1/vehicles/${VIN}/recent_alerts$`) },
@@ -93,8 +98,10 @@ export function teslaClient({ token, base = teslaBase(), fetchImpl = fetch, time
     try {
       /* `redirect: 'error'`: the token goes to Tesla's data address and to no
          address an answer names. */
-      const r = await fetchImpl(`${base}${path}`, { method: 'GET', redirect: 'error', signal: ctl.signal,
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'fleet-dashboard/1.0' } });
+      const send = PATHS[kind].post?.(args);
+      const r = await fetchImpl(`${base}${path}`, { method: send ? 'POST' : 'GET', redirect: 'error', signal: ctl.signal,
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'fleet-dashboard/1.0', ...(send ? { 'content-type': 'application/json' } : {}) },
+        ...(send ? { body: JSON.stringify(send) } : {}) });
       if (STOP[r.status]) { stopped ||= new Stop(r.status); throw stopped; }
       const text = await r.text(); let body = null;
       try { body = JSON.parse(text); } catch { /* counted as a failure below */ }
@@ -141,7 +148,7 @@ const vinOf = (v) => { const s = String(v || '').trim().toUpperCase(); return ne
 
 /* Tesla's letters: d(river) or p(assenger), f(ront) or r(ear), then the two
    lids. Anything but 0 is open. */
-const PARTS = { df: 'driver’s door', pf: 'front passenger door', dr: 'rear door, driver’s side', pr: 'rear door, passenger’s side', ft: 'bonnet', rt: 'boot' };
+export const PARTS = { df: 'driver’s door', pf: 'front passenger door', dr: 'rear door, driver’s side', pr: 'rear door, passenger’s side', ft: 'bonnet', rt: 'boot' };
 
 /** One car's cached answer as a tesla_reading row, or null when it carries no
     time of its own (a reading with no time cannot be placed, so is not kept). */
@@ -277,6 +284,28 @@ async function readReadings({ q, teslaGet, now, vins }) {
     fresh += (await q(sql, p)).length;
   });
   return { ...r, fresh, none, answered: r.done.length - r.failed.length };
+}
+
+/* WHICH CARS TAKE A COMMAND FROM US, once a day (tesla_car_access, v194). A car
+   Tesla does not name keeps its last answer. Tesla takes up to 100 at a time. */
+export const ACCESS_EVERY_H = 20;
+async function readAccess({ q, teslaGet, vins, now }) {
+  const [last] = await q('SELECT min(checked_at) AS at, count(*)::int AS n FROM tesla_car_access WHERE vin = ANY($1::text[])', [vins]);
+  if (last?.n >= vins.length && now - new Date(last.at) < ACCESS_EVERY_H * 3_600_000) return null;
+  let rows = 0;
+  for (let i = 0; i < vins.length; i += 100) {
+    const some = vins.slice(i, i + 100); const { body } = await teslaGet('access', { vins: some });
+    const r = body?.response; if (!r || !Array.isArray(r.key_paired_vins) || !r.vehicle_info) throw new Error('which cars take a command came back in a shape we do not know');
+    const has = new Set(r.key_paired_vins);
+    for (const vin of some) {
+      const x = r.vehicle_info[vin]; if (!x && !has.has(vin)) continue;
+      await q(`INSERT INTO tesla_car_access (vin, key_on_car, signed_only, keys_on_car, checked_at) VALUES ($1, $2, $3, $4, $5)
+          ON CONFLICT (vin) DO UPDATE SET key_on_car = EXCLUDED.key_on_car, signed_only = EXCLUDED.signed_only, keys_on_car = EXCLUDED.keys_on_car, checked_at = EXCLUDED.checked_at`,
+      [vin, has.has(vin), bool(x?.vehicle_command_protocol_required), num(x?.total_number_of_keys), now.toISOString()]);
+      rows += 1;
+    }
+  }
+  return rows;
 }
 
 /* ── pass two: alerts ─────────────────────────────────────────────────── */
@@ -440,6 +469,7 @@ export async function collect({ db, pass = 'read', now = new Date(), fetchImpl =
       out.rows = r.fresh; out.cars = vins.length; out.answered = r.answered; out.none = r.none;
       good = r.answered > 0;
       notes.push(missed('readings', r, vins.length)); if (r.stop) throw r.stop;
+      try { out.access = await readAccess({ q, teslaGet, vins, now }); } catch (e) { if (e instanceof Stop) throw e; notes.push(`which cars take a command: ${e.message}`); }
     } else {
       vins = await knownCars(q);
       if (!vins.length) vins = await readCars({ q, teslaGet, now });

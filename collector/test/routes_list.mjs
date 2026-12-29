@@ -57,7 +57,7 @@ export const ROUTES = [
      visit finished, one that is not there, the form, and a car's own tab. */
   'off-road', 'garage', 'garage/costs', 'garage/repeats', 'garage/garages', 'garage/people',
   'garage-visit/101', 'garage-visit/90', 'garage-visit/999999', 'garage-visit/new',
-  'car-health', 'vehicle/L45235/garage',
+  'car-health', 'tesla-control', 'tesla-control/T10001', 'vehicle/L45235/garage',
   /* The car file (2026-12-25): the money of each car, a handover open, one
      that is not there, the form, and the three tabs of the Record page. */
   'profit-car', 'cars-sold', 'hotel-invoices', 'hotel-invoice/1', 'hotel-invoice/999999', 'make-invoice', 'handover', 'handover/new', 'handover/1', 'handover/999999',

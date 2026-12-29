@@ -34,6 +34,7 @@
 import { createOidc } from './access/oidc.js';
 import { get, setSetting, loadSettings } from '../src/settings.js';
 import { teslaRegion } from '../src/auth/tesla.js';
+import { rightsOf } from '../src/tesla_control.js';
 import { log } from '../src/log.js';
 
 export const GITHUB_ISSUER = 'https://token.actions.githubusercontent.com';
@@ -123,11 +124,24 @@ export function teslaKeeperRoutes(app, { q, wrap, http, now = () => Date.now(),
     const until = now() + Math.round(life) * 1000;
     await settings.setSetting('TESLA_ACCESS_TOKEN', token);
     await settings.setSetting('TESLA_ACCESS_EXPIRES', String(until));
+    /* THE KEY FOR COMMANDS, beside it and apart from it (Tesla control, 2026-12-29).
+       Only the module that sends commands reads it. Tesla leaves out a right it
+       does not give and still answers 200, so what the token itself lists is
+       checked: one without vehicle_cmds is not stored as if it could send. A job
+       older than this server brings none, and the last one runs out by itself. */
+    const cmd = req.body?.command_token; const cmdLife = Number(req.body?.command_expires_in); let commands = null;
+    if (cmd !== undefined && cmd !== null) {
+      commands = typeof cmd === 'string' && /^[\x21-\x7e]{20,8000}$/.test(cmd) && cmdLife >= 60 && cmdLife <= 86400 && rightsOf(cmd).includes('vehicle_cmds');
+      if (commands) {
+        await settings.setSetting('TESLA_COMMAND_TOKEN', cmd);
+        await settings.setSetting('TESLA_COMMAND_EXPIRES', String(now() + Math.round(cmdLife) * 1000));
+      } else log.warn('api', 'tesla key for commands not stored: it does not carry the right');
+    }
     /* The token is stored by now. Losing the line that says so is no reason to
        tell the job it was not. */
     try { await note('token', c); } catch (e) { log.warn('api', 'tesla keeper note not written', { err: String(e?.message || e).slice(0, 120) }); }
     log.info('api', 'tesla token stored by the token job', { until: new Date(until).toISOString() });
     res.locals.audit = { by: 'Tesla token job', action: 'keeper.token', about: { type: 'credentials', name: 'the Tesla access token' } };
-    res.json({ ok: true, until });
+    res.json({ ok: true, until, ...(commands === null ? {} : { commands }) });
   }));
 }

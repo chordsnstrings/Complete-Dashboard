@@ -12,6 +12,7 @@
 */
 import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, oneRecord, personIdOf, personAddr, adminHeader } from '../data.js';
 import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf, jobs } from '../menu.js';
+import { icon } from '../icons.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
   skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField } from './ui.js';
 /* The redesign's page-contract pieces (docs/UI-REDESIGN-PLAN.md "Phone PWA —
@@ -61,13 +62,14 @@ import { medianGain, RANK_FLOOR_H } from '../hourrates.js';
    (../menu.js), so a page added to the menu has its tab without a line here.
    They were five lists typed by hand, and #driver-category, #retention,
    #cancellations and thirteen more opened with no tab lit at all. `screens` are
-   the phone's own addresses, which the menu does not know. */
+   the phone's own addresses, which the menu does not know. `ic` is the section's
+   mark (../icons.js), the same drawing the desktop's menu shows. */
 export const TABS = [
-  { id: 'today', route: 'today', label: 'Today', ic: '◱', secs: ['Today'], screens: ['today'] },
-  { id: 'money', route: 'money', label: 'Finance', ic: '◈', secs: ['Finance', 'Record'], screens: ['money'] },
-  { id: 'people', route: 'people', label: 'Drivers', ic: '◧', secs: ['Drivers'], screens: ['people'] },
-  { id: 'fleet', route: 'fleet', label: 'Fleet', ic: '▤', secs: ['Fleet'], screens: ['fleet'] },
-  { id: 'more', route: 'more', label: 'More', ic: '⋯', secs: ['Unauthorized trips', 'Operations', 'Records and set-up'], screens: ['more', 'credentials', 'account'] },
+  { id: 'today', route: 'today', label: 'Today', ic: 'sun', secs: ['Today'], screens: ['today'] },
+  { id: 'money', route: 'money', label: 'Finance', ic: 'coins', secs: ['Finance', 'Record'], screens: ['money'] },
+  { id: 'people', route: 'people', label: 'Drivers', ic: 'users', secs: ['Drivers'], screens: ['people'] },
+  { id: 'fleet', route: 'fleet', label: 'Fleet', ic: 'car', secs: ['Fleet'], screens: ['fleet'] },
+  { id: 'more', route: 'more', label: 'More', ic: 'ellipsis', secs: ['Unauthorized trips', 'Operations', 'Records and set-up'], screens: ['more', 'credentials', 'account'] },
 ];
 /** The tab a page belongs to, or null for an address that is no page. */
 export const tabOf = (view, param) => TABS.find((t) => t.screens.includes(view) || t.secs.includes(sectionOf(view, param))) || null;
@@ -203,7 +205,7 @@ export function jobList(host, { but = null } = {}) {
   const nav = el('nav', 'm-jobs');
   nav.setAttribute('aria-label', 'Do a job');
   for (const j of list) {
-    const a = el('a', 'm-job', `<span aria-hidden="true">${esc(j.ic)}</span><b>${esc(j.label)}</b>`);
+    const a = el('a', 'm-job', `<span aria-hidden="true">${icon(j.ic)}</span><b>${esc(j.label)}</b>`);
     a.href = href(...j.to);
     a.dataset.job = j.view;
     nav.append(a);
@@ -1333,8 +1335,8 @@ async function tripsScreen(deck, ctx) {
 export function menuList() {
   const may = (v) => canOpenView(v.id, '', '', { phone: Boolean(screenFor(v.id)) });
   return SECTIONS.map((sec) => ({ id: sec.id, pages: VIEWS.filter((v) => v.sec === sec.id && may(v)).flatMap((v) => [
-    { id: v.id, label: v.label, sub: v.sub, grp: v.grp || null, to: href(v.id) },
-    ...(SUB_PAGES[v.id] || []).map((x) => ({ id: `${v.id}/${x.param}`, label: x.label, sub: x.sub || null, grp: v.grp || null, to: href(v.id, x.param) }))]) }))
+    { id: v.id, ic: v.ic, label: v.label, sub: v.sub, grp: v.grp || null, to: href(v.id) },
+    ...(SUB_PAGES[v.id] || []).map((x) => ({ id: `${v.id}/${x.param}`, ic: x.ic, label: x.label, sub: x.sub || null, grp: v.grp || null, to: href(v.id, x.param) }))]) }))
     .filter((x) => x.pages.length);
 }
 async function more(deck) {
@@ -1355,7 +1357,8 @@ async function more(deck) {
           box = rows(host, []);
         }
         const r = row({ title: p.label, sub: p.sub, value: '›', to: p.to });
-        r.classList.add('wrapsub'); r.dataset.page = p.id; box.append(r);
+        r.classList.add('wrapsub', 'marked'); r.dataset.page = p.id;
+        const mark = el('span', 'm-mark', icon(p.ic)); mark.setAttribute('aria-hidden', 'true'); r.prepend(mark); box.append(r);
       }
     }
     if (!host.children.length) empty(host, 'No page has that in its name', 'Clear the search to see the whole menu.');
@@ -1603,7 +1606,7 @@ function actionGrid(host, list, label) {
   nav.setAttribute('aria-label', label);
   for (const j of list.filter(Boolean)) {
     if (j.view && !canOpenView(...j.view)) continue;
-    const a = el('a', 'm-job', `<span aria-hidden="true">${esc(j.ic)}</span><b>${esc(j.label)}</b>`);
+    const a = el('a', 'm-job', `<span aria-hidden="true">${icon(j.ic)}</span><b>${esc(j.label)}</b>`);
     a.href = j.to; a.dataset.act = j.act;
     nav.append(a);
   }
@@ -1689,9 +1692,9 @@ async function driver(deck, ctx) {
     deck.append(rc.card);
   }
   actionGrid(deck, [
-    profile.person_id == null ? null : { ic: '\u21e9', act: 'cash', label: 'Record cash handed in', view: ['deposits', undefined, undefined, { phone: true }],
+    profile.person_id == null ? null : { ic: 'hand-coins', act: 'cash', label: 'Record cash handed in', view: ['deposits', undefined, undefined, { phone: true }],
       to: href('deposits', addr, n(cash?.value) > 0 ? n(cash.value).toFixed(2) : undefined) },
-    { ic: '\u229b', act: 'money', label: 'Open the Money tab', view: ['driver', 'money', addr], to: href('driver', addr, 'money') },
+    { ic: 'wallet', act: 'money', label: 'Open the Money tab', view: ['driver', 'money', addr], to: href('driver', addr, 'money') },
   ], 'For this driver');
 
   if (!id) {

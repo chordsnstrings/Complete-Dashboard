@@ -1,11 +1,13 @@
 /* The Arkiv shell — STEP 4 of the reskin.
    ═══════════════════════════════════════════════════════════════════════════
    docs/UI-REDESIGN-PLAN.md §3 "Shell: rail, header, control bar, credential
-   banner, freshness". Under ?skin=arkiv the rail, the sticky topbar and the
-   band become a sheet: masthead (with the window) → section row (with Set up
-   and freshness) → view row → credential banner → the sticky control bar
-   (with a sentence naming what does not apply here) → the livebar → the
-   title block → #view → the footer. What this file holds down, and why:
+   banner, freshness", and the menu of 2026-12-29 (docs/AUDIT.md "finding your
+   way on the desktop"): the menu on the left (sidemenu.js, held by
+   test/side_menu.test.mjs), and beside it the page: credential banner → the
+   title block → the one row of tabs → the sticky control bar (with a sentence
+   naming what does not apply here, and freshness) → the livebar → #view → the
+   footer. The masthead, which names the window, is the top line of a narrow
+   window and of a printed page. What this file holds down, and why:
 
    0. WHICH SHELL IS A TOKEN — --pg-shell, 0 in app.css and 1 in arkiv.css.
       (This also held that the old skin's shell was exactly index.html's: no
@@ -30,9 +32,9 @@
    5. The livebar: the scope caption on the face of it, the notes that lived
       only in host.title in a <details> that starts closed, trip value's
       emphasis; and freshness on one line.
-   6. Zen hides the masthead, both rows, the strip and the sub-line, and keeps
-      the banner and the control bar.
-   7. 390px: no sideways scroll, and Today first in the section row.
+   6. Zen hides the menu, the masthead, the tabs, the strip and the sub-line, and
+      keeps the banner and the control bar.
+   7. 390px: no sideways scroll; the menu is a drawer, shut until asked for.
    8. arkiv.css held back 1.5s: the first render still builds the new shell
       AND the page contract (shell.js whenStyled — the module can run before
       a parser-inserted stylesheet has loaded).
@@ -165,29 +167,30 @@ console.log('\n3 · the sheet, under the skin');
     return {
       order: [...main.children].map((n) => n.id || n.className.split(' ')[0]),
       ids: ids.map((id) => [id, document.querySelectorAll(`#${id}`).length]).filter(([, n]) => n !== 1),
-      secrow: [...document.querySelector('#secRow').querySelectorAll('#nav, #freshness')].map((n) => n.id),
+      rail: ['nav', 'freshness', 'findBtn', 'navFold'].filter((x) => document.querySelector(`#rail #${x}`)), mast: getComputedStyle(document.querySelector('#mast')).display,
+      beside: document.querySelector('#rail').getBoundingClientRect().right <= document.querySelector('.main').getBoundingClientRect().left + 1,
       ctl: [...document.querySelector('#filters').children].map((n) => n.id || n.className),
       sticky: pos('#filters'), top: getComputedStyle(document.querySelector('#filters')).top,
       titleSticky: pos('.topbar'), tabsSticky: pos('#sectabs'),
       side: getComputedStyle(document.querySelector('.side')).display,
       vis: getComputedStyle(document.querySelector('#app')).visibility,
-      word: getComputedStyle(document.querySelector('.mast-word')).fontFamily,
+      word: getComputedStyle(document.querySelector('.rail-word')).fontFamily,
       win: document.querySelector('#mastWin').textContent,
       title: document.querySelector('#viewTitle').textContent,
-      on: document.querySelector('#nav a.on .lb')?.textContent,
+      on: [document.querySelector('.nv-sec.here')?.dataset.sec, document.querySelector('#nav a.on .lb')?.textContent].join(': '),
     };
   }, SHELL_IDS);
   /* ANS (2026-11-12): the page's answer line and Act-on strip sit between the
      title and the page, in a host of their own (answerline.js #pageAnswer) —
      #overview has a rule, so its box is in the order. Outside #view on
      purpose: the page contract pins #view's first child (page_contract §7). */
-  check('the order: masthead with the sections on it, view row, banner, controls, strip, title, the answer, page, footer',
-    o.order.join(' ') === 'mast sectabs authBanner filters todayNow topbar pageAnswer view pageFoot', o.order.join(' '));
+  check('the order: masthead (narrow windows and paper), banner, title, tabs, controls, strip, the answer, page, footer',
+    o.order.join(' ') === 'mast authBanner topbar sectabs filters todayNow pageAnswer view pageFoot', o.order.join(' '));
   check('every shell id is in the document exactly once, #fRangeLabel and #pageFoot included', o.ids.length === 0,
     JSON.stringify(o.ids));
-  /* Set up is the last section since the menu of MASTER-PLAN §4, not a link
-     of its own; freshness sits at the end of the controls. */
-  check('the section row holds the sections and nothing else', o.secrow.join(' ') === 'nav', o.secrow.join(' '));
+  /* Freshness sits at the end of the controls, not in the menu. */
+  check('the menu stands beside the page with the pages, the search box and its fold in it; the masthead is not shown',
+    o.rail.join(' ') === 'nav findBtn navFold' && o.beside && o.mast === 'none', JSON.stringify([o.rail, o.beside, o.mast]));
   /* The Excel button and its refusal line joined the bar on 2026-09-28
      (app.js xlsxButton): the money workbook is "based on the range", so it
      sits with the range's own controls. */
@@ -196,10 +199,10 @@ console.log('\n3 · the sheet, under the skin');
     o.ctl.join(' ') === 'fRange fGrain fPlatform fFleet refreshBtn xlsxBtn xlsxMsg zenBtn focusBtn themeBtn fApplies tzNote freshness', o.ctl.join(' '));
   check('…and it is the one thing that sticks', o.sticky === 'sticky' && o.top === '0px'
     && o.titleSticky === 'static' && o.tabsSticky === 'static', `${o.sticky} ${o.top} ${o.titleSticky} ${o.tabsSticky}`);
-  check('the rail is gone and the sheet is shown', o.side === 'none' && o.vis === 'visible', `${o.side} ${o.vis}`);
+  check('the old rail is gone and the sheet is shown', o.side === 'none' && o.vis === 'visible', `${o.side} ${o.vis}`);
   check('the wordmark is Fraunces, the one serif', /^"?Fraunces/.test(o.word), o.word);
   check('the window is named in the masthead', o.win === 'This month · Dubai time', o.win);
-  check('the page is titled and its section lit', o.title === 'Fleet activity' && o.on === 'Operations', `${o.title} ${o.on}`);
+  check('the page is titled, and lit in its section', o.title === 'Fleet activity' && o.on === 'Operations: Fleet activity', `${o.title} ${o.on}`);
 
   /* The moved controls still drive the page: the listeners were bound to the
      nodes, and the nodes moved. */
@@ -230,7 +233,7 @@ console.log('\n3 · the sheet, under the skin');
       applies: document.querySelector('#fApplies').textContent, hidden: document.querySelector('#fApplies').hidden,
       win: document.querySelector('#mastWin').textContent, sub: document.querySelector('#mastWinSub').textContent,
       subHidden: document.querySelector('#mastWinSub').hidden,
-      navOn: document.querySelector('#nav a.on .lb')?.textContent || null,
+      navOn: document.querySelector('.nv-sec.here')?.dataset.sec || null,
       grain: getComputedStyle(document.querySelector('#fGrain')).display,
       platform: getComputedStyle(document.querySelector('#fPlatform')).display,
     }));
@@ -406,10 +409,10 @@ console.log('\n6 · the full page');
   await page.goto(`${base}/?ui=desktop&skin=arkiv&zen=1#overview`, { waitUntil: 'load' });
   await page.waitForSelector('#authBanner.stopped', { timeout: 15000 }).catch(() => {});
   await settle(page);
-  const z = await page.evaluate(() => Object.fromEntries(['#mast', '#secRow', '#sectabs', '#todayNow', '#viewSub',
+  const z = await page.evaluate(() => Object.fromEntries(['#mast', '#rail', '#sectabs', '#todayNow', '#viewSub',
     '#authBanner', '#filters', '#zenBtn', '#viewTitle'].map((s) => [s, getComputedStyle(document.querySelector(s)).display])));
-  check('zen hides the masthead, both rows, the strip and the sub-line',
-    ['#mast', '#secRow', '#sectabs', '#todayNow', '#viewSub'].every((s) => z[s] === 'none'), JSON.stringify(z));
+  check('zen hides the menu, the masthead, the tabs, the strip and the sub-line',
+    ['#mast', '#rail', '#sectabs', '#todayNow', '#viewSub'].every((s) => z[s] === 'none'), JSON.stringify(z));
   check('…and keeps the banner, the controls with their way out, and the title',
     ['#authBanner', '#filters', '#zenBtn', '#viewTitle'].every((s) => z[s] !== 'none'), JSON.stringify(z));
   await page.goto(`${base}/?ui=desktop&skin=arkiv&zen=0#overview`, { waitUntil: 'load' });
@@ -417,10 +420,10 @@ console.log('\n6 · the full page');
   /* Print: the rows, the controls and the strip go, as the old skin's print
      rule says; the masthead stays — on paper it is where the window is named. */
   await page.emulateMedia({ media: 'print' });
-  const pr = await page.evaluate(() => Object.fromEntries(['#mast', '#secRow', '#sectabs', '#filters', '#todayNow',
+  const pr = await page.evaluate(() => Object.fromEntries(['#mast', '#rail', '#sectabs', '#filters', '#todayNow',
     '#viewTitle'].map((s) => [s, getComputedStyle(document.querySelector(s)).display])));
-  check('print drops the rows, the controls and the strip, and keeps the masthead and the title',
-    ['#secRow', '#sectabs', '#filters', '#todayNow'].every((s) => pr[s] === 'none') && pr['#mast'] !== 'none'
+  check('print drops the menu, the tabs, the controls and the strip, and keeps the masthead and the title',
+    ['#rail', '#sectabs', '#filters', '#todayNow'].every((s) => pr[s] === 'none') && pr['#mast'] !== 'none'
     && pr['#viewTitle'] !== 'none', JSON.stringify(pr));
   await page.emulateMedia({ media: 'screen' });
   await ctx.close();
@@ -441,16 +444,15 @@ console.log('\n7 · a 390px window');
   }
   check('#overview, #settings and #payouts do not scroll sideways', Object.values(over).every((v) => v <= 0), JSON.stringify(over));
   const x = await page.evaluate(() => {
-    const r = (s) => document.querySelector(s).getBoundingClientRect();
-    return { today: r('#nav a:first-child').left, last: r('#nav a:last-child').left, first: document.querySelector('#nav a .lb').textContent,
-      fresh: r('#freshness').top, links: r('.secrow-links').bottom,
+    const r = (s) => document.querySelector(s).getBoundingClientRect(); const v = (s) => getComputedStyle(document.querySelector(s)).visibility;
+    return { rail: v('#rail'), right: r('#rail').right, mast: getComputedStyle(document.querySelector('#mast')).display, open: r('#navOpen').width,
+      fresh: document.querySelector('#filters').contains(document.querySelector('#freshness')),
       li: getComputedStyle(document.querySelector('#authBanner li')).gridTemplateColumns.split(' ').length };
   });
-  check('the sections come first, Today the first of them', x.first === 'Today' && x.today < x.last, JSON.stringify(x));
-  check('freshness is under the links, with the controls', x.fresh >= x.links - 1, JSON.stringify(x));
+  check('the menu is a drawer, shut, behind a button a finger can press', x.rail === 'hidden' && x.right <= 0 && x.mast === 'flex' && x.open >= 40, JSON.stringify(x));
+  check('freshness is with the controls', x.fresh, JSON.stringify(x));
   check('the banner’s four cells stack inside each row', x.li === 1, JSON.stringify(x));
-  /* The lit item is scrolled into its row, sideways: Set up on #settings,
-     "Same person?" (the last page of People) in the view row. */
+  /* The lit tab is scrolled into its row, sideways: Hotels owed is the last of four. */
   const seen = async (hash, sel) => {
     await page.goto(`${base}/?ui=desktop&skin=arkiv${hash}`, { waitUntil: 'load' });
     await page.waitForSelector('#app.ak-shell', { timeout: 15000 }).catch(() => {});
@@ -463,10 +465,8 @@ console.log('\n7 · a 390px window');
         y: window.scrollY };
     }, sel);
   };
-  const su = await seen('#settings', ['#secRow .secrow-links', '#nav a.on']);
-  const sp = await seen('#same-person', ['#sectabs .tabs', '#sectabs .tabs a.on']);
-  check('the lit section and the lit page are scrolled into their rows at 390px, and the page is not moved',
-    su.overflows && su.inView && sp.overflows && sp.inView && su.y === 0 && sp.y === 0, JSON.stringify([su, sp]));
+  const sp = await seen('#settlement/receivables', ['#sectabs .tabs', '#sectabs .tabs a.on']);
+  check('the lit tab is scrolled into its row at 390px, and the page is not moved', sp.overflows && sp.inView && sp.y === 0, JSON.stringify(sp));
   await ctx.close();
 }
 {

@@ -220,6 +220,8 @@ export async function renderCarHealth(root) {
   const check = rangeCheckWords(d);
   const all = panel(`Every Tesla: ${fmt(cars.length)}`, 'Range is our prediction where there are enough readings, with Tesla\u2019s beside it.', 'tesla-cars');
   root.append(all.panel);
+  /* What can be done to a car from here has its own page (teslacontrol.js). */
+  all.body.append(el('p', 'vg-line', `<a class="lnk" href="${href('tesla-control')}">Control the cars</a>`));
   if (check) all.body.append(el('p', 'cap th-check', esc(check)));
   drawTable(all.body, cars);
 

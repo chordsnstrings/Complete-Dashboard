@@ -171,7 +171,7 @@ console.log('\n3 · one car’s day');
 }
 for (const [old, want] of [['map', /^live\/map$/], ['map/replay/L45235?day=2026-08-21', /^live\/day\/L45235$/]]) {
   const { ctx, page } = await open('arkiv', old);
-  const got = await page.evaluate(() => ({ tab: document.querySelector('#view .tabs .on, #view [aria-current="page"], #view [aria-selected="true"]')?.textContent.replace(/^[^A-Za-z]+/, '').trim() || '', title: document.querySelector('#title, h1')?.textContent, map: document.querySelectorAll('.leaflet-pane').length }));
+  const got = await page.evaluate(() => ({ tab: document.querySelector('#viewShow .on, #view .tabs .on, #view [aria-current="page"], #view [aria-selected="true"]')?.textContent.replace(/^[^A-Za-z]+/, '').trim() || '', title: document.querySelector('#title, h1')?.textContent, map: document.querySelectorAll('.leaflet-pane').length }));
   check(`the old address #${old} opens it`, got.map > 0 && got.tab === (String(want).includes('map') ? 'Map' : 'One car’s day'), JSON.stringify(got));
   await ctx.close();
 }

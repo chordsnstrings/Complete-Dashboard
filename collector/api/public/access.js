@@ -404,7 +404,7 @@ function say(text) {
 function openAskedFile() {
   const file = new URLSearchParams(location.search).get('file');
   if (!file) return;
-  history.replaceState(null, '', `${location.pathname}${location.hash}`);
+  history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
   try {
     const u = new URL(file, location.origin);
     if (u.origin === location.origin && FILE.test(u.pathname)) setTimeout(() => location.assign(`${u.pathname}${u.search}`), 0);
@@ -564,7 +564,7 @@ export const VIEW_SUBJECT = Object.freeze({
      about (api/access/manifest.json): Quality is conduct, Territory is
      places, Trips is bookings, Unauthorized trips names a likely driver. */
   'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE', 'driver/pay': 'SAL',
-  'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', accidents: 'VEH', accident: 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
+  'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', accidents: 'VEH', accident: 'VEH', 'car-health': 'VEH', 'tesla-control': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
   /* RUN (docs/RUN-PLAN.md): the pages added so that the company runs here alone. */
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR',
@@ -915,6 +915,9 @@ export async function post(path, body = {}, { method = 'POST', retry = true } = 
     e.status = r.status; e.body = j;
     throw e;
   }
+  /* The answer to an earlier send of the same change (data.js sendOnce), and how
+     old it is: only a page whose change ages (a car's doors) needs to say so. */
+  if (j && r.headers.get('x-request-answered') === 'before') j.answered_before_s = Number(r.headers.get('x-request-age')) || 0;
   return j;
 }
 

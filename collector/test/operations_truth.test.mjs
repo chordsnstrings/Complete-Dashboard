@@ -116,9 +116,11 @@ const quiet = Array.from({ length: 15 }, (_, i) => ({ d: dayBack(14 - i), trips:
   check('none of three is said with or, not and', /No booking came from \S+, \S+ or the hotel channel in these dates/.test(o.view) || /No booking came from [^.]* or [^.]* in these dates/.test(o.view), o.view.slice(0, 500));
   const n = await open('platforms', { '/api/mix': [] });
   check('no booking on any channel is said once', /No channel took a booking/.test(n.claim) && !/No booking came from/.test(n.view), n.claim);
-  const f = await open('platforms/funnel', {}, { width: 1500 });
+  /* With the menu folded: beside the open one (2026-12-29) the page has 244px less,
+     and the report scrolls in its own frame, the drivers' names staying in view. */
+  const f = await open('platforms/funnel', {}, { width: 1500, act: async (p) => { await p.click('#navFold'); await p.waitForTimeout(400); } });
   check('one period for all is said once, over the table', /One row per driver, .+ to /.test(f.panels['funnel-drivers']) && !f.heads['funnel-drivers'].includes('Period'), J(f.heads['funnel-drivers']));
-  check('the driver report fits a 1500 px screen', f.wide.length === 0, J(f.wide));
+  check('the driver report fits a 1500 px screen with the menu folded', f.wide.length === 0, J(f.wide));
 }
 {
   /* Fourteen whole days with weather, and a holiday on today only. */

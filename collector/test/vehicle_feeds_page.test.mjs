@@ -41,12 +41,12 @@ check('the page renders without an error', errs.length === 0, errs.join(' | '));
 const strip = await page.$$eval('#sectabs .tabs a', (as) => as.map((a) => ({
   text: a.textContent.trim(), on: a.classList.contains('on'), href: a.getAttribute('href') })));
 const me = strip.find((a) => /Tracker data/.test(a.text));
-check('it is a tab in the Fleet section, beside the other Fleet pages',
-  !!me && strip.some((a) => /^Cars$/.test(a.text)) && strip.some((a) => /Fleet right now/.test(a.text)),
+check('it is a tab beside Fleet right now, the page of the same line of the menu',
+  !!me && strip.some((a) => /Fleet right now/.test(a.text)),
   JSON.stringify(strip.map((a) => a.text)));
 check('…and it is the one lit', !!me?.on && me.href === '#feeds', JSON.stringify(me));
-const rail = await page.$eval('#nav a.on', (a) => a.getAttribute('aria-label')).catch(() => null);
-check('the rail lights Fleet', rail === 'Fleet', String(rail));
+const rail = await page.$eval('#nav .nv-sec.here', (a) => a.dataset.sec).catch(() => null);
+check('the menu lights Fleet', rail === 'Fleet', String(rail));
 /* Asserted as PRESENT-AND-HIDDEN, not as "not visible": the three controls
    exist in index.html on every page, so a missing element must fail here
    rather than pass — the negative-only form of this check passed against a

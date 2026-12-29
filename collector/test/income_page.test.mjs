@@ -37,8 +37,8 @@ console.log('\nthe page under Arkiv');
   const d = await page.evaluate(async (w) => (await fetch(`/api/finance/income-statement?${w}`)).json(), W);
   const where = await page.evaluate(async (w) => (await fetch(`/api/money/where?${w}`)).json(), W);
   const txt = await page.evaluate(() => document.querySelector('#view').innerText);
-  check('Finance opens on the Income Statement', await page.evaluate(() =>
-    [...document.querySelectorAll('a')].some((a) => /#income/.test(a.getAttribute('href') || '') && /finance/i.test(a.textContent))), '');
+  check('the first line of Finance is the Income Statement', await page.evaluate(() =>
+    /^#income/.test(document.querySelector('.nv-sec[data-sec="Finance"] .nv-a')?.getAttribute('href') || '')), '');
   check('Net Revenue is the hero, at the API’s figure', txt.includes(aed(d.net_revenue)) && /Net Revenue/.test(txt), String(d.net_revenue));
   check('…and it is Where the money is’s figure for the same dates', Math.abs(d.net_revenue - where.top.earned) < 0.005, `${d.net_revenue} vs ${where.top.earned}`);
   /* The table, not the panel: its title names both ends of the statement. */

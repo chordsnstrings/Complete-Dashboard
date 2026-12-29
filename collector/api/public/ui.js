@@ -142,7 +142,7 @@ function writeSort(id, key, dir) {
   const qs = p.toString();
   // replaceState, not assignment: a hashchange would re-render the whole view
   // and re-issue every request on the page to re-order rows already in the DOM.
-  try { history.replaceState(null, '', `#${path}${qs ? '?' + qs : ''}`); }
+  try { history.replaceState(history.state, '', `#${path}${qs ? '?' + qs : ''}`); }
   catch { /* a sandboxed frame refuses; the sort still applies on screen */ }
 }
 
@@ -742,7 +742,7 @@ export function kpiTile(k) {
   return `
     <${tag} class="kpi${tile}${tone}${to ? ' clickable kpi-open' : ''}"${attr}${kk}>
       <div class="l${g ? ' t-l' : ''}">${sw}${esc(k.label)}</div>
-      <div class="n${na ? '' : ' num'}${g ? ' t-v' : ''}${na ? ' t-na' : ''}${long}">${value}</div>${g ? glanceExtras(k) : ''}
+      <div class="n${na ? '' : ' num'}${g ? ' t-v' : ''}${na ? ' t-na' : ''}${long}"${g && long && !na ? ` style="--c:${plain.trim().length}"` : ''}>${value}</div>${g ? glanceExtras(k) : ''}
       ${k.sub ? `<div class="s${g ? ' t-sub' : ''}">${esc(isNought(k.html || k.value) ? k.sub : trueLine(k.sub))}</div>` : ''}
       ${to && k.who !== false ? '<div class="kpi-who">Who exactly? →</div>' : ''}
     </${tag}>`;
@@ -840,11 +840,38 @@ export function kpiRow(items) {
 export function tabBar(tabs, active, hrefFor) {
   const bar = el('div', 'tabs');
   tabs.forEach((t) => {
-    const a = el('a', t.id === active ? 'on' : '', `${t.ic ? `<span class="ic">${t.ic}</span>` : ''}${esc(t.label)}`);
+    const a = el('a', t.id === active ? 'on' : '', esc(t.label));
     a.href = hrefFor(t.id);
     bar.append(a);
   });
-  return bar;
+  const how = tabsHere(tabs.map((t) => hrefFor(t.id)));
+  if (how === 'none') bar.hidden = true;
+  return how === 'list' ? showList(bar, tabs.find((t) => t.id === active) || tabs[0]) : bar;
+}
+/* NEVER A SECOND ROW. Where the desktop's own row of tabs is on screen
+   (sidemenu.js, which registers here), a page's tabs are a list behind one
+   button, "Show", beside the title: the same links, in the same order, closed
+   until asked for. Where that row already names every one of them they are left
+   out. On the phone, and on a page with no row above it, they are a row as
+   before. */
+let tabsHere = () => 'row';
+let placeIt = () => {};
+export function oneRowOfTabs(asks, place) { tabsHere = asks; placeIt = place; }
+function showList(bar, now) {
+  const box = el('div', 'tabs tabs-show');
+  const btn = el('button', 'show-b', `<span class="show-l">Show</span><b>${esc(now?.label || '')}</b><span class="caret" aria-hidden="true">▾</span>`);
+  btn.type = 'button'; btn.setAttribute('aria-expanded', 'false');
+  const list = el('div', 'show-p'); list.hidden = true; list.append(...bar.childNodes);
+  const set = (open) => { list.hidden = !open; box.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); };
+  box.shut = (focus) => { set(false); if (focus === true) btn.focus(); };
+  btn.onclick = () => { set(list.hidden); if (!list.hidden) (list.querySelector('.on') || list.firstElementChild)?.focus({ preventScroll: true }); };
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault();
+    const all = [...list.children]; all[(all.indexOf(document.activeElement) + (e.key === 'ArrowUp' ? all.length - 1 : 1)) % all.length].focus();
+  });
+  list.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });
+  box.append(btn, list); placeIt(box);
+  return box;
 }
 
 /* Every drill-down in this app used to end at a table of names that were not

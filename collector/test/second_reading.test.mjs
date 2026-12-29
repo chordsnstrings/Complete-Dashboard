@@ -119,12 +119,13 @@ const text = (page, sel) => page.evaluate((s) => (document.querySelector(s)?.tex
   await ctx.close();
 }
 
-/* Record's pages fit the window: the last one was off the edge with no sign.
-   REVERSION: the grp taken off the Record rows -> fails. */
+/* The pages of a line fit the window: Record's fifteen stood in one row and the
+   last one was off the edge with no sign. The longest line is Month close's six.
+   REVERSION: put the whole of Finance on one line in menu.js LINES -> fails. */
 {
-  const { ctx, page } = await open('arkiv', 'deposits', { width: 1500 });
-  const r = await page.evaluate(() => { const l = [...document.querySelectorAll('#secTabs a, .sectabs a')]; const b = l[l.length - 1]?.getBoundingClientRect(); return { last: l[l.length - 1]?.textContent, right: b?.right, w: innerWidth }; });
-  check('Record: What is missing is on the screen at 1500 px', r.last === 'What is missing' && r.right <= r.w, JSON.stringify(r));
+  const { ctx, page } = await open('arkiv', 'month-close', { width: 1024 });
+  const r = await page.evaluate(() => { const l = [...document.querySelectorAll('.sectabs a')]; const b = l[l.length - 1]?.getBoundingClientRect(); return { last: l[l.length - 1]?.textContent, right: b?.right, w: innerWidth }; });
+  check('Month close: Audit trail, the last of its line, is on the screen at 1024 px', r.last === 'Audit trail' && r.right <= r.w, JSON.stringify(r));
   /* The chat button stood over the right-hand figures. REVERSION: the gutter in
      agentchat.css taken out -> fails. */
   const g = await page.evaluate(() => { const f = document.querySelector('.asst-fab:not([hidden])')?.getBoundingClientRect(); const v = document.querySelector('#view'); const vb = v.getBoundingClientRect(); return { fab: f?.left, edge: vb.right - parseFloat(getComputedStyle(v).paddingRight) }; });

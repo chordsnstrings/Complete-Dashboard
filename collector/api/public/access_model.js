@@ -121,6 +121,12 @@ export const CAPS = Object.freeze([
   { code: 'garage.cost', name: 'Enter garage work lines and invoices', note: 'A mistake is voided with a reason, never deleted' },
   { code: 'garage.assign', name: 'Set who is responsible for a car', note: '' },
   { code: 'garage.list', name: 'Keep the list of garages', note: 'A garage no longer used is retired, never deleted' },
+  /* Tesla control (api/tesla_control_routes.js, FIX-STATUS TCTL): "They need to be
+     able to see tesla, control from here" (the operator, 2026-12-29), said of
+     Operations. The dispatcher gets what cannot let anybody into a car. */
+  { code: 'tesla.control', name: 'Send a command to a Tesla', note: 'Lights, locking, cooling, charging and the like. Also turns control off. Every command is kept, with who sent it' },
+  { code: 'tesla.open', name: 'Unlock, open or start a Tesla', note: 'They confirm it is them first. Only while the car is parked' },
+  { code: 'tesla.switch', name: 'Turn Tesla control on and set its monthly limit', note: 'They confirm it is them first' },
   /* The cost book (docs/COMPANY-SYSTEM-PLAN.md 6.4). */
   { code: 'cost.record', name: 'Record costs, monthly totals and Salik statements', note: 'A mistake is undone by a second entry, never deleted' },
   { code: 'cost.approve', name: 'Approve a cost as the second person', note: 'Never one you entered yourself' },
@@ -158,11 +164,11 @@ export const ROLES = Object.freeze([
   { code: 'OPS', name: 'Operations manager',
     desc: 'Runs the fleets day to day: drivers, trips, conduct, earnings and the live map.',
     levels: lv('ID CT EARN COND ACCUSE REV BK LOC VEH SYS PAX:A GAR'),
-    caps: ['garage.record', 'garage.cost', 'garage.assign', 'garage.list', 'collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'tiers.configure', 'export', 'agent.ask'] },
+    caps: ['tesla.control', 'tesla.open', 'garage.record', 'garage.cost', 'garage.assign', 'garage.list', 'collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'tiers.configure', 'export', 'agent.ask'] },
   { code: 'DSP', name: 'Dispatcher',
     desc: 'Live map, bookings and driver contact. Conduct as totals only; no money.',
     levels: lv('ID CT COND:A BK LOC VEH SYS PAX:A'),
-    caps: ['export', 'agent.ask'] },
+    caps: ['tesla.control', 'export', 'agent.ask'] },
   { code: 'HRO', name: 'HR officer',
     desc: 'ID documents, the HR export, conduct, and deciding who is the same person.',
     levels: lv('ID CT DOC HR MRG COND ACCUSE VEH SYS'),
@@ -174,7 +180,7 @@ export const ROLES = Object.freeze([
   { code: 'TEC', name: 'Fleet technician',
     desc: 'Cars, positions and system health. Bookings as totals only.',
     levels: lv('ID VEH LOC SYS BK:A GAR'),
-    caps: ['garage.record', 'garage.cost', 'export', 'agent.ask'] },
+    caps: ['tesla.control', 'garage.record', 'garage.cost', 'export', 'agent.ask'] },
   { code: 'ANL', name: 'Analyst',
     desc: 'Performance and revenue analysis under real names. No contact, cash, pay or documents.',
     levels: lv('ID EARN COND REV PAY BK LOC VEH SYS PAX:A'),
