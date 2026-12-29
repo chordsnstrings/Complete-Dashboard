@@ -3721,7 +3721,7 @@ summary.th-group-h{cursor:pointer;padding:10px 0;margin:0}
 .th-n-act{text-align:right}
 /* TESLA CONTROL (teslacontrol.js): the filter chips over the list, one car's
    facts in a row, and its buttons in named groups. */
-.tc-rest{display:flex;flex-direction:column;gap:var(--gap,18px)}
+.tc-rest{display:flex;flex-direction:column;gap:18px}
 .tc-line{margin:0}
 .tc-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
 .tc-chips{display:flex;flex-wrap:wrap;gap:8px}

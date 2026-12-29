@@ -317,7 +317,7 @@ async function renderCar(root, plate, gen) {
   const back = el('p', 'tc-back', `<a class="lnk" href="${href('tesla-control')}">All Teslas</a>`); box.append(back);
   if (!car) { box.append(note(`${plate} is not a Tesla on our account.`, 'warn')); return; }
   const head = panel(car.plate, null, 'tesla-car'); box.append(head.panel);
-  head.body.append(el('p', 'tc-line', `${esc([spec(car), car.driver || 'no driver known'].join(', '))}. <a class="lnk" href="${href('vehicle', car.plate)}">Open the car’s own page</a>`));
+  head.body.append(el('p', 'tc-line', `${esc([spec(car), car.driver || 'no driver known'].join(', '))}.${car.plate ? ` <a class="lnk" href="${href('vehicle', car.plate)}">Open the car’s own page</a>` : ''}`));
   facts = el('div', 'tc-facts'); facts.dataset.fx = 'keep'; head.body.append(facts); drawFacts();
 
   const p = panel('Control', null, 'tesla-do'); box.append(p.panel);

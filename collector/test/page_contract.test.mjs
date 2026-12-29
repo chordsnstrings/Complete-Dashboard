@@ -506,17 +506,21 @@ console.log('\n5c · a long hero figure stays on one line at 390');
   check('…and an absent hero\'s REASON keeps the reason\'s reading size, never the display clamp', na.length === 2 && na[0] === na[1], JSON.stringify(na));
   await ctx.close();
 }
-{
-  const { ctx, page } = await open('arkiv', { width: 1440, hash: 'settings' });
+/* At 1920 the tile has the room; at 1440 the menu stands beside it (2026-12-29), so
+   the figure is as large as fits on ONE line, and never under --d4. */
+for (const width of [1920, 1440]) {
+  const { ctx, page } = await open('arkiv', { width, hash: 'settings' });
   await settle(page);
   const fs = await page.evaluate(async () => {
     const u = await import('/ui.js');
     const g = document.createElement('div'); document.querySelector('#view').prepend(g);
     u.glance(g, [{ label: 'Money placed on cars', value: 'AED 663,268.99', hero: true }, { label: 'Per km', value: 'AED 3.09' }]);
-    return [getComputedStyle(g.querySelector('.is-hero .n')).fontSize,
-      getComputedStyle(document.documentElement).getPropertyValue('--d6').trim()];
+    const n = g.querySelector('.is-hero .n'), c = getComputedStyle(n), root = getComputedStyle(document.documentElement);
+    const px = (v) => parseFloat(root.getPropertyValue(v)) * 16;
+    return { size: parseFloat(c.fontSize), d6: px('--d6'), d4: px('--d4'), lines: Math.round((n.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom)) / parseFloat(c.fontSize)) };
   });
-  check('…and at 1440 the hero keeps --d6', parseFloat(fs[0]) === parseFloat(fs[1]) * 16 || fs[0] === fs[1], JSON.stringify(fs));
+  if (width === 1920) check('…and with room the hero keeps --d6', fs.size === fs.d6 && fs.lines === 1, JSON.stringify(fs));
+  else check('…and at 1440, beside the menu, it is one line and still the largest', fs.lines === 1 && fs.size > fs.d4 && fs.size <= fs.d6, JSON.stringify(fs));
   await ctx.close();
 }
 
