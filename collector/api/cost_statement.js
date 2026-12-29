@@ -453,10 +453,15 @@ export async function salikCover(q, slices, fleet = null) {
      a fleet, so a second account's statement for half the month was added to
      the first one's whole and the line said "complete". Every account with a
      statement touching these days must cover all of them, whatever the setting
-     says. */
+     says.
+
+     A REPORT OF SALIK'S OWN COVERS WHAT IT IS COMPLETE TO, not the day printed on
+     it: on 13 December 2026 a report "to 13 December" held nothing after the 8th
+     (src/known_files.js). A statement whose days a person typed has no such day,
+     and covers what was typed. */
   const covered = await q(`WITH m AS (SELECT * FROM unnest($1::date[], $2::date[], $3::date[]) AS x(month, a, b)),
       acc AS (SELECT m.month, i.fleet_id, i.account, m.a, m.b, count(*) FILTER (WHERE i.status = 'waiting')::int AS waiting,
-                coalesce(range_agg(daterange(i.covers_from, i.covers_to, '[]')) FILTER (WHERE i.status = 'ok') @> daterange(m.a, m.b, '[]'), false) AS all_days
+                coalesce(range_agg(daterange(i.covers_from, coalesce(i.complete_to, i.covers_to), '[]')) FILTER (WHERE i.status = 'ok' AND coalesce(i.complete_to, i.covers_to) >= i.covers_from) @> daterange(m.a, m.b, '[]'), false) AS all_days
            FROM m JOIN statement_import i ON i.kind = 'salik' AND i.status IN ('ok', 'waiting') AND i.covers_from <= m.b AND i.covers_to >= m.a
           WHERE ($4::text IS NULL OR i.fleet_id = $4) GROUP BY 1, 2, 3, 4, 5)
       SELECT to_char(acc.month, 'YYYY-MM-DD') AS month, acc.fleet_id, count(*)::int AS known, count(*) FILTER (WHERE acc.all_days)::int AS accounts, sum(acc.waiting)::int AS waiting, max(acc.b)::text AS b,

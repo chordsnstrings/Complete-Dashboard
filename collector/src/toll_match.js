@@ -6,9 +6,12 @@
 
      0  a signed handover says who had the car            strong
      1  one driver's booking was running at that minute   strong
-     2  the same driver had the booking before and after  strong, when the two
-        are at most a day apart; further apart he may have given the car back
-        between them, so then it is only suggested
+     2  the same driver had the booking before and after  strong, however far
+        apart they are, inside the seven days looked at on either side. More
+        than a day apart was only suggested until the operator ruled on
+        2026-12-29: "Yes, that driver", for a fine and for a toll. Where a
+        booking in between was hidden on purpose, the rule named the right
+        driver on 7,112 of 7,118 (docs/COVERAGE.md)
      3  only one driver had bookings on the car that day  suggested
      4  two or more did                                   a person chooses
      5  nobody did                                        the fleet's cost
@@ -68,8 +71,7 @@ export function whoHad({ at, bookings = [], held = [] }) {
        than a day apart" over a crossing at 04:15 read as nonsense. */
     const when = (t) => (dubaiDayOf(t) === dubaiDayOf(at) ? dubaiClock(t) : `${dubaiClock(t)} on ${new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short' })}`);
     const span = `the booking before, which ended ${when(before.to)}, and the one after, which began ${when(after.from)}`;
-    if (near) return one(2, STRONG, before, `The same driver had ${span}`, [before, after]);
-    return one(2, 'suggested', before, `The same driver had ${span}, but they are more than a day apart`, [before, after]);
+    return one(2, STRONG, before, `The same driver had ${span}${near ? '' : ', more than a day apart'}`, [before, after]);
   }
   const day = dubaiDayOf(at);
   const that = bookings.filter((b) => b.from != null && (dubaiDayOf(b.from) === day || (b.to != null && dubaiDayOf(b.to) === day))).map((b) => ({ ...b, to: b.to ?? b.from }));
