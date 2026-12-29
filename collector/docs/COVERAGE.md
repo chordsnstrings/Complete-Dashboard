@@ -13933,6 +13933,11 @@ day. Except tinting, the rest of the fines need to be on the driver." Tried on t
   24 with no booking that day but the same driver before and after (ruled the same day: "Yes, that driver").
 - 7 are tinting (`2-14 Shading or tinting`, sometimes with Arabic first): the company's.
 - 10 need a person: 5 with two drivers that day and no answer from the minute, 5 with nobody near.
+- **The rest of the operator's answers, 2026-12-29.** Salik: a hotel driver's is the company's, and so is a commission driver's
+  toll during a hotel job; an investor pays his own Salik (less the refund) and all his fines, tinting too; with the same
+  driver before and after, any gap, the toll is that driver's; no clear driver, a person chooses. Who is a hotel driver is
+  what operations enters as the driver's category (Company, Fixed Salary): none was entered on that day. Fines: charged when
+  they first appear in an uploaded file, at the full fee as printed (with the 20.00 the file's own total leaves out).
 - "That day" and "that minute" never named two different people. Three of the 301 rest on "only one driver that day" alone,
   the answer that was right in 26 of 37 on tolls.
 
