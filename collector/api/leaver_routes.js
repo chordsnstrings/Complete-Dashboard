@@ -41,7 +41,8 @@ import { closedMonthRefusal, holdOpen, monthOf, monthName } from './period_lock.
 import { standingMonths } from './service_cost.js';
 import { readWork } from '../src/pay/work.js';
 import { toAed as A } from '../src/pay/engine.js';
-import { addDays } from '../src/pay/facts.js';
+import { addDays, prevMonth } from '../src/pay/facts.js';
+import { matchTolls } from '../src/toll_match.js';
 import { lastPay } from './service_routes.js';
 import { lastMoney, readSaid, sealOf, writeLastMoney, undoLastMoney, refOf, payPart } from './last_money.js';
 import { cashHeld } from './cash_held.js';
@@ -228,6 +229,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     const said = readSaid(b, { last_day: r.last_day, today: now });
     const [have] = (await moneyRows(tq, r.leaver_id)).filter((m) => !m.refused_by && !m.undone_by);
     if (have) clash(have.approved_by ? 'The last money of this driver is approved already. Take it back first if it is wrong.' : 'A last money for this driver already waits for a second person. Turn it down first.');
+    await matchTolls(tq, { since: prevMonth(monthOf(r.last_day)), person: r.person_id }); // as things stand now, like a pay run
     const x = await work(tq, r, now, said);
     if (x.blocks.length) no(`The last money is not complete. ${x.blocks[0].text}. ${x.blocks[0].whose}${x.blocks[0].key === 'service' ? ', or leave end of service for later and say why' : x.blocks[0].whose.startsWith('Finance: type') ? '' : ', or type the pay that was agreed'}.`, { blocks: x.blocks });
     const kw = x.known.length ? reason(b.known_why, `${x.known[0].text}. Nobody here can clear that. Say why the driver is paid on what is known.`) : null;

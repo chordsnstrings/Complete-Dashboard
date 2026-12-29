@@ -206,9 +206,9 @@ export const KEPT_OVER = (where) => `SELECT rp.person_id::text AS person_id, (su
          JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE ${where} GROUP BY 1`;
 
 /** Everybody's facts for `month` (YYYY-MM-01) as they stand on `today`.
-    `history` also reads the 8 weeks the projection draws from. `last`: it is the
-    last month of a driver who left (toll_refund.js). */
-export async function readFacts({ q, netSplit, month, today, history = false, last = false }) {
+    `history` also reads the 8 weeks the projection draws from. `last` and
+    `own`: a month of a driver's last money (toll_refund.js). */
+export async function readFacts({ q, netSplit, month, today, history = false, last = false, own = false }) {
   const end = monthEnd(month); const to = end < today ? end : today; const over = end < today;
   const versions = await ruleVersions(q);
   const version = versionFor(versions, month);
@@ -263,7 +263,7 @@ export async function readFacts({ q, netSplit, month, today, history = false, la
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
   /* What Uber paid back, trip by trip: its statements of the drivers name a
      twentieth of it (toll_refund.js). Bolt's and Yango's stay as the split has them. */
-  const back4 = await uberTollRefunds(q, { from: month, end, first: rules?.first_paid_month || null, last, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map(); let backNobody = 0;
+  const back4 = await uberTollRefunds(q, { from: month, end, first: rules?.first_paid_month || null, last, own, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map(); let backNobody = 0;
   for (const r of back4.rows) { const key = split.keyOf(r.acct, r.person_key); if (key?.startsWith('p:')) backFor.set(key.slice(2), (backFor.get(key.slice(2)) || 0) + r.fils); else backNobody += r.fils; }
 
   /* Leave in this month, and what the rules need to price it (src/pay/work.js).

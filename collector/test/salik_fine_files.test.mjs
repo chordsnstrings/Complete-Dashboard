@@ -23,7 +23,8 @@
      · `k.out` in the loop, and in `held`        section 4: a fine taken out comes back
      · f.sheet_id in decide()                    section 5: the loader decides alone
      · `typed` in decide()                       section 5: charged twice
-     · `shown` in decide()                       section 5: another driver charged */
+     · `shown` in decide()                       section 5: another driver charged
+     · the authority, the plate, or the ones typed by hand out of `out` in known()   section 4 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -171,6 +172,17 @@ const F = { file_no: '80000001', lines: [
   const notices = await count('fine_notice'); const y2 = await fines(Y, { taken_at: `${day(10)}T09:00:00+04:00`, name: 'again.xls' }); check('the same file again does not', y2.status === 200 && y2.body.nothing === true && (await count('fine_notice')) === notices, y2);
   const y3 = await fines({ file_no: '80000008', lines: [...Y.lines, { number: '7202', day: day(9), time: '09:20', plate: ['Z', '99998'], fee: 100 }] }, { taken_at: `${day(11)}T09:00:00+04:00` });
   check('…nor another list that still holds it, and it says who took it out and why', y3.status === 200 && y3.body.rows.length === 0 && (await count('fine_notice')) === notices && y3.body.checks.some((c) => c.ok && /1 fine taken out before stays out: 7201 \(.*The police cancelled it\)/.test(c.text)), y3);
+  /* ONLY THE SAME FINE. Two authorities can use one number, and a fine typed by
+     hand is taken out as cancelled or as a mistake: the list that says the same
+     of it does not bring it back, one that says something else puts it right. */
+  const y4 = await fines({ file_no: '80000008', lines: [...Y.lines, { number: '7201', day: day(9), time: '10:20', plate: T2, fee: 900, source: 'Abu Dhabi Police' }].slice(1) }, { taken_at: `${day(12)}T09:00:00+04:00` });
+  check('another authority\u2019s fine with the same number is another fine', y4.status === 200 && y4.body.rows.length === 1 && y4.body.rows[0].authority === 'Abu Dhabi Police' && y4.body.rows[0].amount === 900, [y4.status, y4.body.rows, y4.body.checks]);
+  const byHand = async (number, more) => (await fetch(`${base}/api/fines`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ authority: 'Dubai Police', number, plate: 'T10002', day: day(3), time: '11:00', amount: 400, reason: 'Speeding', no_proof_why: 'made up', by: 'ahsan', dry_run: false, ...more }) })).json();
+  const takeOut = async (id, why) => (await fetch(`${base}/api/fines/withdraw`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, by: 'ahsan', why, dry_run: false }) })).json();
+  const h1 = await byHand('7203'); const h2 = await byHand('7204', { time: '11:30', plate: 'T10001' }); const said = await takeOut(h1.id, 'The police cancelled it'); await takeOut(h2.id, 'The wrong car was typed');
+  const y5 = await fines({ file_no: '80000008', lines: [{ number: '7203', day: day(3), time: '11:00', plate: T2, fee: 400 }, { number: '7204', day: day(3), time: '11:30', plate: T2, fee: 400 }] }, { taken_at: `${day(13)}T09:00:00+04:00` });
+  check('one typed by hand and cancelled stays out of the list that says the same; one typed for the wrong car comes back right', y5.status === 200 && y5.body.rows.map((r) => `${r.number} ${r.plate}`).join() === '7204 T10002' && y5.body.checks.some((c) => /stays out: 7203 /.test(c.text)) && /says the same of it does not bring it back; one that says something else does/.test(said.sentence), [y5.body.rows, y5.body.checks, said]);
+  for (const r of [...y4.body.rows, ...y5.body.rows]) await takeOut(r.id, 'made up');
   const pic = await fetch(`${base}/api/picture/car/${list[0].picture}`); check('the list itself is kept as the proof, as a download', pic.status === 200 && /attachment/.test(pic.headers.get('content-disposition') || '') && isXls(Buffer.from(await pic.arrayBuffer())), pic.status);
 }
 

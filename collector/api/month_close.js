@@ -99,9 +99,13 @@ export async function checksOf(q, month, { m, statement, today }) {
   /* Read by the app: every platform that carried a trip in the month must have
      been read again after its last day, or a trip of the 30th can be missing. */
   const seen = await q(`SELECT DISTINCT t.platform FROM trip t WHERE t.platform <> 'fms' AND ${COMPLETED_SQL('t.status')} AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
-  /* A run that is `partial` did bring trips: Yango's always are while its console
-     refuses us (docs/COVERAGE.md, Runs), as the daily report counts them too. */
-  const runs = new Map((await q(`SELECT source, max(finished_at) > (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai') AS after FROM collection_run WHERE status IN ('ok', 'partial') AND ${TRIP_RUN_SQL} GROUP BY 1`, [last])).map((r) => [r.source, r.after]));
+  /* A run that is `partial` counts when it did read the last day: one of its
+     windows covers it and came back. A run of 2 December that read 20 to 26
+     November and was refused the days after was "read after the last day of the
+     month" (found 2026-12-29). Yango lists no window for its trips and is partial
+     for as long as its console refuses us (docs/COVERAGE.md, Runs). */
+  const runs = new Map((await q(`SELECT source, max(finished_at) > (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai') AS after FROM collection_run WHERE (status = 'ok' OR status = 'partial' AND (source = 'yango' OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(detail) = 'array' THEN detail ELSE '[]'::jsonb END) w
+      WHERE w->>'error' IS NULL AND coalesce(w->>'kind', '') <> 'alerts' AND left(w->>'from', 10) <= $2::text AND left(w->>'to', 10) >= $2::text))) AND ${TRIP_RUN_SQL} GROUP BY 1`, [last, last])).map((r) => [r.source, r.after]));
   const unread = seen.map((s) => s.platform).filter((p) => !runs.get(p));
   add('trips', 'All trips and fares collected', 'The app', 'sources', !seen.length || unread.length, !seen.length ? 'No trip is held for this month.' : unread.length ? `${list(unread.map((p) => PLATFORM[p] || p))} ${unread.length === 1 ? 'was' : 'were'} not read after the last day of the month.` : `${list(seen.map((s) => PLATFORM[s.platform] || s.platform))} ${seen.length === 1 ? 'was' : 'were'} read after the last day of the month.`);
   const net = statement.net_revenue;

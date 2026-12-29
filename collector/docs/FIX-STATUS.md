@@ -9942,11 +9942,33 @@ test failed (25 of 25). Two findings were judged not real: a changed fee on a la
   pay takes tolls, so only its runs are looked at (`src/toll_match.js`, `api/salik_routes.js`).
 - The month close said Yango "was not read" for as long as its runs are `partial`, which they are while its console refuses us.
 
+**A third reading, of those five, found eight**, all fixed the same day (14 of 14 proofs fail as they should). None could
+charge anybody without a second person; the figures on the 35 real files did not move.
+- The refund named late was still lost to a leaver where January's Salik statement was not in, nothing was due for January, or
+  the rules paid their first month in January, as they do. Both months of a last money now take the late refunds of their own
+  rides (`last` and `own` in `src/pay/toll_refund.js`), and the form says that an agreed pay is typed before tolls.
+- "No list brings it back" was not true of a list whose columns a person chooses, nor of a fine typed by hand; and it was too
+  true of another authority's fine with the same number. The rule stands above `known` in `api/fine_routes.js`: a fine off the
+  traffic department's own file stays out for good; any other stays out while the list says the same of it (car, minute,
+  amount, and between two lists the reason), so a mistake put right comes in again.
+- A hotel job with no end was missed when a ride of his that began before it ended after it began.
+- A pay run and a last money were worked out on the matching of up to an hour before, or of two months before. Both match
+  again first (`matchTolls` in `api/pay_run_routes.js` and `api/leaver_routes.js`).
+- A crossing that a last money had charged could still be left with the company, or move to another driver. `TOLLS_OUT`
+  (`src/pay/toll_refund.js`) is the one answer to whose tolls of which month are out, by a run or by a last money.
+- A `partial` run counted as having read the end of a month when the window that holds it was refused. One of its windows
+  must now cover the last day and have come back (`api/month_close.js`); Yango lists none for its trips.
+- A driver who left and came back would have had one refund twice: in his last money and in the next run.
+
+Known and left: two fines still recorded under one number by two authorities count as one, as before (the store allows
+both; the check by number does not); a refund that Uber names after a last money was approved is put on the account by hand.
+
 **The whole suite, browser included, on the first review's fixes (`a218672`):** 643 of 646 files, 27,101 checks. The three:
 `arkiv_motion` and `lazy_pages`, one timed check each, pass alone; `side_menu` failed one run in three alone too, by its own
 clock (it held the search box's file back for 0.9 s, and typing took longer). It holds the file until the last key is down
-now, passes three at once, and still fails with the keys not held. The second reading's fixes changed no page: the suites of
-what they touch, browser ones included, passed on them, and GitHub ran every suite that needs no browser.
+now, passes three at once, and still fails with the keys not held. The fixes of the second and third reading changed one hint
+on one page (`api/public/leavers.js`): the suites of what they touch, browser ones included, passed on them, and GitHub ran
+every suite that needs no browser.
 
 Left as it is, and known: a driver who moves from commission to a fixed salary keeps nothing of a refund that Uber names in a
 week after the month he moved, because a fixed-salary month takes no tolls; and a driver who left, whose last month a pay run

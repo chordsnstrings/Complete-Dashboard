@@ -18,7 +18,8 @@
      · the CASE of the report week              section 3: 5.00 reaches nobody
      · `crossed ? t.fleets` in facts.js         section 4: charged from half a statement
      · `t?.cost || t?.waiting` in facts.js      section 4: a man with no toll waits
-     · `x.tolls - x.uber_tolls` made `x.tolls`  section 4: his refund counted twice */
+     · `x.tolls - x.uber_tolls` made `x.tolls`  section 4: his refund counted twice
+     · `$5` (own) and `last_money` in the query section 3: one refund in two months */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { csvToPayments, saveTollRefunds } from '../src/sources/uber.js';
@@ -84,6 +85,16 @@ check('a refund in a week that began after the month was over counts in the mont
 const his = async (last, from = '2026-11-01', end = '2026-11-30') => (await uberTollRefunds(q, { from, end, last })).rows.reduce((a, x) => a + x.fils, 0);
 check('the last month of a driver who left takes every refund of its rides, whenever Uber named it, and once', (await his(true)) === 4700 && (await his(false)) === 4200 && (await his(true, '2026-12-01', '2026-12-31')) === 500 && (await his(true, '2026-10-01', '2026-10-31')) === 0, [await his(true), await his(false)]);
 await save('2026-11-30', '2026-11-30', report([10], '1.00')); check('…and one in the week that holds the month\u2019s last day still counts in the month of the ride', (await nov()) === 4300 && (await dec()).rows[0].fils === 500, [await nov(), (await dec()).rows]);
+/* His last money pays two months at once: the first takes the late refunds of
+   its own rides, so the second must not have them too. And if he comes back, the
+   run of December must not pay him again what his last money did. */
+const both = async (own) => (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', last: true, own })).rows.reduce((a, x) => a + x.fils, 0);
+check('of two months paid together the second leaves the first its rides', (await both(false)) === 500 && (await both(true)) === 0, [await both(false), await both(true)]);
+const [lv] = await q(`INSERT INTO leaver (person_id, last_day, why, opened_by) VALUES (1, '2026-11-28', 'made up', 'ahsan') RETURNING id`);
+const [lm] = await q(`INSERT INTO last_money (leaver_id, person_id, last_day, worked_out, pay, kept, transfer, prepared_by) VALUES ($1, 1, '2026-11-28', '{"months":[{"month":"2026-11-01","state":"worked_out","plan":"company"}]}', 0, 0, 0, 'ahsan') RETURNING id`, [lv.id]);
+const his12 = async () => (await dec()).rows.reduce((a, x) => a + x.fils, 0); const w0 = await his12(); await q(`UPDATE last_money SET approved_by = 'haseeb', approved_at = now() WHERE id = $1`, [lm.id]); const w9 = await his12();
+check('a refund his approved last money covered is not paid again when he comes back', w0 === 500 && w9 === 0 && (await nov()) === 4300, [w0, w9, await nov()]);
+await q(`UPDATE last_money SET undone_by = 'haseeb', undone_at = now(), undone_why = 'made up' WHERE id = $1`, [lm.id]); check('…and is, once that last money is taken back', (await his12()) === 500);
 check('a ride of before the first month the rules pay is nobody\u2019s here: its toll was never charged', (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', first: '2026-12-01' })).rows.length === 0 && (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', first: '2026-11-01' })).rows.length === 1);
 await save('2026-11-30', '2026-11-30', report([10], '0.00')); await q(`DELETE FROM uber_toll_refund WHERE week = '2026-12-07'`); await q(`DELETE FROM uber_payments_week WHERE week = '2026-12-07'`);
 const read = (t) => q(`UPDATE uber_payments_week SET read_at = $1::timestamptz WHERE week = '2026-11-30'`, [t]);

@@ -40,6 +40,7 @@ import { normPlate } from './config.js';
 import { COMPLETED_SQL } from '../api/income_sql.js';
 import { longestJob } from './sources/hotel.js';
 import { plansOn } from './fine_rule.js';
+import { TOLLS_OUT } from './pay/toll_refund.js';
 
 const DAY_MS = 864e5;
 /* Until when a job with no end on record may still have been going: the longest
@@ -91,8 +92,11 @@ export function whoHad({ at, bookings = [], held = [] }) {
     const when = (t) => (dubaiDayOf(t) === dubaiDayOf(at) ? dubaiClock(t) : `${dubaiClock(t)} on ${new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short' })}`);
     const span = `the booking before, which ${before.to != null ? 'ended' : 'began'} ${when(before.last)}, and the one after, which began ${when(after.from)}`;
     /* Who had the car is sure. Whether that job was still going is not, and a
-       toll during a hotel job is the company's: `going` says so (matchTolls). */
-    const going = before.to == null && at <= mayRunTo(before) ? { platform: before.platform, since: dubaiClock(before.last) } : null;
+       toll during a hotel job is the company's: `going` says so (matchTolls).
+       It is his latest job to have begun, not the one that ended last: a ride
+       that ended five minutes after the hotel job began hid it (2026-12-29). */
+    const run = done.find((b) => b.to == null && b.from <= at && at <= mayRunTo(b) && who(b) === who(before) && !done.some((c) => c.from > b.from && c.from < at));
+    const going = run ? { platform: run.platform, since: dubaiClock(run.from) } : null;
     return one(2, STRONG, before, `The same driver had ${span}${near ? '' : ', more than a day apart'}`, [before, after], { going });
   }
   const that = bookings.filter((b) => b.from != null && (dubaiDayOf(b.from) === day || (b.to != null && dubaiDayOf(b.to) === day))).map((b) => ({ ...b, to: b.to ?? b.from }));
@@ -172,7 +176,8 @@ export async function noRefundOn(q) {
 /** Look at the crossings of the statements in use that nobody has decided and
     no run has charged. `importId` for one statement, or `since` a day: from
     there on all of them, and before it the ones with no sure answer, because
-    the booking after can come months later.
+    the booking after can come months later. `person` for the crossings that
+    stand as one driver's: his last money is worked out on them as they are now.
     A driver whose pay for that month is out is charged by no later run, so a
     crossing that turns out to be his is put to a person instead of standing as
     charged when nobody charged it. Only a driver on the company plan is charged
@@ -182,18 +187,18 @@ export async function noRefundOn(q) {
     the driver is known and who pays is not, so a person says. Not of a driver on
     a fixed salary: the company pays his tolls either way, and 90 of the 105 such
     crossings on the 35 real files were of men who drive hotel jobs only. */
-export async function matchTolls(q, { importId = null, since = null } = {}) {
+export async function matchTolls(q, { importId = null, since = null, person = null } = {}) {
   const rows = await q(`SELECT c.id::text AS id, c.fleet_id, c.plate, (extract(epoch FROM c.crossed_at) * 1000)::bigint AS at, to_char(c.crossed_day, 'YYYY-MM') AS month
       FROM toll_crossing c JOIN statement_import i ON i.id = c.import_id AND i.status = 'ok' LEFT JOIN toll_match m ON m.crossing_id = c.id
      WHERE c.live AND ($1::bigint IS NULL OR c.import_id = $1) AND ($2::date IS NULL OR c.crossed_day >= $2::date OR m.strength IS DISTINCT FROM 'strong')
        AND NOT EXISTS (SELECT 1 FROM toll_decision d WHERE d.crossing_id = c.id)
-       AND NOT EXISTS (SELECT 1 FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id
-             WHERE rp.person_id = m.person_id AND rp.plan = 'company' AND r.month = date_trunc('month', c.crossed_day)::date)
-     ORDER BY c.crossed_at`, [importId, since]);
+       AND ($3::bigint IS NULL OR m.person_id = $3)
+       AND NOT EXISTS (SELECT 1 FROM ${TOLLS_OUT} x WHERE x.person_id = m.person_id AND x.month = date_trunc('month', c.crossed_day)::date)
+     ORDER BY c.crossed_at, c.id`, [importId, since, person]);
   const tally = { looked: rows.length, strong: 0, suggested: 0, choose: 0, nobody: 0 };
   if (!rows.length) return tally;
   const none = await noRefundOn(q);
-  const paid = new Set((await q(`SELECT DISTINCT rp.person_id::text AS p, to_char(r.month, 'YYYY-MM') AS m FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE rp.plan = 'company'`)).map((r) => `${r.p}|${r.m}`));
+  const paid = new Set((await q(`SELECT DISTINCT x.person_id::text AS p, to_char(x.month, 'YYYY-MM') AS m FROM ${TOLLS_OUT} x`)).map((r) => `${r.p}|${r.m}`));
   /* A month at a time: one old open crossing beside new ones would read every
      booking between them. */
   for (let i = 0, z = 0; i < rows.length; i = z) {

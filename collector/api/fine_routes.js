@@ -79,14 +79,26 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const rows = await tq(`SELECT number, entered_by, to_char(entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_notice WHERE withdrawn_at IS NULL`);
     const book = await tq(`SELECT e.id, e.entered_by, e.plate, to_char(e.bill_date, 'YYYY-MM-DD') AS on, e.gross::float AS gross FROM cost_entry e WHERE e.category = 'traffic_fine' AND e.reverses_id IS NULL AND e.refused_by IS NULL AND NOT ${UNDONE('e')}
         AND NOT EXISTS (SELECT 1 FROM fine_notice f WHERE f.cost_entry_id = e.id)`);
-    /* Taken out by a person, off a list of the traffic department's own. That
-       list, and every later one that still holds the fine, must not bring it
-       back: a fine the police cancelled was charged that way (2026-12-29). One
-       typed by hand and taken out as a mistake is not here. */
-    const out = await tq(`SELECT f.number, f.withdrawn_by AS by, f.withdrawn_why AS why, to_char(f.withdrawn_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_notice f JOIN fine_sheet s ON s.id = f.sheet_id AND s.file_no IS NOT NULL WHERE f.withdrawn_at IS NOT NULL ORDER BY f.withdrawn_at`);
-    const byNumber = new Map(rows.map((r) => [bare(r.number), r]));
-    return { byNumber, out: new Map(out.filter((r) => !byNumber.has(bare(r.number))).map((r) => [bare(r.number), r])), book };
+    /* WHAT A PERSON TOOK OUT, NO LIST BRINGS BACK. A fine the police cancelled was
+       charged again by the next list that still held it (2026-12-29). A fine is
+       taken out for one of two reasons, cancelled or typed wrong, and only the
+       second should come again. So:
+         · one off the traffic department's own file stays out, whatever a later
+           file says of it. Of the same authority: two of them can use one number;
+         · one typed by hand, or off a list whose columns a person chose, stays
+           out while the list says the same of it: car, minute and amount, and
+           between two lists the reason too. A list that says something else puts
+           a mistake right, and its fine is recorded.
+       Whatever stays out is named, so that one that is owed is recorded by hand. */
+    const gone = new Map();
+    for (const r of await tq(`SELECT f.number, f.authority, f.plate, (extract(epoch FROM f.at) * 1000)::bigint AS at, f.amount::float AS amount, f.reason, f.sheet_id IS NOT NULL AS off_list, coalesce(s.file_no IS NOT NULL, false) AS official, f.withdrawn_by AS by, f.withdrawn_why AS why, to_char(f.withdrawn_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on
+        FROM fine_notice f LEFT JOIN fine_sheet s ON s.id = f.sheet_id WHERE f.withdrawn_at IS NOT NULL ORDER BY f.withdrawn_at`)) gone.set(bare(r.number), [...(gone.get(bare(r.number)) || []), r]);
+    const out = (l) => (gone.get(bare(l.number)) || []).filter((x) => (x.official && x.authority === l.authority)
+      || (x.plate === l.plate && Number(x.at) === Date.parse(l.at) && Math.abs(x.amount - l.amount) < 0.005 && (!x.off_list || x.reason === l.reason))).at(-1) || null;
+    return { byNumber: new Map(rows.map((r) => [bare(r.number), r])), out, book };
   };
+  const staysOut = (l, x) => `${l.number} (${sayWho(x.by)}, ${x.on}: ${x.why})`;
+  const staysLine = (stays) => (stays.length ? [{ ok: true, text: `${some(stays.length, 'fine')} taken out before ${stays.length === 1 ? 'stays' : 'stay'} out: ${stays.slice(0, 5).join('; ')}${stays.length > 5 ? `; and ${stays.length - 5} more` : ''}. If one is owed after all, record it by itself.` }] : []);
   const inBook = (k, plate, on, amount) => k.book.find((e) => e.plate === plate && Math.abs(Date.parse(e.on) - Date.parse(on)) <= 864e5 && Math.abs(e.gross - amount) < 0.005);
   /** Whose fine it is: the driver a person chose, or the one the app is sure of. */
   const driverOf = async (tq, w, chosen, why) => {
@@ -170,7 +182,8 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const [held] = await tq(`SELECT id::text AS id, loaded_by, to_char(loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_sheet WHERE file_sha = $1 AND file_no IS NOT NULL LIMIT 1`, [sha]);
     /* The same file again is worth reading while a line of it is not recorded:
        the car may be on the list now. */
-    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)) || k.out.has(bare(l.number)))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
+    const atOf = (l) => `${l.day}T${l.time}:00+04:00`;
+    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)) || k.out({ ...l, at: atOf(l) }))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
     const taken = held ? null : takenAt(b.taken_at, K.last); if (!held && !taken) no('Say when this list was downloaded: its file does not tell.', { needs: 'taken_at' });
     const broken = async () => Number((await tq(`WITH s AS (SELECT id, row_number() OVER (ORDER BY taken_at, id) AS n FROM fine_sheet WHERE file_no = $1),
         f AS (SELECT l.fine_key, min(s.n) AS a, max(s.n) AS z, count(*) AS c FROM fine_seen l JOIN s ON s.id = l.sheet_id GROUP BY 1) SELECT count(*)::int AS n FROM f WHERE z - a + 1 > c`, [K.file_no]))[0].n);
@@ -181,11 +194,11 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const cars = own.cars.filter((c) => c.fleet_id === own.fleet); const has = new Set(cars.map((c) => c.plate)); const any = new Map(own.cars.map((c) => [c.plate, c])); const go = []; const refused = []; const stays = []; let repeated = 0;
     for (const l of K.lines) {
       if (k.byNumber.has(bare(l.number))) { repeated += 1; continue; }
-      const x = k.out.get(bare(l.number)); if (x) { stays.push(`${l.number} (${sayWho(x.by)}, ${x.on}: ${x.why})`); continue; }
+      const x = k.out({ ...l, at: atOf(l) }); if (x) { stays.push(staysOut(l, x)); continue; }
       const say = (why) => refused.push({ row: l.row, number: l.number, plate: l.plate, amount: l.amount, why });
       const car = has.has(l.plate) ? { plate: l.plate, fleet_id: own.fleet } : any.get(l.plate); if (!car) { say(`${l.plate} is not on our car list. Add the car, then load this file again`); continue; }
       if (fleet && car.fleet_id !== fleet) { say(`${l.plate} is the other company\u2019s car, which you do not see. Somebody who sees both companies loads this file`); continue; }
-      const at = `${l.day}T${l.time}:00+04:00`; if (Date.parse(at) > Date.now()) { say(`${l.day} ${l.time} has not come yet`); continue; }
+      const at = atOf(l); if (Date.parse(at) > Date.now()) { say(`${l.day} ${l.time} has not come yet`); continue; }
       const twin = inBook(k, l.plate, l.day, l.amount); if (twin) { say(`a traffic fine of ${aed(l.amount)} on ${l.plate} for that day is already in the cost book, entered by ${sayWho(twin.entered_by)}. If this is another fine, record it by itself`); continue; }
       go.push({ ...l, car, at });
     }
@@ -210,7 +223,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     return { ...head, sheet_id: dry ? null : Number(sheet.id), taken_at: taken, rows, refused, repeated, left: { fines: g.n, total: g.total }, driver: drv, company: co, unsure: open, total: sum(rows), checks: [
       K.agrees === false ? { ok: false, text: `The list says ${aed(K.printed)} to pay and its fines come to ${aed(K.to_pay)}. Every fine was read; the difference is in how the total is made up.` } : { ok: true, text: `Its ${some(K.lines.length, 'fine')} add up to the total printed on it, ${aed(K.to_pay)}.` }, ...own.lines,
       ...(repeated ? [{ ok: true, text: `${some(repeated, 'fine')} ${repeated === 1 ? 'was' : 'were'} recorded already and ${repeated === 1 ? 'is' : 'are'} not recorded twice.` }] : []),
-      ...(stays.length ? [{ ok: true, text: `${some(stays.length, 'fine')} taken out before ${stays.length === 1 ? 'stays' : 'stay'} out: ${stays.slice(0, 5).join('; ')}${stays.length > 5 ? `; and ${stays.length - 5} more` : ''}. If one is owed after all, record it by itself.` }] : []),
+      ...staysLine(stays),
       ...(g.n ? [{ ok: true, text: `${some(g.n, 'fine')} of ${aed(g.total)} left the list since the one before: paid.` }] : []),
       ...(refused.length ? [{ ok: false, text: `${some(refused.length, 'fine is', 'fines are')} not recorded, ${refused.length === 1 ? 'with its' : 'each with its'} reason.` }] : []),
       ...(open.fines ? [{ ok: false, text: `${some(open.fines, 'new fine has', 'new fines have')} no driver yet: a person names the driver on the list.` }] : []),
@@ -238,7 +251,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const none = text(b.no_proof_why, 'The reason there is no picture'); const sha = await pictured(tq, b.receipt_sha, dry);
     if (!dry && !sha && (!none || none.length < 3)) no('Add one picture or PDF of the list, or say in a few words why there is none. A driver can only be charged with it.');
     const cars = await tq(`SELECT plate, fleet_id FROM (${garagePlatesSql}) c WHERE ($1::text IS NULL OR fleet_id = $1)`, [fleet]); const k = await known(tq);
-    const refused = []; const same2 = []; const go = []; const seen = new Map();
+    const refused = []; const same2 = []; const stays = []; const go = []; const seen = new Map();
     for (const r of got.rows) {
       const say = (why) => refused.push({ row: r.row, number: r.number || null, plate: r.plate || null, why });
       if (r.bad.length) { say(r.bad.join('; ')); continue; }
@@ -246,6 +259,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
       const have = k.byNumber.get(bare(r.number)); if (have) { same2.push({ row: r.row, number: r.number, by: sayWho(have.entered_by), on: have.on }); continue; }
       const c = carOfPlate(r.plate, cars); if (!c.car) { say(`${c.why}${fleet ? ' for your fleet' : ''}`); continue; }
       const at = `${r.day}T${r.time}:00+04:00`; if (Date.parse(at) > Date.now()) { say(`${r.day} ${r.time} has not come yet`); continue; }
+      const x = k.out({ ...r, plate: c.car.plate, at, authority: from(r.authority) }); if (x) { stays.push(staysOut(r, x)); continue; }
       const twin = inBook(k, c.car.plate, r.day, r.amount); if (twin) { say(`a traffic fine of ${aed(r.amount)} on ${c.car.plate} for that day is already in the cost book, entered by ${sayWho(twin.entered_by)}. If this is another fine, record it by itself`); continue; }
       const authority = from(r.authority); if (!authority) { say('it does not say who gave it'); continue; }
       go.push({ ...r, car: c.car, note: c.note, at, authority });
@@ -259,12 +273,12 @@ export function fineRoutes(app, { q, wrap, tx }) {
       const fid = await insert(tq, { authority: r.authority, number: r.number, car: r.car, at: r.at, why: r.reason, amount: r.amount, before: r.pay_before, sha, none: none || 'not said yet', w, d, sheet: sheet.id }, by, ip);
       rows.push({ id: dry ? null : fid, row: r.row, number: r.number, authority: r.authority, plate: r.car.plate, fleet_id: r.car.fleet_id, note: r.note, at: `${r.day} ${r.time}`, reason: r.reason, amount: r.amount, pay_before: r.pay_before, person_id: d.person, name: d.name, how: d.how, step_label: w.step_label, sure: w.sure, strength: w.strength, suggested: w.person_id ? { person_id: Number(w.person_id), name: w.name } : null, candidates: w.candidates });
     }
-    if (!dry && !rows.length) clash(same2.length ? `Every fine on it that can be read is recorded already: ${same2.length}. Nothing was saved.` : 'No row of it can be saved. The reasons are beside each row.', { refused, same: same2 });
+    if (!dry && !rows.length) clash(stays.length ? `Nothing was saved: ${same2.length ? `${some(same2.length, 'fine')} on it ${same2.length === 1 ? 'is' : 'are'} recorded already. ` : ''}${staysLine(stays)[0].text}` : same2.length ? `Every fine on it that can be read is recorded already: ${same2.length}. Nothing was saved.` : 'No row of it can be saved. The reasons are beside each row.', { refused, same: same2 });
     rows.sort((x, y) => (x.person_id ? 1 : 0) - (y.person_id ? 1 : 0) || x.row - y.row);
     const open = rows.filter((r) => !r.person_id).length; const total = Math.round(rows.reduce((a, r) => a + r.amount, 0) * 100) / 100;
     return { step: 'read', file, map, sheet_id: dry ? null : sheet ? Number(sheet.id) : null, read: got.rows.length, rows, same: same2, refused, unsure: open, total, checks: [
       { ok: !refused.length, text: refused.length ? `${some(refused.length, 'row is', 'rows are')} refused, each with its reason below. The other rows ${dry ? 'would go' : 'went'} in.` : 'Every row was understood.' },
-      ...(same2.length ? [{ ok: true, text: `${some(same2.length, 'fine')} on it ${same2.length === 1 ? 'is' : 'are'} recorded already and ${same2.length === 1 ? 'is' : 'are'} not recorded twice.` }] : []),
+      ...(same2.length ? [{ ok: true, text: `${some(same2.length, 'fine')} on it ${same2.length === 1 ? 'is' : 'are'} recorded already and ${same2.length === 1 ? 'is' : 'are'} not recorded twice.` }] : []), ...staysLine(stays),
       { ok: !open, text: open ? `${some(open, 'fine has', 'fines have')} no driver yet: ${open === 1 ? 'it stands' : 'they stand'} first. Choose now, or later on the list.` : 'Every fine has a driver.' },
       { ok: !!sha, text: sha ? 'One picture is kept for the whole list.' : 'There is no picture of the list yet, so no driver can be charged.' },
       { ok: false, text: 'None of it is a cost or a charge until a second person decides who pays.' }],
@@ -367,12 +381,12 @@ export function fineRoutes(app, { q, wrap, tx }) {
   }));
 
   app.post('/api/fines/withdraw', write(async (tq, b, by, { fleet, ip }) => {
-    const [f] = await tq(`SELECT f.*, (e.id IS NOT NULL AND NOT (e.refused_by IS NOT NULL OR ${UNDONE('e')}) AND ${COUNTED('e')}) AS counts FROM fine_notice f LEFT JOIN cost_entry e ON e.id = f.cost_entry_id WHERE f.id = $1::bigint AND ($2::text IS NULL OR f.fleet_id = $2) FOR UPDATE OF f`, [id(b.id, 'That fine'), fleet]);
+    const [f] = await tq(`SELECT f.*, (e.id IS NOT NULL AND NOT (e.refused_by IS NOT NULL OR ${UNDONE('e')}) AND ${COUNTED('e')}) AS counts, EXISTS (SELECT 1 FROM fine_sheet s WHERE s.id = f.sheet_id AND s.file_no IS NOT NULL) AS official FROM fine_notice f LEFT JOIN cost_entry e ON e.id = f.cost_entry_id WHERE f.id = $1::bigint AND ($2::text IS NULL OR f.fleet_id = $2) FOR UPDATE OF f`, [id(b.id, 'That fine'), fleet]);
     if (!f) missing('There is no such fine.'); if (f.withdrawn_by) clash('That fine was already taken out.');
     if (f.counts) clash(`It was decided and is cost ${f.cost_entry_id} in the cost book. Undo that cost first: a driver who was charged gets it back.`);
     const why = reason(b.why, 'Say why it is taken out.');
     await tq(`UPDATE fine_notice SET withdrawn_by = $2, withdrawn_at = now(), withdrawn_why = $3 WHERE id = $1`, [f.id, by, why]);
     await audit(tq, { by, ip, action: 'fine', person: f.person_id ? Number(f.person_id) : null, why, payload: { id: Number(f.id), withdrawn: true } });
-    return { id: Number(f.id), sentence: `Fine ${f.number} is taken out. It stays on the list, crossed out. ${f.sheet_id ? 'A list that still holds it does not bring it back; if it is owed after all, record it by itself.' : 'Its number can be recorded again.'}` };
+    return { id: Number(f.id), sentence: `Fine ${f.number} is taken out. It stays on the list, crossed out. ${f.official ? 'A list that still holds it does not bring it back.' : 'A list that says the same of it does not bring it back; one that says something else does.'} If it is owed after all, record it by itself.` };
   }));
 }

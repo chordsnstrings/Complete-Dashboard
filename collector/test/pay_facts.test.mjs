@@ -23,6 +23,7 @@
      `strength IS DISTINCT FROM 'strong'` out of matchTolls     → an old open crossing
      `going` never asked about; fixed salary asked about too    → a hotel job with no end
      mayRunTo() made 12 hours for all                           → "for as long as the app believes"
+     `run` in whoHad made the booking that ended last           → a ride that hid the hotel job
      rp.plan = 'company' out of `paid`; `!free` out             → a hotel driver whose pay is out
    A deduction taken twice is proved in test/pay_run.test.mjs. */
 import { PGlite } from '@electric-sql/pglite';
@@ -166,6 +167,12 @@ console.log('\n4. who had the car');
   check('…and it may have been going still, for as long as the app believes a job of its distance lasts', job(0).going?.platform === 'hotel' && job(0).going.since === '08:30' && job(149).going && !job(151).going && job(151).strength === 'strong', [job(0), job(151)]);
   check('…3 hours, or 1 and an hour for every 40 km; a hire by the hour has no such limit and gets 12', job(269, { km: 180 }).going && !job(301, { km: 180 }).going && job(689, { product: 'Hourly' }).going && !job(691, { product: 'Hourly' }).going, [job(269, { km: 180 }), job(301, { km: 180 })]);
   check('…never of a job whose end is on record', r2.going === null);
+  /* The booking that ended last is not the one that may be running: a ride that
+     ended five minutes after the hotel job began hid it (2026-12-29). */
+  const ride = (a, z) => w(t('08:50'), [bk(2, t(a), t(z)), bk(2, t('08:30'), null, { platform: 'hotel' }), bk(2, t('09:40', '09'), t('10:00', '09'))]);
+  check('…nor is it hidden by a ride of his that ended after it began', ride('08:20', '08:35').going?.since === '08:30' && ride('08:20', '08:29').going?.since === '08:30', ride('08:20', '08:35'));
+  check('…but one that began after it says that it was over', ride('08:40', '08:45').going === null && ride('08:40', '08:45').strength === 'strong', ride('08:40', '08:45'));
+  check('…and a toll in the very second it began is in it', w(t('08:30'), [bk(2, t('08:10'), t('08:20')), bk(2, t('08:30'), null, { platform: 'hotel' }), bk(2, t('09:40', '09'), t('10:00', '09'))]).going?.since === '08:30');
   check('a booking of an account on no person record is put to a person', w(t('09:00'), [bk(null, t('08:50'), t('09:20'), { name: 'Somebody' })]).strength === 'choose');
   check('at midnight the day is Dubai\u2019s', w(t('00:30', '09'), [bk(1, t('00:40', '09'), t('01:00', '09'))]).step === 3);
 }

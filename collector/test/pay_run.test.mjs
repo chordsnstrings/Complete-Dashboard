@@ -19,6 +19,7 @@
        move under an approved run
      salik_routes.js, the doubtful let back into `by` → a crossing on two rows
      pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody
+     pay_run_routes.js, matchTolls out of prepare     → a run looks again
      engine.js, `ran` set to null                     → AED 806 to come off a
        man whose run took 100 */
 import { PGlite } from '@electric-sql/pglite';
@@ -164,6 +165,10 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
 {
   check('not while the month still runs', /not over yet/.test((await save('/api/pay/run/prepare', { month: NOW })).body.detail));
   const dry = await post('/api/pay/run/prepare', { month: M }); check('a check keeps nothing', dry.status === 200 && dry.body.id === null && (await run()).runs.length === 0, dry);
+  /* The collector looks at the crossings once an hour. What it found is made
+     stale here: the run must not be worked out on that. */
+  const kept = await q(`SELECT crossing_id::text AS id, person_id, strength FROM toll_match`); await q(`UPDATE toll_match SET strength = 'nobody', person_id = NULL, candidates = '[]'`); const fresh = await post('/api/pay/run/prepare', { month: M });
+  check('a run looks again at who had the car at each crossing', fresh.body.ready === dry.body.ready && fresh.body.waiting === dry.body.waiting && kept.length > 0, [dry.body, fresh.body]); await matchTolls(q, {});
   const p1 = await save('/api/pay/run/prepare', { month: M }); const r = await run();
   check('worked out: who is ready, who waits, who is stopped', p1.body.ready === 1 && p1.body.waiting === 3 && p1.body.stopped === 0 && p1.body.left_out === 1, p1);
   check('One and Two wait for a crossing nobody has settled', of(r, 1).waits.some((w) => w.code === 'doubtful_tolls') && of(r, 2).waits.some((w) => w.code === 'doubtful_tolls'), [of(r, 1).waits, of(r, 2).waits]);

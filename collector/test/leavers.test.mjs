@@ -12,6 +12,10 @@
      lastMoney() reading with_driver, not fares     section 3, the cash advance
      undoLastMoney() left out of the undo route     section 5
      writeTakes() left out of service_routes.js     section 6 (Pb7)
+     `last` on the last month alone, no `own`       section 8, where the rules pay
+                                                    their first month after it
+     matchTolls() out of prepare; the last money
+     out of TOLLS_OUT                               section 8, whose the crossing is
      the two months worked out side by side again   section 8, both checks of the
                                                     refund kept over
      `overpaid` 0 in accountOwed(), or not written  section 8, four checks
@@ -155,6 +159,13 @@ console.log('\n8. tolls kept over, an advance paid back twice, and a figure that
   await back(M0, plus(M1, 1), 25); x = await lines(); check('and so does one of the month before, named in the last', of(x, 'tolls', M1)?.amount === -165 && !of(x, 'tolls', M0), x.map((k) => [k.key, k.month, k.amount]));
   await q('ALTER TABLE toll_crossing DISABLE TRIGGER USER'); const move = (from) => q(`UPDATE toll_crossing c SET crossed_at = t.at, crossed_day = (t.at AT TIME ZONE 'Asia/Dubai')::date FROM (SELECT min(requested_at) + interval '10 minutes' AS at FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date >= $2::date) t WHERE c.import_id = $1`, [i.id, from]); await move(M0); x = await lines();
   check('and where the toll itself was in the month before, both refunds come off it there', of(x, 'tolls', M0)?.amount === -165 && !of(x, 'tolls', M1) && !of(x, 'tolls_kept'), x.map((k) => [k.key, k.month, k.amount]));
+  /* On the rules as the operator has them the month before may be one nobody was
+     paid for by the rules: its toll is charged here all the same, so what Uber
+     paid back of it counts here too. Nor may it hang on the last month being
+     worked out: with nothing due for that one the refund was lost (2026-12-29). */
+  const first = (m) => q(`UPDATE pay_rule_version SET rules = rules || jsonb_build_object('first_paid_month', $1::text)`, [m]); await first(M1); x = await lines();
+  check('also where the rules pay their first month after it', of(x, 'tolls', M0)?.amount === -165, x.map((k) => [k.key, k.month, k.amount])); await first('2026-01-01');
+  await q(`INSERT INTO pay_nothing_due (person_id, month, why, said_by) VALUES (190, $1, 'made up', 'ahsan')`, [M1]); x = await lines(); check('and where nothing is due for the last one', of(x, 'tolls', M0)?.amount === -225, x.map((k) => [k.key, k.month, k.amount])); await q(`UPDATE pay_nothing_due SET undone_by = 'ahsan', undone_at = now(), undone_why = 'made up' WHERE person_id = 190 AND month = $1`, [M1]);
   await move(M1); await q('ALTER TABLE toll_crossing ENABLE TRIGGER USER'); for (const v of rulesWere) await q(`UPDATE pay_rule_version SET rules = $2::jsonb WHERE id = $1`, [v.id, JSON.stringify(v.rules)]); await q('ALTER TABLE pay_rule_version ENABLE TRIGGER USER'); await q(`DELETE FROM uber_toll_refund WHERE driver_ext_id = 'U-PAY-GONE' AND trip_external_id NOT LIKE 'made-up%'`);
   /* The statement is in, and what is missing is Uber's report of one week. */
   const [wk] = await q(`DELETE FROM uber_payments_week WHERE fleet_id = 'ecosine' AND week = (SELECT min(week) FROM uber_payments_week WHERE fleet_id = 'ecosine' AND week >= $1::date) RETURNING week::text AS w, through::text AS t`, [M1]);
@@ -166,10 +177,24 @@ console.log('\n8. tolls kept over, an advance paid back twice, and a figure that
   const put = (code, amount) => q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT 190, 'Driver 40', 'made up', $1::date, code, direction, book, $3::numeric * direction, 'Made up', 'cash', 'ahsan' FROM ledger_type WHERE code = $2 RETURNING id`, [plus(today, -6), code, amount]);
   await put('repayment', 900); const b0 = await book(190); const was = await get('/api/leavers/money?person=190'); x = was.now.lines;
   check('what was paid back beyond the advance is a line of its own, in the driver\u2019s favour', b0.advance === -200 && of(x, 'overpaid')?.amount === 200 && !of(x, 'advance'), x.map((k) => [k.key, k.amount]));
+  /* WHOSE THE CROSSING IS, AS IT STANDS NOW. Another man's booking came over it
+     after the hour's look: his last money still took it. */
+  const { matchTolls } = await import('../src/toll_match.js'); const [cr] = await q(`SELECT c.id::text AS id, c.plate, c.crossed_at AS at FROM toll_crossing c WHERE c.import_id = $1`, [i.id]); const whose = async () => (await q(`SELECT person_id::int AS p FROM toll_match WHERE crossing_id = $1`, [cr.id]))[0].p;
+  const late = () => q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) SELECT 'uber', 'ecosine', 'late-one', p.external_id, 'x', $1, $2::timestamptz - interval '1 minute', $2::timestamptz + interval '1 minute', 'completed', 10 FROM driver_platform_id p WHERE p.driver_id NOT IN (190, 191) AND p.detached_at IS NULL AND p.platform = 'uber' ORDER BY p.driver_id LIMIT 1`, [cr.plate, cr.at]);
+  await q(`UPDATE trip SET ended_at = requested_at + interval '1 minute' WHERE driver_ext_id = 'U-PAY-GONE' AND requested_at < $1::timestamptz AND ended_at >= $1::timestamptz`, [cr.at]); /* his own ride is over by then: only the other man's runs */
+  await matchTolls(q, {}); const w1 = await whose(); await late(); const moved = (await save('/api/leavers/money/prepare', { person_id: 190, ...said })).body; if (moved.id) await save('/api/leavers/money/answer', { id: moved.id, answer: 'refuse', by: 'haseeb', why: 'made up' });
+  check('his last money looks again at who had the car, before it takes a toll', w1 === 190 && (await whose()) !== 190 && !of(moved.lines || [], 'tolls', M1), [w1, await whose(), moved.lines?.map((k) => [k.key, k.amount]), moved.error]);
+  await q(`DELETE FROM trip WHERE external_id = 'late-one'`); await matchTolls(q, {});
   const ask = { person_id: 190, ...said }; let w = await save('/api/leavers/money/prepare', ask); check('\u2026and in the one figure', w.status === 200 && r2(w.body.lines.reduce((s, k) => s + (k.amount || 0), 0)) === w.body.net && of(w.body.lines, 'overpaid').amount === 200, w.body);
   const yes = await save('/api/leavers/money/answer', { id: w.body.id, answer: 'approve', by: 'haseeb' }); await save('/api/leavers/money/paid', { id: w.body.id, paid_on: today, ref: 'MADE-UP-3' }); const b1 = await book(190);
   check('approved and paid, the advance is level and so is the pay', yes.status === 200 && b1.advance === 0 && b1.pay === 0, [yes.body, b1]);
-  await save('/api/leavers/money/undo', { id: w.body.id, why: 'made up', by: 'haseeb' }); check('taken back, the 200.00 stands again', (await book(190)).advance === -200, await book(190));
+  /* What it took is out, as after a pay run: a crossing it charged could still be
+     left with the company, and "no driver is charged for them" was said, and a
+     late booking moved it to another driver, whose run charged it again. */
+  const leave = () => save('/api/salik/decide', { ids: [cr.id], bearer: 'company', why: 'made up' }); const no1 = await leave(); await late(); await matchTolls(q, {}); const stands = await whose();
+  check('a toll his last money took is not given to anybody else after it', no1.status === 409 && /last money already covers the tolls/.test(no1.body.detail) && stands === 190, [no1, stands]);
+  await save('/api/leavers/money/undo', { id: w.body.id, why: 'made up', by: 'haseeb' }); await matchTolls(q, {}); check('\u2026and once it is taken back, it is the driver\u2019s whose booking was running', (await whose()) !== 190); await q(`DELETE FROM trip WHERE external_id = 'late-one'`);
+  check('taken back, the 200.00 stands again', (await book(190)).advance === -200, await book(190));
   await put('refund', 60); check('a refund that reached the driver is not paid out again', (await accountOwed(q, 190)).overpaid === 14000 && (await accountOwed(q, 190)).advance === 0, await accountOwed(q, 190));
 
   await q(`UPDATE trip SET price = NULL, raw = '{}'::jsonb WHERE external_id = (SELECT min(external_id) FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date BETWEEN $1::date + 9 AND $1::date + 20)`, [M0]);
