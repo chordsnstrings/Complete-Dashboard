@@ -13786,9 +13786,17 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   those countries, or our calls leave from a place that connects. Both FMS logins are good (same day, 554 and 303 journeys of
   27 to 29 December, live positions a minute old), and the journeys of the missing days are there to be fetched; the live positions of
   those days are not.
-- **CABMAN's server cannot be reached from anywhere we can test**, 2026-12-29: `app.cabman.ae:443` answered none of about 30 places asked in
-  20 countries, nor the sandbox, nor production, before any login is sent, so its logins can be neither confirmed nor refused. No place
-  inside the Emirates was among them: it may be down, or open to the Emirates only.
+  **Set up the same day: our own relay in Bangalore** (`deploy/fms-relay.mjs`, made with `bin/fms-relay.mjs`; App Platform app
+  `fms-relay`, region `blr`, USD 5 a month). `FMS_BASE` on both components of the live app points at it. From there FMS connects in
+  7 ms, and the answers are byte for byte the ones FMS gives directly. It passes on only the reads the collector makes, for our own
+  accounts, and logs no address, because FMS takes the password in the address. A 15-day read of the larger fleet took 33 s through it;
+  it gives up at 115 s, five seconds before the collector does.
+- **CABMAN's server answers India, and nobody else we could ask.** 2026-12-29: `app.cabman.ae:443` refused or timed out for all 60 places
+  asked in 33 countries (none in the Emirates), for the sandbox and for production. From the relay in Bangalore it connects in about
+  100 ms, and **both logins are good**: 46 and 6 cars, the newest record under two minutes old. So the silence since 11 December is the
+  road here too, not the login, and `CABMAN_URL` pointed at the relay would end it.
+- **A ready-made image on App Platform gets its run command as plain words, no shell.** `echo … | base64 -d > file && exec node file`
+  printed itself, ended with 0, and the deployment failed with "container exited early with a zero exit code". Write `sh -c '…'`.
 - **`telemetry_snapshot` is not a table of tracker positions.** Uber files a driver's status in it every few minutes, under the
   car's plate and without a position. Anything the page calls "tracker" must read `source IN ${TRACKER_SOURCES_SQL}`
   (`api/telemetry_sql.js`). While the trackers work nobody sees the difference; it showed on 28 December 2026, two days into an

@@ -9872,3 +9872,26 @@ have a table wider than 1,088, and it scrolls inside its own frame, the first co
 `target`, `revenue`, `advances`, `settlement/cash`, `reconcile`, `drivers`, `demand`, `hr-roster`. Five do not fit either way: `live`,
 `low-performers`, `unauthorized`, `segments`, `roster`. Trimming the margins was weighed: 72 px on the right keep the help button off the
 figures (`agentchat.css`), and what is left to trim rescues one or two of the eight. The remedy, if staff ask for it, is fewer columns.
+
+## RELAY — FMS through our own small server in India (2026-12-29)
+
+**proven** on production, by the operator's order "Set up FMS relay". The app's code did not change: `FMS_BASE`, an environment variable the
+code has always read, now names the relay on both components; the live commit stayed `c9e57c2`.
+
+**What it is.** One file, `deploy/fms-relay.mjs`, on the smallest App Platform machine in Bangalore (`fms-relay`, `blr`, USD 5 a month, quoted by
+DigitalOcean before it was made). `bin/fms-relay.mjs` makes it and sends it new code; it does not build from a branch. It passes on GET only,
+to FMS and CABMAN only, the six FMS operations and CABMAN's one read, for our own accounts. It logs no address, since FMS takes the password there.
+It holds no password itself.
+
+**Measured.** 07:17Z: both fleets finished `ok`, 6,573 and 4,648 rows, the first since 26 December 15:33Z. Journeys now held: 595 for 26 December
+(173 before), 386, 445 and, so far, 26 for the 29th; 54 cars on the live map from FMS. The same question asked directly and through the relay gave
+the same bytes for both fleets. Lost for good: the live positions between 26 December 15:33Z and 29 December 07:14Z.
+
+**Went wrong on the way:** the first start failed, because App Platform gives a ready-made image its run command without a shell (COVERAGE).
+`test/fms_relay.test.mjs` (36 checks) starts the relay from the very line that is sent, and fails on the first version of it.
+
+**Known limits.** It gives up at 115 s, the collector at 120. A 15-day read of the larger fleet took 33 s; a whole month asked at once was not
+finished directly after 50 s and was not tried through it. If the relay is down, FMS is down: the run then says `relay: could not read FMS`
+or the platform's own 5xx, and `/reach` on it tells which.
+
+**CABMAN** passes through it as well and answered both logins (46 and 6 cars), but the app is not switched to it: HANDOFF 0.58.
