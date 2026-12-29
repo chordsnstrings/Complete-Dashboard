@@ -92,7 +92,7 @@ function loader(host, form, { redraw }) {
   }
 }
 
-export async function renderSalikStatement(root) {
+export async function renderSalikStatement(root, kept = null) {
   root.innerHTML = '';
   const { band, vHost, tilesHost } = glanceBand(root); loading(tilesHost);
   const now = today(); const A = asked(); const y = Number(now.slice(0, 4)) - 1;
@@ -113,7 +113,7 @@ export async function renderSalikStatement(root) {
     { key: 's-wait', label: 'Waiting for a second person', value: wait.length, sub: wait.length ? 'not in any total until approved' : 'nothing waits' },
     { key: 's-acc', label: 'Salik accounts for each fleet', value: form.settings.salik_accounts?.value ?? null, na: form.settings.salik_accounts ? null : 'not set', sub: form.settings.salik_accounts?.set_by === 'starting value' ? 'assumed until somebody sets it' : null },
   ]);
-  if (mayRecordCost()) { const p = panel('Load the Salik files', 'Nothing is kept until you press Save. Fine files can go in here too.', 'salik-load'); root.append(p.panel); dropFiles(p.body, { kind: 'salik', done: () => redraw() }); otherFile(p.body, (b) => loader(b, form, { redraw })); }
+  if (mayRecordCost()) { const p = panel('Load the Salik files', 'Nothing is kept until you press Save. Fine files can go in here too.', 'salik-load'); root.append(p.panel); dropFiles(p.body, { kind: 'salik', after: (x) => renderSalikStatement(root, x), kept }); otherFile(p.body, (b) => loader(b, form, { redraw })); }
   const l = panel('Loaded in the last twelve months', null, 'salik-list'); root.append(l.panel);
   if (st.length) l.body.append(statementTable(st, redraw)); else l.body.append(note('None. Until one is, the monthly total typed by hand is used.'));
   pageFoot({ basis: 'A crossing counts once, however many files hold it. Which driver crossed, and what each one owes, is on Salik, under Finance.', colophon: [countOf(st.length, 'file'), 'Dubai time'] }, root);

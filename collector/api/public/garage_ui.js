@@ -58,15 +58,23 @@ export async function send(path, body) {
 /* ── who is recording ─────────────────────────────────────────────────── */
 let BY = null;
 export const recorder = () => defaultRecorder() || BY;
-/* The chips, or nothing at all when somebody is signed in. */
-export function whoField(form) {
+/* The chips, or nothing at all when somebody is signed in. A page can hold
+   several forms and there is ONE person at the keyboard: a name pressed on one
+   form is the name on all of them, and what another form had checked as the
+   person before is checked again. The approval of the fines showed Ahsan while it
+   was sent as Haseeb, who had been pressed two forms up (2026-12-29). */
+export function whoField(form, label = 'Recorded by') {
   if (defaultRecorder()) return;
-  const w = field(form, 'Recorded by');
+  const w = field(form, label);
   const chips = el('div', 'depchips');
   for (const s of recorders()) {
     const b = el('button', `depchip${BY === s ? ' on' : ''}`, esc(recorderLabel(s)));
     b.type = 'button'; b.dataset.by = s; b.setAttribute('aria-pressed', String(BY === s));
-    b.onclick = () => { BY = s; for (const c of chips.children) { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', String(c === b)); } };
+    b.onclick = () => {
+      BY = s;
+      for (const c of document.querySelectorAll('.depchips [data-by]')) { const on = c.dataset.by === s; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); }
+      for (const f of new Set([...document.querySelectorAll('.depchips [data-by]')].map((c) => c.closest('.depform')))) f?.dispatchEvent(new Event('input'));
+    };
     chips.append(b);
   }
   w.append(chips);

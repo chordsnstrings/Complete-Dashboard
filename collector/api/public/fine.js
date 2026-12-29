@@ -37,7 +37,7 @@ const TABS = [{ id: 'one', label: 'One fine' }, { id: 'sheet', label: 'Fine and 
 const mayFine = () => mayRecordCost() || mayRecord();
 const STATE = { open: 'Nobody decided yet', 'driver pays': 'The driver pays', 'company pays': 'The company pays', undone: 'Its cost was undone', withdrawn: 'Taken out' };
 
-export async function renderFine(root, param) {
+export async function renderFine(root, param, kept = null) {
   const tab = param === 'sheet' ? 'sheet' : 'one';
   const g = await begin(root, '/api/fines', 'The fines'); if (!g) return;
   const { vHost, tilesHost, d } = g; const t = d.totals; const redraw = again(() => renderFine(root, param), root); const M = asked().get('month');
@@ -45,10 +45,12 @@ export async function renderFine(root, param) {
   glance(tilesHost, [{ key: 'f-open', label: 'Nobody decided yet', value: t.open, sub: near(t.open_amount) }, { key: 'f-late', label: 'Past the day to pay', value: t.late, sub: t.late ? 'decide these first' : 'none' }, { key: 'f-driver', label: 'Drivers pay', value: near(t.driver), sub: 'all fines recorded here' }, { key: 'f-company', label: 'The company pays', value: near(t.company), sub: 'all fines recorded here' }]);
 
   if (mayFine()) root.append(tabBar(TABS, tab, (id) => href('fine', id === 'one' ? null : id)));
-  if (tab === 'sheet') { const p = panel('Load the fine and Salik files', 'Nothing is saved until you press Save. No driver is charged here.', 'fine-sheet'); root.append(p.panel); if (mayFine()) { dropFiles(p.body, { kind: 'fines', done: () => redraw() }); otherFile(p.body, (b) => loader(b, d, () => renderFine(root, param))); } else p.body.append(note('You can read the fines. Recording one needs another permission.')); }
+  /* Fines that wait are the first thing on the page: the form under them is for one more. */
+  if (tab !== 'sheet') byRule(root, d, redraw);
+  if (tab === 'sheet') { const p = panel('Load the fine and Salik files', 'Nothing is saved until you press Save. No driver is charged here.', 'fine-sheet'); root.append(p.panel); if (mayFine()) { dropFiles(p.body, { kind: 'fines', after: (x) => renderFine(root, param, x), kept }); otherFile(p.body, (b) => loader(b, d, () => renderFine(root, param))); } else p.body.append(note('You can read the fines. Recording one needs another permission.')); }
   else { const p = panel('Record a fine', null, 'fine-form'); root.append(p.panel); if (!mayFine()) p.body.append(note('You can read the fines. Recording one needs another permission.')); else form(p.body, d, redraw); }
 
-  byRule(root, d, redraw);
+  if (tab === 'sheet') byRule(root, d, redraw);
   const rows = M ? d.rows.filter((r) => r.at.slice(0, 7) === M.slice(0, 7)) : d.rows;
   const l = panel(M ? `Fines of ${plainMonth(M)}` : 'Every fine', M ? null : t.no_driver ? 'The ones without a driver stand first, then the ones to decide.' : 'The ones to decide come first.', 'fine-list'); root.append(l.panel);
   if (M) l.body.append(mustRead(`<a class="lnk" href="${href('fine')}">Show every fine</a>`));
@@ -135,7 +137,7 @@ function byRule(root, d, done) {
   if (!mayCharge()) return; const go = d.rows.filter((r) => r.state === 'open' && r.person_id && r.has_proof); const none2 = d.rows.filter((r) => r.state === 'open' && !r.person_id).length; if (!go.length) return;
   const p = panel('Approve by the rule', 'For somebody other than the person who loaded the fines', 'fine-rule'); root.append(p.panel); const sum = (l) => l.reduce((a, r) => a + r.amount, 0); const drv = go.filter((r) => r.rule === 'driver'); const co = go.filter((r) => r.rule === 'company');
   p.body.append(statement([{ label: 'Drivers pay', value: aed(sum(drv)), note: `${countOf(drv.length, 'fine')}, on ${countOf(new Set(drv.map((r) => r.person_id)).size, 'driver')}: whoever had the car that day` }, { label: 'The company pays', value: aed(sum(co)), note: `${countOf(co.length, 'fine')}${co.length ? ': tinting' : ''}` }, none2 ? { label: 'Left out', value: countOf(none2, 'fine'), note: 'no driver yet: name the driver in the list first' } : null]));
-  const f = el('div', 'depform g-form'); p.body.append(f); whoField(f); const ids = go.slice(0, AT_ONCE).map((r) => r.id); if (go.length > AT_ONCE) f.append(mustRead(`The first ${AT_ONCE} are approved now, the rest after them.`));
+  const f = el('div', 'depform g-form'); p.body.append(f); whoField(f, 'Approved by'); const ids = go.slice(0, AT_ONCE).map((r) => r.id); if (go.length > AT_ONCE) f.append(mustRead(`The first ${AT_ONCE} are approved now, the rest after them.`));
   checkLine(f, { check: 'See what it will do', save: (o) => `Approve ${countOf(o.done.length, 'fine')}`, ask: (m) => sendCost('/api/fines/decide', { ...m, ids, decision: 'rule' }), show: (b, o) => { b.append(note(plainDays(o.sentence))); if (o.checks.length) { b.append(heading('These stay open')); const ul = checksList(o.checks.slice(0, 12)); b.append(ul); if (o.checks.length > 12) b.append(mustRead(`And ${o.checks.length - 12} more.`)); } }, done });
 }
 /* Many fines, one answer, one reason. A fine that cannot be decided so (typed by

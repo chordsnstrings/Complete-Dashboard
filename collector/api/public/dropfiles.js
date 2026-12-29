@@ -16,6 +16,7 @@
    Used by Fine (fine.js) and Salik statement (salikstatement.js). A file of any
    other shape is loaded there column by column, as before. */
 import { el, esc, note, tableFrom, foldRows, countOf, fmt } from './ui.js';
+import { href } from './data.js';
 import { whoField, field, input, select, today } from './garage_ui.js';
 import { recorder, sendFile, aed, plainDays, spanWords, heading, checksList, mustRead } from './cost_ui.js';
 
@@ -57,8 +58,12 @@ async function send(x, about) {
   x.kind = kind; return o;
 }
 
-/** `kind`: which of the two the page is about. `done(sentence)` after a save. */
-export function dropFiles(host, { kind, done }) {
+/** `kind`: which of the two the page is about. `after(box)` when files were
+    saved: the page draws itself again and hands the same box back as `kept`, so
+    what became of each file stays on the screen beside figures that hold it.
+    (Three fines were saved under a headline that said none waits, 2026-12-29.) */
+export function dropFiles(host, { kind, after, kept = null }) {
+  if (kept) { host.append(kept); return; }
   const f = el('div', 'depform g-form'); host.append(f);
   const w = field(f, 'The files', { hint: 'As they were downloaded: .xls, or a .zip of many. Any name, any order, both companies together.' });
   const pick = el('input', 'depinput depfile'); pick.type = 'file'; pick.multiple = true; pick.accept = '.xls,.xlsx,.csv,.zip'; w.dataset.field = 'files'; pick.setAttribute('aria-label', 'The files'); w.append(pick);
@@ -117,8 +122,10 @@ export function dropFiles(host, { kind, done }) {
       if (o.nothing) continue; if (x.kind === 'salik') { sum.salik.n += o.kept; sum.salik.a += o.kept_total; } else { sum.fines.n += o.rows.length; sum.fines.a += o.total; }
     }
     busy = false; draw(); const left = go.filter((x) => !x.saved).length; const ok = go.length - left; if (!ok) return;
-    const said = [`${countOf(ok, 'file')} saved.`, sum.salik.n ? `${countOf(sum.salik.n, 'new crossing')}, ${aed(sum.salik.a)}.` : '', sum.fines.n ? `${countOf(sum.fines.n, 'new fine')}, ${aed(sum.fines.a)}. A second person approves them on the list of fines.` : '', !sum.salik.n && !sum.fines.n ? 'Nothing in them was new.' : '', left ? `${countOf(left, 'file')} not taken, each with its reason.` : ''].filter(Boolean).join(' ');
-    const n = note(said, left ? 'warn' : 'ok'); n.dataset.fx = 'keep'; box.prepend(n); const b = el('button', 'btn', kind === 'fines' ? 'Show the fines' : 'Show the statements'); b.type = 'button'; b.onclick = () => done(); const r = el('div', 'depactions'); r.append(b); n.after(r); n.scrollIntoView({ block: 'center' });
+    const said = [`${countOf(ok, 'file')} saved.`, sum.salik.n ? `${countOf(sum.salik.n, 'new crossing')}, ${aed(sum.salik.a)}.` : '', sum.fines.n ? `${countOf(sum.fines.n, 'new fine')}, ${aed(sum.fines.a)}. A second person approves them${kind === 'fines' ? ' below' : ' on Fine'}.` : '', !sum.salik.n && !sum.fines.n ? 'Nothing in them was new.' : '', left ? `${countOf(left, 'file')} not taken, each with its reason.` : ''].filter(Boolean).join(' ');
+    const n = note(said, left ? 'warn' : 'ok'); n.dataset.fx = 'keep'; box.prepend(n);
+    if (kind !== 'fines' && sum.fines.n) { const r = el('div', 'depactions', `<a class="btn" href="${href('fine')}">Open Fine</a>`); n.after(r); }
+    await after(f); if (n.isConnected) n.scrollIntoView({ block: 'center' });
   }
   async function take(files) {
     if (busy || !files?.length) return; busy = true; run += 1; const me = run; list = []; box.innerHTML = '';

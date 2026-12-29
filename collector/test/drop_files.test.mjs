@@ -6,6 +6,8 @@
 
    Taken out one at a time and watched to fail:
      · the second address in send()         section 1: a fine file is "not taken"
+     · `after` in dropfiles.js              section 1: "No fine waits" over three
+     · the shared name in whoField           section 2: Ahsan shown, Haseeb sent
      · alone() in says()                    section 1: two files claim the same lines
      · the cap on the yes in fine.js        section 3: Operations is offered it */
 import { rig, box } from './upkeep_rig.mjs';
@@ -31,6 +33,7 @@ check('four files are known by their content, with company, days and what they h
 check('files of one month do not each claim what is new', !/5 crossings new/.test(t) && !/2 new fines/.test(t), t); check('nothing is kept yet', (await q('SELECT 1 FROM statement_import')).length === 0 && (await q('SELECT 1 FROM fine_sheet')).length === 0);
 await P.page.locator(`${F} button:has-text("Save 4 files")`).click(); check('it asks who is recording', /Say who is recording this/.test(await P.words(F))); await P.by('ahsan'); await P.page.locator(`${F} button:has-text("Save 4 files")`).click(); await settled(P, F, '4 files saved'); t = await P.words(F);
 check('saved oldest first: every line once', /4 files saved\. 5 new crossings, AED 24\.00\. 3 new fines, AED 1,420\.00\./.test(t) && (await q('SELECT 1 FROM toll_crossing WHERE live')).length === 5, t);
+t = await P.words(); check('the headline, the approval and the list hold them at once, with the files still there', /3 fines wait for somebody to decide who pays/.test(t) && !/No fine waits/.test(t) && /Approve by the rule/i.test(t) && /later\.xls/.test(t) && /7003/.test(t), t.slice(0, 700));
 await put(P, 'all.zip', zip); await settled(P, F, 'Clear the list'); await P.page.waitForTimeout(300); t = await P.words(F); check('the same again: nothing new, and said so', (t.match(/Nothing new/g) || []).length >= 4, t);
 await put(P, 'notes.pdf', Buffer.from('%PDF')); await settled(P, F, 'not an Excel'); check('a file of another kind is named and left', /not an Excel file/.test(await P.words(F)), await P.words(F));
 await put(P, 'list.csv', Buffer.from('Date,Amount\n1,2\n')); await settled(P, F, 'does not know'); check('one the app does not know is sent below', /does not know this kind of file/.test(await P.words(F)), await P.words(F));
@@ -41,7 +44,11 @@ check('nothing was thrown', P.errs.length === 0, P.errs);
 console.log('\n2. one yes from a second person');
 await P.go('fine'); const Y = '[data-panel="fine-rule"]'; t = await P.words(Y); check('what the rule says, before anything is pressed', /Drivers pay AED 920\.00/i.test(t) && /The company pays AED 500\.00/i.test(t) && /tinting/.test(t), t);
 t = await P.words('[data-panel="fine-list"]'); check('each fine says what the rule says, and which are paid', /By the rule the driver pays/.test(t) && /By the rule the company pays \(tinting\)/.test(t) && /paid: off the list by/.test(t), t.slice(0, 900));
-await P.by('haseeb'); await P.page.locator(`${Y} button:has-text("See what it will do")`).click(); await settled(P, Y, 'Approve 3 fines'); await P.page.locator(`${Y} button:has-text("Approve 3 fines")`).click(); await P.page.waitForTimeout(900);
+check('what waits comes before the form for one more fine', await P.page.evaluate(() => { const k = [...document.querySelectorAll('[data-panel]')].map((x) => x.dataset.panel); return k.indexOf('fine-rule') < k.indexOf('fine-form'); }));
+/* One person at the keyboard: pressed on the other form, it is the name here too. */
+await P.page.locator('[data-panel="fine-form"] [data-by="haseeb"]').click(); check('the name pressed on one form is the name on the approval', await P.page.locator(`${Y} [data-by].on`).evaluateAll((l) => l.map((x) => x.dataset.by).join()) === 'haseeb' && /Approved by/i.test(await P.words(Y)));
+await P.page.locator(`${Y} button:has-text("See what it will do")`).click(); await settled(P, Y, 'Approve 3 fines'); await P.page.locator('[data-panel="fine-form"] [data-by="ahsan"]').click(); check('another name takes the check away', (await P.page.locator(`${Y} button:has-text("Approve 3 fines"):visible`).count()) === 0); await P.by('haseeb');
+await P.page.locator(`${Y} button:has-text("See what it will do")`).click(); await settled(P, Y, 'Approve 3 fines'); await P.page.locator(`${Y} button:has-text("Approve 3 fines")`).click(); await P.page.waitForTimeout(900);
 const rows = (await get('/api/fines')).body.rows; check('drivers are charged the whole fee, the company the tinting', rows.filter((r) => r.state === 'driver pays').map((r) => r.amount).sort().join() === '300,620' && rows.find((r) => r.number === '7002').state === 'company pays', rows.map((r) => [r.number, r.state]));
 check('the panel is gone once nothing waits', (await P.page.locator(Y).count()) === 0); check('nothing is wide or small', (await P.faults()).length === 0 && P.errs.length === 0, [await P.faults(), P.errs]); await P.close();
 
@@ -50,7 +57,7 @@ console.log('\n3. Operations is given the box; the Salik page takes them too');
    tried in roles_server; here: what its page shows. */
 const O = await open({ role: 'OPS' }); await O.go('fine/sheet'); check('Operations is shown the box, and is not offered the yes', (await O.page.locator(box('files')).count()) === 1 && (await O.page.locator(Y).count()) === 0, await O.words(F)); check('nothing thrown there either', O.errs.length === 0, O.errs); await O.close();
 const S = await open(); await S.go('salik-statement'); const L = '[data-panel="salik-load"]'; await put(S, 'eg.xls', salikXls({ account: '90000002', from: day(1), to: day(1), lines: [line(50, 1, '23:00:00', ['V', '20001'])] })); await settled(S, L, 'Save 1 file'); t = await S.words(L);
-check('one file by itself says what is new and what was checked', /1 crossing new, AED 4\.00/.test(t) && /add up to the total printed on it|adds? up/.test(t), t); await S.by('ahsan'); await S.page.locator(`${L} button:has-text("Save 1 file")`).click(); await settled(S, L, '1 file saved'); await S.page.locator('button:has-text("Show the statements")').click(); await S.page.waitForTimeout(700);
+check('one file by itself says what is new and what was checked', /1 crossing new, AED 4\.00/.test(t) && /add up to the total printed on it|adds? up/.test(t), t); await S.by('ahsan'); await S.page.locator(`${L} button:has-text("Save 1 file")`).click(); await settled(S, L, '1 file saved'); await S.page.waitForTimeout(300);
 check('it is on the list', /eg\.xls/.test(await S.words('[data-panel="salik-list"]')), await S.words('[data-panel="salik-list"]')); check('nothing thrown there', S.errs.length === 0, S.errs); await S.close();
 
 console.log('\n4. on a phone, light and dark');
