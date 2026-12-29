@@ -118,7 +118,7 @@ const MENU = {
     'Online Hours', 'Late starts', 'Cancellations', 'SMS log', 'Send a text'],
   Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Service due', 'Spare parts', 'Accidents', 'Tesla health', 'Tesla control', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],
   'Unauthorized trips': ['Unauthorized trips', 'To review', 'Money recovered', 'Full list'],
-  Operations: ['Fleet activity', 'Every booking', 'Complaints and lost property', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
+  Operations: ['Fleet activity', 'Every booking', 'Complaints and lost property', 'Block Uber cash trips', 'Platforms', 'When bookings come in', 'Online time', 'Where cars wait', 'Routes', 'Airport',
     'Forecast', 'Driver cover', 'Why bookings changed', 'Automated findings'],
   'Records and set-up': ['HR documents', 'Office staff', 'Driver records', 'Possible duplicates', 'Suppliers', 'Cost types', 'Collection health', 'Missing days', 'Provider fields', 'Settings'],
 };

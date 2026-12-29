@@ -543,6 +543,7 @@ const PAGE_OF = {
   'service-due': './servicedue.js',
   parts: './parts.js',
   complaints: './complaints.js',
+  'cash-stop': './cashstop.js',
   'office-staff': './officestaff.js',
   'record-cost': './recordcost.js',
   missing: './missing.js',
@@ -769,6 +770,7 @@ V['send-text'] = async (root) => (await page('send-text')).renderSendText(root, 
 V['service-due'] = async (root) => (await page('service-due')).renderServiceDue(root, state.param, state.sub);
 V.parts = async (root) => (await page('parts')).renderParts(root, state.param, state.sub);
 V.complaints = async (root) => (await page('complaints')).renderComplaints(root, state.param, state.sub);
+V['cash-stop'] = async (root) => (await page('cash-stop')).renderCashStop(root);
 V['office-staff'] = async (root) => (await page('office-staff')).renderOfficeStaff(root, state.param, state.sub);
 /* #accidents; #accident/<id>, #accident/new and #accident/new/<plate>. */
 V.accidents = async (root) => (await page('accidents')).renderAccidents(root);

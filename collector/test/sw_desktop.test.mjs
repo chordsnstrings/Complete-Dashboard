@@ -170,7 +170,8 @@ try {
     n.slice(0, 5).join(' '));
   await page.evaluate(async () => { await fetch('/api/test/n/10'); });     // stored again: now the newest
   await page.evaluate(async () => { await fetch('/api/test/n/160'); });
-  const n2 = await settleCache('/api/test/n/', (g) => g.includes('/api/test/n/160'));
+  /* 160 is stored first and the oldest is dropped after it: on a busy machine the 151 of between was read (2026-12-29). */
+  const n2 = await settleCache('/api/test/n/', (g) => g.length <= 150 && g.includes('/api/test/n/160'));
   check('…an answer stored again is the newest again: the next one out is 11, not 10',
     n2.includes('/api/test/n/10') && !n2.includes('/api/test/n/11') && n2.length === 150, `${n2.length} ${n2.includes('/api/test/n/11')}`);
   const ledger = await page.evaluate(async (name) => {

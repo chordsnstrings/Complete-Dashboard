@@ -36,6 +36,7 @@ import * as pay from './pay_todo.js';
 import * as cash from './cash_todo.js';
 import * as shift from './shift_todo.js';
 import * as desk from './desk_todo.js';
+import * as cashStop from './cash_stop.js';
 import * as cars from './cars_todo.js';
 import * as upkeep from './upkeep_todo.js';
 import { costRoutes } from './cost_routes.js';
@@ -61,11 +62,11 @@ import * as access from './access_todo.js';
 import { CADENCE as BY_HAND } from '../src/sources/ledger.js';
 import { dubaiIso } from '../src/util.js';
 
-/* The ten parts that hand in their own (docs/RUN-PLAN.md). The label is what a
+/* The eleven parts that hand in their own (docs/RUN-PLAN.md). The label is what a
    reader is told when that part does not answer. */
 export const PARTS = Object.freeze([
   ['people', people, 'Joining, leave and drivers’ papers'], ['hr', hr, 'Papers of drivers and staff'], ['leaver', leaver, 'Leaving drivers'],
-  ['pay', pay, 'Pay'], ['cash', cash, 'The office cash box'], ['shift', shift, 'The shift plan'], ['desk', desk, 'Complaints and texts'],
+  ['pay', pay, 'Pay'], ['cash', cash, 'The office cash box'], ['cash-stop', cashStop, 'Uber cash trips to block'], ['shift', shift, 'The shift plan'], ['desk', desk, 'Complaints and texts'],
   ['cars', cars, 'Cars that joined or left'], ['upkeep', upkeep, 'Service and spare parts'], ['access', access, 'Who has access'],
 ]);
 /** Older than this, the HR export no longer says who works here. */
@@ -246,9 +247,9 @@ export const SOURCES = Object.freeze([
       { key: 'hotel_no_invoice', kind: 'waiting', count: rides, owners: FIN, href: ['hotel-invoices'], due: null, oldest: minDay(over.map((m) => m.month)), text: `${say(rides, 'hotel ride', 'hotel rides')} of finished months ${rides === 1 ? 'is' : 'are'} on no invoice.` },
       { key: 'hotel_changed', kind: 'waiting', count: b.changed.length, owners: FIN, href: ['hotel-invoices'], due: null, oldest: null, text: `${say(b.changed.length, 'ride', 'rides')} on a sent hotel invoice changed ${b.changed.length === 1 ? 'its' : 'their'} price after it was sent.` }];
   }],
-  ['cash_late', 'Cash that drivers still hold', async ({ q, today, fleet }) => {
+  ['cash_late', 'Cash that drivers still hold', async ({ q, today, fleet, cash }) => {
     /* The 30 days Cash hand-in opens on, so the two say one number. */
-    const { answer: a } = await cashHeld(q, { from: plus(today, -29), to: today, fleet, today });
+    const { answer: a } = await (fleet || !cash ? cashHeld(q, { from: plus(today, -29), to: today, fleet, today }) : cash());
     return [{ key: 'cash_late', kind: 'late', count: a.stale.drivers, owners: ['CLK', 'FIN'], href: ['deposits'], due: null, oldest: a.oldest?.on || null, text: `${say(a.stale.drivers, 'driver has', 'drivers have')} held cash for more than ${a.stale.days} days.` }];
   }],
   ['no_driver', 'Finished bookings with no driver', async ({ q, today, fleet }) => {
@@ -314,8 +315,10 @@ const limited = (work, ms) => new Promise((ok, bad) => {
     `why` is for the log; a reader is given the label. */
 export async function collectTodo(q, { now = new Date(), today = dubaiIso(now), fleet = null, sources = SOURCES, parts = PARTS, limitMs = LIMIT_MS, allMs = ALL_MS, times = null } = {}) {
   const t0 = Date.now(); const thisMonth = `${today.slice(0, 7)}-01`; const month = `${plus(thisMonth, -1).slice(0, 7)}-01`;
-  const c = { q, today, month, fleet, now, get ask() { return pageReader(q); } };
-  const jobs = [...parts.map(([key, m, label]) => ({ key, label, part: true, run: () => m.todoItems(q, { today, month: thisMonth, fleet }) })), ...sources.map(([key, label, run]) => ({ key, label, run: () => run(c) }))];
+  /* The cash of the whole company, read once for the two lines that need it. */
+  let held = null; const cash = () => (held = held || cashHeld(q, { from: plus(today, -29), to: today, today }));
+  const c = { q, today, month, fleet, now, cash, get ask() { return pageReader(q); } };
+  const jobs = [...parts.map(([key, m, label]) => ({ key, label, part: true, run: () => m.todoItems(q, { today, month: thisMonth, fleet, cash }) })), ...sources.map(([key, label, run]) => ({ key, label, run: () => run(c) }))];
   const got = new Map(); const failed = []; let next = 0;
   const worker = async () => {
     for (;;) {

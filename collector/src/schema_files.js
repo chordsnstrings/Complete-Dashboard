@@ -594,4 +594,6 @@ export const SCHEMA_FILES = [
   'schema_v194.sql',
   /* The Salik and fine files as they are really downloaded: a crossing by its number, a report complete to its last crossing, every line of every list of fines. */
   'schema_v195.sql',
+  /* Uber cash trips blocked by hand: who set the block in Uber, when, and who allowed cash again. */
+  'schema_v196.sql',
 ];

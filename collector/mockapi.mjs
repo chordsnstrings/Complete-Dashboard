@@ -32,6 +32,7 @@ import { mountHrMocks } from './mock_hr.mjs';
 import { mountTextMocks } from './mock_texts.mjs';
 import { mountUpkeepMocks } from './mock_upkeep.mjs';
 import { mountDeskMocks } from './mock_desk.mjs';
+import { mountCashStopMocks } from './mock_cash_stop.mjs';
 import { stuckRule, stuckReason } from './api/seat_sensor_sql.js';
 import { retentionSettings, telemetryCutoff, alertCutoff } from './src/data_retention.js';
 import { RETENTION_SCHEDULE } from './api/data_retention_routes.js';
@@ -9895,6 +9896,7 @@ mountHrMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, hr: HR_PEOPLE, complian
 mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountUpkeepMocks(app, { plates: () => plates });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
+mountCashStopMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one

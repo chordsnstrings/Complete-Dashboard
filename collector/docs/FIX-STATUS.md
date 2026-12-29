@@ -9998,3 +9998,41 @@ every suite that needs no browser.
 Left as it is, and known: a driver who moves from commission to a fixed salary keeps nothing of a refund that Uber names in a
 week after the month he moved, because a fixed-salary month takes no tolls; and a driver who left, whose last month a pay run
 had paid before his last money, keeps nothing of one named after that run. A person can put either on his account by hand.
+
+## CASHSTOP — Uber cash trips above AED 1,000 held: a to-do for Operations (2026-12-29)
+
+**Written. Not merged, not on production.** The operator, 2026-12-29: "1000 aed total cash trip, it should stop but we don't have
+access, so let's put a todo list for blocking uber cash trip to the operations when it goes above 1000". Uber has not opened its
+cash block to our apps (COVERAGE), so a person sets it in Uber's portal and says so here. Nothing is ever sent to Uber.
+
+| what | where | proof (each taken out and seen to fail) |
+|---|---|---|
+| Who is above the limit: every cash fare less card payments and hand-ins, the cash fares part of the Cash held page's own figure (an advance is not a cash trip); only who took cash on Uber; who left is counted, not asked about, unless they took cash on Uber after leaving | `api/cash_stop.js` cashStops | `test/cash_stop.test.mjs`, section 2 |
+| Four lists: block, look again (a cash trip more than half an hour after the block), allow again, waiting for the cash | same, stateOf | sections 1, 5, 6 |
+| Three to-do lines for Operations and Dispatch, with no name and no amount of one person | same, todoItems | section 3 |
+| A blocked driver is counted from the 30 days before the block, so time alone does not allow cash again | `api/cash_held.js` heldSince | section 6 |
+| Who blocked, looked, allowed or took back, and when; one open block to a driver; never edited, never deleted; two records that become one keep one block | `sql/schema_v196.sql`, `api/cash_stop_routes.js`, `src/pay/fold.js` | sections 4, 7, 8 |
+| The page: one press beside a name, or many ticked and one press; asks who is doing it when nobody is signed in | `api/public/cashstop.js` (#cash-stop) | `test/cash_stop_page.test.mjs` |
+| Operations sees who is above the limit and since when, not the amount (class CASH); the cash desk sees the amount and records the hand-in | `api/access/manifest.json` | both suites |
+| The limit is a setting, AED 1,000; "1,000" is a thousand, and anything that is no amount leaves the operator's own | `src/settings.js` UBER_CASH_STOP_AED | section 1 |
+
+Known, and said on the page: until hand-ins are recorded the figure is "at most", so on the first day about 73 of the 101 drivers
+with Uber cash are listed; the block does not stop cash on Bolt, Yango or the hotel; the app cannot read from Uber whether a block
+is on, only that a cash trip came after it.
+
+**The whole suite, 2026-12-29 14:07Z, browser included:** 648 files, 27,072 assertions. One file could not run (the local database was
+down when it started; 157/0 with it up). Three held the new page to a house rule and were right: "Cash held" has one name on every
+screen (`T.CASH_DRIVER`), a limit in dirhams goes through `money()`, and a new page is added to the approved menu
+(`test/nav_sections.test.mjs`). All three fixed, and each passes.
+
+**An independent review the same day found twelve things, eleven of them fixed before anything was live** (reversions 16 to 24 of
+`test/cash_stop.test.mjs`, 4 to 7 of the page's). The worst: "Fleet in Uber" named the fleet of the driver's oldest day on any
+platform, so Operations would have looked in the other fleet's portal; a sort cleared the ticks on the screen and kept them for the
+save, so drivers nobody saw ticked were marked as blocked; and a sum of the company's card payments reached Operations in a
+sentence. In passing, `foldRows` (ui.js) forgets no sort any more, on every folded table of the app. Left as it is: a reader who may
+see one fleet only is given a To do count from that fleet's cash alone, while the page counts all of a driver's cash, so a driver
+with cash in both fleets can be on the page and not in the count. Nobody has such a role today.
+
+**The whole suite again on the corrected code, 14:52Z:** 648 files, 27,254 assertions, two failing under load and passing twice each
+alone (`side_menu` 91, `sw_desktop` 29). Both read a moment too early, the box before its file was asked for and the cache between
+storing an answer and dropping the oldest; both wait now.

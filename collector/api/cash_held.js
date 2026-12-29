@@ -175,7 +175,8 @@ const TAKEN = (lo, hi, extra) => `
     SELECT dp.driver_id::text AS person_id, max(coalesce(d.full_name, dp.display_name, c.driver_name)) AS name,
            max(c.fleet_id) AS fleet_id, array_agg(DISTINCT c.platform) AS platforms,
            to_char((c.requested_at AT TIME ZONE 'Asia/Dubai')::date, 'YYYY-MM-DD') AS day,
-           sum(c.cash_amount) AS cash, count(*)::int AS trips, count(*) FILTER (WHERE c.cash_amount IS NULL)::int AS unvalued
+           sum(c.cash_amount) AS cash, count(*)::int AS trips, count(*) FILTER (WHERE c.cash_amount IS NULL)::int AS unvalued,
+           array_agg(c.fleet_id ORDER BY c.requested_at DESC) FILTER (WHERE c.platform = 'uber') AS uber_fleets
       FROM trip_cash c
       LEFT JOIN driver_platform_id dp ON dp.platform = c.platform AND dp.external_id = c.driver_ext_id AND dp.detached_at IS NULL
       LEFT JOIN driver d ON d.id = dp.driver_id
@@ -194,6 +195,11 @@ const TAKEN = (lo, hi, extra) => `
    Two counts of one driver on one day: the one entered last is the count. They
    were added together, so correcting AED 300 to 250 made him hold 550. */
 export const HELD_DAYS = 30;
+/* In which fleet a driver takes cash on Uber: the fleet of the latest such trip
+   first, with the day of the last one in each. A person's own `fleet_id` above is
+   the fleet of the oldest day read, on any platform, and sent whoever blocks a
+   driver in Uber (api/cash_stop.js) to the other fleet's portal. */
+const uberFleets = (rows) => { const out = []; for (const r of [...rows].sort((a, b) => (a.day < b.day ? 1 : -1))) for (const f of r.uber_fleets || []) if (!out.some((x) => x.fleet_id === f)) out.push({ fleet_id: f, last: r.day }); return out; };
 export const heldFromDay = (from, to) => [from, daysBack(to, HELD_DAYS - 1)].sort()[0];
 export async function readCashHeld(q, { from: datesFrom, to, platform = null, fleet = null, card: given = null, cardFrom = datesFrom, person = null }) {
   const filtered = Boolean(platform || fleet);
@@ -220,7 +226,7 @@ export async function readCashHeld(q, { from: datesFrom, to, platform = null, fl
     if (!c || e.day > c.on) counts.set(e.person_id, { on: e.day, amount: Number(e.amount) || 0, name: e.name });
   }
   const people = new Map();
-  let unplaced = 0; let unvalued = 0;
+  let unplaced = 0; let unvalued = 0; const uberRows = new Map();
   const take = (rs) => {
     for (const r of rs) {
       unvalued += Number(r.unvalued) || 0;
@@ -228,7 +234,7 @@ export async function readCashHeld(q, { from: datesFrom, to, platform = null, fl
       const x = people.get(r.person_id) || { name: r.name, fleet_id: r.fleet_id, platforms: new Set(), days: [] };
       for (const pl of r.platforms || []) x.platforms.add(pl);
       x.days.push({ day: r.day, cash: Number(r.cash) || 0, trips: Number(r.trips) || 0 });
-      people.set(r.person_id, x);
+      people.set(r.person_id, x); if (r.uber_fleets) uberRows.set(r.person_id, [...(uberRows.get(r.person_id) || []), r]);
     }
   };
   take(rows);
@@ -255,7 +261,7 @@ export async function readCashHeld(q, { from: datesFrom, to, platform = null, fl
   const list = holdings({ from, to, datesFrom, asOf: to < today ? to : today, people, entries, counts, cardDays, filtered });
   const counted = list.filter((x) => x.start_basis === 'count');
   return {
-    from, to, filtered, card, people: list, unplaced_cash: r2(unplaced), unvalued_trips: unvalued,
+    from, to, filtered, card, people: list, uber: new Map([...uberRows].map(([id, rs]) => [Number(id), uberFleets(rs)])), unplaced_cash: r2(unplaced), unvalued_trips: unvalued,
     counted: counted.length, earliest_count: counted.map((x) => x.start_on).sort()[0] || null,
     /* recorded up to the last day, and recorded at all: "never" is said only
        when it is never */
@@ -326,6 +332,33 @@ export async function cashHeld(q, { from: datesFrom, to, platform = null, fleet 
   }
   const held = await readCashHeld(q, { from: datesFrom, to: end, platform, fleet, card, cardFrom: from, person });
   return { held, card, answer: cashHeldAnswer(held, { card, unmatched, staleDays }) };
+}
+
+/* EACH OF A FEW DRIVERS FROM A DAY OF THEIR OWN (`starts`, person to day), for the
+   drivers whose Uber cash is blocked (api/cash_stop.js). Everybody else's figure
+   starts 30 days before today, so a driver who hands nothing in holds less every
+   day as the old fares leave the window: AED 1,800 on the day of the block read
+   as nothing a month later, and "allow cash again" for cash that never came. A
+   blocked driver is counted from the 30 days before the block until the cash is
+   in. A driver somebody has counted starts at that count, as everywhere. */
+export async function heldSince(q, starts, { to = dubaiToday() } = {}) {
+  const ids = [...starts.keys()].map(Number); if (!ids.length) return new Map();
+  const entries = await q(`SELECT l.person_id::text AS person_id, max(l.person_name) AS name, ${ADVANCE_AS('l')} AS type_code, to_char(l.effective_on, 'YYYY-MM-DD') AS day,
+        (CASE WHEN min(l.type_code) = 'cash_opening' THEN (array_agg(l.amount ORDER BY l.id DESC))[1] ELSE sum(l.amount) END)::float AS amount
+      FROM driver_ledger l WHERE l.type_code IN ('cash_deposit', 'cash_advance', 'repayment', 'cash_opening') AND ${STANDING('l')} AND l.effective_on <= $1::date AND l.person_id = ANY($2::bigint[]) GROUP BY 1, 3, 4`, [to, ids]);
+  const counts = new Map();
+  for (const e of entries) if (e.type_code === 'cash_opening' && e.day > (counts.get(e.person_id)?.on || '')) counts.set(e.person_id, { on: e.day, amount: Number(e.amount) || 0, name: e.name });
+  const own = new Map(ids.map((id) => [String(id), counts.has(String(id)) ? nextDay(counts.get(String(id)).on) : starts.get(id) ?? starts.get(String(id))]));
+  const lo = [...own.values()].sort()[0];
+  const [rows, card] = await Promise.all([q(TAKEN('$1', '$2', 'AND dp.driver_id = ANY($3::bigint[])'), [lo, to, ids]), cardNet(q, ids, { from: lo, to, withDays: true }).catch(() => null)]);
+  const out = new Map();
+  for (const [id, from] of own) {
+    const mine = rows.filter((r) => r.person_id === id); const x = { name: mine[0]?.name || null, fleet_id: mine[0]?.fleet_id || null, platforms: new Set(mine.flatMap((r) => r.platforms || [])), days: mine.map((r) => ({ day: r.day, cash: Number(r.cash) || 0, trips: Number(r.trips) || 0 })) };
+    const paid = card && !card.absent ? new Map([[id, new Map(([...card.by].find(([k]) => String(k) === id)?.[1].days || []).map((d) => [d.day, Number(d.on_cash) || 0]))]]) : null;
+    const [h] = holdings({ from, to, people: new Map([[id, x]]), entries: entries.filter((e) => e.person_id === id && e.type_code !== 'advance_elsewhere'), counts: new Map(counts.has(id) ? [[id, counts.get(id)]] : []), cardDays: paid });
+    out.set(Number(id), h);
+  }
+  return out;
 }
 
 /* Card money that reached the bank without paying a fare we hold: on no

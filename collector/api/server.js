@@ -189,6 +189,7 @@ import { hrRoutes } from './hr_routes.js';
 import { textRoutes } from './text_routes.js';
 import { upkeepRoutes } from './upkeep_routes.js';
 import { deskRoutes } from './desk_routes.js';
+import { cashStopRoutes } from './cash_stop_routes.js';
 /* The hand-in SMS receipt, queued after a saved cash_deposit when sms_receipt is on (D5). */
 import { queueCashReceipt } from '../src/cash_receipt_sms.js';
 import { registerRoutes } from './register_routes.js';
@@ -8135,6 +8136,7 @@ hrRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 textRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 upkeepRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
 deskRoutes(app, { q, wrap, tx: pgTx(pool), F, W });
+cashStopRoutes(app, { q, wrap, tx: pgTx(pool) });
 /* The per-person transaction register — GET /api/driver/register. winDays and
    not win: every line in it is dated on a Dubai CALENDAR DAY (a trip's local
    day, a ledger entry's effective_on), so an endOfDay timestamp would compare
