@@ -186,6 +186,27 @@ part('6b · the box', async () => {
   await page.click('#findBtn'); await page.waitForSelector('.finder'); await page.keyboard.type('zzqq'); await page.waitForTimeout(700); check('a list that could not be read is said, not taken for nobody', /The list of (drivers and cars|cars and drivers) could not be read/.test((await box()).says), (await box()).says); await ctx.close();
 });
 
+/* The box is fetched the first time it is opened. On production what was typed in that
+   half second was lost: "fuel" arrived as "uel" (2026-12-29). The file is held back here. */
+part('6c · typed before the box is there', async () => {
+  const slow = async (keys) => {
+    const s = await open('income'); let gave = false;
+    await s.page.route('**/finder.js*', async (r) => { await new Promise((ok) => setTimeout(ok, 900)); gave = true; await r.continue(); });
+    await s.page.keyboard.press('/'); await keys(s.page.keyboard); const early = !gave;
+    await s.page.waitForTimeout(1600); await ready(s.page);
+    const r = await s.page.evaluate(() => ({ v: document.querySelector('.fi-i input')?.value ?? null, first: document.querySelector('.fi-l a .fi-t')?.textContent, focus: document.activeElement?.getAttribute('role'), at: location.hash, nav: document.documentElement.dataset.nav }));
+    return { ...r, early, page: s.page, shut: () => s.ctx.close() };
+  };
+  const a = await slow(async (k) => { await k.type('garagf['); await k.press('Backspace'); await k.press('Backspace'); await k.type('e'); });
+  check('it is kept, in order, and looked for', a.early && a.v === 'garage' && a.first === 'Garage' && a.focus === 'combobox' && a.nav === 'open', JSON.stringify({ ...a, page: 0 }));
+  await a.page.keyboard.type('x'); check('…and the next letter goes after it', await a.page.inputValue('.fi-i input') === 'garagex'); await a.shut();
+  const b = await slow(async (k) => { await k.type('garage'); await k.press('Enter'); });
+  check('Enter opens the first page found', b.early && b.v === null && b.at.startsWith('#garage'), JSON.stringify({ ...b, page: 0 })); await b.shut();
+  const c = await slow(async (k) => { await k.type('gar'); await k.press('Escape'); });
+  check('Escape calls it off', c.early && c.v === null && c.at.startsWith('#income'), JSON.stringify({ ...c, page: 0 }));
+  await c.page.keyboard.press('/'); await c.page.waitForSelector('.finder'); check('…and it opens empty the next time', await c.page.inputValue('.fi-i input') === ''); await c.shut();
+});
+
 part('7 · a narrow window', async () => {
   const { ctx, page } = await open('garage', { width: 760 }); const d = () => page.evaluate(() => { const r = document.querySelector('#rail'); return { shown: getComputedStyle(r).visibility === 'visible' && r.getBoundingClientRect().left >= 0, inert: document.querySelector('.main').inert, inside: r.contains(document.activeElement), names: document.querySelectorAll('.nv-b .lb').length && getComputedStyle(document.querySelector('.nv-b .lb')).opacity, over: document.documentElement.scrollWidth - innerWidth }; });
   check('the menu is out of the way', !(await d()).shown && (await d()).over <= 0, JSON.stringify(await d()));

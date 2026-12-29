@@ -63,7 +63,7 @@ const carList = () => { CARS = CARS || api('/api/cars/form').then((d) => (d?.car
 const MANY = 6;
 let box = null;
 
-export function openFinder({ mini = false } = {}) {
+export function openFinder({ mini = false, typed = '', go = false } = {}) {
   if (box) { box.querySelector('input').focus(); return; }
   const back = document.activeElement;
   box = el('div', `finder${mini ? ' mini' : ''}`); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Find a page, a driver or a car');
@@ -98,7 +98,8 @@ export function openFinder({ mini = false } = {}) {
   box.addEventListener('pointerdown', (e) => { if (e.target === box) shut(); });
   list.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a && !(e.metaKey || e.ctrlKey || e.shiftKey)) { const same = a.getAttribute('href') === location.hash; if (same) shut(); } });
   addEventListener('hashchange', shut);
-  draw(); input.focus();
+  input.value = typed; draw(); input.focus();
+  if (go) opts()[at]?.click();
   /* The two lists, once each; a list this reader may not read is not asked for. */
   if (mayPeople) peopleList().then((l) => { people = l; if (!l.length) wrong.push('drivers'); if (box) draw(); });
   if (mayCars) carList().then((l) => { cars = l; if (box) draw(); }).catch(() => { wrong.push('cars'); if (box) draw(); });

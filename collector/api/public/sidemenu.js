@@ -160,8 +160,25 @@ function keys(e) {
   if (e.key === '[') { e.preventDefault(); if (DRAWER.matches) drawer(root.dataset.drawer !== '1'); else fold(root.dataset.nav === 'open'); }
   else if (e.key === '/') { e.preventDefault(); find(); }
 }
-/** The box that finds a page, a driver or a plate. */
-export function find() { shutFly(); drawer(false); import('./finder.js').then((m) => m.openFinder({ mini: mini() })).catch(() => { location.reload(); }); }
+/** The box that finds a page, a driver or a plate.
+    WHAT IS TYPED WHILE IT IS FETCHED IS KEPT. The first time in a visit finder.js is
+    asked for over the network; measured on production on 2026-12-29, "fuel" typed
+    straight after "/" arrived as "uel", and after a click as "el". The keys are held
+    from the moment it is asked for: Enter opens the first result, Escape calls it off. */
+let held = null;
+export function find() {
+  shutFly(); drawer(false); if (held) return;
+  const h = held = { typed: '', go: false, off: false };
+  const on = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'Escape') h.off = true; else if (e.key === 'Enter') h.go = Boolean(h.typed);
+    else if (e.key === 'Backspace') h.typed = h.typed.slice(0, -1); else if (e.key.length === 1) h.typed += e.key; else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  addEventListener('keydown', on, true);
+  const done = () => { held = null; removeEventListener('keydown', on, true); };
+  import('./finder.js').then((m) => { done(); if (!h.off) m.openFinder({ mini: mini(), typed: h.typed, go: h.go }); }).catch(() => { done(); location.reload(); });
+}
 
 /* ── drawing it ───────────────────────────────────────────────────────────── */
 let drawn = '';
