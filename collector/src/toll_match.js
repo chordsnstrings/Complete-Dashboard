@@ -192,8 +192,8 @@ export async function matchTolls(q, { importId = null, since = null, person = nu
       FROM toll_crossing c JOIN statement_import i ON i.id = c.import_id AND i.status = 'ok' LEFT JOIN toll_match m ON m.crossing_id = c.id
      WHERE c.live AND ($1::bigint IS NULL OR c.import_id = $1) AND ($2::date IS NULL OR c.crossed_day >= $2::date OR m.strength IS DISTINCT FROM 'strong')
        AND NOT EXISTS (SELECT 1 FROM toll_decision d WHERE d.crossing_id = c.id)
-       AND ($3::bigint IS NULL OR m.person_id = $3)
-       AND NOT EXISTS (SELECT 1 FROM ${TOLLS_OUT} x WHERE x.person_id = m.person_id AND x.month = date_trunc('month', c.crossed_day)::date)
+       AND ($3::bigint IS NULL OR m.person_id IS NULL OR m.person_id = $3)
+       AND NOT EXISTS (SELECT 1 FROM ${TOLLS_OUT} x WHERE x.took AND x.person_id = m.person_id AND x.month = date_trunc('month', c.crossed_day)::date)
      ORDER BY c.crossed_at, c.id`, [importId, since, person]);
   const tally = { looked: rows.length, strong: 0, suggested: 0, choose: 0, nobody: 0 };
   if (!rows.length) return tally;

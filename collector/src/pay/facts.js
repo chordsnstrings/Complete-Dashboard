@@ -201,14 +201,19 @@ export const OPEN_TAKES = `SELECT k.ledger_entry_id AS entry, k.amount, rp.perso
 /** THE REFUND KEPT OVER IS A BALANCE: all the runs put in, less all they used.
     Read from last month's run alone, a man who was in no run that month (on
     leave, or his salary typed by hand) lost it, although his payslip said "kept
-    for next month"; and two months paid out of order could have used it twice. */
-export const KEPT_OVER = (where) => `SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
-         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE ${where} GROUP BY 1`;
+    for next month"; and two months paid out of order could have used it twice.
+    A LAST MONEY CLOSES IT for the months after: it used the balance, or said that
+    it is not paid out. A driver who came back was given the same AED 30 again by
+    his next run (2026-12-29). `month` is the month asked about: the ones his last
+    money covers read as they did. */
+export const KEPT_OVER = (where, month) => `SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
+         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE ${where}
+         AND NOT EXISTS (SELECT 1 FROM last_money lm WHERE lm.person_id = rp.person_id AND lm.approved_by IS NOT NULL AND lm.undone_by IS NULL AND lm.last_day < ${month} AND r.month <= lm.last_day) GROUP BY 1`;
 
 /** Everybody's facts for `month` (YYYY-MM-01) as they stand on `today`.
     `history` also reads the 8 weeks the projection draws from. `last` and
-    `own`: a month of a driver's last money (toll_refund.js). */
-export async function readFacts({ q, netSplit, month, today, history = false, last = false, own = false }) {
+    `skip`: a month of a driver's last money (toll_refund.js). */
+export async function readFacts({ q, netSplit, month, today, history = false, last = false, skip = null }) {
   const end = monthEnd(month); const to = end < today ? end : today; const over = end < today;
   const versions = await ruleVersions(q);
   const version = versionFor(versions, month);
@@ -242,7 +247,7 @@ export async function readFacts({ q, netSplit, month, today, history = false, la
     recoveredReceived(q, { from: month, to }), recoveredByPerson(q, { from: month, to }), unbookedRules(q, to),
     /* The month itself is left out: his run of it, when it stands, is the
        answer and not a part of the question. */
-    q(KEPT_OVER('r.month <> $1::date'), [month]),
+    q(KEPT_OVER('r.month <> $1::date', '$1::date'), [month]),
     q(`SELECT id, person_id::text AS person_id, monthly_aed::float AS monthly_aed, ${D('starts_on')} AS starts_on, ${D('ends_on')} AS ends_on, replaces_id FROM investor_fee WHERE ${FEE_COUNTS}`),
     q(`SELECT yc_user_id, ${D('day')} AS day, first_balance::text AS first, last_balance::text AS last, using_fleet_wallet FROM charging_wallet_day WHERE day IN ($1::date, $2::date)`, [month, to]),
     salikCover(q, [{ month, from: month, to: end }]),
@@ -263,7 +268,7 @@ export async function readFacts({ q, netSplit, month, today, history = false, la
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
   /* What Uber paid back, trip by trip: its statements of the drivers name a
      twentieth of it (toll_refund.js). Bolt's and Yango's stay as the split has them. */
-  const back4 = await uberTollRefunds(q, { from: month, end, first: rules?.first_paid_month || null, last, own, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map(); let backNobody = 0;
+  const back4 = await uberTollRefunds(q, { from: month, end, first: rules?.first_paid_month || null, last, skip, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map(); let backNobody = 0;
   for (const r of back4.rows) { const key = split.keyOf(r.acct, r.person_key); if (key?.startsWith('p:')) backFor.set(key.slice(2), (backFor.get(key.slice(2)) || 0) + r.fils); else backNobody += r.fils; }
 
   /* Leave in this month, and what the rules need to price it (src/pay/work.js).

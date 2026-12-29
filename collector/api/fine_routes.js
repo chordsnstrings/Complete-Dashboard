@@ -87,14 +87,18 @@ export function fineRoutes(app, { q, wrap, tx }) {
            file says of it. Of the same authority: two of them can use one number;
          · one typed by hand, or off a list whose columns a person chose, stays
            out while the list says the same of it: car, minute and amount, and
-           between two lists the reason too. A list that says something else puts
-           a mistake right, and its fine is recorded.
+           between two such lists the reason too. A list that says something else
+           puts a mistake right, and its fine is recorded.
+       The reason is not asked where one side is the department's own file: it
+       gives the English half of the words, and the same fine off a chosen column
+       has both, so it came back; nor the authority where car, minute and amount
+       agree, because a person picks it for a whole list (2026-12-29).
        Whatever stays out is named, so that one that is owed is recorded by hand. */
     const gone = new Map();
     for (const r of await tq(`SELECT f.number, f.authority, f.plate, (extract(epoch FROM f.at) * 1000)::bigint AS at, f.amount::float AS amount, f.reason, f.sheet_id IS NOT NULL AS off_list, coalesce(s.file_no IS NOT NULL, false) AS official, f.withdrawn_by AS by, f.withdrawn_why AS why, to_char(f.withdrawn_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on
         FROM fine_notice f LEFT JOIN fine_sheet s ON s.id = f.sheet_id WHERE f.withdrawn_at IS NOT NULL ORDER BY f.withdrawn_at`)) gone.set(bare(r.number), [...(gone.get(bare(r.number)) || []), r]);
     const out = (l) => (gone.get(bare(l.number)) || []).filter((x) => (x.official && x.authority === l.authority)
-      || (x.plate === l.plate && Number(x.at) === Date.parse(l.at) && Math.abs(x.amount - l.amount) < 0.005 && (!x.off_list || x.reason === l.reason))).at(-1) || null;
+      || (x.plate === l.plate && Number(x.at) === Date.parse(l.at) && Math.abs(x.amount - l.amount) < 0.005 && (!x.off_list || x.official || l.official || x.reason === l.reason))).at(-1) || null;
     return { byNumber: new Map(rows.map((r) => [bare(r.number), r])), out, book };
   };
   const staysOut = (l, x) => `${l.number} (${sayWho(x.by)}, ${x.on}: ${x.why})`;
@@ -183,7 +187,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     /* The same file again is worth reading while a line of it is not recorded:
        the car may be on the list now. */
     const atOf = (l) => `${l.day}T${l.time}:00+04:00`;
-    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)) || k.out({ ...l, at: atOf(l) }))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
+    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)) || k.out({ ...l, at: atOf(l), official: true }))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
     const taken = held ? null : takenAt(b.taken_at, K.last); if (!held && !taken) no('Say when this list was downloaded: its file does not tell.', { needs: 'taken_at' });
     const broken = async () => Number((await tq(`WITH s AS (SELECT id, row_number() OVER (ORDER BY taken_at, id) AS n FROM fine_sheet WHERE file_no = $1),
         f AS (SELECT l.fine_key, min(s.n) AS a, max(s.n) AS z, count(*) AS c FROM fine_seen l JOIN s ON s.id = l.sheet_id GROUP BY 1) SELECT count(*)::int AS n FROM f WHERE z - a + 1 > c`, [K.file_no]))[0].n);
@@ -194,7 +198,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const cars = own.cars.filter((c) => c.fleet_id === own.fleet); const has = new Set(cars.map((c) => c.plate)); const any = new Map(own.cars.map((c) => [c.plate, c])); const go = []; const refused = []; const stays = []; let repeated = 0;
     for (const l of K.lines) {
       if (k.byNumber.has(bare(l.number))) { repeated += 1; continue; }
-      const x = k.out({ ...l, at: atOf(l) }); if (x) { stays.push(staysOut(l, x)); continue; }
+      const x = k.out({ ...l, at: atOf(l), official: true }); if (x) { stays.push(staysOut(l, x)); continue; }
       const say = (why) => refused.push({ row: l.row, number: l.number, plate: l.plate, amount: l.amount, why });
       const car = has.has(l.plate) ? { plate: l.plate, fleet_id: own.fleet } : any.get(l.plate); if (!car) { say(`${l.plate} is not on our car list. Add the car, then load this file again`); continue; }
       if (fleet && car.fleet_id !== fleet) { say(`${l.plate} is the other company\u2019s car, which you do not see. Somebody who sees both companies loads this file`); continue; }

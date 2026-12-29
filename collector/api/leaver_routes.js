@@ -259,6 +259,8 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     if (sealOf(x) !== sealOf(m.worked_out)) clash(`The figures of ${m.name} moved since this was prepared. Turn it down and prepare it again.`);
     const w = await writeLastMoney(tq, { id: m.id, x, person, today: now, by, ip });
     await tq(`UPDATE last_money SET approved_by = $2, approved_at = now() WHERE id = $1`, [m.id, by]);
+    /* A month it was paid without the tolls of: no later pay takes them, so a person says whose they are. */
+    if (x.months.some((i) => i.took === false)) await matchTolls(tq, { since: x.months[0].month, person: person.id });
     if (!x.transfer) await payService(tq, { ...m, approved_by: by }, x, now, 'Kept back for what the driver owed. Nothing was transferred');
     await audit(tq, { by, ip, action: 'last_money', person: person.id, why: 'approved', payload: { id: Number(m.id), transfer: A(x.transfer), kept: A(x.kept), from_pay: A(w.from_pay) } });
     return { id: Number(m.id), sentence: `Approved. ${x.kept ? `${aed(A(x.kept))} is written off the account as kept back. ` : ''}${summary(x)}${x.transfer ? ' Record the payment here when the bank has made it.' : ''}` };

@@ -104,9 +104,12 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
     const shut = await closedMonthRefusal(tq, months); if (shut) clash(shut);
     /* A run or a last money that is approved charged these tolls as they stood: a
        driver on the company plan's, and nobody else's. One that still waits for a
-       person has no driver here and was in neither. */
+       person has no driver here and was in neither. A last money paid before the
+       statement was in charged none of that month: they may go to the company or
+       to another driver, and not to him, whom no later pay charges. */
     const touched = [...new Set([...rows.map((r) => r.person_id), p?.id].filter(Boolean))];
-    const [paid] = await tq(`SELECT x.name, x.by_what, to_char(x.month, 'YYYY-MM-DD') AS m FROM ${TOLLS_OUT} x WHERE x.person_id = ANY($1::bigint[]) AND x.month = ANY($2::date[]) LIMIT 1`, [touched, months]);
+    const [paid] = await tq(`SELECT x.name, x.by_what, x.took, to_char(x.month, 'YYYY-MM-DD') AS m FROM ${TOLLS_OUT} x WHERE x.person_id = ANY($1::bigint[]) AND x.month = ANY($2::date[]) AND (x.took OR x.person_id = $3::bigint) ORDER BY x.took DESC LIMIT 1`, [touched, months, p?.id ?? null]);
+    if (paid && !paid.took) clash(`${paid.name}\u2019s last money was approved without the tolls of ${monthName(paid.m)}, and no later pay takes them. Leave these with the company, or take that last money back on Leavers first.`);
     if (paid?.by_what === 'last_money') clash(`${paid.name}\u2019s last money already covers the tolls of ${monthName(paid.m)}. Take it back on Leavers first.`);
     if (paid) clash(`${monthName(paid.m)}\u2019s pay run already charged ${paid.name} for his tolls. Undo his line on Pay run first.`);
     await tq(`INSERT INTO toll_decision (crossing_id, bearer, person_id, why, decided_by) SELECT x, $2, $3, $4, $5 FROM unnest($1::bigint[]) x`, [ids, b.bearer, p?.id ?? null, why, by]);

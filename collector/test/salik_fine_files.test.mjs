@@ -182,7 +182,16 @@ const F = { file_no: '80000001', lines: [
   const h1 = await byHand('7203'); const h2 = await byHand('7204', { time: '11:30', plate: 'T10001' }); const said = await takeOut(h1.id, 'The police cancelled it'); await takeOut(h2.id, 'The wrong car was typed');
   const y5 = await fines({ file_no: '80000008', lines: [{ number: '7203', day: day(3), time: '11:00', plate: T2, fee: 400 }, { number: '7204', day: day(3), time: '11:30', plate: T2, fee: 400 }] }, { taken_at: `${day(13)}T09:00:00+04:00` });
   check('one typed by hand and cancelled stays out of the list that says the same; one typed for the wrong car comes back right', y5.status === 200 && y5.body.rows.map((r) => `${r.number} ${r.plate}`).join() === '7204 T10002' && y5.body.checks.some((c) => /stays out: 7203 /.test(c.text)) && /says the same of it does not bring it back; one that says something else does/.test(said.sentence), [y5.body.rows, y5.body.checks, said]);
-  for (const r of [...y4.body.rows, ...y5.body.rows]) await takeOut(r.id, 'made up');
+  /* THE SAME FINE THROUGH BOTH KINDS OF LIST. A list whose columns a person chose
+     gives both languages of the reason, and one authority for the whole of it:
+     the department's own file gives neither, and the fine came back. */
+  const D3 = day(3).split('-').reverse().join('/'); const chosen = (lines) => send('/api/fines/sheet', ['Ticket Number,Ticket Date,Ticket Time,Plate Code,Plate Number,Ticket Fee,Ticket Violation', ...lines].join('\n'), { map: {}, authority: 'Dubai Police', no_proof_why: 'made up' });
+  const c1 = await chosen([`7205,${D3},12:00,T,10002,600,\u0645\u062e\u0627\u0644\u0641\u0629 / Speeding`]); await takeOut(c1.body.rows[0].id, 'The police cancelled it');
+  const C = { file_no: '80000008', lines: [{ number: '7205', day: day(3), time: '12:00', plate: T2, fee: 600, what: '\u0645\u062e\u0627\u0644\u0641\u0629 / Speeding' }, { number: '7206', day: day(3), time: '12:05', plate: T2, fee: 200, source: 'PTA' }] }; const c2 = await fines(C, { taken_at: `${day(14)}T09:00:00+04:00` });
+  check('one taken out of a list with chosen columns stays out of the department\u2019s own file, whatever the reason reads', c1.body.rows.length === 1 && c2.status === 200 && c2.body.rows.map((r) => r.number).join() === '7206' && c2.body.checks.some((c) => /stays out: 7205 /.test(c.text)), [c1.body.detail || c1.body.rows, c2.body.rows, c2.body.checks]);
+  await takeOut(c2.body.rows[0].id, 'The RTA cancelled it'); const c4 = await fines(C, { taken_at: `${day(14)}T09:00:00+04:00` }); check('\u2026and the same file again has nothing new', c4.status === 200 && c4.body.nothing === true, c4.body); const c3 = await chosen([`7206,${D3},12:05,T,10002,200,Stopping on the bus lane`, `7207,${D3},12:10,T,10002,200,Parking`]);
+  check('and one off the own file stays out of a list where another authority was picked for all of it', c2.body.rows[0].authority !== 'Dubai Police' && c3.body.rows.map((r) => r.number).join() === '7207' && c3.body.checks.some((c) => /stays out: 7206 /.test(c.text)), [c3.body.detail || c3.body.rows, c3.body.checks]);
+  for (const r of [...y4.body.rows, ...y5.body.rows, ...c3.body.rows]) await takeOut(r.id, 'made up');
   const pic = await fetch(`${base}/api/picture/car/${list[0].picture}`); check('the list itself is kept as the proof, as a download', pic.status === 200 && /attachment/.test(pic.headers.get('content-disposition') || '') && isXls(Buffer.from(await pic.arrayBuffer())), pic.status);
 }
 

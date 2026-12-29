@@ -9946,7 +9946,7 @@ test failed (25 of 25). Two findings were judged not real: a changed fee on a la
 charge anybody without a second person; the figures on the 35 real files did not move.
 - The refund named late was still lost to a leaver where January's Salik statement was not in, nothing was due for January, or
   the rules paid their first month in January, as they do. Both months of a last money now take the late refunds of their own
-  rides (`last` and `own` in `src/pay/toll_refund.js`), and the form says that an agreed pay is typed before tolls.
+  rides (`last` and `skip` in `src/pay/toll_refund.js`), and the form says that an agreed pay is typed before tolls.
 - "No list brings it back" was not true of a list whose columns a person chooses, nor of a fine typed by hand; and it was too
   true of another authority's fine with the same number. The rule stands above `known` in `api/fine_routes.js`: a fine off the
   traffic department's own file stays out for good; any other stays out while the list says the same of it (car, minute,
@@ -9960,13 +9960,31 @@ charge anybody without a second person; the figures on the 35 real files did not
   must now cover the last day and have come back (`api/month_close.js`); Yango lists none for its trips.
 - A driver who left and came back would have had one refund twice: in his last money and in the next run.
 
+**A fourth reading, of those eight, found five more** (two of them older than PR 112), all fixed the same day (15 of 15
+proofs fail as they should; each case is a test):
+- A last money paid before the month's Salik statement was whole takes no toll of that month, and the crossing could then not be
+  given to the company: "his last money already covers the tolls", which was not so. Each month of a last money now says
+  whether its tolls were in it (`took`, read by `TOLLS_OUT`). Where they were not, the crossing goes to a person at approval,
+  and may go to the company or to another driver, never to him. The form no longer says that tolls always come off.
+- A fine taken out came back when it arrived through the other kind of list: the department's own file gives the English half
+  of the reason, a chosen column both halves, and one authority is picked for a whole list. The reason counts only between two
+  lists with chosen columns; car, minute and amount decide the rest (`out` in `known()`, `api/fine_routes.js`).
+- A refund that the run of the second month had used was used again in the first month of the last money.
+- A refund of a month before both was lost where the first month's tolls were not known. It counts in the second month now; what
+  came back of tolls that nobody charged does not (`skip` in `src/pay/toll_refund.js`).
+- What a run had kept over was used by a last money and again by the run of a month he came back in (`KEPT_OVER`,
+  `src/pay/facts.js`). A month already paid still reads as it was paid.
+
+The last money, and with it four of the five, is shut on production until pay by driver is opened (`api/pay_gate.js`).
+
 Known and left: two fines still recorded under one number by two authorities count as one, as before (the store allows
-both; the check by number does not); a refund that Uber names after a last money was approved is put on the account by hand.
+both; the check by number does not); a refund that Uber names after a last money was approved is put on the account by hand;
+Uber's trips count as read to the end of a month where its fares were and its trips report was refused, as before.
 
 **The whole suite, browser included, on the first review's fixes (`a218672`):** 643 of 646 files, 27,101 checks. The three:
 `arkiv_motion` and `lazy_pages`, one timed check each, pass alone; `side_menu` failed one run in three alone too, by its own
 clock (it held the search box's file back for 0.9 s, and typing took longer). It holds the file until the last key is down
-now, passes three at once, and still fails with the keys not held. The fixes of the second and third reading changed one hint
+now, passes three at once, and still fails with the keys not held. The fixes of the second, third and fourth reading changed one hint
 on one page (`api/public/leavers.js`): the suites of what they touch, browser ones included, passed on them, and GitHub ran
 every suite that needs no browser.
 

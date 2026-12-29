@@ -28,8 +28,8 @@ const aed = (f) => (f == null ? null : Math.round(f) / 100);
 
 /** Every driver's result for a month: { facts, limits, rows: [{ f, r, p }] },
     `p` the likely range at month end. The one place facts meet the rules. */
-export async function workMonth({ q, netSplit, month, today, history = false, last = false, own = false }) {
-  const facts = await readFacts({ q, netSplit, month, today, history, last, own });
+export async function workMonth({ q, netSplit, month, today, history = false, last = false, skip = null }) {
+  const facts = await readFacts({ q, netSplit, month, today, history, last, skip });
   if (!facts.version) return { facts, limits: null, rows: [], why: 'no_rules' };
   const limits = await limitsOn(q, facts.to);
   const { rules } = facts;

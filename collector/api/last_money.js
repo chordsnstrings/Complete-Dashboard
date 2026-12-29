@@ -91,7 +91,7 @@ export async function writeTakes(tq, { person, off, on, by, ip, ref, words, anch
 }
 
 /* One month of pay: recorded already, or what the engine makes of it now. */
-async function payOf(q, { person, month, last_day, today, netSplit, typed, kept_over = null, own = false }) {
+async function payOf(q, { person, month, last_day, today, netSplit, typed, kept_over = null, last = true, skip = null }) {
   const name = monthName(month);
   const [have] = await q(`SELECT sum(-amount)::float AS amount, bool_or(source_ref LIKE 'pay_run:%') AS by_run, bool_or(source_ref LIKE 'last_money:%') AS last FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'salary' AND effective_on BETWEEN $2::date AND $3::date`, [person, month, monthEnd(month)]);
   if (have?.amount != null) {
@@ -103,7 +103,7 @@ async function payOf(q, { person, month, last_day, today, netSplit, typed, kept_
   }
   const [nil] = await q(`SELECT why FROM pay_nothing_due WHERE person_id = $1 AND month = $2::date AND undone_at IS NULL`, [person, month]);
   if (nil) return { month, state: 'nothing_due', amount: 0, tolls: 0, note: `Nothing is due for ${name}: ${nil.why}`, waits: [] };
-  const done = await workMonth({ q, netSplit, month, today, last: true, own }); const x = done.rows.find((r) => r.f.person_id === person) || null;
+  const done = await workMonth({ q, netSplit, month, today, last, skip }); const x = done.rows.find((r) => r.f.person_id === person) || null;
   /* Everything a leaver did is in once the last day has passed: the month does
      not have to end first. */
   const over = last_day < today; const r = x ? workOut({ rules: done.facts.rules, limits: null, facts: { ...x.f, over: x.f.over || over, tolls: kept_over == null ? x.f.tolls : { ...x.f.tolls, carry_in: kept_over } }, month }) : null;
@@ -112,11 +112,13 @@ async function payOf(q, { person, month, last_day, today, netSplit, typed, kept_
      and nothing at all when tolls are no part of his pay. */
   const carry = r?.tolls ? (r.tolls.known ? r.tolls.carry_out : null) : undefined;
   const tolls = r?.tolls?.known ? r.tolls.charged : 0; const crossings = r?.tolls?.waiting || 0;
-  const plan = r?.plan ?? null;
-  if (typed) return { month, state: 'typed', plan, amount: typed.fils, tolls, trips: x?.f.trips || 0, carry, note: `Typed for ${name}: ${typed.why}`, waits: [], app: r?.pay ?? null, tolls_known: !r || r.tolls == null || r.tolls.known === true, tolls_why: r?.tolls?.why || null, crossings };
+  /* Whether his tolls of this month are in this figure at all: kept with it, for
+     TOLLS_OUT (src/pay/toll_refund.js). */
+  const plan = r?.plan ?? null; const took = r?.tolls?.known === true;
+  if (typed) return { month, state: 'typed', plan, took, amount: typed.fils, tolls, trips: x?.f.trips || 0, carry, note: `Typed for ${name}: ${typed.why}`, waits: [], app: r?.pay ?? null, tolls_known: !r || r.tolls == null || r.tolls.known === true, tolls_why: r?.tolls?.why || null, crossings };
   if (!x || (!x.f.trips && !r?.pay && !tolls)) return { month, state: 'none', amount: 0, tolls: 0, carry, note: `No trip and no pay in ${name}`, waits: [] };
   const waits = !done.facts.version ? [{ code: 'no_rules', text: `No approved pay rules cover ${name}`, whose: 'The owner, on Pay rules' }] : trial ? [{ code: 'trial', text: trial, whose: 'Finance: type the pay that was agreed' }] : r.waits;
-  return { month, state: 'worked_out', plan, amount: r.pay, tolls, trips: x.f.trips, waits, carry, note: `${x.f.trips} ${x.f.trips === 1 ? 'trip' : 'trips'} in ${name}${r.pct != null ? `, ${r.pct}% of a base of ${aed(A(r.base))}` : ''}`, crossings };
+  return { month, state: 'worked_out', plan, took, amount: r.pay, tolls, trips: x.f.trips, waits, carry, note: `${x.f.trips} ${x.f.trips === 1 ? 'trip' : 'trips'} in ${name}${r.pct != null ? `, ${r.pct}% of a base of ${aed(A(r.base))}` : ''}`, crossings };
 }
 
 /** Everything the last money is made of. `service` is lastPay() of this driver;
@@ -129,9 +131,17 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
      refund it kept over to the next run. Here both months were worked out side by
      side: what the first kept over was lost, and what earlier runs had kept was
      used in both. The first month's own figure starts the second. */
-  for (const m of [prevMonth(m1), m1]) months.push(await payOf(q, { person, month: m, last_day, today, netSplit, typed: typed.get(m), kept_over: months[0]?.carry, own: !!months[0] && !['recorded', 'nothing_due'].includes(months[0].state) }));
+  /* AND THE REFUNDS UBER NAMES LATE ARE USED ONCE. The first month takes every one
+     of its rides, unless a run has paid the second already: that run took the ones
+     named in its month, and he was given AED 60 twice (2026-12-29). The second
+     leaves out what the first took, and what came back of a first month whose
+     tolls nobody charged. */
+  const [ran] = await q(`SELECT 1 AS x FROM driver_ledger_standing WHERE person_id = $1 AND type_code = 'salary' AND source_ref LIKE 'pay_run:%' AND effective_on BETWEEN $2::date AND $3::date LIMIT 1`, [person, m1, monthEnd(m1)]);
+  const one = (m, more) => payOf(q, { person, month: m, last_day, today, netSplit, typed: typed.get(m), ...more });
+  const m0 = await one(prevMonth(m1), { last: !ran }); months.push(m0);
+  months.push(await one(m1, { kept_over: m0.carry, skip: m0.state === 'recorded' ? null : m0.carry != null ? 'before' : 'month_before' }));
   let kept_over = months[1].carry !== undefined ? months[1].carry : months[0].carry;
-  if (kept_over === undefined) { const [k] = await q(KEPT_OVER('rp.person_id = $1::bigint'), [person]); kept_over = toFils(k?.carry || 0); }
+  if (kept_over === undefined) { const [k] = await q(KEPT_OVER('rp.person_id = $1::bigint', '$2::date'), [person, m1]); kept_over = toFils(k?.carry || 0); }
   /* What the last month was refunded beyond its own tolls has no month after it.
      It comes off the tolls of the one before, paid here too: he pays what his
      tolls cost less all that was paid back of them. */
@@ -204,7 +214,7 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
   const kept = Math.min(owed, offTotal); const complete = !blocks.length;
   let left = kept; const part = (x) => { const y = Math.min(x, left); left -= y; return y; };
   const cashOff = part(cash); const tollsOff = part(tolls); const rest = share(left, { deductions, advance: owes.advance });
-  return { person, name, last_day, months: months.map(({ month, state, plan, amount, tolls: t }) => ({ month, state, plan: plan ?? null, amount: amount ?? null, tolls: t })), lines, blocks, known, said,
+  return { person, name, last_day, months: months.map(({ month, state, plan, took, amount, tolls: t }) => ({ month, state, plan: plan ?? null, took: took ?? null, amount: amount ?? null, tolls: t })), lines, blocks, known, said,
     pay, service: svc, leave_days: service.missing?.length || later || service_paid ? 0 : service.leave_days, leave, given_back: owes.back, unpaid, overpaid: owes.overpaid, back_trips: owes.back_trips, tolls, owed, off_total: offTotal, kept, transfer: owed - kept, still_owed: offTotal - kept, cash_app: app,
     off: { cash: cashOff, tolls: tollsOff, deductions: rest.deductions, advance: rest.advance }, settle,
     net: complete ? owed - offTotal : null, why_not: complete ? null : blocks[0].text };
