@@ -13881,9 +13881,9 @@ total; the header is on row 3: `Plate Number`, `Plate Category`, `Plate Code`, `
 `Ticket Number`, `Ticket Date` (`dd/mm/yyyy`), `Ticket Time`, `Fines source`, `Ticket Fee`, `Ticket Status`,
 `The terms of the offense`.
 - **It never names a driver**: `License Number` is empty on all 49.
-- The printed total is not the sum of the fees. It is short by 20.00 on each fine of Dubai Police and RTA parking (their
-  fees end in 20), and in one file also by the single fine whose status is `NO`. `Ticket Status` therefore looks like
-  "can be paid online": inferred from the sums (leaving out another fine of that file would fit too), not stated anywhere.
+- The printed total is not the sum of the fees: it is the fines whose `Ticket Status` is yes, each less the 20.00 that a
+  fee ending in 20 or 70 carries. That gives the printed total to the fils in 15 files of 15, so the status says whether
+  the fine is in the total to pay. It can change from no to yes (2 did).
 
 **What the app does with them today.** It refuses all four (`readTable`: "old Excel file"). Saved again as `.xlsx`:
 - Salik: the plate is not found (the header says `Number`, not plate), the letter has no field, and the amount proposed is
@@ -13907,6 +13907,25 @@ fleet is its account's.
 
 92.2% of crossings are sure. Tested by hiding the running booking and asking again: "same driver before and after" named the
 right one 6,137 times of 6,141 (99.9%); **"only one driver that day" 23 of 32 (72%)**, so that step must stay a suggestion.
+
+**Thirty-five downloads of the same month, read without their names** (the operator's zip, 2026-12-29: 20 Salik, 15 fine
+files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different ones).
+- **The content says which company, which car and which day; the file name is not needed and is not to be trusted.** The
+  account or traffic-file number at the top names the company, and every car in every file is on our list under that same
+  company (35 of 35). One file named for one company holds the other's account; one names none.
+- **`Transaction ID` and `Ticket Number` hold**: loaded in five random orders the result is the same to the fils, no line of a
+  later Salik download changed or left, and no number is shared by the two companies. The very same list came under three
+  different names twice, so the same file again is ordinary and must be taken quietly, not refused as an error.
+- **A Salik file is complete up to its last crossing, not to the day it says.** Up to its last crossing the worst file lacked
+  14 lines; up to the day it says, 1,670. Charging stops for four to six days at a time in both accounts while the cars
+  work, then the arrears arrive at once. A last crossing days before the day of the download is worth a warning.
+- **A fine leaves the file and does not come back** (255 did; one company's whole list of 248 between two downloads): most
+  likely paid, which the file never says. A fine that comes and goes between two downloads is never seen. New fines reach the
+  file late: one of 10 October first showed on 28 December.
+- The fine file holds no date of its own. The file's save time (the browser sends it as `lastModified`) came after the newest
+  line in 35 of 35, so it can order the downloads; a copy may change it, so it is only a hint.
+- Who had the car over the whole set: tolls 92.5% sure, 5.2% suggested, 2.3% open; fines back to 25 September 80.5%, 16.4%, 3.1%.
+  The hidden-booking test again: 7,112 of 7,118 for "same driver before and after", 26 of 37 for "only one driver that day".
 
 **TRAP: a driver's Uber toll refund is almost entirely missing, so "cost less refund" would overcharge him.**
 `driver_statement_day.salik` is the `toll` line of the per-driver REST tree. For 7–20 December it holds about 5% of the
