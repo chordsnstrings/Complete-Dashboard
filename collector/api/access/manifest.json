@@ -12836,7 +12836,8 @@
   "path": "/api/costs/salik",
   "subject": "COST",
   "carries": [
-   "COST"
+   "COST",
+   "VEH"
   ],
   "grain": "none",
   "fields": [],
