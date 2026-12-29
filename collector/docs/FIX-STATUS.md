@@ -9827,3 +9827,22 @@ charging company's own use leaves room in the shared US$10 a month is not known;
 
 Also: everybody signed in without the right to see the platform logins read "Some data sources need attention" as a bare
 line against the edge of the window; its class was spelled `auth-banner`, which no stylesheet has. Fixed (`app.js`).
+
+## MENU — one menu on the left that folds, a mark for every page, and Back to the row (2026-12-29)
+
+**Written, NOT deployed** (with TCTL, PR 110). The audit it answers is docs/AUDIT.md "2026-12-29: finding your way on the desktop". No name and no address
+changed; no SQL and nothing on the server.
+
+| part | where | what |
+|---|---|---|
+| The menu | `api/public/sidemenu.js`, `menu.js` (LINES, DESKS, `ic`) | My pages, then 8 sections, one open at a time. 40 lines: a line is related pages, named by the first the reader may open, and the others are its tabs. The button or `[` folds it to its icons; the browser remembers (`fleet.nav`). Under 1200 px it starts folded; from 820 px down it is a drawer. Folded, a section shows its lines under the hand, or with Enter |
+| Marks | `icons.js` | 136 line drawings on one 24-unit grid, one page one mark, the same in the menu, by the title and on the phone. No two pages and no two sections share one (`side_menu`) |
+| Movement | `motion.css` section 8 | a mark moves once under the hand (turns, ticks, rolls, by what it is), a section opens, the page slides to its new place after a fold. Nothing moves for a reader who asked for less movement |
+| One row of tabs | `ui.js` `tabBar()` | on a page that is itself a tab, its own tabs become "Show ...", beside the title |
+| My pages | `menu.js` DESKS, `fleet.mypages` in the browser | the chosen desk, else the role of whoever signed in, else Everyone; the pin by the title adds or takes off |
+| Search | `finder.js`, fetched on first use | pages by name and by everyday words (WORDS), drivers and cars from the lists the reader may already read |
+| The way back | `wayback.js` | each history entry has a number and the page it was opened from (`history.state.fm`); leaving writes down the row and its height (`sessionStorage`); coming back holds that row in place while the page fills, and lets go at the first touch |
+| The page's room | `index.html` `roomNow()`, `data-room` | the stylesheets' width rules also apply when the open menu leaves the page that little room |
+
+**Tests:** `side_menu` (86), `way_back` (26), and the checks of `nav_sections`, `arkiv_shell`, `arkiv_motion`, `lazy_pages`, `brand` and
+seven page suites moved to the new frame. The fixes are taken out one at a time in a copy to see each caught.

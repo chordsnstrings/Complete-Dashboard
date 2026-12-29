@@ -25,6 +25,7 @@
       asked for less of it. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
+import { ROLES } from '../api/public/access_model.js';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -59,10 +60,11 @@ console.log('\n6a · everyday words');
 const srv = mock.listen(0); await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`; const browser = await launchChromium();
 const errs = [];
-async function open(hash, { width = 1440, height = 900, store = {}, q = '', ctx: made = null, reduce = false } = {}) {
+async function open(hash, { width = 1440, height = 900, store = {}, q = '', ctx: made = null, reduce = false, me = null } = {}) {
   const ctx = made || await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', reducedMotion: reduce ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(`${hash}: ${String(e).slice(0, 160)}`));
   if (!made) await page.addInitScript((s) => { try { for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) == null) localStorage.setItem(k, v); } catch { /* */ } }, store);
+  if (me) await page.route('**/api/auth/me*', (r) => r.fulfill({ json: me }));
   await page.goto(`${base}/?ui=desktop${q}#${hash}`, { waitUntil: 'load' }); await ready(page); return { ctx, page };
 }
 const ready = async (page) => { await page.waitForFunction(() => document.querySelector('#app.ak-shell') && document.querySelector('#view')?.childElementCount && !document.querySelector('#view .skel'), null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(250); };
@@ -155,6 +157,14 @@ part('5 · my pages', async () => {
   await page.click('.nv-desk'); await page.locator('.nv-desks button', { hasText: M.DESKS.FIN.name }).click(); await page.waitForTimeout(100); const f = await mine();
   check('a desk brings its own list, and what was pinned stays', M.DESKS.FIN.pages.every((x) => f.includes(x)) && f.includes('garage'), f.join());
   await go(page, 'driver/drv-0'); check('a page reached from a link has no pin: its address is one person’s', await pin() === null); await ctx.close();
+  /* Signed in, the list is the role's own, and only what that role may open. */
+  for (const role of ['OPS', 'TEC']) {
+    const r = ROLES.find((x) => x.code === role); const lv = r.levels;
+    const me = { signedIn: true, kind: 'user', mode: 'open', user: { id: 7, name: 'Test Person', email: 'person@example.com' }, roles: [role], fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }],
+      access: { levels: lv, levelsAny: lv, byFleet: { ecosine: lv, egari: lv }, caps: [...r.caps], capsAny: [...r.caps], fleets: ['ecosine', 'egari'], allScope: true } };
+    const s = await open('to-do', { me }); const l = await s.page.evaluate(() => ({ mine: [...document.querySelectorAll('.nv-my .nv-a')].map((a) => a.dataset.page), desk: document.querySelector('.nv-desk')?.textContent.trim() }));
+    check(`signed in as ${M.DESKS[role].name}: that role’s own pages, unasked`, l.desk.includes(M.DESKS[role].name) && l.mine.length > 2 && l.mine.every((x) => M.DESKS[role].pages.includes(x)), JSON.stringify(l)); await s.ctx.close();
+  }
 });
 
 part('6b · the box', async () => {

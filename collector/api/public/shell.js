@@ -325,8 +325,8 @@ export function appliesSentence(view = state.view) {
 }
 
 /* ── on every render ─────────────────────────────────────────────────────────
-   Called from render() beside renderNav() and setHeader(). A no-op until the
-   shell has been built, so the old skin pays one boolean. */
+   Called from render() beside drawMenu() and setHeader(). A no-op until the
+   shell has been built. */
 export function shellFrame() {
   if (!built) return;
   const w = windowWords();

@@ -3822,7 +3822,7 @@ still read against the week before (91 of 91 distances right against its own wee
 
 **Not caused by this release:** the tracker outage (COVERAGE, traps).
 
-## 2026-12-29: finding your way on the desktop (audit only, nothing built)
+## 2026-12-29: finding your way on the desktop (built the same day)
 
 **Asked:** the operator: "The UI with the nested links on desktop became too complicated for the users. How can we make
 it easier whilst keeping the terminologies same? Audit only."
@@ -3857,4 +3857,26 @@ where it is itself a tab. 4. Each desk's daily pages first, chosen on the comput
 after. 5. One box that finds a page, a driver or a plate, and knows everyday words. The working picture, with the place of
 every page, is a private claude.ai page of the operator's ("Simpler menu, same names").
 
-**Waits on the operator:** left menu or drop-down; whether the 40 groups are right; five staff trying it first.
+**Built the same day** (FIX-STATUS MENU), on the operator's "Let's complete the menu but remember the menu should be
+retractable and with micro animations and preferably with icons that over the time will be easier to understand". All five,
+every name and every address kept.
+
+| what was found | before | now |
+|---|---|---|
+| Names in the menu | 111 (with the Tesla control page), 27 in Finance | 40 lines in the same 8 sections, one section open at a time |
+| Rows of tabs above the content | up to six rows of choices | one row; a page's own tabs are its "Show" list. Only a driver's and a car's page keep their own row, and nothing stands above it |
+| Off the right edge at 1366 | five Drivers pages | none: six tabs at most, a longer line has fewer |
+| Back from a driver | the top of the list | the same row, at the same height, marked for a moment, also inside a table that scrolls by itself |
+| Opened from another section | the menu changed and the crumb led elsewhere | "Back to Cash held by drivers", and that page stays lit |
+| Finding a page by typing | not possible | `/`: a page by its name or an everyday word, a driver, a plate |
+| Daily pages in 4 or 5 sections | everybody | My pages: a desk's list, by role once signed in, with pins |
+
+**The pass.** Every kind of page at 1920, 1440, 1366, 1280, 1200, 1024, 1000, 820 and 390, light and dark, open, folded and as a drawer,
+on the fixtures, and four pages on production's own answers. Found and fixed in it: beside the open menu a leading
+figure broke over two lines ("AED / 13,460.00"), and two charts stood side by side in room for one, because the
+stylesheet asked the window's width and not the page's (now `data-room`, COVERAGE traps); the Show list opened under the
+sticky controls; on the phone's More list the arrow fell onto a line of its own; Escape shut a folded section's list and
+the returning focus opened it again.
+
+**Still to learn from use:** whether the 40 lines are the right ones. The operator lets a few of the staff try it; moving a page is one
+line in `api/public/menu.js` LINES.

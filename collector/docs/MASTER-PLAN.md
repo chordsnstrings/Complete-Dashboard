@@ -95,6 +95,8 @@ Where they disagree on order, this one wins.
 
 ## 4. The new menu
 
+*Since 29 December the same sections and names stand in one menu on the left, which folds to its icons: 40 lines, related pages as the tabs of a line (FIX-STATUS MENU; `api/public/menu.js` LINES is the list in force).*
+
 It keeps the audit's groups and gives each new page its place from the start. **Bold** pages are new.
 
 - **Today** — Today · Month target · Today vs yesterday · Action list

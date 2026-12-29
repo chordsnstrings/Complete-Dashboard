@@ -13786,3 +13786,21 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   car's plate and without a position. Anything the page calls "tracker" must read `source IN ${TRACKER_SOURCES_SQL}`
   (`api/telemetry_sql.js`). While the trackers work nobody sees the difference; it showed on 28 December 2026, two days into an
   outage, when "Cars reporting" and every car's page still looked live.
+
+### What moving the menu taught — 2026-12-29
+
+- **A width rule in a stylesheet asks the WINDOW.** Beside a 244 px menu the page is narrower than the window, so every
+  `@media (max-width:1080px)` fired too late: two charts in room for one, a figure broken over two lines. The page's own room is
+  written on `<html data-room="1180 1100 …">` (`index.html` `roomNow()`), and each such rule in `app.css` and `arkiv.css` has a
+  second half that reads it. **A new rule between 820 and 1180 px needs both halves.**
+- **The phone loads `shell.js`, so whatever `shell.js` imports is on every phone.** The desktop's menu is handed in by
+  `app.js` (`buildShell(menu)`); `lazy_pages` fails if it is imported.
+- **`history.replaceState(null, …)` wipes what the way back wrote on the entry.** Five places did it. Always
+  `history.replaceState(history.state, …)`; `way_back` reads the sources for it.
+- **A page is drawn twice when the server's answer differs from this browser's copy**, and the fixtures' answers carry the time of day, so on
+  them it always is: the row somebody was on is another element half a second later. Hold a place by what the row says or
+  links to, never by the element.
+- **Everything that moves is in ONE block of `motion.css`** (`prefers-reduced-motion:no-preference`), each selector behind
+  `[data-motion="on"]`, each keyframe named `ak-…`; `arkiv.css` may hold none. `arkiv_motion` and `arkiv_skin` read the files.
+- **An old rule outlives the frame it was written for.** `#app` still eased its columns from the sidebar of 2025, so the page
+  crept to its new width while the new slide ran against it. Look for `transition` on the parent before writing a motion.
