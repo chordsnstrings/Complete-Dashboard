@@ -9862,7 +9862,7 @@ guarded against a missing plate (`interlinking`). All eleven are corrected and p
 Every browser suite of the first half was then run again on the final code. One failed there and not alone: `driver_day_page` read a
 link in a second step, after fresh data had redrawn the page; it now reads in the step that waits.
 
-**Found on production within minutes, fixed, NOT yet deployed:** the search box is fetched the first time it is opened, and what was
+**Found on production within minutes, fixed, live since 2026-12-29 06:40Z (PR 111, `c9e57c2`), tried there with `/` and with a click:** the search box is fetched the first time it is opened, and what was
 typed meanwhile was lost ("fuel" arrived as "uel" after `/`, as "el" after a click). `sidemenu.js` `find()` now holds the keys from the
 moment the box is asked for and hands them over; Enter opens the first result, Escape calls it off. `side_menu` 6c holds the file back
 for 0.9 s; its five checks fail without the fix.

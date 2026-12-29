@@ -13811,3 +13811,28 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   for, and in a test hold the FILE back (`page.route`), never the typing.
 - **An old rule outlives the frame it was written for.** `#app` still eased its columns from the sidebar of 2025, so the page
   crept to its new width while the new slide ran against it. Look for `transition` on the parent before writing a motion.
+
+## Where a car was on a past day: what can be proven — measured 2026-12-29
+
+Asked for 72 garage visits of August and September 2026, once; nothing was added to the app. What the next question of
+this kind needs to know:
+
+- **Positions start on 21 August 2026** and hold about 100 cars a day (August 149,615, September 462,896). Nothing is thinned
+  before the pass of 2027. FMS `GetVehicleActivity` answers for today only, so an earlier day cannot be fetched again.
+- **Before that day two sources still place an FMS car.** (1) `alert` holds 98,704 rows for 1 to 20 August with a time and an
+  ADDRESS (about 57 cars), no coordinates. The address becomes a place by pairing alerts of later days with an FMS position
+  within 20 s: one street address had 317 such points: half within 38 m of the garage standing there, 95% within 186 m, the worst
+  558 m. (2) FMS journeys carry coordinates at both ends. CABMAN cars have neither.
+- **An FMS journey is a trip with somebody in a seat**, not engine on to engine off, so its ends do not list the car's stops.
+- **`/api/vehicle/safety` gives the latest 100 alerts of the window.** Ask a day at a time; on a busy day the morning is still cut
+  (`recent_total` above `recent_shown`). "No alert at the place" is then not "not there".
+- **Is the tracker in the car the app says?** Hold the bookings against it: at the minute of a pick-up at the airport the car must be at
+  the airport. Eleven cars: 396 of 403. Two cars carry both trackers and the two disagree by more than 10 km; the one
+  that follows its bookings is right.
+- **"Not there" needs the gaps.** Between two positions a stop can hide only if the silence is longer than the drive there and back.
+  Many CABMAN units report once an hour while parked, and on some nights several units at once
+  were silent for about two hours around midnight.
+- **Fast reads for one car:** `/api/track?plate&from&to` (a month at once), `/api/vehicle/trips?plate&from&to&limit=1000`.
+  `/api/trips/list?q=` is slow. The car's day page lists 90 days; a link with `?day=` opens an older one.
+- **Google Maps short links** resolve to a listing whose page carries the coordinates; trackers standing at both garages clustered within
+  50 to 150 m of them.
