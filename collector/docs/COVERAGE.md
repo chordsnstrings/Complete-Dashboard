@@ -13929,11 +13929,11 @@ files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different
 
 **The operator's rule on fines** (2026-12-29): "the fine should be shifted to the vehicle that was driven by the driver on that
 day. Except tinting, the rest of the fines need to be on the driver." Tried on the 318 (not built):
-- 277 go to a driver: 267 where one person had bookings on that car that day, 10 where two did and the minute says which.
+- 301 go to a driver: 267 where one person had bookings on that car that day, 10 where two did and the minute says which, and
+  24 with no booking that day but the same driver before and after (ruled the same day: "Yes, that driver").
 - 7 are tinting (`2-14 Shading or tinting`, sometimes with Arabic first): the company's.
-- 34 need a person: 5 with two drivers that day and no answer from the minute, 24 with no booking that day but the same driver
-  before and after, 5 with nobody near.
-- "That day" and "that minute" never named two different people. Three of the 277 rest on "only one driver that day" alone,
+- 10 need a person: 5 with two drivers that day and no answer from the minute, 5 with nobody near.
+- "That day" and "that minute" never named two different people. Three of the 301 rest on "only one driver that day" alone,
   the answer that was right in 26 of 37 on tolls.
 
 **TRAP: a driver's Uber toll refund is almost entirely missing, so "cost less refund" would overcharge him.**

@@ -383,7 +383,7 @@ Only what changes the build. The first stops stage 1; the rest can follow.
 | 4 | **From which month** do the new rules start, and what is each hotel driver's basic salary? | Start 1 January 2027, with December as a trial | Stage 5 |
 | 5 | Does a driver keep **all his tips** on top of his share? Do **hotel jobs** count for a company driver? | Yes to tips. Hotel jobs count, at the fare after any commission | Stage 5 |
 | 6 | **Unauthorized trips:** who reviews them, who takes the money, and are some already entered in the hotel portal? | One supervisor per fleet reviews; the cash desk takes the money | Stage 4 |
-| 7 | **Fines:** who pays? | **Answered 29 Dec: tinting is the company's; every other fine is the driver's who drove that car that day** | Stage 5 |
+| 7 | **Fines:** who pays? | **Answered 29 Dec: tinting is the company's; every other fine is the driver's who drove that car that day; with no booking that day, the driver's who had it before and after** | Stage 5 |
 | 8 | **Payday:** wages are due on the 1st, before the last Uber money is final | Pay what is final on the 1st and top up on the 5th, if your lawyer agrees | Stage 5 |
 | 9 | When will **sign-in** be switched on? | Before stage 5 goes live | Stage 5 |
 | 10 | Is there an accountant or accounting software? | They keep the legal books; the app sends a monthly file | Stage 9 |
