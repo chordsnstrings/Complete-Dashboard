@@ -9901,7 +9901,7 @@ cars from it. Lost for good: everything between, because CABMAN gives only each 
 
 **Written and on the branch (PR 112). Not on production. Nobody is charged by it until a person approves.** Tried on the
 operator's 35 real files through the app's own routes, on a private copy, in three random orders with the same result:
-10,768 crossings, 10,488 with a sure driver and 280 for a person; 318 fines, of which one press by a second person put 301 on
+10,768 crossings, 10,481 with a sure driver and 287 for a person; 318 fines, of which one press by a second person put 301 on
 drivers and 7 (tinting) on the company, and left 10 with the reason.
 
 | what | where | proof (each taken out and seen to fail) |
@@ -9912,7 +9912,18 @@ drivers and 7 (tinting) on the company, and left 10 with the reason.
 | The rule: tinting the company's, an investor pays all, the rest the driver's who had the car that day; a second person approves up to 500 together | `src/fine_rule.js`, `POST /api/fines/decide` with `decision: 'rule'` | same |
 | Same driver before and after: his, at any distance and in any order of loading | `src/toll_match.js` | same, section 6 |
 | One box for many files or a `.zip`, on Fine and on Salik statement; Operations may load both, and may not approve | `api/public/dropfiles.js`, `fine.js`, `salikstatement.js`, `api/access/manifest.json` | `test/drop_files.test.mjs`, `test/roles_server.test.mjs` |
+| Who had the car: every platform's word for a completed ride, a hotel job with no end, another man's booking that day | `src/toll_match.js` and nine older queries | `test/pay_facts.test.mjs`, `test/completed_sql.test.mjs` |
+| An old open crossing is looked at again when a later booking may answer it; one of a driver already paid for that month goes to a person | `src/toll_match.js` matchTolls | `test/pay_facts.test.mjs` |
 | Uber's toll refund by trip; tolls not known while a week is not read | `src/sources/uber.js`, `src/pay/toll_refund.js`, `src/pay/facts.js`, `api/salik_routes.js` | `test/toll_refund.test.mjs`, `test/pay_run.test.mjs` section 4 |
 
 Schema: `sql/schema_v195.sql`. Still open: the refund held against real crossings after the deploy; the hotel drivers, once
-operations enters their category.
+operations enters their category; **an investor's own tolls are shown as owed by him and are not collected**, because the app
+records no payment from an investor (nobody is one today).
+
+**The independent review of the same day** found 22 real faults, all fixed on the branch: the matching ones above; a refund
+reported after its month was over reached nobody; a man with no trip was charged from half a statement; the pages said the
+Salik statement was missing when Uber's report was; one Salik file loaded column by column and again as it is counted twice;
+a fine whose car was added later could not be loaded any more; a list once given to the wrong company shut the right one out;
+the loader could decide small fines; a fine typed by hand before was charged again from the file; a changed driver was charged
+without being shown; a damaged file gave a server error; the box stopped after an error. Each was taken out in turn and its
+test failed (25 of 25). Two findings were judged not real: a changed fee on a later list, and a car of no company.

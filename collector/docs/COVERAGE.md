@@ -13905,7 +13905,8 @@ fleet is its account's.
 | two or more, a person chooses | 167 | 0 |
 | nobody had a booking on the car that day | 50 | 1 |
 
-92.2% of crossings are sure. Tested by hiding the running booking and asking again: "same driver before and after" named the
+(Measured before Bolt's and Yango's words for a completed ride were known here, see the trap at the end of this section; the
+set of 35 files below has the corrected figures.) 92.2% of crossings are sure. Tested by hiding the running booking and asking again: "same driver before and after" named the
 right one 6,137 times of 6,141 (99.9%); **"only one driver that day" 23 of 32 (72%)**, so that step must stay a suggestion.
 
 **Thirty-five downloads of the same month, read without their names** (the operator's zip, 2026-12-29: 20 Salik, 15 fine
@@ -13924,12 +13925,14 @@ files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different
   file late: one of 10 October first showed on 28 December.
 - The fine file holds no date of its own. The file's save time (the browser sends it as `lastModified`) came after the newest
   line in 35 of 35, so it can order the downloads; a copy may change it, so it is only a hint.
-- Who had the car over the whole set: tolls 92.5% sure, 5.2% suggested, 2.3% open; fines back to 25 September 80.5%, 16.4%, 3.1%.
-  The hidden-booking test again: 7,112 of 7,118 for "same driver before and after", 26 of 37 for "only one driver that day".
+- Who had the car over the whole set, by the operator's rules and with every platform's word for a completed ride: tolls 10,481
+  sure (97.3%), 48 suggested, 239 for a person; fines 305 sure of 318 (95.9%), 3 suggested, 10 for a person. The
+  hidden-booking test: "same driver before and after" named the right one 7,451 times of 7,461 (99.9%) and put 211 to a person;
+  "only one driver that day" 22 of 34, so it stays a suggestion.
 
 **The operator's rule on fines** (2026-12-29): "the fine should be shifted to the vehicle that was driven by the driver on that
 day. Except tinting, the rest of the fines need to be on the driver." Built (`src/fine_rule.js`); on the 318, through the app's own routes:
-- 301 go to a driver: 267 where one person had bookings on that car that day, 10 where two did and the minute says which, and
+- 301 go to a driver: 266 where one person had bookings on that car that day, 11 where two did and the minute says which, and
   24 with no booking that day but the same driver before and after (ruled the same day: "Yes, that driver").
 - 7 are tinting (`2-14 Shading or tinting`, sometimes with Arabic first): the company's.
 - 10 need a person: 5 with two drivers that day and no answer from the minute, 5 with nobody near.
@@ -13939,7 +13942,7 @@ day. Except tinting, the rest of the fines need to be on the driver." Built (`sr
   what operations enters as the driver's category (Company, Fixed Salary): none was entered on that day. Fines: charged when
   they first appear in an uploaded file, at the full fee as printed (with the 20.00 the file's own total leaves out).
 - "That day" and "that minute" never named two different people. Three of the 301 rest on "only one driver that day" alone,
-  the answer that was right in 26 of 37 on tolls.
+  the answer that was right in 22 of 34 on tolls.
 
 **TRAP: a driver's Uber toll refund is almost entirely missing, so "cost less refund" would overcharge him.**
 `driver_statement_day.salik` is the `toll` line of the per-driver REST tree. For 7–20 December it holds about 5% of the
@@ -13964,3 +13967,16 @@ from 09:00 Dubai of the day after its last day, because Uber prices the late tri
 whatever was asked TOGETHER, so the answer for a crossing depended on what else was in its file. The 35 real files loaded
 in another order gave 12 crossings of 10,768 another answer. `around()` in `src/toll_match.js` now adds each car's nearest
 completed booking on either side. Load a set in a random order twice before believing any result of a match.
+
+**TRAP: Uber says "completed", Bolt "finished" and Yango "complete".** `trip.status` keeps each platform's own word. The matcher
+tested `= 'completed'` and saw no Bolt and no Yango ride, so on the 35 real files 11 crossings named the Uber driver around the
+ride, 14 more were called sure and should have asked, and 14 asked for nothing. No fine changed. Nine older queries had the same
+test: who drives a car the garage bills, the month's close, the handover, the leave book, the cost statement, pay. All ask
+`COMPLETED_SQL` (`api/income_sql.js`) now, and `test/completed_sql.test.mjs` refuses the word written by hand in `src/` or `api/`.
+**Why no test saw it: every made-up trip said "completed" whatever its platform.** Made-up data must use the words the provider sends.
+A completed hotel job may also have NO end (170 did: the portal closed them hours late): it says who had the car when it began,
+and is running at no other minute.
+
+**TRAP: a toll refund can come weeks after the ride.** Uber then names the ride in a later week's report. If it counted in the month
+of the ride, and that month was paid, nobody would ever get it: it counts in the month of the report week
+(`src/pay/toll_refund.js`). One about a ride of before the first month paid by the rules is dropped, since its toll was never charged.

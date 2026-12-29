@@ -12,7 +12,7 @@
         for a day with no booking on it: where somebody else had any booking on
         the car that day, also a cancelled one, the steps below answer. Where a
         booking in between was hidden on purpose, the rule named the right
-        driver on 7,449 of 7,459 (docs/COVERAGE.md)
+        driver on 7,451 of 7,461 (docs/COVERAGE.md)
      3  only one driver had bookings on the car that day  suggested
      4  two or more did                                   a person chooses
      5  nobody did                                        the fleet's cost
