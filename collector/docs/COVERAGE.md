@@ -13919,8 +13919,8 @@ files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different
 - **A Salik file is complete up to its last crossing, not to the day it says.** Up to its last crossing the worst file lacked
   14 lines; up to the day it says, 1,670. Charging stops for four to six days at a time in both accounts while the cars
   work, then the arrears arrive at once. A last crossing days before the day of the download is worth a warning.
-- **A fine leaves the file and does not come back** (255 did; one company's whole list of 248 between two downloads): most
-  likely paid, which the file never says. A fine that comes and goes between two downloads is never seen. New fines reach the
+- **A fine leaves the file and does not come back** (255 did; one company's whole list of 248 between two downloads): they
+  were paid (the operator, 2026-12-29, of the 248), which the file never says. A fine that comes and goes between two downloads is never seen. New fines reach the
   file late: one of 10 October first showed on 28 December.
 - The fine file holds no date of its own. The file's save time (the browser sends it as `lastModified`) came after the newest
   line in 35 of 35, so it can order the downloads; a copy may change it, so it is only a hint.
