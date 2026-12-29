@@ -16,19 +16,25 @@
 
    A SEND ANSWERS AT ONCE AND WORKS ON. Waking a car takes up to 45 seconds. The
    rows are written, the answer goes back, and the page asks for the rows until
-   each has its end. The work itself is src/tesla_control.js. */
+   each has its end. The work itself is src/tesla_control.js. Rows a restart left
+   open are ended by the server's own minute (api/server.js), not by a page: a
+   one-fleet reader's page may not write. */
 import { randomUUID } from 'node:crypto';
 import { signedInActor } from './access/actor.js';
 import { PLATE_BY_VIN } from './tesla_range.js';
 import { placeAt } from './place_sql.js';
-import { ACTION, argsOf, actionWords } from './public/tesla_actions.js';
+import { ACTION, actionPlace, argsOf, actionWords } from './public/tesla_actions.js';
 import { closeLost, commandKey, runBatch, spentSql } from '../src/tesla_control.js';
 import { loadSettings } from '../src/settings.js';
 import { log } from '../src/log.js';
 
 const iso = (v) => (v == null ? null : new Date(v).toISOString());
 const plateOf = (v) => String(v || '').toUpperCase().replace(/[\s-]+/g, '');
-const FLEET = (req) => { const f = String(req.query.fleet || ''); return /^[a-z0-9_]{1,32}$/i.test(f) && f !== 'all' ? f : null; };
+/* The fleet as it was asked for, whatever it looks like: null means every fleet,
+   so a fleet that is not one must match nothing and never fall back to null. Until
+   29 December 2026 a fleet with a hyphen in its id did, and its people were handed
+   every fleet's cars. */
+export const fleetAsked = (req) => { const f = String(req.query.fleet ?? '').trim(); return f && f !== 'all' ? f : null; };
 export const MOST_CARS = 100;
 
 /* Why a car takes no command from us, or null. One rule for the page and for the
@@ -47,8 +53,8 @@ const CARS = `SELECT t.vin, t.state, p.plate, coalesce(v.fleet_id, vp.fleet_id) 
 
 /* A row as the page reads it. The car's own words travel under `seen`, with the
    name of the place; the VIN never does. */
-const said = (r) => ({
-  id: Number(r.id), batch: r.batch, plate: r.plate, fleet_id: r.fleet_id, action: r.action, words: actionWords(r.action, r.args), by: r.asked_by, at: iso(r.asked_at),
+const said = (r, withNames = true) => ({
+  id: Number(r.id), batch: r.batch, plate: r.plate, fleet_id: r.fleet_id, action: r.action, words: actionWords(r.action, r.args), sent_place: actionPlace(r.action, r.args), by: withNames ? r.asked_by : null, at: iso(r.asked_at),
   state: r.state, said: r.said, tesla_said: r.tesla_said, ended_at: iso(r.ended_at), cost_usd: Number(r.cost_usd), seen: r.seen ? { ...r.seen, place: r.place?.area || null } : null,
 });
 const ROWS = `SELECT c.*, CASE WHEN c.seen->>'lat' IS NOT NULL THEN ${placeAt("(c.seen->>'lat')::float8", "(c.seen->>'lng')::float8")} END AS place FROM tesla_command c`;
@@ -59,14 +65,14 @@ export function teslaControlRoutes(app, { q, wrap, run = runBatch, key = command
 
   app.get('/api/tesla/control', wrap(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    const fleet = FLEET(req); await loadSettings();
+    const fleet = fleetAsked(req); const named = !!signedInActor(req); await loadSettings();
     const [[c], [spent], cars, last] = await Promise.all([q('SELECT * FROM tesla_control'), q(spentSql), q(CARS, [fleet]),
       /* The last time each car was read for a command, for the place it was at. */
       q(`SELECT DISTINCT ON (x.vin) x.* FROM (${ROWS} WHERE c.seen->>'lat' IS NOT NULL AND c.asked_at > now() - interval '30 days' AND ($1::text IS NULL OR c.fleet_id = $1)) x ORDER BY x.vin, x.asked_at DESC`, [fleet])]);
     const k = key(); const seen = new Map(last.map((r) => [r.vin, said(r).seen]));
     const list = cars.map((x) => { const w = whyNot(x); return { plate: x.plate || null, vin_end: x.vin.slice(-4), fleet_id: x.fleet_id || null, can: !w, code: w?.code || null, why: w?.why || null, last: seen.get(x.vin) || null }; });
     const times = cars.map((x) => iso(x.checked_at)).filter(Boolean).sort();
-    return res.json({ on: c?.is_on === true, limit_usd: Number(c?.limit_usd ?? 0), changed_by: c?.changed_by || null, changed_at: iso(c?.changed_at),
+    return res.json({ on: c?.is_on === true, limit_usd: Number(c?.limit_usd ?? 0), changed_by: (named && c?.changed_by) || null, changed_at: iso(c?.changed_at),
       key: { ok: !!k.token, why: k.why }, spent: { usd: spent.usd, commands: spent.commands, wakes: spent.wakes, reads: spent.reads },
       checked_at: times[0] || null, cars: list, totals: { cars: list.length, can: list.filter((x) => x.can).length } });
   }));
@@ -75,21 +81,27 @@ export function teslaControlRoutes(app, { q, wrap, run = runBatch, key = command
     res.set('Cache-Control', 'no-store');
     const by = signedInActor(req); if (!by) return signIn(res);
     const b = req.body || {}; const [was] = await q('SELECT is_on, limit_usd FROM tesla_control');
-    if (typeof b.on !== 'boolean') return no(res, 400, 'invalid', 'Say whether control is on or off.');
+    /* The limit alone leaves the switch as it is NOW. "Save the limit" on a page
+       opened an hour ago turned control back on after somebody had turned it off. */
+    const limitOnly = b.on === undefined && b.limit_usd !== undefined;
+    if (typeof b.on !== 'boolean' && !limitOnly) return no(res, 400, 'invalid', 'Say whether control is on or off.');
     const limit = b.limit_usd === undefined ? Number(was.limit_usd) : Number(b.limit_usd);
     if (!Number.isFinite(limit) || limit < 0 || limit > 100 || (b.limit_usd !== undefined && !/^\d{1,3}(\.\d{1,2})?$/.test(String(b.limit_usd).trim()))) return no(res, 400, 'invalid', 'The month’s limit is an amount in US dollars from 0 to 100.');
     /* Turning it off never carries another change with it: that right is wider. */
-    if (!b.on && b.limit_usd !== undefined && limit !== Number(was.limit_usd)) return no(res, 400, 'invalid', 'Turn it off, or change the limit: one at a time.');
-    await q(`UPDATE tesla_control SET is_on = $1, limit_usd = $2, changed_by = $3, changed_at = now()`, [b.on, limit, by]);
-    res.locals.audit = { action: b.on ? 'tesla.control_on' : 'tesla.control_off', about: { type: 'setting', name: b.on ? 'on' : 'off' }, before: { on: was.is_on, limit_usd: Number(was.limit_usd) }, after: { on: b.on, limit_usd: limit } };
-    return res.json({ ok: true, on: b.on, limit_usd: limit });
+    if (b.on === false && b.limit_usd !== undefined && limit !== Number(was.limit_usd)) return no(res, 400, 'invalid', 'Turn it off, or change the limit: one at a time.');
+    const [is] = await q('UPDATE tesla_control SET is_on = coalesce($1::boolean, is_on), limit_usd = $2, changed_by = $3, changed_at = now() RETURNING is_on', [limitOnly ? null : b.on, limit, by]);
+    const what = limitOnly ? ['tesla.limit', `month’s limit US$${limit.toFixed(2)}`] : b.on ? ['tesla.control_on', 'on'] : ['tesla.control_off', 'off'];
+    res.locals.audit = { action: what[0], about: { type: 'setting', name: what[1] }, before: { on: was.is_on, limit_usd: Number(was.limit_usd) }, after: { on: is.is_on, limit_usd: limit } };
+    return res.json({ ok: true, on: is.is_on, limit_usd: limit });
   }));
 
   app.get('/api/tesla/commands', wrap(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const plate = plateOf(req.query.plate) || null; const batch = /^[0-9a-f-]{36}$/.test(String(req.query.batch || '')) ? String(req.query.batch) : null;
-    const rows = await q(`${ROWS} WHERE ($1::text IS NULL OR c.fleet_id = $1) AND ($2::text IS NULL OR c.plate = $2) AND ($3::text IS NULL OR c.batch = $3) ORDER BY c.asked_at DESC, c.id DESC LIMIT 200`, [FLEET(req), plate, batch]);
-    return res.json({ commands: rows.map(said) });
+    const rows = await q(`${ROWS} WHERE ($1::text IS NULL OR c.fleet_id = $1) AND ($2::text IS NULL OR c.plate = $2) AND ($3::text IS NULL OR c.batch = $3) ORDER BY c.asked_at DESC, c.id DESC LIMIT 200`, [fleetAsked(req), plate, batch]);
+    /* While signing in is optional anybody with the address reads this page: they
+       are not told which of our people sent what. */
+    const named = !!signedInActor(req); return res.json({ commands: rows.map((r) => said(r, named)) });
   }));
 
   app.post('/api/tesla/commands', wrap(async (req, res) => {
@@ -104,7 +116,7 @@ export function teslaControlRoutes(app, { q, wrap, run = runBatch, key = command
     if (a.ask && b.agreed !== true) return no(res, 409, 'conflict', a.ask, { needs_yes: true });
     const args = argsOf(a.code, b.args); if (args.error) return no(res, 400, 'invalid', args.error);
 
-    const known = new Map((await q(CARS, [FLEET(req)])).filter((x) => x.plate).map((x) => [x.plate, x]));
+    const known = new Map((await q(CARS, [fleetAsked(req)])).filter((x) => x.plate).map((x) => [x.plate, x]));
     const strange = plates.filter((p) => !known.has(p));
     if (strange.length) return no(res, 404, 'not_found', `${strange.slice(0, 5).join(', ')}: not a Tesla you can choose here.`);
     await loadSettings(); const [c] = await q('SELECT is_on, limit_usd FROM tesla_control'); const k = key();
@@ -123,7 +135,7 @@ export function teslaControlRoutes(app, { q, wrap, run = runBatch, key = command
     }
     if (!rows.length) return no(res, 409, 'conflict', left[0].why, { left_out: left });
     res.locals.audit = { action: 'tesla.command', about: { type: 'vehicle', name: rows.length === 1 ? rows[0].plate : `${rows.length} Teslas` }, after: { sent: actionWords(a.code, args.args), cars: rows.map((r) => r.plate) } };
-    res.status(202).json({ ok: true, batch, commands: rows.map(said), left_out: left });
+    res.status(202).json({ ok: true, batch, commands: rows.map((r) => said(r)), left_out: left });
     /* After the answer. runBatch never rejects; the catch is for a fault in it. */
     void run(rows, { q, token: k.token, ...runOpts }).catch((e) => log.error('tesla-control', 'a send stopped', { err: String(e?.message || e).slice(0, 160) }));
     return undefined;

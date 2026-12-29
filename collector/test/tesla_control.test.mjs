@@ -9,7 +9,8 @@
      5. no answer is "nobody knows", and is never sent again;
      6. the month's limit, the switch, and what is counted;
      7. the addresses: who, which cars, one command at a time, no VIN;
-     8. the second key.
+     8. the second key;
+     9. what the safety review of 29 December 2026 found, one check for each.
    REVERSIONS (each run, each caught): the parked rule, the switch read before
    each request, the limit, "one open command a car", the sign-in rule,
    "unknown" on silence, and the right read from the token. */
@@ -45,7 +46,7 @@ async function fetchImpl(url, o) {
   if (kind === 'wake') { if (c.wakesAfter != null) c.wakeAt = clock + c.wakesAfter; return answer(200, { response: { state: c.state } }); }
   if (c.state !== 'online') return answer(408, { error: `vehicle unavailable: vehicle is offline or asleep ${vin}` });
   if (kind === 'read') return answer(200, { response: { vin, charge_state: { timestamp: clock, battery_level: 62, charging_state: c.charging || 'Disconnected', charge_limit_soc: 80, battery_range: 200 }, climate_state: { timestamp: clock, inside_temp: 38.4, is_climate_on: !!c.cool },
-    drive_state: { timestamp: clock, shift_state: c.gear, speed: c.speed, latitude: 25.2, longitude: 55.3, gps_as_of: Math.floor(clock / 1000) }, vehicle_state: { timestamp: clock, locked: c.locked, sentry_mode: false, is_user_present: false, odometer: 1000, df: 0, pf: 0, dr: 0, pr: 0, ft: 0, rt: c.trunk, fd_window: 0, fp_window: 0, rd_window: 0, rp_window: 0 } } });
+    drive_state: { timestamp: clock - (c.oldBy || 0), shift_state: c.gear, speed: c.speed, latitude: 25.2, longitude: 55.3, gps_as_of: Math.floor(clock / 1000) }, vehicle_state: { timestamp: clock, locked: c.locked, sentry_mode: false, is_user_present: 'seat' in c ? c.seat : false, odometer: 1000, df: 0, pf: 0, dr: 0, pr: 0, ft: 0, rt: c.trunk, fd_window: 0, fp_window: 0, rd_window: 0, rp_window: 0 } } });
   if (kind === 'door_unlock') c.locked = false; if (kind === 'door_lock') c.locked = true; if (kind === 'auto_conditioning_start') c.cool = true;
   return answer(200, { response: { result: true, reason: '' } });
 }
@@ -199,6 +200,49 @@ console.log('\n8. the rights, held together');
   check('why a car cannot, in order', whyNot({}).code === 'no_plate' && whyNot({ plate: 'A' }).code === 'not_checked' && whyNot({ plate: 'A', checked_at: 1, key_on_car: true }) === null);
   const jwt = (scp) => `x.${Buffer.from(j({ scp })).toString('base64url')}.y`;
   check('the rights are read from the token itself', C.rightsOf(jwt(['openid', 'vehicle_cmds'])).includes('vehicle_cmds') && !C.rightsOf(jwt(['openid'])).length === false && C.rightsOf('rubbish').length === 0);
+}
+
+console.log('\n9. the review');
+{
+  me = 'Test Person'; await q('UPDATE tesla_control SET is_on = true, limit_usd = 5'); await q(`UPDATE tesla_command SET ended_at = now(), state = 'not_done' WHERE ended_at IS NULL`);
+  /* 1 */
+  const odd = await go('/api/tesla/control?fleet=noor-cars'); const oddSend = await go('/api/tesla/commands?fleet=noor-cars', { action: 'lock', plates: ['T10001'] });
+  check('a fleet we do not have, or one with a hyphen, is never read as every fleet', odd.b.totals.cars === 0 && oddSend.s === 404 && (await go('/api/tesla/commands?fleet=noor-cars')).b.commands.length === 0 && (await go('/api/tesla/control?fleet=a&fleet=b')).b.totals.cars === 0, j(odd.b.totals));
+  /* 2 */
+  for (const a of ['windows_close', 'cool_off', 'update']) {
+    T.cars[V(1)] = car({ seat: true }); const r = await sendIt(V(1), a, { args: { in_hours: '0' } }); T.cars[V(1)] = car({ seat: null }); const n = await sendIt(V(1), a, { args: { in_hours: '0' } }); T.cars[V(1)] = car({ gear: 'D', speed: 60 }); const m = await sendIt(V(1), a, { args: { in_hours: '0' } });
+    check(`${a}: not with somebody in the car, not when the car does not say, not while it is driven`, /Somebody is in the car/.test(r.said) && /did not say whether somebody/.test(n.said) && /being driven/.test(m.said) && [r, n, m].every((x) => x.commands === 0) && !!ACTION[a].ask, `${r.said} ${n.said} ${m.said}`);
+  }
+  T.cars[V(1)] = car({ seat: true }); check('letting somebody out who is in it stays possible', (await sendIt(V(1), 'unlock')).state === 'done');
+  /* 3 */
+  const v = (a, status, body) => C.verdictOf(a, status, body);
+  check('an answer that cannot be read is "nobody knows", for a yes and for a wait that ran out', v('unlock', 200, null).state === 'unknown' && v('unlock', 200, {}).state === 'unknown' && v('unlock', 202, { response: 'ok' }).state === 'unknown' && v('unlock', 408, { error: 'request timed out' }).state === 'unknown' && v('unlock', 408, null).state === 'unknown');
+  check('…and Tesla’s own word that the car is offline is still "not done"', v('unlock', 408, { error: 'vehicle unavailable: vehicle is offline or asleep' }).state === 'not_done');
+  /* 4 */
+  const no = (a, reason) => v(a, 200, { response: { result: false, reason } });
+  check('a reason is a yes only for the command it answers', no('unlock', 'could not perform the requested action').state === 'not_done' && no('charge_stop', 'is_charging').state === 'not_done' && no('charge_start', 'not_charging').state === 'not_done' && no('charge_start', 'is_charging').state === 'done' && no('charge_stop', 'not_charging').state === 'done' && no('charge_limit', 'already_set').state === 'done'
+    && no('windows_vent', 'already closed').state === 'not_done' && no('unlock', 'complete').said === 'The car did not do it.', j([no('unlock', 'could not perform the requested action'), no('charge_stop', 'is_charging')]));
+  /* 5: one update of one row. The race itself needs several connections: on PostgreSQL 16, nine cars at once and 20 tries, the old sum went over in 16 of them and this in none. */
+  await q(`UPDATE tesla_control SET limit_usd = 0.02, spent_usd = 0, spent_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date`); for (const n of [1, 2, 3, 4, 5]) T.cars[V(n)] = car({ state: 'asleep' });
+  const five = await Promise.all([1, 2, 3, 4, 5].map((n) => row(V(n), 'wake'))); await Promise.all(five.map((r) => C.runCommand(r, opts))); const [lim] = await q('SELECT spent_usd::float8 AS usd, limit_usd::float8 AS lim FROM tesla_control');
+  check('room for one wake-up and five cars at once: one is woken', T.calls.filter((x) => x.kind === 'wake').length >= 1 && lim.usd === 0.02 && (await q('SELECT coalesce(sum(wakes),0)::int AS n FROM tesla_command WHERE id = ANY($1::bigint[])', [five.map((r) => r.id)]))[0].n === 1, j(lim));
+  await q(`UPDATE tesla_control SET spent_month = '2026-01-01', spent_usd = 99, spent_wakes = 7`); const [fresh] = await q(C.spentSql); check('a new month starts at nothing', fresh.usd === 0 && fresh.wakes === 0);
+  await q('UPDATE tesla_control SET limit_usd = 5'); T.cars[V(1)] = car(); await sendIt(V(1), 'flash'); const [one] = await q(C.spentSql); check('…and counts from there', Math.abs(one.usd - 0.001) < 1e-9 && one.commands === 1 && one.wakes === 0, j(one));
+  /* 6 */
+  T.cars[V(1)] = car({ oldBy: 3 * 3600_000 }); const old = await sendIt(V(1), 'start'); check('a car whose own answer is three hours old is not known to be parked now', old.commands === 0 && /too old/.test(old.said), old.said);
+  T.cars[V(1)] = car(); const [b0] = await q(C.spentSql); const slow = await sendIt(V(1), 'start', { opts: { q: async (t, p) => { if (/tesla_control SET spent_usd/.test(t) && /sent_at = now/.test(t)) clock += 110_000; return q(t, p); } } }); const [b1] = await q(C.spentSql);
+  check('…nor one that was read, and then waited two minutes for our own database', !kinds().includes('remote_start') && slow.state === 'not_done' && /took too long here/.test(slow.said) && Number(slow.cost_usd) === 0.002 && Math.abs(b1.usd - b0.usd - 0.002) < 1e-9, `${kinds()} ${slow.said} ${slow.cost_usd}`);
+  /* 7 */
+  T.cars[V(1)] = car({ trunk: undefined }); const t = await sendIt(V(1), 'boot'); check('a boot the car says nothing about is left alone', t.commands === 0 && /did not say whether its boot/.test(t.said), t.said); T.cars[V(1)] = car();
+  /* 9, and "Save the limit" */
+  await q('UPDATE tesla_control SET is_on = false'); const l = await go('/api/tesla/control', { limit_usd: 6 }); check('saving the limit leaves the switch as it is', l.s === 200 && l.b.on === false && l.b.limit_usd === 6 && told.at(-1).action === 'tesla.limit' && (await q('SELECT is_on FROM tesla_control'))[0].is_on === false, j(l)); await q('UPDATE tesla_control SET is_on = true');
+  /* 11 */
+  hold = true; await go('/api/tesla/commands', { action: 'place', plates: ['T10003'], args: { text: 'Villa 12, Street 4' } }); hold = false; const log1 = (await go('/api/tesla/commands')).b.commands.find((x) => x.action === 'place'); const e = JSON.parse(readFileSync(new URL('../api/access/manifest.json', import.meta.url), 'utf8')).find((x) => x.method === 'GET' && x.path === '/api/tesla/commands');
+  check('where somebody was sent is apart from the words, a place to the access list, and not in the audit log', log1.words === 'Send a place to the car’s screen' && log1.sent_place === 'Villa 12, Street 4' && e.fields.find((f) => f.class === 'LOC').paths.includes('commands[].sent_place') && !/Villa/.test(j(told.at(-1))), j(log1));
+  /* visitors */
+  me = null; const anon = (await go('/api/tesla/commands')).b.commands; const sw = (await go('/api/tesla/control')).b; check('a visitor is not told which of our people sent what', anon.length > 0 && anon.every((x) => x.by === null) && sw.changed_by === null); me = 'Test Person';
+  check('only what the car can show is read again', !ACTION.port_open.shows && ACTIONS.filter((a) => a.shows).every((a) => /\b/.test(a.code)));
+  T.cars[V(1)] = car(); T.say.read = () => null; const cl = await sendIt(V(1), 'charge_limit', { args: { percent: 75 } }); check('a charge limit the car does not show yet is said so', /did not show it yet/.test(cl.said), cl.said); T.say = {};
 }
 srv.close(); await db.close();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

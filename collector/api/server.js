@@ -66,6 +66,7 @@ import { teslaKeeperRoutes } from './tesla_keeper_routes.js';
    its predicted range. Reads our own tables and never calls Tesla. */
 import { teslaFleetRoutes } from './tesla_fleet_routes.js';
 import { teslaControlRoutes } from './tesla_control_routes.js';
+import { closeLost } from '../src/tesla_control.js';
 import { fleetRosterRoutes } from './fleet_roster_routes.js';
 import { wageSheetRoutes } from './wage_sheet_routes.js';
 import { cancellationRoutes } from './cancellation_routes.js';
@@ -8451,6 +8452,12 @@ migrate()
       .catch((e) => log.warn('access', 'the go-live minute failed', { err: String(e).slice(0, 160) }));
     setTimeout(golive, 20_000);
     setInterval(golive, 60_000).unref?.();
+    /* A command to a Tesla that a restart left open is ended within minutes, and
+       where a car was is forgotten after 30 days, whether or not anybody opens the
+       page or sends another (src/tesla_control.js closeLost). */
+    const lostCommands = () => closeLost(q).catch((e) => log.warn('tesla-control', 'open commands could not be ended', { err: String(e).slice(0, 160) }));
+    setTimeout(lostCommands, 15_000);
+    setInterval(lostCommands, 60_000).unref?.();
     /* The payout table is filled by the worker's rollup pass. On the deploy
        that transitions it from a view — and on any fresh database — it is
        empty until that pass runs, which is up to a quarter hour of every money

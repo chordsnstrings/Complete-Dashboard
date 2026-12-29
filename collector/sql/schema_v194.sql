@@ -24,7 +24,16 @@ CREATE TABLE IF NOT EXISTS tesla_control (
   is_on       boolean NOT NULL DEFAULT false,
   limit_usd   numeric(8,2) NOT NULL DEFAULT 3 CHECK (limit_usd >= 0 AND limit_usd <= 100),
   changed_by  text,
-  changed_at  timestamptz
+  changed_at  timestamptz,
+  -- What the month (UTC, as Tesla bills) has cost so far. It is kept here, on the
+  -- one row, because the price is added and the limit checked in ONE update of it:
+  -- nine cars at once each saw their own sum of tesla_command and passed the limit
+  -- in 16 of 20 tries (the review of 29 December 2026).
+  spent_month    date,
+  spent_usd      numeric(10,4) NOT NULL DEFAULT 0,
+  spent_commands integer NOT NULL DEFAULT 0,
+  spent_wakes    integer NOT NULL DEFAULT 0,
+  spent_reads    integer NOT NULL DEFAULT 0
 );
 INSERT INTO tesla_control (one) VALUES (true) ON CONFLICT (one) DO NOTHING;
 

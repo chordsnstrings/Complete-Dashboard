@@ -52,12 +52,15 @@ export function onceOnly({ keepMs = KEEP_MS, max = KEEP_MAX, waitMs = WAIT_MS, n
         if (res.headersSent) return undefined;
         /* The first one was refused or broke: this one is a try of its own. */
         if (!a) return mw(req, res, next);
-        res.set('x-request-answered', 'before');
+        /* How long ago, so a page can tell a second send of the same press from an
+           answer that is history: "Locked", ten minutes old, is not "locked now"
+           (api/public/teslacontrol.js). */
+        res.set('x-request-answered', 'before'); res.set('x-request-age', String(Math.round((now() - first.at) / 1000)));
         return res.status(a.status).json(a.body);
       });
     }
     let settle;
-    const entry = { done: false, until: 0, answer: new Promise((r) => { settle = r; }) };
+    const entry = { done: false, until: 0, at: now(), answer: new Promise((r) => { settle = r; }) };
     held.set(id, entry);
     const finish = (a) => {
       if (entry.done) return;

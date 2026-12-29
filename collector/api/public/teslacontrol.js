@@ -81,6 +81,11 @@ export function endHtml(r) {
   return `<span class="th-bad">Not done.</span> ${esc(r.said || '')}${more}`;
 }
 
+/* The connection dropped, the same button was pressed again minutes later, and the
+   server answered with what the FIRST press did (api/once_only.js). "Locked" would
+   then be about ten minutes ago, so that is what is said. */
+const OLD_S = 45;
+const oldAnswer = (r) => (r.answered_before_s > OLD_S ? `<p class="tc-line tc-old" data-fx="keep"><b>Nothing new was sent.</b> ${esc(`Your press ${countOf(Math.max(1, Math.round(r.answered_before_s / 60)), 'minute')} ago did reach us, and this is how it ended. Press it again to send it now.`)}</p>` : '');
 /** Ask for a send's rows until each has its end. null when the page moved on or
     the wait ran out; the log below still has the end. */
 async function follow(batch, gen, each) {
@@ -137,10 +142,10 @@ function drawSwitch(root, c, again) {
     if (r.error) { says.append(say(r.error, 'err')); return; } await again();
   };
   const row = el('div', 'depactions');
-  if (canDo('tesla.switch')) {
+  if (canDo('tesla.switch')) { /* The limit alone never touches the switch: somebody may have turned it off since. */
     const lim = input(form, 'Most to spend in a month, US dollars', { value: Number(c.limit_usd).toFixed(2), mode: 'decimal' });
     const b = el('button', 'btn primary', c.on ? 'Save the limit' : 'Turn control on'); b.type = 'button'; b.dataset.do = 'on';
-    b.onclick = () => { const v = digits(lim.value); if (v === null) { says.innerHTML = ''; says.append(say('Type the limit as an amount, for example 3.00.', 'warn')); return; } go(b, { on: true, limit_usd: v }); };
+    b.onclick = () => { const v = digits(lim.value); if (v === null) { says.innerHTML = ''; says.append(say('Type the limit as an amount, for example 3.00.', 'warn')); return; } go(b, c.on ? { limit_usd: v } : { on: true, limit_usd: v }); };
     row.append(b);
   } else if (!c.on) p.body.append(el('p', 'cap', 'An Owner turns it on.'));
   if (c.on && canDo('tesla.control')) { const b = el('button', 'btn', 'Turn control off'); b.type = 'button'; b.dataset.do = 'off'; b.onclick = () => go(b, { on: false }); row.append(b); }
@@ -153,9 +158,9 @@ function logTable(rows, { car = true } = {}) {
   return tableFrom(rows, [
     { label: 'When', key: 'at', render: (r) => esc(dtStr(r.at)) },
     ...(car ? [{ label: 'Car', key: 'plate', render: (r) => (r.plate ? `<a class="ent" href="${href('tesla-control', r.plate)}">${esc(r.plate)}</a>` : none('no plate')) }] : []),
-    { label: 'What', key: 'words', render: (r) => esc(r.words) },
+    { label: 'What', key: 'words', render: (r) => esc(r.words) + (r.sent_place ? dim(esc(r.sent_place)) : '') },
     { label: 'What happened', key: 'state', render: endHtml },
-    { label: 'Sent by', key: 'by', render: (r) => (seesNames() ? esc(r.by) : none('not shown to your role')) },
+    { label: 'Sent by', key: 'by', render: (r) => (r.by && seesNames() ? esc(r.by) : none(who.signedIn ? 'not shown to your role' : 'sign in to see')) },
     { label: 'Cost', key: 'cost_usd', num: true, render: (r) => esc(usd(r.cost_usd, 3)) },
   ], { sortable: car, sortId: 'tesla-sent', cards: true, cardLead: car ? 'plate' : 'at' });
 }
@@ -223,14 +228,16 @@ function manyForm(host, { picked, gen, again, clear }) {
   const pick = () => { fields.innerHTML = ''; const a = ACTION[what.value]; args = argFields(fields, a); if (a.note) fields.append(el('p', 'cap', esc(a.note))); if (a.ask) fields.append(say(a.ask, 'warn')); agreed = !!a.ask; go.textContent = a.label; };
   what.onchange = pick; pick();
   go.onclick = async () => {
-    says.innerHTML = ''; go.disabled = true; const n = picked.size;
-    const r = await send('/api/tesla/commands', { action: what.value, plates: [...picked], args: args(), wake: w.querySelector('input').checked, agreed });
+    /* What was sent, in the words of the send: the list above may be changed while
+       the cars are still answering. */
+    says.innerHTML = ''; go.disabled = true; const n = picked.size; const code = what.value; const given = args(); const words = actionWords(code, given);
+    const r = await send('/api/tesla/commands', { action: code, plates: [...picked], args: given, wake: w.querySelector('input').checked, agreed });
     if (!alive(gen) || !form.isConnected) return;
     if (r.error) { go.disabled = false; says.append(say(r.error, 'err')); return; }
     const out = el('div', 'tc-out'); says.append(out);
     const draw = (rows) => {
       const done = rows.filter((x) => x.state === 'done').length; const bad = rows.filter((x) => x.ended_at && x.state !== 'done'); const left = rows.filter((x) => !x.ended_at).length;
-      out.innerHTML = `<p class="tc-line"><b>${esc(actionWords(what.value, args()))}</b>: ${esc(`${fmt(done)} of ${countOf(n, 'car')} done${left ? `, ${fmt(left)} still going` : ''}.`)}</p>`
+      out.innerHTML = `${oldAnswer(r)}<p class="tc-line"><b>${esc(words)}</b>: ${esc(`${fmt(done)} of ${countOf(n, 'car')} done${left ? `, ${fmt(left)} still going` : ''}.`)}</p>`
         + [...bad.map((x) => `<div class="tc-bad" data-fx="keep"><b>${esc(x.plate)}</b> ${endHtml(x)}</div>`), ...(r.left_out || []).map((x) => `<div class="tc-bad" data-fx="keep"><b>${esc(x.plate)}</b> ${esc(x.why)}</div>`)].join('');
     };
     draw(r.commands); const ended = await follow(r.batch, gen, draw); if (!alive(gen)) return;
@@ -285,8 +292,10 @@ const sentPanel = (rows) => {
 
 /* ── one car ─────────────────────────────────────────────────────────────── */
 
+/* The car's own word on whether somebody is in it, with its age. */
+const seatHtml = (c) => (c.seen && typeof c.seen.in_seat === 'boolean' ? `${c.seen.in_seat ? '<span class="th-bad">Somebody is in it</span>' : 'Nobody noticed'}${dim(esc(agoWords(c.seen.at) || ''))}` : none('not known', '“Read the car now” asks it.'));
 const FACTS = [
-  ['Now', stateHtml], ['Battery', batteryHtml], ['Doors', doorsHtml], ['Inside', insideHtml], ['Last seen at', whereHtml], ['Reading', ageHtml],
+  ['Now', stateHtml], ['Battery', batteryHtml], ['Doors', doorsHtml], ['Inside', insideHtml], ['In the car', seatHtml], ['Last seen at', whereHtml], ['Reading', ageHtml],
 ];
 
 async function renderCar(root, plate, gen) {
@@ -328,7 +337,7 @@ async function renderCar(root, plate, gen) {
     const r = await send('/api/tesla/commands', { action: a.code, plates: [car.plate], args, wake: wake.querySelector('input').checked, agreed: !!a.ask });
     if (!alive(gen)) return;
     if (r.error) { says.innerHTML = ''; says.append(say(r.error, 'err')); lock(false); return; }
-    const show = (rows) => { says.innerHTML = rows.map((x) => `<p class="tc-line" data-fx="keep"><b>${esc(x.words)}</b> ${endHtml(x)}</p>`).join(''); };
+    const show = (rows) => { says.innerHTML = oldAnswer(r) + rows.map((x) => `<p class="tc-line" data-fx="keep"><b>${esc(x.words)}</b> ${endHtml(x)}</p>`).join(''); };
     show(r.commands); const ended = await follow(r.batch, gen, show); if (!alive(gen)) return;
     if (!ended) says.append(say('It is taking longer than it should. Its end will be in the list below.', 'warn'));
     lock(false); if (await get() && car) { drawFacts(); drawSent(); }

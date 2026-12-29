@@ -9802,6 +9802,25 @@ command with the collector's next pass.
 **Tests:** `tesla_control` (a made-up Tesla), `tesla_control_gate` (every role through the real gate), `tesla_control_page`
 (a real browser), and the second key in `tesla_keeper`. 31 rules were taken out one at a time in a copy; each was caught.
 
+**The independent safety review (same day), and what was done.** A second reader tried to break it on a made-up Tesla.
+Every finding is fixed and has a check of its own (`tesla_control` section 9, `tesla_control_gate` section 3):
+
+| found | now |
+|---|---|
+| A fleet with a hyphen in its id was read as "every fleet", so its people were handed every car (also in `tesla_fleet_routes.js`) | the fleet asked for goes to the database as it is; one we do not have matches no car |
+| Closing the windows, stopping the cooling and a software update never asked whether somebody is in the car | read first; not sent while the car says somebody is in it, or does not say; the page shows it and warns that a child may not be noticed |
+| A "yes" from Tesla that could not be read, and a wait that ran out, said "Not done" | "nobody knows" |
+| Tesla's reasons were matched whatever the command: "is_charging" after "Stop charging" read as done | each reason counts for its own commands |
+| The month's limit could be passed by several cars at once (16 of 20 tries on PostgreSQL 16) | the switch, the limit and the price are one update of the one row of `tesla_control`: 0 of 20 |
+| "Parked now" had no age: an answer three hours old, or one that waited two minutes for our own database, was enough | the car's own time at most 2 minutes old, and at most 20 seconds from the read to the send |
+| A boot the car said nothing about was taken as shut | not sent |
+| A row left open by a restart stayed "sending", and places older than 30 days stayed, until somebody sent the next command | ended and forgotten by the server's own minute |
+| One-fleet staff were refused "Turn control off" | allowed: `capBy.anyFleet` in the access list, for changes that only make things safer |
+| Changing the chosen action renamed the result already on the screen | the words of the send are kept |
+| Where a driver was sent was readable without the places right, and in the audit log | `sent_place`, a place to the access list; never in the log |
+| Pressing again after a lost answer could show "Locked" from ten minutes ago as new | said with its age, and that nothing new was sent (`x-request-age`, `api/once_only.js`) |
+| Smaller: visitors read staff names; "Save the limit" from an old page turned control back on; two actions paid for a read nobody used | fixed |
+
 **Not done.** (1) A first real command, on a car the operator chooses. (2) The 5 cars that take signed commands: the
 charging company holds the signing key. (3) The 2 cars without our key: a person with the car adds it. (4) Whether the
 charging company's own use leaves room in the shared US$10 a month is not known; the limit here counts only ours.

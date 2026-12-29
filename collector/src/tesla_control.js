@@ -20,7 +20,10 @@
       door that may be open must not read as a door that is shut.
    2. PARKED MEANS PARKED NOW. What lets somebody into a car, or starts it, is
       sent only after a live read of the same car, seconds before, says it is in
-      Park and not moving. No read, no command.
+      Park and not moving. No read, no command; nor on a read that is old by the
+      car's own clock, or that waited here too long before the command could go.
+      What could hurt or trouble somebody inside is not sent while the car says
+      somebody is in it, nor when it does not say.
    3. EVERY DOLLAR IS COUNTED BEFORE IT IS SPENT, against the month's limit. Tesla
       bills commands, live reads and wake-ups, the allowance is shared with the
       charging company, and going over it suspends the application for both.
@@ -40,6 +43,10 @@ const WAKE_STEP_MS = 3_000;
 /* A command that has not ended after this long is not going to: the app was
    restarted under it. */
 export const LOST_AFTER_MIN = 4;
+/* How old the car's own answer may be, and how long it may wait here before the
+   command that rests on it leaves (a busy database can hold a step for minutes). */
+export const ANSWER_OLD_MS = 120_000;
+export const HOLD_MS = 20_000;
 const MILE = 1.609344;
 
 /* ── what is sent ─────────────────────────────────────────────────────── */
@@ -126,6 +133,7 @@ export function seenOf(r, now = Date.now()) {
     at: new Date(t !== undefined && t <= now ? t : now).toISOString(), gear: typeof d.shift_state === 'string' ? d.shift_state : null, kmh: mph === null ? null : Math.round(mph * MILE),
     lat: real ? lat : null, lng: real ? lng : null, place_at: real && num(d.gps_as_of) ? new Date(num(d.gps_as_of) * 1000).toISOString() : null,
     battery: num(c.battery_level), range_km: miles === null ? null : Math.round(miles * MILE), charging: c.charging_state || null, limit: num(c.charge_limit_soc),
+    boot_open: num(v.rt) === null ? null : num(v.rt) !== 0,
     locked: yes(v.locked), sentry: yes(v.sentry_mode), in_seat: yes(v.is_user_present), open_parts: known.length ? known.filter((p) => num(v[p]) !== 0).map((p) => PARTS[p]) : null, windows_open: win.length ? win.some((x) => x !== 0) : null,
     inside_c: num(k.inside_temp), cooling: yes(k.is_climate_on), km: odo === null ? null : Math.round(odo * MILE),
   };
@@ -136,10 +144,12 @@ export const isParked = (r) => {
   const d = r?.drive_state; if (!d || !('shift_state' in d)) return null;
   return (d.shift_state == null || d.shift_state === 'P') && !(num(d.speed) > 0);
 };
+/* The answer's own age, by the car's clock. No time on it is too old. */
+export const isOld = (r, now) => { const t = num(r?.drive_state?.timestamp); return t === null || now - t > ANSWER_OLD_MS; };
 /* Does the car itself now show what was asked? null where it cannot tell. */
 const SHOWS = {
   lock: (s) => s.locked, unlock: (s) => (s.locked === null ? null : !s.locked), windows_close: (s) => (s.windows_open === null ? null : !s.windows_open), windows_vent: (s) => s.windows_open,
-  boot: (s) => (s.open_parts ? s.open_parts.includes('boot') : null), cool_on: (s) => s.cooling, cool_off: (s) => (s.cooling === null ? null : !s.cooling),
+  boot: (s) => s.boot_open, charge_limit: (s, a) => (s.limit === null ? null : s.limit === Number(a?.percent)), cool_on: (s) => s.cooling, cool_off: (s) => (s.cooling === null ? null : !s.cooling),
   charge_start: (s) => (s.charging ? ['Charging', 'Starting'].includes(s.charging) : null), charge_stop: (s) => (s.charging ? !['Charging', 'Starting'].includes(s.charging) : null),
   sentry_on: (s) => s.sentry, sentry_off: (s) => (s.sentry === null ? null : !s.sentry),
 };
@@ -147,23 +157,27 @@ const SHOWS = {
 /* ── Tesla's answers, in words ────────────────────────────────────────── */
 
 /* Its reasons for not doing it, where they mean something to the person. The
-   first two are not failures: the car already is as asked. */
+   first rows are not failures: the car already is as asked. Each of those counts
+   for its own commands and no other: "is_charging" after "Stop charging" means it
+   did NOT stop, and "requested" is in plenty of refusals. Whatever is not on the
+   list is said as "the car did not do it", with Tesla's own words beside it. */
+const CHARGE = ['charge_start', 'charge_stop', 'charge_limit', 'port_open'];
 const REASON = [
-  [/already_set|already closed|already_open|already open/i, 'It was like that already.', true],
-  [/is_charging|requested/i, 'It is charging already.', true],
-  [/not_charging/i, 'It was not charging.', true],
-  [/complete/i, 'The battery is already at its limit.'], [/disconnected/i, 'No cable is in the car.'], [/no_power/i, 'The charger gives no power.'],
+  [/already[_ ]set/i, 'It was like that already.', ['charge_limit', 'temp']], [/already[_ ]closed/i, 'They were closed already.', ['windows_close']],
+  [/already[_ ]open/i, 'It was open already.', ['windows_vent', 'port_open']],
+  [/^(is_charging|requested)$/i, 'It is charging already.', ['charge_start']], [/^not_charging$/i, 'It was not charging.', ['charge_stop']],
+  [/complete/i, 'The battery is already at its limit.', null, CHARGE], [/disconnected/i, 'No cable is in the car.', null, CHARGE], [/no_power/i, 'The charger gives no power.', null, CHARGE],
   [/keyless|remote_start/i, 'Driving without a key is not turned on in the car.'], [/not_supported|unsupported/i, 'This car cannot do that.'],
-  [/car_wash/i, 'The car is in car wash mode.'], [/not allowed|not_allowed|park|gear|drive/i, 'The car is not parked.'],
+  [/car_wash/i, 'The car is in car wash mode.'], [/not[_ ](in[_ ])?park|in[_ ]gear|driving/i, 'The car is not parked.'],
   [/buses|offline|asleep|unavailable/i, 'The car did not answer Tesla.'], [/user_present/i, 'Somebody is in the car.'],
 ];
 const short = (v) => (typeof v === 'string' && v.trim() ? v.replace(/[^\x20-\x7e]/g, ' ').replace(/[A-HJ-NPR-Z0-9]{17}/g, 'this car').trim().slice(0, 160) : null);
 /** { state, said, tesla_said, signed } for one answer to a command. */
 export function verdictOf(action, status, body) {
   const r = body?.response; const err = short(body?.error) || short(body?.error_description); const why = short(r?.reason);
-  if (status === 200 && r?.result === true) return { state: 'done', said: ACTION[action].done, tesla_said: why };
-  if (status === 200 && r && r.result === false) {
-    const hit = REASON.find(([re]) => re.test(why || ''));
+  if (status >= 200 && status < 300 && r?.result === true) return { state: 'done', said: ACTION[action].done, tesla_said: why };
+  if (status >= 200 && status < 300 && r?.result === false) {
+    const hit = REASON.find(([re, , done, only]) => re.test(why || '') && (!done || done.includes(action)) && (!only || only.includes(action)));
     return hit ? { state: hit[2] ? 'done' : 'not_done', said: hit[1], tesla_said: why } : { state: 'not_done', said: 'The car did not do it.', tesla_said: why };
   }
   const no = (said) => ({ state: 'not_done', said, tesla_said: err });
@@ -172,46 +186,61 @@ export function verdictOf(action, status, body) {
   if (status === 403) return no('Tesla does not let us send this to this car.');
   if (status === 402) return no('Tesla’s allowance is used up, or payment is due. Nothing was sent to the car.');
   if (status === 404) return no('Tesla does not know this car on our account.');
-  if (status === 408) return no('The car did not answer Tesla. It may be asleep or without a signal.');
+  /* The car was awake seconds before. Only Tesla's own word that it could not be
+     reached says the command did not arrive. */
+  if (status === 408 && /offline|asleep|unavailable/i.test(err || '')) return no('The car did not answer Tesla. It may be asleep or without a signal.');
   if (status === 429) return no('Tesla says we asked too often. Wait a minute and try again.');
-  if (status > 0 && status < 500) return no(`Tesla refused it (HTTP ${status}).`);
+  /* Any other answer that is not a refusal (a "yes" that cannot be read, a wait
+     that ran out) leaves it open whether the car did it. */
+  if (status >= 400 && status < 500 && status !== 408) return no(`Tesla refused it (HTTP ${status}).`);
   return { state: 'unknown', said: 'No answer came, so nobody knows whether it happened. Read the car before you send it again.', tesla_said: err };
 }
 
 /* ── one command, from waiting to its end ─────────────────────────────── */
 
-const MONTH = `date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`;
-/** What this month has cost so far, in US dollars, as Tesla's prices add up. */
-export const spentSql = `SELECT coalesce(sum(cost_usd), 0)::float8 AS usd, coalesce(sum(commands), 0)::int AS commands, coalesce(sum(wakes), 0)::int AS wakes, coalesce(sum(reads), 0)::int AS reads
-    FROM tesla_command WHERE asked_at >= ${MONTH}`;
+const MONTH = `date_trunc('month', now() AT TIME ZONE 'UTC')::date`;
+const thisMonth = (col) => `CASE WHEN spent_month = ${MONTH} THEN ${col} ELSE 0 END`;
+/** What this month has cost so far, in US dollars, as Tesla's prices add up. The
+    company's figure, whoever asks: one account pays for every fleet's cars. */
+export const spentSql = `SELECT ${thisMonth('spent_usd')}::float8 AS usd, ${thisMonth('spent_commands')} AS commands, ${thisMonth('spent_wakes')} AS wakes, ${thisMonth('spent_reads')} AS reads FROM tesla_control`;
 
 class End extends Error { constructor(v) { super(v.said); this.v = v; } }
 const notDone = (said, more = {}) => new End({ state: 'not_done', said, ...more });
 
 /** Send one row of tesla_command. Resolves when the row has its end. */
 export async function runCommand(row, { q, token, base, fetchImpl = fetch, sleep = (ms) => new Promise((r) => { setTimeout(r, ms); }), now = () => Date.now(), log = defaultLog, many = false, timeoutMs } = {}) {
-  const { id, vin, action } = row; const a = ACTION[action]; const args = row.args || {}; let sent = false; let seen = null;
+  const { id, vin, action } = row; const a = ACTION[action]; const args = row.args || {}; let sent = false; let seen = null; let readAt = null;
   const step = (state) => q(`UPDATE tesla_command SET state = $2 WHERE id = $1 AND ended_at IS NULL`, [id, state]);
   /* The price is written down before the request leaves, and taken back when
-     Tesla's answer is one it does not bill. */
+     Tesla's answer is one it does not bill. The switch, the limit and the price are
+     one update of one row, so two cars at once cannot both take the last cent. */
+  const giveBack = async (price) => {
+    await q(`UPDATE tesla_command SET cost_usd = greatest(0, cost_usd - $2::numeric) WHERE id = $1`, [id, price]);
+    await q(`UPDATE tesla_control SET spent_usd = greatest(0, spent_usd - $1::numeric) WHERE spent_month = ${MONTH}`, [price]);
+  };
   const ask = async (kind, o = {}) => {
     const { price } = ASK[kind]; const col = { read: 'reads', wake: 'wakes', command: 'commands' }[kind];
     if (price) {
-      const [ok] = await q(`UPDATE tesla_command SET cost_usd = cost_usd + $2::numeric, ${col} = ${col} + 1${kind === 'command' ? ', sent_at = now()' : ''}
-          WHERE id = $1 AND ended_at IS NULL AND (SELECT is_on FROM tesla_control)
-            AND (SELECT coalesce(sum(cost_usd), 0) FROM tesla_command WHERE asked_at >= ${MONTH}) + $2::numeric <= (SELECT limit_usd FROM tesla_control) RETURNING id`, [id, price]);
+      const [ok] = await q(`WITH paid AS (UPDATE tesla_control SET spent_usd = ${thisMonth('spent_usd')} + $2::numeric,
+              ${['commands', 'wakes', 'reads'].map((c) => `spent_${c} = ${thisMonth(`spent_${c}`)}${c === col ? ' + 1' : ''}`).join(', ')}, spent_month = ${MONTH}
+            WHERE is_on AND ${thisMonth('spent_usd')} + $2::numeric <= limit_usd AND EXISTS (SELECT 1 FROM tesla_command WHERE id = $1 AND ended_at IS NULL) RETURNING 1)
+          UPDATE tesla_command SET cost_usd = cost_usd + $2::numeric, ${col} = ${col} + 1${kind === 'command' ? ', sent_at = now()' : ''}
+          WHERE id = $1 AND ended_at IS NULL AND EXISTS (SELECT 1 FROM paid) RETURNING id`, [id, price]);
       if (!ok) {
         const [c] = await q('SELECT is_on FROM tesla_control'); const [mine] = await q('SELECT ended_at FROM tesla_command WHERE id = $1', [id]);
         throw notDone(mine?.ended_at ? 'It was already closed.' : !c?.is_on ? 'Control was turned off before this was sent. Nothing was sent to the car.' : 'This month’s limit for Tesla is reached. Nothing was sent to the car.');
       }
     }
-    if (kind === 'command') sent = true;
+    if (kind === 'command') {
+      if (a.parked && (readAt === null || now() - readAt > HOLD_MS)) { await giveBack(price); throw notDone('It took too long here after the car was read, so it is not known to be parked still. Nothing was sent to it. Try again.'); }
+      sent = true;
+    }
     const r = await askCar(kind, vin, { token, base, fetchImpl, timeoutMs, ...o });
-    if (price && !billed(r.status)) await q(`UPDATE tesla_command SET cost_usd = greatest(0, cost_usd - $2::numeric) WHERE id = $1`, [id, price]);
+    if (price && !billed(r.status)) await giveBack(price);
     return r;
   };
   const read = async () => {
-    const r = await ask('read');
+    readAt = null; const r = await ask('read'); const came = now();
     if (r.status !== 200 || !r.body?.response) return { status: r.status, body: null };
     seen = seenOf(r.body.response, now());
     await q(`UPDATE tesla_command SET seen = $2::jsonb WHERE id = $1`, [id, JSON.stringify(seen)]);
@@ -221,6 +250,7 @@ export async function runCommand(row, { q, token, base, fetchImpl = fetch, sleep
       const k = Object.keys(reading);
       await q(`INSERT INTO tesla_reading (${k.join(', ')}, fetched_at) VALUES (${k.map((_, i) => `$${i + 1}`).join(', ')}, now()) ON CONFLICT (vin, read_at) DO NOTHING`, k.map((x) => reading[x])).catch(() => {});
     }
+    readAt = came;
     return { status: 200, body: r.body.response };
   };
   const online = async () => { const r = await ask('state'); return r.status === 200 ? String(r.body?.response?.state || '') : { status: r.status }; };
@@ -251,8 +281,11 @@ export async function runCommand(row, { q, token, base, fetchImpl = fetch, sleep
         await step('reading'); const r = await read(); const p = r.body ? isParked(r.body) : null;
         if (p === null) throw notDone('The car could not be read first, so it is not known to be parked. Nothing was sent to it.', { http_status: r.status || null });
         if (!p) throw notDone(`The car is being driven${seen?.kmh ? ` (${seen.kmh} km/h)` : ''}. Nothing was sent to it.`);
+        if (isOld(r.body, now())) throw notDone('The car’s last word is too old to know that it is parked now. Nothing was sent to it. Try again in a minute.');
+        if (a.empty && seen.in_seat !== false) throw notDone(seen.in_seat ? 'Somebody is in the car. Nothing was sent to it.' : 'The car did not say whether somebody is in it. Nothing was sent to it.');
         /* Tesla's one command opens a shut boot and shuts an open one. */
-        if (action === 'boot' && seen?.open_parts?.includes('boot')) throw notDone('The boot is already open. Nothing was sent, because the same command would shut it.');
+        if (action === 'boot' && seen.boot_open === null) throw notDone('The car did not say whether its boot is shut. Nothing was sent, because the same command would shut an open one.');
+        if (action === 'boot' && seen.boot_open) throw notDone('The boot is already open. Nothing was sent, because the same command would shut it.');
       }
       await step('sending');
       const [name, body] = SEND[action](args, seen, now());
@@ -261,7 +294,7 @@ export async function runCommand(row, { q, token, base, fetchImpl = fetch, sleep
       if (end.signed) await q('UPDATE tesla_car_access SET signed_only = true WHERE vin = $1', [vin]);
       if (end.state === 'done' && a.shows && !many) {
         await step('reading'); await sleep(2500);
-        const ok = await read().then((x) => (x.body ? SHOWS[action]?.(seen) ?? null : null)).catch(() => null);
+        const ok = await read().then((x) => (x.body ? SHOWS[action]?.(seen, args) ?? null : null)).catch(() => null);
         if (ok === false) end.said = `Tesla accepted it, but the car did not show it yet. Read the car again in a moment.`;
       }
     }

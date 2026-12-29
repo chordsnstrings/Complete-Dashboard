@@ -7076,6 +7076,12 @@ this reading as a credential problem. Both now exist; neither did when the
 integration was written.
 
 
+**Traps the safety review found (2026-12-29).** (1) A limit checked with `(SELECT sum(...)) + price <= limit` inside the
+UPDATE of another row does not hold: each statement sums its own snapshot. Add the price and check the limit in one UPDATE
+of ONE row. (2) `?fleet=` must never fall back to "every fleet" when it looks wrong: fleet ids made in Settings have
+hyphens. (3) A timer that writes belongs to the server's boot, not to a GET: a one-fleet reader's GET runs in a read-only
+scope (`src/fleet_scope.js`). (4) Tesla's `is_user_present` is about a user, not about a child or an animal.
+
 ## Tesla: the fleet is not reachable because the APPLICATION is personal
 
 Measured 2026-09-10, and this is the root cause under every other Tesla

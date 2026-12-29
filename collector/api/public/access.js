@@ -915,6 +915,9 @@ export async function post(path, body = {}, { method = 'POST', retry = true } = 
     e.status = r.status; e.body = j;
     throw e;
   }
+  /* The answer to an earlier send of the same change (data.js sendOnce), and how
+     old it is: only a page whose change ages (a car's doors) needs to say so. */
+  if (j && r.headers.get('x-request-answered') === 'before') j.answered_before_s = Number(r.headers.get('x-request-age')) || 0;
   return j;
 }
 

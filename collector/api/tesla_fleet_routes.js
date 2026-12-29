@@ -32,6 +32,7 @@
    Every query is one pass over all the cars asked for, never one a car. */
 import { dubaiDay } from './window.js';
 import { PLATE_BY_VIN, predict } from './tesla_range.js';
+import { fleetAsked } from './tesla_control_routes.js';
 
 export const FRESH_H = 24;
 export const SILENT_H = 72;
@@ -231,12 +232,11 @@ async function connection(q) {
   return { read_at: s.good_at || null, status: s.status, why: s.why || null };
 }
 
-const FLEET = (req) => { const f = String(req.query.fleet || ''); return /^[a-z0-9_]{1,32}$/i.test(f) && f !== 'all' ? f : null; };
 
 export function teslaFleetRoutes(app, { q, wrap }) {
   app.get('/api/tesla/fleet', wrap(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
-    const fleet = FLEET(req); const now = new Date();
+    const fleet = fleetAsked(req); const now = new Date();
     const [conn, learned] = await Promise.all([connection(q), rangeState(q)]);
     const list = await teslaCars(q, { fleet, now, learned }); const cars = list.map((x) => x.car);
     const count = (f) => cars.filter(f).length; const need = (c, code) => c.needs.some((x) => x.code === code);
@@ -262,7 +262,7 @@ export function teslaFleetRoutes(app, { q, wrap }) {
     const plate = String(req.query.plate || '').toUpperCase().replace(/[\s-]+/g, '');
     if (!plate) return res.status(400).json({ error: 'plate required' });
     const now = new Date(); const none = { history: [], alerts: [], services: [], warranties: [], supercharges: [], supercharge_total: null };
-    const [mine] = await teslaCars(q, { fleet: FLEET(req), plate, now });
+    const [mine] = await teslaCars(q, { fleet: fleetAsked(req), plate, now });
     if (!mine) {
       const conn = await connection(q);
       const [reg] = await q(`SELECT p.vin, t.vin IS NOT NULL AS was FROM (${PLATE_BY_VIN}) p LEFT JOIN tesla_vehicle t ON t.vin = p.vin WHERE p.plate = $1 ORDER BY was DESC LIMIT 1`, [plate]);

@@ -13541,14 +13541,17 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "tesla.switch",
-  "notes": "api/tesla_control_routes.js. {on, limit_usd}: turns Tesla control on or off and sets the month's limit in US dollars. Asks for a signed-in person whatever the sign-in mode. Turning on needs tesla.switch and a fresh confirmation; turning off needs tesla.control, so whoever sends commands can stop them.",
+  "notes": "api/tesla_control_routes.js. {on, limit_usd}: turns Tesla control on or off and sets the month's limit in US dollars. Asks for a signed-in person whatever the sign-in mode. Turning on needs tesla.switch and a fresh confirmation; turning off needs tesla.control over any one fleet, so whoever sends commands can stop them. {limit_usd} alone sets the limit and leaves the switch as it is.",
   "capBy": {
    "field": "on",
    "default": "tesla.switch",
    "map": {
     "true": "tesla.switch",
     "false": "tesla.control"
-   }
+   },
+   "anyFleet": [
+    "false"
+   ]
   }
  },
  {
@@ -13564,7 +13567,8 @@
    {
     "class": "LOC",
     "paths": [
-     "commands[].seen.lat",
+     "commands[].sent_place",
+    "commands[].seen.lat",
      "commands[].seen.lng",
      "commands[].seen.place",
      "commands[].seen.place_at"
@@ -13576,7 +13580,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/tesla_control_routes.js. ?plate=, ?batch=. The newest 200 commands {id, batch, plate, fleet_id, action, words, by, at, state, said, tesla_said, ended_at, cost_usd, seen}. No VIN."
+  "notes": "api/tesla_control_routes.js. ?plate=, ?batch=. The newest 200 commands {id, batch, plate, fleet_id, action, words, sent_place (the place sent to the car's screen), by (null for a visitor), at, state, said, tesla_said, ended_at, cost_usd, seen}. No VIN."
  },
  {
   "method": "POST",

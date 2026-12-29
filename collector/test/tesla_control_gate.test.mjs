@@ -45,6 +45,11 @@ console.log('\n3. one fleet');
 {
   const one = await person('one-fleet', 'OPS', { fleets: ['egari'] });
   check('they reach their own car and not the other fleet’s', is(await send(one, 'lock', 'T10002'), 409) && is(await send(one, 'lock', 'T10001'), 404), [(await send(one, 'lock', 'T10002')).json, (await send(one, 'lock', 'T10001')).json]);
+  const offBy = await one.post('/api/tesla/control', { on: false }); check('they may stop every car, which only makes things safer', is(offBy, 200) && offBy.json.on === false, offBy.json); await q('UPDATE tesla_control SET is_on = true');
+  check('…and may not turn it on, nor set the limit', is(await one.post('/api/tesla/control', { on: true }), 403, 'not_allowed') && is(await one.post('/api/tesla/control', { limit_usd: 9 }), 403, 'not_allowed'));
+  await q(`INSERT INTO tesla_command (batch, vin, plate, fleet_id, action, args, asked_by) VALUES ('y', 'TESTCAR0000000002', 'T10002', 'egari', 'place', '{"text":"Villa 12, Street 4"}', 'Somebody')`);
+  const hr = (await P.HRO.get('/api/tesla/commands')).json; const ops = (await P.OPS.get('/api/tesla/commands')).json; check('a role without places is not told where a driver was sent', !/Villa/.test(JSON.stringify(hr)) && /Villa/.test(JSON.stringify(ops)), hr); await q('DELETE FROM tesla_command');
+  await q(`UPDATE tesla_control SET spent_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date, spent_usd = 1`); check('and read the company’s spending, not their fleet’s share of it', (await one.get('/api/tesla/control')).json?.spent?.usd === 1); await q('UPDATE tesla_control SET spent_usd = 0');
   check('…also when they name the other fleet', is(await send(one, 'lock', 'T10001', { fleet: 'ecosine' }), 403));
   const c = (await one.get('/api/tesla/control')).json; check('and see their own', c?.cars?.length === 1 && c.cars[0].plate === 'T10002', c);
 }
