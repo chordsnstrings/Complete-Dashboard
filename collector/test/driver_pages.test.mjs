@@ -19,6 +19,8 @@
    me.js, "tolls are not in yet" beside the total → unsaid
    And 2026-12-26, me.js and me_routes.js put back together to what they were
    before "a sentence is true for the man who reads it" → its seven checks failed.
+   And 2026-12-29, me.js, one reason for tolls that are not known → Uber's report is
+   what is missing (twice: on My pay and on Tolls).
    Not proved: me.js `busy` taken out still sends one question from two presses.
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';

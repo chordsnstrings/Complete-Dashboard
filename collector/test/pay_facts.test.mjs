@@ -15,6 +15,12 @@
      toll_match.js, step 2 at a wide gap made 'suggested'       → two bookings days apart
      toll_match.js, normPlate out of matchTolls                 → a plate written another way
      salik_sql.js, `w.no_refund` made false in HIS              → a hotel job's toll
+     And 2026-12-29, toll_match.js:
+     COMPLETED_SQL made = 'completed' in `done`, and in EDGE    → Bolt and Yango rides
+     a job with no end left out of `done`                       → the booking before
+     `&& !other` out of step 2                                  → another man's cancelled booking
+     `paid` out of matchTolls                                   → his pay for that month is out
+     `strength IS DISTINCT FROM 'strong'` out of matchTolls     → an old open crossing
    A deduction taken twice is proved in test/pay_run.test.mjs. */
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';

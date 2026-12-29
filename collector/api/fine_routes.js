@@ -204,7 +204,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
       K.agrees === false ? { ok: false, text: `The list says ${aed(K.printed)} to pay and its fines come to ${aed(K.to_pay)}. Every fine was read; the difference is in how the total is made up.` } : { ok: true, text: `Its ${some(K.lines.length, 'fine')} add up to the total printed on it, ${aed(K.to_pay)}.` }, ...own.lines,
       ...(repeated ? [{ ok: true, text: `${some(repeated, 'fine')} ${repeated === 1 ? 'was' : 'were'} recorded already and ${repeated === 1 ? 'is' : 'are'} not recorded twice.` }] : []),
       ...(g.n ? [{ ok: true, text: `${some(g.n, 'fine')} of ${aed(g.total)} left the list since the one before: paid.` }] : []),
-      ...(refused.length ? [{ ok: false, text: `${some(refused.length, 'fine is', 'fines are')} not recorded, each with its reason.` }] : []),
+      ...(refused.length ? [{ ok: false, text: `${some(refused.length, 'fine is', 'fines are')} not recorded, ${refused.length === 1 ? 'with its' : 'each with its'} reason.` }] : []),
       ...(open.fines ? [{ ok: false, text: `${some(open.fines, 'new fine has', 'new fines have')} no driver yet: a person names the driver on the list.` }] : []),
       ...(rows.length ? [{ ok: false, text: 'Nothing is charged until a second person approves.' }] : [])],
     sentence: `${own.name}: ${rows.length ? `${some(rows.length, 'new fine')}, ${aed(sum(rows))}. By the rule drivers pay ${drv.fines} and the company ${co.fines}${open.fines ? `; ${open.fines} ${open.fines === 1 ? 'has' : 'have'} no driver yet` : ''}.` : 'no new fine.'}` };
