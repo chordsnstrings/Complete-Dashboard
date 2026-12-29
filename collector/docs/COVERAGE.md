@@ -13805,5 +13805,9 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **The menu is on every page, so a check that searches the whole document finds the menu.** Its sections are buttons named
   "Record", "Drivers", "Finance"; its lines are links to most pages. A wait for a button beginning with "Record" was
   over before the form had one, and failed only on a busy machine. Search inside `#view`, or leave out `#rail`.
+- **A thing fetched on first use loses what is typed at it meanwhile.** The search box (`finder.js`) arrives a few hundred
+  milliseconds after `/`, and the letters of that time went nowhere. Every test waited for the box before typing, on a
+  machine where the file arrives in 5 ms, so none saw it; the first picture of production did. Hold the keys from the moment it is asked
+  for, and in a test hold the FILE back (`page.route`), never the typing.
 - **An old rule outlives the frame it was written for.** `#app` still eased its columns from the sidebar of 2025, so the page
   crept to its new width while the new slide ran against it. Look for `transition` on the parent before writing a motion.
