@@ -24,9 +24,12 @@
      · server.js admin-mode, the signed-in branch: "Settings is told…";
      · tesla_routes.js back to app.get: "the Tesla link…";
      · access.js DOOR widened to all of /api/auth/: "the guard answers for every…";
-     · one page given an <a href="/api/settings/paste">: "no page reaches…". */
+     · one page given an <a href="/api/settings/paste">: "no page reaches…".
+   And on 2026-12-29:
+     · middleware.js resolveSession, the count taken after the reads: "the next
+       request is signed out…". */
 import { readFileSync, readdirSync } from 'node:fs';
-import { bootCompany, agent, signedInAs, PW } from './signin_company.mjs';
+import { bootCompany, agent, signedInAs, PW, svc } from './signin_company.mjs';
 import { STEPUP_CAPS } from '../api/access/middleware.js';
 import { allEntries } from '../api/access/manifest.js';
 
@@ -154,6 +157,29 @@ console.log('\n6 · the server cannot tell who is here');
   (await import('../api/access/service.js')).bumpAccess();
   check('a database that does not answer is said to be that, and nobody is told to sign in', r.status === 503 && r.j?.error === 'try_again' && / /.test(r.j.detail), short(r));
   check('…and the page’s kept figures are left alone', r.headers['x-fm-scope'] !== 'signed-out', r.headers['x-fm-scope']);
+}
+
+/* The full run of 2026-12-29 saw it once in the browser suite (signin_client_browser,
+   "each goes on after it": three changes just after a session ended, and one was
+   answered as if it had not). Here it is made to happen every time: the session ends
+   between the server reading it and the server keeping what it read. */
+console.log('\n6b · a session that ends while a request is being answered');
+{
+  const gone = await signedInAs(base, people.CON.email, '10.0.0.6');
+  const q = C.db.query.bind(C.db); let held = 0;
+  svc.bumpAccess();
+  C.db.query = async (t, p) => {
+    const r = await q(t, p);
+    if (!held && /FROM access_session s WHERE s\.id/.test(t)) {
+      held += 1;
+      await q('UPDATE access_session SET revoked_at = now() WHERE id = $1', [p[0]]); svc.bumpAccess();
+    }
+    return r;
+  };
+  await gone.get('/api/admin-mode');
+  C.db.query = q;
+  const r = await gone.get('/api/admin-mode');
+  check('the next request is signed out, not answered from what was read before the end', held === 1 && r.status === 401, `${held} ${short(r)}`);
 }
 
 console.log('\n7 · THE WALK: every action the server asks a confirmation for');

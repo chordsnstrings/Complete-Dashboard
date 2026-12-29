@@ -13998,3 +13998,10 @@ and is running at no other minute.
 **TRAP: a toll refund can come weeks after the ride.** Uber then names the ride in a later week's report. If it counted in the month
 of the ride, and that month was paid, nobody would ever get it: it counts in the month of the report week
 (`src/pay/toll_refund.js`). One about a ride of before the first month paid by the rules is dropped, since its toll was never charged.
+
+## A remembered answer is stamped before it is read (2026-12-29)
+
+Belongs with "Traps that have cost time more than once". Anything kept with a version ("drop it when the counter moves") takes the counter BEFORE the
+reads that make the answer. Taken after them, a change that lands in between is kept as if it had been seen: `api/access/middleware.js` went on answering
+somebody whose session had just been ended, for up to 30 seconds. It showed as one check failing once in a full run and passing alone, which reads as "the
+machine was busy" and was not. To prove one, end the thing between the read and the keeping (`test/signin_client.test.mjs` part 6b), not by waiting for it.
