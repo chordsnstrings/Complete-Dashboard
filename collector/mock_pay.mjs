@@ -64,7 +64,7 @@ export async function buildPractice(people, { access = null, also = [] } = {}) {
     /* A few at hours nobody was booked, on a car two men shared: the other man
        drove it at five that morning. With one man only, the rule of 2026-12-29
        names him at any gap, and there would be nothing here to decide. */
-    const other = P.filter((p) => p.fleet === f && p.plan === 'company')[1] || P.filter((p) => p.fleet === f)[1];
+    const other = P.filter((p) => p.fleet === f && p.plan === 'company').at(-1); // not one the run below stops or pays off by hand
     await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km, raw)
       SELECT 'uber', $1, 'pay-shared-' || $1 || '-' || g, $2, $3, $4, at, at + interval '20 minutes', 'completed', 0.01, 'card', 'AED', 3, '{"uber_payments":{"service_fee":0}}' FROM generate_series(1, 9) g CROSS JOIN LATERAL (SELECT ($5::date + g + time '05:00')::timestamp AT TIME ZONE 'Asia/Dubai' AS at) t`, [f, other.ext, other.name, P.find((p) => p.fleet === f).plate, M]);
     await q(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, gate, plate, amount) SELECT $1::bigint, $2::text, 'practice-' || $2::text, 90000 + g, ($3::date + g + time '04:15')::timestamp AT TIME ZONE 'Asia/Dubai', $3::date + g, 'Gate 2', $4, 4 FROM generate_series(1, 9) g`, [i.id, f, M, P.find((p) => p.fleet === f).plate]);

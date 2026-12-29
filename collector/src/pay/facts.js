@@ -261,8 +261,8 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
   /* What Uber paid back, trip by trip: its statements of the drivers name a
      twentieth of it (toll_refund.js). Bolt's and Yango's stay as the split has them. */
-  const back4 = await uberTollRefunds(q, { from: month, end, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map();
-  for (const r of back4.rows) { const key = split.keyOf(r.acct, r.person_key); if (key?.startsWith('p:')) backFor.set(key.slice(2), (backFor.get(key.slice(2)) || 0) + r.fils); }
+  const back4 = await uberTollRefunds(q, { from: month, end, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map(); let backNobody = 0;
+  for (const r of back4.rows) { const key = split.keyOf(r.acct, r.person_key); if (key?.startsWith('p:')) backFor.set(key.slice(2), (backFor.get(key.slice(2)) || 0) + r.fils); else backNobody += r.fils; }
 
   /* Leave in this month, and what the rules need to price it (src/pay/work.js).
      Most months ask nobody, and then nothing more is read. */
@@ -323,7 +323,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   [firsts.map((f) => f[0]), firsts.map((f) => f[1])])).map((r) => r.id) : []);
   const planFor = (id) => planOver(catBy.get(id), month, to, { drove: drove.has(id) });
   const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
-  const ids = new Set([...month_.keys()]);
+  const ids = new Set([...month_.keys(), ...backFor.keys()]);
   for (const id of catBy.keys()) { const p = planFor(id); if (p.plan !== 'none' && p.plan !== 'gone') ids.add(id); }
 
   const twins = otherRecords(spine, (a) => [...(mergedIds(a) || []), ...linkedIds(links, a)]);
@@ -383,7 +383,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   people.sort((a, b) => (a.name || '').localeCompare(b.name || '') || a.person_id - b.person_id);
   const un = split.drivers.not_placed;
   return { month, to, end, today, over, version, rules, people, fleetDays,
-    company: { /* toll refunds on accounts of no known driver */ refunds_unplaced: split.atoms.reduce((a, x) => a + x.tolls, 0) - people.reduce((a, p) => a + p.net.tolls, 0), net_revenue: split.fleet.fils, net_revenue_absent_reason: split.fleet.absent_reason,
+    company: { /* toll refunds on accounts of no known driver */ refunds_unplaced: split.atoms.reduce((a, x) => a + (x.platform === 'uber' ? 0 : x.tolls), 0) - [...month_.values()].reduce((a, x) => a + x.tolls - x.uber_tolls, 0) + backNobody, refunds_missing: Object.fromEntries(back4.missing), net_revenue: split.fleet.fils, net_revenue_absent_reason: split.fleet.absent_reason,
       unplaced: { net: split.fleet.fils == null ? null : split.fleet.fils - people.reduce((a, p) => a + p.net.net, 0), parts: un?.parts?.length || 0 },
       charging_unmatched: { sessions: unlinked[0].n, kwh: unlinked[0].kwh, cost: toFils(unlinked[0].cost), wallets: unlinked[0].wallets },
       salik_missing: [...cover.partly.values()], salik_in: [...cover.better.keys()].map((k) => k.slice(11)) } };

@@ -7,8 +7,7 @@
      0  a signed handover says who had the car            strong
      1  one driver's booking was running at that minute   strong
      2  the same driver had the booking before and after  strong, however far
-        apart they are, inside the seven days looked at on either side. More
-        than a day apart was only suggested until the operator ruled on
+        apart they are. More than a day apart was only suggested until the operator ruled on
         2026-12-29: "Yes, that driver", for a fine and for a toll. Where a
         booking in between was hidden on purpose, the rule named the right
         driver on 7,112 of 7,118 (docs/COVERAGE.md)

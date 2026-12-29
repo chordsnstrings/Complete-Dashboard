@@ -6,7 +6,6 @@
 
    Taken out one at a time and watched to fail:
      · the second address in send()         section 1: a fine file is "not taken"
-     · order() before the save              section 1: the fine "gone and back"
      · alone() in says()                    section 1: two files claim the same lines
      · the cap on the yes in fine.js        section 3: Operations is offered it */
 import { rig, box } from './upkeep_rig.mjs';

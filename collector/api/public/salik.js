@@ -25,18 +25,19 @@ export async function renderSalik(root, param = null) {
   const { vHost, tilesHost, d } = g; const by = d.by_driver;
   const load = `<a class="lnk" href="${href('salik-statement')}">Load a Salik statement</a>`;
   lead(vHost, d.complete ? { claim: `${d.month_name} tolls cost ${near(d.cost)}. The platforms refunded ${near(d.refunded)} and drivers owe ${near(d.charged)}.`, sub: d.doubtful.to_decide ? `${countOf(d.doubtful.to_decide, 'crossing')} still ${d.doubtful.to_decide === 1 ? 'needs' : 'need'} somebody to say who drove.` : 'Every crossing has an answer.' }
-    : { claim: d.crossings ? `Only part of the ${d.month_name} statement is in, so nothing is split between drivers and the company.` : `What Salik cost in ${d.month_name} is not known yet.`, sub: d.absent_reason });
+    : { claim: d.waits_for === 'refunds' ? `${d.month_name} tolls cost ${near(d.cost)}. What the platforms paid back is not all in yet.` : d.crossings ? `Only part of the ${d.month_name} statement is in, so nothing is split between drivers and the company.` : `What Salik cost in ${d.month_name} is not known yet.`, sub: d.absent_reason });
   glance(tilesHost, [
     { key: 'sk-cost', label: 'Tolls on the statement', value: d.cost == null ? null : near(d.cost), na: d.cost == null ? 'no statement is loaded' : null, sub: d.crossings ? countOf(d.crossings, 'crossing') : null },
-    { key: 'sk-back', label: 'Refunded by the platforms', value: near(d.refunded), sub: 'paid back by riders, cash and card' },
-    { key: 'sk-owe', label: 'Drivers owe', value: d.charged == null ? null : near(d.charged), na: d.charged == null ? 'waits for the whole statement' : null, sub: d.charged == null ? null : countOf(d.drivers, 'driver') },
-    { key: 'sk-left', label: 'Left with the company', value: d.left == null ? null : near(d.left), na: d.left == null ? 'waits for the whole statement' : null, sub: d.left == null ? null : 'each reason below' },
+    { key: 'sk-back', label: 'Refunded by the platforms', value: d.refunded == null ? null : near(d.refunded), na: d.refunded == null ? 'waits for Uber\u2019s report' : null, sub: d.refunded == null ? null : 'paid back by riders, cash and card' },
+    { key: 'sk-owe', label: 'Drivers owe', value: d.charged == null ? null : near(d.charged), na: d.charged == null ? (d.waits_for === 'refunds' ? 'waits for Uber\u2019s report' : 'waits for the whole statement') : null, sub: d.charged == null ? null : countOf(d.drivers, 'driver') },
+    { key: 'sk-left', label: 'Left with the company', value: d.left == null ? null : near(d.left), na: d.left == null ? (d.waits_for === 'refunds' ? 'waits for Uber\u2019s report' : 'waits for the whole statement') : null, sub: d.left == null ? null : 'each reason below' },
   ]);
   monthPick(root, d, 'salik');
   const s = panel('How the month adds up', null, 'salik-sum'); root.append(s.panel);
-  if (d.complete) s.body.append(statement([{ label: 'Tolls on the statements', value: aed(d.cost), note: countOf(d.crossings, 'crossing') }, { label: 'Less refunded by the platforms', value: aed(-d.refunded), note: 'The toll figure in each driver\u2019s Net Revenue' }, { label: 'Not refunded', value: aed(d.cost - d.refunded), kind: 'total' },
+  if (d.complete) s.body.append(statement([{ label: 'Tolls on the statements', value: aed(d.cost), note: countOf(d.crossings, 'crossing') }, { label: 'Less refunded by the platforms', value: aed(-d.refunded), note: 'Uber\u2019s from its payments report, trip by trip; Bolt\u2019s and Yango\u2019s as they state it' }, { label: 'Not refunded', value: aed(d.cost - d.refunded), kind: 'total' },
     { label: 'Charged to drivers', value: aed(d.charged), note: `${countOf(d.drivers, 'driver')}. It comes off their pay with the pay run` }, { label: 'Left with the company', value: aed(d.left), note: `After the refunds. Once the pay run is approved, the Income Statement shows ${aed(d.cost - d.charged)} as ${T.SALIK_PAID}, because it counts the refunds in ${T.NET_REVENUE}` },
     ...d.reasons.map((r) => ({ label: r.label, value: aed(r.amount), kind: 'of' })), d.kept_over ? { label: 'Refunded to drivers above their tolls', value: aed(d.kept_over), note: 'Kept for their next month, not lost and not paid out' } : null]));
+  else if (d.waits_for === 'refunds') s.body.append(note(plainDays(d.absent_reason), 'warn'), mustRead('The app asks Uber for it every hour. Nothing is charged to a driver until it is in.', 'depnote'));
   else s.body.append(note(plainDays(d.absent_reason), 'warn'), mustRead(`${load}. Until the whole month is in, the split waits, because the refunds of a whole month beside a part of its crossings would name a wrong debt.`, 'depnote'));
   if (d.found.length || d.doubtful.crossings) {
     const f = panel('How each crossing found its driver', 'Tried in this order; the first that answers is used.', 'salik-found'); root.append(f.panel);

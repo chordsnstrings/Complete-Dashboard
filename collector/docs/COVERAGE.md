@@ -13885,7 +13885,7 @@ total; the header is on row 3: `Plate Number`, `Plate Category`, `Plate Code`, `
   fee ending in 20 or 70 carries. That gives the printed total to the fils in 15 files of 15, so the status says whether
   the fine is in the total to pay. It can change from no to yes (2 did).
 
-**What the app does with them today.** It refuses all four (`readTable`: "old Excel file"). Saved again as `.xlsx`:
+**What the app did with them until the build of the same day** (FIX-STATUS SALFINE; `src/known_files.js` reads both now). It refused all four (`readTable`: "old Excel file"). Saved again as `.xlsx`:
 - Salik: the plate is not found (the header says `Number`, not plate), the letter has no field, and the amount proposed is
   the one WITHOUT VAT, so the total cannot agree. With the columns chosen by hand the total agrees, and still every
   crossing is "nobody": the digits alone never equal a plate with its letter.
@@ -13928,7 +13928,7 @@ files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different
   The hidden-booking test again: 7,112 of 7,118 for "same driver before and after", 26 of 37 for "only one driver that day".
 
 **The operator's rule on fines** (2026-12-29): "the fine should be shifted to the vehicle that was driven by the driver on that
-day. Except tinting, the rest of the fines need to be on the driver." Tried on the 318 (not built):
+day. Except tinting, the rest of the fines need to be on the driver." Built (`src/fine_rule.js`); on the 318, through the app's own routes:
 - 301 go to a driver: 267 where one person had bookings on that car that day, 10 where two did and the minute says which, and
   24 with no booking that day but the same driver before and after (ruled the same day: "Yes, that driver").
 - 7 are tinting (`2-14 Shading or tinting`, sometimes with Arabic first): the company's.
@@ -13951,3 +13951,14 @@ each transaction, with the trip and the driver (seen on one day of 391 rows), an
 not read it. `uber_live_transaction.categories` keeps the same line since 2026-11-12, for 90 days. Until one of them feeds
 the refund, no driver may be charged for tolls. The commission base is not touched: what no driver's statement names stays
 on the piece that belongs to nobody (`api/net_split.js`).
+**Built 2026-12-29** (`src/pay/toll_refund.js`): `csvToPayments` adds the column up per trip, `uber_toll_refund` keeps it by
+trip and week, `uber_payments_week` says which weeks were read and up to which day. Pay and the Salik page read it from
+there; Net Revenue and the statements keep Uber's own line. A driver with a toll waits while a week of his month is not
+read, or came without the column. **Not yet seen on real data**: after the first deploy the nightly catch-up reads the last
+30 days; hold the month's refund against the crossings matched to Uber bookings (they should agree within a few per cent)
+before the first driver is charged. An older month needs a backfill.
+
+**TRAP: "the booking before" must be looked for as far back as it is.** `whoHad` was given the bookings seven days around
+whatever was asked TOGETHER, so the answer for a crossing depended on what else was in its file. The 35 real files loaded
+in another order gave 12 crossings of 10,768 another answer. `around()` in `src/toll_match.js` now adds each car's nearest
+completed booking on either side. Load a set in a random order twice before believing any result of a match.

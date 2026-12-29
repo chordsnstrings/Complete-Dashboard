@@ -41,7 +41,10 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
     const worked = facts.people.filter((p) => p.trips || p.tolls.cost || p.tolls.refund);
     const fleets = [...new Set(facts.people.filter((p) => p.trips).map((p) => p.fleet_id).filter(Boolean))].sort();
     const short = fleets.filter((f) => !cover.better.has(`${month}|${f}`));
-    const inFull = crossings > 0 && !short.length;
+    /* What Uber paid back is read by trip (src/pay/toll_refund.js). Until every
+       week of the month is, the split would put tolls on drivers that were paid. */
+    const late = short.length ? null : fleets.map((f) => facts.company.refunds_missing[f]).find(Boolean) || null;
+    const inFull = crossings > 0 && !short.length && !late;
     /* EVERY PART IS COUNTED BY ITSELF and the parts are held to the whole: what
        is left with the company is the sum of its reasons, never the difference. */
     const left = { nobody: 0, no_refund: 0, plan: 0, plan_refund: 0, carried: 0 };
@@ -65,8 +68,8 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
       .sort((a, b) => a.key.localeCompare(b.key));
     const doubtful = groups.filter((g) => ['doubtful', 'nobody', 'not_looked'].includes(g.state)); const ask = groups.filter((g) => g.state === 'doubtful');
     return { month, month_name: monthName(month), today, over: end < today, months: (await q(`SELECT to_char(x, 'YYYY-MM-DD') AS m FROM generate_series(date_trunc('month', $1::date) - interval '11 months', date_trunc('month', $1::date), interval '1 month') x ORDER BY 1 DESC`, [today])).map((r) => ({ month: r.m, name: monthName(r.m) })),
-      complete: inFull, absent_reason: !crossings ? `No Salik statement for ${monthName(month)} is in, so what the tolls cost is not known.` : short.length ? `The Salik statement of ${short.map(nameOf).join(' and ')} does not cover every day of ${monthName(month)}: these are the crossings that are in.` : null,
-      cost: crossings ? A(cost) : null, crossings, refunded: A(refunded), charged: inFull ? A(charged) : null, left: inFull ? A(borne) : null, kept_over: inFull ? A(kept) : null, reasons: inFull ? reasons : [], found,
+      complete: inFull, absent_reason: !crossings ? `No Salik statement for ${monthName(month)} is in, so what the tolls cost is not known.` : short.length ? `The Salik statement of ${short.map(nameOf).join(' and ')} does not cover every day of ${monthName(month)}: these are the crossings that are in.` : late ? `${late}, so what the drivers owe is not known.` : null, waits_for: !crossings || short.length ? 'statement' : late ? 'refunds' : null,
+      cost: crossings ? A(cost) : null, crossings, refunded: late ? null : A(refunded), charged: inFull ? A(charged) : null, left: inFull ? A(borne) : null, kept_over: inFull ? A(kept) : null, reasons: inFull ? reasons : [], found,
       doubtful: { crossings: doubtful.reduce((a, g) => a + g.crossings, 0), amount: A(doubtful.reduce((a, g) => a + g.amount, 0)), to_decide: ask.reduce((a, g) => a + g.crossings, 0) },
       no_refund_rule: noRefund, statements: statements.map((s) => ({ ...s, fleet_name: nameOf(s.fleet_id) })),
       by_driver: gate.shown ? rows : null, by_driver_why: gate.shown ? null : gate.why, opens_when: gate.shown ? null : gate.opens_when, drivers: rows.filter((r) => r.pays).length };

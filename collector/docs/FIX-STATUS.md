@@ -9896,3 +9896,23 @@ or the platform's own 5xx, and `/reach` on it tells which.
 
 **CABMAN**, switched at 07:40Z: the first run wrote 52 cars (46 and 6) without an error, the first since 11 December 05:55Z; the live map has 46
 cars from it. Lost for good: everything between, because CABMAN gives only each car's present record.
+
+## SALFINE — The Salik and fine files, as they are downloaded (2026-12-29)
+
+**Written and on the branch (PR 112). Not on production. Nobody is charged by it until a person approves.** Tried on the
+operator's 35 real files through the app's own routes, on a private copy, in three random orders with the same result:
+10,768 crossings, 10,488 with a sure driver and 280 for a person; 318 fines, of which one press by a second person put 301 on
+drivers and 7 (tinting) on the company, and left 10 with the reason.
+
+| what | where | proof (each taken out and seen to fail) |
+|---|---|---|
+| Old Excel files are read; company, days, totals and kind come from the content | `src/salary/xls.js`, `src/known_files.js`, `api/file_owner.js` | `test/salik_fine_files.test.mjs` |
+| A Salik file counts at once, only its new crossings; a month is covered up to the last whole day | `api/cost_routes.js` loadReport, `api/cost_statement.js` | same |
+| Every line of every fine list is kept (`fine_seen`); undated or contradicting lists ask for the day | `api/fine_routes.js` | same |
+| The rule: tinting the company's, an investor pays all, the rest the driver's who had the car that day; a second person approves up to 500 together | `src/fine_rule.js`, `POST /api/fines/decide` with `decision: 'rule'` | same |
+| Same driver before and after: his, at any distance and in any order of loading | `src/toll_match.js` | same, section 6 |
+| One box for many files or a `.zip`, on Fine and on Salik statement; Operations may load both, and may not approve | `api/public/dropfiles.js`, `fine.js`, `salikstatement.js`, `api/access/manifest.json` | `test/drop_files.test.mjs`, `test/roles_server.test.mjs` |
+| Uber's toll refund by trip; tolls not known while a week is not read | `src/sources/uber.js`, `src/pay/toll_refund.js`, `src/pay/facts.js`, `api/salik_routes.js` | `test/toll_refund.test.mjs`, `test/pay_run.test.mjs` section 4 |
+
+Schema: `sql/schema_v195.sql`. Still open: the refund held against real crossings after the deploy; the hotel drivers, once
+operations enters their category.

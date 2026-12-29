@@ -91,6 +91,8 @@ console.log('\n3. Salik, through the route');
   check('a week with nothing charged is said: look at the balance', quiet.body.checks.some((c) => !c.ok && /charged nothing after/.test(c.text) && /balance/.test(c.text)), quiet.body.checks);
   const covers = async (z) => (await salikCover(q, [{ month: M, from: M, to: z }])).better.has(`${M}|ecosine`);
   check('the days up to its last whole day are covered, the days after it are not', (await covers(day(5))) && !(await covers(day(6))) && !(await covers(day(12))), [await covers(day(5)), await covers(day(6)), await covers(day(12))]);
+  const half = await salik({ ...longer, to: day(6), lines: [...longer.lines, line(506, 5, '23:10:00', T1), line(507, 6, '10:00:00', T1)] }, { taken_at: `${day(6)}T11:00:00+04:00` });
+  check('a day it holds only the morning of is not covered yet', half.body.kept === 1 && !(await covers(day(6))) && (await covers(day(5))), [half.body.sentence, await covers(day(6))]);
   const other = await salik({ account: '90000001', from: day(1), to: day(2), lines: [line(601, 1, '09:00:00', E1)] }); check('one company’s account with the other’s cars is refused', other.status === 400 && /90000001 was Ecosine.*before.*Egari/.test(other.body.detail), other);
   const eg = await salik({ account: '90000002', from: day(1), to: day(2), lines: [line(602, 1, '23:00:00', E1)] }); check('the other company’s file goes to the other company', eg.body.fleet_id === 'egari', eg);
   const strange = { account: '90000003', from: day(1), to: day(2), lines: [line(603, 1, '23:00:00', ['Z', '99999'])] }; const s1 = await salik(strange); check('no car of ours and a new number: one question, with the companies', s1.status === 400 && s1.body.needs === 'fleet_id' && s1.body.fleets.length >= 2, s1);
