@@ -12472,6 +12472,23 @@ What that settles: **the dashboard's logins cannot be given the cash block today
 grant it to the app by the Authorization Code grant — the developer dashboard's scope list is the place that says, and
 asking Uber to enable the scopes (and that grant) for both apps is the operator's step.
 
+**Asked again, 2026-12-29 07:40Z:** still `invalid_scope` for `.read` and `.write` on both clients. Uber's pages were read
+again: the same contract, the same ENABLE/DISABLE contradiction, still "Privileged and Confidential", and silent on a trip
+in progress, on countries, on a sandbox and on how to get access. No documented call suspends, activates or sets a driver
+offline: `drivers/actions` reads, Driver Status Change and Realtime Driver Actioning are webhooks, and the other write is
+Transfer Driver (between organizations under one root).
+
+**The operator's limit, 2026-12-29: AED 1,000 of cash HELD, not a number of trips, and set by hand.** Until Uber opens the
+scope, the app keeps the list and Operations sets the block in Uber's portal (FIX-STATUS CASHSTOP, `api/cash_stop.js`).
+Measured over 30 Nov to 29 Dec: 101 drivers took cash on Uber and held AED 152,401 of all their cash between them; 73 of them
+are above AED 1,000 and 74 also take cash on Bolt, Yango or the hotel, which an Uber block does not stop. The 73 are the price
+of no hand-in ever having been recorded: were the cash handed in every week, AED 1,000 would have been passed 10 times by 9
+drivers in the same 30 days (AED 500: 103 times by 58). A driver takes one cash trip a day at the median, AED 64 on average.
+
+**Trap: a 30-day figure forgives.** Cash held starts 30 days back for a driver nobody has counted, so a blocked driver who
+hands nothing in falls under the limit by the calendar alone. A blocked driver is counted from the 30 days before the block
+(`heldSince`, `api/cash_held.js`).
+
 ## OpenSky Network — flights landing at DXB and DWC (2026-11-16)
 
 The eighth upstream, and the first that is not about the fleet: the operator asked for "flight

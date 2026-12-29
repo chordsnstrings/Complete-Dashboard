@@ -1976,7 +1976,7 @@ export function foldRows(host, node, { shown = 10, total, noun = 'row', key = nu
      here should depend on which of those it is — querySelector('table') walks
      however deep it goes. */
   const table = node?.tagName === 'TABLE' ? node : node?.querySelector?.('table');
-  const trs = table?.tBodies?.[0] ? [...table.tBodies[0].rows] : [];
+  let trs = table?.tBodies?.[0] ? [...table.tBodies[0].rows] : [];
   if (!trs.length) {
     if (total > shown) console.warn('[foldRows] no rows found to fold', node?.className);
     return;
@@ -2017,6 +2017,9 @@ export function foldRows(host, node, { shown = 10, total, noun = 'row', key = nu
     apply();
   });
   apply();
+  /* A sort draws the rows anew, so the ones kept here were off the page: every row
+     showed and this button did nothing (2026-12-29, 73 drivers on one list). */
+  node.addEventListener?.('table:sorted', () => { trs = [...table.tBodies[0].rows]; apply(); });
   host.append(btn);
 }
 

@@ -193,7 +193,9 @@ part('6c · typed before the box is there', async () => {
   const slow = async (keys, opens = true) => {
     const s = await open('income'); let asked = false; let gave = false; let give; const typed = new Promise((ok) => { give = ok; });
     await s.page.route('**/finder.js*', async (r) => { asked = true; await typed; gave = true; await r.continue(); });
-    await s.page.keyboard.press('/'); await keys(s.page.keyboard); const early = asked && !gave; give();
+    await s.page.keyboard.press('/'); await keys(s.page.keyboard);
+    for (let i = 0; !asked && i < 100; i += 1) await s.page.waitForTimeout(100); /* the page may ask for the file after the last key on a busy machine: one run in three again, 2026-12-29 */
+    const early = asked && !gave; give();
     if (opens) await s.page.waitForFunction(() => document.querySelector('.fi-l a') || !location.hash.startsWith('#income'), null, { timeout: 20000 }).catch(() => {});
     await s.page.waitForTimeout(opens ? 300 : 1600); await ready(s.page);
     const r = await s.page.evaluate(() => ({ v: document.querySelector('.fi-i input')?.value ?? null, first: document.querySelector('.fi-l a .fi-t')?.textContent, focus: document.activeElement?.getAttribute('role'), at: location.hash, nav: document.documentElement.dataset.nav }));

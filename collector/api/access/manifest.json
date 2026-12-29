@@ -17550,6 +17550,87 @@
  },
  {
   "method": "GET",
+  "path": "/api/cash-stop",
+  "subject": "ID",
+  "carries": [
+   "BK",
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "rows[].held",
+     "rows[].last_hand_in",
+     "rows[].stop.held",
+     "at_most_reasons"
+    ]
+   },
+   {
+    "class": "BK",
+    "paths": [
+     "rows[].last_cash_day",
+     "rows[].also",
+     "rows[].after"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "rows",
+  "fleetRows": [
+   "rows[]",
+   "lately[]"
+  ],
+  "fleetKey": "fleet_id",
+  "cap": null,
+  "notes": "api/cash_stop_routes.js (FIX-STATUS CASHSTOP). The drivers above the cash limit (settings UBER_CASH_STOP_AED) and those whose Uber cash trips somebody blocked in Uber: which of the four lists each is on, since when, who blocked them. That a driver is above the limit is what Operations is asked to act on and is said to them; what the driver holds, the last hand-in and what was held at the block are class CASH. rows[].since is a day, not an amount."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash-stop",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/cash_stop_routes.js. Body {what blocked|looked|allowed, person_ids[] (at most 200)}. Says what a person did in Uber's own portal; nothing is sent to Uber. The door of the complaints page: Operations, Safety, HR and the Dispatcher."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash-stop/undo",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "finding.own",
+  "capAny": [
+   "drivers.categorise",
+   "export"
+  ],
+  "notes": "api/cash_stop_routes.js. Body {id, why}. A block pressed by mistake: the row stays, taken back."
+ },
+ {
+  "method": "GET",
   "path": "/api/fleet/cars",
   "subject": "VEH",
   "carries": [

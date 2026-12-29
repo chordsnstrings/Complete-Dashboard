@@ -201,6 +201,9 @@ export const SETTING_DEFAULTS = {
      its own charger; it is a refusal to pretend the two names are two
      places. */
   CHARGING_SITES: "Al Garhoud|Dubai Int'l Airport, Dubai Production City",
+  /* A driver who holds more cash than this is on the list "Block Uber cash trips"
+     (api/cash_stop.js). The operator, 2026-12-29: AED 1,000. */
+  UBER_CASH_STOP_AED: '1000',
   /* The SMS gateway (src/smsala.js). ECOSINE is the sender the operator chose
      on 2026-09-28; it delivers although the gateway's sender list still says
      "Requested" for it (docs/COVERAGE.md "SMSala"). */
@@ -595,6 +598,8 @@ export const SETTING_DEFS = [
     hint: 'Used when the main model does not answer' },
   { key: 'AGENT_BASE_URL', group: 'Assistant', label: 'Chat assistant model base url', secret: false },
 
+  { key: 'UBER_CASH_STOP_AED', group: 'Fleet', label: 'Block Uber cash trips above (AED held)', secret: false,
+    hint: 'A driver who holds more cash than this is put on the to-do list of Operations, who block Uber cash trips for them in Uber. Whole dirhams.' },
   { key: 'CHARGING_SITES', group: 'Fleet', label: 'Areas with a charging station', secret: false,
     hint: "Comma-separated area names as they appear in trip addresses. Use | to list the ways one site is written: Al Garhoud|Dubai Int'l Airport" },
 ];

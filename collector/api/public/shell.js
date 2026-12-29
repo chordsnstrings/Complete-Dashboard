@@ -237,6 +237,7 @@ export const APPLIES_WHY = {
   'shift-plan': 'it is one day or one week, chosen on the page, and a plan is for a car, not for a platform',
   'send-text': 'a text goes to people, and it lists what was written in the last 90 days',
   complaints: 'an open case counts until it is closed, whenever it was reported',
+  'cash-stop': 'it is the cash each driver holds today, from every platform together',
   'cash-day': 'it is the cash of one day, chosen on the page, and cash is handed in by a driver, not by a platform',
   'cash-box': 'it is what is in the box now, counted from its last count',
   'driver-sheet': 'it loads one file about drivers',

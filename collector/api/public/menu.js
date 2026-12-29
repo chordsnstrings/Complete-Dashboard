@@ -203,6 +203,9 @@ export const VIEWS = [
      and not a statistic. */
   { id: 'trips', label: 'Every booking', ic: 'book-open', sec: 'Operations', sub: 'One row per booking, completed or not, newest first', at: ['trips.js', 'renderTrips'] },
   { id: 'complaints', label: 'Complaints and lost property', ic: 'message-square-warning', sec: 'Operations', sub: 'What a passenger or a hotel reported, who follows it up, and how it ended', at: ['complaints.js', 'renderComplaints'] },
+  /* CASHSTOP, 2026-12-29: Uber has not given us the cash block, so a person sets
+     it in Uber and says so here. */
+  { id: 'cash-stop', label: 'Block Uber cash trips', ic: 'banknote-x', sec: 'Operations', sub: 'Drivers who hold too much cash: block their cash trips in Uber, and allow them again once the cash is in', at: ['cashstop.js', 'renderCashStop'] },
   { id: 'platforms', label: 'Platforms', ic: 'layers', sec: 'Operations', sub: 'Uber, Bolt, Yango and the hotel channel side by side: bookings, money, completion and offers accepted', at: ['platforms.js', 'renderPlatforms'] },
   { id: 'demand', label: 'When bookings come in', ic: 'chart-no-axes-column', sec: 'Operations', sub: 'Bookings by hour, weekday and day for the chosen dates', at: ['demand.js', 'renderDemand'] },
   /* The other half of the market, and the only page in the product that
@@ -286,7 +289,7 @@ export const LINES = {
     ['contracts', 'leave', 'pay-rules', 'driver-notes'], ['driver-questions', 'send-text', 'messages']],
   Fleet: [['live', 'feeds'], ['vehicles', 'handover', 'compliance'], ['garage', 'off-road', 'service-due', 'parts'], ['accidents', 'safety'], ['car-health', 'tesla-control']],
   'Unauthorized trips': [['unauthorized', 'to-review', 'money-recovered', 'segments']],
-  Operations: [['overview', 'supply', 'capacity', 'forecast'], ['trips', 'platforms', 'demand', 'causes'], ['optimise', 'corridors', 'airport'], ['complaints'], ['analyst']],
+  Operations: [['overview', 'supply', 'capacity', 'forecast'], ['trips', 'platforms', 'demand', 'causes'], ['optimise', 'corridors', 'airport'], ['complaints'], ['cash-stop'], ['analyst']],
   'Records and set-up': [['hr-roster', 'identity', 'same-person', 'office-staff'], ['suppliers', 'cost-types'], ['sources', 'coverage', 'providers'], ['settings']],
 };
 /** One name of the menu, whether a page of its own ('income') or a tab with a

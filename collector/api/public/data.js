@@ -558,6 +558,8 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
   /* And seven of the same day's pages that stood under "This month · All platforms ·
      Both fleets" and read none of the three. */
   'cash-day', 'cash-box', 'driver-sheet', 'add-car', 'leavers', 'service-due', 'parts',
+  /* Who holds too much cash today, over every platform (CASHSTOP, 2026-12-29). */
+  'cash-stop',
   /* #performance is one Monday-to-Sunday week or one month, chosen by its own
      chips. It stood under "Last 30 days · All platforms · Both fleets", and
      none of the three changed a figure on it (2026-12-25). */
