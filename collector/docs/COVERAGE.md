@@ -413,6 +413,30 @@ repository, never in it). Investigated read-only: **GET requests only**.
   So most of the gap is the links: confirming "Wallets to confirm" moves charges onto cars. Some of the rest is
   charging on another network, which PowerDrive never shows. PowerDrive never fills `soc_end` (0 of 1,234), and
   `soc_start` of 0 means "not read" (trap below).
+- **How a wallet is recharged, and what we do not hold (read 2026-12-28).** The operator asked how the money gets
+  in. We store each balance and each charge; **no top-up is collected**, so nothing here says who paid one or when.
+  - *What the portal's public page code says* (`cpms.powerdrive.ae`, the script it sends before any sign-in; it is
+    YoCharge's shared code, so it shows what the product can do, not what PowerDrive has switched on). Two ways in:
+    a **recharge payment** (`type=WALLET_RECHARGE`: amount paid, credits added, Paid / Pending / Failed, an
+    invoice), and a **credit typed by a portal user** ("Wallet Credit" / "Wallet Debit" with remarks; the wallet's
+    history then reads "Amount credited by" and that user's name). A fleet wallet with a limit per driver is a
+    third way to pay, not a way to recharge.
+    **The kind of each entry is kept there:** the wallet history is filtered by `remarks` = `CREDITED_BY_ADMIN`,
+    `DEBITED_BY_ADMIN`, `RECHARGE` or `TRANSACTION_PAYMENTS`, the portal's whole list. The first is the office (or
+    PowerDrive), the third is a payment by card or the like. A "Wallet Top Up Report" and a "Wallet Recon Report" can be
+    produced there too, by a POST, so not by us.
+  - *What our own readings show.* Money in = change in balance + the charges between the two readings. Worked out
+    for 25 to 28 December over the linked wallets, people with two or more wallets left out: the top-ups land in the
+    drivers' OWN wallets, one by one, in round amounts. Every wallet came out round once a charge that was running
+    at either reading was put on the right side of it. No fleet-wallet customer of ours charged in the last 30 days.
+    So the money is per driver; whether the office or the driver paid is NOT in our data.
+  - *Reads that would answer it, all GET in the portal's own code, none tried with our key:*
+    `/v3/payments/?type=WALLET_RECHARGE` (with `start_date`, `end_date`), `/v3/wallet-history/?wallet_id=&user_id=`
+    (with who credited it, the remarks and the closing balance) and `/v3/wallets/gross-ledger/?user_id=`. Our key
+    already reads `/v3/mini-transactions/`, which proves nothing about these. The POST beside them is on the list
+    below.
+    `GET /api/probe/charging/recharges` asks them from the server that holds the key and answers with statuses, field
+    names and counts by kind (api/probe_recharge.js; not live yet). Read its answer before writing a collector.
 - **NEVER CALL** (they move money, interrupt a live charge, or may rotate the token):
   `/open/v1/payments/wallet-transaction/` (credit/debit), `/open/v1/remote-action/` and
   `/v3/transactions/{id}/stop-transaction/` (start/stop a charge), `/v3/transactions/` POST,

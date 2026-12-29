@@ -6238,6 +6238,22 @@
  },
  {
   "method": "GET",
+  "path": "/api/probe/charging/recharges",
+  "subject": "CRED",
+  "carries": [
+   "CRED"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "mixed",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "collector.probe",
+  "notes": "api/probe_recharge.js handler, mounted from probeRoutes in api/probe.js. Takes no parameter. Body: {verdict, asked[{what, status, why}], wallets[{wallet (1 to 3), wallet_fields, history{entries_in_all, read, from, to, fields, kinds[{type, remark, entries, total, named_who (a count), for_a_charge}]}, by_kind (counts), filter_works, totals_fields}], payments{count, fields}} \u2014 field names, counts, dates and totals by kind only; a remark or an error is reduced to a fixed word list, and no name, phone, id, receipt or balance leaves. SIDE EFFECTS: up to 23 GETs to PowerDrive (YoCharge) with the stored key: /open/v1/users, /v3/wallet-history, /v3/wallets/gross-ledger, /v3/payments; stops at 45 s or when the key is refused. Reads charging_user, charging_link and charging_session. Writes nothing."
+ },
+ {
+  "method": "GET",
   "path": "/api/probe/fms/window",
   "subject": "CRED",
   "carries": [

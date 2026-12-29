@@ -3803,7 +3803,7 @@ request, and the API stood at 38–55% of its memory.
 | Links, 181 routes | none malformed |
 | Cut lists (`slice-audit`) | 15, one named: Where the money is, "Who is holding cash". It says "The 10 who have held cash longest" and links to all |
 
-**Found, fixed in PR 108 (not deployed when this was written):**
+**Found, fixed and live the same afternoon (PR 108, `5420bed`, 14:02 UTC):**
 - the day page did not notice a source that had stopped;
 - "Page not found" linked to the wrong page;
 - "Cars reporting" counted cars that only Uber had placed;
@@ -3821,3 +3821,40 @@ still read against the week before (91 of 91 distances right against its own wee
 **Slow.** In the minutes after the restart single lookups took up to 32 s; later about 2.5 to 2.8 s.
 
 **Not caused by this release:** the tracker outage (COVERAGE, traps).
+
+## 2026-12-29: finding your way on the desktop (audit only, nothing built)
+
+**Asked:** the operator: "The UI with the nested links on desktop became too complicated for the users. How can we make
+it easier whilst keeping the terminologies same? Audit only."
+
+**How.** `api/public/menu.js` counted; 151 screens opened through `bin/prod-mirror.mjs` at 1440 × 900 (152 tried:
+`approvals` draws nothing without a sign-in); the menu measured at 1280, 1366, 1536 and 1920; the menu of every role worked
+out with `canOpenView`; Back tried from two long lists. The app keeps no record of which pages people open, so the
+grouping below is judgement, not usage.
+
+**Found.**
+
+| what | measured |
+|---|---|
+| Names in the menu | 110 in 8 sections (107 pages and 3 sub pages); Finance alone 27 |
+| Tabs inside pages | 112 on 27 pages, drawn like the menu rows above them |
+| Deepest place | 5 levels: Finance, Cash and balances, Hotel and corporate accounts, Empty km, By hotel; six rows of choices before the first figure |
+| Rows of choices above the content | four or more on 40 of 151 screens |
+| Where a Finance page's content starts | 353 px of 900 (median, with the feed-down banner showing) |
+| Drivers strip at 1366 px | five pages off the right edge (Online Hours, Late starts, Cancellations, SMS log, Send a text); six at 1280, three at 1536 |
+| Finance strip at 1366 px | four rows |
+| The same three names twice on one screen | How riders paid, Cash held by drivers, Hotels owed: in the strip and again as the page's tabs |
+| Back from a driver | returns to the TOP of the list, not to the row (`settlement/cash`, `low-performers`): `render()` scrolls to 0 and nothing restores it |
+| A driver or car opened from another section | the whole menu changes to Drivers or Fleet, and the crumb leads to that list, not to the page the reader came from; 40 kinds of page link to a driver |
+| Finding a page by typing its name | not possible on the desktop |
+| One role's daily pages | HR officer in 5 sections; Operations, Dispatcher and Safety in 4 |
+| One name, several things | Today, Drivers (section and page), Unauthorized trips (section, page, driver tab), Record (section and driver tab) |
+
+**Recommended, in this order, every name kept.** 1. Back returns to the row, and a detail page says "Back to" the page it
+was opened from. 2. One menu on the left: the same eight sections, one open at a time, 40 lines in place of 110; related
+pages share a line and become its tabs, six at most. 3. One row of tabs, never two: a page's own tabs become a "Show" list
+where it is itself a tab. 4. Each desk's daily pages first, chosen on the computer while sign-in is optional, by role
+after. 5. One box that finds a page, a driver or a plate, and knows everyday words. The working picture, with the place of
+every page, is a private claude.ai page of the operator's ("Simpler menu, same names").
+
+**Waits on the operator:** left menu or drop-down; whether the 40 groups are right; five staff trying it first.
