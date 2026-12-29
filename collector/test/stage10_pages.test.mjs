@@ -83,7 +83,7 @@ const lackOf = (d) => d.people.filter((p) => !p.left && p.missing.includes('work
 
 console.log('Leave: the days earned, taken and left');
 {
-  const d = await api('/api/pay/leave/days'); const { page, close } = await open('leave'); await page.locator('#view').getByRole('link', { name: 'Days earned and left', exact: true }).or(page.locator('#view').getByRole('button', { name: 'Days earned and left', exact: true })).first().click(); await settle(page); const L = P('leave-days');
+  const d = await api('/api/pay/leave/days'); const { page, close } = await open('leave'); await page.click('.show-b'); await page.locator('.show-p').getByRole('link', { name: 'Days earned and left', exact: true }).click(); await settle(page); const L = P('leave-days');
   check('the first line is the days left, and for how many', (await words(page)).includes(`${d.totals.known} drivers have`), (await words(page)).slice(0, 300));
   const lack = d.rows.find((r) => r.left == null); const t = await words(page, `${L} tr:has-text("${lack.name}")`);
   check('who has something missing is named with it, and has no zero', t.includes(`missing: ${lack.missing_words}`) && !/\b0\b/.test(t.replace(lack.name, '').replace(/joined [\d\w ]+/, '')), t);

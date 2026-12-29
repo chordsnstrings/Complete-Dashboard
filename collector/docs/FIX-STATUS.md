@@ -9851,5 +9851,17 @@ every redraw (`wayKeep`).
 **Tests:** `side_menu` (86), `way_back` (28), and the checks of `nav_sections`, `arkiv_shell`, `arkiv_motion`, `lazy_pages`, `brand` and
 seven page suites moved to the new frame. 31 fixes (this entry's and those of TCTL's safety review) were taken out one at
 a time in a copy, and each was caught. Two were not at first (letting go when the reader scrolls; saying that a list could not be
-read), so their checks were made to act at the right moment. Every page of the menu was opened at 1366 px: one lit line, one
-row of tabs, nothing off the edge.
+read), so their checks were made to act at the right moment. Every page of the menu was opened at 1366, 1000 and 390 px: one
+lit line, one row of tabs, nothing off the edge.
+
+**The whole suite, browser included, on this work:** 642 files. Eleven failed on the way. Nine were the check's own: written for the
+page without a menu beside it (`answers`, `cash_pages_real`, `income_page`, `operations_truth`, `page_contract`,
+`stage10_pages`), taking the menu for the page (`signin_client_browser`), or holding an old list (`run_all_flags`,
+`tesla_fleet_routes`). Two found real slips on the Tesla page: a spacing name that does not exist (`tokens`) and a link to a car not
+guarded against a missing plate (`interlinking`). All eleven are corrected and pass.
+
+**Known cost of the open menu, measured on every page at 1440 px (made-up data):** a table has 1,088 px beside it and 1,272 with it folded. Thirteen pages
+have a table wider than 1,088, and it scrolls inside its own frame, the first column staying in view. Eight fit once the menu is folded:
+`target`, `revenue`, `advances`, `settlement/cash`, `reconcile`, `drivers`, `demand`, `hr-roster`. Five do not fit either way: `live`,
+`low-performers`, `unauthorized`, `segments`, `roster`. Trimming the margins was weighed: 72 px on the right keep the help button off the
+figures (`agentchat.css`), and what is left to trim rescues one or two of the eight. The remedy, if staff ask for it, is fewer columns.
