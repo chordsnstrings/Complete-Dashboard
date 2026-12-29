@@ -13796,6 +13796,11 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   100 ms, and **both logins are good**: 46 and 6 cars, the newest record under two minutes old. So the silence since 11 December was the
   road here too, not the login. `CABMAN_URL` names the relay since 07:40Z that day, and the first run wrote all 52 cars. CABMAN gives only
   each car's present record, so nothing from 11 to 29 December can be fetched.
+- **A tracker that comes back texts drivers.** The trip message (`tripRegisterRun`, at :12 and :42) judges every unauthorized trip that
+  ended in the last 24 hours. FMS came back on 2026-12-29 at 07:17Z with those hours refilled, and the next run, 07:42Z, weighed 34 trips
+  at once: 10 texts sent, 21 held with a reason, 3 already dealt with. Older days cannot send any. The text names no date, so
+  a trip of the day before reads like one of today. Before reconnecting a tracker, say so to the operator, or switch the trip texts
+  off for that hour (Access settings, `sms_trip`).
 - **A ready-made image on App Platform gets its run command as plain words, no shell.** `echo … | base64 -d > file && exec node file`
   printed itself, ended with 0, and the deployment failed with "container exited early with a zero exit code". Write `sh -c '…'`.
 - **`telemetry_snapshot` is not a table of tracker positions.** Uber files a driver's status in it every few minutes, under the
