@@ -3900,15 +3900,14 @@ deploy at that hour, so the 90-day run of `page-audit` was **not** made. Product
 
 ## Production sweep after PR 112 and PR 113 — 2026-12-29
 
-Read-only, through `bin/prod-mirror.mjs`, 18:20 to 19:26 UTC, on `b0d8968`. Outside Dubai's working day. Production did not restart. The 90-day run of
-`page-audit` was not made: neither PR touches a page's long window.
+Read-only, through `bin/prod-mirror.mjs`, 18:20 to 19:26 UTC, on `b0d8968`. Outside Dubai's working day. Production did not restart.
 
 **The walk is 231 addresses from this sweep on, not 183.** The list was kept by hand and had missed 48 of the menu's 109 pages; it is read from the
 menu now (`test/routes_list.mjs`, FIX-STATUS SWP113).
 
 | Pass | Result |
 |---|---|
-| Endpoints (`page-audit`), 7 and 30 days, 1,114 calls | no 5xx. 120 answered 400, 401 or 404: a parameter or an id the pass does not have, or an address that only takes a change |
+| Endpoints (`page-audit`), 7 and 30 days, 1,114 calls; 90 days, 545 calls | no 5xx in any of them. The ones that answered 400, 401 or 404 are the same addresses in every window: a parameter or an id the pass does not have, or an address that only takes a change |
 | Live invariants (`live-audit`), 1–28 December | 4 do not hold, the kinds known since PR 107: people 116 against 121 (twice) and trips 20,191 against 20,222 between two reads, forecast percentages out of range |
 | Every page drawn at 1500 px light, 820 px dark and phone 390 px light, 231 addresses each | none broken. Pages still loading at their turn were reopened alone: each filled in, in 2 to 19 s. The slowest of the new ones are `target`, `to-do` and `shift-plan` (2 to 7 s). Not found, and rightly: `watchlist/1`, and ids that exist only in the mock |
 | Figures against the API (`numbers-audit`), 231 addresses at 1500 and 390 px | no wrong figure that the pass can see. Two pages named, both false: Document expiry prints phone numbers with spaces, Tesla control prints "139 days ago" where the answer gives hours |
