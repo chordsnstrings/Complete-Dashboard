@@ -21,7 +21,7 @@ import { peopleList } from './cost_ui.js';
 
 export const WORDS = {
   salary: ['driver-pay', 'salary', 'pay-run'], wage: ['driver-pay', 'salary', 'pay-run'], payslip: ['driver-pay', 'pay-run'], commission: ['pay-rules', 'driver-pay'], bonus: ['pay-rules', 'driver-pay'],
-  petrol: ['vehicle-costs', 'record-cost'], fuel: ['vehicle-costs', 'record-cost'], electricity: ['charging'], charger: ['charging'], wallet: ['charging', 'settlement/cash'], topup: ['charging'], kwh: ['charging'],
+  petrol: ['vehicle-costs', 'record-cost'], diesel: ['vehicle-costs', 'record-cost'], fuel: ['vehicle-costs', 'record-cost'], electricity: ['charging'], charger: ['charging'], wallet: ['charging', 'settlement/cash'], topup: ['charging'], kwh: ['charging'],
   toll: ['salik', 'salik/doubtful', 'salik-statement'], gate: ['salik', 'salik/doubtful'], police: ['fine'], radar: ['fine'], ticket: ['fine'], penalty: ['fine'], traffic: ['fine'],
   crash: ['accidents'], damage: ['accidents', 'handover'], insurance: ['compliance', 'accidents'], claim: ['accidents'], repair: ['garage', 'service-due'], workshop: ['garage'], mechanic: ['garage'], maintenance: ['service-due', 'garage'], oil: ['service-due'],
   tyre: ['parts', 'service-due'], tire: ['parts', 'service-due'], stock: ['parts'], broken: ['off-road', 'garage'], idle: ['off-road', 'optimise'], parked: ['off-road', 'optimise', 'live'],
