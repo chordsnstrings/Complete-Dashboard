@@ -13857,3 +13857,64 @@ this kind needs to know:
   `/api/trips/list?q=` is slow. The car's day page lists 90 days; a link with `?day=` opens an older one.
 - **Google Maps short links** resolve to a listing whose page carries the coordinates; trackers standing at both garages clustered within
   50 to 150 m of them.
+
+## Salik and fine files as they are really downloaded — measured 2026-12-29 on the operator's own four files
+
+Two Salik files (1–24 December, one account a fleet, 9,280 crossings, 102 cars) and two fine files (49 fines). No plate,
+account or traffic-file number is written here. The first real ones this product has been shown.
+
+**The Salik file.** An old Excel `.xls` (BIFF8), one sheet `ViewTrips`, up to 2.5 MB. Above the table: `Account No: …`,
+`Trip(s) From dd-mm-yyyy To dd-mm-yyyy`, `Trip(s) Type: Charged trips`. The header is on row 15: `Transaction ID`,
+`Trip Date` (`20 Dec 2026`), `Trip Time` (`11:13:21 PM`), `Transaction Post Date`, `Toll Gate`, `Direction`, `Tag Number`,
+`Country`, `Emirate`, `Category`, `Code` (the plate letter), `Number` (the plate digits), `Amount (AED)`,
+`5% VAT Amount (AED)`, `Total Amount (AED) (Incl. VAT)`; the last row holds the totals.
+- `Transaction ID` is different on every line: it is the key a second download is recognised by.
+- One tag per plate and one plate per tag. Every crossing is 4.20 or 6.30 with VAT, and the lines add up to the printed totals.
+- **A crossing reaches the file up to 8 days late.** The days are when the car passed; the file holds only what was charged by
+  the day it was made. One of the two said "to 24 December" and its last crossing was on the 20th, while its cars kept working.
+  Charges also arrive in lumps (a week at once), so the likely cause is the account's balance: not proven.
+  So the days a file SAYS it covers are not the days it is complete for.
+- The clock is Dubai's: 69.9% of crossings fall inside a booking as written, and 33–43% when moved a quarter of an hour.
+
+**The fine file.** Also `.xls`, sheet `Detect Traffic Violations`. Rows 1–2 hold the traffic file number, the count and the
+total; the header is on row 3: `Plate Number`, `Plate Category`, `Plate Code`, `License Number`, `License From`,
+`Ticket Number`, `Ticket Date` (`dd/mm/yyyy`), `Ticket Time`, `Fines source`, `Ticket Fee`, `Ticket Status`,
+`The terms of the offense`.
+- **It never names a driver**: `License Number` is empty on all 49.
+- The printed total is not the sum of the fees. It is short by 20.00 on each fine of Dubai Police and RTA parking (their
+  fees end in 20), and in one file also by the single fine whose status is `NO`. `Ticket Status` therefore looks like
+  "can be paid online": inferred from the sums (leaving out another fine of that file would fit too), not stated anywhere.
+
+**What the app does with them today.** It refuses all four (`readTable`: "old Excel file"). Saved again as `.xlsx`:
+- Salik: the plate is not found (the header says `Number`, not plate), the letter has no field, and the amount proposed is
+  the one WITHOUT VAT, so the total cannot agree. With the columns chosen by hand the total agrees, and still every
+  crossing is "nobody": the digits alone never equal a plate with its letter.
+- Fines: read, and the car is found because the digits are ours only once; `Plate Category` is taken for the plate letter
+  (the field's pattern meets it first). 8 of 49 are filed under "Other": `PTA -TAM-` and `Bus Lanes Fines` are RTA's, and
+  Abu Dhabi, Ajman and Ras Al Khaimah Traffic have no name in `AUTHORITIES`.
+
+**Who had the car: `whoHad` run on every line with production's bookings.** All 102 cars are on our list and every car's
+fleet is its account's.
+
+| answer | crossings | fines |
+|---|---|---|
+| a booking was running | 6,483 | 8 |
+| the same driver before and after, a day apart at most | 2,076 | 28 |
+| the same driver before and after, further apart (suggested) | 443 | 12 |
+| only one driver that day (suggested) | 61 | 0 |
+| two or more, a person chooses | 167 | 0 |
+| nobody had a booking on the car that day | 50 | 1 |
+
+92.2% of crossings are sure. Tested by hiding the running booking and asking again: "same driver before and after" named the
+right one 6,137 times of 6,141 (99.9%); **"only one driver that day" 23 of 32 (72%)**, so that step must stay a suggestion.
+
+**TRAP: a driver's Uber toll refund is almost entirely missing, so "cost less refund" would overcharge him.**
+`driver_statement_day.salik` is the `toll` line of the per-driver REST tree. For 7–20 December it holds about 5% of the
+toll refund in Uber's own fleet statement. That statement's refunds, less the Sharjah and airport
+fees the driver lines name, come within 3% of the crossings matched to Uber bookings, in both fleets, so the matching and the fleet's refund support each other and the per-driver line is the wrong one.
+For the six Ecosine drivers with the most tolls during Uber bookings, the app holds under 2% of those tolls as refunded.
+**The right source is already downloaded**: `REPORT_TYPE_PAYMENTS_ORDER` carries `Paid to you:Trip balance:Refunds:Toll` on
+each transaction, with the trip and the driver (seen on one day of 391 rows), and `PAY_COLS` in `src/sources/uber.js` does
+not read it. `uber_live_transaction.categories` keeps the same line since 2026-11-12, for 90 days. Until one of them feeds
+the refund, no driver may be charged for tolls. The commission base is not touched: what no driver's statement names stays
+on the piece that belongs to nobody (`api/net_split.js`).

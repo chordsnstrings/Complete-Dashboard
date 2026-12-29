@@ -9395,7 +9395,7 @@ figure marked "expected" below must be read again then.
 
 | What | Why |
 |---|---|
-| The Salik reader on a real statement | none has been seen; it is tested on made-up files, and the page says so |
+| The Salik reader on a real statement | seen on 2026-12-29: both real files are refused (old `.xls`), and saved as `.xlsx` the plate and the amount are read wrongly. COVERAGE "Salik and fine files as they are really downloaded" |
 | Charging split between the company and drivers' own wallets | PowerDrive names the customer, not the wallet that paid |
 | Tesla Superchargers as a cost | who pays is a question for the operator |
 | When each platform statement arrived | not kept: a rebuild rewrites the rows |
