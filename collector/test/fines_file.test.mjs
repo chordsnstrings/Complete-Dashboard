@@ -10,7 +10,8 @@
      · the refusal of a number already there  section 2: recorded twice
      · the picture of fine_change in decide   section 4: "needs the picture"
      · "whoever named the driver"             section 4: one person does both
-     · the savepoint of one fine in decide    section 5: one left, none decided */
+     · the savepoint of one fine in decide    section 5: one left, none decided
+     · `k.out` in the loop; the reason in it   section 6 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -95,6 +96,19 @@ check('three decided, three lines on accounts, three costs a driver bears', go.b
 check('the reason on the cost says who named the driver', (await q(`SELECT reason FROM cost_share WHERE reason LIKE 'Haseeb named the driver: The office log%'`)).length === 1, (await q('SELECT reason FROM cost_share')));
 check('nothing is decided twice', (await post('/api/fines/decide', { ids: all.slice(0, 1).concat(go.body.done.map((x) => x.id)), decision: 'company', why: 'again', by: 'hossam' })).body.done?.every((x) => x.number === 'R-9') !== false && (await q(`SELECT 1 FROM cost_entry WHERE category = 'traffic_fine'`)).length <= 4);
 check('a decided fine keeps its driver', (await post('/api/fines/driver', { id: of('D-1'), person_id: other[0].id, why: 'another' })).status === 409);
+
+console.log('\n6. taken out is taken out, unless the list now says something else');
+{
+  /* Told that no list brings a fine back, the person who took one out found it
+     charged again from the same file: only the traffic department's own files
+     were looked at (2026-12-29). A list whose columns were chosen wrong is taken
+     out too, and that one has to come in again when they are right. */
+  const two = (why) => ['Ticket Number,Ticket Date,Ticket Time,Plate Code,Plate Number,Ticket Fee,Ticket Violation,Location', `E-1,${dmy(D2)},12:20,T,00001,300,${why},x`, `E-2,${dmy(D2)},12:25,T,00001,150,${why},x`].join('\n');
+  const load = (text) => file(text, { map: {}, authority: 'Dubai Police', no_proof_why: 'none came', dry_run: false }); const e1 = await load(two('Lane'));
+  const idOf = (n) => e1.body.rows.find((x) => x.number === n)?.id; const out = await post('/api/fines/withdraw', { id: idOf('E-1'), why: 'The police cancelled it' });
+  const e2 = await load(two('Lane')); check('the same list again: nothing is saved, and it says who took it out and why', e2.status === 409 && /1 fine on it is recorded already/.test(e2.body.detail) && /1 fine taken out before stays out: E-1 \(.*The police cancelled it\)/.test(e2.body.detail) && /says the same of it does not bring it back/.test(out.body.sentence), [e1.body, e2.body, out.body]);
+  const e3 = await load(two('Speeding')); check('the same fine with another reason on the list is a mistake put right', e3.status === 200 && e3.body.rows.map((r) => r.number).join() === 'E-1' && e3.body.rows[0].reason.startsWith('Speeding'), e3.body);
+}
 
 server.close();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

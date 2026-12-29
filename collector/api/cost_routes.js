@@ -53,7 +53,10 @@ import { hotelInvoices } from './hotel_invoices.js';
 import { saleInLater } from './car_sales.js';
 import { matchTolls } from '../src/toll_match.js';
 import { garageWaiting } from './garage_sql.js';
+import { knownFile } from '../src/known_files.js';
+import { fileOwner, takenAt } from './file_owner.js';
 import { answerGarage } from './garage_second.js';
+import { COMPLETED_SQL } from './income_sql.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -96,6 +99,7 @@ const UNIQUE = {
   statement_import_file_uq: 'That same file was loaded before.',
   expected_exception_uq: 'That is already set aside.',
   toll_crossing_uq: 'Somebody loaded the same crossings a moment ago. Check the list of statements.',
+  toll_crossing_txn_uq: 'Somebody loaded the same crossings a moment ago. Check the list of statements.',
   overhead_bill_uq: 'That cost already answers a line. One bill answers one line.',
   overhead_skip_uq: 'That is already set aside.',
   bank_account_name_uq: 'There is already an account with that name.',
@@ -340,7 +344,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
         LEFT JOIN driver d ON d.id = p.driver_id
        WHERE t.plate = $1 AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
-         AND t.status = 'completed' AND t.platform <> 'fms' GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY count(*) DESC, 2`, [plate, on]));
+         AND ${COMPLETED_SQL('t.status')} AND t.platform <> 'fms' GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY count(*) DESC, 2`, [plate, on]));
     const placed = rows.filter((r) => r.person_id);
     /* A HANDOVER WRITTEN DOWN THAT DAY IS ASKED TOO (api/car_handover.js). A car
        given on at 14:05 to a man who took no booking said "only one driver took
@@ -507,7 +511,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
            can show that it is not: 1 person beside 126 who drove. */
         const [w] = await tq(`SELECT count(DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id))::int AS n
             FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-           WHERE t.fleet_id = $1 AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+           WHERE t.fleet_id = $1 AND ${COMPLETED_SQL('t.status')} AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
              AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [who.fleet, month, last]);
         const drove = Number(w.n);
         checks.push(people < drove ? { ok: false, text: `The total covers ${people} ${people === 1 ? 'person' : 'people'}, and ${drove} drivers completed a booking for ${who.name} in ${monthName(month)}. Check that it is everybody\u2019s pay.` }
@@ -784,6 +788,77 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     }
     return said;
   };
+  const noTwin = async (tq, { imp, lines, a, z, file, reading }) => {
+    /* THE SAME CROSSINGS UNDER ANOTHER NAME. A crossing is known by its
+       account, moment, gate, plate, tag and amount. The same file saved again
+       and loaded with the account typed another way, with fewer columns
+       chosen, or for the other fleet differs in one of those, and every line
+       was taken a second time (AED 25 became 75, the review of 2026-12-25).
+       So a line that agrees in moment and amount with one already in, and in
+       everything both of them say, is that line: on one account whatever is
+       left empty, on two accounts when the plate or the tag is the same. Two
+       lines that both carry Salik's own number are two crossings, whatever else
+       they share: the number is what a crossing is known by. Two lines with no
+       number that are alike in everything never get here (the unique index), so
+       only that pair is let through: the same file loaded column by column and
+       as Salik's own report was counted twice (found 2026-12-29). */
+    const same = (c) => `(k.${c} IS NULL OR o.${c} IS NULL OR k.${c} = o.${c})`;
+    const [twin] = await tq(`SELECT count(DISTINCT k.id)::int AS n, min(i.file_name) AS file, min(i.account) AS account, min(i.fleet_id) AS fleet_id
+        FROM toll_crossing k JOIN toll_crossing o ON o.crossed_at = k.crossed_at AND o.amount = k.amount AND o.live AND o.import_id <> k.import_id
+        JOIN statement_import i ON i.id = o.import_id
+       WHERE k.import_id = $1 AND k.live AND o.crossed_day BETWEEN $2::date AND $3::date
+         AND (k.txn_id IS NULL OR o.txn_id IS NULL) AND ${same('gate')} AND ${same('plate')} AND ${same('tag')} AND (o.account = k.account OR o.plate = k.plate OR o.tag = k.tag)
+         AND (k.txn_id IS NOT NULL OR o.txn_id IS NOT NULL OR NOT (o.account = k.account AND o.gate IS NOT DISTINCT FROM k.gate AND o.plate IS NOT DISTINCT FROM k.plate AND o.tag IS NOT DISTINCT FROM k.tag))`, [imp, a, z]);
+    if (Number(twin.n)) {
+      const nameOf = await fleetNames(tq);
+      clash(`${twin.n} of the ${lines} crossings ${Number(twin.n) === 1 ? 'is' : 'are'} already in from "${twin.file}", loaded for ${nameOf(twin.fleet_id)} under account ${twin.account}: the same moment and the same amount. They would count twice. Check the fleet, the account and the columns, or take "${twin.file}" out first.`, { file, reading, twins: Number(twin.n) });
+    }
+  };
+  /* SALIK'S OWN REPORT (src/known_files.js): the company, the days and the total
+     are read from it and nobody types anything. It counts at once, whatever its
+     total (the operator, 2026-12-29): a second person had nothing to compare,
+     because every figure is the file's own and has to add up, and no driver pays
+     a toll before the pay run, which has a second person. Every report starts at
+     the first of the month again, so only crossings not in yet are written, and
+     a report that brings none is answered and not kept. */
+  const loadReport = async (tq, { K, b, by, ip, dry, fleet, name, sha, bytes, file }) => {
+    if (K.refused) no(K.refused);
+    await oneAtATime(tq);
+    const [before] = await tq(`SELECT fleet_id FROM statement_import WHERE kind = 'salik' AND account = $1 AND status IN ('ok', 'waiting') ORDER BY id DESC LIMIT 1`, [K.account]);
+    const own = await fileOwner(tq, { what: 'Salik account', number: K.account, plates: K.plates, was: before?.fleet_id || null, chosen: b.fleet_id, fleet, no });
+    const at = (l) => `${l.day} ${l.time}`;
+    const held = new Map((await tq(`SELECT txn_id, amount::float AS amount, plate, to_char(crossed_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI:SS') AS at FROM toll_crossing WHERE live AND txn_id = ANY($1::text[])`, [K.lines.map((l) => l.txn)])).map((r) => [r.txn_id, r]));
+    const L = K.lines.filter((l) => !held.has(l.txn)); const repeated = K.lines.length - L.length;
+    const moved = K.lines.filter((l) => { const h = held.get(l.txn); return h && (h.amount !== l.amount || h.plate !== l.plate || h.at !== at(l)); }).length;
+    const taken = takenAt(b.taken_at, `${K.last.day} ${K.last.time}`); const until = [K.to, taken ? dubaiIso(new Date(taken)) : dubaiIso()].sort()[0];
+    const quiet = Math.round((Date.parse(until) - Date.parse(K.last.day)) / 864e5);
+    const some = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'crossing' : 'crossings'}`; const sum = r2(L.reduce((x, l) => x + l.amount, 0));
+    const reading = { lines: K.lines.length, read_total: K.read_total, from: K.from, to: K.to, complete_to: K.complete_to, last: at(K.last), quiet: Math.max(0, quiet) };
+    const checks = [{ ok: true, text: `Its ${some(K.lines.length)} add up to the total printed on it, ${aed(K.read_total)}.` }, ...own.lines,
+      { ok: true, text: repeated ? `${some(repeated)} ${repeated === 1 ? 'was' : 'were'} in already and ${repeated === 1 ? 'is' : 'are'} not counted twice.` : 'None of its crossings was in before.' },
+      K.complete_to === K.last.day ? { ok: true, text: `It holds every crossing up to the end of ${K.complete_to}.` } : { ok: false, text: `Its last crossing is at ${K.last.time.slice(0, 5)} on ${K.last.day}, so that day is not whole yet. The next file completes it.` },
+      ...(quiet >= 2 ? [{ ok: false, text: `Salik has charged nothing after ${K.last.day}, though the file goes to ${until}. Look at the Salik balance: Salik stops charging when it is short.` }] : []),
+      ...(moved ? [{ ok: false, text: `${some(moved)} came in before with another time, car or amount. What came first is kept. Tell whoever looks after the app.` }] : [])];
+    const out = { step: 'done', kind: 'salik', known: true, file, fleet_id: own.fleet, fleet_name: own.name, account: K.account, reading, kept: L.length, kept_total: sum, repeated, needs_second: false, checks };
+    /* Nothing new, and no day longer known to be whole: there is nothing to keep. */
+    const [reach] = await tq(`SELECT max(complete_to)::text AS z FROM statement_import WHERE kind = 'salik' AND account = $1 AND status = 'ok' AND to_char(covers_from, 'YYYY-MM') = $2`, [K.account, K.from.slice(0, 7)]);
+    if (!L.length && reach?.z && reach.z >= K.complete_to) return { ...out, id: null, nothing: true, sentence: `${own.name}: nothing new. All ${some(K.lines.length)} of this file were in already.` };
+    if (L.length) { const days = L.map((l) => l.day).sort(); const shut = await closedMonthRefusal(tq, [[days[0], days[days.length - 1]]]); if (shut) clash(shut); }
+    const [row] = await tq(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, complete_to, file_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by)
+        VALUES ('salik', $1, $2, $3::date, $4::date, $5::date, $6::date, $7, $8, $9, '{"known":"salik"}'::jsonb, $10::numeric, $10::numeric, $11, $12, $13, 'ok', $14) RETURNING id`,
+    [own.fleet, K.account, K.from, K.last.day, K.complete_to, until, name, sha, bytes, K.read_total, K.lines.length, L.length, repeated, by]);
+    const imp = Number(row.id);
+    if (L.length) {
+      await tq(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, posted_on, gate, plate, tag, amount, nth, txn_id)
+          SELECT $1, $2, $3, x.r, (x.d || ' ' || x.t)::timestamp AT TIME ZONE 'Asia/Dubai', x.d::date, x.po::date, x.g, x.p, x.tg, x.a, 1, x.id
+            FROM unnest($4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::numeric[], $12::text[]) AS x(r, d, t, po, g, p, tg, a, id)`,
+      [imp, own.fleet, K.account, L.map((l) => l.row), L.map((l) => l.day), L.map((l) => l.time), L.map((l) => l.posted), L.map((l) => l.gate), L.map((l) => l.plate), L.map((l) => l.tag), L.map((l) => l.amount), L.map((l) => l.txn)]);
+      await noTwin(tq, { imp, lines: L.length, a: K.from, z: K.last.day, file, reading });
+    }
+    const replaced = await replaceTotals(tq, { id: imp, fleet_id: own.fleet, a: K.from, z: K.last.day, file_name: name }, by, ip);
+    if (L.length && !dry) await matchTolls(tq, { importId: imp }); // who had the car at each crossing (src/toll_match.js)
+    return { ...out, id: dry ? null : imp, sentence: `${own.name}: ${L.length ? `${some(L.length)} new, ${aed(sum)}` : 'no new crossing'}. Complete up to ${K.complete_to}.${replaced}` };
+  };
   app.post('/api/costs/salik', statementBody, wrap((req, res) => {
     let b;
     try { b = JSON.parse(String(req.query.about || '{}')); } catch { b = {}; }
@@ -793,7 +868,9 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
       const name = text(String(b.name || '').split(/[\\/]/).pop(), 'The file name', 200) || 'statement';
       const table = readTable(bytes, { sheet: b.sheet || null });
       if (table.refused) no(table.refused);
-      const sha = fingerprint(bytes);
+      const sha = fingerprint(bytes); const K = knownFile(table.rows);
+      if (K?.kind === 'fines') no('This is a list of fines, not a Salik report. Load it with the fines.', { kind: 'fines' });
+      if (K) return loadReport(tq, { K, b, by, ip, dry, fleet, name, sha, bytes, file: { name, rows: table.rows.length } });
       const [held] = await tq(`SELECT id, file_name, loaded_by, to_char(loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM statement_import WHERE kind = 'salik' AND file_sha256 = $1 AND status IN ('ok', 'waiting')`, [sha]);
       if (held) clash(`This same file was loaded before: "${held.file_name}", by ${sayWho(held.loaded_by)} on ${held.on}.`, { duplicate_of: Number(held.id) });
       const guess = proposeMap(table.rows);
@@ -837,25 +914,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
           ON CONFLICT DO NOTHING RETURNING id`,
       [imp, who.fleet, account, L.map((l) => l.row), L.map((l) => l.day), L.map((l) => l.time), L.map((l) => l.gate), L.map((l) => l.plate), L.map((l) => l.tag), L.map((l) => l.amount), L.map((l) => l.nth)]);
       const repeated = L.length - kept.length;
-      /* THE SAME CROSSINGS UNDER ANOTHER NAME. A crossing is known by its
-         account, moment, gate, plate, tag and amount. The same file saved again
-         and loaded with the account typed another way, with fewer columns
-         chosen, or for the other fleet differs in one of those, and every line
-         was taken a second time (AED 25 became 75, the review of 2026-12-25).
-         So a line that agrees in moment and amount with one already in, and in
-         everything both of them say, is that line: on one account whatever is
-         left empty, on two accounts when the plate or the tag is the same. */
-      const same = (c) => `(k.${c} IS NULL OR o.${c} IS NULL OR k.${c} = o.${c})`;
-      const [twin] = await tq(`SELECT count(DISTINCT k.id)::int AS n, min(i.file_name) AS file, min(i.account) AS account, min(i.fleet_id) AS fleet_id
-          FROM toll_crossing k JOIN toll_crossing o ON o.crossed_at = k.crossed_at AND o.amount = k.amount AND o.live AND o.import_id <> k.import_id
-          JOIN statement_import i ON i.id = o.import_id
-         WHERE k.import_id = $1 AND k.live AND o.crossed_day BETWEEN $2::date AND $3::date
-           AND ${same('gate')} AND ${same('plate')} AND ${same('tag')} AND (o.account = k.account OR o.plate = k.plate OR o.tag = k.tag)
-           AND NOT (o.account = k.account AND o.gate IS NOT DISTINCT FROM k.gate AND o.plate IS NOT DISTINCT FROM k.plate AND o.tag IS NOT DISTINCT FROM k.tag)`, [imp, a, z]);
-      if (Number(twin.n)) {
-        const nameOf = await fleetNames(tq);
-        clash(`${twin.n} of the ${L.length} crossings ${Number(twin.n) === 1 ? 'is' : 'are'} already in from "${twin.file}", loaded for ${nameOf(twin.fleet_id)} under account ${twin.account}: the same moment and the same amount. They would count twice. Check the fleet, the account and the columns, or take "${twin.file}" out first.`, { file, reading, twins: Number(twin.n) });
-      }
+      await noTwin(tq, { imp, lines: L.length, a, z, file, reading });
       const checks = [{ ok: true, text: `Every line adds up to the statement\u2019s own total, ${aed(stated)}.` },
         { ok: !repeated, text: repeated ? `${repeated} of the ${L.length} crossings were already in from another statement and are not counted twice.` : 'None of the crossings was in before.' },
         { ok: !need.needs, text: need.why }];

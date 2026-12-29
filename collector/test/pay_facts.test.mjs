@@ -12,13 +12,24 @@
      facts.js, `x.net += netOf(a)` made `+= a.gross`            → added up: the bases
      facts.js, the `waived` line out                            → a waived charge
      facts.js, planOver() without the cancelled branch          → a man who left
-     toll_match.js, the step-2 `near` test made always true     → two bookings days apart
+     toll_match.js, step 2 at a wide gap made 'suggested'       → two bookings days apart
      toll_match.js, normPlate out of matchTolls                 → a plate written another way
      salik_sql.js, `w.no_refund` made false in HIS              → a hotel job's toll
+     And 2026-12-29, toll_match.js:
+     COMPLETED_SQL made = 'completed' in `done`, and in EDGE    → Bolt and Yango rides
+     a job with no end left out of `done`                       → the booking before
+     `&& !other` out of step 2                                  → another man's cancelled booking
+     `paid` out of matchTolls                                   → his pay for that month is out
+     `strength IS DISTINCT FROM 'strong'` out of matchTolls     → an old open crossing
+     `going` never asked about; fixed salary asked about too    → a hotel job with no end
+     mayRunTo() made 12 hours for all                           → "for as long as the app believes"
+     `run` in whoHad made the booking that ended last           → a ride that hid the hotel job
+     rp.plan = 'company' out of `paid`; `!free` out             → a hotel driver whose pay is out
    A deduction taken twice is proved in test/pay_run.test.mjs. */
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { applySchema } from './schema.mjs';
+import { uberReads } from './uber_reads.mjs';
 import { YANGO_FEE_GROUPS } from '../src/driver_tiers.js';
 import { makeNetSplit } from '../api/net_split.js';
 import { readFacts, planOver, W, F, limitsOn } from '../src/pay/facts.js';
@@ -32,6 +43,7 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 const pg = new PGlite();
 await applySchema(pg);
 await applySchema(pg); // every boot replays the migrations
+await uberReads((t, p) => pg.query(t, p));
 const q = (t, p) => pg.query(t, p).then((r) => r.rows);
 const refused = async (sql, p) => q(sql, p).then(() => null, (e) => e.message);
 
@@ -54,7 +66,9 @@ await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis
 await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, new_since, last_working_day, set_by) VALUES
   (1,'company','commissioned','2026-01-01',NULL,NULL,'t'),(2,'company','new','2026-01-01','2026-01-01',NULL,'t'),(3,'company','fixed_salary','2026-01-01',NULL,NULL,'t'),(4,'investor',NULL,'2026-01-01',NULL,NULL,'t')`);
 let n = 0;
-const trip = (pf, fleet, acct, plate, at, price, { fee = null, mins = 20, status = 'completed' } = {}) => q(
+/* Each platform's own word for a completed ride, as its collector stores it. */
+const DONE = { bolt: 'finished', yango: 'complete' };
+const trip = (pf, fleet, acct, plate, at, price, { fee = null, mins = 20, status = DONE[pf] || 'completed' } = {}) => q(
   `INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency, distance_km, raw)
    VALUES ($1,$2,$3,$4,'Test Driver',$5,$6::timestamptz,$6::timestamptz + make_interval(mins => $9),$7,$8,'card','AED',10,$10)`,
   [pf, fleet, `t${++n}`, acct, plate, at, status, price, mins, JSON.stringify(fee == null ? {} : { uber_payments: { service_fee: fee } })]).then(() => `t${n}`);
@@ -129,7 +143,7 @@ console.log('\n4. who had the car');
   const r2 = w(t('09:00'), [bk(1, t('08:00'), t('08:20')), bk(1, t('09:40'), t('10:00'))]);
   check('the same driver before and after: sure', r2.step === 2 && r2.strength === 'strong' && r2.person_id === 1);
   const r2b = w(t('09:00'), [bk(1, t('08:00', '06'), t('08:20', '06')), bk(1, t('09:40'), t('10:00'))]);
-  check('but not when they are days apart: a person decides', r2b.step === 2 && r2b.strength === 'suggested');
+  check('…and when they are days apart too (the operator, 2026-12-29)', r2b.step === 2 && r2b.strength === 'strong' && /more than a day apart/.test(r2b.how), r2b);
   const r4 = w(t('09:00'), [bk(1, t('08:00'), t('08:20')), bk(2, t('09:40'), t('10:00'))]);
   check('two drivers that day: both are named and nobody is chosen', r4.step === 4 && r4.person_id === null && r4.candidates.length === 2);
   const r3 = w(t('09:00'), [bk(1, t('09:40'), t('10:00'))]);
@@ -137,6 +151,28 @@ console.log('\n4. who had the car');
   check('nobody: the fleet\u2019s own', w(t('09:00'), [bk(1, t('09:40', '12'), t('10:00', '12'))]).strength === 'nobody');
   check('a signed handover comes before any booking', w(t('09:00'), [bk(1, t('08:50'), t('09:20'))], [{ person_id: 2, name: 'Test Driver Two', from: t('08:00'), to: null }]).person_id === 2);
   check('a booking that never ran does not say who had the car', w(t('09:00'), [bk(1, t('08:50'), t('09:20'), { done: false })]).step === 3);
+  /* The operator's rule is for a day with no booking. Somebody else's on that
+     day, cancelled or with no end on record, says another man may have had it. */
+  const far = [bk(1, t('08:00', '01'), t('08:20', '01')), bk(1, t('09:40', '20'), t('10:00', '20'))];
+  check('a day between with nobody on it: the man before and after', w(t('09:00'), far).person_id === 1);
+  check('…but another man\u2019s cancelled booking that day puts it to a person', w(t('09:00'), [...far, bk(2, t('08:30'), t('08:40'), { done: false })]).person_id !== 1, w(t('09:00'), [...far, bk(2, t('08:30'), t('08:40'), { done: false })]));
+  check('…his own cancelled one does not, nor another man\u2019s on another day', w(t('09:00'), [...far, bk(1, t('08:30'), t('08:40'), { done: false }), bk(2, t('08:30', '10'), t('08:40', '10'), { done: false })]).step === 2);
+  const open = w(t('09:00'), [...far, bk(2, t('08:30'), null)]);
+  check('a hotel job with no end on record says who had the car that day, and is running at no other minute', open.person_id === null && open.step === 4 || open.person_id === 2, open);
+  check('…and stands as the booking before', w(t('09:00'), [bk(2, t('08:30'), null), bk(2, t('09:40'), t('10:00'))]).step === 2);
+  /* A toll during a hotel job is the company's. A job with no end on record may
+     have been going, and only `going` says so: the driver was charged AED 12.60
+     for two crossings of the hour after he picked the guest up (2026-12-29). */
+  const job = (m, more = {}) => w(t('09:00') + m * 60e3, [bk(2, t('08:30'), null, { platform: 'hotel', ...more }), bk(2, t('09:40', '09'), t('10:00', '09'))]);
+  check('…and it may have been going still, for as long as the app believes a job of its distance lasts', job(0).going?.platform === 'hotel' && job(0).going.since === '08:30' && job(149).going && !job(151).going && job(151).strength === 'strong', [job(0), job(151)]);
+  check('…3 hours, or 1 and an hour for every 40 km; a hire by the hour has no such limit and gets 12', job(269, { km: 180 }).going && !job(301, { km: 180 }).going && job(689, { product: 'Hourly' }).going && !job(691, { product: 'Hourly' }).going, [job(269, { km: 180 }), job(301, { km: 180 })]);
+  check('…never of a job whose end is on record', r2.going === null);
+  /* The booking that ended last is not the one that may be running: a ride that
+     ended five minutes after the hotel job began hid it (2026-12-29). */
+  const ride = (a, z) => w(t('08:50'), [bk(2, t(a), t(z)), bk(2, t('08:30'), null, { platform: 'hotel' }), bk(2, t('09:40', '09'), t('10:00', '09'))]);
+  check('…nor is it hidden by a ride of his that ended after it began', ride('08:20', '08:35').going?.since === '08:30' && ride('08:20', '08:29').going?.since === '08:30', ride('08:20', '08:35'));
+  check('…but one that began after it says that it was over', ride('08:40', '08:45').going === null && ride('08:40', '08:45').strength === 'strong', ride('08:40', '08:45'));
+  check('…and a toll in the very second it began is in it', w(t('08:30'), [bk(2, t('08:10'), t('08:20')), bk(2, t('08:30'), null, { platform: 'hotel' }), bk(2, t('09:40', '09'), t('10:00', '09'))]).going?.since === '08:30');
   check('a booking of an account on no person record is put to a person', w(t('09:00'), [bk(null, t('08:50'), t('09:20'), { name: 'Somebody' })]).strength === 'choose');
   check('at midnight the day is Dubai\u2019s', w(t('00:30', '09'), [bk(1, t('00:40', '09'), t('01:00', '09'))]).step === 3);
 }
@@ -183,6 +219,57 @@ const LEDGER = `INSERT INTO driver_ledger (person_id, person_name, resolved_from
   check('the next pass does not go over what a person decided', (await q(`SELECT state FROM toll_whose WHERE crossing_id = $1`, [c.crossing_id]))[0].state === 'decided');
   const w = await whoHadCar(q, { plate: 'T11111', at: '2026-12-08T06:05:00Z' });
   check('a fine asks the same ladder', w.person_id === 1 && w.step === 1);
+
+  /* BOLT SAYS "finished" AND YANGO "complete". A ride of either was no booking
+     at all, and its toll went to the Uber driver around it (2026-12-29). */
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('bolt', 'B-2', 2, 'human'), ('yango', 'Y-4', 4, 'human') ON CONFLICT DO NOTHING`);
+  await trip('uber', 'ecosine', 'U-1', 'T88881', '2026-12-08T04:00:00Z', 1, { fee: 0 }); await trip('bolt', 'ecosine', 'B-2', 'T88881', '2026-12-08T08:00:00Z', 1); await trip('yango', 'ecosine', 'Y-4', 'T88881', '2026-12-08T10:00:00Z', 1); await trip('uber', 'ecosine', 'U-1', 'T88881', '2026-12-08T14:00:00Z', 1, { fee: 0 });
+  await cross(i, 'ecosine', 'T88881', '2026-12-08T08:10:00Z', 4); await cross(i, 'ecosine', 'T88881', '2026-12-08T10:10:00Z', 4); await cross(i, 'ecosine', 'T88881', '2026-12-08T12:00:00Z', 4);
+  await matchTolls(q, {}); const his = await q(`SELECT m.person_id::int AS p, m.strength, m.step FROM toll_match m JOIN toll_crossing c ON c.id = m.crossing_id WHERE c.plate = 'T88881' ORDER BY c.crossed_at`);
+  check('a toll during a Bolt or a Yango ride is that driver\u2019s, and between two men nobody is charged', his[0].p === 2 && his[0].step === 1 && his[1].p === 4 && his[1].step === 1 && his[2].p === null, his);
+  const far2 = async (pf, acct, plate) => { await trip(pf, 'ecosine', acct, plate, '2026-10-20T08:00:00Z', 1); await trip(pf, 'ecosine', acct, plate, '2026-12-28T08:00:00Z', 1); return whoHadCar(q, { plate, at: '2026-11-25T08:00:00Z' }); };
+  const b4 = await far2('bolt', 'B-2', 'T88882'); const y4 = await far2('yango', 'Y-4', 'T88883');
+  check('and weeks away too: his Bolt or Yango rides are the bookings before and after', b4.person_id === 2 && b4.step === 2 && y4.person_id === 4 && y4.step === 2, [b4, y4]);
+
+  /* WHOSE PAY FOR THE MONTH IS OUT. No later run charges him, so a crossing
+     that turns out to be his is put to a person. */
+  const late = await cross(i, 'ecosine', 'T99991', '2026-12-10T08:00:00Z', 4); const late2 = await cross(i, 'ecosine', 'T99992', '2026-12-10T08:00:00Z', 4); await matchTolls(q, { since: '2026-12-01' });
+  const whose = async (plate) => (await q(`SELECT m.person_id::int AS p, m.strength, m.how, w.state FROM toll_match m JOIN toll_crossing c ON c.id = m.crossing_id JOIN toll_whose w ON w.crossing_id = c.id WHERE c.plate = $1`, [plate]))[0];
+  check('nobody had a booking: it stays open', (await whose('T99991')).strength === 'nobody' && (await whose('T99992')).strength === 'nobody', [late, late2]);
+  for (const [acct, plate] of [['U-1', 'T99991'], ['U-2', 'T99992']]) for (const at of ['2026-12-09T08:00:00Z', '2026-12-11T08:00:00Z']) await trip('uber', 'ecosine', acct, plate, at, 1, { fee: 0 });
+  const [led] = await q(LEDGER, [1, '2026-12-31', 'salary', -100]); const [vr] = await q(`SELECT id FROM pay_rule_version ORDER BY id LIMIT 1`);
+  const [run] = await q(`INSERT INTO pay_run (month, version_id, prepared_by, approved_by, approved_at) VALUES ('2026-12-01', $1, 'one', 'two', now()) RETURNING id`, [vr.id]);
+  await q(`INSERT INTO pay_run_person (run_id, person_id, name, plan, state, result, salary_entry_id) VALUES ($1, 1, 'Test Driver', 'company', 'ready', '{}'::jsonb, $2)`, [run.id, led.id]);
+  await matchTolls(q, { since: '2027-03-01' }); const [o1, o2] = [await whose('T99991'), await whose('T99992')];
+  check('an old open crossing is looked at again, however long ago it was', o2.p === 2 && o2.strength === 'strong', o2);
+  check('…and one of a driver whose pay for that month is out is put to a person, with the reason', o1.p === null && o1.state === 'doubtful' && /already out, so a person decides/.test(o1.how), o1);
+
+  /* A HOTEL JOB WITH NO END ON RECORD, his own Uber ride after it, and tolls in
+     between: the driver is known and who pays is not. */
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) VALUES ('hotel', 'ecosine', 'hotel-no-end', 'H-2', 'x', 'T99993', '2026-12-08T10:00:00Z', NULL, 'completed', 100)`);
+  await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('hotel', 'H-2', 2, 'human') ON CONFLICT DO NOTHING`);
+  await trip('uber', 'ecosine', 'U-2', 'T99993', '2026-12-09T08:00:00Z', 1, { fee: 0 }); const cost2 = async () => (await tollsByPerson(q, { from: M, to: '2026-12-31' })).get(2)?.cost || 0; const c0 = await cost2();
+  await cross(i, 'ecosine', 'T99993', '2026-12-08T10:20:00Z', 6); await matchTolls(q, {}); const h1 = await whose('T99993');
+  check('a toll 20 minutes into a hotel job with no end is not charged to him: a person says who pays', h1.strength === 'suggested' && h1.p === 2 && h1.state === 'doubtful' && /hotel job of 14:00 has no end on record.*the company\u2019s, so a person decides/.test(h1.how) && (await cost2()) === c0, [h1, c0, await cost2()]);
+  for (const [id, at, end] of [['h97', '2026-12-08T10:00:00Z', null], ['h97b', '2026-12-09T10:00:00Z', '2026-12-09T10:30:00Z']]) await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) VALUES ('hotel', 'ecosine', $1, 'H-3', 'x', 'T99997', $2::timestamptz, $3::timestamptz, 'completed', 100)`, [id, at, end]);
+  await cross(i, 'ecosine', 'T99997', '2026-12-08T10:20:00Z', 6); await matchTolls(q, {}); const hs = await whose('T99997');
+  check('…nobody is asked about a driver on a fixed salary: the company pays his tolls either way', hs.p === 3 && hs.strength === 'strong' && hs.state === 'found', hs);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) VALUES ('hotel', 'ecosine', 'hotel-no-end-2', 'H-2', 'x', 'T99996', '2026-12-08T10:00:00Z', NULL, 'completed', 100)`); await trip('uber', 'ecosine', 'U-2', 'T99996', '2026-12-09T08:00:00Z', 1, { fee: 0 });
+  await cross(i, 'ecosine', 'T99996', '2026-12-08T22:30:00Z', 6); await matchTolls(q, {}); const h2 = await whose('T99996');
+  check('…and one long after it is his, as between any two of his bookings', h2.strength === 'strong' && h2.state === 'found' && (await cost2()) === c0 + 600, h2);
+
+  /* WHOSE TOLLS A RUN DOES NOT CHARGE. A hotel driver's pay is out before the
+     statement is: his crossings were put to a person, and naming him was then
+     refused with "the pay run already charged him for his tolls". */
+  const [led3] = await q(LEDGER, [3, '2026-12-31', 'salary', -100]);
+  await q(`INSERT INTO pay_run_person (run_id, person_id, name, plan, state, result, salary_entry_id) VALUES ($1, 3, 'Test Driver', 'hotel', 'ready', '{}'::jsonb, $2)`, [run.id, led3.id]);
+  for (const at of ['2026-12-09T08:00:00Z', '2026-12-11T08:00:00Z']) await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) VALUES ('hotel', 'ecosine', $3, $2, 'x', 'T99994', $1::timestamptz, $1::timestamptz + interval '40 minutes', 'completed', 100)`, [at, 'H-3', `hotel-${at}`]);
+  await cross(i, 'ecosine', 'T99994', '2026-12-10T08:00:00Z', 4); await matchTolls(q, {}); const h3 = await whose('T99994');
+  check('a hotel driver whose pay is out: his crossing is his, and nobody is asked', h3.p === 3 && h3.strength === 'strong' && h3.state === 'found', h3);
+  await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) VALUES ('hotel', 'ecosine', 'hotel-one', 'H-1', 'x', 'T99995', '2026-12-10T08:00:00Z', '2026-12-10T09:00:00Z', 'completed', 100)`); await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('hotel', 'H-1', 1, 'human') ON CONFLICT DO NOTHING`);
+  await cross(i, 'ecosine', 'T99995', '2026-12-10T08:30:00Z', 4); await matchTolls(q, {}); const h4 = await whose('T99995');
+  check('…nor for a toll during a hotel job of a commission driver whose pay is out: the company pays it', h4.p === 1 && h4.strength === 'strong', h4);
+  await q(`DELETE FROM trip WHERE plate LIKE 'T8888%' OR plate LIKE 'T9999%'`); // the sections below count his trips
 }
 
 console.log('\n6. deductions, advances and terms');

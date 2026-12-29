@@ -15,7 +15,9 @@
      · the snapshot read live: "what it said when it closed" fails;
      · withoutNames(): "no driver is named in the file" fails.
      · today's count of checks beside the answers of the closing (2026-12-28):
-       "a month closed with eleven checks says eleven" fails.
+       "a month closed with eleven checks says eleven" fails;
+     · 'partial' out of the runs that count (2026-12-29): "Yango with no run" fails.
+     · `w->>'error' IS NULL` out of it: "refused the days at the end" fails.
    SECTION 7 (2026-12-28): estimateAccepted() made to answer null, and `estimate`
    left out of linesOf(), each seen failing here.
    SECTION 6 is the review of the same day. Against the files as they were,
@@ -116,6 +118,20 @@ console.log('\n4. the month close');
      check, and it has a count of its own now (test/cash_box.test.mjs). */
   check('twelve checks, each with whose job it is, and nothing left that the app cannot check', c.checks.length === 12 && c.checks.every((x) => x.says && x.whose) && c.not_checked.length === 0, c.checks.map((x) => x.key));
   check('the costs are in; the bank and the collector are not', ['charging', 'salik', 'pay', 'cars', 'suppliers', 'office', 'garage', 'unbooked'].every((k) => by[k].state === 'done') && by.bank.state === 'open' && by.trips.state === 'open', c.checks);
+  /* Yango's runs are `partial` for as long as its console refuses us, and they
+     bring its trips. Counted as no reading at all, a month with a Yango trip
+     said "Yango was not read after the last day of the month" (2026-12-29). */
+  { const says = async () => (await get(`/api/costs/month?month=${M}`)).checks.find((x) => x.key === 'trips').says; const had = await q(`SELECT DISTINCT platform FROM trip WHERE platform <> 'fms'`);
+    await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price) VALUES ('yango', 'ecosine', 'y-close', 'Y-1', 'x', 'T10001', $1::timestamptz, $1::timestamptz + interval '20 minutes', 'complete', 10)`, [`${plus(M, 9)}T08:00:00Z`]);
+    const run = (s, st) => q(`INSERT INTO collection_run (source, fleet_id, mode, window_start, window_end, status, rows_written, finished_at) VALUES ($1, 'ecosine', 'incremental', $2::date, $2::date + 2, $3, 5, ($2::date + 3)::timestamptz)`, [s, plus(E, 1), st]);
+    for (const p of had) if (p.platform !== 'yango') await run(p.platform, 'ok');
+    const a0 = await says(); await run('yango', 'error'); const a1 = await says(); await run('yango', 'partial'); const a2 = await says();
+    check('Yango with no run, and with one that failed, was not read; one that brought trips and missed something was', /Yango was not read after/.test(a0) && a1 === a0 && /Yango.* read after the last day/.test(a2) && !/not read/.test(a2), [a0, a1, a2]);
+    /* Partial is not enough where the run lists its windows: the one that holds
+       the last day was refused, and the month was called read (2026-12-29). */
+    const other = had.find((p) => p.platform !== 'yango').platform; await q(`DELETE FROM collection_run WHERE source = $1`, [other]); await run(other, 'partial'); const wins = async (error) => { await q(`UPDATE collection_run SET detail = $2::jsonb WHERE source = $1`, [other, JSON.stringify([{ from: plus(E, -10), to: plus(E, -4), rows: 5, error: null }, { from: plus(E, -3), to: plus(E, 2), rows: 0, error }])]); return says(); };
+    const b1 = await wins('refused'); const b2 = await wins(null); check('a run that was refused the days at the end of the month did not read them; one that got them did', /not read after/.test(b1) && !/not read/.test(b2), [b1, b2]);
+    await q(`DELETE FROM trip WHERE external_id = 'y-close'`); await q(`DELETE FROM collection_run`); }
   /* Second reading, 2026-12-26. The month printed the charging as an exact figure
      where the Income Statement says "at most", and named the checks that are NOT
      done by labels that say they are ("Salik is all in"). Taken out of linesOf()

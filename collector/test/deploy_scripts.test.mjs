@@ -13,7 +13,7 @@
        polls THE id the POST returned, prints each phase once, and ends on
        ACTIVE (0), ERROR / CANCELED / SUPERSEDED (1) or a timeout (1);
      - the committed spec says what production is (two components, sizes,
-       branch, health check, 41 and 46 env keys, COMMIT_SHA bound to
+       branch, health check, 43 and 52 env keys, COMMIT_SHA bound to
        ${_self.COMMIT_HASH}) and holds no value;
      - redaction leaves no secret in anything compared or printed;
      - the structural diff is silent when the live spec matches and names each
@@ -196,9 +196,10 @@ check('the health check is /api/health, 30 s initial delay, every 15 s',
    NETWORK_SHEET_LINK (CARD-1b: the card-payments sheet's link, a secret); and
    three more on the worker on 2026-11-26, NI_MAIL_HOST, NI_MAIL_USER and the
    secret NI_MAIL_PASS (FIX-STATUS NIR: the emailed POS reports switched on),
-   each RUN_TIME. */
-check('40 + COMMIT_SHA env keys on the api, 49 + COMMIT_SHA on the worker',
-  Object.keys(api.envs).length === 41 && Object.keys(worker.envs).length === 50,
+   each RUN_TIME; and FMS_BASE and CABMAN_URL on both on 2026-12-29 (the relay in
+   Bangalore, deploy/fms-relay.mjs), RUN_TIME and not secrets. */
+check('42 + COMMIT_SHA env keys on the api, 51 + COMMIT_SHA on the worker',
+  Object.keys(api.envs).length === 43 && Object.keys(worker.envs).length === 52,
   `${Object.keys(api.envs).length} ${Object.keys(worker.envs).length}`);
 check('18 and 24 of them encrypted (type SECRET)',
   Object.values(api.envs).filter((e) => e.type === 'SECRET').length === 18 && Object.values(worker.envs).filter((e) => e.type === 'SECRET').length === 24);
@@ -215,8 +216,8 @@ check('every other value is the redaction placeholder',
     /* 41 + 45 value lines (90 until the analyst's three MiniMax keys left both components, 2026-11-16;
        84 until OPENSKY_CLIENT_ID and OPENSKY_CLIENT_SECRET joined the collector, FLT, the same day;
        86 until SEARCHINFINITY_API_KEY did, EVW2; 87 until NETWORK_SHEET_LINK did, CARD-1b;
-       88 until the three NI_MAIL_* did, NIR). */
-    values.length === 91 && values.every((v) => v === `"${REDACTED}"` || v === '"${_self.COMMIT_HASH}"'), `${values.length} ${values.find((v) => v !== `"${REDACTED}"`)}`);
+       88 until the three NI_MAIL_* did, NIR; 91 until FMS_BASE and CABMAN_URL joined both, 2026-12-29). */
+    values.length === 95 && values.every((v) => v === `"${REDACTED}"` || v === '"${_self.COMMIT_HASH}"'), `${values.length} ${values.find((v) => v !== `"${REDACTED}"`)}`);
 }
 check('the database is the production PG cluster fleet-dashboard-db',
   JSON.stringify(committed.databases) === JSON.stringify({ db: { engine: 'PG', production: true, cluster_name: 'fleet-dashboard-db' } }));

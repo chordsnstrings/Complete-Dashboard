@@ -51,11 +51,13 @@ import { salikCover } from '../../api/cost_statement.js';
 import { mergedIds } from '../../api/identity_map.js';
 import { identityLinks, linkedIds } from '../../api/identity_links.js';
 import { tollsByPerson } from '../../api/salik_sql.js';
+import { uberTollRefunds } from './toll_refund.js';
 import { loadRules as unbookedRules } from '../unbooked_cases.js';
 import { planOf, toFils } from './engine.js';
 import { versionFor, monthWords } from './rules.js';
 import { readWork, averageDay } from './work.js';
 import { leaveInMonth } from './service.js';
+import { COMPLETED_SQL } from '../../api/income_sql.js';
 
 const DAY_MS = 864e5;
 export const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -199,13 +201,19 @@ export const OPEN_TAKES = `SELECT k.ledger_entry_id AS entry, k.amount, rp.perso
 /** THE REFUND KEPT OVER IS A BALANCE: all the runs put in, less all they used.
     Read from last month's run alone, a man who was in no run that month (on
     leave, or his salary typed by hand) lost it, although his payslip said "kept
-    for next month"; and two months paid out of order could have used it twice. */
-export const KEPT_OVER = (where) => `SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
-         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE ${where} GROUP BY 1`;
+    for next month"; and two months paid out of order could have used it twice.
+    A LAST MONEY CLOSES IT for the months after: it used the balance, or said that
+    it is not paid out. A driver who came back was given the same AED 30 again by
+    his next run (2026-12-29). `month` is the month asked about: the ones his last
+    money covers read as they did. */
+export const KEPT_OVER = (where, month) => `SELECT rp.person_id::text AS person_id, (sum(rp.toll_carry_out) - sum(coalesce((rp.result->'tolls'->>'carry_in')::numeric, 0)) / 100)::text AS carry FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id
+         JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE ${where}
+         AND NOT EXISTS (SELECT 1 FROM last_money lm WHERE lm.person_id = rp.person_id AND lm.approved_by IS NOT NULL AND lm.undone_by IS NULL AND lm.last_day < ${month} AND r.month <= lm.last_day) GROUP BY 1`;
 
 /** Everybody's facts for `month` (YYYY-MM-01) as they stand on `today`.
-    `history` also reads the 8 weeks the projection draws from. */
-export async function readFacts({ q, netSplit, month, today, history = false }) {
+    `history` also reads the 8 weeks the projection draws from. `last` and
+    `skip`: a month of a driver's last money (toll_refund.js). */
+export async function readFacts({ q, netSplit, month, today, history = false, last = false, skip = null }) {
   const end = monthEnd(month); const to = end < today ? end : today; const over = end < today;
   const versions = await ruleVersions(q);
   const version = versionFor(versions, month);
@@ -239,7 +247,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     recoveredReceived(q, { from: month, to }), recoveredByPerson(q, { from: month, to }), unbookedRules(q, to),
     /* The month itself is left out: his run of it, when it stands, is the
        answer and not a part of the question. */
-    q(KEPT_OVER('r.month <> $1::date'), [month]),
+    q(KEPT_OVER('r.month <> $1::date', '$1::date'), [month]),
     q(`SELECT id, person_id::text AS person_id, monthly_aed::float AS monthly_aed, ${D('starts_on')} AS starts_on, ${D('ends_on')} AS ends_on, replaces_id FROM investor_fee WHERE ${FEE_COUNTS}`),
     q(`SELECT yc_user_id, ${D('day')} AS day, first_balance::text AS first, last_balance::text AS last, using_fleet_wallet FROM charging_wallet_day WHERE day IN ($1::date, $2::date)`, [month, to]),
     salikCover(q, [{ month, from: month, to: end }]),
@@ -258,6 +266,10 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     q(`SELECT external_id, driver_id::text AS person FROM driver_platform_id WHERE detached_at IS NULL`), identityLinks(q),
   ]);
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
+  /* What Uber paid back, trip by trip: its statements of the drivers name a
+     twentieth of it (toll_refund.js). Bolt's and Yango's stay as the split has them. */
+  const back4 = await uberTollRefunds(q, { from: month, end, first: rules?.first_paid_month || null, last, skip, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map(); let backNobody = 0;
+  for (const r of back4.rows) { const key = split.keyOf(r.acct, r.person_key); if (key?.startsWith('p:')) backFor.set(key.slice(2), (backFor.get(key.slice(2)) || 0) + r.fils); else backNobody += r.fils; }
 
   /* Leave in this month, and what the rules need to price it (src/pay/work.js).
      Most months ask nobody, and then nothing more is read. */
@@ -301,24 +313,24 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const key = a.acct ? split.keyOf(a.acct, a.person_key) : null;
     if (!key?.startsWith('p:')) continue;
     const id = key.slice(2);
-    const x = month_.get(id) || { net: 0, tips: 0, tolls: 0, hotel: 0, trips: 0, no_fare: 0, no_fee: 0, open: new Set(), days: new Set(), electric: new Set(), platforms: new Set(), fleets: new Map(), acct: new Map() };
+    const x = month_.get(id) || { net: 0, tips: 0, tolls: 0, uber_tolls: 0, hotel: 0, trips: 0, no_fare: 0, no_fee: 0, open: new Set(), days: new Set(), electric: new Set(), platforms: new Set(), fleets: new Map(), acct: new Map() };
     month_.set(id, x);
     x.net += netOf(a); x.tips += a.tips; x.tolls += a.tolls; x.trips += a.trips || 0; x.no_fare += a.no_fare || 0; x.no_fee += a.no_fee || 0;
     if (a.platform === 'uber' && a.trips && !isFiled.has(`${a.fleet}|${a.day}`)) x.open.add(a.day);
     if (a.platform === 'hotel') x.hotel += netOf(a) - a.tips - a.tolls;
     if (a.trips) { x.days.add(a.day); if (!engine.has(a.plate)) x.electric.add(a.day); x.fleets.set(a.fleet, (x.fleets.get(a.fleet) || 0) + a.trips); x.acct.set(a.acct, (x.acct.get(a.acct) || 0) + a.trips); }
-    x.platforms.add(a.platform);
+    x.platforms.add(a.platform); if (a.platform === 'uber') x.uber_tolls += a.tolls;
   }
   /* Whose first category row of all falls inside the month, and who of them
      completed a trip before that day: planOver() above. */
   const firsts = [...catBy].map(([id, rows]) => [id, rows.map((r) => r.effective_from).sort()[0]]).filter(([, d]) => d > month);
   const drove = new Set(firsts.length ? (await q(`SELECT f.id FROM unnest($1::text[], $2::date[]) AS f(id, day) WHERE EXISTS (
       SELECT 1 FROM driver_platform_id p JOIN trip t ON t.platform = p.platform AND t.driver_ext_id = p.external_id
-       WHERE p.driver_id = f.id::bigint AND p.detached_at IS NULL AND t.status = 'completed' AND t.requested_at < (f.day::timestamp AT TIME ZONE 'Asia/Dubai'))`,
+       WHERE p.driver_id = f.id::bigint AND p.detached_at IS NULL AND ${COMPLETED_SQL('t.status')} AND t.requested_at < (f.day::timestamp AT TIME ZONE 'Asia/Dubai'))`,
   [firsts.map((f) => f[0]), firsts.map((f) => f[1])])).map((r) => r.id) : []);
   const planFor = (id) => planOver(catBy.get(id), month, to, { drove: drove.has(id) });
   const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
-  const ids = new Set([...month_.keys()]);
+  const ids = new Set([...month_.keys(), ...backFor.keys()]);
   for (const id of catBy.keys()) { const p = planFor(id); if (p.plan !== 'none' && p.plan !== 'gone') ids.add(id); }
 
   const twins = otherRecords(spine, (a) => [...(mergedIds(a) || []), ...linkedIds(links, a)]);
@@ -346,12 +358,19 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const typed = led.find((l) => l.type_code === 'salik' && l.day >= month && !String(l.source_ref || '').startsWith('pay_run:'));
     const advance = led.filter((l) => l.book === 'advance').reduce((a, l) => a + toFils(l.amount), 0);
     /* Tolls. Known when a statement covers the whole month for every fleet he
-       drove for: half a statement would charge him half his tolls. */
-    const t = tolls.get(Number(id)); const fleets = x ? [...x.fleets.keys()].filter(Boolean) : [];
+       drove for or crossed a gate in: half a statement would charge him half his
+       tolls. Only the fleets of his trips were asked, so a man who kept the car
+       and completed no trip was charged from half a statement, and no later run
+       could charge him the other half (found 2026-12-29). */
+    const t = tolls.get(Number(id)); const crossed = !!(t?.cost || t?.waiting);
+    const fleets = [...new Set([...(x ? x.fleets.keys() : []), ...(crossed ? t.fleets : [])])].filter(Boolean);
     const short = fleets.find((f) => !cover.better.has(`${month}|${f}`));
-    const toll = { known: fleets.length > 0 && !short, cost: t?.cost || 0, crossings: t?.crossings || 0, waiting: t?.waiting || 0, refund: x?.tolls || 0, carry_in: carryOf.get(id) || 0,
-      why: !fleets.length ? 'He completed no trip this month' : short ? (cover.partly.get(`${month}|${short}`) ? `Salik for ${monthWords(month)} is not all in: ${cover.partly.get(`${month}|${short}`)}` : `The Salik statement for ${monthWords(month)} is not in`) : null };
-    if (!fleets.length) { toll.known = true; toll.why = null; }
+    /* A man who crossed nothing has nothing to be paid back: he waits for no
+       report. Everybody who crossed does, with or without an Uber trip: nobody is
+       charged while a week of the month is out, and the Salik page says so. */
+    const unread = crossed ? fleets.map((f) => back4.missing.get(f)).find(Boolean) || null : null;
+    const toll = { known: !short && !unread, waits_for: short ? 'statement' : unread ? 'refunds' : null, who: !short && unread ? 'nobody: Uber’s report brings it' : null, cost: t?.cost || 0, crossings: t?.crossings || 0, waiting: t?.waiting || 0, refund: (x ? x.tolls - x.uber_tolls : 0) + (backFor.get(id) || 0), carry_in: carryOf.get(id) || 0,
+      why: short ? (cover.partly.get(`${month}|${short}`) ? `Salik for ${monthWords(month)} is not all in: ${cover.partly.get(`${month}|${short}`)}` : `The Salik statement for ${monthWords(month)} is not in`) : unread };
     const abs = (absBy.get(id) || []).map((a) => ({ kind: a.kind, a: a.a, b: a.b }));
     const from = p.joined || month; const until = p.left && p.left < end ? p.left : end;
     const wd = (d) => wallets.map((w) => walletBy.get(`${w}|${d}`)).filter(Boolean);
@@ -376,7 +395,7 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
   people.sort((a, b) => (a.name || '').localeCompare(b.name || '') || a.person_id - b.person_id);
   const un = split.drivers.not_placed;
   return { month, to, end, today, over, version, rules, people, fleetDays,
-    company: { /* toll refunds on accounts of no known driver */ refunds_unplaced: split.atoms.reduce((a, x) => a + x.tolls, 0) - people.reduce((a, p) => a + p.net.tolls, 0), net_revenue: split.fleet.fils, net_revenue_absent_reason: split.fleet.absent_reason,
+    company: { /* toll refunds on accounts of no known driver */ refunds_unplaced: split.atoms.reduce((a, x) => a + (x.platform === 'uber' ? 0 : x.tolls), 0) - [...month_.values()].reduce((a, x) => a + x.tolls - x.uber_tolls, 0) + backNobody, refunds_missing: Object.fromEntries(back4.missing), net_revenue: split.fleet.fils, net_revenue_absent_reason: split.fleet.absent_reason,
       unplaced: { net: split.fleet.fils == null ? null : split.fleet.fils - people.reduce((a, p) => a + p.net.net, 0), parts: un?.parts?.length || 0 },
       charging_unmatched: { sessions: unlinked[0].n, kwh: unlinked[0].kwh, cost: toFils(unlinked[0].cost), wallets: unlinked[0].wallets },
       salik_missing: [...cover.partly.values()], salik_in: [...cover.better.keys()].map((k) => k.slice(11)) } };

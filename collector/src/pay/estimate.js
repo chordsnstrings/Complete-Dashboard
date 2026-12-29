@@ -28,8 +28,8 @@ const aed = (f) => (f == null ? null : Math.round(f) / 100);
 
 /** Every driver's result for a month: { facts, limits, rows: [{ f, r, p }] },
     `p` the likely range at month end. The one place facts meet the rules. */
-export async function workMonth({ q, netSplit, month, today, history = false }) {
-  const facts = await readFacts({ q, netSplit, month, today, history });
+export async function workMonth({ q, netSplit, month, today, history = false, last = false, skip = null }) {
+  const facts = await readFacts({ q, netSplit, month, today, history, last, skip });
   if (!facts.version) return { facts, limits: null, rows: [], why: 'no_rules' };
   const limits = await limitsOn(q, facts.to);
   const { rules } = facts;
@@ -82,6 +82,7 @@ const ALL = {
   not_filed: 'Uber\u2019s statement is not in for some days he drove, so his tips and the tax on its commission are missing',
   no_wallet: 'He worked in an electric car and no charging is matched to him, so his base is too high',
   no_tolls: 'A Salik statement for the month is not in, or not all in',
+  no_refunds: 'What Uber paid back of the tolls is not all in yet, so what they cost him is not known',
   doubtful_tolls: 'Some crossings may be his and nobody has said yet',
   typed_tolls: 'A Salik deduction was typed on his account for this month by hand, and the statement\u2019s tolls would come on top of it',
 };

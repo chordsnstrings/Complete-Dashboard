@@ -337,6 +337,9 @@ const PAY_COLS = {
   cash: 'paid to you:trip balance:payouts:cash collected',
   bank: 'paid to you:trip balance:payouts:transferred to bank account',
   tip: 'paid to you:your earnings:tip',
+  /* What Uber paid back of the toll the driver crossed on this trip. The only
+     place that names it whole: his own daily statement holds about 5% of it. */
+  toll: 'paid to you:trip balance:refunds:toll',
 };
 
 /* A ride, an adjustment to a ride, or the weekly wire. Matched on substrings
@@ -431,7 +434,7 @@ export function csvToPayments(csv) {
        upserted one after another, because two upserts on the same primary key
        would leave whichever arrived last, and the answer is the sum. */
     const cur = trips.get(tripId) || { external_id: tripId, fare: null, fare_base: null,
-      adjustment: null, earnings: null, service_fee: null, cash: null, tip: null, txns: 0,
+      adjustment: null, earnings: null, service_fee: null, cash: null, tip: null, toll: null, driver: null, txns: 0,
       /* Whether any row in this report actually POPULATED the fare column for
          this trip, as distinct from the fare having summed to null or to zero.
          The two are not the same fact and the difference is money — see the
@@ -452,10 +455,14 @@ export function csvToPayments(csv) {
     add('service_fee', money(g[PAY_COLS.service_fee]));
     add('cash', money(g[PAY_COLS.cash]));
     add('tip', money(g[PAY_COLS.tip]));
+    add('toll', money(g[PAY_COLS.toll]));
+    cur.driver ||= String(g[PAY_COLS.driver] || '').trim() || null;
     cur.txns += 1;
     trips.set(tripId, cur);
   }
-  return { trips: [...trips.values()].map(withDerivedFare), settlements };
+  /* A report without the column is not a week without tolls: it is said. */
+  const has_tolls = recs.length > 0 && Object.keys(recs[0]).some((k) => pathKey(k) === PAY_COLS.toll);
+  return { trips: [...trips.values()].map(withDerivedFare), settlements, has_tolls };
 }
 
 
@@ -600,6 +607,23 @@ export const FARE_WRITE_SQL =
           raw = coalesce(raw, '{}'::jsonb) || $4::jsonb
      WHERE platform = 'uber' AND external_id = $2 AND fleet_id = $1`;
 
+/* The week's toll refunds, by trip (sql/schema_v195.sql). One statement: the
+   week's rows are what this report says, so a refund it no longer holds goes,
+   and the week is marked read in the same breath. An empty report marks
+   nothing: it would say "read, and no refund" for a week Uber did not answer. */
+export const TOLL_WRITE_SQL = `WITH r AS (SELECT * FROM unnest($4::text[], $5::text[], $6::numeric[]) AS x(trip, driver, amount)),
+    gone AS (DELETE FROM uber_toll_refund u WHERE u.fleet_id = $1 AND u.week = $2::date AND NOT EXISTS (SELECT 1 FROM r WHERE r.trip = u.trip_external_id)),
+    kept AS (INSERT INTO uber_toll_refund (trip_external_id, week, fleet_id, driver_ext_id, amount) SELECT r.trip, $2::date, $1, r.driver, r.amount FROM r
+      ON CONFLICT (trip_external_id, week) DO UPDATE SET amount = EXCLUDED.amount, driver_ext_id = EXCLUDED.driver_ext_id, fleet_id = EXCLUDED.fleet_id)
+  INSERT INTO uber_payments_week (fleet_id, week, through, has_tolls, orders, tolls) SELECT $1, $2::date, $3::date, $7, $8, coalesce((SELECT sum(amount) FROM r), 0)
+      ON CONFLICT (fleet_id, week) DO UPDATE SET through = EXCLUDED.through, has_tolls = EXCLUDED.has_tolls, orders = EXCLUDED.orders, tolls = EXCLUDED.tolls, read_at = now()`;
+export async function saveTollRefunds(q, { fleet, week, through, trips, has_tolls }) {
+  if (!trips.length) return 0;
+  const l = trips.filter((t) => t.toll);
+  await q(TOLL_WRITE_SQL, [fleet, week, through, l.map((t) => t.external_id), l.map((t) => t.driver), l.map((t) => Math.round(t.toll * 100) / 100), has_tolls === true, trips.length]);
+  return l.length;
+}
+
 /* One fleet, one week. The caller owns the accumulation because the
    accumulation is per fleet and the walk is not. */
 async function collectFareWeek(w, onStep, checkpoint, state) {
@@ -612,7 +636,7 @@ async function collectFareWeek(w, onStep, checkpoint, state) {
      week under the old leaf-column reading would skip it forever and leave
      those weeks understated. Changing what a window MEANS has to change its
      key, or resuming silently keeps the old answer. */
-  const key = `fares:branch ${ps}..${pe}`;
+  const key = `fares:branch+toll ${ps}..${pe}`;
   /* A running week is never checkpointed and so is never skipped — see the
      header. It is asked again on every pass until it closes. */
   if (!isOpen && checkpoint?.has(key)) {
@@ -627,7 +651,8 @@ async function collectFareWeek(w, onStep, checkpoint, state) {
     const id = await generateReport(w.start, w.end, 0, PAYMENTS_REPORT);
     const url = await downloadReport(id);
     const { data: csv } = await http(url, { expect: 'text', timeoutMs: 180000 });
-    const { trips, settlements } = csvToPayments(csv);
+    const { trips, settlements, has_tolls } = csvToPayments(csv);
+    chunk.tolls = await saveTollRefunds((t, v) => pool.query(t, v), { fleet: org().fleet, week: ps, through: pe, trips, has_tolls }) || undefined;
     /* UPDATE, never upsert. See the header above: a Trip UUID we do not hold
        is a trip outside the collected window, and the row must not be
        invented. The count of rows that matched is what tells an operator

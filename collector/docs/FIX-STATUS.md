@@ -9395,7 +9395,7 @@ figure marked "expected" below must be read again then.
 
 | What | Why |
 |---|---|
-| The Salik reader on a real statement | none has been seen; it is tested on made-up files, and the page says so |
+| The Salik reader on a real statement | seen on 2026-12-29: both real files are refused (old `.xls`), and saved as `.xlsx` the plate and the amount are read wrongly. COVERAGE "Salik and fine files as they are really downloaded" |
 | Charging split between the company and drivers' own wallets | PowerDrive names the customer, not the wallet that paid |
 | Tesla Superchargers as a cost | who pays is a question for the operator |
 | When each platform statement arrived | not kept: a rebuild rewrites the rows |
@@ -9862,7 +9862,7 @@ guarded against a missing plate (`interlinking`). All eleven are corrected and p
 Every browser suite of the first half was then run again on the final code. One failed there and not alone: `driver_day_page` read a
 link in a second step, after fresh data had redrawn the page; it now reads in the step that waits.
 
-**Found on production within minutes, fixed, NOT yet deployed:** the search box is fetched the first time it is opened, and what was
+**Found on production within minutes, fixed, live since 2026-12-29 06:40Z (PR 111, `c9e57c2`), tried there with `/` and with a click:** the search box is fetched the first time it is opened, and what was
 typed meanwhile was lost ("fuel" arrived as "uel" after `/`, as "el" after a click). `sidemenu.js` `find()` now holds the keys from the
 moment the box is asked for and hands them over; Enter opens the first result, Escape calls it off. `side_menu` 6c holds the file back
 for 0.9 s; its five checks fail without the fix.
@@ -9872,3 +9872,129 @@ have a table wider than 1,088, and it scrolls inside its own frame, the first co
 `target`, `revenue`, `advances`, `settlement/cash`, `reconcile`, `drivers`, `demand`, `hr-roster`. Five do not fit either way: `live`,
 `low-performers`, `unauthorized`, `segments`, `roster`. Trimming the margins was weighed: 72 px on the right keep the help button off the
 figures (`agentchat.css`), and what is left to trim rescues one or two of the eight. The remedy, if staff ask for it, is fewer columns.
+
+## RELAY — FMS and CABMAN through our own small server in India (2026-12-29)
+
+**proven** on production, by the operator's orders "Set up FMS relay" and "Switch CABMAN". The app's code did not change: `FMS_BASE` and
+`CABMAN_URL`, environment variables the code has always read, now name the relay on both components; the live commit stayed `c9e57c2`.
+
+**What it is.** One file, `deploy/fms-relay.mjs`, on the smallest App Platform machine in Bangalore (`fms-relay`, `blr`, USD 5 a month, quoted by
+DigitalOcean before it was made). `bin/fms-relay.mjs` makes it and sends it new code; it does not build from a branch. It passes on GET only,
+to FMS and CABMAN only, the six FMS operations and CABMAN's one read, for our own accounts. It logs no address, since FMS takes the password there.
+It holds no password itself.
+
+**Measured.** 07:17Z: both fleets finished `ok`, 6,573 and 4,648 rows, the first since 26 December 15:33Z. Journeys now held: 595 for 26 December
+(173 before), 386, 445 and, so far, 26 for the 29th; 54 cars on the live map from FMS. The same question asked directly and through the relay gave
+the same bytes for both fleets. Lost for good: the live positions between 26 December 15:33Z and 29 December 07:14Z.
+
+**Went wrong on the way:** the first start failed, because App Platform gives a ready-made image its run command without a shell (COVERAGE).
+`test/fms_relay.test.mjs` (36 checks) starts the relay from the very line that is sent, and fails on the first version of it.
+
+**Known limits.** It gives up at 115 s, the collector at 120. A 15-day read of the larger fleet took 33 s; a whole month asked at once was not
+finished directly after 50 s and was not tried through it. If the relay is down, FMS is down: the run then says `relay: could not read FMS`
+or the platform's own 5xx, and `/reach` on it tells which.
+
+**CABMAN**, switched at 07:40Z: the first run wrote 52 cars (46 and 6) without an error, the first since 11 December 05:55Z; the live map has 46
+cars from it. Lost for good: everything between, because CABMAN gives only each car's present record.
+
+## SALFINE — The Salik and fine files, as they are downloaded (2026-12-29)
+
+**Written and on the branch (PR 112). Not on production. Nobody is charged by it until a person approves.** Tried on the
+operator's 35 real files through the app's own routes, on a private copy, in three random orders with the same result:
+10,768 crossings, 10,376 with a sure driver and 392 for a person (AED 1,999.20; 90 of the 392 stop being asked once seven
+drivers who do hotel jobs only are entered as Fixed Salary); 318 fines, of which one press by a second person put 301 on
+drivers and 7 (tinting) on the company, and left 10 with the reason.
+
+| what | where | proof (each taken out and seen to fail) |
+|---|---|---|
+| Old Excel files are read; company, days, totals and kind come from the content | `src/salary/xls.js`, `src/known_files.js`, `api/file_owner.js` | `test/salik_fine_files.test.mjs` |
+| A Salik file counts at once, only its new crossings; a month is covered up to the last whole day | `api/cost_routes.js` loadReport, `api/cost_statement.js` | same |
+| Every line of every fine list is kept (`fine_seen`); undated or contradicting lists ask for the day | `api/fine_routes.js` | same |
+| The rule: tinting the company's, an investor pays all, the rest the driver's who had the car that day; a second person approves up to 500 together | `src/fine_rule.js`, `POST /api/fines/decide` with `decision: 'rule'` | same |
+| Same driver before and after: his, at any distance and in any order of loading | `src/toll_match.js` | same, section 6 |
+| One box for many files or a `.zip`, on Fine and on Salik statement; Operations may load both, and may not approve | `api/public/dropfiles.js`, `fine.js`, `salikstatement.js`, `api/access/manifest.json` | `test/drop_files.test.mjs`, `test/roles_server.test.mjs` |
+| Who had the car: every platform's word for a completed ride, a hotel job with no end (it may still have been going), another man's booking that day | `src/toll_match.js` and nine older queries | `test/pay_facts.test.mjs`, `test/completed_sql.test.mjs` |
+| An old open crossing is looked at again when a later booking may answer it; one of a driver already paid for that month goes to a person | `src/toll_match.js` matchTolls | `test/pay_facts.test.mjs` |
+| Uber's toll refund by trip; tolls not known while a week is not read | `src/sources/uber.js`, `src/pay/toll_refund.js`, `src/pay/facts.js`, `api/salik_routes.js` | `test/toll_refund.test.mjs`, `test/pay_run.test.mjs` section 4 |
+
+Schema: `sql/schema_v195.sql`. Still open: the refund held against real crossings after the deploy; the hotel drivers, once
+operations enters their category; **an investor's own tolls are shown as owed by him and are not collected**, because the app
+records no payment from an investor (nobody is one today).
+
+**The independent review of the same day** found 22 real faults, all fixed on the branch: the matching ones above; a refund
+reported after its month was over reached nobody; a man with no trip was charged from half a statement; the pages said the
+Salik statement was missing when Uber's report was; one Salik file loaded column by column and again as it is counted twice;
+a fine whose car was added later could not be loaded any more; a list once given to the wrong company shut the right one out;
+the loader could decide small fines; a fine typed by hand before was charged again from the file; a changed driver was charged
+without being shown; a damaged file gave a server error; the box stopped after an error. Each was taken out in turn and its
+test failed (25 of 25). Two findings were judged not real: a changed fee on a later list, and a car of no company.
+
+**A second reading, of those fixes, found five more**, all fixed the same day (12 of 12 proofs fail as they should):
+- A hotel job with no end on record counted as "the booking before", so a toll during it was charged to a commission driver.
+  The company pays it. Such a crossing goes to a person for as long as the app believes a job of that distance lasts
+  (`longestJob`, `src/sources/hotel.js`); nobody is asked about a driver on a fixed salary. 105 of the 10,768.
+- A driver who left lost what Uber paid back in a week after his last month: his last money asked for it by the month of that
+  week. It now takes every refund of his rides, and one that comes off the month before goes there (`last` in
+  `src/pay/toll_refund.js`, `api/last_money.js`).
+- The same list loaded again brought back a fine that a person had taken out. It stays out, and the page says who took it out
+  and why; by hand it can still be recorded.
+- A hotel driver's crossings were put to a person once his pay was out, and naming him was then refused. Only the company plan's
+  pay takes tolls, so only its runs are looked at (`src/toll_match.js`, `api/salik_routes.js`).
+- The month close said Yango "was not read" for as long as its runs are `partial`, which they are while its console refuses us.
+
+**A third reading, of those five, found eight**, all fixed the same day (14 of 14 proofs fail as they should). None could
+charge anybody without a second person; the figures on the 35 real files did not move.
+- The refund named late was still lost to a leaver where January's Salik statement was not in, nothing was due for January, or
+  the rules paid their first month in January, as they do. Both months of a last money now take the late refunds of their own
+  rides (`last` and `skip` in `src/pay/toll_refund.js`), and the form says that an agreed pay is typed before tolls.
+- "No list brings it back" was not true of a list whose columns a person chooses, nor of a fine typed by hand; and it was too
+  true of another authority's fine with the same number. The rule stands above `known` in `api/fine_routes.js`: a fine off the
+  traffic department's own file stays out for good; any other stays out while the list says the same of it (car, minute,
+  amount, and between two lists the reason), so a mistake put right comes in again.
+- A hotel job with no end was missed when a ride of his that began before it ended after it began.
+- A pay run and a last money were worked out on the matching of up to an hour before, or of two months before. Both match
+  again first (`matchTolls` in `api/pay_run_routes.js` and `api/leaver_routes.js`).
+- A crossing that a last money had charged could still be left with the company, or move to another driver. `TOLLS_OUT`
+  (`src/pay/toll_refund.js`) is the one answer to whose tolls of which month are out, by a run or by a last money.
+- A `partial` run counted as having read the end of a month when the window that holds it was refused. One of its windows
+  must now cover the last day and have come back (`api/month_close.js`); Yango lists none for its trips.
+- A driver who left and came back would have had one refund twice: in his last money and in the next run.
+
+**A fourth reading, of those eight, found five more** (two of them older than PR 112), all fixed the same day (15 of 15
+proofs fail as they should; each case is a test):
+- A last money paid before the month's Salik statement was whole takes no toll of that month, and the crossing could then not be
+  given to the company: "his last money already covers the tolls", which was not so. Each month of a last money now says
+  whether its tolls were in it (`took`, read by `TOLLS_OUT`). Where they were not, the crossing goes to a person at approval,
+  and may go to the company or to another driver, never to him. The form no longer says that tolls always come off.
+- A fine taken out came back when it arrived through the other kind of list: the department's own file gives the English half
+  of the reason, a chosen column both halves, and one authority is picked for a whole list. The reason counts only between two
+  lists with chosen columns; car, minute and amount decide the rest (`out` in `known()`, `api/fine_routes.js`).
+- A refund that the run of the second month had used was used again in the first month of the last money.
+- A refund of a month before both was lost where the first month's tolls were not known. It counts in the second month now; what
+  came back of tolls that nobody charged does not (`skip` in `src/pay/toll_refund.js`).
+- What a run had kept over was used by a last money and again by the run of a month he came back in (`KEPT_OVER`,
+  `src/pay/facts.js`). A month already paid still reads as it was paid.
+
+The last money, and with it four of the five, is shut on production until pay by driver is opened (`api/pay_gate.js`).
+The same reader tried its cases again on the fixes: all right. Two sentences were not quite true and were put right (the one
+after a fine is taken out, and the hint about tolls on Leavers), and two things stay open: a driver who was on a fixed salary
+in both of the two months before he moved to commission, and leaves in that month, keeps a refund of a toll the company paid
+(rare, AED 30 in the made-up case); and **a driver who left, came back and leaves again** cannot have a new list started once
+Category already has the new last day ("started already"; `api/leaver_routes.js`, open). The way round is to set the category
+back to working and start from Leavers.
+
+Known and left: two fines still recorded under one number by two authorities count as one, as before (the store allows
+both; the check by number does not); a refund that Uber names after a last money was approved is put on the account by hand;
+Uber's trips count as read to the end of a month where its fares were and its trips report was refused, as before.
+
+**The whole suite, browser included, on the first review's fixes (`a218672`):** 643 of 646 files, 27,101 checks. The three:
+`arkiv_motion` and `lazy_pages`, one timed check each, pass alone; `side_menu` failed one run in three alone too, by its own
+clock (it held the search box's file back for 0.9 s, and typing took longer). It holds the file until the last key is down
+now, passes three at once, and still fails with the keys not held. `arkiv_skin` stopped once in a full run: it read the name in the menu before the app had drawn it. It waits for it now, and
+passes with every answer held back 1.5 s, where the old one stops. The fixes of the second, third and fourth reading changed one hint
+on one page (`api/public/leavers.js`): the suites of what they touch, browser ones included, passed on them, and GitHub ran
+every suite that needs no browser.
+
+Left as it is, and known: a driver who moves from commission to a fixed salary keeps nothing of a refund that Uber names in a
+week after the month he moved, because a fixed-salary month takes no tolls; and a driver who left, whose last month a pay run
+had paid before his last money, keeps nothing of one named after that run. A person can put either on his account by hand.

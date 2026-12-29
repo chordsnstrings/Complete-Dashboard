@@ -20,6 +20,7 @@ import { no, missing, clash, text, reason, id, blank } from './cost_routes.js';
 import { attributionJoin, ATTRIBUTION_COLS } from './unauthorized_sql.js';
 import { occCountsOnce } from './occupancy_sql.js';
 import { dubaiIso } from '../src/util.js';
+import { COMPLETED_SQL } from './income_sql.js';
 
 const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
 const local = (c) => `(${c} AT TIME ZONE 'Asia/Dubai')`;
@@ -61,7 +62,7 @@ export function handoverRoutes(app, { q, hands, carFor, start, fleetOf }) {
   const otherBookings = (tq, h) => tq(`WITH nx AS (SELECT min(at) AS at FROM car_handover WHERE car_id = $5 AND undone_at IS NULL AND at > $2::timestamptz AND id <> $4)
       SELECT coalesce(d.full_name, max(t.driver_name), 'a driver not named') AS name, p.driver_id::int AS person_id, count(*)::int AS bookings, ${ymd(local('min(t.requested_at)'))} AS day, to_char(${local('min(t.requested_at)')}, 'HH24:MI') AS time
         FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL LEFT JOIN driver d ON d.id = p.driver_id
-       WHERE t.plate = $1 AND t.status = 'completed' AND t.platform <> 'fms' AND t.requested_at > $2::timestamptz AND t.requested_at < coalesce((SELECT at FROM nx), $2::timestamptz + interval '36 hours') AND t.requested_at < $2::timestamptz + interval '36 hours'
+       WHERE t.plate = $1 AND ${COMPLETED_SQL('t.status')} AND t.platform <> 'fms' AND t.requested_at > $2::timestamptz AND t.requested_at < coalesce((SELECT at FROM nx), $2::timestamptz + interval '36 hours') AND t.requested_at < $2::timestamptz + interval '36 hours'
          AND p.driver_id IS DISTINCT FROM $3::bigint GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY 3 DESC`, [h.plate, h.at, h.to_person, h.id ?? 0, h.car_id]);
 
   /* A HANDOVER TYPED LATE CHANGES WHO IS NAMED ON DAYS ALREADY READ. The answer

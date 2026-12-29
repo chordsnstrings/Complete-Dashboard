@@ -90,14 +90,14 @@ const returnDeadheadKm = (t) => legKm(t.endLat, t.endLon, t.driverEndLat, t.driv
    sql/schema_v138.sql clears the ends already stored with the same three
    numbers; test/cal_rollups.test.mjs holds the two to each other. */
 export const HOTEL_END_LIMIT = Object.freeze({ minHours: 3, slackHours: 1, kmh: 40 });
+/** The longest a hotel job of `km` can believably have lasted, in hours. */
+export const longestJob = (km) => { const d = Number(km) > 0 ? Number(km) : 0; return Math.max(HOTEL_END_LIMIT.minHours, HOTEL_END_LIMIT.slackHours + d / HOTEL_END_LIMIT.kmh); };
 export function believableEnd({ start, end, product, km }) {
   if (end == null || end === '') return null;
   if (String(product || '').toLowerCase() === 'hourly') return end;
   const s = new Date(start).getTime(), e = new Date(end).getTime();
   if (!Number.isFinite(s) || !Number.isFinite(e)) return end;
-  const d = Number(km) > 0 ? Number(km) : 0;
-  const limitH = Math.max(HOTEL_END_LIMIT.minHours, HOTEL_END_LIMIT.slackHours + d / HOTEL_END_LIMIT.kmh);
-  return (e - s) / 3600e3 > limitH ? null : end;
+  return (e - s) / 3600e3 > longestJob(km) ? null : end;
 }
 
 /* The provider's record, minus what should never have been written down.

@@ -176,7 +176,7 @@ function prepare(b, r, d, redraw) {
   const f = el('div', 'depform g-form'); b.append(f); f.append(el('p', 'g-formhead', 'Prepare it for a second person'));
   const months = [...new Set(x.lines.filter((l) => l.key === 'pay' && l.state !== 'settled').map((l) => l.month))]; const need = new Set(x.blocks.filter((k) => k.key === 'pay').map((k) => k.month));
   const typed = new Map(); const pays = el('div', 'g-grid'); f.append(pays);
-  const payBox = (m) => { const a = input(pays, `Pay for ${monthName(m)} that was agreed (AED)`, { mode: 'decimal', key: `pay-${m.slice(0, 7)}`, hint: need.has(m) ? 'The app cannot work this month out. Type what was agreed, or nothing until it can.' : 'Only if another amount was agreed.' }); const w = input(pays, 'Why this amount', { key: `why-${m.slice(0, 7)}` }); typed.set(m, [a, w]); };
+  const payBox = (m) => { const a = input(pays, `Pay for ${monthName(m)} that was agreed (AED)`, { mode: 'decimal', key: `pay-${m.slice(0, 7)}`, hint: need.has(m) ? 'The app cannot work this month out. Type what was agreed before tolls, or nothing until it can. The driver\u2019s tolls come off on a line of their own once the Salik statement and what Uber paid back are both in. Until then none come off.' : 'Only if another amount was agreed, before tolls.' }); const w = input(pays, 'Why this amount', { key: `why-${m.slice(0, 7)}` }); typed.set(m, [a, w]); };
   for (const m of months) if (need.has(m)) payBox(m);
   const more = months.filter((m) => !need.has(m)); if (more.length) { const k = el('button', 'btn g-act', 'Another pay was agreed'); k.type = 'button'; k.onclick = () => { k.remove(); for (const m of more) payBox(m); }; const w = el('div', 'g-acts'); w.append(k); f.append(w); }
   const g = el('div', 'g-grid'); f.append(g);

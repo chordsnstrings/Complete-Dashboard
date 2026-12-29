@@ -23,6 +23,7 @@ import { payForms, personOf, audit, no, missing, clash, blank, reason, aMonth, i
 import { readFacts, prevMonth } from '../src/pay/facts.js';
 import { tollsOf, PLAN_WORDS } from '../src/pay/engine.js';
 import { tollGroups } from './salik_sql.js';
+import { TOLLS_OUT } from '../src/pay/toll_refund.js';
 
 const A = (f) => (f == null ? null : Math.round(f) / 100);
 export const TOLL_STEPS = Object.freeze({ 0: 'A signed handover', 1: 'A booking was running on that car', 2: 'The same driver before and after', 3: 'Only one driver used the car that day', 4: 'Two or more drivers that day', 5: 'Nobody had a booking' });
@@ -39,24 +40,27 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
       await q(`SELECT id::int AS id, fleet_id, account, file_name, to_char(covers_from, 'YYYY-MM-DD') AS from, to_char(covers_to, 'YYYY-MM-DD') AS to, status, read_total::float AS total, lines_kept AS crossings FROM statement_import WHERE kind = 'salik' AND status IN ('ok', 'waiting') AND covers_from <= $2::date AND covers_to >= $1::date ORDER BY fleet_id, covers_from, id`, [month, end])];
     const cost = groups.reduce((a, g) => a + g.amount, 0); const crossings = groups.reduce((a, g) => a + g.crossings, 0);
     const worked = facts.people.filter((p) => p.trips || p.tolls.cost || p.tolls.refund);
-    const fleets = [...new Set(facts.people.filter((p) => p.trips).map((p) => p.fleet_id).filter(Boolean))].sort();
+    const fleets = [...new Set([...facts.people.filter((p) => p.trips).map((p) => p.fleet_id), ...statements.filter((s) => s.status === 'ok').map((s) => s.fleet_id)].filter(Boolean))].sort();
     const short = fleets.filter((f) => !cover.better.has(`${month}|${f}`));
-    const inFull = crossings > 0 && !short.length;
+    /* What Uber paid back is read by trip (src/pay/toll_refund.js). Until every
+       week of the month is, the split would put tolls on drivers that were paid. */
+    const late = fleets.map((f) => facts.company.refunds_missing[f]).find(Boolean) || null;
+    const inFull = crossings > 0 && !short.length && !late;
     /* EVERY PART IS COUNTED BY ITSELF and the parts are held to the whole: what
        is left with the company is the sum of its reasons, never the difference. */
-    const left = { nobody: 0, no_refund: 0, plan: 0, plan_refund: 0, carried: 0 };
+    const left = { nobody: 0, no_refund: 0, plan: 0, plan_refund: 0, investor: 0, carried: 0 };
     for (const g of groups) if (!g.his) left[g.no_refund && g.state === 'found' ? 'no_refund' : 'nobody'] += g.amount;
     let charged = 0; let refunded = facts.company.refunds_unplaced || 0; let kept = 0;
     const rows = worked.map((p) => {
       const t = tollsOf(p.tolls); const pays = p.plan === 'company'; const his = pays ? t.charged : 0;
       refunded += t.refund; charged += his;
-      if (pays) { left.carried += t.cost - t.refund - his; kept += t.carry_out; } else { left.plan += t.cost; left.plan_refund += t.refund; }
+      if (pays) { left.carried += t.cost - t.refund - his; kept += t.carry_out; } else if (p.plan === 'investor') left.investor += t.cost - t.refund; else { left.plan += t.cost; left.plan_refund += t.refund; }
       return { person_id: p.person_id, name: p.name, ext_id: p.ext_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, plan: p.plan, plan_label: PLAN_WORDS[p.plan], crossings: p.tolls.crossings, waiting: p.tolls.waiting, cost: A(t.cost), refund: A(t.refund), kept_before: A(t.carry_in), pays: pays ? A(his) : null, kept_over: pays ? A(t.carry_out) : 0 };
     }).sort((a, b) => (b.pays ?? -1) - (a.pays ?? -1) || b.cost - a.cost || a.person_id - b.person_id);
     const unplaced = facts.company.refunds_unplaced || 0;
-    const borne = left.nobody + left.no_refund + left.plan - left.plan_refund + left.carried - unplaced;
+    const borne = left.nobody + left.no_refund + left.plan - left.plan_refund + left.investor + left.carried - unplaced;
     const reasons = [['nobody', 'Crossings no driver is named for yet, or a person left with the company', left.nobody], ['no_refund', 'Crossings during hotel jobs and others that state no refund', left.no_refund],
-      ['plan', 'Drivers not on the company plan, less what was refunded for them', left.plan - left.plan_refund], ['carried', 'Refunds above a driver\u2019s cost, kept over for his next month', left.carried], ['unplaced', 'Refunds on accounts of no known driver', -unplaced]].filter((r) => r[2]).map(([key, label, v]) => ({ key, label, amount: A(v) }));
+      ['plan', 'Drivers not on the company plan, less what was refunded for them', left.plan - left.plan_refund], ['investor', 'Investors\u2019 own tolls, less what was refunded for them. Each investor owes this, and the app does not collect it yet', left.investor], ['carried', 'Refunds above a driver\u2019s cost, kept over for his next month', left.carried], ['unplaced', 'Refunds on accounts of no known driver', -unplaced]].filter((r) => r[2]).map(([key, label, v]) => ({ key, label, amount: A(v) }));
     /* The ones still in question are counted once, in `doubtful`: a crossing held
        between two bookings a day apart was in both lists, and the page's table
        added up to AED 20 more than the statement. */
@@ -65,8 +69,8 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
       .sort((a, b) => a.key.localeCompare(b.key));
     const doubtful = groups.filter((g) => ['doubtful', 'nobody', 'not_looked'].includes(g.state)); const ask = groups.filter((g) => g.state === 'doubtful');
     return { month, month_name: monthName(month), today, over: end < today, months: (await q(`SELECT to_char(x, 'YYYY-MM-DD') AS m FROM generate_series(date_trunc('month', $1::date) - interval '11 months', date_trunc('month', $1::date), interval '1 month') x ORDER BY 1 DESC`, [today])).map((r) => ({ month: r.m, name: monthName(r.m) })),
-      complete: inFull, absent_reason: !crossings ? `No Salik statement for ${monthName(month)} is in, so what the tolls cost is not known.` : short.length ? `The Salik statement of ${short.map(nameOf).join(' and ')} does not cover every day of ${monthName(month)}: these are the crossings that are in.` : null,
-      cost: crossings ? A(cost) : null, crossings, refunded: A(refunded), charged: inFull ? A(charged) : null, left: inFull ? A(borne) : null, kept_over: inFull ? A(kept) : null, reasons: inFull ? reasons : [], found,
+      complete: inFull, absent_reason: !crossings ? `No Salik statement for ${monthName(month)} is in, so what the tolls cost is not known.` : short.length ? `The Salik statement of ${short.map(nameOf).join(' and ')} does not cover every day of ${monthName(month)}: these are the crossings that are in.` : late ? `${late}, so what the drivers owe is not known.` : null, waits_for: !crossings || short.length ? 'statement' : late ? 'refunds' : null,
+      cost: crossings ? A(cost) : null, crossings, refunded: late ? null : A(refunded), charged: inFull ? A(charged) : null, left: inFull ? A(borne) : null, kept_over: inFull ? A(kept) : null, reasons: inFull ? reasons : [], found,
       doubtful: { crossings: doubtful.reduce((a, g) => a + g.crossings, 0), amount: A(doubtful.reduce((a, g) => a + g.amount, 0)), to_decide: ask.reduce((a, g) => a + g.crossings, 0) },
       no_refund_rule: noRefund, statements: statements.map((s) => ({ ...s, fleet_name: nameOf(s.fleet_id) })),
       by_driver: gate.shown ? rows : null, by_driver_why: gate.shown ? null : gate.why, opens_when: gate.shown ? null : gate.opens_when, drivers: rows.filter((r) => r.pays).length };
@@ -98,9 +102,15 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
     if (rows.length !== ids.length) missing('One of these crossings is no longer in use. Load the page again.');
     const months = [...new Set(rows.map((r) => r.month))];
     const shut = await closedMonthRefusal(tq, months); if (shut) clash(shut);
-    /* A run that is approved charged these tolls as they stood. */
+    /* A run or a last money that is approved charged these tolls as they stood: a
+       driver on the company plan's, and nobody else's. One that still waits for a
+       person has no driver here and was in neither. A last money paid before the
+       statement was in charged none of that month: they may go to the company or
+       to another driver, and not to him, whom no later pay charges. */
     const touched = [...new Set([...rows.map((r) => r.person_id), p?.id].filter(Boolean))];
-    const [paid] = await tq(`SELECT rp.name, to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE rp.person_id = ANY($1::bigint[]) AND r.month = ANY($2::date[]) LIMIT 1`, [touched, months]);
+    const [paid] = await tq(`SELECT x.name, x.by_what, x.took, to_char(x.month, 'YYYY-MM-DD') AS m FROM ${TOLLS_OUT} x WHERE x.person_id = ANY($1::bigint[]) AND x.month = ANY($2::date[]) AND (x.took OR x.person_id = $3::bigint) ORDER BY x.took DESC LIMIT 1`, [touched, months, p?.id ?? null]);
+    if (paid && !paid.took) clash(`${paid.name}\u2019s last money was approved without the tolls of ${monthName(paid.m)}, and no later pay takes them. Leave these with the company, or take that last money back on Leavers first.`);
+    if (paid?.by_what === 'last_money') clash(`${paid.name}\u2019s last money already covers the tolls of ${monthName(paid.m)}. Take it back on Leavers first.`);
     if (paid) clash(`${monthName(paid.m)}\u2019s pay run already charged ${paid.name} for his tolls. Undo his line on Pay run first.`);
     await tq(`INSERT INTO toll_decision (crossing_id, bearer, person_id, why, decided_by) SELECT x, $2, $3, $4, $5 FROM unnest($1::bigint[]) x`, [ids, b.bearer, p?.id ?? null, why, by]);
     await audit(tq, { by, ip, action: 'toll', person: p?.id ?? null, why, payload: { crossings: ids.length, bearer: b.bearer } });

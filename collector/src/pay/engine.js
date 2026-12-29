@@ -285,9 +285,9 @@ export function workOut({ rules, limits = null, facts: f, month, take = null }) 
   let charged = 0;
   if (plan === 'hotel') out.tolls = null;
   else if (!t || !t.known) {
-    out.tolls = { known: false, why: t?.why || 'The Salik statement is not in yet', refund: t?.refund ?? net?.tolls ?? 0 };
+    out.tolls = { known: false, why: t?.why || 'The Salik statement is not in yet', waits_for: t?.waits_for || 'statement', refund: t?.refund ?? net?.tolls ?? 0 };
     line('tolls', 'Less tolls not refunded', null, 'missing', `${out.tolls.why}. Refunded so far: ${aed(out.tolls.refund)}`);
-    if (over) wait('no_tolls', out.tolls.why, 'Finance, on Salik statement');
+    if (over) wait(out.tolls.waits_for === 'refunds' ? 'no_refunds' : 'no_tolls', out.tolls.why, t?.who || 'Finance, on Salik statement');
   } else {
     out.tolls = { known: true, ...tollsOf(t), crossings: t.crossings || 0, waiting: t.waiting || 0 };
     charged = out.tolls.charged;

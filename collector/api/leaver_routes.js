@@ -41,7 +41,8 @@ import { closedMonthRefusal, holdOpen, monthOf, monthName } from './period_lock.
 import { standingMonths } from './service_cost.js';
 import { readWork } from '../src/pay/work.js';
 import { toAed as A } from '../src/pay/engine.js';
-import { addDays } from '../src/pay/facts.js';
+import { addDays, prevMonth } from '../src/pay/facts.js';
+import { matchTolls } from '../src/toll_match.js';
 import { lastPay } from './service_routes.js';
 import { lastMoney, readSaid, sealOf, writeLastMoney, undoLastMoney, refOf, payPart } from './last_money.js';
 import { cashHeld } from './cash_held.js';
@@ -228,6 +229,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     const said = readSaid(b, { last_day: r.last_day, today: now });
     const [have] = (await moneyRows(tq, r.leaver_id)).filter((m) => !m.refused_by && !m.undone_by);
     if (have) clash(have.approved_by ? 'The last money of this driver is approved already. Take it back first if it is wrong.' : 'A last money for this driver already waits for a second person. Turn it down first.');
+    await matchTolls(tq, { since: prevMonth(monthOf(r.last_day)), person: r.person_id }); // as things stand now, like a pay run
     const x = await work(tq, r, now, said);
     if (x.blocks.length) no(`The last money is not complete. ${x.blocks[0].text}. ${x.blocks[0].whose}${x.blocks[0].key === 'service' ? ', or leave end of service for later and say why' : x.blocks[0].whose.startsWith('Finance: type') ? '' : ', or type the pay that was agreed'}.`, { blocks: x.blocks });
     const kw = x.known.length ? reason(b.known_why, `${x.known[0].text}. Nobody here can clear that. Say why the driver is paid on what is known.`) : null;
@@ -257,6 +259,8 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     if (sealOf(x) !== sealOf(m.worked_out)) clash(`The figures of ${m.name} moved since this was prepared. Turn it down and prepare it again.`);
     const w = await writeLastMoney(tq, { id: m.id, x, person, today: now, by, ip });
     await tq(`UPDATE last_money SET approved_by = $2, approved_at = now() WHERE id = $1`, [m.id, by]);
+    /* A month it was paid without the tolls of: no later pay takes them, so a person says whose they are. */
+    if (x.months.some((i) => i.took === false)) await matchTolls(tq, { since: x.months[0].month, person: person.id });
     if (!x.transfer) await payService(tq, { ...m, approved_by: by }, x, now, 'Kept back for what the driver owed. Nothing was transferred');
     await audit(tq, { by, ip, action: 'last_money', person: person.id, why: 'approved', payload: { id: Number(m.id), transfer: A(x.transfer), kept: A(x.kept), from_pay: A(w.from_pay) } });
     return { id: Number(m.id), sentence: `Approved. ${x.kept ? `${aed(A(x.kept))} is written off the account as kept back. ` : ''}${summary(x)}${x.transfer ? ' Record the payment here when the bank has made it.' : ''}` };

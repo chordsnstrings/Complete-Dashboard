@@ -3,7 +3,9 @@
    docs/RUN-PLAN.md, cars (audit C12): fines came in by typing, one at a time,
    with ten boxes each, and the fines of a hundred cars come as one list.
 
-   NO REAL LIST HAS BEEN SEEN HERE. So, as with a Salik statement
+   The traffic department's own list is read by its content, with nothing to
+   confirm (src/known_files.js, since real ones were held on 2026-12-29). THIS is
+   for any other list. So, as with a Salik statement
    (src/salik_statement.js, whose readers of a cell this uses), the columns are
    proposed by their headings and a person confirms them beside the file's own
    first lines. A row that cannot be read is named with its reason and the rest
@@ -22,7 +24,7 @@ export const FINE_FIELDS = Object.freeze([
   { key: 'pay_before', label: 'Pay before', need: false, like: /pay.*before|due|last day/i },
   { key: 'date', label: 'Date (or date and time)', need: true, like: /date|day/i },
   { key: 'time', label: 'Time, if it is a column of its own', need: false, like: /time/i },
-  { key: 'plate_code', label: 'Plate letter, if it is a column of its own', need: false, like: /plate\s*(code|letter|category|color|colour)|^code$/i },
+  { key: 'plate_code', label: 'Plate letter, if it is a column of its own', need: false, like: /plate\s*(code|letter|color|colour)|^code$/i },
   { key: 'plate', label: 'Plate', need: true, like: /plate|vehicle.*(no|number)|car.*(no|number)/i },
   { key: 'amount', label: 'Amount (AED)', need: true, like: /amount|fee|value|total|aed|fine$/i },
   { key: 'reason', label: 'What it is for', need: true, like: /reason|description|violation|offen[cs]e|article|detail|type/i },

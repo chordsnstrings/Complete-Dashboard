@@ -26,11 +26,11 @@ const HIS = `(w.person_id IS NOT NULL AND (w.decision_id IS NOT NULL OR NOT (w.n
     crossings that may be his and nobody has decided. */
 export async function tollsByPerson(q, { from, to, noRefund = 'company', fleet = null }) {
   const out = new Map();
-  const at = (p) => { const k = Number(p); if (!out.has(k)) out.set(k, { cost: 0, crossings: 0, waiting: 0 }); return out.get(k); };
-  for (const r of await q(`SELECT w.person_id::text AS p, sum(w.amount)::text AS amount, count(*)::int AS n FROM toll_whose w
-       WHERE w.crossed_day BETWEEN $1::date AND $2::date AND ${HIS} AND ($4::text IS NULL OR w.fleet_id = $4) GROUP BY 1`, [from, to, noRefund, fleet])) { const x = at(r.p); x.cost = fils(r.amount); x.crossings = r.n; }
-  for (const r of await q(`SELECT c->>'person_id' AS p, count(*)::int AS n FROM toll_whose w CROSS JOIN LATERAL jsonb_array_elements(coalesce(w.candidates, '[]'::jsonb)) c
-       WHERE w.state = 'doubtful' AND w.crossed_day BETWEEN $1::date AND $2::date AND c->>'person_id' IS NOT NULL AND ($3::text IS NULL OR w.fleet_id = $3) GROUP BY 1`, [from, to, fleet])) at(r.p).waiting = r.n;
+  const at = (r) => { const k = Number(r.p); if (!out.has(k)) out.set(k, { cost: 0, crossings: 0, waiting: 0, fleets: new Set() }); const x = out.get(k); for (const f of r.fleets) if (f) x.fleets.add(f); return x; };
+  for (const r of await q(`SELECT w.person_id::text AS p, sum(w.amount)::text AS amount, count(*)::int AS n, array_agg(DISTINCT w.fleet_id) AS fleets FROM toll_whose w
+       WHERE w.crossed_day BETWEEN $1::date AND $2::date AND ${HIS} AND ($4::text IS NULL OR w.fleet_id = $4) GROUP BY 1`, [from, to, noRefund, fleet])) { const x = at(r); x.cost = fils(r.amount); x.crossings = r.n; }
+  for (const r of await q(`SELECT c->>'person_id' AS p, count(*)::int AS n, array_agg(DISTINCT w.fleet_id) AS fleets FROM toll_whose w CROSS JOIN LATERAL jsonb_array_elements(coalesce(w.candidates, '[]'::jsonb)) c
+       WHERE w.state = 'doubtful' AND w.crossed_day BETWEEN $1::date AND $2::date AND c->>'person_id' IS NOT NULL AND ($3::text IS NULL OR w.fleet_id = $3) GROUP BY 1`, [from, to, fleet])) at(r).waiting = r.n;
   return out;
 }
 

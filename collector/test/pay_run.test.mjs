@@ -19,10 +19,12 @@
        move under an approved run
      salik_routes.js, the doubtful let back into `by` → a crossing on two rows
      pay_routes.js, `noRefund: 'driver'` out          → a hotel toll on nobody
+     pay_run_routes.js, matchTolls out of prepare     → a run looks again
      engine.js, `ran` set to null                     → AED 806 to come off a
        man whose run took 100 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
+import { uberReads } from './uber_reads.mjs';
 import { mountAll } from './mount.mjs';
 import { makeNetSplit } from '../api/net_split.js';
 import { W, F } from '../src/pay/facts.js';
@@ -32,7 +34,7 @@ delete process.env.PAY_BY_DRIVER;
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
 const close = (a, b) => a != null && Math.abs(Number(a) - Number(b)) < 0.005;
-const pg = new PGlite(); await applySchema(pg);
+const pg = new PGlite(); await applySchema(pg); await uberReads((t, p) => pg.query(t, p));
 const q = (t, p) => pg.query(t, p).then((r) => r.rows);
 /* Somebody signed in while signing in is optional, as a header of this test. */
 const m = await mountAll(pg, { pre: (app) => app.use((req, res, next) => { const h = req.headers['x-as']; if (h) req.fm = { mode: 'report', kind: 'user', user: { email: h }, access: { caps: h.startsWith('owner') ? ['cost.policy'] : ['cost.record'] } }; next(); }) });
@@ -145,6 +147,13 @@ console.log('\n4. Salik: cost = refunded + charged + left with the company, to t
   check('and what is left is the sum of its reasons', Math.round(s.reasons.reduce((a, r) => a + r.amount, 0) * 100) === Math.round(s.left * 100) && close(s.reasons.find((r) => r.key === 'no_refund').amount, 8) && close(s.reasons.find((r) => r.key === 'nobody').amount, 10), s.reasons);
   check('driver by driver: One paid 112, had 80 back, and pays 32', ((r) => close(r.cost, 112) && close(r.refund, 80) && close(r.pays, 32) && r.waiting === 1)(s.by_driver.find((r) => r.person_id === 1)), s.by_driver);
   check('no crossing is on two rows of the ladder: the rows are the statement', s.found.reduce((a, r) => a + r.crossings, 0) + s.doubtful.crossings === s.crossings && close(s.found.reduce((a, r) => a + r.amount, 0) + s.doubtful.amount, s.cost), [s.found, s.doubtful, s.crossings]);
+  /* A refund on an account that is on no person record, and the week it is in
+     not read: both were wrong on this page while pay had them right. */
+  await q(`INSERT INTO uber_toll_refund (trip_external_id, week, fleet_id, driver_ext_id, amount) VALUES ('nobody-1', $1, 'ecosine', 'U-NOBODY', 7)`, [d(3)]); const u = await get(`/api/salik?month=${M}`);
+  check('a refund on an account of no known driver is the company’s, once', close(u.refunded, 87) && close(u.reasons.find((r) => r.key === 'unplaced')?.amount, -7) && add(u) === 13000 && close(u.charged, 32), [u.refunded, u.reasons]); await q(`DELETE FROM uber_toll_refund WHERE trip_external_id = 'nobody-1'`);
+  const [wk] = await q(`DELETE FROM uber_payments_week WHERE fleet_id = 'ecosine' AND week = (SELECT min(week) FROM uber_payments_week WHERE fleet_id = 'ecosine' AND week > $1::date) RETURNING week::text AS w, through::text AS t`, [M]); const v = await get(`/api/salik?month=${M}`);
+  check('a week of Uber’s report missing: no split and no refund figure, and it says which', !v.complete && v.waits_for === 'refunds' && v.refunded === null && v.charged === null && v.left === null && /What Uber paid back of the tolls in the week of .* is not in yet, so what the drivers owe is not known/.test(v.absent_reason), v);
+  await q(`INSERT INTO uber_payments_week (fleet_id, week, through, has_tolls, orders, tolls, read_at) VALUES ('ecosine', $1, $2, true, 1, 0, $1::date + interval '30 days')`, [wk.w, wk.t]);
   const x = await get(`/api/salik/doubtful?month=${M}`);
   check('two crossings wait: one with two names, one with none', x.rows.length === 2 && x.rows.find((r) => r.id === two).candidates.length === 2 && x.rows.find((r) => r.id === lone).state === 'nobody' && x.counts.ask === 1, x.rows);
   check('a driver\u2019s crossings, each with how it was found', ((c) => c.rows.length === 8 && close(c.total, 112) && c.rows.every((r) => /booking/i.test(r.how)))(await get(`/api/salik/crossings?person=1&month=${M}`)));
@@ -156,6 +165,10 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
 {
   check('not while the month still runs', /not over yet/.test((await save('/api/pay/run/prepare', { month: NOW })).body.detail));
   const dry = await post('/api/pay/run/prepare', { month: M }); check('a check keeps nothing', dry.status === 200 && dry.body.id === null && (await run()).runs.length === 0, dry);
+  /* The collector looks at the crossings once an hour. What it found is made
+     stale here: the run must not be worked out on that. */
+  const kept = await q(`SELECT crossing_id::text AS id, person_id, strength FROM toll_match`); await q(`UPDATE toll_match SET strength = 'nobody', person_id = NULL, candidates = '[]'`); const fresh = await post('/api/pay/run/prepare', { month: M });
+  check('a run looks again at who had the car at each crossing', fresh.body.ready === dry.body.ready && fresh.body.waiting === dry.body.waiting && kept.length > 0, [dry.body, fresh.body]); await matchTolls(q, {});
   const p1 = await save('/api/pay/run/prepare', { month: M }); const r = await run();
   check('worked out: who is ready, who waits, who is stopped', p1.body.ready === 1 && p1.body.waiting === 3 && p1.body.stopped === 0 && p1.body.left_out === 1, p1);
   check('One and Two wait for a crossing nobody has settled', of(r, 1).waits.some((w) => w.code === 'doubtful_tolls') && of(r, 2).waits.some((w) => w.code === 'doubtful_tolls'), [of(r, 1).waits, of(r, 2).waits]);
@@ -202,6 +215,9 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
   check('Driver pay says what the run transferred, and a limit that was answered is not asked again', close(own.transfer, two2.transfer) && close(own.transfer, own.pay - 100) && !own.breaches.length && close(mine.transfer, 4824.08), [own.transfer, two2.transfer, own.breaches, mine.transfer]);
   const s = await get(`/api/salik?month=${M}`); check('the Salik page says the same after the run as before it', close(s.charged, 38) && close(s.cost, s.refunded + s.charged + s.left), s);
   check('a crossing of a man already charged is not moved', /already charged/.test((await save('/api/salik/decide', { ids: [two], bearer: 'company', why: 'No, ours' })).body.detail));
+  /* The hotel driver was paid by the same run, and it charged him no toll. Naming
+     him was refused all the same: "already charged … for his tolls" (2026-12-29). */
+  const his3 = await post('/api/salik/decide', { ids: [lone], bearer: 'driver', person_id: 3, why: 'He had it', dry_run: true }); check('…and a hotel driver, whose pay takes no tolls, can still be named', (await q(`SELECT 1 FROM pay_run_person WHERE person_id = 3 AND plan = 'hotel' AND salary_entry_id IS NOT NULL`)).length === 1 && his3.status === 200, his3);
   check('nor is the statement taken away under it', /pay run took tolls/.test((await save('/api/costs/salik/withdraw', { id: Number(imp.id), why: 'wrong file' })).body.detail));
   check('one line of a payslip is not corrected alone', (await save('/api/ledger/entry', { reverses_id: led.length ? (await q(`SELECT id::int AS id FROM driver_ledger WHERE person_id = 1 AND type_code = 'salik'`))[0].id : 0, entered_by: 'ahsan', note: 'wrong', amount: 32 })).status === 400);
 }

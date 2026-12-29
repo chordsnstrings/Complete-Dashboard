@@ -1,15 +1,18 @@
 /* READING A SALIK STATEMENT, WITHOUT HAVING SEEN ONE.
    ─────────────────────────────────────────────────────────────────────────
-   docs/MASTER-PLAN.md Stage 3. NOBODY BUILDING THIS HAS HELD A REAL SALIK
-   FILE, and the pages say so. So this file guesses nothing it cannot show: it
+   docs/MASTER-PLAN.md Stage 3. Salik's own report is read by its content, with
+   nothing to confirm, since real ones were held (2026-12-29: src/known_files.js).
+   THIS is for any other file, whose columns nobody has seen: it guesses nothing
+   it cannot show: it
    reads the rows as they are written, proposes which column is which, and a
    person confirms the columns against the file's own first lines before
    anything is read as money. The proof that the reading is right is not in this
    code: it is that every line adds up, to the fils, to the total printed on the
    statement. A file that does not is refused (api/cost_routes.js).
 
-   WHAT IT TAKES: a CSV or an .xlsx (src/salary/xlsx.js, the reader the payroll
-   workbooks and the HR export already use). A PDF is not read.
+   WHAT IT TAKES: a CSV, an .xlsx (src/salary/xlsx.js, the reader the payroll
+   workbooks and the HR export already use) or an old .xls (src/salary/xls.js).
+   A PDF is not read.
 
    WHAT COULD BE DIFFERENT ON A REAL ONE, and what happens then:
      · the header is not the first row           the row is proposed, and a
@@ -35,6 +38,7 @@
 import { createHash } from 'node:crypto';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { readWorkbook } from './salary/xlsx.js';
+import { isXls, readXls } from './salary/xls.js';
 
 export const MAX_STATEMENT = 4 * 1024 * 1024;
 const MAX_UNPACKED = 40 * 1024 * 1024;
@@ -63,10 +67,12 @@ const stamp = (d) => {
 export function readTable(buf, { sheet = null } = {}) {
   if (!Buffer.isBuffer(buf) || !buf.length) return { refused: 'The file arrived empty. Choose it again.' };
   if (buf.subarray(0, 5).toString('latin1') === '%PDF-') return { refused: 'That is a PDF. Download the statement as a CSV or an Excel file.' };
-  if (buf.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))) return { refused: 'That is an old Excel file (.xls). Open it and save it as .xlsx, then choose it again.' };
-  if (buf[0] === 0x50 && buf[1] === 0x4b) {
+  const old = isXls(buf);
+  if (old || (buf[0] === 0x50 && buf[1] === 0x4b)) {
     let wb;
-    try { wb = readWorkbook(buf, { maxBytes: MAX_UNPACKED }); } catch (e) { return { refused: `The Excel file could not be opened: ${String(e.message || e)}` }; }
+    /* The rows of an .xls are read when they are first asked for, so a damaged
+       one was refused nowhere and the page got a server error. */
+    try { wb = old ? readXls(buf) : readWorkbook(buf, { maxBytes: MAX_UNPACKED }); for (const s of wb.sheets) if (s.state === 'visible') void s.rows; } catch (e) { return { refused: `The Excel file could not be opened: ${String(e.message || e)}` }; }
     const seen = wb.sheets.filter((s) => s.state === 'visible' && s.rows.some((r) => r.some((c) => c != null)));
     if (!seen.length) return { refused: 'The Excel file has no sheet with anything in it.' };
     /* The tab with the most rows is the list of crossings, until a person

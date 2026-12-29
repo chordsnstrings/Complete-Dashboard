@@ -187,13 +187,15 @@ part('6b · the box', async () => {
 });
 
 /* The box is fetched the first time it is opened. On production what was typed in that
-   half second was lost: "fuel" arrived as "uel" (2026-12-29). The file is held back here. */
+   half second was lost: "fuel" arrived as "uel" (2026-12-29). The file is held back here
+   until the last key is down: held for 0.9 s it came first on a busy machine, one run in three. */
 part('6c · typed before the box is there', async () => {
-  const slow = async (keys) => {
-    const s = await open('income'); let gave = false;
-    await s.page.route('**/finder.js*', async (r) => { await new Promise((ok) => setTimeout(ok, 900)); gave = true; await r.continue(); });
-    await s.page.keyboard.press('/'); await keys(s.page.keyboard); const early = !gave;
-    await s.page.waitForTimeout(1600); await ready(s.page);
+  const slow = async (keys, opens = true) => {
+    const s = await open('income'); let asked = false; let gave = false; let give; const typed = new Promise((ok) => { give = ok; });
+    await s.page.route('**/finder.js*', async (r) => { asked = true; await typed; gave = true; await r.continue(); });
+    await s.page.keyboard.press('/'); await keys(s.page.keyboard); const early = asked && !gave; give();
+    if (opens) await s.page.waitForFunction(() => document.querySelector('.fi-l a') || !location.hash.startsWith('#income'), null, { timeout: 20000 }).catch(() => {});
+    await s.page.waitForTimeout(opens ? 300 : 1600); await ready(s.page);
     const r = await s.page.evaluate(() => ({ v: document.querySelector('.fi-i input')?.value ?? null, first: document.querySelector('.fi-l a .fi-t')?.textContent, focus: document.activeElement?.getAttribute('role'), at: location.hash, nav: document.documentElement.dataset.nav }));
     return { ...r, early, page: s.page, shut: () => s.ctx.close() };
   };
@@ -202,7 +204,7 @@ part('6c · typed before the box is there', async () => {
   await a.page.keyboard.type('x'); check('…and the next letter goes after it', await a.page.inputValue('.fi-i input') === 'garagex'); await a.shut();
   const b = await slow(async (k) => { await k.type('garage'); await k.press('Enter'); });
   check('Enter opens the first page found', b.early && b.v === null && b.at.startsWith('#garage'), JSON.stringify({ ...b, page: 0 })); await b.shut();
-  const c = await slow(async (k) => { await k.type('gar'); await k.press('Escape'); });
+  const c = await slow(async (k) => { await k.type('gar'); await k.press('Escape'); }, false);
   check('Escape calls it off', c.early && c.v === null && c.at.startsWith('#income'), JSON.stringify({ ...c, page: 0 }));
   await c.page.keyboard.press('/'); await c.page.waitForSelector('.finder'); check('…and it opens empty the next time', await c.page.inputValue('.fi-i input') === ''); await c.shut();
 });

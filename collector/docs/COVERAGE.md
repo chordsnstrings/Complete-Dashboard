@@ -13777,11 +13777,32 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   12:29 to 13:02 UTC, every call in the collector's log to `103.185.74.197` ended in `UND_ERR_CONNECT_TIMEOUT`: no connection
   is made, so the credential plays no part. From the development sandbox, 13:06 UTC, five calls of five to the same address
   answered 200 in about half a second. The last fix arrived on 26 December at 15:33 UTC, and three containers started since
-  were refused alike. **The likely cause is a block on our hosting's addresses, or a broken route to them; neither is
-  proven.** The tracker company has to say, and to let our server in. The app's outgoing address changes with every deploy,
-  so they would need a fixed one to allow: DigitalOcean sells it ("dedicated egress IP", up to USD 25 a month for the app,
-  its pricing page read the same day). CABMAN answers neither from production nor from the sandbox, so nothing is learned
-  about it this way.
+  were refused alike. **It is the road, not our hosting's
+  addresses — measured 2026-12-29, 07:05 UTC, bare connections with no login from check-host.net:** `103.185.74.197:80`
+  could not be reached from any of three German networks, nor from two Dutch ones, Milan, Bucharest or Vancouver, and could from Vienna, Warsaw,
+  Stockholm, Istanbul, Tel Aviv, Mumbai, Tokyo and three American cities, among others. Our app runs in Frankfurt (`region: fra`). So the
+  fixed address DigitalOcean sells ("dedicated egress IP", up to USD 25 a month), which this note recommended the day before, would
+  **not** help by itself: it would still leave from Frankfurt. What would: the tracker company repairs the route or lifts a rule on
+  those countries, or our calls leave from a place that connects. Both FMS logins are good (same day, 554 and 303 journeys of
+  27 to 29 December, live positions a minute old), and the journeys of the missing days are there to be fetched; the live positions of
+  those days are not.
+  **Set up the same day: our own relay in Bangalore** (`deploy/fms-relay.mjs`, made with `bin/fms-relay.mjs`; App Platform app
+  `fms-relay`, region `blr`, USD 5 a month). `FMS_BASE` on both components of the live app points at it. From there FMS connects in
+  7 ms, and the answers are byte for byte the ones FMS gives directly. It passes on only the reads the collector makes, for our own
+  accounts, and logs no address, because FMS takes the password in the address. A 15-day read of the larger fleet took 33 s through it;
+  it gives up at 115 s, five seconds before the collector does.
+- **CABMAN's server answers India, and nobody else we could ask.** 2026-12-29: `app.cabman.ae:443` refused or timed out for all 60 places
+  asked in 33 countries (none in the Emirates), for the sandbox and for production. From the relay in Bangalore it connects in about
+  100 ms, and **both logins are good**: 46 and 6 cars, the newest record under two minutes old. So the silence since 11 December was the
+  road here too, not the login. `CABMAN_URL` names the relay since 07:40Z that day, and the first run wrote all 52 cars. CABMAN gives only
+  each car's present record, so nothing from 11 to 29 December can be fetched.
+- **A tracker that comes back texts drivers.** The trip message (`tripRegisterRun`, at :12 and :42) judges every unauthorized trip that
+  ended in the last 24 hours. FMS came back on 2026-12-29 at 07:17Z with those hours refilled, and the next run, 07:42Z, weighed 34 trips
+  at once: 10 texts sent, 21 held with a reason, 3 already dealt with. Older days cannot send any. The text names no date, so
+  a trip of the day before reads like one of today. Before reconnecting a tracker, say so to the operator, or switch the trip texts
+  off for that hour (Access settings, `sms_trip`).
+- **A ready-made image on App Platform gets its run command as plain words, no shell.** `echo … | base64 -d > file && exec node file`
+  printed itself, ended with 0, and the deployment failed with "container exited early with a zero exit code". Write `sh -c '…'`.
 - **`telemetry_snapshot` is not a table of tracker positions.** Uber files a driver's status in it every few minutes, under the
   car's plate and without a position. Anything the page calls "tracker" must read `source IN ${TRACKER_SOURCES_SQL}`
   (`api/telemetry_sql.js`). While the trackers work nobody sees the difference; it showed on 28 December 2026, two days into an
@@ -13811,3 +13832,152 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   for, and in a test hold the FILE back (`page.route`), never the typing.
 - **An old rule outlives the frame it was written for.** `#app` still eased its columns from the sidebar of 2025, so the page
   crept to its new width while the new slide ran against it. Look for `transition` on the parent before writing a motion.
+
+## Where a car was on a past day: what can be proven — measured 2026-12-29
+
+Asked for 72 garage visits of August and September 2026, once; nothing was added to the app. What the next question of
+this kind needs to know:
+
+- **Positions start on 21 August 2026** and hold about 100 cars a day (August 149,615, September 462,896). Nothing is thinned
+  before the pass of 2027. FMS `GetVehicleActivity` answers for today only, so an earlier day cannot be fetched again.
+- **Before that day two sources still place an FMS car.** (1) `alert` holds 98,704 rows for 1 to 20 August with a time and an
+  ADDRESS (about 57 cars), no coordinates. The address becomes a place by pairing alerts of later days with an FMS position
+  within 20 s: one street address had 317 such points: half within 38 m of the garage standing there, 95% within 186 m, the worst
+  558 m. (2) FMS journeys carry coordinates at both ends. CABMAN cars have neither.
+- **An FMS journey is a trip with somebody in a seat**, not engine on to engine off, so its ends do not list the car's stops.
+- **`/api/vehicle/safety` gives the latest 100 alerts of the window.** Ask a day at a time; on a busy day the morning is still cut
+  (`recent_total` above `recent_shown`). "No alert at the place" is then not "not there".
+- **Is the tracker in the car the app says?** Hold the bookings against it: at the minute of a pick-up at the airport the car must be at
+  the airport. Eleven cars: 396 of 403. Two cars carry both trackers and the two disagree by more than 10 km; the one
+  that follows its bookings is right.
+- **"Not there" needs the gaps.** Between two positions a stop can hide only if the silence is longer than the drive there and back.
+  Many CABMAN units report once an hour while parked, and on some nights several units at once
+  were silent for about two hours around midnight.
+- **Fast reads for one car:** `/api/track?plate&from&to` (a month at once), `/api/vehicle/trips?plate&from&to&limit=1000`.
+  `/api/trips/list?q=` is slow. The car's day page lists 90 days; a link with `?day=` opens an older one.
+- **Google Maps short links** resolve to a listing whose page carries the coordinates; trackers standing at both garages clustered within
+  50 to 150 m of them.
+
+## Salik and fine files as they are really downloaded — measured 2026-12-29 on the operator's own four files
+
+Two Salik files (1–24 December, one account a fleet, 9,280 crossings, 102 cars) and two fine files (49 fines). No plate,
+account or traffic-file number is written here. The first real ones this product has been shown.
+
+**The Salik file.** An old Excel `.xls` (BIFF8), one sheet `ViewTrips`, up to 2.5 MB. Above the table: `Account No: …`,
+`Trip(s) From dd-mm-yyyy To dd-mm-yyyy`, `Trip(s) Type: Charged trips`. The header is on row 15: `Transaction ID`,
+`Trip Date` (`20 Dec 2026`), `Trip Time` (`11:13:21 PM`), `Transaction Post Date`, `Toll Gate`, `Direction`, `Tag Number`,
+`Country`, `Emirate`, `Category`, `Code` (the plate letter), `Number` (the plate digits), `Amount (AED)`,
+`5% VAT Amount (AED)`, `Total Amount (AED) (Incl. VAT)`; the last row holds the totals.
+- `Transaction ID` is different on every line: it is the key a second download is recognised by.
+- One tag per plate and one plate per tag. Every crossing is 4.20 or 6.30 with VAT, and the lines add up to the printed totals.
+- **A crossing reaches the file up to 8 days late.** The days are when the car passed; the file holds only what was charged by
+  the day it was made. One of the two said "to 24 December" and its last crossing was on the 20th, while its cars kept working.
+  Charges also arrive in lumps (a week at once), so the likely cause is the account's balance: not proven.
+  So the days a file SAYS it covers are not the days it is complete for.
+- The clock is Dubai's: 69.9% of crossings fall inside a booking as written, and 33–43% when moved a quarter of an hour.
+
+**The fine file.** Also `.xls`, sheet `Detect Traffic Violations`. Rows 1–2 hold the traffic file number, the count and the
+total; the header is on row 3: `Plate Number`, `Plate Category`, `Plate Code`, `License Number`, `License From`,
+`Ticket Number`, `Ticket Date` (`dd/mm/yyyy`), `Ticket Time`, `Fines source`, `Ticket Fee`, `Ticket Status`,
+`The terms of the offense`.
+- **It never names a driver**: `License Number` is empty on all 49.
+- The printed total is not the sum of the fees: it is the fines whose `Ticket Status` is yes, each less the 20.00 that a
+  fee ending in 20 or 70 carries. That gives the printed total to the fils in 15 files of 15, so the status says whether
+  the fine is in the total to pay. It can change from no to yes (2 did).
+
+**What the app did with them until the build of the same day** (FIX-STATUS SALFINE; `src/known_files.js` reads both now). It refused all four (`readTable`: "old Excel file"). Saved again as `.xlsx`:
+- Salik: the plate is not found (the header says `Number`, not plate), the letter has no field, and the amount proposed is
+  the one WITHOUT VAT, so the total cannot agree. With the columns chosen by hand the total agrees, and still every
+  crossing is "nobody": the digits alone never equal a plate with its letter.
+- Fines: read, and the car is found because the digits are ours only once; `Plate Category` is taken for the plate letter
+  (the field's pattern meets it first). 8 of 49 are filed under "Other": `PTA -TAM-` and `Bus Lanes Fines` are RTA's, and
+  Abu Dhabi, Ajman and Ras Al Khaimah Traffic have no name in `AUTHORITIES`.
+
+**Who had the car: `whoHad` run on every line with production's bookings.** All 102 cars are on our list and every car's
+fleet is its account's.
+
+| answer | crossings | fines |
+|---|---|---|
+| a booking was running | 6,483 | 8 |
+| the same driver before and after, a day apart at most | 2,076 | 28 |
+| the same driver before and after, further apart (suggested) | 443 | 12 |
+| only one driver that day (suggested) | 61 | 0 |
+| two or more, a person chooses | 167 | 0 |
+| nobody had a booking on the car that day | 50 | 1 |
+
+(Measured before Bolt's and Yango's words for a completed ride were known here, see the trap at the end of this section; the
+set of 35 files below has the corrected figures.) 92.2% of crossings are sure. Tested by hiding the running booking and asking again: "same driver before and after" named the
+right one 6,137 times of 6,141 (99.9%); **"only one driver that day" 23 of 32 (72%)**, so that step must stay a suggestion.
+
+**Thirty-five downloads of the same month, read without their names** (the operator's zip, 2026-12-29: 20 Salik, 15 fine
+files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different ones).
+- **The content says which company, which car and which day; the file name is not needed and is not to be trusted.** The
+  account or traffic-file number at the top names the company, and every car in every file is on our list under that same
+  company (35 of 35). One file named for one company holds the other's account; one names none.
+- **`Transaction ID` and `Ticket Number` hold**: loaded in five random orders the result is the same to the fils, no line of a
+  later Salik download changed or left, and no number is shared by the two companies. The very same list came under three
+  different names twice, so the same file again is ordinary and must be taken quietly, not refused as an error.
+- **A Salik file is complete up to its last crossing, not to the day it says.** Up to its last crossing the worst file lacked
+  14 lines; up to the day it says, 1,670. Charging stops for four to six days at a time in both accounts while the cars
+  work, then the arrears arrive at once. A last crossing days before the day of the download is worth a warning.
+- **A fine leaves the file and does not come back** (255 did; one company's whole list of 248 between two downloads): they
+  were paid (the operator, 2026-12-29, of the 248), which the file never says. A fine that comes and goes between two downloads is never seen. New fines reach the
+  file late: one of 10 October first showed on 28 December.
+- The fine file holds no date of its own. The file's save time (the browser sends it as `lastModified`) came after the newest
+  line in 35 of 35, so it can order the downloads; a copy may change it, so it is only a hint.
+- Who had the car over the whole set, by the operator's rules and with every platform's word for a completed ride: tolls 10,376
+  sure (96.4%), 153 suggested (105 of them the right driver, where a hotel job with no end on record may have been going, so
+  the company may be the one who pays), 239 for a person; fines 305 sure of 318 (95.9%), 3 suggested, 10 for a person. The
+  hidden-booking test: "same driver before and after" named the right one 7,451 times of 7,461 (99.9%) and put 211 to a person;
+  "only one driver that day" 22 of 34, so it stays a suggestion.
+
+**The operator's rule on fines** (2026-12-29): "the fine should be shifted to the vehicle that was driven by the driver on that
+day. Except tinting, the rest of the fines need to be on the driver." Built (`src/fine_rule.js`); on the 318, through the app's own routes:
+- 301 go to a driver: 266 where one person had bookings on that car that day, 11 where two did and the minute says which, and
+  24 with no booking that day but the same driver before and after (ruled the same day: "Yes, that driver").
+- 7 are tinting (`2-14 Shading or tinting`, sometimes with Arabic first): the company's.
+- 10 need a person: 5 with two drivers that day and no answer from the minute, 5 with nobody near.
+- **The rest of the operator's answers, 2026-12-29.** Salik: a hotel driver's is the company's, and so is a commission driver's
+  toll during a hotel job; an investor pays his own Salik (less the refund) and all his fines, tinting too; with the same
+  driver before and after, any gap, the toll is that driver's; no clear driver, a person chooses. Who is a hotel driver is
+  what operations enters as the driver's category (Company, Fixed Salary): none was entered on that day. Fines: charged when
+  they first appear in an uploaded file, at the full fee as printed (with the 20.00 the file's own total leaves out).
+- "That day" and "that minute" never named two different people. Three of the 301 rest on "only one driver that day" alone,
+  the answer that was right in 22 of 34 on tolls.
+
+**TRAP: a driver's Uber toll refund is almost entirely missing, so "cost less refund" would overcharge him.**
+`driver_statement_day.salik` is the `toll` line of the per-driver REST tree. For 7–20 December it holds about 5% of the
+toll refund in Uber's own fleet statement. That statement's refunds, less the Sharjah and airport
+fees the driver lines name, come within 3% of the crossings matched to Uber bookings, in both fleets, so the matching and the fleet's refund support each other and the per-driver line is the wrong one.
+For the six Ecosine drivers with the most tolls during Uber bookings, the app holds under 2% of those tolls as refunded.
+**The right source is already downloaded**: `REPORT_TYPE_PAYMENTS_ORDER` carries `Paid to you:Trip balance:Refunds:Toll` on
+each transaction, with the trip and the driver (seen on one day of 391 rows), and `PAY_COLS` in `src/sources/uber.js` does
+not read it. `uber_live_transaction.categories` keeps the same line since 2026-11-12, for 90 days. Until one of them feeds
+the refund, no driver may be charged for tolls. The commission base is not touched: what no driver's statement names stays
+on the piece that belongs to nobody (`api/net_split.js`).
+**Built 2026-12-29** (`src/pay/toll_refund.js`): `csvToPayments` adds the column up per trip, `uber_toll_refund` keeps it by
+trip and week, `uber_payments_week` says which weeks were read and up to which day. Pay and the Salik page read it from
+there; Net Revenue and the statements keep Uber's own line. A driver with a toll waits while a week of his month is not
+read, or came without the column. **Not yet seen on real data**: after the first deploy the nightly catch-up reads the last
+30 days; hold the month's refund against the crossings matched to Uber bookings (they should agree within a few per cent)
+before the first driver is charged. An older month comes with the Sunday backfill
+(22:00 UTC, `BACKFILL_MONTHS`, 12): the checkpoint key changed with the column, so no week is skipped. A week counts
+from 09:00 Dubai of the day after its last day, because Uber prices the late trips of a day overnight.
+
+**TRAP: "the booking before" must be looked for as far back as it is.** `whoHad` was given the bookings seven days around
+whatever was asked TOGETHER, so the answer for a crossing depended on what else was in its file. The 35 real files loaded
+in another order gave 12 crossings of 10,768 another answer. `around()` in `src/toll_match.js` now adds each car's nearest
+completed booking on either side. Load a set in a random order twice before believing any result of a match.
+
+**TRAP: Uber says "completed", Bolt "finished" and Yango "complete".** `trip.status` keeps each platform's own word. The matcher
+tested `= 'completed'` and saw no Bolt and no Yango ride, so on the 35 real files 11 crossings named the Uber driver around the
+ride, 14 more were called sure and should have asked, and 14 asked for nothing. No fine changed. Nine older queries had the same
+test: who drives a car the garage bills, the month's close, the handover, the leave book, the cost statement, pay. All ask
+`COMPLETED_SQL` (`api/income_sql.js`) now, and `test/completed_sql.test.mjs` refuses the word written by hand in `src/` or `api/`.
+**Why no test saw it: every made-up trip said "completed" whatever its platform.** Made-up data must use the words the provider sends.
+A completed hotel job may also have NO end (170 did: the portal closed them hours late): it says who had the car when it began,
+and is running at no other minute.
+
+**TRAP: a toll refund can come weeks after the ride.** Uber then names the ride in a later week's report. If it counted in the month
+of the ride, and that month was paid, nobody would ever get it: it counts in the month of the report week
+(`src/pay/toll_refund.js`). One about a ride of before the first month paid by the rules is dropped, since its toll was never charged.

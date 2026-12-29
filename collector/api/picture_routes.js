@@ -81,6 +81,8 @@ export function pictureRoutes(app, { q, wrap }) {
       res.set('Content-Type', f.content_type);
       res.set('Content-Security-Policy', "default-src 'none'; sandbox");
       if (f.content_type === 'application/pdf') res.set('Content-Disposition', 'attachment; filename="paper.pdf"');
+      /* A list of fines as it was downloaded (sql/schema_v195.sql). */
+      if (f.content_type === 'application/vnd.ms-excel') res.set('Content-Disposition', 'attachment; filename="fines.xls"');
       return res.end(Buffer.from(f.bytes));
     });
     return { save, show };

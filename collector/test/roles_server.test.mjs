@@ -126,4 +126,12 @@ console.log('\n6. the rows on the screen, as an Excel file');
   const e = lookupEntry('POST', '/api/export/list.xlsx'); check('open to every role that may download, and not to the cash desk', e.cap === 'export' && ['OPS', 'DSP', 'HRO', 'SAF', 'TEC'].every((r2) => ROLE[r2].caps.includes('export')) && !ROLE.CLK.caps.includes('export'));
 }
 
+{
+  /* The operator, 2026-12-29: the operations team uploads the Salik and the fine
+     files. A Salik file is money, and only Finance could load one until then. */
+  const s = lookupEntry('POST', '/api/costs/salik'); const may = (role) => ROLE[role].caps.includes(s.cap) || (s.capAny || []).some((c) => ROLE[role].caps.includes(c));
+  check('Operations and Finance may load a Salik file; Dispatch and Safety may not', may('OPS') && may('FIN') && !may('DSP') && !may('SAF'), [s.cap, s.capAny]);
+  const d = lookupEntry('POST', '/api/fines/decide'); check('Operations uploads the fines and Finance decides who pays them', !ROLE.OPS.caps.includes(d.cap) && !d.capAny && ROLE.FIN.caps.includes(d.cap), d.cap);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`); server.close(); await db.close(); process.exit(fail ? 1 : 0);

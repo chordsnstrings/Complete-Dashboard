@@ -234,6 +234,18 @@ const BUILTIN_DATE = new Set([14, 15, 16, 17, 22]);
    thing to say about 0.4819 is the time of day it encodes. */
 const BUILTIN_TIME = new Set([18, 19, 20, 21, 45, 46, 47]);
 
+/** What a number format code makes of a number: 'date', 'time' or false.
+    `m` is ambiguous — month in "mm/yyyy", minute in "hh:mm" — so it never
+    decides on its own. A code carrying y or d is a date; one carrying h or s
+    and NEITHER y nor d is a time of day. */
+export function codeKind(raw) {
+  const code = String(raw).replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '');
+  if (/[yd]/i.test(code)) return 'date';
+  return /[hs]/i.test(code) ? 'time' : false;
+}
+/** The same for a format by its number: Excel's own, or one the file defines. */
+export const formatKind = (id, custom) => (custom.has(id) ? custom.get(id) : BUILTIN_DATE.has(id) ? 'date' : BUILTIN_TIME.has(id) ? 'time' : false);
+
 export function dateStyles(xml) {
   const isDate = new Set();
   const isTime = new Set();
@@ -247,13 +259,7 @@ export function dateStyles(xml) {
   const nf = /<(?:[A-Za-z_][\w.-]*:)?numFmt\b[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g;
   let m;
   while ((m = nf.exec(xml)) !== null) {
-    const code = decodeXml(m[2]).replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '');
-    /* `m` is ambiguous — month in "mm/yyyy", minute in "hh:mm" — so it never
-       decides on its own. A code carrying y or d is a date; one carrying h or
-       s and NEITHER y nor d is a time of day. */
-    if (/[yd]/i.test(code)) custom.set(Number(m[1]), 'date');
-    else if (/[hs]/i.test(code)) custom.set(Number(m[1]), 'time');
-    else custom.set(Number(m[1]), false);
+    custom.set(Number(m[1]), codeKind(decodeXml(m[2])));
   }
   /* cellXfs is the one xf list cells point at. styles.xml also holds
      cellStyleXfs with the same element name, so the block is isolated first —

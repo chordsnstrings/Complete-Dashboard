@@ -26,6 +26,7 @@
      estimate.js, waitsOf() keeping the first man's words → "2 crossings" said of a man with 3 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
+import { uberReads } from './uber_reads.mjs';
 import { mountAll } from './mount.mjs';
 import { makeNetSplit } from '../api/net_split.js';
 import { clearIdentityLinkCache } from '../api/identity_links.js';
@@ -38,7 +39,7 @@ process.env.PAY_BY_DRIVER = 'practice';
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
 let pg; let q; let n = 0;
-const fresh = async () => { pg = new PGlite(); await applySchema(pg); q = (t, p) => pg.query(t, p).then((r) => r.rows); clearIdentityLinkCache(); };
+const fresh = async () => { pg = new PGlite(); await applySchema(pg); await uberReads((t, p) => pg.query(t, p)); q = (t, p) => pg.query(t, p).then((r) => r.rows); clearIdentityLinkCache(); };
 const plus = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
 
 /* ── the rows, as the collectors write them ───────────────────────────── */

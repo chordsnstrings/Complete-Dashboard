@@ -55,6 +55,7 @@ import { closedMonthRefusal, monthOf, monthEnd, monthName, nextMonth, holdOpen }
 import { payForms, audit, accountLine, undoLines, no, missing, clash, blank, text, reason, day, aMonth, id, money, aed, same, r2 } from './pay_form.js';
 import { shownPay } from './pay_routes.js';
 import { workMonth, waitsOf } from '../src/pay/estimate.js';
+import { matchTolls } from '../src/toll_match.js';
 import { fromBefore } from '../src/pay/settle.js';
 import { versionFor, trialOf } from '../src/pay/rules.js';
 import { takeOff, overLimits, toFils, PLAN_WORDS, KNOWN_ENOUGH } from '../src/pay/engine.js';
@@ -144,6 +145,11 @@ export function payRunRoutes(app, { q, wrap, tx, F, W }) {
     const shut = await closedMonthRefusal(tq, [month]); if (shut) clash(shut);
     const [w] = await tq(`SELECT id FROM pay_run WHERE month = $1::date AND approved_by IS NULL AND dropped_by IS NULL`, [month]);
     if (w) clash(`A run for ${monthName(month)} already waits. Approve it or put it aside first.`);
+    /* Who had the car at each crossing, as things stand NOW. The collector looks
+       every hour, and for two months back: a driver moved from a fixed salary to
+       commission in between was charged AED 100 for a toll in a hotel job, with
+       nothing to say that a person had to look (2026-12-29). */
+    await matchTolls(tq, { since: month });
     const done = await workMonth({ q: tq, netSplit: makeNetSplit({ q: tq, F, W }), month, today: now });
     if (done.why || !done.facts.version) no(`No approved pay rules cover ${monthName(month)}.`);
     const have = await standing(tq, month);

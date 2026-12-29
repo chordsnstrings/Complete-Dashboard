@@ -23,6 +23,7 @@ import { monthOf, monthName } from './period_lock.js';
 import { readWork, workRules, needWords } from '../src/pay/work.js';
 import { leaveOn, plusDays, between } from '../src/pay/service.js';
 import { dubaiIso } from '../src/util.js';
+import { COMPLETED_SQL } from './income_sql.js';
 
 export const LEAVE_KINDS = Object.freeze([['annual_leave', 'Annual leave'], ['sick', 'Sick'], ['unpaid_leave', 'Unpaid leave'], ['absent', 'Absent without leave'], ['other', 'Other']]);
 export const LEAVE = Object.freeze(Object.fromEntries(LEAVE_KINDS));
@@ -111,7 +112,7 @@ export async function recordAbsence(tq, { person = null, staff = null, name, kin
   /* A day he drove is a day he was not away: said, and never refused, because
      the leave can begin after a morning's work. */
   const [t] = await tq(`SELECT count(DISTINCT (t.requested_at AT TIME ZONE 'Asia/Dubai')::date)::int AS n FROM trip t JOIN driver_platform_id x ON x.platform = t.platform AND x.external_id = t.driver_ext_id AND x.detached_at IS NULL
-        WHERE x.driver_id = $1 AND t.status = 'completed' AND t.platform <> 'fms' AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [person, from, to]);
+        WHERE x.driver_id = $1 AND ${COMPLETED_SQL('t.status')} AND t.platform <> 'fms' AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [person, from, to]);
   const [row] = await tq(`INSERT INTO person_absence (person_id, kind, from_day, to_day, note, entered_by) VALUES ($1, $2, $3::date, $4::date, $5, $6) RETURNING id`, [person, kind, from, to, note, by]);
   await audit(tq, { by, ip, action: 'absence', person, why: note || LEAVE[kind], payload: { kind, from, to } });
   /* Leave typed after the month was paid changes nothing in it, and nothing

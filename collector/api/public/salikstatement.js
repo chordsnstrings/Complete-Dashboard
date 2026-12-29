@@ -2,13 +2,15 @@
    ─────────────────────────────────────────────────────────────────────────
    docs/MASTER-PLAN.md Stage 3. The file is read by the columns a person
    confirms beside its own first lines, and is used only when its lines add up
-   to the total printed on it (src/salik_statement.js). NO REAL SALIK FILE HAS
-   BEEN SEEN: the page says so, and asks for the first one. Which driver
+   to the total printed on it (src/salik_statement.js). Salik's own report needs
+   none of that since 2026-12-29: it is read by its content (dropfiles.js), and
+   the columns are for a file of any other shape. Which driver
    each crossing belongs to is on Salik, under Finance (salik.js). */
 import { el, esc, panel, note, loading, tableFrom, countOf, fmt, verdict, glance, glanceBand, statement, pageFoot, dayStr } from './ui.js';
 import { whoField, input, select, choice, digits, today, addDays } from './garage_ui.js';
 import { read, recorder, asked, aed, monthName, lastDay, spanWords, sendCost, sendFile, cap1, mustRead, whoName, plainDays, checkLine, checksList, heading, reasonForm, mayRecordCost, mayApprove } from './cost_ui.js';
 import { approveForm } from './recordcost.js';
+import { dropFiles, otherFile } from './dropfiles.js';
 
 const STATUS = { ok: 'counts', waiting: 'waits for a second person', refused: 'refused, in no total', withdrawn: 'taken out, in no total' };
 
@@ -40,7 +42,7 @@ function statementTable(rows, redraw) {
 function loader(host, form, { redraw }) {
   const f = el('div', 'depform g-form'); host.append(f);
   const pick = input(f, 'The statement, as a CSV or Excel file', { type: 'file', value: null, key: 'file', hint: 'Download it from the Salik account. A PDF cannot be read.' });
-  pick.accept = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; pick.classList.add('depfile'); whoField(f);
+  pick.accept = '.csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'; pick.classList.add('depfile'); whoField(f);
   const step = el('div', 'c-steps'); f.append(step); let bytes = null; let name = '';
   const base = () => ({ name, by: recorder() });
   const open = async (sheet = null) => {
@@ -90,7 +92,7 @@ function loader(host, form, { redraw }) {
   }
 }
 
-export async function renderSalikStatement(root) {
+export async function renderSalikStatement(root, kept = null) {
   root.innerHTML = '';
   const { band, vHost, tilesHost } = glanceBand(root); loading(tilesHost);
   const now = today(); const A = asked(); const y = Number(now.slice(0, 4)) - 1;
@@ -111,7 +113,7 @@ export async function renderSalikStatement(root) {
     { key: 's-wait', label: 'Waiting for a second person', value: wait.length, sub: wait.length ? 'not in any total until approved' : 'nothing waits' },
     { key: 's-acc', label: 'Salik accounts for each fleet', value: form.settings.salik_accounts?.value ?? null, na: form.settings.salik_accounts ? null : 'not set', sub: form.settings.salik_accounts?.set_by === 'starting value' ? 'assumed until somebody sets it' : null },
   ]);
-  if (mayRecordCost()) { const p = panel('Load a statement', 'You confirm the columns, then the total. Nothing is kept until the last step.', 'salik-load'); root.append(p.panel); p.body.append(mustRead('This page has not read a real Salik file yet. Check the first one line by line against the statement.')); loader(p.body, form, { redraw }); }
+  if (mayRecordCost()) { const p = panel('Load the Salik files', 'Nothing is kept until you press Save. Fine files can go in here too.', 'salik-load'); root.append(p.panel); dropFiles(p.body, { kind: 'salik', after: (x) => renderSalikStatement(root, x), kept }); otherFile(p.body, (b) => loader(b, form, { redraw })); }
   const l = panel('Loaded in the last twelve months', null, 'salik-list'); root.append(l.panel);
   if (st.length) l.body.append(statementTable(st, redraw)); else l.body.append(note('None. Until one is, the monthly total typed by hand is used.'));
   pageFoot({ basis: 'A crossing counts once, however many files hold it. Which driver crossed, and what each one owes, is on Salik, under Finance.', colophon: [countOf(st.length, 'file'), 'Dubai time'] }, root);

@@ -111,7 +111,9 @@ const menu = () => `<ul class="menu">${MENU.map(([to, key]) => `<li><a href="#/$
 /* Until the Salik statement is in, his tolls are not in the figure, and a figure
    he may plan by has to say what is still missing from it. */
 const tollsOut = (p) => p.tolls?.known === false && p.lines.some((l) => l.key === 'tolls');
-const afterNote = (p) => `${T(p.plan === 'hotel' ? 'after_note_hotel' : 'after_note')}${tollsOut(p) && !p.waits.includes('no_tolls') ? ` ${T('w_no_tolls')}` : ''}`;
+const TOLLS_OUT = ['no_tolls', 'no_refunds'];
+const tollsWhy = (p) => T(p.tolls?.waits_for === 'refunds' ? 'w_no_refunds' : 'w_no_tolls');
+const afterNote = (p) => `${T(p.plan === 'hotel' ? 'after_note_hotel' : 'after_note')}${tollsOut(p) && !p.waits.some((w) => TOLLS_OUT.includes(w)) ? ` ${tollsWhy(p)}` : ''}`;
 /* Company, on steps: his share now, the next step, the range, a late charge. */
 function ahead(p) {
   const out = []; const m = { month: p.month };
@@ -161,7 +163,7 @@ function payRow(p, l) {
   const sub = l.key === 'charging' && l.amount != null && p.kwh != null && p.per_kwh ? T('n_charging', { kwh: num(p.kwh), rate: ltr(p.per_kwh.toFixed(2)) })
     : l.key === 'tolls' && p.tolls?.known ? T('n_tolls', { cost: aed(p.tolls.cost), refund: aed(p.tolls.refund) })
       : l.key === 'recovered' && l.state === 'missing' ? T('n_recovered_none')
-        : l.key === 'transfer' && tollsOut(p) && !p.waits.includes('no_tolls') ? T('w_no_tolls') : '';
+        : l.key === 'transfer' && tollsOut(p) && !p.waits.some((w) => TOLLS_OUT.includes(w)) ? tollsWhy(p) : '';
   return row('pay', l, { month: p.month, name: T(`l_${l.key}`, vars), amt: l.amount == null ? `<span class="soft">${T('unknown')}</span>` : signed(l.amount), sub, cls: SUMS.has(l.key) ? 'sum' : '' });
 }
 async function how() {
@@ -191,7 +193,7 @@ async function tolls() {
   const [d, p] = await Promise.all([get(`/api/me/tolls${Q()}`), get(`/api/me/pay${Q()}`)]); st.month = d.month; const t = p.tolls; const l = p.lines.find((x) => x.key === 'tolls'); const m = { month: d.month };
   /* With no pay sheet there is no toll sum either, and that is the reason: the
      statement may well be in, with his crossings listed below. */
-  const sums = p.absent ? `<p>${T(p.absent)}</p>` : p.plan === 'hotel' ? `<p>${T('toll_hotel')}</p>` : !t ? `<p>${T('toll_no_pay')}</p>` : !t.known ? `<p>${T('toll_not_in')}</p>${t?.refund != null ? rows([row('pay', null, { name: T('toll_refund'), amt: aed(t.refund) })]) : ''}`
+  const sums = p.absent ? `<p>${T(p.absent)}</p>` : p.plan === 'hotel' ? `<p>${T('toll_hotel')}</p>` : !t ? `<p>${T('toll_no_pay')}</p>` : !t.known ? `<p>${T(t.waits_for === 'refunds' ? 'toll_not_back' : 'toll_not_in')}</p>${t.refund != null && t.waits_for !== 'refunds' ? rows([row('pay', null, { name: T('toll_refund'), amt: aed(t.refund) })]) : ''}`
     : rows([row('pay', null, { name: T('toll_cost'), amt: aed(t.cost) }), row('pay', null, { name: T('toll_refund'), amt: aed(t.refund) }), row('pay', l, { ...m, name: T('toll_diff'), amt: aed(t.charged), cls: 'sum' }), ...(t.kept ? [row('pay', null, { name: T('toll_kept'), amt: aed(t.kept) })] : [])]);
   page.innerHTML = `${head('tolls')}${months(d)}${t ? upTo(p) : ''}${sums}${t?.waiting ? `<p class="soft">${T('toll_waiting', { n: num(t.waiting) })}</p>` : ''}
     ${d.lines.length ? rows(d.lines.map((c) => row('toll', c, { ...m, name: `${day(c.day)} ${ltr(c.time)}`, amt: aed(c.amount), sub: c.plate ? `${T('car')} ${ltr(c.plate)}` : '' }))) : t?.known ? `<p>${T('toll_none')}</p>` : ''}${t ? estimate(p) : ''}${missing('toll', d)}`;

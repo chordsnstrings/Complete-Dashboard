@@ -3880,3 +3880,20 @@ the returning focus opened it again.
 
 **Still to learn from use:** whether the 40 lines are the right ones. The operator lets a few of the staff try it; moving a page is one
 line in `api/public/menu.js` LINES.
+
+## Production sweep after PR 110 — 2026-12-29
+
+Read-only, through `bin/prod-mirror.mjs`, 05:29 to 06:38 UTC, on `595f3dc`. Inside Dubai's working day, because the operator asked for the
+deploy at that hour, so the 90-day run of `page-audit` was **not** made. Production did not restart and refused no request.
+
+| Pass | Result |
+|---|---|
+| Endpoints (`page-audit`), 7 and 30 days, 1,110 calls | no 5xx. 118 answered 400, 401 or 404: a parameter or an id the pass does not have |
+| Live invariants (`live-audit`) | 47 hold, 6 do not, the same kinds as after PR 107: people and trips a few apart between two reads, a ranking name twice, forecast percentages out of range, addresses that need a parameter |
+| Every page drawn: 1500 px light, 1100 px light, 820 px dark, phone 390 px light, 183 routes each | none broken. Against the sweep after PR 107 the findings are the same but for a handful. Pages still loading at their turn (`overview`, `month-close`, `unit?days=90`, `segments/verdict/unauthorized?days=180`, a driver's Pay, `watchlist/1`) were reopened: each filled in 2 to 7 s |
+| Figures against the API (`numbers-audit`), 183 routes at 1500 and 390 px | no wrong figure that the pass can see. Three pages named, all false: phone numbers are printed with spaces, Top performers is read against another week, and Tesla control prints "139 days ago" where the answer says 3,351 hours |
+| Links, 183 routes | none malformed |
+| Cut lists (`slice-audit`) | 15, one named: "Who is holding cash", which says so and links to all |
+
+**New at 1100 px (never measured before, beside the open menu):** the leading tile is 3 px wider than its frame on a driver's record and on Compare, and
+10 px on a driver's Territory. **At 390 px** a panel is 4 px too wide on 25 pages (28 after PR 107). Left: nothing is hidden by it.
