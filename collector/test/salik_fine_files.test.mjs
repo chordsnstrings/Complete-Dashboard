@@ -98,6 +98,10 @@ console.log('\n3. Salik, through the route');
   const strange = { account: '90000003', from: day(1), to: day(2), lines: [line(603, 1, '23:00:00', ['Z', '99999'])] }; const s1 = await salik(strange); check('no car of ours and a new number: one question, with the companies', s1.status === 400 && s1.body.needs === 'fleet_id' && s1.body.fleets.length >= 2, s1);
   const s2 = await salik(strange, { fleet_id: 'egari' }); check('…answered, it is taken, and the strange car is named', s2.status === 200 && s2.body.checks.some((c) => !c.ok && /Z99999/.test(c.text)), s2);
   const wrong = await send('/api/costs/salik', finesXls({ file_no: '80000001', lines: [{ number: '1', day: day(1), time: '10:00', plate: T1, fee: 100 }] })); check('a list of fines sent here says what it is', wrong.status === 400 && wrong.body.kind === 'fines', wrong);
+  /* A statement chosen column by column carries no number of Salik's, and was loaded under a name somebody typed. */
+  const typed = Buffer.from(`Trip Date,Trip Time,Plate,Amount\n${day(8)},09:15:00,V20001,4.00\n`); const how = { fleet_id: 'egari', account: 'typed-1', covers_from: day(8), covers_to: day(8), stated_total: '4', name: 'typed.csv', map: { header: 0, order: 'ymd', columns: { date: 0, time: 1, plate: 2, amount: 3 } } };
+  const t1 = await send('/api/costs/salik', typed, how); const twice = await salik({ account: '90000002', from: day(8), to: day(9), lines: [line(701, 8, '09:15:00', E1)] });
+  check('Salik’s own file over a crossing already in from a typed statement is refused in words, and nothing is kept', t1.status === 200 && t1.body.kept === 1 && twice.status === 409 && /already in from "typed\.csv".*under account typed-1.*count twice/.test(twice.body.detail) && (await count('toll_crossing', `live AND plate = 'V20001' AND crossed_day = '${day(8)}'`)) === 1, [t1, twice]);
 }
 
 console.log('\n4. fines, through the route');

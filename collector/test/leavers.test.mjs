@@ -21,12 +21,12 @@ const { lookupEntry } = await import('../api/access/manifest.js');
 const { ROLE } = await import('../api/public/access_model.js');
 const { subjectsFor, liftForRoles } = await import('../api/access/shape.js');
 const { STEPS } = await import('../api/leaver_routes.js');
-const { share } = await import('../api/last_money.js'); const { mountAll } = await import('./mount.mjs');
+const { share } = await import('../api/last_money.js'); const { mountAll } = await import('./mount.mjs'); const { uberReads } = await import('./uber_reads.mjs');
 const { todoItems } = await import('../api/leaver_todo.js');
 
 let pass = 0; let fail = 0;
 const check = (n, ok, x = '') => { if (ok) { pass += 1; console.log(`  ✓ ${n}`); } else { fail += 1; console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)?.slice(0, 600)}`); } };
-const a = await buildPractice([]); const { q, today } = a; const server = a.app.listen(0); const U = `http://127.0.0.1:${server.address().port}`;
+const a = await buildPractice([]); const { q, today } = a; await uberReads(q); const server = a.app.listen(0); const U = `http://127.0.0.1:${server.address().port}`;
 const get = async (p) => { const r = await fetch(U + p); return r.json(); };
 const send = async (p, b) => { const r = await fetch(U + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by: 'ahsan', ...b }) }); return { status: r.status, body: await r.json() }; };
 const save = (p, b) => send(p, { ...b, dry_run: false });

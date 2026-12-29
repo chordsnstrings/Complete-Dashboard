@@ -787,7 +787,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     }
     return said;
   };
-  const noTwin = async (tq, { imp, lines, a, z }) => {
+  const noTwin = async (tq, { imp, lines, a, z, file, reading }) => {
     /* THE SAME CROSSINGS UNDER ANOTHER NAME. A crossing is known by its
        account, moment, gate, plate, tag and amount. The same file saved again
        and loaded with the account typed another way, with fewer columns
@@ -849,7 +849,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
           SELECT $1, $2, $3, x.r, (x.d || ' ' || x.t)::timestamp AT TIME ZONE 'Asia/Dubai', x.d::date, x.po::date, x.g, x.p, x.tg, x.a, 1, x.id
             FROM unnest($4::int[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::numeric[], $12::text[]) AS x(r, d, t, po, g, p, tg, a, id)`,
       [imp, own.fleet, K.account, L.map((l) => l.row), L.map((l) => l.day), L.map((l) => l.time), L.map((l) => l.posted), L.map((l) => l.gate), L.map((l) => l.plate), L.map((l) => l.tag), L.map((l) => l.amount), L.map((l) => l.txn)]);
-      await noTwin(tq, { imp, lines: L.length, a: K.from, z: K.last.day });
+      await noTwin(tq, { imp, lines: L.length, a: K.from, z: K.last.day, file, reading });
     }
     const replaced = await replaceTotals(tq, { id: imp, fleet_id: own.fleet, a: K.from, z: K.last.day, file_name: name }, by, ip);
     if (L.length && !dry) await matchTolls(tq, { importId: imp }); // who had the car at each crossing (src/toll_match.js)
@@ -910,7 +910,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
           ON CONFLICT DO NOTHING RETURNING id`,
       [imp, who.fleet, account, L.map((l) => l.row), L.map((l) => l.day), L.map((l) => l.time), L.map((l) => l.gate), L.map((l) => l.plate), L.map((l) => l.tag), L.map((l) => l.amount), L.map((l) => l.nth)]);
       const repeated = L.length - kept.length;
-      await noTwin(tq, { imp, lines: L.length, a, z });
+      await noTwin(tq, { imp, lines: L.length, a, z, file, reading });
       const checks = [{ ok: true, text: `Every line adds up to the statement\u2019s own total, ${aed(stated)}.` },
         { ok: !repeated, text: repeated ? `${repeated} of the ${L.length} crossings were already in from another statement and are not counted twice.` : 'None of the crossings was in before.' },
         { ok: !need.needs, text: need.why }];
