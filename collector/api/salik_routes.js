@@ -101,9 +101,10 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
     if (rows.length !== ids.length) missing('One of these crossings is no longer in use. Load the page again.');
     const months = [...new Set(rows.map((r) => r.month))];
     const shut = await closedMonthRefusal(tq, months); if (shut) clash(shut);
-    /* A run that is approved charged these tolls as they stood. */
+    /* A run that is approved charged these tolls as they stood: a driver on the
+       company plan's, and nobody else's. */
     const touched = [...new Set([...rows.map((r) => r.person_id), p?.id].filter(Boolean))];
-    const [paid] = await tq(`SELECT rp.name, to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE rp.person_id = ANY($1::bigint[]) AND r.month = ANY($2::date[]) LIMIT 1`, [touched, months]);
+    const [paid] = await tq(`SELECT rp.name, to_char(r.month, 'YYYY-MM-DD') AS m FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE rp.plan = 'company' AND rp.person_id = ANY($1::bigint[]) AND r.month = ANY($2::date[]) LIMIT 1`, [touched, months]);
     if (paid) clash(`${monthName(paid.m)}\u2019s pay run already charged ${paid.name} for his tolls. Undo his line on Pay run first.`);
     await tq(`INSERT INTO toll_decision (crossing_id, bearer, person_id, why, decided_by) SELECT x, $2, $3, $4, $5 FROM unnest($1::bigint[]) x`, [ids, b.bearer, p?.id ?? null, why, by]);
     await audit(tq, { by, ip, action: 'toll', person: p?.id ?? null, why, payload: { crossings: ids.length, bearer: b.bearer } });

@@ -13,6 +13,7 @@
      · `sum(r.amount)` over two weeks' reports  section 3: 6.00 instead of 4.00
      · `p.through < least(…)`                  section 3: half a week counts as read
      · `p.read_at < …`                        section 3: the last evening counts
+     · `$4::boolean` in COUNTS' test             section 3: a man who left loses 5.00
      · `unread` in facts.js                     section 4: 40.00 comes off his pay
      · the CASE of the report week              section 3: 5.00 reaches nobody
      · `crossed ? t.fleets` in facts.js         section 4: charged from half a statement
@@ -79,6 +80,9 @@ await q(`UPDATE uber_payments_week SET through = '2026-11-11' WHERE week = '2026
 const dec = () => uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31' }); const nov = async () => (await asked()).rows.reduce((a, x) => a + x.fils, 0);
 await save('2026-12-07', '2026-12-13', report([10], '5.00'));
 check('a refund in a week that began after the month was over counts in the month of that week, once', (await nov()) === 4200 && (await dec()).rows.length === 1 && (await dec()).rows[0].fils === 500 && (await dec()).rows[0].acct === 'U-1', [await nov(), (await dec()).rows]);
+/* A driver who left has no December: the money reached nobody (2026-12-29). */
+const his = async (last, from = '2026-11-01', end = '2026-11-30') => (await uberTollRefunds(q, { from, end, last })).rows.reduce((a, x) => a + x.fils, 0);
+check('the last month of a driver who left takes every refund of its rides, whenever Uber named it, and once', (await his(true)) === 4700 && (await his(false)) === 4200 && (await his(true, '2026-12-01', '2026-12-31')) === 500 && (await his(true, '2026-10-01', '2026-10-31')) === 0, [await his(true), await his(false)]);
 await save('2026-11-30', '2026-11-30', report([10], '1.00')); check('…and one in the week that holds the month\u2019s last day still counts in the month of the ride', (await nov()) === 4300 && (await dec()).rows[0].fils === 500, [await nov(), (await dec()).rows]);
 check('a ride of before the first month the rules pay is nobody\u2019s here: its toll was never charged', (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', first: '2026-12-01' })).rows.length === 0 && (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', first: '2026-11-01' })).rows.length === 1);
 await save('2026-11-30', '2026-11-30', report([10], '0.00')); await q(`DELETE FROM uber_toll_refund WHERE week = '2026-12-07'`); await q(`DELETE FROM uber_payments_week WHERE week = '2026-12-07'`);

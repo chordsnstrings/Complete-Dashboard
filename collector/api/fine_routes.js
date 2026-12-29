@@ -79,7 +79,13 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const rows = await tq(`SELECT number, entered_by, to_char(entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_notice WHERE withdrawn_at IS NULL`);
     const book = await tq(`SELECT e.id, e.entered_by, e.plate, to_char(e.bill_date, 'YYYY-MM-DD') AS on, e.gross::float AS gross FROM cost_entry e WHERE e.category = 'traffic_fine' AND e.reverses_id IS NULL AND e.refused_by IS NULL AND NOT ${UNDONE('e')}
         AND NOT EXISTS (SELECT 1 FROM fine_notice f WHERE f.cost_entry_id = e.id)`);
-    return { byNumber: new Map(rows.map((r) => [bare(r.number), r])), book };
+    /* Taken out by a person, off a list of the traffic department's own. That
+       list, and every later one that still holds the fine, must not bring it
+       back: a fine the police cancelled was charged that way (2026-12-29). One
+       typed by hand and taken out as a mistake is not here. */
+    const out = await tq(`SELECT f.number, f.withdrawn_by AS by, f.withdrawn_why AS why, to_char(f.withdrawn_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_notice f JOIN fine_sheet s ON s.id = f.sheet_id AND s.file_no IS NOT NULL WHERE f.withdrawn_at IS NOT NULL ORDER BY f.withdrawn_at`);
+    const byNumber = new Map(rows.map((r) => [bare(r.number), r]));
+    return { byNumber, out: new Map(out.filter((r) => !byNumber.has(bare(r.number))).map((r) => [bare(r.number), r])), book };
   };
   const inBook = (k, plate, on, amount) => k.book.find((e) => e.plate === plate && Math.abs(Date.parse(e.on) - Date.parse(on)) <= 864e5 && Math.abs(e.gross - amount) < 0.005);
   /** Whose fine it is: the driver a person chose, or the one the app is sure of. */
@@ -164,7 +170,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const [held] = await tq(`SELECT id::text AS id, loaded_by, to_char(loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_sheet WHERE file_sha = $1 AND file_no IS NOT NULL LIMIT 1`, [sha]);
     /* The same file again is worth reading while a line of it is not recorded:
        the car may be on the list now. */
-    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
+    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)) || k.out.has(bare(l.number)))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
     const taken = held ? null : takenAt(b.taken_at, K.last); if (!held && !taken) no('Say when this list was downloaded: its file does not tell.', { needs: 'taken_at' });
     const broken = async () => Number((await tq(`WITH s AS (SELECT id, row_number() OVER (ORDER BY taken_at, id) AS n FROM fine_sheet WHERE file_no = $1),
         f AS (SELECT l.fine_key, min(s.n) AS a, max(s.n) AS z, count(*) AS c FROM fine_seen l JOIN s ON s.id = l.sheet_id GROUP BY 1) SELECT count(*)::int AS n FROM f WHERE z - a + 1 > c`, [K.file_no]))[0].n);
@@ -172,9 +178,10 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const paidNow = async () => new Set((await tq(`SELECT DISTINCT ON (l.fine_key) l.fine_key AS key, EXISTS (SELECT 1 FROM fine_sheet g WHERE g.file_no = $1 AND g.taken_at > s.taken_at) AS paid FROM fine_seen l JOIN fine_sheet s ON s.id = l.sheet_id WHERE s.file_no = $1 ORDER BY l.fine_key, s.taken_at DESC, s.id DESC`, [K.file_no])).filter((x) => x.paid).map((x) => x.key));
     const paidBefore = await paidNow();
 
-    const cars = own.cars.filter((c) => c.fleet_id === own.fleet); const has = new Set(cars.map((c) => c.plate)); const any = new Map(own.cars.map((c) => [c.plate, c])); const go = []; const refused = []; let repeated = 0;
+    const cars = own.cars.filter((c) => c.fleet_id === own.fleet); const has = new Set(cars.map((c) => c.plate)); const any = new Map(own.cars.map((c) => [c.plate, c])); const go = []; const refused = []; const stays = []; let repeated = 0;
     for (const l of K.lines) {
       if (k.byNumber.has(bare(l.number))) { repeated += 1; continue; }
+      const x = k.out.get(bare(l.number)); if (x) { stays.push(`${l.number} (${sayWho(x.by)}, ${x.on}: ${x.why})`); continue; }
       const say = (why) => refused.push({ row: l.row, number: l.number, plate: l.plate, amount: l.amount, why });
       const car = has.has(l.plate) ? { plate: l.plate, fleet_id: own.fleet } : any.get(l.plate); if (!car) { say(`${l.plate} is not on our car list. Add the car, then load this file again`); continue; }
       if (fleet && car.fleet_id !== fleet) { say(`${l.plate} is the other company\u2019s car, which you do not see. Somebody who sees both companies loads this file`); continue; }
@@ -203,6 +210,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     return { ...head, sheet_id: dry ? null : Number(sheet.id), taken_at: taken, rows, refused, repeated, left: { fines: g.n, total: g.total }, driver: drv, company: co, unsure: open, total: sum(rows), checks: [
       K.agrees === false ? { ok: false, text: `The list says ${aed(K.printed)} to pay and its fines come to ${aed(K.to_pay)}. Every fine was read; the difference is in how the total is made up.` } : { ok: true, text: `Its ${some(K.lines.length, 'fine')} add up to the total printed on it, ${aed(K.to_pay)}.` }, ...own.lines,
       ...(repeated ? [{ ok: true, text: `${some(repeated, 'fine')} ${repeated === 1 ? 'was' : 'were'} recorded already and ${repeated === 1 ? 'is' : 'are'} not recorded twice.` }] : []),
+      ...(stays.length ? [{ ok: true, text: `${some(stays.length, 'fine')} taken out before ${stays.length === 1 ? 'stays' : 'stay'} out: ${stays.slice(0, 5).join('; ')}${stays.length > 5 ? `; and ${stays.length - 5} more` : ''}. If one is owed after all, record it by itself.` }] : []),
       ...(g.n ? [{ ok: true, text: `${some(g.n, 'fine')} of ${aed(g.total)} left the list since the one before: paid.` }] : []),
       ...(refused.length ? [{ ok: false, text: `${some(refused.length, 'fine is', 'fines are')} not recorded, ${refused.length === 1 ? 'with its' : 'each with its'} reason.` }] : []),
       ...(open.fines ? [{ ok: false, text: `${some(open.fines, 'new fine has', 'new fines have')} no driver yet: a person names the driver on the list.` }] : []),
@@ -365,6 +373,6 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const why = reason(b.why, 'Say why it is taken out.');
     await tq(`UPDATE fine_notice SET withdrawn_by = $2, withdrawn_at = now(), withdrawn_why = $3 WHERE id = $1`, [f.id, by, why]);
     await audit(tq, { by, ip, action: 'fine', person: f.person_id ? Number(f.person_id) : null, why, payload: { id: Number(f.id), withdrawn: true } });
-    return { id: Number(f.id), sentence: `Fine ${f.number} is taken out. It stays on the list, crossed out, and its number can be recorded again.` };
+    return { id: Number(f.id), sentence: `Fine ${f.number} is taken out. It stays on the list, crossed out. ${f.sheet_id ? 'A list that still holds it does not bring it back; if it is owed after all, record it by itself.' : 'Its number can be recorded again.'}` };
   }));
 }

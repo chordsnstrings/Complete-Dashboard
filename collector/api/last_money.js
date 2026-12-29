@@ -103,7 +103,7 @@ async function payOf(q, { person, month, last_day, today, netSplit, typed, kept_
   }
   const [nil] = await q(`SELECT why FROM pay_nothing_due WHERE person_id = $1 AND month = $2::date AND undone_at IS NULL`, [person, month]);
   if (nil) return { month, state: 'nothing_due', amount: 0, tolls: 0, note: `Nothing is due for ${name}: ${nil.why}`, waits: [] };
-  const done = await workMonth({ q, netSplit, month, today }); const x = done.rows.find((r) => r.f.person_id === person) || null;
+  const done = await workMonth({ q, netSplit, month, today, last: month === monthOf(last_day) }); const x = done.rows.find((r) => r.f.person_id === person) || null;
   /* Everything a leaver did is in once the last day has passed: the month does
      not have to end first. */
   const over = last_day < today; const r = x ? workOut({ rules: done.facts.rules, limits: null, facts: { ...x.f, over: x.f.over || over, tolls: kept_over == null ? x.f.tolls : { ...x.f.tolls, carry_in: kept_over } }, month }) : null;
@@ -131,6 +131,10 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
   for (const m of [prevMonth(m1), m1]) months.push(await payOf(q, { person, month: m, last_day, today, netSplit, typed: typed.get(m), kept_over: months[0]?.carry }));
   let kept_over = months[1].carry !== undefined ? months[1].carry : months[0].carry;
   if (kept_over === undefined) { const [k] = await q(KEPT_OVER('rp.person_id = $1::bigint'), [person]); kept_over = toFils(k?.carry || 0); }
+  /* A refund Uber named late counts in the later month (src/pay/toll_refund.js).
+     Where both months are paid here it comes off the tolls of the first one:
+     he pays what his tolls cost less all that was paid back of them. */
+  const back = Math.min(kept_over || 0, months[0].tolls || 0); if (back > 0) { months[0].tolls -= back; kept_over -= back; }
   const lines = []; const blocks = []; const known = [];
   const line = (key, label, fils, note, extra = {}) => lines.push({ key, label, fils, note, ...extra });
   let pay = months.reduce((a, m) => a + (m.state === 'recorded' ? 0 : m.amount || 0), 0); let tolls = 0; const settle = [];

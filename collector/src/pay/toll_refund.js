@@ -23,19 +23,24 @@
    over: nothing holds a month's pay back for such a week, so the month may be
    approved, and the money would then reach nobody. It counts in the month of the
    report week, which that month does wait for. One about a ride of before the
-   first month paid by the rules is nobody's here: its toll was never charged. */
+   first month paid by the rules is nobody's here: its toll was never charged.
+   THE LAST MONTH OF A DRIVER WHO LEFT has no later month: with `last`, a refund
+   of a ride up to its end counts in it whenever Uber named it. Without this he
+   paid AED 12.60 for two tolls Uber had paid back in the week after (found
+   2026-12-29). */
 const FILS = (v) => Math.round(Number(v || 0) * 100);
 
 /** → { rows: [{ acct, person_key, fils }], missing: Map(fleet → sentence) } for
     the month [from, end]. `end` is the month's last day. */
-export async function uberTollRefunds(q, { from, end, first = null, words = (d) => d }) {
+export async function uberTollRefunds(q, { from, end, first = null, last = false, words = (d) => d }) {
   const RIDE = `(t.requested_at AT TIME ZONE 'Asia/Dubai')::date`;
+  const COUNTS = `(CASE WHEN r.week >= date_trunc('month', ${RIDE}) + interval '1 month' THEN r.week ELSE coalesce(${RIDE}, r.week) END)`;
   const rows = await q(`SELECT coalesce(nullif(btrim(t.driver_ext_id), ''), CASE WHEN t.external_id IS NOT NULL THEN 'name:' || t.person_key END, r.driver_ext_id) AS acct, max(t.person_key) AS person_key, sum(r.amount)::text AS amount
         FROM uber_toll_refund r LEFT JOIN trip t ON t.platform = 'uber' AND t.external_id = r.trip_external_id
-       WHERE r.week BETWEEN $1::date - 13 AND $2::date
-         AND CASE WHEN r.week >= date_trunc('month', ${RIDE}) + interval '1 month' THEN r.week ELSE coalesce(${RIDE}, r.week) END BETWEEN $1::date AND $2::date
+       WHERE r.week >= $1::date - 13 AND ($4::boolean OR r.week <= $2::date)
+         AND (${COUNTS} BETWEEN $1::date AND $2::date OR $4::boolean AND ${COUNTS} > $2::date AND ${RIDE} <= $2::date)
          AND ($3::date IS NULL OR coalesce(${RIDE}, r.week) >= least($1::date, $3::date))
-       GROUP BY 1`, [from, end, first]);
+       GROUP BY 1`, [from, end, first, last]);
   const holes = await q(`SELECT f.id AS fleet, to_char(min(w.d), 'YYYY-MM-DD') AS week, bool_or(p.week IS NOT NULL AND NOT p.has_tolls) AS no_column
         FROM fleet f CROSS JOIN generate_series(date_trunc('week', $1::date), $2::date, interval '7 days') AS w(d)
         CROSS JOIN LATERAL (SELECT least(w.d::date + 6, $2::date) AS day) AS last

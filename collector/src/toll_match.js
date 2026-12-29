@@ -38,8 +38,14 @@
 import { log } from './log.js';
 import { normPlate } from './config.js';
 import { COMPLETED_SQL } from '../api/income_sql.js';
+import { longestJob } from './sources/hotel.js';
+import { plansOn } from './fine_rule.js';
 
 const DAY_MS = 864e5;
+/* Until when a job with no end on record may still have been going: the longest
+   the app believes of a job of that distance (3 hours, or 1 and an hour for
+   every 40 km). A hire by the hour has no such limit, and gets 12 hours. */
+const mayRunTo = (b) => b.from + (String(b.product || '').toLowerCase() === 'hourly' ? 12 : longestJob(b.km)) * 3600e3;
 export const APART_MS = DAY_MS;
 export const STRONG = 'strong';
 const dubaiClock = (ms) => new Date(ms + 4 * 3600e3).toISOString().slice(11, 16);
@@ -84,7 +90,10 @@ export function whoHad({ at, bookings = [], held = [] }) {
        than a day apart" over a crossing at 04:15 read as nonsense. */
     const when = (t) => (dubaiDayOf(t) === dubaiDayOf(at) ? dubaiClock(t) : `${dubaiClock(t)} on ${new Date(t).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short' })}`);
     const span = `the booking before, which ${before.to != null ? 'ended' : 'began'} ${when(before.last)}, and the one after, which began ${when(after.from)}`;
-    return one(2, STRONG, before, `The same driver had ${span}${near ? '' : ', more than a day apart'}`, [before, after]);
+    /* Who had the car is sure. Whether that job was still going is not, and a
+       toll during a hotel job is the company's: `going` says so (matchTolls). */
+    const going = before.to == null && at <= mayRunTo(before) ? { platform: before.platform, since: dubaiClock(before.last) } : null;
+    return one(2, STRONG, before, `The same driver had ${span}${near ? '' : ', more than a day apart'}`, [before, after], { going });
   }
   const that = bookings.filter((b) => b.from != null && (dubaiDayOf(b.from) === day || (b.to != null && dubaiDayOf(b.to) === day))).map((b) => ({ ...b, to: b.to ?? b.from }));
   const had = people(that);
@@ -98,7 +107,7 @@ export function whoHad({ at, bookings = [], held = [] }) {
 const NAMED = `t.platform <> 'fms' AND (coalesce(btrim(t.driver_ext_id), '') <> '' OR coalesce(btrim(t.driver_name), '') <> '')`;
 const booking = (from) => `SELECT t.plate, t.platform, t.external_id AS id, p.driver_id::text AS person_id, coalesce(d.full_name, t.driver_name) AS name,
        (extract(epoch FROM t.requested_at) * 1000)::bigint AS from_ms,
-       (extract(epoch FROM coalesce(t.ended_at, t.requested_at + make_interval(secs => t.duration_s))) * 1000)::bigint AS to_ms, ${COMPLETED_SQL('t.status')} AS done
+       (extract(epoch FROM coalesce(t.ended_at, t.requested_at + make_interval(secs => t.duration_s))) * 1000)::bigint AS to_ms, ${COMPLETED_SQL('t.status')} AS done, t.distance_km AS km, t.product
   FROM ${from} LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
   LEFT JOIN driver d ON d.id = p.driver_id`;
 const BOOKINGS_SQL = `${booking('trip t')} WHERE ${NAMED} AND t.plate = ANY($1::text[]) AND t.requested_at >= $2::timestamptz AND t.requested_at < $3::timestamptz`;
@@ -108,7 +117,7 @@ const BOOKINGS_SQL = `${booking('trip t')} WHERE ${NAMED} AND t.plate = ANY($1::
    Seven days around whatever was asked together made the answer depend on what
    that was: 35 real files loaded in another order gave 12 crossings another
    answer (measured the same day). */
-const EDGE = (cmp, dir) => booking(`unnest($1::text[]) AS x(plate) CROSS JOIN LATERAL (SELECT t.plate, t.platform, t.external_id, t.driver_ext_id, t.driver_name, t.requested_at, t.ended_at, t.duration_s, t.status
+const EDGE = (cmp, dir) => booking(`unnest($1::text[]) AS x(plate) CROSS JOIN LATERAL (SELECT t.plate, t.platform, t.external_id, t.driver_ext_id, t.driver_name, t.requested_at, t.ended_at, t.duration_s, t.status, t.distance_km, t.product
       FROM trip t WHERE t.plate = x.plate AND ${NAMED} AND ${COMPLETED_SQL('t.status')} AND t.requested_at ${cmp} $2::timestamptz
      ORDER BY t.requested_at ${dir} LIMIT 1) t`);
 const N = (v) => (v == null ? null : Number(v));
@@ -116,7 +125,7 @@ async function around(q, plates, lo, hi) {
   const a = new Date(lo - 7 * DAY_MS).toISOString(); const z = new Date(hi + 7 * DAY_MS).toISOString(); const rows = await q(BOOKINGS_SQL, [plates, a, z]);
   rows.push(...await q(EDGE('<', 'DESC'), [plates, a]), ...await q(EDGE('>=', 'ASC'), [plates, z]));
   const by = new Map();
-  for (const r of rows) by.set(r.plate, [...(by.get(r.plate) || []), { platform: r.platform, id: r.id, person_id: N(r.person_id), name: r.name, from: N(r.from_ms), to: N(r.to_ms), done: r.done === true }]);
+  for (const r of rows) by.set(r.plate, [...(by.get(r.plate) || []), { platform: r.platform, id: r.id, person_id: N(r.person_id), name: r.name, from: N(r.from_ms), to: N(r.to_ms), done: r.done === true, km: N(r.km), product: r.product }]);
   /* Signed handovers, once the car file records them (Stage 7): a view
      `car_held` of plate, person_id, name, from_at, to_at. Until it exists there
      are none, and the bookings answer. */
@@ -166,19 +175,25 @@ export async function noRefundOn(q) {
     the booking after can come months later.
     A driver whose pay for that month is out is charged by no later run, so a
     crossing that turns out to be his is put to a person instead of standing as
-    charged when nobody charged it. */
+    charged when nobody charged it. Only a driver on the company plan is charged
+    for tolls at all: a hotel driver's pay is out before the statement is, and all
+    60 crossings of a made-up one were put to a person for nothing (2026-12-29).
+    A hotel job with no end on record may have been going when the car crossed:
+    the driver is known and who pays is not, so a person says. Not of a driver on
+    a fixed salary: the company pays his tolls either way, and 90 of the 105 such
+    crossings on the 35 real files were of men who drive hotel jobs only. */
 export async function matchTolls(q, { importId = null, since = null } = {}) {
   const rows = await q(`SELECT c.id::text AS id, c.fleet_id, c.plate, (extract(epoch FROM c.crossed_at) * 1000)::bigint AS at, to_char(c.crossed_day, 'YYYY-MM') AS month
       FROM toll_crossing c JOIN statement_import i ON i.id = c.import_id AND i.status = 'ok' LEFT JOIN toll_match m ON m.crossing_id = c.id
      WHERE c.live AND ($1::bigint IS NULL OR c.import_id = $1) AND ($2::date IS NULL OR c.crossed_day >= $2::date OR m.strength IS DISTINCT FROM 'strong')
        AND NOT EXISTS (SELECT 1 FROM toll_decision d WHERE d.crossing_id = c.id)
        AND NOT EXISTS (SELECT 1 FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id
-             WHERE rp.person_id = m.person_id AND r.month = date_trunc('month', c.crossed_day)::date)
+             WHERE rp.person_id = m.person_id AND rp.plan = 'company' AND r.month = date_trunc('month', c.crossed_day)::date)
      ORDER BY c.crossed_at`, [importId, since]);
   const tally = { looked: rows.length, strong: 0, suggested: 0, choose: 0, nobody: 0 };
   if (!rows.length) return tally;
   const none = await noRefundOn(q);
-  const paid = new Set((await q(`SELECT DISTINCT rp.person_id::text AS p, to_char(r.month, 'YYYY-MM') AS m FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id`)).map((r) => `${r.p}|${r.m}`));
+  const paid = new Set((await q(`SELECT DISTINCT rp.person_id::text AS p, to_char(r.month, 'YYYY-MM') AS m FROM pay_run_person rp JOIN pay_run r ON r.id = rp.run_id JOIN driver_ledger_standing s ON s.id = rp.salary_entry_id WHERE rp.plan = 'company'`)).map((r) => `${r.p}|${r.m}`));
   /* A month at a time: one old open crossing beside new ones would read every
      booking between them. */
   for (let i = 0, z = 0; i < rows.length; i = z) {
@@ -186,14 +201,19 @@ export async function matchTolls(q, { importId = null, since = null } = {}) {
     const part = rows.slice(i, z).map((r) => ({ ...r, at: Number(r.at), plate: r.plate ? normPlate(String(r.plate)) || null : null }));
     const plates = [...new Set(part.map((r) => r.plate).filter(Boolean))];
     const { by, held } = await around(q, plates, part[0].at, part[part.length - 1].at);
-    const out = part.map((r) => {
-      const w = r.plate ? whoHad({ at: r.at, bookings: by.get(r.plate) || [], held: held.get(r.plate) || [] })
-        : { step: 5, strength: 'nobody', person_id: null, how: 'The statement gives no plate for this crossing', candidates: [], platform: null, booking_id: null };
-      if (w.person_id != null && w.strength !== 'choose' && paid.has(`${w.person_id}|${r.month}`)) {
+    const had = part.map((r) => (r.plate ? whoHad({ at: r.at, bookings: by.get(r.plate) || [], held: held.get(r.plate) || [] })
+      : { step: 5, strength: 'nobody', person_id: null, how: 'The statement gives no plate for this crossing', candidates: [], platform: null, booking_id: null }));
+    const open = had.map((w, k) => (w.going && w.strength === STRONG && none(w.going.platform, part[k].fleet_id) ? { person_id: w.person_id, day: dubaiDayOf(part[k].at) } : { person_id: null }));
+    const plans = await plansOn(q, open);
+    const out = part.map((r, k) => {
+      const w = had[k];
+      const free = w.step === 1 && none(w.platform, r.fleet_id);
+      if (open[k].person_id != null && plans[k] !== 'hotel') { w.strength = 'suggested'; w.how = `${w.how}. His ${platformWord(w.going.platform)} job of ${w.going.since} has no end on record. A toll during it is the company\u2019s, so a person decides`; }
+      if (!free && w.person_id != null && w.strength !== 'choose' && paid.has(`${w.person_id}|${r.month}`)) {
         w.how = `${w.how}. His pay for that month is already out, so a person decides`; w.strength = 'choose'; w.person_id = null; }
       tally[w.strength] += 1;
       return { crossing_id: r.id, fleet_id: r.fleet_id, person_id: w.person_id, step: w.step, strength: w.strength, platform: w.platform, booking_id: w.booking_id,
-        no_refund: w.step === 1 && none(w.platform, r.fleet_id), how: w.how, candidates: w.candidates };
+        no_refund: free, how: w.how, candidates: w.candidates };
     });
     await q(`INSERT INTO toll_match (crossing_id, fleet_id, person_id, step, strength, platform, booking_id, no_refund, how, candidates)
         SELECT x.crossing_id, x.fleet_id, x.person_id, x.step, x.strength, x.platform, x.booking_id, x.no_refund, x.how, x.candidates

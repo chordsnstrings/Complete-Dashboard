@@ -9901,7 +9901,8 @@ cars from it. Lost for good: everything between, because CABMAN gives only each 
 
 **Written and on the branch (PR 112). Not on production. Nobody is charged by it until a person approves.** Tried on the
 operator's 35 real files through the app's own routes, on a private copy, in three random orders with the same result:
-10,768 crossings, 10,481 with a sure driver and 287 for a person; 318 fines, of which one press by a second person put 301 on
+10,768 crossings, 10,376 with a sure driver and 392 for a person (AED 1,999.20; 90 of the 392 stop being asked once seven
+drivers who do hotel jobs only are entered as Fixed Salary); 318 fines, of which one press by a second person put 301 on
 drivers and 7 (tinting) on the company, and left 10 with the reason.
 
 | what | where | proof (each taken out and seen to fail) |
@@ -9912,7 +9913,7 @@ drivers and 7 (tinting) on the company, and left 10 with the reason.
 | The rule: tinting the company's, an investor pays all, the rest the driver's who had the car that day; a second person approves up to 500 together | `src/fine_rule.js`, `POST /api/fines/decide` with `decision: 'rule'` | same |
 | Same driver before and after: his, at any distance and in any order of loading | `src/toll_match.js` | same, section 6 |
 | One box for many files or a `.zip`, on Fine and on Salik statement; Operations may load both, and may not approve | `api/public/dropfiles.js`, `fine.js`, `salikstatement.js`, `api/access/manifest.json` | `test/drop_files.test.mjs`, `test/roles_server.test.mjs` |
-| Who had the car: every platform's word for a completed ride, a hotel job with no end, another man's booking that day | `src/toll_match.js` and nine older queries | `test/pay_facts.test.mjs`, `test/completed_sql.test.mjs` |
+| Who had the car: every platform's word for a completed ride, a hotel job with no end (it may still have been going), another man's booking that day | `src/toll_match.js` and nine older queries | `test/pay_facts.test.mjs`, `test/completed_sql.test.mjs` |
 | An old open crossing is looked at again when a later booking may answer it; one of a driver already paid for that month goes to a person | `src/toll_match.js` matchTolls | `test/pay_facts.test.mjs` |
 | Uber's toll refund by trip; tolls not known while a week is not read | `src/sources/uber.js`, `src/pay/toll_refund.js`, `src/pay/facts.js`, `api/salik_routes.js` | `test/toll_refund.test.mjs`, `test/pay_run.test.mjs` section 4 |
 
@@ -9927,3 +9928,20 @@ a fine whose car was added later could not be loaded any more; a list once given
 the loader could decide small fines; a fine typed by hand before was charged again from the file; a changed driver was charged
 without being shown; a damaged file gave a server error; the box stopped after an error. Each was taken out in turn and its
 test failed (25 of 25). Two findings were judged not real: a changed fee on a later list, and a car of no company.
+
+**A second reading, of those fixes, found five more**, all fixed the same day (12 of 12 proofs fail as they should):
+- A hotel job with no end on record counted as "the booking before", so a toll during it was charged to a commission driver.
+  The company pays it. Such a crossing goes to a person for as long as the app believes a job of that distance lasts
+  (`longestJob`, `src/sources/hotel.js`); nobody is asked about a driver on a fixed salary. 105 of the 10,768.
+- A driver who left lost what Uber paid back in a week after his last month: his last money asked for it by the month of that
+  week. It now takes every refund of his rides, and one that comes off the month before goes there (`last` in
+  `src/pay/toll_refund.js`, `api/last_money.js`).
+- The same list loaded again brought back a fine that a person had taken out. It stays out, and the page says who took it out
+  and why; by hand it can still be recorded.
+- A hotel driver's crossings were put to a person once his pay was out, and naming him was then refused. Only the company plan's
+  pay takes tolls, so only its runs are looked at (`src/toll_match.js`, `api/salik_routes.js`).
+- The month close said Yango "was not read" for as long as its runs are `partial`, which they are while its console refuses us.
+
+Left as it is, and known: a driver who moves from commission to a fixed salary keeps nothing of a refund that Uber names in a
+week after the month he moved, because a fixed-salary month takes no tolls; and a driver who left, whose last month a pay run
+had paid before his last money, keeps nothing of one named after that run. A person can put either on his account by hand.

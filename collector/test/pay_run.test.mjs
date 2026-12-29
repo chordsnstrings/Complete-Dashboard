@@ -210,6 +210,9 @@ const of = (r, id) => r.runs.at(-1).people.find((p) => p.person_id === id);
   check('Driver pay says what the run transferred, and a limit that was answered is not asked again', close(own.transfer, two2.transfer) && close(own.transfer, own.pay - 100) && !own.breaches.length && close(mine.transfer, 4824.08), [own.transfer, two2.transfer, own.breaches, mine.transfer]);
   const s = await get(`/api/salik?month=${M}`); check('the Salik page says the same after the run as before it', close(s.charged, 38) && close(s.cost, s.refunded + s.charged + s.left), s);
   check('a crossing of a man already charged is not moved', /already charged/.test((await save('/api/salik/decide', { ids: [two], bearer: 'company', why: 'No, ours' })).body.detail));
+  /* The hotel driver was paid by the same run, and it charged him no toll. Naming
+     him was refused all the same: "already charged … for his tolls" (2026-12-29). */
+  const his3 = await post('/api/salik/decide', { ids: [lone], bearer: 'driver', person_id: 3, why: 'He had it', dry_run: true }); check('…and a hotel driver, whose pay takes no tolls, can still be named', (await q(`SELECT 1 FROM pay_run_person WHERE person_id = 3 AND plan = 'hotel' AND salary_entry_id IS NOT NULL`)).length === 1 && his3.status === 200, his3);
   check('nor is the statement taken away under it', /pay run took tolls/.test((await save('/api/costs/salik/withdraw', { id: Number(imp.id), why: 'wrong file' })).body.detail));
   check('one line of a payslip is not corrected alone', (await save('/api/ledger/entry', { reverses_id: led.length ? (await q(`SELECT id::int AS id FROM driver_ledger WHERE person_id = 1 AND type_code = 'salik'`))[0].id : 0, entered_by: 'ahsan', note: 'wrong', amount: 32 })).status === 400);
 }

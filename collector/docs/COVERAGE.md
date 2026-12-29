@@ -13925,8 +13925,9 @@ files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different
   file late: one of 10 October first showed on 28 December.
 - The fine file holds no date of its own. The file's save time (the browser sends it as `lastModified`) came after the newest
   line in 35 of 35, so it can order the downloads; a copy may change it, so it is only a hint.
-- Who had the car over the whole set, by the operator's rules and with every platform's word for a completed ride: tolls 10,481
-  sure (97.3%), 48 suggested, 239 for a person; fines 305 sure of 318 (95.9%), 3 suggested, 10 for a person. The
+- Who had the car over the whole set, by the operator's rules and with every platform's word for a completed ride: tolls 10,376
+  sure (96.4%), 153 suggested (105 of them the right driver, where a hotel job with no end on record may have been going, so
+  the company may be the one who pays), 239 for a person; fines 305 sure of 318 (95.9%), 3 suggested, 10 for a person. The
   hidden-booking test: "same driver before and after" named the right one 7,451 times of 7,461 (99.9%) and put 211 to a person;
   "only one driver that day" 22 of 34, so it stays a suggestion.
 

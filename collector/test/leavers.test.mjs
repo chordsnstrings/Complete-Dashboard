@@ -14,7 +14,9 @@
      writeTakes() left out of service_routes.js     section 6 (Pb7)
      the two months worked out side by side again   section 8, both checks of the
                                                     refund kept over
-     `overpaid` 0 in accountOwed(), or not written  section 8, four checks */
+     `overpaid` 0 in accountOwed(), or not written  section 8, four checks
+   And 2026-12-29: `last` out of payOf(), and `back`
+     out of lastMoney()                             section 8, a refund named late */
 process.env.PAY_BY_DRIVER = 'practice';
 const { buildPractice } = await import('../mock_pay.mjs');
 const { lookupEntry } = await import('../api/access/manifest.js');
@@ -143,6 +145,17 @@ console.log('\n8. tolls kept over, an advance paid back twice, and a figure that
   x = await lines(); check('what is left at the end stands on a line that says it is not paid out', of(x, 'tolls_kept')?.amount === null && /AED 150\.00 .*it is not paid out/.test(of(x, 'tolls_kept').note), x.map((k) => [k.key, k.note]));
   await q(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, gate, plate, amount) SELECT $1, 'ecosine', 'practice-ecosine', 1, requested_at + interval '10 minutes', (requested_at AT TIME ZONE 'Asia/Dubai')::date, 'Gate 1', plate, 400 FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date >= $2::date ORDER BY requested_at LIMIT 1`, [i.id, M1]); await (await import('../src/toll_match.js')).matchTolls(q, {});
   x = await lines(); check('the refund kept over from the month before comes off the tolls of the next', of(x, 'tolls', M1)?.amount === -250 && !of(x, 'tolls_kept'), x.map((k) => [k.key, k.month, k.amount]));
+  /* HIS LAST MONTH IS THE LAST ONE THAT CAN PAY IT. Uber named refunds of his
+     tolls in weeks after the month was over: they counted in the month of that
+     week, which pays no man who left, and he paid for tolls Uber had paid back. */
+  const back = async (from, week, amount) => { const [t] = await q(`SELECT external_id AS id FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date >= $1::date ORDER BY requested_at LIMIT 1`, [from]); await q(`INSERT INTO uber_toll_refund (trip_external_id, week, fleet_id, driver_ext_id, amount) VALUES ($1, date_trunc('week', $2::date + 6)::date, 'ecosine', 'U-PAY-GONE', $3)`, [t.id, week, amount]); };
+  await back(M1, plus(EM, 1), 60); x = await lines(); check('a refund Uber named in a week after his last month comes off his tolls', of(x, 'tolls', M1)?.amount === -190, x.map((k) => [k.key, k.month, k.amount]));
+  /* The rules say from which month tolls are charged at all; here both are. */
+  const rulesWere = await q(`SELECT id, rules FROM pay_rule_version`); await q('ALTER TABLE pay_rule_version DISABLE TRIGGER USER'); await q(`UPDATE pay_rule_version SET rules = rules || '{"first_paid_month":"2026-01-01"}'::jsonb`);
+  await back(M0, plus(M1, 1), 25); x = await lines(); check('and so does one of the month before, named in the last', of(x, 'tolls', M1)?.amount === -165 && !of(x, 'tolls', M0), x.map((k) => [k.key, k.month, k.amount]));
+  await q('ALTER TABLE toll_crossing DISABLE TRIGGER USER'); const move = (from) => q(`UPDATE toll_crossing c SET crossed_at = t.at, crossed_day = (t.at AT TIME ZONE 'Asia/Dubai')::date FROM (SELECT min(requested_at) + interval '10 minutes' AS at FROM trip WHERE driver_ext_id = 'U-PAY-GONE' AND (requested_at AT TIME ZONE 'Asia/Dubai')::date >= $2::date) t WHERE c.import_id = $1`, [i.id, from]); await move(M0); x = await lines();
+  check('and where the toll itself was in the month before, both refunds come off it there', of(x, 'tolls', M0)?.amount === -165 && !of(x, 'tolls', M1) && !of(x, 'tolls_kept'), x.map((k) => [k.key, k.month, k.amount]));
+  await move(M1); await q('ALTER TABLE toll_crossing ENABLE TRIGGER USER'); for (const v of rulesWere) await q(`UPDATE pay_rule_version SET rules = $2::jsonb WHERE id = $1`, [v.id, JSON.stringify(v.rules)]); await q('ALTER TABLE pay_rule_version ENABLE TRIGGER USER'); await q(`DELETE FROM uber_toll_refund WHERE driver_ext_id = 'U-PAY-GONE' AND trip_external_id NOT LIKE 'made-up%'`);
   /* The statement is in, and what is missing is Uber's report of one week. */
   const [wk] = await q(`DELETE FROM uber_payments_week WHERE fleet_id = 'ecosine' AND week = (SELECT min(week) FROM uber_payments_week WHERE fleet_id = 'ecosine' AND week >= $1::date) RETURNING week::text AS w, through::text AS t`, [M1]);
   const told = (await save('/api/leavers/money/prepare', { person_id: 190, ...said, pay: [{ month: M1, amount: '900', why: 'Agreed' }] })).body; await save('/api/leavers/money/answer', { id: told.id, answer: 'refuse', by: 'haseeb', why: 'Uber\u2019s report comes first' }); const line = of(told.lines || [], 'tolls_said', M1);

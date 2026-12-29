@@ -20,6 +20,7 @@
      · others in file_owner.js                   section 4: "Every car on it is" ticked
      · the K.lines.every() after `held`          section 4: "nothing new", a fine lost
      · EXISTS in the number's memory             section 4: refused for ever
+     · `k.out` in the loop, and in `held`        section 4: a fine taken out comes back
      · f.sheet_id in decide()                    section 5: the loader decides alone
      · `typed` in decide()                       section 5: charged twice
      · `shown` in decide()                       section 5: another driver charged */
@@ -161,6 +162,15 @@ const F = { file_no: '80000001', lines: [
   const w2 = await fines({ file_no: '80000007', lines: [...W.lines, { number: '7102', day: day(2), time: '09:10', plate: T2, fee: 100 }] }, { taken_at: `${day(11)}T09:00:00+04:00` });
   check('a list of strange cars given to the wrong company by hand does not shut the right one out', w1.status === 200 && w1.body.rows.length === 0 && w2.status === 200 && w2.body.fleet_id === 'ecosine' && w2.body.rows.length === 1, [w1, w2]);
   const none = await fines({ file_no: '80000007', lines: [] }, { taken_at: `${day(12)}T09:00:00+04:00` }); check('a list with no fine on it is taken: what was on it is paid', none.status === 200 && none.body.reading.first === null && none.body.left.fines === 2, none);
+  /* TAKEN OUT IS TAKEN OUT. The police cancelled one, a person took it out, and
+     the same list loaded again brought it back, ready to be charged; so did the
+     next list, for as long as the fine stood on it (2026-12-29). */
+  const Y = { file_no: '80000008', lines: [{ number: '7201', day: day(2), time: '09:20', plate: T2, fee: 100 }] }; const y1 = await fines(Y, { taken_at: `${day(10)}T09:00:00+04:00` });
+  const out = await fetch(`${base}/api/fines/withdraw`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: y1.body.rows[0].id, by: 'ahsan', why: 'The police cancelled it', dry_run: false }) }).then((r) => r.json());
+  check('the person who takes a fine off a list out is told that no list brings it back', /A list that still holds it does not bring it back/.test(out.sentence), out);
+  const notices = await count('fine_notice'); const y2 = await fines(Y, { taken_at: `${day(10)}T09:00:00+04:00`, name: 'again.xls' }); check('the same file again does not', y2.status === 200 && y2.body.nothing === true && (await count('fine_notice')) === notices, y2);
+  const y3 = await fines({ file_no: '80000008', lines: [...Y.lines, { number: '7202', day: day(9), time: '09:20', plate: ['Z', '99998'], fee: 100 }] }, { taken_at: `${day(11)}T09:00:00+04:00` });
+  check('…nor another list that still holds it, and it says who took it out and why', y3.status === 200 && y3.body.rows.length === 0 && (await count('fine_notice')) === notices && y3.body.checks.some((c) => c.ok && /1 fine taken out before stays out: 7201 \(.*The police cancelled it\)/.test(c.text)), y3);
   const pic = await fetch(`${base}/api/picture/car/${list[0].picture}`); check('the list itself is kept as the proof, as a download', pic.status === 200 && /attachment/.test(pic.headers.get('content-disposition') || '') && isXls(Buffer.from(await pic.arrayBuffer())), pic.status);
 }
 
