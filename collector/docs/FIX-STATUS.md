@@ -9772,7 +9772,7 @@ the Charging page. Refused: ask PowerDrive to open the wallet history to our key
 
 ## TCTL — Tesla control: see every Tesla and send it a command (2026-12-29)
 
-**Written, NOT deployed. No command, wake-up or paid read has ever been sent to a real car.** The operator: "the operation
+**LIVE since 2026-12-29 05:28Z (PR 110, `595f3dc`), switched off. No command, wake-up or paid read has ever been sent to a real car.** The operator: "the operation
 needs tesla specific operation dashboard. They need to be able to see tesla, control from here." What Tesla allows and
 charges is in docs/COVERAGE.md, "Tesla: commands".
 
@@ -9830,7 +9830,7 @@ line against the edge of the window; its class was spelled `auth-banner`, which 
 
 ## MENU — one menu on the left that folds, a mark for every page, and Back to the row (2026-12-29)
 
-**Written, NOT deployed** (with TCTL, PR 110). The audit it answers is docs/AUDIT.md "2026-12-29: finding your way on the desktop". No name and no address
+**LIVE since 2026-12-29 05:28Z** (with TCTL, PR 110, `595f3dc`). The audit it answers is docs/AUDIT.md "2026-12-29: finding your way on the desktop". No name and no address
 changed; no SQL and nothing on the server.
 
 | part | where | what |
@@ -9861,6 +9861,11 @@ page without a menu beside it (`answers`, `cash_pages_real`, `income_page`, `ope
 guarded against a missing plate (`interlinking`). All eleven are corrected and pass.
 Every browser suite of the first half was then run again on the final code. One failed there and not alone: `driver_day_page` read a
 link in a second step, after fresh data had redrawn the page; it now reads in the step that waits.
+
+**Found on production within minutes, fixed, NOT yet deployed:** the search box is fetched the first time it is opened, and what was
+typed meanwhile was lost ("fuel" arrived as "uel" after `/`, as "el" after a click). `sidemenu.js` `find()` now holds the keys from the
+moment the box is asked for and hands them over; Enter opens the first result, Escape calls it off. `side_menu` 6c holds the file back
+for 0.9 s; its five checks fail without the fix.
 
 **Known cost of the open menu, measured on every page at 1440 px (made-up data):** a table has 1,088 px beside it and 1,272 with it folded. Thirteen pages
 have a table wider than 1,088, and it scrolls inside its own frame, the first column staying in view. Eight fit once the menu is folded:
