@@ -9942,6 +9942,12 @@ test failed (25 of 25). Two findings were judged not real: a changed fee on a la
   pay takes tolls, so only its runs are looked at (`src/toll_match.js`, `api/salik_routes.js`).
 - The month close said Yango "was not read" for as long as its runs are `partial`, which they are while its console refuses us.
 
+**The whole suite, browser included, on the first review's fixes (`a218672`):** 643 of 646 files, 27,101 checks. The three:
+`arkiv_motion` and `lazy_pages`, one timed check each, pass alone; `side_menu` failed one run in three alone too, by its own
+clock (it held the search box's file back for 0.9 s, and typing took longer). It holds the file until the last key is down
+now, passes three at once, and still fails with the keys not held. The second reading's fixes changed no page: the suites of
+what they touch, browser ones included, passed on them, and GitHub ran every suite that needs no browser.
+
 Left as it is, and known: a driver who moves from commission to a fixed salary keeps nothing of a refund that Uber names in a
 week after the month he moved, because a fixed-salary month takes no tolls; and a driver who left, whose last month a pay run
 had paid before his last money, keeps nothing of one named after that run. A person can put either on his account by hand.
