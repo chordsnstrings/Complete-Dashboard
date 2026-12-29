@@ -391,6 +391,6 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const why = reason(b.why, 'Say why it is taken out.');
     await tq(`UPDATE fine_notice SET withdrawn_by = $2, withdrawn_at = now(), withdrawn_why = $3 WHERE id = $1`, [f.id, by, why]);
     await audit(tq, { by, ip, action: 'fine', person: f.person_id ? Number(f.person_id) : null, why, payload: { id: Number(f.id), withdrawn: true } });
-    return { id: Number(f.id), sentence: `Fine ${f.number} is taken out. It stays on the list, crossed out. ${f.official ? 'A list that still holds it does not bring it back.' : 'A list that says the same of it does not bring it back; one that says something else does.'} If it is owed after all, record it by itself.` };
+    return { id: Number(f.id), sentence: `Fine ${f.number} is taken out. It stays on the list, crossed out. ${f.official ? 'A list that still holds it does not bring it back.' : 'A list that says the same of it does not bring it back; one with another car, time or amount does.'} If it is owed after all, record it by itself.` };
   }));
 }

@@ -9976,6 +9976,12 @@ proofs fail as they should; each case is a test):
   `src/pay/facts.js`). A month already paid still reads as it was paid.
 
 The last money, and with it four of the five, is shut on production until pay by driver is opened (`api/pay_gate.js`).
+The same reader tried its cases again on the fixes: all right. Two sentences were not quite true and were put right (the one
+after a fine is taken out, and the hint about tolls on Leavers), and two things stay open: a driver who was on a fixed salary
+in both of the two months before he moved to commission, and leaves in that month, keeps a refund of a toll the company paid
+(rare, AED 30 in the made-up case); and **a driver who left, came back and leaves again** cannot have a new list started once
+Category already has the new last day ("started already"; `api/leaver_routes.js`, open). The way round is to set the category
+back to working and start from Leavers.
 
 Known and left: two fines still recorded under one number by two authorities count as one, as before (the store allows
 both; the check by number does not); a refund that Uber names after a last money was approved is put on the account by hand;
@@ -9984,7 +9990,8 @@ Uber's trips count as read to the end of a month where its fares were and its tr
 **The whole suite, browser included, on the first review's fixes (`a218672`):** 643 of 646 files, 27,101 checks. The three:
 `arkiv_motion` and `lazy_pages`, one timed check each, pass alone; `side_menu` failed one run in three alone too, by its own
 clock (it held the search box's file back for 0.9 s, and typing took longer). It holds the file until the last key is down
-now, passes three at once, and still fails with the keys not held. The fixes of the second, third and fourth reading changed one hint
+now, passes three at once, and still fails with the keys not held. `arkiv_skin` stopped once in a full run: it read the name in the menu before the app had drawn it. It waits for it now, and
+passes with every answer held back 1.5 s, where the old one stops. The fixes of the second, third and fourth reading changed one hint
 on one page (`api/public/leavers.js`): the suites of what they touch, browser ones included, passed on them, and GitHub ran
 every suite that needs no browser.
 

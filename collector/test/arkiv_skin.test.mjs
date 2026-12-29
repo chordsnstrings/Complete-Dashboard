@@ -411,6 +411,9 @@ console.log('\n5 · the restyle, measured');
   const ctx = await fresh();
   const page = await ctx.newPage();
   await page.goto(`${base}/?ui=desktop&skin=arkiv#settings`, { waitUntil: 'load' });
+  /* The name in the menu is drawn by the app after `load`: on a busy machine it was
+     read before it was there, and the whole file stopped (2026-12-29). */
+  await page.waitForSelector('.mast-word', { state: 'attached' });
   await page.evaluate(RENDER);
   const m = await page.evaluate(() => {
     const cs = (sel, pseudo) => { const e = document.querySelector(sel); return e ? getComputedStyle(e, pseudo) : null; };
