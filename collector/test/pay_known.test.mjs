@@ -14,12 +14,13 @@
      car_statement.js and pay_routes.js, `nil` out  → one each in section 4 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
+import { uberReads } from './uber_reads.mjs';
 import { mountAll } from './mount.mjs';
 
 process.env.PAY_BY_DRIVER = 'practice';
 let pass = 0; let fail = 0; let n = 0;
 const check = (t, ok, x = '') => { if (ok) { pass += 1; console.log(`  ✓ ${t}`); } else { fail += 1; console.log(`  ✗ ${t} ${(typeof x === 'string' ? x : JSON.stringify(x) || '').slice(0, 600)}`); } };
-const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows);
+const pg = new PGlite(); await applySchema(pg); await uberReads((t, p) => pg.query(t, p)); const q = (t, p) => pg.query(t, p).then((r) => r.rows);
 const plus = (d, k) => new Date(Date.parse(`${d}T12:00:00Z`) + k * 864e5).toISOString().slice(0, 10);
 const person = async (id, category = 'company', sub = 'commissioned', { from = '2026-01-01', since = null, make = 'Tesla', wallet = true } = {}) => {
   await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2)`, [id, `Test Driver ${id}`]);

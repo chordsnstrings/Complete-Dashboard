@@ -12845,7 +12845,13 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "cost.record",
-  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Reads a Salik statement (the file is the raw body; ?about= is JSON: the columns, the fleet, the account, the days, the printed total). A check unless dry_run is false. Refused when its lines do not add up to its own total or the same file came before. Names no driver. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+  "capAny": [
+   "garage.record"
+  ],
+  "subjectFor": {
+   "OPS": "VEH"
+  },
+  "notes": "api/cost_routes.js (docs/COMPANY-SYSTEM-PLAN.md 6). Reads a Salik statement (the file is the raw body; ?about= is JSON: the columns, the fleet, the account, the days, the printed total). A check unless dry_run is false. Refused when its lines do not add up to its own total or the same file came before. Names no driver. Salik's own report is read by its content and nothing is typed (src/known_files.js, 2026-12-29). The Operations manager is judged on VEH: Operations downloads and loads these files with the fines, and decides no money. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
  },
  {
   "method": "POST",

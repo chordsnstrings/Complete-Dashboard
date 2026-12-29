@@ -23,6 +23,7 @@
        man whose run took 100 */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
+import { uberReads } from './uber_reads.mjs';
 import { mountAll } from './mount.mjs';
 import { makeNetSplit } from '../api/net_split.js';
 import { W, F } from '../src/pay/facts.js';
@@ -32,7 +33,7 @@ delete process.env.PAY_BY_DRIVER;
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
 const close = (a, b) => a != null && Math.abs(Number(a) - Number(b)) < 0.005;
-const pg = new PGlite(); await applySchema(pg);
+const pg = new PGlite(); await applySchema(pg); await uberReads((t, p) => pg.query(t, p));
 const q = (t, p) => pg.query(t, p).then((r) => r.rows);
 /* Somebody signed in while signing in is optional, as a header of this test. */
 const m = await mountAll(pg, { pre: (app) => app.use((req, res, next) => { const h = req.headers['x-as']; if (h) req.fm = { mode: 'report', kind: 'user', user: { email: h }, access: { caps: h.startsWith('owner') ? ['cost.policy'] : ['cost.record'] } }; next(); }) });

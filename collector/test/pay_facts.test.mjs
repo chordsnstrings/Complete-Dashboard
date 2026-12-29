@@ -12,13 +12,14 @@
      facts.js, `x.net += netOf(a)` made `+= a.gross`            → added up: the bases
      facts.js, the `waived` line out                            → a waived charge
      facts.js, planOver() without the cancelled branch          → a man who left
-     toll_match.js, the step-2 `near` test made always true     → two bookings days apart
+     toll_match.js, step 2 at a wide gap made 'suggested'       → two bookings days apart
      toll_match.js, normPlate out of matchTolls                 → a plate written another way
      salik_sql.js, `w.no_refund` made false in HIS              → a hotel job's toll
    A deduction taken twice is proved in test/pay_run.test.mjs. */
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { applySchema } from './schema.mjs';
+import { uberReads } from './uber_reads.mjs';
 import { YANGO_FEE_GROUPS } from '../src/driver_tiers.js';
 import { makeNetSplit } from '../api/net_split.js';
 import { readFacts, planOver, W, F, limitsOn } from '../src/pay/facts.js';
@@ -32,6 +33,7 @@ const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (f
 const pg = new PGlite();
 await applySchema(pg);
 await applySchema(pg); // every boot replays the migrations
+await uberReads((t, p) => pg.query(t, p));
 const q = (t, p) => pg.query(t, p).then((r) => r.rows);
 const refused = async (sql, p) => q(sql, p).then(() => null, (e) => e.message);
 
@@ -129,7 +131,7 @@ console.log('\n4. who had the car');
   const r2 = w(t('09:00'), [bk(1, t('08:00'), t('08:20')), bk(1, t('09:40'), t('10:00'))]);
   check('the same driver before and after: sure', r2.step === 2 && r2.strength === 'strong' && r2.person_id === 1);
   const r2b = w(t('09:00'), [bk(1, t('08:00', '06'), t('08:20', '06')), bk(1, t('09:40'), t('10:00'))]);
-  check('but not when they are days apart: a person decides', r2b.step === 2 && r2b.strength === 'suggested');
+  check('…and when they are days apart too (the operator, 2026-12-29)', r2b.step === 2 && r2b.strength === 'strong' && /more than a day apart/.test(r2b.how), r2b);
   const r4 = w(t('09:00'), [bk(1, t('08:00'), t('08:20')), bk(2, t('09:40'), t('10:00'))]);
   check('two drivers that day: both are named and nobody is chosen', r4.step === 4 && r4.person_id === null && r4.candidates.length === 2);
   const r3 = w(t('09:00'), [bk(1, t('09:40'), t('10:00'))]);

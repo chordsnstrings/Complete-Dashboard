@@ -1,6 +1,7 @@
 /* THE SALIK STATEMENT: READING ONE, AND REFUSING ONE.
    ─────────────────────────────────────────────────────────────────────────
-   src/salik_statement.js and POST /api/costs/salik. NO REAL SALIK FILE HAS
+   src/salik_statement.js and POST /api/costs/salik, for a file of any shape but
+   Salik's own (that one: test/salik_fine_files.test.mjs). NO REAL SALIK FILE HAS
    BEEN SEEN: every file here is made up, with made-up plates, in shapes a
    statement could have. What is proved is that a person's columns are followed,
    that the file must add up to its own total, and that one crossing counts
@@ -65,7 +66,7 @@ const FILE = csv([['Salik account statement'], ['Account', '900001'], [], HEAD, 
   check('top-ups among crossings: refused until their type is chosen', /holds more than crossings/.test(readCrossings(mt.rows, mg).refused || ''));
   const only = readCrossings(mt.rows, { ...mg, type_value: 'Toll' });
   check('…then left out, counted and said', only.read_total === 4 && only.left_out.count === 1 && only.left_out.amount === 100, only);
-  check('a PDF, an old Excel file and a picture are refused in words', /PDF/.test(readTable(Buffer.from('%PDF-1.7 x')).refused) && /\.xls\)/.test(readTable(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1])).refused) && /not a CSV/.test(readTable(Buffer.from([0x89, 0x50, 0, 0, 1, 2])).refused));
+  check('a PDF, a broken old Excel file and a picture are refused in words', /PDF/.test(readTable(Buffer.from('%PDF-1.7 x')).refused) && /Excel/.test(readTable(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1])).refused) && /not a CSV/.test(readTable(Buffer.from([0x89, 0x50, 0, 0, 1, 2])).refused));
 }
 {
   const wb = new Workbook(); wb.sheet('Notes').text('made up');

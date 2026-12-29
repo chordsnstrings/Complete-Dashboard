@@ -72,7 +72,7 @@ await go(inc); const days = Number(E.slice(8)); const money = (v) => v.toLocaleS
 check('Gross Profit is Net Revenue less the three, to the fils', (await words(P('income-cost'))).includes(`Gross Profit at least AED ${money(1500 - 1.05 * days - 600)}`), await words(P('income-cost')));
 
 console.log('a Salik file in place of a typed total');
-await go('salik-statement'); const S = P('salik-load'); await press(S, 'Ahsan');
+await go('salik-statement'); const S = P('salik-load'); await page.locator(`${S} details.f-other > summary`).click(); await press(S, 'Ahsan');
 const csv = ['Date,Time,Gate,Plate,Amount', `${M.slice(0, 8)}14,08:01:00,Gate A,T10002,8.00`, `${M.slice(0, 8)}15,09:30:00,Gate B,T10002,17.00`].join('\n');
 await page.setInputFiles(box('file'), { name: 'made-up.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) }); await page.waitForTimeout(800); await press(S, 'Read the file');
 await page.fill(box('stated_total'), '25'); await page.fill(box('account'), 'TEST-1'); await page.selectOption(box('fleet_id'), 'egari');

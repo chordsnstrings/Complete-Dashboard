@@ -1,0 +1,156 @@
+/* THE SALIK AND FINE FILES AS THEY ARE DOWNLOADED, READ BY THEIR CONTENT.
+   ─────────────────────────────────────────────────────────────────────────
+   2026-12-29. src/salary/xls.js, src/known_files.js, api/file_owner.js,
+   src/fine_rule.js, POST /api/costs/salik and POST /api/fines/sheet. The rules
+   were measured on 35 real files (docs/COVERAGE.md); every file here is made up
+   (test/xls_write.mjs).
+
+   Taken out one at a time and watched to fail:
+     · held.has(l.txn) in cost_routes.js         section 3: counted twice
+     · coalesce(i.complete_to, …) in salikCover  section 3: the month looks covered
+     · takenAt's newest-line test                section 4: an impossible day taken
+     · the broken() question in loadList         section 4: a fine that comes back
+     · tint in payerOf                           section 5: a driver pays for tinting
+     · step 3 in namedBy                         section 5: nobody named that day
+     · STRONG for a wide gap in toll_match.js    section 6: nobody named
+     · either EDGE() read in toll_match.js       section 6: nobody named
+       (12 of 10,768 real crossings had another answer in another order) */
+import { PGlite } from '@electric-sql/pglite';
+import { applySchema } from './schema.mjs';
+import { mountAll } from './mount.mjs';
+import { xls, salikXls, finesXls } from './xls_write.mjs';
+import { isXls, readXls } from '../src/salary/xls.js';
+import { knownFile, companyOf, authorityOf, englishOf } from '../src/known_files.js';
+import { payerOf } from '../src/fine_rule.js';
+import { whoHadCar, whoHadCars } from '../src/toll_match.js';
+import { salikCover } from '../api/cost_statement.js';
+import { dubaiIso } from '../src/util.js';
+
+let pass = 0; let fail = 0;
+const check = (n, ok, x = '') => { if (ok) { pass += 1; console.log(`  ✓ ${n}`); } else { fail += 1; console.log(`  ✗ ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`.slice(0, 1200)); } };
+const today = dubaiIso(); const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const M = `${plus(`${today.slice(0, 7)}-01`, -40).slice(0, 7)}-01`; const day = (n) => plus(M, n - 1); const T1 = ['T', '10001']; const T2 = ['T', '10002']; const E1 = ['V', '20001'];
+const line = (txn, n, time, plate, amount = 4, more = {}) => ({ txn, day: day(n), time, plate, amount, ...more });
+const rowsOf = (b) => readXls(b).sheets[0].rows;
+
+console.log('\n1. an old Excel file is read');
+{
+  const many = Array.from({ length: 900 }, (_, i) => [`text number ${i} of the shared table`, `نص ${i}`, i, i / 7, null, -3]);
+  const w = readXls(xls([{ name: 'One', rows: many }, { name: 'Two', rows: [['only this']] }]));
+  check('every text and number of 900 rows, over the end of a record, in two alphabets', w.sheets[0].rows.length === 900 && w.sheets[0].rows.every((r, i) => r[0] === many[i][0] && r[1] === many[i][1] && Number(r[2]) === i && Math.abs(Number(r[3]) - i / 7) < 1e-12 && Number(r[5]) === -3), w.sheets[0].rows.slice(0, 2));
+  check('both sheets, by name', w.sheetNames.join() === 'One,Two' && w.sheets[1].rows[0][0] === 'only this', w.sheetNames);
+  const b = xls([{ name: 'One', rows: [['a']] }]); check('it is known by its first bytes', isXls(b) && !isXls(Buffer.from('PK')));
+  const says = (x) => { try { readXls(x); return 'read'; } catch (e) { return e.message; } };
+  check('a file cut short is refused in words, and quickly', /Excel/.test(says(b.subarray(0, 900))) || says(b.subarray(0, 900)) !== 'read', says(b.subarray(0, 900)));
+  const loop = Buffer.from(b); loop.writeInt32LE(1, loop.length - 512 + 4); check('a file whose parts go round in a circle ends', says(loop) !== 'read', says(loop));
+}
+
+console.log('\n2. what it is, from what is in it');
+const S = { account: '90000001', from: day(1), to: day(3), lines: [line(501, 1, '08:01:05', T1), line(502, 1, '08:01:05', T1), line(503, 2, '23:10:00', T2, 6, { posted: day(3) })] };
+{
+  const k = knownFile(rowsOf(salikXls(S)));
+  check('Salik: account, days, crossings with their own numbers, and the total', k.kind === 'salik' && k.account === '90000001' && k.from === day(1) && k.to === day(3) && k.lines.length === 3 && k.read_total === 14 && k.lines[2].posted === day(3) && k.lines[0].plate === 'T10001' && k.lines[0].time === '08:01:05', k);
+  check('a day whose last crossing is after ten at night is whole', k.complete_to === day(2), k.complete_to);
+  check('a day that ends at noon is not: complete to the day before', knownFile(rowsOf(salikXls({ ...S, lines: [...S.lines, line(504, 3, '12:00:00', T1)] }))).complete_to === day(2));
+  const no = (x) => knownFile(rowsOf(salikXls({ ...S, ...x }))).refused || '';
+  check('lines that do not add up to the printed total are refused', /not/.test(no({ total: 15 })) && /15\.00/.test(no({ total: 15 })), no({ total: 15 }));
+  check('fewer lines than it says it has are refused', /4 trips/.test(no({ count: 4 })), no({ count: 4 }));
+  check('a file without its last row is not whole', /not whole/.test(no({ last: false })), no({ last: false }));
+  check('another report of Salik’s is not taken for this one', /charged trips/.test(no({ type: 'All trips' })), no({ type: 'All trips' }));
+  check('the same number twice is refused, with both rows', /501|row/.test(no({ lines: [S.lines[0], S.lines[0]] })), no({ lines: [S.lines[0], S.lines[0]] }));
+  const f = knownFile(rowsOf(finesXls({ file_no: '80000001', lines: [{ number: '7001', day: day(1), time: '16:05', plate: T1, fee: 620 }, { number: '7002', day: day(2), time: '00:10', plate: T2, fee: 200, status: 'No' }] })));
+  check('fines: the traffic file, each fine at its whole fee, and the total to pay without the 20', f.kind === 'fines' && f.file_no === '80000001' && f.total === 820 && f.to_pay === 600 && f.agrees && f.lines[0].amount === 620 && f.lines[0].time === '16:05' && f.lines[1].time === '00:10' && !f.lines[1].payable, f);
+  check('the words are the English ones', f.lines[0].reason === 'Exceeding the speed limit' && englishOf('مخالفة / Parking') === 'Parking', f.lines[0].reason);
+  check('who gave it', authorityOf('Dubai Police') === 'Dubai Police' && authorityOf('PTA') === 'RTA' && authorityOf('Ajman Police') === 'Ajman Police' && authorityOf('Somebody') === 'Other' && authorityOf('') === null);
+  check('any other file is neither', knownFile([['Date', 'Amount'], ['1', '2']]) === null);
+  const cars = new Map([['A1', 'ecosine'], ['B1', 'egari']]);
+  check('whose it is: the cars, then the number, and never against each other', companyOf({ plates: ['A1', 'X'], cars }).fleet === 'ecosine' && companyOf({ plates: ['X'], cars, was: 'egari' }).fleet === 'egari' && companyOf({ plates: ['A1'], cars, was: 'egari' }).refused === 'other' && Array.isArray(companyOf({ plates: ['A1', 'B1'], cars }).ask));
+}
+
+const db = new PGlite(); await applySchema(db); const m = await mountAll(db); const base = `http://127.0.0.1:${m.port}`;
+const q = async (t, v = []) => (await db.query(t, v)).rows;
+await q(`INSERT INTO fleet (id, name) VALUES ('ecosine', 'Ecosine'), ('egari', 'Egari') ON CONFLICT DO NOTHING`);
+for (const [i, [p, f]] of [['T10001', 'ecosine'], ['T10002', 'ecosine'], ['T10003', 'ecosine'], ['T10004', 'ecosine'], ['V20001', 'egari']].entries()) await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', $1, $2, $3, 'Make', 'Model', 2024, $4)`, [`v${i}`, p, f, `MADEUPVIN0000000${i}`]);
+const ids = {}; for (const n of ['One', 'Two', 'Three']) { const [d] = await q(`INSERT INTO driver (full_name) VALUES ($1) RETURNING id::int AS id`, [`Test Driver ${n}`]); ids[n] = d.id; await q(`INSERT INTO driver_platform_id (driver_id, platform, external_id) VALUES ($1, 'uber', $2)`, [d.id, `drv${n}`]); }
+let nt = 0; const trip = (p, who, n, a, z) => q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, ended_at, status) VALUES ('uber', $1, 'ecosine', $2, $3, $4, $5, $6, 'completed')`, [`t${nt += 1}`, p, `drv${who}`, `Test Driver ${who}`, `${day(n)}T${a}:00+04:00`, `${day(n)}T${z}:00+04:00`]);
+const send = async (path, bytes, about = {}) => { const r = await fetch(`${base}${path}?${new URLSearchParams({ about: JSON.stringify({ by: 'ahsan', name: 'any name.xls', dry_run: false, ...about }) })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const salik = (x, about) => send('/api/costs/salik', salikXls(x), about); const fines = (x, about) => send('/api/fines/sheet', finesXls(x), about);
+const count = async (t, w = 'true') => (await q(`SELECT count(*)::int AS n FROM ${t} WHERE ${w}`))[0].n;
+
+console.log('\n3. Salik, through the route');
+{
+  const at = { taken_at: `${day(3)}T09:00:00+04:00` };
+  const dry = await salik(S, { ...at, dry_run: true }); check('a check says all of it and keeps nothing', dry.status === 200 && dry.body.fleet_id === 'ecosine' && dry.body.kept === 3 && dry.body.id === null && (await count('statement_import')) === 0, dry);
+  const a = await salik(S, at); const [im] = await q(`SELECT status, account, covers_from::text AS a, covers_to::text AS z, complete_to::text AS c, fleet_id FROM statement_import`);
+  check('it counts at once, with nobody asked for anything', a.status === 200 && a.body.needs_second === false && im?.status === 'ok' && im.fleet_id === 'ecosine' && im.c === day(2), [a.body, im]);
+  check('two crossings of one second are two', (await count('toll_crossing', `live AND plate = 'T10001'`)) === 2);
+  const again = await salik(S, { ...at, name: 'another name.xls' }); check('the same file again is answered quietly and not kept', again.status === 200 && again.body.nothing === true && /nothing new/.test(again.body.sentence) && (await count('statement_import')) === 1, again);
+  const longer = { ...S, to: day(5), lines: [...S.lines, line(505, 4, '23:30:00', T1, 6)] }; const b = await salik(longer, { taken_at: `${day(5)}T09:00:00+04:00` });
+  check('the next download brings only its new crossing', b.body.kept === 1 && b.body.kept_total === 6 && b.body.repeated === 3 && (await count('toll_crossing', 'live')) === 4, b);
+  const quiet = await salik({ ...longer, to: day(12), lines: [...longer.lines, line(506, 5, '23:10:00', T1)] }, { taken_at: `${day(12)}T09:00:00+04:00` });
+  check('a week with nothing charged is said: look at the balance', quiet.body.checks.some((c) => !c.ok && /charged nothing after/.test(c.text) && /balance/.test(c.text)), quiet.body.checks);
+  const covers = async (z) => (await salikCover(q, [{ month: M, from: M, to: z }])).better.has(`${M}|ecosine`);
+  check('the days up to its last whole day are covered, the days after it are not', (await covers(day(5))) && !(await covers(day(6))) && !(await covers(day(12))), [await covers(day(5)), await covers(day(6)), await covers(day(12))]);
+  const other = await salik({ account: '90000001', from: day(1), to: day(2), lines: [line(601, 1, '09:00:00', E1)] }); check('one company’s account with the other’s cars is refused', other.status === 400 && /90000001 was Ecosine.*before.*Egari/.test(other.body.detail), other);
+  const eg = await salik({ account: '90000002', from: day(1), to: day(2), lines: [line(602, 1, '23:00:00', E1)] }); check('the other company’s file goes to the other company', eg.body.fleet_id === 'egari', eg);
+  const strange = { account: '90000003', from: day(1), to: day(2), lines: [line(603, 1, '23:00:00', ['Z', '99999'])] }; const s1 = await salik(strange); check('no car of ours and a new number: one question, with the companies', s1.status === 400 && s1.body.needs === 'fleet_id' && s1.body.fleets.length >= 2, s1);
+  const s2 = await salik(strange, { fleet_id: 'egari' }); check('…answered, it is taken, and the strange car is named', s2.status === 200 && s2.body.checks.some((c) => !c.ok && /Z99999/.test(c.text)), s2);
+  const wrong = await send('/api/costs/salik', finesXls({ file_no: '80000001', lines: [{ number: '1', day: day(1), time: '10:00', plate: T1, fee: 100 }] })); check('a list of fines sent here says what it is', wrong.status === 400 && wrong.body.kind === 'fines', wrong);
+}
+
+console.log('\n4. fines, through the route');
+await trip('T10001', 'One', 2, '10:00', '10:40'); await trip('T10002', 'Two', 2, '08:00', '09:00');
+await trip('T10003', 'Three', 1, '08:00', '09:00'); await trip('T10003', 'Three', 6, '08:00', '09:00');
+await trip('T10004', 'One', 3, '08:00', '09:00'); await trip('T10004', 'Two', 3, '18:00', '19:00');
+const F = { file_no: '80000001', lines: [
+  { number: '7001', day: day(2), time: '10:20', plate: T1, fee: 620 }, { number: '7002', day: day(2), time: '20:00', plate: T2, fee: 200, source: 'PTA', status: 'No' },
+  { number: '7003', day: day(4), time: '12:00', plate: ['T', '10003'], fee: 300 }, { number: '7004', day: day(3), time: '12:00', plate: ['T', '10004'], fee: 400 },
+  { number: '7005', day: day(2), time: '10:30', plate: T1, fee: 500, what: 'نص / 2-14 Shading or tinting the taxi or limousine vehicle.' }] };
+{
+  const early = await fines(F, { taken_at: `${day(1)}T09:00:00+04:00` }); check('a day before its own newest fine cannot be when it was downloaded: it asks', early.status === 400 && early.body.needs === 'taken_at', early);
+  const a = await fines(F, { taken_at: `${day(5)}T09:00:00+04:00` }); const of = (n) => a.body.rows.find((r) => r.number === n);
+  check('five new fines, by the company of the cars', a.status === 200 && a.body.fleet_id === 'ecosine' && a.body.rows.length === 5 && a.body.total === 2020, a);
+  check('a running booking names the driver', of('7001').name === 'Test Driver One' && of('7001').pays === 'driver');
+  check('the only driver of that day is the driver', of('7002').name === 'Test Driver Two' && of('7002').strength === 'suggested' && of('7002').authority === 'RTA', of('7002'));
+  check('no booking that day, the same driver before and after: that driver', of('7003').name === 'Test Driver Three', of('7003'));
+  check('two drivers that day: a person names the driver', of('7004').name === null && of('7004').pays === 'to name', of('7004'));
+  check('tinting is the company’s', of('7005').pays === 'company' && /tinting/.test(of('7005').rule_why), of('7005'));
+  check('nothing is charged by loading', (await count('driver_ledger')) === 0 && (await count('cost_entry', `fleet_id = 'ecosine' AND category ILIKE '%fine%'`)) === 0);
+  const same = await fines(F, { taken_at: `${day(6)}T09:00:00+04:00`, name: 'copy.xls' }); check('the same file again: nothing new', same.body.nothing === true && (await count('fine_sheet')) === 1, same);
+  const next = { file_no: '80000001', lines: [F.lines[1], F.lines[2], { number: '7006', day: day(1), time: '09:00', plate: T1, fee: 100 }] };
+  const b = await fines(next, { taken_at: `${day(8)}T09:00:00+04:00` }); check('three left the list since, and an older fine appears late', b.body.left.fines === 3 && b.body.left.total === 1520 && b.body.rows.length === 1 && b.body.rows[0].number === '7006', b);
+  const list = (await (await fetch(`${base}/api/fines`)).json()).rows; const at = (n) => list.find((r) => r.number === n);
+  check('paid is said on each, with the day it was off the list', at('7001').paid_by_day === day(8) && at('7002').paid_by_day === null, [at('7001'), at('7002')]);
+  /* An old list loaded late, between the two. */
+  const mid = await fines({ file_no: '80000001', lines: [F.lines[0], F.lines[1], F.lines[2], next.lines[2]] }, { taken_at: `${day(7)}T09:00:00+04:00` });
+  check('an old list loaded late changes nothing it should not', mid.status === 200 && mid.body.rows.length === 0 && mid.body.left.fines === 0, mid);
+  const odd = { file_no: '80000001', lines: [F.lines[0], F.lines[1], F.lines[2], next.lines[2], { number: '7007', day: day(1), time: '09:30', plate: T1, fee: 150 }] };
+  const back = await fines(odd, { taken_at: `${day(9)}T09:00:00+04:00` }); check('a fine that is gone and back: it asks which day, and keeps nothing', back.status === 400 && back.body.needs === 'taken_at' && (await count('fine_sheet')) === 3, back);
+  const sure = await fines(odd, { taken_at: `${day(9)}T09:00:00+04:00`, taken_sure: true }); check('…and takes a person’s word for it', sure.status === 200 && sure.body.rows.length === 1, sure);
+  const pic = await fetch(`${base}/api/picture/car/${list[0].picture}`); check('the list itself is kept as the proof, as a download', pic.status === 200 && /attachment/.test(pic.headers.get('content-disposition') || '') && isXls(Buffer.from(await pic.arrayBuffer())), pic.status);
+}
+
+console.log('\n5. the rule, and one yes from a second person');
+{
+  const decide = async (by, more = {}) => { const list = (await (await fetch(`${base}/api/fines`)).json()).rows.filter((r) => r.state === 'open'); const r = await fetch(`${base}/api/fines/decide`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by, dry_run: false, decision: 'rule', ids: list.map((r2) => r2.id), ...more }) }); return { status: r.status, body: await r.json() }; };
+  const self = await decide('ahsan', { dry_run: true }); check('whoever loaded them cannot charge the drivers', self.status === 200 && self.body.driver.fines === 0 && self.body.company.fines === 1 && self.body.left.length === 6, self);
+  const d = await decide('haseeb'); check('a second person approves all at once: three on drivers, one on the company, and the three with no driver stay', d.status === 200 && d.body.driver.fines === 3 && d.body.driver.total === 1120 && d.body.company.fines === 1 && d.body.company.total === 500 && d.body.left.length === 3 && d.body.left.every((x) => /No driver/.test(x.why)), d);
+  const led = await q(`SELECT amount::float AS amount, person_id FROM driver_ledger ORDER BY 1`); check('each driver is charged the whole fee, the 20 with it', led.length === 3 && led.map((x) => Math.abs(x.amount)).join() === '200,300,620', led);
+  check('why it is so is written on each', (await q(`SELECT decision_why FROM fine_notice WHERE number = '7005'`))[0].decision_why === payerOf({ reason: 'tinting' }).why);
+  check('an investor pays tinting too, a hotel driver does not', payerOf({ reason: '2-14 Shading or tinting', plan: 'investor' }).pays === 'driver' && payerOf({ reason: '2-14 Shading or tinting', plan: 'hotel' }).pays === 'company' && payerOf({ reason: 'Speeding', plan: 'hotel' }).pays === 'driver');
+}
+
+console.log('\n6. the same answer in any order');
+{
+  /* A car that stood still for forty days, then drove with the same man; and
+     one that came back with another. The day asked about stands alone in its
+     file, or beside a day two months away: the answer may not change. */
+  const at = (d, h) => `${plus(M, d)}T${h}:00+04:00`; const [a, b] = await q(`SELECT driver_ext_id AS ext, driver_name AS name FROM trip WHERE driver_ext_id IS NOT NULL GROUP BY 1, 2 ORDER BY 1 LIMIT 2`); let k = 0;
+  for (const [who, plate, d] of [[a, 'T30001', -60], [a, 'T30001', -20], [a, 'T30002', -60], [b, 'T30002', -20]]) await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, ended_at, status) VALUES ('uber', $1, 'ecosine', $2, $3, $4, $5::timestamptz, $5::timestamptz + interval '20 minutes', 'completed')`, [`order-${++k}`, plate, who.ext, who.name, at(d, '10:00')]);
+  const x = { plate: 'T30001', at: at(-40, '12:00') }; const y = { plate: 'T30002', at: at(-40, '12:00') }; const short = (w) => [w.step, w.strength, w.name];
+  const alone = short(await whoHadCar(q, x)); const list = await whoHadCars(q, [{ plate: 'T30001', at: at(-70, '12:00') }, x, { plate: 'T30001', at: at(-15, '12:00') }]);
+  check('the booking before and the one after are found twenty days away', alone[0] === 2 && alone[1] === 'strong' && alone[2] === a.name, alone);
+  check('and beside other days it is the same answer', JSON.stringify(short(list[1])) === JSON.stringify(alone), list.map(short));
+  check('two different drivers around it: nobody is named', short(await whoHadCar(q, y))[1] === 'nobody', await whoHadCar(q, y));
+}
+console.log(`\n${pass} passed, ${fail} failed`); m.server.close(); process.exit(fail ? 1 : 0);

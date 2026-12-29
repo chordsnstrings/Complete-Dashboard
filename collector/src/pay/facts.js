@@ -51,6 +51,7 @@ import { salikCover } from '../../api/cost_statement.js';
 import { mergedIds } from '../../api/identity_map.js';
 import { identityLinks, linkedIds } from '../../api/identity_links.js';
 import { tollsByPerson } from '../../api/salik_sql.js';
+import { uberTollRefunds } from './toll_refund.js';
 import { loadRules as unbookedRules } from '../unbooked_cases.js';
 import { planOf, toFils } from './engine.js';
 import { versionFor, monthWords } from './rules.js';
@@ -258,6 +259,10 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     q(`SELECT external_id, driver_id::text AS person FROM driver_platform_id WHERE detached_at IS NULL`), identityLinks(q),
   ]);
   const tolls = await tollsByPerson(q, { from: month, to, noRefund: rules?.tolls_no_refund || 'company' });
+  /* What Uber paid back, trip by trip: its statements of the drivers name a
+     twentieth of it (toll_refund.js). Bolt's and Yango's stay as the split has them. */
+  const back4 = await uberTollRefunds(q, { from: month, end, words: (d) => `${Number(d.slice(8))} ${monthWords(d).split(' ')[0]}` }); const backFor = new Map();
+  for (const r of back4.rows) { const key = split.keyOf(r.acct, r.person_key); if (key?.startsWith('p:')) backFor.set(key.slice(2), (backFor.get(key.slice(2)) || 0) + r.fils); }
 
   /* Leave in this month, and what the rules need to price it (src/pay/work.js).
      Most months ask nobody, and then nothing more is read. */
@@ -301,13 +306,13 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
     const key = a.acct ? split.keyOf(a.acct, a.person_key) : null;
     if (!key?.startsWith('p:')) continue;
     const id = key.slice(2);
-    const x = month_.get(id) || { net: 0, tips: 0, tolls: 0, hotel: 0, trips: 0, no_fare: 0, no_fee: 0, open: new Set(), days: new Set(), electric: new Set(), platforms: new Set(), fleets: new Map(), acct: new Map() };
+    const x = month_.get(id) || { net: 0, tips: 0, tolls: 0, uber_tolls: 0, uber: new Set(), hotel: 0, trips: 0, no_fare: 0, no_fee: 0, open: new Set(), days: new Set(), electric: new Set(), platforms: new Set(), fleets: new Map(), acct: new Map() };
     month_.set(id, x);
     x.net += netOf(a); x.tips += a.tips; x.tolls += a.tolls; x.trips += a.trips || 0; x.no_fare += a.no_fare || 0; x.no_fee += a.no_fee || 0;
     if (a.platform === 'uber' && a.trips && !isFiled.has(`${a.fleet}|${a.day}`)) x.open.add(a.day);
     if (a.platform === 'hotel') x.hotel += netOf(a) - a.tips - a.tolls;
     if (a.trips) { x.days.add(a.day); if (!engine.has(a.plate)) x.electric.add(a.day); x.fleets.set(a.fleet, (x.fleets.get(a.fleet) || 0) + a.trips); x.acct.set(a.acct, (x.acct.get(a.acct) || 0) + a.trips); }
-    x.platforms.add(a.platform);
+    x.platforms.add(a.platform); if (a.platform === 'uber') { x.uber_tolls += a.tolls; if (a.trips) x.uber.add(a.fleet); }
   }
   /* Whose first category row of all falls inside the month, and who of them
      completed a trip before that day: planOver() above. */
@@ -349,8 +354,10 @@ export async function readFacts({ q, netSplit, month, today, history = false }) 
        drove for: half a statement would charge him half his tolls. */
     const t = tolls.get(Number(id)); const fleets = x ? [...x.fleets.keys()].filter(Boolean) : [];
     const short = fleets.find((f) => !cover.better.has(`${month}|${f}`));
-    const toll = { known: fleets.length > 0 && !short, cost: t?.cost || 0, crossings: t?.crossings || 0, waiting: t?.waiting || 0, refund: x?.tolls || 0, carry_in: carryOf.get(id) || 0,
-      why: !fleets.length ? 'He completed no trip this month' : short ? (cover.partly.get(`${month}|${short}`) ? `Salik for ${monthWords(month)} is not all in: ${cover.partly.get(`${month}|${short}`)}` : `The Salik statement for ${monthWords(month)} is not in`) : null };
+    /* A man who crossed nothing has nothing to be paid back: he waits for no report. */
+    const unread = t?.cost || t?.waiting ? [...(x?.uber || [])].map((f) => back4.missing.get(f)).find(Boolean) || null : null;
+    const toll = { known: fleets.length > 0 && !short && !unread, who: !short && unread ? 'nobody: Uber’s report brings it' : null, cost: t?.cost || 0, crossings: t?.crossings || 0, waiting: t?.waiting || 0, refund: (x ? x.tolls - x.uber_tolls : 0) + (backFor.get(id) || 0), carry_in: carryOf.get(id) || 0,
+      why: !fleets.length ? 'He completed no trip this month' : short ? (cover.partly.get(`${month}|${short}`) ? `Salik for ${monthWords(month)} is not all in: ${cover.partly.get(`${month}|${short}`)}` : `The Salik statement for ${monthWords(month)} is not in`) : unread };
     if (!fleets.length) { toll.known = true; toll.why = null; }
     const abs = (absBy.get(id) || []).map((a) => ({ kind: a.kind, a: a.a, b: a.b }));
     const from = p.joined || month; const until = p.left && p.left < end ? p.left : end;

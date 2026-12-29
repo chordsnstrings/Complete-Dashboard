@@ -3830,6 +3830,8 @@ a.btn{text-decoration:none;display:inline-block}
 .f-tick{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-8px}
 .f-tick input{width:20px;height:20px;margin:0}
 .f-many{margin:0 0 14px}
+/* The drop area of the Salik and fine files (dropfiles.js), while a file hangs over it. */
+.f-over input.depfile{outline:2px dashed var(--accent);outline-offset:3px}
 /* Spare parts (parts.js): one part to a line, on a bill or on a car. */
 .p-lines{display:flex;flex-direction:column;gap:12px;margin:8px 0}
 .p-line{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;gap:10px;align-items:end}

@@ -1,0 +1,34 @@
+/* WHAT UBER PAID BACK OF A DRIVER'S TOLLS, FROM THE TRIPS THEMSELVES.
+   ─────────────────────────────────────────────────────────────────────────
+   A driver pays the cost of his tolls less what the platforms paid back (the
+   operator, 2026-12-25). Uber's refund was read from his own daily statement,
+   and that holds about 5% of it: for 7 to 20 December 2026 the whole refund in
+   Uber's fleet statement came within 3% of the tolls on Uber bookings, and the
+   drivers' own lines named a twentieth of it (docs/COVERAGE.md). A driver would
+   have paid for tolls Uber had already paid back.
+
+   The payments report names the refund on each trip. It is read with the fares
+   (src/sources/uber.js saveTollRefunds) and used HERE ONLY. Net Revenue, the
+   share's base and every statement page keep the figure Uber puts on the
+   statements: the base takes tolls out again whole, so it does not move.
+
+   NOT KNOWN IS NOT NOTHING. While the report of one week of the month is not in,
+   or came without the column, the driver's tolls are "not known", with the week
+   named, and nothing is taken from him. */
+const FILS = (v) => Math.round(Number(v || 0) * 100);
+
+/** → { rows: [{ acct, person_key, fils }], missing: Map(fleet → sentence) } for
+    the month [from, end]. `end` is the month's last day. */
+export async function uberTollRefunds(q, { from, end, words = (d) => d }) {
+  const rows = await q(`SELECT coalesce(nullif(btrim(t.driver_ext_id), ''), CASE WHEN t.external_id IS NOT NULL THEN 'name:' || t.person_key END, r.driver_ext_id) AS acct, max(t.person_key) AS person_key, sum(r.amount)::text AS amount
+        FROM uber_toll_refund r LEFT JOIN trip t ON t.platform = 'uber' AND t.external_id = r.trip_external_id
+       WHERE r.week BETWEEN $1::date - 13 AND $2::date + 62
+         AND coalesce((t.requested_at AT TIME ZONE 'Asia/Dubai')::date, r.week) BETWEEN $1::date AND $2::date
+       GROUP BY 1`, [from, end]);
+  const holes = await q(`SELECT f.id AS fleet, to_char(min(w.d), 'YYYY-MM-DD') AS week, bool_or(p.week IS NOT NULL AND NOT p.has_tolls) AS no_column
+        FROM fleet f CROSS JOIN generate_series(date_trunc('week', $1::date), $2::date, interval '7 days') AS w(d)
+        LEFT JOIN uber_payments_week p ON p.fleet_id = f.id AND p.week = w.d::date
+       WHERE p.week IS NULL OR NOT p.has_tolls OR p.through < least(w.d::date + 6, $2::date) GROUP BY 1`, [from, end]);
+  return { rows: rows.filter((r) => r.acct).map((r) => ({ acct: r.acct, person_key: r.person_key, fils: FILS(r.amount) })),
+    missing: new Map(holes.map((h) => [h.fleet, h.no_column ? `Uber’s payments report for the week of ${words(h.week)} does not name the toll refunds` : `What Uber paid back of the tolls in the week of ${words(h.week)} is not in yet`])) };
+}

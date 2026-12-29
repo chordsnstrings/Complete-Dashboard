@@ -23,8 +23,8 @@ writeFileSync(csv, ['Ticket Number,Ticket Date,Ticket Time,Plate Code,Plate Numb
 
 console.log('\n1. a list from a file');
 const P = await open(); const L = '[data-panel="fine-sheet"]';
-await P.go('fine'); check('the list is one tab away', (await P.page.locator('a[href="#fine/sheet"], [data-tab="sheet"], .tabs a:has-text("A list from the police")').count()) > 0);
-await P.go('fine/sheet'); check('it says no real file was read yet', /No real file of theirs has been read here yet/.test(await P.words(L)), await P.words(L));
+await P.go('fine'); check('the list is one tab away', (await P.page.locator('a[href="#fine/sheet"], [data-tab="sheet"], .tabs a:has-text("Fine and Salik files")').count()) > 0);
+await P.go('fine/sheet'); check('the files as they are downloaded go in one box, any other list under it', /The files/i.test(await P.words(L)) && /Another kind of file/.test(await P.words(L)), await P.words(L)); await P.page.locator(`${L} details.f-other > summary`).click();
 await P.page.setInputFiles(box('file'), csv); await P.page.waitForSelector(`${L} ${'[data-field="col-number"]'}`);
 check('the columns are matched by their titles', (await P.page.inputValue(box('col-number'))) === '0' && (await P.page.inputValue(box('col-plate_code'))) === '3' && (await P.page.inputValue(box('col-amount'))) === '5');
 await P.by('ahsan'); const see = P.page.locator(`${L} button:has-text("See what every row will do")`); await see.click(); await P.page.waitForTimeout(300);
@@ -61,5 +61,5 @@ check('the money decision is not offered to Operations', (await O.page.locator('
 const A = await open({ role: 'AUD' }); await A.go('fine'); t = await A.words(); check('the auditor reads and records nothing', /Recording one needs another permission/.test(t) && (await A.page.locator(`${E} tbody button`).count()) === 0, t.slice(0, 500)); await A.close();
 
 console.log('\n4. on a phone, light and dark');
-for (const dark of [false, true]) { const M = await open({ phone: true, width: 390, dark }); await M.go('fine'); check(`the list fits${dark ? ', dark' : ''}`, (await M.faults()).length === 0, await M.faults()); await M.go('fine/sheet'); await M.page.setInputFiles(box('file'), csv); await M.page.waitForSelector('[data-field="col-number"]'); await M.page.setInputFiles(box('proof'), png); await M.by('ahsan'); await M.page.locator(`${L} button:has-text("See what every row will do")`).click(); await M.page.waitForTimeout(900); check(`so does what the file will do${dark ? ', dark' : ''}`, (await M.faults()).length === 0 && M.errs.length === 0, [await M.faults(), M.errs]); await M.close(); }
+for (const dark of [false, true]) { const M = await open({ phone: true, width: 390, dark }); await M.go('fine'); check(`the list fits${dark ? ', dark' : ''}`, (await M.faults()).length === 0, await M.faults()); await M.go('fine/sheet'); await M.page.locator(`${L} details.f-other > summary`).click(); await M.page.setInputFiles(box('file'), csv); await M.page.waitForSelector('[data-field="col-number"]'); await M.page.setInputFiles(box('proof'), png); await M.by('ahsan'); await M.page.locator(`${L} button:has-text("See what every row will do")`).click(); await M.page.waitForTimeout(900); check(`so does what the file will do${dark ? ', dark' : ''}`, (await M.faults()).length === 0 && M.errs.length === 0, [await M.faults(), M.errs]); await M.close(); }
 await end();

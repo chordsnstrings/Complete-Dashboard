@@ -83,16 +83,26 @@ export function whoHad({ at, bookings = [], held = [] }) {
 
 /* The bookings of some cars around some days, with the person each account is
    on. A booking with no end is given its length, or is not used for "running". */
-const BOOKINGS_SQL = `SELECT t.plate, t.platform, t.external_id AS id, p.driver_id::text AS person_id, coalesce(d.full_name, t.driver_name) AS name,
+const NAMED = `t.platform <> 'fms' AND (coalesce(btrim(t.driver_ext_id), '') <> '' OR coalesce(btrim(t.driver_name), '') <> '')`;
+const booking = (from) => `SELECT t.plate, t.platform, t.external_id AS id, p.driver_id::text AS person_id, coalesce(d.full_name, t.driver_name) AS name,
        (extract(epoch FROM t.requested_at) * 1000)::bigint AS from_ms,
        (extract(epoch FROM coalesce(t.ended_at, t.requested_at + make_interval(secs => t.duration_s))) * 1000)::bigint AS to_ms, t.status = 'completed' AS done
-  FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
-  LEFT JOIN driver d ON d.id = p.driver_id
- WHERE t.platform <> 'fms' AND t.plate = ANY($1::text[]) AND t.requested_at >= $2::timestamptz AND t.requested_at < $3::timestamptz
-   AND (coalesce(btrim(t.driver_ext_id), '') <> '' OR coalesce(btrim(t.driver_name), '') <> '')`;
+  FROM ${from} LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
+  LEFT JOIN driver d ON d.id = p.driver_id`;
+const BOOKINGS_SQL = `${booking('trip t')} WHERE ${NAMED} AND t.plate = ANY($1::text[]) AND t.requested_at >= $2::timestamptz AND t.requested_at < $3::timestamptz`;
+/* The same driver before and after has the car at ANY gap (the operator,
+   2026-12-29), so the booking before and the one after are looked for as far
+   away as they are: each car's nearest completed one outside the days read.
+   Seven days around whatever was asked together made the answer depend on what
+   that was: 35 real files loaded in another order gave 12 crossings another
+   answer (measured the same day). */
+const EDGE = (cmp, dir) => booking(`unnest($1::text[]) AS x(plate) CROSS JOIN LATERAL (SELECT t.plate, t.platform, t.external_id, t.driver_ext_id, t.driver_name, t.requested_at, t.ended_at, t.duration_s, t.status
+      FROM trip t WHERE t.plate = x.plate AND ${NAMED} AND t.status = 'completed' AND coalesce(t.ended_at, t.requested_at + make_interval(secs => t.duration_s)) >= t.requested_at AND t.requested_at ${cmp} $2::timestamptz
+     ORDER BY t.requested_at ${dir} LIMIT 1) t`);
 const N = (v) => (v == null ? null : Number(v));
 async function around(q, plates, lo, hi) {
-  const rows = await q(BOOKINGS_SQL, [plates, new Date(lo - 7 * DAY_MS).toISOString(), new Date(hi + 7 * DAY_MS).toISOString()]);
+  const a = new Date(lo - 7 * DAY_MS).toISOString(); const z = new Date(hi + 7 * DAY_MS).toISOString(); const rows = await q(BOOKINGS_SQL, [plates, a, z]);
+  rows.push(...await q(EDGE('<', 'DESC'), [plates, a]), ...await q(EDGE('>=', 'ASC'), [plates, z]));
   const by = new Map();
   for (const r of rows) by.set(r.plate, [...(by.get(r.plate) || []), { platform: r.platform, id: r.id, person_id: N(r.person_id), name: r.name, from: N(r.from_ms), to: N(r.to_ms), done: r.done === true }]);
   /* Signed handovers, once the car file records them (Stage 7): a view
@@ -116,10 +126,8 @@ export async function whoHadCar(q, { plate, at }) {
   return whoHad({ at: t, bookings: by.get(plate) || [], held: held.get(plate) || [] });
 }
 
-/** Many cars, each at its own minute: a list of fines. Read once for all of
-    them; each car's bookings are the ones around its own minutes, because
-    "the booking before" of a car is looked for seven days back. In the order
-    asked. `list` is [{ plate, at }]. */
+/** Many cars, each at its own minute: a list of fines, read once for all of
+    them. In the order asked. `list` is [{ plate, at }]. */
 export async function whoHadCars(q, list1) {
   const asked = list1.map((x) => ({ plate: x.plate, at: new Date(x.at).getTime() })); const out = new Array(asked.length);
   /* A list can cover a year; its bookings are read a month at a time. */
@@ -127,7 +135,7 @@ export async function whoHadCars(q, list1) {
   for (let k = 0; k < order.length;) {
     let z = k; while (z < order.length && order[z].at - order[k].at <= 31 * DAY_MS) z += 1;
     const part = order.slice(k, z); const { by, held } = await around(q, [...new Set(part.map((x) => x.plate))], part[0].at, part[part.length - 1].at);
-    for (const x of part) out[x.i] = whoHad({ at: x.at, held: held.get(x.plate) || [], bookings: (by.get(x.plate) || []).filter((b) => b.from >= x.at - 7 * DAY_MS && b.from < x.at + 7 * DAY_MS) });
+    for (const x of part) out[x.i] = whoHad({ at: x.at, held: held.get(x.plate) || [], bookings: by.get(x.plate) || [] });
     k = z;
   }
   return out;

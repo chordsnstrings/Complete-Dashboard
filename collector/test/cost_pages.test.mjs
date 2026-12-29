@@ -124,7 +124,8 @@ console.log('the two totals, and Gross Profit');
 console.log('a Salik statement');
 {
   const { page, close } = await open('salik-statement'); const F = P('salik-load');
-  check('it says no real file has been read', /has not read a real Salik file yet/.test(await words(page, F)));
+  check('Salik’s own files go in one box, and any other file under it', /The files/i.test(await words(page, F)) && /Another kind of file/.test(await words(page, F)), await words(page, F));
+  await page.locator(`${F} details.f-other > summary`).click();
   await page.locator(F).getByRole('button', { name: 'Haseeb', exact: true }).click();
   await page.setInputFiles(box('file'), { name: 'test-statement.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV('4.00')) }); await settle(page);
   check('the file\u2019s own lines are shown, with a column chosen for each', /Gate B/.test(await words(page, F)) && await page.inputValue(box('col-amount')) === '4' && await page.inputValue(box('col-gate')) === '2', await words(page, F));
@@ -133,7 +134,7 @@ console.log('a Salik statement');
   const bad = await words(page, `${F} .c-check`); check('a total that is not the lines\u2019 total is refused, with both', /come to AED 14\.00 and the statement says AED 15\.00/.test(bad) && !(await has(page, F, 'Save the statement')), bad);
   await page.fill(box('stated_total'), '14'); await press(page, F, 'See what it will do'); check('the right one can be saved', /3 crossings for Ecosine/.test(await words(page, `${F} .c-check`))); await shot(page, 'salik-checked'); await press(page, F, 'Save the statement');
   check('it is in the list', /test-statement\.csv/.test(await words(page, P('salik-list'))));
-  await page.locator(P('salik-load')).getByRole('button', { name: 'Haseeb', exact: true }).click(); await page.setInputFiles(box('file'), { name: 'again.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV('4.00')) }); await settle(page);
+  await page.locator(`${F} details.f-other > summary`).click(); await page.locator(P('salik-load')).getByRole('button', { name: 'Haseeb', exact: true }).click(); await page.setInputFiles(box('file'), { name: 'again.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV('4.00')) }); await settle(page);
   check('the same bytes under another name are refused', /This same file was loaded before/.test(await words(page, P('salik-load'))), await words(page, P('salik-load'))); await close();
 }
 

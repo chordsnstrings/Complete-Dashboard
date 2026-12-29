@@ -112,7 +112,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
           f.person_id::int AS person_id, d.full_name AS name, (SELECT min(x.external_id) FROM driver_platform_id x WHERE x.driver_id = f.person_id AND x.detached_at IS NULL) AS ext_id, f.step, f.strength, f.how, f.person_why, f.entered_by, to_char(f.entered_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS entered_on,
           f.decision, f.decided_by, to_char(f.decided_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS decided_on, f.decision_why, f.cost_entry_id::int AS cost_entry_id, f.withdrawn_by, f.withdrawn_why,
           (e.id IS NOT NULL AND (e.refused_by IS NOT NULL OR ${UNDONE('e')})) AS cost_undone,
-          seen.payable, to_char(seen.taken_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS last_seen, to_char(gone.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS paid_by_day,
+          (s.file_no IS NOT NULL) AS listed, seen.payable, to_char(seen.taken_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS last_seen, to_char(gone.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS paid_by_day,
           (SELECT json_build_object('was', o.full_name, 'why', x.why, 'by', x.by_whom, 'on', to_char(x.at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD')) FROM fine_change x LEFT JOIN driver o ON o.id = x.was_person_id WHERE x.fine_id = f.id AND x.kind = 'driver' ORDER BY x.id DESC LIMIT 1) AS changed
          FROM fine_notice f LEFT JOIN fine_sheet s ON s.id = f.sheet_id LEFT JOIN driver d ON d.id = f.person_id LEFT JOIN cost_entry e ON e.id = f.cost_entry_id
          ${ON_LISTS}

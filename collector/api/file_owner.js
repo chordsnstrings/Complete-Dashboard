@@ -32,7 +32,7 @@ export async function fileOwner(tq, { what, number, plates, was, chosen, fleet, 
   if (o.refused) no(`${what} ${number} was ${nameOf(o.was)}’s before, and every car on this file is ${nameOf(o.fleet)}’s. Nothing was saved: check which company this file belongs to.`);
   if (o.ask) {
     if (fleet) o.fleet = fleet;
-    else no(o.ask.length ? `The cars on this file belong to ${o.ask.map(nameOf).join(' and ')}. Say which company it is for.` : 'No car on this file is on our car list, and its number is new. Say which company it is for.', { needs: 'fleet_id' });
+    else no(o.ask.length ? `The cars on this file belong to ${o.ask.map(nameOf).join(' and ')}. Say which company it is for.` : 'No car on this file is on our car list, and its number is new. Say which company it is for.', { needs: 'fleet_id', fleets: (await tq('SELECT id FROM fleet ORDER BY id')).map((x) => ({ id: x.id, name: nameOf(x.id) })) });
   }
   if (fleet && o.fleet !== fleet) no(`This file is ${nameOf(o.fleet)}’s, and you see ${nameOf(fleet)} only.`);
   return { fleet: o.fleet, name: nameOf(o.fleet), cars, strange, by: o.by || 'person',

@@ -59,3 +59,32 @@ CREATE TRIGGER fine_seen_keep BEFORE UPDATE OR DELETE ON fine_seen FOR EACH ROW 
 ALTER TABLE driver_ledger_receipt DROP CONSTRAINT IF EXISTS driver_ledger_receipt_type_ck;
 ALTER TABLE driver_ledger_receipt ADD CONSTRAINT driver_ledger_receipt_type_ck
   CHECK (content_type IN ('image/jpeg', 'image/webp', 'image/png', 'application/pdf', 'application/vnd.ms-excel'));
+
+-- ── what Uber paid back of a toll, by trip ────────────────────────────────
+-- A driver pays the cost of his tolls less what the platforms paid back. Uber's
+-- statement of each driver names about a twentieth of it (measured 7 to 20
+-- December 2026, docs/COVERAGE.md); the payments report names all of it, on the
+-- trip. One trip can be in the reports of two weeks (a ride, then a correction),
+-- so a row is a trip in one week's report and a trip's refund is their sum.
+-- Read by src/pay/toll_refund.js and by nothing else: Net Revenue is not touched.
+CREATE TABLE IF NOT EXISTS uber_toll_refund (
+  trip_external_id text NOT NULL,
+  week             date NOT NULL,           -- the Monday the report starts at
+  fleet_id         text NOT NULL,
+  driver_ext_id    text,                    -- as the report names him
+  amount           numeric(12,2) NOT NULL,
+  PRIMARY KEY (trip_external_id, week)
+);
+CREATE INDEX IF NOT EXISTS uber_toll_refund_week_idx ON uber_toll_refund (fleet_id, week);
+-- Which weeks were read, up to which day, and whether the report had the column.
+-- No driver is charged a toll while a week of his month is missing here.
+CREATE TABLE IF NOT EXISTS uber_payments_week (
+  fleet_id    text NOT NULL,
+  week        date NOT NULL,
+  through     date NOT NULL,
+  has_tolls   boolean NOT NULL,
+  orders      int NOT NULL,
+  tolls       numeric(12,2) NOT NULL,
+  read_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (fleet_id, week)
+);

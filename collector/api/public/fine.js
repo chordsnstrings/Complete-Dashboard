@@ -16,6 +16,10 @@
    second person. Operations records and sees who had the car; who pays stays with
    Finance.
 
+   THE FILES AS THEY ARE DOWNLOADED (2026-12-29) go into one box, Salik's too
+   (dropfiles.js). Each fine then has the operator's rule beside it
+   (src/fine_rule.js), and one person who did not load them says yes to all.
+
    NOT HERE. The mockup's "Ask the driver" needs the driver's own page (Stage
    6), and a signed handover is not recorded anywhere yet. */
 import { el, esc, panel, note, tableFrom, foldRows, statement, glance, pageFoot, countOf, plural, dayStr, entity, tabBar } from './ui.js';
@@ -24,10 +28,11 @@ import { whoField, input, select, choice, digits, today, mayRecord } from './gar
 import { aed, asked, read, sendCost, checkLine, checksList, heading, personField, peopleList, proofField, reasonForm, mayCharge, mayRecordCost, whoName, mustRead, plainDays, cap1 } from './cost_ui.js';
 import { pictureHref } from './deposit_core.js';
 import { sheetLoader, leftOut } from './sheetload.js';
+import { dropFiles, otherFile } from './dropfiles.js';
 import { openUnder } from './recordcost.js';
 import { again, begin, dayOf, lead, near, none } from './pay_ui.js';
 
-const TABS = [{ id: 'one', label: 'One fine' }, { id: 'sheet', label: 'A list from the police or the RTA' }];
+const TABS = [{ id: 'one', label: 'One fine' }, { id: 'sheet', label: 'Fine and Salik files' }];
 /** Finance, and Operations: who had the car is theirs to know. */
 const mayFine = () => mayRecordCost() || mayRecord();
 const STATE = { open: 'Nobody decided yet', 'driver pays': 'The driver pays', 'company pays': 'The company pays', undone: 'Its cost was undone', withdrawn: 'Taken out' };
@@ -40,9 +45,10 @@ export async function renderFine(root, param) {
   glance(tilesHost, [{ key: 'f-open', label: 'Nobody decided yet', value: t.open, sub: near(t.open_amount) }, { key: 'f-late', label: 'Past the day to pay', value: t.late, sub: t.late ? 'decide these first' : 'none' }, { key: 'f-driver', label: 'Drivers pay', value: near(t.driver), sub: 'all fines recorded here' }, { key: 'f-company', label: 'The company pays', value: near(t.company), sub: 'all fines recorded here' }]);
 
   if (mayFine()) root.append(tabBar(TABS, tab, (id) => href('fine', id === 'one' ? null : id)));
-  if (tab === 'sheet') { const p = panel('Load a list of fines', 'Nothing is saved until you have read what it will do', 'fine-sheet'); root.append(p.panel); if (mayFine()) loader(p.body, d, () => renderFine(root, param)); else p.body.append(note('You can read the fines. Recording one needs another permission.')); }
+  if (tab === 'sheet') { const p = panel('Load the fine and Salik files', 'Nothing is saved until you press Save. No driver is charged here.', 'fine-sheet'); root.append(p.panel); if (mayFine()) { dropFiles(p.body, { kind: 'fines', done: () => redraw() }); otherFile(p.body, (b) => loader(b, d, () => renderFine(root, param))); } else p.body.append(note('You can read the fines. Recording one needs another permission.')); }
   else { const p = panel('Record a fine', null, 'fine-form'); root.append(p.panel); if (!mayFine()) p.body.append(note('You can read the fines. Recording one needs another permission.')); else form(p.body, d, redraw); }
 
+  byRule(root, d, redraw);
   const rows = M ? d.rows.filter((r) => r.at.slice(0, 7) === M.slice(0, 7)) : d.rows;
   const l = panel(M ? `Fines of ${plainMonth(M)}` : 'Every fine', M ? null : t.no_driver ? 'The ones without a driver stand first, then the ones to decide.' : 'The ones to decide come first.', 'fine-list'); root.append(l.panel);
   if (M) l.body.append(mustRead(`<a class="lnk" href="${href('fine')}">Show every fine</a>`));
@@ -54,11 +60,11 @@ export async function renderFine(root, param) {
     const many = mayCharge() && rows.filter((r) => r.state === 'open').length > 1;
     const tb = tableFrom(rows, [
       ...(many ? [{ label: 'Tick', key: 'tick', render: (r) => (r.state === 'open' ? `<label class="f-tick"><input type="checkbox" data-tick="${r.id}" aria-label="Tick fine ${esc(r.number)}"></label>` : '') }] : []),
-      { label: 'Fine', key: 'number', render: (r) => `<b>${esc(r.number)}</b><div class="dim" data-fx="keep">${esc([r.authority, r.reason].filter(Boolean).join('. '))}</div>${r.picture ? `<div class="dim" data-fx="keep"><a class="lnk" href="${esc(pictureHref(r.picture, 'car'))}" target="_blank" rel="noopener">${r.sheet_id ? 'The picture of the list' : 'The picture'}</a></div>` : ''}` },
-      { label: 'When', key: 'at', render: (r) => `<span class="g-nw">${esc(dayOf(r.at))}, ${esc(r.at.slice(11))}</span>` }, { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
+      { label: 'Fine', key: 'number', render: (r) => `<b>${esc(r.number)}</b><div class="dim" data-fx="keep">${esc([r.authority, r.reason].filter(Boolean).join('. '))}</div>${r.picture ? `<div class="dim" data-fx="keep"><a class="lnk" href="${esc(pictureHref(r.picture, 'car'))}" target="_blank" rel="noopener">${r.listed ? 'The list it came on' : r.sheet_id ? 'The picture of the list' : 'The picture'}</a></div>` : ''}` },
+      { label: 'When', key: 'at', render: (r) => `<span class="g-nw">${esc(dayOf(r.at))}, ${esc(r.at.slice(11))}</span>${r.paid_by_day ? `<div class="dim" data-fx="keep">paid: off the list by ${esc(dayStr(r.paid_by_day))}</div>` : ''}` }, { label: 'Car', key: 'plate', render: (r) => entity('vehicle', r.plate, r.plate) },
       { label: 'Amount', key: 'amount', num: true, render: (r) => aed(r.amount) }, { label: 'Pay before', key: 'pay_before', render: (r) => (r.pay_before ? `${esc(dayStr(r.pay_before))}${r.late ? '<div data-fx="keep"><b>past</b></div>' : ''}` : none('not on the notice')) },
       { label: 'Who had the car', key: 'name', render: (r) => (r.person_id ? `${entity('driver', r.ext_id, r.name)}<div class="dim pay-why" data-fx="keep">${esc(r.changed ? `${whoName(r.changed.by)} said so on ${dayStr(r.changed.on)}: ${r.changed.why}${r.changed.was ? `. Before: ${r.changed.was}` : ''}` : r.person_why || r.how || r.step_label || '')}</div>` : `${none('nobody named')}<div class="dim pay-why" data-fx="keep">${esc(r.how || r.step_label || '')}</div>`) },
-      { label: 'Who pays', key: 'state', render: (r) => `${r.state === 'open' ? `<b>${esc(STATE.open)}</b>` : esc(STATE[r.state])}<div class="dim" data-fx="keep">${esc(r.withdrawn_by ? `${whoName(r.withdrawn_by)}: ${r.withdrawn_why}` : r.decided_by ? `${whoName(r.decided_by)}, ${dayStr(r.decided_on)}: ${r.decision_why}` : `Typed by ${whoName(r.entered_by)}, ${dayStr(r.entered_on)}${r.has_proof ? '' : '. No picture, so no driver can be charged'}`)}</div>` },
+      { label: 'Who pays', key: 'state', render: (r) => `${r.state === 'open' ? `<b>${esc(STATE.open)}</b>` : esc(STATE[r.state])}<div class="dim" data-fx="keep">${esc(r.withdrawn_by ? `${whoName(r.withdrawn_by)}: ${r.withdrawn_why}` : r.decided_by ? `${whoName(r.decided_by)}, ${dayStr(r.decided_on)}: ${r.decision_why}` : `${r.person_id ? `By the rule the ${r.rule} pays${r.tint ? ' (tinting)' : ''}. ` : ''}${r.listed ? 'Loaded' : 'Typed'} by ${whoName(r.entered_by)}, ${dayStr(r.entered_on)}${r.has_proof ? '' : '. No picture, so no driver can be charged'}`)}</div>` },
       { label: 'Action', render: acts }], { cards: true, cardLead: 'number', sortable: true, sortId: 'fines' });
     tb.addEventListener('click', (ev) => { const x = ev.target.closest('button[data-do]'); if (!x) return; const r = d.rows.find((y) => String(y.id) === x.dataset.id); const k = x.dataset.do;
       openUnder(tb, x, (host, cancel) => {
@@ -120,6 +126,18 @@ function pictureForm(host, r, d, { done, cancel }) {
   const all = same > 1 ? choice(f, 'It shows', [{ code: 'one', label: 'This fine' }, { code: 'list', label: `All ${same} of the list ${r.sheet_name}` }], { value: 'list', key: 'which' }) : null; const pic = proofField(f, { need: true, label: 'The notice, or the list', door: 'car' }); pic.why.closest('.depfield').hidden = true; whoField(f);
   checkLine(f, { check: 'Check it', save: 'Keep the picture', cancel, missing: () => (pic.has() ? [] : ['Choose the picture or the PDF.']), ask: async (m) => { const x = await pic.send(); if (x.error) return { ok: false, error: x.error }; return sendCost('/api/fines/picture', { ...m, ...(all?.value === 'list' ? { sheet_id: r.sheet_id } : { id: r.id }), receipt_sha: x.receipt_sha }); }, show: (b, o) => b.append(note(plainDays(o.sentence))), done });
 }
+/* THE RULE, AND ONE YES FOR ALL OF THEM (src/fine_rule.js). The operator,
+   2026-12-29: one person loads the files, another says yes to all together, and
+   any fine can be changed first: name another driver, or decide it by itself in
+   the list. A fine with no driver stays until a person names one. */
+const AT_ONCE = 500;
+function byRule(root, d, done) {
+  if (!mayCharge()) return; const go = d.rows.filter((r) => r.state === 'open' && r.person_id && r.has_proof); const none2 = d.rows.filter((r) => r.state === 'open' && !r.person_id).length; if (!go.length) return;
+  const p = panel('Approve by the rule', 'For somebody other than the person who loaded the fines', 'fine-rule'); root.append(p.panel); const sum = (l) => l.reduce((a, r) => a + r.amount, 0); const drv = go.filter((r) => r.rule === 'driver'); const co = go.filter((r) => r.rule === 'company');
+  p.body.append(statement([{ label: 'Drivers pay', value: aed(sum(drv)), note: `${countOf(drv.length, 'fine')}, on ${countOf(new Set(drv.map((r) => r.person_id)).size, 'driver')}: whoever had the car that day` }, { label: 'The company pays', value: aed(sum(co)), note: `${countOf(co.length, 'fine')}${co.length ? ': tinting' : ''}` }, none2 ? { label: 'Left out', value: countOf(none2, 'fine'), note: 'no driver yet: name the driver in the list first' } : null]));
+  const f = el('div', 'depform g-form'); p.body.append(f); whoField(f); const ids = go.slice(0, AT_ONCE).map((r) => r.id); if (go.length > AT_ONCE) f.append(mustRead(`The first ${AT_ONCE} are approved now, the rest after them.`));
+  checkLine(f, { check: 'See what it will do', save: (o) => `Approve ${countOf(o.done.length, 'fine')}`, ask: (m) => sendCost('/api/fines/decide', { ...m, ids, decision: 'rule' }), show: (b, o) => { b.append(note(plainDays(o.sentence))); if (o.checks.length) { b.append(heading('These stay open')); const ul = checksList(o.checks.slice(0, 12)); b.append(ul); if (o.checks.length > 12) b.append(mustRead(`And ${o.checks.length - 12} more.`)); } }, done });
+}
 /* Many fines, one answer, one reason. A fine that cannot be decided so (typed by
    the same person, no picture, nobody named) is left, and named. */
 function together(host, table, d, picked, done) {
@@ -132,7 +150,7 @@ function together(host, table, d, picked, done) {
 
 /* ── a list of fines from a file ──────────────────────────────────────── */
 function loader(host, d, back) {
-  host.append(mustRead('Download the fines from the police or RTA account as Excel or CSV. <b>No real file of theirs has been read here yet</b>: check the first one line by line.', 'c-says')); let auth; let pic;
+  host.append(mustRead('A list of fines of any other shape, as Excel or CSV. You say which column is which, so check the first one line by line.', 'c-says')); let auth; let pic;
   sheetLoader(host, { path: '/api/fines/sheet', columns: d.columns, save: (o) => `Record ${countOf(o.rows.length, 'fine')}`, back: 'Back to the fines', again: back,
     extra: (f) => { auth = select(f, 'Who gave them, where the file does not say', [{ code: '', label: 'The file says it' }, ...d.authorities.map((a) => ({ code: a, label: a }))], { key: 'authority', value: d.authorities[0] }); pic = proofField(f, { need: true, label: 'One picture or PDF of the whole list', hint: 'A driver can only be charged when there is one.', door: 'car' }); },
     missing: () => (pic.has() ? [] : ['Add one picture or PDF of the list, or say why there is none.']), about: async (ctx) => { const x = await pic.send(); return x.error ? { error: x.error } : { ...x, authority: auth.value || null, drivers: ctx.chosen }; },
