@@ -1270,7 +1270,7 @@ These answer the open REVAMP decisions: RD2 is decision 3, RD3 is decision 2 and
 *What changes:* charging is the company's cost, so the words "at most" can leave the Income Statement. In their place: "includes any charge a driver paid himself, which nothing marks". *Still unproven:* that every top-up was the company's. Only the top-up record and daily balances can show it. *Still to decide:* P3.
 
 **4. Who bears Salik and traffic fines? — SALIK ANSWERED 2026-12-25; FINES OPEN.** Salik: cost less refund is charged to the driver, in full, after the share.
-*Still to decide:* P4a and P4b, above all hotel jobs and Ecosine's Bolt, where no refund can be seen. *Fines, recommend:* to the driver only after a named person decides. Your lawyer should see both.
+*Still to decide:* P4a and P4b, above all hotel jobs and Ecosine's Bolt, where no refund can be seen. *Fines, answered 29 Dec 2026:* tinting is the company's, every other fine the driver's who drove that car that day (COVERAGE "The operator's rule on fines"). Your lawyer should see both.
 
 **5. Add vehicle costs per car?** (RD4)
 *Recommend: yes, starting from one spreadsheet of the 139 cars.* *If no:* the app stops at Gross Profit, and "which car should we sell" stays unanswered.

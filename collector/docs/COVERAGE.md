@@ -13927,6 +13927,15 @@ files; 76,080 toll lines, 10,768 different ones; 1,470 fine lines, 318 different
 - Who had the car over the whole set: tolls 92.5% sure, 5.2% suggested, 2.3% open; fines back to 25 September 80.5%, 16.4%, 3.1%.
   The hidden-booking test again: 7,112 of 7,118 for "same driver before and after", 26 of 37 for "only one driver that day".
 
+**The operator's rule on fines** (2026-12-29): "the fine should be shifted to the vehicle that was driven by the driver on that
+day. Except tinting, the rest of the fines need to be on the driver." Tried on the 318 (not built):
+- 277 go to a driver: 267 where one person had bookings on that car that day, 10 where two did and the minute says which.
+- 7 are tinting (`2-14 Shading or tinting`, sometimes with Arabic first): the company's.
+- 34 need a person: 5 with two drivers that day and no answer from the minute, 24 with no booking that day but the same driver
+  before and after, 5 with nobody near.
+- "That day" and "that minute" never named two different people. Three of the 277 rest on "only one driver that day" alone,
+  the answer that was right in 26 of 37 on tolls.
+
 **TRAP: a driver's Uber toll refund is almost entirely missing, so "cost less refund" would overcharge him.**
 `driver_statement_day.salik` is the `toll` line of the per-driver REST tree. For 7–20 December it holds about 5% of the
 toll refund in Uber's own fleet statement. That statement's refunds, less the Sharjah and airport
