@@ -54,7 +54,9 @@ const VIEWS = ['settlement', 'settlement/cash', 'settlement/receivables', 'corpo
 const read = async (hash) => {
   await page.goto('about:blank');
   await page.goto(`${base}/#${hash}`, { waitUntil: 'networkidle' });
-  await page.waitForFunction(() => (document.querySelector('#view')?.innerText || '').length > 60, null, { timeout: 20000 });
+  /* An empty Where the money is says one sentence of 47 letters; its tabs stand above
+     #view since the menu moved (2026-12-29), so they no longer make it longer. */
+  await page.waitForFunction(() => !document.querySelector('#view .skel') && (document.querySelector('#view')?.innerText || '').length > 30, null, { timeout: 20000 });
   await page.waitForTimeout(500);
   return page.$eval('#view', (e) => e.innerText);
 };

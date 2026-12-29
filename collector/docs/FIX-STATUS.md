@@ -9844,5 +9844,12 @@ changed; no SQL and nothing on the server.
 | The way back | `wayback.js` | each history entry has a number and the page it was opened from (`history.state.fm`); leaving writes down the row and its height (`sessionStorage`); coming back holds that row in place while the page fills, and lets go at the first touch |
 | The page's room | `index.html` `roomNow()`, `data-room` | the stylesheets' width rules also apply when the open menu leaves the page that little room |
 
-**Tests:** `side_menu` (86), `way_back` (26), and the checks of `nav_sections`, `arkiv_shell`, `arkiv_motion`, `lazy_pages`, `brand` and
-seven page suites moved to the new frame. The fixes are taken out one at a time in a copy to see each caught.
+**Found by the way back, and older than it:** two fresh answers close together drew a page twice, and the second time the
+reader's place was taken from a skeleton: the page ended at its top (`app.js` `data:refreshed`). The place is now held through
+every redraw (`wayKeep`).
+
+**Tests:** `side_menu` (86), `way_back` (28), and the checks of `nav_sections`, `arkiv_shell`, `arkiv_motion`, `lazy_pages`, `brand` and
+seven page suites moved to the new frame. 31 fixes (this entry's and those of TCTL's safety review) were taken out one at
+a time in a copy, and each was caught. Two were not at first (letting go when the reader scrolls; saying that a list could not be
+read), so their checks were made to act at the right moment. Every page of the menu was opened at 1366 px: one lit line, one
+row of tabs, nothing off the edge.
