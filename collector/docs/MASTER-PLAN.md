@@ -384,7 +384,7 @@ Only what changes the build. The first stops stage 1; the rest can follow.
 | 5 | Does a driver keep **all his tips** on top of his share? Do **hotel jobs** count for a company driver? | Yes to tips. Hotel jobs count, at the fare after any commission | Stage 5 |
 | 6 | **Unauthorized trips:** who reviews them, who takes the money, and are some already entered in the hotel portal? | One supervisor per fleet reviews; the cash desk takes the money | Stage 4 |
 | 7 | **Fines:** who pays? | **Answered 29 Dec: tinting is the company's; every other fine is the driver's who drove that car that day; with no booking that day, the driver's who had it before and after** | Stage 5 |
-| 8 | **Payday:** wages are due on the 1st, before the last Uber money is final | Pay what is final on the 1st and top up on the 5th, if your lawyer agrees | Stage 5 |
+| 8 | **Payday: ANSWERED 2026-12-29.** The pay period is the calendar month, 1st to last day (not the 25th to the 24th). One payment a month: a difference found after payday goes into the next month's pay, with no second payment | Built so: `src/pay/settle.js` puts it on a line of its own in the next run | Stage 5 |
 | 9 | When will **sign-in** be switched on? | Before stage 5 goes live | Stage 5 |
 | 10 | Is there an accountant or accounting software? | They keep the legal books; the app sends a monthly file | Stage 9 |
 
@@ -434,7 +434,7 @@ Every assumption is a **setting or a dated entry, never fixed in the program**, 
 | 5 Tips, hotel jobs | The driver keeps his tips; hotel jobs count, after any commission | Pay rules |
 | 6 Unauthorized trips | A supervisor reviews, the cash desk takes the money; a driver earns his share on a recovered trip, as "base + recovered black trips" says | Settings |
 | 7 Fines | **Ruled 29 Dec: tinting is the company's, every other fine goes to the driver who drove that car that day.** Until built, the app asks a named person for each fine | The decision on each fine |
-| 8 Payday | What is final on the 1st, the rest on the 5th | Pay rules |
+| 8 Payday | Decided 2026-12-29: calendar month, one payment, a later difference goes into the next month | Pay rules |
 | 10 Accountant | A monthly file; the legal books stay outside | Company money |
 | Second person | Above AED 1,000 for a cost; always for pay and for a charge to a driver | Settings |
 | Papers | Kept 7 years when they support a cost or pay | Settings |
