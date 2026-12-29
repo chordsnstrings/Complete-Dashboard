@@ -78,8 +78,10 @@ export const TESLA_AUTH = teslaTokenHost();
    Tesla bundles reading charging history with commanding charging; there is no
    read-only half, so the choice is the whole dataset or none of it.
 
-   vehicle_cmds is still NOT requested — nothing unlocks a door with this
-   grant. And the widening is written down here with the measurement that
+   vehicle_cmds is NOT requested by this personal sign-in — nothing unlocks a
+   door with this grant. The key that can is another one: the GitHub job asks
+   for it with the business key, it is stored apart, and only
+   src/tesla_control.js reads it (2026-12-29). And the widening is written down here with the measurement that
    forced it, because a grant is easier to widen than to explain afterwards. */
 export const READ_SCOPES = 'openid offline_access vehicle_device_data vehicle_location '
   + 'vehicle_charging_cmds';

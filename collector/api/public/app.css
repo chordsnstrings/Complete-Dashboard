@@ -3703,6 +3703,39 @@ summary.th-group-h{cursor:pointer;padding:10px 0;margin:0}
 .th-need{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2.4fr) minmax(0,1.2fr) 160px;
   gap:4px 18px;align-items:center;padding:9px 0;border-top:1px solid var(--hair,var(--rule))}
 .th-n-act{text-align:right}
+/* TESLA CONTROL (teslacontrol.js): the filter chips over the list, one car's
+   facts in a row, and its buttons in named groups. */
+.tc-rest{display:flex;flex-direction:column;gap:var(--gap,18px)}
+.tc-line{margin:0}
+.tc-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.tc-chips{display:flex;flex-wrap:wrap;gap:8px}
+.tc-many{padding:14px;border:1px solid var(--rule-strong)}
+.tc-many[hidden],.tc-many:empty{display:none}
+.tc-args{display:flex;flex-direction:column;gap:10px;max-width:420px}
+.tc-args:empty{display:none}
+.tc-out{display:flex;flex-direction:column;gap:8px}
+.tc-going{color:var(--grey-strong)}
+.tc-facts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 18px;margin-top:12px}
+.tc-fact{border-top:1px solid var(--rule);padding-top:8px;min-width:0}
+.tc-l{font-size:var(--t4);color:var(--grey-strong)}
+.tc-v{font-size:var(--t6);margin-top:3px;overflow-wrap:anywhere}
+.tc-group{border-top:1px solid var(--rule);padding:12px 0}
+.tc-h{margin:0 0 8px;font-size:var(--t5);font-weight:600;color:var(--ink)}
+.tc-btns{display:flex;flex-wrap:wrap;gap:10px}
+.tc-btns .btn,.tc-row .btn{min-height:40px;padding:0 16px}
+.tc-btns .btn:disabled{opacity:.45;cursor:not-allowed}
+.tc-ask{margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.tc-ask p{margin:0}
+.tc-says:empty{display:none}
+.tc-says{padding:10px 0;font-size:var(--t7)}
+.tc-why+.tc-why{margin-top:12px}
+@media(max-width:1000px){.tc-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){
+  .tc-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tc-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tc-btns .btn,.tc-row .btn{min-height:46px;padding:8px 10px;white-space:normal}
+  .tc-row .btn{flex:1 1 40%}
+}
 /* The Garage page: one bar over a tab (its filter, its one action), the months
    of Costs, the four small tables side by side, and the garage form. */
 .gr-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}

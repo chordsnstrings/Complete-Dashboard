@@ -65,6 +65,7 @@ import { teslaKeeperRoutes } from './tesla_keeper_routes.js';
 /* What every Tesla last said about itself (src/sources/tesla.js), its needs and
    its predicted range. Reads our own tables and never calls Tesla. */
 import { teslaFleetRoutes } from './tesla_fleet_routes.js';
+import { teslaControlRoutes } from './tesla_control_routes.js';
 import { fleetRosterRoutes } from './fleet_roster_routes.js';
 import { wageSheetRoutes } from './wage_sheet_routes.js';
 import { cancellationRoutes } from './cancellation_routes.js';
@@ -7828,6 +7829,8 @@ onlineRoutes(app, { q, wrap });
 cancellationRoutes(app, { q, wrap });
 teslaRoutes(app, { q, wrap });
 teslaFleetRoutes(app, { q, wrap });
+/* Sending a command to a car, and what was sent (src/tesla_control.js). */
+teslaControlRoutes(app, { q, wrap });
 /* What the tracker roster set aside, in words (FIXLIST C18) — and the
    wage-sheet classifier's write-free preview. See each file's header. */
 fleetRosterRoutes(app, { q, wrap });

@@ -201,7 +201,9 @@ export async function teslaCars(q, { fleet = null, plate = null, now = new Date(
       /* The level the car can USE, which Tesla's own range follows: on a cold
          or old battery it is a point or two under the one on the screen. */
       range: level === null ? null : predict({ pct: n(r.usable_battery_level) ?? level, teslaKm: n(r.battery_range_km), model: r.plate ? model?.cars?.[vin] : { no_plate: true } }),
-      tyres: r.read_at ? tyresOf(r) : null, open_parts: r.open_parts || [], software: r.software || null,
+      tyres: r.read_at ? tyresOf(r) : null, open_parts: r.open_parts || [],
+      /* Told apart from "no": null is what the car did not say (Tesla control). */
+      locked: r.locked ?? null, sentry: r.sentry ?? null, in_seat: r.driver_present ?? null, inside_c: n(r.inside_c) === null ? null : Math.round(n(r.inside_c)), software: r.software || null,
       update: r.update_status || r.update_version ? { status: r.update_status || null, version: r.update_version || null } : null,
       alerts_24h: al.filter((a) => new Date(a.at).getTime() > day).length, last_alert: al[0] ? { at: iso(al[0].at), text: alertText(al[0].text, al[0].name) } : null,
       warranty: basic || battery ? { basic, battery } : null, last_service: serviceOf(s), needs: [],

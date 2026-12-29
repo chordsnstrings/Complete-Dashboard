@@ -536,7 +536,7 @@ const PAGE_OF = {
   'cars-sold': './carssold.js',
   'record-car': './recordcar.js',
   'driver-category': './drivercategory.js',
-  'car-health': './carhealth.js',
+  'car-health': './carhealth.js', 'tesla-control': './teslacontrol.js',
   'garage-visit': './garagevisit.js',
   accidents: './accidents.js',
   live: './rightnow.js',
@@ -866,6 +866,7 @@ V['to-review'] = async (root) => (await page('to-review')).renderToReview(root, 
 V['money-recovered'] = async (root) => (await page('money-recovered')).renderMoneyRecovered(root, state.param);
 V['recovered-trip'] = async (root) => (await page('recovered-trip')).renderRecoveredTrip(root, state.param);
 V['car-health'] = async (root) => (await page('car-health')).renderCarHealth(root);
+V['tesla-control'] = async (root) => (await page('tesla-control')).renderTeslaControl(root, state.param);
 V.messages = async (root) => (await page('messages')).renderMessages(root, state.param, state.sub);
 V.payouts = async (root) => (await page('payouts')).renderPayouts(root, state.param);
 V.identity = async (root) => (await page('identity')).renderIdentity(root);
@@ -1578,9 +1579,12 @@ async function authBanner() {
      attention and who has been told — never a row whose names were withheld. */
   if (gated() && who.access?.levelsAny?.CRED !== 'F') {
     const n = stopped.length + risk.length;
-    host.className = n ? 'auth-banner warn' : '';
-    host.innerHTML = n ? `<div class="auth-line">Some data sources need attention — the Connections admin has been told. `
-      + 'Figures that depend on them may be behind.</div>' : '';
+    /* The class was `auth-banner`, which no stylesheet has, so everybody signed in
+       without that right read a bare line against the edge of the window (seen
+       2026-12-29 in the pictures of Tesla control). */
+    host.className = n ? 'authbanner at-risk' : '';
+    host.innerHTML = n ? '<div class="ab-sum" style="cursor:default"><span class="ab-dot" aria-hidden="true"></span><span class="ab-head">Some data sources need attention — the Connections admin has been told. '
+      + 'Figures that depend on them may be behind.</span></div>' : '';
     return;
   }
   /* ONE SURFACE REFUSED, THE CHANNEL STILL DELIVERING — and it is neither an

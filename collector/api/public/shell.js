@@ -250,6 +250,7 @@ export const APPLIES_WHY = {
   'money-recovered': 'it chooses its own month, and a trip with no booking has no platform',
   'recovered-trip': 'it is what is still to be received now',
   'car-health': 'it is what each Tesla last reported of itself',
+  'tesla-control': 'it is each Tesla as it is now',
   deposits: 'a cash position is a position against a person, not a window or a channel',
   advances: 'what a driver owes is as of today, not over a window',
   advance: 'it records one entry for one driver',

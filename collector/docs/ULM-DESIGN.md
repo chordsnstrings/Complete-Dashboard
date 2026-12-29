@@ -575,6 +575,9 @@ always the signed-in user.
 | watchlist.edit | Keep low-performer watch lists | Owner, Operations manager |
 | drivers.categorise | Set a driver's category | Owner, Operations manager, HR officer |
 | tiers.configure | Set tier thresholds and override a tier | Owner, Management, Operations manager |
+| tesla.control | Send a command to a Tesla | Owner, Operations manager, Dispatcher, Fleet technician |
+| tesla.open | Unlock, open or start a Tesla | Owner, Operations manager |
+| tesla.switch | Turn Tesla control on and set its monthly limit | Owner |
 | garage.record | Open and update garage visits | Owner, Operations manager, Fleet technician |
 | garage.cost | Enter garage work lines and invoices | Owner, Operations manager, Fleet technician |
 | garage.assign | Set who is responsible for a car | Owner, Management, Operations manager |

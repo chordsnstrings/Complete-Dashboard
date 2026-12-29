@@ -68,7 +68,7 @@ export function issueCsrf(res, req, { maxAge = 7 * 86400 } = {}) {
 const ip = addressOf;
 
 /* Actions that must be re-confirmed within ten minutes (§5.1). */
-export const STEPUP_CAPS = new Set(['credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
+export const STEPUP_CAPS = new Set(['tesla.open', 'tesla.switch', 'credentials.write', 'hr.import', 'access.manage', 'identity.merge', 'cash.import.commit']);
 export const STEPUP_MINUTES = 10;
 /* The only lists a wall screen may ask for. */
 const SCREEN_LISTS = /^\/api\/target(\/|$)/;

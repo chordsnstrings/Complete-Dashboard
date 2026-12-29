@@ -564,7 +564,7 @@ export const VIEW_SUBJECT = Object.freeze({
      about (api/access/manifest.json): Quality is conduct, Territory is
      places, Trips is bookings, Unauthorized trips names a likely driver. */
   'driver/territory': 'LOC', 'driver/quality': 'COND', 'driver/trips': 'BK', 'driver/unauthorized': 'ACCUSE', 'driver/pay': 'SAL',
-  'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', accidents: 'VEH', accident: 'VEH', 'car-health': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
+  'vehicle/compliance': 'VEH', 'vehicle/garage': 'VEH', 'off-road': 'VEH', garage: 'VEH', 'garage/costs': 'GAR', 'garage-visit': 'VEH', accidents: 'VEH', accident: 'VEH', 'car-health': 'VEH', 'tesla-control': 'VEH', drivers: 'ID', feeds: 'VEH', finance: 'REV', forecast: 'BK', 'hr-roster': 'HR', 'driver-category': 'ID', 'driver-category/tiers': 'SYS', identity: 'MRG',
   'hotel-payment': 'PAY', 'import-sheet': 'CASH', insights: 'ID', live: 'LOC', 'low-performers': 'EARN', map: 'LOC', messages: 'CT', notfound: 'SYS',
   /* RUN (docs/RUN-PLAN.md): the pages added so that the company runs here alone. */
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR',

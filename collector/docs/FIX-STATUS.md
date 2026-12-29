@@ -9757,7 +9757,9 @@ not swept again: that was done an hour earlier, on `67639d1`.
 
 ## RCH — how a charging wallet was recharged: may we read it (2026-12-28)
 
-**Written, NOT deployed.** The operator: "do you have the type of recharge? recharge source should give you data."
+**DEPLOYED `710f245`, 2026-12-29 03:10 UTC, and asked once: REFUSED.** PowerDrive answers 200 for a customer's record and 403 for
+the wallet history, its totals and the recharge payments: our key was not given them. The operator asks PowerDrive for
+the right to read the wallet history, or for its Wallet Top Up Report every month. The operator: "do you have the type of recharge? recharge source should give you data."
 PowerDrive keeps the kind of every wallet entry (docs/COVERAGE.md, "How a wallet is recharged"); we collect none of it, and
 whether our key may read it is not known.
 
@@ -9767,3 +9769,42 @@ change, nothing written. Test: `probe_recharge` (25 checks; four guards removed 
 
 **Next, by its answer.** Readable: a table of wallet entries, read with the wallets, and top-ups by driver, day and kind on
 the Charging page. Refused: ask PowerDrive to open the wallet history to our key, or for its Wallet Top Up Report monthly.
+
+## TCTL — Tesla control: see every Tesla and send it a command (2026-12-29)
+
+**Written, NOT deployed. No command, wake-up or paid read has ever been sent to a real car.** The operator: "the operation
+needs tesla specific operation dashboard. They need to be able to see tesla, control from here." What Tesla allows and
+charges is in docs/COVERAGE.md, "Tesla: commands".
+
+**The page** (`#tesla-control`, Fleet, after Tesla health; `api/public/teslacontrol.js`; also in the phone shell). The list:
+awake, charging, battery low, unlocked or open, can be controlled; each car with its driver, doors, inside temperature,
+where it was last and how old that is; what was sent, by whom and how it ended; the cars that take no command, with the
+reason; the switch and the month's limit. One car (`#tesla-control/<plate>`): 22 actions in groups. The same words for
+the server and the page come from `api/public/tesla_actions.js`.
+
+**What holds it** (`src/tesla_control.js`, the only file that can reach a car; `sql/schema_v194.sql`):
+
+| rule | how |
+|---|---|
+| Off until an Owner turns it on | `tesla_control.is_on` is false in the schema; read again before every request that costs |
+| Nobody without a name | the routes ask for a signed-in person themselves, because the gate lets a visitor through while sign-in is optional |
+| Who | `tesla.control` (Owner, Operations, Dispatcher, Technician); `tesla.open` for what opens or starts a car (Owner, Operations), which also asks "Confirm it is you"; `tesla.switch` (Owner). Anybody who may send may turn it off |
+| A moving car | what is marked `parked` is sent only after a live read of the same car, seconds before, says Park and no speed |
+| Never twice | no command is tried again by itself; one open command for a car (`tesla_command_one_open`); no answer is "nobody knows" |
+| Money | each paid request is counted before it leaves, against the month's limit (US$3 at first), in one SQL statement |
+| Privacy | no VIN, token or place in a log; where the car was is forgotten after 30 days |
+
+**The key.** The GitHub job "Tesla token" now asks for a second token with the right to send commands. It is stored apart
+(`TESLA_COMMAND_TOKEN`), only if its own list of rights has `vehicle_cmds`, and the reading key is unchanged. **After a
+deploy the first one arrives with the job's next run** (23 past every fourth hour) and the list of cars that take a
+command with the collector's next pass.
+
+**Tests:** `tesla_control` (a made-up Tesla), `tesla_control_gate` (every role through the real gate), `tesla_control_page`
+(a real browser), and the second key in `tesla_keeper`. 31 rules were taken out one at a time in a copy; each was caught.
+
+**Not done.** (1) A first real command, on a car the operator chooses. (2) The 5 cars that take signed commands: the
+charging company holds the signing key. (3) The 2 cars without our key: a person with the car adds it. (4) Whether the
+charging company's own use leaves room in the shared US$10 a month is not known; the limit here counts only ours.
+
+Also: everybody signed in without the right to see the platform logins read "Some data sources need attention" as a bare
+line against the edge of the window; its class was spelled `auth-banner`, which no stylesheet has. Fixed (`app.js`).

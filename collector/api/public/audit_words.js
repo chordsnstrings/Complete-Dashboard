@@ -60,11 +60,13 @@ const DID = {
   'analyst.run': 'Ran the analyst', 'calendar.edit': 'Added a calendar event', 'finding.own': 'Worked on a case', export: 'Downloaded a file',
   'agent.ask': 'Asked the assistant', 'watchlist.edit': 'Changed a watch list', 'drivers.categorise': 'Changed a driver’s category', 'tiers.configure': 'Changed the tier limits',
   'garage.record': 'Saved a garage visit', 'garage.cost': 'Saved a garage invoice', 'garage.assign': 'Changed who looks after a car', 'garage.list': 'Changed the list of garages',
+  'tesla.control': 'Sent a command to a Tesla', 'tesla.open': 'Sent a Tesla a command that opens or starts it', 'tesla.switch': 'Switched Tesla control',
   'cost.record': 'Recorded a cost', 'cost.approve': 'Answered a cost as the second person', 'driver.charge': 'Decided what a driver pays of a cost',
   'period.close': 'Closed a month', 'period.reopen': 'Opened a closed month again', 'cost.policy': 'Changed a rule of the cost book', 'access.manage': 'Changed who has access',
 };
 /* The same permission covers many pages: the address says which. First match wins. */
 const AT = [
+  [/^\/api\/tesla\/control/, 'Switched Tesla control'],
   [/^\/api\/person\/merge/, 'Joined two driver records'], [/^\/api\/driver-category\/tier-override/, 'Set a driver’s tier by hand'],
   [/^\/api\/driver-category\/thresholds/, 'Changed the tier limits'], [/^\/api\/driver-category\/investor/, 'Changed an investor’s fee'], [/^\/api\/driver-category/, 'Changed a driver’s category'],
   [/^\/api\/pay\/rules\/propose/, 'Prepared new pay rules'], [/^\/api\/pay\/rules\/answer/, 'Answered new pay rules'], [/^\/api\/pay\/term\/answer/, 'Answered a driver’s pay terms'], [/^\/api\/pay\/term/, 'Prepared a driver’s pay terms'],
@@ -158,7 +160,7 @@ const SETTING = { mode: 'sign-in', mfa: 'who must use two-step', cash_stepup_aed
   sms_cash: 'text about yesterday’s cash', sms_trip: 'text about an unexplained trip', sms_receipt: 'text after a cash hand-in', sms_target: 'text about the day’s goal',
   passkeys: 'passkeys', sso: 'single sign-on', sso_provision: 'accounts from single sign-on', sso_domains: 'single sign-on addresses', public_drivers: 'public list of drivers' };
 const CHOICE = { open: 'Optional', enforced: 'Required', on: 'on', off: 'off', dry: 'dry run', admins: 'Owners and Access admins', writers: 'everybody who can change something', none: 'nobody' };
-const LABEL = { entries_moved: 'account entries moved', why: 'reason', to: 'sent to', undoes: 'undoes an entry', set: 'saved', cleared: 'emptied', kind: 'kind' };
+const LABEL = { on: 'control on', limit_usd: 'monthly limit, US dollars', sent: 'what was sent', cars: 'cars', entries_moved: 'account entries moved', why: 'reason', to: 'sent to', undoes: 'undoes an entry', set: 'saved', cleared: 'emptied', kind: 'kind' };
 
 function shown(k, v, w) {
   if (v == null || v === '' || (Array.isArray(v) && !v.length)) return null;

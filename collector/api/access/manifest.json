@@ -13499,6 +13499,130 @@
   "notes": "api/tesla_fleet_routes.js, read by the vehicle page's Garage tab (api/public/vehgarage.js). ?plate=. Body {car (the shape of /api/tesla/fleet)|null, why, history[] (30 Dubai days) {day, battery_min, battery_max, tyre_min_bar, warn}, alerts[] {at, text, times}, services[] {visit_id, at, completed_at, place, status, work[{description, pay_type}], total, currency, garage_visit_id}, warranties[], supercharges[] (200 newest) {at, place, kwh, cost, minutes}, supercharge_total {sessions, kwh, cost, cost_unknown}}. Money is AED or null, never 0 for unknown. 'param': with ?fleet= a car of another fleet answers car null, like a car not on the account. LOC: where the car was charged. The service centre's name is not a position: it is Tesla's own building."
  },
  {
+  "method": "GET",
+  "path": "/api/tesla/control",
+  "subject": "VEH",
+  "carries": [
+   "LOC",
+   "SYS",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "cars[].last.lat",
+     "cars[].last.lng",
+     "cars[].last.place",
+     "cars[].last.place_at"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/tesla_control_routes.js, read by Tesla control (api/public/teslacontrol.js). It never calls Tesla. Body {on, limit_usd, changed_by, changed_at, key {ok, why}, spent {usd, commands, wakes, reads} this UTC month, checked_at, cars[] {plate, vin_end, fleet_id, can, code, why, last (what the car said when last read for a command, 30 days)}, totals}. No VIN and no token."
+ },
+ {
+  "method": "POST",
+  "path": "/api/tesla/control",
+  "subject": "VEH",
+  "carries": [
+   "SYS",
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "tesla.switch",
+  "notes": "api/tesla_control_routes.js. {on, limit_usd}: turns Tesla control on or off and sets the month's limit in US dollars. Asks for a signed-in person whatever the sign-in mode. Turning on needs tesla.switch and a fresh confirmation; turning off needs tesla.control, so whoever sends commands can stop them.",
+  "capBy": {
+   "field": "on",
+   "default": "tesla.switch",
+   "map": {
+    "true": "tesla.switch",
+    "false": "tesla.control"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "path": "/api/tesla/commands",
+  "subject": "VEH",
+  "carries": [
+   "LOC",
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "LOC",
+    "paths": [
+     "commands[].seen.lat",
+     "commands[].seen.lng",
+     "commands[].seen.place",
+     "commands[].seen.place_at"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/tesla_control_routes.js. ?plate=, ?batch=. The newest 200 commands {id, batch, plate, fleet_id, action, words, by, at, state, said, tesla_said, ended_at, cost_usd, seen}. No VIN."
+ },
+ {
+  "method": "POST",
+  "path": "/api/tesla/commands",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "tesla.open",
+  "notes": "api/tesla_control_routes.js. {action, plates[], args, wake, agreed}: sends one action to one car or to several. Asks for a signed-in person whatever the sign-in mode. capBy is api/public/tesla_actions.js CAP_OF, held equal by test/tesla_control_routes.test.mjs. ?fleet= refuses a car of another fleet. It reaches a car and costs money, both kept in tesla_command.",
+  "capBy": {
+   "field": "action",
+   "default": "tesla.open",
+   "map": {
+    "read": "tesla.control",
+    "wake": "tesla.control",
+    "flash": "tesla.control",
+    "horn": "tesla.control",
+    "lock": "tesla.control",
+    "unlock": "tesla.open",
+    "windows_close": "tesla.control",
+    "windows_vent": "tesla.open",
+    "boot": "tesla.open",
+    "cool_on": "tesla.control",
+    "cool_off": "tesla.control",
+    "temp": "tesla.control",
+    "charge_start": "tesla.control",
+    "charge_stop": "tesla.control",
+    "charge_limit": "tesla.control",
+    "port_open": "tesla.control",
+    "place": "tesla.control",
+    "start": "tesla.open",
+    "sentry_on": "tesla.control",
+    "sentry_off": "tesla.control",
+    "update": "tesla.control",
+    "update_cancel": "tesla.control"
+   }
+  }
+ },
+ {
   "method": "POST",
   "path": "/api/tesla/keeper/key",
   "subject": "CRED",

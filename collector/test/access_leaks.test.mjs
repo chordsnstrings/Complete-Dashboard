@@ -46,6 +46,7 @@ const LEFT = {
   '/api/retention': /^flow\[\]\.net$/,                                       // people in less people out
   '/api/events/web': /area$/,                                                // where a concert is
   '/api/forecast': /share$/, '/api/upkeep/service': /^due\[\]\.share$/,      // a part of the way to a service
+  '/api/tesla/control': /^(limit_usd|spent\.usd)$/,                         // what our commands may cost at Tesla: told to whoever sends one
   '/api/sms/log': /cost$/,                                                   // what the text itself cost
   '/api/pay/leave/days': /\.(earned|unpaid)$/,                               // days of leave
   '/api/airport': /^airports\[\]\.l(at|on)$|^impact\.revenue_per_pickup$/, '/api/accidents': /^rows\[\]\.place$/, '/api/desk/complaint': /^item_where/, '/api/upkeep/parts': /place$/,   // an airport; where a report says it happened; a shelf

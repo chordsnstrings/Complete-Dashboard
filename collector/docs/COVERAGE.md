@@ -6972,7 +6972,8 @@ last Tuesday.
   recommended and will be expensive". Rate limit 60/min per device. Worse for a
   working fleet, **a parked car is asleep**, and waking it needs the
   `vehicle_cmds` scope this application deliberately does not request — so a
-  sleeping car cannot be read at all. Wakes are capped at 3/min regardless.
+  sleeping car cannot be read at all. (The old application, 2026-09. The newer
+  one can: "Tesla: commands".) Wakes are capped at 3/min regardless.
   On firmware 2023.38+ reading location **shows a sharing icon on the car's own
   screen**, which is a thing drivers will ask about.
 - **Fleet Telemetry**, which Tesla recommends. The car pushes fields to our
@@ -13364,7 +13365,8 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - **It sees 79 cars; 78 match our 79 Tesla VINs** (60 Ecosine, 18 Egari). One of ours is not on the account, one on the
   account matches no VIN of ours, and four are marked in service.
 - **The token** lasts 8 hours and comes from `client_credentials`; there is no refresh token. Scopes: `openid
-  vehicle_device_data vehicle_location`, exactly those: Tesla refuses the whole request for one more.
+  vehicle_device_data vehicle_location`. ~~Exactly those: Tesla refuses the whole request for one more.~~ **Measured
+  2026-12-29: it does not.** The same key is also given the rights to send commands ("Tesla: commands" below).
 - **What the free reads give:** battery level and Tesla's own range, tyre pressures and warnings, charging state and
   energy added, what stands open, software, car alerts, warranty, service visits with cost, and Supercharger sessions in
   AED. They say whether somebody is in the driver's seat. **They do not say whether a passenger is aboard**, so they
@@ -13372,7 +13374,8 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - **Cost for 79 cars a month:** the free endpoints, nothing; an odometer reading a day, $4.74; streaming with location
   every 30 seconds, $47.40 and a small server; polling for location, $682.56, so never that way.
 - **The allowance is shared with the charging company, which uses the same application.** Going over it suspends access
-  and deletes the streaming set-up. The UAE is not on Tesla's list of countries for payment. So the collector has one
+  and deletes the streaming set-up. ~~The UAE is not on Tesla's list of countries for payment.~~ It is on it (read
+  2026-12-29). So the collector has one
   network function with a list of the free addresses, and counts its requests a day in `tesla_call_day`.
 - ~~**Not known:** whether production can fetch a token.~~ **Measured 2026-12-25: it cannot, and it does not need to.**
   From production, both sign-in addresses still answer 403 from Tesla's edge, and the data address answers normally. A
@@ -13447,6 +13450,30 @@ the car page's Garage tab), and `api/tesla_range.js` predicts the range.
 - Until then the figure shown is Tesla's and is called Tesla's. `range_check` on `/api/tesla/fleet` is the middle error
   when each stretch is predicted from the car's others. It is null until 10 can be tested. **Nothing may call the
   prediction accurate before that number exists.**
+
+## Tesla: commands — measured 2026-12-29 with free, read-only calls
+
+**No command, wake-up or paid read has been sent to a car yet.** What a command really does to one of our cars is
+therefore not proven: Tesla's documentation is the source for everything marked (doc).
+
+- **Our key may send commands.** A `client_credentials` request that also asks for `vehicle_cmds` and
+  `vehicle_charging_cmds` answers 200, and the token's own list (`scp`, in its middle part) holds both. **A right the key
+  does not have, or a word Tesla does not know, is left out of the token without an error**, so read `scp`; never trust
+  the 200.
+- **Which cars take one:** `POST /api/1/vehicles/fleet_status` with `{"vins": [...]}` is free and answers for all 79 at
+  once. 72 hold our key and need no signing. 5 answer `vehicle_command_protocol_required`: they take only commands signed
+  with the application's private key, which the charging company holds. 2 need no signing and do not have our key: a
+  person with the car opens `https://tesla.com/_ak/<the application's domain>` on the phone that has the car.
+- **Prices** (doc): a command $0.001, a live read $0.002, a wake-up $0.02, with $10 a month free for each Tesla account.
+  **Every answer below 500 is billed, 408 (asleep) included**, except 301, 302, 401, 403, 404 and 429. The allowance is
+  one for the whole application, so the charging company's use counts in it. When the account's limit is reached (0 after
+  the $10, unless somebody raises it) Tesla stops the application and removes the streaming set-up of every car.
+- **Rate** (doc), per car and minute: 60 live reads, 3 wake-ups, 30 commands.
+- **What an answer means** (doc): 408, the car is asleep or has no signal and nothing happened. 403 with "Vehicle Command
+  Protocol required", signed commands only. 200 with `result: false` and a `reason`, the car refused. No answer at all:
+  nobody knows. `actuate_trunk` opens AND shuts a powered boot with the same command, so it is sent only to a shut one.
+- **Free and never waking a car:** the list of cars, one car's state, `vehicle_data_cached`, `fleet_status`.
+- **Where a car is** comes only with the live read (`location_data`), and the car shows its driver a sharing sign (doc).
 
 ## Records and set-up pages — what was measured on production, 2026-12-25 (side stage, lane SD)
 

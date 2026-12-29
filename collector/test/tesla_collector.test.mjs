@@ -38,18 +38,21 @@ const V = (n) => `TESTCAR${String(n).padStart(10, '0')}`;
 const NOW = new Date('2026-12-25T09:13:00Z');
 
 /* ── a fake Tesla ─────────────────────────────────────────────────────── */
-const world = { calls: [], down: {}, going: 0, most: 0, cars: [], cached: {}, alerts: {}, history: {}, detail: {}, warranty: {}, sessions: [], total: null };
+const world = { access: null, calls: [], down: {}, going: 0, most: 0, cars: [], cached: {}, alerts: {}, history: {}, detail: {}, warranty: {}, sessions: [], total: null };
 const answer = (status, body, headers = {}) => ({ status, headers: { get: (h) => headers[h.toLowerCase()] ?? null }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
 async function fetchImpl(url, opts) {
-  const u = new URL(url); world.calls.push({ path: u.pathname, search: u.search, host: u.host, method: opts.method, redirect: opts.redirect, auth: opts.headers.authorization });
+  const u = new URL(url); world.calls.push({ path: u.pathname, search: u.search, host: u.host, method: opts.method, body: opts.body, redirect: opts.redirect, auth: opts.headers.authorization });
   world.going += 1; world.most = Math.max(world.most, world.going);
   await new Promise((r) => setTimeout(r, 1)); world.going -= 1;
   const vin = (u.pathname.match(/vehicles\/([^/]+)/) || [])[1] || u.searchParams.get('vin');
   const kind = u.pathname === '/api/1/vehicles' ? 'list' : /vehicle_data_cached$/.test(u.pathname) ? 'cached' : /recent_alerts$/.test(u.pathname) ? 'alerts'
-    : /service_history$/.test(u.pathname) ? 'history' : /service_history\/\d+$/.test(u.pathname) ? 'visit' : /warranty/.test(u.pathname) ? 'warranty' : /charging\/sessions/.test(u.pathname) ? 'sessions' : 'OTHER';
+    : /service_history$/.test(u.pathname) ? 'history' : /service_history\/\d+$/.test(u.pathname) ? 'visit' : /warranty/.test(u.pathname) ? 'warranty' : /charging\/sessions/.test(u.pathname) ? 'sessions' : u.pathname === '/api/1/vehicles/fleet_status' ? 'access' : 'OTHER';
   const bad = world.down[kind]?.(vin, world.calls.filter((c) => c.path === u.pathname).length, u);
   if (bad instanceof Error) throw bad; if (bad) return answer(bad, 'no');
   if (kind === 'list') { const p = Number(u.searchParams.get('page')); return answer(200, { response: world.cars.slice((p - 1) * 100, p * 100), count: world.cars.length }); }
+  /* Our key is on every car but 4; car 2 takes only signed commands; car 5 is not named. */
+  if (kind === 'access') { const { vins } = JSON.parse(opts.body); const on = vins.filter((x) => x !== V(4) && x !== V(5));
+    return answer(200, world.access || { response: { key_paired_vins: on, unpaired_vins: [V(4)], vehicle_info: Object.fromEntries(vins.filter((x) => x !== V(5)).map((x) => [x, { vehicle_command_protocol_required: x === V(2), total_number_of_keys: 7, firmware_version: '2026.44.3' }])) } }); }
   if (kind === 'cached') return answer(200, { response: world.cached[vin] || null });
   if (kind === 'alerts') return answer(200, { response: { recent_alerts: world.alerts[vin] || [] } });
   if (kind === 'history') return answer(200, { response: world.history[vin] || [], pagination: { next: null } });
@@ -113,10 +116,13 @@ const at = Date.parse('2026-12-25T06:00:00Z');
   const l = await last();
   check('one car failing makes the run partial, and says how many', l.status === 'partial' && l.mode === 'realtime' && l.rows_written === 4 && /1 of 6 failed \(HTTP 500\)/.test(l.error), j(l));
   check('the connection itself is well', (await state('status')).status === 'ok' && (await state('status')).good_at === NOW.toISOString());
-  check('every request was a GET that follows no redirect, with the token, to Tesla\'s data address', world.calls.every((c) => c.method === 'GET' && c.redirect === 'error' && c.auth === `Bearer ${TOKEN}` && c.host === 'tesla.example.test'));
+  check('every request was a read that follows no redirect, with the token, to Tesla\'s data address', world.calls.every((c) => (c.method === 'GET' || (c.method === 'POST' && c.path === '/api/1/vehicles/fleet_status')) && c.redirect === 'error' && c.auth === `Bearer ${TOKEN}` && c.host === 'tesla.example.test'));
   check('never more than 4 at once', world.most <= 4 && world.most > 1, String(world.most));
   const n = await q('SELECT kind, calls, failed FROM tesla_call_day WHERE day = \'2026-12-25\' ORDER BY kind');
-  check('calls are counted by kind', j(n) === j([{ kind: 'cached', calls: 6, failed: 1 }, { kind: 'list', calls: 1, failed: 0 }]), j(n));
+  check('calls are counted by kind', j(n) === j([{ kind: 'access', calls: 1, failed: 0 }, { kind: 'cached', calls: 6, failed: 1 }, { kind: 'list', calls: 1, failed: 0 }]), j(n));
+  const acc = (await q('SELECT vin, key_on_car AS k, signed_only AS s, keys_on_car AS n FROM tesla_car_access ORDER BY vin')).map((x) => `${Number(x.vin.slice(-2))}:${x.k ? 'key' : 'no'}${x.s ? ' signed' : ''}`);
+  check('which cars take a command: one POST that holds the VINs and nothing else, and a car Tesla does not name has no row', j(acc) === j(['1:key', '2:key signed', '3:key', '4:no', '6:key'])
+    && world.calls.filter((c) => c.method === 'POST').length === 1 && j(Object.keys(JSON.parse(world.calls.find((c) => c.method === 'POST').body))) === '["vins"]', j(acc));
   const s = Object.fromEntries((await q('SELECT vin, in_service, in_service_since, state FROM tesla_vehicle')).map((x) => [x.vin, x]));
   check('the car in service is dated from our first sight of it, the rest are not', s[V(3)].in_service_since?.toISOString() === NOW.toISOString() && s[V(1)].in_service_since === null && s[V(2)].state === 'asleep', j(s[V(3)]));
 }

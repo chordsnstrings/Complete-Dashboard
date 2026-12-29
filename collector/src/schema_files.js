@@ -590,4 +590,6 @@ export const SCHEMA_FILES = [
   'schema_v191.sql',
   'schema_v192.sql',
   'schema_v193.sql',
+  /* Tesla control: which cars take a command, the switch, and every command sent. */
+  'schema_v194.sql',
 ];

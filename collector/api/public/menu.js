@@ -166,6 +166,7 @@ export const VIEWS = [
   { id: 'parts', label: 'Spare parts', ic: '⚙', sec: 'Fleet', sub: 'What is on the shelf, what was used on which car, and what to buy', at: ['parts.js', 'renderParts'] },
   { id: 'accidents', label: 'Accidents', ic: '⚠', sec: 'Fleet', sub: 'What happened, who pays, and whether the insurer has paid', at: ['accidents.js', 'renderAccidents'] },
   { id: 'car-health', label: 'Tesla health', ic: '♡', sec: 'Fleet', sub: 'Battery, range, tyres, warnings, warranty and service visits, as each Tesla reports them', at: ['carhealth.js', 'renderCarHealth'] },
+  { id: 'tesla-control', label: 'Tesla control', ic: '⌁', sec: 'Fleet', sub: 'Every Tesla as it is now, and what can be done to it from here: lock, cool, charge, find, update', at: ['teslacontrol.js', 'renderTeslaControl'] },
   { id: 'handover', label: 'Handover', ic: '⇋', sec: 'Fleet', sub: 'Who gave which car to whom, when, its km and its marks, signed by both', at: ['handover.js', 'renderHandover'] },
   { id: 'compliance', label: 'Papers due', ic: '❑', sec: 'Fleet', sub: 'Which drivers and cars cannot legally work today, and which papers run out next', at: ['papersdue.js', 'renderPapersDue'] },
   { id: 'safety', label: 'Driving safety', ic: '△', sec: 'Fleet', sub: 'Harsh braking, speeding and sharp turns from the car trackers, plus tracker faults', at: ['safety.js', 'renderSafety'] },

@@ -11,6 +11,8 @@
    `?tesla=no_token|refused|never|empty` on the page's own request answers as
    the server does when Tesla cannot be read; setMockTesla() does the same for
    a test. Times are counted back from now, so nothing here goes stale. */
+import { ACTION, actionWords, argsOf } from './api/public/tesla_actions.js';
+
 const H = 36e5;
 const ago = (h) => new Date(Date.now() - h * H).toISOString();
 const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(new Date(Date.now() - n * 24 * H));
@@ -38,6 +40,7 @@ export function teslaRows(plates = []) {
     open_parts: [], software: '2026.44.3', update: null, alerts_24h: 0, last_alert: null, last_service: null, needs: [], visit: null,
     warranty: { basic: warranty(80000, '2027-09-14'), battery: warranty(192000, '2031-09-14') } };
   const car = (plate, vin, driver, h, more) => ({ ...base, plate, vin_end: vin, driver, driver_id: driver ? `mock-${vin}` : null,
+    locked: h == null ? null : Number(vin) % 5 !== 2, sentry: h == null ? null : Number(vin) % 4 === 0, in_seat: h == null ? null : false, inside_c: h == null ? null : 24 + (Number(vin) % 17),
     read_at: h == null ? null : ago(h), age_h: h, fresh: h != null && h <= 24, battery: null, range: null, tyres: null, ...more });
   const named = [
     /* A fresh car with a range of our own, and a tyre that is low now. */
@@ -126,7 +129,47 @@ function carAnswer(plates, plate) {
     supercharge_total: { sessions: 3, kwh: 127.1, cost: 121.29, cost_unknown: 1 } };
 }
 
+/* TESLA CONTROL (api/tesla_control_routes.js). A made-up switch and a made-up
+   car: a command goes through its states as it is asked about, and what comes of
+   it is decided by the plate, so a page can be shown every end there is:
+   the second car is asleep, the third is being driven, the last gives no answer. */
+const T = { on: true, limit: 3, by: 'owner@example.com', at: ago(30), rows: [], n: 0 };
+export const setMockControl = (o) => { Object.assign(T, o); };
+const whyOf = (i, c) => (!c.plate ? ['no_plate', 'It has no plate here yet, so it cannot be chosen.'] : i === 4 ? ['no_key', 'Our key is not on this car. Somebody with the car has to add it from the Tesla app.']
+  : i === 5 || i === 9 ? ['signed', 'It only takes signed commands, and the signing key is with the charging company.'] : null);
+const seenAt = (i) => ({ at: ago(0.01), gear: null, kmh: null, lat: 25.2 + i / 90, lng: 55.27 + i / 80, place_at: ago(0.01), place: ['Deira', 'Al Quoz', 'Jumeirah'][i % 3], battery: 62, range_km: 265, charging: 'Disconnected', limit: 80, locked: true, sentry: false, in_seat: false, open_parts: [], windows_open: false, inside_c: 24, cooling: true, km: 81234 });
+const step = (r) => {
+  if (r.ended_at) return r; r.asked += 1; const end = (state, said, more = {}) => Object.assign(r, { state, said, ended_at: new Date().toISOString(), ...more });
+  if (r.i === 1 && !r.wake) return end('not_done', 'The car is asleep. Nothing was sent to it.');
+  if (r.i === 1 && r.asked < 3) return Object.assign(r, { state: 'waking' });
+  if (r.i === 3 && ACTION[r.action].parked) return end('not_done', 'The car is being driven (64 km/h). Nothing was sent to it.', { cost_usd: 0.002 });
+  if (r.i === 0 && r.action === 'horn') return end('unknown', 'No answer came, so nobody knows whether it happened. Read the car before you send it again.', { cost_usd: 0.001 });
+  if (r.action === 'charge_start') return end('not_done', 'No cable is in the car.', { cost_usd: 0.001, tesla_said: 'disconnected' });
+  if (r.asked < 2) return Object.assign(r, { state: 'sending' });
+  return end('done', ACTION[r.action].done, { cost_usd: 0.003, seen: seenAt(r.i) });
+};
+const rowOut = ({ i, wake, asked, ...r }) => r;
+function mountControl(app, plates) {
+  const cars = () => teslaRows(plates);
+  const list = () => cars().map((c, i) => { const w = whyOf(i, c); return { plate: c.plate || null, vin_end: c.vin_end, fleet_id: c.fleet_id, can: !w, code: w?.[0] || null, why: w?.[1] || null, last: c.plate && i % 3 !== 1 && !w ? { ...seenAt(i), at: ago(i), place_at: ago(i) } : null }; });
+  const spent = () => ({ usd: T.rows.reduce((s, r) => s + r.cost_usd, 0.12), commands: 41 + T.rows.length, wakes: 3, reads: 22 });
+  app.get('/api/tesla/control', (_q, r) => { const l = list(); r.json({ on: T.on, limit_usd: T.limit, changed_by: T.by, changed_at: T.at, key: { ok: true, why: null }, spent: spent(), checked_at: ago(5), cars: l, totals: { cars: l.length, can: l.filter((x) => x.can).length } }); });
+  app.post('/api/tesla/control', (q, r) => { if (typeof q.body?.on !== 'boolean') return r.status(400).json({ error: 'invalid', detail: 'Say whether control is on or off.' });
+    T.on = q.body.on; if (q.body.limit_usd !== undefined) T.limit = Number(q.body.limit_usd); T.by = 'person@example.com'; T.at = new Date().toISOString(); return r.json({ ok: true, on: T.on, limit_usd: T.limit }); });
+  app.get('/api/tesla/commands', (q, r) => { const l = T.rows.filter((x) => (!q.query.batch || x.batch === q.query.batch) && (!q.query.plate || x.plate === q.query.plate)); if (q.query.batch) l.forEach(step); r.json({ commands: [...l].reverse().map(rowOut) }); });
+  app.post('/api/tesla/commands', (q, r) => {
+    const b = q.body || {}; const a = ACTION[b.action]; const no = (s, detail) => r.status(s).json({ ok: false, error: 'invalid', detail });
+    if (!a || !b.plates?.length || (b.plates.length > 1 && !a.many)) return no(400, 'That is not something that can be sent from here.');
+    if (a.ask && b.agreed !== true) return no(409, a.ask); const args = argsOf(a.code, b.args); if (args.error) return no(400, args.error); if (!T.on) return no(409, 'Control is turned off. An Owner turns it on, on this page.');
+    const all = list(); const batch = `00000000-0000-4000-8000-${String(T.n += 1).padStart(12, '0')}`; const rows = []; const left = [];
+    for (const p of b.plates) { const i = all.findIndex((c) => c.plate === p); if (i < 0) return no(404, `${p}: not a Tesla you can choose here.`); if (!all[i].can) { left.push({ plate: p, why: all[i].why }); continue; }
+      const row = { id: T.rows.length + 1, batch, plate: p, fleet_id: 'ecosine', action: a.code, words: actionWords(a.code, args.args), by: 'person@example.com', at: new Date().toISOString(), state: 'waiting', said: null, tesla_said: null, ended_at: null, cost_usd: 0, seen: null, i, wake: b.wake === true, asked: 0 }; T.rows.push(row); rows.push(row); }
+    if (!rows.length) return no(409, left[0].why); return r.status(202).json({ ok: true, batch, commands: rows.map(rowOut), left_out: left });
+  });
+}
+
 export function mountTeslaMocks(app, { plates = [] } = {}) {
+  mountControl(app, plates);
   app.get('/api/tesla/fleet', (req, r) => r.json(fleetAnswer(plates, forced || req.query.tesla || null)));
   app.get('/api/tesla/car', (req, r) => r.json(carAnswer(plates, req.query.plate)));
 }
