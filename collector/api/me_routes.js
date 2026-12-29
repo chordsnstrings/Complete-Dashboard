@@ -88,7 +88,7 @@ export const PARTS = {
     const end = monthEnd(month);
     return { absent: null, plan: row.plan, day: pass.day < end ? pass.day : end, worked_at: pass.at, over: row.result.over === true,
       pay: res.pay, share: res.share, salary: res.salary, tips: res.tips, base: res.base, pct: res.pct, transfer: res.transfer, trips: res.trips, days_worked: res.days_worked,
-      kwh: res.kwh, per_kwh: byWallet ? null : rules?.charging_per_kwh ?? null, next: res.next, safety: res.safety, tolls: res.tolls ? { known: res.tolls.known, cost: res.tolls.cost, refund: res.tolls.refund, charged: res.tolls.charged, kept: res.tolls.kept, waiting: res.tolls.waiting } : null,
+      kwh: res.kwh, per_kwh: byWallet ? null : rules?.charging_per_kwh ?? null, next: res.next, safety: res.safety, tolls: res.tolls ? { known: res.tolls.known, waits_for: res.tolls.known ? null : res.tolls.waits_for || 'statement', cost: res.tolls.cost, refund: res.tolls.refund, charged: res.tolls.charged, kept: res.tolls.kept, waiting: res.tolls.waiting } : null,
       range: res.range ? { low: res.range.low, high: res.range.high, usual: res.range.usual, days_left: res.range.days_left, work_days: res.range.work_days, shared: res.range.shared } : null,
       waits: [...new Set(res.waits.map((w) => w.code))],
       /* Said beside his pay and part of no sum, so not among the lines. He can

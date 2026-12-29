@@ -43,6 +43,7 @@ import { packOf, hotelsOn } from './monthly_pack.js';
 import { exportStamp, stampWorkbook } from './access/watermark.js';
 import { T } from './public/terms.js';
 import { refuseOwn } from './access/actor.js';
+import { COMPLETED_SQL } from './income_sql.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const f2 = (n) => r2(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -97,7 +98,7 @@ export async function checksOf(q, month, { m, statement, today }) {
   const add = (key, label, whose, href, open, says, { leave = true, count = null, must = null } = {}) => out.push({ key, label, short: SHORT[key] || label, whose, href, state: open ? 'open' : 'done', says, count, may_leave: open ? leave : false, ...(open && !leave && must ? { must } : {}) });
   /* Read by the app: every platform that carried a trip in the month must have
      been read again after its last day, or a trip of the 30th can be missing. */
-  const seen = await q(`SELECT DISTINCT t.platform FROM trip t WHERE t.platform <> 'fms' AND t.status = 'completed' AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
+  const seen = await q(`SELECT DISTINCT t.platform FROM trip t WHERE t.platform <> 'fms' AND ${COMPLETED_SQL('t.status')} AND t.requested_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [month, last]);
   const runs = new Map((await q(`SELECT source, max(finished_at) > (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai') AS after FROM collection_run WHERE status = 'ok' AND ${TRIP_RUN_SQL} GROUP BY 1`, [last])).map((r) => [r.source, r.after]));
   const unread = seen.map((s) => s.platform).filter((p) => !runs.get(p));
   add('trips', 'All trips and fares collected', 'The app', 'sources', !seen.length || unread.length, !seen.length ? 'No trip is held for this month.' : unread.length ? `${list(unread.map((p) => PLATFORM[p] || p))} ${unread.length === 1 ? 'was' : 'were'} not read after the last day of the month.` : `${list(seen.map((s) => PLATFORM[s.platform] || s.platform))} ${seen.length === 1 ? 'was' : 'were'} read after the last day of the month.`);

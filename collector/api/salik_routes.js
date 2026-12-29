@@ -39,27 +39,27 @@ export function salikRoutes(app, { q, wrap, tx, F, W }) {
       await q(`SELECT id::int AS id, fleet_id, account, file_name, to_char(covers_from, 'YYYY-MM-DD') AS from, to_char(covers_to, 'YYYY-MM-DD') AS to, status, read_total::float AS total, lines_kept AS crossings FROM statement_import WHERE kind = 'salik' AND status IN ('ok', 'waiting') AND covers_from <= $2::date AND covers_to >= $1::date ORDER BY fleet_id, covers_from, id`, [month, end])];
     const cost = groups.reduce((a, g) => a + g.amount, 0); const crossings = groups.reduce((a, g) => a + g.crossings, 0);
     const worked = facts.people.filter((p) => p.trips || p.tolls.cost || p.tolls.refund);
-    const fleets = [...new Set(facts.people.filter((p) => p.trips).map((p) => p.fleet_id).filter(Boolean))].sort();
+    const fleets = [...new Set([...facts.people.filter((p) => p.trips).map((p) => p.fleet_id), ...statements.filter((s) => s.status === 'ok').map((s) => s.fleet_id)].filter(Boolean))].sort();
     const short = fleets.filter((f) => !cover.better.has(`${month}|${f}`));
     /* What Uber paid back is read by trip (src/pay/toll_refund.js). Until every
        week of the month is, the split would put tolls on drivers that were paid. */
-    const late = short.length ? null : fleets.map((f) => facts.company.refunds_missing[f]).find(Boolean) || null;
+    const late = fleets.map((f) => facts.company.refunds_missing[f]).find(Boolean) || null;
     const inFull = crossings > 0 && !short.length && !late;
     /* EVERY PART IS COUNTED BY ITSELF and the parts are held to the whole: what
        is left with the company is the sum of its reasons, never the difference. */
-    const left = { nobody: 0, no_refund: 0, plan: 0, plan_refund: 0, carried: 0 };
+    const left = { nobody: 0, no_refund: 0, plan: 0, plan_refund: 0, investor: 0, carried: 0 };
     for (const g of groups) if (!g.his) left[g.no_refund && g.state === 'found' ? 'no_refund' : 'nobody'] += g.amount;
     let charged = 0; let refunded = facts.company.refunds_unplaced || 0; let kept = 0;
     const rows = worked.map((p) => {
       const t = tollsOf(p.tolls); const pays = p.plan === 'company'; const his = pays ? t.charged : 0;
       refunded += t.refund; charged += his;
-      if (pays) { left.carried += t.cost - t.refund - his; kept += t.carry_out; } else { left.plan += t.cost; left.plan_refund += t.refund; }
+      if (pays) { left.carried += t.cost - t.refund - his; kept += t.carry_out; } else if (p.plan === 'investor') left.investor += t.cost - t.refund; else { left.plan += t.cost; left.plan_refund += t.refund; }
       return { person_id: p.person_id, name: p.name, ext_id: p.ext_id, fleet_name: p.fleet_id ? nameOf(p.fleet_id) : null, plan: p.plan, plan_label: PLAN_WORDS[p.plan], crossings: p.tolls.crossings, waiting: p.tolls.waiting, cost: A(t.cost), refund: A(t.refund), kept_before: A(t.carry_in), pays: pays ? A(his) : null, kept_over: pays ? A(t.carry_out) : 0 };
     }).sort((a, b) => (b.pays ?? -1) - (a.pays ?? -1) || b.cost - a.cost || a.person_id - b.person_id);
     const unplaced = facts.company.refunds_unplaced || 0;
-    const borne = left.nobody + left.no_refund + left.plan - left.plan_refund + left.carried - unplaced;
+    const borne = left.nobody + left.no_refund + left.plan - left.plan_refund + left.investor + left.carried - unplaced;
     const reasons = [['nobody', 'Crossings no driver is named for yet, or a person left with the company', left.nobody], ['no_refund', 'Crossings during hotel jobs and others that state no refund', left.no_refund],
-      ['plan', 'Drivers not on the company plan, less what was refunded for them', left.plan - left.plan_refund], ['carried', 'Refunds above a driver\u2019s cost, kept over for his next month', left.carried], ['unplaced', 'Refunds on accounts of no known driver', -unplaced]].filter((r) => r[2]).map(([key, label, v]) => ({ key, label, amount: A(v) }));
+      ['plan', 'Drivers not on the company plan, less what was refunded for them', left.plan - left.plan_refund], ['investor', 'Investors\u2019 own tolls, less what was refunded for them. Each investor owes this, and the app does not collect it yet', left.investor], ['carried', 'Refunds above a driver\u2019s cost, kept over for his next month', left.carried], ['unplaced', 'Refunds on accounts of no known driver', -unplaced]].filter((r) => r[2]).map(([key, label, v]) => ({ key, label, amount: A(v) }));
     /* The ones still in question are counted once, in `doubtful`: a crossing held
        between two bookings a day apart was in both lists, and the page's table
        added up to AED 20 more than the statement. */

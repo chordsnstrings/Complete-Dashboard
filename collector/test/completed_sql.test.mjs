@@ -17,6 +17,7 @@
    spelling in the record, in one database. If they ever disagree this fails
    and names the spelling. */
 import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'node:fs';
 import { applySchema } from './schema.mjs';
 import { COMPLETED_SQL } from '../api/income_sql.js';
 
@@ -95,6 +96,15 @@ check('and a status nobody has mapped is not silently completed',
 const j = rows.find((r) => r.platform === 'fms');
 check('the view answers NULL for a journey nobody sold',
   j && j.outcome === null, String(j && j.outcome));
+
+/* AND NOBODY WRITES THE WORD BY HAND AGAIN. On 2026-12-29 eleven queries did:
+   who had the car at a toll or a fine, who drives what the garage bills, how
+   many trips a leaver, a leave or a month's cost rests on. Every one of them saw
+   no Bolt and no Yango ride, and no test did, because every made-up trip said
+   "completed" whatever its platform. */
+const files = ['src', 'api'].flatMap((d) => readdirSync(new URL(`../${d}/`, import.meta.url), { recursive: true }).filter((f) => f.endsWith('.js') && !f.startsWith('public')).map((f) => `${d}/${f}`));
+const byHand = files.filter((f) => /\bstatus\s*(=|<>|!=)\s*'completed'/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(--|\/\/).*$/gm, '')));
+check('no query tests Uber\u2019s word for a completed ride alone', files.length > 200 && byHand.length === 0, `${files.length} files: ${byHand.join(', ')}`);
 
 await db.close();
 console.log(`\n${pass} passed, ${fail} failed`);

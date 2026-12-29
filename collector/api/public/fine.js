@@ -45,12 +45,15 @@ export async function renderFine(root, param, kept = null) {
   glance(tilesHost, [{ key: 'f-open', label: 'Nobody decided yet', value: t.open, sub: near(t.open_amount) }, { key: 'f-late', label: 'Past the day to pay', value: t.late, sub: t.late ? 'decide these first' : 'none' }, { key: 'f-driver', label: 'Drivers pay', value: near(t.driver), sub: 'all fines recorded here' }, { key: 'f-company', label: 'The company pays', value: near(t.company), sub: 'all fines recorded here' }]);
 
   if (mayFine()) root.append(tabBar(TABS, tab, (id) => href('fine', id === 'one' ? null : id)));
-  /* Fines that wait are the first thing on the page: the form under them is for one more. */
-  if (tab !== 'sheet') byRule(root, d, redraw);
+  /* Fines that wait are the first thing on the page: the form under them is for
+     one more. On the phone it is the other way round: it is opened beside the
+     car, from "Record a fine". */
+  const phone = document.documentElement.dataset.ui === 'phone';
+  if (tab !== 'sheet' && !phone) byRule(root, d, redraw);
   if (tab === 'sheet') { const p = panel('Load the fine and Salik files', 'Nothing is saved until you press Save. No driver is charged here.', 'fine-sheet'); root.append(p.panel); if (mayFine()) { dropFiles(p.body, { kind: 'fines', after: (x) => renderFine(root, param, x), kept }); otherFile(p.body, (b) => loader(b, d, () => renderFine(root, param))); } else p.body.append(note('You can read the fines. Recording one needs another permission.')); }
   else { const p = panel('Record a fine', null, 'fine-form'); root.append(p.panel); if (!mayFine()) p.body.append(note('You can read the fines. Recording one needs another permission.')); else form(p.body, d, redraw); }
 
-  if (tab === 'sheet') byRule(root, d, redraw);
+  if (tab === 'sheet' || phone) byRule(root, d, redraw);
   const rows = M ? d.rows.filter((r) => r.at.slice(0, 7) === M.slice(0, 7)) : d.rows;
   const l = panel(M ? `Fines of ${plainMonth(M)}` : 'Every fine', M ? null : t.no_driver ? 'The ones without a driver stand first, then the ones to decide.' : 'The ones to decide come first.', 'fine-list'); root.append(l.panel);
   if (M) l.body.append(mustRead(`<a class="lnk" href="${href('fine')}">Show every fine</a>`));
@@ -74,7 +77,7 @@ export async function renderFine(root, param, kept = null) {
         if (k === 'out') { whoField(reasonForm(host, { title: `Take out fine ${r.number}`, hint: 'Typed by mistake, or cancelled by the police. It stays on the list as taken out.', save: 'Take it out', send: (y) => sendCost('/api/fines/withdraw', { ...y, id: r.id }), done: redraw, cancel }).who); return; }
         const f = el('div', 'depform g-form'); host.append(f); f.append(el('p', 'g-formhead', k === 'driver' ? `${esc(r.name)} pays ${esc(aed(r.amount))}. How we know: ${esc(r.person_why || r.how)}` : `The company pays ${esc(aed(r.amount))}. Nothing goes on any driver\u2019s account.`));
         const why = input(f, 'Why', { key: 'why' }); whoField(f);
-        checkLine(f, { check: 'See what it will do', save: 'Save the decision', cancel, missing: () => (why.value.trim().length < 3 ? ['Say why, in a few words.'] : []), ask: (m) => sendCost('/api/fines/decide', { ...m, id: r.id, decision: k, why: why.value.trim() }), show: (box, o) => box.append(note(plainDays(o.sentence))), done: redraw });
+        checkLine(f, { check: 'See what it will do', save: 'Save the decision', cancel, answers: { another: 'Yes, this is another fine' }, missing: () => (why.value.trim().length < 3 ? ['Say why, in a few words.'] : []), ask: (m) => sendCost('/api/fines/decide', { ...m, id: r.id, people: shownOn([r]), decision: k, why: why.value.trim() }), show: (box, o) => box.append(note(plainDays(o.sentence))), done: redraw });
       }); });
     if (many) together(l.body, tb, d, picked, redraw);
     foldRows(l.body, tb, { shown: 40, total: rows.length, noun: 'fine', key: 'fines' }); if (d.truncated) l.body.append(note('The newest 1,000 are shown.'));
@@ -132,13 +135,15 @@ function pictureForm(host, r, d, { done, cancel }) {
    2026-12-29: one person loads the files, another says yes to all together, and
    any fine can be changed first: name another driver, or decide it by itself in
    the list. A fine with no driver stays until a person names one. */
+/** The driver each fine names on this page: one changed since stays open. */
+const shownOn = (rows) => Object.fromEntries(rows.map((r) => [r.id, r.person_id ?? null]));
 const AT_ONCE = 500;
 function byRule(root, d, done) {
   if (!mayCharge()) return; const go = d.rows.filter((r) => r.state === 'open' && r.person_id && r.has_proof); const none2 = d.rows.filter((r) => r.state === 'open' && !r.person_id).length; if (!go.length) return;
   const p = panel('Approve by the rule', 'For somebody other than the person who loaded the fines', 'fine-rule'); root.append(p.panel); const sum = (l) => l.reduce((a, r) => a + r.amount, 0); const drv = go.filter((r) => r.rule === 'driver'); const co = go.filter((r) => r.rule === 'company');
   p.body.append(statement([{ label: 'Drivers pay', value: aed(sum(drv)), note: `${countOf(drv.length, 'fine')}, on ${countOf(new Set(drv.map((r) => r.person_id)).size, 'driver')}: whoever had the car that day` }, { label: 'The company pays', value: aed(sum(co)), note: `${countOf(co.length, 'fine')}${co.length ? ': tinting' : ''}` }, none2 ? { label: 'Left out', value: countOf(none2, 'fine'), note: 'no driver yet: name the driver in the list first' } : null]));
   const f = el('div', 'depform g-form'); p.body.append(f); whoField(f, 'Approved by'); const ids = go.slice(0, AT_ONCE).map((r) => r.id); if (go.length > AT_ONCE) f.append(mustRead(`The first ${AT_ONCE} are approved now, the rest after them.`));
-  checkLine(f, { check: 'See what it will do', save: (o) => `Approve ${countOf(o.done.length, 'fine')}`, ask: (m) => sendCost('/api/fines/decide', { ...m, ids, decision: 'rule' }), show: (b, o) => { b.append(note(plainDays(o.sentence))); if (o.checks.length) { b.append(heading('These stay open')); const ul = checksList(o.checks.slice(0, 12)); b.append(ul); if (o.checks.length > 12) b.append(mustRead(`And ${o.checks.length - 12} more.`)); } }, done });
+  checkLine(f, { check: 'See what it will do', save: (o) => `Approve ${countOf(o.done.length, 'fine')}`, ask: (m) => sendCost('/api/fines/decide', { ...m, ids, people: shownOn(go), decision: 'rule' }), show: (b, o) => { b.append(note(plainDays(o.sentence))); if (o.checks.length) { b.append(heading('These stay open')); const ul = checksList(o.checks.slice(0, 12)); b.append(ul); if (o.checks.length > 12) b.append(mustRead(`And ${o.checks.length - 12} more.`)); } }, done });
 }
 /* Many fines, one answer, one reason. A fine that cannot be decided so (typed by
    the same person, no picture, nobody named) is left, and named. */
@@ -146,7 +151,7 @@ function together(host, table, d, picked, done) {
   const f = el('div', 'depform g-form f-many'); host.append(f); const says = el('p', 'g-formhead'); says.setAttribute('role', 'status'); f.append(says); const body = el('div'); f.append(body); const draw = () => { const l = d.rows.filter((r) => picked.has(String(r.id))); says.textContent = l.length ? `${countOf(l.length, 'fine')} ticked, ${aed(l.reduce((a, r) => a + r.amount, 0))}.` : 'Tick the fines that have the same answer, and decide them together.'; body.hidden = !l.length; };
   const all = el('button', 'btn', 'Tick every fine that waits'); all.type = 'button'; all.onclick = () => { const l = [...table.querySelectorAll('[data-tick]')]; const on = l.some((x) => !x.checked); for (const x of l) { x.checked = on; if (on) picked.add(x.dataset.tick); else picked.delete(x.dataset.tick); } draw(); body.dispatchEvent(new Event('input')); }; const bar = el('div', 'depactions'); bar.append(all); says.after(bar);
   const who = choice(body, 'Who pays', [{ code: 'driver', label: 'The driver of each' }, { code: 'company', label: 'The company' }], { key: 'many-decision' }); const why = input(body, 'Why', { key: 'many-why' }); whoField(body);
-  checkLine(body, { check: 'See what it will do', save: (o) => `Decide ${countOf(o.done.length, 'fine')}`, missing: () => [who.value ? null : 'Say who pays.', why.value.trim().length < 3 ? 'Say why, in a few words.' : null].filter(Boolean), ask: (m) => sendCost('/api/fines/decide', { ...m, ids: [...picked].map(Number), decision: who.value, why: why.value.trim() }), show: (b, o) => { b.append(note(plainDays(o.sentence))); leftOut(b, o.left, { title: 'Left as they are', lead: 'number', label: 'Fine' }); }, done });
+  checkLine(body, { check: 'See what it will do', save: (o) => `Decide ${countOf(o.done.length, 'fine')}`, missing: () => [who.value ? null : 'Say who pays.', why.value.trim().length < 3 ? 'Say why, in a few words.' : null].filter(Boolean), ask: (m) => sendCost('/api/fines/decide', { ...m, ids: [...picked].map(Number), people: shownOn(d.rows.filter((r) => picked.has(String(r.id)))), decision: who.value, why: why.value.trim() }), show: (b, o) => { b.append(note(plainDays(o.sentence))); leftOut(b, o.left, { title: 'Left as they are', lead: 'number', label: 'Fine' }); }, done });
   table.addEventListener('change', (ev) => { const c = ev.target.closest('[data-tick]'); if (!c) return; if (c.checked) picked.add(c.dataset.tick); else picked.delete(c.dataset.tick); draw(); body.dispatchEvent(new Event('input')); }); draw();
 }
 

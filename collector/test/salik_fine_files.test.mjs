@@ -14,7 +14,15 @@
      · step 3 in namedBy                         section 5: nobody named that day
      · STRONG for a wide gap in toll_match.js    section 6: nobody named
      · either EDGE() read in toll_match.js       section 6: nobody named
-       (12 of 10,768 real crossings had another answer in another order) */
+       (12 of 10,768 real crossings had another answer in another order)
+     · `k.txn_id IS NOT NULL OR …` in noTwin     section 3: the same file counts twice
+     · `void s.rows` in readTable                section 3: a server error
+     · others in file_owner.js                   section 4: "Every car on it is" ticked
+     · the K.lines.every() after `held`          section 4: "nothing new", a fine lost
+     · EXISTS in the number's memory             section 4: refused for ever
+     · f.sheet_id in decide()                    section 5: the loader decides alone
+     · `typed` in decide()                       section 5: charged twice
+     · `shown` in decide()                       section 5: another driver charged */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -102,6 +110,16 @@ console.log('\n3. Salik, through the route');
   const typed = Buffer.from(`Trip Date,Trip Time,Plate,Amount\n${day(8)},09:15:00,V20001,4.00\n`); const how = { fleet_id: 'egari', account: 'typed-1', covers_from: day(8), covers_to: day(8), stated_total: '4', name: 'typed.csv', map: { header: 0, order: 'ymd', columns: { date: 0, time: 1, plate: 2, amount: 3 } } };
   const t1 = await send('/api/costs/salik', typed, how); const twice = await salik({ account: '90000002', from: day(8), to: day(9), lines: [line(701, 8, '09:15:00', E1)] });
   check('Salik’s own file over a crossing already in from a typed statement is refused in words, and nothing is kept', t1.status === 200 && t1.body.kept === 1 && twice.status === 409 && /already in from "typed\.csv".*under account typed-1.*count twice/.test(twice.body.detail) && (await count('toll_crossing', `live AND plate = 'V20001' AND crossed_day = '${day(8)}'`)) === 1, [t1, twice]);
+  /* Alike in everything, and only one of the two carries Salik's number: the
+     same file under the right account, loaded column by column and as it is. */
+  const cols = { header: 0, order: 'ymd', columns: { date: 0, time: 1, plate: 2, gate: 3, tag: 4, amount: 5 } }; const csv = (n, h) => Buffer.from(`Trip Date,Trip Time,Plate,Gate,Tag,Amount\n${day(n)},${h},V20001,Made-up Gate,900001,4.00\n`);
+  const by = (n) => ({ fleet_id: 'egari', account: '90000002', covers_from: day(n), covers_to: day(n), stated_total: '4', name: 'same.csv', map: cols }); const at10 = async (n) => count('toll_crossing', `live AND plate = 'V20001' AND crossed_day = '${day(n)}'`);
+  const c1 = await send('/api/costs/salik', csv(10, '11:15:00'), by(10)); const c2 = await salik({ account: '90000002', from: day(10), to: day(11), lines: [line(711, 10, '11:15:00', E1)] });
+  check('column by column first, Salik\u2019s own after: refused, and counted once', c1.status === 200 && c1.body.kept === 1 && c2.status === 409 && /count twice/.test(c2.body.detail) && (await at10(10)) === 1, [c1, c2]);
+  const c3 = await salik({ account: '90000002', from: day(12), to: day(13), lines: [line(712, 12, '11:15:00', E1)] }); const c4 = await send('/api/costs/salik', csv(12, '11:15:00'), by(12));
+  check('\u2026and the other way round', c3.status === 200 && c3.body.kept === 1 && c4.status === 409 && /count twice/.test(c4.body.detail) && (await at10(12)) === 1, [c3, c4]);
+  const ok = salikXls(S); let bad = null; for (let i = 512; i < ok.length && !bad; i += 1) { if (ok[i] === 255) continue; const x = Buffer.from(ok); x[i] = 255; let w; try { w = readXls(x); } catch { continue; } try { for (const s of w.sheets) void s.rows; } catch { bad = x; } }
+  const dmg = await send('/api/costs/salik', bad); check('a file damaged in its rows is refused in words, not with a server error', bad && dmg.status === 400 && /could not be opened/.test(dmg.body.detail), dmg);
 }
 
 console.log('\n4. fines, through the route');
@@ -133,15 +151,34 @@ const F = { file_no: '80000001', lines: [
   const odd = { file_no: '80000001', lines: [F.lines[0], F.lines[1], F.lines[2], next.lines[2], { number: '7007', day: day(1), time: '09:30', plate: T1, fee: 150 }] };
   const back = await fines(odd, { taken_at: `${day(9)}T09:00:00+04:00` }); check('a fine that is gone and back: it asks which day, and keeps nothing', back.status === 400 && back.body.needs === 'taken_at' && (await count('fine_sheet')) === 3, back);
   const sure = await fines(odd, { taken_at: `${day(9)}T09:00:00+04:00`, taken_sure: true }); check('…and takes a person’s word for it', sure.status === 200 && sure.body.rows.length === 1, sure);
+  /* A car that is not on our list yet, and one of the other company's. */
+  const Z = ['T', '10009']; const G = { file_no: '80000001', lines: [...odd.lines, { number: '7008', day: day(9), time: '10:00', plate: Z, fee: 220 }, { number: '7009', day: day(9), time: '11:00', plate: E1, fee: 100 }] }; const when = { taken_at: `${day(10)}T09:00:00+04:00` };
+  const g1 = await fines(G, when); check('the car that is not ours is named with the fine, and so is the other company\u2019s car', g1.status === 200 && g1.body.refused.length === 1 && g1.body.refused[0].number === '7008' && g1.body.refused[0].amount === 220 && /T10009 is not on our car list/.test(g1.body.refused[0].why) && g1.body.checks.some((c) => !c.ok && /T10009/.test(c.text)) && g1.body.checks.some((c) => !c.ok && /1 car on it is Egari.*V20001/.test(c.text)) && !g1.body.checks.some((c) => /Every car on it/.test(c.text)), g1.body);
+  const sheets = await count('fine_sheet'); const seen = await count('fine_seen'); const g2 = await fines(G, when); check('the same file while the car is still missing: it says so again, and is not "nothing new"', g2.status === 200 && !g2.body.nothing && g2.body.refused.length === 1 && g2.body.rows.length === 0, g2);
+  await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', 'v9', 'T10009', 'ecosine', 'Make', 'Model', 2024, 'MADEUPVIN00000009')`);
+  const g3 = await fines(G, when); check('the car is on the list now: the same file brings its fine, and is one list', g3.status === 200 && g3.body.rows.length === 1 && g3.body.rows[0].number === '7008' && (await count('fine_sheet')) === sheets && (await count('fine_seen')) === seen && (await fines(G, when)).body.nothing === true, g3);
+  const W = { file_no: '80000007', lines: [{ number: '7101', day: day(2), time: '09:00', plate: ['Z', '99999'], fee: 100 }] }; const w1 = await fines(W, { taken_at: `${day(10)}T09:00:00+04:00`, fleet_id: 'egari' });
+  const w2 = await fines({ file_no: '80000007', lines: [...W.lines, { number: '7102', day: day(2), time: '09:10', plate: T2, fee: 100 }] }, { taken_at: `${day(11)}T09:00:00+04:00` });
+  check('a list of strange cars given to the wrong company by hand does not shut the right one out', w1.status === 200 && w1.body.rows.length === 0 && w2.status === 200 && w2.body.fleet_id === 'ecosine' && w2.body.rows.length === 1, [w1, w2]);
+  const none = await fines({ file_no: '80000007', lines: [] }, { taken_at: `${day(12)}T09:00:00+04:00` }); check('a list with no fine on it is taken: what was on it is paid', none.status === 200 && none.body.reading.first === null && none.body.left.fines === 2, none);
   const pic = await fetch(`${base}/api/picture/car/${list[0].picture}`); check('the list itself is kept as the proof, as a download', pic.status === 200 && /attachment/.test(pic.headers.get('content-disposition') || '') && isXls(Buffer.from(await pic.arrayBuffer())), pic.status);
 }
 
 console.log('\n5. the rule, and one yes from a second person');
 {
   const decide = async (by, more = {}) => { const list = (await (await fetch(`${base}/api/fines`)).json()).rows.filter((r) => r.state === 'open'); const r = await fetch(`${base}/api/fines/decide`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ by, dry_run: false, decision: 'rule', ids: list.map((r2) => r2.id), ...more }) }); return { status: r.status, body: await r.json() }; };
-  const self = await decide('ahsan', { dry_run: true }); check('whoever loaded them cannot charge the drivers', self.status === 200 && self.body.driver.fines === 0 && self.body.company.fines === 1 && self.body.left.length === 6, self);
-  const d = await decide('haseeb'); check('a second person approves all at once: three on drivers, one on the company, and the three with no driver stay', d.status === 200 && d.body.driver.fines === 3 && d.body.driver.total === 1120 && d.body.company.fines === 1 && d.body.company.total === 500 && d.body.left.length === 3 && d.body.left.every((x) => /No driver/.test(x.why)), d);
-  const led = await q(`SELECT amount::float AS amount, person_id FROM driver_ledger ORDER BY 1`); check('each driver is charged the whole fee, the 20 with it', led.length === 3 && led.map((x) => Math.abs(x.amount)).join() === '200,300,620', led);
+  const self = await decide('ahsan', { dry_run: true }); check('whoever loaded them decides none of them, tinting included', self.status === 409 && self.body.left.length === 10 && self.body.left.some((x) => x.number === '7005' && /loaded the list/.test(x.why)), self);
+  const [tint] = await q(`SELECT id FROM fine_notice WHERE number = '7005'`); const alone = await decide('ahsan', { ids: undefined, id: tint.id, decision: 'company', why: 'small enough' }); check('\u2026nor one by itself, however small', alone.status === 400 && /Someone other than the person who loaded the list/.test(alone.body.detail), alone);
+  /* Typed on his account by hand before there were files, and the driver
+     changed while the second person was looking. */
+  const name = async (n) => (await q(`SELECT id::int AS id, person_id::int AS p, amount::float AS amount, to_char(at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_notice WHERE number = $1`, [n]))[0]; const t8 = await name('7001');
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) SELECT $1::bigint, 'x', 'test', $2::date, t.code, t.direction, t.book, $3::numeric, 'typed by hand', 'none', 'nadeem' FROM ledger_type t WHERE t.code = 'traffic_fine'`, [t8.p, plus(t8.on, 3), t8.amount]);
+  const s2 = await name('7002'); const moved = await decide('haseeb', { ids: [t8.id, s2.id], people: { [t8.id]: t8.p, [s2.id]: t8.p }, dry_run: true });
+  check('a fine typed on his account already stays open, with the reason', moved.body.left?.some((x) => x.id === t8.id && /already typed on Test Driver One.s account.*Nadeem/i.test(x.why)), moved); check('and one whose driver is another than the one shown stays open', moved.body.left?.some((x) => x.id === s2.id && /Another driver was named/.test(x.why)), moved);
+  const ask = await decide('haseeb', { ids: undefined, id: t8.id, decision: 'driver', why: 'he drove' }); check('by itself it asks whether it is another fine', ask.status === 409 && ask.body.needs === 'another' && (await decide('haseeb', { ids: undefined, id: t8.id, decision: 'driver', why: 'he drove', another: true, dry_run: true })).status === 200, ask);
+  await q(`INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by, reverses_id) SELECT l.person_id, l.person_name, 'test', l.effective_on, t.code, t.direction, l.book, -l.amount, 'undone', 'none', 'nadeem', l.id FROM driver_ledger l JOIN ledger_type t ON t.code = 'correction_' || l.book || '_down' WHERE l.entered_by = 'nadeem'`); // as undoLines() writes it
+  const d = await decide('haseeb'); check('a second person approves all at once: four on drivers, one on the company, and the five with no driver stay', d.status === 200 && d.body.driver.fines === 4 && d.body.driver.total === 1220 && d.body.company.fines === 1 && d.body.company.total === 500 && d.body.left.length === 5 && d.body.left.every((x) => /No driver/.test(x.why)), d);
+  const led = await q(`SELECT amount::float AS amount, person_id FROM driver_ledger_standing ORDER BY 1`); check('each driver is charged the whole fee, the 20 with it', led.length === 4 && led.map((x) => Math.abs(x.amount)).join() === '100,200,300,620', led);
   check('why it is so is written on each', (await q(`SELECT decision_why FROM fine_notice WHERE number = '7005'`))[0].decision_why === payerOf({ reason: 'tinting' }).why);
   check('an investor pays tinting too, a hotel driver does not', payerOf({ reason: '2-14 Shading or tinting', plan: 'investor' }).pays === 'driver' && payerOf({ reason: '2-14 Shading or tinting', plan: 'hotel' }).pays === 'company' && payerOf({ reason: 'Speeding', plan: 'hotel' }).pays === 'driver');
 }

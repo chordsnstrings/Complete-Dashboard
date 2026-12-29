@@ -14,6 +14,8 @@
      · `p.through < least(…)`                  section 3: half a week counts as read
      · `p.read_at < …`                        section 3: the last evening counts
      · `unread` in facts.js                     section 4: 40.00 comes off his pay
+     · the CASE of the report week              section 3: 5.00 reaches nobody
+     · `crossed ? t.fleets` in facts.js         section 4: charged from half a statement
      · `t?.cost || t?.waiting` in facts.js      section 4: a man with no toll waits
      · `x.tolls - x.uber_tolls` made `x.tolls`  section 4: his refund counted twice */
 import { PGlite } from '@electric-sql/pglite';
@@ -23,6 +25,7 @@ import { uberTollRefunds } from '../src/pay/toll_refund.js';
 import { makeNetSplit } from '../api/net_split.js';
 import { W, F, readFacts } from '../src/pay/facts.js';
 import { workOut } from '../src/pay/engine.js';
+import { waitsOf } from '../src/pay/estimate.js';
 import { matchTolls } from '../src/toll_match.js';
 
 let pass = 0, fail = 0;
@@ -72,6 +75,13 @@ check('read up to the month’s last day is enough for the month', !(await asked
 let r = await asked(); check('ten refunds of 4.00 and a correction a week later are 42.00', r.rows.length === 1 && r.rows[0].acct === 'U-1' && r.rows[0].fils === 4200, r.rows);
 await q(`UPDATE uber_payments_week SET has_tolls = false WHERE week = '2026-11-09'`); check('a report without the column is said, not taken for no refund', /does not name the toll refunds/.test((await asked()).missing.get('ecosine'))); await q(`UPDATE uber_payments_week SET has_tolls = true`);
 await q(`UPDATE uber_payments_week SET through = '2026-11-11' WHERE week = '2026-11-09'`); check('a week read up to its Wednesday is not in yet', /in the week of 2026-11-09 is not in yet/.test((await asked()).missing.get('ecosine')), [...(await asked()).missing]); await q(`UPDATE uber_payments_week SET through = '2026-11-15' WHERE week = '2026-11-09'`);
+/* Uber corrects a ride weeks later. The month it was in may be paid by then. */
+const dec = () => uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31' }); const nov = async () => (await asked()).rows.reduce((a, x) => a + x.fils, 0);
+await save('2026-12-07', '2026-12-13', report([10], '5.00'));
+check('a refund in a week that began after the month was over counts in the month of that week, once', (await nov()) === 4200 && (await dec()).rows.length === 1 && (await dec()).rows[0].fils === 500 && (await dec()).rows[0].acct === 'U-1', [await nov(), (await dec()).rows]);
+await save('2026-11-30', '2026-11-30', report([10], '1.00')); check('…and one in the week that holds the month\u2019s last day still counts in the month of the ride', (await nov()) === 4300 && (await dec()).rows[0].fils === 500, [await nov(), (await dec()).rows]);
+check('a ride of before the first month the rules pay is nobody\u2019s here: its toll was never charged', (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', first: '2026-12-01' })).rows.length === 0 && (await uberTollRefunds(q, { from: '2026-12-01', end: '2026-12-31', first: '2026-11-01' })).rows.length === 1);
+await save('2026-11-30', '2026-11-30', report([10], '0.00')); await q(`DELETE FROM uber_toll_refund WHERE week = '2026-12-07'`); await q(`DELETE FROM uber_payments_week WHERE week = '2026-12-07'`);
 const read = (t) => q(`UPDATE uber_payments_week SET read_at = $1::timestamptz WHERE week = '2026-11-30'`, [t]);
 await read('2026-11-30T22:00:00+04:00'); check('read on the evening of the last day: the late trips are not in it', /in the week of 2026-11-30/.test((await asked()).missing.get('ecosine')));
 await read('2026-12-01T08:59:00+04:00'); const early = (await asked()).missing.has('ecosine'); await read('2026-12-01T09:01:00+04:00'); check('it is in from nine the next morning', early && !(await asked()).missing.has('ecosine'));
@@ -89,5 +99,22 @@ check('40.00 of tolls with nothing paid back stay his', two.tolls.known && two.t
 await q(`DELETE FROM uber_payments_week WHERE week = '2026-11-09'`); f = await facts(); const pay = (id) => workOut({ rules, facts: f[id], month: '2026-11-01' });
 check('a week is missing: his tolls are not known, by name', f[2].tolls.known === false && /in the week of 9 November is not in yet/.test(f[2].tolls.why), f[2].tolls);
 check('and a man who crossed nothing waits for no report', f[3].tolls.known === true && three.tolls.known === true, f[3].tolls);
-const wait = pay(2).waits.find((w) => w.code === 'no_tolls'); check('nothing is taken from him, and it is said who brings it', /9 November/.test(wait?.text) && /Uber/.test(wait.whose) && !pay(3).waits.some((w) => w.code === 'no_tolls'), pay(2).waits);
+const TOLLS = ['no_tolls', 'no_refunds']; const wait = pay(2).waits.find((w) => TOLLS.includes(w.code)); check('nothing is taken from him, and it is said who brings it, and that it is not the statement', wait?.code === 'no_refunds' && pay(2).tolls.waits_for === 'refunds' && /9 November/.test(wait.text) && /Uber/.test(wait.whose) && !pay(3).waits.some((w) => TOLLS.includes(w.code)), pay(2).waits);
+check('counted over many, the reason is still Uber\u2019s report and not the statement', /What Uber paid back/.test(waitsOf([{ waits: [{ code: 'no_refunds', text: 'a' }] }, { waits: [{ code: 'no_refunds', text: 'b' }] }])[0].text));
+
+console.log('\n5. a driver with tolls and no Uber trip, and one with no trip at all');
+/* Four drove hotel jobs only, Five kept the car all month and completed nothing. */
+for (const [id, name] of [[4, 'Four'], [5, 'Five']]) { await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2)`, [id, `Test Driver ${name}`]); await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ($3, $1, $2, 'human')`, [`X-${id}`, id, id === 4 ? 'hotel' : 'uber']); await q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by) VALUES ($1, 'company', 'commissioned', '2026-01-01', 't')`, [id]); }
+const ride = (pf, acct, plate, at) => q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, ended_at, status, price, payment_type, currency) VALUES ($1, 'ecosine', $2, $3, 'Test Driver', $4, $5::timestamptz, $5::timestamptz + interval '30 minutes', 'completed', 100, 'card', 'AED')`, [pf, `t${++n}`, acct, plate, at]);
+for (const h of ['08', '20']) await ride('hotel', 'X-4', 'T10004', `2026-11-12T${h}:00:00+04`); await ride('uber', 'X-5', 'T10005', '2026-10-25T10:00:00+04'); await ride('uber', 'X-5', 'T10005', '2026-12-05T10:00:00+04');
+const part = async (a, z) => (await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, complete_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by) VALUES ('salik', 'egari', 'A2', $1::date, $2::date, $2::date, 'made-up.xls', 'sha-' || $1::date, 'x', '{}', 0, 0, 0, 0, 0, 'ok', 't') RETURNING id`, [a, z]))[0].id;
+const eg = await part('2026-11-01', '2026-11-15');   // Five's car is on the other company's account, and only half its statement is in
+for (const [im, fl, plate, at] of [[imp.id, 'ecosine', 'T10004', '2026-11-12T12:00:00+04'], [eg, 'egari', 'T10005', '2026-11-04T12:00:00+04']]) await q(`INSERT INTO toll_crossing (import_id, fleet_id, account, line_no, crossed_at, crossed_day, gate, plate, amount) VALUES ($1, $2, 'A1', $3, $4::timestamptz, ($4::timestamptz AT TIME ZONE 'Asia/Dubai')::date, 'Gate', $5, 10)`, [im, fl, ++n, at, plate]);
+await matchTolls(q, {}); const st = async (id) => { f = await facts(); const t = f[id]?.tolls; return t ? `${t.cost} ${t.known ? 'known' : t.waits_for}` : 'nobody'; };
+check('hotel jobs only, and a week of Uber\u2019s is missing: he waits for it like everybody', (await st(4)) === '1000 refunds', [await st(4), f[4]?.tolls]);
+await save('2026-11-09', '2026-11-15', report([9, 10])); check('…and is charged once it is in', (await st(4)) === '1000 known', f[4]?.tolls);
+check('no trip all month: he is not charged from half a statement', (await st(5)) === '1000 statement' && /not all in/.test(f[5].tolls.why) && pay(5).tolls.known === false, f[5]?.tolls);
+await part('2026-11-16', '2026-11-30'); check('…nor before Uber\u2019s weeks of that company are in', (await st(5)) === '1000 refunds', f[5]?.tolls);
+for (const [a, z] of [['2026-10-26', '2026-11-01'], ['2026-11-02', '2026-11-08'], ['2026-11-09', '2026-11-15'], ['2026-11-16', '2026-11-22'], ['2026-11-23', '2026-11-29'], ['2026-11-30', '2026-11-30']]) await save(a, z, report([1], '0.00'), 'egari');
+check('…and then he is', (await st(5)) === '1000 known', f[5]?.tolls);
 console.log(`\n${fail ? '✗' : '✓'} toll_refund: ${pass} passed, ${fail} failed`); await pg.close(); process.exit(fail ? 1 : 0);

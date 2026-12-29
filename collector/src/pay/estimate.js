@@ -82,6 +82,7 @@ const ALL = {
   not_filed: 'Uber\u2019s statement is not in for some days he drove, so his tips and the tax on its commission are missing',
   no_wallet: 'He worked in an electric car and no charging is matched to him, so his base is too high',
   no_tolls: 'A Salik statement for the month is not in, or not all in',
+  no_refunds: 'What Uber paid back of the tolls is not all in yet, so what they cost him is not known',
   doubtful_tolls: 'Some crossings may be his and nobody has said yet',
   typed_tolls: 'A Salik deduction was typed on his account for this month by hand, and the statement\u2019s tolls would come on top of it',
 };

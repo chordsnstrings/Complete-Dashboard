@@ -107,6 +107,7 @@ const ROWS = {
   w_no_wallet_day: ['Your charging credit at the start or the end of the month is not known.', 'رصيد الشحن في بداية الشهر أو نهايته غير معروف.', 'مہینے کے شروع یا آخر میں آپ کا چارجنگ بیلنس معلوم نہیں۔'],
   w_part_month: ['You were with us for part of the month. How the steps count for part of a month is not decided yet.', 'كنت معنا جزءا من الشهر. لم يحدد بعد كيف تحسب الخطوات لجزء من الشهر.', 'آپ مہینے کے کچھ حصے میں ہمارے ساتھ تھے۔ آدھے مہینے کے لیے قدم کیسے گنے جائیں، یہ ابھی طے نہیں ہوا۔'],
   w_no_tolls: ['The Salik statement is not in yet, so your tolls are not taken off.', 'لم يصل كشف سالك بعد، لذلك لم تخصم رسوم الطريق.', 'سالک کا بیان ابھی نہیں آیا، اس لیے ٹول نہیں کٹے۔'],
+  w_no_refunds: ['What Uber paid back of your tolls is not all in yet, so your tolls are not taken off.', 'لم يصل بعد كل ما ردته أوبر من رسوم الطريق، لذلك لم تخصم رسومك.', 'اوبر نے آپ کے ٹول میں سے جو واپس کیا وہ ابھی پورا نہیں آیا، اس لیے ٹول نہیں کٹے۔'],
   w_doubtful_tolls: ['Some toll crossings may be yours and are still being checked.', 'قد تكون بعض عبورات سالك لك وما زالت قيد المراجعة.', 'کچھ ٹول آپ کے ہو سکتے ہیں اور ابھی دیکھے جا رہے ہیں۔'],
   w_typed_tolls: ['A toll deduction was typed on your account by hand and has to be checked against the Salik statement.', 'أدخل خصم رسوم طريق على حسابك يدويا ويجب مطابقته مع كشف سالك.', 'آپ کے کھاتے میں ٹول کی کٹوتی ہاتھ سے لکھی گئی، اسے سالک کے بیان سے ملانا ہے۔'],
 
@@ -159,6 +160,7 @@ const ROWS = {
   toll_diff: ['The difference, which comes off your pay', 'الفرق، ويخصم من راتبك', 'فرق، جو تنخواہ سے کٹتا ہے'],
   toll_kept: ['Kept over for next month', 'يحتفظ به للشهر القادم', 'اگلے مہینے کے لیے رکھا گیا'],
   toll_not_in: ['The Salik statement for this month is not in yet, so the cost is not known.', 'لم يصل كشف سالك لهذا الشهر بعد، لذلك التكلفة غير معروفة.', 'اس مہینے کا سالک بیان ابھی نہیں آیا، اس لیے خرچ معلوم نہیں۔'],
+  toll_not_back: ['What Uber paid back of your tolls is not all in yet, so what they cost you is not known.', 'لم يصل بعد كل ما ردته أوبر من رسوم الطريق، لذلك التكلفة عليك غير معروفة.', 'اوبر نے آپ کے ٹول میں سے جو واپس کیا وہ ابھی پورا نہیں آیا، اس لیے آپ پر خرچ معلوم نہیں۔'],
   toll_no_pay: ['No pay is worked out for you here, so no tolls are taken off.', 'لا يحسب لك راتب هنا، لذلك لا تخصم رسوم الطريق.', 'یہاں آپ کی تنخواہ نہیں نکالی جاتی، اس لیے ٹول نہیں کٹتے۔'],
   toll_hotel: ['On your plan the company pays the tolls.', 'في خطتك تدفع الشركة رسوم الطريق.', 'آپ کے پلان میں ٹول کمپنی دیتی ہے۔'],
   toll_waiting: ['Crossings that may be yours and are still being checked: {n}', 'عبورات قد تكون لك وما زالت قيد المراجعة: {n}', 'ٹول جو آپ کے ہو سکتے ہیں اور دیکھے جا رہے ہیں: {n}'],

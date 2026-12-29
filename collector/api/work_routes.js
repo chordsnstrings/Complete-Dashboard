@@ -35,6 +35,7 @@ import { leaveOn, NEEDS } from '../src/pay/service.js';
 import { tidyNumber, ibanProblem, routeProblem, workerProblem, sameBank, lastFour } from '../src/pay/iban.js';
 import { toAed } from '../src/pay/engine.js';
 import { refuseOwn } from './access/actor.js';
+import { COMPLETED_SQL } from './income_sql.js';
 
 export const FACTS = Object.freeze({
   joined: 'The day he joined', basic_wage: 'Basic wage a month', leave_left: 'Leave days he had left on a day', unpaid_before: 'Days without pay before leave was recorded here', worker_no: 'Worker number', bank_account: 'Bank account',
@@ -105,7 +106,7 @@ export function workRoutes(app, { q, wrap, tx }) {
         /* A later joining date takes away what had built up, with nobody paid:
            right for a mistake, wrong for a man who left and came back. */
         if (me.joined && row.from > me.joined) checks.push({ ok: false, text: `Everything he earned from ${me.joined} to ${row.from} stops counting. That is right when the first day was typed wrong. If he left and came back, record what he was paid first, on End of service.` });
-        const [t] = await tq(`SELECT to_char(min((t.requested_at AT TIME ZONE 'Asia/Dubai')::date), 'YYYY-MM-DD') AS first FROM trip t JOIN driver_platform_id x ON x.platform = t.platform AND x.external_id = t.driver_ext_id AND x.detached_at IS NULL WHERE x.driver_id = $1 AND t.status = 'completed' AND t.platform <> 'fms'`, [p.id]);
+        const [t] = await tq(`SELECT to_char(min((t.requested_at AT TIME ZONE 'Asia/Dubai')::date), 'YYYY-MM-DD') AS first FROM trip t JOIN driver_platform_id x ON x.platform = t.platform AND x.external_id = t.driver_ext_id AND x.detached_at IS NULL WHERE x.driver_id = $1 AND ${COMPLETED_SQL('t.status')} AND t.platform <> 'fms'`, [p.id]);
         checks.push(!t.first ? { ok: true, text: 'We hold no trip of his to compare it with.' } : t.first < row.from ? { ok: false, text: `He completed a trip on ${t.first}, before that day.` } : { ok: true, text: `His first trip we hold is on ${t.first}, not before it.` });
       } else if (kind === 'basic_wage') {
         if (me.hotel) no(`${p.name} is on the hotel plan. His basic wage is his basic salary on Pay rules, and it is not typed twice.`);

@@ -70,7 +70,9 @@ export function readTable(buf, { sheet = null } = {}) {
   const old = isXls(buf);
   if (old || (buf[0] === 0x50 && buf[1] === 0x4b)) {
     let wb;
-    try { wb = old ? readXls(buf) : readWorkbook(buf, { maxBytes: MAX_UNPACKED }); } catch (e) { return { refused: `The Excel file could not be opened: ${String(e.message || e)}` }; }
+    /* The rows of an .xls are read when they are first asked for, so a damaged
+       one was refused nowhere and the page got a server error. */
+    try { wb = old ? readXls(buf) : readWorkbook(buf, { maxBytes: MAX_UNPACKED }); for (const s of wb.sheets) if (s.state === 'visible') void s.rows; } catch (e) { return { refused: `The Excel file could not be opened: ${String(e.message || e)}` }; }
     const seen = wb.sheets.filter((s) => s.state === 'visible' && s.rows.some((r) => r.some((c) => c != null)));
     if (!seen.length) return { refused: 'The Excel file has no sheet with anything in it.' };
     /* The tab with the most rows is the list of crossings, until a person

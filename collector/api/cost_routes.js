@@ -56,6 +56,7 @@ import { garageWaiting } from './garage_sql.js';
 import { knownFile } from '../src/known_files.js';
 import { fileOwner, takenAt } from './file_owner.js';
 import { answerGarage } from './garage_second.js';
+import { COMPLETED_SQL } from './income_sql.js';
 
 const CODE = { 400: 'invalid', 404: 'not_found', 409: 'conflict' };
 export class Refusal extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
@@ -343,7 +344,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
         FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL
         LEFT JOIN driver d ON d.id = p.driver_id
        WHERE t.plate = $1 AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')
-         AND t.status = 'completed' AND t.platform <> 'fms' GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY count(*) DESC, 2`, [plate, on]));
+         AND ${COMPLETED_SQL('t.status')} AND t.platform <> 'fms' GROUP BY p.driver_id, d.full_name, CASE WHEN p.driver_id IS NULL THEN t.driver_ext_id END ORDER BY count(*) DESC, 2`, [plate, on]));
     const placed = rows.filter((r) => r.person_id);
     /* A HANDOVER WRITTEN DOWN THAT DAY IS ASKED TOO (api/car_handover.js). A car
        given on at 14:05 to a man who took no booking said "only one driver took
@@ -510,7 +511,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
            can show that it is not: 1 person beside 126 who drove. */
         const [w] = await tq(`SELECT count(DISTINCT coalesce(p.driver_id::text, 'a:' || t.platform || ':' || t.driver_ext_id))::int AS n
             FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id
-           WHERE t.fleet_id = $1 AND t.status = 'completed' AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
+           WHERE t.fleet_id = $1 AND ${COMPLETED_SQL('t.status')} AND t.driver_ext_id IS NOT NULL AND t.platform <> 'fms'
              AND t.requested_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dubai') AND t.requested_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Dubai')`, [who.fleet, month, last]);
         const drove = Number(w.n);
         checks.push(people < drove ? { ok: false, text: `The total covers ${people} ${people === 1 ? 'person' : 'people'}, and ${drove} drivers completed a booking for ${who.name} in ${monthName(month)}. Check that it is everybody\u2019s pay.` }
@@ -797,14 +798,17 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
        everything both of them say, is that line: on one account whatever is
        left empty, on two accounts when the plate or the tag is the same. Two
        lines that both carry Salik's own number are two crossings, whatever else
-       they share: the number is what a crossing is known by. */
+       they share: the number is what a crossing is known by. Two lines with no
+       number that are alike in everything never get here (the unique index), so
+       only that pair is let through: the same file loaded column by column and
+       as Salik's own report was counted twice (found 2026-12-29). */
     const same = (c) => `(k.${c} IS NULL OR o.${c} IS NULL OR k.${c} = o.${c})`;
     const [twin] = await tq(`SELECT count(DISTINCT k.id)::int AS n, min(i.file_name) AS file, min(i.account) AS account, min(i.fleet_id) AS fleet_id
         FROM toll_crossing k JOIN toll_crossing o ON o.crossed_at = k.crossed_at AND o.amount = k.amount AND o.live AND o.import_id <> k.import_id
         JOIN statement_import i ON i.id = o.import_id
        WHERE k.import_id = $1 AND k.live AND o.crossed_day BETWEEN $2::date AND $3::date
          AND (k.txn_id IS NULL OR o.txn_id IS NULL) AND ${same('gate')} AND ${same('plate')} AND ${same('tag')} AND (o.account = k.account OR o.plate = k.plate OR o.tag = k.tag)
-         AND NOT (o.account = k.account AND o.gate IS NOT DISTINCT FROM k.gate AND o.plate IS NOT DISTINCT FROM k.plate AND o.tag IS NOT DISTINCT FROM k.tag)`, [imp, a, z]);
+         AND (k.txn_id IS NOT NULL OR o.txn_id IS NOT NULL OR NOT (o.account = k.account AND o.gate IS NOT DISTINCT FROM k.gate AND o.plate IS NOT DISTINCT FROM k.plate AND o.tag IS NOT DISTINCT FROM k.tag))`, [imp, a, z]);
     if (Number(twin.n)) {
       const nameOf = await fleetNames(tq);
       clash(`${twin.n} of the ${lines} crossings ${Number(twin.n) === 1 ? 'is' : 'are'} already in from "${twin.file}", loaded for ${nameOf(twin.fleet_id)} under account ${twin.account}: the same moment and the same amount. They would count twice. Check the fleet, the account and the columns, or take "${twin.file}" out first.`, { file, reading, twins: Number(twin.n) });
@@ -830,7 +834,7 @@ export function costRoutes(app, { q, wrap, tx, F, W }) {
     const quiet = Math.round((Date.parse(until) - Date.parse(K.last.day)) / 864e5);
     const some = (n) => `${n.toLocaleString('en-US')} ${n === 1 ? 'crossing' : 'crossings'}`; const sum = r2(L.reduce((x, l) => x + l.amount, 0));
     const reading = { lines: K.lines.length, read_total: K.read_total, from: K.from, to: K.to, complete_to: K.complete_to, last: at(K.last), quiet: Math.max(0, quiet) };
-    const checks = [{ ok: true, text: `Its ${some(K.lines.length)} add up to the total printed on it, ${aed(K.read_total)}.` }, own.line,
+    const checks = [{ ok: true, text: `Its ${some(K.lines.length)} add up to the total printed on it, ${aed(K.read_total)}.` }, ...own.lines,
       { ok: true, text: repeated ? `${some(repeated)} ${repeated === 1 ? 'was' : 'were'} in already and ${repeated === 1 ? 'is' : 'are'} not counted twice.` : 'None of its crossings was in before.' },
       K.complete_to === K.last.day ? { ok: true, text: `It holds every crossing up to the end of ${K.complete_to}.` } : { ok: false, text: `Its last crossing is at ${K.last.time.slice(0, 5)} on ${K.last.day}, so that day is not whole yet. The next file completes it.` },
       ...(quiet >= 2 ? [{ ok: false, text: `Salik has charged nothing after ${K.last.day}, though the file goes to ${until}. Look at the Salik balance: Salik stops charging when it is short.` }] : []),

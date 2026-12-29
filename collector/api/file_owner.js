@@ -27,7 +27,7 @@ export async function fileOwner(tq, { what, number, plates, was, chosen, fleet, 
   const cars = await tq(`SELECT plate, fleet_id FROM (${garagePlatesSql}) c`); const nameOf = await fleetNames(tq); const map = new Map();
   /* A plate both companies had says nothing about whose the file is. */
   for (const c of cars) map.set(c.plate, map.has(c.plate) && map.get(c.plate) !== c.fleet_id ? '' : c.fleet_id);
-  const strange = plates.filter((p) => !map.has(p));
+  const strange = plates.filter((p) => !map.has(p)); const told = (l) => l.map((x) => ({ ok: false, text: x }));
   const o = companyOf({ plates: plates.filter((p) => map.get(p)), cars: map, was, chosen: chosen || null });
   if (o.refused) no(`${what} ${number} was ${nameOf(o.was)}’s before, and every car on this file is ${nameOf(o.fleet)}’s. Nothing was saved: check which company this file belongs to.`);
   if (o.ask) {
@@ -35,6 +35,7 @@ export async function fileOwner(tq, { what, number, plates, was, chosen, fleet, 
     else no(o.ask.length ? `The cars on this file belong to ${o.ask.map(nameOf).join(' and ')}. Say which company it is for.` : 'No car on this file is on our car list, and its number is new. Say which company it is for.', { needs: 'fleet_id', fleets: (await tq('SELECT id FROM fleet ORDER BY id')).map((x) => ({ id: x.id, name: nameOf(x.id) })) });
   }
   if (fleet && o.fleet !== fleet) no(`This file is ${nameOf(o.fleet)}’s, and you see ${nameOf(fleet)} only.`);
-  return { fleet: o.fleet, name: nameOf(o.fleet), cars, strange, by: o.by || 'person',
-    line: strange.length ? { ok: false, text: `${some(strange.length, 'car')} on it ${strange.length === 1 ? 'is' : 'are'} not on our car list: ${list(strange)}.` } : { ok: true, text: `Every car on it is ${nameOf(o.fleet)}’s.` } };
+  const others = plates.filter((p) => map.get(p) && map.get(p) !== o.fleet); const theirs = [...new Set(others.map((p) => nameOf(map.get(p))))].join(' and ');
+  const bad = [strange.length ? `${some(strange.length, 'car')} on it ${strange.length === 1 ? 'is' : 'are'} not on our car list: ${list(strange)}.` : null, others.length ? `${some(others.length, 'car')} on it ${others.length === 1 ? 'is' : 'are'} ${theirs}’s on our car list: ${list(others)}.` : null].filter(Boolean);
+  return { fleet: o.fleet, name: nameOf(o.fleet), cars, strange, by: o.by || 'person', lines: bad.length ? told(bad) : [{ ok: true, text: `Every car on it is ${nameOf(o.fleet)}’s.` }] };
 }

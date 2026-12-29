@@ -9,7 +9,10 @@
      · `after` in dropfiles.js              section 1: "No fine waits" over three
      · the shared name in whoField           section 2: Ahsan shown, Haseeb sent
      · alone() in says()                    section 1: two files claim the same lines
-     · the cap on the yes in fine.js        section 3: Operations is offered it */
+     · the cap on the yes in fine.js        section 3: Operations is offered it
+     · s.lost in dropfiles.js               section 5: a fine left out without a name
+     · reading.first ? in dropfiles.js      section 5: the box stops for good
+     · f.addEventListener('drop') as host   section 5: the kept box takes nothing */
 import { rig, box } from './upkeep_rig.mjs';
 import { salikXls, finesXls, zipOf } from './xls_write.mjs';
 import { today, addDays } from '../api/public/garage_ui.js';
@@ -59,6 +62,14 @@ const O = await open({ role: 'OPS' }); await O.go('fine/sheet'); check('Operatio
 const S = await open(); await S.go('salik-statement'); const L = '[data-panel="salik-load"]'; await put(S, 'eg.xls', salikXls({ account: '90000002', from: day(1), to: day(1), lines: [line(50, 1, '23:00:00', ['V', '20001'])] })); await settled(S, L, 'Save 1 file'); t = await S.words(L);
 check('one file by itself says what is new and what was checked', /1 crossing new, AED 4\.00/.test(t) && /add up to the total printed on it|adds? up/.test(t), t); await S.by('ahsan'); await S.page.locator(`${L} button:has-text("Save 1 file")`).click(); await settled(S, L, '1 file saved'); await S.page.waitForTimeout(300);
 check('it is on the list', /eg\.xls/.test(await S.words('[data-panel="salik-list"]')), await S.words('[data-panel="salik-list"]')); check('nothing thrown there', S.errs.length === 0, S.errs); await S.close();
+
+console.log('\n5. a fine that cannot go in, a list with none on it, and the box after a save');
+const G = await open(); await G.go('fine/sheet'); const strange = { number: '7201', day: day(7), time: '10:20', plate: ['T', '10009'], fee: 220 };
+await put(G, 'one.xls', finesXls({ file_no: '80000001', lines: [f2, f3, strange] })); await settled(G, F, 'Save 1 file'); t = await G.words(F); check('the fine that will not go in is named: its number, car, amount and why', /Fine 7201, T10009, AED 220\.00: T10009 is not on our car list/.test(t), t);
+await G.by('ahsan'); await G.page.locator(`${F} button:has-text("Save 1 file")`).click(); await settled(G, F, '1 file saved'); await G.page.waitForTimeout(400); check('and again beside the saved file', /Fine 7201, T10009, AED 220\.00/.test(await G.words(F)), await G.words(F));
+const dropped = finesXls({ file_no: '80000001', lines: [] }); await G.page.evaluate(([sel, b64]) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'empty.xls', { lastModified: Date.now() })); document.querySelector(`${sel} .depfile`).closest('.depform').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); }, [F, dropped.toString('base64')]);
+await settled(G, F, 'empty'); await settled(G, F, 'Save 1 file'); t = await G.words(F); check('the box that stayed takes the next file dropped on it, and a list with no fine says so', /empty\.xls/.test(t) && !/one\.xls/.test(t) && /no fine on it/.test(t) && /0 fines/.test(t), t);
+await put(G, 'one.xls', finesXls({ file_no: '80000001', lines: [f2, f3, strange] })); await settled(G, F, '7201'); check('and it still works after it', /7201/.test(await G.words(F)) && G.errs.length === 0, [await G.words(F), G.errs]); await G.close();
 
 console.log('\n4. on a phone, light and dark');
 for (const dark of [false, true]) { const m = await open({ phone: true, width: 390, dark }); await m.go('fine/sheet'); await put(m, 'all.zip', zip); await settled(m, F, 'Clear the list'); await m.page.waitForTimeout(300); check(`the files fit${dark ? ', dark' : ''}`, (await m.faults()).length === 0 && m.errs.length === 0, [await m.faults(), m.errs]); await m.close(); }

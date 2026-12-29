@@ -155,12 +155,17 @@ export function fineRoutes(app, { q, wrap, tx }) {
     if (K.kind !== 'fines') no('This is a Salik report, not a list of fines. Load it with the Salik statements.', { kind: 'salik' });
     if (K.refused) no(K.refused);
     const file = { name, rows: size }; const sha = fingerprint(bytes); const k = await known(tq);
-    const [before] = await tq(`SELECT fleet_id FROM fine_sheet WHERE file_no = $1 ORDER BY id DESC LIMIT 1`, [K.file_no]);
+    /* A company is remembered once a fine of its own came with the number. A list
+       of cars we do not have was given to the wrong company by hand, and from
+       then on every right list was refused (found 2026-12-29). */
+    const [before] = await tq(`SELECT s.fleet_id FROM fine_sheet s WHERE s.file_no = $1 AND EXISTS (SELECT 1 FROM fine_notice n WHERE n.sheet_id = s.id AND n.fleet_id = s.fleet_id) ORDER BY s.id DESC LIMIT 1`, [K.file_no]);
     const own = await fileOwner(tq, { what: 'Traffic file', number: K.file_no, plates: K.plates, was: before?.fleet_id || null, chosen: b.fleet_id, fleet, no });
     const head = { step: 'done', kind: 'fines', known: true, file, fleet_id: own.fleet, fleet_name: own.name, file_no: K.file_no, reading: { lines: K.lines.length, total: K.total, to_pay: K.to_pay, first: K.first, last: K.last } };
-    const [held] = await tq(`SELECT loaded_by, to_char(loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_sheet WHERE file_sha = $1 AND file_no IS NOT NULL LIMIT 1`, [sha]);
-    if (held) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
-    const taken = takenAt(b.taken_at, K.last); if (!taken) no('Say when this list was downloaded: its file does not tell.', { needs: 'taken_at' });
+    const [held] = await tq(`SELECT id::text AS id, loaded_by, to_char(loaded_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS on FROM fine_sheet WHERE file_sha = $1 AND file_no IS NOT NULL LIMIT 1`, [sha]);
+    /* The same file again is worth reading while a line of it is not recorded:
+       the car may be on the list now. */
+    if (held && K.lines.every((l) => k.byNumber.has(bare(l.number)))) return { ...head, sheet_id: null, nothing: true, rows: [], refused: [], repeated: K.lines.length, left: { fines: 0, total: 0 }, checks: [], sentence: `${own.name}: nothing new. ${sayWho(held.loaded_by)} loaded this same file on ${held.on}.` };
+    const taken = held ? null : takenAt(b.taken_at, K.last); if (!held && !taken) no('Say when this list was downloaded: its file does not tell.', { needs: 'taken_at' });
     const broken = async () => Number((await tq(`WITH s AS (SELECT id, row_number() OVER (ORDER BY taken_at, id) AS n FROM fine_sheet WHERE file_no = $1),
         f AS (SELECT l.fine_key, min(s.n) AS a, max(s.n) AS z, count(*) AS c FROM fine_seen l JOIN s ON s.id = l.sheet_id GROUP BY 1) SELECT count(*)::int AS n FROM f WHERE z - a + 1 > c`, [K.file_no]))[0].n);
     const gaps = await broken();
@@ -171,7 +176,8 @@ export function fineRoutes(app, { q, wrap, tx }) {
     for (const l of K.lines) {
       if (k.byNumber.has(bare(l.number))) { repeated += 1; continue; }
       const say = (why) => refused.push({ row: l.row, number: l.number, plate: l.plate, amount: l.amount, why });
-      const car = has.has(l.plate) ? { plate: l.plate, fleet_id: own.fleet } : any.get(l.plate); if (!car) { say(`${l.plate} is not on our car list. Add the car, then load the next list`); continue; }
+      const car = has.has(l.plate) ? { plate: l.plate, fleet_id: own.fleet } : any.get(l.plate); if (!car) { say(`${l.plate} is not on our car list. Add the car, then load this file again`); continue; }
+      if (fleet && car.fleet_id !== fleet) { say(`${l.plate} is the other company\u2019s car, which you do not see. Somebody who sees both companies loads this file`); continue; }
       const at = `${l.day}T${l.time}:00+04:00`; if (Date.parse(at) > Date.now()) { say(`${l.day} ${l.time} has not come yet`); continue; }
       const twin = inBook(k, l.plate, l.day, l.amount); if (twin) { say(`a traffic fine of ${aed(l.amount)} on ${l.plate} for that day is already in the cost book, entered by ${sayWho(twin.entered_by)}. If this is another fine, record it by itself`); continue; }
       go.push({ ...l, car, at });
@@ -179,9 +185,9 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const years = Number((await costSetting(tq, 'proof_years', dubaiIso()))?.value) || 7;
     await tq(`INSERT INTO driver_ledger_receipt AS r (sha256, bytes, content_type, byte_len, uploaded_by, uploaded_ip, expires_on) VALUES ($1, $2, 'application/vnd.ms-excel', $3, $4, $5, ((now() AT TIME ZONE 'Asia/Dubai')::date + make_interval(years => $6::int))::date)
         ON CONFLICT (sha256) DO UPDATE SET expires_on = greatest(r.expires_on, EXCLUDED.expires_on)`, [sha, bytes, bytes.length, by, ip, years]);
-    const [sheet] = await tq(`INSERT INTO fine_sheet (fleet_id, file_name, file_sha, receipt_sha, rows_read, rows_saved, refused, loaded_by, file_no, taken_at, printed_total, printed_count) VALUES ($1, $2, $3, $3, $4, $5, $6::jsonb, $7, $8, $9::timestamptz, $10::numeric, $11) RETURNING id`,
+    const [sheet] = held ? [{ id: held.id }] : await tq(`INSERT INTO fine_sheet (fleet_id, file_name, file_sha, receipt_sha, rows_read, rows_saved, refused, loaded_by, file_no, taken_at, printed_total, printed_count) VALUES ($1, $2, $3, $3, $4, $5, $6::jsonb, $7, $8, $9::timestamptz, $10::numeric, $11) RETURNING id`,
       [own.fleet, name, sha, K.lines.length, go.length, JSON.stringify(refused.map(({ row, why }) => ({ row, why }))), by, K.file_no, taken, K.printed, K.lines.length]);
-    await tq(`INSERT INTO fine_seen (sheet_id, fine_key, payable, amount, source) SELECT $1, x.k, x.p, x.a, x.s FROM unnest($2::text[], $3::boolean[], $4::numeric[], $5::text[]) AS x(k, p, a, s) ON CONFLICT DO NOTHING`,
+    if (!held) await tq(`INSERT INTO fine_seen (sheet_id, fine_key, payable, amount, source) SELECT $1, x.k, x.p, x.a, x.s FROM unnest($2::text[], $3::boolean[], $4::numeric[], $5::text[]) AS x(k, p, a, s) ON CONFLICT DO NOTHING`,
       [sheet.id, K.lines.map((l) => bare(l.number)), K.lines.map((l) => l.payable), K.lines.map((l) => l.amount), K.lines.map((l) => l.source || null)]);
     if ((await broken()) > gaps && b.taken_sure !== true) no('This list and the ones before do not follow each other: a fine is gone on one and back on the next. Say when this list was downloaded.', { needs: 'taken_at', taken_at: taken });
     const gone = [...(await paidNow())].filter((x) => !paidBefore.has(x)); const [g] = gone.length ? await tq(`SELECT count(*)::int AS n, coalesce(sum(a), 0)::float AS total FROM (SELECT DISTINCT ON (fine_key) amount AS a FROM fine_seen WHERE fine_key = ANY($1::text[]) ORDER BY fine_key, sheet_id DESC) x`, [gone]) : [{ n: 0, total: 0 }];
@@ -195,7 +201,7 @@ export function fineRoutes(app, { q, wrap, tx }) {
     const sum = (x) => Math.round(x.reduce((a, r) => a + r.amount, 0) * 100) / 100; const of = (v) => { const x = rows.filter((r) => r.pays === v); return { fines: x.length, total: sum(x) }; };
     const drv = of('driver'); const co = of('company'); const open = of('to name');
     return { ...head, sheet_id: dry ? null : Number(sheet.id), taken_at: taken, rows, refused, repeated, left: { fines: g.n, total: g.total }, driver: drv, company: co, unsure: open, total: sum(rows), checks: [
-      K.agrees === false ? { ok: false, text: `The list says ${aed(K.printed)} to pay and its fines come to ${aed(K.to_pay)}. Every fine was read; the difference is in how the total is made up.` } : { ok: true, text: `Its ${some(K.lines.length, 'fine')} add up to the total printed on it, ${aed(K.to_pay)}.` }, own.line,
+      K.agrees === false ? { ok: false, text: `The list says ${aed(K.printed)} to pay and its fines come to ${aed(K.to_pay)}. Every fine was read; the difference is in how the total is made up.` } : { ok: true, text: `Its ${some(K.lines.length, 'fine')} add up to the total printed on it, ${aed(K.to_pay)}.` }, ...own.lines,
       ...(repeated ? [{ ok: true, text: `${some(repeated, 'fine')} ${repeated === 1 ? 'was' : 'were'} recorded already and ${repeated === 1 ? 'is' : 'are'} not recorded twice.` }] : []),
       ...(g.n ? [{ ok: true, text: `${some(g.n, 'fine')} of ${aed(g.total)} left the list since the one before: paid.` }] : []),
       ...(refused.length ? [{ ok: false, text: `${some(refused.length, 'fine is', 'fines are')} not recorded, each with its reason.` }] : []),
@@ -286,6 +292,10 @@ export function fineRoutes(app, { q, wrap, tx }) {
 
   const decide = async (tq, b, by, { dry, fleet, ip }) => {
     const f = await openFine(tq, b.id, fleet); if (f.decision) clash(`${sayWho(f.decided_by)} already decided it.`);
+    /* What was looked at is what is decided: `people` is the driver each fine
+       showed, and another one may have been named in the meantime. */
+    const shown = b.people && typeof b.people === 'object' ? b.people[String(f.id)] : undefined;
+    if (shown !== undefined && Number(shown || 0) !== Number(f.person_id || 0)) clash(`Another driver was named on fine ${f.number} since you looked. Look at it again.`);
     f.receipt_sha = f.picture; if (f.receipt_sha) f.no_proof_why = null;
     const [put] = await tq(`SELECT by_whom, why FROM fine_change WHERE fine_id = $1 AND kind = 'driver' ORDER BY id DESC LIMIT 1`, [f.id]); const how = put ? `${sayWho(put.by_whom)} named the driver: ${put.why}` : f.person_why || f.how;
     let rule = null;
@@ -298,7 +308,12 @@ export function fineRoutes(app, { q, wrap, tx }) {
       p = await personOf(tq, f.person_id);
       refuseOwn(no, by, f.entered_by, 'Someone other than the person who recorded the fine decides that a driver pays.'); if (put) refuseOwn(no, by, put.by_whom, 'Someone other than the person who named the driver decides that the driver pays.');
       if (!f.receipt_sha) no('A charge to a driver needs the picture of the notice, and this fine has none. Add the picture first, or let the company pay.');
-    } else if (f.amount > limit) refuseOwn(no, by, f.entered_by, `It is above ${aed(limit)}, so a second person decides it.`);
+      /* A fine typed straight on his account before there were files is the same
+         money: the file would have charged him a second time. */
+      const [typed] = b.another === true ? [] : await tq(`SELECT to_char(l.effective_on, 'YYYY-MM-DD') AS on, l.entered_by FROM driver_ledger_standing l WHERE l.person_id = $1 AND l.type_code = 'traffic_fine' AND l.amount = $2::numeric AND l.effective_on >= $3::date
+          AND NOT EXISTS (SELECT 1 FROM cost_share c JOIN fine_notice n ON n.cost_entry_id = c.entry_id WHERE c.ledger_entry_id = l.id) ORDER BY l.effective_on LIMIT 1`, [p.id, f.amount, f.on]);
+      if (typed) clash(`A traffic fine of ${aed(f.amount)} was already typed on ${p.name}\u2019s account on ${typed.on}, by ${sayWho(typed.entered_by)}. It may be this one. If it is another fine, decide this one by itself and say so.`, { needs: 'another' });
+    } else if (f.sheet_id || f.amount > limit) refuseOwn(no, by, f.entered_by, f.sheet_id ? 'Someone other than the person who loaded the list decides who pays.' : `It is above ${aed(limit)}, so a second person decides it.`);
     /* A closed month takes nothing more: the fine goes into the first open one
        and says which month it belongs to, as every late cost does. */
     const shut = (await holdOpen(tq)).filter((x) => x.month === monthOf(f.on)); let book = f.on; let late = null;

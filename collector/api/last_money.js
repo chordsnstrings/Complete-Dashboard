@@ -112,7 +112,7 @@ async function payOf(q, { person, month, last_day, today, netSplit, typed, kept_
      and nothing at all when tolls are no part of his pay. */
   const carry = r?.tolls ? (r.tolls.known ? r.tolls.carry_out : null) : undefined;
   const tolls = r?.tolls?.known ? r.tolls.charged : 0; const crossings = r?.tolls?.waiting || 0;
-  if (typed) return { month, state: 'typed', amount: typed.fils, tolls, trips: x?.f.trips || 0, carry, note: `Typed for ${name}: ${typed.why}`, waits: [], app: r?.pay ?? null, tolls_known: !r || r.tolls == null || r.tolls.known === true, crossings };
+  if (typed) return { month, state: 'typed', amount: typed.fils, tolls, trips: x?.f.trips || 0, carry, note: `Typed for ${name}: ${typed.why}`, waits: [], app: r?.pay ?? null, tolls_known: !r || r.tolls == null || r.tolls.known === true, tolls_why: r?.tolls?.why || null, crossings };
   if (!x || (!x.f.trips && !r?.pay && !tolls)) return { month, state: 'none', amount: 0, tolls: 0, carry, note: `No trip and no pay in ${name}`, waits: [] };
   const waits = !done.facts.version ? [{ code: 'no_rules', text: `No approved pay rules cover ${name}`, whose: 'The owner, on Pay rules' }] : trial ? [{ code: 'trial', text: trial, whose: 'Finance: type the pay that was agreed' }] : r.waits;
   return { month, state: 'worked_out', amount: r.pay, tolls, trips: x.f.trips, waits, carry, note: `${x.f.trips} ${x.f.trips === 1 ? 'trip' : 'trips'} in ${name}${r.pct != null ? `, ${r.pct}% of a base of ${aed(A(r.base))}` : ''}`, crossings };
@@ -152,7 +152,7 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
     line('pay', `Pay for ${monthName(m.month)}`, hard.length ? null : m.amount, soft.length && !hard.length ? `${m.note}. It is on what is known and final: it is not worked out again when the rest comes` : m.note, { month: m.month, state: m.state === 'typed' ? 'typed' : hard.length ? 'missing' : soft.length ? 'estimate' : 'known', app: m.app ?? null, to: ['driver-pay', person, { month: m.month }] });
     tolls += m.tolls;
     if (m.tolls) line('tolls', `Tolls of ${monthName(m.month)} the platforms did not refund`, -m.tolls, 'The Salik statement, less what was refunded', { month: m.month, state: 'known', to: ['salik', person, { month: m.month }] });
-    if (m.tolls_known === false) line('tolls_said', `Tolls of ${monthName(m.month)}`, null, 'The Salik statement is not in, so they are not taken off', { month: m.month, state: 'said', to: ['salik', null, { month: m.month }] });
+    if (m.tolls_known === false) line('tolls_said', `Tolls of ${monthName(m.month)}`, null, `${m.tolls_why || 'The Salik statement is not in'}, so they are not taken off`, { month: m.month, state: 'said', to: ['salik', null, { month: m.month }] });
   }
   if (kept_over > 0) line('tolls_kept', 'Toll refunds kept over', null, `${aed(A(kept_over))} more was refunded by the platforms than the crossings cost. It was kept for a later month, there is none, and it is not paid out`, { state: 'kept', to: ['salik', person, { month: m1 }] });
   /* ── end of service and leave ── */

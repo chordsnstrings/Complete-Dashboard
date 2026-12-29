@@ -81,17 +81,20 @@ export function dropFiles(host, { kind, after, kept = null }) {
     if (!o.ok) return { word: o.needs ? 'One answer needed' : 'Not taken', why: plainDays(o.error), bad: true };
     if (!o.known) return { word: 'Not taken', why: 'The app does not know this kind of file. Load it below, where you say which column is which.', bad: true };
     const watch = (o.checks || []).filter((c) => !c.ok && !(x.kind === 'fines' && !x.saved && !alone(x) && /no driver yet|second person/.test(c.text))).map((c) => plainDays(c.text));
-    if (x.saved) return { word: o.nothing ? 'Nothing new' : 'Saved', why: [plainDays(o.sentence), ...watch].join(' ') };
-    return { word: o.nothing ? 'Nothing new' : 'Read', why: [o.nothing || alone(x) ? plainDays(o.sentence) : '', ...watch].filter(Boolean).join(' ') };
+    /* A fine that did not go in is named, with its reason: "2 fines are not
+       recorded, each with its reason" named neither. */
+    const out = x.kind === 'fines' ? (o.refused || []) : []; const lost = out.slice(0, 8).map((r) => `Fine ${r.number}, ${r.plate}, ${aed(r.amount)}: ${plainDays(r.why)}.`).concat(out.length > 8 ? [`And ${out.length - 8} more.`] : []);
+    if (x.saved) return { word: o.nothing ? 'Nothing new' : 'Saved', why: [plainDays(o.sentence), ...watch].join(' '), lost };
+    return { word: o.nothing ? 'Nothing new' : 'Read', why: [o.nothing || alone(x) ? plainDays(o.sentence) : '', ...watch].filter(Boolean).join(' '), lost };
   };
   const draw = () => {
     box.innerHTML = ''; if (!list.length) return; const rows = order().map((x) => ({ x, name: x.name }));
     const t = tableFrom(rows, [
       { label: 'File', key: 'name', render: ({ x }) => `<b>${esc(x.name)}</b>` },
       { label: 'What it is', key: 'kind', render: ({ x }) => (good(x) ? `${KIND[x.kind]}<div class="dim" data-fx="keep">${esc(x.out.fleet_name)}</div>` : '') },
-      { label: 'Days', key: 'days', render: ({ x }) => (good(x) ? `<span class="g-nw">${esc(x.kind === 'salik' ? spanWords(x.out.reading.from, x.out.reading.complete_to < x.out.reading.from ? x.out.reading.to : x.out.reading.complete_to) : spanWords(x.out.reading.first.slice(0, 10), x.out.reading.last.slice(0, 10)))}</span>` : '') },
+      { label: 'Days', key: 'days', render: ({ x }) => (good(x) ? `<span class="g-nw">${esc(x.kind === 'salik' ? spanWords(x.out.reading.from, x.out.reading.complete_to < x.out.reading.from ? x.out.reading.to : x.out.reading.complete_to) : x.out.reading.first ? spanWords(x.out.reading.first.slice(0, 10), x.out.reading.last.slice(0, 10)) : 'no fine on it')}</span>` : '') },
       { label: 'It holds', key: 'holds', render: ({ x }) => (good(x) ? esc(holds(x)) : '') },
-      { label: 'Where it stands', key: 'state', render: ({ x }) => { const s = says(x); return `${s.bad ? '<b>' : ''}${esc(s.word)}${s.bad ? '</b>' : ''}${s.why ? `<div class="dim" data-fx="keep">${esc(s.why)}</div>` : ''}`; } }], { cards: true, cardLead: 'name' });
+      { label: 'Where it stands', key: 'state', render: ({ x }) => { const s = says(x); return `${s.bad ? '<b>' : ''}${esc(s.word)}${s.bad ? '</b>' : ''}${s.why ? `<div class="dim" data-fx="keep">${esc(s.why)}</div>` : ''}${(s.lost || []).map((l) => `<div class="dim" data-fx="keep">${esc(l)}</div>`).join('')}`; } }], { cards: true, cardLead: 'name' });
     foldRows(box, t, { shown: 40, total: rows.length, noun: 'file', key: 'files' });
     for (const x of list) if (!x.saved && x.out?.needs) question(x);
     if (!busy) actions();
@@ -116,7 +119,8 @@ export function dropFiles(host, { kind, after, kept = null }) {
   const progress = (word, i, n) => { let p = box.querySelector('.c-says'); if (!p) { p = mustRead('', 'c-says'); box.prepend(p); } p.textContent = `${word} ${fmt(i)} of ${fmt(n)}.`; };
   /* One at a time: the server writes one file at a time too. A file whose answer
      was lost can be sent again: what is in already is not counted twice. */
-  async function save() {
+  async function save() { try { await saving(); } finally { busy = false; } }
+  async function saving() {
     busy = true; const go = order().filter((x) => good(x) && !x.saved); const sum = { salik: { n: 0, a: 0 }, fines: { n: 0, a: 0 } };
     for (const [i, x] of go.entries()) {
       draw(); progress('Saving file', i + 1, go.length); const o = await send(x, { by: recorder(), dry_run: false }); if (!f.isConnected) return; x.out = o; if (!o.ok) continue; x.saved = true;
@@ -128,8 +132,9 @@ export function dropFiles(host, { kind, after, kept = null }) {
     if (kind !== 'fines' && sum.fines.n) { const r = el('div', 'depactions', `<a class="btn" href="${href('fine')}">Open Fine</a>`); n.after(r); }
     await after(f); if (n.isConnected) n.scrollIntoView({ block: 'center' });
   }
-  async function take(files) {
-    if (busy || !files?.length) return; busy = true; run += 1; const me = run; list = []; box.innerHTML = '';
+  async function take(files) { if (busy || !files?.length) return; try { await taking(files); } finally { busy = false; } }
+  async function taking(files) {
+    busy = true; run += 1; const me = run; list = []; box.innerHTML = '';
     for (const x of files) {
       try {
         if (/\.zip$/i.test(x.name)) { const inside = await unzip(await x.arrayBuffer()); if (!inside.length) list.push({ name: x.name, error: 'There is no Excel file in it.' }); else list.push(...inside); }
@@ -144,8 +149,9 @@ export function dropFiles(host, { kind, after, kept = null }) {
     busy = false; draw();
   }
   pick.onchange = () => take([...(pick.files || [])]);
-  host.addEventListener('dragover', (e) => { e.preventDefault(); w.classList.add('f-over'); }); host.addEventListener('dragleave', () => w.classList.remove('f-over'));
-  host.addEventListener('drop', (e) => { e.preventDefault(); w.classList.remove('f-over'); take([...(e.dataTransfer?.files || [])]); });
+  /* On the box itself: after a save it stands on a page drawn again, in another host. */
+  f.addEventListener('dragover', (e) => { e.preventDefault(); w.classList.add('f-over'); }); f.addEventListener('dragleave', () => w.classList.remove('f-over'));
+  f.addEventListener('drop', (e) => { e.preventDefault(); w.classList.remove('f-over'); take([...(e.dataTransfer?.files || [])]); });
   return f;
 }
 
