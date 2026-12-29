@@ -70,8 +70,10 @@ check(`no page module is a static import of app.js (${pageFiles.size} modules be
   staticDeps('app.js').filter((f) => pageFiles.has(f)).join(' '));
 check('…nor reached from the first screen any other way', [...boot].every((f) => !pageFiles.has(f)),
   [...boot].filter((f) => pageFiles.has(f)).join(' '));
-check(`the first screen is ${boot.size} modules, ${Math.round(bytes / 1024)} KB (under 20 and 1.3 MB; it was 76 and 3.5 MB)`,
-  boot.size < 20 && bytes < 1.3e6, [...boot].sort().join(' '));
+/* 20 until 2026-12-29: the menu on the left brought three small ones (the marks,
+   the menu and the way back, 70 KB between them) in place of code in app.js. */
+check(`the first screen is ${boot.size} modules, ${Math.round(bytes / 1024)} KB (under 22 and 1.3 MB; it was 76 and 3.5 MB)`,
+  boot.size < 22 && bytes < 1.3e6, [...boot].sort().join(' '));
 check('pagemeta.js, which the header reads, imports nothing', staticDeps('pagemeta.js').length === 0);
 
 console.log('\n2 · the map is true');

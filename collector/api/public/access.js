@@ -404,7 +404,7 @@ function say(text) {
 function openAskedFile() {
   const file = new URLSearchParams(location.search).get('file');
   if (!file) return;
-  history.replaceState(null, '', `${location.pathname}${location.hash}`);
+  history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
   try {
     const u = new URL(file, location.origin);
     if (u.origin === location.origin && FILE.test(u.pathname)) setTimeout(() => location.assign(`${u.pathname}${u.search}`), 0);

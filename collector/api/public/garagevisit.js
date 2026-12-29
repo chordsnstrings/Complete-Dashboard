@@ -594,7 +594,7 @@ export async function renderGarageVisit(root, id, sub) {
   /* A saved change redraws the page where the reader stood, and drops ?do=,
      which asked for a form that has now been answered. */
   const redraw = async () => {
-    if (/[?&]do=/.test(location.hash)) history.replaceState(null, '', href('garage-visit', id));
+    if (/[?&]do=/.test(location.hash)) history.replaceState(history.state, '', href('garage-visit', id));
     const at = window.scrollY; await renderGarageVisit(root, id, sub); window.scrollTo({ top: at });
   };
   verdict(vHost, { claim: visitSays(v) });

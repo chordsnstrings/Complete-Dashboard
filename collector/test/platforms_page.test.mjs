@@ -162,7 +162,7 @@ console.log('\nthe car types');
   check('…with the money each brought', t.head.includes('Gross Revenue') && t.head.includes('Revenue per Trip') && /AED 460,000\.00/.test(t.rows[0].join()), JSON.stringify([t.head, t.rows[0]]));
   const all = await text(page, '#view');
   check('no car "falls short": it is a spread', !/shortfall|[Bb]ehind/.test(all), (all.match(/.{40}(shortfall|[Bb]ehind).{40}/) || [''])[0]);
-  const tabs = await page.evaluate(() => [...document.querySelectorAll('#view .tabs a')].map((x) => x.textContent.trim()));
+  const tabs = await page.evaluate(() => [...document.querySelectorAll('#view .tabs a, #viewShow a')].map((x) => x.textContent.trim()));
   check('the tabs are named for what they show', ['Share of work', 'Car types', 'Offers accepted'].every((x) => tabs.some((y) => y.includes(x))), JSON.stringify(tabs));
   await ctx.close();
 }

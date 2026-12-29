@@ -866,7 +866,7 @@ export function rewriteParam(param) {
   parts[1] = encodeURIComponent(param);
   const next = `#${parts.join('/')}${search}`;
   state.param = param;
-  try { history.replaceState(null, '', next); }
+  try { history.replaceState(history.state, '', next); }
   catch { location.hash = next; }
   return true;
 }

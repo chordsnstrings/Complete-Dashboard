@@ -154,7 +154,7 @@ async function open(skin, { width = 1440, hash = 'settings', ui: shell = 'deskto
   page.on('pageerror', (e) => errors.push(`${skin} ${hash}: ${String(e.message).slice(0, 160)}`));
   if (hold) await page.route(hold.url, async (route) => { await hold.gate; await route.continue(); });
   await page.goto(`${base}/?ui=${shell}&skin=${skin}#${hash}`, { waitUntil: 'load' });
-  if (shell === 'desktop') await page.waitForSelector('#nav a');
+  if (shell === 'desktop') await page.waitForSelector('#nav a', { state: 'attached' });   // a drawer at 390
   return { ctx, page };
 }
 const settle = async (page) => {

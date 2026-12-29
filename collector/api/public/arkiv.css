@@ -260,10 +260,8 @@
    banner's dot, the first control, the strip's lede, the title and the first
    panel stand on one vertical line. */
 :root[data-skin="arkiv"]{--pg-shell:1;--side-w:0px;--shell-x:clamp(18px,3vw,36px)}
-/* One track, and the DISPLAY left alone: app.css's #app is a two-track grid
-   (the rail, then the page), and the rail is gone, so the page takes the
-   only track — a 0px first track would hold .main one word wide (app.css's
-   zen comment records that very failure). Not display:block: at (1,2,0)
+/* One track until the menu is built (shell.js), then two: the menu and the page.
+   The DISPLAY is left alone: app.css's #app is a grid. Not display:block: at (1,2,0)
    that outranks m.css's html[data-ui=phone] #app{display:none} (1,1,1) and
    drew the whole desktop shell above the phone app (page_contract §5b). */
 :root[data-skin="arkiv"] #app{grid-template-columns:minmax(0,1fr)}
@@ -274,52 +272,156 @@
    to each page: a phone that inflates text sets a row wider than its box. */
 :root[data-skin="arkiv"]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 
-/* THE MASTHEAD. "Fleet" in Fraunces — the only serif on the page — and the
-   fleets and city as a tracked mono label behind a hairline. On the right,
-   the WINDOW the page is read over and, where the client computed it, its
-   two Dubai days (shell.js windowWords says which windows those are). The
-   dates are --grey, not b.css's --grey-2: 2.90:1 is not text. */
-:root[data-skin="arkiv"] .mast{display:flex;align-items:center;justify-content:space-between;
-  gap:8px 28px;padding:12px var(--shell-x) 0;background:var(--paper);border-bottom:1px solid var(--hair)}
-:root[data-skin="arkiv"] .mast-l{display:flex;align-items:baseline;gap:16px;min-width:0}
-:root[data-skin="arkiv"] .mast-word{font-family:var(--disp);font-size:var(--d4);font-weight:600;
-  line-height:1;letter-spacing:-.014em;color:var(--ink)}
-:root[data-skin="arkiv"] .mast-org{font-family:var(--mono);font-size:var(--t1);font-weight:500;
-  letter-spacing:.2em;text-transform:uppercase;color:var(--grey);border-left:1px solid var(--hair);
-  padding-left:16px;white-space:nowrap}
-:root[data-skin="arkiv"] .mast-r{text-align:right;min-width:0}
-:root[data-skin="arkiv"] .mast-win{font-family:var(--mono);font-size:var(--t3);font-weight:600;
-  letter-spacing:.19em;text-transform:uppercase;color:var(--ink)}
-:root[data-skin="arkiv"] .mast-win-sub{font-family:var(--mono);font-size:var(--t1);letter-spacing:.14em;
-  text-transform:uppercase;color:var(--grey);margin-top:4px}
+/* THE MENU ON THE LEFT (sidemenu.js, docs/AUDIT.md 2026-12-29). One column,
+   ruled off from the page by a hairline, on the sunken ground. Every row is a
+   mark and a name: 20px in, a 17px mark, the name; folded to 60px the marks do
+   not move, the names go. The row you are on is ink with paper on it, and there
+   is one such row in the menu.
 
-/* THE SECTIONS, on the masthead's own line: sentence case in the reading face
-   (docs/REVAMP-PLAN.md R7: mono capitals are for short status words only),
-   grey, the current one in ink and weight on a 2px ink rule that sits ON the
-   line's bottom edge. The icons are HIDDEN, not removed: renderNav still
-   emits them and routes.test pins the rule that styles them. In a window too
-   narrow for them the sections take a line of their own and scroll as one
-   row, with a fade that only ever falls on a link when there is one past it. */
-:root[data-skin="arkiv"] .secrow{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;align-self:stretch;padding:0;background:none}
-:root[data-skin="arkiv"] .secrow-links{display:flex;align-items:stretch;flex:1 1 auto;min-width:0;
-  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
-  -webkit-mask-image:linear-gradient(to right,var(--ink) calc(100% - 22px),transparent);
-  mask-image:linear-gradient(to right,var(--ink) calc(100% - 22px),transparent)}
-:root[data-skin="arkiv"] .secrow-links::-webkit-scrollbar{height:0}
-/* order:0 and the rest stated outright: app.css's 820px rule restyles the
-   rail's #nav, and this one is not in a rail. */
-:root[data-skin="arkiv"] .ak-shell #nav{display:flex;flex-direction:row;flex:0 0 auto;order:0;gap:0 22px;margin:0;
-  overflow:visible;min-width:0;max-width:none;padding:0 22px 0 0}
-:root[data-skin="arkiv"] .ak-shell #nav a{
-  display:flex;align-items:center;flex:0 0 auto;margin:0;padding:8px 0 9px;white-space:nowrap;
-  font-family:var(--sans);font-size:var(--t6);font-weight:400;line-height:1.3;letter-spacing:0;
-  text-transform:none;color:var(--ink-2);text-decoration:none;background:none;border:0;
-  border-bottom:2px solid transparent;border-radius:0;box-shadow:none;transform:none;transition:none}
-:root[data-skin="arkiv"] .ak-shell #nav a .ic{display:none}
-:root[data-skin="arkiv"] .ak-shell #nav a:hover{color:var(--ink);background:none;transform:none}
-:root[data-skin="arkiv"] .ak-shell #nav a.on{color:var(--ink);font-weight:600;border-bottom-color:var(--ink);background:none;box-shadow:none}
-:root[data-skin="arkiv"] .ak-shell #nav a.on::before{display:none}
+   --rail-w is the column. The page takes its new width ONCE and slides there
+   (sidemenu.js fold(), motion.css §8): a column widening step by step would lay
+   every chart and table out again at each step. */
+:root[data-skin="arkiv"]{--rail-open:244px;--rail-mini:60px;--rail-w:var(--rail-open)}
+:root[data-skin="arkiv"][data-nav="mini"]{--rail-w:var(--rail-mini)}
+:root[data-skin="arkiv"] #app.ak-shell{grid-template-columns:var(--rail-w) minmax(0,1fr);transition:none}   /* app.css eases the old rail's column */
+:root[data-skin="arkiv"] .ico{display:block;width:17px;height:17px;flex:none;fill:none;stroke:currentColor;
+  stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+:root[data-skin="arkiv"] .rail{position:sticky;top:0;z-index:30;height:100vh;height:100dvh;width:var(--rail-w);
+  display:flex;flex-direction:column;overflow:hidden;background:var(--paper-2);border-right:1px solid var(--hair);
+  font-family:var(--sans);font-size:var(--t6);line-height:1.3;color:var(--ink-2)}
+:root[data-skin="arkiv"] .rail .lb{white-space:nowrap}
+:root[data-skin="arkiv"][data-nav="mini"] .rail .lb{opacity:0;pointer-events:none}
+:root[data-skin="arkiv"] .rail a,:root[data-skin="arkiv"] .rail button{font:inherit;color:inherit;text-decoration:none;
+  background:none;border:0;border-radius:0;cursor:pointer;text-align:left}
+:root[data-skin="arkiv"] .rail :is(a,button):focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+:root[data-skin="arkiv"] .rail-top{flex:none;padding:16px 18px 12px}
+:root[data-skin="arkiv"] .rail .rail-word{display:inline-block;white-space:nowrap;font-family:var(--disp);font-size:var(--d3);
+  font-weight:600;line-height:1;letter-spacing:-.014em;color:var(--ink)}
+:root[data-skin="arkiv"] .rail .rail-find{flex:none;display:flex;align-items:center;gap:10px;width:calc(var(--rail-open) - 25px);height:34px;
+  margin:0 12px 8px;padding:0 8px 0 9px;border:1px solid var(--grey-2);background:var(--paper);color:var(--grey);white-space:nowrap;overflow:hidden}
+:root[data-skin="arkiv"] .rail .rail-find:hover{border-color:var(--ink);color:var(--ink)}
+:root[data-skin="arkiv"] .rail-find kbd{margin-left:auto;font-family:var(--mono);font-size:var(--t4);border:1px solid var(--hair);padding:0 5px;color:var(--grey)}
+:root[data-skin="arkiv"][data-nav="mini"] .rail .rail-find{width:36px}
+:root[data-skin="arkiv"] .rail-list{flex:1 1 auto;min-height:0;overflow:hidden auto;scrollbar-width:none;padding-bottom:20px;
+  -webkit-mask-image:linear-gradient(to bottom,var(--ink) calc(100% - 20px),transparent);
+  mask-image:linear-gradient(to bottom,var(--ink) calc(100% - 20px),transparent)}
+:root[data-skin="arkiv"] .rail-list::-webkit-scrollbar{width:0}
+/* order:0 and the rest stated outright: app.css restyles an older rail's #nav. */
+:root[data-skin="arkiv"] .ak-shell #nav{display:block;order:0;width:calc(var(--rail-open) - 1px);max-width:none;min-width:0;margin:0;padding:0;overflow:visible}
+:root[data-skin="arkiv"] .ak-shell #nav a,:root[data-skin="arkiv"] .nv-fly a{position:relative;isolation:isolate;display:flex;align-items:center;gap:12px;
+  min-height:30px;margin:0;padding:5px 14px 5px 20px;font-size:var(--t6);font-weight:400;line-height:1.25;letter-spacing:0;color:var(--ink-2);
+  text-decoration:none;background:none;border:0;border-radius:0;box-shadow:none;transform:none;transition:none;white-space:nowrap}
+:root[data-skin="arkiv"] .ak-shell #nav a .ic,:root[data-skin="arkiv"] .nv-fly a .ic{display:block;flex:none;width:17px;height:17px;opacity:1;color:var(--grey);transform:none;transition:none}
+:root[data-skin="arkiv"] .ak-shell #nav a::before,:root[data-skin="arkiv"] .nv-fly a::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--ink);
+  width:auto;height:auto;border-radius:0;opacity:0;transform:none;display:block}
+:root[data-skin="arkiv"] .ak-shell #nav a:hover,:root[data-skin="arkiv"] .nv-fly a:hover{color:var(--ink);background:none;transform:none}
+:root[data-skin="arkiv"] .ak-shell #nav a:not(.on):hover::before,:root[data-skin="arkiv"] .nv-fly a:not(.on):hover::before{opacity:.06}
+:root[data-skin="arkiv"] :is(.ak-shell #nav a,.nv-fly a):is(:hover,.near) .ic{color:var(--ink)}
+:root[data-skin="arkiv"] .ak-shell #nav a.on,:root[data-skin="arkiv"] .nv-fly a.on{color:var(--paper);font-weight:600;background:none;box-shadow:none}
+:root[data-skin="arkiv"] .ak-shell #nav a.on::before,:root[data-skin="arkiv"] .nv-fly a.on::before{display:block;opacity:1}
+:root[data-skin="arkiv"] :is(.ak-shell #nav a.on,.nv-fly a.on) .ic{color:var(--paper);opacity:1}
+/* The line of the page on screen, where the page itself is lit among My pages. */
+:root[data-skin="arkiv"] .ak-shell #nav a.near{color:var(--ink);font-weight:600}
 :root[data-skin="arkiv"] .ak-shell #nav a:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+:root[data-skin="arkiv"] .ak-shell #nav a.on:focus-visible{outline-color:var(--paper);outline-offset:-4px}
+/* My pages: whose they are, and each one's way off the list. */
+:root[data-skin="arkiv"] .nv-my{position:relative;padding:0 0 9px;border-bottom:1px solid var(--hair);margin-bottom:9px}
+:root[data-skin="arkiv"] .nv-h{display:flex;align-items:center;justify-content:space-between;gap:8px;height:28px;padding:0 10px 0 20px;font-size:var(--t4);color:var(--grey)}
+:root[data-skin="arkiv"] .rail .nv-desk{display:flex;align-items:center;gap:3px;min-width:0;height:24px;padding:0 4px;color:var(--ink-2)}
+:root[data-skin="arkiv"] .rail .nv-desk span{overflow:hidden;text-overflow:ellipsis}
+:root[data-skin="arkiv"] .nv-desk .ico{width:13px;height:13px}
+:root[data-skin="arkiv"] .rail .nv-desk:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+:root[data-skin="arkiv"] .nv-w{position:relative}
+:root[data-skin="arkiv"] .rail .nv-x{position:absolute;right:6px;top:0;bottom:0;margin:auto 0;width:24px;height:24px;display:grid;place-items:center;opacity:0;color:var(--grey)}
+:root[data-skin="arkiv"] .nv-x .ico{width:14px;height:14px}
+:root[data-skin="arkiv"] .nv-w:is(:hover,:focus-within) .nv-x{opacity:1}
+:root[data-skin="arkiv"] .rail .nv-w:has(.on) .nv-x{color:var(--paper)}
+:root[data-skin="arkiv"] .rail .nv-x:hover{color:var(--ink)}
+:root[data-skin="arkiv"] .rail .nv-w:has(.on) .nv-x:hover{color:var(--paper)}
+:root[data-skin="arkiv"] .nv-none{margin:0;padding:2px 20px 4px;font-size:var(--t4);color:var(--grey);white-space:normal}
+:root[data-skin="arkiv"] .nv-desks{position:absolute;z-index:3;left:12px;right:12px;top:28px;padding:8px 0 6px;background:var(--paper);border:1px solid var(--ink)}
+:root[data-skin="arkiv"] .nv-desks p{margin:0;padding:0 12px 5px;font-size:var(--t4);color:var(--grey)}
+:root[data-skin="arkiv"] .rail .nv-desks button{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:3px 12px;color:var(--ink)}
+:root[data-skin="arkiv"] .nv-desks button :is(i,.ico){width:14px;height:14px;flex:none}
+:root[data-skin="arkiv"] .rail .nv-desks button:hover{background:var(--paper-2)}
+:root[data-skin="arkiv"] .rail .nv-desks button.on{font-weight:600}
+/* The eight sections, one open at a time. */
+:root[data-skin="arkiv"] .rail .nv-b{display:flex;align-items:center;gap:12px;width:100%;min-height:33px;padding:5px 12px 5px 20px;font-weight:600;color:var(--ink)}
+:root[data-skin="arkiv"] .nv-b .nv-c{margin-left:auto;color:var(--grey)}
+:root[data-skin="arkiv"] .nv-c .ico{width:14px;height:14px}
+:root[data-skin="arkiv"] .nv-sec.open .nv-c .ico{transform:rotate(90deg)}
+:root[data-skin="arkiv"] .rail .nv-b:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+:root[data-skin="arkiv"] .nv-sub{display:grid;grid-template-rows:0fr;visibility:hidden}
+:root[data-skin="arkiv"] .nv-sec.open .nv-sub{grid-template-rows:1fr;visibility:visible}
+:root[data-skin="arkiv"] .nv-in{min-height:0;overflow:hidden}
+:root[data-skin="arkiv"] .ak-shell #nav .nv-in a{padding-left:30px;gap:10px;white-space:normal}
+:root[data-skin="arkiv"] .nv-in a .lb{white-space:normal}
+:root[data-skin="arkiv"] .ak-shell #nav .nv-in a .ic,:root[data-skin="arkiv"] .nv-in .ico{width:15px;height:15px}
+:root[data-skin="arkiv"] .nv-in a:last-child{margin-bottom:7px}
+/* Folded: the section you are in is the lit mark; its lines are in the list beside it. */
+:root[data-skin="arkiv"][data-nav="mini"] .ak-shell .nv-sec .nv-sub{display:none}
+:root[data-skin="arkiv"][data-nav="mini"] .ak-shell .nv-h{display:none}
+:root[data-skin="arkiv"][data-nav="mini"] .ak-shell #nav{width:calc(var(--rail-mini) - 1px)}
+:root[data-skin="arkiv"][data-nav="mini"] .rail :is(.nv-x,.nv-none,.nv-desks){display:none}
+:root[data-skin="arkiv"][data-nav="mini"] .rail .nv-b{min-height:36px}
+:root[data-skin="arkiv"][data-nav="mini"] .ak-shell #nav a{min-height:36px}
+@media(min-width:821px){:root[data-skin="arkiv"][data-nav="mini"] .rail .nv-sec.here .nv-b{box-shadow:inset 3px 0 0 var(--ink)}}
+:root[data-skin="arkiv"] .nv-fly{position:fixed;z-index:60;min-width:196px;max-width:280px;padding:0 0 6px;background:var(--paper);border:1px solid var(--ink);
+  font-family:var(--sans);font-size:var(--t6);line-height:1.3;color:var(--ink)}
+:root[data-skin="arkiv"] .nv-fly[hidden]{display:none}
+:root[data-skin="arkiv"] .nv-ft{display:block;padding:9px 14px 6px;font-weight:600}
+:root[data-skin="arkiv"] .nv-fly a{padding:5px 14px}
+:root[data-skin="arkiv"] .nv-fly.tip{min-width:0;padding:0;background:var(--ink);color:var(--paper);pointer-events:none}
+:root[data-skin="arkiv"] .nv-fly.tip .nv-ft{padding:6px 10px;font-weight:500}
+/* The foot: fold it, and who is signed in. */
+:root[data-skin="arkiv"] .rail-foot{flex:none;border-top:1px solid var(--hair);padding:5px 0 8px;width:calc(var(--rail-open) - 1px)}
+:root[data-skin="arkiv"] .rail .rail-fold{display:flex;align-items:center;gap:12px;width:100%;min-height:34px;padding:0 14px 0 20px;color:var(--ink-2)}
+:root[data-skin="arkiv"] .rail .rail-fold:hover{color:var(--ink)}
+:root[data-skin="arkiv"] .rail-fold kbd{margin-left:auto;font-family:var(--mono);font-size:var(--t4);border:1px solid var(--hair);padding:0 5px;color:var(--grey)}
+:root[data-skin="arkiv"] .rail-foot .acct-box{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin:0;padding:0 14px 0 20px;font-size:var(--t6)}
+:root[data-skin="arkiv"] .rail-foot .acct-box :is(.acct-name,.acct-in){display:flex;align-items:center;gap:12px;min-height:34px;flex:1 1 100%;text-decoration:none;color:var(--ink-2)}
+:root[data-skin="arkiv"] .rail-foot .acct-box a:hover{color:var(--ink)}
+:root[data-skin="arkiv"] .rail-foot .acct-name .lb{overflow:hidden;text-overflow:ellipsis}
+:root[data-skin="arkiv"] .rail-foot :is(.acct-link:not(.acct-in),.acct-out){font-size:var(--t4);padding:2px 0;border:0;text-decoration:underline;text-underline-offset:3px}
+:root[data-skin="arkiv"] .rail-foot .acct-link:not(.acct-in):first-of-type{margin-left:29px}
+:root[data-skin="arkiv"][data-nav="mini"] .rail-foot :is(.acct-link:not(.acct-in),.acct-out){display:none}
+:root[data-skin="arkiv"] .rail-scrim{display:none}
+
+/* THE MASTHEAD: the top line of a narrow window, and of a printed page. */
+:root[data-skin="arkiv"] .mast{display:none;align-items:center;gap:8px 12px;padding:8px var(--shell-x);background:var(--paper);border-bottom:1px solid var(--hair)}
+:root[data-skin="arkiv"] .mast-l{display:flex;align-items:baseline;gap:16px;min-width:0;flex:1 1 auto}
+:root[data-skin="arkiv"] .mast-word{font-family:var(--disp);font-size:var(--d3);font-weight:600;
+  line-height:1;letter-spacing:-.014em;color:var(--ink)}
+:root[data-skin="arkiv"] .mast-org{font-family:var(--sans);font-size:var(--t4);color:var(--grey);border-left:1px solid var(--hair);
+  padding-left:16px;white-space:nowrap}
+:root[data-skin="arkiv"] .mast-r{display:none;text-align:right;min-width:0}
+:root[data-skin="arkiv"] .mast-win{font-family:var(--sans);font-size:var(--t5);font-weight:600;color:var(--ink)}
+:root[data-skin="arkiv"] .mast-win-sub{font-family:var(--sans);font-size:var(--t4);color:var(--grey);margin-top:2px}
+:root[data-skin="arkiv"] .mast-menu{display:grid;place-items:center;width:40px;height:40px;margin:0 -8px;padding:0;background:none;border:0;border-radius:0;color:var(--ink);cursor:pointer}
+:root[data-skin="arkiv"] .mast-menu .ico{width:21px;height:21px}
+:root[data-skin="arkiv"] .mast-menu:focus-visible{outline:2px solid var(--ink);outline-offset:-4px}
+@media(max-width:820px){
+  /* Too narrow for the icons and the page both: the menu is a drawer. */
+  :root[data-skin="arkiv"],:root[data-skin="arkiv"][data-nav="mini"]{--rail-w:0px}
+  :root[data-skin="arkiv"] #app.ak-shell{grid-template-columns:minmax(0,1fr)}
+  :root[data-skin="arkiv"] .mast{display:flex}
+  :root[data-skin="arkiv"] .mast-org{display:none}
+  :root[data-skin="arkiv"] .rail{position:fixed;left:0;top:0;bottom:0;z-index:70;width:min(300px,86vw);--rail-open:min(300px,86vw);
+    transform:translateX(-102%);visibility:hidden}
+  :root[data-skin="arkiv"][data-drawer="1"] .rail{transform:none;visibility:visible}
+  :root[data-skin="arkiv"][data-drawer="1"] .rail-scrim{display:block;position:fixed;inset:0;z-index:65;background:color-mix(in srgb,var(--ink) 34%,transparent)}
+  /* A drawer is always the whole menu, whichever way it stands on a wider window. */
+  :root[data-skin="arkiv"][data-nav="mini"] .rail .lb{opacity:1;pointer-events:auto}
+  :root[data-skin="arkiv"][data-nav="mini"] .rail .rail-find{width:calc(var(--rail-open) - 25px)}
+  :root[data-skin="arkiv"][data-nav="mini"] .ak-shell #nav{width:auto}
+  :root[data-skin="arkiv"][data-nav="mini"] .ak-shell .nv-sec .nv-sub{display:grid}
+  :root[data-skin="arkiv"][data-nav="mini"] .ak-shell .nv-h{display:flex}
+  :root[data-skin="arkiv"][data-nav="mini"] .rail :is(.nv-x,.nv-none,.nv-desks){display:grid}
+  :root[data-skin="arkiv"] .ak-shell #nav a,:root[data-skin="arkiv"] .rail .nv-b{min-height:42px}
+  :root[data-skin="arkiv"] .nv-w .nv-x{opacity:1}
+  :root[data-skin="arkiv"][data-nav="mini"] .ak-shell #nav a,:root[data-skin="arkiv"][data-nav="mini"] .rail .nv-b{min-height:42px}
+}
+/* When the figures were last read, at the end of the control bar. */
 :root[data-skin="arkiv"] .ak-shell #freshness{display:block;align-self:center;flex:0 1 auto;min-width:0;margin-left:auto;padding:0;
   font-family:var(--sans);font-size:var(--t4);letter-spacing:0;line-height:1.4;color:var(--grey);border-radius:0}
 :root[data-skin="arkiv"] .ak-shell #freshness:hover{color:var(--ink);background:none}
@@ -331,10 +433,10 @@
 :root[data-skin="arkiv"] .ak-shell #freshness .fr-n{color:var(--ink-2);text-decoration:none;border-bottom:1px solid var(--grey-2)}
 :root[data-skin="arkiv"] .ak-shell #freshness:hover .fr-n{color:var(--ink);border-bottom-color:var(--ink)}
 
-/* THE VIEW ROW (#sectabs): the pages inside the section, sans, grey; the
-   current one in ink and weight on a 1px ink underline (the §"two tab bars"
-   rules below). No longer sticky: the control bar is the one thing that
-   stays with the reader. */
+/* THE ONE ROW OF TABS (#sectabs): the pages on this line of the menu, under the
+   title, sans, grey; the current one in ink and weight on an ink underline (the
+   §"two tab bars" rules below). Not sticky: the control bar is the one thing
+   that stays with the reader. */
 :root[data-skin="arkiv"] .ak-shell .sectabs{position:static;padding:0 var(--shell-x)}
 
 /* THE CONTROL BAR. The same six controls, and the theme cycle beside them;
@@ -365,7 +467,9 @@
    strip and over 00, and it no longer sticks. */
 :root[data-skin="arkiv"] .topbar{background:var(--paper);border-bottom:1px solid var(--ink)}
 :root[data-skin="arkiv"] .ak-shell .topbar{position:static;display:block;border-bottom:0;
-  padding:18px var(--shell-x) 2px}
+  padding:16px var(--shell-x) 8px}
+/* Its Show list hangs over the sticky controls below it. */
+:root[data-skin="arkiv"] .ak-shell .topbar:has(.tabs-show.open){position:relative;z-index:46}
 :root[data-skin="arkiv"] .topbar h1{font-family:var(--sans);font-size:var(--d3);font-weight:600;
   letter-spacing:-.015em;animation:none}
 :root[data-skin="arkiv"] .topbar .sub{font-size:var(--t6);color:var(--grey);animation:none}
@@ -443,15 +547,67 @@
 :root[data-skin="arkiv"] .sectabs .tabs{gap:0 22px}
 :root[data-skin="arkiv"] .sectabs .tabs a{padding:9px 0 8px;font-size:var(--t5)}
 :root[data-skin="arkiv"] .sectabs .tabs a.on::after{inset:auto 0 0 0;height:1px}
-/* The groups inside a long section (Finance: Statements, Cash and balances,
-   Checks), each kept whole on a line, and the switch between two pages that
-   answer one question. */
-:root[data-skin="arkiv"] .sectabs .tabs-grp{display:flex;flex-wrap:wrap;gap:0 18px;align-items:baseline}
-:root[data-skin="arkiv"] .sectabs .tabs-grouped{gap:0 40px;overflow:visible;-webkit-mask-image:none;mask-image:none;flex-wrap:wrap}
-:root[data-skin="arkiv"] .sectabs .tabs-g{font-size:var(--t4);color:var(--grey);padding:7px 0 6px;white-space:nowrap;min-width:0}
-:root[data-skin="arkiv"] .sectabs .tabs-grouped a{padding:7px 0 6px}
-:root[data-skin="arkiv"] .sectabs .tabs-twin{border-bottom:0;border-top:1px solid var(--hair)}
-:root[data-skin="arkiv"] .sectabs .tabs-twin a{padding:6px 0 6px;font-size:var(--t3)}
+/* The title's own line: the page's mark (the menu's own drawing of it), its name,
+   its pin, and the list of its own tabs. */
+:root[data-skin="arkiv"] .t-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+:root[data-skin="arkiv"] .t-ic{flex:none;color:var(--ink)}
+:root[data-skin="arkiv"] .t-ic:empty{display:none}
+:root[data-skin="arkiv"] .t-ic .ico{width:21px;height:21px;stroke-width:1.6}
+:root[data-skin="arkiv"] .t-line h1{min-width:0;margin:0}
+:root[data-skin="arkiv"] .t-pin{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;background:none;border:0;border-radius:0;color:var(--grey);cursor:pointer}
+:root[data-skin="arkiv"] .t-pin[hidden]{display:none}
+:root[data-skin="arkiv"] .t-pin .ico{width:16px;height:16px}
+:root[data-skin="arkiv"] .t-pin:hover{color:var(--ink)}
+:root[data-skin="arkiv"] .t-pin[aria-pressed="true"]{color:var(--ink)}
+:root[data-skin="arkiv"] .t-pin[aria-pressed="true"] .ico{fill:currentColor}
+:root[data-skin="arkiv"] .t-pin:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+:root[data-skin="arkiv"] .t-show:not(:empty){margin-left:6px}
+/* A page's own tabs, behind one button (ui.js showList). */
+:root[data-skin="arkiv"] .tabs.tabs-show{position:relative;display:inline-block;width:auto;margin:0;padding:0;border:0;overflow:visible;-webkit-mask-image:none;mask-image:none}
+:root[data-skin="arkiv"] .tabs[hidden]{display:none}
+:root[data-skin="arkiv"] .show-b{display:flex;align-items:center;gap:7px;min-height:30px;padding:4px 10px;font-family:var(--sans);font-size:var(--t5);line-height:1.3;
+  color:var(--ink);background:var(--paper);border:1px solid var(--grey-2);border-radius:0;cursor:pointer;white-space:nowrap}
+:root[data-skin="arkiv"] .show-b .show-l{color:var(--grey)}
+:root[data-skin="arkiv"] .show-b b{font-weight:600}
+:root[data-skin="arkiv"] .show-b .caret{color:var(--grey)}
+:root[data-skin="arkiv"] .show-b:hover,:root[data-skin="arkiv"] .tabs-show.open .show-b{border-color:var(--ink)}
+:root[data-skin="arkiv"] .show-b:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+:root[data-skin="arkiv"] .show-p{position:absolute;z-index:45;left:0;top:calc(100% + 3px);min-width:100%;width:max-content;max-width:min(320px,80vw);max-height:60vh;overflow-y:auto;padding:5px 0;
+  background:var(--paper);border:1px solid var(--ink)}
+:root[data-skin="arkiv"] .show-p[hidden]{display:none}
+:root[data-skin="arkiv"] .tabs-show .show-p a{display:block;padding:7px 14px;font-size:var(--t5);color:var(--ink-2);text-align:left;white-space:normal}
+:root[data-skin="arkiv"] .tabs-show .show-p a:hover{background:var(--paper-2);color:var(--ink)}
+:root[data-skin="arkiv"] .tabs-show .show-p a.on{color:var(--ink);font-weight:600;box-shadow:inset 3px 0 0 var(--ink)}
+:root[data-skin="arkiv"] .tabs-show .show-p a.on::after{display:none}
+:root[data-skin="arkiv"] .tabs-show .show-p a:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+/* The way back (wayback.js): first on the path, in the page's own type. */
+:root[data-skin="arkiv"] .crumb a.bk{display:inline-flex;align-items:center;gap:6px;font-family:var(--sans);font-size:var(--t5);letter-spacing:0;text-transform:none;
+  color:var(--ink);text-decoration:underline;text-decoration-color:var(--grey-2);text-underline-offset:3px}
+:root[data-skin="arkiv"] .crumb a.bk:hover{text-decoration-color:var(--ink)}
+:root[data-skin="arkiv"] .crumb a.bk .ico{width:15px;height:15px}
+/* The row come back to. */
+:root[data-skin="arkiv"] .came-back{outline:1px solid var(--ink);outline-offset:1px}
+/* The box that finds a page, a driver or a plate (finder.js). */
+:root[data-skin="arkiv"] .finder{position:fixed;inset:0;z-index:95;background:color-mix(in srgb,var(--ink) 20%,transparent);font-family:var(--sans)}
+:root[data-skin="arkiv"] .fi-b{position:absolute;left:12px;top:50px;width:min(460px,calc(100vw - 24px));max-height:calc(100vh - 80px);display:flex;flex-direction:column;
+  background:var(--paper);border:1px solid var(--ink)}
+:root[data-skin="arkiv"] .fi-i{display:flex;align-items:center;gap:10px;flex:none;padding:0 14px;border-bottom:1px solid var(--ink);color:var(--grey)}
+:root[data-skin="arkiv"] .fi-i input{flex:1 1 auto;min-width:0;height:46px;padding:0;font-family:var(--sans);font-size:var(--t8);color:var(--ink);background:none;border:0;border-radius:0;outline:0;box-shadow:none}
+:root[data-skin="arkiv"] .fi-l{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+:root[data-skin="arkiv"] .fi-g{padding:8px 0 6px}
+:root[data-skin="arkiv"] .fi-g + .fi-g{border-top:1px solid var(--hair)}
+:root[data-skin="arkiv"] .fi-g p{margin:0;padding:0 14px 4px;font-size:var(--t4);color:var(--grey)}
+:root[data-skin="arkiv"] .fi-g .fi-m{padding:4px 14px 0}
+:root[data-skin="arkiv"] .fi-l a{display:flex;align-items:center;gap:12px;min-height:36px;padding:5px 14px;font-size:var(--t6);color:var(--ink);text-decoration:none}
+:root[data-skin="arkiv"] .fi-l a .ic{flex:none;color:var(--grey)}
+:root[data-skin="arkiv"] .fi-l a .fi-t{min-width:0}
+:root[data-skin="arkiv"] .fi-l a .fi-w{margin-left:auto;padding-left:12px;font-size:var(--t4);color:var(--grey);text-align:right}
+:root[data-skin="arkiv"] .fi-l a.on{background:var(--ink);color:var(--paper)}
+:root[data-skin="arkiv"] .fi-l a.on :is(.ic,.fi-w){color:var(--paper)}
+:root[data-skin="arkiv"] .fi-l a:not(.on):hover{background:var(--paper-2)}
+:root[data-skin="arkiv"] .fi-s{flex:none;margin:0;padding:10px 14px;font-size:var(--t4);color:var(--grey)}
+:root[data-skin="arkiv"] .fi-s:empty{display:none}
+:root[data-skin="arkiv"] .fi-l:not(:empty) + .fi-s{border-top:1px solid var(--hair)}
 
 /* ── the credential banner ────────────────────────────────────────────────
    authbar.css's forms on the live banner (plan §3 CREDENTIAL BANNER). The
@@ -647,6 +803,12 @@
   :root[data-skin="arkiv"] .grid.g3>*,:root[data-skin="arkiv"] .grid.g2>:nth-child(2n),
   :root[data-skin="arkiv"] .grid.g23>:nth-child(2n){padding-left:0;padding-right:0;border-left:0}
 }
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .grid.g2>*,
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .grid.g23>*,
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .grid.g3>*,
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .grid.g2>:nth-child(2n),
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .grid.g23>:nth-child(2n){padding-left:0;padding-right:0;border-left:0}
 
 /* ── 5 · KPI tiles ──────────────────────────────────────────────────────────
    kpiRow / kpiTile are unchanged: the classes (.kpi .l .n .s, data-kpi, the
@@ -1055,7 +1217,7 @@
 /* #drivers' busiest six (plan §4): six columns at a desktop width, the full
    name wrapping instead of an ellipsis — AUDIT found it clipped at 133px —
    and the platform chips in the table a swatch beside an ink label. */
-@media(min-width:1100px){:root[data-skin="arkiv"] .dircards{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(min-width:1100px){:root[data-skin="arkiv"]:where(:not([data-room~="1100"])) .dircards{grid-template-columns:repeat(6,minmax(0,1fr))}}
 :root[data-skin="arkiv"] .dircard{flex-wrap:wrap;align-items:flex-start}
 :root[data-skin="arkiv"] .dircard .dc-meta b{white-space:normal;overflow:visible;text-overflow:clip}
 /* The count on its own line under the name: six columns leave no room for
@@ -1182,13 +1344,12 @@
    820px the banner's four columns stack inside each row and its meta drops
    under the rows. Below 560px a table becomes cards, and each card is a
    ruled block rather than a box. */
-/* Over 1180px the section links stand on the wordmark's own line, so the
-   opening sheet (motion.css §1) puts its wordmark and its rule there too. */
-@media(min-width:1181px){:root[data-skin="arkiv"]{--boot-y:16.5px;--boot-rule:48.2px}}
-@media(max-width:1180px){
-  :root[data-skin="arkiv"] .mast{flex-wrap:wrap;padding-bottom:0}
-  :root[data-skin="arkiv"] .mast .secrow{order:3;flex:1 1 100%}
-}
+/* The opening sheet (motion.css §1) puts its wordmark where the menu's will be:
+   18px in and 16px down. In a narrow window it is the masthead's, and folded the
+   menu carries the mark alone. */
+:root[data-skin="arkiv"]{--boot-x:18px;--boot-y:16px;--boot-rule:56px}
+@media(min-width:821px){:root[data-skin="arkiv"][data-nav="mini"] body:has(> #app:not(.ak-shell))::before{content:"";min-height:1em}}
+@media(max-width:820px){:root[data-skin="arkiv"]{--boot-x:calc(var(--shell-x) + 36px);--boot-y:17px;--boot-rule:57px}}
 @media(max-width:820px){
   :root[data-skin="arkiv"] .ak-shell .authbanner{grid-template-columns:9px minmax(0,1fr)}
   :root[data-skin="arkiv"] .ak-shell .authbanner .ab-list li{grid-template-columns:minmax(0,1fr);gap:1px 0}
@@ -1222,7 +1383,9 @@
    masthead: on paper it is the only place the window is named. */
 /* The strip is named with :not([hidden]) because the livebar's own
    display:block is; at equal weight the later rule, this one, wins. */
-:root[data-skin="arkiv"][data-zen="1"] .mast,:root[data-skin="arkiv"][data-zen="1"] .secrow,
+:root[data-skin="arkiv"][data-zen="1"],:root[data-skin="arkiv"][data-zen="1"][data-nav="mini"]{--rail-w:0px}
+:root[data-skin="arkiv"][data-zen="1"] #app.ak-shell{grid-template-columns:minmax(0,1fr)}
+:root[data-skin="arkiv"][data-zen="1"] .mast,:root[data-skin="arkiv"][data-zen="1"] .rail,
 :root[data-skin="arkiv"][data-zen="1"] .ak-shell .sectabs,
 :root[data-skin="arkiv"][data-zen="1"] .ak-shell .todaynow:not([hidden]){display:none}
 :root[data-skin="arkiv"][data-zen="1"] .ak-shell .topbar{padding-top:10px}
@@ -1235,7 +1398,10 @@
    own print rule has never hidden its controls either (found, left; it is
    production's look until the flip). */
 @media print{
-  :root[data-skin="arkiv"] .secrow,:root[data-skin="arkiv"] .ak-shell .sectabs,
+  :root[data-skin="arkiv"] #app.ak-shell{grid-template-columns:minmax(0,1fr)}
+  :root[data-skin="arkiv"] .mast{display:flex}
+  :root[data-skin="arkiv"] .mast-r{display:block}
+  :root[data-skin="arkiv"] :is(.rail,.mast-menu,.t-pin,.t-show,.nv-fly,.finder),:root[data-skin="arkiv"] .ak-shell .sectabs,
   :root[data-skin="arkiv"] .ak-shell .todaynow:not([hidden]){display:none}
   :root[data-skin="arkiv"] .ak-shell .ctl{display:none !important}
 }
@@ -1353,6 +1519,11 @@
 :root[data-skin="arkiv"] .kpi .t-u{font-family:var(--mono);font-size:var(--t5);font-weight:500;
   letter-spacing:.04em;color:var(--grey);margin-left:5px}
 :root[data-skin="arkiv"] .kpi.is-hero .t-u{font-size:var(--t9)}
+/* The leading figure on ONE line in the room its tile has: beside an open menu
+   "AED 13,460.00" broke after AED, and "AED 938,295.00" in the middle of its fils
+   (2026-12-29). ui.js gives its length (--c); a character is .51em, and the wash
+   behind it needs a little on each side. */
+:root[data-skin="arkiv"] .kpis.glance .kpi.is-hero .n.long:not(.t-na){font-size:clamp(var(--d4),calc(100cqi / (var(--c,14) * .57)),var(--d6))}
 /* The REASON in the value slot: Karla at reading weight, ink-2, allowed to
    wrap — never a semantic hue, never a highlight (L4, L5.9). */
 :root[data-skin="arkiv"] .kpi .n.t-na{font-size:var(--t6);font-weight:600;line-height:1.4;
@@ -1371,9 +1542,13 @@
 @media(max-width:1180px){
   :root[data-skin="arkiv"] .kpis.glance.gl-fit{grid-template-columns:repeat(var(--gl-m,3),minmax(0,1fr))}
 }
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:root[data-skin="arkiv"]:where([data-room~="1180"]) .kpis.glance.gl-fit{grid-template-columns:repeat(var(--gl-m,3),minmax(0,1fr))}
 @media(max-width:820px){
   :root[data-skin="arkiv"] .kpis.glance,:root[data-skin="arkiv"] .kpis.glance.gl-fit{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+:root[data-skin="arkiv"]:where([data-room~="820"]) .kpis.glance,
+:root[data-skin="arkiv"]:where([data-room~="820"]) .kpis.glance.gl-fit{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:480px){
   :root[data-skin="arkiv"] .kpis.glance{grid-template-columns:minmax(0,1fr)}
   :root[data-skin="arkiv"] .kpis.glance .kpi.is-hero{grid-column:auto}
@@ -1446,6 +1621,10 @@
   :root[data-skin="arkiv"] .absb-cell:nth-child(4n+1){padding-left:var(--gut);border-left:1px solid var(--hair)}
   :root[data-skin="arkiv"] .absb-cell:nth-child(2n+1){padding-left:0;border-left:0}
 }
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .absband{grid-template-columns:repeat(2,minmax(0,1fr))}
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .absb-cell:nth-child(4n+1){padding-left:var(--gut);border-left:1px solid var(--hair)}
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .absb-cell:nth-child(2n+1){padding-left:0;border-left:0}
 @media(max-width:560px){
   :root[data-skin="arkiv"] .absband{grid-template-columns:minmax(0,1fr)}
   :root[data-skin="arkiv"] .absb-cell,:root[data-skin="arkiv"] .absb-cell:nth-child(4n+1){
@@ -1717,6 +1896,8 @@
 :root[data-skin="arkiv"] .tp-strip .tg-d{height:30px;line-height:14px;padding-top:2px;text-align:center;text-decoration:none}
 :root[data-skin="arkiv"] .ak-shell .ctl button{font-family:var(--sans);letter-spacing:0}
 @media(max-width:1080px){:root[data-skin="arkiv"] .btn-w{display:none}}
+/* …and the same where the menu leaves the page that little room (index.html roomNow). */
+:root[data-skin="arkiv"]:where([data-room~="1080"]) .btn-w{display:none}
 
 /* ── the Action list (#playbook), 2026-12-25 ───────────────────────────── */
 :root[data-skin="arkiv"] .pb-u{display:block;font-size:var(--t5);line-height:1.35;white-space:normal}

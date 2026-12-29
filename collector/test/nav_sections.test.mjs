@@ -130,12 +130,21 @@ for (const [sec, want] of Object.entries(MENU)) {
 check('Finance keeps its three groups together', JSON.stringify([...new Set(VIEWS.filter((v) => v.sec === 'Finance').map((v) => v.grp))])
   === JSON.stringify(['Statements', 'Cash and balances', 'Checks']));
 check('cash held by drivers and what hotels owe have places of their own',
-  /settlement: \[\{ param: 'cash', label: 'Cash held by drivers', sub: '[^']+' \}, \{ param: 'receivables', label: 'Hotels owed', sub: '[^']+' \}\]/.test(src));
-const twins = VIEWS.filter((v) => v.twin);
-/* The third pair, map and live, became one page on 2026-12-25 (rightnow.js). */
-check('two pairs of pages that answer one question are one entry each', JSON.stringify(twins.map((v) => [v.id, v.twin]))
-  === JSON.stringify([['insights', 'playbook'], ['same-person', 'identity']])
-  && twins.every((v) => VIEWS.find((x) => x.id === v.twin)?.sec === v.sec), JSON.stringify(twins.map((v) => [v.id, v.twin])));
+  /settlement: \[\{ param: 'cash', ic: '[a-z-]+', label: 'Cash held by drivers', sub: '[^']+' \}, \{ param: 'receivables', ic: '[a-z-]+', label: 'Hotels owed', sub: '[^']+' \}\]/.test(src));
+/* THE LINES (menu.js LINES, 2026-12-29): what the menu shows under a section, each
+   named by its first page, the rest its tabs. Every name of the menu is on one
+   line and one only, in its own section, so nothing a reader could reach is gone.
+   REVERSION: take any name out of LINES, or put one on two lines. */
+{
+  const M = await import('../api/public/menu.js');
+  const on = Object.entries(M.LINES).flatMap(([sec, lines]) => lines.flatMap((l) => l.map((id) => ({ id, sec, n: l.length }))));
+  const names = [...M.VIEWS.map((v) => v.id), ...Object.entries(M.SUB_PAGES).flatMap(([v, l]) => l.map((x) => `${v}/${x.param}`))];
+  const miss = names.filter((id) => on.filter((x) => x.id === id).length !== 1), strange = on.filter((x) => !names.includes(x.id)), moved = on.filter((x) => M.placeOf(x.id)?.sec !== x.sec);
+  check(`every one of the ${names.length} names is on one line of the menu, in its own section`, !miss.length && !strange.length && !moved.length, JSON.stringify([miss, strange, moved]));
+  check('the menu is short: no section has more than nine lines, and no line more than six pages', Object.values(M.LINES).every((l) => l.length <= 9 && l.every((x) => x.length <= 6)), JSON.stringify(Object.entries(M.LINES).map(([s, l]) => [s, l.length, Math.max(...l.map((x) => x.length))])));
+  check('the pairs that answer one question stand on one line', M.lineOf('insights').ids.includes('playbook') && M.lineOf('same-person').ids.includes('identity'));
+  check('a desk opens pages that exist', Object.values(M.DESKS).every((d) => d.name && d.pages.length >= 4 && d.pages.length <= 8 && d.pages.every((id) => names.includes(id))));
+}
 check('no two pages share a name', new Set(VIEWS.map((v) => v.label)).size === VIEWS.length);
 
 /* A page is called by one name everywhere. The names it had before are still
