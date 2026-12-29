@@ -9859,6 +9859,8 @@ page without a menu beside it (`answers`, `cash_pages_real`, `income_page`, `ope
 `stage10_pages`), taking the menu for the page (`signin_client_browser`), or holding an old list (`run_all_flags`,
 `tesla_fleet_routes`). Two found real slips on the Tesla page: a spacing name that does not exist (`tokens`) and a link to a car not
 guarded against a missing plate (`interlinking`). All eleven are corrected and pass.
+Every browser suite of the first half was then run again on the final code. One failed there and not alone: `driver_day_page` read a
+link in a second step, after fresh data had redrawn the page; it now reads in the step that waits.
 
 **Known cost of the open menu, measured on every page at 1440 px (made-up data):** a table has 1,088 px beside it and 1,272 with it folded. Thirteen pages
 have a table wider than 1,088, and it scrolls inside its own frame, the first column staying in view. Eight fit once the menu is folded:

@@ -110,10 +110,13 @@ console.log('\n§1 the links');
      and passed alone: measured, the strip takes 1 s alone and 8 / 21 / 41 s
      with the CPU throttled ×10 / ×20 / ×40, so a loaded machine crosses 30 s;
      and a failed request would have read as the same null. Now it says which. */
-  await page.waitForFunction(() => document.querySelector('.lstat-day')
-    || /live status could not be loaded/.test(document.querySelector('.lstat')?.textContent || ''), null, { timeout: 60000 }).catch(() => {});
-  const h = await page.$eval('.lstat-day', (a) => a.getAttribute('href')).catch(() => null);
-  const strip = await page.$eval('.lstat', (x) => x.textContent.replace(/\s+/g, ' ').slice(0, 160)).catch(() => 'no strip drawn within 60 s');
+  /* The wait returns what it saw. Read in a second step, the link was gone: fresh
+     data redraws the page, and the strip with it (the suite of 2026-12-29). */
+  const saw = await page.waitForFunction(() => {
+    const a = document.querySelector('.lstat-day'); const s = (document.querySelector('.lstat')?.textContent || '').replace(/\s+/g, ' ').slice(0, 160);
+    return a || /live status could not be loaded/.test(s) ? { h: a?.getAttribute('href') ?? null, s } : false;
+  }, null, { timeout: 60000 }).then((x) => x.jsonValue()).catch(() => null);
+  const h = saw?.h ?? null; const strip = saw?.s ?? 'no strip drawn within 60 s';
   check('the live strip\'s "today" link carries one query string with today\'s `on`', h && (h.match(/\?/g) || []).length === 1 && /[?&]on=\d{4}-\d{2}-\d{2}/.test(h), `${h} — strip: ${strip}`);
   await ctx.close();
 }
