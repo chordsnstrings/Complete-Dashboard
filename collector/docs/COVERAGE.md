@@ -13777,11 +13777,18 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
   12:29 to 13:02 UTC, every call in the collector's log to `103.185.74.197` ended in `UND_ERR_CONNECT_TIMEOUT`: no connection
   is made, so the credential plays no part. From the development sandbox, 13:06 UTC, five calls of five to the same address
   answered 200 in about half a second. The last fix arrived on 26 December at 15:33 UTC, and three containers started since
-  were refused alike. **The likely cause is a block on our hosting's addresses, or a broken route to them; neither is
-  proven.** The tracker company has to say, and to let our server in. The app's outgoing address changes with every deploy,
-  so they would need a fixed one to allow: DigitalOcean sells it ("dedicated egress IP", up to USD 25 a month for the app,
-  its pricing page read the same day). CABMAN answers neither from production nor from the sandbox, so nothing is learned
-  about it this way.
+  were refused alike. **It is the road, not our hosting's
+  addresses — measured 2026-12-29, 07:05 UTC, bare connections with no login from check-host.net:** `103.185.74.197:80`
+  could not be reached from any of three German networks, nor from two Dutch ones, Milan, Bucharest or Vancouver, and could from Vienna, Warsaw,
+  Stockholm, Istanbul, Tel Aviv, Mumbai, Tokyo and three American cities, among others. Our app runs in Frankfurt (`region: fra`). So the
+  fixed address DigitalOcean sells ("dedicated egress IP", up to USD 25 a month), which this note recommended the day before, would
+  **not** help by itself: it would still leave from Frankfurt. What would: the tracker company repairs the route or lifts a rule on
+  those countries, or our calls leave from a place that connects. Both FMS logins are good (same day, 554 and 303 journeys of
+  27 to 29 December, live positions a minute old), and the journeys of the missing days are there to be fetched; the live positions of
+  those days are not.
+- **CABMAN's server cannot be reached from anywhere we can test**, 2026-12-29: `app.cabman.ae:443` answered none of about 30 places asked in
+  20 countries, nor the sandbox, nor production, before any login is sent, so its logins can be neither confirmed nor refused. No place
+  inside the Emirates was among them: it may be down, or open to the Emirates only.
 - **`telemetry_snapshot` is not a table of tracker positions.** Uber files a driver's status in it every few minutes, under the
   car's plate and without a position. Anything the page calls "tracker" must read `source IN ${TRACKER_SOURCES_SQL}`
   (`api/telemetry_sql.js`). While the trackers work nobody sees the difference; it showed on 28 December 2026, two days into an
