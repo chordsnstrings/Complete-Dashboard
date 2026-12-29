@@ -14,7 +14,9 @@
 
    NOT KNOWN IS NOT NOTHING. While the report of one week of the month is not in,
    or came without the column, the driver's tolls are "not known", with the week
-   named, and nothing is taken from him. */
+   named, and nothing is taken from him. A week is in when its report was read
+   after nine in the morning of the day after its last day: Uber prices the late
+   trips of a day overnight (test/uber_fares_mode.test.mjs has the measurement). */
 const FILS = (v) => Math.round(Number(v || 0) * 100);
 
 /** → { rows: [{ acct, person_key, fils }], missing: Map(fleet → sentence) } for
@@ -27,8 +29,9 @@ export async function uberTollRefunds(q, { from, end, words = (d) => d }) {
        GROUP BY 1`, [from, end]);
   const holes = await q(`SELECT f.id AS fleet, to_char(min(w.d), 'YYYY-MM-DD') AS week, bool_or(p.week IS NOT NULL AND NOT p.has_tolls) AS no_column
         FROM fleet f CROSS JOIN generate_series(date_trunc('week', $1::date), $2::date, interval '7 days') AS w(d)
+        CROSS JOIN LATERAL (SELECT least(w.d::date + 6, $2::date) AS day) AS last
         LEFT JOIN uber_payments_week p ON p.fleet_id = f.id AND p.week = w.d::date
-       WHERE p.week IS NULL OR NOT p.has_tolls OR p.through < least(w.d::date + 6, $2::date) GROUP BY 1`, [from, end]);
+       WHERE p.week IS NULL OR NOT p.has_tolls OR p.through < last.day OR p.read_at < (last.day + 1 + time '09:00')::timestamp AT TIME ZONE 'Asia/Dubai' GROUP BY 1`, [from, end]);
   return { rows: rows.filter((r) => r.acct).map((r) => ({ acct: r.acct, person_key: r.person_key, fils: FILS(r.amount) })),
     missing: new Map(holes.map((h) => [h.fleet, h.no_column ? `Uber’s payments report for the week of ${words(h.week)} does not name the toll refunds` : `What Uber paid back of the tolls in the week of ${words(h.week)} is not in yet`])) };
 }

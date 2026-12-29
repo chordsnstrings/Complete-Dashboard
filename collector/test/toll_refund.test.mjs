@@ -12,6 +12,7 @@
      · the `gone` half of TOLL_WRITE_SQL        section 2: a refund taken back stays
      · `sum(r.amount)` over two weeks' reports  section 3: 6.00 instead of 4.00
      · `p.through < least(…)`                  section 3: half a week counts as read
+     · `p.read_at < …`                        section 3: the last evening counts
      · `unread` in facts.js                     section 4: 40.00 comes off his pay
      · `t?.cost || t?.waiting` in facts.js      section 4: a man with no toll waits
      · `x.tolls - x.uber_tolls` made `x.tolls`  section 4: his refund counted twice */
@@ -71,6 +72,9 @@ check('read up to the month’s last day is enough for the month', !(await asked
 let r = await asked(); check('ten refunds of 4.00 and a correction a week later are 42.00', r.rows.length === 1 && r.rows[0].acct === 'U-1' && r.rows[0].fils === 4200, r.rows);
 await q(`UPDATE uber_payments_week SET has_tolls = false WHERE week = '2026-11-09'`); check('a report without the column is said, not taken for no refund', /does not name the toll refunds/.test((await asked()).missing.get('ecosine'))); await q(`UPDATE uber_payments_week SET has_tolls = true`);
 await q(`UPDATE uber_payments_week SET through = '2026-11-11' WHERE week = '2026-11-09'`); check('a week read up to its Wednesday is not in yet', /in the week of 2026-11-09 is not in yet/.test((await asked()).missing.get('ecosine')), [...(await asked()).missing]); await q(`UPDATE uber_payments_week SET through = '2026-11-15' WHERE week = '2026-11-09'`);
+const read = (t) => q(`UPDATE uber_payments_week SET read_at = $1::timestamptz WHERE week = '2026-11-30'`, [t]);
+await read('2026-11-30T22:00:00+04:00'); check('read on the evening of the last day: the late trips are not in it', /in the week of 2026-11-30/.test((await asked()).missing.get('ecosine')));
+await read('2026-12-01T08:59:00+04:00'); const early = (await asked()).missing.has('ecosine'); await read('2026-12-01T09:01:00+04:00'); check('it is in from nine the next morning', early && !(await asked()).missing.has('ecosine'));
 
 console.log('\n4. a driver’s pay');
 const [imp] = await q(`INSERT INTO statement_import (kind, fleet_id, account, covers_from, covers_to, complete_to, file_name, file_sha256, file_bytes, column_map, stated_total, read_total, lines, lines_kept, lines_repeated, status, loaded_by) VALUES ('salik', 'ecosine', 'A1', '2026-11-01', '2026-11-30', '2026-11-30', 'made-up.xls', 'sha', 'x', '{}', 0, 0, 0, 0, 0, 'ok', 't') RETURNING id`);
