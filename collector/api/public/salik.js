@@ -37,7 +37,7 @@ export async function renderSalik(root, param = null) {
   if (d.complete) s.body.append(statement([{ label: 'Tolls on the statements', value: aed(d.cost), note: countOf(d.crossings, 'crossing') }, { label: 'Less refunded by the platforms', value: aed(-d.refunded), note: 'Uber\u2019s from its payments report, trip by trip; Bolt\u2019s and Yango\u2019s as they state it' }, { label: 'Not refunded', value: aed(d.cost - d.refunded), kind: 'total' },
     { label: 'Charged to drivers', value: aed(d.charged), note: `${countOf(d.drivers, 'driver')}. It comes off their pay with the pay run` }, { label: 'Left with the company', value: aed(d.left), note: `After the refunds. Once the pay run is approved, the Income Statement shows ${aed(d.cost - d.charged)} as ${T.SALIK_PAID}, because it counts the refunds in ${T.NET_REVENUE}` },
     ...d.reasons.map((r) => ({ label: r.label, value: aed(r.amount), kind: 'of' })), d.kept_over ? { label: 'Refunded to drivers above their tolls', value: aed(d.kept_over), note: 'Kept for their next month, not lost and not paid out' } : null]));
-  else if (d.waits_for === 'refunds') s.body.append(note(plainDays(d.absent_reason), 'warn'), mustRead('The app asks Uber for it every hour. Nothing is charged to a driver until it is in.', 'depnote'));
+  else if (d.waits_for === 'refunds') s.body.append(note(plainDays(d.absent_reason), 'warn'), mustRead('The app asks Uber every night for the last 30 days, and every Sunday for older months. Nothing is charged to a driver until it is in.', 'depnote'));
   else s.body.append(note(plainDays(d.absent_reason), 'warn'), mustRead(`${load}. Until the whole month is in, the split waits, because the refunds of a whole month beside a part of its crossings would name a wrong debt.`, 'depnote'));
   if (d.found.length || d.doubtful.crossings) {
     const f = panel('How each crossing found its driver', 'Tried in this order; the first that answers is used.', 'salik-found'); root.append(f.panel);
@@ -48,7 +48,7 @@ export async function renderSalik(root, param = null) {
   }
   const p = panel('By driver', by ? 'Tolls of his crossings, less what the platforms refunded him' : null, 'salik-drivers'); root.append(p.panel);
   if (!by) p.body.append(mustRead(esc(d.by_driver_why), 'depnote'), mustRead(esc(d.opens_when), 'depnote'));
-  else if (!d.complete) p.body.append(note('Shown once the statement covers the whole month.'));
+  else if (!d.complete) p.body.append(note(d.waits_for === 'refunds' ? 'Shown once Uber\u2019s report of the whole month is in.' : 'Shown once the statement covers the whole month.'));
   else p.body.append(tableFrom(by, [
     { label: 'Driver', key: 'name', render: (x) => `${entity('driver', x.ext_id, x.name)}${x.plan === 'company' ? '' : `<div class="dim" data-fx="keep">${esc(x.plan_label)}: not charged</div>`}` },
     { label: 'Crossings', key: 'crossings', num: true, render: (x) => `<a class="lnk" href="${esc(href('salik', String(x.person_id), null, { month: d.month }))}">${fmt(x.crossings)}</a>${x.waiting ? `<div class="dim" data-fx="keep">${fmt(x.waiting)} more may be his</div>` : ''}` },

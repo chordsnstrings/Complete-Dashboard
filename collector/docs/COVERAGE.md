@@ -13956,7 +13956,9 @@ trip and week, `uber_payments_week` says which weeks were read and up to which d
 there; Net Revenue and the statements keep Uber's own line. A driver with a toll waits while a week of his month is not
 read, or came without the column. **Not yet seen on real data**: after the first deploy the nightly catch-up reads the last
 30 days; hold the month's refund against the crossings matched to Uber bookings (they should agree within a few per cent)
-before the first driver is charged. An older month needs a backfill.
+before the first driver is charged. An older month comes with the Sunday backfill
+(22:00 UTC, `BACKFILL_MONTHS`, 12): the checkpoint key changed with the column, so no week is skipped. A week counts
+from 09:00 Dubai of the day after its last day, because Uber prices the late trips of a day overnight.
 
 **TRAP: "the booking before" must be looked for as far back as it is.** `whoHad` was given the bookings seven days around
 whatever was asked TOGETHER, so the answer for a crossing depended on what else was in its file. The 35 real files loaded
