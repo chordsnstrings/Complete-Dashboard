@@ -76,11 +76,24 @@ part('its own address', async () => {
   const g = await crumb(page); check('a page of the menu has no way back of its own', !g.shown, JSON.stringify(g)); await ctx.close();
 });
 
+/* The wheel is turned the moment the row is back in its place, while the page is still
+   being held: a check that waited for the page to settle first passed with the letting
+   go taken out (2026-12-29). */
 part('a hand on the page', async () => {
-  const { ctx, page } = await open('trips'); await press(page, '#view tbody a[href^="#trip/"]');
-  await page.route('**/api/**', async (r) => { await new Promise((ok) => setTimeout(ok, 500)); await r.continue().catch(() => {}); });
-  await page.goBack(); await page.waitForTimeout(150); await page.mouse.move(700, 400); await page.mouse.wheel(0, 40); await ready(page); await page.waitForTimeout(1200); const y = await page.evaluate(() => scrollY); await page.waitForTimeout(900);
-  check('once the reader scrolls, nothing moves the page again', Math.abs(await page.evaluate(() => scrollY) - y) <= 2); await ctx.close();
+  const { ctx, page } = await open('drivers'); const at = await press(page, '#view tbody a[href^="#driver/"]'); await page.mouse.move(700, 400);
+  await page.goBack(); let w = null; for (let i = 0; i < 300; i++) { w = await stand(page, at); if (Math.abs(w.top - at.top) <= 2) break; await page.waitForTimeout(20); }
+  await page.mouse.wheel(0, -300); await page.waitForTimeout(700); const after = await stand(page, at);
+  check('once the reader scrolls, nothing moves the page again', Math.abs(w.top - at.top) <= 2 && Math.abs(after.top - at.top - 300) <= 40, JSON.stringify([at.top, w.top, after.top])); await ctx.close();
+});
+
+/* Two fresh answers close together, as when a collector has just finished: the page is
+   drawn twice, the second time while the first is a skeleton at the top. */
+part('fresh figures', async () => {
+  const { ctx, page } = await open('drivers'); await page.waitForTimeout(1500); await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(300); const y0 = await page.evaluate(() => scrollY);
+  const fresh = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('data:refreshed', { detail: { path: '/api/kpis' } })));
+  await fresh(); await page.waitForFunction(() => scrollY < 400, null, { timeout: 5000, polling: 10 }).catch(() => {}); await fresh(); await page.waitForTimeout(400); await ready(page); await page.waitForTimeout(1500);
+  const y1 = await page.evaluate(() => scrollY); check('a page drawn again, twice, stays where the reader is', y0 > 800 && Math.abs(y1 - y0) <= 2, JSON.stringify([y0, y1]));
+  await fresh(); await page.waitForTimeout(700); check('…with nothing marked as come back to', await page.$$eval('.came-back', (l) => l.length) === 0); await ctx.close();
 });
 
 await Promise.all(parts.map((p) => p()));

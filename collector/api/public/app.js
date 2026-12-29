@@ -40,7 +40,7 @@ import { VIEWS, SUB_PAGES, sectionOf, viewLabel } from './menu.js';
 import { icon } from './icons.js';
 import * as menu from './sidemenu.js';
 import { drawMenu, drawTabs, drawTitle, clearShow, litPage } from './sidemenu.js';
-import { startWay, wayMoved, wayHold, waySettled, wayCrumb } from './wayback.js';
+import { startWay, wayMoved, wayKeep, wayHold, waySettled, wayCrumb } from './wayback.js';
 import { buildShell, shellFrame, whenStyled } from './shell.js';
 import { startFocus } from './focus.js';
 /* MOTION (motion.js): the Arkiv skin's movement — inert unless index.html
@@ -1377,7 +1377,7 @@ function fill(body, gen, run) {
        come back changed within the same moment; redrawing once is enough.
      - it is dropped if the reader has navigated since. The event belongs to the
        page that asked, not to whatever is on screen when it arrives.
-     - the scroll position is restored. Redrawing a long table and returning the
+     - the reader stays where they are (wayback.js wayKeep). Redrawing a long table and returning the
        reader to the top would be a worse cost than the wait being saved, which
        is the whole reason nothing redraws when the data has not moved. */
 let refreshTimer = null;
@@ -1396,8 +1396,7 @@ window.addEventListener('data:refreshed', (ev) => {
        including the realtime ones nothing caches. That is why #map fetched
        /api/live, /api/status and /api/map/days three times per visit. */
     if (paths.length && paths.every(volatilePath)) return;
-    const y = window.scrollY;
-    render().then(() => window.scrollTo({ top: y }));
+    wayKeep(); render();
   }, 250);
 });
 

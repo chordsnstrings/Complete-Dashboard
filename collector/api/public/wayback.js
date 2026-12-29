@@ -17,6 +17,7 @@
    3. Coming back to an entry finds that same link again, opens the folded rows if
       it is among them, and holds it at the same height while the page fills in
       above it. It lets go the moment the reader scrolls, presses or types.
+      A page drawn again with fresher figures is held the same way (wayKeep).
    4. A page reached from a link says "Back to <the page>", and the menu keeps that
       page lit (sidemenu.js). Opened from an address, it names its usual page, as
       before.
@@ -85,10 +86,23 @@ export function startWay({ lit }) {
 /* Left without a press (the browser's Forward, a reload): the row the reader last
    came back to is still the place, while it is on the screen. */
 let last = null;
+function lastSeen() {
+  if (last?.id !== cur.id) return null;
+  const v = $('#view'), n = v && find(v, last.at), r = n?.getBoundingClientRect();
+  return r?.height && r.bottom > 0 && r.top < innerHeight ? { ...last.at, ...stands(n), inHand: n.contains(document.activeElement) } : null;
+}
 function leave() {
-  if (!cur) return; let at = pressed && Date.now() - pressed.at < PRESSED_MS ? pressed : null;
-  if (!at && last?.id === cur.id) { const v = $('#view'), n = v && find(v, last.at), r = n?.getBoundingClientRect(); if (r?.height && r.bottom > 0 && r.top < innerHeight) at = { ...last.at, ...stands(n) }; }
-  write(cur.id, { y: Math.round(scrollY), at });
+  if (!cur) return;
+  write(cur.id, { y: Math.round(scrollY), at: (pressed && Date.now() - pressed.at < PRESSED_MS ? pressed : null) || lastSeen() });
+}
+/** The same page is about to be drawn again, because the server's answer differed
+    (app.js data:refreshed): the reader is held where they are. Two answers close
+    together draw it twice, the second while the first is still a skeleton, and
+    the place asked for then was the page's top (2026-12-29: a list come back to,
+    and lost a second later). A place still being held stays the one owed. */
+export function wayKeep() {
+  if (hold || due || !cur) return;
+  const at = lastSeen(); due = scrollY || at ? { y: Math.round(scrollY), at, still: true } : null;
 }
 
 /** The address changed. Called while the page that is being left is still drawn. */
@@ -116,15 +130,17 @@ export const cameFrom = () => cur?.from?.line || null;
 
 /** The page has been emptied and is about to fill: hold the place come back to. */
 export function wayHold(root) {
-  /* Drawn again before it had settled (a copy from this browser, then the
-     server's answer: app.js data:refreshed): the same place is still owed. */
+  /* Drawn again before it had settled: the same place is still owed. */
   const rec = due || hold?.rec || null; due = null; hold?.();
   if (!rec || (!rec.y && !rec.at)) return;
   if (rec.at) last = { id: cur.id, at: rec.at };
-  let until = performance.now() + CAP_MS, got = null, there = false, drawnAll = false, over = false, opened = false;
+  let until = performance.now() + CAP_MS, got = null, there = false, drawnAll = false, over = false, opened = false, mine = null, tall = 0;
   const align = () => {
     if (over) return;
     if (!root.isConnected || performance.now() > until) { stop(); return; }
+    /* Moved with the window's own scroll bar, which no page is told of: the page is
+       as tall as it was, and not where it was put. */
+    if (mine !== null && tall === document.documentElement.scrollHeight && Math.abs(scrollY - mine) > 2) { stop(); return; }
     const row = rec.at ? find(root, rec.at) : null;
     const shut = row?.closest('tr[hidden],[hidden] tr');
     if (shut && !opened) { opened = true; const b = root.querySelectorAll('.foldbtn'); [...b].filter((x) => x.getAttribute('aria-expanded') !== 'true' && holds(x, row)).slice(0, 1).forEach((x) => x.click()); }
@@ -133,10 +149,11 @@ export function wayHold(root) {
       const d = row.getBoundingClientRect().top - rec.at.top;
       if (Math.abs(d) > 1) scrollBy(0, d);
       /* The row, or the one drawn in its place when the page was drawn again. */
-      if (row !== got) { got = row; (row.closest('tr,li') || row).classList.add('came-back'); if (rec.at.href && (!document.activeElement || document.activeElement === document.body)) row.focus?.({ preventScroll: true }); }
+      if (row !== got) { got = row; if (!rec.still) (row.closest('tr,li') || row).classList.add('came-back'); if (rec.at.href && (!rec.still || rec.at.inHand) && (!document.activeElement || document.activeElement === document.body)) row.focus?.({ preventScroll: true }); }
       there = true;
     } else if (!got) { scrollTo(0, rec.y); if (!rec.at && Math.abs(scrollY - rec.y) <= 2) there = true; }
     if (there && drawnAll) { drawnAll = false; until = Math.min(until, performance.now() + SETTLE_MS); }
+    mine = scrollY; tall = document.documentElement.scrollHeight;
   };
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(align) : null; ro?.observe(root);
   const poll = setInterval(align, 120);

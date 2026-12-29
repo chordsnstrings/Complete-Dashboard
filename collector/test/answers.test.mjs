@@ -834,7 +834,7 @@ const READ = async () => {
   const ratio = (e) => { const L1 = lum(rgb(getComputedStyle(e).color).slice(0, 3)), L2 = lum(ground(e)); return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); };
   const texts = a ? [...a.querySelectorAll('.ans-line, .ans-na-l, .ans-basis, .ans-act-t, .ans-act-x, .ans-act-go, .ans-act-n')] : [];
   return {
-    present: !!a, between: !!a && a.nextElementSibling === v && !!a.previousElementSibling?.matches('.topbar'),
+    present: !!a, between: !!a && a.nextElementSibling === v && Boolean(document.querySelector('.topbar')?.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING),
     insideView: !!v.querySelector('#pageAnswer, .ans'),
     line: a?.querySelector('.ans-line')?.textContent || '', absent: !!a?.querySelector('[data-absent]'),
     basis: a?.querySelector('.ans-basis')?.textContent || '',

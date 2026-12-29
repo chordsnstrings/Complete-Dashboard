@@ -181,8 +181,9 @@ part('6b · the box', async () => {
   check('part of a plate finds the car', c.groups.some(([g, l]) => g === 'Cars' && l.includes(plate)), JSON.stringify(c));
   await page.fill('.fi-i input', 'zzqq'); await page.waitForTimeout(100); check('nothing found is said', (await box()).says === 'Nothing here has that name.', (await box()).says);
   await page.keyboard.press('Escape'); check('Escape shuts it', !(await page.$('.finder')));
-  await page.route('**/api/people/names*', (r) => r.fulfill({ status: 500, body: '{}' })); await page.reload({ waitUntil: 'load' }); await ready(page);
-  await page.click('#findBtn'); await page.waitForSelector('.finder'); await page.keyboard.type('zzqq'); await page.waitForTimeout(700); check('a list that could not be read is said, not taken for nobody', /The list of drivers could not be read/.test((await box()).says), (await box()).says); await ctx.close();
+  for (const u of ['**/api/people/names*', '**/api/cars/form*']) await page.route(u, (r) => r.fulfill({ status: 500, body: '{}' })); await page.reload({ waitUntil: 'load' }); await ready(page);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('fleet.swr')) localStorage.removeItem(k); });   // else the list this browser kept is shown, which is right
+  await page.click('#findBtn'); await page.waitForSelector('.finder'); await page.keyboard.type('zzqq'); await page.waitForTimeout(700); check('a list that could not be read is said, not taken for nobody', /The list of (drivers and cars|cars and drivers) could not be read/.test((await box()).says), (await box()).says); await ctx.close();
 });
 
 part('7 · a narrow window', async () => {
