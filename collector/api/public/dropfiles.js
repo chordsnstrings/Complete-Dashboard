@@ -17,6 +17,7 @@
    other shape is loaded there column by column, as before. */
 import { el, esc, note, tableFrom, foldRows, countOf, fmt } from './ui.js';
 import { href } from './data.js';
+import { dubaiDay } from './tz.js';
 import { whoField, field, input, select, today } from './garage_ui.js';
 import { recorder, sendFile, aed, plainDays, spanWords, heading, checksList, mustRead } from './cost_ui.js';
 
@@ -100,7 +101,7 @@ export function dropFiles(host, { kind, after, kept = null }) {
     const q = el('div', 'depform g-form'); box.append(q); q.append(el('p', 'g-formhead', esc(x.name)));
     const again = async () => { x.out = null; draw(); x.out = await send(x, { by: recorder() || 'ahsan', dry_run: true }); if (f.isConnected) draw(); };
     if (x.out.needs === 'fleet_id') { const s = select(q, 'Which company is it for?', [{ code: '', label: 'Choose the company' }, ...(x.out.fleets || []).map((c) => ({ code: c.id, label: c.name }))], { key: 'fleet_id' }); s.onchange = () => { x.fleet = s.value || null; again(); }; return; }
-    const d = input(q, 'When was it downloaded?', { type: 'date', max: today(), key: 'taken_at', value: x.out.taken_at ? new Date(Date.parse(x.out.taken_at) + 4 * 36e5).toISOString().slice(0, 10) : null });
+    const d = input(q, 'When was it downloaded?', { type: 'date', max: today(), key: 'taken_at', value: x.out.taken_at ? dubaiDay(new Date(x.out.taken_at)) : null });
     const b = el('button', 'btn', 'Use this day'); b.type = 'button'; const r = el('div', 'depactions'); r.append(b); q.append(r);
     b.onclick = () => { if (!d.value) return; x.sure = !!x.out.taken_at; x.day = new Date(Math.min(Date.now(), Date.parse(`${d.value}T23:59:00+04:00`))).toISOString(); again(); };
   }
