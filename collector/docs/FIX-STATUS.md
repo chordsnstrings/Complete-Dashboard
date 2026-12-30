@@ -10097,6 +10097,10 @@ Found on the way, and true of every form that checks itself: **the first press o
 box that was typed in fires `change` when it is left, the press on Save leaves it, and the change cleared the button being pressed.
 COVERAGE has the trap.
 
+**The full run on the final code** (2026-12-30, browser included): 661 files, 27,936 checks. One file failed, and it was the test's own fault:
+`side_menu` pressed "/" at a page that was not drawn yet, because its wait gave up after 15 seconds without a word. Seen again on purpose with
+the answer about who is signed in held back 17 seconds; it now waits for the menu itself. CI on GitHub is green.
+
 A trap of the page folding (`focus.js`): it cuts long lines only once enough of them are on the page, so a check made after one closed
 row passed without the fix. Look after several.
 
