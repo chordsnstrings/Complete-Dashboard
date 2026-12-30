@@ -321,7 +321,7 @@ if (run(3)) {
      two of Uber's documents, neither of them ours (2026-12-25). */
   check('Settlements received keeps its comparison on the face, to the fils (test/payout_mobile reads the same)',
     /AED [\d,]+\.\d\d received, AED [\d,]+\.\d\d expected, a difference of [+−]AED [\d,]+\.\d\d/.test(wire), wire.slice(0, 240));
-  await p.open('online-time');
+  await p.open('online-time/all');
   /* The screen's own dense line went to a list of its own on 2026-12-25 (side
      stage), and no other phone tile carries one, so the rule is held on a
      line put into a real tile and the page's own pass run over it again. */

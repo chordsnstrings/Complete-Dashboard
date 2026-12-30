@@ -4212,6 +4212,24 @@ button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-und
 @media (max-width:760px){.rc-call,.rc-msg{min-height:44px;padding:0 14px}button.rc-told{min-height:44px}.tl-l{max-height:308px}}
 :root[data-ui="phone"] :is(.rc-call,.rc-msg,button.rc-told){min-height:44px}
 /* ── OPS: late starts (onlinetime.js) ── */
+.lo-part+.lo-part{margin-top:22px}
+.lo-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:0;padding-bottom:8px;font-size:var(--t7);font-weight:650;color:var(--ink);border-bottom:1px solid var(--rule-strong)}
+.lo-h .lo-sub{font-size:var(--t5);font-weight:400;color:var(--grey-strong)}
+.lo-list{list-style:none;margin:0;padding:0}
+.lo-row{display:grid;grid-template-columns:minmax(180px,1fr) minmax(190px,1.1fr) minmax(270px,1.3fr);gap:6px 20px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.lo-who,.lo-what{display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}
+.lo-who>b{font-size:var(--t7);font-weight:600;line-height:1.35}
+.lo-start{font-size:var(--t6);line-height:1.4;color:var(--ink)}
+.lo-what>b{font-size:var(--t7);font-weight:650;line-height:1.35;color:var(--sem-neg)}
+.lo-what>span{font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.lo-part:not([data-part=todo]) .lo-what>b{color:var(--ink);font-weight:500}
+.lo-call{min-width:0}
+.lo-row:has(.rc-pane) .lo-call{grid-column:1/-1}
+.lo-rest{display:flex;flex-direction:column;gap:8px;margin-top:20px}
+.lo-note{margin:0;font-size:var(--t6);line-height:1.5;color:var(--grey-strong);max-width:78ch}
+.lo-note b{color:var(--ink);font-weight:600}
+@media (max-width:900px){.lo-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lo-call{grid-column:1/-1}}
+@media (max-width:560px){.lo-row{grid-template-columns:minmax(0,1fr);gap:4px}.lo-call{margin-top:4px}.lo-who a,.lo-note a,.lo-what a{display:inline-flex;align-items:center;min-height:44px;border-bottom:0;text-decoration:underline;text-decoration-color:var(--rule-strong);text-underline-offset:4px}.lo-row{gap:0}.lo-who{gap:0}}
 /* ── OPS: unauthorized trips from the list (to_review.js, unauthorized.js) ── */
 /* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
 /* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */

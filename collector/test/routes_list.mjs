@@ -48,7 +48,7 @@ const LISTED = [
   /* The call list. Audited from the day it existed, because a page whose
      whole product is refusing to colour a row it cannot support is a page
      whose rendering has to be looked at. */
-  'online-time',
+  'online-time', 'online-time/all',
   /* Uber online by hour (2026-10-14): today, and a past day in the address. */
   'online-hours', 'online-hours/2026-09-20',
   'roster', 'roster/pipeline', 'roster/idle', 'roster/blocked', 'roster/states',

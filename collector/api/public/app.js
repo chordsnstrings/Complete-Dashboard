@@ -202,6 +202,10 @@ function nameThePage(detail) {
     crumb.innerHTML = `<a href="${href('low-performers')}">${esc(viewLabel('low-performers'))}</a><span>/</span>`
       + `<b>${esc(state.param ? (detail?.name || '') : 'Watch lists')}</b>`;
     crumb.style.display = 'flex';
+  } else if (state.view === 'online-time' && state.param !== 'all') {
+    /* The page opens on who is late by their own start (lateown.js); what the
+       menu says of it is its second half, everybody against one time. */
+    $('#viewSub').textContent = 'Who is past their own start time and has not been seen today, and what came of the call.';
   } else if (state.view === 'compare') {
     /* The default is today against yesterday, but the page takes any two days,
        and a header that still said "Today vs yesterday" over a comparison of
@@ -676,7 +680,7 @@ V.demand = async (root) => (await page('demand')).renderDemand(root);
 
 /* Subscripted, because the id carries a hyphen and V.online-time is not a
    property access. bin/page-audit.mjs matches both forms. */
-V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(root);
+V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(root, state.param);
 /* Uber drivers online by hour (2026-10-14): the day is in the address,
    #online-hours/2026-10-01, so a day can be sent to somebody. */
 V['online-hours'] = async (root) => (await page('online-hours')).renderOnlineHours(root, state.param);

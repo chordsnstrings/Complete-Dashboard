@@ -6,8 +6,9 @@
    Every made-up driver has a number but the last three, two share one, and the
    plates are the practice server's own. Nobody is real and no number rings. */
 import { dubaiDay } from './api/public/tz.js';
+import { seedLate, practiceLate } from './mock_late.mjs';
 
-async function build({ people, plates }) {
+async function build({ people, plates, drivers = [] }) {
   const [{ PGlite }, { applySchema }, { pgliteTx }, { default: express }, { reachRoutes }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/tx.js'), import('express'), import('./api/reach_routes.js')]);
   const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows); const ago = (m) => new Date(Date.now() - m * 6e4).toISOString(); const today = dubaiDay();
   const all = people.filter((p) => p.person_id); const number = (i) => `+9715000${String(1000 + i).padStart(5, '0')}`;
@@ -24,17 +25,20 @@ async function build({ people, plates }) {
     if (i < 2) { const [car] = await q(`INSERT INTO car (vin) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id`, [`MADEUPVINREACH${String(i).padStart(3, '0')}`]); if (car) await q(`INSERT INTO car_handover (car_id, plate, fleet_id, at, to_person, km, unsigned_why, entered_by) VALUES ($1, $2, 'ecosine', $3, $4, $5, 'made up', 'ahsan')`, [car.id, c, ago(200), p.person_id, 84210 + i]); }
   }
   if (all[1]) await q(`INSERT INTO driver_call (person_id, result, about, on_day, words, called_by, called_at) VALUES ($1, 'no_answer', 'late', $2::date, NULL, 'haseeb', $3)`, [all[1].person_id, today, ago(2)]);
+  await seedLate(q, drivers);
   await q(`INSERT INTO shift_note (words, still_open, written_by, written_at) VALUES ('Two cars wait for tires at the garage. The parking key is with the guard.', $1::jsonb, 'haseeb', $2)`, [JSON.stringify([{ key: 'late-now', text: '3 drivers are late and not seen', count: 3 }]), ago(300)]);
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => { if (req.get('x-practice-signed')) req.fm = { kind: 'user', user: { id: 1, email: 'practice@example.test' } }; next(); });
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_reach]', String(e.message).slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: String(e.message).slice(0, 200) }); });
-  reachRoutes(app, { q, wrap, tx: pgliteTx(pg) }); return app;
+  reachRoutes(app, { q, wrap, tx: pgliteTx(pg) }); app.late = (day) => practiceLate(q, day); return app;
 }
 
 let made = null;
 /* Named one by one: test/mockapi.test.mjs reads these lines. */
-export function mountReachMocks(app, fleet = { people: [], plates: [] }) {
+export function mountReachMocks(app, fleet = { people: [], plates: [], drivers: [] }) {
   const real = async (req, res, next) => { try { made = made || build(fleet); (await made)(req, res, next); } catch (e) { made = null; next(e); } };
   app.get('/api/contacts', real); app.get('/api/cars/known', real); app.get('/api/calls', real); app.get('/api/shift-notes', real);
+  /* Late starts asks the same database who is late (mockapi.mjs /api/online-time). */
+  app.set('practice-late', async (day) => { try { made = made || build(fleet); return (await made).late(day); } catch (e) { made = null; throw e; } });
   app.post(/^\/api\/calls/, real); app.post(/^\/api\/shift-notes/, real);
 }

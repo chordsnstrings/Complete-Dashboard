@@ -116,6 +116,8 @@ const SHELL_FILES = [
   /* ui.js imports ./pagemeta.js for the page contract's token (2026-11-12:
      the sign-in page asks it too, and that page loads no ui.js). */
   '/pagemeta.js',
+  /* Late starts, by each driver's own start: the list both shells draw (OPS, 2026-12-30). */
+  '/lateown.js',
   /* onlinetime.js and m/screens.js: the Excel button of Late starts (2026-12-28). */
   '/listexcel.js',
   /* lowperf.js names a month as the cost pages do, and cost_ui.js reads garage_ui.js (2026-12-28). */

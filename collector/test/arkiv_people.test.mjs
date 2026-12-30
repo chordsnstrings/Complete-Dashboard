@@ -715,7 +715,7 @@ if (want('online-time')) {
   /* Both trackers silent: every cell of the area column is a dash, and the
      reason stood in a hover alone. REVERSION: the sentence under the table. */
   for (const [none, ui] of [[true, 'no tracker'], [false, 'with trackers']]) {
-    const { ctx, page } = await open('arkiv', 'online-time', none ? { fixtures: { '/api/online-time': (_, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, where: null, where_why: 'no position' })) }) } } : {});
+    const { ctx, page } = await open('arkiv', 'online-time/all', none ? { fixtures: { '/api/online-time': (_, real) => ({ ...real, rows: real.rows.map((r) => ({ ...r, where: null, where_why: 'no position' })) }) } } : {});
     check(`${ui}: the empty area column ${none ? 'says why under the table' : 'has no such sentence'}`, /No area is known for this day: no tracker placed any of these cars/.test(await page.locator('#view').innerText()) === none);
     await ctx.close();
   }
@@ -723,7 +723,7 @@ if (want('online-time')) {
      longer reachable (index.html stamps Arkiv on every load), so its check
      went with it. */
   {
-    const { ctx, page, answer } = await open('arkiv', 'online-time');
+    const { ctx, page, answer } = await open('arkiv', 'online-time/all');
     const s = await shape(page);
     const d = answer('/api/online-time');
     const t = d.totals;
@@ -764,7 +764,7 @@ if (want('online-time')) {
     const after = (d.rows || []).filter((r) => r.late).sort((a, b) => b.online_minute - a.online_minute).map((r) => words(r.minutes_late));
     check('how long after the start, in hours and in words: no arrow, no "late", no "worse"', cells.pink === 0 && cells.arrows === 0
       && JSON.stringify(cells.gaps) === JSON.stringify(after) && !/late|worse/i.test(cells.txt), JSON.stringify([cells.gaps, after]));
-    check('the columns in a reader\'s words', JSON.stringify(cells.heads) === JSON.stringify(['Driver', 'Came online', 'After 06:00', 'First booking', 'Phone', 'Car', 'Area when they came online', 'Platform accounts']), JSON.stringify(cells.heads));
+    check('the columns in a reader\'s words', JSON.stringify(cells.heads) === JSON.stringify(['Driver', 'Came online', 'Own start', 'After 06:00', 'First booking', 'Phone', 'Car', 'Area when they came online', 'Platform accounts']), JSON.stringify(cells.heads));
     check('a car nobody saw the driver in says (probable), and the note under the table says what that is',
       d.rows.some((r) => /not a car/.test(r.plate_basis || '')) && /\(probable\)/.test(cells.txt) && !/ \?(\s|$)/m.test(cells.txt), cells.txt.slice(0, 300));
     const live = answer('/api/status/fleet').totals;
@@ -788,7 +788,7 @@ if (want('online-time')) {
     let n = 0;
     const lateF = (q, real) => ({ ...real, rows: (real.rows || []).map((r) => (n < 2
       ? (n += 1, { ...r, online_local: n === 1 ? '18:31' : '06:12', online_minute: n === 1 ? 1111 : 372, online_basis: 'reported', late: true, minutes_late: n === 1 ? 751 : 12 }) : r)) });
-    const { ctx, page } = await open('arkiv', 'online-time', { fixtures: { '/api/online-time': lateF } });
+    const { ctx, page } = await open('arkiv', 'online-time/all', { fixtures: { '/api/online-time': lateF } });
     const gaps = await page.evaluate(() => [...document.querySelectorAll('[data-panel="ot-list"] .ot-after')].map((x) => x.textContent));
     check('751 minutes reads "12 h 31 min"', gaps.includes('12 h 31 min') && gaps.includes('12 min'), JSON.stringify(gaps));
     n = 9;
@@ -803,14 +803,14 @@ if (want('online-time')) {
        own sentence, never two bold zeros (onlinetime.js keeps the old
        expressions the old test pins). */
     const noStart = (q, real) => ({ ...real, expected_start: null, start_why: 'no expected start could be read from the request' });
-    const { ctx, page } = await open('arkiv', 'online-time', { fixtures: { '/api/online-time': noStart } });
+    const { ctx, page } = await open('arkiv', 'online-time/all', { fixtures: { '/api/online-time': noStart } });
     const s = await shape(page);
     check('no start time: both verdict tiles ABSENT with the endpoint\'s own reason', s.na['Came online after the start time'] === 'no expected start could be read from the request'
       && s.na['Started on time'] === 'no expected start could be read from the request', JSON.stringify(s.na));
     await ctx.close();
   }
   {
-    const { ctx, page } = await open('arkiv', 'online-time', { width: 390 });
+    const { ctx, page } = await open('arkiv', 'online-time/all', { width: 390 });
     check('#online-time at 390: nothing scrolls sideways', (await shape(page)).overflowX <= 0);
     await ctx.close();
   }

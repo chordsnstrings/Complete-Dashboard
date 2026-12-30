@@ -7794,7 +7794,12 @@ const UN_BASIS = `Valued at AED ${UN_RATE.toFixed(2)}/km, the fleet’s average 
 /* The call list. All FOUR states are present on purpose: a fixture that only
    holds green and red cannot show that the page refuses to judge a row it has
    no evidence for, which is the whole product. See api/online_routes.js. */
-app.get('/api/online-time', (req, r) => {
+app.get('/api/online-time', async (req, r) => {
+  /* Who is late against their own start is the real reading over the same made-up
+     drivers (mock_late.mjs), so a call pressed here moves its row. */
+  const lateDay = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : dubaiDay();
+  const { own, of } = await app.get('practice-late')(lateDay);
+  if (req.query.only === 'own') return r.json({ day: lateDay, own });
   const start = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(req.query.start || ''));
   const startMin = start ? Number(start[1]) * 60 + Number(start[2]) : null;
   /* The real route tells the two absences apart — nothing asked for, versus
@@ -7916,6 +7921,7 @@ app.get('/api/online-time', (req, r) => {
         ? 'the car Uber lists for this driver — not a car anybody saw them in on this day' : 'held that day',
       phone: i % 11 === 7 ? null : `+9715${String(1000000 + i * 7919).slice(0, 7)}`,
       portals: i % 3 === 0 ? ['uber'] : i % 3 === 1 ? ['hotel', 'uber'] : ['bolt', 'uber', 'yango'],
+      ...of([`drv-${i}`]),
       where: basis === 'reported' && i % 9 !== 8
         ? { area: AREAS[i % AREAS.length], votes: 40 + (i % 400), seen: 60 + (i % 400),
           lat: 25.1, lng: 55.2, within_min: i % 20 }
@@ -7928,7 +7934,7 @@ app.get('/api/online-time', (req, r) => {
   });
   const n = (f) => rows.filter(f).length;
   r.json({
-    day, expected_start: startMin == null ? null : hhmm(startMin), start_why: startWhy, rows,
+    day, expected_start: startMin == null ? null : hhmm(startMin), start_why: startWhy, rows, own,
     totals: {
       people: rows.length,
       reported: n((x) => x.online_basis === 'reported'),
@@ -9898,7 +9904,7 @@ mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountUpkeepMocks(app, { plates: () => plates });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashStopMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountReachMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, plates });
+mountReachMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, plates, drivers: drivers.map((name, i) => ({ person_id: 401 + i, name, account: driverIds[i], plate: plates[i] })) });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one

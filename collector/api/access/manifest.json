@@ -5758,7 +5758,9 @@
    {
     "class": "CT",
     "paths": [
-     "rows[].phone"
+     "rows[].phone",
+     "own.rows[].called",
+     "own.not_coming[].called"
     ]
    },
    {
@@ -5766,7 +5768,9 @@
     "paths": [
      "rows[].plate",
      "rows[].plate_basis",
-     "rows[].where_why"
+     "rows[].where_why",
+     "own.rows[].plate",
+     "own.not_coming[].plate"
     ]
    },
    {
@@ -5794,7 +5798,11 @@
      "rows[].worked_first_local",
      "rows[].worked_first_platform",
      "rows[].worked_platforms",
-     "rows[].worked_trips"
+     "rows[].worked_trips",
+     "rows[].own_state",
+     "rows[].own_minutes_late",
+     "own.rows",
+     "own.not_coming"
     ]
    },
    {
@@ -5809,7 +5817,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/online_routes.js:137-825, row built at :589-659, body :737-824. IGNORES ?fleet=: people come from all of driver_platform_state (:173-197), trips from all of trip (:207-264); pp.fleets is used only to pick sweep coverage (:472) and is not returned, so rows carry no fleet key - mixed. Row: person_key, name, driver_ext_id, uber_ids, can_earn, online_at/online_minute/online_local/online_basis/onli"
+  "notes": "OWN STARTS (api/late_own.js, 2026-12-30): own {day, count, to_call, known, unknown, unknown_why, rows[], not_coming[]} is who is late against the planned shift or their usual start and not seen, classed BK and not COND: the Dispatcher, who has no COND, makes these calls. rows[].own_start, own_basis, own_start_why, person_id are of the page's subject. ?only=own answers {day, own} alone. api/online_routes.js:137-825, row built at :589-659, body :737-824. IGNORES ?fleet=: people come from all of driver_platform_state (:173-197), trips from all of trip (:207-264); pp.fleets is used only to pick sweep coverage (:472) and is not returned, so rows carry no fleet key - mixed. Row: person_key, name, driver_ext_id, uber_ids, can_earn, online_at/online_minute/online_local/online_basis/onli"
  },
  {
   "method": "GET",
