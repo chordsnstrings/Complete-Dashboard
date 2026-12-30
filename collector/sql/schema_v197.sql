@@ -1,4 +1,4 @@
--- THE CALL AND THE NOTE FOR THE NEXT SHIFT (FIX-STATUS OPS, 2026-12-30).
+-- THE CALL AND THE NOTE FOR THE NEXT SHIFT (FIX-STATUS OPSDAY, 2026-12-30).
 -- ─────────────────────────────────────────────────────────────────────────
 -- The operator, 2026-12-30: "complete step 1 to 3", said of the plan that came
 -- out of the audit of Operations' working day. Two things had nowhere to live.

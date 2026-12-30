@@ -23,10 +23,16 @@
    WHAT IT COVERS: money that leaves the company for a driver. A cash, salary or
    charging advance, a refund, a reimbursement, and pay handed over. Not a toll, a fine or a
    damage (no money leaves), not a repayment or a hand-in (money comes in), and
-   not the lines a pay run writes (a pay run has a second person of its own). */
+   not the lines a pay run writes (a pay run has a second person of its own).
+
+   THE SAME TABLE HOLDS CASH OPERATIONS TOOK FROM A DRIVER (api/cash_taken.js),
+   which Accounts accepts on a page of its own and under another right. It is no
+   advance: this file's list leaves it out, and the answer to an advance, which a
+   manager without the right to record cash may give, does not reach it. */
 import { costSetting, sayWho } from './cost_statement.js';
 import { refuseOwn } from './access/actor.js';
 import { STANDING } from './cash_held.js';
+import { TAKEN, TAKEN_KIND, takenWaiting, takenSentence } from './cash_taken.js';
 
 export const ASK_TYPES = Object.freeze(['cash_advance', 'salary_advance', 'charging_advance', 'refund', 'reimbursement', 'pay_out']);
 const aed = (n) => `AED ${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -56,6 +62,7 @@ async function aloneOn(tq, { person_id: person, person_name: name, effective_on:
     the ledger's own function knows whose account it is; over the limit it is
     undone and asked for. */
 export async function giveOrAsk(tq, b, { typeCode, amount, by, ip, dry, write }) {
+  if (typeCode === TAKEN_KIND) return handIn(tq, b, { by, ip, dry, write });
   if (!ASK_TYPES.includes(typeCode)) return write(tq, b, { by, ip, dryRun: dry });
   /* Before any account is locked, as answerAsk does: two people who give the
      same driver money at once are added up one after the other. */
@@ -67,6 +74,22 @@ export async function giveOrAsk(tq, b, { typeCode, amount, by, ip, dry, write })
   const total = await aloneOn(tq, out.entry); if (total <= limit) return out;
   await tq('ROLLBACK TO SAVEPOINT ledger_day_sum');
   return askSecond(tq, b, { by, ip, dry, limit, total, write });
+}
+
+/** A hand-in typed at the desk while cash Operations took from the same driver
+    waits: most often the same notes, which have just reached the office. Typed
+    and then accepted they would be in twice, so it is asked first, the way a
+    second hand-in of one day is (`duplicate` in the answer, allow_duplicate to
+    say that it is another one). Cash paid into the bank never was in Operations'
+    hands and is not asked about. */
+async function handIn(tq, b, { by, ip, dry, write }) {
+  await tq('SAVEPOINT ledger_taken');
+  const out = await write(tq, b, { by, ip, dryRun: dry });
+  if (out.refused || b.allow_duplicate === true || (b.settles_via || 'cash') !== 'cash') return out;
+  const t = (await takenWaiting(tq, { person: out.entry.person_id })).get(Number(out.entry.person_id)); if (!t) return out;
+  await tq('ROLLBACK TO SAVEPOINT ledger_taken');
+  return { refused: [`${out.entry.person_name}: ${takenSentence(t)}. If this is that cash, accept it at the top of Cash hand-in and do not type it again. If it is other cash, say that this is a second, separate hand-in.`],
+    duplicate: { id: null, waits: true, entered_by: t.by.join(' and '), at: t.since, amount: t.amount, on: t.since } };
 }
 
 /** Try the entry, undo it, and keep what was typed for the second person.
@@ -112,7 +135,7 @@ export async function asksOf(q) {
         to_char(coalesce(a.approved_at, a.refused_at) AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS answered_on,
         CASE WHEN a.approved_by IS NOT NULL THEN 'approved' WHEN a.refused_by IS NULL THEN 'waiting' WHEN lower(a.refused_by) = lower(a.entered_by) THEN 'taken_back' ELSE 'refused' END AS state
       FROM ledger_ask a JOIN ledger_type t ON t.code = a.type_code
-     WHERE (${OPEN_ASK('a')}) OR coalesce(a.approved_at, a.refused_at) > now() - interval '30 days' ORDER BY a.id DESC LIMIT 200`);
+     WHERE NOT ${TAKEN('a')} AND ((${OPEN_ASK('a')}) OR coalesce(a.approved_at, a.refused_at) > now() - interval '30 days') ORDER BY a.id DESC LIMIT 200`);
   return rows.map((r) => ({ ...r, id: Number(r.id), person_id: r.person_id == null ? null : Number(r.person_id), entry_id: r.entry_id == null ? null : Number(r.entry_id) }));
 }
 
@@ -123,6 +146,7 @@ export async function answerAsk(tq, { id, answer, why }, by, { ip, dry, write, k
   await tq(`SELECT pg_advisory_xact_lock(hashtext('ledger_ask'))`);
   const [a] = await tq(`SELECT a.*, a.amount::float AS size, to_char(a.effective_on, 'YYYY-MM-DD') AS on, t.label FROM ledger_ask a JOIN ledger_type t ON t.code = a.type_code WHERE a.id = $1::bigint FOR UPDATE OF a`, [id]);
   if (!a) missing('There is no such request.');
+  if (a.type_code === TAKEN_KIND) missing('That is cash Operations took from a driver. Accounts accepts it or sends it back on Cash hand-in.');
   if (a.approved_by) clash(`${sayWho(a.approved_by)} already approved it.`);
   if (a.refused_by) clash(`${sayWho(a.refused_by)} already answered it: ${a.refused_why}`);
   const mine = by.toLowerCase() === String(a.entered_by).toLowerCase(); const what = `${a.label.toLowerCase()} of ${aed(a.size)} for ${a.person_name}`;

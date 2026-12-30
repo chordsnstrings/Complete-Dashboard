@@ -46,6 +46,7 @@ import { money, countOf, dateStr, dayStr } from './ui.js';
 import { fmt } from './charts.js';
 import { T, NO_BANK_FEED } from './terms.js';
 import { hides, NOT_SHOWN } from './access.js';
+import { takenWords } from './money_parts.js';
 
 const PL = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
 const N = (v) => (v == null || v === '' ? null : Number(v));
@@ -138,6 +139,11 @@ function cashHeldOf(S, st, { worked, bookingsN, labelledTrips, cashLabels, lastW
     + (Number(k.cash_unvalued) ? `; ${countOf(+k.cash_unvalued, 'cash booking')} not valued yet` : ''));
 }
 
+/* What Operations took and Accounts has not accepted is in the figure still, and
+   is said first beside it: whoever reads "at most AED 1,400" and stands in front
+   of the driver would ask for the same notes again (OPS, 2026-12-30). */
+const withTaken = (f, t) => (!t ? f : f.na ? { ...f, na: `${f.na}. ${takenWords(t)}` } : { ...f, note: [takenWords(t), f.note].filter(Boolean).join(' \u00b7 ') });
+
 /** The figures and the two statements. `S` is /api/driver/money-statement,
     or { _err } when the read failed, or null when no person was asked. `ctx`:
     k (kpis), worked, bookingsN, labelledTrips (bookings whose payment method
@@ -147,7 +153,7 @@ export function driverMoney(S, prof, ctx = {}) {
     cashLabels: (ctx.cashLabels || []).filter((p) => Number(p.n) > 0) };
   const { k, worked, bookingsN } = c;
   const st = statementState(S, prof, c);
-  const cash = cashHeldOf(S, st, c);
+  const cash = withTaken(cashHeldOf(S, st, c), S?.taken);
   if (!st.ok) {
     const f = { gross: none('gross', T.GROSS_REVENUE, statementFares(k) ? `${st.short}; ${statementFares(k)}` : st.short),
       commission: none('commission', T.PLATFORM_COMMISSION, st.short), tips: none('tips', T.TIPS, st.short), tolls: none('tolls', T.TOLLS, st.short),

@@ -84,7 +84,7 @@ export function signField(form0, label, key, door = null) {
   const b = el('button', 'btn g-act', 'Clear'); b.type = 'button'; b.onclick = wipe; c.after(b);
   return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder(), door || 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
 }
-/* THE FORM FILLS ITSELF (FIX-STATUS OPS, 2026-12-30; ./filled.js has the rules).
+/* THE FORM FILLS ITSELF (FIX-STATUS OPSDAY, 2026-12-30; ./filled.js has the rules).
    Choosing the car asks what the app knows of it: who had it last, the count of
    its tracker, the battery a Tesla gave. A handover written down later than it
    happened asks for that minute, where a battery is not known and a count is only

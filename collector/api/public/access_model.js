@@ -127,7 +127,7 @@ export const CAPS = Object.freeze([
   { code: 'tesla.control', name: 'Send a command to a Tesla', note: 'Lights, locking, cooling, charging and the like. Also turns control off. Every command is kept, with who sent it' },
   { code: 'tesla.open', name: 'Unlock, open or start a Tesla', note: 'They confirm it is them first. Only while the car is parked' },
   { code: 'tesla.switch', name: 'Turn Tesla control on and set its monthly limit', note: 'They confirm it is them first' },
-  /* The desk of a shift (FIX-STATUS OPS, 2026-12-30). The operator's own words, asked
+  /* The desk of a shift (FIX-STATUS OPSDAY, 2026-12-30). The operator's own words, asked
      which of these a dispatcher may do: "All, texts included". Until then the plan and
      the handover asked for the garage's right or for HR's, so the Dispatcher read the
      shift and could write none of it. */

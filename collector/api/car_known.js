@@ -1,7 +1,7 @@
 /* WHAT THE APP KNOWS OF ONE CAR AT ONE MINUTE: who had it, where it stands, its
    kilometers and a Tesla's battery, each with where it was read.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30. "Who has this car?" was two pages and a call: the
+   FIX-STATUS OPSDAY, 2026-12-30. "Who has this car?" was two pages and a call: the
    car's own page for the last booking, the live list for the place. A handover
    was typed from nothing beside a car whose last driver, kilometers and battery
    were all on record, and an accident asked for a driver the bookings name.

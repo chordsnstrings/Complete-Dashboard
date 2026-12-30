@@ -1,7 +1,7 @@
 /* A LIST YOU CAN TYPE IN: three letters of a name or of a plate instead of
    scrolling through 270 lines.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30. Every form that asks for a driver or a car had a
+   FIX-STATUS OPSDAY, 2026-12-30. Every form that asks for a driver or a car had a
    plain list. The audit of the same week timed it: about 11 seconds to find one
    name among 268 on a phone, and the shift plan asks twice a car.
 

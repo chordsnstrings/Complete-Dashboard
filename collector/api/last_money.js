@@ -33,6 +33,7 @@
    advance. It comes out of the pay first, then out of end of service. What is
    more than the driver is due stays on the account and is said. */
 import { cashHeld } from './cash_held.js';
+import { takenWaiting, takenSentence } from './cash_taken.js';
 import { closedMonthRefusal, holdOpen, monthOf, monthEnd, monthName } from './period_lock.js';
 import { accountLine, clash, reason, money, aed, undoLines } from './pay_form.js';
 import { workMonth } from '../src/pay/estimate.js';
@@ -204,6 +205,12 @@ export async function lastMoney(q, { person, name, last_day, today, netSplit, se
   const cash = said.cash == null ? app : toFils(said.cash);
   if (said.cash != null) line('cash', 'Cash of rides still held', -cash, `Counted, ${said.cash_why}. The app says ${aed(A(app))}`, { state: 'typed', to: ['deposits', person] });
   else if (cash) line('cash', 'Cash of rides still held', -cash, c.start_basis === 'count' ? `Counted on ${c.start_on}, and what was collected and handed in since` : 'Collected in the last 30 days, less what was handed in', { state: 'known', to: ['deposits', person] });
+  /* Cash the driver gave to Operations and Accounts has not accepted. It is still
+     in the figure above, so paid now it would be kept back from a driver who has
+     handed it over; accepted afterwards, it would be on the account twice. So it
+     is answered first, whichever way (api/cash_taken.js). */
+  const took = (await takenWaiting(q, { person })).get(person);
+  if (took) { line('cash_taken', 'Cash Operations took from the driver', null, `${takenSentence(took)}. Until then it is still in the line above`, { state: 'missing', to: ['deposits'] }); blocks.push({ key: 'cash_taken', text: takenSentence(took), whose: 'Accounts: accept it or send it back on Cash hand-in' }); }
   /* ── said, not guessed ── */
   const fines = await q(`SELECT count(*)::int AS n, sum(amount)::float AS a FROM fine_notice WHERE person_id = $1 AND decision IS NULL AND withdrawn_by IS NULL`, [person]);
   if (fines[0].n) line('fines', `${fines[0].n === 1 ? '1 fine' : `${fines[0].n} fines`} nobody has decided`, null, `${aed(fines[0].a)}. It is not taken off until somebody says who pays`, { state: 'said', to: ['fine'] });

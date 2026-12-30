@@ -1,6 +1,6 @@
 /* A TRACKER'S COUNTER HELD AGAINST THE DASHBOARD, AND WHAT MAY BE ACCEPTED.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30; sql/schema_v198.sql; the page is Service due,
+   FIX-STATUS OPSDAY, 2026-12-30; sql/schema_v198.sql; the page is Service due,
    Kilometers. 139 cars are read and typed every month. Measured on production
    that day: 50 cars carry a CABMAN counter and 85 an FMS one, 33 and 67 of them
    had counted within a day, and NOT ONE car had a reading a person typed. So

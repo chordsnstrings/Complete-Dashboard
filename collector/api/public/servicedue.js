@@ -80,7 +80,7 @@ function doneForm(host, x, { done, cancel }) {
 }
 
 /* ── the kilometers ───────────────────────────────────────────────────── */
-/* THE TRACKERS' COUNTERS (FIX-STATUS OPS, 2026-12-30; api/km_trackers.js). A
+/* THE TRACKERS' COUNTERS (FIX-STATUS OPSDAY, 2026-12-30; api/km_trackers.js). A
    counter is not the dashboard until it has shown that it is: ten cars a person
    read, held against the counter of that time. Until then this says how far the
    comparison is and which cars to read first. After it, the readings of the other

@@ -1,7 +1,7 @@
 /* LATE AND NOT SEEN: the first thing on Late starts, on the desktop and on the
    phone.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, step 2, 2026-12-30. The page judged everybody against one time
+   FIX-STATUS OPSDAY, step 2, 2026-12-30. The page judged everybody against one time
    the reader sets, so whom to ring was found by reading the whole list: 3 minutes
    20 seconds, twice a shift. This is that answer alone: who is past THEIR OWN
    start and has not been seen, the longest late first, with the start, where the

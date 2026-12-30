@@ -537,6 +537,7 @@ const PAGE_OF = {
   'to-do': './todo.js',
   'shift-plan': './shiftplan.js',
   'cash-day': './cashday.js',
+  'cash-taken': './cashtaken.js',
   'cash-box': './cashbox.js',
   'driver-sheet': './driversheet.js',
   'add-car': './addcar.js',
@@ -764,6 +765,7 @@ V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVis
 V['to-do'] = async (root) => (await page('to-do')).renderTodo(root, state.param, state.sub);
 V['shift-plan'] = async (root) => (await page('shift-plan')).renderShiftPlan(root, state.param, state.sub);
 V['cash-day'] = async (root) => (await page('cash-day')).renderCashDay(root, state.param, state.sub);
+V['cash-taken'] = async (root) => (await page('cash-taken')).renderCashTaken(root, state.param);
 V['cash-box'] = async (root) => (await page('cash-box')).renderCashBox(root, state.param, state.sub);
 V['driver-sheet'] = async (root) => (await page('driver-sheet')).renderDriverSheet(root, state.param, state.sub);
 V['add-car'] = async (root) => (await page('add-car')).renderAddCar(root, state.param, state.sub);

@@ -1,6 +1,6 @@
 /* LOCK, FIND AND COOL ON A TESLA'S OWN ROW of Fleet right now.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30. A driver rings: "I left it open", "I cannot find
+   FIX-STATUS OPSDAY, 2026-12-30. A driver rings: "I left it open", "I cannot find
    it", "it is an oven". The shift was looking at the live list, opened Tesla
    control, looked for the same car once more, opened it, and pressed. The three
    presses people make about somebody else's car are now where the car is.

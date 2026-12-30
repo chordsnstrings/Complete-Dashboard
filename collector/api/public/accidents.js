@@ -141,7 +141,7 @@ function foldAsks(host, box, shown) {
 }
 const driverHtml = (r) => (!seesNames() ? none(noName('')) : r.person_id != null ? entity('driver', personAddr(r.person_id), r.driver || 'Driver') : r.no_driver_why ? `${none('nobody')}<div class="dim">${esc(r.no_driver_why)}</div>` : none('not said'));
 
-/* WHO HAD THE CAR AT THAT MINUTE, proposed (FIX-STATUS OPS, 2026-12-30). A fine's
+/* WHO HAD THE CAR AT THAT MINUTE, proposed (FIX-STATUS OPSDAY, 2026-12-30). A fine's
    form has asked the bookings since its first day; an accident asked the person
    who was standing at the road. The same answer (src/toll_match.js) is put into
    the box and says so under it (./filled.js). A driver the app is not sure of is

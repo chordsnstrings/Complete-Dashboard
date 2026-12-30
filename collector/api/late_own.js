@@ -1,6 +1,6 @@
 /* LATE AGAINST ONE'S OWN START, AND NOT SEEN.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, step 2, 2026-12-30. The late starts page judged everybody
+   FIX-STATUS OPSDAY, step 2, 2026-12-30. The late starts page judged everybody
    against one time the reader sets, so an operations person read the whole list
    (3 min 20 s, twice a shift) to find the few who should be rung. The operator's
    ruling the same day: the planned shift counts; with no plan, the driver's own

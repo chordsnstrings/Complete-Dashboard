@@ -1,7 +1,7 @@
 /* REACHING A DRIVER, AND HANDING THE SHIFT ON: phone numbers for the Call button,
    what each call gave, who has a car, and the note for the next shift.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30 (sql/schema_v197.sql; the page parts are
+   FIX-STATUS OPSDAY, 2026-12-30 (sql/schema_v197.sql; the page parts are
    api/public/reach.js and myshift.js). The audit of Operations' day counted two
    to five presses between "this driver is late" and the number on the phone, and
    two people of one shift ringing the same driver because no page said that

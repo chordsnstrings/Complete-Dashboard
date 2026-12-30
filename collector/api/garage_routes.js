@@ -884,10 +884,21 @@ export function garageRoutes(app, { q, wrap, tx }) {
     if (from > dubaiIso()) no('The first day cannot be in the future.');
     const back = blank(b.expected_back) ? null : day(b.expected_back, 'Expected back'); if (back && back < dubaiIso()) no('The day it is expected back is over. Choose today or a later day.');
     await hold(tq, car.plate);
-    const [o] = await tq(`SELECT id, to_char(from_day, 'YYYY-MM-DD') AS a, to_char(to_day, 'YYYY-MM-DD') AS z, reason FROM car_out_of_service
+    const [o] = await tq(`SELECT id, to_char(from_day, 'YYYY-MM-DD') AS a, to_char(to_day, 'YYYY-MM-DD') AS z, reason, (set_at AT TIME ZONE 'Asia/Dubai')::date = $3::date AS today FROM car_out_of_service
        WHERE plate = $1 AND (to_day IS NULL OR (to_day >= $2::date AND NOT (from_day = $3::date AND to_day = $3::date)))
        ORDER BY to_day IS NULL DESC, from_day DESC LIMIT 1`, [car.plate, from, dubaiIso()]);
     if (o && !o.z && back && o.reason === reason) { await tq(`UPDATE car_out_of_service SET expected_back = $2::date WHERE id = $1`, [o.id, back]); return { id: Number(o.id), plate: car.plate, only_day: true }; }
+    /* ANOTHER REASON FOR A CAR THAT IS OUT ALREADY (OPS, 2026-12-30): one press
+       saves a reason now, so a wrong one is put right with one press too. What was
+       set today is corrected where it stands, first day and all. An older reason was
+       true until yesterday: it ends there and the new one starts today. */
+    if (o && !o.z && b.instead === true) {
+      if (o.reason === reason && reason !== 'other') clash(`${car.plate} is out of service for that reason already.`);
+      if (o.today || o.a === dubaiIso()) await tq(`UPDATE car_out_of_service SET reason = $2, note = $3, set_by = $4 WHERE id = $1`, [o.id, reason, say, by]);
+      else { await tq(`UPDATE car_out_of_service SET to_day = $2::date - 1, ended_by = $3, ended_at = now() WHERE id = $1`, [o.id, dubaiIso(), by]);
+        await tq(`INSERT INTO car_out_of_service (plate, from_day, reason, note, set_by, expected_back) SELECT plate, $2::date, $3, $4, $5, expected_back FROM car_out_of_service WHERE id = $1`, [o.id, dubaiIso(), reason, say, by]); }
+      return { id: Number(o.id), plate: car.plate, changed: true };
+    }
     if (o && !o.z) clash(`${car.plate} is already out of service since ${said(o.a)}: ${labelOf(OUT_REASONS, o.reason) || o.reason}.`);
     if (o) clash(`${car.plate} was already out of service until ${said(o.z)}. Start the day after.`);
     const [r] = await tq(`INSERT INTO car_out_of_service (plate, from_day, reason, note, set_by, expected_back) VALUES ($1,$2::date,$3,$4,$5,$6::date) RETURNING id`, [car.plate, from, reason, say, by, back]);

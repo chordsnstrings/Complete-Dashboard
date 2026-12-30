@@ -123,7 +123,9 @@ export const TYPED = [
   ['work_fact', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'contract or bank detail', 'contract or bank details', 'contracts'],
   ['work_rule', 'set_by', 'approved_by IS NULL AND refused_by IS NULL', 'change of the leave rules', 'changes of the leave rules', 'contracts'],
   ['bank_file_company', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'line of the bank file', 'lines of the bank file', 'contracts'],
-  ['ledger_ask', 'entered_by', 'approved_by IS NULL AND refused_by IS NULL', 'cash entry on a driver', 'cash entries on drivers', 'cash-day'],
+  ['ledger_ask', 'entered_by', "approved_by IS NULL AND refused_by IS NULL AND type_code <> 'cash_deposit'", 'cash entry on a driver', 'cash entries on drivers', 'cash-day'],
+  /* The same table, another page: api/cash_taken.js. */
+  ['ledger_ask', 'entered_by', "approved_by IS NULL AND refused_by IS NULL AND type_code = 'cash_deposit'", 'hand-in Operations took', 'hand-ins Operations took', 'deposits'],
   ['cash_box_move', 'entered_by', 'needs_second AND approved_by IS NULL AND refused_by IS NULL AND undone_by IS NULL', 'payment from the cash box', 'payments from the cash box', 'cash-box'],
   ['garage_second', 'asked_by', 'approved_at IS NULL AND refused_at IS NULL AND dropped_at IS NULL', 'garage bill', 'garage bills', 'garage'],
   ['last_money', 'prepared_by', 'approved_by IS NULL AND refused_by IS NULL', 'last payment to a driver who leaves', 'last payments to drivers who leave', 'leavers'],

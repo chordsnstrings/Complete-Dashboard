@@ -29,7 +29,10 @@ const srv = app.listen(0);
 await new Promise((r) => srv.once('listening', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+/* No service worker: once it is installed it fetches the answers itself, and the
+   ones put in their place by page.route() below are never seen. Whether it was in
+   time depended on how long the pages before took (2026-12-30). */
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 const page = await ctx.newPage();
 const threw = []; page.on('pageerror', (e) => threw.push(e.message));
 /* A fresh document every time: the pages keep who is recording in memory. */
@@ -53,7 +56,8 @@ console.log('\nreports hold no form, Record pages hold one');
   }
   for (const view of ['deposits', 'advance', 'hotel-payment', 'salary', 'opening', 'policy', 'import-sheet']) {
     await open(view, '#view .depform');
-    const here = await page.evaluate(() => [...document.querySelectorAll('#view .depform')].filter((f) => f.querySelector('.depchips')).length);
+    /* Cash hand-in also asks who ACCEPTS what Operations took (cashtaken.js): it records nothing new. */
+    const here = await page.evaluate(() => [...document.querySelectorAll('#view .depform')].filter((f) => f.querySelector('.depchips') && !f.closest('[data-panel="cash-taken-waits"]')).length);
     check(`#${view} has one form that asks who is recording`, here === 1, String(here));
   }
 }

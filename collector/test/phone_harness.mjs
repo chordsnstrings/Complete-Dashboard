@@ -103,6 +103,8 @@ const SAFETY_SINCE = {
   '/api/contacts': { people: [], loose: [] }, '/api/calls': { day: null, rows: [] },
   '/api/card/review': { rows: [] },
   '/api/tesla/control': { on: false, key: { ok: true }, spent: { usd: 0 }, limit_usd: 0, cars: [] },
+  /* Cash Operations took, on top of Cash hand-in (OPS, 2026-12-30): nothing waits. */
+  '/api/cash/taken': { today: null, signed_in: false, mine: [], mine_waits: null, waiting: [], waiting_count: 0, waiting_total: 0, answered: [], back_days: 14 },
   '/api/card/machines': { today: null, machines: [], open: 0, net: 0, with_open: 0 },
   '/api/alerts/by-driver?period=month&grain=auto': { rows: [
     ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],

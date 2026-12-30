@@ -4278,6 +4278,31 @@ button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-und
 }
 :root[data-ui="phone"] .ub-act .btn{min-height:44px}
 /* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
+/* The words beside a figure of cash held: read as words, not as a second figure. */
+.ct-waits{white-space:normal;font-family:"Karla","Helvetica Neue",system-ui,sans-serif;font-size:var(--t5);line-height:1.4;max-width:26ch;margin-left:auto}
+.cardval .ct-waits,.cx-who .ct-waits{margin-left:auto}
+.ct-says:empty{display:none}
+.ct-says{max-width:620px;margin:0 0 14px}
+.ct-phone:empty{display:none}
+/* Why a car stands: one press a reason. */
+.of-why{margin-bottom:6px;min-width:250px}
+.g-ask .of-why{min-width:0;margin:0}
+.g-ask.of-q{grid-template-columns:minmax(0,1fr)}
+.g-ask.of-q .g-ask-a{justify-content:flex-start}
+.of-said>td{background:var(--surface-2)}
+@media (max-width:760px){
+  .g-ask.of-q .g-ask-a>.btn{flex:0 1 auto;min-height:44px}
+  .g-ask.of-q .of-why{flex-basis:100%}
+}
+@media (max-width:560px){
+  /* The buttons of a card take its whole width, two beside each other. */
+  .tcards.g-roadlist td:has(.of-why){display:block}
+  .tcards.g-roadlist td:has(.of-why)>.cardval{display:block;max-width:none;text-align:left}
+  .of-why{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;margin:6px 0}
+  .of-why .btn{justify-content:center;white-space:normal}
+  .tcards.g-roadlist .of-why~.g-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tcards.g-roadlist .of-why~.g-acts .btn{justify-content:center;white-space:normal}
+}
 /* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */
 .fl-say{margin:6px 0 0;font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
 .fl-say[hidden]{display:none}

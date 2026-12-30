@@ -1,6 +1,6 @@
 /* WHAT THE APP PUT INTO A BOX, AND THAT IT DID.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30. A handover was typed from nothing beside a car
+   FIX-STATUS OPSDAY, 2026-12-30. A handover was typed from nothing beside a car
    whose last driver, kilometers and battery were all on record, and an accident
    asked for a driver the bookings name. The app now fills in what it knows. That
    is only safe with four rules, and this file is the one place they are kept:

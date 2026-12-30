@@ -15,6 +15,11 @@
    because no hand-in was ever recorded), so every list can be ticked and answered
    with one press.
 
+   "CASH TAKEN" (OPS, 2026-12-30) records what Operations takes from the driver
+   standing in front of them, under the row (cashtaken.js). It waits for Accounts,
+   and until Accounts accepts it nothing moves here: the driver stays on the list
+   they are on, with the words beside the cash (api/cash_stop.js).
+
    WHAT OPERATIONS DOES NOT SEE. The amount a driver holds is class CASH, which
    Operations and the Dispatcher do not have. The page says so and works without it. */
 import { el, esc, panel, note, tableFrom, foldRows, countOf, verdict, glance, glanceBand, loading, pageFoot, entity, fmt, money, dayStr } from './ui.js';
@@ -25,6 +30,8 @@ import { sendCost, reasonForm, mustRead, whoName, aed, plainDays } from './cost_
 import { openUnder } from './car_ui.js';
 import { again, none } from './pay_ui.js';
 import { fleetName } from './finlines.js';
+import { takenWords } from './money_parts.js';
+import { takeForm, mayTake } from './cashtaken.js';
 import { T } from './terms.js';
 
 /* The same door as the complaints (api/access/manifest.json). */
@@ -55,13 +62,13 @@ export async function renderCashStop(root) {
   const table = (host, rows, { what, button, many, after, key }) => {
     const says = el('div'); says.setAttribute('role', 'status'); const picked = new Set(); const btn = (r, k, words, prime) => `<button type="button" class="btn g-act${prime ? ' primary' : ''}" data-do="${k}" data-id="${r.person_id}">${esc(words)}</button>`;
     const acts = (r) => [may && what ? btn(r, 'do', button, true) : '',
-      canDo('cash.record') && r.state !== 'allow' ? `<a class="btn g-act" href="${href('deposits', `p${r.person_id}`, r.held == null ? null : r.held)}">Cash received</a>` : '', may && r.state === 'waits' ? btn(r, 'allow', 'Allowed again') : '', may && r.stop ? btn(r, 'undo', 'Marked by mistake') : ''].filter(Boolean);
+      canDo('cash.record') && r.state !== 'allow' ? `<a class="btn g-act" href="${href('deposits', `p${r.person_id}`, r.held == null ? null : r.held)}">Cash received</a>` : '', mayTake() && r.state !== 'allow' ? btn(r, 'take', 'Cash taken') : '', may && r.state === 'waits' ? btn(r, 'allow', 'Allowed again') : '', may && r.stop ? btn(r, 'undo', 'Marked by mistake') : ''].filter(Boolean);
     const tick = may && what && rows.length > 1;
     const t = tableFrom(rows, [
       ...(tick ? [{ label: 'Tick', render: (r) => `<label class="pay-tick"><input type="checkbox" data-tick="${r.person_id}" aria-label="Tick ${esc(r.name || 'this driver')}"${picked.has(String(r.person_id)) ? ' checked' : ''}></label>` }] : []),
       { label: 'Driver', key: 'name', render: (r) => `${entity('driver', r.person_id, r.name)}${r.also?.length ? `<div class="dim" data-fx="keep">also takes cash on ${esc(list(r.also.map((p) => APP[p] || p)))}</div>` : ''}` },
       { label: 'Fleet in Uber', key: 'fleet_id', render: (r) => `${r.fleet_id ? esc(fleetName(r.fleet_id)) : none('not known')}${r.other ? `<div class="dim" data-fx="keep">and ${esc(fleetName(r.other.fleet_id))}, last on ${esc(dayStr(r.other.last))}</div>` : ''}` },
-      { label: T.CASH_DRIVER_FARES, key: 'held', num: true, render: (r) => (see && r.held != null ? aed(r.held) : none(r.state === 'allow' ? `${limit} or less` : `more than ${limit}`)) },
+      { label: T.CASH_DRIVER_FARES, key: 'held', num: true, render: (r) => `${see && r.held != null ? aed(r.held) : none(r.state === 'allow' ? `${limit} or less` : `more than ${limit}`)}${r.taken ? `<div class="dim ct-waits" data-fx="keep">${esc(takenWords(r.taken))}</div>` : ''}` },
       ...(after === 'since' ? [{ label: `Above ${limit} since`, key: 'since', render: (r) => (r.since ? esc(dayStr(r.since)) : none('not known')) }] : []),
       ...(after === 'trips' ? [{ label: 'Cash trips after the block', key: 'after', render: (r) => (r.after ? `${fmt(r.after.trips)}<div class="dim" data-fx="keep">the last ${esc(said(r.after.last_at))}</div>` : none('none')) }] : []),
       ...(rows.some((r) => r.stop) ? [{ label: 'Blocked', key: 'blocked', render: (r) => (r.stop ? `${esc(said(r.stop.at))}<div class="dim" data-fx="keep">by ${esc(whoName(r.stop.by))}${r.stop.checked_at ? `, looked at again ${esc(said(r.stop.checked_at))}` : ''}</div>` : none('no')) }] : []),
@@ -74,6 +81,7 @@ export async function renderCashStop(root) {
     };
     t.addEventListener('click', (ev) => { const b = ev.target.closest('button[data-do]'); if (!b) return; const r = rows.find((x) => String(x.person_id) === b.dataset.id);
       if (b.dataset.do === 'do') press(b, what, [r.person_id]); else if (b.dataset.do === 'allow') press(b, 'allowed', [r.person_id]);
+      else if (b.dataset.do === 'take') openUnder(t, b, (h, cancel) => takeForm(h, { person: { id: r.person_id, name: r.name }, done: redraw, cancel }));
       else openUnder(t, b, (h, cancel) => { reasonForm(h, { title: `Uber cash was not blocked for ${r.name}?`, hint: 'Only if it was pressed by mistake. Once the cash is in, use “Allowed again” instead.', save: 'Take it back', send: (y) => sendCost('/api/cash-stop/undo', { ...y, id: r.stop.id }), done: redraw, cancel }); }); });
     if (tick) {
       const bar = el('div', 'depactions cs-bar'); const all = el('button', 'btn', `Tick all ${rows.length}`); all.type = 'button'; const go = el('button', 'btn primary', many(0)); go.type = 'button'; go.disabled = true; bar.append(all, go);

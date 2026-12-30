@@ -1,7 +1,7 @@
 /* REACHING A DRIVER FROM THE ROW THE DRIVER IS ON: Call, what the call gave, and
    one ready text.
    ─────────────────────────────────────────────────────────────────────────
-   FIX-STATUS OPS, 2026-12-30. The audit of the operations team's day found that
+   FIX-STATUS OPSDAY, 2026-12-30. The audit of the operations team's day found that
    every second job ends in a phone call, and that the lists which say whom to ring
    (late starts, below target, the live list, the shift plan, a trip to ask about)
    carried no number: the name was opened, the number read, the way back found.

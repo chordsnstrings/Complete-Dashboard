@@ -49,7 +49,7 @@ addresses, so it was empty for the HR officer, Operations, the Technician and Sa
 9. The reminder e-mails are off until somebody writes down who gets them (Settings).
 10. A toll refund kept over is not paid out when a driver leaves: it is said on the last money.
 
-### 3b. The operator's seven answers for the daily work of Operations (2026-12-30; built as FIX-STATUS OPS)
+### 3b. The operator's seven answers for the daily work of Operations (2026-12-30; built as FIX-STATUS OPSDAY)
 
 1. **Late** is late against the planned shift; without a plan, against the driver's own usual start, and the list says which. Neither
    known: "no start time known", never late.

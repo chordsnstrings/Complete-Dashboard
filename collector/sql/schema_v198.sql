@@ -1,4 +1,4 @@
--- WHERE A NUMBER OF KILOMETERS CAME FROM (FIX-STATUS OPS, 2026-12-30).
+-- WHERE A NUMBER OF KILOMETERS CAME FROM (FIX-STATUS OPSDAY, 2026-12-30).
 -- ─────────────────────────────────────────────────────────────────────────
 -- 139 cars are read and typed each month, and about 85 of them carry a tracker
 -- that counts kilometers of its own. A counter is not a dashboard: CABMAN's and

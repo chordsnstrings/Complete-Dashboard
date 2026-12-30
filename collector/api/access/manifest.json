@@ -12293,7 +12293,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day."
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day. `instead` gives a car that is out already another reason: corrected in place on the day it was set, else from today."
  },
  {
   "method": "POST",
@@ -15715,6 +15715,39 @@
  },
  {
   "method": "POST",
+  "path": "/api/picture/cash",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.take",
+  "notes": "api/picture_routes.js. The signed paper of cash Operations took from a driver. Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/picture/cash/:sha",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/picture_routes.js. The bytes, only when cash that THIS signed-in person took points at them (POINTS_AT.cash): nobody else's paper, and no bank slip. Accounts reads it at /api/ledger/receipt/:sha."
+ },
+ {
+  "method": "POST",
   "path": "/api/export/list.xlsx",
   "subject": "SYS",
   "carries": [
@@ -16407,7 +16440,8 @@
     "class": "CASH",
     "paths": [
      "cash_held",
-     "cash_since"
+     "cash_since",
+     "cash_taken"
     ]
    }
   ],
@@ -16872,6 +16906,93 @@
   "fleetKey": "",
   "cap": "cash.record",
   "notes": "api/cashbox_routes.js. The person who typed a request or a payment that still waits takes it back, with a reason. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cash/taken",
+  "subject": "ID",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "waiting",
+     "waiting_count",
+     "waiting_total",
+     "answered"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cash_taken_routes.js, api/cash_taken.js (FIX-STATUS OPSDAY). Cash Operations took from drivers, which Accounts accepts or sends back. mine[] and mine_waits are the rows the signed-in reader typed themselves, with the amount they typed and never a balance: a complaint gives its writer the refund they typed the same way. Everybody's rows and every total are class CASH. ?fleet= keeps the drivers of one fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/taken",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.take",
+  "notes": "api/cash_taken_routes.js. Records that cash was taken from a driver: {person_id, amount, taken_at, receipt_sha | no_proof_why, note}. It waits in ledger_ask and is on no account until Accounts accepts it. The answer gives back the amount that was typed and no balance. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/taken/answer",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence",
+     "doubts[].person_id",
+     "doubts[].name",
+     "entries[].person_id",
+     "entries[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cash_taken_routes.js. {answer: accept, ids[], total, sure[]} or {answer: back, ids[], why}. Accepted, the ordinary hand-in is written (ledgerTools.write) under the name of the person who took it, dated the day it was taken; the total must be the sum of the rows, all or none, and it is held against the large-entry limit (api/access/middleware.js). Never by the person who took it. Sent again by the same person it writes nothing."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/taken/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.take",
+  "notes": "api/cash_taken_routes.js. The person who took the cash takes the record back, with a reason, while Accounts has not answered."
  },
  {
   "method": "GET",
@@ -17587,7 +17708,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": false,
-  "notes": "api/reach_routes.js (FIX-STATUS OPS). One phone number for each driver for the Call buttons, with the doubt about it said, and the accounts each driver has so that a row that knows an account finds the driver. Nothing but numbers and ids: a role without class CT is refused whole. ?fleet= gives the drivers of that fleet."
+  "notes": "api/reach_routes.js (FIX-STATUS OPSDAY). One phone number for each driver for the Call buttons, with the doubt about it said, and the accounts each driver has so that a row that knows an account finds the driver. Nothing but numbers and ids: a role without class CT is refused whole. ?fleet= gives the drivers of that fleet."
  },
  {
   "method": "GET",
@@ -17781,6 +17902,7 @@
      "rows[].held",
      "rows[].last_hand_in",
      "rows[].stop.held",
+     "rows[].taken.amount",
      "at_most_reasons"
     ]
    },
@@ -17801,7 +17923,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/cash_stop_routes.js (FIX-STATUS CASHSTOP). The drivers above the cash limit (settings UBER_CASH_STOP_AED) and those whose Uber cash trips somebody blocked in Uber: which of the four lists each is on, since when, who blocked them. That a driver is above the limit is what Operations is asked to act on and is said to them; what the driver holds, the last hand-in and what was held at the block are class CASH. rows[].since is a day, not an amount."
+  "notes": "api/cash_stop_routes.js (FIX-STATUS CASHSTOP). The drivers above the cash limit (settings UBER_CASH_STOP_AED) and those whose Uber cash trips somebody blocked in Uber: which of the four lists each is on, since when, who blocked them. That a driver is above the limit is what Operations is asked to act on and is said to them; what the driver holds, the last hand-in and what was held at the block are class CASH. rows[].since is a day, not an amount. rows[].taken says that Operations took cash that waits for Accounts, by whom and since when; how much is class CASH."
  },
  {
   "method": "POST",

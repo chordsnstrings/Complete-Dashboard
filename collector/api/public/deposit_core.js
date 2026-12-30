@@ -89,9 +89,11 @@ export function cameraButton(pick) {
 /* WHICH DOOR A PICTURE GOES THROUGH (api/picture_routes.js). One store, three
    doors: cash and costs, a car, a person. A handover's signature sent through
    the cash door was refused to the people standing at the car. */
-const DOOR = { cash: '/api/ledger/receipt', car: '/api/picture/car', person: '/api/picture/person' };
+const DOOR = { cash: '/api/ledger/receipt', car: '/api/picture/car', person: '/api/picture/person',
+  /* Cash Operations takes from a driver (cashtaken.js): their own pictures only. */
+  taken: '/api/picture/cash' };
 /* Written out one by one, so that test/endpoint_coverage.test.mjs finds each. */
-const SHOW = { cash: (s) => `/api/ledger/receipt/${s}`, car: (s) => `/api/picture/car/${s}`, person: (s) => `/api/picture/person/${s}` };
+const SHOW = { cash: (s) => `/api/ledger/receipt/${s}`, car: (s) => `/api/picture/car/${s}`, person: (s) => `/api/picture/person/${s}`, taken: (s) => `/api/picture/cash/${s}` };
 export const pictureHref = (sha, door = 'cash') => SHOW[door](encodeURIComponent(sha));
 /** Upload the compressed bytes. Returns { sha256, … } or { error }. */
 export async function putReceipt(blob, by, door = 'cash') {
@@ -260,11 +262,11 @@ export function csvObjects(text) {
    figures null — an operator can still record a handover, which is the whole
    point of the screen, and every number renders absent with the true reason
    rather than as a zero. */
-export async function loadPeople({ from = null, to = null } = {}) {
+export async function loadPeople({ from = null, to = null, live = [] } = {}) {
   const qs = [from && `from=${from}`, to && `to=${to}`].filter(Boolean).join('&');
   const [dir, ex] = await Promise.all([
-    api('/api/ledger/people').catch(() => null),
-    api(`/api/ledger/exposure${qs ? `?${qs}` : ''}`).catch(() => null),
+    api('/api/ledger/people', ...live).catch(() => null),
+    api(`/api/ledger/exposure${qs ? `?${qs}` : ''}`, ...live).catch(() => null),
   ]);
   if (!dir) {
     return { ok: false, people: [], known: 0, unmapped: 0,

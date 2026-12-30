@@ -1,7 +1,7 @@
 /* A COMMAND TO A TESLA AFTER IT WAS SENT: how each end is said, and the wait for
    it. One file for Tesla control (./teslacontrol.js) and the buttons of the live
    list (./tesla_quick.js), so the two can never word the same end two ways.
-   Moved out of teslacontrol.js on 2026-12-30 (FIX-STATUS OPS). */
+   Moved out of teslacontrol.js on 2026-12-30 (FIX-STATUS OPSDAY). */
 import { esc, countOf } from './ui.js';
 import { read } from './garage_ui.js';
 

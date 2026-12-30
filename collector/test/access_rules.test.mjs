@@ -106,6 +106,9 @@ console.log('\n5 \u00b7 "is it you" before money leaves');
     const r = await fin[m](p, b); check(`${p.split('?')[0]} asks`, r.status === 403 && r.json?.error === 'stepup', `${r.status} ${r.text.slice(0, 160)}`);
   }
   const r = await fin.post('/api/unbooked/money', { amount: 10, dry_run: false }); check('a small amount does not', r.json?.error !== 'stepup', r.text.slice(0, 160));
+  /* Cash Operations took, several accepted at once: the total is what is asked about (OPS, 2026-12-30). REVERSION: the address off the list in api/access/middleware.js. */
+  const many = await fin.post('/api/cash/taken/answer', { answer: 'accept', ids: [1, 2], total: 900000, dry_run: false }); check('a large total of cash Operations took asks', many.status === 403 && many.json?.error === 'stepup', `${many.status} ${many.text.slice(0, 160)}`);
+  const few = await fin.post('/api/cash/taken/answer', { answer: 'accept', ids: [1, 2], total: 10, dry_run: false }); check('…and a small one does not', few.json?.error !== 'stepup', few.text.slice(0, 160));
 }
 
 console.log('\n6 \u00b7 pay is never answered from a kept copy');

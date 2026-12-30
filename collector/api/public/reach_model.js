@@ -1,5 +1,5 @@
 /* The words of a call to a driver and of a ready text, for the page and for the
-   server (api/reach_routes.js). FIX-STATUS OPS, 2026-12-30. Nothing here may
+   server (api/reach_routes.js). FIX-STATUS OPSDAY, 2026-12-30. Nothing here may
    import anything a server cannot load. */
 export const RESULTS = Object.freeze([
   { code: 'coming', label: 'Coming' },
