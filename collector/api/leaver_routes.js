@@ -46,6 +46,7 @@ import { matchTolls } from '../src/toll_match.js';
 import { lastPay } from './service_routes.js';
 import { lastMoney, readSaid, sealOf, writeLastMoney, undoLastMoney, refOf, payPart } from './last_money.js';
 import { cashHeld } from './cash_held.js';
+import { takenWaiting } from './cash_taken.js';
 import { refuseOwn } from './access/actor.js';
 
 const D = (c) => `to_char(${c}, 'YYYY-MM-DD')`;
@@ -145,7 +146,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     const now = today(); const r = await one(q, req.query.person, now);
     const c = (await cashHeld(q, { from: addDays(now, -29), to: now, today: now, person: r.person_id })).held.people.find((x) => Number(x.person_id) === r.person_id) || null;
     const said = r.leaver_id ? await q(`SELECT step, ref, state, ${D('on_day')} AS on_day, why, said_by, ${DXB('said_at')} AS said_on FROM leaver_step WHERE leaver_id = $1 ORDER BY id DESC LIMIT 100`, [r.leaver_id]) : [];
-    return { today: now, ...r, cash_held: c ? c.fares_held : 0, cash_since: c?.start_basis === 'count' ? c.start_on : null, may: Object.fromEntries(Object.keys(STEPS).map((k) => [k, mayStep(req, k)])), history: said, gate: (await payGate(q, req)).shown };
+    return { today: now, ...r, cash_held: c ? c.fares_held : 0, cash_since: c?.start_basis === 'count' ? c.start_on : null, cash_taken: (await takenWaiting(q, { person: r.person_id })).get(r.person_id) || null, may: Object.fromEntries(Object.keys(STEPS).map((k) => [k, mayStep(req, k)])), history: said, gate: (await payGate(q, req)).shown };
   }));
 
   /* ── the list ──────────────────────────────────────────────────────── */
@@ -231,7 +232,7 @@ export function leaverRoutes(app, { q, wrap, tx, F, W }) {
     if (have) clash(have.approved_by ? 'The last money of this driver is approved already. Take it back first if it is wrong.' : 'A last money for this driver already waits for a second person. Turn it down first.');
     await matchTolls(tq, { since: prevMonth(monthOf(r.last_day)), person: r.person_id }); // as things stand now, like a pay run
     const x = await work(tq, r, now, said);
-    if (x.blocks.length) no(`The last money is not complete. ${x.blocks[0].text}. ${x.blocks[0].whose}${x.blocks[0].key === 'service' ? ', or leave end of service for later and say why' : x.blocks[0].whose.startsWith('Finance: type') ? '' : ', or type the pay that was agreed'}.`, { blocks: x.blocks });
+    if (x.blocks.length) no(`The last money is not complete. ${x.blocks[0].text}. ${x.blocks[0].whose}${x.blocks[0].key === 'service' ? ', or leave end of service for later and say why' : x.blocks[0].key === 'cash_taken' || x.blocks[0].whose.startsWith('Finance: type') ? '' : ', or type the pay that was agreed'}.`, { blocks: x.blocks });
     const kw = x.known.length ? reason(b.known_why, `${x.known[0].text}. Nobody here can clear that. Say why the driver is paid on what is known.`) : null;
     if (!x.owed && !x.off_total) no('Nothing is due and nothing is owed, so there is no last money to approve. Mark the two money steps as not needed, with the reason.');
     const [row] = await tq(`INSERT INTO last_money (leaver_id, person_id, last_day, worked_out, pay, service_amount, leave_days, leave_amount, tolls, deductions, advance, cash, kept, transfer, still_owed, known_why, prepared_by) VALUES ($1, $2, $3::date, $4::jsonb, $5::numeric, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11::numeric, $12::numeric, $13::numeric, $14::numeric, $15::numeric, $16, $17) RETURNING id::int AS id`,

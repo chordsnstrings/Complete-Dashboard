@@ -60,6 +60,7 @@
    used to subtract the whole person's hand-ins from one platform's cash. */
 import { cardNet, dubaiToday, daysBack } from '../src/card_notes.js';
 import { ON_PERSON } from '../src/card_holder.js';
+import { takenWaiting } from './cash_taken.js';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const sum = (xs, f = (x) => x) => r2(xs.reduce((a, x) => a + (Number(f(x)) || 0), 0));
@@ -319,6 +320,15 @@ export function cashHeldAnswer(held, { card, unmatched = null, staleDays = 3 } =
   };
 }
 
+/* BESIDE THE FIGURE, NEVER IN IT: cash Operations took from the driver that
+   Accounts has not accepted (api/cash_taken.js). `with_driver` stays what it is
+   until then, and every page that prints it can say what waits. */
+export async function withTaken(q, people, person = null) {
+  const t = people.length ? await takenWaiting(q, { person }) : new Map();
+  for (const x of people) x.taken = t.get(Number(x.person_id)) || null;
+  return people;
+}
+
 /* The whole read for a caller that has no statement in hand. */
 export async function cashHeld(q, { from: datesFrom, to, platform = null, fleet = null, staleDays = 3, today = dubaiToday(), person = null }) {
   const end = to < today ? to : today;
@@ -331,6 +341,7 @@ export async function cashHeld(q, { from: datesFrom, to, platform = null, fleet 
     if (!card.absent) unmatched = person ? r2(card.by.get(String(person))?.unexplained) : await unplacedCard(q, card);
   }
   const held = await readCashHeld(q, { from: datesFrom, to: end, platform, fleet, card, cardFrom: from, person });
+  await withTaken(q, held.people, person);
   return { held, card, answer: cashHeldAnswer(held, { card, unmatched, staleDays }) };
 }
 

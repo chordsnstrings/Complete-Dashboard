@@ -24,6 +24,7 @@ import * as kit from './pay_form.js';
 import { ledgerTools, entryRefusals } from './ledger_routes.js';
 import { costTools } from './cost_routes.js';
 import { answerAsk, asksOf } from './ledger_ask.js';
+import { takenWaiting, takenSentence } from './cash_taken.js';
 import { cashHeld, STANDING, HELD_DAYS } from './cash_held.js';
 import { boxState, boxSetting, boxesOf, countsOf, MOVE_KINDS, MOVED, MOVE_WAITS } from './cash_box.js';
 import { closedMonthRefusal } from './period_lock.js';
@@ -81,10 +82,12 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
   };
   app.get('/api/cash/day', read(async (req) => {
     const today = dubaiToday(); const on = blank(req.query.day) ? today : day(req.query.day, 'The day'); if (on > today) no('That day has not come yet.');
-    const { people, answer, done, elsewhere } = await dayOf(q, on); const nameOf = await fleetNames(q); const gave = new Map(); for (const d of done) gave.set(d.person_id, [...(gave.get(d.person_id) || []), d]);
+    const { people, answer, done, elsewhere } = await dayOf(q, on); const taken = await takenWaiting(q); const nameOf = await fleetNames(q); const gave = new Map(); for (const d of done) gave.set(d.person_id, [...(gave.get(d.person_id) || []), d]);
     const rows = people.filter((p) => p.with_driver > 0 || gave.has(Number(p.person_id))).map((p) => ({ person_id: Number(p.person_id), name: p.name, fleet: p.fleet_id ? nameOf(p.fleet_id) : null, holds: r2(Math.max(p.with_driver, 0)), since: p.oldest_open_day || null, days: p.days_held ?? null, counted: p.start_basis === 'count' && p.start_on === on, handed_in: r2((gave.get(Number(p.person_id)) || []).reduce((a, x) => a + x.amount, 0)) }));
     for (const [pid, list] of gave) if (!rows.some((r) => r.person_id === pid)) rows.push({ person_id: pid, name: list[0].name, fleet: list[0].fleet_name, holds: 0, since: null, days: null, counted: false, handed_in: r2(list.reduce((a, x) => a + x.amount, 0)) });
     rows.sort((a, b) => String(a.name || '\uffff').localeCompare(String(b.name || '\uffff')));
+    /* Beside the amount to type, not in it: Accounts accepts it on Cash hand-in. */
+    for (const r of rows) r.taken = taken.get(r.person_id) || null;
     const shut = await closedMonthRefusal(q, [on]);
     return { day: on, today, holds_day: on, rows, done, holds: r2(rows.reduce((a, r) => a + r.holds, 0)), handed_in: r2(done.reduce((a, d) => a + d.amount, 0)), elsewhere: { count: elsewhere.length, amount: r2(elsewhere.reduce((a, d) => a + d.amount, 0)) }, at_most: Boolean(answer?.at_most), most: MOST_ROWS, closed: shut || null };
   }));
@@ -107,11 +110,12 @@ export function cashboxRoutes(app, { q, wrap, tx }) {
        in the order of the lists they could each wait for the other for good. */
     await tq(`SELECT pg_advisory_xact_lock(k) FROM (SELECT DISTINCT hashtext('driver_ledger:' || p) AS k FROM unnest($1::text[]) AS p ORDER BY 1) x`, [rows.map((r) => String(r.id))]);
     const { people, all: done, done: desk } = await dayOf(tq, on); const holds = new Map(people.map((p) => [Number(p.person_id), r2(Math.max(p.with_driver, 0))]));
-    const sure = new Set((Array.isArray(b.sure) ? b.sure : []).map(Number)); const doubts = [];
+    const sure = new Set((Array.isArray(b.sure) ? b.sure : []).map(Number)); const doubts = []; const taken = await takenWaiting(tq);
     for (const r of rows) {
       const has = holds.get(r.id) || 0; const before = done.filter((d) => d.person_id === r.id); const why = [];
       if (before.length) why.push(`${aed(before.reduce((a, d) => a + d.amount, 0))} is already recorded for that day, by ${sayWho(before[0].entered_by)}`);
       if (r.amount > has + 0.005) why.push(has > 0 ? `it is ${aed(r.amount - has)} more than the ${aed(has)} this driver holds at most` : 'this driver holds no cash from the last 30 days that we know of');
+      if (taken.has(r.id)) why.push(`${takenSentence(taken.get(r.id))}. If this is that cash, accept it on Cash hand-in and leave this row empty`);
       if (why.length) doubts.push({ person_id: r.id, name: r.name, amount: r.amount, holds: has, why: `${why.join(', and ')}.`, sure: sure.has(r.id) });
     }
     const open = doubts.filter((d) => !d.sure); const total = r2(rows.reduce((a, r) => a + r.amount, 0));

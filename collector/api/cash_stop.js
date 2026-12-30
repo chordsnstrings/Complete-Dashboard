@@ -34,11 +34,19 @@
    under the limit" having handed in nothing. Theirs is counted from the 30 days
    before the block until a hand-in or a count is recorded.
 
+   CASH OPERATIONS TOOK AND ACCOUNTS HAS NOT ACCEPTED (api/cash_taken.js) changes no
+   list. It is not received until it is accepted: a driver above the limit stays to
+   be blocked, and a blocked one is not offered to be allowed again, on the word of
+   one person about notes nobody else has counted. The row says that it was taken
+   and waits (`taken`), so nobody asks the driver a second time. Accepted, it is an
+   ordinary hand-in, the figure falls, and the driver is on "allow again" by itself.
+
    THE APP CANNOT READ THE BLOCK BACK. What it knows is what a person pressed and
    which trips came after. A trip booked before the block may still be driven, so
    the first half hour after it is not held against anybody. */
 import { cashHeld, heldSince } from './cash_held.js';
 import { CURRENT_CTE } from '../src/driver_category.js';
+import { takenWaiting } from './cash_taken.js';
 import { get } from '../src/settings.js';
 import { dubaiIso } from '../src/util.js';
 
@@ -110,6 +118,7 @@ export async function cashStops(q, { today = dubaiIso(), limit = limitOf(), cash
   }
   /* Blocked, and no cash of theirs is left on record at all: allow it again. */
   for (const s of stops) if (!seen.has(s.person_id) && !hasLeft(s.person_id)) rows.push(row({ person_id: s.person_id, name: s.name, fleet_id: s.fleet_id, other: null, held: 0, since: null, last: null, also: [], hand: null }, s));
+  const taken = rows.length ? await takenWaiting(q) : new Map(); for (const r of rows) r.taken = taken.get(r.person_id) || null;
   const order = { block: 0, look: 1, allow: 2, waits: 3 };
   rows.sort((a, b) => order[a.state] - order[b.state] || String(a.since || '9').localeCompare(String(b.since || '9')) || String(a.name || '').localeCompare(String(b.name || '')));
   /* Cash on an account that is linked to nobody is in no driver's figure: said, not how much. */

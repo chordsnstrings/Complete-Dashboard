@@ -39,6 +39,7 @@ import { freeCars } from './shift_plan.js';
 import { lateNow } from './late_own.js';
 import * as desk from './desk_todo.js';
 import * as cashStop from './cash_stop.js';
+import * as cashTaken from './cash_taken_routes.js';
 import * as cars from './cars_todo.js';
 import * as upkeep from './upkeep_todo.js';
 import { costRoutes } from './cost_routes.js';
@@ -68,7 +69,7 @@ import { dubaiIso } from '../src/util.js';
    reader is told when that part does not answer. */
 export const PARTS = Object.freeze([
   ['people', people, 'Joining, leave and drivers’ papers'], ['hr', hr, 'Papers of drivers and staff'], ['leaver', leaver, 'Leaving drivers'],
-  ['pay', pay, 'Pay'], ['cash', cash, 'The office cash box'], ['cash-stop', cashStop, 'Uber cash trips to block'], ['shift', shift, 'The shift plan'], ['desk', desk, 'Complaints and texts'],
+  ['pay', pay, 'Pay'], ['cash', cash, 'The office cash box'], ['cash-taken', cashTaken, 'Cash Operations took from drivers'], ['cash-stop', cashStop, 'Uber cash trips to block'], ['shift', shift, 'The shift plan'], ['desk', desk, 'Complaints and texts'],
   ['cars', cars, 'Cars that joined or left'], ['upkeep', upkeep, 'Service and spare parts'], ['access', access, 'Who has access'],
 ]);
 /** Older than this, the HR export no longer says who works here. */

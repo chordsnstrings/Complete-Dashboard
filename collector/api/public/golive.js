@@ -99,7 +99,7 @@ const ROW = {
 };
 const PAGE = { 'record-cost': 'the costs', suppliers: 'the suppliers', 'record-car': 'the cars', 'salik-statement': 'the Salik statements', 'pay-run': 'the pay run', 'pay-rules': 'the pay rules', 'end-of-service': 'end of service', contracts: 'the contracts',
   accidents: 'the accidents', 'cash-box': 'the office cash box', 'cash-day': 'the cash of one day', 'driver-category': 'the driver categories', 'driver-sheet': 'the driver sheet', fine: 'the fines', garage: 'the garage',
-  leave: 'the leave', leavers: 'the leaving drivers', missing: 'What is missing', 'month-close': 'the month\u2019s close' };
+  leave: 'the leave', leavers: 'the leaving drivers', missing: 'What is missing', 'month-close': 'the month\u2019s close', deposits: 'Cash hand-in' };
 
 /** Who the invitation form on People starts with: a person who asked for an account. */
 export const asked = { invite: null };

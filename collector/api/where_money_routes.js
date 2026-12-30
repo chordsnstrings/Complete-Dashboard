@@ -77,7 +77,8 @@ import { HAS_FARE_SQL, UBER_FEE_SQL } from './income_sql.js';
 import { ALL_PAYOUTS } from './payout_routes.js';
 import { COMMISSION_CTES } from '../src/driver_tiers.js';
 import { cardNet, dubaiToday } from '../src/card_notes.js';
-import { readCashHeld, cashHeldAnswer, cashHeld, unplacedCard, STANDING, DMY } from './cash_held.js';
+import { readCashHeld, cashHeldAnswer, cashHeld, withTaken, unplacedCard, STANDING, DMY } from './cash_held.js';
+import { takenWaiting } from './cash_taken.js';
 import { SUPERVISORS } from './ledger_routes.js';
 import { signedInActor } from './access/actor.js';
 import { makeNetSplit, makePersonLines } from './net_split.js';
@@ -1249,7 +1250,7 @@ export function makeWhereStatement({ q, F, W }) {
         absent: (fleet || platform) && (r.handRow?.adv_ever || 0) > 0 ? 'a cash advance is recorded against a person, not a fleet or a platform, so it is not split here' : null },
       wireDays: r.wires.wireDays, wireChecks, cashHeld: held?.value ?? null, kept: held?.in_dates.kept || 0,
     });
-    out.collect = { people: (held?.people || []).filter((x) => x.with_driver > 0), unplaced_cash: held?.unplaced_cash || 0,
+    out.collect = { people: topOnly ? [] : await withTaken(q, (held?.people || []).filter((x) => x.with_driver > 0)), unplaced_cash: held?.unplaced_cash || 0,
       from, to, note: held?.counted
         ? `each driver from his own opening count where there is one (${cnt(held.counted, 'driver')}), otherwise cash collected on ${DMY(held.from)} to ${DMY(to)} only`
         : `cash collected on ${DMY(held?.from || from)} to ${DMY(to)} only: nothing earlier is counted, because no starting count of what each driver held is recorded` };
@@ -1616,6 +1617,8 @@ export function whereMoneyRoutes(app, { q, wrap, range, F, W, tx }) {
       held,
       wireDays: wires.wireDays, cashDays: [...cashDayMap.values()],
     });
-    res.json({ person_id: pid, accounts: accts.map((a) => ({ platform: a.platform, ext_id: a.external_id })), ...out });
+    /* Said beside the cash held, on every tab that prints it (api/cash_taken.js). */
+    const taken = (await takenWaiting(q, { person: pid })).get(Number(pid)) || null;
+    res.json({ person_id: pid, accounts: accts.map((a) => ({ platform: a.platform, ext_id: a.external_id })), ...out, taken });
   }));
 }
