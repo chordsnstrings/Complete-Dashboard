@@ -18,6 +18,7 @@
    day off. It changes no plan, no leave and no list; it is there to be seen. */
 import { payForms, no, missing, clash, reason, text, blank, id as anId, personOf } from './pay_form.js';
 import { loadPhoneBook } from '../src/driver_sms.js';
+import { uaeMobile } from '../src/smsala.js';
 import { inFleetSql, notInFleet, NOT_THIS_FLEET } from '../src/person_fleet.js';
 import { carKnown } from './car_known.js';
 import { dubaiIso } from '../src/util.js';
@@ -39,7 +40,9 @@ export async function contacts(q, { fleet = null, today = dubaiIso() } = {}) {
     q(`SELECT c.driver_ext_id AS account, max(c.phone) AS phone, max(p.driver_id)::text AS person, bool_or($1::text IS NULL OR c.fleet_id = $1) AS mine FROM driver_compliance c
         LEFT JOIN driver_platform_id p ON p.platform = c.platform AND p.external_id = c.driver_ext_id AND p.detached_at IS NULL
         WHERE c.phone IS NOT NULL AND btrim(c.phone) <> '' GROUP BY 1`, [fleet])]);
-  const other = new Map(filed.filter((r) => r.person).map((r) => [r.person, r.phone])); const plus = (n) => (n && /^971\d+$/.test(n) ? `+${n}` : n);
+  /* A UAE mobile before a foreign one: a driver with an old number from abroad on
+     Uber and a UAE one on the hotel channel was rung abroad (2026-12-30). */
+  const other = new Map(filed.filter((r) => r.person).sort((a, b) => !!uaeMobile(a.phone) - !!uaeMobile(b.phone)).map((r) => [r.person, uaeMobile(r.phone) || r.phone])); const plus = (n) => (n && /^971\d+$/.test(n) ? `+${n}` : n);
   const mine = keep ? new Set(keep.map((r) => r.id)) : null; const out = [];
   for (const person of new Set([...book.personAccounts.keys(), ...book.setNums.keys()])) {
     if (mine && !mine.has(person)) continue;

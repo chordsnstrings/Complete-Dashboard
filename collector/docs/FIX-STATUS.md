@@ -10124,3 +10124,16 @@ see no reason to press on Off the road. Nobody met it: signing in is optional, n
 `desk.record` too, and so do the buttons (`offroad.js` maySay, `accidents.js` mayRecord, the phone's list of jobs). A garage visit, setting a hint
 aside, the claim and the times of the shifts stay with the garage. `test/reach_routes.test.mjs` section 5, `test/offroad_buttons.test.mjs`,
 `test/accidents_page.test.mjs` section 7: each failed with the released files put back.
+
+## LICDATE — a licence date nobody filed, and which mobile is rung (2026-12-30): WRITTEN, NOT LIVE
+
+Found while making a list of drivers the operator asked for once ("it was one off", 2026-12-30: no button and no page
+to download every driver is wanted).
+
+| what | where | state |
+|---|---|---|
+| **Drivers counted 61 people as licence expired who have no date on file.** The hotel channel writes 1 Jan 2026 when nobody filled the field in; the page knew a filler only when it was half of ALL dates, and Yango's real dates took it to 95 of 243 (39%) | `fillerLicences` in `api/driver_routes.js`: half of ONE platform's dates | written, tested, not live |
+| A driver with that filler and a real date elsewhere showed the filler, because it was the sooner one | the fold in `loadDirectory` takes a filed date first | written, tested, not live |
+| Call rang a number from abroad for a driver with a UAE mobile on another platform | `contacts()` in `api/reach_routes.js` | written, tested, not live |
+
+`test/licence_filler.test.mjs`; each of the three was taken out and its check seen to fail.
