@@ -16,7 +16,7 @@
    fillBox(control, { set, own }) watches one control in its field. The control may
    be a box one types in, or a list (typelist.js): both send `input` or `change`
    when a person uses them, and neither does when a value is set from here. */
-import { el, esc, dayStr, dateStr } from './ui.js';
+import { el, esc, dayStr, dateStr, dubaiDay } from './ui.js';
 import { read } from './garage_ui.js';
 import { cap1, plainDays } from './cost_ui.js';
 
@@ -59,7 +59,7 @@ export const askCar = (plate, past = null) => read(`/api/cars/known?plate=${enco
 
 /* ── the driver a car was with (api/car_known.js, src/toll_match.js) ─────── */
 const moment = (s) => (s ? `${dayWords(s.slice(0, 10))} at ${s.slice(11, 16)}` : '');
-const dayWords = (d) => (d.slice(0, 4) === String(new Date().getFullYear()) ? dayStr(d) : dateStr(d));
+const dayWords = (d) => (d.slice(0, 4) === dubaiDay().slice(0, 4) ? dayStr(d) : dateStr(d));
 /* How the driver was found, as the second half of a sentence. */
 const because = (how) => { const t = plainDays(String(how || '')).replace(/^He had signed/, 'they had signed').replace(/\.$/, ''); return t ? `${t[0].toLowerCase()}${t.slice(1)}` : 'the app found nothing more'; };
 
