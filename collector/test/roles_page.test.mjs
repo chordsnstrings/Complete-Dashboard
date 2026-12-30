@@ -58,7 +58,7 @@ async function as(role, { phone = false } = {}) {
 const main = '#view, main';
 
 console.log('\n1. the first page, and the jobs on it');
-const HOME = { TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' };
+const HOME = { OPS: 'to-do', TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' };
 for (const [role, home] of Object.entries(HOME)) for (const phone of [false, true]) {
   const u = await as(role, { phone }); await u.go('');
   check(`${role} begins on ${home}${phone ? ' on the phone' : ''}`, (await u.at()) === home, await u.at());

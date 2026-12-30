@@ -51,7 +51,7 @@ export function todoRoutes(app, { q, wrap, tx, http = null }) {
   const guard = (req) => { if (!signedIn(req) && !token(req).ok) { shut('While nobody signs in, this list is changed with the admin key, like Settings.'); } };
 
   app.get('/api/to-do', read(async (req) => {
-    const roles = rolesOf(req); const fleet = fleetOf(req); const all = await collectTodo(q, { fleet });
+    const roles = rolesOf(req); const fleet = fleetOf(req); const all = await collectTodo(q, { fleet, live: true });
     if (all.failed.length) log.warn('to-do', 'a source did not answer', { failed: all.failed.map((f) => `${f.key}: ${f.why}`).slice(0, 6) });
     const every = !roles || roles.includes('OWN'); const items = every ? all.items : forRoles(all.items, roles);
     return { day: all.day, signed_in: Boolean(roles), roles: roles || [], everybody: every, asked: all.asked, failed: all.failed.map((f) => ({ key: f.key, label: f.label })),

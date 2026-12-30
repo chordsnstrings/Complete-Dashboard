@@ -14,7 +14,7 @@ import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, oneRecord, p
 import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf, jobs } from '../menu.js';
 import { icon } from '../icons.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
-  skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField } from './ui.js';
+  skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField, under } from './ui.js';
 /* The redesign's page-contract pieces (docs/UI-REDESIGN-PLAN.md "Phone PWA —
    redesign"), the desktop's own: the numbered section head and the absence
    band, so a phone section and a desktop panel are one form, and the reason
@@ -47,6 +47,7 @@ import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
 import { excelButton } from '../listexcel.js';
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups, beforeStart } from '../onlinetime.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
+import { reach } from '../reach.js';
 import { focusSwitch } from './focus-m.js';
 import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
 import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
@@ -1931,6 +1932,9 @@ async function vehicle(deck, ctx) {
       : { label: 'Distance', key: 'v-km', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
   ], false, { hero: true });
   actionGrid(deck, jobs().filter((j) => (j.view === 'garage' || j.view === 'handover') && mayJob(j)).map((j) => ({ ic: j.ic, act: j.view, label: j.label, view: [j.view], to: href(...j.to) })), 'For this car');
+  /* Who drove it last, by the record, and the call to them. */
+  const last = profile.current_driver;
+  if (last?.driver_ext_id) rows(deck, [under(row({ title: 'Last driver', sub: last.driver_name || 'name not on the list', value: last.as_of ? dayStr(last.as_of) : null, to: href('driver', last.driver_ext_id) }), reach({ account: last.driver_ext_id, name: last.driver_name || '', about: 'car' }))]);
 
   /* WHERE THE CAR IS AND HOW LONG SINCE IT EARNED (FIXLIST V9, V10): the
      newest fix that carried a real position, and the last booking on any
@@ -2817,11 +2821,11 @@ async function lowPerformers(deck, ctx) {
     const b = band(k);
     if (!b.length) continue;
     const c = card(title, `${fmt(b.length)} ${b.length === 1 ? 'driver' : 'drivers'}`);
-    rows(c.body, b.map((x) => row({ title: x.name || '(withheld)',
+    rows(c.body, b.map((x) => under(row({ title: x.name || '(withheld)',
       sub: `${lpPct(x.gross_pct)} of target${x.own_target ? ' set for this driver' : ''}${x.days_off ? ` · ${fmt(x.days_off)} ${x.days_off === 1 ? 'day' : 'days'} off` : ''} · ${lpMove(x.trend)}`
         + `${x.avg_active != null ? ` · ${money(x.avg_active)} per day available${x.avg_driven != null ? `, ${money(x.avg_driven)} per day worked` : ''}` : ''}`
         + `${Object.values(x.causes || {}).some(Boolean) ? ` · ${Object.keys(x.causes).filter((k2) => x.causes[k2]).map((k2) => LP_CAUSE[k2] || k2).join(', ')}` : ''}`,
-      value: x.gross_short ? `▼ ${money(x.gross_short)}` : '—', tone: 'critical', to: x.driver_ext_id ? href('driver', x.driver_ext_id) : undefined })));
+      value: x.gross_short ? `▼ ${money(x.gross_short)}` : '—', tone: 'critical', to: x.driver_ext_id ? href('driver', x.driver_ext_id) : undefined }), reach({ account: x.driver_ext_id || (x.ids || [])[0] || null, name: x.name || '', about: 'target' }))));
     list.append(c.card);
   }
   if (v.left_out?.length) list.append(el('p', 'm-cap', `Not counted: ${v.left_out.map((d) => d.label).join(', ')} — a day is judged once every platform has delivered it and its fares are in.`));

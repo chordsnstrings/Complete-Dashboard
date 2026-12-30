@@ -35,6 +35,8 @@ import * as leaver from './leaver_todo.js';
 import * as pay from './pay_todo.js';
 import * as cash from './cash_todo.js';
 import * as shift from './shift_todo.js';
+import { freeCars } from './shift_plan.js';
+import { lateNow } from './late_own.js';
 import * as desk from './desk_todo.js';
 import * as cashStop from './cash_stop.js';
 import * as cars from './cars_todo.js';
@@ -293,7 +295,7 @@ export function clean(x, from) {
   const day = (d) => (d instanceof Date ? dubaiIso(d) : /^\d{4}-\d{2}-\d{2}/.test(String(d || '')) ? String(d).slice(0, 10) : null);
   const split = (Array.isArray(x.split) ? x.split : []).map((p) => ({ text: String(p.text || ''), count: Number(p.count) || 0, href: list(p.href) || list(x.href), ask: p.ask || null })).filter((p) => p.text && p.count > 0);
   if (!list(x.href)) throw new Error(`gave "${x.key}" without the page it opens`);
-  return { key: String(x.key), kind: x.kind, text, count, owners, href: list(x.href), ask: x.ask && typeof x.ask === 'object' ? x.ask : null, split: split.length > 1 ? split : null,
+  return { key: String(x.key), kind: x.kind, text, ...(x.note ? { note: String(x.note).slice(0, 120) } : {}), count, owners, href: list(x.href), ask: x.ask && typeof x.ask === 'object' ? x.ask : null, split: split.length > 1 ? split : null,
     href_for: x.href_for ? Object.fromEntries(Object.entries(x.href_for).filter(([r, h]) => ROLE[r] && list(h)).map(([r, h]) => [r, list(h)])) : null, due: day(x.due), oldest: day(x.oldest), from };
 }
 
@@ -306,6 +308,22 @@ const SAID_BETTER = [[/^papers_drivers_/, /^driver-papers/], [/^questions$/, /^q
   [/^cards$/, /^cash:card/], [/^second_month_/, /^month_approve$/]];
 const saidBy = (key, said) => SAID_BETTER.some(([mine, part]) => mine.test(key) && said.some((k) => part.test(k)));
 
+/* WHAT IS TRUE FOR AN HOUR. My shift (todo.js) opens on these two, so the list
+   on the page has them; the e-mail of 7:30 does not: "nine drivers are late" is
+   wrong by the time it is read. */
+export const NOW = Object.freeze([
+  ['late_now', 'Drivers late against their own start', async ({ q, fleet, now }) => {
+    const d = await lateNow(q, { fleet, now }); const quiet = d.rows.filter((r) => !r.called).length;
+    return [{ key: 'late_now', kind: 'late', count: d.count, owners: ['OPS', 'DSP'], href: ['online-time'], due: null, oldest: null, note: quiet ? `${N(quiet)} nobody has called yet` : 'all of them were called',
+      text: `${say(d.count, 'driver is', 'drivers are')} past their own start and not seen yet${quiet ? `, and nobody has called ${quiet === d.count ? (d.count === 1 ? 'them' : 'any of them') : `${N(quiet)} of them`}` : ''}.` }];
+  }],
+  ['free_cars', 'Cars free now', async ({ q, fleet, today }) => {
+    const d = await freeCars(q, { fleet, today });
+    return [{ key: 'free_cars', kind: 'waiting', count: d.count, owners: ['OPS', 'DSP'], href: ['shift-plan'], ask: { cars: d.plan ? 'free' : 'idle' }, due: null, oldest: null, note: d.plan ? 'can go out, nobody on the plan today' : 'can go out, no driver since yesterday began',
+      text: d.plan ? `${say(d.count, 'car', 'cars')} can go out today and ${d.count === 1 ? 'has' : 'have'} nobody on the plan.` : `${say(d.count, 'car', 'cars')} can go out and had no driver since yesterday began.` }];
+  }],
+]);
+
 const limited = (work, ms) => new Promise((ok, bad) => {
   const t = setTimeout(() => bad(Object.assign(new Error('did not answer in time'), { slow: true })), ms);
   work.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); bad(e); });
@@ -313,12 +331,12 @@ const limited = (work, ms) => new Promise((ok, bad) => {
 
 /** Everything to do. { day, items, failed: [{ key, label, why }], asked, ms }.
     `why` is for the log; a reader is given the label. */
-export async function collectTodo(q, { now = new Date(), today = dubaiIso(now), fleet = null, sources = SOURCES, parts = PARTS, limitMs = LIMIT_MS, allMs = ALL_MS, times = null } = {}) {
+export async function collectTodo(q, { now = new Date(), today = dubaiIso(now), fleet = null, sources = SOURCES, parts = PARTS, live = false, limitMs = LIMIT_MS, allMs = ALL_MS, times = null } = {}) {
   const t0 = Date.now(); const thisMonth = `${today.slice(0, 7)}-01`; const month = `${plus(thisMonth, -1).slice(0, 7)}-01`;
   /* The cash of the whole company, read once for the two lines that need it. */
   let held = null; const cash = () => (held = held || cashHeld(q, { from: plus(today, -29), to: today, today }));
   const c = { q, today, month, fleet, now, cash, get ask() { return pageReader(q); } };
-  const jobs = [...parts.map(([key, m, label]) => ({ key, label, part: true, run: () => m.todoItems(q, { today, month: thisMonth, fleet, cash }) })), ...sources.map(([key, label, run]) => ({ key, label, run: () => run(c) }))];
+  const jobs = [...parts.map(([key, m, label]) => ({ key, label, part: true, run: () => m.todoItems(q, { today, month: thisMonth, fleet, cash }) })), ...[...sources, ...(live ? NOW : [])].map(([key, label, run]) => ({ key, label, run: () => run(c) }))];
   const got = new Map(); const failed = []; let next = 0;
   const worker = async () => {
     for (;;) {

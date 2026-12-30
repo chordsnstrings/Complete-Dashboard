@@ -729,9 +729,11 @@ export function canOpenView(view, sub = '', param = '', opts = {}) {
    not shown, so each of them landed on To do, or on the phone on whatever tab
    came next, and had to find the page the day is worked from. A technician opens
    the cars that are off the road, a dispatcher who has not started, Safety the
-   trips waiting for an answer, HR what runs out. Somebody who also holds another
+   trips waiting for an answer, HR what runs out. The Operations manager opens
+   My shift, the top of To do (myshift.js; 2026-12-30): it was a page about
+   revenue and the slowest of the twenty-nine that were timed. Somebody who also holds another
    role opens where that role does, as before. Null: as before. */
-export const FIRST_PAGE = Object.freeze({ TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' });
+export const FIRST_PAGE = Object.freeze({ OPS: 'to-do', TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' });
 export function roleHome() {
   const mine = (who.preview ? [who.preview] : who.roles) || [];
   if (!gated() || !mine.length || !mine.every((r) => FIRST_PAGE[r])) return null;

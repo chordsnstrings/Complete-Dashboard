@@ -17105,7 +17105,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day: every car with who is planned on it by shift, who had it last, whether it may go out, the drivers with no car, and what happened by bookings and minutes online. Away says until when, never the kind; a licence that ran out is said without its date."
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day: every car with who is planned on it by shift, who had it last, whether it may go out, the drivers with no car, and what happened by bookings and minutes online. Away says until when, never the kind; a licence that ran out is said without its date. Each car says whether it stands idle: it can go out and had no booking and no handover since yesterday began."
  },
  {
   "method": "GET",
@@ -18305,7 +18305,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": false,
-  "notes": "api/todo_routes.js (docs/RUN-PLAN.md). Counts and sentences only: no name, no phone, no amount of one person (test/todo_routes.test.mjs holds every source to it). A signed-in reader is given the lines whose owners include one of his roles; the Owner, and a visitor while signing in is optional, every line. Each line links to a page that asks its own class."
+  "notes": "api/todo_routes.js (docs/RUN-PLAN.md). Counts and sentences only: no name, no phone, no amount of one person (test/todo_routes.test.mjs holds every source to it). A signed-in reader is given the lines whose owners include one of his roles; the Owner, and a visitor while signing in is optional, every line. Each line links to a page that asks its own class. Since 2026-12-30 it also answers the two lines of My shift that are true for an hour (drivers late to start, cars free now): the same counts and sentences, no name and no plate; the morning e-mail does not ask for them. A line may carry a second short sentence (note), a count as well."
  },
  {
   "method": "GET",

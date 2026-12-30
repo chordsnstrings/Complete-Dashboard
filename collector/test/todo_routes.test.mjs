@@ -24,7 +24,7 @@ import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
-import { collectTodo, SOURCES, PARTS, clean, forRoles } from '../api/todo_sources.js';
+import { collectTodo, SOURCES, PARTS, NOW, clean, forRoles } from '../api/todo_sources.js';
 import { maskAddress } from '../api/todo_routes.js';
 import { KINDS, whenOf, placeOf } from '../api/public/todo_words.js';
 import { todoEmailRun, todoTest, factsFor, renderTodoEmail, workingDay, linkOf } from '../src/todo_email.js';
@@ -106,6 +106,22 @@ check('every page a line opens is one the app has', pages.length > 20 && pages.e
 const shutOut = full.items.flatMap((x) => x.owners.filter((r) => !canOpen(r, placeOf(x, [r]))).map((r) => `${x.key}:${r}`));
 check('no line of this company is given to somebody who cannot open it', shutOut.length === 0, shutOut);
 
+console.log('\n3b. what is true for an hour: My shift only');
+{ const live = async (o = {}) => { const d = await collectTodo(q, { live: true, ...o }); return Object.fromEntries(d.items.map((x) => [x.key, x])); }; const had = (await live()).free_cars?.count || 0;
+  for (const [i, days] of [[1, 0], [2, 1], [3, 2], [4, 9], [5, null], [6, 9]]) {
+    await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) VALUES ($1, 'egari', 'Tesla', 'Model 3', 2025, $2)`, [`FREE${i}`, `MADEUPVINFREE000${i}`]);
+    if (days != null) await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, ended_at, status) VALUES ('uber', $1, 'egari', $2, 'U-FREE', 'Test Free', ($3 || 'T08:00:00+04:00')::timestamptz, ($3 || 'T08:20:00+04:00')::timestamptz, 'completed')`, [`FREE-${i}`, `FREE${i}`, plus(today, -days)]);
+  }
+  await q(`INSERT INTO car_out_of_service (plate, reason, from_day, set_by) VALUES ('FREE6', 'other', $1::date, 'ahsan')`, [plus(today, -3)]);
+  const l = await live(); const page = (await get('/api/shift/day')).body;
+  check('free: can go out and had no driver since yesterday began', l.free_cars.count - had === 3 && l.free_cars.ask.cars === 'idle' && /no driver since yesterday began/.test(l.free_cars.text), [had, l.free_cars]);
+  check('the shift plan page marks the same cars', page.counts.idle === l.free_cars.count && page.cars.filter((c) => c.idle && /^FREE/.test(c.plate)).map((c) => c.plate).join() === 'FREE3,FREE4,FREE5', page.counts);
+  await q(`INSERT INTO driver (id, full_name) VALUES (9901, 'Test Planned')`); await q(`INSERT INTO shift_plan (day, shift, plate, fleet_id, person_id, how, entered_by) VALUES ($1::date, 'day', 'FREE3', 'egari', 9901, 'typed', 'ahsan')`, [today]);
+  const m = await live(); const again = (await get('/api/shift/day')).body; check('once today is planned: the cars with nobody on the plan, the number of the plan’s own page', m.free_cars.ask.cars === 'free' && m.free_cars.count === again.counts.free && /nobody on the plan/.test(m.free_cars.text), [m.free_cars, again.counts]);
+  await q(`UPDATE shift_plan SET undone_at = now(), undone_by = 'ahsan', undone_why = 'made up' WHERE plate = 'FREE3'`);
+  const e = await collectTodo(q); check('the morning e-mail is never told what is true for an hour', !e.items.some((x) => ['free_cars', 'late_now'].includes(x.key)) && e.asked === SOURCES.length + PARTS.length && (await get('/api/to-do')).body.asked === e.asked + NOW.length);
+  check('no name and no plate in either line', NOW.length === 2 && !/FREE\d|Test /.test(JSON.stringify(Object.values(l).filter((x) => ['free_cars', 'late_now'].includes(x.key))))); }
+
 console.log('\n4. who is shown what');
 const line = (b, k) => b.items.some((x) => x.key === k);
 as(null); let r = await get('/api/to-do'); check('nobody signed in: every line, and the jobs to choose from', r.status === 200 && r.body.signed_in === false && line(r.body, 'garage_late') && line(r.body, 'question_late') && r.body.jobs.some((j) => j.code === 'CLK') && !r.body.jobs.some((j) => j.code === 'WALL'));
@@ -114,7 +130,9 @@ as('FIN'); r = await get('/api/to-do'); check('Finance: the question, and not th
 as('OWN'); r = await get('/api/to-do'); check('the Owner: everybody’s', r.body.everybody === true && line(r.body, 'garage_late') && line(r.body, 'question_late'));
 FM = { ...FM, access: { ...FM.access, preview: 'TEC' } }; r = await get('/api/to-do'); check('the Owner looking as the Technician sees the Technician’s', r.body.everybody === false && line(r.body, 'garage_late') && !line(r.body, 'question_late') && r.body.roles.join() === 'TEC');
 check('what failed is named without the database’s words', !JSON.stringify(r.body).includes('why"'));
-check('the same rule for the page and the e-mail', forRoles(full.items, ['OPS']).length === (as('OPS'), (await get('/api/to-do')).body.items.length));
+{ /* The page has the lines of My shift on top, which the e-mail never has (section 3b). */
+  const keys = (l) => l.map((x) => x.key).sort().join(); as('OPS'); const page = (await get('/api/to-do')).body.items; const mail = forRoles((await collectTodo(q)).items, ['OPS']);
+  check('the same rule for the page and the e-mail, but for what is true for an hour', keys(page.filter((x) => !['free_cars', 'late_now'].includes(x.key))) === keys(mail) && page.some((x) => x.key === 'free_cars'), [keys(page), keys(mail)]); }
 
 console.log('\n5. who gets it by e-mail');
 as(null); const add = (o = {}) => ({ address: 'Desk@Example.test', person: 'Test Clerk One', roles: ['CLK', 'OPS'], send_when: 'morning', by: 'ahsan', ...o });

@@ -24,7 +24,7 @@ async function build({ people, plates }) {
     if (i < 2) { const [car] = await q(`INSERT INTO car (vin) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id`, [`MADEUPVINREACH${String(i).padStart(3, '0')}`]); if (car) await q(`INSERT INTO car_handover (car_id, plate, fleet_id, at, to_person, km, unsigned_why, entered_by) VALUES ($1, $2, 'ecosine', $3, $4, $5, 'made up', 'ahsan')`, [car.id, c, ago(200), p.person_id, 84210 + i]); }
   }
   if (all[1]) await q(`INSERT INTO driver_call (person_id, result, about, on_day, words, called_by, called_at) VALUES ($1, 'no_answer', 'late', $2::date, NULL, 'haseeb', $3)`, [all[1].person_id, today, ago(2)]);
-  await q(`INSERT INTO shift_note (words, still_open, written_by, written_at) VALUES ('Two cars wait for tires at the garage. The parking key is with the guard.', $1::jsonb, 'haseeb', $2)`, [JSON.stringify([{ key: 'late-now', text: '3 drivers are late and not seen', count: 3 }]), ago(300)]);
+  await q(`INSERT INTO shift_note (words, still_open, written_by, written_at) VALUES ('Two cars wait for tires at the garage. The parking key is with the guard.', $1::jsonb, 'haseeb', $2)`, [JSON.stringify([{ key: 'late_now', text: '3 drivers are late and not seen', count: 3 }]), ago(300)]);
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => { if (req.get('x-practice-signed')) req.fm = { kind: 'user', user: { id: 1, email: 'practice@example.test' } }; next(); });
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_reach]', String(e.message).slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: String(e.message).slice(0, 200) }); });

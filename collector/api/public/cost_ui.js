@@ -175,7 +175,14 @@ export function checkLine(form, { missing = null, ask, show, done, check = 'Chec
     run(true);
   };
   b2.onclick = () => run(false);
-  form.addEventListener('input', clear); form.addEventListener('change', clear);
+  /* LEAVING A BOX IS NOT CHANGING IT. A text box says "input" for every letter and
+     then "change" once more when the cursor leaves it, and the cursor leaves it on
+     the way to Save: the button went under the finger, the form checked itself a
+     second time and the press was lost, whenever typing was the last thing done
+     (2026-12-30). What "input" has said already is not said again. */
+  let typed = null; const words = (t) => t?.tagName === 'TEXTAREA' || (t?.tagName === 'INPUT' && !['checkbox', 'radio', 'file'].includes(t.type));
+  form.addEventListener('input', (e) => { typed = e.target; clear(); });
+  form.addEventListener('change', (e) => { const said = e.target === typed && words(e.target); typed = null; if (!said) clear(); });
   form.addEventListener('click', (e) => { if (e.target.closest('.depchip')) { extra = {}; clear(); } });
   form.addEventListener('input', () => { extra = {}; });
   return { box, check: () => run(true), clear };

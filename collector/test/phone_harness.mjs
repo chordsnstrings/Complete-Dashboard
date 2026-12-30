@@ -93,8 +93,11 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
      twelve weeks. Neither was recorded: made-up people and figures, in the
      routes' own shape.
    - 2026-12-28 (RUN): Cash hand-in ends with the card payments nobody is named on:
-     two lists, empty here. */
+     two lists, empty here.
+   - 2026-12-30 (OPS): the car screen has Call beside its last driver, and asks
+     for the numbers on file and today's calls: nobody has one here. */
 const SAFETY_SINCE = {
+  '/api/contacts': { people: [], loose: [] }, '/api/calls': { day: null, rows: [] },
   '/api/card/review': { rows: [] },
   '/api/card/machines': { today: null, machines: [], open: 0, net: 0, with_open: 0 },
   '/api/alerts/by-driver?period=month&grain=auto': { rows: [

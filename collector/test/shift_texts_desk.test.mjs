@@ -250,7 +250,7 @@ console.log('\n8b. To do counts what the plan itself refuses');
 
 console.log('\n9. who may, by the access list');
 const may = (code, p) => { const e = lookupEntry('POST', p); return ['M', 'F'].includes(ROLE[code].levels[e.subject]) && [e.cap, ...(e.capAny || [])].some((k) => ROLE[code].caps.includes(k)); }; const who = (p) => ['MGT', 'FIN', 'CLK', 'OPS', 'DSP', 'HRO', 'SAF', 'TEC', 'ANL', 'AUD', 'ACC'].filter((k) => may(k, p)).join();
-check('the plan: Operations, HR and the Technician', who('/api/shift/row') === 'OPS,HRO,TEC', who('/api/shift/row')); check('a text: Management, Operations, HR, Safety', who('/api/texts/send') === 'MGT,OPS,HRO,SAF', who('/api/texts/send'));
+check('the plan: Operations, the Dispatcher (the operator, 2026-12-30), HR and the Technician', who('/api/shift/row') === 'OPS,DSP,HRO,TEC', who('/api/shift/row')); check('a text: Management, Operations, the Dispatcher, HR, Safety', who('/api/texts/send') === 'MGT,OPS,DSP,HRO,SAF', who('/api/texts/send'));
 check('a complaint: Operations, Dispatch, HR, Safety, and Management and Finance by the same door', who('/api/desk/complaint') === 'MGT,FIN,OPS,DSP,HRO,SAF', who('/api/desk/complaint'));
 
 server?.close?.(); await db.close();

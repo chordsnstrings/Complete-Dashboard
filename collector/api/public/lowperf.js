@@ -62,6 +62,7 @@ import { withheldSentence } from './access_model.js';
 import { downloadFile } from './target.js';
 import { who, canDo, post } from './access.js';
 import { dubaiDay } from './tz.js';
+import { reach } from './reach.js';
 
 export const HOTEL_MODES = ['hide', 'mostly', 'show'];
 export const HOTEL_WORD = {
@@ -354,7 +355,7 @@ export function listHtml(v, { more = false } = {}) {
           r.hotel_share ? `hotel ${fmt(r.hotel_share, 0)}%` : ''].filter(Boolean).join(' · ');
         return `<tr data-pk="${esc(r.pk || '')}"><td class="mt-dim">${i}<button type="button" class="lp-open lp-noprint" data-open="${esc(r.pk || '')}" aria-expanded="false"`
           + ' title="Each day, the causes, the weekdays and the hours">Days ▸</button></td>'
-          + `<th scope="row" class="l">${who_(r)}<span class="lp-meta">${esc(meta)}</span>${r.causes ? `<span class="lp-chips">${causeChips(r)}</span>` : ''}</th>`
+          + `<th scope="row" class="l">${who_(r)}<span class="lp-meta">${esc(meta)}</span>${r.causes ? `<span class="lp-chips">${causeChips(r)}</span>` : ''}${reachOf(r)}</th>`
           + cols.map((c) => `<td${c.cls ? ` class="${c.cls}"` : ''}>${c.cell(r)}</td>`).join('') + '</tr>';
       }).join('');
   }).join('');
@@ -435,6 +436,8 @@ export function rowAverages(r, metric = 'fares') {
 /** Under the fares averages, each as a share of the target a day. */
 const avgPct = (r, metric) => (metric !== 'fares' ? ['', ''] : [r.avg_active_pct, r.avg_driven_pct]
   .map((x) => (x == null ? '' : `<small>${esc(fmt(Math.round(x)))}%</small>`)));
+/** Call the driver from the row, and the answer kept on it (./reach.js). */
+export const reachOf = (r) => reach({ account: r.driver_ext_id || (r.ids || [])[0] || null, name: r.name || '', about: 'target' }).replace('<reach-call', '<reach-call class="lp-noprint"');
 const dayHref = (r, day) => (r.driver_ext_id ? href('driver', r.driver_ext_id, 'day', { on: day }) : null);
 export function gridHtml(v, { saved = null, metric = 'fares' } = {}) {
   const rows = v.rows || [];

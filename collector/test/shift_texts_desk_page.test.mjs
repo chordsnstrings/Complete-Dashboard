@@ -77,8 +77,9 @@ await go('shift-plan/settings'); await page.locator(`${panelOf('usual-cars')} ${
 check('the usual cars are taken from a planned day, and it says who had another', /drivers now have a usual car/.test(t) && /11 drivers have a usual car/.test(await words('.vdct')), [t.slice(-300), await words('.vdct')]);
 check('nothing was thrown', O.errs.length === 0, O.errs);
 
-console.log('\n5. the Dispatcher reads the plan');
-const D = await open({ role: 'DSP' }); await D.go(`shift-plan/${T}`); t = await D.words();
+/* Since 2026-12-30 the Dispatcher plans too; Safety is who only reads it. */
+console.log('\n5. Safety reads the plan');
+const D = await open({ role: 'SAF' }); await D.go(`shift-plan/${T}`); t = await D.words();
 check('the whole plan and nothing to press on it', /11 drivers on 8 cars/.test(t) && /Your role reads the plan/.test(t) && !(await D.page.locator('#view button', { hasText: /Put a driver|Change|Choose|See who goes where/ }).count()), t.slice(0, 300));
 
 console.log('\n6. a text');

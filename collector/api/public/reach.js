@@ -49,7 +49,7 @@ export const forgetCalls = () => { calls = null; };
 export const callLine = (c) => `${c.at.slice(11, 16)} ${c.by.includes('@') ? c.by.split('@')[0] : c.by.replace(/^./, (x) => x.toUpperCase())}: ${c.result_label}${c.words ? `, ${c.words}` : ''}`;
 
 /** The tag, as a string for any row. `about`: late, target, live, shift, trip, car, cash. */
-export const reach = ({ person = null, account = null, name = '', about = 'other', text = true, last = true, wide = false } = {}) => (!mayRing() || (person == null && !account) ? ''
+export const reach = ({ person = null, account = null, name = '', about = 'other', text = true, last = true, wide = false } = {}) => (!mayRing() || (person == null && !account) || !known() ? ''
   : `<reach-call${person == null ? '' : ` person="${esc(person)}"`}${account ? ` account="${esc(account)}"` : ''} name="${esc(name || '')}" about="${esc(about)}"${text ? '' : ' notext'}${last ? '' : ' nolast'}${wide ? ' wide' : ''}></reach-call>`);
 
 const Base = typeof HTMLElement === 'undefined' ? class {} : HTMLElement;
@@ -123,4 +123,6 @@ class ReachCall extends Base {
     if (!defaultRecorder() && !gated()) f.append(el('p', 'cap', `<a class="lnk" href="${href('send-text')}">Write to many drivers</a>`));
   }
 }
-if (typeof customElements !== 'undefined' && !customElements.get('reach-call')) customElements.define('reach-call', ReachCall);
+/* Known to the browser when the first row asks for it, not at load: a module
+   behind a page does nothing by being read (test/lazy_pages.test.mjs, 3). */
+const known = () => { if (typeof customElements !== 'undefined' && !customElements.get('reach-call')) customElements.define('reach-call', ReachCall); return true; };

@@ -40,7 +40,7 @@ const keys = (page, sel) => page.locator(`${sel} .td-row`).evaluateAll((l) => l.
 
 console.log('\n1. a visitor, and the cash desk');
 const V = await open(); const { page, words, go } = V; await go('to-do');
-check('before a job is chosen, everybody’s lines by job', /things are waiting for the people who work here, 3 of them late/.test(await words()) && (await page.locator('.td-job').count()) >= 6, (await words()).slice(0, 300));
+check('before a job is chosen, everybody’s lines by job', /things are waiting for the people who work here, 5 of them late/.test(await words()) && (await page.locator('.td-job').count()) >= 6, (await words()).slice(0, 300));
 await page.locator('.td-look select').selectOption('CLK'); await page.waitForTimeout(700);
 check('the cash desk: three things, one late, and no other job’s', /3 things are waiting for you, 1 of them late\./.test(await words()) && (await page.locator('.td-job').count()) === 0, (await words()).slice(0, 300));
 check('late first, then today, then what waits', (await keys(page, '#view')).join() === 'cash_late,count_today,cards', await keys(page, '#view'));
@@ -56,6 +56,28 @@ check('Every booking opens on them', (await page.locator('#view select').evaluat
 check('…and lists no booking that names a driver', !/Ahmed Tariq|Nora Said|Roy Ocdol|Khalid Gul/.test(await words()) && (await page.locator('#view tbody tr').count()) > 0, (await words()).slice(0, 500));
 await go('to-do'); await page.locator('.td-look select').selectOption('FIN'); await page.waitForTimeout(700);
 check('a list kept by month has a link for each', (await page.locator('[data-key="tolls"] .td-split a').count()) === 2 && /month=\d{4}-\d{2}-01/.test(await page.locator('[data-key="tolls"] .td-split a').first().getAttribute('href')));
+
+console.log('\n2b. my shift');
+await go('to-do'); await page.locator('.td-look select').selectOption('OPS'); await page.waitForTimeout(900); const tile = (k) => words(`.ms-tile[data-key="${k}"]`);
+check('Operations opens on the shift: six numbers, late first', (await page.locator('.ms-tile').evaluateAll((l) => l.map((e) => e.dataset.key))).join() === 'late,free,idle,trips,complaints,block' && /^My shift/.test(await words('[data-panel="my-shift"], #my-shift, .panel:has(.ms-grid)')), await words('.ms-grid'));
+check('a number says what stands under it', /^6 Late and not seen 4 nobody has called yet$/.test(await tile('late')) && /^3 Complaints due 1 late, 2 for today$/.test(await tile('complaints')) && /^9 Cars standing, no reason given the oldest since /.test(await tile('idle')), [await tile('late'), await tile('complaints'), await tile('idle')]);
+check('nothing waiting is said, not left out', /^0 Trips to ask about no unauthorized trip waits$/.test(await tile('trips')), await tile('trips'));
+check('each opens the list it counts', (await page.locator('.ms-tile[data-key="free"]').getAttribute('href')) === '#shift-plan?cars=idle' && (await page.locator('.ms-tile[data-key="late"]').getAttribute('href')) === '#online-time');
+check('what the numbers say is not said again below', !(await keys(page, '#view')).some((k) => ['late_now', 'free_cars', 'off_road_no_reason', 'desk-late', 'desk-today'].includes(k)) && (await keys(page, '#view')).includes('no_driver'), await keys(page, '#view'));
+check('the note of the shift before is on top, with what became of it', /From the shift before Two cars wait for tires/.test(await words('.ms-before')) && /3 drivers are late and not seen 6 now\./.test(await words('.ms-then')), await words('.ms-before'));
+const nameIt = async (sel) => { const c = page.locator(`${sel} [data-by]`).first(); if (await c.count()) await c.click(); };
+await nameIt('.ms-acts'); await page.getByRole('button', { name: 'I have read it' }).click(); await page.waitForTimeout(1200);
+check('read: off the top, kept below with who read it', !(await page.locator('.ms-before .ms-note').count()) && /Notes of the last 30 days \(1\)/.test(await words('.panel:has(.ms-grid)')), await words('.panel:has(.ms-grid)'));
+await page.getByRole('button', { name: 'End my shift' }).click(); check('the end of the shift lists what is still open', /6 drivers are past their own start/.test(await words('.ms-end')) && /3 finished bookings/.test(await words('.ms-end')), await words('.ms-end'));
+await nameIt('.ms-end'); await page.locator('.ms-end textarea').fill('The parking key is with the guard. L10101 waits for a tire.'); await page.locator('.ms-end').getByRole('button', { name: 'Leave the note' }).click(); await page.waitForTimeout(1500);
+check('the note is left for the next shift with the open lines', /The note is kept with \d+ open lines/.test(await words('.panel:has(.ms-grid)')) && /The parking key is with the guard\. L10101/.test(await words('.ms-before')) && /6 drivers are past their own start and not seen yet, and nobody has called 4 of them\. The same now\./.test(await words('.ms-then')), await words('.ms-before'));
+await page.locator('.ms-tile[data-key="free"]').click(); await page.waitForLoadState('networkidle'); await page.waitForTimeout(900);
+check('the free cars open on the plan, on the same cars', await page.locator('.chip.on', { hasText: 'Free since yesterday' }).count() === 1, await words('.sp-cars .chips'));
+await go('to-do'); await page.locator('.td-look select').selectOption('DSP'); await page.waitForTimeout(700); check('the Dispatcher: the four that are theirs', (await page.locator('.ms-tile').evaluateAll((l) => l.map((e) => e.dataset.key))).join() === 'late,free,complaints,block', await words('.ms-grid'));
+await page.locator('.td-look select').selectOption('CLK'); await page.waitForTimeout(700); check('the cash desk has no shift to run', (await page.locator('.ms-tile').count()) === 0);
+{ const { shiftTiles, sinceNote } = await import('../api/public/myshift.js'); const t = shiftTiles({ items: [], failed: [{ key: 'late_now' }] }, ['OPS']);
+  check('a list that did not answer is not a nought', t[0].count === null && t[0].state === 'unread' && t[1].count === 0, t.slice(0, 2));
+  check('what was open and is gone is done; what this reader cannot see is left open', sinceNote([{ key: 'a', text: 'x', count: 2 }], {})[0].now === 0 && sinceNote([{ key: 'a', text: 'x', count: 2 }], {}, () => false)[0].now === null && sinceNote([{ key: 'a', text: 'x', count: 2 }], { failed: [{}] })[0].now === null); }
 
 console.log('\n3. nothing, and not known');
 await page.locator('.td-look select').selectOption('CLK'); await mode('empty'); await go('to-do'); check('nothing waits: said in those words', /Nothing is waiting for you\./.test(await words()), (await words()).slice(0, 300));

@@ -23,7 +23,7 @@ const open = async ({ role = null, width = 1280, ui = 'desktop', html = '' } = {
   const r = ROLES.find((x) => x.code === role); const lv = r ? { ...r.levels } : null;
   if (r) await page.route('**/api/auth/me*', (x) => x.fulfill({ json: { signedIn: true, kind: 'user', user: { id: 7, name: 'Practice Person', email: 'practice@example.test', prefs: {} }, roles: [role], grants: [{ role, fleet: null }], phase: 'optional', fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }], access: { levels: lv, levelsAny: lv, byFleet: { ecosine: lv, egari: lv }, caps: [...r.caps], capsAny: [...r.caps], scope: null } } }));
   await page.goto(`${base}/?ui=${ui}#feeds`, { waitUntil: 'networkidle' });
-  await page.evaluate(async (h) => { await import('/reach.js'); const d = document.createElement('div'); d.id = 'bench'; d.style.cssText = 'position:fixed;inset:0;overflow:auto;background:var(--paper);padding:16px;z-index:9999'; document.body.append(d); d.innerHTML = h; window.pressed = 0; }, html);
+  await page.evaluate(async (h) => { (await import('/reach.js')).reach({ person: 1 }); /* the element is made known by the first row that asks */ const d = document.createElement('div'); d.id = 'bench'; d.style.cssText = 'position:fixed;inset:0;overflow:auto;background:var(--paper);padding:16px;z-index:9999'; document.body.append(d); d.innerHTML = h; window.pressed = 0; }, html);
   await page.waitForTimeout(500); const words = async (sel = '#bench') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
   return { page, errs, asked, words };
 };
@@ -78,6 +78,7 @@ await box.press('Enter'); check('Enter takes the first: the form hears one choic
 await box.fill('zzzz'); check('nobody of that name: said', /Nothing here has that name/.test(await L.words('#f .tl-l'))); await box.press('Escape'); check('Escape: what was chosen stays', /Selim/.test(await box.inputValue()) && await L.page.evaluate(() => window.p.value) === '2');
 await box.fill('Tar'); await L.page.locator('#f select').nth(1).focus(); check('left with half a name: back to what was chosen, nobody saves half a name', /Selim/.test(await box.inputValue()) && await L.page.evaluate(() => window.p.value) === '2');
 await L.page.locator('#f select').first().selectOption('1', { force: true }); check('chosen in the list by a program or a test: the box says the same', /Tariq/.test(await box.inputValue())); await L.page.evaluate(() => { window.p.value = '2'; }); check('and when the page sets it', /Selim/.test(await box.inputValue()));
+await box.focus(); await L.page.locator('#f select').first().selectOption('1', { force: true }); await L.page.locator('#f select').nth(1).focus(); check('chosen in the list while the box has the cursor: kept when the cursor leaves', await L.page.evaluate(() => window.p.value) === '1' && /Tariq/.test(await box.inputValue()), await box.inputValue()); await box.fill(''); await L.page.locator('#f select').nth(1).focus(); check('emptied by hand: nobody is chosen', await L.page.evaluate(() => window.p.value) === ''); await L.page.evaluate(() => { window.p.value = '2'; });
 check('a short list stays a list', await L.page.locator('#f .tl').count() === 1);
 const many = [{ label: 'T10001 Ali Hassan' }, { label: 'T10002 Hassan Ali' }, { label: 'Moh\u00e1med Al-Farsi' }]; check('the match: every word begins a word, or the figures are a part of a plate', matches(many, 'has al').length === 2 && matches(many, '0002')[0] === many[1] && matches(many, 'moham far')[0] === many[2] && matches(many, 'assan').length === 0, many);
 
@@ -87,6 +88,9 @@ await L.page.locator('#f [data-by]').first().click(); await L.page.waitForTimeou
 await L.page.evaluate(() => { window.slow = 900; }); await box.fill('Tar'); await box.press('Enter'); check('a change: Save is gone until the new check is in', !(await btn('Save').isVisible())); await L.page.waitForTimeout(800); await box.fill('Sel'); await box.press('Enter'); await L.page.waitForTimeout(700); check('the answer to the older form is dropped', !/For 1/.test(await L.words('#f')) && !(await btn('Save').isVisible()), await L.words('#f')); await L.page.waitForTimeout(1300); check('the answer to what the form holds now is the one shown', /For 2/.test(await L.words('#f')) && await btn('Save').isVisible());
 await L.page.evaluate(() => { window.slow = 0; window.bad = true; }); await box.fill('Tar'); await box.press('Enter'); await L.page.waitForTimeout(950); check('a warning: Save stays closed until it is read', /that car stands elsewhere/.test(await L.words('#f')) && !(await btn('Save').isVisible()) && await btn('I have read it').isVisible());
 await btn('I have read it').click(); check('read: Save opens, nothing was saved by that press', await btn('Save').isVisible() && !(await L.page.evaluate(() => window.saved))); await btn('Save').click(); await L.page.waitForTimeout(200); check('Save saves', await L.page.evaluate(() => window.saved === true) && (await asks()).at(-1)[0] === false);
+await L.page.evaluate(async () => { const { checkLine } = await import('/cost_ui.js'); const { area, whoField } = await import('/garage_ui.js'); const g = document.createElement('div'); g.className = 'depform g-form'; g.id = 'g2'; document.getElementById('f').after(g); window.sent = []; const w = area(g, 'Words'); whoField(g);
+  checkLine(g, { missing: () => (w.value ? [] : ['Say it.']), save: 'Keep it', ask: async (m) => { window.sent.push(m.dry_run); return { ok: true }; }, show: () => {}, done: () => {} }); });
+await L.page.locator('#g2 textarea').fill('typed last'); await L.page.waitForTimeout(1000); await L.page.locator('#g2').getByRole('button', { name: 'Keep it' }).click(); await L.page.waitForTimeout(900); check('typing was the last thing done: the first press on Save saves', (await L.page.evaluate(() => window.sent)).join() === 'true,false', await L.page.evaluate(() => window.sent));
 console.log('\n7. who has this car?');
 const G = await open(); const plate = (await (await fetch(`${base}/api/cars/form`)).json()).cars.map((c) => c.plate); const k = []; for (const x of plate) { const r = await fetch(`${base}/api/cars/known?plate=${x}`); if (r.ok) k.push(await r.json()); }
 const had = k.find((x) => x.who.strength === 'strong') || k.find((x) => x.who.person_id); await G.page.evaluate(() => { document.getElementById('bench').remove(); }); await G.page.keyboard.press('Control+k'); await G.page.waitForSelector('.finder input'); await G.page.locator('.finder input').fill(had.plate); await G.page.waitForTimeout(1200);
@@ -96,9 +100,27 @@ check('a car nobody drove: said, no name made up', carAnswer({ plate: 'T1', who:
 
 check('nothing was thrown on any page', [O, C, D, M, L, G, nd].every((x) => x.errs.length === 0), [O, C, D, M, L, G, nd].flatMap((x) => x.errs));
 
+console.log('\n6. the pages that have the button');
+{ /* The made-up drivers of these pages have no number, so each page is answered with
+     one made up from its own rows: what is tested is that the row asks for ITS driver. */
+  const low = (await (await fetch(`${base}/api/lowperf`)).json()).rows; const plate = (await (await fetch(`${base}/api/cars/form`)).json()).cars[0].plate; const last = (await (await fetch(`${base}/api/vehicle/profile?plate=${plate}`)).json()).current_driver; const plan = await (await fetch(`${base}/api/shift/day`)).json();
+  const numbers = new Map([...low.map((r) => r.driver_ext_id), last.driver_ext_id].map((a, i) => [a, `+97150${String(2000001 + i)}`])); const people = plan.no_car.map((p, i) => ({ person_id: p.id ?? p.person_id, phone: `+97155${String(3000001 + i)}`, doubt: null, accounts: [] }));
+  const book = { people, loose: [...numbers].map(([account, phone]) => ({ account, phone })) };
+  const at = async (hash, ui, role = null) => { const ctx = await browser.newContext({ viewport: { width: ui === 'phone' ? 390 : 1440, height: 1000 }, reducedMotion: 'reduce', serviceWorkers: 'block' }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message)); await page.route('**/api/contacts*', (x) => x.fulfill({ json: book }));
+    if (role) { const r = ROLES.find((x) => x.code === role); await page.route('**/api/auth/me*', (x) => x.fulfill({ json: { signedIn: true, kind: 'user', user: { id: 7, name: 'Practice Person', email: 'practice@example.test', prefs: {} }, roles: [role], grants: [{ role, fleet: null }], phase: 'optional', fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }], levels: { ...r.levels }, caps: [...(r.caps || [])] } })); }
+    await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForTimeout(900); const calls = await page.locator('.rc-call').evaluateAll((l) => l.map((a) => ({ to: a.getAttribute('href'), name: a.closest('reach-call').getAttribute('name'), row: (a.closest('tr, .m-under, .idfacts')?.textContent || '').replace(/\s+/g, ' ') }))); const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); await ctx.close(); return { calls, errs, wide }; };
+  const views = [['Below target', 'low-performers', (c) => c.length === low.length && low.every((r) => c.some((x) => x.to === `tel:${numbers.get(r.driver_ext_id)}` && x.row.includes(r.name)))],
+    ['a car’s page', `vehicle/${plate}`, (c) => c.length === 1 && c[0].to === `tel:${numbers.get(last.driver_ext_id)}` && c[0].row.includes(last.driver_name)],
+    ['the shift plan', 'shift-plan', (c) => c.length >= 8 && c.every((x) => { const p = plan.no_car.find((d) => `tel:${people.find((y) => y.person_id === (d.id ?? d.person_id))?.phone}` === x.to); return p && x.row.includes(p.name); })]];
+  const got = await Promise.all(['desktop', 'phone'].flatMap((ui) => views.map(async ([label, hash, ok]) => ({ label, ui, ok, ...(await at(hash, ui)) }))));
+  for (const g of got) check(`${g.label}, ${g.ui}: each row dials its own driver, nothing thrown, nothing wider than the screen`, g.ok(g.calls) && !g.errs.length && g.wide <= 0, [g.calls.slice(0, 3), g.calls.length, g.errs, g.wide]);
+  const clk = await at('shift-plan', 'desktop', 'CLK'); check('a role without phone numbers sees the plan with no button', clk.calls.length === 0 && !clk.errs.length, clk); }
+
 await browser.close(); srv.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 /* REVERSIONS, each tried on 2026-12-30:
+   · lowperf.js, shiftplan.js, vehicle.js or m/screens.js without reach(): that page's line of section 6 fails.
    · reach.js mayRing without the class CT: "a role that sees no phone numbers" fails.
    · cost_ui.js checkLine without `mine !== turn`: "the answer to the older form is dropped" fails.
+   · cost_ui.js checkLine clearing on every `change`: "the first press on Save saves" fails.
    · cost_ui.js checkLine opening Save on a quiet check with a warning: "Save stays closed" fails.
    · typelist.js without the blur rule: "left with half a name" fails. */

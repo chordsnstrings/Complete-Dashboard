@@ -160,6 +160,20 @@ export async function readDay(q, { day, fleet = null, now = new Date(), light = 
     away: new Map(away.map((a) => [a.person_id, a])), licence };
 }
 
+/** A car that can go out today, that nobody is planned on, and that nobody
+    booked or took over since yesterday began. Yesterday and not "twelve hours":
+    the platforms bring some bookings hours late, and a car that worked last
+    night would stand here every morning until they do. */
+const standsIdle = (c, today) => !c.stops.length && !(c.last && c.last.on >= plusDays(today, -1));
+/** How many cars are free now, for the to-do list: { count, plan }. Once today
+    is planned these are the cars with nobody on the plan, the same number as on
+    the plan's own page; until then, the cars that stand idle. */
+export async function freeCars(q, { today = dubaiIso(), fleet = null } = {}) {
+  const [rows, cars] = await Promise.all([planned(q, today, today, fleet), carsOf(q, { day: today, today, fleet })]);
+  const on = new Set(rows.map((r) => r.plate)); const nobody = [...cars.values()].filter((c) => !c.stops.length && !on.has(c.plate));
+  return { plan: rows.length > 0, count: (rows.length ? nobody : nobody.filter((c) => standsIdle(c, today))).length };
+}
+
 /** What stands between a driver and work that day: `stop` refuses, `ask` asks. */
 export function driverSays(d, person) {
   const p = d.drivers.get(person); const a = d.away.get(person); const l = d.licence.get(person);
@@ -252,7 +266,7 @@ export function dayBody(d, { names = null } = {}) {
   const list = plates.map((plate) => { const c = d.cars.get(plate) || { plate, fleet_id: rows.find((r) => r.plate === plate)?.fleet_id || null, name: null, stops: ['This car is not with us any more.'], asks: [], last: null };
     const on = byPlate.get(plate) || [];
     const extra = d.seen ? d.t.shifts.flatMap((s) => [...(d.seen.who.get(`${s.code}|${plate}`) || [])].filter(([p]) => !on.some((r) => r.shift === s.code && r.person_id === p)).map(([p, n]) => ({ shift: s.code, person_id: p, name: d.drivers.get(p)?.name || `driver ${p}`, bookings: n }))) : [];
-    return { ...c, can_work: !c.stops.length, planned: on, not_planned: extra, usual: (usualOf.get(plate) || []).map((u) => ({ person_id: u.person_id, name: u.name, shift: u.shift })), free: c.stops.length ? [] : d.t.shifts.filter((s) => !on.some((r) => r.shift === s.code)).map((s) => s.code) }; });
+    return { ...c, can_work: !c.stops.length, idle: d.day === d.today && !on.length && standsIdle(c, d.today), planned: on, not_planned: extra, usual: (usualOf.get(plate) || []).map((u) => ({ person_id: u.person_id, name: u.name, shift: u.shift })), free: c.stops.length ? [] : d.t.shifts.filter((s) => !on.some((r) => r.shift === s.code)).map((s) => s.code) }; });
   const busy = new Set(d.rows.map((r) => r.person_id)); const month = plusDays(d.today, -30);
   const people = [...d.drivers.values()].filter((p) => !p.left_us && inFleet(p.id));
   const no_car = []; const cannot = [];
@@ -264,6 +278,6 @@ export function dayBody(d, { names = null } = {}) {
   const cells = list.flatMap((c) => c.planned); const st = (k) => cells.filter((c) => c.outcome?.state === k).length;
   return { day: d.day, today: d.today, fleet: d.fleet, shifts: d.t.shifts, times: { from: d.t.from, by: d.t.by, why: d.t.why, on: d.t.on, confirmed: d.t.by !== 'starting value' }, cars: list, no_car, cannot,
     counts: { cars: list.length, can_work: list.filter((c) => c.can_work).length, planned_cars: byPlate.size, drivers: new Set(rows.map((r) => r.person_id)).size, rows: cells.length,
-      free: list.filter((c) => c.can_work && !c.planned.length).length, free_ask: list.filter((c) => c.can_work && !c.planned.length && c.asks.length).length, no_car: no_car.filter((p) => p.recent).length, no_car_quiet: no_car.filter((p) => !p.recent).length, away: cannot.length, problems: cells.filter((c) => c.problems.length).length,
+      free: list.filter((c) => c.can_work && !c.planned.length).length, free_ask: list.filter((c) => c.can_work && !c.planned.length && c.asks.length).length, no_car: no_car.filter((p) => p.recent).length, no_car_quiet: no_car.filter((p) => !p.recent).length, away: cannot.length, problems: cells.filter((c) => c.problems.length).length, idle: list.filter((c) => c.idle).length,
       outcome: d.seen ? Object.fromEntries(['here', 'other_car', 'online', 'nothing', 'not_yet', 'to_come', 'unknown'].map((k) => [k, st(k)])) : null } };
 }

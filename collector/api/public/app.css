@@ -4193,7 +4193,7 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .tl-l [role=option]:is(.on,:hover){background:var(--ink);color:var(--paper)}
 .tl-l p{margin:0;padding:10px 12px;font-size:var(--t5);color:var(--grey-strong)}
 /* ── call, what came of it, one ready text (reach.js) ─────────────────────── */
-reach-call{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;vertical-align:middle}
+reach-call{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;vertical-align:middle;font-family:var(--sans);font-weight:400}
 reach-call:empty,reach-call[hidden]{display:none}
 .rc-b{display:inline-flex;align-items:center;gap:6px}
 .rc-call,.rc-msg{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t5);line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer}
@@ -4203,6 +4203,11 @@ reach-call:empty,reach-call[hidden]{display:none}
 .rc-told{padding:0;border:0;background:none;font:inherit;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);text-align:left;white-space:normal}
 button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--rule-strong)}
 .rc-pane{flex-basis:100%;margin-top:6px}
+.sp-ring{margin-top:6px}
+.lp-t reach-call{display:flex;margin-top:6px}
+.idfacts reach-call{margin-left:12px}
+@media (max-width:760px){.sp-ring .rc-b{flex-direction:column;align-items:stretch}}
+.m-under>reach-call{display:flex;padding:0 0 12px}
 .rc-form{text-align:left;white-space:normal}
 .rc-head{margin:0;font-size:var(--t7);color:var(--ink)}
 .rc-form>.cap{margin:0}
@@ -4216,3 +4221,24 @@ button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-und
 /* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
 /* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */
 /* ── OPS: my shift (todo.js) ── */
+.ms-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.ms-grid li{display:flex;background:var(--surface)}
+.ms-tile{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;padding:16px 18px;color:var(--ink);text-decoration:none}
+a.ms-tile:hover{background:var(--surface-2)}
+a.ms-tile:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.ms-tile b{font-size:var(--d4);font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums}
+.ms-tile.late b{color:var(--sem-neg)}
+.ms-tile:is(.none,.unread) b{color:var(--grey-strong)}
+.ms-name{font-size:var(--t6);font-weight:600;line-height:1.35}
+.ms-sub,.ms-by{font-size:var(--t5);line-height:1.45;color:var(--grey-strong);overflow-wrap:anywhere}
+.ms-before:not(:empty){margin-bottom:22px}
+.ms-note{padding:14px 0;border-bottom:1px solid var(--rule)}
+.ms-words{margin:0;font-size:var(--t7);line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.ms-by{margin:4px 0 0}
+.ms-then{margin:10px 0 0;padding-left:18px;font-size:var(--t6);line-height:1.6;overflow-wrap:anywhere}
+.ms-end textarea+.depchip{margin-top:8px;align-self:flex-start;justify-self:start;width:auto}
+.ms-foot{margin-top:16px}
+.ms-rest{margin-top:32px}
+@media (max-width:1000px){.ms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.ms-tile{padding:14px}.ms-foot .btn{flex:1;min-height:44px}}
+@media (max-width:340px){.ms-grid{grid-template-columns:minmax(0,1fr)}}
