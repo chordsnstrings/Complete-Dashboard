@@ -969,16 +969,25 @@ const eidText = (d) => (/^\d{15}$/.test(String(d || ''))
    tables that cannot be read leave the platform's date standing. */
 export async function licenceDays(q, { today = null } = {}) {
   const by = new Map(); const person = new Map();
+  /* Two HR rows for one person: the sooner date, as Compliance takes it. */
+  const sooner = (m, k, v) => { if (!m.has(k) || v.day < m.get(k).day) m.set(k, v); };
   try {
     const hr = await hrForCompliance(q, { today });
     const put = (d, { accounts = [], persons = [] }) => { if (!d?.expires) return; const v = { day: d.expires, from: d.source === 'typed' ? 'typed' : 'hr' };
-      for (const a of accounts) by.set(String(a.ext_id), v); for (const p of persons) person.set(Number(p), v); };
+      for (const a of accounts) sooner(by, String(a.ext_id), v); for (const p of persons) sooner(person, Number(p), v); };
     for (const p of hr.people) put(p.documents.licence, { accounts: p.accounts, persons: p.person_ids });
     for (const p of hr.typed_only) put(p.documents.licence, { persons: [p.person_id] });
-    if (person.size) for (const r of await q(`SELECT driver_id::int AS id, external_id FROM driver_platform_id WHERE detached_at IS NULL AND driver_id = ANY($1::bigint[])`, [[...person.keys()]])) if (!by.has(r.external_id)) by.set(r.external_id, person.get(r.id));
+    if (person.size) for (const r of await q(`SELECT driver_id::int AS id, external_id FROM driver_platform_id WHERE detached_at IS NULL AND driver_id = ANY($1::bigint[])`, [[...person.keys()]])) sooner(by, String(r.external_id), person.get(r.id));
   } catch { return new Map(); }
   return by;
 }
+
+/** The same for one person, by the accounts they hold, in the words of a row that
+    already carries a platform's date; null where HR has none and it stands. */
+export const licenceOf = (known, ids, today = dubaiDay(new Date())) => {
+  const v = (ids || []).map((id) => known.get(String(id))).filter(Boolean).sort((a, b) => (a.day < b.day ? -1 : 1))[0];
+  return v ? { licence_expires: v.day, licence_days_left: Math.round((Date.parse(v.day) - Date.parse(today)) / 864e5), licence_placeholder: false, licence_source: v.from } : null;
+};
 
 export async function hrForProfile(q, ids, { today = null } = {}) {
   const day = today || dubaiDay(new Date());

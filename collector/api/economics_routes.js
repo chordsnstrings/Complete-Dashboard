@@ -65,6 +65,8 @@ import { personKeyer, makeNetSplit } from './net_split.js';
 import { personNames } from './person_names.js';
 import { leftPlates } from '../src/car_file.js';
 import { assetsOnNet, driversOnNet } from './net_ledgers.js';
+import { licenceDays, licenceOf } from './hr_roster.js';
+import { fillerLicences } from './driver_routes.js';
 
 /* A day as this product writes days everywhere else. */
 const dayLabel = (v) => (v == null ? '—'
@@ -1212,10 +1214,10 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
          way the money does (CAL-K3), rather than onto a spelling of a name. */
       q(`SELECT driver_ext_id, full_name, state, licence_expires,
                 (licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) licence_days_left,
-                NULL::text platform_state, NULL::boolean can_earn
+                NULL::text platform_state, NULL::boolean can_earn, platform || '|' || to_char(licence_expires, 'YYYY-MM-DD') AS filed
          FROM driver_compliance WHERE coalesce(btrim(full_name), '') <> ''
          UNION ALL
-         SELECT driver_ext_id, full_name, NULL, NULL::date, NULL::int, state, can_earn
+         SELECT driver_ext_id, full_name, NULL, NULL::date, NULL::int, state, can_earn, NULL
          FROM driver_platform_state WHERE coalesce(btrim(full_name), '') <> ''`),
 
       /* Harsh-driving events belong to a vehicle, and are this person's only
@@ -1364,7 +1366,12 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
        platform and expired on another is expired — and any single "cannot
        earn" is the answer for the whole person, for the same reason. */
     const standing = new Map();
+    /* HR's date first, then a platform's that somebody filed, as on Drivers and
+       Papers due (2026-12-30): one licence, one date, whichever page it is read on. */
+    const [hrDays, filler] = await Promise.all([licenceDays(q), fillerLicences(q)]); const hrOf = new Map();
+    for (const [id] of hrDays) { const k = accountKey.get(id) || keyOf(id, null); if (k) hrOf.set(k, [...(hrOf.get(k) || []), id]); }
     for (const s of who) {
+      if (filler.includes(s.filed)) { s.licence_expires = null; s.licence_days_left = null; }
       /* The account's own person where the money or the work resolved one;
          else the spine; else the register's fold of the filed name, which
          for an account the register does not hold IS canon() — the same key
@@ -1588,7 +1595,7 @@ export function economicsRoutes(app, { q, wrap, range, F, W }) {
     }
 
     const rows = [...people.values()].map((r) => {
-      const st = standing.get(r.key) || {};
+      const st = { ...(standing.get(r.key) || {}), ...(licenceOf(hrDays, hrOf.get(r.key)) || {}) };
       /* THE INCOME RULE, per channel, exactly as the vehicle ledger runs it.
          ─────────────────────────────────────────────────────────────────
          This was `payouts + fares`, on a premise the comment stated plainly:

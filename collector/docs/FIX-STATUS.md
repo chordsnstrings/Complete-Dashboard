@@ -10116,7 +10116,7 @@ CABMAN and for FMS. CABMAN has a counter on 50 cars (33 read within a day), FMS 
 **Not decided, and not changed:** `src/toll_match.js` reads signed handovers from a view `car_held` that no schema creates, so a fine or a
 toll never looks at a handover. Creating it changes who is charged. HANDOFF 0.65.
 
-**Found after the release, fixed, NOT LIVE** (2026-12-30, while the role guide was brought up to date against the access manifest): the operator's
+**Found after the release, fixed, LIVE since 2026-12-30 14:04:54 UTC** (PR 116, `318020a`; found while the role guide was brought up to date against the access manifest): the operator's
 answer about the Dispatcher was "All, texts included", and the question named accidents and the reasons a car stands. The released version gives
 the role the shift plan, handovers, calls, notes and texts; `/api/accidents/record`, `/update`, `/attachment`, `/api/garage/out` and `/out/end`
 still asked for the garage's right (or a finding's), so a Dispatcher who signs in would read "Your role can read accidents but not record one" and
@@ -10125,16 +10125,48 @@ see no reason to press on Off the road. Nobody met it: signing in is optional, n
 aside, the claim and the times of the shifts stay with the garage. `test/reach_routes.test.mjs` section 5, `test/offroad_buttons.test.mjs`,
 `test/accidents_page.test.mjs` section 7: each failed with the released files put back.
 
-## LICDATE — a licence date nobody filed, and which mobile is rung (2026-12-30): WRITTEN, NOT LIVE
+## HRFIRST — one licence, one date, on every page: BUILT 2026-12-30, not deployed
+
+Found by comparing the live pages after PR 116. Drivers said 90 licences had expired and Compliance 58, on the same
+day: Compliance has put HR's date before a platform's since 2026-09-23 (the operator's decision then), Drivers read
+the platforms alone. 39 of the 90 had a date still running on HR's list, all 26 whom Drivers said "drove" among them.
+Asked the same day, the operator: "Use HR dates first".
+
+- `licenceDays()` (`api/hr_roster.js`) already gave HR's date, or one typed here, by account, for the alerts and the
+  plan. `licenceOf(known, ids)` is new beside it: the same for one person. Where HR has none, the platform's stands.
+- Drivers (`loadDirectory`), Driver economics and the group pages (`/api/cohort/drivers`) take it. The last two also
+  still counted the hotel channel's 1 Jan 2026 as a date; they use `fillerLicences()` now. A row says whose date it
+  is: `licence_source` hr, typed, platform, or nothing.
+- Two rows of HR for one person: the sooner date, as Compliance takes it. `licenceDays()` kept the last one read.
+- Who may read it is Compliance's rule, not a looser one: the date can be HR's, so the three routes ask for the classes
+  DOC and HR both. Run through the filter for each role: Owner and HR read it, Management and Auditor read it masked,
+  Safety (papers, but not HR's list), Operations and Dispatch read nothing, on Drivers exactly as on Compliance. A page
+  that may not show the date says so; it no longer says that nobody filed one.
+
+| on production, 2026-12-30 | before | reckoned after |
+|---|---|---|
+| Drivers: expired | 90 | 58, the same people as Compliance |
+| Drivers: drove since 1 December, expired | 26 | 6 |
+| Drivers: no date at all | 177 | 101 |
+| Driver economics: expired | 95 | 7 (it lists only who worked or was paid; most of the 95 were the filler) |
+
+The reckoning takes HR's dates and the platforms' real ones from `/api/compliance/drivers` and lays them over the live
+answers of the two pages. Drivers and Compliance were opened with it at 1500: both say 58 (Compliance as 4 driving this
+week and 54 not).
+Proof: `test/licence_filler.test.mjs` section 3 (10 checks), each of the seven parts taken out in a copy and its own
+check seen to fail: Drivers (5 checks), Driver economics, its filler, the sooner of two, the group, the
+group's filler, and the class HR in the access list.
+
+## LICDATE — a licence date nobody filed, and which mobile is rung: LIVE since 2026-12-30 14:04:54 UTC (PR 116, `318020a`)
 
 Found while making a list of drivers the operator asked for once ("it was one off", 2026-12-30: no button and no page
 to download every driver is wanted).
 
 | what | where | state |
 |---|---|---|
-| **Drivers counted 61 people as licence expired who have no date on file.** The hotel channel writes 1 Jan 2026 when nobody filled the field in; the page knew a filler only when it was half of ALL dates, and Yango's real dates took it to 95 of 243 (39%) | `fillerLicences` in `api/driver_routes.js`: half of ONE platform's dates | written, tested, not live |
-| A driver with that filler and a real date elsewhere showed the filler, because it was the sooner one | the fold in `loadDirectory` takes a filed date first | written, tested, not live |
-| Call rang a number from abroad for a driver with a UAE mobile on another platform | `contacts()` in `api/reach_routes.js` | written, tested, not live |
+| **Drivers counted 61 people as licence expired who have no date on file.** The hotel channel writes 1 Jan 2026 when nobody filled the field in; the page knew a filler only when it was half of ALL dates, and Yango's real dates took it to 95 of 243 (39%) | `fillerLicences` in `api/driver_routes.js`: half of ONE platform's dates | live, checked |
+| A driver with that filler and a real date elsewhere showed the filler, because it was the sooner one | the fold in `loadDirectory` takes a filed date first | live, checked |
+| Call rang a number from abroad for a driver with a UAE mobile on another platform | `contacts()` in `api/reach_routes.js` | live, checked |
 
 `test/licence_filler.test.mjs`; each of the three was taken out and its check seen to fail.
 
@@ -10142,3 +10174,11 @@ to download every driver is wanted).
 `garage_second_page` still named the Dispatcher as "who may only look" at Off the road, which the release of the same day
 changed on purpose. The 27 suites picked by hand for that change had not included it. It checks both sides now: the
 Dispatcher gets the form for many cars, Management gets the file alone.
+
+**On production** (read before and after the deploy, 323 drivers both times): expired 146 → 90, none of them on
+1 Jan 2026, and "34 drivers have no real licence date on file" is back in the page's answer. Of the 61: 34 have no date
+anywhere, 22 have a date of another platform that still runs, 5 have one that ran out. Call: one driver's number changed,
+from abroad to a UAE mobile; one is still rung abroad and has no other number. "Check date" is on no page.
+
+**Found by comparing it with Compliance, not changed:** the 90 are the platforms' dates alone. HR's list has a date still
+running for 39 of them, all 26 who drove this month among them, and Compliance, which takes HR first, says 58 (HANDOFF 0.66).

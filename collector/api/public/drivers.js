@@ -171,8 +171,9 @@ function columns(rows, { cats, tierMonth, shared, walletWhy }) {
     { label: 'Licence expiry', key: 'licence_days_left', num: true,
       sortValue: (r) => (r.licence_placeholder ? null : r.licence_days_left),
       render: (r) => {
+        if (hides('DOC', 'HR')) return absent(NOT_SHOWN);
         if (r.licence_placeholder) return absent('the date on file is one the source writes when nobody filled the field in');
-        if (r.licence_days_left == null) return absent('no platform of theirs files a licence date');
+        if (r.licence_days_left == null) return absent('neither HR’s list nor a platform files a licence date for this driver');
         const d = String(r.licence_expires || '').slice(0, 10);
         const when = d ? `<small class="dim lic-d">${esc(day(d))}</small>` : '';
         if (shared && d === shared.date) return pill('Check date', 'warn', `${fmt(shared.n)} people have this same date on file`) + when;
@@ -308,6 +309,8 @@ export async function renderDriverDirectory(root) {
   [...rows].filter((r) => r.net != null).sort((a, b) => b.net - a.net || String(a.driver_name).localeCompare(String(b.driver_name))).forEach((r, i) => { r._rank = i + 1; });
   const active = rows.filter((r) => r.active_in_window), idle = rows.filter((r) => statusOf(r) === 'idle'), never = rows.filter((r) => statusOf(r) === 'never');
   const shared = sharedLicenceDate(rows);
+  /* HR's date leads, so both classes are asked for, as on Papers due. */
+  const noDates = gated() && !(levelOf('DOC') === 'F' && levelOf('HR') === 'F');
   const expired = rows.filter((r) => r.licence_days_left != null && r.licence_days_left < 0 && !r.licence_placeholder);
   const onDate = shared ? expired.filter((r) => String(r.licence_expires).slice(0, 10) === shared.date).length : 0;
   const onShared = onDate > 1 ? onDate : 0;
@@ -334,7 +337,7 @@ export async function renderDriverDirectory(root) {
     { label: 'On the books', value: fmt(rows.length), sub: [...fleets.entries()].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${fmt(n)} ${sourceLabel(f)}`).join(' · ') || 'no row names a fleet' },
     { label: 'Idle', needs: 'BK', value: fmt(idle.length), sub: 'drove before, not in these dates' },
     { label: 'Never driven', value: fmt(never.length), sub: 'no booking on any platform' },
-    { label: 'Licence on file expired', ...(gated() && levelOf('DOC') !== 'F' ? { na: NOT_SHOWN } : { value: fmt(expired.length) }), sub: gated() && levelOf('DOC') !== 'F' ? 'Papers due says whose licence has run out' : onShared ? `${fmt(onShared)} of them on ${day(shared.date)}` : 'the date on file has passed' },
+    { label: 'Licence on file expired', ...(noDates ? { na: NOT_SHOWN } : { value: fmt(expired.length) }), sub: noDates ? 'Papers due says whose licence has run out' : onShared ? `${fmt(onShared)} of them on ${day(shared.date)}` : 'the date on file has passed' },
   ]).tiles);
   [st, km, tbl, xp, pay].forEach((p) => { p.body.innerHTML = ''; });
   howItAddsUp(st.body, S, rows);
@@ -402,7 +405,7 @@ export async function renderDriverDirectory(root) {
   if (h && (h.second || h.missing)) say2(`<a href="${href('roster')}">Headcount and status</a> shows ${fmt(h.records)} records: ${fmt(h.second)} ${plural(h.second, 'is a repeat', 'are repeats')} and ${fmt(h.missing)} ${plural(h.missing, 'person is', 'people are')} missing.`);
   const noDate = rows.filter((r) => !r.licence_expires).length, noRating = rows.filter((r) => r.platform_rating == null).length;
   absenceBand(absHost, [
-    { label: 'Licence date', hl: true, fig: noDate ? `${fmt(noDate)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noDate ? 'No platform files an expiry date for them, so nobody can say from here whether they may drive.' : 'Every driver has a licence date on file.' },
+    noDates ? { label: 'Licence date', none: 'Hidden', why: 'Licence dates are not shown to your role.' } : { label: 'Licence date', hl: true, fig: noDate ? `${fmt(noDate)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noDate ? 'Neither HR’s list nor a platform files an expiry date for them, so nobody can say from here whether they may drive.' : 'Every driver has a licence date on file.' },
     { label: 'Rider rating', fig: noRating ? `${fmt(noRating)} of ${fmt(rows.length)}` : null, none: 'Everyone has one', why: noRating ? 'No platform has sent a rating for them. Uber is asked once a week.' : 'Every driver has a platform rating.' },
     { label: 'Driver pay and profit', none: 'On another page', html: true,
       why: `Driver pay is on <a href="${href('salary')}">Monthly payroll</a>. What each driver leaves the company is on <a href="${href('profit-driver')}">Profit per driver</a>.` },

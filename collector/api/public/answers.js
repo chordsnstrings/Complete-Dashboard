@@ -344,7 +344,7 @@ export const RULES = {
        route carries DOC, which makes every answer no-store (access/
        middleware.js NO_STORE), so it is never handed back from data.js's
        stale-while-revalidate copy, which would skip the header. */
-    const noBK = withheld(ctx, 'BK'), noDOC = withheld(ctx, 'DOC');
+    const noBK = withheld(ctx, 'BK'), noDOC = withheld(ctx, 'DOC') || withheld(ctx, 'HR');
     const active = num(d.active) || 0, idle = num(d.idle) || 0, never = num(d.never) || 0;
     const expired = noDOC ? 0 : num(d.expired) || 0, notFilled = noDOC ? 0 : num(d.notFilled) || 0;
     /* null until /api/same-person answers — and it never does for a role
@@ -377,7 +377,7 @@ export const RULES = {
     if (num(d.unset)) acts.push(act(`No category is set for ${C(d.unset, 'driver')}`, ctx.href('driver-category')));
     return { text,
       basis: 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person.'
-        + (noDOC ? ' Licence dates are not shown to your role, so no licence is judged here.' : ''),
+        + (noDOC ? ' Licence dates are not shown to your role, so no licence is judged here.' : ' A licence date is HR\u2019s first, then a platform\u2019s.'),
       acts,
       none: noneOf([noDOC || expired ? null : 'no licence on file has expired', noDOC || notFilled ? null : 'every driver has a licence date',
         pending === 0 ? 'no pair of records awaits review' : null]) };

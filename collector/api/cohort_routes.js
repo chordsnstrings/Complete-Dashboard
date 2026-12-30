@@ -20,6 +20,9 @@ import { winDays, dubaiSpanSql } from './window.js';
 import { PAYOUT_MONEY_DAY } from './income_sql.js';
 import { DRIVING_EVENT_SQL } from './alert_coverage_sql.js';
 import { occSourceLabel, occCountsOnce, OCC_DEDUPE_RULE } from './occupancy_sql.js';
+import { licenceDays, licenceOf } from './hr_roster.js';
+import { fillerLicences } from './driver_routes.js';
+import { isoDay } from '../src/sources/ledger.js';
 
 const MAX_IDS = 400;
 
@@ -164,7 +167,11 @@ export function cohortRoutes(app, { q, wrap }) {
     work.forEach((r) => put(r, 'work'));
     pay.forEach((r) => put(r, 'pay'));
     standing.forEach((r) => put(r, 'standing'));
-    compliance.forEach((r) => put(r, 'compliance'));
+    /* HR's date first, then a platform's that somebody filed, as on Drivers and
+       Papers due (2026-12-30). The date a source writes for nobody is no date. */
+    const [hrDays, filler] = await Promise.all([licenceDays(q), fillerLicences(q)]);
+    for (const id of ids) { const l = licenceOf(hrDays, [id]); if (l) put({ id, platform: null, ...l }, 'compliance'); }
+    compliance.forEach((r) => put(filler.includes(`${r.platform}|${isoDay(r.licence_expires)}`) ? { ...r, licence_expires: null, licence_days_left: null } : r, 'compliance'));
     cars.forEach((r) => put(r, 'cars'));
     alerts.forEach((r) => put(r, 'alerts'));
     perf.forEach((r) => put(r, 'performance'));
