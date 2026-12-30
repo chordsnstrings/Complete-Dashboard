@@ -11,7 +11,7 @@ import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel, oneRecord,
-  applyWindow, MONTH_SHORT, resetRetention, retentionNow, saidBy } from './data.js';
+  applyWindow, MONTH_SHORT, resetRetention, retentionNow, saidBy, formOpen } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
    first screen under 20 modules and 1.3 MB, and the batch of 2026-11-12 had
@@ -1382,15 +1382,33 @@ function fill(body, gen, run) {
      - the reader stays where they are (wayback.js wayKeep). Redrawing a long table and returning the
        reader to the top would be a worse cost than the wait being saved, which
        is the whole reason nothing redraws when the data has not moved. */
+/* …AND IT WAITS WHILE A ROW'S OWN FORM IS OPEN (OPS, 2026-12-30). The live list
+   draws itself every minute; a person who had pressed Call and was writing down
+   what the driver said lost the form under their hands, and the note with it.
+   The page is asked again every two and a half seconds and drawn when the form
+   is shut. What is on the screen meanwhile is older than it says, so the page is
+   told (`page:held`) and says so itself (rightnow.js). */
+let heldTimer = null;
+const redraw = (still) => {
+  clearTimeout(heldTimer);
+  if (!still()) return;
+  if (formOpen()) {
+    window.dispatchEvent(new CustomEvent('page:held'));
+    heldTimer = setTimeout(() => redraw(still), 2500);
+    return;
+  }
+  wayKeep(); render();
+};
 let refreshTimer = null;
 let refreshPaths = [];
 window.addEventListener('data:refreshed', (ev) => {
-  const at = `${state.view}/${state.param}/${state.sub}/${state.days}/${state.platform}/${state.fleet}`;
+  const here = () => `${state.view}/${state.param}/${state.sub}/${state.days}/${state.platform}/${state.fleet}`;
+  const at = here();
   refreshPaths.push(ev.detail?.path || '');
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
     const paths = refreshPaths; refreshPaths = [];
-    const now = `${state.view}/${state.param}/${state.sub}/${state.days}/${state.platform}/${state.fleet}`;
+    const now = here();
     if (now !== at) return;                 // they have moved on; this is not their page any more
     /* Nothing moved that a reader would notice. /api/map/days carries a fix
        count that ticks with the five-minute tracker poll, so it differs on
@@ -1398,7 +1416,7 @@ window.addEventListener('data:refreshed', (ev) => {
        including the realtime ones nothing caches. That is why #map fetched
        /api/live, /api/status and /api/map/days three times per visit. */
     if (paths.length && paths.every(volatilePath)) return;
-    wayKeep(); render();
+    redraw(() => here() === at);
   }, 250);
 });
 
@@ -2222,5 +2240,7 @@ whoReady.then((go) => {
   });
 });
 /* The list alone: the map and a car's day keep their own place on the screen,
-   and the map refreshes itself (rightnow.js). */
-setInterval(() => { if (state.view === 'live' && !state.param) render(); }, 60000);
+   and the map refreshes itself (rightnow.js). The reader stays at the row they
+   were reading: until 2026-12-30 this drew the page from its top, so somebody
+   working down the cars was thrown back up once a minute. */
+setInterval(() => redraw(() => state.view === 'live' && !state.param), 60000);

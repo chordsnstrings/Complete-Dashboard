@@ -33,7 +33,7 @@ const OFFICE = 'the office';
     second car's page showed the first one's (review, 2026-12-25). */
 export async function handoversOf(q, { cars = null, fleet = null, from = null, to = null, hid = null, limit = 200, taken = false } = {}) {
   const rows = await q(`SELECT h.id::int AS id, h.car_id::int AS car_id, h.plate, h.fleet_id, h.at, ${ymd(local('h.at'))} AS day, to_char(${local('h.at')}, 'HH24:MI') AS time, h.from_person::int AS from_person, f.full_name AS from_name, h.to_person::int AS to_person, t.full_name AS to_name,
-        h.place, h.km::float AS km, h.battery, h.photos, h.from_signed, h.to_signed, h.unsigned_why, h.note, h.entered_by, ${ymd(local('h.entered_at'))} AS entered_on, h.undone_by, h.undone_why, ${ymd(local('h.undone_at'))} AS undone_on,
+        h.place, h.km::float AS km, h.km_from, h.battery, h.photos, h.from_signed, h.to_signed, h.unsigned_why, h.note, h.entered_by, ${ymd(local('h.entered_at'))} AS entered_on, h.undone_by, h.undone_why, ${ymd(local('h.undone_at'))} AS undone_on,
         (SELECT coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'spot', m.spot, 'what', m.what, 'is_new', m.is_new, 'photo_sha', m.photo_sha, 'bears', m.bears, 'decided_by', m.decided_by, 'decided_on', ${ymd(local('m.decided_at'))}, 'decision_why', m.decision_why) ORDER BY m.id), '[]'::jsonb) FROM car_handover_mark m WHERE m.handover_id = h.id) AS marks
       FROM car_handover h LEFT JOIN driver f ON f.id = h.from_person LEFT JOIN driver t ON t.id = h.to_person
      WHERE ($1::bigint[] IS NULL OR h.car_id = ANY($1)) AND ($2::text IS NULL OR h.fleet_id = $2) AND ($3::date IS NULL OR ${local('h.at')}::date >= $3) AND ($4::date IS NULL OR ${local('h.at')}::date <= $4) AND ($5::bigint IS NULL OR h.id = $5)
@@ -101,6 +101,9 @@ export function handoverRoutes(app, { q, hands, carFor, start, fleetOf }) {
     if (!from && !to) no('Choose the driver who gives the car, the driver who takes it, or both. Leave one empty for the office.');
     if (from && to && from.id === to.id) no('The car is given and taken by the same driver. Check the two names.');
     const km = blank(b.km) ? null : Number(String(b.km).replace(/,/g, '')); if (km != null && !(km >= 0 && km <= 2000000)) no('The km must be a number, as the car shows them.');
+    /* Filled in by the app from this tracker and changed by nobody: it is the
+       tracker's word, and is never held against the tracker as a person's (api/km_trackers.js). */
+    const kmFrom = km != null && ['cabman', 'fms'].includes(b.km_from) ? b.km_from : null;
     const battery = blank(b.battery) ? null : Number(b.battery); if (battery != null && !(Number.isInteger(battery) && battery >= 0 && battery <= 100)) no('The battery is a whole number from 0 to 100.');
     const all = await handoversOf(tq, { cars: [c.id], limit: 500 });
     const twin = all.find((x) => new Date(x.at).getTime() === at.getTime()); if (twin) clash(`A handover of ${c.plate} at that minute is already recorded: ${twin.sentence}.`, { duplicate_of: twin.id });
@@ -112,8 +115,8 @@ export function handoverRoutes(app, { q, hands, carFor, start, fleetOf }) {
     const marks = (Array.isArray(b.marks) ? b.marks : []).filter((m) => m && (!blank(m.spot) || !blank(m.what)));
     if (marks.length > 40) no('That is more than 40 marks. Write the main ones.');
     const late = on < dubaiIso(); const was = late ? await namedSince(tq, plate, at.toISOString()) : [];
-    const [row] = await tq(`INSERT INTO car_handover (car_id, plate, fleet_id, at, from_person, to_person, place, km, battery, photos, from_signed, to_signed, unsigned_why, note, entered_by) VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7,$8::numeric,$9,$10::jsonb,$11,$12,$13,$14,$15) RETURNING id::int AS id`,
-      [c.id, plate, c.fleet_id, at.toISOString(), from?.id ?? null, to?.id ?? null, text(b.place, 'The place', 120), km, battery, JSON.stringify(photos), fs, ts, why, text(b.note, 'The note'), by]);
+    const [row] = await tq(`INSERT INTO car_handover (car_id, plate, fleet_id, at, from_person, to_person, place, km, battery, photos, from_signed, to_signed, unsigned_why, note, entered_by, km_from) VALUES ($1,$2,$3,$4::timestamptz,$5,$6,$7,$8::numeric,$9,$10::jsonb,$11,$12,$13,$14,$15,$16) RETURNING id::int AS id`,
+      [c.id, plate, c.fleet_id, at.toISOString(), from?.id ?? null, to?.id ?? null, text(b.place, 'The place', 120), km, battery, JSON.stringify(photos), fs, ts, why, text(b.note, 'The note'), by, kmFrom]);
     let fresh = 0;
     for (const m of marks) {
       const spot = text(m.spot, 'Where the mark is', 80); const what = text(m.what, 'What the mark is', 200); if (!spot || !what) no('Say where each mark is and what it is.');

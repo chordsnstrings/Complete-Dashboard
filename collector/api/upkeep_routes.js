@@ -6,6 +6,9 @@
      GET  /api/upkeep/service       every car with its kilometers, and what is due
      POST /api/upkeep/km            kilometers read on the dashboards, one or many
      POST /api/upkeep/km/sheet      the same from a spreadsheet
+     GET  /api/upkeep/km/trackers   the trackers' counters held against what people
+                                    read, and which may be accepted (api/km_trackers.js)
+     POST /api/upkeep/km/accept     those counters taken as the readings of this month
      POST /api/upkeep/km/undo       one reading taken back
      GET  /api/export/car-km.xlsx   the empty list, with our plates in it
      POST /api/upkeep/rule          how often a kind of work is due
@@ -24,11 +27,10 @@ import { Workbook } from '../src/xlsx_write.js';
 import { stampWorkbook, exportStamp } from './access/watermark.js';
 import { DUE_WORK, serviceState, readings, daysFrom } from './upkeep_service.js';
 import { partRoutes } from './upkeep_parts.js';
+import { A_DAY, TRACKERS, trackerState } from './km_trackers.js';
 
 const BODY = express.raw({ type: ['text/csv', 'application/vnd.ms-excel', 'application/octet-stream', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'], limit: MAX_STATEMENT });
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`; const km0 = (n) => `${Number(n).toLocaleString('en-US')} km`;
-/* More than a car in two shifts drives in a day, so a reading above it is asked about. */
-const A_DAY = 800;
 
 export function upkeepRoutes(app, { q, wrap, tx }) {
   const { read, write, run, oneAtATime } = costHands({ q, wrap, tx });
@@ -49,7 +51,9 @@ export function upkeepRoutes(app, { q, wrap, tx }) {
      A number lower than one read before, higher than one read after, or more
      than a car can drive in that time is asked about: saved only with a reason.
      One wrong box does not lose the other forty. */
-  const saveKm = async (tq, rows, by, { fleet, sheet = null }) => {
+  /* `counted`: the rows came from the tracker by /km/accept below. What a page
+     sends as typed is a person's reading whatever else it says. */
+  const saveKm = async (tq, rows, by, { fleet, sheet = null, counted = false }) => {
     const today = dubaiIso(); const { carNamed } = await readCars(tq); const all = (await readings(tq)).filter((r) => r.how !== 'tracker'); const saved = []; const left = []; let same = 0; const seen = new Set();
     for (const [i, r] of rows.entries()) {
       const typed = String(r.plate || '').toUpperCase().replace(/[\s-]/g, ''); const say = (why, ask = false) => left.push({ row: r.row ?? i + 1, plate: typed || null, why, ask });
@@ -58,11 +62,12 @@ export function upkeepRoutes(app, { q, wrap, tx }) {
       if (seen.has(c)) { say(`${c.plate} is on it twice`); continue; } seen.add(c);
       const s = String(r.km ?? '').trim().replace(/,/g, ''); if (!/^\d{1,7}(\.\d)?$/.test(s) || !(Number(s) > 0)) { say(`“${String(r.km ?? '').trim() || 'nothing'}” is not a number of kilometers`); continue; } const km = Number(s);
       const on = blank(r.on_day) ? today : String(r.on_day); if (!isDay(on)) { say('its day is not a date'); continue; } if (on > today) { say('its day is in the future'); continue; }
-      const mine = all.filter((x) => (x.car_id != null ? x.car_id === c.id : carNamed(x.plate) === c)); if (mine.some((x) => x.how === 'typed' && x.day === on && x.km === km)) { same += 1; continue; }
+      const mine = all.filter((x) => (x.car_id != null ? x.car_id === c.id : carNamed(x.plate) === c)); if (mine.some((x) => ['typed', 'accepted'].includes(x.how) && x.day === on && x.km === km)) { same += 1; continue; }
       const before = mine.filter((x) => x.day <= on).sort((a, b) => (b.day < a.day ? -1 : b.day > a.day ? 1 : b.km - a.km))[0]; const after = mine.filter((x) => x.day > on).sort((a, b) => (a.day < b.day ? -1 : 1))[0]; const why = text(r.why, 'The note', 200);
       const odd = before && km < before.km ? `it is lower than ${km0(before.km)} on ${before.day}` : before && km - before.km > A_DAY * (daysFrom(before.day, on) + 1) ? `it is ${km0(Math.round(km - before.km))} more than on ${before.day}` : after && km > after.km ? `it is higher than ${km0(after.km)} on ${after.day}` : !before && km > 700000 ? 'it is very high' : null;
+      if (odd && counted) { say(`${km0(km)}: ${odd}`); continue; }
       if (odd && (why || '').length < 3) { say(`${km0(km)}: ${odd}. Correct it, or say why it is right`, true); continue; }
-      await tq(`INSERT INTO car_km (car_id, plate, fleet_id, on_day, km, why, sheet_name, entered_by) VALUES ($1,$2,$3,$4::date,$5::numeric,$6,$7,$8)`, [c.id, c.plate, c.fleet_id, on, String(km), why, sheet, by]); saved.push({ plate: c.plate, km, on_day: on, was: before ? before.km : null });
+      await tq(`INSERT INTO car_km (car_id, plate, fleet_id, on_day, km, why, sheet_name, entered_by, source, counted_at) VALUES ($1,$2,$3,$4::date,$5::numeric,$6,$7,$8,$9,$10::timestamptz)`, [c.id, c.plate, c.fleet_id, on, String(km), why, sheet, by, counted ? r.source : null, counted ? r.counted_at : null]); saved.push({ plate: c.plate, km, on_day: on, was: before ? before.km : null });
     }
     return { saved, left, same };
   };
@@ -72,6 +77,25 @@ export function upkeepRoutes(app, { q, wrap, tx }) {
     await lock(tq); const out = await saveKm(tq, asked, by, { fleet });
     if (!out.saved.length && !out.same) clash(`Nothing was saved. ${out.left[0].plate ? `${out.left[0].plate}: ` : ''}${out.left[0].why}.`, { left: out.left });
     return { ...out, sentence: told(out, dry) };
+  }));
+  /* ── the trackers' counters ────────────────────────────────────────────
+     Compared first, accepted after (api/km_trackers.js). What is saved is the
+     count that was on the screen, named by its minute: a counter that moved on
+     while somebody read the list does not put another number in its place. The
+     number itself is read here again and never taken from the page. */
+  app.get('/api/upkeep/km/trackers', read((req) => trackerState(q, { today: dubaiIso(), fleet: fleetOf(req) })));
+  app.post('/api/upkeep/km/accept', write(async (tq, b, by, { fleet, dry }) => {
+    const rows = (Array.isArray(b.rows) ? b.rows : []).filter((r) => r && typeof r === 'object').slice(0, 500); if (!rows.length) no('Choose at least one car.');
+    await lock(tq); const s = await trackerState(tq, { today: dubaiIso(), fleet }); const can = new Map(s.ready.map((r) => [r.plate, r])); const why = new Map(s.left.map((r) => [r.plate, r.why])); const take = []; const left = [];
+    for (const [i, r] of rows.entries()) {
+      const plate = String(r.plate || '').toUpperCase().replace(/[\s-]/g, ''); const c = can.get(plate); const say = (w) => left.push({ row: i + 1, plate: plate || null, why: w });
+      if (!c || !TRACKERS[r.source] || r.source !== c.source) { say(why.get(plate) || 'it was read this month already, or is not on our car list'); continue; }
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(String(r.at || ''))) { say('nobody said which count of its tracker'); continue; }
+      const [k] = await tq(`SELECT round(odometer::numeric)::int AS km, to_char(captured_at AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD') AS day FROM telemetry_snapshot WHERE plate = $1 AND source = $2 AND captured_at = $3::timestamptz AND odometer > 0 AND captured_at > now() - interval '30 hours' LIMIT 1`, [plate, r.source, r.at]);
+      if (!k) { say('that count of its tracker is gone. Open the page again'); continue; } take.push({ row: i + 1, plate, km: k.km, on_day: k.day, source: r.source, counted_at: r.at });
+    }
+    const out = await saveKm(tq, take, by, { fleet, counted: true }); left.push(...out.left); if (!out.saved.length && !out.same) clash(`Nothing was saved. ${left[0].plate ? `${left[0].plate}: ` : ''}${left[0].why}.`, { left });
+    return { ...out, left, sentence: told({ ...out, left }, dry) };
   }));
   app.post('/api/upkeep/km/sheet', BODY, wrap((req, res) => {
     let b; try { b = JSON.parse(String(req.query.about || '{}')); } catch { b = {}; }

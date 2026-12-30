@@ -104,9 +104,14 @@ console.log('\n3 · nothing runs at load in a module that left the first screen'
 const behind = new Set();
 for (const f of pageFiles) for (const g of walk(f)) if (!boot.has(g)) behind.add(g);
 /* A statement at column 0 that is not a declaration, an import or export, a
-   comment or a closing bracket: a call, an assignment to a global, an IIFE. */
+   comment or a closing bracket: a call, an assignment to a global, an IIFE.
+   Naming an element (reach.js, tesla_quick.js: <reach-call>, <tesla-quick>) is a
+   declaration too: nothing runs until a page writes the tag, and the line says
+   "unless it is named already". Pages import both since 2026-12-30. */
+const NAMES_AN_ELEMENT = /^if \(typeof customElements !== 'undefined' && !customElements\.get\('([\w-]+)'\)\) customElements\.define\('\1', \w+\);$/gm;
 const AT_LOAD = /^(?!import\b|export\b|const\b|let\b|var\b|function\b|async function\b|class\b|\/\*|\/\/|\*|\s|[}\])]|$)/m;
-const runs = [...behind].filter((f) => AT_LOAD.test(strip(read(f))));
+const code = (f) => strip(read(f)).replace(NAMES_AN_ELEMENT, '');
+const runs = [...behind].filter((f) => AT_LOAD.test(code(f)));
 check(`none of the ${behind.size} modules behind the pages does anything at load`, behind.size > 45 && runs.length === 0,
   runs.map((f) => `${f}: ${strip(read(f)).match(AT_LOAD)?.input?.split('\n').find((l) => AT_LOAD.test(l))?.slice(0, 60)}`).join(' | '));
 

@@ -5537,6 +5537,8 @@
     "class": "ID",
     "paths": [
      "[].current_driver",
+     "[].current_driver_id",
+     "[].current_person_id",
      "[].driver_as_of"
     ]
    }
@@ -5548,7 +5550,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all — ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} — the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
+  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all — ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} — the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place. OPS 2026-12-30: current_driver_id (the account the custody record is on) and current_person_id (the person behind it), both ID with the name, for the driver’s page and the Call button on the row."
  },
  {
   "method": "GET",
@@ -18086,6 +18088,41 @@
    "cost.record"
   ],
   "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The same from one spreadsheet: read, map, check, save. Raw body up to 4 MB."
+ },
+ {
+  "method": "GET",
+  "path": "/api/upkeep/km/trackers",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_routes.js, api/km_trackers.js (OPS 2026-12-30). Each tracker's counter held against what people read on the dashboard: how many of the ten cars are compared, which disagree and by how much, and which counters may be accepted now. The counts are over every car; the cars listed are the reader's own fleet's. Cars and kilometers, no place and no driver."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km/accept",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (OPS 2026-12-30). {rows: [{plate, source, at}]}: the counts shown, each named by its minute, kept as this month's readings with the tracker's name and the person who accepted them. The number is read here again, never taken from the page. Refused car by car where the source has not agreed ten times, the count is old or it is no believable step."
  },
  {
   "method": "POST",

@@ -183,6 +183,8 @@ app.get('/api/live', (_, r) => r.json(plates.map((p, i) => liveFacts({
   fix_age_min: i === 7 ? 581000 : i, poll_age_min: 1,
   fuel_level: i % 3 === 2 ? null : 40 + i * 5, ac_on: i % 2 === 0, odometer: 190000 + i * 1400,
   current_driver: drivers[i], driver_as_of: '2026-08-21',
+  /* The account and the person behind the name (OPS, 2026-12-30): Call and the driver's page need them. */
+  current_driver_id: `drv-${i}`, current_person_id: drivers[i] ? 401 + i : null,
   /* The gazetteer's name for the ground (2026-10-13), and one row with none —
      ground the fleet has never named. Deterministic rather than from rnd(),
      so adding it does not move the pinned random stream every other fixture
@@ -9898,7 +9900,9 @@ mountTextMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountUpkeepMocks(app, { plates: () => plates });
 mountDeskMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
 mountCashStopMocks(app, { people: LEDGER_PEOPLE_ANSWER.people });
-mountReachMocks(app, { people: LEDGER_PEOPLE_ANSWER.people, plates });
+/* The eight drivers of the live list too, under the ids their pages have (HR_PEOPLE:
+   401 and on), so Call on a live row finds a made-up number. */
+mountReachMocks(app, { people: [...LEDGER_PEOPLE_ANSWER.people, ...drivers.map((name, i) => ({ person_id: 401 + i, name, account_ids: [`drv-${i}`], platforms: ['uber'] }))], plates });
 /* Pay, Salik per driver and fines: the real routes over a made-up fleet (mock_pay.mjs). */
 /* The eight drivers whose pages open here are in it too, so the Pay tab of
    #driver/p401 has a sum: one on the hotel plan, one with no plan, one

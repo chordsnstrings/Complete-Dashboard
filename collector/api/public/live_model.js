@@ -73,7 +73,7 @@ export function carOf(r) {
     : seat === true ? 'trip' : moving ? 'moving' : 'standing';
   const uFresh = num(u?.age_min) != null && u.age_min < FRESH_MIN;
   return {
-    plate: r.plate, fleet: r.fleet_id || null, driver: r.current_driver || null, driverId: r.current_driver_id || null, driverDay: r.driver_as_of || null,
+    plate: r.plate, fleet: r.fleet_id || null, driver: r.current_driver || null, driverId: r.current_driver_id || null, person: r.current_person_id ?? null, driverDay: r.driver_as_of || null,
     tracker: t || null, uber: u || null, source: t?.source || null, state, fresh, moving, seat, speed, age,
     seatCount: num(t?.seat_count), odometer: num(t?.odometer) || null, ac: t?.ac_on ?? null, checked: num(t?.checked_min),
     uberWord: uberStatus(u?.status), uberFresh: uFresh, uberAge: num(u?.age_min),

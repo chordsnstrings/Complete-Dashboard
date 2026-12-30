@@ -4215,4 +4215,42 @@ button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-und
 /* ── OPS: unauthorized trips from the list (to_review.js, unauthorized.js) ── */
 /* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
 /* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */
+.fl-say{margin:6px 0 0;font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.fl-say[hidden]{display:none}
+.fl-say.fl-likely{color:var(--ink)}
+.fl-say .btn{min-height:36px;margin-top:6px}
+:root[data-ui="phone"] .fl-say .btn{min-height:44px}
+.km-src+.km-src{margin-top:14px;padding-top:14px;border-top:1px solid var(--rule)}
+.km-src>p{margin:0}
+.km-diff{margin:8px 0 0;padding-left:18px;font-size:var(--t6);line-height:1.6}
+.km-take{margin-top:16px}
+.km-tick{padding:0;min-height:0}
+.lv-reach{margin-top:6px;min-width:150px}
+.lv-reach:empty,.lv-reach:has(>reach-call[hidden]){display:none}
+.tq-b{display:inline-flex;gap:6px}
+.tq-do{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t5);line-height:1;white-space:nowrap;cursor:pointer}
+.tq-do:hover{border-color:var(--ink)}
+.tq-do:disabled{opacity:.45;cursor:not-allowed}
+.tq-why{display:inline-block;max-width:26ch;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);white-space:normal}
+.tq-in{padding:0;border:0;background:none;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.tq-pane{text-align:left;white-space:normal}
+/* The list is wider than the page: a form under a row stays where it can be read,
+   however far the table is scrolled. */
+.tscroll .tq-row .tq-pane,[data-panel="live-cars"] .rc-row .rc-form{position:sticky;left:28px;width:min(640px,calc(100vw - 96px))}
+.tq-pane .cap{margin:10px 0 0}
+.lv-car{border-top:1px solid var(--hair,var(--rule));padding-bottom:12px}
+.lv-car:first-child{border-top:0}
+.lv-who{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;font-size:var(--t6)}
+.lv-who>span{min-width:0;overflow-wrap:anywhere}
+.lv-who>reach-call{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:1 1 100%}
+.lv-who>reach-call:empty,.lv-who>reach-call[hidden]{display:none}
+.lv-who .rc-b{flex:1 1 100%}
+.lv-who :is(.rc-call,.rc-msg){flex:1 1 0;justify-content:center}
+.lv-tesla{margin-top:8px}
+.lv-tesla tesla-quick{display:block}
+.lv-tesla .tq-why{max-width:none}
+.lv-tesla .tq-b{display:flex}
+.lv-tesla .tq-do{flex:1 1 0}
+@media (max-width:760px){.tq-do,.tq-in{min-height:44px}}
+:root[data-ui="phone"] :is(.tq-do,.tq-in){min-height:44px}
 /* ── OPS: my shift (todo.js) ── */
