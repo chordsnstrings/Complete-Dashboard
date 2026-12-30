@@ -21,7 +21,7 @@
    canDo() gates of recordcost.js; and the whole-month line of income.js.
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';
 import { monthOf, monthEnd, monthName } from '../api/period_lock.js';
 
@@ -43,10 +43,10 @@ async function open(hash, { me = null, w = 1440, ui = 'desktop' } = {}) {
   await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel]', { timeout: 20000 }); await page.waitForTimeout(400);
   return { page, close: () => ctx.close() };
 }
-const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`;
+const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const words = async (page, sel) => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 const settle = (page) => page.waitForTimeout(700);
-const press = async (page, scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await settle(page); };
+const press = async (page, scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await settle(page); };
 const has = (page, scope, name) => page.locator(scope).getByRole('button', { name, exact: true }).first().isVisible().catch(() => false);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 /* A made-up statement: three crossings and one top-up that is not one. */

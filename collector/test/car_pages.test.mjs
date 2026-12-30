@@ -30,7 +30,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';
 import { monthOf, monthEnd, monthName } from '../api/period_lock.js';
 import { syncCars } from '../src/car_file.js';
@@ -67,11 +67,11 @@ async function open({ w = 1440, ui = 'desktop', me = null } = {}) {
   await page.route(/\/api\/(cars\/|costs\/|export\/car|finance\/income-statement|compliance\/drivers|ledger\/(people|receipt)|people\/names|picture\/)/, async (r) => { const u = new URL(r.request().url()); const resp = await r.fetch({ url: `http://127.0.0.1:${real.port}${u.pathname}${u.search}` }); if (resp.status() >= 500) bad.push(`${u.pathname} ${resp.status()} ${(await resp.text()).slice(0, 200)}`); return r.fulfill({ response: resp }); });
   const go = async (hash) => { await page.goto('about:blank'); await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('#view [data-panel], #view .callout, #view .note, #view .verdict, .pbody', { timeout: 20000 }); await page.waitForTimeout(400); };
   const words = async (sel = '#view') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-  const press = async (scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(650); };
+  const press = async (scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await page.waitForTimeout(650); };
   const has = (scope, name) => page.locator(scope).getByRole('button', { name, exact: true }).first().isVisible().catch(() => false);
   return { page, go, words, press, has, close: () => ctx.close() };
 }
-const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input,select,textarea)`; const R = 'tr.g-formrow';
+const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input:not(.tl-i),select,textarea)`; const R = 'tr.g-formrow';
 const shot = async (page, n) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: true }); };
 const D = await open(); const { page, go, words, press, has } = D;
 

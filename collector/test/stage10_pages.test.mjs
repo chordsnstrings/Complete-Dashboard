@@ -27,7 +27,7 @@
    back; bankfile.js, the same man only "Not paid".
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';
 import { monthOf, monthName } from '../api/period_lock.js';
 import { ibanProblem } from '../src/pay/iban.js';
@@ -51,10 +51,10 @@ async function open(hash, { w = 1440, ui = 'desktop' } = {}) {
   await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await settle(page);
   return { page, close: () => ctx.close() };
 }
-const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`; const R = 'tr.g-formrow';
+const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`; const R = 'tr.g-formrow';
 const words = async (page, sel = '#view') => ((await page.locator(sel).first().innerText({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 const settle = (page) => page.waitForLoadState('networkidle').then(() => page.waitForTimeout(450)).then(() => page.waitForFunction(() => !/Loading…/.test(document.querySelector('#view')?.innerText || document.body.innerText), null, { timeout: 5000 }).catch(() => {}));
-const press = async (page, scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await settle(page); };
+const press = async (page, scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await settle(page); };
 const has = (page, scope, name) => page.locator(scope).getByRole('button', { name, exact: true }).first().isVisible().catch(() => false);
 const who = (page, scope, name) => page.locator(scope).getByRole('button', { name, exact: true }).first().click();
 const row = (page, scope, text) => page.locator(`${scope} tr`, { hasText: text }).first();

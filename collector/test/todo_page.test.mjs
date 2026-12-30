@@ -14,7 +14,7 @@
      trips.js, `driver` not read from the address   → section 2
      sources.js, the panel without its first line   → section 6 */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { ROLES } from '../api/public/access_model.js';
 
 let pass = 0; let fail = 0;
@@ -70,7 +70,7 @@ await O.go('to-do/CLK'); check('one job by its address, and the way back', /3 th
 const H = await open({ role: 'HRO' }); await H.go('to-do'); check('HR: one paper line, and what runs out has its day', (await keys(H.page, '#view')).join() === 'papers_drivers_soon' && /in 12 days/.test(await H.words('[data-key="papers_drivers_soon"]')), await H.words('[data-key="papers_drivers_soon"]')); await H.close();
 
 console.log('\n5. who gets it by e-mail');
-await go('to-do'); const P = '[data-panel="todo-emails"]'; const f = (k) => page.locator(`${P} .g-form [data-field="${k}"] :is(input,select)`).first(); const press = (t) => page.locator(`${P} button`, { hasText: t }).first().click();
+await go('to-do'); const P = '[data-panel="todo-emails"]'; const f = (k) => page.locator(`${P} .g-form [data-field="${k}"] :is(input:not(.tl-i),select)`).first(); const press = (t) => pressed(page.locator(`${P} button`, { hasText: t }).first());
 check('who gets it, and when', /1 person gets this at about 7:30 on working days/.test(await words(P)) && /sent, 3 things/.test(await words(P)), await words(P));
 await press('Add a person'); await press('Check it'); await page.waitForTimeout(200); check('what is missing is said together', /Say whose address it is\. Write the e-mail address\. Choose at least one job\. Choose when it is sent\. Say who is recording this\./.test(await words(P)), (await words(P)).slice(-400));
 await f('person').fill('Test Person Two'); await f('address').fill('two@example.test'); await page.locator(`${P} [data-field="jobs"] [data-code="OPS"]`).click(); await page.locator(`${P} [data-field="jobs"] [data-code="DSP"]`).click(); await page.locator(`${P} [data-field="when"] [data-code="late"]`).click(); await page.locator(`${P} [data-by="ahsan"]`).click();

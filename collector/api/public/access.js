@@ -738,7 +738,7 @@ export function roleHome() {
   return mine.map((r) => FIRST_PAGE[r]).find((v) => canOpenView(v)) || null;
 }
 /** May this reader finish the job a button starts (menu.js JOBS)? */
-export const mayJob = (j) => (!j.cap || canDo(j.cap)) && (!j.cls || !gated() || rank(levelOf(j.cls)) >= rank('M'));
+export const mayJob = (j) => (!j.cap || [].concat(j.cap).some(canDo)) && (!j.cls || !gated() || rank(levelOf(j.cls)) >= rank('M'));
 
 /* THE FIRST PAGE: the first one of the menu that is ABOUT something this
    reader may see. Your account, Approvals and the like open for everybody and

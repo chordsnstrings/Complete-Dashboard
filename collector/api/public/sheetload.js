@@ -36,7 +36,7 @@ export function sheetLoader(host, o) {
     const order = select(grid, 'Dates are written', [{ code: 'dmy', label: 'Day first, 31/12/2026' }, { code: 'mdy', label: 'Month first, 12/31/2026' }], { key: 'order', value: g.order || 'dmy', hint: g.order_sure ? 'The file itself shows it.' : 'The file does not settle it. Check one date you know.' });
     if ((g.sample || []).length) { const w = el('div', 'c-wide'); w.append(tableFrom(g.sample.map((r) => Object.fromEntries(r.map((v, i) => [`c${i}`, v]))), g.heads.map((h) => ({ label: h.label, key: `c${h.i}` })), { compact: true })); box.append(w); }
     const ctx = { map, file, chosen: {} }; const last = el('div', 'depform g-form'); box.append(last); o.extra?.(last, ctx); whoField(last);
-    checkLine(last, { check: o.check || 'See what every row will do', save: o.save || 'Save the list',
+    checkLine(last, { self: false, check: o.check || 'See what every row will do', save: o.save || 'Save the list',
       missing: () => [...o.columns.filter((c) => c.need === true && map[c.key].value === '').map((c) => `Choose the column for "${c.label}".`), ...(o.missing?.(ctx) || [])],
       ask: async (m) => { const more = (await o.about?.(ctx)) || {}; if (more.error) return { ok: false, error: more.error };
         return sendFile(o.path, bytes, { ...m, ...more, name, sheet: sheet || file.sheet, map: { header: g.header, order: order.value, columns: Object.fromEntries(Object.entries(map).map(([k, s]) => [k, s.value === '' ? null : Number(s.value)])) } }); },

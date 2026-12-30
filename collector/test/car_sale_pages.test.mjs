@@ -15,7 +15,7 @@
      missing.js, 'sale_waits' out of recordHref     → "Approve it leads there";
      carssold.js, no line for an early bill (2026-12-27) → "a line of its own". */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { company, counter, M, E, plus, today } from './company_money_world.mjs';
 import { monthName } from '../api/period_lock.js';
 
@@ -34,10 +34,10 @@ async function open({ wide = 1440, ui = 'desktop', theme = 'light', me = null, r
   if (real) await page.route(/\/api\/(cars\/|costs\/|finance\/income-statement)/, async (r) => { const u = new URL(r.request().url()); const resp = await r.fetch({ url: `${w.base}${u.pathname}${u.search}` }); if (resp.status() >= 500) bad.push(`${u.pathname} ${resp.status()} ${(await resp.text()).slice(0, 200)}`); return r.fulfill({ response: resp }); });
   const go = async (hash) => { await page.goto('about:blank'); await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'load' }); await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); await page.waitForSelector('#view [data-panel], #view .note, .pbody', { timeout: 20000 }); await page.waitForTimeout(400); };
   const words = async (sel = '#view') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-  const press = async (scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(650); };
+  const press = async (scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await page.waitForTimeout(650); };
   return { page, go, words, press, close: () => ctx.close() };
 }
-const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input,select,textarea)`; const FORM = 'tr.g-formrow'; const W = `from=${M}&to=${E}`;
+const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input:not(.tl-i),select,textarea)`; const FORM = 'tr.g-formrow'; const W = `from=${M}&to=${E}`;
 const money = (n) => `AED ${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; const signed = (n) => `${n < 0 ? '\u2212' : n > 0 ? '+' : ''}${money(n)}`;
 const same = (text, want) => text.replace(/[\u2212-]/g, '-').includes(want.replace(/[\u2212-]/g, '-'));
 await w.settle();
@@ -86,7 +86,7 @@ console.log('5. corrected, and taken back');
   await page.fill(`${O} ${box('price')}`, '66000'); await press(O, 'Ahsan'); await press(O, 'See what it will do'); check('it asks what was wrong', /Say what was wrong/.test(await words(O)), (await words(O)).slice(-300)); await page.fill(`${O} ${box('fix_why')}`, 'two digits were swapped'); await press(O, 'See what it will do'); await press(O, 'Save it'); await page.waitForTimeout(500);
   const rows = await q('SELECT id::int AS id, price::float AS price, undone_by, corrects_id::int AS corrects FROM car_end ORDER BY id'); check('the correction is saved beside the first one', rows.length === 2 && rows[0].undone_by === 'ahsan' && rows[1].price === 66000 && rows[1].corrects === rows[0].id, rows);
   await go(`cars-sold?${W}`); const b = await words(P('cs-back')); check('the first one stays on the page, with who and why', /T10001 Sold on .* for AED 60,000\.00 to Test Buyer Ahsan CORRECTED Ahsan, .* two digits were swapped/i.test(b), b);
-  check('a report holds no form', await page.locator('#view :is(input,select,textarea)').count() === 0);
+  check('a report holds no form', await page.locator('#view :is(input:not(.tl-i),select,textarea)').count() === 0);
   await go('vehicle/T10001'); await page.locator(O).waitFor({ timeout: 15000 }).catch(() => {}); await press(O, 'It did not leave us'); await page.locator(`${O} ${box('why')}`).fill('typed on the wrong car'); await press(O, 'Ahsan'); await press(O, 'Take it back'); await page.waitForTimeout(500);
   check('and it can be taken back whole', (await q('SELECT 1 FROM car_end WHERE undone_at IS NULL')).length === 0 && (await q('SELECT 1 FROM car_end')).length === 2, await words(O));
 }

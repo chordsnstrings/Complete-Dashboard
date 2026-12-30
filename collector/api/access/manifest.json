@@ -1320,6 +1320,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
+  "capAny": [
+   "desk.record"
+  ],
   "notes": "api/car_handover.js (docs/MASTER-PLAN.md Stage 7). Records that a car passed from one person to another. A check unless dry_run is false. It is the strongest evidence of who had the car at a minute."
  },
  {
@@ -15635,6 +15638,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "finding.own",
    "cost.record"
   ],
@@ -17170,6 +17174,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One driver on one car for one shift, or in place of a row. A check unless dry_run is false; questions must be answered with agreed."
@@ -17190,6 +17195,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Takes one row or a whole day off the plan with a reason. The rows stay, marked."
@@ -17210,6 +17216,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Fills a day from who had each car last, another day of the plan, or the usual cars. Rows with a question are left out and named."
@@ -17230,6 +17237,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Sets or takes back a driver's usual car, one or everybody from a planned day."
@@ -17324,6 +17332,7 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "capAny": [
+   "texts.send",
    "finding.own"
   ],
   "notes": "api/text_routes.js (docs/RUN-PLAN.md). Checks a text, who gets it and who has no number; saved, it puts rows into the outbox the worker sends from. The save asks for a signed-in person whatever the mode."
@@ -17344,6 +17353,7 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "capAny": [
+   "texts.send",
    "finding.own"
   ],
   "notes": "api/text_routes.js (docs/RUN-PLAN.md). The second person's yes to a text for more than 20 drivers. Signed in, and never the person who wrote it."
@@ -17364,6 +17374,7 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "capAny": [
+   "texts.send",
    "finding.own"
   ],
   "notes": "api/text_routes.js (docs/RUN-PLAN.md). Stops a text that has not gone out yet, with a reason."
@@ -17547,6 +17558,199 @@
    "export"
   ],
   "notes": "api/desk_routes.js (docs/RUN-PLAN.md). Takes back a complaint recorded by mistake, with a reason. The row stays, marked."
+ },
+ {
+  "method": "GET",
+  "path": "/api/contacts",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js (FIX-STATUS OPS). One phone number for each driver for the Call buttons, with the doubt about it said, and the accounts each driver has so that a row that knows an account finds the driver. Nothing but numbers and ids: a role without class CT is refused whole. ?fleet= gives the drivers of that fleet."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/known",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "who",
+     "who.*"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js over api/car_known.js: who had one car now or at one minute, where it is, its kilometers and a Tesla's battery, each with where it was read."
+ },
+ {
+  "method": "GET",
+  "path": "/api/calls",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js. The calls of a day, or of one driver in 90 days: who was called, when, by whom, what came of it. ?fleet= gives the drivers of that fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/calls",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "drivers.categorise",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {person_id, result coming|no_answer|sick|day_off, about, words}. Writes down what a call gave; changes no plan and no leave."
+ },
+ {
+  "method": "POST",
+  "path": "/api/calls/undo",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "drivers.categorise",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {id, why}. The row stays with who took it back."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift-notes",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js. The notes one shift left for the next, 30 days, each with what was open when it was written: the sentences of the to-do list, which name nobody and carry no amount of one person."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift-notes",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "garage.record",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {words, open[{key,text,count}]}."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift-notes/read",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "garage.record",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {id}. Read once: who and when is kept."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift-notes/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "garage.record",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {id, why}. Only by the person who wrote it."
  },
  {
   "method": "GET",

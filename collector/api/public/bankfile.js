@@ -45,7 +45,7 @@ function make(host, d, run, redraw) {
     f.append(el('p', 'g-formhead', last ? `File ${fmt(last.file_no)} of this run was made by ${esc(whoName(last.made_by))} on ${esc(dayOf(last.made_at))}.` : `${esc(countOf(d.people.length, 'driver'))}, ${esc(near(d.sums.file))}.`)); const g = el('div', 'g-grid'); f.append(g);
     const who = last && d.rejected ? select(g, 'Who is in it', [{ code: 'rejected', label: `Only the ${fmt(d.rejected)} the bank rejected` }, { code: 'everybody', label: 'Everybody still to be paid' }], { value: 'rejected', key: 'who' }) : null;
     const why = last ? input(g, 'Why another file is needed', { key: 'why' }) : null; whoField(f);
-    checkLine(f, { check: 'See what it holds', save: 'Make it', cancel: back, asks: { ask_not_sent: ['What has no answer was never sent to the bank', { not_sent: true }] }, missing: () => (why && why.value.trim().length < 3 ? ['Say why another file is needed.'] : []),
+    checkLine(f, { self: false, check: 'See what it holds', save: 'Make it', cancel: back, asks: { ask_not_sent: ['What has no answer was never sent to the bank', { not_sent: true }] }, missing: () => (why && why.value.trim().length < 3 ? ['Say why another file is needed.'] : []),
       ask: (m) => sendCost('/api/pay/bank-file', { ...m, run_id: run.id, who: who ? who.value : 'everybody', why: why ? why.value.trim() : null }), show: say, done: redraw });
   }, !last);
 }

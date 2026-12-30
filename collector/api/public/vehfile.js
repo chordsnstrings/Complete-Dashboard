@@ -20,7 +20,7 @@ import { T, DEF } from './terms.js';
 import { pictureHref } from './deposit_core.js';
 import { canOpenView, unread, hides, NOT_SHOWN } from './access.js';
 import { read } from './garage_ui.js';
-import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayHandover, mayExcept, today } from './car_ui.js';
+import { aed, cap1, dayY, dueHtml, PAPER, plainDays, mustRead, whoName, lineOf, low, carStatement, openUnder, holdingForm, contractForm, paperForm, exceptionForm, plateForm, endForm, payForm, undoForm, mayHold, mayPaper, mayHandover, mayPlate, mayExcept, today } from './car_ui.js';
 
 const row = (label, value, note0 = '') => ({ label, value, note: note0 });
 /* What riders were charged, down to Net Revenue: the same split of the same
@@ -106,7 +106,7 @@ export function ownershipPanel(host, f, redraw) {
   }
   if (!f.end) {
     if (mayHold()) { act(n ? 'Change the ownership' : 'Record the ownership', (h, o) => holdingForm(h, { ...o, title: `Ownership of ${f.plate}` })); act('Add a lease or a loan', (h, o) => contractForm(h, { ...o, title: `A contract for ${f.plate}`, start: { kind: { leased: 'lease', financed: 'loan' }[n?.held_as] || null } })); }
-    if (mayHandover()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
+    if (mayPlate()) act('It has a new plate', (h, o) => plateForm(h, { ...o, title: `A new plate for ${f.plate}` }));
     if (mayHold()) act('It was sold or left us', (h, o) => endForm(h, { ...o, title: `${f.plate} left us` }));
   }
   if (f.end && mayHold()) {

@@ -48,7 +48,7 @@ const open = async ({ width = 1440, ui = 'desktop', real = true, height = 1000 }
     press: async (scope, name) => { try { await page.locator(scope).getByRole('button', { name, exact: true }).first().click({ timeout: 8000 }); } catch (e) { throw new Error(`no button "${name}" to press in ${scope}: ${(await words(scope)).slice(-700)}`); } await page.waitForTimeout(500); },
     until: async (sel, re) => { for (let i = 0; i < 40; i += 1) { if (re.test(await words(sel))) return true; await page.waitForTimeout(150); } return false; } };
 };
-const P = (n) => `[data-panel="${n}"]`; const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`; const code = (c) => `[data-code="${c}"]`; const R = 'tr.g-formrow';
+const P = (n) => `[data-panel="${n}"]`; const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`; const code = (c) => `[data-code="${c}"]`; const R = 'tr.g-formrow';
 const D = await open(); const { page, words, go, press, until } = D; const fill = (scope, k, v) => page.fill(`${scope} ${box(k)}`, v);
 const amount = (id) => `[data-pid="${id}"] input`; const count = async (t, where = 'true') => (await q(`SELECT count(*)::int AS n FROM ${t} WHERE ${where}`))[0].n;
 

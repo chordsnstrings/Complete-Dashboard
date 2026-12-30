@@ -402,7 +402,7 @@ export const drawnBy = (id) => rowOf(id)?.at || DRILL_AT[id] || null;
    open the page, so Safety was offered a garage visit the server refuses. */
 export const JOBS = [
   { view: 'deposits', cap: 'cash.record', label: 'Take cash', sub: 'from a driver', ic: 'banknote-arrow-down', to: ['deposits'] },
-  { view: 'handover', cap: 'garage.record', label: 'Hand over a car', sub: 'signed by both', ic: 'key-round', to: ['handover', 'new'] },
+  { view: 'handover', cap: ['garage.record', 'desk.record'], label: 'Hand over a car', sub: 'signed by both', ic: 'key-round', to: ['handover', 'new'] },
   { view: 'garage', cap: 'garage.record', label: 'Book a garage visit', sub: 'with photos', ic: 'wrench', to: ['garage-visit', 'new'] },
   { view: 'fine', cap: 'cost.record', label: 'Record a fine', sub: 'who had the car', ic: 'siren', to: ['fine'] },
   { view: 'accidents', cap: 'garage.record', label: 'Record an accident', sub: 'on the road', ic: 'traffic-cone', to: ['accident', 'new'] },

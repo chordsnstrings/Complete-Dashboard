@@ -120,6 +120,8 @@ const SHELL_FILES = [
   '/listexcel.js',
   /* lowperf.js names a month as the cost pages do, and cost_ui.js reads garage_ui.js (2026-12-28). */
   '/cost_ui.js', '/garage_ui.js',
+  /* The list one can type in, and Call from the row a driver is on (OPS, 2026-12-30). */
+  '/typelist.js', '/reach.js', '/reach_model.js', '/sms_length.js',
   /* m/screens.js: the unit of each measure on the driver card (2026-12-26). */
   '/metric_unit.js',
   /* ui.js imports ./tokens.js (the colour contract, since the reskin's STEP 0),

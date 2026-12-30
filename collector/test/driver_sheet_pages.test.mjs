@@ -25,7 +25,7 @@
 import { writeFileSync } from 'node:fs';
 process.env.PAY_BY_DRIVER = 'practice';
 const { app: mock } = await import('../mockapi.mjs');
-const { launchChromium } = await import('./browser.mjs');
+const { launchChromium, pressed } = await import('./browser.mjs');
 const { shapeBody } = await import('../api/access/shape.js');
 const { lookupEntry } = await import('../api/access/manifest.js');
 const { ROLES } = await import('../api/public/access_model.js');
@@ -55,10 +55,10 @@ const open = async ({ role = null, width = 1440, dark = false } = {}) => {
     shot: async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png`, fullPage: true }); }, close: () => ctx.close() };
 };
 const P = await open(); const { page, words, go, shot } = P; page.setDefaultTimeout(9000);
-const F = (scope, k) => page.locator(`${scope} [data-field="${k}"] :is(input,select,textarea)`).first();
+const F = (scope, k) => page.locator(`${scope} [data-field="${k}"] :is(input:not(.tl-i),select,textarea)`).first();
 const day = (scope, k, v) => F(scope, k).evaluate((n, x) => { n.value = x; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); }, v);
 const by = (scope, who) => page.locator(`${scope} [data-by="${who}"]`).first().click();
-const press = async (scope, label) => { await page.locator(`${scope} button`, { hasText: label }).first().click(); await page.waitForTimeout(150); };
+const press = async (scope, label) => { await pressed(page.locator(`${scope} button`, { hasText: label }).first()); await page.waitForTimeout(150); };
 /* The answer to a check or a save: wait for the words, not for a time. */
 const until = async (sel, re, ms = 9000) => { const t = Date.now(); let w = ''; while (Date.now() - t < ms) { w = await words(sel); if (re.test(w)) return w; await page.waitForTimeout(100); } return w; };
 

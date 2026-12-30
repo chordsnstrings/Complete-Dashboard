@@ -4181,3 +4181,38 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .td-gone{margin:0 0 10px;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
 /* On a phone the list comes first: each heading below carries its count. */
 @media (max-width:760px){.td-band .kpis{display:none}.td-row{grid-template-columns:minmax(0,1fr)}.td-go{justify-content:center;min-height:44px}.td-split{gap:2px 18px}.td-split .lnk{display:inline-flex;align-items:center;min-height:44px}.td-look{max-width:none}}
+/* ── a list one can type in (typelist.js): the list lies under the box ───── */
+.tl{position:relative;width:100%}
+.tl-s{position:absolute;inset:0;width:100%;height:44px;opacity:0;pointer-events:none}
+.tl.plain .tl-i,.tl.plain .tl-l{display:none}
+.tl.plain .tl-s{position:static;height:auto;opacity:1;pointer-events:auto}
+.tl-i{padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:5px 5px;background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-repeat:no-repeat;text-overflow:ellipsis}
+.tl-l{border:1px solid var(--rule-strong);border-top:0;background:var(--surface);max-height:360px;overflow:auto}
+.tl-l [role=option]{display:flex;align-items:center;min-height:44px;padding:6px 12px;font-size:var(--t7);line-height:1.35;color:var(--ink);cursor:pointer;overflow-wrap:anywhere}
+.tl-l [role=option]+[role=option]{border-top:1px solid var(--rule)}
+.tl-l [role=option]:is(.on,:hover){background:var(--ink);color:var(--paper)}
+.tl-l p{margin:0;padding:10px 12px;font-size:var(--t5);color:var(--grey-strong)}
+/* ── call, what came of it, one ready text (reach.js) ─────────────────────── */
+reach-call{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;vertical-align:middle}
+reach-call:empty,reach-call[hidden]{display:none}
+.rc-b{display:inline-flex;align-items:center;gap:6px}
+.rc-call,.rc-msg{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t5);line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer}
+.rc-call:hover,.rc-msg:hover{border-color:var(--ink)}
+.rc-call .ico,.rc-msg .ico{width:14px;height:14px}
+.rc-none{font-size:var(--t5);color:var(--grey-strong)}
+.rc-told{padding:0;border:0;background:none;font:inherit;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);text-align:left;white-space:normal}
+button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--rule-strong)}
+.rc-pane{flex-basis:100%;margin-top:6px}
+.rc-form{text-align:left;white-space:normal}
+.rc-head{margin:0;font-size:var(--t7);color:var(--ink)}
+.rc-form>.cap{margin:0}
+.rc-list{list-style:none;margin:0;padding:0;font-size:var(--t6)}
+.rc-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:6px 0;border-top:1px solid var(--rule)}
+.rc-list li .depform{flex-basis:100%}
+@media (max-width:760px){.rc-call,.rc-msg{min-height:44px;padding:0 14px}button.rc-told{min-height:44px}.tl-l{max-height:308px}}
+:root[data-ui="phone"] :is(.rc-call,.rc-msg,button.rc-told){min-height:44px}
+/* ── OPS: late starts (onlinetime.js) ── */
+/* ── OPS: unauthorized trips from the list (to_review.js, unauthorized.js) ── */
+/* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
+/* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */
+/* ── OPS: my shift (todo.js) ── */

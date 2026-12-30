@@ -20,7 +20,10 @@ export const mayHold = () => canDo('cost.record');
    took it from Safety and no page offered them the button (2026-12-28). A
    handover and a new plate stay with the garage's people. */
 export const mayPaper = () => canDo('garage.record') || canDo('finding.own');
-export const mayHandover = () => canDo('garage.record');
+/* The Dispatcher hands cars over too (the operator, 2026-12-30); a new plate
+   stays with the garage's people. */
+export const mayHandover = () => canDo('garage.record') || canDo('desk.record');
+export const mayPlate = () => canDo('garage.record');
 export const mayRule = () => canDo('cost.policy');
 export const mayExcept = () => canDo('finding.own');
 export const mayApproveCar = () => canDo('cost.approve');

@@ -21,6 +21,7 @@ import { post, canDo, levelOf } from './access.js';
 import { withheldSentence } from './access_model.js';
 import { dubaiDay, dubaiClock } from './tz.js';
 import { recorders, defaultRecorder, recorderLabel } from './deposit_core.js';
+import { typeable } from './typelist.js';
 
 export const read = (path) => api(path, { cache: 'no-store' });
 
@@ -103,11 +104,14 @@ export function area(form, label, { value = '', placeholder = '', ...o } = {}) {
   const i = el('textarea', 'depinput'); i.rows = 2; i.maxLength = 600; i.value = value || ''; i.placeholder = placeholder;
   return field(form, label, { wide: true, ...o }).bind(i);
 }
+const LONG = 15;
 export function select(form, label, options, { value = '', ...o } = {}) {
   const s = el('select', 'depinput');
   s.innerHTML = options.map((x) => `<option value="${esc(x.code)}">${esc(x.label)}</option>`).join('');
   s.value = value == null ? '' : String(value);
-  return field(form, label, o).bind(s);
+  field(form, label, o).bind(s);
+  /* A long list is one to type in: the cars, the drivers, the kinds of cost. */
+  return options.length > LONG ? typeable(s, { hint: 'Type a part of it' }) : s;
 }
 /* A choice of a few, as chips: nothing is chosen until a person chooses. */
 export function choice(form, label, options, { value = null, onPick = null, ...o } = {}) {

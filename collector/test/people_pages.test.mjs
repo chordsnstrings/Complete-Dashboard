@@ -13,7 +13,7 @@
    (Operations and the Dispatcher, section 4, two checks); the rule that only
    Management and the Owner answer a request (section 4). */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { shapeBody } from '../api/access/shape.js';
 import { lookupEntry } from '../api/access/manifest.js';
 import { ROLES } from '../api/public/access_model.js';
@@ -42,11 +42,11 @@ const open = async ({ role = null, width = 1440, theme = 'light', ui = 'desktop'
   const words = async (sel = '#view') => ((await page.locator(sel).first().innerText({ timeout: 700 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim();
   return { page, words, go: async (hash, sel = null) => { await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); if (sel) await page.waitForSelector(sel, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(250); }, close: () => ctx.close() };
 };
-const box = (k, at = '.g-form') => `${at} [data-field="${k}"] :is(input,select,textarea)`;
+const box = (k, at = '.g-form') => `${at} [data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const P = await open(); const { page, words, go } = P;
 const by = (who, at = '.g-form') => page.locator(`${at} [data-by="${who}"]`).first().click();
 const chip = (k, code, at = '.g-form') => page.locator(`${at} [data-field="${k}"] [data-code="${code}"]`).first().click();
-const press = async (name, at = '#view') => { await page.locator(at).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(600); };
+const press = async (name, at = '#view') => { await pressed(page.locator(at).getByRole('button', { name, exact: true }).first()); await page.waitForTimeout(600); };
 const shot = async (n, p = page) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: true }); };
 /* Waits until a part of the page says something, and gives back what it says. */
 const till = async (sel, re, p = P) => { for (let i = 0; i < 40; i += 1) { if (re.test(await p.words(sel))) break; await p.page.waitForTimeout(200); } return p.words(sel); };

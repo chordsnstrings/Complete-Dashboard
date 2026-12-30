@@ -596,4 +596,6 @@ export const SCHEMA_FILES = [
   'schema_v195.sql',
   /* Uber cash trips blocked by hand: who set the block in Uber, when, and who allowed cash again. */
   'schema_v196.sql',
+  /* What a call to a driver gave, and the note one shift leaves for the next. */
+  'schema_v197.sql',
 ];

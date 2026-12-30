@@ -19,7 +19,7 @@ import { monthView } from '../api/target_month.js';
 import { lowperfView } from '../api/lowperf.js';
 import { saveTarget, addDays } from '../api/revenue_target.js';
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  \u2713 ${n}`)) : (fail++, console.log(`  \u2717 ${n} ${typeof x === 'string' ? x : JSON.stringify(x)}`)); };
@@ -87,7 +87,7 @@ console.log('\n3. the pages');
   const lpm = await open('low-performers', 390, true); check('and on the phone\u2019s own list', /of target set for this driver/.test(await words(lpm.page, 'body')), (await words(lpm.page, 'body')).slice(0, 300)); await lpm.close();
   const { page, close } = await open('driver/p402'); const t = await words(page, P);
   check('the driver\u2019s page says what is asked, what was earned, and who worked it out', /AED [\d,.]+ of AED [\d,.]+ from the start of/.test(t) && /Worked out by the app|Set for this driver/.test(t), t);
-  const press = async (name) => { await page.locator(P).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(700); };
+  const press = async (name) => { await pressed(page.locator(P).getByRole('button', { name, exact: true }).first()); await page.waitForTimeout(700); };
   await press(/Set for this driver/.test(t) ? 'Change the target' : 'Set a target'); await page.fill(`${P} [data-field="tg-aed"] input`, '8000'); await page.fill(`${P} [data-field="tg-why"] input`, 'Back from leave');
   await page.locator(P).getByText('Haseeb', { exact: true }).first().click(); await press('See what it does'); check('checked first, in a sentence', /is asked AED 8,?000\.00/.test(await words(page, P)), await words(page, P));
   await press('Set the target'); const s = await words(page, P); check('saved: it stands on the page, with the reason', /Set for this driver: AED 8,000\.00 a month/.test(s) && /Back from leave/.test(s), s);

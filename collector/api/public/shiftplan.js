@@ -28,7 +28,7 @@ import { fleetChips, fleetNow } from './to_review.js';
 import { downloadFile } from './target.js';
 
 /* The change needs one of two present rights (api/access/manifest.json). */
-export const mayPlan = () => canDo('garage.record') || canDo('drivers.categorise');
+export const mayPlan = () => canDo('garage.record') || canDo('drivers.categorise') || canDo('desk.record');
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 const withFleet = (path) => (fleetNow() ? `${path}${path.includes('?') ? '&' : '?'}fleet=${encodeURIComponent(fleetNow())}` : path);
 const dayWord = (d) => (d === today() ? 'Today' : d === addDays(today(), 1) ? 'Tomorrow' : d === addDays(today(), -1) ? 'Yesterday' : null);
@@ -83,7 +83,7 @@ async function day(root, d0, said = null) {
   if (may && n.rows) act.append(buttonOf('Take the whole day back', (ev) => { const h = el('div', 'g-under'); ev.target.closest('.depactions').after(h); ev.target.disabled = true;
     const R = reasonForm(h, { title: `Take all ${countOf(n.rows, 'row')} of ${longDay(d0)} back`, save: 'Take the day back', send: (x) => sendCost(withFleet('/api/shift/undo'), { ...x, day: d0 }), done: (out) => redraw(out.sentence), cancel: () => { h.remove(); ev.target.disabled = false; }, danger: true }); whoField(R.who); }));
   root.append(words);
-  if (!mayPlan()) root.append(note('Your role reads the plan. Operations, the Technician and HR change it.', 'info'));
+  if (!mayPlan()) root.append(note('Your role reads the plan. Operations, the Dispatcher, the Technician and HR change it.', 'info'));
   pageFoot({ basis: past ? 'What happened is read from bookings and from Uber’s minutes online. A driver counts in the shift the booking started in.' : 'A car can go out when it is ours, its papers are valid that day, and it is not in the garage or off the road. A driver has no car when nothing is planned for them that day.' }, root);
   return null;
 }

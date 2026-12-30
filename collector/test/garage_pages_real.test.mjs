@@ -46,7 +46,7 @@ await page.route(/\/api\/(garage\/|driver-category(\?|$))/, async (r) => {
 });
 const go = async (hash) => { await page.goto(`${base}/?ui=desktop#${hash}`, { waitUntil: 'networkidle' }); await page.waitForTimeout(500); };
 const words = async (sel = '#view') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-const settle = () => page.waitForTimeout(700); const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`;
+const settle = () => page.waitForTimeout(700); const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const save = async (scope) => { await page.click(`${scope} .depactions .btn.primary`); await settle(); };
 
 await go('off-road'); let t = await words();

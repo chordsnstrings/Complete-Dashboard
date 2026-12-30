@@ -55,3 +55,19 @@ export function launchChromium(opts = {}) {
 export async function openNotes(page) {
   await page.$$eval('.fx-more[aria-expanded="false"]', (bs) => bs.forEach((b) => b.click()));
 }
+
+/* A FORM THAT HAS ALL IT NEEDS CHECKS ITSELF (cost_ui.js checkLine, OPS,
+   2026-12-30), so the button "Check it" is sometimes gone by the time a test
+   presses it: a person presses Save there. This presses the button where it still
+   stands, presses "I have read it" where the check found something to read, and is
+   content where the form was checked already. */
+export async function pressed(loc) {
+  const p = loc.page(); const read = p.getByRole('button', { name: 'I have read it', exact: true }).first();
+  for (let i = 0; i < 40; i += 1) {
+    if (await loc.isVisible().catch(() => false)) { if (await loc.click({ timeout: 1500 }).then(() => true, () => false)) return; }
+    if (i > 2 && await read.isVisible().catch(() => false)) { await read.click(); return; }
+    if (i > 2 && await p.locator('.c-check:not(:empty) + .depactions .btn.primary').locator('visible=true').count()) return;
+    await p.waitForTimeout(100);
+  }
+  await loc.click();
+}
