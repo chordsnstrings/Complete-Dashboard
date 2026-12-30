@@ -94,7 +94,8 @@ check('only the writer takes it back', (await post('/api/shift-notes/undo', { id
 console.log('\n5. who may');
 const e = (m, p) => lookupEntry(m, p); const holds = (code, m, p) => { const x = e(m, p); return [x.cap, ...(x.capAny || [])].some((y) => ROLE[code].caps.includes(y)); };
 check('the Dispatcher plans the shift, hands cars over, writes calls and notes, and texts (the operator, 2026-12-30)', ['/api/shift/row', '/api/shift/fill', '/api/shift/usual', '/api/shift/undo', '/api/cars/handover', '/api/picture/car', '/api/calls', '/api/shift-notes', '/api/texts/send', '/api/texts/stop'].every((p) => holds('DSP', 'POST', p)));
-check('and not the times of the shifts, a garage visit or money', !holds('DSP', 'POST', '/api/shift/times') && !ROLE.DSP.caps.some((x) => /^(garage|cost|cash|driver)\./.test(x)));
+check('and records an accident with its pictures, and why a car stands and when it is back', ['/api/accidents/record', '/api/accidents/update', '/api/accidents/attachment', '/api/garage/out', '/api/garage/out/end'].every((p) => holds('DSP', 'POST', p)));
+check('and not the times of the shifts, a garage visit or money', !['/api/shift/times', '/api/garage/visit', '/api/garage/suggestion', '/api/accidents/claim', '/api/accidents/void'].some((p) => holds('DSP', 'POST', p)) && !ROLE.DSP.caps.some((x) => /^(garage|cost|cash|driver)\./.test(x)));
 check('a role that sees no phone number is given none: the numbers and the calls ask for the class', ['/api/contacts', '/api/calls'].every((p) => e('GET', p).subject === 'CT') && ROLES.filter((x) => !x.levels.CT).map((x) => x.code).includes('CLK'));
 k = await get('/api/cars/known?plate=T10001'); const tec = shapeBody(k, e('GET', '/api/cars/known'), { ID: 'F', VEH: 'F' }).body; check('without locations the car\u2019s place is left out, and the rest stays', !tec.place?.lat && tec.who.person_id === 3, tec);
 { const said = { rows: [{ id: 1, name: 'Test Driver One', by: 'ahsan', at: `${today} 09:00`, result: 'sick', result_label: 'Sick', words: 'Made up: in hospital', undone_why: 'Made up: wrong name' }] }; const aud = shapeBody(structuredClone(said), e('GET', '/api/calls'), ROLE.AUD.levels, { roles: ['AUD'] }).body.rows[0];
@@ -110,4 +111,5 @@ server.close(); await db.close(); console.log(`\n${pass} passed, ${fail} failed`
    · api/reach_routes.js without the `twin` check: "pressed twice in a minute is one call" fails.
    · api/car_known.js whoNow without the comparison of the booking with the handover: "a booking after the handover" fails.
    · src/pay/fold.js without driver_call: "two records that become one keep the calls" fails.
-   · api/access/manifest.json without desk.record on /api/shift/row: "the Dispatcher plans the shift" fails. */
+   · api/access/manifest.json without desk.record on /api/shift/row: "the Dispatcher plans the shift" fails.
+   · api/access/manifest.json as released on 2026-12-30: "records an accident with its pictures" fails. */

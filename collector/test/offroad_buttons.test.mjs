@@ -10,6 +10,7 @@
    REVERSIONS: see the end of the file. */
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium } from './browser.mjs';
+import { ROLES } from '../api/public/access_model.js';
 
 let pass = 0; let fail = 0; const check = (n, ok, x = '') => { if (ok) { pass += 1; console.log(`  ✓ ${n}`); } else { fail += 1; console.log(`  ✗ ${n} ${(typeof x === 'string' ? x : JSON.stringify(x))?.slice(0, 700)}`); } };
 const srv = mock.listen(0); await new Promise((r) => srv.once('listening', r)); const base = `http://127.0.0.1:${srv.address().port}`; const browser = await launchChromium(); const errs = [];
@@ -41,8 +42,15 @@ for (const phone of [false, true]) {
   await page.locator('.g-formrow [data-field="note"] input').fill('Waits for a buyer'); await page.locator('.g-formrow [data-field="note"] input').press('Enter'); check('…and takes them, in place of the reason before', await until(async () => (await rowOf(b.plate))?.out?.reason === 'other') && sent.at(-1).instead === true && sent.at(-1).note === 'Waits for a buyer', sent.at(-1));
   await S.close(); for (const p of new Set(sent.map((x) => x.plate))) await fetch(`${base}/api/garage/out/end`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plate: p, by: 'hossam' }) }).catch(() => null);
 }
-{ const S = await open(); await S.page.route('**/api/auth/me*', (r) => r.fulfill({ json: { signedIn: true, kind: 'user', user: { id: 7, name: 'Practice Person', email: 'mgt@example.test', prefs: {} }, roles: ['MGT'], grants: [{ role: 'MGT', fleet: null }], phase: 'optional', theme: null, fleets: [], stepupFresh: true, access: { levels: { ID: 'F', VEH: 'F', GAR: 'F' }, levelsAny: { ID: 'F', VEH: 'F', GAR: 'F' }, byFleet: {}, caps: [], capsAny: [], scope: null } } }));
-  await S.page.goto('about:blank'); await S.page.goto(`${base}/?ui=desktop#off-road`, { waitUntil: 'networkidle' }); await S.page.waitForSelector('.g-roadlist'); check('who may not record sees no reason to press', await S.page.locator('button[data-code]').count() === 0 && /view only/.test(await S.page.locator('.g-roadlist').first().innerText())); await S.close(); }
+/* Two people signed in: one who may only read, and the Dispatcher, who may say why
+   a car stands and may not open a garage visit ("All, texts included", 2026-12-30). */
+for (const [role, caps] of [['MGT', []], ['DSP', ROLES.find((r) => r.code === 'DSP').caps]]) {
+  const S = await open(); await S.page.route('**/api/auth/me*', (r) => r.fulfill({ json: { signedIn: true, kind: 'user', user: { id: 7, name: 'Practice Person', email: 'someone@example.test', prefs: {} }, roles: [role], grants: [{ role, fleet: null }], phase: 'optional', theme: null, fleets: [], stepupFresh: true, access: { levels: { ID: 'F', VEH: 'F', GAR: 'F' }, levelsAny: { ID: 'F', VEH: 'F', GAR: 'F' }, byFleet: {}, caps, capsAny: caps, scope: null } } }));
+  await S.page.goto('about:blank'); await S.page.goto(`${base}/?ui=desktop#off-road`, { waitUntil: 'networkidle' }); await S.page.waitForSelector('.g-roadlist'); const n = await S.page.locator('.g-roadlist button[data-code]').count(); const list = await S.page.locator('.g-roadlist').first().innerText();
+  if (role === 'MGT') check('who may not record sees no reason to press', await S.page.locator('button[data-code]').count() === 0 && /view only/.test(list));
+  else check('the Dispatcher says why a car stands, and sends none to a garage', n >= 5 && await S.page.locator('button[data-do="many"]').count() === 1 && !/Send to a garage/i.test(list) && await S.page.getByRole('button', { name: 'Dismiss' }).count() === 0, [n, list.slice(0, 300)]);
+  await S.close();
+}
 check('nothing was thrown', !errs.length, errs);
 await browser.close(); srv.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 
@@ -51,7 +59,9 @@ await browser.close(); srv.close(); console.log(`\n${pass} passed, ${fail} faile
        page did not jump", on the desk and on the phone;
      offroad.js, `from_day` today in place of the day the car stopped → "out since
        the day the car stopped";
-     offroad.js, the name no longer the answer → "pressing the name is the answer".
+     offroad.js, the name no longer the answer → "pressing the name is the answer";
+     offroad.js as released that day (the garage's right alone) → "the Dispatcher
+       says why a car stands".
    garage_routes.js, `instead`: corrected in place always, or never → section 10 of
    garage_routes.test.mjs. The grid of the buttons at 360 px (.of-why) is a matter
    of looks: without it they still fit, one under the other. */
