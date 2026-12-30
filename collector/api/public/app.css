@@ -4213,6 +4213,46 @@ button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-und
 :root[data-ui="phone"] :is(.rc-call,.rc-msg,button.rc-told){min-height:44px}
 /* ── OPS: late starts (onlinetime.js) ── */
 /* ── OPS: unauthorized trips from the list (to_review.js, unauthorized.js) ── */
+/* A trip is one row: what was seen, whom to ring, what they said. The decision
+   opens under it, the width of the row. */
+.ub-order{max-width:320px;margin:0 0 6px}
+.ub-now{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ub-work{list-style:none;margin:0;padding:0}
+.ub-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(220px,280px);gap:10px 32px;padding:16px 0 18px;border-top:1px solid var(--rule);scroll-margin-top:96px;font-size:var(--t6);line-height:1.45}
+.ub-row:focus{outline:none}
+.ub-row:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.ub-row.on{border-top:3px solid var(--ink);border-bottom:3px solid var(--ink);padding-top:14px}
+.ub-row.on+.ub-row{border-top:0}
+.ub-trip,.ub-who,.ub-act{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.ub-act{align-items:stretch}
+.ub-when{font-size:var(--t7);color:var(--ink);text-underline-offset:4px}
+.ub-name{font-size:var(--t7)}
+.ub-row .dim{font-size:var(--t5)}
+.ub-row .ub-facts{align-self:stretch;max-width:none}
+.ub-trip .ub-facts>div{grid-template-columns:128px minmax(0,1fr);gap:0 14px;padding:3px 0;border-top:0;font-size:var(--t5)}
+.ub-ans{display:flex;flex-direction:column;gap:6px}
+.ub-act .btn{min-height:40px;padding:6px 12px;text-align:left;justify-content:flex-start;white-space:normal;line-height:1.3}
+:root .ub-row .ub-act .ub-ans .btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-fill)}
+.ub-act .btn[data-act="open"]{align-self:flex-start}
+.ub-act .depverdict:empty{display:none}
+.ub-by{gap:6px}
+.ub-by .depchip{padding:0 12px}
+.ub-pane{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0;padding-top:14px;border-top:1px solid var(--rule)}
+.ub-dec{display:flex;flex-direction:column;gap:14px}
+.ub-links{margin:0;display:flex;flex-wrap:wrap;gap:6px 20px}
+.ub-row.ub-shut{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);padding:12px 0}
+.ub-res{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ub-end:not(:empty){margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.ub-end:focus{outline:none}
+.ub-end .btn{display:inline-flex;align-items:center;text-decoration:none}
+@media (max-width:1080px){.ub-row{grid-template-columns:minmax(0,1.3fr) minmax(200px,1fr)}.ub-act{grid-column:1/-1}.ub-ans{flex-flow:row wrap}.ub-ans .deplabel{flex-basis:100%}.ub-act .btn{align-self:flex-start}}
+@media (max-width:760px){
+  .ub-row,.ub-row.ub-shut{grid-template-columns:minmax(0,1fr);gap:12px}
+  .ub-act,.ub-pane{grid-column:auto}
+  .ub-act .btn{min-height:44px;align-self:stretch;flex:1 1 100%}
+  .ub-when,.ub-links a{display:inline-flex;align-items:center;min-height:44px}
+}
+:root[data-ui="phone"] .ub-act .btn{min-height:44px}
 /* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
 /* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */
 /* ── OPS: my shift (todo.js) ── */

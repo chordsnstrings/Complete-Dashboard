@@ -84,6 +84,9 @@ export function caseRow(r, rules, now = Date.now()) {
     id: Number(r.id), plate: r.plate, fleet_id: r.fleet_id, started_at: r.started_at, ended_at: r.ended_at,
     grade: r.grade, status: r.status, opened_at: r.opened_at, km: n(e.km), minutes: n(e.minutes),
     from: e.start?.area || null, to: e.end?.area || null, sources: e.sources || [],
+    /* What the list decides on, beside where and how far: the booking nearest in
+       time on the car, the test that failed, and whether the name is a person's. */
+    nearest: e.nearest?.minutes == null ? null : { platform: e.nearest.platform, minutes: n(e.nearest.minutes) }, failed: e.failed || [], person_how: r.person_how,
     driver: r.person_name, driver_id: n(r.person_id), named_by: e.driver?.tier || null, blocked: r.blocked, choose_one: r.choose_one,
     est_low: n(r.est_low), est_high: n(r.est_high), est_basis: r.est_basis, est_bookings: n(r.est_bookings),
     asked_at: r.asked_at, asked_how: r.asked_how, answer: r.answer, refused_why: r.refused_why, decided_at: r.decided_at,

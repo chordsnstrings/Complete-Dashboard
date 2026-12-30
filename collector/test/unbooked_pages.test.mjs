@@ -1,7 +1,8 @@
 /* TO REVIEW, RECOVERED TRIP AND MONEY RECOVERED, in a real browser against the
    made-up cases of mock_unbooked.mjs (docs/COMPANY-SYSTEM-PLAN.md section 5A).
    ─────────────────────────────────────────────────────────────────────────
-     §1  the list: how many wait and how long, strong cases first, each tab;
+     §1  the list: how many wait and how long, strong cases first, each tab
+         (working down it is test/review_list.test.mjs, over the real routes);
      §2  one case: the estimate is beside the form and never in it, "not me"
          stops everything but naming somebody or closing, and the whole path
          walked: looked at, asked, answered, agreed;
@@ -77,11 +78,11 @@ const list = await api('/api/unbooked/cases?show=review'); const c0 = list.count
 let v = await open('to-review'); let t = await v.text();
 check('the first line says how many wait and how long', t.includes(`${c0.open} trips are waiting. The oldest has waited ${c0.oldest_days} days.`), t.slice(0, 200));
 check('the menu has its three pages under Unauthorized trips', await v.page.$$eval('a[href^="#to-review"], a[href^="#money-recovered"]', (a) => a.length) >= 2);
-const grades = await v.page.$$eval('[data-panel="ub-list"] tbody tr', (r) => r.map((x) => (/Strong/.test(x.innerText) ? 0 : 1)));
+const grades = await v.page.$$eval('[data-panel="ub-list"] .ub-row', (r) => r.map((x) => (/Strong/.test(x.innerText) ? 0 : 1)));
 check('strong cases come first', grades.length === c0.review && grades.join('') === [...grades].sort().join(''), grades);
 check('a case with no driver on record says so', /Nobody on record/.test(t)); check('an estimate is always "est."', (t.match(/est\. AED/g) || []).length === (t.match(/AED [\d.,]+ to AED/g) || []).length);
 check('a car whose sensor is in doubt leads to the garage form', (await v.page.$eval('[data-panel="ub-holds"] a.btn', (a) => a.getAttribute('href'))).startsWith('#garage-visit/new/'));
-for (const [tab, words] of [['waiting', 'Record his answer'], ['decide', 'Decide'], ['agreed', 'Take the money'], ['closed', 'A booking was found on Bolt']]) { await v.go(`to-review/${tab}`); check(`the list "${tab}" opens on its own address`, (await v.text()).includes(words)); }
+for (const [tab, words] of [['waiting', 'WHAT THE DRIVER SAID'], ['decide', 'Decide'], ['agreed', 'Take the money'], ['closed', 'A booking was found on Bolt']]) { await v.go(`to-review/${tab}`); check(`the list "${tab}" opens on its own address`, (await v.text()).includes(words)); }
 check('nothing threw', !v.errs.length, v.errs); await v.ctx.close();
 
 console.log('\n§2 one case');
@@ -103,7 +104,7 @@ await press(v, '[data-act="answer"]'); await press(v, '[data-panel="ub-decide"] 
 await press(v, '[data-code="paid"]'); await press(v, '[data-panel="ub-decide"] .g-under .btn.primary'); check('his answer opens the amount', await has('[data-form="agree"]'), v.sent.at(-1));
 const agreeBox = '[data-form="agree"] input[inputmode="decimal"]';
 await press(v, '[data-form="agree"] .btn.primary'); check('no amount, nothing is sent', v.sent.at(-1).body.step === 'answer' && /Write the amount in AED/.test(await v.text()));
-await v.page.fill(agreeBox, '62.5'); await v.page.selectOption('[data-form="agree"] select', 'cash'); check('the button says the amount', /Agree AED 62\.50/.test(await v.page.$eval('[data-form="agree"] .btn.primary', (b) => b.textContent)));
+await v.page.fill(agreeBox, '62.5'); await press(v, '[data-form="agree"] [data-code="cash"]'); check('the button says the amount', /Agree AED 62\.50/.test(await v.page.$eval('[data-form="agree"] .btn.primary', (b) => b.textContent)));
 await press(v, '[data-form="agree"] .btn.primary'); t = await v.text();
 check('agreed: the money is still to come, and is not called received', /AED 62\.50 is agreed\. None of it has come/.test(t) && (await api('/api/unbooked/case?id=403')).agreed === 62.5, t.slice(0, 300));
 check('every step is in the history with its person', (await v.page.$$eval('[data-panel="ub-history"] .g-ask', (r) => r.length)) === 5);
@@ -148,7 +149,7 @@ console.log('\n§5 roles');
 const F = { VEH: 'F', ID: 'F', COND: 'F', ACCUSE: 'F', LOC: 'F', REV: 'F', CASH: 'F', SYS: 'F' };
 v = await open('to-review/402', { me: role([], { ...F }), until: '[data-panel="ub-saw"]' }); check('a reader is offered no decision', !(await v.page.$('[data-act]')) && /A supervisor decides it/.test(await v.text())); await v.ctx.close();
 v = await open('recovered-trip', { me: role([], { ...F }), until: '[data-panel="rt-list"]' }); check('nor the money form', !(await v.page.$('[data-panel="rt-form"]')) && /The cash desk or Finance records the money/.test(await v.text())); await v.ctx.close();
-v = await open('to-review', { me: role(['finding.own'], { ...F, ACCUSE: '' }), patch: (j) => (j.rows || []).forEach((r) => { r.driver = null; r.driver_id = null; r.named_by = null; }), until: '[data-panel="ub-list"] tbody tr' }); t = await v.text(); check('a name withheld is "not shown to your role", never "nobody"', /not shown to your role/.test(t) && !/Nobody on record/.test(t)); await v.ctx.close();
+v = await open('to-review', { me: role(['finding.own'], { ...F, ACCUSE: '' }), patch: (j) => (j.rows || []).forEach((r) => { r.driver = null; r.driver_id = null; r.named_by = null; }), until: '[data-panel="ub-list"] .ub-row' }); t = await v.text(); check('a name withheld is "not shown to your role", never "nobody"', /not shown to your role/.test(t) && !/Nobody on record/.test(t)); await v.ctx.close();
 
 console.log('\n§6 narrow, dark, phone');
 for (const [w, ui, theme] of [[390, 'desktop', 'light'], [820, 'desktop', 'dark'], [390, 'phone', 'dark'], [360, 'phone', 'light']]) {
