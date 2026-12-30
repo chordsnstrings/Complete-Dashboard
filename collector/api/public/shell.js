@@ -240,6 +240,7 @@ export const APPLIES_WHY = {
   'cash-stop': 'it is the cash each driver holds today, from every platform together',
   'cash-day': 'it is the cash of one day, chosen on the page, and cash is handed in by a driver, not by a platform',
   'cash-box': 'it is what is in the box now, counted from its last count',
+  'cash-taken': 'it is what Operations took from drivers and what became of it, not a figure over a window',
   'driver-sheet': 'it loads one file about drivers',
   'add-car': 'it is about cars, as they stand today',
   leavers: 'a driver who leaves stays on it until everything is settled',
