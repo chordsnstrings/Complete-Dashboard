@@ -60,6 +60,7 @@ console.log('2. a photo of the car, replaced while the first one is on its way')
 console.log('3. a signature drawn in more than one stroke');
 {
   const { p, ups, asked } = await open('handover/new', '**/api/picture/car*'); await fillCar(p); await p.locator('#view [data-field="unsigned"] input').fill('The first driver has left');
+  /* The box is left first: leaving it clears a check too, and hid that Clear did not. */ await p.locator('#view [data-field="unsigned"] input').blur();
   const c = p.locator('#view [data-field="sign-to"] canvas'); await c.scrollIntoViewIfNeeded(); const b = await c.boundingBox();
   const stroke = async (x0, ms) => { await p.mouse.move(b.x + x0, b.y + 20); await p.mouse.down(); for (let i = 1; i <= 8; i += 1) { await p.mouse.move(b.x + x0 + i * 6, b.y + 20 + i * 9); await wait(ms / 8); } await p.mouse.up(); };
   await stroke(20, 150); for (let i = 0; i < 40 && !ups.size; i += 1) await wait(100); await stroke(110, 300); await stroke(200, 150); await wait(DELAY + 1600);
