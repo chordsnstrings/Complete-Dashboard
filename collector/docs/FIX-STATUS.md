@@ -10039,7 +10039,8 @@ storing an answer and dropping the oldest; both wait now.
 
 ## SWP113 — What the checks after PR 112 and PR 113 found (2026-12-29)
 
-**Written, on the branch of the PR after 113. Not on production.**
+**On production since 2026-12-30 02:10Z (PR 114, `965d4d7`).** Checked there: eight answers the same as before but for the new list and live positions; Salik, Driver
+questions, Salik statement, To do, Uber cash trips and Month close at 1440 and 390 px without an error; the refunds against the real tolls: COVERAGE, the refund trap.
 
 | what | where | proof (each taken out and seen to fail) |
 |---|---|---|

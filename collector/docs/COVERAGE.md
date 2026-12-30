@@ -13975,9 +13975,12 @@ on the piece that belongs to nobody (`api/net_split.js`).
 **Built 2026-12-29** (`src/pay/toll_refund.js`): `csvToPayments` adds the column up per trip, `uber_toll_refund` keeps it by
 trip and week, `uber_payments_week` says which weeks were read and up to which day. Pay and the Salik page read it from
 there; Net Revenue and the statements keep Uber's own line. A driver with a toll waits while a week of his month is not
-read, or came without the column. **Not yet seen on real data**: after the first deploy the nightly catch-up reads the last
-30 days; hold the month's refund against the crossings matched to Uber bookings (they should agree within a few per cent)
-before the first driver is charged. An older month comes with the Sunday backfill
+read, or came without the column. **Seen on real data 2026-12-30, and it holds:** the catch-up of 21:00 UTC read every week from
+23 November with the column. For the three whole weeks of 7 to 27 December the refunds are **101.6%** of the tolls on the 35 real
+files that were crossed while an Uber booking ran (99.7% to 102.9% for each week and fleet), and the rides are as many: 4,064
+with a refund, 4,009 with a toll. Measured by fleet and week, not by driver: the drivers' own figures are behind the sign-in
+gate. The week of 30 November reads high (120% and 135%) only because the files begin on 1 December and could not be
+used. An older month comes with the Sunday backfill
 (22:00 UTC, `BACKFILL_MONTHS`, 12): the checkpoint key changed with the column, so no week is skipped. A week counts
 from 09:00 Dubai of the day after its last day, because Uber prices the late trips of a day overnight.
 
