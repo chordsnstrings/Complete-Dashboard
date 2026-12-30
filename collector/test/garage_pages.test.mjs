@@ -88,8 +88,8 @@ test('the visit in one sentence', () => {
   assert.match(visitSays(V({ days_late: 2 })), /It is 2 days late\.$/);
   assert.match(visitSays(V({ expected_back: null })), /No date was given for its return\.$/);
   assert.match(visitSays(V({ garage: null, work_type: 'ac' })), /^At a garage not decided yet since 22 Dec(?: 2026)? for A\/C and cooling\./);
-  assert.match(visitSays(V({ state: 'back', back_at: '2026-12-24T10:00:00Z', days: 2 })), /^Back on the road since 24 Dec, after 2 days at Garage A/);
-  assert.match(visitSays(V({ voided: { at: '2026-12-24T10:00:00Z', by: 'x', reason: 'Wrong car.' } })), /cancelled on 24 Dec: Wrong car\./);
+  assert.match(visitSays(V({ state: 'back', back_at: '2026-12-24T10:00:00Z', days: 2 })), /^Back on the road since 24 Dec(?: 2026)?, after 2 days at Garage A/);
+  assert.match(visitSays(V({ voided: { at: '2026-12-24T10:00:00Z', by: 'x', reason: 'Wrong car.' } })), /cancelled on 24 Dec(?: 2026)?: Wrong car\./);
   assert.equal(isOpen(V()), true); assert.equal(isOpen(V({ voided: {} })), false); assert.equal(isOpen(V({ state: 'back' })), false);
 });
 
