@@ -94,7 +94,7 @@ function lastSeen() {
 /* A page left while it is being drawn again has no row on it yet and stands where a
    half-empty page can be scrolled to. That was written down as the reader's place
    (2026-12-30: Cars left during a refresh, come back to at 521 px and not at the row,
-   4,789 px down; one run in three with the machine busy). Until the hold has found
+   4,789 px down; 7 test runs of 14 with the machine busy). Until the hold has found
    its place, the place left is the one still owed. */
 function leave(owed = hold?.owed?.()) {
   if (!cur) return;

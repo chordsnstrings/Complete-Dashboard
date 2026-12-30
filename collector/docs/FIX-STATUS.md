@@ -10210,8 +10210,8 @@ What the first one gains is the restart, not a faster load: served the same way 
 Proof: `test/sw_desktop.test.mjs` section 6 (four checks in Chromium) and its policy check: the guard, the warming and the takeover's reload taken out one
 at a time each failed their own check. `test/phone_menu.test.mjs` (chevron) and `test/cohorts.test.mjs` (sentence) fail on the old files.
 
-`test/way_back.test.mjs` "left during a redraw" makes that moment on purpose and fails on the old file. Three runs at a time, the old code failed that step in 6 of
-12 runs (the full suite's among them), the new one in none of 9. Seen once in the old runs and not again: a turn of the wheel lost during a redraw. Not explained.
+`test/way_back.test.mjs` "left during a redraw" makes that moment on purpose and fails on the old file. With two or three runs at a time the old code failed that
+step in 7 of 14 runs (the full suite's among them), the new one in none of 9 at three at a time. Seen once in the old runs and not again: a turn of the wheel lost during a redraw. Not explained.
 
 The full suite with the browser tests on `197c95b`: 662 files, 27,800 checks, two files failing: `way_back` (the above, corrected after it, with its 17
 related suites run again) and `access_pages`, which stopped at once because the test database was off; with it on, 157 of 157. `rls_pg` and `events` report 0
