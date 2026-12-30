@@ -91,9 +91,16 @@ function lastSeen() {
   const v = $('#view'), n = v && find(v, last.at), r = n?.getBoundingClientRect();
   return r?.height && r.bottom > 0 && r.top < innerHeight ? { ...last.at, ...stands(n), inHand: n.contains(document.activeElement) } : null;
 }
-function leave() {
+/* A page left while it is being drawn again has no row on it yet and stands where a
+   half-empty page can be scrolled to. That was written down as the reader's place
+   (2026-12-30: Cars left during a refresh, come back to at 521 px and not at the row,
+   4,789 px down; one run in three with the machine busy). Until the hold has found
+   its place, the place left is the one still owed. */
+function leave(owed = hold?.owed?.()) {
   if (!cur) return;
-  write(cur.id, { y: Math.round(scrollY), at: (pressed && Date.now() - pressed.at < PRESSED_MS ? pressed : null) || lastSeen() });
+  const by = pressed && Date.now() - pressed.at < PRESSED_MS ? pressed : null;
+  if (!by && owed) { write(cur.id, { y: owed.y, at: owed.at }); return; }
+  write(cur.id, { y: Math.round(scrollY), at: by || lastSeen() });
 }
 /** The same page is about to be drawn again, because the server's answer differed
     (app.js data:refreshed): the reader is held where they are. Two answers close
@@ -108,10 +115,10 @@ export function wayKeep() {
 /** The address changed. Called while the page that is being left is still drawn. */
 export function wayMoved(oldUrl) {
   if (!cur) return;
-  hold?.();
+  const owed = hold?.owed?.(); hold?.();
   /* Pressed in the page, not in the menu or the search box: only then is this page the way there. */
   const byLink = Boolean(pressed && Date.now() - pressed.at < PRESSED_MS);
-  leave(); pressed = null;
+  leave(owed); pressed = null;
   const was = cur; const st = history.state?.fm;
   if (st) { cur = st; due = read()[st.id] || null; return; }
   const old = `#${String(oldUrl || '').split('#')[1] || ''}`; const a = parts(old), b = parts(location.hash);
@@ -164,7 +171,7 @@ export function wayHold(root) {
     setTimeout(() => root.querySelectorAll('.came-back').forEach((x) => x.classList.remove('came-back')), 1800);
   };
   HANDS.forEach((h) => addEventListener(h, stop, { capture: true, passive: true }));
-  hold = stop; hold.rec = rec; hold.settle = () => { drawnAll = true; align(); };
+  hold = stop; hold.rec = rec; hold.owed = () => (there ? null : rec); hold.settle = () => { drawnAll = true; align(); };
   align();
 }
 /* The button that opens this table's folded rows: the nearest one around both. */

@@ -10202,12 +10202,20 @@ running for 39 of them, all 26 who drove this month among them, and Compliance, 
 | A phone that opens the app for the first time draws the page, goes back to nothing, and draws it again. On production the document was asked for twice, the second time 6.7 and 8.7 s in | `m/app.js` reloaded whenever a worker took the page over, the FIRST one included, when every module had just come from the network. The desktop has skipped that since 2026-11-12 | the phone skips it too, and asks for its first screen through the worker instead (`warmShell()`), so it still opens offline after one visit. A deploy still reloads it, once |
 | On More, the chevron stands under the words of every row (113 rows) | four children in a grid of three columns, since the rows got an icon (PR 110) | four columns |
 | An empty group: "Nobody is drove, no fare in this window" | the group's name set after "Nobody is", for cars too | "Drove, no fare: nobody in this window"; "no vehicle" for cars |
+| "Back to" sometimes opened a long list near its top and not at the row left (Cars: 521 px down, the row at 4,789). Found by the full suite, not by the walk; on the live code too | a list redraws itself when fresh figures arrive. Left at that moment, `wayback.js` wrote down the empty page's place over the reader's own | until a page drawn again has found its place, leaving it keeps the place still owed |
 | `bin/live-audit.mjs` named two things that were right | `vehicle_driver_day` judged by 45 min though it is on the full pass; the trend's month compared with its first 28 days | judged by 26 h; the same days on both sides |
 
 What the first one gains is the restart, not a faster load: served the same way and warm, old and new were whole at about the same time (0.8 to 1.8 s).
 
 Proof: `test/sw_desktop.test.mjs` section 6 (four checks in Chromium) and its policy check: the guard, the warming and the takeover's reload taken out one
 at a time each failed their own check. `test/phone_menu.test.mjs` (chevron) and `test/cohorts.test.mjs` (sentence) fail on the old files.
+
+`test/way_back.test.mjs` "left during a redraw" makes that moment on purpose and fails on the old file. Three runs at a time, the old code failed that step in 6 of
+12 runs (the full suite's among them), the new one in none of 9. Seen once in the old runs and not again: a turn of the wheel lost during a redraw. Not explained.
+
+The full suite with the browser tests on `197c95b`: 662 files, 27,800 checks, two files failing: `way_back` (the above, corrected after it, with its 17
+related suites run again) and `access_pages`, which stopped at once because the test database was off; with it on, 157 of 157. `rls_pg` and `events` report 0
+checks, as before: a role left in this cluster, and a file of real trips that is not on this machine.
 
 **A test run alone can fail for the mock's sake:** `phone_render.test.mjs` read two empty screens on a mock just started. `mockapi.mjs` stands still for
 about 9 s on the first question about a person, while it builds its data; in the full suite an earlier test has asked. Ask one question first
