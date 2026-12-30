@@ -21,14 +21,14 @@
      · `holes` taken out of mock_company.mjs's answer: "the bank: no name
        missing". */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { company, counter, plus, M, E } from './company_money_world.mjs';
 import { monthName } from '../api/period_lock.js';
 
 const { check, done } = counter(); const w = await company(); const { q } = w;
 const srv = mock.listen(0); await new Promise((r) => srv.once('listening', r)); const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launchChromium(); const errs = []; const bad = [];
-const day = (n) => plus(M, n - 1); const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input,select,textarea)`; const R = 'tr.g-formrow';
+const day = (n) => plus(M, n - 1); const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input:not(.tl-i),select,textarea)`; const R = 'tr.g-formrow';
 
 /* ── the pages against the real routes ─────────────────────────────────── */
 await w.settle();
@@ -41,7 +41,7 @@ page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
 await page.route(/\/api\/(costs\/|export\/accountant|finance\/(income-statement|payouts))/, async (r) => { const u = new URL(r.request().url()); const resp = await r.fetch({ url: `${w.base}${u.pathname}${u.search}` }); if (resp.status() >= 500) bad.push(`${u.pathname} ${resp.status()} ${(await resp.text()).slice(0, 200)}`); await r.fulfill({ response: resp }); });
 const go = async (hash) => { await page.goto('about:blank'); await page.goto(`${base}/?ui=desktop#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel]', { timeout: 20000 }); await page.waitForTimeout(400); };
 const words = async (sel = '#view', p = page) => ((await p.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-const press = async (scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(700); };
+const press = async (scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await page.waitForTimeout(700); };
 const until = async (sel, re) => { for (let i = 0; i < 20; i += 1) { if (re.test(await words(sel))) return true; await page.waitForTimeout(150); } return false; };
 
 console.log('\n1. a monthly line, its bill and the payment');
@@ -61,7 +61,7 @@ console.log('\n1. a monthly line, its bill and the payment');
   await go('suppliers'); const late = await words(); check('approved, it is owed, and it is late', /The company owes suppliers AED 1,260\.00\. AED 1,260\.00 of it is late\./.test(late) && /days late/i.test(late), late.slice(0, 500));
   await press(P('supplier-bills'), 'Record a payment'); check('the form opens on that bill, filled with what is left', await page.inputValue(`${R} ${box('amount')}`) === '1260.00', await words(R));
   await page.fill(`${R} [data-field^="part-"] input`, '1200'); check('the amount follows the bills', await page.inputValue(`${R} ${box('amount')}`) === '1200.00');
-  await page.fill(`${R} ${box('paid_on')}`, day(20)); await page.fill(`${R} ${box('no-proof')}`, 'made up'); await press(R, 'Ahsan'); check('no Save before the check', await page.locator(R).getByRole('button', { name: /^Save/ }).count() === 0);
+  await page.fill(`${R} ${box('paid_on')}`, day(20)); await page.fill(`${R} ${box('no-proof')}`, 'made up'); check('no Save before the check: nobody has said who records it', await page.locator(R).getByRole('button', { name: /^Save/ }).count() === 0); await press(R, 'Ahsan');
   await press(R, 'See what it will do'); check('the check says what stays owed', /after it AED 60\.00/.test(await words(`${R} .c-check`)), await words(`${R} .c-check`)); await press(R, 'Save and send for approval');
   const parts = await q('SELECT t.amount::float AS amount, t.entry_id::int AS e FROM supplier_payment_part t WHERE t.amount > 1'); check('the payment is on its bill', parts.length === 1 && parts[0].amount === 1200 && parts[0].e === Number(e.id), parts);
   check('until a second person approves it the whole bill is owed', /The company owes suppliers AED 1,260\.00/.test(await words()) && /AED 1,200\.00 waits for a second person/.test(await words(P('supplier-bills'))), await words(P('supplier-bills')));

@@ -1320,6 +1320,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
+  "capAny": [
+   "desk.record"
+  ],
   "notes": "api/car_handover.js (docs/MASTER-PLAN.md Stage 7). Records that a car passed from one person to another. A check unless dry_run is false. It is the strongest evidence of who had the car at a minute."
  },
  {
@@ -5534,6 +5537,8 @@
     "class": "ID",
     "paths": [
      "[].current_driver",
+     "[].current_driver_id",
+     "[].current_person_id",
      "[].driver_as_of"
     ]
    }
@@ -5545,7 +5550,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all — ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} — the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place."
+  "notes": "api/server.js:1805-1868: top-level array, one row per plate (latest fix): plate, fleet_id, source, captured_at, polled_at, lat, lng, speed, status, seat_occupied, seat_count, seat_source, ac_on, odometer, fuel_level, stale, fix_age_min, poll_age_min, current_driver, driver_as_of. Takes NO parameters at all — ?fleet is ignored, every vehicle of both fleets is returned; rows carry fleet_id so the sh 2026-10-13: each row also carries place {area, votes, seen} — the gazetteer's name for the ground at lat/lng (api/place_sql.js placeAt), for the chat assistant's live_cars tool. A location, so it is under LOC with lat/lng: a role without locations gets all three nulled. WIRE 2026-11-12 (FIXLIST C18): the CABMAN fixes of a plate the collector's roster set aside are not candidates for its newest fix (api/telemetry_sql.js ROSTER_KEEP), so a plate only CABMAN reported and has stopped listing drops out. Still a bare array on purpose: the LOC paths and the '[]' row filter above depend on it. The sentence is GET /api/fleet/roster. S7B 2026-12-25: each row also carries position {source, lat, lng, at, age_min, speed, place} (the newest tracker row that has a position), tracker {source, status, at, age_min, checked_min, lock, speed, odometer, ac_on, seat_occupied, seat_count} (the newest tracker row, with or without a satellite lock) and platform_status {source, status, at, age_min} (Uber's newest driver status for the car). position.lat, position.lng and position.place are LOC, with lat, lng and place. OPS 2026-12-30: current_driver_id (the account the custody record is on) and current_person_id (the person behind it), both ID with the name, for the driver’s page and the Call button on the row."
  },
  {
   "method": "GET",
@@ -5755,7 +5760,9 @@
    {
     "class": "CT",
     "paths": [
-     "rows[].phone"
+     "rows[].phone",
+     "own.rows[].called",
+     "own.not_coming[].called"
     ]
    },
    {
@@ -5763,7 +5770,9 @@
     "paths": [
      "rows[].plate",
      "rows[].plate_basis",
-     "rows[].where_why"
+     "rows[].where_why",
+     "own.rows[].plate",
+     "own.not_coming[].plate"
     ]
    },
    {
@@ -5791,7 +5800,11 @@
      "rows[].worked_first_local",
      "rows[].worked_first_platform",
      "rows[].worked_platforms",
-     "rows[].worked_trips"
+     "rows[].worked_trips",
+     "rows[].own_state",
+     "rows[].own_minutes_late",
+     "own.rows",
+     "own.not_coming"
     ]
    },
    {
@@ -5806,7 +5819,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/online_routes.js:137-825, row built at :589-659, body :737-824. IGNORES ?fleet=: people come from all of driver_platform_state (:173-197), trips from all of trip (:207-264); pp.fleets is used only to pick sweep coverage (:472) and is not returned, so rows carry no fleet key - mixed. Row: person_key, name, driver_ext_id, uber_ids, can_earn, online_at/online_minute/online_local/online_basis/onli"
+  "notes": "OWN STARTS (api/late_own.js, 2026-12-30): own {day, count, to_call, known, unknown, unknown_why, rows[], not_coming[]} is who is late against the planned shift or their usual start and not seen, classed BK and not COND: the Dispatcher, who has no COND, makes these calls. rows[].own_start, own_basis, own_start_why, person_id are of the page's subject. ?only=own answers {day, own} alone. api/online_routes.js:137-825, row built at :589-659, body :737-824. IGNORES ?fleet=: people come from all of driver_platform_state (:173-197), trips from all of trip (:207-264); pp.fleets is used only to pick sweep coverage (:472) and is not returned, so rows carry no fleet key - mixed. Row: person_key, name, driver_ext_id, uber_ids, can_earn, online_at/online_minute/online_local/online_basis/onli"
  },
  {
   "method": "GET",
@@ -12280,7 +12293,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
-  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day."
+  "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day. `instead` gives a car that is out already another reason: corrected in place on the day it was set, else from today."
  },
  {
   "method": "POST",
@@ -13717,7 +13730,8 @@
    {
     "class": "BK",
     "paths": [
-     "rows[].booking"
+     "rows[].booking",
+     "rows[].nearest"
     ]
    },
    {
@@ -13799,6 +13813,7 @@
     "paths": [
      "booking",
      "booking_now",
+     "nearest",
      "evidence.nearest"
     ]
    },
@@ -15635,6 +15650,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "finding.own",
    "cost.record"
   ],
@@ -15696,6 +15712,39 @@
   "cap": null,
   "auditRead": true,
   "notes": "api/picture_routes.js (docs/RUN-PLAN.md). The bytes, only when a record of this kind points at them (POINTS_AT.person): never a bank slip or a cash photograph."
+ },
+ {
+  "method": "POST",
+  "path": "/api/picture/cash",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.take",
+  "notes": "api/picture_routes.js. The signed paper of cash Operations took from a driver. Raw body up to 4mb: image/jpeg|webp|png or application/pdf, checked by its first bytes; kept twelve months in driver_ledger_receipt under its fingerprint. Body {ok, sha256, byte_len, content_type, expires_on, already_held}."
+ },
+ {
+  "method": "GET",
+  "path": "/api/picture/cash/:sha",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "record",
+  "fields": [],
+  "whole": [],
+  "fleet": "global",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": true,
+  "notes": "api/picture_routes.js. The bytes, only when cash that THIS signed-in person took points at them (POINTS_AT.cash): nobody else's paper, and no bank slip. Accounts reads it at /api/ledger/receipt/:sha."
  },
  {
   "method": "POST",
@@ -16391,7 +16440,8 @@
     "class": "CASH",
     "paths": [
      "cash_held",
-     "cash_since"
+     "cash_since",
+     "cash_taken"
     ]
    }
   ],
@@ -16859,6 +16909,93 @@
  },
  {
   "method": "GET",
+  "path": "/api/cash/taken",
+  "subject": "ID",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CASH",
+    "paths": [
+     "waiting",
+     "waiting_count",
+     "waiting_total",
+     "answered"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/cash_taken_routes.js, api/cash_taken.js (FIX-STATUS OPSDAY). Cash Operations took from drivers, which Accounts accepts or sends back. mine[] and mine_waits are the rows the signed-in reader typed themselves, with the amount they typed and never a balance: a complaint gives its writer the refund they typed the same way. Everybody's rows and every total are class CASH. ?fleet= keeps the drivers of one fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/taken",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.take",
+  "notes": "api/cash_taken_routes.js. Records that cash was taken from a driver: {person_id, amount, taken_at, receipt_sha | no_proof_why, note}. It waits in ledger_ask and is on no account until Accounts accepts it. The answer gives back the amount that was typed and no balance. One transaction, by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/taken/answer",
+  "subject": "CASH",
+  "carries": [
+   "CASH",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "sentence",
+     "doubts[].person_id",
+     "doubts[].name",
+     "entries[].person_id",
+     "entries[].name"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.record",
+  "notes": "api/cash_taken_routes.js. {answer: accept, ids[], total, sure[]} or {answer: back, ids[], why}. Accepted, the ordinary hand-in is written (ledgerTools.write) under the name of the person who took it, dated the day it was taken; the total must be the sum of the rows, all or none, and it is held against the large-entry limit (api/access/middleware.js). Never by the person who took it. Sent again by the same person it writes nothing."
+ },
+ {
+  "method": "POST",
+  "path": "/api/cash/taken/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "cash.take",
+  "notes": "api/cash_taken_routes.js. The person who took the cash takes the record back, with a reason, while Accounts has not answered."
+ },
+ {
+  "method": "GET",
   "path": "/api/cash/box",
   "subject": "CASH",
   "carries": [
@@ -17101,7 +17238,7 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
-  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day: every car with who is planned on it by shift, who had it last, whether it may go out, the drivers with no car, and what happened by bookings and minutes online. Away says until when, never the kind; a licence that ran out is said without its date."
+  "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One day: every car with who is planned on it by shift, who had it last, whether it may go out, the drivers with no car, and what happened by bookings and minutes online. Away says until when, never the kind; a licence that ran out is said without its date. Each car says whether it stands idle: it can go out and had no booking and no handover since yesterday began."
  },
  {
   "method": "GET",
@@ -17170,6 +17307,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). One driver on one car for one shift, or in place of a row. A check unless dry_run is false; questions must be answered with agreed."
@@ -17190,6 +17328,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Takes one row or a whole day off the plan with a reason. The rows stay, marked."
@@ -17210,6 +17349,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Fills a day from who had each car last, another day of the plan, or the usual cars. Rows with a question are left out and named."
@@ -17230,6 +17370,7 @@
   "fleetKey": "",
   "cap": "garage.record",
   "capAny": [
+   "desk.record",
    "drivers.categorise"
   ],
   "notes": "api/shift_routes.js (docs/RUN-PLAN.md). Sets or takes back a driver's usual car, one or everybody from a planned day."
@@ -17324,6 +17465,7 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "capAny": [
+   "texts.send",
    "finding.own"
   ],
   "notes": "api/text_routes.js (docs/RUN-PLAN.md). Checks a text, who gets it and who has no number; saved, it puts rows into the outbox the worker sends from. The save asks for a signed-in person whatever the mode."
@@ -17344,6 +17486,7 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "capAny": [
+   "texts.send",
    "finding.own"
   ],
   "notes": "api/text_routes.js (docs/RUN-PLAN.md). The second person's yes to a text for more than 20 drivers. Signed in, and never the person who wrote it."
@@ -17364,6 +17507,7 @@
   "fleetKey": "",
   "cap": "drivers.categorise",
   "capAny": [
+   "texts.send",
    "finding.own"
   ],
   "notes": "api/text_routes.js (docs/RUN-PLAN.md). Stops a text that has not gone out yet, with a reason."
@@ -17550,6 +17694,210 @@
  },
  {
   "method": "GET",
+  "path": "/api/contacts",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js (FIX-STATUS OPSDAY). One phone number for each driver for the Call buttons, with the doubt about it said, and the accounts each driver has so that a row that knows an account finds the driver. Nothing but numbers and ids: a role without class CT is refused whole. ?fleet= gives the drivers of that fleet."
+ },
+ {
+  "method": "GET",
+  "path": "/api/cars/known",
+  "subject": "VEH",
+  "carries": [
+   "ID",
+   "LOC",
+   "VEH"
+  ],
+  "grain": "record",
+  "fields": [
+   {
+    "class": "ID",
+    "paths": [
+     "who",
+     "who.*"
+    ]
+   },
+   {
+    "class": "LOC",
+    "paths": [
+     "place"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js over api/car_known.js: who had one car now or at one minute, where it is, its kilometers and a Tesla's battery, each with where it was read."
+ },
+ {
+  "method": "GET",
+  "path": "/api/calls",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [
+   {
+    "class": "CT",
+    "hide": true,
+    "paths": [
+     "rows[].words",
+     "rows[].result",
+     "rows[].result_label",
+     "rows[].undone_why"
+    ]
+   }
+  ],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js. The calls of a day, or of one driver in 90 days: who was called, when, by whom, what came of it. A masked reader (the Auditor) sees that a call was made, when, to whom and by whom, and nothing of what was said: sick is a result. ?fleet= gives the drivers of that fleet."
+ },
+ {
+  "method": "POST",
+  "path": "/api/calls",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "drivers.categorise",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {person_id, result coming|no_answer|sick|day_off, about, words}. Writes down what a call gave; changes no plan and no leave."
+ },
+ {
+  "method": "POST",
+  "path": "/api/calls/undo",
+  "subject": "CT",
+  "carries": [
+   "CT",
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "drivers.categorise",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {id, why}. The row stays with who took it back."
+ },
+ {
+  "method": "GET",
+  "path": "/api/shift-notes",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "auditRead": false,
+  "notes": "api/reach_routes.js. The notes one shift left for the next, 30 days, each with what was open when it was written: the sentences of the to-do list, which name nobody and carry no amount of one person."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift-notes",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "garage.record",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {words, open[{key,text,count}]}."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift-notes/read",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "garage.record",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {id}. Read once: who and when is kept."
+ },
+ {
+  "method": "POST",
+  "path": "/api/shift-notes/undo",
+  "subject": "ID",
+  "carries": [
+   "ID"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "desk.record",
+  "capAny": [
+   "garage.record",
+   "finding.own"
+  ],
+  "auditRead": false,
+  "notes": "api/reach_routes.js. Body {id, why}. Only by the person who wrote it."
+ },
+ {
+  "method": "GET",
   "path": "/api/cash-stop",
   "subject": "ID",
   "carries": [
@@ -17565,6 +17913,7 @@
      "rows[].held",
      "rows[].last_hand_in",
      "rows[].stop.held",
+     "rows[].taken.amount",
      "at_most_reasons"
     ]
    },
@@ -17585,7 +17934,7 @@
   ],
   "fleetKey": "fleet_id",
   "cap": null,
-  "notes": "api/cash_stop_routes.js (FIX-STATUS CASHSTOP). The drivers above the cash limit (settings UBER_CASH_STOP_AED) and those whose Uber cash trips somebody blocked in Uber: which of the four lists each is on, since when, who blocked them. That a driver is above the limit is what Operations is asked to act on and is said to them; what the driver holds, the last hand-in and what was held at the block are class CASH. rows[].since is a day, not an amount."
+  "notes": "api/cash_stop_routes.js (FIX-STATUS CASHSTOP). The drivers above the cash limit (settings UBER_CASH_STOP_AED) and those whose Uber cash trips somebody blocked in Uber: which of the four lists each is on, since when, who blocked them. That a driver is above the limit is what Operations is asked to act on and is said to them; what the driver holds, the last hand-in and what was held at the block are class CASH. rows[].since is a day, not an amount. rows[].taken says that Operations took cash that waits for Accounts, by whom and since when; how much is class CASH."
  },
  {
   "method": "POST",
@@ -17884,6 +18233,41 @@
   "notes": "api/upkeep_routes.js (docs/RUN-PLAN.md, cars). The same from one spreadsheet: read, map, check, save. Raw body up to 4 MB."
  },
  {
+  "method": "GET",
+  "path": "/api/upkeep/km/trackers",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "list",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": null,
+  "notes": "api/upkeep_routes.js, api/km_trackers.js (OPS 2026-12-30). Each tracker's counter held against what people read on the dashboard: how many of the ten cars are compared, which disagree and by how much, and which counters may be accepted now. The counts are over every car; the cars listed are the reader's own fleet's. Cars and kilometers, no place and no driver."
+ },
+ {
+  "method": "POST",
+  "path": "/api/upkeep/km/accept",
+  "subject": "VEH",
+  "carries": [
+   "VEH"
+  ],
+  "grain": "none",
+  "fields": [],
+  "whole": [],
+  "fleet": "param",
+  "fleetRows": [],
+  "fleetKey": "",
+  "cap": "garage.record",
+  "capAny": [
+   "cost.record"
+  ],
+  "notes": "api/upkeep_routes.js (OPS 2026-12-30). {rows: [{plate, source, at}]}: the counts shown, each named by its minute, kept as this month's readings with the tracker's name and the person who accepted them. The number is read here again, never taken from the page. Refused car by car where the source has not agreed ten times, the count is old or it is no believable step."
+ },
+ {
   "method": "POST",
   "path": "/api/upkeep/km/undo",
   "subject": "VEH",
@@ -18101,7 +18485,7 @@
   "fleetKey": "",
   "cap": null,
   "auditRead": false,
-  "notes": "api/todo_routes.js (docs/RUN-PLAN.md). Counts and sentences only: no name, no phone, no amount of one person (test/todo_routes.test.mjs holds every source to it). A signed-in reader is given the lines whose owners include one of his roles; the Owner, and a visitor while signing in is optional, every line. Each line links to a page that asks its own class."
+  "notes": "api/todo_routes.js (docs/RUN-PLAN.md). Counts and sentences only: no name, no phone, no amount of one person (test/todo_routes.test.mjs holds every source to it). A signed-in reader is given the lines whose owners include one of his roles; the Owner, and a visitor while signing in is optional, every line. Each line links to a page that asks its own class. Since 2026-12-30 it also answers the two lines of My shift that are true for an hour (drivers late to start, cars free now): the same counts and sentences, no name and no plate; the morning e-mail does not ask for them. A line may carry a second short sentence (note), a count as well."
  },
  {
   "method": "GET",

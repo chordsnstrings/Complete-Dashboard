@@ -43,6 +43,7 @@ app.get('/api/driver/day', (_q, res) => { calls++; res.json({ n: calls }); });
 /* Uber online by hour: today's hours read the live status feed. */
 app.get('/api/online/hours', (_q, res) => { calls++; res.json({ n: calls }); });
 /* Flights and airport trips: today's landings are live estimates. */
+app.get('/api/online-time', (_q, res) => { calls++; res.json({ n: calls }); });
 app.get('/api/airport', (_q, res) => { calls++; res.json({ n: calls }); });
 /* 2026-11-25: a body outside Latin-1 (an em dash, an Arabic place name) is
    counted by its UTF-8 bytes, and serialised once. */
@@ -433,6 +434,15 @@ check('and the hit rate is visible, so a cache that stopped working can be seen'
   const o1 = await get('/api/online/hours?day=2026-10-01');
   const o2 = await get('/api/online/hours?day=2026-10-01');
   check('…and a past day of it is served from the cache', o2.body.n === o1.body.n && o2.cache === 'hit', JSON.stringify([o1, o2]));
+  /* Late starts (OPS, 2026-12-30): a call written down moves no version, so a
+     kept copy showed a driver just rung as not rung yet. REVERSION: drop the
+     /api/online-time clause from neverToday — the first check fails. */
+  const lt1 = await get(`/api/online-time?day=${todayIso}&only=own`);
+  const lt2 = await get(`/api/online-time?day=${todayIso}&only=own`);
+  check("today's late list reaches the route every time", lt2.body.n === lt1.body.n + 1 && lt2.cache !== 'hit', JSON.stringify([lt1, lt2]));
+  const lo1 = await get('/api/online-time?day=2026-10-01&start=06:00');
+  const lo2 = await get('/api/online-time?day=2026-10-01&start=06:00');
+  check('…and a past day of it is served from the cache', lo2.body.n === lo1.body.n && lo2.cache === 'hit', JSON.stringify([lo1, lo2]));
   /* Flights landing and airport trips (review of 2026-11-16, FIX-STATUS
      FLT-R6): today's landings are live estimates written by a 'realtime'
      tick that moves no version. REVERSION: drop the /api/airport clause from

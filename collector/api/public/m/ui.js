@@ -301,6 +301,13 @@ export const rows = (host, list) => {
   return box;
 };
 
+/** A row with a line of its own under it: Call and its answer (../reach.js). It
+    stands outside the row's link, because a button in a link opens the page. */
+export const under = (r, html) => {
+  if (!html) return r;
+  const w = el('div', 'm-under', html); if (r.parentNode) r.replaceWith(w); w.prepend(r); return w;
+};
+
 /* The control owns which of its buttons is lit. Callers used to re-derive that
    by comparing button text to a label map, which is a second source of truth
    that goes wrong the first time a label is reworded. */

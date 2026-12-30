@@ -7,6 +7,7 @@
 import { boxesOf, boxSetting, MOVED, MOVE_WAITS } from './cash_box.js';
 import { NO_COST_YET } from './cashbox_routes.js';
 import { OPEN_ASK } from './ledger_ask.js';
+import { TAKEN } from './cash_taken.js';
 import { ON_PERSON } from '../src/card_holder.js';
 
 const some = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -24,7 +25,7 @@ export async function todoItems(q, { today, fleet = null }) {
   const [m] = await q(`SELECT count(*) FILTER (WHERE ${NO_COST_YET('m')})::int AS cost, to_char(min(m.on_day) FILTER (WHERE ${NO_COST_YET('m')}), 'YYYY-MM-DD') AS cost_on, count(*) FILTER (WHERE ${MOVE_WAITS('m')})::int AS waits, to_char(min(m.on_day) FILTER (WHERE ${MOVE_WAITS('m')}), 'YYYY-MM-DD') AS waits_on FROM cash_box_move m WHERE m.kind = 'paid'`);
   add('cash:cost', 'waiting', m.cost, `${some(m.cost, 'purchase')} paid from the office cash ${m.cost === 1 ? 'is' : 'are'} not in the cost book yet.`, ['FIN'], ['cash-box'], m.cost_on);
   add('cash:box-second', 'waiting', m.waits, `${some(m.waits, 'payment')} out of the office cash ${m.waits === 1 ? 'waits' : 'wait'} for a second person.`, ['FIN', 'MGT'], ['cash-box'], m.waits_on);
-  const [a] = await q(`SELECT count(*)::int AS n, to_char(min(a.effective_on), 'YYYY-MM-DD') AS on FROM ledger_ask a WHERE ${OPEN_ASK('a')}`);
+  const [a] = await q(`SELECT count(*)::int AS n, to_char(min(a.effective_on), 'YYYY-MM-DD') AS on FROM ledger_ask a WHERE ${OPEN_ASK('a')} AND NOT ${TAKEN('a')}`);
   add('cash:ask', 'waiting', a.n, `${some(a.n, 'advance or payment', 'advances or payments')} to drivers ${a.n === 1 ? 'waits' : 'wait'} for a second person.`, ['FIN', 'MGT'], ['advance'], a.on);
   /* Only where a statement already covers the days in which it would show. */
   const [b] = await q(`SELECT count(*)::int AS n, to_char(min(m.on_day), 'YYYY-MM-DD') AS on FROM cash_box_move m WHERE m.kind = 'to_bank' AND ${MOVED('m')} AND EXISTS (SELECT 1 FROM bank_statement s WHERE s.status = 'ok' AND s.covers_from <= m.on_day AND s.covers_to >= m.on_day + ${BANK_DAYS})

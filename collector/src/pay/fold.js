@@ -48,6 +48,8 @@ export async function followPayFold(q, survivor, gone) {
      block would drop what the first was set for. */
   await q(`UPDATE cash_stop p SET ${twice} WHERE p.undone_at IS NULL AND p.allowed_at IS NULL AND p.person_id = ANY(ARRAY[$1::bigint] || $2::bigint[]) AND EXISTS (SELECT 1 FROM cash_stop o WHERE o.undone_at IS NULL AND o.allowed_at IS NULL AND o.person_id = ANY(ARRAY[$1::bigint] || $2::bigint[]) AND (o.blocked_at, o.id) < (p.blocked_at, p.id))`, [survivor, gone]);
   await q(`UPDATE cash_stop SET person_id = $1 WHERE person_id = ANY($2::bigint[])`, [survivor, gone]);
+  /* What the calls to him gave (sql/schema_v197.sql). */
+  await q(`UPDATE driver_call SET person_id = $1 WHERE person_id = ANY($2::bigint[])`, [survivor, gone]);
   /* Who was named on a fine before it was put right (sql/schema_v187.sql). */
   for (const c of ['person_id', 'was_person_id']) await q(`UPDATE fine_change SET ${c} = $1 WHERE ${c} = ANY($2::bigint[])`, [survivor, gone]);
   /* His own page (sql/schema_v174.sql): what he asked and whether he may use the

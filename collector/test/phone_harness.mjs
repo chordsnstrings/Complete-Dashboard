@@ -59,8 +59,9 @@ export const SCREENS = [
   { route: 'optimise', tap: '.m-seg button[data-id="places"]', as: 'optimise+where' },
   { route: 'trips' },
   { route: 'online-time' },
-  { route: 'online-time', tap: '.m-seg button[data-id="all"]', as: 'online-time+all' },
-  { route: 'online-time', tap: '.m-seg button[data-id="grey"]', as: 'online-time+grey' },
+  { route: 'online-time/all' },
+  { route: 'online-time/all', tap: '.m-seg button[data-id="all"]', as: 'online-time+all' },
+  { route: 'online-time/all', tap: '.m-seg button[data-id="grey"]', as: 'online-time+grey' },
   { route: 'payouts' },
   { route: 'deposits' },
   { route: 'driver/drv-0' },
@@ -93,9 +94,17 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
      twelve weeks. Neither was recorded: made-up people and figures, in the
      routes' own shape.
    - 2026-12-28 (RUN): Cash hand-in ends with the card payments nobody is named on:
-     two lists, empty here. */
+     two lists, empty here.
+   - 2026-12-30 (OPS): the car screen has Call beside its last driver, and asks
+     for the numbers on file and today's calls: nobody has one here.
+   - 2026-12-30 (OPS): Fleet right now asks which of its cars are Teslas one may
+     lock, find or cool: none here (test/live_calls.test.mjs has them). */
 const SAFETY_SINCE = {
+  '/api/contacts': { people: [], loose: [] }, '/api/calls': { day: null, rows: [] },
   '/api/card/review': { rows: [] },
+  '/api/tesla/control': { on: false, key: { ok: true }, spent: { usd: 0 }, limit_usd: 0, cars: [] },
+  /* Cash Operations took, on top of Cash hand-in (OPS, 2026-12-30): nothing waits. */
+  '/api/cash/taken': { today: null, signed_in: false, mine: [], mine_waits: null, waiting: [], waiting_count: 0, waiting_total: 0, answered: [], back_days: 14 },
   '/api/card/machines': { today: null, machines: [], open: 0, net: 0, with_open: 0 },
   '/api/alerts/by-driver?period=month&grain=auto': { rows: [
     ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],
@@ -125,6 +134,11 @@ function withAsksSince(recorded) {
 export const keyOf = (u) => { const x = new URL(u); return x.pathname + x.search; };
 
 export async function launch() { return launchChromium(); }
+
+/* Late starts opens on who is late by their own start since 2026-12-30 (OPS):
+   made-up counts in the shape of api/late_own.js, with nobody late.
+   test/late_own_page.test.mjs draws the list itself over the real reading. */
+const lateOwn = (day) => ({ day, own: { day, now: `${day}T06:00:00.000Z`, grace_min: 30, count: 0, to_call: 0, known: 61, unknown: 14, unknown_why: { few: 2, stopped: 5, none: 7 }, no_record: false, planned: false, seen: 48, to_come: 13, waiting: 0, away: 1, cannot_see: 0, not_coming: [], rows: [] } });
 
 /* The automated findings, one row a finding (/api/analyst/findings?view=claims).
    The recording is older than that view (2026-12-25) and its key would move
@@ -221,6 +235,10 @@ export async function phonePage(browser, {
         }
         if (path === '/api/analyst/findings' && /view=claims/.test(key) && !fixture?.answers?.[key]) {
           await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CLAIMS) });
+          return;
+        }
+        if (path === '/api/online-time' && /only=own/.test(key) && !fixture?.answers?.[key]) {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(lateOwn(new URL(route.request().url()).searchParams.get('day'))) });
           return;
         }
         const hit = fixture?.answers?.[key];

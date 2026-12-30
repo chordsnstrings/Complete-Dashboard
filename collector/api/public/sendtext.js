@@ -22,7 +22,7 @@ import { defaultRecorder } from './deposit_core.js';
 import { whoField, read } from './garage_ui.js';
 import { smsLength, plainLetters } from './sms_length.js';
 
-export const mayText = () => canDo('drivers.categorise') || canDo('finding.own');
+export const mayText = () => canDo('texts.send') || canDo('drivers.categorise') || canDo('finding.own');
 const clean = (e) => cap1(String(e.message || e).replace(/^\d{3} [a-z_]+: /, ''));
 const TO = { one: 'One driver', list: 'A list', fleet: 'Everybody working', planned: 'Planned on a day' };
 const toWords = (t) => (t.to_kind === 'planned' ? `Planned${t.to_day ? ` on ${dayStr(t.to_day)}` : ''}` : t.to_kind === 'fleet' ? (t.fleet_id ? `Everybody working at ${fleetLabel(t.fleet_id)}` : 'Everybody working') : TO[t.to_kind]);
@@ -49,7 +49,7 @@ async function all(root, said = null) {
   const waiting = d.rows.filter((t) => t.needs_second && !t.approved_at && !t.undone_at);
   if (waiting.length) { const W = panel('Wait for a second person', 'Read the text and who it is for. Whoever wrote it cannot say yes', 'text-waiting'); root.append(W.panel);
     for (const t of waiting) { const x = el('div', 'tx-wait'); x.append(el('p', 'tx-words', esc(t.words)), el('p', 'cap', `${esc(toWords(t))}, ${countOf(t.with_number, 'driver')} with a number. Written by ${esc(t.by)}, ${esc(when(t.at))}. <a class="lnk" href="${href('send-text', t.id)}">Who it is for</a>`)); W.body.append(x); if (mayText()) x.append(steps(t, redraw)); } }
-  if (d.switched_off) { /* nothing to write into */ } else if (mayText()) write(root, d, redraw); else root.append(note('Your role reads what was sent. Operations, HR, Safety and Management write.', 'info'));
+  if (d.switched_off) { /* nothing to write into */ } else if (mayText()) write(root, d, redraw); else root.append(note('Your role reads what was sent. Operations, the Dispatcher, HR, Safety and Management write.', 'info'));
   const P = panel('Texts written here', 'The last 90 days. The automatic texts are in the SMS log', 'text-list'); root.append(P.panel);
   if (!d.rows.length) P.body.append(note('Nobody has written a text here yet.', 'info'));
   else foldRows(P.body, tableFrom(d.rows, [{ label: 'When', key: 'at', render: (t) => `<a class="lnk" href="${href('send-text', t.id)}">${esc(when(t.at))}</a>` }, { label: 'Text', key: 'words', render: (t) => `<span class="tx-cut">${esc(t.words)}</span>` }, { label: 'To', key: 'people', render: (t) => `${countOf(t.people, 'driver')}<div class="dim" data-fx="keep">${esc(toWords(t))}</div>` }, { label: 'Written by', key: 'by', render: (t) => `${esc(t.by)}${t.approved_by ? `<div class="dim" data-fx="keep">agreed by ${esc(t.approved_by)}</div>` : ''}` }, { label: 'What became of it', key: 'sent', render: (t) => esc(became(t)) }], { cards: true, cardLead: 'at' }), { shown: 12, total: d.rows.length, noun: 'text', key: 'texts' });
@@ -82,7 +82,8 @@ function write(root, d, redraw) {
   if (from) show(from);
   const words = area(f, 'The text', { key: 'words', placeholder: 'The parking at the office is closed today. Use the street behind it.' }); words.rows = 4; const count = el('div', 'depnote'); count.setAttribute('role', 'status'); words.after(count);
   const tell = () => { const n = smsLength(plainLetters(words.value.trim())); count.textContent = !n.chars ? `Up to 160 letters are one text. ${d.max_parts} parts at most.` : `${countOf(n.chars, 'letter')}, ${n.parts === 1 ? 'one text' : `sent and billed as ${n.parts} texts`}. ${n.parts > d.max_parts ? `Too long: ${d.max_parts} parts at most.` : `Room for ${fmt(n.room)} more.`}${n.wide ? ` ${n.odd.length ? `“${n.odd.slice(0, 3).join('” “')}” makes` : 'Letters outside the plain set make'} every part shorter: 70 letters.` : ''}`; }; words.oninput = tell; tell(); whoField(f);
-  checkLine(f, { check: 'Check who gets it', save: (o) => (o.needs_second ? 'Send it to a second person' : `Send it to ${countOf(o.gets, 'driver')}`), asks: { same_text: ['Yes, send it once more', { again: true }] }, missing: () => [...get().miss, words.value.trim().length < 3 ? 'Write the text.' : null].filter(Boolean),
+  /* Many drivers at once: who gets it is read before anything else, so a person asks for it. */
+  checkLine(f, { self: false, check: 'Check who gets it', save: (o) => (o.needs_second ? 'Send it to a second person' : `Send it to ${countOf(o.gets, 'driver')}`), asks: { same_text: ['Yes, send it once more', { again: true }] }, missing: () => [...get().miss, words.value.trim().length < 3 ? 'Write the text.' : null].filter(Boolean),
     ask: (x) => { const g = get(); return sendCost(`/api/texts/send${g.fleet ? `?fleet=${encodeURIComponent(g.fleet)}` : ''}`, { ...x, to: to.value, words: words.value, ...g.body }); },
     show: (b, o) => { b.append(el('p', 'tx-words', esc(o.words)), mustRead(`<b>${countOf(o.gets, 'driver')}</b> of ${fmt(o.people)} ${o.gets === 1 ? 'gets' : 'get'} it, in ${countOf(o.length.parts, 'part')}: ${countOf(o.parts_in_all, 'text')} on the bill. ${esc(o.when)}`, 'c-says'), mustRead(esc(o.cost.each == null ? o.cost.why : `About ${Math.round(o.cost.each * o.parts_in_all * 100) / 100} in all. ${o.cost.why}`)));
       const left = o.names.filter((p) => p.left_us); if (left.length) b.append(note(`${left.map((p) => p.name).join(', ')} ${left.length === 1 ? 'has' : 'have'} left us.`, 'warn'));

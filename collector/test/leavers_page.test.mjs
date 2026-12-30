@@ -12,7 +12,7 @@
      leavers.js, `=== undefined` for `== null`      → section 4b
    SHOTS=<dir> writes screenshots there. */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 
 let pass = 0; let fail = 0;
 const check = (n, ok, x = '') => { if (ok) { pass += 1; console.log(`  ✓ ${n}`); } else { fail += 1; console.log(`  ✗ ${n} ${(typeof x === 'string' ? x : JSON.stringify(x) || '').slice(0, 600)}`); } };
@@ -28,10 +28,10 @@ async function open(hash, { w = 1440, ui = 'desktop', dark = false } = {}) {
   await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel]', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(400);
   return { page, close: () => ctx.close() };
 }
-const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`;
+const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const words = async (page, sel = '#view') => ((await page.locator(sel).first().innerText({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 const settle = async (page) => { await page.waitForLoadState('networkidle'); await page.waitForTimeout(500); };
-const press = async (page, scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await settle(page); };
+const press = async (page, scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await settle(page); };
 const by = (page, scope, who) => page.locator(`${scope} [data-by="${who}"]`).first().click();
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
 

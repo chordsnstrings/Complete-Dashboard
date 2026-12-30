@@ -183,6 +183,13 @@ export const retentionNow = () => [...seen.values()];
 export const currentGen = () => renderGen;
 export const alive = (g) => g === renderGen;
 
+/** Is somebody in the middle of a row's own form (Call, a text: ./reach.js; a
+    command to a Tesla: ./tesla_quick.js)? A page that draws itself again by
+    itself waits for it. A form that has done its work and only says so has no
+    box or button left, and holds nothing. */
+const BUSY = ':is(.rc-row, .rc-pane) :is(input, textarea, select, button), [data-hold]';
+export const formOpen = () => typeof document !== 'undefined' && !!document.querySelector(BUSY);
+
 /* Fetch, but answer from what we last knew if we have it.
    ─────────────────────────────────────────────────────────────────────────
    A page issues between five and fifteen of these and shows skeletons until
@@ -559,7 +566,7 @@ export const NO_FILTER = ['settings', 'live', 'sources', 'day', 'providers', 'ac
      Both fleets" and read none of the three. */
   'cash-day', 'cash-box', 'driver-sheet', 'add-car', 'leavers', 'service-due', 'parts',
   /* Who holds too much cash today, over every platform (CASHSTOP, 2026-12-29). */
-  'cash-stop',
+  'cash-stop', 'cash-taken',
   /* #performance is one Monday-to-Sunday week or one month, chosen by its own
      chips. It stood under "Last 30 days · All platforms · Both fleets", and
      none of the three changed a figure on it (2026-12-25). */

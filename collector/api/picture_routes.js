@@ -15,6 +15,10 @@
      person  whoever may write an HR fact (drivers.categorise) or a note about a
              driver (finding.own, api/hr_routes.js); read by HR. A supervisor reads
              the paper of a note at /api/driver-notes/picture/ and no other one
+     cash    whoever takes cash from a driver for Accounts to accept (cash.take,
+             api/cash_taken_routes.js): the signed paper of it. Read back by the
+             person who took that cash, and by nobody else here; Accounts reads
+             it at the cash desk's own address
 
    A picture is given back only when a record of that kind points at it, so this
    door never opens a bank slip or a photograph of somebody holding money. */
@@ -43,6 +47,9 @@ export const POINTS_AT = Object.freeze({
   person: [
     'SELECT 1 FROM person_paper WHERE receipt_sha = $1',
     'SELECT 1 FROM driver_note WHERE receipt_sha = $1 OR signed_sha = $1',
+  ],
+  cash: [
+    `SELECT 1 FROM ledger_ask WHERE receipt_sha = $1 AND type_code = 'cash_deposit' AND ($2::text IS NULL OR lower(entered_by) = lower($2))`,
   ],
 });
 const DOORS = Object.keys(POINTS_AT);
@@ -73,7 +80,7 @@ export function pictureRoutes(app, { q, wrap }) {
       res.set('X-Content-Type-Options', 'nosniff');
       const sha = String(req.params.sha || '').toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(sha)) return res.status(400).json({ error: 'That is not one of our pictures.' });
-      const points = POINTS_AT[kind].length ? await q(`SELECT 1 AS yes WHERE ${POINTS_AT[kind].map((s) => `EXISTS (${s})`).join(' OR ')}`, [sha]) : [];
+      const points = POINTS_AT[kind].length ? await q(`SELECT 1 AS yes WHERE ${POINTS_AT[kind].map((s) => `EXISTS (${s})`).join(' OR ')}`, kind === 'cash' ? [sha, signedInActor(req)] : [sha]) : [];
       if (!points.length) return res.status(404).json({ error: 'No record here points at that picture.' });
       const [f] = await q(`SELECT bytes, content_type, to_char(expires_on, 'YYYY-MM-DD') AS expires_on, expires_on < (now() AT TIME ZONE 'Asia/Dubai')::date AS gone FROM driver_ledger_receipt WHERE sha256 = $1`, [sha]);
       if (!f) return res.status(404).json({ error: 'That picture is no longer kept. The record it belonged to stays.' });
@@ -87,10 +94,12 @@ export function pictureRoutes(app, { q, wrap }) {
     });
     return { save, show };
   };
-  const car = door('car'); const person = door('person');
+  const car = door('car'); const person = door('person'); const cash = door('cash');
   app.post('/api/picture/car', body, car.save);
   app.get('/api/picture/car/:sha', car.show);
   app.post('/api/picture/person', body, person.save);
   app.get('/api/picture/person/:sha', person.show);
+  app.post('/api/picture/cash', body, cash.save);
+  app.get('/api/picture/cash/:sha', cash.show);
 }
 export { DOORS };

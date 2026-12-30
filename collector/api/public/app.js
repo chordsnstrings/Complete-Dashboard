@@ -11,7 +11,7 @@ import { dubaiDay, dubaiClock, TZ, dayMonth } from './tz.js';
 import { todayLive, FARES_LAG, tripValue, wiredNote, keptShare, netEstimate } from './today.js';
 import { state, api, params, q, qAll, qChan, href, parseHash, store, setFilter,
   windowDates, windowLabel, newRender, currentGen, alive, hidesRange, hidesChannel, oneRecord,
-  applyWindow, MONTH_SHORT, resetRetention, retentionNow, saidBy } from './data.js';
+  applyWindow, MONTH_SHORT, resetRetention, retentionNow, saidBy, formOpen } from './data.js';
 /* The answer line (answers.js, answerline.js) loads with the first page that
    draws one, not with the first screen: test/lazy_pages.test.mjs holds the
    first screen under 20 modules and 1.3 MB, and the batch of 2026-11-12 had
@@ -54,7 +54,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport, levelOf } from './access.js';
+  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport, levelOf, typedHere } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -341,6 +341,9 @@ function nameThePage(detail) {
     /* A tab with a menu entry of its own (#settlement/cash) is titled by it. */
     const tab = (SUB_PAGES[v.id] || []).find((x) => x.param === state.param);
     $('#viewTitle').textContent = tab?.label || v.label; $('#viewSub').textContent = tab?.sub || v.sub;
+    /* Late starts opens on who is late by their own start (lateown.js); what the
+       menu says of it is its second half, everybody against one time. */
+    if (v.id === 'online-time' && state.param !== 'all') $('#viewSub').textContent = 'Who is past their own start time and has not been seen today, and what came of the call.';
     crumb.style.display = 'none';
   }
   /* Which controls this view actually offers.
@@ -534,6 +537,7 @@ const PAGE_OF = {
   'to-do': './todo.js',
   'shift-plan': './shiftplan.js',
   'cash-day': './cashday.js',
+  'cash-taken': './cashtaken.js',
   'cash-box': './cashbox.js',
   'driver-sheet': './driversheet.js',
   'add-car': './addcar.js',
@@ -676,7 +680,7 @@ V.demand = async (root) => (await page('demand')).renderDemand(root);
 
 /* Subscripted, because the id carries a hyphen and V.online-time is not a
    property access. bin/page-audit.mjs matches both forms. */
-V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(root);
+V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(root, state.param);
 /* Uber drivers online by hour (2026-10-14): the day is in the address,
    #online-hours/2026-10-01, so a day can be sent to somebody. */
 V['online-hours'] = async (root) => (await page('online-hours')).renderOnlineHours(root, state.param);
@@ -761,6 +765,7 @@ V['garage-visit'] = async (root) => (await page('garage-visit')).renderGarageVis
 V['to-do'] = async (root) => (await page('to-do')).renderTodo(root, state.param, state.sub);
 V['shift-plan'] = async (root) => (await page('shift-plan')).renderShiftPlan(root, state.param, state.sub);
 V['cash-day'] = async (root) => (await page('cash-day')).renderCashDay(root, state.param, state.sub);
+V['cash-taken'] = async (root) => (await page('cash-taken')).renderCashTaken(root, state.param);
 V['cash-box'] = async (root) => (await page('cash-box')).renderCashBox(root, state.param, state.sub);
 V['driver-sheet'] = async (root) => (await page('driver-sheet')).renderDriverSheet(root, state.param, state.sub);
 V['add-car'] = async (root) => (await page('add-car')).renderAddCar(root, state.param, state.sub);
@@ -1382,15 +1387,37 @@ function fill(body, gen, run) {
      - the reader stays where they are (wayback.js wayKeep). Redrawing a long table and returning the
        reader to the top would be a worse cost than the wait being saved, which
        is the whole reason nothing redraws when the data has not moved. */
+/* …AND IT WAITS WHILE A ROW'S OWN FORM IS OPEN (OPS, 2026-12-30). The live list
+   draws itself every minute; a person who had pressed Call and was writing down
+   what the driver said lost the form under their hands, and the note with it.
+   The page is asked again every two and a half seconds and drawn when the form
+   is shut. What is on the screen meanwhile is older than it says, so the page is
+   told (`page:held`) and says so itself (rightnow.js).
+   A FORM ON THE PAGE ITSELF WITH SOMETHING TYPED IN IT IS THE SAME (review, the
+   same day): the search box asked again for a car, the answer had changed, and the
+   handover being typed behind the box was drawn anew, empty. access.js typedHere
+   is that rule already, for the sign-in page and for the phone. */
+let heldTimer = null;
+const redraw = (still) => {
+  clearTimeout(heldTimer);
+  if (!still()) return;
+  if (formOpen() || typedHere()) {
+    window.dispatchEvent(new CustomEvent('page:held'));
+    heldTimer = setTimeout(() => redraw(still), 2500);
+    return;
+  }
+  wayKeep(); render();
+};
 let refreshTimer = null;
 let refreshPaths = [];
 window.addEventListener('data:refreshed', (ev) => {
-  const at = `${state.view}/${state.param}/${state.sub}/${state.days}/${state.platform}/${state.fleet}`;
+  const here = () => `${state.view}/${state.param}/${state.sub}/${state.days}/${state.platform}/${state.fleet}`;
+  const at = here();
   refreshPaths.push(ev.detail?.path || '');
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
     const paths = refreshPaths; refreshPaths = [];
-    const now = `${state.view}/${state.param}/${state.sub}/${state.days}/${state.platform}/${state.fleet}`;
+    const now = here();
     if (now !== at) return;                 // they have moved on; this is not their page any more
     /* Nothing moved that a reader would notice. /api/map/days carries a fix
        count that ticks with the five-minute tracker poll, so it differs on
@@ -1398,7 +1425,7 @@ window.addEventListener('data:refreshed', (ev) => {
        including the realtime ones nothing caches. That is why #map fetched
        /api/live, /api/status and /api/map/days three times per visit. */
     if (paths.length && paths.every(volatilePath)) return;
-    wayKeep(); render();
+    redraw(() => here() === at);
   }, 250);
 });
 
@@ -2222,5 +2249,7 @@ whoReady.then((go) => {
   });
 });
 /* The list alone: the map and a car's day keep their own place on the screen,
-   and the map refreshes itself (rightnow.js). */
-setInterval(() => { if (state.view === 'live' && !state.param) render(); }, 60000);
+   and the map refreshes itself (rightnow.js). The reader stays at the row they
+   were reading: until 2026-12-30 this drew the page from its top, so somebody
+   working down the cars was thrown back up once a minute. */
+setInterval(() => redraw(() => state.view === 'live' && !state.param), 60000);

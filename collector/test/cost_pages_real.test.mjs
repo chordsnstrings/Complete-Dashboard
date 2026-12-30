@@ -17,7 +17,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { closeMonth } from './close_month.mjs';
 import { dubaiDay } from '../api/public/tz.js';
 import { monthOf, monthEnd, monthName } from '../api/period_lock.js';
@@ -44,9 +44,9 @@ const browser = await launchChromium(); const ctx = await browser.newContext({ v
 const errs = []; const bad = []; page.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
 await page.route(/\/api\/(costs\/|finance\/income-statement|ledger\/(people|receipt))/, async (r) => { const u = new URL(r.request().url()); const resp = await r.fetch({ url: `http://127.0.0.1:${real.port}${u.pathname}${u.search}` }); if (resp.status() >= 500) bad.push(`${u.pathname} ${resp.status()} ${(await resp.text()).slice(0, 200)}`); return r.fulfill({ response: resp }); });
 const go = async (hash) => { await page.goto('about:blank'); await page.goto(`${base}/?ui=desktop#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel]', { timeout: 20000 }); await page.waitForTimeout(400); };
-const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input,select,textarea)`; const R = 'tr.g-formrow';
+const P = (n) => `[data-panel="${n}"]`; const box = (n) => `[data-field="${n}"] :is(input:not(.tl-i),select,textarea)`; const R = 'tr.g-formrow';
 const words = async (sel = '#view') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-const press = async (scope, name) => { await page.locator(scope).getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(700); };
+const press = async (scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await page.waitForTimeout(700); };
 const inc = `income?from=${M}&to=${E}`;
 
 console.log('what is missing, before anything is typed');

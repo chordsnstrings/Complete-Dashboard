@@ -54,7 +54,7 @@ const open = async ({ role = null, width = 1440 } = {}) => {
   const words = async (sel = '#view') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
   return { page, errs, words, go: async (hash) => { await page.goto(`${base}/?ui=desktop#${hash}`, { waitUntil: 'networkidle' }); await page.waitForTimeout(400); }, close: () => ctx.close() };
 };
-const box = (k) => `.g-form [data-field="${k}"] :is(input,select,textarea)`;
+const box = (k) => `.g-form [data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const chip = (k, code) => `.g-form [data-field="${k}"] [data-code="${code}"]`;
 const P = await open(); const { page, words, go } = P;
 const by = (who) => page.locator(`.g-form [data-by="${who}"]`).first().click();

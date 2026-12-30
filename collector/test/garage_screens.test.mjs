@@ -62,7 +62,7 @@ const open = async (role = null) => {
   const words = async (sel = '#view') => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
   return { page, errs, words, go: async (hash) => { await page.goto(`${base}/?ui=desktop#${hash}`, { waitUntil: 'networkidle' }); await page.waitForTimeout(500); }, close: () => ctx.close() };
 };
-const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`;
+const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 
 console.log('§1 a save and the next read');
 const g = await post('/api/garage/garage', { name: 'Garage A', kind: 'mechanical', contact_name: 'Contact One', contact_phone: '+971500000001', places: [{ label: 'The yard', lat: 25.2, lng: 55.3, radius_m: 150 }] });

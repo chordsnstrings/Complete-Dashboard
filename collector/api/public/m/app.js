@@ -18,7 +18,7 @@
                    desktop reader would be caching an app they never see.
 */
 import { state, parseHash, href, q, qAll, hidesRange, hidesChannel, oneRecord,
-  applyWindow, setFilter, newRender } from '../data.js';
+  applyWindow, setFilter, newRender, formOpen } from '../data.js';
 import { rangePanel } from '../daterange.js';
 /* timeStr, not a formatter of this file's own: it is the same function the
    desktop shell renders every clock through, and it names timeZone: TZ. */
@@ -252,7 +252,7 @@ deck.addEventListener('touchend', (e) => {
   deck.style.transition = 'transform .3s var(--ease-out)';
   deck.style.transform = '';
   setTimeout(() => { deck.style.transition = ''; }, 320);
-  if (dy > 96 && !typed()) refresh();
+  if (dy > 96 && !typed() && !document.querySelector('[data-hold]')) refresh();
   pulling = false;
 }, { passive: true });
 
@@ -518,7 +518,7 @@ function refresh() {
 refreshBtn.onclick = () => { if (typed() && !confirm('What you typed is not saved yet. Draw the page again and lose it?')) return; refreshBtn.classList.add('on'); refresh(); setTimeout(() => refreshBtn.classList.remove('on'), 600); };
 
 addEventListener('hashchange', render);
-addEventListener('online', () => { if (!typed()) render(); });
+addEventListener('online', () => { if (!typed() && !formOpen()) render(); });
 /* Who is signed in, before the first screen: which tabs show, which screen is
    home, and whether sign-in is required at all depend on it. */
 installFetchGuard();

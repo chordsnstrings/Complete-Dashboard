@@ -4,13 +4,19 @@
    As mock_shift.mjs: THE ROUTES ARE THE REAL ONES over a small made-up fleet in a
    database in memory, built the first time one of these addresses is asked for.
    One driver or more on each of the four lists, one who is only over on Bolt, and
-   one block that is over. Nobody is real and nothing can reach Uber. */
+   one block that is over. Nobody is real and nothing can reach Uber.
+
+   CASH OPERATIONS TOOK (OPS, 2026-12-30) is over the same made-up drivers, so that
+   "Cash taken" on a driver's row shows beside the cash there: three hand-ins wait
+   for Accounts, one was sent back. There nobody is signed in unless the browser
+   says who (x-practice-signed: an address), as in mock_reach.mjs: the person who
+   takes and the one who accepts are two people. */
 import { dubaiDay } from './api/public/tz.js';
 
 const plus = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 async function build(people) {
-  const [{ PGlite }, { applySchema }, { pgliteTx }, { default: express }, { cashStopRoutes }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/tx.js'), import('express'), import('./api/cash_stop_routes.js')]);
+  const [{ PGlite }, { applySchema }, { pgliteTx }, { default: express }, { cashStopRoutes }, { cashTakenRoutes }, { ledgerWriteRoutes, ledgerReceiptRoutes }, { pictureRoutes }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/tx.js'), import('express'), import('./api/cash_stop_routes.js'), import('./api/cash_taken_routes.js'), import('./api/ledger_routes.js'), import('./api/picture_routes.js')]);
   const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows); const today = dubaiDay();
   /* name, fleet, AED a day on Uber for how many days, the platforms beside it, AED handed in yesterday, the block: hours ago */
   const P = [...people.filter((p) => p.person_id).slice(0, 5), ...Array.from({ length: 5 }, (_, i) => ({ person_id: 131 + i, name: `Driver ${i + 31}` }))].map((p, i) => ({ id: p.person_id, name: p.name, ext: `U-C${i + 1}`, fleet: i % 3 === 2 ? 'egari' : 'ecosine' }));
@@ -29,15 +35,22 @@ async function build(people) {
     if (ago != null) await q(`INSERT INTO cash_stop (person_id, fleet_id, limit_aed, held_aed, blocked_by, blocked_at) VALUES ($1, $2, 1000, $3, 'haseeb', now() - $4 * interval '1 hour')`, [p.id, p.fleet, uber * days, ago]);
   }
   await q(`INSERT INTO cash_stop (person_id, fleet_id, limit_aed, held_aed, blocked_by, blocked_at, allowed_by, allowed_at) VALUES ($1, 'ecosine', 1000, 1240, 'haseeb', now() - interval '9 days', 'hossam', now() - interval '7 days')`, [P[0].id]);
-  const app = express(); app.use(express.json());
-  app.use((req, _res, next) => { if (!req.get('x-practice-unsigned')) req.fm = { kind: 'user', user: { id: 1, email: 'practice@example.test' } }; next(); });
+  const ago = (m) => new Date(Math.max(Date.now() - m * 6e4, Date.parse(`${today}T00:00:00+04:00`))).toISOString();
+  const asked = (i, amount, days, by, words, more = '', args = []) => q(`INSERT INTO ledger_ask (person_id, person_name, type_code, amount, effective_on, settles_via, note, body, limit_aed, entered_by, entered_at${more ? `, ${more}` : ''})
+    VALUES ($1, $2, 'cash_deposit', $3, $4::date, 'cash', 'made up', $5::jsonb, 0, $6, $7${args.map((_, k) => `, $${k + 8}`).join('')})`, [P[i].id, P[i].name, amount, plus(today, -days), JSON.stringify({ taken_at: days ? `${plus(today, -days)}T18:20:00+04:00` : ago(20), words, no_proof_why: 'No paper was at hand' }), by, days ? `${plus(today, -days)}T18:25:00+04:00` : ago(5), ...args]);
+  await asked(5, 1200, 1, 'ahsan', 'At the airport parking'); await asked(8, '640.50', 1, 'ahsan', null); await asked(9, 300, 0, 'ahsan', null);
+  await asked(1, 500, 2, 'ahsan', null, 'refused_by, refused_at, refused_why', ['haseeb', new Date(Date.now() - 36e5).toISOString(), '480 in the envelope']);
+  const taken = (req) => /^\/api\/(cash\/taken|picture\/cash)/.test(req.path); const app = express(); app.use(express.json());
+  app.use((req, _res, next) => { const w = req.get('x-practice-signed'); if (taken(req) && w) req.fm = { kind: 'user', user: { id: 1, email: w.includes('@') ? w : 'practice@example.test' } }; next(); });
+  app.use((req, _res, next) => { if (!taken(req) && !req.get('x-practice-unsigned')) req.fm = { kind: 'user', user: { id: 1, email: 'practice@example.test' } }; next(); });
   const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => { console.error('[mock_cash_stop]', String(e.message).slice(0, 300)); if (!res.headersSent) res.status(500).json({ error: 'server', detail: String(e.message).slice(0, 200) }); });
-  cashStopRoutes(app, { q, wrap, tx: pgliteTx(pg) }); return app;
+  const tx = pgliteTx(pg); ledgerWriteRoutes(app, { wrap, tx }); ledgerReceiptRoutes(app, { q, wrap }); pictureRoutes(app, { q, wrap }); cashTakenRoutes(app, { q, wrap, tx }); cashStopRoutes(app, { q, wrap, tx }); return app;
 }
 
 let made = null;
 /* Named one by one: test/mockapi.test.mjs reads these lines. */
 export function mountCashStopMocks(app, { people = [] } = {}) {
   const real = async (req, res, next) => { try { made = made || build(people); (await made)(req, res, next); } catch (e) { made = null; next(e); } };
+  app.get('/api/cash/taken', real); app.post(/^\/api\/cash\/taken/, real); app.post('/api/picture/cash', real); app.get('/api/picture/cash/:sha', real);
   app.get('/api/cash-stop', real); app.post(/^\/api\/cash-stop/, real);
 }

@@ -15,8 +15,9 @@
 import { el, esc, panel, note, tableFrom, foldRows, countOf, plural, verdict, glance, pageFoot, tabBar, fmt } from './ui.js';
 import { href } from './data.js';
 import { canDo } from './access.js';
-import { input, select, whoField, digits, today, mayRecord } from './garage_ui.js';
+import { input, select, whoField, digits, today, mayRecord, read } from './garage_ui.js';
 import { begin, again, none } from './pay_ui.js';
+import { ageText } from './live_model.js';
 import { heading, reasonForm, sendCost, checkLine, checksList, mustRead, plainDays, whoName, mayRecordCost } from './cost_ui.js';
 import { openUnder, dayY } from './car_ui.js';
 import { sheetLoader, leftOut } from './sheetload.js';
@@ -36,8 +37,9 @@ export function dueText(x) {
 const dueSub = (x) => (byMonths(x) ? `due on ${dayY(x.due_on)}` : `due at ${x.due_km != null ? km(x.due_km) : `${km(x.every_km)} after the last one`}${x.left_km > 0 && x.due_on ? `, about ${dayY(x.due_on)}` : ''}`);
 export const everyText = (r) => (r.not_needed ? 'not needed' : [r.every_km ? `every ${km(r.every_km)}` : null, r.every_months ? `every ${r.every_months === 1 ? 'month' : `${r.every_months} months`}` : null].filter(Boolean).join(' or '));
 const HOW = { typed: 'read', garage: 'typed on a garage visit', handover: 'typed at a handover', said: 'typed with its last service', tracker: 'the tracker\u2019s own counter' };
+const BOX = { cabman: 'CABMAN', fms: 'FMS' };
 /** Where a car's number comes from, in one line. */
-export const kmText = (k) => (k ? `${km(k.read)} ${HOW[k.how]}${k.by && k.how === 'typed' ? ` by ${whoName(k.by)}` : ''} on ${dayY(k.day)}${k.added ? `, and ${k.at_least ? 'at least ' : ''}${km(k.added)} driven since` : ''}` : 'Nobody has read this car yet');
+export const kmText = (k) => (k ? `${km(k.read)} ${k.how === 'accepted' ? `from its ${BOX[k.source] || ''} tracker, accepted by ${whoName(k.by)}` : HOW[k.how]}${k.by && k.how === 'typed' ? ` by ${whoName(k.by)}` : ''} on ${dayY(k.day)}${k.added ? `, and ${k.at_least ? 'at least ' : ''}${km(k.added)} driven since` : ''}` : 'Nobody has read this car yet');
 const carCell = (x) => `<a class="lnk" href="${esc(href('vehicle', x.plate, 'garage'))}"><b>${esc(x.plate)}</b></a><div class="dim">${esc(x.name || '')}</div>`;
 
 export async function renderServiceDue(root, param) {
@@ -78,14 +80,57 @@ function doneForm(host, x, { done, cancel }) {
 }
 
 /* ── the kilometers ───────────────────────────────────────────────────── */
+/* THE TRACKERS' COUNTERS (FIX-STATUS OPSDAY, 2026-12-30; api/km_trackers.js). A
+   counter is not the dashboard until it has shown that it is: ten cars a person
+   read, held against the counter of that time. Until then this says how far the
+   comparison is and which cars to read first. After it, the readings of the other
+   cars are one press, and each keeps the tracker's name and the person's. */
+const ofTen = (n) => `${fmt(Math.min(n, 10))} of 10`;
+function sourceSays(s, t) {
+  const apart = s.differ ? `, ${fmt(s.differ)} ${plural(s.differ, 'does', 'do')} not` : ''; const say = `${fmt(s.agree)} ${plural(s.agree, 'agrees', 'agree')} within ${fmt(t.within_km)} km${apart}`;
+  if (s.open) return `${countOf(s.compared, 'car')} compared: ${say}. Its counters can be accepted below.`;
+  if (!s.compared) return `${ofTen(0)} cars compared. It counted on ${countOf(s.fresh, 'car')} in the last day, and nobody has typed the dashboard of one of them at the same time yet.`;
+  if (s.agree < t.need) return `${ofTen(s.compared)} cars compared: ${say}. Ten that agree are needed.`;
+  return `${countOf(s.compared, 'car')} compared: ${say}. More than one in ten does not agree, so its counters are not used.`;
+}
+function trackers(host, t, { redraw, compare }) {
+  const seen = t.sources.filter((s) => s.cars); if (!seen.length) return;
+  const P = panel('From the trackers', 'A counter is compared with the dashboard first, and accepted after', 'km-trackers'); host.append(P.panel);
+  for (const s of seen) {
+    const b = el('div', 'km-src'); b.dataset.source = s.source; b.dataset.open = String(s.open); P.body.append(b); b.append(mustRead(`<b>${esc(s.label)}</b> ${esc(sourceSays(s, t))}`, 'c-says'));
+    if (s.differing.length) { const u = el('ul', 'km-diff'); u.dataset.fx = 'keep'; for (const x of s.differing) u.append(el('li', null, `<a class="lnk" href="${esc(href('vehicle', x.plate, 'garage'))}">${esc(x.plate)}</a>: a person read ${esc(km(x.km))} on ${esc(dayY(x.day))}, the tracker counted ${esc(km(x.counted))}. <b>${esc(km(x.apart))} apart.</b>`)); b.append(u); }
+    if (s.unclear) b.append(mustRead(`${esc(countOf(s.unclear, 'more car'))} ${s.unclear === 1 ? 'was' : 'were'} read while the tracker was silent, or on a day the car drove a lot. That proves nothing either way.`, 'dim'));
+  }
+  const wait = seen.filter((s) => !s.open && s.to_compare.length);
+  if (wait.length && mayRead()) {
+    const n = new Set(wait.flatMap((s) => s.to_compare)); P.body.append(mustRead('Please read and type ten cars of each tracker first. When they agree, the others are accepted here with one press.', 'c-says'));
+    const row = el('div', 'depactions'); const b = el('button', 'btn', `Show the ${countOf(n.size, 'car')} to type first`); b.type = 'button'; b.dataset.do = 'compare'; b.onclick = () => compare(n); row.append(b); P.body.append(row);
+  }
+  if (!seen.some((s) => s.open)) return;
+  if (!t.ready.length) P.body.append(mustRead('No other car has a counter that can be accepted now.', 'c-says'));
+  else {
+    const f = el('div', 'depform g-form km-take'); P.body.append(f); f.append(heading(`${countOf(t.ready.length, 'car')} with a counter from the last day`)); const out = new Set(); const may = mayRead();
+    foldRows(f, tableFrom(t.ready, [{ label: 'Car', key: 'plate', render: (r) => (may ? `<label class="g-tickrow km-tick"><input type="checkbox" checked data-take="${esc(r.plate)}"><span><b>${esc(r.plate)}</b><span class="dim">${esc(r.name || '')}</span></span></label>` : `<b>${esc(r.plate)}</b>`) },
+      { label: 'Its counter', key: 'km', num: true, render: (r) => `${esc(km(r.km))}<div class="dim">${esc(r.tracker)}, ${esc(ageText(r.age_min))} ago</div>` }, { label: 'Last reading', key: 'was', num: true, render: (r) => (r.was == null ? none('nobody read it yet') : `${esc(km(r.was))}<div class="dim">${esc(dayY(r.was_day))}</div>`) }, { label: 'Driven since', key: 'driven', num: true, render: (r) => (r.driven == null ? '\u2014' : esc(km(r.driven))) }], { cards: true, cardLead: 'plate' }), { shown: 12, total: t.ready.length, noun: 'car', key: 'km-take' });
+    if (may) {
+      f.addEventListener('change', (e) => { const p = e.target.dataset?.take; if (p) { if (e.target.checked) out.delete(p); else out.add(p); } }, true); whoField(f, 'Who accepts them?'); const mine = () => t.ready.filter((r) => !out.has(r.plate));
+      checkLine(f, { check: 'Check them', save: (o) => `Accept ${countOf(o.saved.length, 'reading')} from the trackers`, missing: () => (mine().length ? [] : ['Tick at least one car.']),
+        ask: (m) => sendCost('/api/upkeep/km/accept', { ...m, rows: mine().map((r) => ({ plate: r.plate, source: r.source, at: r.at })) }), show: (b, o) => { b.append(note(plainDays(o.sentence))); leftOut(b, o.left, { title: 'Not taken', lead: 'plate' }); }, done: redraw });
+    }
+  }
+  if (t.left.length) { P.body.append(heading(`${countOf(t.left.length, 'car')} to type as before`)); foldRows(P.body, tableFrom(t.left, [{ label: 'Car', key: 'plate', render: (r) => `<b>${esc(r.plate)}</b>` }, { label: 'Why', key: 'why', render: (r) => `<span data-fx="keep">${esc(cap(r.why))}</span>` }], { cards: true, cardLead: 'plate' }), { shown: 8, total: t.left.length, noun: 'car', key: 'km-left' }); }
+}
 function kilometers(root, d, redraw, back) {
+  const T = el('div'); root.append(T); let only = null;
+  read('/api/upkeep/km/trackers').then((t) => { if (!T.isConnected) return; trackers(T, t, { redraw, compare: (set) => { only = set; if (![...which.options].some((o) => o.value === 'compare')) { const o = el('option', null, `To compare with a tracker (${fmt(set.size)})`); o.value = 'compare'; which.append(o); } which.value = 'compare'; find.value = ''; shown = MANY; draw(); P.panel.scrollIntoView({ block: 'start' }); } }); })
+    .catch((e) => { if (T.isConnected) T.append(note(`The trackers\u2019 counters could not be read: ${esc(plainDays(e.message))}`, 'warn')); });
   const P = panel('Read the cars', 'Once a month: the number on the dashboard of each car', 'km-form'); root.append(P.panel); const typed = new Map(); const ask = new Map(); let sheetForm = null;
   if (!mayRead()) P.body.append(note('Your role can read the kilometers and not type them.', 'warn'));
   const f = el('div', 'depform g-form'); P.body.append(f); const top = el('div', 'g-grid'); f.append(top); const on = mayRead() ? input(top, 'Read on', { type: 'date', value: today(), max: today(), key: 'on_day', hint: 'One day for all you type now.' }) : null;
   const find = input(top, 'Find a car', { type: 'search', key: 'find', placeholder: 'Plate or model' }); const which = select(top, 'Show', [{ code: 'left', label: `Not read this month (${fmt(d.totals.not_read)})` }, { code: 'all', label: `Every car (${fmt(d.totals.cars)})` }], { key: 'which', value: d.totals.not_read ? 'left' : 'all' });
   const box = el('div'); f.append(box); const MANY = 40; let shown = MANY;
   const draw = () => {
-    box.innerHTML = ''; const w = find.value.trim().toLowerCase(); const all = d.cars.filter((c) => (which.value === 'all' || !c.read_this_month || typed.has(c.plate)) && [c.plate, c.name].join(' ').toLowerCase().includes(w)); const rows = all.slice(0, shown);
+    box.innerHTML = ''; const w = find.value.trim().toLowerCase(); const all = d.cars.filter((c) => (which.value === 'compare' ? only.has(c.plate) || typed.has(c.plate) : which.value === 'all' || !c.read_this_month || typed.has(c.plate)) && [c.plate, c.name].join(' ').toLowerCase().includes(w)); const rows = all.slice(0, shown);
     if (!rows.length) { box.append(note(w ? 'No car matches that.' : 'Every car was read this month.')); return; }
     const t = tableFrom(rows, [{ label: 'Car', key: 'plate', render: carCell }, { label: 'What we know', key: 'km', render: (c) => `${c.km ? `${c.km.added || c.km.how === 'tracker' ? 'About ' : ''}<b>${esc(km(c.km.now))}</b> now` : '<b>Not known</b>'}<div class="dim" data-fx="keep">${esc(kmText(c.km))}</div>${c.typed_id && c.read_this_month && mayRead() ? `<button type="button" class="btn g-act" data-do="undo" data-plate="${esc(c.plate)}">Take it back</button>` : ''}` },
       ...(mayRead() ? [{ label: 'On the dashboard', key: 'box', render: (c) => `<input class="depinput" inputmode="numeric" autocomplete="off" data-km="${esc(c.plate)}" aria-label="Kilometers of ${esc(c.plate)}" value="${esc(typed.get(c.plate)?.km || '')}">${ask.has(c.plate) ? `<div class="note warn" data-fx="keep">${esc(cap(ask.get(c.plate)))}</div><input class="depinput" data-why="${esc(c.plate)}" aria-label="Why the number of ${esc(c.plate)} is right" placeholder="Why it is right" value="${esc(typed.get(c.plate)?.why || '')}">` : ''}` }] : [])], { cards: true, cardLead: 'plate' });
@@ -95,7 +140,7 @@ function kilometers(root, d, redraw, back) {
   find.oninput = (e) => { e.stopPropagation(); shown = MANY; draw(); }; which.onchange = (e) => { e.stopPropagation(); shown = MANY; draw(); };
   box.addEventListener('input', (ev) => { const i = ev.target; const p = i.dataset.km || i.dataset.why; if (!p) return; const x = typed.get(p) || {}; if (i.dataset.km) x.km = i.value.trim(); else x.why = i.value.trim(); if (!x.km && !x.why) typed.delete(p); else typed.set(p, x); });
   draw(); if (!mayRead()) return; const filled = () => [...typed].filter(([, x]) => x.km); whoField(f);
-  checkLine(f, { check: 'Check them', save: (o) => `Save ${countOf(o.saved.length, 'car')}`, missing: () => [filled().length ? null : 'Type the kilometers of at least one car.', on.value ? null : 'Choose the day they were read.', ...filled().filter(([p, x]) => !digits(x.km)).map(([p]) => `The kilometers of ${p} are digits only.`)].filter(Boolean),
+  checkLine(f, { self: false, check: 'Check them', save: (o) => `Save ${countOf(o.saved.length, 'car')}`, missing: () => [filled().length ? null : 'Type the kilometers of at least one car.', on.value ? null : 'Choose the day they were read.', ...filled().filter(([p, x]) => !digits(x.km)).map(([p]) => `The kilometers of ${p} are digits only.`)].filter(Boolean),
     ask: async (m) => { const out = await sendCost('/api/upkeep/km', { ...m, rows: filled().map(([plate, x]) => ({ plate, km: x.km, why: x.why || null, on_day: on.value })) }); const odd = (out.left || []).filter((x) => x.ask); const more = odd.some((x) => !ask.has(x.plate)); ask.clear(); for (const x of odd) ask.set(x.plate, x.why); if (more || odd.length) draw(); return out; },
     show: (b, o) => { b.append(note(plainDays(o.sentence))); leftOut(b, o.left, { title: 'Not taken', lead: 'plate' }); }, done: redraw });
 

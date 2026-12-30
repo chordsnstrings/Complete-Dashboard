@@ -51,10 +51,10 @@ export function todoRoutes(app, { q, wrap, tx, http = null }) {
   const guard = (req) => { if (!signedIn(req) && !token(req).ok) { shut('While nobody signs in, this list is changed with the admin key, like Settings.'); } };
 
   app.get('/api/to-do', read(async (req) => {
-    const roles = rolesOf(req); const fleet = fleetOf(req); const all = await collectTodo(q, { fleet });
-    if (all.failed.length) log.warn('to-do', 'a source did not answer', { failed: all.failed.map((f) => `${f.key}: ${f.why}`).slice(0, 6) });
+    const roles = rolesOf(req); const fleet = fleetOf(req); const all = await collectTodo(q, { fleet, live: true });
+    const broken = all.failed.filter((f) => !f.say); if (broken.length) log.warn('to-do', 'a source did not answer', { failed: broken.map((f) => `${f.key}: ${f.why}`).slice(0, 6) });
     const every = !roles || roles.includes('OWN'); const items = every ? all.items : forRoles(all.items, roles);
-    return { day: all.day, signed_in: Boolean(roles), roles: roles || [], everybody: every, asked: all.asked, failed: all.failed.map((f) => ({ key: f.key, label: f.label })),
+    return { day: all.day, signed_in: Boolean(roles), roles: roles || [], everybody: every, asked: all.asked, failed: all.failed.map((f) => ({ key: f.key, label: f.label, ...(f.say ? { say: f.say } : {}) })),
       items: items.map(({ from, ...x }) => x), jobs: JOBS.map((r) => ({ code: r.code, name: r.name })) };
   }));
 

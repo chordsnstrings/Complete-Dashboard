@@ -53,11 +53,18 @@
 
    Nothing before 2026-07-28 is recoverable: that is the start of the only
    whole-roster sweep ever run, Uber serves at most 31 days, and coverage of
-   driver-days-with-trips is 100% from that date and exactly 0% before it. */
+   driver-days-with-trips is 100% from that date and exactly 0% before it.
+
+   EACH DRIVER'S OWN START (2026-12-30) is beside all of this and changes none
+   of it: `own` is the list api/late_own.js makes (late against the planned
+   shift or the driver's usual start, and not seen), the same one My shift
+   counts, and every row says its driver's own start. `late` and `minutes_late`
+   on a row are still against the one time the reader sets. */
 
 import { placeAt } from './place_sql.js';
 import { channelWords } from '../src/channels.js';
 import { dayMonth } from './public/tz.js';
+import { ownStarts, lateOf, ownRows } from './late_own.js';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const hhmm = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
@@ -134,12 +141,16 @@ export function standingWords(state, raw) {
     + 'morning to chase.';
 }
 
-export function onlineRoutes(app, { q, wrap }) {
+export function onlineRoutes(app, { q, wrap, clock = () => new Date() }) {
   app.get('/api/online-time', wrap(async (req, res) => {
     const day = String(req.query.day || '');
     if (!ISO_DAY.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) {
       return res.status(400).json({ error: 'day must be YYYY-MM-DD' });
     }
+    /* ?only=own: the late list alone. The page opens on it and reads it again
+       every two minutes, and the 164 rows behind the rest are neither shown
+       there nor cheap. */
+    if (req.query.only === 'own') return res.json({ day, own: lateOf(await ownStarts(q, { day, now: clock() })) });
     const start = startMinutes(req.query.start);
     const p = [day];
     const D0 = `($1::date::timestamp AT TIME ZONE 'Asia/Dubai')`;
@@ -164,7 +175,7 @@ export function onlineRoutes(app, { q, wrap }) {
        page as its own row instead of merging or vanishing. */
     const PK = (a) => `coalesce(nullif(${a}.person_key, ''), ${a}.driver_ext_id)`;
 
-    const [people, drove, worked, recent, swept, custody, phones, feed] = await Promise.all([
+    const [people, drove, worked, recent, swept, custody, phones, feed, own] = await Promise.all([
       /* WHO THE PAGE IS ABOUT. Everyone holding an Uber account, folded to the
          PERSON — api/identity_map.js applies 130 entries over 124 people, and
          in 37 of them the surviving canonical record is not the Uber one, so a
@@ -356,7 +367,10 @@ export function onlineRoutes(app, { q, wrap }) {
          rather than asking the reader to take it on trust. */
       q(`SELECT max(finished_at) AS last_at FROM collection_run
           WHERE source = 'uber_timeline' AND status <> 'error'`, []),
+      /* Each driver's own start and who is late against it (api/late_own.js). */
+      ownStarts(q, { day, now: clock() }),
     ]);
+    const ownOf = ownRows(own);
 
     /* ── STAGE TWO: the timeline, for the people this page is about ────────
        Split out of the fan-out above rather than run beside it, because it
@@ -624,6 +638,9 @@ export function onlineRoutes(app, { q, wrap }) {
            because a person's non-Uber records often carry the better one. */
         phone: [...(pp.all_ids || []), ...ids].map((id) => phoneBy.get(id)).find(Boolean) || null,
         portals: pp.portals || [],
+        /* Their own start that day, and where it is from: 'plan', 'usual', or
+           neither, with the reason. */
+        ...ownOf(ids),
         /* Filled by the placement pass below, for the rows that have a moment
            to place. */
         where: null, where_why: null,
@@ -759,6 +776,9 @@ export function onlineRoutes(app, { q, wrap }) {
             + 'Give it as HH:MM on a 24-hour clock — 06:00, not 6am — and nobody is judged '
             + 'until it can be.'),
       rows,
+      /* LATE AGAINST ONE'S OWN START, AND NOT SEEN: the list the page opens on,
+         and the count My shift shows. */
+      own: lateOf(own),
       totals: {
         people: rows.length,
         reported: count((r) => r.online_basis === 'reported'),

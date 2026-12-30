@@ -127,6 +127,15 @@ export const CAPS = Object.freeze([
   { code: 'tesla.control', name: 'Send a command to a Tesla', note: 'Lights, locking, cooling, charging and the like. Also turns control off. Every command is kept, with who sent it' },
   { code: 'tesla.open', name: 'Unlock, open or start a Tesla', note: 'They confirm it is them first. Only while the car is parked' },
   { code: 'tesla.switch', name: 'Turn Tesla control on and set its monthly limit', note: 'They confirm it is them first' },
+  /* The desk of a shift (FIX-STATUS OPSDAY, 2026-12-30). The operator's own words, asked
+     which of these a dispatcher may do: "All, texts included". Until then the plan and
+     the handover asked for the garage's right or for HR's, so the Dispatcher read the
+     shift and could write none of it. */
+  { code: 'desk.record', name: 'Plan shifts, hand over cars and write down calls', note: 'Every change is kept, with who made it' },
+  { code: 'texts.send', name: 'Send a text to drivers', note: 'They sign in first. A text to more than 20 drivers waits for a second person' },
+  /* "Operations Manager can record cash, Accounts will have to accept that" (the
+     operator, 2026-12-30): it is on no account until somebody of Accounts has it. */
+  { code: 'cash.take', name: 'Take cash from a driver, for Accounts to accept', note: 'It counts only when Accounts has accepted it' },
   /* The cost book (docs/COMPANY-SYSTEM-PLAN.md 6.4). */
   { code: 'cost.record', name: 'Record costs, monthly totals and Salik statements', note: 'A mistake is undone by a second entry, never deleted' },
   { code: 'cost.approve', name: 'Approve a cost as the second person', note: 'Never one you entered yourself' },
@@ -164,11 +173,11 @@ export const ROLES = Object.freeze([
   { code: 'OPS', name: 'Operations manager',
     desc: 'Runs the fleets day to day: drivers, trips, conduct, earnings and the live map.',
     levels: lv('ID CT EARN COND ACCUSE REV BK LOC VEH SYS PAX:A GAR'),
-    caps: ['tesla.control', 'tesla.open', 'garage.record', 'garage.cost', 'garage.assign', 'garage.list', 'collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'tiers.configure', 'export', 'agent.ask'] },
+    caps: ['tesla.control', 'tesla.open', 'desk.record', 'texts.send', 'cash.take', 'garage.record', 'garage.cost', 'garage.assign', 'garage.list', 'collector.run', 'calendar.edit', 'finding.own', 'watchlist.edit', 'drivers.categorise', 'tiers.configure', 'export', 'agent.ask'] },
   { code: 'DSP', name: 'Dispatcher',
-    desc: 'Live map, bookings and driver contact. Conduct as totals only; no money.',
+    desc: 'Live map, bookings, driver contact, the shift plan, handovers and texts. Conduct as totals only; no money.',
     levels: lv('ID CT COND:A BK LOC VEH SYS PAX:A'),
-    caps: ['tesla.control', 'export', 'agent.ask'] },
+    caps: ['tesla.control', 'desk.record', 'texts.send', 'export', 'agent.ask'] },
   { code: 'HRO', name: 'HR officer',
     desc: 'ID documents, the HR export, conduct, and deciding who is the same person.',
     levels: lv('ID CT DOC HR MRG COND ACCUSE VEH SYS'),

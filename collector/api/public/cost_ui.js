@@ -12,8 +12,9 @@
 import { el, esc, note, dayStr, statement } from './ui.js';
 import { href, sendOnce, saidBy } from './data.js';
 import { canDo, post, csrfHeaders } from './access.js';
-import { compress, putReceipt, cameraButton } from './deposit_core.js';
+import { compress, putReceipt, keepOne, cameraButton } from './deposit_core.js';
 import { read, recorder, field, input } from './garage_ui.js';
+import { typeable } from './typelist.js';
 
 export { read, recorder };
 export const mayRecordCost = () => canDo('cost.record');
@@ -67,29 +68,27 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
   pick.accept = pdf ? 'image/*,application/pdf' : 'image/*'; pick.classList.add('depfile');
   const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });
-  let ready = null; let sha = null; let work = null;
+  let ready = null; let work = null; const kept = keepOne((b) => putReceipt(b, recorder(), door));
   /* `work` is the picture being made smaller. An old phone takes seconds over a
      photo of 12 megapixels, and a form sent in that time went without it and
      said nothing: send() waits for it. */
   pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
   const reading = async () => {
-    ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return;
+    ready = null; kept.touch(); const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return;
     if (pdf && f.type === 'application/pdf') {
       if (f.size > 4e6) { says.className = 'depnote bad'; says.textContent = 'This PDF is larger than 4 MB. Send a photo of the page instead.'; return; }
       ready = f; says.textContent = 'Ready.'; return;
     }
-    const out = await compress(f); if (!form.isConnected) return;
+    const out = await compress(f); if (!form.isConnected || f !== pick.files?.[0]) return;
     if (out.error) { says.className = 'depnote bad'; says.textContent = `${out.error[0].toUpperCase()}${out.error.slice(1)}.`; return; }
     ready = out.blob; says.textContent = 'Ready.';
   };
   return { pick, why,
-    has: () => Boolean(work || ready || sha || why.value.trim()),
+    has: () => Boolean(work || ready || why.value.trim()),
     /* Sent once, when the form is checked; the store keeps one copy of the
        same bytes however often it arrives. */
     async send() {
-      await work;
-      if (ready && !sha) { const r = await putReceipt(ready, recorder(), door); if (r.error) return { error: r.error }; sha = r.sha256; }
-      return { receipt_sha: sha, no_proof_why: why.value.trim() || null };
+      try { return { receipt_sha: await kept.send(async () => { await work; return ready; }), no_proof_why: why.value.trim() || null }; } catch (e) { return { error: e.message }; }
     } };
 }
 
@@ -99,23 +98,44 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
    server asks (a likely duplicate, a closed month) becomes a button whose
    answer goes with the next check; a form with questions of its own names them:
    in `asks`, { a flag the server sends: [the button, what goes back] }, or in
-   `answers`, { what the server says it `needs`: the button that answers yes }. */
-export function checkLine(form, { missing = () => [], ask, show, done, check = 'Check it', save = 'Save', cancel = null, asks = {}, answers = {} }) {
+   `answers`, { what the server says it `needs`: the button that answers yes }.
+
+   THE CHECK RUNS BY ITSELF (OPS, 2026-12-30). "Check it" and then "Save" were two
+   presses on every one of ninety forms, and the first of them decided nothing. A
+   form that has all it needs is checked a moment after the last box was touched,
+   and the button that is there to press is the one that saves. What is kept of the
+   two presses is what they were for:
+     · Save is never there before the answer to exactly what the form holds now. An
+       answer to an older form is dropped, not shown.
+     · Where the check found something to look at ("Look: …"), Save stays closed
+       until somebody presses that they have read it.
+     · A question the server asks stays a question, with its own button.
+   `self: false` leaves a form as it was: where checking changes the form itself
+   (the kilometers of many cars), or where reading who gets it is the point (a text
+   to many drivers). `closed` says why an answer that is good cannot be saved yet. */
+const SETTLE_MS = 650;
+export function checkLine(form, { missing = null, ask, show, done, check = 'Check it', save = 'Save', cancel = null, asks = {}, answers = {}, self = true, closed = () => null }) {
   const box = el('div', 'g-wide c-check'); box.setAttribute('role', 'status');
   const row = el('div', 'depactions');
   const b1 = el('button', 'btn primary', esc(check)); b1.type = 'button'; const b2 = el('button', 'btn primary', esc(typeof save === 'function' ? 'Save' : save)); b2.type = 'button'; b2.hidden = true;
   row.append(b1, b2);
   if (cancel) { const c = el('button', 'btn', 'Cancel'); c.type = 'button'; c.onclick = cancel; row.append(c); }
   form.append(box, row);
-  let extra = {}; let busy = false;
-  const clear = () => { if (busy) return; box.innerHTML = ''; b2.hidden = true; b1.hidden = false; b1.textContent = check; };
-  const run = async (dry) => {
-    const miss = [...missing(), ...(recorder() ? [] : ['Say who is recording this.'])];
-    if (miss.length) { box.innerHTML = ''; box.append(note(miss.join(' '), 'warn')); return; }
-    busy = true; b1.disabled = true; b2.disabled = true;
+  let extra = {}; let saving = false; let turn = 0; let timer = null; let wanted = false; let read = null;
+  const need = () => [...(missing ? missing() : []), ...(recorder() ? [] : ['Say who is recording this.'])];
+  const ready = (label = check) => { b2.hidden = true; b1.hidden = false; b1.disabled = false; b1.textContent = label; read = null; };
+  /* Only where somebody can see it, and only for a form that says what it lacks. */
+  const later = () => { clearTimeout(timer); if (!self || !missing) return; timer = setTimeout(() => { if (!saving && form.isConnected && !document.hidden && !need().length) run(true, { quiet: true }); }, SETTLE_MS); };
+  const clear = () => { if (saving) return; turn += 1; wanted = false; box.innerHTML = ''; ready(); later(); };
+  const open = (out) => { b1.hidden = true; b2.hidden = false; b2.textContent = typeof save === 'function' ? save(out) : save; };
+  const run = async (dry, { quiet = false } = {}) => {
+    clearTimeout(timer); const miss = need();
+    if (miss.length) { if (!quiet) { box.innerHTML = ''; box.append(note(miss.join(' '), 'warn')); } return; }
+    turn += 1; const mine = turn; saving = !dry; wanted = !quiet; if (!quiet) b1.disabled = true; else b1.textContent = 'Checking'; b2.disabled = true;
     const out = await ask({ dry_run: dry, by: recorder(), ...extra });
     if (!form.isConnected) return;
-    busy = false; b1.disabled = false; b2.disabled = false; box.innerHTML = '';
+    if (dry && mine !== turn) return; // the form holds something else by now: its own check is on the way
+    saving = false; b1.disabled = false; b2.disabled = false; box.innerHTML = '';
     /* A SAVE WHOSE ANSWER WAS LOST KEEPS ITS SAVE BUTTON. "Press the button
        again" is what the words under it say, and the button was gone: Check it
        stood there instead, and pressed after a fine that HAD been written it
@@ -124,7 +144,7 @@ export function checkLine(form, { missing = () => [], ask, show, done, check = '
        carries the same key and is answered with what the first one did. */
     if (!out.ok && out.lost && !dry) { box.append(note(out.error, 'err')); return; }
     if (!out.ok) {
-      b2.hidden = true; b1.hidden = false;
+      ready();
       box.append(note(plainDays(out.error), out.ask_duplicate || out.late_offer || answers[out.needs] || Object.keys(asks).some((k) => out[k]) ? 'warn' : 'err'));
       const answer = (label, more) => { const b = el('button', 'btn', esc(label)); b.type = 'button'; b.onclick = () => { extra = { ...extra, ...more }; run(true); }; box.append(b); };
       for (const [flag, [label, more]] of Object.entries({ ask_duplicate: ['Yes, it is a second bill', { allow_duplicate: true }], ...asks })) if (out[flag]) answer(label, more);
@@ -136,12 +156,31 @@ export function checkLine(form, { missing = () => [], ask, show, done, check = '
     }
     /* What saving will do is what the button beside it is pressed on, so the
        notes layer may not fold it behind "1 note" (it did, on every form). */
-    if (dry) { show(box, out); for (const n of box.querySelectorAll('.note')) n.dataset.fx = 'keep'; b1.hidden = true; b2.hidden = false; b2.textContent = typeof save === 'function' ? save(out) : save; b2.focus({ preventScroll: true }); return; }
+    if (dry) {
+      show(box, out); for (const n of box.querySelectorAll('.note')) n.dataset.fx = 'keep';
+      const shut = closed(out); if (shut) { ready(); b1.hidden = true; box.append(note(shut, 'warn')); return; }
+      /* Pressed for: read already. By itself: what is to be looked at is read first. */
+      if (!wanted && box.querySelector('.c-checks li.look, .note.warn, .note.err')) { ready('I have read it'); read = out; return; }
+      open(out); if (wanted) b2.focus({ preventScroll: true }); return;
+    }
     b1.hidden = true; b2.hidden = true;
     await done(out);
   };
-  b1.onclick = () => run(true); b2.onclick = () => run(false);
-  form.addEventListener('input', clear); form.addEventListener('change', clear);
+  b1.onclick = () => {
+    if (read) { const o = read; read = null; open(o); b2.focus({ preventScroll: true }); return; }
+    /* Pressed while it checks by itself: that check is the one asked for. */
+    if (b1.textContent === 'Checking') { wanted = true; b1.disabled = true; return; }
+    run(true);
+  };
+  b2.onclick = () => run(false);
+  /* LEAVING A BOX IS NOT CHANGING IT. A text box says "input" for every letter and
+     then "change" once more when the cursor leaves it, and the cursor leaves it on
+     the way to Save: the button went under the finger, the form checked itself a
+     second time and the press was lost, whenever typing was the last thing done
+     (2026-12-30). What "input" has said already is not said again. */
+  let typed = null; const words = (t) => t?.tagName === 'TEXTAREA' || (t?.tagName === 'INPUT' && !['checkbox', 'radio', 'file'].includes(t.type));
+  form.addEventListener('input', (e) => { typed = e.target; clear(); });
+  form.addEventListener('change', (e) => { const said = e.target === typed && words(e.target); typed = null; if (!said) clear(); });
   form.addEventListener('click', (e) => { if (e.target.closest('.depchip')) { extra = {}; clear(); } });
   form.addEventListener('input', () => { extra = {}; });
   return { box, check: () => run(true), clear };
@@ -183,7 +222,7 @@ export async function peopleList() {
   try { return await PEOPLE; } catch { PEOPLE = null; return []; }
 }
 export function personField(form, label, o = {}) {
-  const w = field(form, label, o); const s = el('select', 'depinput'); s.innerHTML = '<option value="">Choose a driver</option>'; w.bind(s);
+  const w = field(form, label, o); const s = el('select', 'depinput'); s.innerHTML = '<option value="">Choose a driver</option>'; w.bind(s); typeable(s, { hint: 'Type a part of the name' });
   s.fill = async (chosen = null) => {
     const list = await peopleList();
     const two = new Map(); for (const p of list) two.set(p.name, (two.get(p.name) || 0) + 1);

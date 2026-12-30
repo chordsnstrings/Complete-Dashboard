@@ -59,7 +59,7 @@ const dayAhead = (n) => addDays(today(), n);
 const words = async (page, sel) => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 const settle = (page) => page.waitForTimeout(700);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };
-const box = (key) => `[data-field="${key}"] :is(input,select,textarea)`;
+const box = (key) => `[data-field="${key}"] :is(input:not(.tl-i),select,textarea)`;
 
 console.log('Off the road, desktop');
 {

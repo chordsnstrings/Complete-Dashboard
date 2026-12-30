@@ -4181,3 +4181,187 @@ a.depchip{text-decoration:none;display:inline-flex;align-items:center}
 .td-gone{margin:0 0 10px;padding-left:18px;line-height:1.6;overflow-wrap:anywhere}
 /* On a phone the list comes first: each heading below carries its count. */
 @media (max-width:760px){.td-band .kpis{display:none}.td-row{grid-template-columns:minmax(0,1fr)}.td-go{justify-content:center;min-height:44px}.td-split{gap:2px 18px}.td-split .lnk{display:inline-flex;align-items:center;min-height:44px}.td-look{max-width:none}}
+/* ── a list one can type in (typelist.js): the list lies under the box ───── */
+.tl{position:relative;width:100%}
+.tl-s{position:absolute;inset:0;width:100%;height:44px;opacity:0;pointer-events:none}
+.tl.plain .tl-i,.tl.plain .tl-l{display:none}
+.tl.plain .tl-s{position:static;height:auto;opacity:1;pointer-events:auto}
+.tl-i{padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:5px 5px;background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-repeat:no-repeat;text-overflow:ellipsis}
+.tl-l{border:1px solid var(--rule-strong);border-top:0;background:var(--surface);max-height:360px;overflow:auto}
+.tl-l [role=option]{display:flex;align-items:center;min-height:44px;padding:6px 12px;font-size:var(--t7);line-height:1.35;color:var(--ink);cursor:pointer;overflow-wrap:anywhere}
+.tl-l [role=option]+[role=option]{border-top:1px solid var(--rule)}
+.tl-l [role=option]:is(.on,:hover){background:var(--ink);color:var(--paper)}
+.tl-l p{margin:0;padding:10px 12px;font-size:var(--t5);color:var(--grey-strong)}
+/* ── call, what came of it, one ready text (reach.js) ─────────────────────── */
+reach-call{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;vertical-align:middle;font-family:var(--sans);font-weight:400}
+reach-call:empty,reach-call[hidden]{display:none}
+.rc-b{display:inline-flex;align-items:center;gap:6px}
+.rc-call,.rc-msg{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t5);line-height:1;text-decoration:none;white-space:nowrap;cursor:pointer}
+.rc-call:hover,.rc-msg:hover{border-color:var(--ink)}
+.rc-call .ico,.rc-msg .ico{width:14px;height:14px}
+.rc-none{font-size:var(--t5);color:var(--grey-strong)}
+.rc-told{padding:0;border:0;background:none;font:inherit;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);text-align:left;white-space:normal}
+button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--rule-strong)}
+.rc-pane{flex-basis:100%;margin-top:6px}
+.ms-then+.ms-acts{margin-top:18px}
+.sp-ring{margin-top:6px}
+.lp-t reach-call{display:flex;margin-top:6px}
+.idfacts reach-call{margin-left:12px}
+@media (max-width:760px){.sp-ring .rc-b{flex-direction:column;align-items:stretch}}
+.m-under>reach-call{display:flex;padding:0 0 12px}
+.rc-form{text-align:left;white-space:normal}
+.rc-head{margin:0;font-size:var(--t7);color:var(--ink)}
+.rc-form>.cap{margin:0}
+.rc-list{list-style:none;margin:0;padding:0;font-size:var(--t6)}
+.rc-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:6px 0;border-top:1px solid var(--rule)}
+.rc-list li .depform{flex-basis:100%}
+@media (max-width:760px){.rc-call,.rc-msg{min-height:44px;padding:0 14px}button.rc-told{min-height:44px}.tl-l{max-height:308px}}
+:root[data-ui="phone"] :is(.rc-call,.rc-msg,button.rc-told){min-height:44px}
+/* ── OPS: late starts (onlinetime.js) ── */
+.lo-part+.lo-part{margin-top:22px}
+.lo-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:0;padding-bottom:8px;font-size:var(--t7);font-weight:650;color:var(--ink);border-bottom:1px solid var(--rule-strong)}
+.lo-h .lo-sub{font-size:var(--t5);font-weight:400;color:var(--grey-strong)}
+.lo-list{list-style:none;margin:0;padding:0}
+.lo-row{display:grid;grid-template-columns:minmax(180px,1fr) minmax(190px,1.1fr) minmax(270px,1.3fr);gap:6px 20px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule)}
+.lo-who,.lo-what{display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:anywhere}
+.lo-who>b{font-size:var(--t7);font-weight:600;line-height:1.35}
+.lo-start{font-size:var(--t6);line-height:1.4;color:var(--ink)}
+.lo-what>b{font-size:var(--t7);font-weight:650;line-height:1.35;color:var(--sem-neg)}
+.lo-what>span{font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.lo-part:not([data-part=todo]) .lo-what>b{color:var(--ink);font-weight:500}
+.lo-call{min-width:0}
+.lo-row:has(.rc-pane) .lo-call{grid-column:1/-1}
+.lo-rest{display:flex;flex-direction:column;gap:8px;margin-top:20px}
+.lo-note{margin:0;font-size:var(--t6);line-height:1.5;color:var(--grey-strong);max-width:78ch}
+.lo-note b{color:var(--ink);font-weight:600}
+@media (max-width:900px){.lo-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lo-call{grid-column:1/-1}}
+@media (max-width:560px){.lo-row{grid-template-columns:minmax(0,1fr);gap:4px}.lo-call{margin-top:4px}.lo-who a,.lo-note a,.lo-what a{display:inline-flex;align-items:center;min-height:44px;border-bottom:0;text-decoration:underline;text-decoration-color:var(--rule-strong);text-underline-offset:4px}.lo-row{gap:0}.lo-who{gap:0}}
+/* ── OPS: unauthorized trips from the list (to_review.js, unauthorized.js) ── */
+/* A trip is one row: what was seen, whom to ring, what they said. The decision
+   opens under it, the width of the row. */
+.ub-order{max-width:320px;margin:0 0 6px}
+.ub-now{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ub-work{list-style:none;margin:0;padding:0}
+.ub-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(220px,280px);gap:10px 32px;padding:16px 0 18px;border-top:1px solid var(--rule);scroll-margin-top:96px;font-size:var(--t6);line-height:1.45}
+.ub-row:focus{outline:none}
+.ub-row:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.ub-row.on{border-top:3px solid var(--ink);border-bottom:3px solid var(--ink);padding-top:14px}
+.ub-row.on+.ub-row{border-top:0}
+.ub-trip,.ub-who,.ub-act{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.ub-act{align-items:stretch}
+.ub-when{font-size:var(--t7);color:var(--ink);text-underline-offset:4px}
+.ub-name{font-size:var(--t7)}
+.ub-row .dim{font-size:var(--t5)}
+.ub-row .ub-facts{align-self:stretch;max-width:none}
+.ub-trip .ub-facts>div{grid-template-columns:128px minmax(0,1fr);gap:0 14px;padding:3px 0;border-top:0;font-size:var(--t5)}
+.ub-ans{display:flex;flex-direction:column;gap:6px}
+.ub-act .btn{min-height:40px;padding:6px 12px;text-align:left;justify-content:flex-start;white-space:normal;line-height:1.3}
+:root .ub-row .ub-act .ub-ans .btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-fill)}
+.ub-act .btn[data-act="open"]{align-self:flex-start}
+.ub-act .depverdict:empty{display:none}
+.ub-by{gap:6px}
+.ub-by .depchip{padding:0 12px}
+.ub-pane{grid-column:1/-1;display:flex;flex-direction:column;gap:14px;min-width:0;padding-top:14px;border-top:1px solid var(--rule)}
+.ub-dec{display:flex;flex-direction:column;gap:14px}
+.ub-links{margin:0;display:flex;flex-wrap:wrap;gap:6px 20px}
+.ub-row.ub-shut{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);padding:12px 0}
+.ub-res{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ub-end:not(:empty){margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.ub-end:focus{outline:none}
+.ub-end .btn{display:inline-flex;align-items:center;text-decoration:none}
+@media (max-width:1080px){.ub-row{grid-template-columns:minmax(0,1.3fr) minmax(200px,1fr)}.ub-act{grid-column:1/-1}.ub-ans{flex-flow:row wrap}.ub-ans .deplabel{flex-basis:100%}.ub-act .btn{align-self:flex-start}}
+@media (max-width:760px){
+  .ub-row,.ub-row.ub-shut{grid-template-columns:minmax(0,1fr);gap:12px}
+  .ub-act,.ub-pane{grid-column:auto}
+  .ub-act .btn{min-height:44px;align-self:stretch;flex:1 1 100%}
+  .ub-when,.ub-links a{display:inline-flex;align-items:center;min-height:44px}
+}
+:root[data-ui="phone"] .ub-act .btn{min-height:44px}
+/* ── OPS: cash taken for Accounts, reasons as buttons (cashtaken.js, offroad.js) ── */
+/* The words beside a figure of cash held: read as words, not as a second figure. */
+.ct-waits{white-space:normal;font-family:"Karla","Helvetica Neue",system-ui,sans-serif;font-size:var(--t5);line-height:1.4;max-width:26ch;margin-left:auto}
+.cardval .ct-waits,.cx-who .ct-waits{margin-left:auto}
+.ct-says:empty{display:none}
+.ct-says{max-width:620px;margin:0 0 14px}
+.ct-phone:empty{display:none}
+/* Why a car stands: one press a reason. */
+.of-why{margin-bottom:6px;min-width:250px}
+.g-ask .of-why{min-width:0;margin:0}
+.g-ask.of-q{grid-template-columns:minmax(0,1fr)}
+.g-ask.of-q .g-ask-a{justify-content:flex-start}
+.of-said>td{background:var(--surface-2)}
+@media (max-width:760px){
+  .g-ask.of-q .g-ask-a>.btn{flex:0 1 auto;min-height:44px}
+  .g-ask.of-q .of-why{flex-basis:100%}
+}
+@media (max-width:560px){
+  /* The buttons of a card take its whole width, two beside each other. */
+  .tcards.g-roadlist td:has(.of-why){display:block}
+  .tcards.g-roadlist td:has(.of-why)>.cardval{display:block;max-width:none;text-align:left}
+  .of-why{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;margin:6px 0}
+  .of-why .btn{justify-content:center;white-space:normal}
+  .tcards.g-roadlist .of-why~.g-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tcards.g-roadlist .of-why~.g-acts .btn{justify-content:center;white-space:normal}
+}
+/* ── OPS: the live list, handover and kilometers (rightnow.js, handover.js, servicedue.js) ── */
+.fl-say{margin:6px 0 0;font-size:var(--t5);line-height:1.45;color:var(--grey-strong)}
+.fl-say[hidden]{display:none}
+.fl-say.fl-likely{color:var(--ink)}
+.fl-say .btn{min-height:36px;margin-top:6px}
+:root[data-ui="phone"] .fl-say .btn{min-height:44px}
+.km-src+.km-src{margin-top:14px;padding-top:14px;border-top:1px solid var(--rule)}
+.km-src>p{margin:0}
+.km-diff{margin:8px 0 0;padding-left:18px;font-size:var(--t6);line-height:1.6}
+.km-take{margin-top:16px}
+.km-tick{padding:0;min-height:0}
+.lv-reach{margin-top:6px;min-width:150px}
+.lv-reach:empty,.lv-reach:has(>reach-call[hidden]){display:none}
+.tq-b{display:inline-flex;gap:6px}
+.tq-do{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t5);line-height:1;white-space:nowrap;cursor:pointer}
+.tq-do:hover{border-color:var(--ink)}
+.tq-do:disabled{opacity:.45;cursor:not-allowed}
+.tq-all .tq-why{display:inline;max-width:none}
+.tq-why{display:inline-block;min-width:16ch;max-width:26ch;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);white-space:normal}
+.tq-in{padding:0;border:0;background:none;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.tq-pane{text-align:left;white-space:normal}
+/* The list is wider than the page: a form under a row stays where it can be read,
+   however far the table is scrolled. */
+.tscroll .tq-row .tq-pane,[data-panel="live-cars"] .rc-row .rc-form{position:sticky;left:28px;width:min(640px,calc(100vw - 96px))}
+.tq-pane .cap{margin:10px 0 0}
+.lv-car{border-top:1px solid var(--hair,var(--rule));padding-bottom:12px}
+.lv-car:first-child{border-top:0}
+.lv-who{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;font-size:var(--t6)}
+.lv-who>span{min-width:0;overflow-wrap:anywhere}
+.lv-who>reach-call{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:1 1 100%}
+.lv-who>reach-call:empty,.lv-who>reach-call[hidden]{display:none}
+.lv-who .rc-b{flex:1 1 100%}
+.lv-who :is(.rc-call,.rc-msg){flex:1 1 0;justify-content:center}
+.lv-tesla{margin-top:8px}
+.lv-tesla tesla-quick{display:block}
+.lv-tesla .tq-why{max-width:none}
+.lv-tesla .tq-b{display:flex}
+.lv-tesla .tq-do{flex:1 1 0}
+@media (max-width:760px){.tq-do,.tq-in{min-height:44px}}
+:root[data-ui="phone"] :is(.tq-do,.tq-in){min-height:44px}
+/* ── OPS: my shift (todo.js) ── */
+.ms-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.ms-grid li{display:flex;background:var(--surface)}
+.ms-tile{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;padding:16px 18px;color:var(--ink);text-decoration:none}
+a.ms-tile:hover{background:var(--surface-2)}
+a.ms-tile:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.ms-tile b{font-size:var(--d4);font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums}
+.ms-tile.late b{color:var(--sem-neg)}
+.ms-tile:is(.none,.unread) b{color:var(--grey-strong)}
+.ms-name{font-size:var(--t6);font-weight:600;line-height:1.35}
+.ms-sub,.ms-by{font-size:var(--t5);line-height:1.45;color:var(--grey-strong);overflow-wrap:anywhere}
+.ms-before:not(:empty){margin-bottom:22px}
+.ms-note{padding:14px 0;border-bottom:1px solid var(--rule)}
+.ms-words{margin:0;font-size:var(--t7);line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.ms-by{margin:4px 0 0}
+.ms-then{margin:10px 0 0;padding-left:18px;font-size:var(--t6);line-height:1.6;overflow-wrap:anywhere}
+.ms-end textarea+.depchip{margin-top:8px;align-self:flex-start;justify-self:start;width:auto}
+.ms-foot{margin-top:16px}
+.ms-rest{margin-top:32px}
+@media (max-width:1000px){.ms-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.ms-tile{padding:14px}.ms-foot .btn{flex:1;min-height:44px}}
+@media (max-width:340px){.ms-grid{grid-template-columns:minmax(0,1fr)}}

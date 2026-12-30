@@ -106,6 +106,9 @@ export const VIEWS = [
      last page, What is missing, was off the edge at 1500 px with no sign that it
      was there, and it is the page that says what to record. */
   { id: 'deposits', label: 'Cash hand-in', ic: 'banknote-arrow-down', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record cash a driver hands to the office. Each hand-in reduces what he holds', at: ['deposits.js', 'renderDeposits'] },
+  /* OPS, 2026-12-30: for the Operations manager, who reads no cash of drivers.
+     Accounts answers on Cash hand-in, above. */
+  { id: 'cash-taken', label: 'Take cash for Accounts', ic: 'banknote-check', sec: 'Record', grp: 'Drivers and hotels', sub: 'Cash Operations takes from a driver. It counts when Accounts accepts it', at: ['cashtaken.js', 'renderCashTaken'] },
   { id: 'cash-day', label: 'Cash of one day', ic: 'calendar-days', sec: 'Record', grp: 'Drivers and hotels', sub: 'Every hand-in of one day on one list, with one picture of the signed sheet', at: ['cashday.js', 'renderCashDay'] },
   { id: 'cash-box', label: 'Office cash box', ic: 'piggy-bank', sec: 'Record', grp: 'Drivers and hotels', sub: 'What came into the box, what went out, and what was counted', at: ['cashbox.js', 'renderCashBox'] },
   { id: 'advance', label: 'Advance or deduction', ic: 'diff', sec: 'Record', grp: 'Drivers and hotels', sub: 'Record money a driver now owes the fleet, or has paid back', at: ['advance.js', 'renderAdvance'] },
@@ -150,7 +153,7 @@ export const VIEWS = [
   { id: 'driver-notes', label: 'Warnings and notes', ic: 'notebook-pen', sec: 'Drivers', sub: 'What was said or written to a driver, when, why, and by whom', at: ['drivernotes.js', 'renderDriverNotes'] },
   { id: 'driver-questions', label: 'Drivers’ questions', ic: 'message-circle-question-mark', sec: 'Drivers', sub: 'What drivers say is wrong with their pay, who answers, and the page they ask it on', at: ['driverquestions.js', 'renderDriverQuestions'] },
   { id: 'online-hours', label: 'Online Hours', ic: 'clock', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
-  { id: 'online-time', label: 'Late starts', ic: 'alarm-clock', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
+  { id: 'online-time', label: 'Late starts', ic: 'alarm-clock', sec: 'Drivers', sub: 'Who is past their own start time and has not been seen, with Call. Everybody against one time is one press away.', at: ['onlinetime.js', 'renderOnlineTime'] },
   { id: 'cancellations', label: 'Cancellations', ic: 'ban', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off', at: ['cancellations.js', 'renderCancellations'] },
   /* Because the fold is now partly a RULE, and a rule that joins two humans
      has to be readable by the person who knows them. Under People rather than
@@ -283,7 +286,7 @@ export const LINES = {
   Finance: [['income', 'revenue', 'finance'], ['unit', 'profit-car', 'profit-driver', 'cars-sold'], ['vehicle-costs', 'charging'], ['salik', 'salik/doubtful'],
     ['driver-pay', 'pay-run', 'advances', 'end-of-service'], ['where', 'settlement', 'settlement/cash', 'settlement/receivables'], ['corporate', 'hotel-invoices'],
     ['month-close', 'bank-match', 'payouts', 'reconcile', 'receipts', 'provenance']],
-  Record: [['deposits', 'cash-day', 'cash-box', 'opening'], ['advance', 'policy'], ['salary', 'monthly-totals'], ['recovered-trip'], ['make-invoice', 'hotel-payment'],
+  Record: [['deposits', 'cash-taken', 'cash-day', 'cash-box', 'opening'], ['advance', 'policy'], ['salary', 'monthly-totals'], ['recovered-trip'], ['make-invoice', 'hotel-payment'],
     ['record-cost', 'fine', 'salik-statement'], ['add-car', 'record-car'], ['driver-sheet'], ['import-sheet', 'missing']],
   Drivers: [['drivers', 'roster', 'driver-category', 'retention', 'leavers'], ['top-performers', 'low-performers', 'performance'], ['online-hours', 'online-time', 'cancellations'],
     ['contracts', 'leave', 'pay-rules', 'driver-notes'], ['driver-questions', 'send-text', 'messages']],
@@ -402,7 +405,8 @@ export const drawnBy = (id) => rowOf(id)?.at || DRILL_AT[id] || null;
    open the page, so Safety was offered a garage visit the server refuses. */
 export const JOBS = [
   { view: 'deposits', cap: 'cash.record', label: 'Take cash', sub: 'from a driver', ic: 'banknote-arrow-down', to: ['deposits'] },
-  { view: 'handover', cap: 'garage.record', label: 'Hand over a car', sub: 'signed by both', ic: 'key-round', to: ['handover', 'new'] },
+  { view: 'cash-taken', cap: 'cash.take', label: 'Take cash for Accounts', sub: 'from a driver, they accept it', ic: 'banknote-check', to: ['cash-taken'] },
+  { view: 'handover', cap: ['garage.record', 'desk.record'], label: 'Hand over a car', sub: 'signed by both', ic: 'key-round', to: ['handover', 'new'] },
   { view: 'garage', cap: 'garage.record', label: 'Book a garage visit', sub: 'with photos', ic: 'wrench', to: ['garage-visit', 'new'] },
   { view: 'fine', cap: 'cost.record', label: 'Record a fine', sub: 'who had the car', ic: 'siren', to: ['fine'] },
   { view: 'accidents', cap: 'garage.record', label: 'Record an accident', sub: 'on the road', ic: 'traffic-cone', to: ['accident', 'new'] },

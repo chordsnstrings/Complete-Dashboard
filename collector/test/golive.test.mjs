@@ -342,7 +342,7 @@ console.log('\n13. the other lines');
      says "nothing waits" while a month does (review, 2026-12-28). A new file fails here
      until its table is named beside it. */
   {
-    const holds = { accident_routes: ['accident_share'], car_routes: ['statement_import', 'car_holding', 'car_end'], cashbox_routes: ['cash_box_move'], cost_routes: ['statement_import', 'cost_entry', 'cost_share'],
+    const holds = { accident_routes: ['accident_share'], car_routes: ['statement_import', 'car_holding', 'car_end'], cashbox_routes: ['cash_box_move'], cash_taken_routes: ['ledger_ask'], cost_routes: ['statement_import', 'cost_entry', 'cost_share'],
       fine_routes: ['fine_notice'], garage_second: ['garage_second'], hr_routes: ['leave_request'], investor_routes: ['investor_fee'], leaver_routes: ['last_money'], ledger_ask: ['ledger_ask'], month_close: ['period_close_ask'],
       pay_routes: ['pay_rule_version', 'pay_person_term'], pay_run_routes: ['pay_run'], people_routes: ['driver_account_split', 'driver_sheet'], service_routes: ['service_payment'], supplier_book: ['supplier_payment'], work_routes: ['work_fact', 'bank_file_company', 'work_rule'] };
     const api = new URL('../api/', import.meta.url); const asks = readdirSync(api).filter((f) => f.endsWith('.js') && /\b(?:refuseOwn|notSecond)\(/.test(readFileSync(new URL(f, api), 'utf8'))).map((f) => f.slice(0, -3)).sort();

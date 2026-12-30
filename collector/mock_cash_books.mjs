@@ -140,7 +140,7 @@ export function mountCashBookMocks(app, { people, limit }) {
     const from = req.query.from || add(to, -29);
     const { held, answer } = mockHeld(from, to, { today, staleDays: Number(req.query.stale_days) || 3 });
     const rows = held.people.map((x, i) => ({ ...x, statement_cash: i === 3 ? null : r2(x.collected * 0.9),
-      plates: i ? ['L10001'] : ['L10001', 'L10002'], last_cash_trip: `${x.oldest_open_day || to}T12:00:00.000Z`, no_amount: i === 1 ? 2 : 0 }));
+      plates: i ? ['L10001'] : ['L10001', 'L10002'], last_cash_trip: `${x.oldest_open_day || to}T12:00:00.000Z`, no_amount: i === 1 ? 2 : 0, taken: null }));
     r.json({ ...answer, note: null, trips: { total: sum(rows, 'cash_trips'), no_amount: 2, no_amount_by: { uber: 2 } },
       statement_cash: sum(rows, 'statement_cash'), statement_drivers: 7, running_week: [],
       with_supervisors: { amount: 840, trips: 6 }, people: rows });

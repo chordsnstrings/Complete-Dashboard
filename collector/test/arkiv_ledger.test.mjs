@@ -224,12 +224,14 @@ if (want('policy')) {
 if (want('deposits')) {
   console.log('\n#deposits');
   const { ctx, page, answer } = await open('arkiv', 'deposits');
+  await page.getByText('Cash taken by Operations, waits for you').first().waitFor({ timeout: 20000 }).catch(() => {}); /* read after the page: absent once in a full run, 2026-12-30 */
   const s = await shape(page);
   const ex = answer('/api/ledger/exposure').people;
   const hand = answer('/api/ledger/entries', (q) => q.type_code === 'cash_deposit');
   const held = answer('/api/money/cash-held');
   const carriers = ex.filter((p) => p.owes?.cash_taken != null);
-  check('the order: 00, the form, who to collect from, the hand-ins, †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Record a hand-in',
+  /* What Operations took and Accounts has to accept is first (OPS, 2026-12-30). */
+  check('the order: 00, what waits for Accounts, the form, who to collect from, the hand-ins, †', JSON.stringify(s.heads) === JSON.stringify(['At a glance', 'Cash taken by Operations, waits for you', 'Record a hand-in',
     'Who to collect from', 'Hand-ins recorded', 'Card payments with no driver', '† What this page does not know']), JSON.stringify(s.heads));
   /* AED 4,073,079.44 of cash fares since 2024 led this page, beside AED
      168,782.23 on Where the money is: two answers to one question. */

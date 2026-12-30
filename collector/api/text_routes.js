@@ -27,7 +27,7 @@ import { smsLength, plainLetters, MAX_PARTS } from './public/sms_length.js';
 import { loadPhoneBook, phoneFor, HOLD_WHY } from '../src/driver_sms.js';
 import { quietUntil } from '../src/cash_receipt_sms.js';
 import { dubaiIso } from '../src/util.js';
-import { personFleetSql } from '../src/person_fleet.js';
+import { personFleetSql, notInFleet, NOT_THIS_FLEET } from '../src/person_fleet.js';
 
 export const SECOND_ABOVE = 20;
 const n_ = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -60,6 +60,8 @@ export function textRoutes(app, { q, wrap, tx }) {
     else if (kind === 'planned') { day = blank(b.day) ? plusDays(today, 1) : String(b.day); if (!isDay(day) || day < today) no('Choose today or a later day.'); ids = [...new Set((await planned(tq, day, day, fleet)).map((r) => r.person_id))]; if (!ids.length) missing('Nobody is on the shift plan of that day yet.'); }
     else if (kind === 'fleet') { ids = (await working(tq, { day: today, fleet })).map((p) => p.id); if (!ids.length) missing('No working driver is on record there.'); }
     else no('Say who the text is for.');
+    /* Chosen by number, so asked: the two kinds above are lists of the fleet already. */
+    if (kind === 'one' || kind === 'list') { const other = await notInFleet(tq, ids, today, fleet); if (other.length) no(ids.length === 1 ? NOT_THIS_FLEET : `${n_(other.length, 'of these drivers does', 'of these drivers do')} not drive for this fleet. Take ${other.length === 1 ? 'that one' : 'them'} off the list.`); }
     const [people, book, fleets] = await Promise.all([driversOf(tq, today), loadPhoneBook(tq),
       tq(`SELECT d.id::int AS id, ${personFleetSql('d.id', '$2')} AS fleet_id FROM driver d WHERE d.id = ANY($1::bigint[])`, [ids, today])]);
     const inFleet = new Map(fleets.map((f) => [f.id, f.fleet_id]));
@@ -122,9 +124,9 @@ export function textRoutes(app, { q, wrap, tx }) {
       sentence: second ? `The text to ${n_(get.length, 'driver')} waits for a second person.` : `The text to ${get.length === 1 ? get[0].name : n_(get.length, 'driver')} is on its way. ${goes(wait, get.length)}` };
   }));
 
-  app.post('/api/texts/approve', write(async (tq, b, by0, { dry, req }) => {
+  app.post('/api/texts/approve', write(async (tq, b, by0, { dry, fleet, req }) => {
     const by = dry ? by0 : signed(req); const id = anId(b.id, 'That text');
-    const [t] = await tq(`SELECT id::int AS id, message_text AS words, written_by AS by, needs_second, approved_at, undone_at, to_kind, to_char(to_day, 'YYYY-MM-DD') AS to_day FROM person_text WHERE id = $1::bigint FOR UPDATE`, [id]);
+    const [t] = await tq(`SELECT id::int AS id, message_text AS words, written_by AS by, needs_second, approved_at, undone_at, to_kind, to_char(to_day, 'YYYY-MM-DD') AS to_day FROM person_text WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2) FOR UPDATE`, [id, fleet]);
     if (!t) missing('There is no such text.'); if (t.undone_at) clash('That text was stopped.'); if (t.approved_at || !t.needs_second) clash('That text does not wait for anybody.');
     if (same(t.by, by)) shut('You wrote it, so another person has to say yes.');
     /* A TEXT CAN WAIT FOR DAYS, AND WHAT IT WAS FOR MOVES ON (review,
@@ -145,9 +147,9 @@ export function textRoutes(app, { q, wrap, tx }) {
 
   /* Stopped while it waits, for a second person or for the morning. What has
      gone out cannot be called back, and the answer says how many that was. */
-  app.post('/api/texts/stop', write(async (tq, b, by0, { dry, req }) => {
+  app.post('/api/texts/stop', write(async (tq, b, by0, { dry, fleet, req }) => {
     const by = dry ? by0 : signed(req); const id = anId(b.id, 'That text'); const why = reason(b.why);
-    const [t] = await tq(`SELECT undone_at, needs_second, approved_at FROM person_text WHERE id = $1::bigint FOR UPDATE`, [id]); if (!t) missing('There is no such text.'); if (t.undone_at) clash('That text was stopped already.');
+    const [t] = await tq(`SELECT undone_at, needs_second, approved_at FROM person_text WHERE id = $1::bigint AND ($2::text IS NULL OR fleet_id = $2) FOR UPDATE`, [id, fleet]); if (!t) missing('There is no such text.'); if (t.undone_at) clash('That text was stopped already.');
     const held = await tq(`UPDATE sms_outbox SET status = 'held', hold_reason = 'stopped_by_person' WHERE status = 'queued' AND id IN (SELECT sms_id FROM person_text_to WHERE text_id = $1::bigint) RETURNING id`, [id]);
     if (!held.length && (!t.needs_second || t.approved_at)) clash('It has gone out already, so it cannot be stopped.');
     const [g] = await tq(`SELECT count(*)::int AS n FROM sms_outbox WHERE status = 'sent' AND id IN (SELECT sms_id FROM person_text_to WHERE text_id = $1::bigint)`, [id]);

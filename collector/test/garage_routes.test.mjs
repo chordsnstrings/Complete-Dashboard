@@ -30,7 +30,10 @@
      garage_routes.js, the garage_invoice update out of visit/void → the
        invoice number is locked on the voided visit;
      garage_routes.js, the kind left as it was in POST attachment → an invoice
-       first sent as a photo is open to a reader without costs. */
+       first sent as a photo is open to a reader without costs.
+   Section 10, run on 2026-12-30: `o.today || …` always false → what was set today
+     is not corrected where it stands; always true → an older reason is written over
+     and its days are lost. */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -342,6 +345,20 @@ console.log('\n9. a one-fleet reader, narrowed by the database as on production'
   const b = (await h.get('/api/garage/off-road?fleet=egari')).body;
   check('its own cars, and a ride filed under the other fleet still counts as work', st.ready && b.totals.cars === 2 && b.totals.working === 1 && b.rows[0].plate === 'T2', [st.ready, b.totals]);
   check('the car page agrees', (await h.get('/api/garage/car?plate=T1&fleet=egari')).body.now.state === 'working' && (await h.get('/api/garage/car?plate=T3&fleet=egari')).status === 404);
+}
+
+console.log('\n10. the reason changed with one press (OPS, 2026-12-30)');
+{
+  await q(`INSERT INTO vehicle (plate, fleet_id, vin) VALUES ('T10199', 'ecosine', 'MADEUPVINT10199')`); const out = (b) => send('/api/garage/out', { plate: 'T10199', by: 'haseeb', ...b }); const rows = () => q(`SELECT to_char(from_day, 'YYYY-MM-DD') AS a, to_char(to_day, 'YYYY-MM-DD') AS z, reason, note, to_char(expected_back, 'YYYY-MM-DD') AS back, ended_by FROM car_out_of_service WHERE plate = 'T10199' ORDER BY id`);
+  await out({ reason: 'papers', from_day: day(5), expected_back: day(-6) });
+  check('without “instead” a second reason is still refused', (await out({ reason: 'no_driver' })).status === 409);
+  check('the same reason is no change', (await out({ reason: 'papers', instead: true })).status === 409);
+  check('another reason still needs its words', (await out({ reason: 'other', instead: true })).status === 400);
+  const a = await out({ reason: 'no_driver', instead: true, by: 'hossam' }); let l = await rows();
+  check('set today: corrected where it stands, first day and day back kept', a.status === 200 && l.length === 1 && l[0].reason === 'no_driver' && l[0].a === day(5) && l[0].z === null && l[0].back === day(-6), [a.body, l]);
+  await q(`UPDATE car_out_of_service SET set_at = now() - interval '3 days' WHERE plate = 'T10199'`); const b = await out({ reason: 'other', note: 'Waits for a buyer', instead: true, by: 'hossam' }); l = await rows();
+  check('set on an earlier day: true until yesterday, the new one from today', b.status === 200 && l.length === 2 && l[0].reason === 'no_driver' && l[0].z === day(1) && l[0].ended_by === 'hossam' && l[1].reason === 'other' && l[1].a === day(0) && l[1].z === null && l[1].note === 'Waits for a buyer' && l[1].back === day(-6), [b.body, l]);
+  check('a car that is back already: “instead” from an old page does not put it out again', (await q(`INSERT INTO vehicle (plate, fleet_id, vin) VALUES ('T10198', 'ecosine', 'MADEUPVINT10198') RETURNING plate`)).length === 1 && (await send('/api/garage/out', { plate: 'T10198', reason: 'held', instead: true, by: 'haseeb' })).status === 409 && (await q(`SELECT count(*)::int AS n FROM car_out_of_service WHERE plate = 'T10198'`))[0].n === 0 && (await send('/api/garage/out', { plate: 'T10198', reason: 'held', by: 'haseeb' })).status === 200);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -263,7 +263,7 @@ export const garageStandingSql = `SELECT n.plate, p.garage_id, p.garage, p.label
     would be a distance nobody drove. CABMAN has been silent since about
     11 December 2026, so until it returns km is typed by a person or absent.
     $1 plate, $2 at. */
-export const garageOdometerSql = `SELECT round(t.odometer::numeric, 1) AS km FROM telemetry_snapshot t
+export const garageOdometerSql = `SELECT round(t.odometer::numeric, 1) AS km, t.captured_at AS at FROM telemetry_snapshot t
    WHERE t.plate = $1 AND t.source = 'cabman' AND t.odometer > 0 AND t.odometer < 10000000
      AND t.captured_at <= $2::timestamptz AND t.captured_at >= $2::timestamptz - interval '24 hours'
    ORDER BY t.captured_at DESC LIMIT 1`;

@@ -26,3 +26,12 @@ export const inFleetSql = (person, day, fleet) => `(CASE WHEN ${SET(person, day)
           EXISTS (SELECT 1 FROM driver_platform_state s WHERE s.platform = m.platform AND s.driver_ext_id = m.external_id AND s.fleet_id = ${fleet})
           OR EXISTS (SELECT 1 FROM driver_compliance c WHERE c.platform = m.platform AND c.driver_ext_id = m.external_id AND c.fleet_id = ${fleet})))
     ELSE ${TO_COME(person)} = ${fleet} END)`;
+
+/** Which of these people are NOT in the fleet: the check before something is
+    written about a driver for a reader who may see one fleet only. Every list
+    was narrowed to it and the two writes beside them were not: a call written
+    down for, and a text sent to, a driver of the other fleet, by number (review
+    of 2026-12-30). `fleet` null: everybody is in. */
+export const notInFleet = async (q, people, day, fleet) => (!fleet || !people.length ? [] : (await q(`SELECT x.id::int AS id FROM unnest($1::bigint[]) AS x(id) WHERE (${inFleetSql('x.id', '$2', '$3')}) IS NOT TRUE`, [people, day, fleet])).map((r) => r.id));
+/** What they are told. Without the name: it is not theirs to read. */
+export const NOT_THIS_FLEET = 'This driver does not drive for this fleet.';

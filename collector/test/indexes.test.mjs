@@ -79,7 +79,9 @@ const apiFiles = readdirSync('api').filter((f) => f.endsWith('.js'))
    column, so `at` on a big table in any other file still fails here. */
 const SMALL = {
   'bank_book.js': ['made_at'],                  // bank_file, one row a salary file
+  'car_known.js': ['at'],                       // car_handover, one car: the day its kilometers were typed
   'cohort_routes.js': ['expires_at'],           // vehicle_document, one row a paper
+  'garage_routes.js': ['set_at'],               // car_out_of_service, one car: was its reason given today
   'server.js': ['expires_at'],                  // vehicle_document
   'vehicle_routes.js': ['expires_at'],          // vehicle_document, one car
   'accountant_file.js': ['in_at'],              // garage_visit

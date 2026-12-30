@@ -189,7 +189,7 @@ console.log('\nCharging, and Late starts');
     const r = [...(t?.tBodies[0].rows || [])].find((x) => x.innerText.includes(plate) && x.innerText.includes(day)); return r ? r.cells[[...t.tHead.rows[0].cells].findIndex((c) => c.innerText.trim() === 'AED')].innerText : null; },
   [first[0], `${+y.slice(8)} ${new Date(`${y}T12:00:00Z`).toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`]);
   same(`each car has its AED: ${first[0]} = the desktop\u2019s day list`, first[1], d);
-  await phone.show('online-time'); await desk.show('online-time');
+  await phone.show('online-time/all'); await desk.show('online-time/all');
   for (const label of ['Started on time', 'Not judged', 'Took a booking today']) same(`Late starts, ${label} = the full page`, await tile(phone, label), await tile(desk, label));
 }
 check('nothing was thrown on either build', !phone.errs.length && !desk.errs.length, [...phone.errs, ...desk.errs].join(' | '));

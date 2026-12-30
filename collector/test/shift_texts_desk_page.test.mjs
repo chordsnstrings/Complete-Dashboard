@@ -14,7 +14,7 @@
        for everybody → 1 failed;
      sendtext.js, my own text offers me the yes → 1 failed. */
 import { app as mock } from '../mockapi.mjs';
-import { launchChromium } from './browser.mjs';
+import { launchChromium, pressed } from './browser.mjs';
 import { shapeBody } from '../api/access/shape.js';
 import { lookupEntry } from '../api/access/manifest.js';
 import { ROLES } from '../api/public/access_model.js';
@@ -34,8 +34,8 @@ const open = async ({ role = null, width = 1440, unsigned = false, ui = 'desktop
   const V = ui === 'phone' ? '.m-deck.push' : '#view'; const words = async (sel = V) => ((await page.locator(sel).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
   return { page, errs, words, V, go: async (hash) => { await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForTimeout(500); }, close: () => ctx.close() };
 };
-const panelOf = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input,select,textarea)`;
-const press = async (page, name, within = '#view', w = 700) => { await page.locator(within).first().getByRole('button', { name, exact: true }).locator('visible=true').first().click(); await page.waitForTimeout(w); };
+const panelOf = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
+const press = async (page, name, within = '#view', w = 700) => { await pressed(page.locator(within).first().getByRole('button', { name, exact: true }).locator('visible=true').first()); await page.waitForTimeout(w); };
 const T = addDays(today(), 1); const Y = addDays(today(), -1);
 
 console.log('\n1. Operations fills tomorrow');
@@ -77,8 +77,9 @@ await go('shift-plan/settings'); await page.locator(`${panelOf('usual-cars')} ${
 check('the usual cars are taken from a planned day, and it says who had another', /drivers now have a usual car/.test(t) && /11 drivers have a usual car/.test(await words('.vdct')), [t.slice(-300), await words('.vdct')]);
 check('nothing was thrown', O.errs.length === 0, O.errs);
 
-console.log('\n5. the Dispatcher reads the plan');
-const D = await open({ role: 'DSP' }); await D.go(`shift-plan/${T}`); t = await D.words();
+/* Since 2026-12-30 the Dispatcher plans too; Safety is who only reads it. */
+console.log('\n5. Safety reads the plan');
+const D = await open({ role: 'SAF' }); await D.go(`shift-plan/${T}`); t = await D.words();
 check('the whole plan and nothing to press on it', /11 drivers on 8 cars/.test(t) && /Your role reads the plan/.test(t) && !(await D.page.locator('#view button', { hasText: /Put a driver|Change|Choose|See who goes where/ }).count()), t.slice(0, 300));
 
 console.log('\n6. a text');

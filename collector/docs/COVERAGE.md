@@ -13850,6 +13850,22 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **An old rule outlives the frame it was written for.** `#app` still eased its columns from the sidebar of 2025, so the page
   crept to its new width while the new slide ran against it. Look for `transition` on the parent before writing a motion.
 
+### What reviewing the daily work of Operations taught — 2026-12-30
+
+- **`if (!sha) sha = await put(…)` keeps the wrong picture.** Choose a second one while the first uploads and the first one's name
+  comes back last. A form that checks itself uploads as soon as it is complete, so a signature was kept as its first stroke. Upload
+  through `keepOne` (`deposit_core.js`) only; `kept_picture` fails on any other uploader.
+- **A list narrowed to one fleet does not narrow the write beside it.** The gate puts the fleet into the address, and a route that
+  takes a driver or a row by number has to ask again: `notInFleet` (`src/person_fleet.js`), before the name is in any answer.
+- **A nought is a claim.** While a feed is behind, "nobody is late" and "every car is free" are both what no data looks like. A To do
+  source that cannot tell calls `unsure(words)`: the words stand where the number would, and the log stays quiet.
+- **The mask keeps the last signs of a value**, right for a phone number, wrong for a sentence. A field of words takes
+  `"hide": true` in the access manifest, and is then left out for whoever has the class masked.
+- **A page draws itself again when an answer it was drawn from has changed**, whoever asked: the search box over a half-written form
+  was enough. `typedHere` (`access.js`) holds it. Anything drawn over a page asks with `cache: 'no-store'`.
+- **`allow_duplicate` answers every question asked with it.** Two doubts on one entry go into one question, or the second is
+  never read.
+
 ## Where a car was on a past day: what can be proven — measured 2026-12-29
 
 Asked for 72 garage visits of August and September 2026, once; nothing was added to the app. What the next question of
@@ -13975,9 +13991,12 @@ on the piece that belongs to nobody (`api/net_split.js`).
 **Built 2026-12-29** (`src/pay/toll_refund.js`): `csvToPayments` adds the column up per trip, `uber_toll_refund` keeps it by
 trip and week, `uber_payments_week` says which weeks were read and up to which day. Pay and the Salik page read it from
 there; Net Revenue and the statements keep Uber's own line. A driver with a toll waits while a week of his month is not
-read, or came without the column. **Not yet seen on real data**: after the first deploy the nightly catch-up reads the last
-30 days; hold the month's refund against the crossings matched to Uber bookings (they should agree within a few per cent)
-before the first driver is charged. An older month comes with the Sunday backfill
+read, or came without the column. **Seen on real data 2026-12-30, and it holds:** the catch-up of 21:00 UTC read every week from
+23 November with the column. For the three whole weeks of 7 to 27 December the refunds are **101.6%** of the tolls on the 35 real
+files that were crossed while an Uber booking ran (99.7% to 102.9% for each week and fleet), and the rides are as many: 4,064
+with a refund, 4,009 with a toll. Measured by fleet and week, not by driver: the drivers' own figures are behind the sign-in
+gate. The week of 30 November reads high (120% and 135%) only because the files begin on 1 December and could not be
+used. An older month comes with the Sunday backfill
 (22:00 UTC, `BACKFILL_MONTHS`, 12): the checkpoint key changed with the column, so no week is skipped. A week counts
 from 09:00 Dubai of the day after its last day, because Uber prices the late trips of a day overnight.
 
@@ -14005,3 +14024,20 @@ Belongs with "Traps that have cost time more than once". Anything kept with a ve
 reads that make the answer. Taken after them, a change that lands in between is kept as if it had been seen: `api/access/middleware.js` went on answering
 somebody whose session had just been ended, for up to 30 seconds. It showed as one check failing once in a full run and passing alone, which reads as "the
 machine was busy" and was not. To prove one, end the thing between the read and the keeping (`test/signin_client.test.mjs` part 6b), not by waiting for it.
+
+## A form that clears its answer on `change` loses the press on Save (2026-12-30)
+
+Belongs with "Traps that have cost time more than once". A box that was typed in fires `input` at every letter and `change` once, when it is LEFT. Pressing
+Save leaves it: the `change` comes first, and a form that takes its own answer away on `change` has hidden the button before the press reaches it. The first
+press does nothing, the second saves, and nobody reports it as a fault. Since a form checks itself (`api/public/cost_ui.js` checkLine) every form had it. A
+text box has said everything with its last `input`; only a list, a tick or a file says something new with `change`. Test it with typing as the LAST thing done
+before the press: Playwright's `fill()` on another field in between hides it.
+
+**TRAP: a page that reads through `api()` right after its own save draws itself twice.** The browser's old copy is painted first and
+the page draws itself again when the new answer comes, so the sentence "Saved" is gone before it is read, and for a moment the row that
+was just answered is back with its button. After a save, read with `api(path, { method: 'GET' })`, which goes past the kept copy
+(`api/public/cashtaken.js`, 2026-12-30).
+
+**What the trackers' counters are, measured 2026-12-30.** CABMAN sends a counter for 50 cars (33 of them read within a day) and FMS for 85
+(67). Neither has been compared with a dashboard: nobody has typed a car's kilometers yet. `api/km_trackers.js` keeps a tracker closed
+until ten cars agree within 50 km.

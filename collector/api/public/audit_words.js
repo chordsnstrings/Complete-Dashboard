@@ -62,6 +62,7 @@ const DID = {
   'garage.record': 'Saved a garage visit', 'garage.cost': 'Saved a garage invoice', 'garage.assign': 'Changed who looks after a car', 'garage.list': 'Changed the list of garages',
   'tesla.control': 'Sent a command to a Tesla', 'tesla.open': 'Sent a Tesla a command that opens or starts it', 'tesla.switch': 'Switched Tesla control',
   'cost.record': 'Recorded a cost', 'cost.approve': 'Answered a cost as the second person', 'driver.charge': 'Decided what a driver pays of a cost',
+  'desk.record': 'Worked on the shift', 'texts.send': 'Worked on a text to drivers', 'cash.take': 'Took cash from a driver for Accounts',
   'period.close': 'Closed a month', 'period.reopen': 'Opened a closed month again', 'cost.policy': 'Changed a rule of the cost book', 'access.manage': 'Changed who has access',
 };
 /* The same permission covers many pages: the address says which. First match wins. */
@@ -75,6 +76,7 @@ const AT = [
   [/^\/api\/costs\/(type|setting|supplier)/, 'Changed the cost book’s lists'],
   [/^\/api\/cars\//, 'Changed a car’s file'], [/^\/api\/hotel-invoices\//, 'Worked on a hotel invoice'], [/^\/api\/accidents\//, 'Worked on an accident'], [/^\/api\/fines/, 'Worked on a fine'],
   [/^\/api\/salik\//, 'Worked on Salik'], [/^\/api\/driver-questions\//, 'Answered a driver’s question'], [/^\/api\/driver-page\//, 'Changed the drivers’ own page'], [/^\/api\/unbooked\//, 'Worked on an unauthorized trip'],
+  [/^\/api\/calls/, 'Wrote down a call to a driver'], [/^\/api\/shift-notes/, 'Worked on the note for the next shift'], [/^\/api\/shift\//, 'Changed the shift plan'], [/^\/api\/texts\//, 'Worked on a text to drivers'], [/^\/api\/cash\/taken/, 'Took cash from a driver for Accounts'],
   [/^\/api\/money\/hotel-payment/, 'Recorded a hotel payment'], [/^\/api\/ledger\/receipt/, 'Attached a receipt'], [/^\/api\/picture\//, 'Saved a picture'], [/^\/api\/settings\/trigger/, 'Started a data collection'],
 ];
 const READ = [

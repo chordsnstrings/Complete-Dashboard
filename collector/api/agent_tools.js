@@ -103,7 +103,7 @@ export const TOOL_SPECS = [
     { ...DATES, fleet: FLEET,
       sort_by: { type: 'string', enum: ['online_h', 'waiting_online_h', 'on_job_h', 'days_with_hours', 'aed_per_online_h', 'money_aed', 'trips'] },
       order: { type: 'string', enum: ['desc', 'asc'] } }, ['from', 'to']),
-  fn('start_times', 'When each driver came online on one day, and — given a start time — who was late and by how many minutes, with their first trip and where they went online. Says why a driver has no online time rather than calling them absent.',
+  fn('start_times', 'When each driver came online on one day, and — given a start time — who was late and by how many minutes, with their first trip and where they went online. Also each driver\'s own start (the shift plan, or their usual start) and who is past it and not seen: use that for "who is late now". Says why a driver has no online time rather than calling them absent.',
     { day: { type: 'string', description: 'YYYY-MM-DD, from resolve_period' },
       start: { type: 'string', description: 'the expected start time in the user\'s words, e.g. "7am"; omit for no lateness verdict' } }, ['day']),
   fn('live_cars', 'Where the cars are RIGHT NOW: each car\'s latest tracker position as an area name, moving or stopped, speed, whether a passenger is aboard, how old the position is, and the driver holding it. Give plate for one car, or driver_id for the car a driver has now. For a past time use whereabouts.',
@@ -924,10 +924,14 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
         late: condHidden && start ? 'withheld' : r.late === true ? 'late' : r.late === false ? 'on time' : start ? 'not judged' : '',
         minutes_late: r.late === true ? num(r.minutes_late) : null, car: r.plate || null,
         went_online_in: r.where?.area || null,
+        /* Their own start, and lateness against it: what Late starts opens on
+           (api/late_own.js). Never for a driver with no start time known. */
+        own_start: r.own_start ? `${r.own_basis === 'plan' ? 'planned' : 'usually'} ${r.own_start}` : 'no start time known',
+        late_by_own_start: r.own_state === 'late' ? num(r.own_minutes_late) : null,
       }));
-      const values = { drivers: num(t.people), came_online: num(t.reported), worked: num(t.worked),
+      const values = { late_by_own_start: num(b.own?.count), drivers: num(t.people), came_online: num(t.reported), worked: num(t.worked),
         did_not_come_online: num(t.absent), cannot_take_work: num(t.cannot_earn) };
-      const kinds = { drivers: 'int', came_online: 'int', worked: 'int', did_not_come_online: 'int', cannot_take_work: 'int' };
+      const kinds = { late_by_own_start: 'int', drivers: 'int', came_online: 'int', worked: 'int', did_not_come_online: 'int', cannot_take_work: 'int' };
       if (start) {
         Object.assign(values, { start }); Object.assign(kinds, { start: 'time' });
         if (!condHidden) {
@@ -938,6 +942,7 @@ export function toolbox({ fetchApi, now = () => Date.now(), fileUrl = (rid) => `
       return { kind: 'table', definition, period: p, filters: { platform: 'uber' }, source: '/api/online-time',
         columns: [col('driver', 'Driver', 'text'), col('came_online', 'Came online', 'time'), col('how', 'Record', 'text'),
           col('first_trip', 'First trip', 'time'), col('late', 'Verdict', 'text'), col('minutes_late', 'Minutes late', 'int'),
+          col('own_start', 'Own start', 'text'), col('late_by_own_start', 'Minutes past own start, not seen', 'int'),
           col('car', 'Car', 'text'), col('went_online_in', 'Went online in', 'text'), col('driver_id', 'Driver id', 'text')],
         rows, values, kinds, assumption: said,
         note: [said ? `assumption to tell the user: ${said}` : null,

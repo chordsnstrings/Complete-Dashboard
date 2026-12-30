@@ -22,6 +22,8 @@ import { dubaiDay } from './tz.js';
 import { OPS } from './terms.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
+import { reach } from './reach.js';
+import { isTesla, maySend, teslaControl, teslaLine, teslaQuick } from './tesla_quick.js';
 import { asideSay, carsOf, countsOf, byFeed, byState, rankOf, feedsDown, downWhy, noPlaceWhy, oldPlace, ageText, stateLabel, jobOf, jobLabel, jobMinutes, JOBS,
   FRESH_MIN, MOVING_KMH, untracked } from './live_model.js';
 import { RIGHT_NOW_TABS } from './pagemeta.js';
@@ -85,8 +87,11 @@ const failedRead = (host, e, again) => {
 async function theList(root) {
   const B = glanceBand(root, null); loading(B.tilesHost);
   const p = panel('Cars now', 'On a trip first, then moving, standing and silent. Open a car to see where it went.', 'live-cars'); root.append(p.panel); loading(p.body);
-  const gen = currentGen(); let d;
-  try { d = await readCars(); } catch (e) {
+  /* Which cars are Teslas one may lock, find or cool: our own record, never a
+     reason for the list to wait long or to fail. */
+  const teslas = maySend() ? Promise.race([teslaControl().catch(() => null), new Promise((r) => { setTimeout(r, 4000, null); })]) : null;
+  const gen = currentGen(); let d; let ctl = null;
+  try { d = await readCars(); ctl = await teslas; } catch (e) {
     if (e?.name === 'WithheldError') throw e;
     if (!alive(gen)) return;
     B.tilesHost.innerHTML = ''; failedRead(p.body, e, () => { root.innerHTML = ''; renderRightNow(root); });
@@ -97,12 +102,18 @@ async function theList(root) {
   answer(root, 'live', { k, down: feedsDown(cars) });
   feedLines(B.vHost, cars);
   glance(B.tilesHost, bandTiles(tilesFor(k)).tiles);
-  B.band.querySelector('.sechd').append(el('div', 'sechd-note', `${timeStr(new Date())} Dubai, refreshed every minute`));
+  const drawn = timeStr(new Date()); const when = el('div', 'sechd-note', `${drawn} Dubai, refreshed every minute`); B.band.querySelector('.sechd').append(when);
+  /* An open Call, text or Tesla command holds the refresh (app.js): the list then
+     is as old as this line says, and it says why. */
+  const held = () => { if (!when.isConnected) { window.removeEventListener('page:held', held); return; } when.textContent = `${drawn} Dubai. Refreshes again when you close the form.`; };
+  window.addEventListener('page:held', held);
   p.body.innerHTML = '';
   /* Plates the tracker retired are a plain fact; a list that could not be read is a warning. */
   if (aside) p.body.append(asideLost ? note(aside, 'warn') : mustRead(esc(aside)));
   if (!cars.length) { p.body.append(mustRead(`No feed reports any car right now. Positions come from the FMS and CABMAN trackers. <a class="lnk" href="${href('sources')}">Which feeds are answering</a>`)); pageFoot({ basis: null, colophon: ['Fleet right now'] }, root); return; }
-  carsTable(p.body, cars);
+  const line = teslaLine(ctl, cars.map((c) => c.plate)); if (line) p.body.append(line);
+  carsTable(p.body, cars, line ? null : ctl);
+  if (teslas && !ctl) p.body.append(mustRead('Whether the Teslas can be controlled could not be read, so Lock, Find and Cool are not here now.'));
   p.body.append(mustRead(`Positions come from the FMS and CABMAN trackers, and driver status from Uber. Each feed is read every few minutes. Moving means above ${MOVING_KMH} km/h.`));
 
   /* One picture of what is silent, in place of five numbers that never added up. */
@@ -139,7 +150,7 @@ const noPlaceSays = (k) => {
   return `${andList(bits)}.${k.noLock > w.lock ? ` ${countOf(k.noLock - w.lock, 'more tracker')} ${plural(k.noLock - w.lock, 'has', 'have')} no lock now and ${plural(k.noLock - w.lock, 'is', 'are')} shown at ${plural(k.noLock - w.lock, 'its', 'their')} last place.` : ''}`;
 };
 
-function carsTable(host, cars) {
+function carsTable(host, cars, ctl = null) {
   const today = dubaiDay();
   /* What an old report said is not what the car does now: on production every
      CABMAN box had been silent for 14 days, and "60 km/h" and a passenger still
@@ -156,7 +167,9 @@ function carsTable(host, cars) {
     /* Who is in it. The date only where the record is not today's: on a live
        page "as of Dec 24" on every row was noise (the audit). */
     { label: 'Driver', key: 'driver', render: (c) => (!c.driver ? none('nobody on record', 'no custody record for this plate')
-      : `${c.driverId ? entity('driver', c.driverId, c.driver) : esc(c.driver)}${c.driverDay && String(c.driverDay).slice(0, 10) < today ? `<div class="dim">as of ${esc(dayStr(c.driverDay))}</div>` : ''}`) },
+      : `${c.driverId ? entity('driver', c.driverId, c.driver) : esc(c.driver)}${c.driverDay && String(c.driverDay).slice(0, 10) < today ? `<div class="dim">as of ${esc(dayStr(c.driverDay))}</div>` : ''}<div class="lv-reach">${reach({ person: c.person, account: c.driverId, name: c.driver, about: 'live' })}</div>`) },
+    /* A Tesla on our account, where the reader's role may send it something. */
+    ...(cars.some((c) => isTesla(ctl, c.plate)) ? [{ label: 'Tesla', key: '_c', sortValue: (c) => +isTesla(ctl, c.plate), render: (c) => (isTesla(ctl, c.plate) ? teslaQuick(c.plate) : none('\u2014', 'not a Tesla on our account')) }] : []),
     { label: 'Uber status', key: 'uberWord', sortValue: (c) => c.uberWord || '', render: (c) => (!c.uberWord ? none('\u2014', 'Uber lists no driver in this car')
       : `${esc(c.uberWord)}${c.uberFresh ? '' : `<div class="dim">${esc(ageText(c.uberAge))} ago</div>`}`) },
     { label: 'Tracker says', key: '_t', sortValue: (c) => c.tracker?.status || '', render: (c) => (!c.tracker ? none('no tracker', noPlaceWhy(c))

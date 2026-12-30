@@ -20,8 +20,9 @@ import { ceiling } from './ledger_ak.js';
 import { cardMachineFleet } from './card_panel.js';
 import { cardReview } from './card_review.js';
 import { loadPeople } from './deposit_core.js';
+import { takenPanel } from './cashtaken.js';
 import { lineFor, historyFailed } from './history.js';
-import { heldText, heldFrom, heldDays, sinceCell, lastHandIn, driverLink, formLine, formLink } from './money_parts.js';
+import { heldText, heldFrom, takenWords, takenHtml, heldDays, sinceCell, lastHandIn, driverLink, formLine, formLink } from './money_parts.js';
 import { pageBand, pageTiles, entriesTable, counted } from './record_parts.js';
 import { T } from './terms.js';
 
@@ -41,22 +42,31 @@ export async function renderDeposits(root) {
      payment waits for a name (RUN, M3). */
   const cards = panel('Card payments with no driver', 'Until somebody says whose they are, a driver seems to hold cash that the card has paid.', 'cards-no-driver');
   const tail = el('div');
+  /* What Operations took and Accounts has not answered: first, because until it
+     is accepted the driver is still asked for that cash (cashtaken.js). */
+  const taken = el('div'); takenPanel(taken, { done: () => draw(true) });
   const many = el('p', 'cap'); many.dataset.fx = 'keep'; many.innerHTML = `Many drivers at once? ${formLink('cash-day', 'Open the cash of one day') || ''}`;
-  root.append(form.panel, list.panel, done.panel, cards.panel, tail);
+  root.append(taken, form.panel, list.panel, done.panel, cards.panel, tail);
   if (formLink('cash-day', 'x')) form.body.before(many);
   loading(cards.body); cardReview(cards.body);
   loading(form.body); loading(list.body); loading(done.body);
   const preset = { person_id: personIdOf(state.param), amount: Number(state.sub) || null };
   let ui = null;
 
-  async function draw() {
+  /* AFTER A SAVE THE SERVER IS READ, NOT THIS BROWSER'S COPY (`saved`). The copy is
+     painted first and the page is drawn again when the answer differs (swr.js),
+     and after a save it always differs: a second later the whole page began again,
+     and what was saved, with its receipt, was gone before it was read
+     (2026-12-30). */
+  async function draw(saved = false) {
+    const live = saved ? [{ method: 'GET' }] : [];
     const [held, folk, reg, hist] = await Promise.all([
-      api('/api/money/cash-held').catch((e) => ({ failed: e.message })),
-      loadPeople(),
-      api('/api/ledger/entries?type_code=cash_deposit').catch(() => null),
+      api('/api/money/cash-held', ...live).catch((e) => ({ failed: e.message })),
+      loadPeople({ live }),
+      api('/api/ledger/entries?type_code=cash_deposit', ...live).catch(() => null),
       /* The line under the all-dates limit, cut at each week's end
          (api/history_routes.js). */
-      api('/api/history?page=deposits').catch(historyFailed),
+      api('/api/history?page=deposits', ...live).catch(historyFailed),
     ]);
     if (!alive(gen)) return;
     const people = (folk.people || []).filter((p) => p.name);
@@ -73,11 +83,11 @@ export async function renderDeposits(root) {
     form.body.innerHTML = '';
     if (!folk.ok) { form.body.append(note(folk.error, 'bad')); return; }
     if (!people.length) { form.body.append(note('No driver is on record yet, so there is nobody to record against.', 'warn')); return; }
-    ui = entryForm(form.body, { types: TYPES, people, settlesVia: 'cash', onSaved: draw,
+    ui = entryForm(form.body, { types: TYPES, people, settlesVia: 'cash', onSaved: () => draw(true),
       preset: preset.person_id ? preset : null,
       about: (p) => {
         const x = holds.get(String(p.person_id));
-        return x && x.with_driver > 0 ? `He holds at most ${money(x.with_driver)}, since ${dateStr(x.oldest_open_day)}.`
+        return x && x.with_driver > 0 ? `He holds at most ${money(x.with_driver)}, since ${dateStr(x.oldest_open_day)}.${x.taken ? ` ${takenWords(x.taken)}.` : ''}`
           : 'No cash fares from the last 30 days are in his hands.';
       } });
   }
@@ -94,7 +104,7 @@ export async function renderDeposits(root) {
     const limits = rows.some((r) => r.limit != null);
     list.body.append(tableFrom(rows, [
       { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money') },
-      { label: 'Still held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
+      { label: 'Still held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>${takenHtml(r.taken)}` },
       { label: 'Holding since', key: 'oldest_open_day', render: sinceCell },
       { label: 'Days held', key: 'days_held', num: true, render: (r) => heldDays(r, stale) },
       { label: 'Last hand-in', key: 'last_hand_in', sortValue: (r) => r.last_hand_in?.on || '', render: lastHandIn },

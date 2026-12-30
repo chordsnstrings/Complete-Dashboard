@@ -284,6 +284,13 @@ const neverToday = (req, path) => (path === '/api/driver/day'
      the stored record and cache like any other page. */
   || (path === '/api/online/hours'
     && (String(req.query?.day || '').slice(0, 10) || dubaiIso()) === dubaiIso())
+  /* Late starts (api/late_own.js, OPS 2026-12-30): today's list follows the
+     live status of every two minutes and the calls people write down, and
+     neither moves the version: a driver just rung came back as not rung yet,
+     and one who had come online was still on the list to ring. A call about a
+     past day is not made, so past days cache as before. */
+  || (path === '/api/online-time'
+    && String(req.query?.day || '').slice(0, 10) >= dubaiIso())
   /* Flights landing and the fleet's airport trips (api/airport_routes.js,
      review of 2026-11-16, FIX-STATUS FLT-R6): today's hours are OpenSky's
      live final-approach estimates, written every two minutes by a tick that

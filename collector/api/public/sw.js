@@ -116,10 +116,16 @@ const SHELL_FILES = [
   /* ui.js imports ./pagemeta.js for the page contract's token (2026-11-12:
      the sign-in page asks it too, and that page loads no ui.js). */
   '/pagemeta.js',
+  /* Late starts, by each driver's own start: the list both shells draw (OPS, 2026-12-30). */
+  '/lateown.js',
   /* onlinetime.js and m/screens.js: the Excel button of Late starts (2026-12-28). */
   '/listexcel.js',
   /* lowperf.js names a month as the cost pages do, and cost_ui.js reads garage_ui.js (2026-12-28). */
   '/cost_ui.js', '/garage_ui.js',
+  /* The list one can type in, and Call from the row a driver is on (OPS, 2026-12-30). */
+  '/typelist.js', '/reach.js', '/reach_model.js', '/sms_length.js',
+  /* …and Lock, Find and Cool on a Tesla's row of the live list (OPS, 2026-12-30). */
+  '/tesla_quick.js', '/tesla_send.js', '/tesla_actions.js',
   /* m/screens.js: the unit of each measure on the driver card (2026-12-26). */
   '/metric_unit.js',
   /* ui.js imports ./tokens.js (the colour contract, since the reskin's STEP 0),
@@ -147,6 +153,8 @@ const SHELL_FILES = [
   /* …and ../drivermoney.js with what it reads: a driver's money on the phone is
      the statement his own page prints (Stage 5, 2026-12-25). */
   '/drivermoney.js', '/earnglance.js', '/finlines.js', '/uber_lines.js',
+  /* …with the words for cash Operations took, beside cash held (OPS, 2026-12-30). */
+  '/money_parts.js',
   /* m/screens.js imports ../target.js for the revenue target (2026-10-02). */
   '/target.js',
   /* app.js imports it: the first page, the target hour by hour (2026-10-02). */

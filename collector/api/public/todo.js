@@ -22,6 +22,7 @@ import { ROLE } from './access_model.js';
 import { KINDS, HEAD, whenOf, placeOf } from './todo_words.js';
 import { whoField, input, choice, field } from './garage_ui.js';
 import { checkLine, reasonForm, mustRead, whoName } from './cost_ui.js';
+import { myShift, SHIFT_JOBS } from './myshift.js';
 
 const LOOK = 'todo.job';
 const admin = () => (state.admin ? { 'x-admin-token': state.admin } : {});
@@ -149,7 +150,7 @@ async function fillEmails(p, body, after = null) {
 }
 
 /* ── the page ───────────────────────────────────────────────────────────── */
-export async function renderTodo(root, param = '') {
+export async function renderTodo(root, param = '', said = null) {
   root.innerHTML = '';
   const { band, vHost, tilesHost } = glanceBand(root); band.classList.add('td-band'); loading(tilesHost); let d;
   try { d = await get('/api/to-do'); } catch (e) {
@@ -157,6 +158,8 @@ export async function renderTodo(root, param = '') {
     tilesHost.innerHTML = ''; band.append(note(`The list could not be read: ${e.message}`, 'err')); return;
   }
   if (!root.isConnected) return; tilesHost.innerHTML = '';
+  /* One that answered and cannot be sure (`say`) has its words on My shift. */
+  const lost = d.failed.filter((f) => !f.say);
   const known = (c) => (d.jobs.some((j) => j.code === c) ? c : null);
   /* A job in the address is looked at by whoever may see them all. */
   const asked = d.everybody ? known(String(param || '').toUpperCase()) : null; const kept = !d.signed_in ? known(store.get(LOOK, '')) : null;
@@ -164,27 +167,37 @@ export async function renderTodo(root, param = '') {
   /* A visitor who has not said which job he does is shown all of them. */
   const all = !d.signed_in && !look; const shown = all ? d.items : own; const whose = d.signed_in && look && !d.roles.includes(look) ? ROLE[look].name : '';
 
-  verdict(vHost, { claim: all ? `${things(shown.length)} ${isAre(shown.length)} waiting for the people who work here${shown.some((x) => x.kind === 'late') ? `, ${shown.filter((x) => x.kind === 'late').length} of them late` : ''}.` : todoLine(shown, { failed: d.failed.length, whose }) });
+  verdict(vHost, { claim: all ? `${things(shown.length)} ${isAre(shown.length)} waiting for the people who work here${shown.some((x) => x.kind === 'late') ? `, ${shown.filter((x) => x.kind === 'late').length} of them late` : ''}.` : todoLine(shown, { failed: lost.length, whose }) });
+  /* Whoever runs the shift opens on it, and so does a visitor who has not said
+     which job is theirs; for everybody else the four numbers of the list. */
+  const shift = all || mine.some((r) => SHIFT_JOBS.includes(r));
   const n = (k) => shown.filter((x) => x.kind === k); const first = (l, k) => l.map((x) => x[k]).filter(Boolean).sort()[0];
   const lateDue = first(n('late'), 'due'); const soon = first(n('expiring'), 'due'); const old = first(n('waiting'), 'oldest');
-  glance(tilesHost, [
+  if (shift) tilesHost.remove(); else glance(tilesHost, [
     { key: 'td-late', label: HEAD.late, value: n('late').length, sub: !n('late').length ? 'nothing is late' : lateDue && lateDue < d.day ? `the first was due ${dayStr(lateDue)}` : 'past the day it should be done' },
     { key: 'td-today', label: HEAD.today, value: n('today').length, sub: n('today').length ? 'to do before the day ends' : 'nothing is for today only' },
     { key: 'td-waiting', label: HEAD.waiting, value: n('waiting').length, sub: !n('waiting').length ? 'nothing waits' : old && old < d.day ? `the oldest is from ${dayStr(old)}` : 'no day is set for these' },
     { key: 'td-expiring', label: HEAD.expiring, value: n('expiring').length, sub: !n('expiring').length ? 'nothing runs out soon' : soon ? `the first on ${dayStr(soon)}` : 'in the next weeks' },
   ]);
-  if (d.failed.length) {
-    const w = note(`${d.failed.length === 1 ? 'One list' : `${d.failed.length} lists`} could not be read, so something may be missing here: ${d.failed.map((f) => f.label).join('; ')}.`, 'warn'); w.dataset.fx = 'keep'; w.dataset.say = 'failed';
+  if (lost.length) {
+    const w = note(`${lost.length === 1 ? 'One list' : `${lost.length} lists`} could not be read, so something may be missing here: ${lost.map((f) => f.label).join('; ')}.`, 'warn'); w.dataset.fx = 'keep'; w.dataset.say = 'failed';
     const b = el('button', 'btn', 'Read them again'); b.type = 'button'; b.onclick = () => renderTodo(root, param); band.append(w, b);
   }
+  let picker = null;
   if (!d.signed_in) {
     const f = el('div', 'depform td-look'); const c = field(f, 'Which job is yours?', { hint: 'This device remembers it.' }); const s = el('select', 'depinput');
     s.innerHTML = `<option value="">All of them</option>${d.jobs.map((j) => `<option value="${j.code}">${esc(j.name)}</option>`).join('')}`; s.value = look || ''; c.bind(s);
-    s.onchange = () => { store.set(LOOK, s.value); if (param) location.hash = href('to-do'); else renderTodo(root); }; band.append(f);
+    s.onchange = () => { store.set(LOOK, s.value); if (param) location.hash = href('to-do'); else renderTodo(root); };
+    /* Asked first while it is not known; once it is, the work comes first. */
+    if (look) picker = f; else band.append(f);
   } else if (asked && !d.roles.includes(asked)) band.append(mustRead(`You are looking at the list of the ${esc(ROLE[asked].name)}. <a class="lnk" href="${href('to-do')}">Back to yours</a>.`));
 
-  if (!all) byKind(root, shown, d.day, mine);
+  const told = shift ? await myShift(root, d, all ? [] : mine, { said, redraw: (words) => renderTodo(root, param, words) }) : new Set();
+  if (!root.isConnected) return;
+  const rest = shown.filter((x) => !told.has(x.key)); if (shift && !all && rest.length) root.append(el('h3', 'c-head ms-rest', 'Everything else that waits'));
+  if (!all) byKind(root, rest, d.day, mine);
   if (d.everybody && !asked && (all || d.signed_in)) byJob(root, d, d.signed_in ? d.roles : []);
+  if (picker) root.append(picker);
   await emails(root);
   if (!root.isConnected) return;
   pageFoot({ basis: `Read just now from ${d.asked} lists. A line leaves by itself when its job is done on the page it opens; nothing is ticked off here.` }, root);

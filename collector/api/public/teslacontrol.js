@@ -24,9 +24,8 @@ import { href, currentGen, alive } from './data.js';
 import { canDo, toSignIn, who } from './access.js';
 import { ageHtml, batteryHtml, carText, noReading, none, spec, STATE_WORD, teslaProblem } from './tesla_bits.js';
 import { ACTION, ACTIONS, GROUPS, actionWords, mostUsd } from './tesla_actions.js';
+import { endHtml, follow, oldAnswer } from './tesla_send.js';
 
-const POLL_MS = 1500;
-const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const usd = (v, d = 2) => `US$${Number(v || 0).toFixed(d)}`;
 /* The reading layer (./focus.js) folds a sentence over fifteen words into "notes".
    What a person must read before or after touching a car is never folded. */
@@ -70,33 +69,9 @@ export function whereHtml(c) {
 }
 const insideHtml = (c) => (has(c.inside_c) && c.fresh ? `${esc(fmt(c.inside_c))}°C` : none(c.read_at ? 'no recent reading' : 'never answered'));
 
-/* ── a command and its end, in words ─────────────────────────────────────── */
-
-const GOING = { waiting: 'Waiting its turn', waking: 'Waking the car, up to 45 seconds', reading: 'Reading the car', sending: 'Sending it' };
-export function endHtml(r) {
-  if (!r.ended_at) return `<span class="tc-going">${esc(GOING[r.state] || 'Working')}</span>`;
-  const more = r.tesla_said && r.state !== 'done' ? dim(esc(`Tesla’s own words: ${r.tesla_said}`)) : '';
-  if (r.state === 'done') return `<span class="th-good">${esc(r.said || 'Done')}</span>`;
-  if (r.state === 'unknown') return `<span class="th-bad">Nobody knows.</span> ${esc(r.said || '')}${more}`;
-  return `<span class="th-bad">Not done.</span> ${esc(r.said || '')}${more}`;
-}
-
-/* The connection dropped, the same button was pressed again minutes later, and the
-   server answered with what the FIRST press did (api/once_only.js). "Locked" would
-   then be about ten minutes ago, so that is what is said. */
-const OLD_S = 45;
-const oldAnswer = (r) => (r.answered_before_s > OLD_S ? `<p class="tc-line tc-old" data-fx="keep"><b>Nothing new was sent.</b> ${esc(`Your press ${countOf(Math.max(1, Math.round(r.answered_before_s / 60)), 'minute')} ago did reach us, and this is how it ended. Press it again to send it now.`)}</p>` : '');
-/** Ask for a send's rows until each has its end. null when the page moved on or
-    the wait ran out; the log below still has the end. */
-async function follow(batch, gen, each) {
-  for (let i = 0; i < 400; i++) {
-    const d = await read(`/api/tesla/commands?batch=${encodeURIComponent(batch)}`).catch(() => null);
-    if (!alive(gen)) return null;
-    if (d) { each(d.commands); if (d.commands.length && d.commands.every((r) => r.ended_at)) return d.commands; }
-    await wait(POLL_MS);
-  }
-  return null;
-}
+/* A command and its end in words, and the wait for it: ./tesla_send.js, which the
+   buttons of the live list read too. */
+export { endHtml };
 
 /* Why this person cannot send anything, or null. */
 const personWhy = () => (!who.signedIn ? 'signin' : !canDo('tesla.control') ? 'role' : null);
@@ -240,7 +215,7 @@ function manyForm(host, { picked, gen, again, clear }) {
       out.innerHTML = `${oldAnswer(r)}<p class="tc-line"><b>${esc(words)}</b>: ${esc(`${fmt(done)} of ${countOf(n, 'car')} done${left ? `, ${fmt(left)} still going` : ''}.`)}</p>`
         + [...bad.map((x) => `<div class="tc-bad" data-fx="keep"><b>${esc(x.plate)}</b> ${endHtml(x)}</div>`), ...(r.left_out || []).map((x) => `<div class="tc-bad" data-fx="keep"><b>${esc(x.plate)}</b> ${esc(x.why)}</div>`)].join('');
     };
-    draw(r.commands); const ended = await follow(r.batch, gen, draw); if (!alive(gen)) return;
+    draw(r.commands); const ended = await follow(r.batch, () => alive(gen), draw); if (!alive(gen)) return;
     go.disabled = false; if (ended) await again({ keep: true });
   };
 }
@@ -338,7 +313,7 @@ async function renderCar(root, plate, gen) {
     if (!alive(gen)) return;
     if (r.error) { says.innerHTML = ''; says.append(say(r.error, 'err')); lock(false); return; }
     const show = (rows) => { says.innerHTML = oldAnswer(r) + rows.map((x) => `<p class="tc-line" data-fx="keep"><b>${esc(x.words)}</b> ${endHtml(x)}</p>`).join(''); };
-    show(r.commands); const ended = await follow(r.batch, gen, show); if (!alive(gen)) return;
+    show(r.commands); const ended = await follow(r.batch, () => alive(gen), show); if (!alive(gen)) return;
     if (!ended) says.append(say('It is taking longer than it should. Its end will be in the list below.', 'warn'));
     lock(false); if (await get() && car) { drawFacts(); drawSent(); }
   };

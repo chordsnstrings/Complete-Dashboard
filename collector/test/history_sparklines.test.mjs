@@ -89,7 +89,7 @@ console.log('\n0 · history.js, in Node');
 
 await start();
 const PAGES = [
-  { hash: 'online-time', tiles: [['Came online after 06:00', 'late']], hero: 'Came online after 06:00', primary: '/api/online-time' },
+  { hash: 'online-time/all', tiles: [['Came online after 06:00', 'late']], hero: 'Came online after 06:00', primary: '/api/online-time' },
   /* #performer's weekly line left the page with the mixed money it was drawn
      from (2026-12-25, performers.js performerGlance). */
   { hash: 'deposits', tiles: [['Upper limit of cash held (all dates)', 'cash_ceiling'], ['Drivers with a cash fare (all dates)', 'cash_carriers']],
@@ -206,7 +206,7 @@ if (want('absences')) {
      here as something that is not a module, the import fails. The figures
      must still be drawn — the line is decoration — and Late must say its
      line did not load, rather than the page sitting on its skeleton. */
-  const { ctx, page } = await open('arkiv', 'online-time', { fixtures: { '/history.js': { not: 'a module' } } });
+  const { ctx, page } = await open('arkiv', 'online-time/all', { fixtures: { '/history.js': { not: 'a module' } } });
   const L = await lineOf(page, 'Came online after 06:00');
   const v = await page.evaluate(() => [...document.querySelectorAll('#view .kpis.glance > .kpi')]
     .find((k) => k.querySelector('.t-l')?.textContent.trim() === 'Came online after 06:00')?.querySelector('.t-v')?.textContent.trim());
@@ -218,7 +218,7 @@ if (want('absences')) {
   /* The control falls back to 06:00 when emptied (onlinetime.js), so the one
      way a reader reaches "no start to judge against" is a stored start the
      page cannot read — which is what this stores, then reloads. */
-  const { ctx, page, answers } = await open('arkiv', 'online-time');
+  const { ctx, page, answers } = await open('arkiv', 'online-time/all');
   await page.evaluate(() => localStorage.setItem('online-time:start', 'half seven'));
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('#nav a', { state: 'attached' });

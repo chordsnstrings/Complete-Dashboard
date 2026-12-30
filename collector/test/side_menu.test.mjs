@@ -65,7 +65,10 @@ async function open(hash, { width = 1440, height = 900, store = {}, q = '', ctx:
   const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(`${hash}: ${String(e).slice(0, 160)}`));
   if (!made) await page.addInitScript((s) => { try { for (const [k, v] of Object.entries(s)) if (localStorage.getItem(k) == null) localStorage.setItem(k, v); } catch { /* */ } }, store);
   if (me) await page.route('**/api/auth/me*', (r) => r.fulfill({ json: me }));
-  await page.goto(`${base}/?ui=desktop${q}#${hash}`, { waitUntil: 'load' }); await ready(page); return { ctx, page };
+  await page.goto(`${base}/?ui=desktop${q}#${hash}`, { waitUntil: 'load' });
+  /* Nothing listens to a key before the menu is drawn, and that waits for the answer about who is signed in. ready() goes on after 15 s
+     whatever came: with that answer 17 s late "/" was pressed at an empty page (2026-12-30, seen once in a full run). */
+  await page.waitForSelector('#app.ak-shell', { timeout: 90000 }); await ready(page); return { ctx, page };
 }
 const ready = async (page) => { await page.waitForFunction(() => document.querySelector('#app.ak-shell') && document.querySelector('#view')?.childElementCount && !document.querySelector('#view .skel'), null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(250); };
 const go = async (page, hash) => { await page.evaluate((h) => { location.hash = h; }, hash); await page.waitForTimeout(150); await ready(page); };

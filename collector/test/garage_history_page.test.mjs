@@ -38,7 +38,7 @@ const open = async ({ width = 1440, role = null } = {}) => {
   return { page, errs, words, go: async (h) => { await page.goto(`${base}/?ui=desktop#${h}`, { waitUntil: 'networkidle' }); await page.waitForTimeout(400); }, close: () => ctx.close() };
 };
 const P = await open(); const { page, words, go } = P;
-const box = (k) => `.g-form [data-field="${k}"] :is(input,select,textarea)`;
+const box = (k) => `.g-form [data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const press = async (name) => { await page.getByRole('button', { name, exact: true }).first().click(); await page.waitForTimeout(800); };
 const send = async (name, buffer) => { await page.setInputFiles(box('file'), { name, mimeType: 'application/octet-stream', buffer }); await page.waitForTimeout(800); };
 

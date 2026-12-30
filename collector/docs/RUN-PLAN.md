@@ -38,7 +38,9 @@ addresses, so it was empty for the HR officer, Operations, the Technician and Sa
 1. The second person's limit is the cost book's (AED 1,000) for an advance, cash paid out of the box and a garage bill too. For an
    advance and for the box it is the limit of a day: what one driver was given, or one shop or one person had from the box.
 2. Finance or Management approves a wage, a worker number and a bank account.
-3. The Dispatcher reads handovers, accidents and reasons a car stands, and records none of them.
+3. ~~The Dispatcher reads handovers, accidents and reasons a car stands, and records none of them.~~ **Decided, 2026-12-30: "All,
+   texts included".** The Dispatcher records what came of a call, handovers, accidents, reasons a car stands and the shift plan, and
+   writes to drivers (`desk.record`, `texts.send`). More than 20 drivers still need a second person's yes.
 4. The text receipt for cash stays off (decision D5). A receipt can be printed.
 5. Leave: HR records and Management approves; Operations and the Dispatcher see from when to when, never the kind.
 6. A garage bill waits for somebody who may approve a cost and did not enter it.
@@ -46,6 +48,17 @@ addresses, so it was empty for the HR officer, Operations, the Technician and Sa
 8. November 2026 is typed from a sheet; the app works pay out from December.
 9. The reminder e-mails are off until somebody writes down who gets them (Settings).
 10. A toll refund kept over is not paid out when a driver leaves: it is said on the last money.
+
+### 3b. The operator's seven answers for the daily work of Operations (2026-12-30; built as FIX-STATUS OPSDAY)
+
+1. **Late** is late against the planned shift; without a plan, against the driver's own usual start, and the list says which. Neither
+   known: "no start time known", never late.
+2. The Dispatcher may record all of it, texts included (assumption 3 above).
+3. **No WhatsApp**, only Call.
+4. Texts about unauthorized trips: "Turn on with this update". Nothing is switched on before the operator has read the exact words.
+5. Sign-in stays optional. A text a person writes still needs somebody signed in to send it.
+6. The Operations manager may take a driver's cash; it stays open until Accounts (Finance) accepts it.
+7. 20 to 60 calls a day: the plan's saving of about 25 hours a month stands.
 11. A last money paid on what is known that day is final; nobody is asked for a difference later.
 12. Between 22:00 and 07:00 no text a person wrote and no receipt goes out; the cash text waits for 05:00.
 13. After the last working day a driver's mobile joins no new account; a platform account still does.

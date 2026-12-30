@@ -961,8 +961,12 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
      (api/cashbox_routes.js) and by a second person's approval, so an entry is
      the same whichever screen it came from. `b` is the request as a form sends
      it, checked by entryRefusals() first; the caller holds the transaction, and
-     a dry run is that transaction rolled back. */
-  async function writeEntry(tq, b, { by, ip = null, dryRun = false }) {
+     a dry run is that transaction rolled back.
+     `noProofWhy`: why there is no picture, for cash Operations took
+     (api/cash_taken_routes.js), where Accounts has read the reason and accepted
+     it. It is an argument of the caller and not a field of the request, so the
+     desk's own form cannot leave its picture out by sending a word. */
+  async function writeEntry(tq, b, { by, ip = null, dryRun = false, noProofWhy = null }) {
     const typeCode = String(b.type_code || '').trim(); const amount = Number(b.amount);
     const day = String(b.effective_on || '').trim(); const note = String(b.note || '').trim();
     const ps = b.period_start ? String(b.period_start).trim() : null; const pe = b.period_end ? String(b.period_end).trim() : null;
@@ -986,7 +990,7 @@ export function ledgerWriteRoutes(app, { wrap, tx, onCommitted = null }) {
       return { refused: [`"${typeCode}" is no longer in use. It is kept so the entries `
         + 'already made against it still read, but new ones are not accepted.'] };
     }
-    if (type.needs_proof && !b.receipt_sha && b.entry_source !== 'import') {
+    if (type.needs_proof && !b.receipt_sha && !noProofWhy && b.entry_source !== 'import') {
       return { refused: [`${type.label} requires a photograph of the proof. Types exempt `
         + 'from one are the ones that cannot have it — an opening balance carried in from a '
         + 'spreadsheet, a period figure read off a statement, a decision such as a write-off '

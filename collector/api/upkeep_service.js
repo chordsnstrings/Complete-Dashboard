@@ -41,11 +41,15 @@ const ymd = (c) => `to_char(${c}, 'YYYY-MM-DD')`; const dday = (c) => ymd(`(${c}
 const key = (make, model) => `${make || ''}|${model || ''}`.toLowerCase();
 
 /** Every reading of a dashboard, newest first. `how`: typed, handover, garage,
-    said (with the last service), or tracker (its own counter, written on a visit). */
-export const readings = (q) => q(`SELECT 'typed' AS how, k.id::int AS id, k.car_id::int AS car_id, k.plate, ${ymd('k.on_day')} AS day, k.km::float AS km, k.entered_by AS by, k.why FROM car_km k WHERE k.undone_at IS NULL
-   UNION ALL SELECT 'handover', h.id::int, h.car_id::int, h.plate, ${dday('h.at')}, h.km::float, h.entered_by, NULL FROM car_handover h WHERE h.km > 0 AND h.undone_at IS NULL
-   UNION ALL SELECT 'said', s.id::int, s.car_id::int, s.plate, ${ymd('s.on_day')}, s.km::float, s.entered_by, NULL FROM service_done s WHERE s.km > 0 AND s.undone_at IS NULL
-   UNION ALL SELECT CASE WHEN x.src = 'typed' THEN 'garage' ELSE 'tracker' END, v.id::int, NULL, v.plate, ${dday('x.at')}, x.km::float, v.opened_by, NULL
+    said (with the last service), accepted (a tracker's counter that a person took
+    as the reading, once ten cars had shown that it agrees, api/km_trackers.js), or
+    tracker (its own counter, written on a visit or filled into a handover by the
+    app: nobody looked at the dashboard). `at` is the minute where one is known,
+    `source` whose counter it was. */
+export const readings = (q) => q(`SELECT CASE WHEN k.source IS NULL THEN 'typed' ELSE 'accepted' END AS how, k.id::int AS id, k.car_id::int AS car_id, k.plate, ${ymd('k.on_day')} AS day, k.km::float AS km, k.entered_by AS by, k.why, k.source, NULL::timestamptz AS at, k.entered_at FROM car_km k WHERE k.undone_at IS NULL
+   UNION ALL SELECT CASE WHEN h.km_from IS NULL THEN 'handover' ELSE 'tracker' END, h.id::int, h.car_id::int, h.plate, ${dday('h.at')}, h.km::float, h.entered_by, NULL, h.km_from, h.at, h.entered_at FROM car_handover h WHERE h.km > 0 AND h.undone_at IS NULL
+   UNION ALL SELECT 'said', s.id::int, s.car_id::int, s.plate, ${ymd('s.on_day')}, s.km::float, s.entered_by, NULL, NULL, NULL, NULL FROM service_done s WHERE s.km > 0 AND s.undone_at IS NULL
+   UNION ALL SELECT CASE WHEN x.src = 'typed' THEN 'garage' ELSE 'tracker' END, v.id::int, NULL, v.plate, ${dday('x.at')}, x.km::float, v.opened_by, NULL, NULL, x.at, NULL
      FROM garage_visit v CROSS JOIN LATERAL (VALUES (v.km_in, v.km_in_from, v.in_at), (v.km_out, v.km_out_from, v.back_at)) x(km, src, at)
     WHERE v.voided_at IS NULL AND NOT v.history_undated AND x.km > 0 AND x.at IS NOT NULL
    ORDER BY 5 DESC, 2 DESC`);
@@ -120,8 +124,8 @@ export async function serviceState(q, { today, fleet = null }) {
   const drove = await drivenSince(q, spans); const due = [];
   const out = [...byCar].map(([c, b]) => {
     const d = drove.get(`${c.plate}|now`); const rate = (drove.get(`${c.plate}|month`)?.km || 0) / 30; const now = b.at ? Math.round(b.at.km + (d?.km || 0)) : null;
-    const car = { plate: c.plate, name: c.name, fleet_id: c.fleet_id, make: c.make, model: c.model, km: b.at ? { now, read: b.at.km, day: b.at.day, how: b.at.how, by: b.at.by, added: Math.round(d?.km || 0), at_least: Boolean(d?.booked), old_days: daysFrom(b.at.day, today) } : null,
-      read_this_month: Boolean(b.at && b.at.how !== 'tracker' && b.at.day.slice(0, 7) === month), typed_id: b.at?.how === 'typed' ? b.at.id : null, a_day: Math.round(rate), visit_id: b.open?.id ?? null, has_rule: work.some((w) => ruleFor(live, w, c)) };
+    const car = { plate: c.plate, name: c.name, fleet_id: c.fleet_id, make: c.make, model: c.model, km: b.at ? { now, read: b.at.km, day: b.at.day, how: b.at.how, by: b.at.by, source: b.at.source || null, added: Math.round(d?.km || 0), at_least: Boolean(d?.booked), old_days: daysFrom(b.at.day, today) } : null,
+      read_this_month: Boolean(b.at && b.at.how !== 'tracker' && b.at.day.slice(0, 7) === month), typed_id: ['typed', 'accepted'].includes(b.at?.how) ? b.at.id : null, a_day: Math.round(rate), visit_id: b.open?.id ?? null, has_rule: work.some((w) => ruleFor(live, w, c)) };
     for (const w of work) {
       const rule = ruleFor(live, w, c); if (!rule || rule.not_needed) continue; const l = b.done.get(w) || null; const s = drove.get(`${c.plate}|${w}`);
       const x = dueOf({ rule, last: l, now, since: l && l.km == null ? s?.km ?? (l.day === today ? 0 : null) : l && !b.at ? s?.km ?? null : null, rate, today, least: Boolean((l && (l.km == null || !b.at) ? s : d)?.booked) });

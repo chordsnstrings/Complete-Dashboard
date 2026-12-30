@@ -578,6 +578,9 @@ always the signed-in user.
 | tesla.control | Send a command to a Tesla | Owner, Operations manager, Dispatcher, Fleet technician |
 | tesla.open | Unlock, open or start a Tesla | Owner, Operations manager |
 | tesla.switch | Turn Tesla control on and set its monthly limit | Owner |
+| desk.record | Plan shifts, hand over cars and write down calls | Owner, Operations manager, Dispatcher |
+| texts.send | Send a text to drivers | Owner, Operations manager, Dispatcher |
+| cash.take | Take cash from a driver, for Accounts to accept | Owner, Operations manager |
 | garage.record | Open and update garage visits | Owner, Operations manager, Fleet technician |
 | garage.cost | Enter garage work lines and invoices | Owner, Operations manager, Fleet technician |
 | garage.assign | Set who is responsible for a car | Owner, Management, Operations manager |

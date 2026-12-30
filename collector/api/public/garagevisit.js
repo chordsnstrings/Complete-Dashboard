@@ -225,7 +225,9 @@ export async function driverPick(form, current) {
   const words = (d) => (twice.get(d.name) > 1 ? `${d.name} (${d.person_id})` : d.name); const by = new Map(rows.map((d) => [words(d), d.person_id]));
   const i = input(form, 'Who was driving', { value: rows.filter((d) => String(d.person_id) === String(current)).map(words)[0] || '', placeholder: 'Type a name, or leave empty', list: 'g-drivers', key: 'driver_id' });
   i.autocomplete = 'off'; const dl = el('datalist'); dl.id = 'g-drivers'; dl.innerHTML = [...by.keys()].map((n) => `<option value="${esc(n)}"></option>`).join(''); i.after(dl);
-  return { id: () => by.get(i.value.trim()) ?? null, check: () => (i.value.trim() && !by.has(i.value.trim()) ? 'Choose the driver from the list, or leave it empty.' : null) };
+  /* `box`, `add` and `set`: a form that fills the driver in by itself (accidents.js, filled.js). */
+  const nameOf = (id) => [...by].find(([, x]) => String(x) === String(id))?.[0] || '';
+  return { box: i, add: (id, name) => { if (!nameOf(id)) by.set(by.has(name) ? `${name} (${id})` : name, id); }, set: (id) => { i.value = id ? nameOf(id) : ''; }, id: () => by.get(i.value.trim()) ?? null, check: () => (i.value.trim() && !by.has(i.value.trim()) ? 'Choose the driver from the list, or leave it empty.' : null) };
 }
 
 /* ═══ THE VISIT ═══════════════════════════════════════════════════════════ */

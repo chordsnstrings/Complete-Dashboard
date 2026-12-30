@@ -58,14 +58,15 @@ async function as(role, { phone = false } = {}) {
 const main = '#view, main';
 
 console.log('\n1. the first page, and the jobs on it');
-const HOME = { TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' };
+const HOME = { OPS: 'to-do', TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' };
 for (const [role, home] of Object.entries(HOME)) for (const phone of [false, true]) {
   const u = await as(role, { phone }); await u.go('');
   check(`${role} begins on ${home}${phone ? ' on the phone' : ''}`, (await u.at()) === home, await u.at());
   if (phone) {
     const jobs = await u.page.locator('.m-jobs a').allInnerTexts().catch(() => []); const all = jobs.join(' ');
-    check(`…and is offered no job ${role} is refused`, !/Take cash|Give an advance|Record a bill|Record a fine/.test(all) && (role !== 'TEC' || /Hand over a car/.test(all)), all);
-  } else check(`…with no button for the revenue file`, !/Excel\s*⤓?\s*today/i.test(await u.words('body')));
+    check(`…and is offered no job ${role} is refused`, !/Take cash(?! for Accounts)|Give an advance|Record a bill|Record a fine/.test(all) && /Take cash for Accounts/.test(all) === (role === 'OPS') && (role !== 'TEC' || /Hand over a car/.test(all)), all);
+  } else if (role === 'OPS') check('…and has the revenue file, which is theirs to read', /Excel/i.test(await u.words('body')));
+  else check(`…with no button for the revenue file`, !/Excel\s*⤓?\s*today/i.test(await u.words('body')));
   await u.close();
 }
 { const u = await as('FIN'); await u.go(''); check('Finance begins on Today as before, with the revenue file', !Object.values(HOME).includes(await u.at()) && /Excel/.test(await u.words('body')), await u.at()); await u.close(); }

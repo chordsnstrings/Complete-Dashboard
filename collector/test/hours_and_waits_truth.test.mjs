@@ -125,22 +125,22 @@ const open = async (hash, stubs = {}, { phone = false, act, width } = {}) => {
   const h = await mock('/api/online/hours');
   const o = await open('online-hours', { '/api/online/hours': { ...h, confirmed_to: null, totals: { ...h.totals, online_h: 0, confirmed_h: null, provisional_h: 0, trips: null, on_trip_h: null, utilization_pct: null } } });
   check('nothing confirmed is not “all confirmed”', /none of it is confirmed yet/.test(o.view) && !/all confirmed by Uber/.test(o.view), o.view.slice(0, 700));
-  const p = await open('online-time', { '/api/online/hours': { ...h, totals: { ...h.totals, utilization_pct: null, online_h: 0, confirmed_h: 0, provisional_h: 0 } } }, { phone: true });
+  const p = await open('online-time/all', { '/api/online/hours': { ...h, totals: { ...h.totals, utilization_pct: null, online_h: 0, confirmed_h: 0, provisional_h: 0 } } }, { phone: true });
   check('phone: confirmed, and nobody online, is not “not confirmed yet”', /nobody was online in the confirmed hours/.test(p.view) && !/no hour of this day is confirmed yet/.test(p.view), p.view.slice(0, 900));
 }
 
 /* ── Late starts ───────────────────────────────────────────────────────── */
 {
-  const o = await open('online-time', { '/api/status/fleet': { drivers: [], totals: { online: 0, ontrip: 0, offline: 0 }, stale: true, feed_age_min: null } });
+  const o = await open('online-time/all', { '/api/status/fleet': { drivers: [], totals: { online: 0, ontrip: 0, offline: 0 }, stale: true, feed_age_min: null } });
   check('a live list that never answered counts nobody', /Live count not available/.test(o.view) && !/Online now 0/.test(o.view), o.view.slice(0, 1200));
   const day = new Date(Date.now() + 4 * 36e5 - 3 * 864e5).toISOString().slice(0, 10);
-  const past = await open('online-time', {}, { act: async (page) => { await page.fill('#view input[type=date]', day); await page.waitForTimeout(1200); } });
+  const past = await open('online-time/all', {}, { act: async (page) => { await page.fill('#view input[type=date]', day); await page.waitForTimeout(1200); } });
   check('a past day has no “yet”', /with no booking \d/.test(past.view) && /with no booking yet \d/.test(o.view), (past.view.match(/.{40}with no booking yet.{20}/) || [''])[0]);
   const none = { day, expected_start: '06:00', start_why: null, rows: [], totals: { people: 0, reported: 0, already_online: 0, awaiting_feed: 0, not_asked: 0, cannot_earn: 0, absent: 0, worked_elsewhere: 0,
     drove: 0, worked: 0, late: 0, on_time: 0, on_time_by_trip: 0, unjudged: 0, unjudged_by_basis: {} }, feed: { last_run_at: null, note: '' } };
-  const e = await open('online-time', { '/api/online-time': none });
+  const e = await open('online-time/all', { '/api/online-time': none });
   check('an empty list is not “no driver came online after 06:00”', /^No driver with an Uber account is on record/.test(e.claim) && !/nobody who came online on this day/.test(e.view), e.claim);
-  const pe = await open('online-time', { '/api/online-time': none }, { phone: true });
+  const pe = await open('online-time/all', { '/api/online-time': none }, { phone: true });
   check('phone: an empty list praises nobody', /No driver with an Uber account on this day/.test(pe.view) && !/Nobody came online after|was online by/.test(pe.view), pe.view.slice(0, 900));
   const NAMES = { supply: 'Online time', forecast: 'Forecast', capacity: 'Driver cover', corridors: 'Routes', 'online-hours': 'Online Hours', optimise: 'Where cars wait', 'online-time': 'Late starts' };
   const wrong = [];

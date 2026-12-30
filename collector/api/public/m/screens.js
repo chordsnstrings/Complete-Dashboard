@@ -14,7 +14,7 @@ import { state, q, qAll, qChan, api, href, windowLabel, hidesRange, oneRecord, p
 import { VIEWS, SECTIONS, SUB_PAGES, DRILL_LABEL, rowOf, sectionOf, jobs } from '../menu.js';
 import { icon } from '../icons.js';
 import { el, esc, money, fmt, dayStr, card, lede, stats, rows, row, seg, search, chips,
-  skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField } from './ui.js';
+  skeleton, empty, failed, spark, bars, unwrap, cut, splitToday, atGlance, rowMark, dayField, under } from './ui.js';
 /* The redesign's page-contract pieces (docs/UI-REDESIGN-PLAN.md "Phone PWA —
    redesign"), the desktop's own: the numbered section head and the absence
    band, so a phone section and a desktop panel are one form, and the reason
@@ -23,11 +23,12 @@ import { secHead, absenceBand, UBER_FARE_WHY, swatch, statement } from '../ui.js
 /* A driver's money, from the one reader his own page uses. */
 import { readDriverMoney, splitAbsent, notMeasured } from '../drivermoney.js';
 import { moneyTile } from '../earnglance.js';
+import { takenWords } from '../money_parts.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
    their hand is the one who finds out. */
-import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
+import { compress, putReceipt, keepOne, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   loadPeople, personRef } from '../deposit_core.js';
 /* The one place a channel key becomes a word a person reads — and the one
    place an instant becomes a clock. Both shared with the desktop rather than
@@ -46,8 +47,11 @@ import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
    colour. Imported rather than retyped — see the comment on GREY there. */
 import { excelButton } from '../listexcel.js';
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups, beforeStart } from '../onlinetime.js';
+import { EVERYBODY, readLate, lateClaim, drawLate, lateRest, keepLate, ownStart } from '../lateown.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
+import { reach } from '../reach.js';
 import { focusSwitch } from './focus-m.js';
+import { isTesla, maySend, teslaControl, teslaLine, teslaQuick } from '../tesla_quick.js';
 import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
 import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
 import { unitFor } from '../metric_unit.js';
@@ -987,7 +991,8 @@ async function fleet(deck, ctx) {
    one car's day are the desktop's module, at #live/map and #live/day. */
 async function live(deck, ctx) {
   skeleton(deck, 4);
-  const feed = await api('/api/live').catch(() => null);
+  const [feed, ctl] = await Promise.all([api('/api/live').catch(() => null),
+    maySend() ? Promise.race([teslaControl().catch(() => null), new Promise((r) => { setTimeout(r, 4000, null); })]) : null]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
   if (!feed) { failed(deck, new Error('The live feed could not be fetched.')); return; }
@@ -1015,6 +1020,7 @@ async function live(deck, ctx) {
 
   deck.append(el('p', 'm-sec', 'Every car'));
   const list = [...cars].sort(byState);
+  const line = teslaLine(ctl, list.map((c) => c.plate)); if (line) deck.append(line);
   const vehRows = rows(deck, list.map((c) => row({
     title: c.plate,
     /* How old the position is, on every row: a place without its age reads as
@@ -1029,7 +1035,15 @@ async function live(deck, ctx) {
   /* Which feed saw each car, as SPEC §4's row marker: a 3px rule in the
      channel's identity in the gutter, never a tinted row and never the plate
      in a colour. The feed's name stays in the sub-line. */
-  list.forEach((c, i) => { rowMark(vehRows.children[i], c.source || 'uber'); vehRows.children[i].classList.add('wrapsub'); });
+  /* Under each car, outside its link: who has it, Call, and on a Tesla Lock, Find
+     and Cool. A button inside the row's own link would open the car instead. */
+  [...vehRows.children].forEach((r, i) => {
+    const c = list[i]; rowMark(r, c.source || 'uber'); r.classList.add('wrapsub');
+    const w = el('div', 'lv-car'); r.replaceWith(w); w.append(r);
+    if (c.driver) w.append(el('div', 'lv-who', `<span>${esc(c.driver)}${c.driverDay && String(c.driverDay).slice(0, 10) < dubaiDay() ? ` <span class="dim">as of ${esc(dayStr(c.driverDay))}</span>` : ''}</span>${reach({ person: c.person, account: c.driverId, name: c.driver, about: 'live' })}`));
+    if (!line && isTesla(ctl, c.plate)) w.append(el('div', 'lv-tesla', teslaQuick(c.plate)));
+  });
+  if (maySend() && !ctl) deck.append(el('p', 'm-cap', 'Whether the Teslas can be controlled could not be read, so Lock, Find and Cool are not here now.'));
 }
 
 /* ── Safety and unauthorized ────────────────────────────────────────────── */
@@ -1931,6 +1945,9 @@ async function vehicle(deck, ctx) {
       : { label: 'Distance', key: 'v-km', value: `${fmt(k.km)} km`, sub: avgKmSub(k), long: true },
   ], false, { hero: true });
   actionGrid(deck, jobs().filter((j) => (j.view === 'garage' || j.view === 'handover') && mayJob(j)).map((j) => ({ ic: j.ic, act: j.view, label: j.label, view: [j.view], to: href(...j.to) })), 'For this car');
+  /* Who drove it last, by the record, and the call to them. */
+  const last = profile.current_driver;
+  if (last?.driver_ext_id) rows(deck, [under(row({ title: 'Last driver', sub: last.driver_name || 'name not on the list', value: last.as_of ? dayStr(last.as_of) : null, to: href('driver', last.driver_ext_id) }), reach({ account: last.driver_ext_id, name: last.driver_name || '', about: 'car' }))]);
 
   /* WHERE THE CAR IS AND HOW LONG SINCE IT EARNED (FIXLIST V9, V10): the
      newest fix that carried a real position, and the last booking on any
@@ -2400,7 +2417,27 @@ function callListGlance(body, statement, d, judged) {
   if (d.feed?.note) body.append(el('p', 'm-cap', esc(feedLine(d))));
 }
 
+/* WHO IS LATE BY THEIR OWN START (OPS, 2026-12-30), and the screen this opens
+   on. The list, its order and its words are the desktop page's (../lateown.js).
+   Everybody against one start time is the second press, as it was. */
+async function lateStarts(deck, ctx) {
+  const top = el('div'); const body = el('div', 'm-stack'); const rest = el('div', 'lo-rest'); deck.append(top, body, rest);
+  const { card: c, body: list } = card('Who to call', 'By each driver\u2019s own start time today'); skeleton(top, 1);
+  const say = (d) => { top.innerHTML = ''; lede(top, lateClaim(d)); };
+  list.addEventListener('late-changed', (e) => say(e.detail));
+  const draw = async () => {
+    let d; try { d = await readLate(); } catch (e) { if (ctx.alive() && !list.querySelector('.lo')) { top.innerHTML = ''; failed(top, e); } return; }
+    if (!ctx.alive() || list.querySelector('.rc-pane')) return;
+    if (!c.isConnected) body.append(c); say(d); drawLate(list, d); c.hidden = d.rows != null && !d.rows.length && !(d.not_coming || []).length; lateRest(rest, d);
+    rest.append(el('p', 'm-cap', `Read at ${timeStr(d.now)}. The page reads it again every two minutes.`));
+  };
+  await draw(); if (ctx.alive()) keepLate(deck, draw);
+}
+
 async function onlineTime(deck, ctx) {
+  seg(deck, [{ id: 'own', label: 'Late and not seen' }, { id: 'one-time', label: 'Everybody' }], ctx.param === EVERYBODY ? 'one-time' : 'own',
+    (id) => { location.hash = href('online-time', id === 'own' ? null : EVERYBODY); });
+  if (ctx.param !== EVERYBODY) return lateStarts(deck, ctx);
   /* The same localStorage key the desktop page writes. One reader, one
      standard for when the fleet starts — a phone that kept its own copy would
      colour the same morning two different ways depending which screen it was
@@ -2559,8 +2596,8 @@ async function onlineTime(deck, ctx) {
       'Tap a row to call. Where there is no time, the reason is shown.');
     excelButton(body, { list: 'late-starts', said: `${dayStr(`${d.day}T12:00:00`)}, expected start ${d.expected_start || 'not set'}`,
       sheets: () => [{ name: only === 'late' ? 'Call list' : only === 'grey' ? 'Not judged' : 'Everyone',
-        cols: ['Driver', 'Phone', 'Came online', judged ? `After ${d.expected_start}` : 'After the start', 'First booking', 'Car'].map((label) => ({ label, kind: 'text' })),
-        rows: shown.map((r) => [r.name || r.driver_ext_id || '', r.phone || '', onlineWords(r), r.late ? startWords(r) : '', r.worked_first_local || r.first_trip_local || '', r.plate || '']) }] });
+        cols: ['Driver', 'Phone', 'Came online', judged ? `After ${d.expected_start}` : 'After the start', 'First booking', 'Car', 'Own start'].map((label) => ({ label, kind: 'text' })),
+        rows: shown.map((r) => [r.name || r.driver_ext_id || '', r.phone || '', onlineWords(r), r.late ? startWords(r) : '', r.worked_first_local || r.first_trip_local || '', r.plate || '', r.own_start ? ownStart(r.own_start, r.own_basis) : '']) }] });
     body.append(c);
     rows(cb, shown.map((r) => {
       const grey = r.late == null;
@@ -2578,7 +2615,7 @@ async function onlineTime(deck, ctx) {
         /* Car, place and first trip — the three things the caller is asked
            next. The reason sentence comes last and only when there is one,
            so a normal row stays one line. */
-        sub: [car, where, first ? `first booking ${first}${r.worked_first_local ? ` ${sourceLabel(r.worked_first_platform)}` : ''}` : null]
+        sub: [r.own_start ? ownStart(r.own_start, r.own_basis) : null, car, where, first ? `first booking ${first}${r.worked_first_local ? ` ${sourceLabel(r.worked_first_platform)}` : ''}` : null]
           .filter(Boolean).join(' · ') || 'nothing else known about this day',
         value: onlineWords(r),
         tone: grey ? null : (r.late ? 'bad' : null),
@@ -2817,11 +2854,11 @@ async function lowPerformers(deck, ctx) {
     const b = band(k);
     if (!b.length) continue;
     const c = card(title, `${fmt(b.length)} ${b.length === 1 ? 'driver' : 'drivers'}`);
-    rows(c.body, b.map((x) => row({ title: x.name || '(withheld)',
+    rows(c.body, b.map((x) => under(row({ title: x.name || '(withheld)',
       sub: `${lpPct(x.gross_pct)} of target${x.own_target ? ' set for this driver' : ''}${x.days_off ? ` · ${fmt(x.days_off)} ${x.days_off === 1 ? 'day' : 'days'} off` : ''} · ${lpMove(x.trend)}`
         + `${x.avg_active != null ? ` · ${money(x.avg_active)} per day available${x.avg_driven != null ? `, ${money(x.avg_driven)} per day worked` : ''}` : ''}`
         + `${Object.values(x.causes || {}).some(Boolean) ? ` · ${Object.keys(x.causes).filter((k2) => x.causes[k2]).map((k2) => LP_CAUSE[k2] || k2).join(', ')}` : ''}`,
-      value: x.gross_short ? `▼ ${money(x.gross_short)}` : '—', tone: 'critical', to: x.driver_ext_id ? href('driver', x.driver_ext_id) : undefined })));
+      value: x.gross_short ? `▼ ${money(x.gross_short)}` : '—', tone: 'critical', to: x.driver_ext_id ? href('driver', x.driver_ext_id) : undefined }), reach({ account: x.driver_ext_id || (x.ids || [])[0] || null, name: x.name || '', about: 'target' }))));
     list.append(c.card);
   }
   if (v.left_out?.length) list.append(el('p', 'm-cap', `Not counted: ${v.left_out.map((d) => d.label).join(', ')} — a day is judged once every platform has delivered it and its fares are in.`));
@@ -2929,6 +2966,11 @@ async function deposits(deck, ctx) {
   let [d, held] = await Promise.all([loadPeople(), api('/api/money/cash-held').catch((e) => ({ _err: e }))]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
+  /* What Operations took and Accounts has not answered, first, as on the desk:
+     the same panel (../cashtaken.js), which draws nothing while nothing waits. */
+  const waits = el('div', 'm-page ct-phone'); deck.append(waits);
+  import('../cashtaken.js').then(({ takenPanel }) => { if (ctx.alive()) takenPanel(waits, { done: async () => { const now = await api('/api/money/cash-held', { method: 'GET' }).catch(() => null); if (now && ctx.alive()) { held = now; drawCollect(); } } }); })
+    .catch((e) => { if (ctx.alive()) waits.append(el('p', 'm-cap', esc(`Cash taken by Operations could not be opened: ${e.message}`))); });
   const people3 = d.ok ? (d.people || []).filter((p) => p.name) : [];
   const holds = () => new Map((held.people || []).map((x) => [String(x.person_id), x]));
   /* Each state line carries a TONE, drawn as ruling 1's dot: warn (hollow), the
@@ -2959,7 +3001,7 @@ async function deposits(deck, ctx) {
       /* A row, drawn as every other row on the phone, and a button: it fills
          in the form below instead of opening a page. */
       const r = row({ title: x.name || 'Name not on file', value: money(x.with_driver),
-        sub: [x.oldest_open_day ? `since ${dayStr(`${x.oldest_open_day}T12:00:00`)}` : null, x.days_held != null ? countOfDays(x.days_held) : null].filter(Boolean).join(' \u00b7 '),
+        sub: [x.oldest_open_day ? `since ${dayStr(`${x.oldest_open_day}T12:00:00`)}` : null, x.days_held != null ? countOfDays(x.days_held) : null, takenWords(x.taken)].filter(Boolean).join(' \u00b7 '),
         note: 'at most' });
       if (!held.at_most) r.querySelector('.v span')?.remove();
       const b = el('button', `${r.className} go m-collect`, r.innerHTML);
@@ -3023,7 +3065,7 @@ async function deposits(deck, ctx) {
   const holdsLine = (p) => {
     const x = p?.person_id == null ? null : holds().get(String(p.person_id));
     if (held._err) return 'What he holds could not be read just now.';
-    return x && x.with_driver > 0 ? `He holds ${held.at_most ? 'at most ' : ''}${money(x.with_driver)}, since ${dayStr(`${x.oldest_open_day}T12:00:00`)}.`
+    return x && x.with_driver > 0 ? `He holds ${held.at_most ? 'at most ' : ''}${money(x.with_driver)}, since ${dayStr(`${x.oldest_open_day}T12:00:00`)}.${x.taken ? ` ${takenWords(x.taken)}.` : ''}`
       : 'No cash fares from the last 30 days are in his hands.';
   };
   function choose(p) {
@@ -3066,14 +3108,15 @@ async function deposits(deck, ctx) {
   pic.type = 'file'; pic.accept = 'image/*'; pic.setAttribute('capture', 'environment'); pic.setAttribute('aria-label', 'Receipt photo');
   const picNote = el('div', 'm-fieldnote');
   const prev = el('img', 'm-shot'); prev.style.display = 'none'; prev.alt = 'The receipt you photographed';
-  let shot = null; let sha = null;
+  /* `turn`: an answer to what the form held before is dropped, and does not open Save. */
+  let shot = null; let turn = 0; const kept = keepOne((b) => putReceipt(b, PHONE_SUP));
   pic.onchange = async () => {
-    shot = null; sha = null; prev.style.display = 'none'; say('');
+    shot = null; kept.touch(); prev.style.display = 'none'; say('');
     const f = pic.files && pic.files[0];
     tone(picNote, '');
     if (!f) { picNote.textContent = ''; return; }
     picNote.textContent = 'Compressing\u2026'; picNote.classList.remove('bad');
-    const out = await compress(f);
+    const out = await compress(f); if (f !== pic.files?.[0]) return;
     if (out.error) {
       picNote.textContent = out.error; picNote.classList.add('bad'); tone(picNote, 'warn'); return;
     }
@@ -3110,7 +3153,7 @@ async function deposits(deck, ctx) {
     state1.textContent = text;
     state1.classList.toggle('bad', bad);
     tone(state1, bad ? (crit ? 'crit' : 'warn') : '');
-    if (!text) { sentence.style.display = 'none'; save.disabled = true; twice.hidden = true; twiceBox.checked = false; }
+    if (!text) { turn += 1; sentence.style.display = 'none'; save.disabled = true; twice.hidden = true; twiceBox.checked = false; }
   }
   const missing = () => {
     if (!PHONE_SUP) return 'Say who is recording this.';
@@ -3126,7 +3169,7 @@ async function deposits(deck, ctx) {
     ...personRef(chosen), person_name: chosen.name,
     type_code: 'cash_deposit', amount: parseAmount(amt.value), settles_via: 'cash',
     effective_on: day.value || dubaiDay(), entered_by: PHONE_SUP,
-    note: noteIn.value.trim(), receipt_sha: sha,
+    note: noteIn.value.trim(), receipt_sha: kept.sha,
     ...(twiceBox.checked ? { allow_duplicate: true } : {}),
   });
   /* What he holds once this is saved: the figure of the list above less what
@@ -3142,7 +3185,9 @@ async function deposits(deck, ctx) {
     sentence.style.display = 'none';
     if (!out.duplicate) { say(out.error, true, true); return; }
     const u = out.duplicate;
-    say(`${chosen?.name || 'This driver'} already has this hand-in: ${aed(u.amount)} on ${dayStr(`${u.on}T12:00:00`)}, saved by ${recorderLabel(String(u.entered_by))}.`, true);
+    /* Operations took it and Accounts has not answered: the server's own sentence. */
+    if (u.waits) say(out.error, true);
+    else say(`${chosen?.name || 'This driver'} already has this hand-in: ${aed(u.amount)} on ${dayStr(`${u.on}T12:00:00`)}, saved by ${recorderLabel(String(u.entered_by))}.`, true);
     twice.hidden = false;
   };
   const paper = el('div', 'm-paper'); state1.after(paper);
@@ -3154,12 +3199,10 @@ async function deposits(deck, ctx) {
     if (bad) { say(bad, true); return; }
     const second = twiceBox.checked;
     state1.textContent = 'Checking\u2026'; state1.classList.remove('bad'); tone(state1, '');
-    if (!sha) {
-      const up = await putReceipt(shot.blob, PHONE_SUP);
-      if (up.error) { say(up.error, true, true); return; }
-      sha = up.sha256;
-    }
-    const out = await submitEntry(payload());
+    const mine = turn;
+    try { await kept.send(() => shot?.blob); } catch (e) { if (mine === turn) say(e.message, true, true); return; }
+    if (mine !== turn) return;
+    const out = await submitEntry(payload()); if (mine !== turn) return;
     if (out.error) { refused(out); return; }
     twice.hidden = !second;
     /* THE SERVER'S SENTENCE, verbatim: api/ledger_routes.js writes it so this
@@ -3192,10 +3235,10 @@ async function deposits(deck, ctx) {
     tone(state1, 'ok');
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
     pic.value = ''; picNote.textContent = ''; prev.style.display = 'none';
-    shot = null; sha = null; chosen = null; twice.hidden = true; twiceBox.checked = false;
+    shot = null; kept.touch(); chosen = null; twice.hidden = true; twiceBox.checked = false;
     chosenLine.style.display = 'none';
     /* The list says what is still to collect, this one taken off it. */
-    const now = await api(`/api/money/cash-held?_=${Date.now()}`).catch(() => null);
+    const now = await api('/api/money/cash-held', { method: 'GET' }).catch(() => null);
     if (now && ctx.alive()) { held = now; drawCollect(); }
   });
 

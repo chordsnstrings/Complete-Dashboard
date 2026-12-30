@@ -569,7 +569,7 @@ export const VIEW_SUBJECT = Object.freeze({
   /* RUN (docs/RUN-PLAN.md): the pages added so that the company runs here alone. */
   'to-do': 'SYS', 'shift-plan': 'ID', 'cash-day': 'CASH', 'cash-box': 'CASH', 'driver-sheet': 'HR',
   /* One driver's record, without a wage on it: whoever may set a category. */
-  'driver-sheet/add': 'ID', 'driver-sheet/one': 'ID', 'add-car': 'VEH', leavers: 'ID', 'driver-notes': 'HR', 'send-text': 'CT', 'service-due': 'VEH', parts: 'VEH', complaints: 'ID', 'cash-stop': 'ID', 'office-staff': 'HR',
+  'driver-sheet/add': 'ID', 'driver-sheet/one': 'ID', 'add-car': 'VEH', leavers: 'ID', 'driver-notes': 'HR', 'send-text': 'CT', 'service-due': 'VEH', parts: 'VEH', complaints: 'ID', 'cash-stop': 'ID', 'cash-taken': 'ID', 'office-staff': 'HR',
   'online-time': 'ID', 'online-hours': 'BK', opening: 'CASH', 'record-cost': 'COST', 'record-car': 'COST', 'profit-car': 'REV', 'cars-sold': 'REV', 'hotel-invoices': 'REV', 'hotel-invoice': 'REV', 'make-invoice': 'REV', 'vehicle-costs': 'COST', 'cost-types': 'COST', handover: 'VEH', 'monthly-totals': 'COST', 'salik-statement': 'COST', missing: 'COST', suppliers: 'COST', 'bank-match': 'COST', 'month-close': 'COST', 'driver-pay': 'SAL', 'pay-run': 'SAL', 'pay-rules': 'SAL', leave: 'HR', salik: 'COST', 'salik/doubtful': 'COST', fine: 'COST', 'profit-driver': 'COST', optimise: 'LOC', overview: 'BK', payouts: 'PAY', performance: 'ID', 'driver-questions': 'SAL', contracts: 'HR', 'end-of-service': 'SAL',
   performer: 'ID', platforms: 'BK', 'platforms/funnel': 'COND', 'platforms/tiers': 'BK', playbook: 'REV',
   policy: 'CASH', property: 'REV', 'property/drivers': 'ID', 'property/guests': 'PAX', provenance: 'REV',
@@ -633,9 +633,11 @@ export function subjectOf(view, sub = '', param = '', { phone = false } = {}) {
 /* Pages that are an ACTION rather than a class of data: open to whoever
    holds the action. #access manages people, so it opens for the Owner and an
    Access admin; everyone else is told so, and it is not in their menu. */
-export const VIEW_CAP = Object.freeze({ access: 'access.manage', 'make-invoice': 'cost.record' });
+export const VIEW_CAP = Object.freeze({ access: 'access.manage', 'make-invoice': 'cost.record',
+  /* Operations' own page (OPS, 2026-12-30): Accounts answers on Cash hand-in. */
+  'cash-taken': 'cash.take' });
 export const VIEW_CAP_WHY = Object.freeze({
-  'make-invoice': cannotSentence(['cost.record']),
+  'make-invoice': cannotSentence(['cost.record']), 'cash-taken': cannotSentence(['cash.take']),
   access: 'Deciding who can see what is for the Owner and Access admins. Ask one of them if you need a change.',
 });
 /* ANOTHER DOOR FOR ONE ROLE (RUN, 2026-12-28), as `subjectFor` is for the
@@ -729,16 +731,18 @@ export function canOpenView(view, sub = '', param = '', opts = {}) {
    not shown, so each of them landed on To do, or on the phone on whatever tab
    came next, and had to find the page the day is worked from. A technician opens
    the cars that are off the road, a dispatcher who has not started, Safety the
-   trips waiting for an answer, HR what runs out. Somebody who also holds another
+   trips waiting for an answer, HR what runs out. The Operations manager opens
+   My shift, the top of To do (myshift.js; 2026-12-30): it was a page about
+   revenue and the slowest of the twenty-nine that were timed. Somebody who also holds another
    role opens where that role does, as before. Null: as before. */
-export const FIRST_PAGE = Object.freeze({ TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' });
+export const FIRST_PAGE = Object.freeze({ OPS: 'to-do', TEC: 'off-road', DSP: 'online-time', SAF: 'to-review', HRO: 'to-do' });
 export function roleHome() {
   const mine = (who.preview ? [who.preview] : who.roles) || [];
   if (!gated() || !mine.length || !mine.every((r) => FIRST_PAGE[r])) return null;
   return mine.map((r) => FIRST_PAGE[r]).find((v) => canOpenView(v)) || null;
 }
 /** May this reader finish the job a button starts (menu.js JOBS)? */
-export const mayJob = (j) => (!j.cap || canDo(j.cap)) && (!j.cls || !gated() || rank(levelOf(j.cls)) >= rank('M'));
+export const mayJob = (j) => (!j.cap || [].concat(j.cap).some(canDo)) && (!j.cls || !gated() || rank(levelOf(j.cls)) >= rank('M'));
 
 /* THE FIRST PAGE: the first one of the menu that is ABOUT something this
    reader may see. Your account, Approvals and the like open for everybody and

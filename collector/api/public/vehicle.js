@@ -36,6 +36,7 @@ import { paidBy } from './bookingwords.js';
 import { carType } from './cartypes.js';
 import { firstLine, historyPanel, ownershipPanel, papersPanel, paperWords, revenueByDay, statementPanel } from './vehfile.js';
 import { lineOf, low, dueWords, dayY, aed, PAPER } from './car_ui.js';
+import { reach } from './reach.js';
 
 /* The name Papers due gives the same paper: Uber calls a registration a
    "Vehicle Registration Form". A paper we have no name for keeps its own. */
@@ -103,7 +104,7 @@ function identityCard(p) {
               the wrong person; custodyAsOf was written for exactly this. */
   ''}<span><b>Last driver</b> ${custodyAsOf(p.current_driver
     ? { name: p.current_driver.driver_name, id: p.current_driver.driver_ext_id, day: p.current_driver.as_of }
-    : null)}</span>
+    : null)}${p.current_driver?.driver_ext_id ? reach({ account: p.current_driver.driver_ext_id, name: p.current_driver.driver_name || '', about: 'car' }) : ''}</span>
         ${s.colour ? `<span><b>Color</b> ${esc(s.colour)}</span>` : ''}
         ${s.vin ? `<span><b>VIN</b> ${esc(s.vin)}</span>` : ''}
         ${t?.odometer ? `<span><b title="The tracker counts by itself. It is not the number on the dashboard: that one is on Service due.">Tracker’s counter</b> ${fmt(t.odometer)} km</span>` : ''}

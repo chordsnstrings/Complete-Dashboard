@@ -20,6 +20,7 @@
 import { el, esc, panel, note, tableFrom, statement, glance, glanceBand, loading, pageFoot, countOf, dayStr, entity, fmt } from './ui.js';
 import { href } from './data.js';
 import { T } from './terms.js';
+import { takenHtml } from './money_parts.js';
 import { canDo } from './access.js';
 import { whoField, input, area, select, digits, today } from './garage_ui.js';
 import { aed, sendCost, checkLine, checksList, reasonForm, whoName, mayApprove, mayRecordCost, mustRead, plainDays, personField, read, monthName } from './cost_ui.js';
@@ -104,7 +105,7 @@ function steps(root, r, redraw) {
     return `<div class="g-acts">${own ? '' : btn('done', id, 'It is done', true)}${btn('not_needed', id, 'Not needed')}${l && (s.key !== 'cash' || r.cash_held) ? `<a class="btn g-act" href="${href(l[0], l[1], null, s.key === 'car' && s.plate ? { plate: s.plate } : {})}">${esc(l[2])}</a>` : ''}</div>`;
   };
   const sees = (s) => {
-    if (s.key === 'cash') return r.cash_held == null ? none('cash held is not shown to your role') /* the server empties it: nothing held is 0 */ : r.cash_held ? `${esc(aed(r.cash_held))} of rides is still held${r.cash_since ? dim(`from the count of ${esc(dayStr(r.cash_since))}, and since`) : ''}` : 'No cash of rides is held';
+    if (s.key === 'cash') return r.cash_held == null ? none('cash held is not shown to your role') /* the server empties it: nothing held is 0 */ : r.cash_held ? `${esc(aed(r.cash_held))} of rides is still held${r.cash_since ? dim(`from the count of ${esc(dayStr(r.cash_since))}, and since`) : ''}${takenHtml(r.cash_taken)}` : `No cash of rides is held${takenHtml(r.cash_taken)}`;
     if (!s.sees) return none(s.key === 'papers' ? 'nothing: a person says it' : 'nothing yet');
     return `${s.still ? '<b>Look: </b>' : ''}${esc(plainDays(s.sees))}`;
   };

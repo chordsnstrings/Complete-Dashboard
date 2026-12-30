@@ -89,9 +89,11 @@ export function cameraButton(pick) {
 /* WHICH DOOR A PICTURE GOES THROUGH (api/picture_routes.js). One store, three
    doors: cash and costs, a car, a person. A handover's signature sent through
    the cash door was refused to the people standing at the car. */
-const DOOR = { cash: '/api/ledger/receipt', car: '/api/picture/car', person: '/api/picture/person' };
+const DOOR = { cash: '/api/ledger/receipt', car: '/api/picture/car', person: '/api/picture/person',
+  /* Cash Operations takes from a driver (cashtaken.js): their own pictures only. */
+  taken: '/api/picture/cash' };
 /* Written out one by one, so that test/endpoint_coverage.test.mjs finds each. */
-const SHOW = { cash: (s) => `/api/ledger/receipt/${s}`, car: (s) => `/api/picture/car/${s}`, person: (s) => `/api/picture/person/${s}` };
+const SHOW = { cash: (s) => `/api/ledger/receipt/${s}`, car: (s) => `/api/picture/car/${s}`, person: (s) => `/api/picture/person/${s}`, taken: (s) => `/api/picture/cash/${s}` };
 export const pictureHref = (sha, door = 'cash') => SHOW[door](encodeURIComponent(sha));
 /** Upload the compressed bytes. Returns { sha256, … } or { error }. */
 export async function putReceipt(blob, by, door = 'cash') {
@@ -105,6 +107,39 @@ export async function putReceipt(blob, by, door = 'cash') {
   /* The sentence, never the code word: the form printed "withheld" and nothing else. */
   if (!r.ok) return { error: saidBy(j, r.status, `The picture was refused (${r.status}).`), detail: j.detail };
   return j;
+}
+
+/* THE PICTURE THAT IS KEPT IS THE ONE ON THE SCREEN (review of 2026-12-30).
+   A form uploads its picture once and remembers the store's name for it. Every
+   form did that with `if (!sha) sha = (await putReceipt(…)).sha256`, and the
+   answer to a FIRST picture, arriving after a second one was chosen, put the
+   first one's name back: the car's front was saved as the picture somebody had
+   just replaced, and a signature as its first stroke, because a form that checks
+   itself sends while the hand is still drawing. Measured with an upload of 0.9 s:
+   wrong every time.
+   `touch()` when what is on the screen changes. `send(get)` uploads what `get()`
+   gives and answers with its name, and begins again when it was touched meanwhile;
+   null where there is nothing to send. It throws what the store said. */
+export function keepOne(put) {
+  let turn = 0; let sha = null; let last = null;
+  return {
+    touch() { turn += 1; sha = null; last = null; },
+    get sha() { return sha; },
+    /** What the store said of it: that it holds the picture already, and where it is used. */
+    get last() { return last; },
+    async send(get) {
+      for (;;) {
+        if (sha) return sha;
+        const at = turn; const what = await get();
+        if (at !== turn) continue;
+        if (!what) return null;
+        const r = await put(what);
+        if (at !== turn) continue;
+        if (r.error) throw Object.assign(new Error(r.error), { said: r });
+        last = r; sha = r.sha256; return sha;
+      }
+    },
+  };
 }
 
 /** Preview or record an entry. `commit` false is the dry run, which is the
@@ -260,11 +295,11 @@ export function csvObjects(text) {
    figures null — an operator can still record a handover, which is the whole
    point of the screen, and every number renders absent with the true reason
    rather than as a zero. */
-export async function loadPeople({ from = null, to = null } = {}) {
+export async function loadPeople({ from = null, to = null, live = [] } = {}) {
   const qs = [from && `from=${from}`, to && `to=${to}`].filter(Boolean).join('&');
   const [dir, ex] = await Promise.all([
-    api('/api/ledger/people').catch(() => null),
-    api(`/api/ledger/exposure${qs ? `?${qs}` : ''}`).catch(() => null),
+    api('/api/ledger/people', ...live).catch(() => null),
+    api(`/api/ledger/exposure${qs ? `?${qs}` : ''}`, ...live).catch(() => null),
   ]);
   if (!dir) {
     return { ok: false, people: [], known: 0, unmapped: 0,

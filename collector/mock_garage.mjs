@@ -405,6 +405,7 @@ export function mountGarageMocks(app) {
     if (b.reason === 'other' && !String(b.note || '').trim()) return [400, 'Say what the reason is in the note.'];
     if (b.expected_back && b.expected_back < today()) return [400, 'The day it is expected back is over. Choose today or a later day.'];
     const o = outOf(p); if (o && o.reason === b.reason && b.expected_back) { o.expected_back = b.expected_back; return [200, 'day']; }
+    if (o && b.instead === true) { o.reason = b.reason; o.note = b.note || null; o.set_by = b.by; return [200, 'changed']; }
     if (o) return [409, `${p} is already out of service since ${o.from_day}.`];
     outs.push({ id: next(), plate: p, from_day: b.from_day || today(), to_day: null, reason: b.reason, note: b.note || null, set_by: b.by, expected_back: b.expected_back || null }); return [200, 'out'];
   };
