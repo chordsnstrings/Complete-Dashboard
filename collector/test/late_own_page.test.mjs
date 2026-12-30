@@ -19,7 +19,6 @@ const open = async ({ ui = 'desktop', width = 1280, hash = 'online-time', role =
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block', colorScheme: scheme }); const page = await ctx.newPage(); const errs = []; const asked = [];
   page.on('pageerror', (e) => errs.push(e.message)); page.on('request', (x) => { const u = new URL(x.url()); if (u.pathname.startsWith('/api/')) asked.push(`${x.method()} ${u.pathname}${u.search}`); });
   await page.addInitScript(() => document.addEventListener('click', (e) => { if (e.target.closest('a[href^="tel:"]')) e.preventDefault(); }, true));
-  if (scheme === 'dark') await page.addInitScript(() => { try { localStorage.setItem('fm-theme', 'dark'); } catch { /* none */ } });
   const r = ROLES.find((x) => x.code === role); const lv = r ? { ...r.levels } : null;
   if (r) await page.route('**/api/auth/me*', (x) => x.fulfill({ json: { signedIn: true, kind: 'user', user: { id: 7, name: 'Practice Person', email: 'practice@example.test', prefs: {} }, roles: [role], grants: [{ role, fleet: null }], phase: 'optional', fleets: [{ id: 'ecosine', name: 'Ecosine' }, { id: 'egari', name: 'Egari' }], access: { levels: lv, levelsAny: lv, byFleet: { ecosine: lv, egari: lv }, caps: [...r.caps], capsAny: [...r.caps], scope: null } } }));
   if (answer) await page.route('**/api/online-time?*', (x) => x.fulfill({ json: { day, own: answer } }));
@@ -43,6 +42,7 @@ for (const [ui, width] of [['desktop', 1280], ['phone', 390]]) {
   console.log(`\n2. ${ui}: whom to ring is the first thing`);
   const O = await open({ ui, width }); const d = await own(); const text = await O.words(O.root);
   check('the first line is the number, and it is the number My shift shows', text.includes(`${d.count} drivers are late and not seen`) && text.indexOf('late and not seen') < 400, text.slice(0, 300));
+  if (ui === 'desktop') check('the page has its name, and says what it is now', (await O.words('#viewTitle')) === 'Late starts' && /past their own start time/.test(await O.words('#viewSub')), [await O.words('#viewTitle'), await O.words('#viewSub')]);
   check('nobody rung yet comes first, the longest late on top', JSON.stringify(await O.names('todo')) === JSON.stringify(d.rows.filter((r) => !r.called).map((r) => r.name)), await O.names('todo'));
   const top = await O.words('.lo-part[data-part=todo] .lo-row'); check('a row says the start and where it is from, how late, and what was last known', /(usually|planned) \d\d:\d\d/.test(top) && /\d+ h( \d+ min)? late/.test(top) && /last online yesterday at 21:05/.test(top), top);
   check('every row has Call', await O.page.locator('.lo-row').count() === await O.page.locator('.lo-row .rc-call').count());
@@ -83,9 +83,23 @@ for (const [ui, width, scheme] of [['desktop', 1280, 'dark'], ['desktop', 768, '
   check(`${ui} at ${width}, ${scheme}: nothing wider, and every line can be read`, w[0] <= 0 && w.length === 1 && !faint.length && !O.errs.length, [w, faint, O.errs]); if (width === 1280) check('drivers the feed has not reached are said not to be judged', /12 drivers past their start cannot be judged yet/.test(await O.words('#view'))); await O.page.context().close();
 }
 
-console.log('\n7. who sees it');
+console.log('\n7. left open through a shift');
+{ const O = await open(); await O.page.context().close(); const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' }); const page = await ctx.newPage(); let asked = 0;
+  await page.addInitScript(() => { const every = window.setInterval; window.setInterval = (f, ms, ...x) => every(f, ms === 120000 ? 600 : ms, ...x); }); page.on('request', (x) => { if (x.url().includes('only=own')) asked += 1; });
+  await page.goto(`${base}/?ui=desktop#online-time`, { waitUntil: 'load' }); await page.waitForSelector('.lo-row'); await page.waitForTimeout(1600); const before = asked; check('the list is read again by itself', before >= 2, before);
+  await page.locator('.lo-row .rc-call').first().click(); await page.waitForTimeout(300); const typing = asked; await page.waitForTimeout(1500); check('but not under somebody writing down a call', asked === typing && await page.locator('.rc-pane').count() === 1, [typing, asked]);
+  await page.evaluate(() => { location.hash = 'online-hours'; }); await page.waitForTimeout(1200); const gone = asked; await page.waitForTimeout(1500); check('and no more once the page is left', asked === gone, [gone, asked]); await ctx.close(); }
+
+console.log('\n8. who sees it');
 { const D = await open({ role: 'DSP' }); check('the Dispatcher, whose first page it is, has the list and Call', (await D.names('todo')).length + (await D.names('rung')).length > 0 && await D.page.locator('.lo-row .rc-call').count() > 0, await D.words('#view')); await D.page.context().close();
   const C = await open({ role: 'HRO', answer: { ...first, rows: null, not_coming: null } }); const t = await C.words('#view'); check('a role without bookings is told so, not that nobody is late', /not shown to your role/.test(t) && !/Nobody is late/.test(t), t.slice(0, 500)); await C.page.context().close(); }
 { const F = await open({ answer: { ...first, count: 0, to_call: 0, rows: [], not_coming: [] } }); const t = await F.words('#view'); check('nobody late: said, with who is still to come', /Nobody is late and not seen/.test(t) && /1 driver still to start today/.test(t), t.slice(0, 400)); await F.page.context().close(); }
 
 await browser.close(); srv.close(); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+/* REVERSIONS, each tried on 2026-12-30:
+   · api/public/lateown.js: the row not moved after a call: three fail in sections 3 and 5.
+   · the rows drawn in another order than the server's: "nobody rung yet comes first" fails.
+   · api/public/onlinetime.js opening on everybody again: section 2 fails, "the first line is the number" first.
+   · "Nobody is late" to a role that is not shown the list: "a role without bookings" fails.
+   · app.css without the 44 px of the links: "what is pressed is 44 px" fails.
+   · keepLate without the look at an open form: "but not under somebody writing" fails. */

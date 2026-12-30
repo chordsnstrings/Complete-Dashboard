@@ -48,6 +48,10 @@
    morning at 08:00 has 5 names, with 30 it has 3: the difference is people who
    come online by themselves while the phone is in somebody's hand (75 in 14
    days). The same 30 minutes the cash stop waits.
+   Replayed with this code over 24 to 29 December, some 86 drivers with a start
+   known: 0 to 7 names at 08:00, 4 to 12 at 10:00 and 6 to 12 at noon, and 22 and
+   19 on the Sunday. On 30 December at 10:39 it was 7, none of them seen by Uber's
+   live list of the same minute.
 
    SEEN is any sign of work: online or on a trip in Uber's timeline or its live
    list, or a booking on any channel. A booking only ever clears a driver: none

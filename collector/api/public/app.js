@@ -202,10 +202,6 @@ function nameThePage(detail) {
     crumb.innerHTML = `<a href="${href('low-performers')}">${esc(viewLabel('low-performers'))}</a><span>/</span>`
       + `<b>${esc(state.param ? (detail?.name || '') : 'Watch lists')}</b>`;
     crumb.style.display = 'flex';
-  } else if (state.view === 'online-time' && state.param !== 'all') {
-    /* The page opens on who is late by their own start (lateown.js); what the
-       menu says of it is its second half, everybody against one time. */
-    $('#viewSub').textContent = 'Who is past their own start time and has not been seen today, and what came of the call.';
   } else if (state.view === 'compare') {
     /* The default is today against yesterday, but the page takes any two days,
        and a header that still said "Today vs yesterday" over a comparison of
@@ -345,6 +341,9 @@ function nameThePage(detail) {
     /* A tab with a menu entry of its own (#settlement/cash) is titled by it. */
     const tab = (SUB_PAGES[v.id] || []).find((x) => x.param === state.param);
     $('#viewTitle').textContent = tab?.label || v.label; $('#viewSub').textContent = tab?.sub || v.sub;
+    /* Late starts opens on who is late by their own start (lateown.js); what the
+       menu says of it is its second half, everybody against one time. */
+    if (v.id === 'online-time' && state.param !== 'all') $('#viewSub').textContent = 'Who is past their own start time and has not been seen today, and what came of the call.';
     crumb.style.display = 'none';
   }
   /* Which controls this view actually offers.

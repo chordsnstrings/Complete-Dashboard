@@ -106,7 +106,11 @@ for (const f of pageFiles) for (const g of walk(f)) if (!boot.has(g)) behind.add
 /* A statement at column 0 that is not a declaration, an import or export, a
    comment or a closing bracket: a call, an assignment to a global, an IIFE. */
 const AT_LOAD = /^(?!import\b|export\b|const\b|let\b|var\b|function\b|async function\b|class\b|\/\*|\/\/|\*|\s|[}\])]|$)/m;
-const runs = [...behind].filter((f) => AT_LOAD.test(strip(read(f))));
+/* …but one: naming an own element (reach.js, <reach-call>) is a declaration to
+   the browser. It asks nothing, draws nothing, and a page that wrote the tag
+   must find it named. Late starts was the first page behind the menu to use it. */
+const NAMES_A_TAG = /^if \(typeof customElements !== 'undefined' && !customElements\.get\('[\w-]+'\)\) customElements\.define\('[\w-]+', \w+\);$/gm;
+const runs = [...behind].filter((f) => AT_LOAD.test(strip(read(f)).replace(NAMES_A_TAG, '')));
 check(`none of the ${behind.size} modules behind the pages does anything at load`, behind.size > 45 && runs.length === 0,
   runs.map((f) => `${f}: ${strip(read(f)).match(AT_LOAD)?.input?.split('\n').find((l) => AT_LOAD.test(l))?.slice(0, 60)}`).join(' | '));
 
