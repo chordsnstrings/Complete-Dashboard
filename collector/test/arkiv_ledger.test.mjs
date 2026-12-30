@@ -224,6 +224,7 @@ if (want('policy')) {
 if (want('deposits')) {
   console.log('\n#deposits');
   const { ctx, page, answer } = await open('arkiv', 'deposits');
+  await page.getByText('Cash taken by Operations, waits for you').first().waitFor({ timeout: 20000 }).catch(() => {}); /* read after the page: absent once in a full run, 2026-12-30 */
   const s = await shape(page);
   const ex = answer('/api/ledger/exposure').people;
   const hand = answer('/api/ledger/entries', (q) => q.type_code === 'cash_deposit');
