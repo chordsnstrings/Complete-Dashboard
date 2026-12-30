@@ -14052,3 +14052,10 @@ since 2026-12-25) and `fillerLicences` in `api/driver_routes.js`, which was stil
 A fifth reader should call `fillerLicences`. In a merged driver a filler is always the sooner date, so take the dates
 somebody filed first and only then the soonest.
 
+## A clock-shaped fault shows on two days a month — 2026-12-31
+
+Belongs with "Traps that have cost time more than once". A page that asks "is this month whole" of the record alone is right on 29 days and wrong on the
+last one, when the last day has its first booking. Ask the clock too: `monthPartial` in `api/window.js`, the only place the question is answered. The same for
+"so far" on the 1st, when no day is whole yet. A suite that builds its data from today sees these days only when it runs on them: GitHub's checks passed at
+19:35 UTC on 30 December and failed at 20:23, over changes that had nothing to do with it (Dubai's day starts at 20:00 UTC). To see such a day early, move the
+test's clock: a small file that replaces `Date`, given to node with `--import` (and in `NODE_OPTIONS` for the whole suite), Postgres in the test included.

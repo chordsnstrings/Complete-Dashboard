@@ -23,6 +23,7 @@ import { VISITORS, NOT_PUBLISHED, AGGREGATES, CHECKS, reconcile, CONTEXT,
   CALENDAR, CALENDAR_SOURCE, CALENDAR_DISAGREEMENTS } from '../src/dubai_tourism.js';
 import { rollupGrainSql } from '../src/rollup.js';
 import { dubaiIso } from '../src/util.js';
+import { monthLast, monthPartial } from './window.js';
 
 export function forecastRoutes(app, { q, wrap, DAYWIN }) {
   /* ── the forecast ─────────────────────────────────────────────────────── */
@@ -95,12 +96,8 @@ export function forecastRoutes(app, { q, wrap, DAYWIN }) {
          FROM trip_norm WHERE is_booking AND ($1::text IS NULL OR platform = $1)
            AND ($2::text IS NULL OR fleet_id = $2)`, [pl, fl]);
     }
-    const lastOf = (ym) => {
-      const [y, mo] = ym.split('-').map(Number);
-      return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
-    };
     for (const m of months) {
-      m.partial_month = (spanFrom && spanFrom > `${m.m}-01`) || (spanTo && spanTo < lastOf(m.m));
+      m.partial_month = monthPartial(m.m, spanFrom, spanTo);
       m.no_data = !m.trips;
     }
 
@@ -192,7 +189,10 @@ export function forecastRoutes(app, { q, wrap, DAYWIN }) {
     const lastWhole = wholeDays.length ? wholeDays[wholeDays.length - 1].day : null;
 
     let inProgress = null;
-    if (current?.partial_month && current.trips > 0 && spanTo) {
+    /* On the 1st there is no whole day yet, with the day grain at hand: nothing to
+       report, and the page says so. It fell back to today's few bookings and read "1
+       whole day; on track for" 31 times them. */
+    if (current?.partial_month && current.trips > 0 && spanTo && (lastWhole || !days.length)) {
       /* Fall back to the old behaviour rather than refusing when the day grain
          is unavailable — and say which one was used, because the two differ
          and a reader is entitled to know which number they are looking at. */
@@ -200,7 +200,7 @@ export function forecastRoutes(app, { q, wrap, DAYWIN }) {
       const haveWhole = !!lastWhole && wholeTrips > 0;
       const daysSoFar = haveWhole ? Number(lastWhole.slice(8, 10)) : Number(spanTo.slice(8, 10));
       const tripsSoFar = haveWhole ? wholeTrips : current.trips;
-      const daysTotal = Number(lastOf(current.m).slice(8, 10));
+      const daysTotal = Number(monthLast(current.m).slice(8, 10));
       const runRate = tripsSoFar / daysSoFar;
       const projected = Math.round(runRate * daysTotal);
       /* The month in progress is no longer in the horizon — the horizon starts
@@ -259,7 +259,7 @@ export function forecastRoutes(app, { q, wrap, DAYWIN }) {
         `SELECT ${dayShape} FROM rollup_day
          WHERE platform = coalesce($1,'*') AND fleet_id = coalesce($2,'*')
            AND day >= $3::date AND day <= $4::date
-         ORDER BY day`, [pl, fl, `${lyM}-01`, lastOf(lyM)]);
+         ORDER BY day`, [pl, fl, `${lyM}-01`, monthLast(lyM)]);
       sameDays = sameDaysYearAgo(monthDays, lyDays, { lastWholeDay: lastWhole });
       if (sameDays) sameDays.ly_m = lyM;
     }

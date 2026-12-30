@@ -24,6 +24,7 @@
 
 import { personMap } from './person_map.js';
 import { maybeSamePerson } from './public/name_twin.js';
+import { monthLast, monthPartial } from './window.js';
 
 /* ONE PERSON, WHATEVER HE IS CALLED (MASTER-PLAN side stage, 2026-12-25).
    The monthly table is keyed on person_key: the folded name plus the register.
@@ -101,13 +102,9 @@ export function retentionRoutes(app, { q, wrap }) {
 
     const [{ span_to: spanTo } = {}] = await q(
       `SELECT to_char(max(local_day), 'YYYY-MM-DD') AS span_to FROM trip_norm WHERE is_booking`);
-    const lastOf = (ym) => {
-      const [y, mo] = ym.split('-').map(Number);
-      return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
-    };
     const allMonths = [...new Set(activity.map((r) => r.m))].sort();
     const currentMonth = allMonths[allMonths.length - 1];
-    const currentIsPartial = !!spanTo && spanTo < lastOf(currentMonth);
+    const currentIsPartial = monthPartial(currentMonth, null, spanTo);
     const months = currentIsPartial ? allMonths.slice(0, -1) : allMonths;
 
     if (months.length < 2) {
@@ -256,7 +253,7 @@ export function retentionRoutes(app, { q, wrap }) {
          "Excluded" tells a reader a month is missing; this tells them which,
          how far into it the record reaches, and that nobody in it has left. */
       current_month_partial: currentIsPartial
-        ? { m: currentMonth, observed_to: spanTo, last_day: lastOf(currentMonth) }
+        ? { m: currentMonth, observed_to: spanTo, last_day: monthLast(currentMonth) }
         : null,
       cohorts,
       flow,

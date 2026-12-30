@@ -21,6 +21,7 @@
 import { forecastMonths } from '../src/forecast.js';
 import { JOIN_TRIP, personKeyStored } from './custody_sql.js';
 import { rollupGrainSql } from '../src/rollup.js';
+import { monthPartial } from './window.js';
 
 /* The trailing window the rota is fitted over.
    ─────────────────────────────────────────────────────────────────────────
@@ -79,12 +80,8 @@ export function capacityRoutes(app, { q, wrap }) {
          FROM trip_norm WHERE is_booking AND ($1::text IS NULL OR platform = $1)
            AND ($2::text IS NULL OR fleet_id = $2)`, [pl, fl]);
     }
-    const lastOf = (ym) => {
-      const [y, mo] = ym.split('-').map(Number);
-      return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
-    };
     for (const m of months) {
-      m.partial_month = (spanFrom && spanFrom > `${m.m}-01`) || (spanTo && spanTo < lastOf(m.m));
+      m.partial_month = monthPartial(m.m, spanFrom, spanTo);
       m.no_data = !m.trips;
     }
     const fc = forecastMonths(months, { horizon: 3 });

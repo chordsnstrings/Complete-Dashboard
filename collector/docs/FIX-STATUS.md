@@ -10203,6 +10203,9 @@ running for 39 of them, all 26 who drove this month among them, and Compliance, 
 | On More, the chevron stands under the words of every row (113 rows) | four children in a grid of three columns, since the rows got an icon (PR 110) | four columns |
 | An empty group: "Nobody is drove, no fare in this window" | the group's name set after "Nobody is", for cars too | "Drove, no fare: nobody in this window"; "no vehicle" for cars |
 | "Back to" sometimes opened a long list near its top and not at the row left (Cars: 521 px down, the row at 4,789). Found by the full suite, not by the walk; on the live code too | a list redraws itself when fresh figures arrive. Left at that moment, `wayback.js` wrote down the empty page's place over the reader's own | until a page drawn again has found its place, leaving it keeps the place still owed |
+| On the last day of a month, from its first booking on, that month counted as finished: `#forecast` drew its line through it and lost "so far", Causes and Trends set it beside whole months, Driver retention counted who had "left" by it, and Capacity planned from that line. Found by GitHub's checks at 00:23 Dubai on 31 December; on the live code since the pages were built | four answers asked it each for itself, and only of the record: whole = a booking of the last day is held | one rule, `monthPartial` in `api/window.js`: a month is finished when it is over in Dubai. All four use it |
+| On the 1st `#forecast` would have read "1 whole day; on track for" 31 times the bookings of a few hours | with no whole day yet it fell back to today, a way out meant for a missing day grain | the answer is empty and the page says "no whole day of the current month has been collected yet", as it was written to |
+| Causes drew January 2027 on 30 December, "no booking is held for this month" | the months run to the last statement day held, and one row of AED 0.01 was already dated in January | the months stop at this one |
 | `bin/live-audit.mjs` named two things that were right | `vehicle_driver_day` judged by 45 min though it is on the full pass; the trend's month compared with its first 28 days | judged by 26 h; the same days on both sides |
 
 What the first one gains is the restart, not a faster load: served the same way and warm, old and new were whole at about the same time (0.8 to 1.8 s).
@@ -10216,6 +10219,9 @@ step in 7 of 14 runs (the full suite's among them), the new one in none of 9 at 
 The full suite with the browser tests on `197c95b`: 662 files, 27,800 checks, two files failing: `way_back` (the above, corrected after it, with its 17
 related suites run again) and `access_pages`, which stopped at once because the test database was off; with it on, 157 of 157. `rls_pg` and `events` report 0
 checks, as before: a role left in this cluster, and a file of real trips that is not on this machine.
+
+`test/forecast_yoy.test.mjs` section 7 makes a month's last and first day on any date; each of the six changes taken out makes its own check fail. The file was run
+with the clock on 15 and 31 December, 1 and 31 January and 2 February.
 
 **A test run alone can fail for the mock's sake:** `phone_render.test.mjs` read two empty screens on a mock just started. `mockapi.mjs` stands still for
 about 9 s on the first question about a person, while it builds its data; in the full suite an earlier test has asked. Ask one question first
